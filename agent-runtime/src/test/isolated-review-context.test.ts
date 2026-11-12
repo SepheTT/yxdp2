@@ -1583,6 +1583,50 @@ function captureProjectionRequests(): any[] {
 }
 const lastCaptureResult = (p: any): any => JSON.parse(p.context.messages.findLast((m: any) => m.role === "toolResult").content[0].text);
 
+test("v24 generator sees the evidence submission and same-candidate ref correction instructions", () => {
+  const original = captureProjectionRequests()[0];
+  const before = structuredClone(original);
+  const projected: any = projectControlledGeneratorRequest(original);
+  const tool = projected.context.tools.find((t: any) => t.name === "document_source_quote");
+  for (const text of ["use Explain", "explanation_segments", "evidence_refs copied verbatim", "unit_ref",
+    "before source verification and publication", "candidate_ref_not_issued", "invalid_refs in the same candidate",
+    "do not Query just to repair identifiers", "本轮未核实"]) {
+    assert.ok(tool.description.includes(text), text);
+  }
+  assert.deepEqual(original, before);
+  const raw = lastCaptureResult(original);
+  assert.deepEqual(tool.parameters.properties.action.enum, raw.allowed_actions);
+});
+
+test("completion evidence recovery retains the reading workset and applies only the remaining Host actions", () => {
+  for (const allowed of [["explain", "stop"], ["stop"], []]) {
+    const original = captureProjectionRequests()[0];
+    const reading = lastCaptureResult(original);
+    const recovery = {contract_version: reading.contract_version, phase: "completion_review",
+      status: "evidence_required", local_completion: true,
+      local_completion_reason: "completion_preflight_requires_evidence", allowed_actions: allowed,
+      instruction: "Use Explain with the same candidate and exact delivered refs."};
+    original.context.messages.push({role: "toolResult", toolCallId: "completion", toolName: "document_source_quote",
+      content: [{type: "text", text: JSON.stringify(recovery)}], timestamp: 999});
+    const before = structuredClone(original);
+    const projected: any = projectControlledContinuation(original);
+    const tool = projected.context.tools.find((t: any) => t.name === "document_source_quote");
+    const expected = allowed.filter((a) => reading.allowed_actions.includes(a));
+    if (expected.length === 0) assert.equal(tool, undefined);
+    else assert.deepEqual(tool.parameters.properties.action.enum, expected);
+    const visibleReading = projected.context.messages.filter((m: any) => m.role === "toolResult")
+      .map((m: any) => JSON.parse(m.content[0].text)).findLast((r: any) => Array.isArray(r.units));
+    assert.deepEqual(visibleReading.units.map((u: any) => u.text), reading.units.map((u: any) => u.text));
+    if (allowed.includes("explain")) {
+      const schema = tool.parameters.properties.explanation_segments.items;
+      const refs = schema.properties?.evidence_refs ?? schema.oneOf[0].properties.evidence_refs;
+      assert.deepEqual(refs.items.enum, reading.units.map((u: any) => u.unit_ref));
+    }
+    assert.deepEqual(lastCaptureResult(projected), recovery);
+    assert.deepEqual(original, before);
+  }
+});
+
 test("v3 capture shapes retain all source bytes, table/reading contexts, refs and controls", () => {
   for (const original of captureProjectionRequests()) {
     const before = structuredClone(original), raw = lastCaptureResult(original);

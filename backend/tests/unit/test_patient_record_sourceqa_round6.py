@@ -1,4 +1,5 @@
 """Real orchestration with synthetic reader/model transports; no patient data."""
+from tests.support.model_targets import exact_target
 from tests.support import test_env  # noqa: F401
 import copy
 import json
@@ -87,7 +88,7 @@ class RuntimeChain(unittest.IsolatedAsyncioTestCase):
         def checkpoint(*args, **kw):
             state.update(kw)
         enhanced = Enhanced(frozen=frozen, resolve_target=None, checkpoint=lambda **kw: checkpoint(**kw))
-        target = SimpleNamespace(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
+        target = exact_target(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
             api_base='http://synthetic', task_name='default_agent_turn_v1', resolved=None)
         return frozen, units, audit, enhanced, target, state, checkpoint
 

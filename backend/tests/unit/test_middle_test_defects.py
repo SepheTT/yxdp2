@@ -4,6 +4,7 @@ import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from tests.support.model_targets import exact_target
 import unittest
 from unittest.mock import MagicMock, patch
 import uuid
@@ -139,7 +140,7 @@ class AnswerContractTests(unittest.TestCase):
                 self.assertEqual(payload['sources'], [])
                 yield SimpleNamespace(type='text', data=json.dumps({'kind':'answer','body':body,'completeness':'answered','basis':'self_contained'}))
                 yield SimpleNamespace(type='terminal_receipt',data={'stop_reason':'stop'})
-            target = SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='https://unused.invalid',task_name='default_agent_turn_v1',resolved=None)
+            target = exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='https://unused.invalid',task_name='default_agent_turn_v1',resolved=None)
             with patch.object(qa,'get_conn',return_value=MagicMock()), patch.object(qa,'revalidate'), \
                  patch.object(qa,'retrieve') as retrieve, patch('app.llm.chat_stream.stream_chat_completion_to_target',side_effect=stream):
                 result = asyncio.run(qa.execute_source_qa(frozen,turn_id='t',token='x',runtime_run_id='r',checkpoint_fn=MagicMock(),finish_fn=finished,resolve_target=lambda **kw:target))
@@ -154,7 +155,7 @@ class AnswerContractTests(unittest.TestCase):
         async def stream(*args, **kwargs):
             yield SimpleNamespace(type='text', data=json.dumps({'kind':'answer','body':'治疗胃病。','completeness':'answered'}))
             yield SimpleNamespace(type='terminal_receipt',data={'stop_reason':'stop'})
-        target = SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='https://unused.invalid',task_name='default_agent_turn_v1',resolved=None)
+        target = exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='https://unused.invalid',task_name='default_agent_turn_v1',resolved=None)
         with patch.object(qa,'get_conn',return_value=MagicMock()), patch.object(qa,'revalidate'), \
              patch('app.llm.chat_stream.stream_chat_completion_to_target',side_effect=stream) as outbound:
             result = asyncio.run(qa.execute_source_qa(frozen,turn_id='t',token='x',runtime_run_id='r',checkpoint_fn=MagicMock(),finish_fn=finished,resolve_target=lambda **kw:target))
@@ -168,7 +169,7 @@ class AnswerContractTests(unittest.TestCase):
         async def stream(*args, **kwargs):
             yield SimpleNamespace(type='text', data=json.dumps({'kind':'answer','body':'原文结论[S1, P16]。','completeness':'answered'}))
             yield SimpleNamespace(type='terminal_receipt',data={'stop_reason':'stop'})
-        target = SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='https://unused.invalid',task_name='default_agent_turn_v1',resolved=None)
+        target = exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='https://unused.invalid',task_name='default_agent_turn_v1',resolved=None)
         def admit(frozen,sources,units):sources.update({'S1':{'page_no':16,'text':'原文结论'}})
         with patch.object(qa,'get_conn',return_value=MagicMock()), patch.object(qa,'revalidate'), \
              patch.object(qa,'retrieve',return_value=([],{'reads':[]})), patch.object(qa,'admit_units',side_effect=admit), \

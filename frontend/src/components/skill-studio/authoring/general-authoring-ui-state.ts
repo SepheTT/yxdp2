@@ -1,5 +1,5 @@
 const REASON_MESSAGES: Record<string, string> = {
-  route_unavailable: "创建模型未配置",
+  route_unavailable: "创建模型不可用，请联系管理员检查模型和模型服务是否已启用",
   readiness_unavailable: "无法确认创建模型状态",
   generation_failed: "模型没有生成可用草稿",
   invalid_draft: "草稿结构校验未通过",
@@ -37,7 +37,6 @@ const WORKFLOW_ENTRY_DISABLED_TEXT =
 const SESSION_REASON_MESSAGES: Record<string, string> = {
   workflow_v1_authoring_unsupported: "该流程为旧格式，创作助手不再支持修改，请新建",
   workflow_v2_disabled: WORKFLOW_ENTRY_DISABLED_TEXT,
-  authoring_model_unqualified: "创建模型尚未通过资格测试",
   authoring_route_changed: "创建模型配置已变化，请重新开始一个会话",
   authoring_turn_budget_exceeded: "本轮超出构建预算",
   candidate_invalid: "本轮修改未通过校验",

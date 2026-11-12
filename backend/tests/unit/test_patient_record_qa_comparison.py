@@ -11,7 +11,7 @@ from app.services import patient_record_models as models
 class ComparisonRouteTests(unittest.TestCase):
     def test_unset_and_empty_keep_exact_qwen_route(self):
         from app.services import llm_registry_service as registry
-        target = Mock(model_name=models.MODEL, api_base='http://localhost/v1')
+        target = Mock(model_name='qwen3.8-27b', api_base='http://localhost/v1')
         for value in (None, ''):
             env = {} if value is None else {'PATIENT_RECORD_QA_COMPARISON_MODEL': value}
             with self.subTest(value=value), patch.dict(os.environ, env, clear=True), \
@@ -20,7 +20,7 @@ class ComparisonRouteTests(unittest.TestCase):
                 self.assertIs(models.resolve_model(object(), models.QA_TASKS[0]), target)
                 ensure.assert_called_once()
                 exact.assert_called_once()
-                self.assertEqual(models.qa_model_choice(), {'model_name': models.MODEL, 'comparison': False})
+                self.assertEqual(models.qa_model_choice(object()), {'model_name': 'qwen3.8-27b', 'comparison': False})
 
     def test_all_six_qa_tasks_use_enabled_exact_registry_name_without_route_writes(self):
         from app.services import llm_registry_service as registry
@@ -45,7 +45,7 @@ class ComparisonRouteTests(unittest.TestCase):
 
     def test_non_qa_still_uses_qwen(self):
         from app.services import llm_registry_service as registry
-        target = Mock(model_name=models.MODEL, api_base='http://localhost/v1')
+        target = Mock(model_name='qwen3.8-27b', api_base='http://localhost/v1')
         with patch.dict(os.environ, {'PATIENT_RECORD_QA_COMPARISON_MODEL': 'deepseek-v4-flash'}), \
              patch.object(models, 'ensure_patient_record_task_routes') as ensure, \
              patch.object(registry, 'resolve_provider_for_exact_task_route', return_value=target), \
@@ -58,7 +58,7 @@ class ComparisonRouteTests(unittest.TestCase):
 
     def test_skill_run_ignores_comparison_and_does_not_provision_routes(self):
         from app.services import llm_registry_service as registry
-        target = Mock(model_name=models.MODEL, api_base='http://localhost/v1',
+        target = Mock(model_name='qwen3.8-27b', api_base='http://localhost/v1',
                       task_name=models.SKILL_RUN_TASK, capability='chat')
         with patch.dict(os.environ, {'PATIENT_RECORD_QA_COMPARISON_MODEL': 'deepseek-v4-flash'}), \
              patch.object(models, 'ensure_patient_record_task_routes') as ensure, \
@@ -102,15 +102,15 @@ class ComparisonRouteTests(unittest.TestCase):
                 models.resolve_model(object(), models.QA_TASKS[0])
 
     def test_meta_matches_selected_task(self):
-        qwen = {'llm_mode': 'remote_exact', 'model_name': models.MODEL}
+        qwen = {'llm_mode': 'remote_exact', 'model_name': 'qwen3.8-27b'}
         deepseek = {'llm_mode': 'remote_exact', 'model_name': 'deepseek-v4-flash'}
         with patch.dict(os.environ, {'PATIENT_RECORD_QA_COMPARISON_MODEL': 'deepseek-v4-flash'}):
-            models.validate_meta(deepseek, task=models.QA_TASKS[0])
+            models.validate_meta(deepseek, expected_model='deepseek-v4-flash', task=models.QA_TASKS[0])
             with self.assertRaisesRegex(ValueError, 'MODEL_MISMATCH'):
-                models.validate_meta(qwen, task=models.QA_TASKS[0])
-            models.validate_meta(qwen, task=models.IDENTITY_TASK)
+                models.validate_meta(qwen, expected_model='deepseek-v4-flash', task=models.QA_TASKS[0])
+            models.validate_meta(qwen, expected_model='qwen3.8-27b', task=models.IDENTITY_TASK)
             with self.assertRaisesRegex(ValueError, 'MODEL_MISMATCH'):
-                models.validate_meta(deepseek, task=models.IDENTITY_TASK)
+                models.validate_meta(deepseek, expected_model='qwen3.8-27b', task=models.IDENTITY_TASK)
 
     def test_deepseek_shared_transport_does_not_add_thinking_flag(self):
         from app.llm.request_options import apply_llm_request_options
@@ -129,7 +129,7 @@ class ComparisonRecordTests(unittest.TestCase):
              patch('app.core.database.get_conn', side_effect=AssertionError('no database')):
             with self.assertRaisesRegex(RuntimeError, 'COMPARISON_CHANGED'):
                 qa_model.call_once(models.QA_TASKS[0], {}, Mock(), 'version', {},
-                                   max_tokens=100, timeout=1, expected_model=models.MODEL)
+                                   max_tokens=100, timeout=1, expected_model='qwen3.8-27b')
 
     def test_accept_persists_model_in_context_state_and_initial_result(self):
         from app.services import patient_record_qa_store as store
@@ -147,6 +147,7 @@ class ComparisonRecordTests(unittest.TestCase):
              patch.object(store.chat, 'binding', return_value=({}, version)), patch.object(store.chat, 'start_context', return_value=(context, version, {})), \
              patch.object(store, 'fetch_one', return_value=None), patch.object(store, 'fetch_all', return_value=[]), \
              patch.object(store, 'execute') as write, \
+             patch.object(store, 'qa_model_choice', return_value={'model_name':'deepseek-v4-flash','comparison':True}), \
              patch('app.services.chat_service.append_message', side_effect=[{'message_id': 'user'}, {'message_id': 'answer'}]) as append, \
              patch('app.services.patient_record_processing.processing_policy', return_value={}):
             _, created, accepted = store.accept('session', CurrentUser('u', 'member', 'U', 'test'), request)

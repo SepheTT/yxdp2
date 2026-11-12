@@ -345,9 +345,13 @@ async def startup() -> None:
                         logger.error("General authoring route unavailable: %s", exc)
                 registry_mode = effective_model_registry_mode(conn, settings)
                 if registry_mode == "true":
-                    with conn.transaction():
-                        ensure_document_rag_answer_task_route(conn)
-                        ensure_document_model_general_task_route(conn)
+                    try:
+                        with conn.transaction():
+                            ensure_document_rag_answer_task_route(conn)
+                            ensure_document_model_general_task_route(conn)
+                    except ValueError as exc:
+                        # No unique default chat model: document answers stay unavailable, startup continues.
+                        logger.error("Document answer routes unavailable: %s", exc)
                 from app.services.patient_record_models import ensure_patient_record_task_routes
                 try:
                     with conn.transaction():

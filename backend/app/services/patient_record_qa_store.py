@@ -51,8 +51,12 @@ def accept(session_id,user,request):
         refresh_result = before_launch(selected, user)
         from app.services.patient_record_sourceqa_service import engine_choice
         engine=engine_choice()
-        choice=({'model_name':'qwen3.8-27b','comparison':False,'engine':'source_qa'}
-                if engine=='source_qa' else qa_model_choice())
+        if engine == 'source_qa':
+            from app.services.llm_registry_service import resolve_provider_for_exact_task_route
+            target = resolve_provider_for_exact_task_route(conn, task_name='default_agent_turn_v1', capability='chat')
+            choice = {'model_name': target.model_name, 'comparison': False, 'engine': 'source_qa'}
+        else:
+            choice = qa_model_choice(conn)
         context,version,_=chat.start_context(conn,session_id,user,request.patient_record_binding_revision)
         context.update(choice)
         if selected.get('source_kind') == 'mda_medcase':
@@ -184,6 +188,9 @@ async def execute_run(session_id,user,run_id,accepted):
     if context.get('engine') == 'source_qa':
         from app.services.patient_record_sourceqa_service import execute_run as sourceqa_run
         return await sourceqa_run(session_id,user,run_id,accepted)
+    # Freeze each exact step target once; retries cannot silently switch routes.
+    from app.services.patient_record_models import QA_TASKS, resolve_model
+    targets = None
     recording=os.getenv('PATIENT_RECORD_QA_RECORD_CALLS')
     trace=None
     if recording:
@@ -207,13 +214,22 @@ async def execute_run(session_id,user,run_id,accepted):
         if trace:trace.tool(name,params,result)
         return result
     async def model(task,payload,schema,**limits):
+        nonlocal targets
         # Permission/lifecycle + cancel immediately before each paid call.
         if await stopped():
             from app.services.patient_record_qa_service import Cancelled
             raise Cancelled()
         try:
+            if targets is None:
+                try:
+                    with get_conn() as conn:
+                        targets = {name: resolve_model(conn, name) for name in QA_TASKS}
+                        conn.commit()
+                except ValueError as exc:
+                    raise RuntimeError('PATIENT_RECORD_ROUTE_OR_AUTH_FAILED') from exc
             result=await call(task,payload,schema,context['version_id'],policy,
-                              expected_model=context['model_name'],**limits)
+                              expected_model=context['model_name'],expected_comparison=context['comparison'],
+                              resolved=targets[task],**limits)
         except asyncio.CancelledError:
             if trace:trace.model(task,payload,schema,error='TimeoutError')
             raise

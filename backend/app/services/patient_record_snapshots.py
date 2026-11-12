@@ -303,6 +303,15 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
             name_field=entry['name_field'], object_unit='source_row', unit_label='原始记录',
             target_supported=bool(entry['name_field']), row_unit=value['row_unit'], description_version=value['version']))
         group['data_types'].append(entry['data_type'])
+    for data_type, label in value['source_labels'].items():
+        if data_type in groups:
+            continue
+        matches = [e for e in entries if e['data_type'] == data_type]
+        if (len(matches) != 1 or matches[0]['representation'] != 'structured_row'
+                or not matches[0]['name_field']):
+            fail('bridge_source_descriptor_changed', '来源目录已变化，需要重新核准逐条记录范围。草稿已保留。', 503)
+        groups[data_type] = dict(groups[matches[0]['name_field']], id=data_type,
+            label=label, data_types=[data_type])
     return dict(version=value['version'], source_kind=value['source_kind'], sources=list(groups.values()),
         description_sha256=value['description_sha256'], directory_types_versions=value['directory_types_versions'],
         entries=entries, unknown_type_policy=value['unknown_type_policy'],

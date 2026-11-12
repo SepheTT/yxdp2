@@ -1298,6 +1298,35 @@ async def run_source_qa_job(ctx, turn_id):
         runtime_run_id=context["runtime_run_id"])
 
 
+def resolve_source_qa_target(*, task_name, source_context):
+    from app.core.config import get_settings
+    from app.llm.registry_runtime import ChatCompletionTarget
+    from app.services.llm_registry_service import resolve_provider_for_exact_task_route
+    from app.services.system_settings_service import get_effective_qwen36_thinking_mode
+    settings = get_settings()
+    if settings.llm_mock_mode or not settings.llm_enabled:
+        raise ValueError('MODEL_MOCK_REJECTED')
+    with get_conn() as conn:
+        resolved = resolve_provider_for_exact_task_route(conn, task_name=task_name, capability='chat')
+        mode, source = get_effective_qwen36_thinking_mode(conn, settings=settings, task_name=task_name)
+    return ChatCompletionTarget(settings=settings, task_name=task_name, source_context=source_context,
+        model_name=resolved.model_name, api_base=resolved.api_base, api_key=resolved.api_key,
+        registry_mode='true', resolved=resolved, exact_route=True,
+        qwen36_thinking_mode=mode, qwen36_thinking_source=source)
+
+
+def validate_source_qa_target(target):
+    from app.core.forbidden_models import assert_model_allowed, assert_api_base_allowed
+    from app.llm.request_options import is_qwen_thinking_model
+    assert_model_allowed(target.model_name, where='source_qa')
+    assert_api_base_allowed(target.api_base, where='source_qa')
+    if (not getattr(target, 'resolved', None) or target.model_name != getattr(target.resolved, 'model_name', None)
+            or not getattr(target, 'exact_route', False)
+            or (is_qwen_thinking_model(target.model_name)
+                and target.qwen36_thinking_mode not in {'off', 'disabled'})):
+        raise ValueError('source_qa_model_route_mismatch')
+
+
 async def execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                             checkpoint_fn=None, finish_fn=None, resolve_target=None, enhanced=None):
     from app.services.document_retrieval_gateway import source_span_read_request
@@ -1311,11 +1340,10 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                             checkpoint_fn=None, finish_fn=None, resolve_target=None, enhanced=None):
     """The same retrieval/generation/correction loop, with explicit durable adapters."""
     from app.services.document_source_reading_service import ReadingBudget
-    from app.llm.registry_runtime import resolve_chat_completion_target
     from app.llm.chat_stream import stream_chat_completion_to_target
     checkpoint = checkpoint_fn or globals()["checkpoint"]
     finish = finish_fn or globals()["finish"]
-    resolve_target = resolve_target or resolve_chat_completion_target
+    resolve_target = resolve_target or resolve_source_qa_target
     budget = ReadingBudget(max_total_bytes=max(frozen["max_read_bytes"], frozen.get("whole_document_max_bytes") or 0)
                            if whole_document_scope(frozen) else frozen["max_read_bytes"], max_actions=3)
     deadline = time.monotonic() + frozen["deadline_seconds"]
@@ -1361,8 +1389,7 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         target = resolve_target(task_name="default_agent_turn_v1", source_context={
             "source_kind": "chat_session", "source_id": frozen["chat_session_id"],
             "session_id": frozen["chat_session_id"], "run_id": runtime_run_id})
-        if target.model_name.lower() != "qwen3.8-27b" or target.qwen36_thinking_mode not in {"off", "disabled"}:
-            raise ValueError("source_qa_model_route_mismatch")
+        validate_source_qa_target(target)
         route = {"model": target.model_name, "thinking": target.qwen36_thinking_mode,
             "endpoint_hash": digest(target.api_base), "task": target.task_name,
             "config_version": getattr(target.resolved, "config_version", None),

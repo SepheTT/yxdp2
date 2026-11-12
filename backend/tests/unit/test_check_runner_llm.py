@@ -16,12 +16,12 @@ from app.services.check_runner import llm
 
 class CheckRunnerRouteTests(unittest.TestCase):
     def row(self, model_id='model-1'):
-        return {'model_id': model_id, 'model_name': llm.MODEL, 'model_alias': 'model',
+        return {'model_id': model_id, 'model_name': 'qwen3.8-27b', 'model_alias': 'model',
                 'capabilities': ['chat'], 'api_base': 'https://provider.invalid/v1'}
 
     def test_routes_created_and_existing_routes_are_idempotent(self):
         conn = object()
-        with patch.object(llm, 'fetch_all', return_value=[self.row()]), \
+        with patch.object(registry, 'fetch_all', return_value=[self.row()]), \
              patch.object(llm, 'fetch_one', return_value=None), \
              patch.object(registry, 'seed_task_route_if_missing') as upsert:
             self.assertEqual(llm.ensure_routes(conn), 'model-1')
@@ -32,7 +32,7 @@ class CheckRunnerRouteTests(unittest.TestCase):
                 self.assertIs(call.args[0], conn)
                 self.assertEqual(call.kwargs['model_id'], 'model-1')
                 self.assertEqual(call.kwargs['capability'], 'chat')
-        with patch.object(llm, 'fetch_all', return_value=[self.row()]), \
+        with patch.object(registry, 'fetch_all', return_value=[self.row()]), \
              patch.object(llm, 'fetch_one', return_value={**self.row(), 'capability': 'chat'}), \
              patch.object(registry, 'seed_task_route_if_missing') as upsert:
             self.assertEqual(llm.ensure_routes(conn), 'model-1')
@@ -40,7 +40,7 @@ class CheckRunnerRouteTests(unittest.TestCase):
 
     def test_missing_chat_model_is_rejected(self):
         for rows in ([], [{**self.row(), 'capabilities': ['vision']}]):
-            with self.subTest(rows=rows), patch.object(llm, 'fetch_all', return_value=rows), \
+            with self.subTest(rows=rows), patch.object(registry, 'fetch_all', return_value=rows), \
                  patch.object(llm, 'fetch_one', return_value=None), \
                  patch.object(registry, 'seed_task_route_if_missing') as upsert:
                 with self.assertRaisesRegex(ValueError, 'NOT_REGISTERED'):
@@ -50,23 +50,22 @@ class CheckRunnerRouteTests(unittest.TestCase):
     def test_multiple_providers_require_one_existing_choice(self):
         rows = [self.row(), self.row('model-2')]
         for routes in ([None, None, None], [rows[0], rows[1], None]):
-            with self.subTest(routes=routes), patch.object(llm, 'fetch_all', return_value=rows), \
+            with self.subTest(routes=routes), patch.object(registry, 'fetch_all', return_value=rows), \
                  patch.object(llm, 'fetch_one', side_effect=routes), \
                  patch.object(registry, 'seed_task_route_if_missing') as upsert:
                 with self.assertRaisesRegex(ValueError, 'AMBIGUOUS'):
                     llm.ensure_routes(object())
                 upsert.assert_not_called()
-        with patch.object(llm, 'fetch_all', return_value=rows), \
-             patch.object(llm, 'fetch_one', side_effect=[{**rows[1], 'capability': 'chat'}, None, None]), \
-             patch.object(registry, 'seed_task_route_if_missing') as upsert:
-            self.assertEqual(llm.ensure_routes(object()), 'model-2')
-            self.assertEqual(upsert.call_count, 2)
-            self.assertEqual({c.kwargs['task_name'] for c in upsert.call_args_list}, {llm.CELLS_TASK, llm.ITEMS_TASK})
+        # Even a prior explicit task choice cannot disambiguate two defaults.
+        with patch.object(registry, 'fetch_all', return_value=rows), \
+             patch.object(llm, 'fetch_one', side_effect=[{**rows[1], 'capability': 'chat'}, None, None]):
+            with self.assertRaisesRegex(ValueError, 'AMBIGUOUS'):
+                llm.ensure_routes(object())
 
     def test_existing_explicit_route_or_capability_is_preserved(self):
         for route in ({**self.row('old-model'), 'capability': 'chat'},
                       {**self.row(), 'capability': 'embedding'}):
-            with self.subTest(route=route), patch.object(llm, 'fetch_all', return_value=[self.row()]), \
+            with self.subTest(route=route), patch.object(registry, 'fetch_all', return_value=[self.row()]), \
                  patch.object(llm, 'fetch_one', return_value=route), \
                  patch.object(registry, 'seed_task_route_if_missing') as upsert:
                 llm.ensure_routes(object())
@@ -76,16 +75,16 @@ class CheckRunnerRouteTests(unittest.TestCase):
         for gate in ('assert_model_allowed', 'assert_api_base_allowed'):
             for route in (None, {**self.row(), 'capability': 'chat'}):
                 with self.subTest(gate=gate, route=route), \
-                     patch.object(llm, 'fetch_all', return_value=[self.row()]), \
+                     patch.object(registry, 'fetch_all', return_value=[self.row()]), \
                      patch.object(llm, 'fetch_one', return_value=route), \
-                     patch.object(llm, gate, side_effect=ForbiddenModelError('blocked')), \
+                     patch.object(registry if route is None else llm, gate, side_effect=ForbiddenModelError('blocked')), \
                      patch.object(registry, 'seed_task_route_if_missing') as upsert:
                     with self.assertRaises(ForbiddenModelError):
                         llm.ensure_routes(object())
                     upsert.assert_not_called()
 
     def test_resolve_ensures_before_exact_lookup_for_each_call(self):
-        target = SimpleNamespace(model_name=llm.MODEL, api_base=self.row()['api_base'])
+        target = SimpleNamespace(model_name='qwen3.8-27b', api_base=self.row()['api_base'])
         conn = object()
         events = []
         with patch.object(llm, 'ensure_routes', side_effect=lambda c: events.append(('ensure', c))), \
@@ -102,9 +101,8 @@ class CheckRunnerRouteTests(unittest.TestCase):
         target = SimpleNamespace(model_name='other-model', api_base=self.row()['api_base'])
         with patch.object(llm, 'ensure_routes'), \
              patch.object(registry, 'resolve_provider_for_exact_task_route', return_value=target):
-            with self.assertRaisesRegex(ValueError, 'MODEL_MISMATCH'):
-                llm.resolve(object(), llm.SCOPE_TASK)
-            target.model_name = llm.MODEL
+            self.assertIs(llm.resolve(object(), llm.SCOPE_TASK), target)
+            target.model_name = 'qwen3.8-27b'
             for gate in ('assert_model_allowed', 'assert_api_base_allowed'):
                 with self.subTest(gate=gate), patch.object(llm, gate, side_effect=ForbiddenModelError('blocked')):
                     with self.assertRaises(ForbiddenModelError):
@@ -157,13 +155,27 @@ class CheckRunnerCallTests(unittest.TestCase):
             'tool_calls': [{'name': 'submit_cells', 'arguments': {'cells': []}}],
             'usage': {'completion_tokens': 10}, 'logical_call_id': 'call-1',
         }
-        self.target = object()
+        self.target = SimpleNamespace(model_name='qwen3.8-27b')
+        self.client.chat_tools_exact.return_value['model_name'] = self.target.model_name
         self.resolve = patch.object(llm, 'resolve', return_value=self.target).start()
         self.addCleanup(patch.stopall)
 
     def call(self, **kwargs):
         return llm.call_tool(self.conn, llm.CELLS_TASK, self.messages, self.tool,
                              source_context=self.source_context, client=self.client, **kwargs)
+
+    def test_missing_or_different_identity_never_accepts_valid_tool_output(self):
+        response = self.client.chat_tools_exact.return_value
+        for name in (None, 'another-registered-model'):
+            with self.subTest(model_name=name):
+                response['model_name'] = name
+                with self.assertRaisesRegex(ValueError, 'CHECK_RUNNER_MODEL_MISMATCH'):
+                    self.call()
+
+    def test_explicit_identity_mismatch_is_rejected_even_for_malformed_output(self):
+        self.client.chat_tools_exact.return_value = {'model_name': 'another-registered-model', 'tool_calls': []}
+        with self.assertRaisesRegex(ValueError, 'CHECK_RUNNER_MODEL_MISMATCH'):
+            self.call()
 
     def test_only_matching_tool_is_accepted(self):
         self.client.chat_tools_exact.return_value['tool_calls'] = [
@@ -190,8 +202,9 @@ class CheckRunnerCallTests(unittest.TestCase):
                 self.client.chat_tools_exact.return_value['tool_calls'][0]['arguments'] = args
                 self.assertIsNone(self.call())
         for response in (None, [], {}, {'tool_calls': []}, {'tool_calls': 'bad'},
-                         {'tool_calls': [None, {}, 'bad']}):
+                         {'tool_calls': [None, {}, 'bad'], 'model_name': 'qwen3.8-27b'}):
             with self.subTest(response=response):
+                if isinstance(response, dict):response['model_name'] = self.target.model_name
                 self.client.chat_tools_exact.return_value = response
                 self.assertIsNone(self.call())
 

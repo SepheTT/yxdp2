@@ -263,6 +263,7 @@
   ],
   "source_labels": {
     "drug_name": "用药记录",
+    "MEDICATION": "用药医嘱（不含按天展开）",
     "treatment_name": "治疗记录",
     "item_name": "检验项目",
     "CASE_INFO": "病案摘要"

@@ -627,13 +627,41 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
             ),
             "output": "",
         }
+    recovery = controlled_no_tool_recovery_context(
+        conn,
+        run_id=str(invocation["run_id"]),
+        attempt_id=str(invocation["attempt_id"]),
+        frozen_target=frozen,
+        current_round=int(host_current_round if host_current_round is not None else preflight_round + 1),
+        tool_rows=[row for row in tool_rows if row.get("tool_name") in {None, CONTROLLED_TOOL_NAME}],
+    )
+    allowed_actions = recovery["allowed_actions"] if recovery is not None else ["query"]
+    if "explain" in allowed_actions:
+        instruction = (
+            "Use Explain with the already delivered relevant units: submit explanation_segments with text "
+            "and evidence_refs copied verbatim from each supporting unit's unit_ref. If candidate_ref_not_issued "
+            "was reported, correct invalid_refs in the same candidate and resubmit Explain; do not Query just "
+            "to repair identifiers. Keep unsupported gaps as 本轮未核实."
+        )
+    elif "revise" in allowed_actions:
+        instruction = (
+            "Use Revise to correct the existing rejected candidate according to its review and invalid_refs "
+            "feedback, using exact delivered unit_ref values. Keep unsupported gaps as 本轮未核实."
+        )
+    elif "review" in allowed_actions:
+        instruction = "The submitted candidate still requires the pending isolated Review before publication."
+    elif "query" in allowed_actions:
+        instruction = "Use Query to obtain relevant source units, then submit an evidence-bound candidate for Review."
+    else:
+        instruction = "Follow allowed_actions and the existing reading feedback; if no supported submission is affordable, Stop when allowed."
     return {
         **result,
         "control": "continue",
         "terminal": False,
         "local_completion": True,
         "local_completion_reason": "completion_preflight_requires_evidence",
-        "allowed_actions": ["query"],
+        "allowed_actions": allowed_actions,
+        "instruction": instruction + " Do not end with ordinary source-answer prose before source verification and publication.",
     }
 
 
@@ -2636,6 +2664,11 @@ def _budgeted_source_result(
         }
         if policy.get("complete_evidence_model_view"):
             public["answer_guidance"] = (
+                "With relevant source units already delivered, use Explain to submit explanation_segments with text "
+                "and evidence_refs copied verbatim from each supporting unit's unit_ref. Do not end with ordinary "
+                "source-answer prose before source verification and publication. For candidate_ref_not_issued, "
+                "correct invalid_refs in the same candidate and resubmit Explain (Revise after a rejected review); "
+                "do not Query just to repair identifiers. Keep unsupported gaps as 本轮未核实. "
                 "Answer only the user's requested checks. For a list, account for each named item "
                 "and its supplied qualifiers, matching the item's own complete source row and refs. "
                 "State what the consulted file/version establishes; compare formulation/specification "
@@ -4170,7 +4203,10 @@ def _recoverable_protocol_result(
                 "Find/Read may supply missing evidence. Do not resend the same candidate. If no supported "
                 "revision is possible, Stop. Repeating this unchanged revision ends this evidence attempt."
             )} if unchanged_revision else {"instruction": (
-                "Use only exact unit_ref values from the delivered units, bound to each unit's own text. "
+                "Correct invalid_refs in the same candidate: copy evidence_refs verbatim from each supporting "
+                "delivered unit's unit_ref, bound to that unit's own text, and resubmit Explain (Revise after "
+                "a rejected review). Do not Query just to repair identifiers or end with ordinary source-answer "
+                "prose before source verification and publication. Keep unsupported gaps as 本轮未核实. "
                 "No reference substitution or nearest-match repair is performed. Correct the candidate "
                 "or Stop; repeating these unissued refs closes this attempt without another Review."
             ), "issued_refs": [str(u["candidate_id"]) for u in previous.get("read_units") or []

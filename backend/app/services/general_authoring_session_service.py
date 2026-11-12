@@ -14,7 +14,7 @@ Invariants enforced here:
   skill-level resource bindings during ``revise`` (those bindings are
   ``skill_id``-scoped, so editing them would change the live published version).
 * The authoring model is resolved through one exact Registry route with no
-  fallback, and must additionally hold a current manual qualification record.
+  fallback, and is checked for availability; manual suite results are advisory.
 """
 
 from __future__ import annotations
@@ -58,7 +58,6 @@ from app.services import authoring_model_governance as _authoring_governance
 from app.services.authoring_model_governance import legacy_or_current_route_matches, route_provenance
 from app.services.llm_registry_service import (
     ProviderNotConfigured,
-    qualification_model_configuration_matches,
     resolve_provider_for_exact_task_route,
 )
 
@@ -89,26 +88,10 @@ class AuthoringError(ValueError):
 # ---------------------------------------------------------------------------
 
 
-def route_is_qualified(conn, resolved: Any) -> bool:
-    """Compatibility facade over the shared governance implementation."""
-
-    return _authoring_governance.route_is_qualified(
-        conn,
-        resolved,
-        fetcher=fetch_one,
-        configuration_matches=qualification_model_configuration_matches,
-    )
+def route_is_available(conn, resolved: Any) -> bool:
+    return _authoring_governance.route_is_available(conn, resolved, fetcher=fetch_one)
 
 
-def authoring_model_is_qualified(conn, model_id: str) -> bool:
-    """Compatibility facade over the shared governance implementation."""
-
-    return _authoring_governance.authoring_model_is_qualified(
-        conn,
-        model_id,
-        fetcher=fetch_one,
-        qualification_check=route_is_qualified,
-    )
 # Model route + qualification
 # ---------------------------------------------------------------------------
 
@@ -149,9 +132,9 @@ def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None
         resolved = _resolve_route(conn)
     except AuthoringError as exc:
         return {"authoring_ready": False, "reason_code": exc.reason_code, **scope}
-    if not route_is_qualified(conn, resolved):
-        return {"authoring_ready": False, "reason_code": "authoring_model_unqualified",
-                "message": "需先完成资格评测（general_authoring_v1 完整套件，且模型配置未变）。", **scope}
+    if not route_is_available(conn, resolved):
+        return {"authoring_ready": False, "reason_code": "route_unavailable",
+                "message": "创建模型不可用，请管理员检查模型和模型服务是否已启用。", **scope}
     return {
         "authoring_ready": True,
         "reason_code": None,
@@ -527,6 +510,14 @@ def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: boo
         for error in getattr(exc, "errors", lambda: [])():
             location = ".".join(str(part) for part in error.get("loc", ()))
             blocking.append(f"{location}: {error.get('msg')}")
+            if (location.startswith("skill_spec.input_schema.fields.")
+                    and location.endswith(".type") and error.get("input") == "file"):
+                blocking[-1] += "；上传文件不在输入字段里声明，脚本从上传目录 /input 读取，输出文件用 kind=file 声明。"
+            output = spec.get("output_schema") if isinstance(spec, dict) else None
+            contract = output.get("result_contract") if isinstance(output, dict) else None
+            if (isinstance(contract, dict) and contract.get("kind") == "file" and contract.get("export_formats")
+                    and location.startswith("skill_spec.output_schema.result_contract")):
+                blocking[-1] += "；kind=file 不带 export_formats；表格导出要用 kind=json 加 columns、rows（required_keys）。"
             if issue_details is not None:
                 issue_details.append(dict(code="authoring_candidate_shape_invalid", location=location,
                     rule_label="字段结构约束", message=blocking[-1]))
@@ -1364,8 +1355,8 @@ def create_session(
 
     deterministic_bridge = bool(form_source and form_source.get('runtime_bridge'))
     resolved = None if deterministic_bridge else _resolve_route(conn)
-    if not deterministic_bridge and not route_is_qualified(conn, resolved):
-        raise AuthoringError("authoring_model_unqualified")
+    if not deterministic_bridge and not route_is_available(conn, resolved):
+        raise AuthoringError("route_unavailable")
 
     session: dict[str, Any] = {
         "session_id": f"gas_{uuid.uuid4().hex}",
@@ -1618,8 +1609,8 @@ def _assert_route_stable(conn, session: dict[str, Any]) -> Any:
     current = route_provenance(conn, resolved)
     if frozen and not legacy_or_current_route_matches(frozen, current):
         raise AuthoringError("authoring_route_changed")
-    if not route_is_qualified(conn, resolved):
-        raise AuthoringError("authoring_model_unqualified")
+    if not route_is_available(conn, resolved):
+        raise AuthoringError("route_unavailable")
     return resolved
 
 
@@ -1834,7 +1825,7 @@ _PUBLIC_BLOCKING_MESSAGES: dict[str, str] = {
     "runtime_route_unavailable": "当前没有可用的运行模型，本轮未修改流程。",
     "authoring_turn_budget_exceeded": "本轮改动过多或耗时过长，已整轮取消；请拆成更小的修改再试。",
     "authoring_route_changed": "编排模型配置在本轮期间发生变化，本轮未修改流程。",
-    "authoring_model_unqualified": "当前编排模型不满足要求，本轮未修改流程。",
+    "route_unavailable": "当前编排模型不满足要求，本轮未修改流程。",
     "candidate_unchanged": "本轮没有产生任何业务改动，流程保持原样。",
     "authoring_failed": "本轮处理失败，流程保持原样。",
     "candidate_invalid": "本轮的流程结构或步骤参数不符合平台规范，流程保持原样。",

@@ -12,22 +12,15 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestLlmModelSwitchSettings(unittest.TestCase):
-    def test_document_registry_routes_target_the_configured_qwen38_model_name(self):
+    def test_missing_routes_use_enabled_unique_default_chat(self):
         from app.services import llm_registry_service as service
-
-        self.assertEqual(service.DOCUMENT_RAG_ANSWER_MODEL, "qwen3.8-27b")
-        self.assertEqual(
-            service.DOCUMENT_VISUAL_STRUCTURE_MODEL,
-            service.DOCUMENT_RAG_ANSWER_MODEL,
-        )
-        self.assertEqual(
-            service.DOCUMENT_VISUAL_TABLE_MODEL,
-            service.DOCUMENT_RAG_ANSWER_MODEL,
-        )
-        self.assertEqual(
-            service.DOCUMENT_VISUAL_QA_MODEL,
-            service.DOCUMENT_RAG_ANSWER_MODEL,
-        )
+        row = dict(model_id='default', model_name='Qwen3.6-35B-A3B-FP8',
+                   capabilities=['chat'], api_base='http://localhost/v1')
+        with patch.object(service, 'fetch_all', return_value=[row]) as read:
+            self.assertEqual(service.default_chat_model_for_missing_route(object()), row)
+        self.assertIn('m.is_default_chat = true', read.call_args.args[1])
+        self.assertIn("m.status='enabled'", read.call_args.args[1])
+        self.assertIn("p.status='enabled'", read.call_args.args[1])
 
     def test_document_answer_legacy_rail_keeps_mainline_model_default(self):
         from app.llm.client import _task_max_tokens
@@ -268,10 +261,6 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             side_effect=lambda _conn, model_id: calls.append(("promote", model_id)),
         ), patch.object(
             service,
-            "_require_authoring_model_qualified",
-            side_effect=lambda _conn, model_id: calls.append(("validate_authoring", model_id)),
-        ), patch.object(
-            service,
             "_sync_bootstrap_task_routes_without_version",
             side_effect=lambda _conn, model_id: calls.append(("sync_bootstrap", model_id)) or 7,
         ), patch.object(
@@ -307,37 +296,17 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
         self.assertEqual([call[0] for call in calls].count("bump"), 1)
         self.assertEqual(calls[-2:], [("bump",), ("snapshot", 21)])
 
-    def test_scenario_assignments_rejects_unqualified_authoring_model_before_writes(self):
+    def test_scenario_assignments_keeps_disabled_model_rejection_before_writes(self):
         from app.services import llm_registry_service as service
-
-        with patch.object(
-            service,
-            "_current_scenario_assignments",
-            return_value={
-                "daily_chat_model_id": "model-old-chat",
-                "document_model_id": "model-old-doc",
-                "authoring_model_id": "model-old-author",
-            },
-        ), patch.object(service, "_require_active_model"), patch.object(
-            service,
-            "_require_authoring_model_qualified",
-            side_effect=ValueError("authoring_model_unqualified"),
-        ), patch.object(service, "_promote_default_model_without_version") as promote, patch.object(
-            service,
-            "_bump_config_version",
-        ) as bump:
-            with self.assertRaisesRegex(ValueError, "authoring_model_unqualified"):
-                service.set_scenario_assignments(
-                    object(),
-                    daily_chat_model_id="model-chat",
-                    document_model_id="model-doc",
-                    authoring_model_id="model-author",
-                )
-
+        with patch.object(service, "_current_scenario_assignments", return_value=dict(daily_chat_model_id="old", document_model_id="old", authoring_model_id="old")), \
+             patch.object(service, "_require_active_model", side_effect=ValueError("model_not_active")), \
+             patch.object(service, "_promote_default_model_without_version") as promote, patch.object(service, "_bump_config_version") as bump:
+            with self.assertRaisesRegex(ValueError, "model_not_active"):
+                service.set_scenario_assignments(object(), daily_chat_model_id="chat", document_model_id="doc", authoring_model_id="author")
         promote.assert_not_called()
         bump.assert_not_called()
 
-    def test_scenario_assignments_allows_daily_change_when_existing_authoring_is_unqualified(self):
+    def test_scenario_assignments_allows_daily_change_without_authoring_checks(self):
         from app.services import llm_registry_service as service
 
         calls: list[tuple] = []
@@ -354,9 +323,6 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             "_require_active_model",
             side_effect=lambda _conn, model_id, **kwargs: calls.append(("validate", model_id)),
         ), patch.object(service, "_assert_registry_model_allowed"), patch.object(
-            service,
-            "_require_authoring_model_qualified",
-        ) as qualify, patch.object(
             service,
             "_promote_default_model_without_version",
             side_effect=lambda _conn, model_id: calls.append(("promote", model_id)),
@@ -377,7 +343,6 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
 
         self.assertEqual(result["changed_fields"], ["daily_chat_model_id"])
         self.assertEqual(calls, [("validate", "model-new-chat"), ("promote", "model-new-chat")])
-        qualify.assert_not_called()
 
     def test_task_route_batch_validates_all_then_writes_once(self):
         from app.services import llm_registry_service as service
@@ -419,30 +384,17 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             ],
         )
 
-    def test_task_route_batch_rejects_unqualified_authoring_model_before_writes(self):
+    def test_task_route_batch_accepts_active_authoring_model_without_detection_history(self):
         from app.services import llm_registry_service as service
-
-        routes = [
-            {"task_name": "task-a", "model_id": "model-a", "capability": "chat"},
-            {
-                "task_name": service.GENERAL_CAPABILITY_AUTHORING_ROUTE,
-                "model_id": "model-author",
-                "capability": "chat",
-            },
-        ]
-        with patch.object(service, "_require_active_model"), patch.object(
-            service,
-            "_require_authoring_model_qualified",
-            side_effect=ValueError("authoring_model_unqualified"),
-        ), patch.object(service, "_upsert_task_route_without_version") as write, patch.object(
-            service,
-            "_bump_config_version",
-        ) as bump:
-            with self.assertRaisesRegex(ValueError, "authoring_model_unqualified"):
-                service.set_task_routes(object(), routes)
-
-        write.assert_not_called()
-        bump.assert_not_called()
+        routes = [dict(task_name=service.GENERAL_CAPABILITY_AUTHORING_ROUTE, model_id="model-author", capability="chat")]
+        with patch.object(service, "_require_active_model") as active, \
+             patch.object(service, "_upsert_task_route_without_version") as write, \
+             patch.object(service, "_bump_config_version", return_value=29), patch.object(service, "_after_config_write"), \
+             patch.object(service, "fetch_all", side_effect=AssertionError("no detection query")):
+            result = service.set_task_routes(object(), routes)
+        self.assertEqual(result["updated_count"], 1)
+        active.assert_called_once()
+        write.assert_called_once()
 
     def test_non_chat_models_are_not_auto_imported(self):
         from app.services import llm_registry_service as service
@@ -453,51 +405,6 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
         self.assertTrue(service._is_likely_non_chat_model("flux-1-dev"))
         self.assertTrue(service._is_likely_non_chat_model("qwen-image"))
         self.assertFalse(service._is_likely_non_chat_model("qwen3.6-35b-a3b"))
-
-    def test_qualification_survives_unrelated_global_version_change(self):
-        from app.services import general_authoring_session_service as service
-
-        row = {
-            "passed": True,
-            "config_version": 23,
-            "case_results": [
-                {"suite": service.QUALIFICATION_SUITE, "case": case, "passed": True}
-                for case in service.QUALIFICATION_CASES
-            ],
-        }
-        resolved = SimpleNamespace(provider_id="provider-1", model_id="model-1", config_version=99)
-        with patch.object(service, "fetch_one", return_value=row), patch.object(
-            service,
-            "qualification_model_configuration_matches",
-            return_value=True,
-        ) as matches:
-            self.assertTrue(service.route_is_qualified(object(), resolved))
-
-        matches.assert_called_once_with(
-            ANY,
-            provider_id="provider-1",
-            model_id="model-1",
-            qualification_config_version=23,
-        )
-
-    def test_qualification_fails_when_provider_or_model_changed_since_snapshot(self):
-        from app.services import general_authoring_session_service as service
-
-        row = {
-            "passed": True,
-            "config_version": 23,
-            "case_results": [
-                {"suite": service.QUALIFICATION_SUITE, "case": case, "passed": True}
-                for case in service.QUALIFICATION_CASES
-            ],
-        }
-        resolved = SimpleNamespace(provider_id="provider-1", model_id="model-1", config_version=24)
-        with patch.object(service, "fetch_one", return_value=row), patch.object(
-            service,
-            "qualification_model_configuration_matches",
-            return_value=False,
-        ):
-            self.assertFalse(service.route_is_qualified(object(), resolved))
 
     def test_qualification_identity_ignores_unrelated_version_but_detects_endpoint_change(self):
         from app.services import llm_registry_service as service
@@ -609,123 +516,45 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
         upsert.assert_not_called()
         execute.assert_not_called()
 
-    def test_missing_document_answer_route_bootstraps_only_fixed_legacy_model(self):
+    def test_missing_document_answer_route_bootstraps_default_chat(self):
         from app.services import llm_registry_service as service
+        row = dict(model_id='default', model_name='qwen3.6-35b-a3b',
+                   capabilities=['chat'], api_base='http://localhost/v1')
+        for method in (service.ensure_document_rag_answer_task_route, service.ensure_document_model_general_task_route):
+            with self.subTest(method=method.__name__), patch.object(service, 'fetch_one', return_value=None), \
+                 patch.object(service, 'fetch_all', return_value=[row]), patch.object(service, 'execute'), \
+                 patch.object(service, 'upsert_task_route', return_value={}) as upsert:
+                result = method(object())
+                self.assertEqual(result['model_name'], row['model_name'])
+                self.assertEqual(upsert.call_args.kwargs['model_id'], 'default')
 
-        fixed = {
-            "model_id": "model-fixed",
-            "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
-            "capabilities": ["chat"],
-        }
-        with patch.object(service, "fetch_one", return_value=None), patch.object(
-            service,
-            "fetch_all",
-            return_value=[fixed],
-        ) as fetch_targets, patch.object(service, "execute"), patch.object(
-            service,
-            "upsert_task_route",
-            return_value={
-                "task_name": service.DOCUMENT_RAG_ANSWER_TASK,
-                "global_config_version": 40,
-            },
-        ) as upsert:
-            result = service.ensure_document_rag_answer_task_route(object())
-
-        query, params = fetch_targets.call_args.args[1:]
-        self.assertIn("m.model_name = %s", query)
-        self.assertNotIn("m.is_default_chat = true", query)
-        self.assertEqual(params, (service.DOCUMENT_RAG_ANSWER_MODEL,))
-        self.assertEqual(result["model_id"], "model-fixed")
-        self.assertEqual(result["model_name"], service.DOCUMENT_RAG_ANSWER_MODEL)
-        self.assertEqual(upsert.call_args.kwargs["model_id"], "model-fixed")
-
-    def test_missing_document_answer_route_ignores_different_default_chat(self):
+    def _missing_document_routes_fail(self, rows, error):
         from app.services import llm_registry_service as service
+        for method in (service.ensure_document_rag_answer_task_route, service.ensure_document_model_general_task_route):
+            with self.subTest(method=method.__name__), patch.object(service, 'fetch_one', return_value=None), \
+                 patch.object(service, 'fetch_all', return_value=rows), \
+                 patch.object(service, 'upsert_task_route') as upsert:
+                with self.assertRaisesRegex(ValueError, 'DEFAULT_CHAT_MODEL_' + error):
+                    method(object())
+                upsert.assert_not_called()
 
-        def exact_fixed_query(_conn, query, params):
-            self.assertIn("m.model_name = %s", query)
-            self.assertEqual(params, (service.DOCUMENT_RAG_ANSWER_MODEL,))
-            return [
-                {
-                    "model_id": "model-fixed-nondefault",
-                    "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
-                    "capabilities": ["chat"],
-                }
-            ]
+    def test_missing_document_routes_fail_without_default(self):
+        self._missing_document_routes_fail([], 'NOT_REGISTERED')
 
-        with patch.object(service, "fetch_one", return_value=None), patch.object(
-            service,
-            "fetch_all",
-            side_effect=exact_fixed_query,
-        ), patch.object(service, "execute"), patch.object(
-            service,
-            "upsert_task_route",
-            return_value={
-                "task_name": service.DOCUMENT_RAG_ANSWER_TASK,
-                "global_config_version": 41,
-            },
-        ) as upsert:
-            result = service.ensure_document_rag_answer_task_route(object())
+    def test_missing_document_routes_reject_ambiguous_default(self):
+        row = dict(model_id='default', model_name='qwen3.8-27b', capabilities=['chat'], api_base='http://localhost/v1')
+        self._missing_document_routes_fail([row,row], 'AMBIGUOUS')
 
-        self.assertEqual(result["model_id"], "model-fixed-nondefault")
-        self.assertEqual(upsert.call_args.kwargs["model_id"], "model-fixed-nondefault")
-
-    def test_missing_document_answer_route_does_not_fall_back_to_default_chat(self):
+    def test_missing_document_routes_reject_forbidden_default_before_writes(self):
         from app.services import llm_registry_service as service
-
-        with patch.object(service, "fetch_one", return_value=None), patch.object(
-            service,
-            "fetch_all",
-            return_value=[],
-        ), patch.object(service, "execute") as execute, patch.object(
-            service,
-            "upsert_task_route",
-        ) as upsert, patch.object(
-            service,
-            "get_config_version",
-            return_value=42,
-        ):
-            result = service.ensure_document_rag_answer_task_route(object())
-
-        self.assertIsNone(result["model_id"])
-        self.assertIsNone(result["model_name"])
-        self.assertFalse(result["changed"])
-        upsert.assert_not_called()
-        execute.assert_not_called()
-
-    def test_missing_document_answer_route_rejects_conflicting_fixed_models(self):
-        from app.services import llm_registry_service as service
-
-        rows = [
-            {
-                "model_id": "model-fixed-a",
-                "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
-                "capabilities": ["chat"],
-            },
-            {
-                "model_id": "model-fixed-b",
-                "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
-                "capabilities": ["chat"],
-            },
-        ]
-        with patch.object(service, "fetch_one", return_value=None), patch.object(
-            service,
-            "fetch_all",
-            return_value=rows,
-        ), patch.object(service, "execute") as execute, patch.object(
-            service,
-            "upsert_task_route",
-        ) as upsert, patch.object(
-            service,
-            "get_config_version",
-            return_value=43,
-        ):
-            result = service.ensure_document_rag_answer_task_route(object())
-
-        self.assertIsNone(result["model_id"])
-        self.assertFalse(result["changed"])
-        upsert.assert_not_called()
-        execute.assert_not_called()
+        from app.core.forbidden_models import ForbiddenModelError
+        row = dict(model_id='default', model_name='MiniMax-M2.7', capabilities=['chat'], api_base='http://localhost/v1')
+        for method in (service.ensure_document_rag_answer_task_route, service.ensure_document_model_general_task_route):
+            with self.subTest(method=method.__name__), patch.object(service, 'fetch_one', return_value=None), \
+                 patch.object(service, 'fetch_all', return_value=[row]), \
+                 patch.object(service, 'execute', side_effect=AssertionError('write')), \
+                 patch.object(service, 'upsert_task_route', side_effect=AssertionError('write')):
+                with self.assertRaises(ForbiddenModelError):method(object())
 
     def test_existing_model_general_route_is_preserved_as_operator_configuration(self):
         from app.services import llm_registry_service as service

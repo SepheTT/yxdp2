@@ -5,6 +5,7 @@ import copy
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
+from tests.support.model_targets import exact_target
 from contextlib import ExitStack
 from tests.support.his_facts import snapshot,detail
 from tests.unit.test_patient_record_p2m2 import Harness
@@ -86,7 +87,7 @@ class SnapshotRuntime(unittest.TestCase):
         fragment=chunks.snapshot_fragments(self.snap['units'],self.directory)[0]
         fragment.update(projection_id='projection',evidence_text_hash='hash',parse_run_id='p',run_id='p',version_id='v',source_identity={'doc_id':'d'},exact_evidence_scope={'doc_id':'d'},chunk_id='internal',candidate_id='internal',source_scope='patient_record',doc_id='d',source_unit_id=fragment['source_unit_id'],page_no=None,paragraph_id='internal',source_type='paragraph',structural_ref=None)
         frozen=freeze(question='记录甲药了吗',actor='u',session_id='s',context={'documents':[{'source_document_id':'d'}]},history=[],scope={})
-        target=SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',api_base='http://preset',task_name='default_agent_turn_v1',resolved=None)
+        target=exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',api_base='http://preset',task_name='default_agent_turn_v1',resolved=None)
         captured=[]
         async def stream(*a,**kw):
             self.assertIn('甲药',json.dumps(kw['messages'],ensure_ascii=False))
@@ -116,7 +117,7 @@ class SnapshotRuntime(unittest.TestCase):
         h=Harness(classification=False,text='记录甲药 1 mg',keywords=['甲药'])
         h.source.update(page_no=None,source_kind='mda_medcase',locator=self.snap['units'][0]['source']['locator'],original_page_url=None,
             original_source_url=src.replay_url(self.snap['units'][0]['source']['locator']),scan_origin=False)
-        context={**self.context,'qa_run_id':'run','source_metadata':{'notice':'静态快照'}}
+        context={**self.context,'model_name':'qwen3.8-27b','qa_run_id':'run','source_metadata':{'notice':'静态快照'}}
         service=QAService(context,h.tool,h.model,h.publish,h.cancelled)
         result=asyncio.run(service.run('记录了什么'))
         self.assertTrue(result['facts'],result['gaps']);self.assertIsNone(result['facts'][0]['sources'][0]['page_no'])

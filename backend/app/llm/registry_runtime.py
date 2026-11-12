@@ -374,7 +374,7 @@ def resolve_exact_chat_completion_target(
         route_is_qualified as default_agent_route_is_qualified,
     )
     from app.services.authoring_model_governance import (
-        route_is_qualified as authoring_route_is_qualified,
+        route_is_available as authoring_route_is_available,
     )
 
     settings = settings or get_settings()
@@ -392,8 +392,8 @@ def resolve_exact_chat_completion_target(
             qualified = default_agent_route_is_qualified(conn, resolved)
             unqualified_error = "agent_default_model_unqualified"
         elif task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
-            qualified = authoring_route_is_qualified(conn, resolved)
-            unqualified_error = "authoring_model_unqualified"
+            qualified = authoring_route_is_available(conn, resolved)
+            unqualified_error = "route_unavailable"
         else:
             raise ProviderNotConfigured("exact_route_qualification_policy_missing")
         if not qualified:

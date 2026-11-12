@@ -253,7 +253,7 @@ class GenericTablePG(TestCase):
             reviewer=seed_reviewer(conn,self.user)
             conn.execute("UPDATE users SET role='admin' WHERE user_id=%s",(self.user,)); conn.commit()
             with patch('app.core.config.get_settings',return_value=settings),patch('app.services.runtime_capability_catalog_service.get_settings',return_value=settings),\
-                 patch.object(authoring,'_resolve_route',return_value=MagicMock()),patch.object(authoring,'route_is_qualified',return_value=True),\
+                 patch.object(authoring,'_resolve_route',return_value=MagicMock()),patch.object(authoring,'route_is_available',return_value=True),\
                  patch.object(authoring,'route_provenance',return_value={'model_id':'offline-route'}),patch.object(authoring,'_runtime_model_ready',return_value=True),patch('app.services.general_authoring_service._runtime_model_ready',return_value=True),\
                  patch.object(authoring,'_run_workflow_v2_turn',side_effect=AssertionError('no authoring model')):
                 store=_store(); requirements='每个订单核对价格，不确定需人工。\n输出核对项与差额；不得估算。'

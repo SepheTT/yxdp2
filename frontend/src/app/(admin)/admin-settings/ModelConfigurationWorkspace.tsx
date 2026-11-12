@@ -68,7 +68,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   provider_discovery_response_too_large: "服务返回的模型列表过大，请联系服务管理员缩小列表",
   model_not_active: "所选模型当前不可用，请先检查模型服务",
   model_capability_not_supported: "所选项目不是可对话模型，请选择其他模型",
-  authoring_model_unqualified: "所选模型尚未通过能力制作专项验证，请选择已验证的高质量模型",
 };
 
 const TASK_LABELS: Record<string, string> = {
@@ -227,9 +226,9 @@ export function ModelConfigurationWorkspace({
     () => new Map((registry?.model_health ?? []).map((health) => [health.model_id, health])),
     [registry?.model_health]
   );
-  const authoringQualifiedModels = useMemo(
-    () => new Set(registry?.authoring_qualified_model_ids ?? []),
-    [registry?.authoring_qualified_model_ids]
+  const authoringChecks = useMemo(
+    () => new Map((registry?.authoring_model_checks ?? []).map((check) => [check.model_id, check])),
+    [registry?.authoring_model_checks]
   );
   const savedUsage = useMemo(() => scenarioFromRegistry(registry), [registry]);
   const usageDirty = (Object.keys(savedUsage) as Array<keyof UsageDraft>).some((key) => savedUsage[key] !== usageDraft[key]);
@@ -323,10 +322,6 @@ export function ModelConfigurationWorkspace({
   const handleSaveUsage = async () => {
     if (!usageDraft.daily_chat_model_id || !usageDraft.document_model_id || !usageDraft.authoring_model_id) {
       toast.error("请为三个用途选择模型");
-      return;
-    }
-    if (usageDraft.authoring_model_id !== savedUsage.authoring_model_id && !authoringQualifiedModels.has(usageDraft.authoring_model_id)) {
-      toast.error(ERROR_MESSAGES.authoring_model_unqualified);
       return;
     }
     setSavingUsage(true);
@@ -546,6 +541,8 @@ export function ModelConfigurationWorkspace({
                 ? model.status !== "enabled" ? "模型已停用" : !providerEnabled ? "模型服务已停用" : ""
                 : "";
               const health = model && !unavailableLabel ? healthByModel.get(model.model_id) : undefined;
+              const authoringCheck = model ? authoringChecks.get(model.model_id) : undefined;
+              const authoringLabel = authoringCheck ? `最近检测：${authoringCheck.total_cases} 题过 ${authoringCheck.passed_cases} 题` : "尚未检测";
               return (
                 <div key={row.key} className="grid gap-5 p-5 lg:grid-cols-[minmax(260px,1.15fr)_minmax(250px,0.9fr)_minmax(190px,0.65fr)] lg:items-center">
                   <div className="flex items-start gap-4">
@@ -569,12 +566,13 @@ export function ModelConfigurationWorkspace({
                       {model && unavailableLabel ? (
                         <option value={model.model_id} disabled>{friendlyModelName(model, usageDraft)} · {model.model_name}（{unavailableLabel}）</option>
                       ) : null}
-                      {usableModels.map((item) => (
-                        <option key={item.model_id} value={item.model_id} disabled={row.key === "authoring_model_id" && !authoringQualifiedModels.has(item.model_id)}>
+                      {usableModels.filter((item) => row.key !== "authoring_model_id" || item.capabilities.includes("chat")).map((item) => {
+                        const check = row.key === "authoring_model_id" ? authoringChecks.get(item.model_id) : undefined;
+                        return <option key={item.model_id} value={item.model_id}>
                           {friendlyModelName(item, usageDraft)} · {item.model_name}
-                          {row.key === "authoring_model_id" && !authoringQualifiedModels.has(item.model_id) ? "（尚未通过制作验证）" : ""}
-                        </option>
-                      ))}
+                          {check ? `（最近检测：${check.total_cases} 题过 ${check.passed_cases} 题）` : ""}
+                        </option>;
+                      })}
                     </select>
                     {model ? <div className="truncate text-xs text-muted-foreground">{model.model_name}</div> : null}
                   </label>
@@ -582,16 +580,16 @@ export function ModelConfigurationWorkspace({
                     <span className="text-xs font-medium text-muted-foreground">状态</span>
                     <div>
                       <Badge
-                        variant={unavailableLabel ? "secondary" : row.key === "authoring_model_id" ? (model && authoringQualifiedModels.has(model.model_id) ? "success" : "destructive") : health ? (health.passed ? "success" : "destructive") : "outline"}
+                        variant={unavailableLabel ? "secondary" : row.key === "authoring_model_id" ? "outline" : health ? (health.passed ? "success" : "destructive") : "outline"}
                         className="gap-1.5"
                       >
-                        {!unavailableLabel && (row.key === "authoring_model_id" ? model && authoringQualifiedModels.has(model.model_id) : health?.passed) ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
+                        {!unavailableLabel && (row.key === "authoring_model_id" ? authoringCheck && authoringCheck.passed_cases === authoringCheck.total_cases : health?.passed) ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
                         {unavailableLabel || (row.key === "authoring_model_id"
-                          ? model && authoringQualifiedModels.has(model.model_id) ? "制作验证通过" : "尚未通过制作验证"
+                          ? authoringLabel
                           : health ? health.passed ? (row.key === "daily_chat_model_id" ? "可正常使用" : "最近验证通过") : "验证未通过" : "尚未验证")}
                       </Badge>
                     </div>
-                    <div className="text-xs text-muted-foreground">{unavailableLabel ? "请先在模型服务或可用模型中启用" : health ? formatCheckedAt(health.created_at) : "可在“可用模型”中验证"}</div>
+                    <div className="text-xs text-muted-foreground">{unavailableLabel ? "请先在模型服务或可用模型中启用" : row.key === "authoring_model_id" ? authoringCheck ? formatCheckedAt(authoringCheck.checked_at ?? undefined) : "检测结果仅供参考，不影响选择和使用" : health ? formatCheckedAt(health.created_at) : "可在“可用模型”中验证"}</div>
                   </div>
                 </div>
               );
@@ -801,12 +799,12 @@ export function ModelConfigurationWorkspace({
                             value={chosenId}
                             onChange={(event) => setRouteDrafts((current) => ({ ...current, [route.task_name]: event.target.value }))}
                           >
-                            {usableModels.map((model) => {
-                              const authoringBlocked = route.task_name === AUTHORING_TASK && !authoringQualifiedModels.has(model.model_id);
+                            {usableModels.filter((model) => route.task_name !== AUTHORING_TASK || model.capabilities.includes("chat")).map((model) => {
+                              const check = route.task_name === AUTHORING_TASK ? authoringChecks.get(model.model_id) : undefined;
                               return (
-                                <option key={model.model_id} value={model.model_id} disabled={authoringBlocked}>
+                                <option key={model.model_id} value={model.model_id}>
                                   {friendlyModelName(model, usageDraft)} · {model.model_name}
-                                  {authoringBlocked ? " · 未通过能力制作验证" : ""}
+                                  {check ? ` · 最近检测：${check.total_cases} 题过 ${check.passed_cases} 题` : ""}
                                 </option>
                               );
                             })}
@@ -867,7 +865,7 @@ export function ModelConfigurationWorkspace({
                           <option value="enabled">始终开启</option>
                           <option value="disabled">始终关闭</option>
                         </select>
-                        <span className="block">当前适用于 qwen3.8-27b，也兼容已接入的 Qwen3.6 模型。</span>
+                        <span className="block">控制支持此功能的模型是否先深度思考，再生成回答。</span>
                       </label>
                     ) : null}
                   </div>

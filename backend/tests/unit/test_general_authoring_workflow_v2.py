@@ -827,7 +827,7 @@ class TestFormatDispatch(unittest.TestCase):
         for enabled in (True, False):
             store = _store()
             with patch(f"{_SESSION}._resolve_route", return_value=MagicMock()), \
-                 patch(f"{_SESSION}.route_is_qualified", return_value=True), \
+                 patch(f"{_SESSION}.route_is_available", return_value=True), \
                  patch(f"{_SESSION}._runtime_model_ready", return_value=True), \
                  patch(f"{_V2}.workflow_v2_enabled", return_value=enabled):
                 kwargs = dict(conn=MagicMock(), payload={"request_id": "req_v2testx", "object_type": "workflow",
@@ -1520,7 +1520,7 @@ class TestKnowledgeCollections(unittest.TestCase):
 
         store = _store()
         with patch(f"{_SESSION}._resolve_route", return_value=MagicMock()), \
-             patch(f"{_SESSION}.route_is_qualified", return_value=True), \
+             patch(f"{_SESSION}.route_is_available", return_value=True), \
              patch(f"{_SESSION}._runtime_model_ready", return_value=True), \
              patch(f"{_V2}.workflow_v2_enabled", return_value=True), \
              patch(
@@ -1550,7 +1550,7 @@ class TestKnowledgeCollections(unittest.TestCase):
 
         store = _store()
         with patch(f"{_SESSION}._resolve_route", return_value=MagicMock()), \
-             patch(f"{_SESSION}.route_is_qualified", return_value=True), \
+             patch(f"{_SESSION}.route_is_available", return_value=True), \
              patch(f"{_SESSION}._runtime_model_ready", return_value=True), \
              patch(f"{_V2}.workflow_v2_enabled", return_value=True), \
              patch("app.services.library_folder_service.list_folders", return_value=[]):

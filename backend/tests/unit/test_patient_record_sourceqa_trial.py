@@ -1,4 +1,5 @@
 """Synthetic, offline Source QA trial safety and shared-loop regressions."""
+from tests.support.model_targets import exact_target
 import asyncio
 import copy
 import importlib.util
@@ -152,10 +153,10 @@ class Routing(unittest.TestCase):
 
     def test_exact_model_resolution_never_updates_global_routes(self):
         row=dict(model_name='qwen3.8-27b',model_alias='qwen',api_base='http://model',capabilities=['chat'])
-        resolved=SimpleNamespace(model_name='qwen3.8-27b',api_base='http://model',api_key='fixture')
+        resolved=exact_target(model_name='qwen3.8-27b',api_base='http://model',api_key='fixture')
         with patch.object(trial,'get_conn',return_value=MagicMock()),patch.object(trial,'fetch_all',return_value=[row]), \
              patch('app.core.config.get_settings',return_value=SimpleNamespace(llm_mock_mode=False,llm_enabled=True)), \
-             patch('app.services.llm_registry_service._resolved_from_row',return_value=resolved), \
+             patch('app.services.llm_registry_service.resolve_provider_for_exact_task_route',return_value=resolved), \
              patch('app.services.llm_registry_service.get_config_version',return_value=1), \
              patch('app.services.llm_registry_service.upsert_task_route',side_effect=AssertionError('route mutation')), \
              patch.dict(os.environ,{'PATIENT_RECORD_QA_COMPARISON_MODEL':'deepseek-v4-flash'}):
@@ -164,14 +165,12 @@ class Routing(unittest.TestCase):
         self.assertEqual(target.model_name,'qwen3.8-27b');self.assertEqual(target.qwen36_thinking_mode,'disabled')
         self.assertTrue(target.exact_route);self.assertEqual(target.task_name,'default_agent_turn_v1')
 
-    def test_missing_ambiguous_or_wrong_model_cannot_fallback(self):
-        row=dict(model_name='qwen3.8-27b',capabilities=['chat'])
-        for rows in [[],[row,row],[{**row,'model_name':'deepseek-v4-flash'}]]:
-            with self.subTest(rows=rows),patch.object(trial,'get_conn',return_value=MagicMock()), \
-                 patch.object(trial,'fetch_all',return_value=rows), \
-                 patch('app.core.config.get_settings',return_value=SimpleNamespace(llm_mock_mode=False,llm_enabled=True)), \
-                 patch('app.llm.registry_runtime.resolve_chat_completion_target',side_effect=AssertionError('fallback')), \
-                 self.assertRaisesRegex(ValueError,'MISSING_OR_AMBIGUOUS'):
+    def test_missing_exact_route_cannot_fallback(self):
+        with patch.object(trial, 'get_conn', return_value=MagicMock()), \
+             patch('app.core.config.get_settings', return_value=SimpleNamespace(llm_mock_mode=False,llm_enabled=True)), \
+             patch('app.services.llm_registry_service.resolve_provider_for_exact_task_route', side_effect=ValueError('route_missing')), \
+             patch('app.llm.registry_runtime.resolve_chat_completion_target', side_effect=AssertionError('fallback')):
+            with self.assertRaisesRegex(ValueError, 'route_missing'):
                 trial.model_target(task_name='default_agent_turn_v1',source_context={},policy={})
 
     def test_unexpected_generation_task_fails(self):
@@ -183,7 +182,7 @@ class Routing(unittest.TestCase):
 class SharedLoop(unittest.IsolatedAsyncioTestCase):
     async def test_kb_and_patient_same_prompt_citations_and_call_count(self):
         frozen=freeze(question='血氧是多少',actor='u',session_id='s',context={'documents':[{'source_document_id':'d'}]},history=[],scope={})
-        target=SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='http://model',task_name='default_agent_turn_v1',resolved=None)
+        target=exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='http://model',task_name='default_agent_turn_v1',resolved=None)
         outputs=[]
         async def stream(*a,**kw):
             outputs.append(kw['messages'])
@@ -193,7 +192,7 @@ class SharedLoop(unittest.IsolatedAsyncioTestCase):
             checkpoint=MagicMock();finish=MagicMock();resolver=MagicMock(return_value=target)
             with patch.object(qa,'get_conn',return_value=MagicMock()),patch.object(qa,'retrieve',return_value=([unit()],{})), \
                  patch.object(qa,'revalidate'),patch('app.llm.chat_stream.stream_chat_completion_to_target',stream), \
-                 patch('app.llm.registry_runtime.resolve_chat_completion_target',resolver):
+                 patch('app.services.source_qa_service.resolve_source_qa_target',resolver):
                 result=await qa.execute_source_qa(frozen,turn_id='t',token='token',runtime_run_id='r',
                     checkpoint_fn=checkpoint,finish_fn=finish,**({'resolve_target':resolver} if patient else {}))
             self.assertTrue(result['completed']);self.assertEqual(resolver.call_count,1)
@@ -261,7 +260,7 @@ class Pipeline(unittest.TestCase):
         from unittest.mock import AsyncMock
         class StopExisting(Exception):pass
         context={'version_id':'v','model_name':'qwen3.8-27b'}
-        with patch.object(store,'QAService',side_effect=StopExisting) as old,patch.object(trial,'execute_run',new_callable=AsyncMock) as new:
+        with patch('app.services.patient_record_models.resolve_model', return_value=exact_target(model_name='qwen3.8-27b')), patch.object(store,'QAService',side_effect=StopExisting) as old,patch.object(trial,'execute_run',new_callable=AsyncMock) as new:
             with self.assertRaises(StopExisting):asyncio.run(store.execute_run('s','u','r',(context,{},{})))
         old.assert_called_once();new.assert_not_called()
 
@@ -351,7 +350,7 @@ class DurableAdapter(unittest.IsolatedAsyncioTestCase):
         c=dict(engine='source_qa',user_id='u',session_id='s',qa_run_id='q',binding_id='b',encounter_id='e',version_id='v',
             revision=1,version_revision=1,document_id='d',parse_run_id='p',page_manifest='m',file_sha256='sha')
         state=dict(status='running',question='血氧是多少',recent=[],upload_sequence=1,uploaded_at='fixture',message_id='message')
-        target=SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',qwen36_thinking_source=trial.CONFIG_SOURCE,api_base='http://model',task_name='default_agent_turn_v1',resolved=object(),source_context={'source_kind':'patient_record','source_id':'v'})
+        target=exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',qwen36_thinking_source=trial.CONFIG_SOURCE,api_base='http://model',task_name='default_agent_turn_v1',resolved=object(),source_context={'source_kind':'patient_record','source_id':'v'})
         async def stream(*a,**kw):
             payload=json.loads(kw['messages'][1]['content'])
             if 'candidates' in payload:
@@ -373,14 +372,15 @@ class DurableAdapter(unittest.IsolatedAsyncioTestCase):
             final_check=stack.enter_context(patch.object(reading,'revalidate'))
             stack.enter_context(patch.object(qa,'revalidate'))
             stack.enter_context(patch.object(qa,'retrieve',return_value=([unit()],{})))
-            stack.enter_context(patch.object(trial,'model_target',return_value=target))
-            stack.enter_context(patch.object(index.processing,'processing_policy',return_value={}))
+            model_resolver=stack.enter_context(patch.object(trial,'model_target',return_value=target))
+            stack.enter_context(patch.object(index.processing,'processing_policy',return_value={'model':{'configured':True,'endpoint':'http://model','mode':'local_trusted'}}))
             stack.enter_context(patch('app.llm.chat_stream.stream_chat_completion_to_target',stream))
             structured=stack.enter_context(patch('app.llm.client.get_llm_client'))
             structured.return_value.call_structured.return_value=({}, {'llm_mode':'remote'})
             writes=stack.enter_context(patch('app.services.patient_record_qa_store.execute'))
             receipts=stack.enter_context(patch('app.services.patient_record_qa_evidence.execute'))
             await trial.execute_run('s',object(),'q',(c,state,{}))
+        model_resolver.assert_called_once()
         final_check.assert_called_once()
         self.assertTrue(final_check.call_args.kwargs['lock'])
         self.assertEqual(state['result']['answer_body'],'血氧98%[S1]')

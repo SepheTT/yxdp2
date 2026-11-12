@@ -71,19 +71,14 @@ RUN_CONTEXT_PINNED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_d
 REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS = frozenset({"document_distillation", "agent_runtime_run"})
 DOCUMENT_RAG_ANSWER_TASK = "document_rag_answerability"
 RETIRED_DOCUMENT_RAG_V2_TASK = "document_rag_answerability_v2"
-DOCUMENT_RAG_ANSWER_MODEL = "qwen3.8-27b"
 DOCUMENT_RAG_ANSWER_ROUTE_DESCRIPTION = "Ordinary document-grounded answer generation"
 DOCUMENT_MODEL_GENERAL_TASK = "document_model_general_answer"
-DOCUMENT_MODEL_GENERAL_MODEL = DOCUMENT_RAG_ANSWER_MODEL
 DOCUMENT_MODEL_GENERAL_ROUTE_DESCRIPTION = "Explicit model-general supplement for document chat"
 DOCUMENT_VISUAL_STRUCTURE_TASK = "document_visual_structure_extract_v1"
-DOCUMENT_VISUAL_STRUCTURE_MODEL = DOCUMENT_RAG_ANSWER_MODEL
 DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION = "Document visual structure extraction"
 DOCUMENT_VISUAL_TABLE_TASK = "document_visual_table_extract_v1"
-DOCUMENT_VISUAL_TABLE_MODEL = DOCUMENT_RAG_ANSWER_MODEL
 DOCUMENT_VISUAL_TABLE_ROUTE_DESCRIPTION = "Document visual table extraction"
 DOCUMENT_VISUAL_QA_TASK = "document_visual_page_qa_v1"
-DOCUMENT_VISUAL_QA_MODEL = DOCUMENT_RAG_ANSWER_MODEL
 DOCUMENT_VISUAL_QA_ROUTE_DESCRIPTION = "Document original-page visual Q&A"
 DOCUMENT_DISTILLATION_ROUTE = "document_distillation_extract"
 GENERAL_CAPABILITY_AUTHORING_ROUTE = "general_capability_authoring_v1"
@@ -648,6 +643,23 @@ def sync_registry_models_from_settings(conn) -> dict[str, Any]:
     return {"created_models": created, "global_config_version": version}
 
 
+def default_chat_model_for_missing_route(conn, *, error_prefix="TASK_ROUTE"):
+    """Only seed from the unique enabled default chat model; never guess."""
+    rows = fetch_all(conn, """SELECT m.model_id,m.model_name,m.model_alias,m.capabilities,p.api_base
+        FROM llm_model_registry m JOIN llm_provider p ON p.provider_id=m.provider_id
+        WHERE m.is_default_chat = true AND m.status='enabled' AND p.status='enabled'
+        ORDER BY m.model_id""")
+    rows = [row for row in rows if 'chat' in _capability_json(row.get('capabilities'))]
+    if not rows:
+        raise ValueError(f'{error_prefix}_DEFAULT_CHAT_MODEL_NOT_REGISTERED')
+    if len(rows) != 1:
+        raise ValueError(f'{error_prefix}_DEFAULT_CHAT_MODEL_AMBIGUOUS')
+    target = rows[0]
+    assert_model_allowed(target['model_name'], target.get('model_alias'), where=error_prefix)
+    assert_api_base_allowed(target['api_base'], where=error_prefix)
+    return target
+
+
 def ensure_document_rag_answer_task_route(conn) -> dict[str, Any]:
     """Provision a missing document-answer route and retire the dead v2 route.
 
@@ -680,7 +692,7 @@ def ensure_document_rag_answer_task_route(conn) -> dict[str, Any]:
         ):
             logger.warning(
                 "Document answer route is configured but not currently usable; "
-                "runtime will use normal model fallback until an administrator fixes it"
+                "an administrator must repair the configured route"
             )
         retired = fetch_one(
             conn,
@@ -705,51 +717,8 @@ def ensure_document_rag_answer_task_route(conn) -> dict[str, Any]:
             "global_config_version": version,
         }
 
-    targets = fetch_all(
-        conn,
-        """
-        SELECT m.model_id, m.model_name, m.capabilities
-        FROM llm_model_registry m
-        JOIN llm_provider p ON p.provider_id = m.provider_id
-        WHERE m.model_name = %s
-          AND m.status = 'enabled'
-          AND p.status = 'enabled'
-        ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
-        """,
-        (DOCUMENT_RAG_ANSWER_MODEL,),
-    )
-    chat_targets = [
-        row for row in targets if "chat" in _capability_json(row.get("capabilities"))
-    ]
-    if len(chat_targets) != 1:
-        logger.warning(
-            "Document answer bootstrap route not created: expected one enabled %s chat model, found %s",
-            DOCUMENT_RAG_ANSWER_MODEL,
-            len(chat_targets),
-        )
-        retired = fetch_one(
-            conn,
-            "SELECT 1 AS present FROM llm_task_routing WHERE task_name = %s",
-            (RETIRED_DOCUMENT_RAG_V2_TASK,),
-        )
-        if retired:
-            execute(
-                conn,
-                "DELETE FROM llm_task_routing WHERE task_name = %s",
-                (RETIRED_DOCUMENT_RAG_V2_TASK,),
-            )
-            version = _bump_config_version(conn)
-            _after_config_write(conn, version)
-        else:
-            version = get_config_version(conn)
-        return {
-            "task_name": DOCUMENT_RAG_ANSWER_TASK,
-            "model_id": None,
-            "model_name": None,
-            "changed": bool(retired),
-            "global_config_version": version,
-        }
-    target_model_id = str(chat_targets[0].get("model_id") or "").strip()
+    target = default_chat_model_for_missing_route(conn, error_prefix='DOCUMENT_RAG_ANSWER')
+    target_model_id = target['model_id']
 
     execute(
         conn,
@@ -764,15 +733,13 @@ def ensure_document_rag_answer_task_route(conn) -> dict[str, Any]:
         description=DOCUMENT_RAG_ANSWER_ROUTE_DESCRIPTION,
     )
     route_result["model_id"] = target_model_id
-    route_result["model_name"] = DOCUMENT_RAG_ANSWER_MODEL
+    route_result["model_name"] = target["model_name"]
     route_result["changed"] = True
     return route_result
 
 
 def ensure_general_authoring_task_route(conn) -> dict[str, Any]:
-    """Seed only a missing route, preferring an unchanged qualified chat model.
-
-    Reuse the complete latest-suite gate; never manufacture qualification.
+    """Seed only a missing authoring route from the active default chat model.
     Preserve existing routes, even when their readiness gate rejects them.
     """
     existing = fetch_one(conn, "SELECT model_id FROM llm_task_routing WHERE task_name = %s",
@@ -780,21 +747,12 @@ def ensure_general_authoring_task_route(conn) -> dict[str, Any]:
     if existing:
         _assert_registry_model_allowed(conn, existing["model_id"], where="authoring_existing_route")
         return {"changed": False, "model_id": existing["model_id"]}
-    from app.services.authoring_model_governance import authoring_model_is_qualified
-    candidates = fetch_all(conn, """SELECT m.model_id FROM llm_model_registry m
+    target = fetch_one(conn, """SELECT m.model_id, m.capabilities FROM llm_model_registry m
         JOIN llm_provider p ON p.provider_id=m.provider_id
-        WHERE m.status='enabled' AND p.status='enabled' AND m.capabilities @> '["chat"]'::jsonb
-        ORDER BY m.is_default_chat DESC, m.sort_order ASC, m.created_at ASC, m.model_id ASC""")
-    target = next((row for row in candidates if authoring_model_is_qualified(conn, row["model_id"])), None)
-    qualified = target is not None
-    if target is None:
-        target = fetch_one(conn, """SELECT m.model_id, m.capabilities FROM llm_model_registry m
-            JOIN llm_provider p ON p.provider_id=m.provider_id
-            WHERE m.is_default_chat=true AND m.status='enabled' AND p.status='enabled'""")
-        if not target or "chat" not in _capability_json(target.get("capabilities")):
-            raise ProviderNotConfigured("general_authoring_default_chat_unavailable")
-    description = ("Startup seed from qualified authoring model" if qualified else
-                   "Startup seed from active default chat model; 需先完成资格评测 (general_authoring_v1)")
+        WHERE m.is_default_chat=true AND m.status='enabled' AND p.status='enabled'""")
+    if not target or "chat" not in _capability_json(target.get("capabilities")):
+        raise ProviderNotConfigured("general_authoring_default_chat_unavailable")
+    description = "Startup seed from active default chat model"
     _require_active_model(conn, target["model_id"], capability="chat", where="authoring_startup_seed")
     inserted = fetch_one(conn, """INSERT INTO llm_task_routing
         (task_name, capability, model_id, description, is_bootstrap, created_at, updated_at)
@@ -802,10 +760,7 @@ def ensure_general_authoring_task_route(conn) -> dict[str, Any]:
         ON CONFLICT (task_name) DO NOTHING RETURNING model_id""",
         (GENERAL_CAPABILITY_AUTHORING_ROUTE, target["model_id"], description))
     if inserted:
-        if qualified:
-            logger.info("Authoring startup route seeded with qualified model %s", target["model_id"])
-        else:
-            logger.warning("Authoring startup route %s: 需先完成资格评测 (general_authoring_v1)", target["model_id"])
+        logger.info("Authoring startup route seeded with default chat model %s", target["model_id"])
         version = _bump_config_version(conn)
         _after_config_write(conn, version)
     return {"changed": bool(inserted), "model_id": target["model_id"]}
@@ -839,38 +794,8 @@ def ensure_document_model_general_task_route(conn) -> dict[str, Any]:
             "global_config_version": get_config_version(conn),
         }
 
-    targets = fetch_all(
-        conn,
-        """
-        SELECT m.model_id, m.model_name, m.capabilities
-        FROM llm_model_registry m
-        JOIN llm_provider p ON p.provider_id = m.provider_id
-        WHERE m.model_name = %s
-          AND m.status = 'enabled'
-          AND p.status = 'enabled'
-        ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
-        """,
-        (DOCUMENT_MODEL_GENERAL_MODEL,),
-    )
-    chat_targets = [
-        row for row in targets if "chat" in _capability_json(row.get("capabilities"))
-    ]
-    if len(chat_targets) != 1:
-        logger.warning(
-            "Document model-general route not created: expected one enabled %s chat model, found %s",
-            DOCUMENT_MODEL_GENERAL_MODEL,
-            len(chat_targets),
-        )
-        return {
-            "task_name": DOCUMENT_MODEL_GENERAL_TASK,
-            "model_id": None,
-            "model_name": None,
-            "changed": False,
-            "global_config_version": get_config_version(conn),
-        }
-    model_name = str(chat_targets[0].get("model_name") or "")
-    assert_model_allowed(model_name, where="document_model_general_task_route")
-    model_id = str(chat_targets[0].get("model_id") or "")
+    target = default_chat_model_for_missing_route(conn, error_prefix='DOCUMENT_MODEL_GENERAL')
+    model_name, model_id = target['model_name'], target['model_id']
     route_result = upsert_task_route(
         conn,
         task_name=DOCUMENT_MODEL_GENERAL_TASK,
@@ -889,109 +814,28 @@ def ensure_document_model_general_task_route(conn) -> dict[str, Any]:
 
 
 def _ensure_document_visual_task_route(
-    conn,
-    *,
-    task_name: str,
-    model_name: str,
-    description: str,
-    error_prefix: str,
+    conn, *, task_name: str, description: str, error_prefix: str,
 ) -> dict[str, Any]:
-    """Bind one exact document-vision task without changing chat routing.
-
-    qwen3.8-27b is natively multimodal, but legacy registry rows only declared
-    chat/reasoning. This narrowly upgrades that exact model and creates one
-    fail-closed vision route.
-    """
-
-    targets = fetch_all(
-        conn,
-        """
-        SELECT m.model_id, m.model_name, m.capabilities
-        FROM llm_model_registry m
-        JOIN llm_provider p ON p.provider_id = m.provider_id
-        WHERE m.model_name = %s
-          AND m.status = 'enabled'
-          AND p.status = 'enabled'
-        ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
-        """,
-        (model_name,),
-    )
-    if not targets:
-        raise RuntimeError(f"{error_prefix}_model_unavailable")
-    if len(targets) != 1:
-        raise RuntimeError(f"{error_prefix}_model_ambiguous")
-
-    target = targets[0]
-    target_model_id = str(target.get("model_id") or "").strip()
-    if not target_model_id:
-        raise RuntimeError(f"{error_prefix}_model_unavailable")
-    _assert_registry_model_allowed(
-        conn,
-        target_model_id,
-        where=f"ensure_{error_prefix}_task_route",
-    )
-
-    existing = fetch_one(
-        conn,
-        """
-        SELECT task_name, capability, model_id
-        FROM llm_task_routing
-        WHERE task_name = %s
-        """,
-        (task_name,),
-    )
-    if existing and (
-        str(existing.get("model_id") or "") != target_model_id
-        or str(existing.get("capability") or "") != "vision"
-    ):
-        raise RuntimeError(f"{error_prefix}_route_conflict")
-
-    capabilities = _capability_json(target.get("capabilities"))
-    model_changed = "vision" not in capabilities
-    route_changed = existing is None
-    if not model_changed and not route_changed:
-        return {
-            "task_name": task_name,
-            "model_id": target_model_id,
-            "model_name": model_name,
-            "changed": False,
-            "global_config_version": get_config_version(conn),
-        }
-
-    if model_changed:
-        execute(
-            conn,
-            """
-            UPDATE llm_model_registry
-            SET capabilities = %s::jsonb, updated_at = now()
-            WHERE model_id = %s
-            """,
-            (json.dumps([*capabilities, "vision"]), target_model_id),
-        )
-    if route_changed:
-        _upsert_task_route_without_version(
-            conn,
-            task_name=task_name,
-            model_id=target_model_id,
-            capability="vision",
-            description=description,
-        )
-    version = _bump_config_version(conn)
-    _after_config_write(conn, version)
-    return {
-        "task_name": task_name,
-        "model_id": target_model_id,
-        "model_name": model_name,
-        "changed": True,
-        "global_config_version": version,
-    }
+    """Preserve explicit routes. Seed only from a default with declared vision."""
+    existing = fetch_one(conn, "SELECT model_id FROM llm_task_routing WHERE task_name = %s", (task_name,))
+    if existing:
+        _assert_registry_model_allowed(conn, existing['model_id'], where=error_prefix)
+        return dict(task_name=task_name, model_id=existing['model_id'], changed=False,
+                    global_config_version=get_config_version(conn))
+    target = default_chat_model_for_missing_route(conn, error_prefix=error_prefix)
+    # A model's name does not prove it can see images. Never alter its capabilities.
+    if 'vision' not in _capability_json(target.get('capabilities')):
+        raise ValueError(f'{error_prefix}_DEFAULT_CHAT_MODEL_VISION_REQUIRED')
+    result = seed_task_route_if_missing(conn, task_name=task_name, model_id=target['model_id'],
+                                       capability='vision', description=description)
+    return dict(changed=result, task_name=task_name, model_id=target['model_id'],
+                model_name=target['model_name'], global_config_version=get_config_version(conn))
 
 
 def ensure_document_visual_structure_task_route(conn) -> dict[str, Any]:
     return _ensure_document_visual_task_route(
         conn,
         task_name=DOCUMENT_VISUAL_STRUCTURE_TASK,
-        model_name=DOCUMENT_VISUAL_STRUCTURE_MODEL,
         description=DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION,
         error_prefix="document_visual_structure",
     )
@@ -1001,7 +845,6 @@ def ensure_document_visual_table_task_route(conn) -> dict[str, Any]:
     return _ensure_document_visual_task_route(
         conn,
         task_name=DOCUMENT_VISUAL_TABLE_TASK,
-        model_name=DOCUMENT_VISUAL_TABLE_MODEL,
         description=DOCUMENT_VISUAL_TABLE_ROUTE_DESCRIPTION,
         error_prefix="document_visual_table",
     )
@@ -1011,7 +854,6 @@ def ensure_document_visual_qa_task_route(conn) -> dict[str, Any]:
     return _ensure_document_visual_task_route(
         conn,
         task_name=DOCUMENT_VISUAL_QA_TASK,
-        model_name=DOCUMENT_VISUAL_QA_MODEL,
         description=DOCUMENT_VISUAL_QA_ROUTE_DESCRIPTION,
         error_prefix="document_visual_qa",
     )
@@ -1651,22 +1493,8 @@ def list_registry(conn) -> dict[str, Any]:
     forced_row = fetch_one(conn, "SELECT registry_forced_disabled FROM llm_config_version WHERE singleton = true")
     settings = get_settings()
     models = fetch_all(conn, "SELECT model_id, provider_id, model_alias, model_name, display_name, capabilities, model_capacity, status, is_default_chat, is_bootstrap, sort_order, created_at, updated_at FROM llm_model_registry ORDER BY sort_order, model_alias")
-    qualification_candidates = fetch_all(
-        conn,
-        """
-        SELECT DISTINCT model_id
-        FROM llm_capability_health
-        WHERE gate_phase = 'manual'
-          AND case_results @> '[{"suite":"general_authoring_v1"}]'::jsonb
-        """,
-    )
-    from app.services.general_authoring_session_service import authoring_model_is_qualified
+    from app.services.authoring_model_governance import authoring_model_checks
 
-    authoring_qualified_model_ids = [
-        str(row.get("model_id") or "")
-        for row in qualification_candidates
-        if row.get("model_id") and authoring_model_is_qualified(conn, str(row["model_id"]))
-    ]
     return {
         "global_config_version": get_config_version(conn),
         "model_registry_enabled": settings.model_registry_enabled,
@@ -1674,7 +1502,7 @@ def list_registry(conn) -> dict[str, Any]:
         "registry_forced_disabled": bool(forced_row and forced_row.get("registry_forced_disabled")),
         "providers": fetch_all(conn, "SELECT provider_id, provider_name, display_name, provider_type, api_base, api_key_kid, status, is_bootstrap, created_at, updated_at FROM llm_provider ORDER BY provider_name"),
         "models": models,
-        "authoring_qualified_model_ids": authoring_qualified_model_ids,
+        "authoring_model_checks": authoring_model_checks(conn),
         "task_routing": fetch_all(conn, "SELECT task_name, capability, model_id, description, is_bootstrap, created_at, updated_at FROM llm_task_routing ORDER BY task_name"),
         "model_health": fetch_all(
             conn,
@@ -2112,8 +1940,6 @@ def seed_task_route_if_missing(conn, *, task_name: str, model_id: str,
     if capability not in CAPABILITIES:
         raise ValueError("capability_invalid")
     _require_active_model(conn, model_id, capability=capability, where=f"seed_task_route(task={task_name!r})")
-    if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
-        _require_authoring_model_qualified(conn, model_id)
     inserted = fetch_one(conn, """
         INSERT INTO llm_task_routing
             (task_name, capability, model_id, description, is_bootstrap, created_at, updated_at)
@@ -2137,8 +1963,6 @@ def upsert_task_route(conn, *, task_name: str, model_id: str, capability: str = 
         capability=capability,
         where=f"upsert_task_route(task={task_name!r})",
     )
-    if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
-        _require_authoring_model_qualified(conn, model_id)
     _upsert_task_route_without_version(
         conn,
         task_name=task_name,
@@ -2167,8 +1991,6 @@ def set_task_routes(conn, routes: list[dict[str, Any]]) -> dict[str, Any]:
             capability=capability,
             where=f"set_task_routes(task={task_name!r})",
         )
-        if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
-            _require_authoring_model_qualified(conn, str(route.get("model_id") or ""))
     for route, task_name in zip(routes, task_names):
         _upsert_task_route_without_version(
             conn,
@@ -2198,13 +2020,6 @@ def _require_active_model(conn, model_id: str, *, capability: str = "chat", wher
     if capability not in _capability_json(row.get("capabilities")):
         raise ValueError("model_capability_not_supported")
     _assert_registry_model_allowed(conn, model_id, where=where)
-
-
-def _require_authoring_model_qualified(conn, model_id: str) -> None:
-    from app.services.authoring_model_governance import authoring_model_is_qualified
-
-    if not authoring_model_is_qualified(conn, model_id):
-        raise ValueError("authoring_model_unqualified")
 
 
 def _upsert_task_route_without_version(
@@ -2277,8 +2092,6 @@ def set_scenario_assignments(
     for field_name in changed_fields:
         model_id = assignments[field_name]
         _require_active_model(conn, model_id, where=f"set_scenario_assignments({field_name})")
-    if "authoring_model_id" in changed_fields:
-        _require_authoring_model_qualified(conn, authoring_model_id)
 
     daily_changed = "daily_chat_model_id" in changed_fields
     if daily_changed:

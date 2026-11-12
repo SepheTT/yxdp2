@@ -6,25 +6,27 @@ import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
 for (const [key, value] of Object.entries({ window: dom.window, self: dom.window, document: dom.window.document,
   navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
+  HTMLInputElement: dom.window.HTMLInputElement, HTMLButtonElement: dom.window.HTMLButtonElement,
   NodeFilter: dom.window.NodeFilter, DocumentFragment: dom.window.DocumentFragment, MutationObserver: dom.window.MutationObserver,
   Event: dom.window.Event, CustomEvent: dom.window.CustomEvent, localStorage: dom.window.localStorage,
   requestAnimationFrame: (cb: FrameRequestCallback) => dom.window.setTimeout(() => cb(0), 0),
   cancelAnimationFrame: (id: number) => dom.window.clearTimeout(id), getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
   IS_REACT_ACT_ENVIRONMENT: true, React })) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-const calls: { display: string | null; finish: () => void }[] = [];
+const calls: { display: string | null; offset: number; finish: () => void }[] = [];
 let responseOverride: any = null;
 const exportsCalled: any[] = [];
 const realApi = require("@/lib/api");
 const resolved = require.resolve("@/lib/api");
 require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports: { ...realApi,
+  getUnifiedSkillRunDetail: () => new Promise(() => {}),
   downloadResultView: async (_id: string, query: any) => { exportsCalled.push(query); return new Blob(['xlsx']); },
-  getResultViewItems: (_runId: string, { display }: { display: string | null }) => new Promise(resolve => {
-    calls.push({ display, finish: () => resolve(responseOverride ? {...responseOverride, rows: responseOverride.rows.filter((r:any) => !display || r.bucket === display), filtered: display ? responseOverride.counts[display] : responseOverride.total} : view(display)) });
+  getResultViewItems: (_runId: string, { display, offset }: { display: string | null; offset: number }) => new Promise(resolve => {
+    calls.push({ display, offset, finish: () => resolve(responseOverride ? {...responseOverride, rows: responseOverride.rows.filter((r:any) => !display || r.bucket === display), filtered: display ? responseOverride.counts[display] : responseOverride.total} : view(display)) });
   }),
 } } as never;
 const exportPath = require.resolve('@/lib/artifact-export');
 require.cache[exportPath] = { id: exportPath, filename: exportPath, loaded: true, exports: {downloadBlob: () => undefined} } as never;
-const { render, cleanup, screen, act, fireEvent } = require("@testing-library/react");
+const { render, cleanup, screen, act, fireEvent, within } = require("@testing-library/react");
 const { BatchResultTable } = require("@/components/result-view/BatchResultTable");
 
 function view(display: string | null): any {
@@ -86,4 +88,60 @@ test('active objects are counted and filtered as running, then move to unfinishe
   await act(async()=>calls.at(-1)!.finish());
   assert.equal(screen.queryByRole('button',{name:/运行中/}),null);
   assert.ok(screen.getByText('2 份：有问题 0、需人工 0、未完成 2、正常 0'));
+});
+
+function headerRows() {
+  responseOverride = {schema:'result_view/v1',source:'batch',run_id:'b',total:3,counts:{problem:3},offset:0,unfinished:false,shape:null,
+    rows:[0,1,2].map(i=>({item_index:i,label:`对象${i}`,bucket:'problem',state:'done',display:'有问题',summary:'摘要',view:null,child_run_id:null}))};
+}
+async function mountDrawer(refreshKey=0) {
+  const view=render(<BatchResultTable runId="b" refreshKey={refreshKey} legacyDetail={(row:any)=><p>明细：{row.label}</p>}/>);
+  await act(async()=>calls.at(-1)!.finish());
+  fireEvent.click(screen.getByText('对象0'));
+  return view;
+}
+test('drawer header shows position and moves to the next and previous row',async()=>{
+  headerRows();await mountDrawer();const drawer=screen.getByRole('dialog');
+  assert.ok(within(drawer).getByText('第 1 / 3 份'));assert.ok(within(drawer).getByText('明细：对象0'));
+  fireEvent.click(within(drawer).getByRole('button',{name:'下一份 ›'}));assert.ok(within(drawer).getByText('第 2 / 3 份'));assert.ok(within(drawer).getByText('明细：对象1'));
+  fireEvent.click(within(drawer).getByRole('button',{name:'‹ 上一份'}));assert.ok(within(drawer).getByText('明细：对象0'));
+});
+test('prev is disabled on the first row and next on the last row of the page',async()=>{
+  headerRows();await mountDrawer();const drawer=screen.getByRole('dialog');
+  assert.equal(within(drawer).getByRole('button',{name:'‹ 上一份'}).disabled,true);
+  fireEvent.click(within(drawer).getByRole('button',{name:'下一份 ›'}));fireEvent.click(within(drawer).getByRole('button',{name:'下一份 ›'}));
+  assert.equal(within(drawer).getByRole('button',{name:'下一份 ›'}).disabled,true);assert.equal(within(drawer).getByRole('button',{name:'‹ 上一份'}).disabled,false);
+  assert.ok(within(drawer).getByText('第 3 / 3 份'));
+});
+test('open-in-new-page links to the child run',async()=>{
+  headerRows();responseOverride.rows[0].child_run_id='child/a';await mountDrawer();
+  const link=within(screen.getByRole('dialog')).getByRole('link',{name:'在新页面打开'});
+  assert.equal(link.getAttribute('href'),'/skill-runs/child%2Fa');assert.equal(link.getAttribute('target'),'_blank');
+  fireEvent.click(screen.getByRole('button',{name:'下一份 ›'}));assert.equal(within(screen.getByRole('dialog')).queryByRole('link',{name:'在新页面打开'}),null);
+});
+test('keeps the open row after the table reloads',async()=>{
+  headerRows();const view=await mountDrawer();fireEvent.click(screen.getByRole('button',{name:'下一份 ›'}));
+  responseOverride={...responseOverride,rows:[responseOverride.rows[2],{...responseOverride.rows[1],label:'刷新后的当前记录',display:'待人工'},responseOverride.rows[0]]};
+  view.rerender(<BatchResultTable runId="b" refreshKey={1} legacyDetail={(row:any)=><p>明细：{row.label}</p>}/>);await act(async()=>calls.at(-1)!.finish());
+  const drawer=screen.getByRole('dialog');assert.ok(within(drawer).getByText('明细：刷新后的当前记录'));assert.ok(within(drawer).getByText('第 2 / 3 份'));
+  responseOverride={...responseOverride,rows:[responseOverride.rows[0],responseOverride.rows[2]],total:2};
+  view.rerender(<BatchResultTable runId="b" refreshKey={2} legacyDetail={(row:any)=><p>明细：{row.label}</p>}/>);await act(async()=>calls.at(-1)!.finish());
+  assert.ok(within(drawer).getByText('明细：刷新后的当前记录'));
+  assert.equal(within(drawer).getByRole('button',{name:'‹ 上一份'}).disabled,true);assert.equal(within(drawer).getByRole('button',{name:'下一份 ›'}).disabled,true);
+});
+test('drawer no longer repeats the verdict under the title',async()=>{
+  headerRows();await mountDrawer();const drawer=screen.getByRole('dialog');
+  const title=within(drawer).getByRole('heading');assert.ok(within(title).getByText('对象0'));assert.ok(within(title).getByText('有问题'));
+  assert.equal(within(drawer).getAllByText('有问题').length,1);assert.equal(within(drawer).queryByText('打开结果页'),null);
+  assert.equal(drawer.querySelector('[data-slot="sheet-description"]'),null);
+});
+test('drawer position uses the loaded page offset and filtered total',async()=>{
+  headerRows();responseOverride.total=80;responseOverride.counts.problem=52;
+  render(<BatchResultTable runId="b" legacyDetail={()=>null}/>);await act(async()=>calls.at(-1)!.finish());
+  fireEvent.click(screen.getByRole('button',{name:'有问题 52'}));await act(async()=>calls.at(-1)!.finish());
+  responseOverride={...responseOverride,offset:50,rows:responseOverride.rows.slice(0,2).map((r:any,i:number)=>({...r,item_index:50+i,label:`第${51+i}条记录`}))};
+  fireEvent.click(screen.getByRole('button',{name:'下一页'}));await act(async()=>calls.at(-1)!.finish());assert.equal(calls.at(-1)!.offset,50);
+  fireEvent.click(screen.getByText('第51条记录'));const drawer=screen.getByRole('dialog');
+  assert.ok(within(drawer).getByText('第 51 / 52 份'));assert.equal(within(drawer).getByRole('button',{name:'‹ 上一份'}).disabled,true);
+  fireEvent.click(within(drawer).getByRole('button',{name:'下一份 ›'}));assert.ok(within(drawer).getByText('第 52 / 52 份'));assert.equal(within(drawer).getByRole('button',{name:'下一份 ›'}).disabled,true);
 });

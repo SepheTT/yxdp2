@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>检查结果新设计 · 原型</title>
+<style>
+:root{
+  --bg:#EEF4FB;--fg:#0F1C2E;--muted:#5A6B82;--faint:#8A9AB0;--line:#D3E0EE;--line2:#E4ECF5;--soft:#F4F8FE;--panel:#F7FAFE;
+  --primary:#1B5FE0;--primary-soft:#EAF1FE;
+  --issue:#B91C1C;--issue-bar:#DC2626;--issue-soft:#FEF2F2;--issue-line:#F8CACA;
+  --manual:#B45309;--manual-bar:#F59E0B;--manual-soft:#FFF7E8;--manual-line:#F5D9A8;
+  --todo:#6B7280;--todo-soft:#F3F4F6;
+  --ok:#15803D;--ok-bar:#8CC8A3;--na-bar:#CBD5E1;
+  --mark:#FEF3C7;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.6;color:var(--fg);background:var(--bg);overflow:hidden;height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+a{color:var(--primary);text-decoration:none}a:hover{text-decoration:underline}
+
+/* ---------- 原型控制条（不属于设计本身） ---------- */
+.proto{position:fixed;inset:0 0 auto 0;height:44px;background:#1E293B;color:#E2E8F0;display:flex;align-items:center;gap:14px;padding:0 16px;z-index:50;font-size:13px}
+.proto b{color:#fff;font-weight:600;margin-right:6px}
+.proto .seg{display:flex;background:#334155;border-radius:8px;padding:3px}
+.proto .seg button{padding:4px 12px;border-radius:6px;color:#CBD5E1}
+.proto .seg button[aria-pressed=true]{background:#fff;color:#0F1C2E}
+.proto label{display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:auto}
+.proto .tip{color:#94A3B8}
+
+/* ---------- 背后的批量页（示意，虚化） ---------- */
+.page{position:fixed;inset:44px 0 0 0;display:flex;filter:blur(2px)}
+.page .side{width:216px;background:#13213A}
+.page .side i{display:block;height:10px;margin:22px 20px 0;background:#2A3B5C;border-radius:5px}
+.page .main{flex:1;padding:28px 36px}
+.page .main i{display:block;background:#D7E2F0;border-radius:6px;margin-bottom:14px}
+.scrim{position:fixed;inset:44px 0 0 0;background:rgba(15,28,46,.38)}
+
+/* ---------- 抽屉 ---------- */
+.drawer{position:fixed;top:44px;right:0;bottom:0;width:min(1440px,calc(100vw - 96px));background:#fff;display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(15,28,46,.18);transition:width .2s}
+body.annotate .drawer{width:min(1440px,calc(100vw - 360px))}
+
+.head{display:flex;align-items:center;gap:16px;padding:16px 28px;border-bottom:1px solid var(--line2);position:relative}
+.head h1{font-size:18px;font-weight:650;letter-spacing:.2px}
+.head .meta{font-size:13px;color:var(--muted);margin-top:2px}
+.head .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px;color:var(--fg)}
+.btn:hover{background:var(--soft)}
+.btn.icon{width:34px;padding:0;justify-content:center;font-size:16px}
+.pos{font-size:13px;color:var(--muted);min-width:56px;text-align:center}
+.vchip{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;font-size:12.5px;font-weight:600;margin-left:10px;vertical-align:3px}
+.vchip.issue{background:var(--issue-soft);color:var(--issue)}
+.vchip.manual{background:var(--manual-soft);color:var(--manual)}
+.vchip.ok{background:#ECFDF3;color:var(--ok)}
+
+/* 概览 */
+.summary{display:grid;grid-template-columns:minmax(260px,320px) 1fr;gap:40px;padding:20px 28px 14px;position:relative}
+.big{font-size:26px;font-weight:700;letter-spacing:.3px;line-height:1.3}
+.big.ok{color:var(--ok)}
+.sub{display:flex;gap:16px;margin-top:8px;font-size:14px}
+.sub span{display:inline-flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;display:inline-block}
+.dot.issue{background:var(--issue-bar)}.dot.manual{background:var(--manual-bar)}.dot.todo{background:repeating-linear-gradient(45deg,#9CA3AF 0 2px,#E5E7EB 2px 4px)}
+.dot.ok{background:var(--ok-bar)}.dot.na{background:var(--na-bar)}
+.todo-pill{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:4px 10px;border-radius:8px;background:var(--manual-soft);color:var(--manual);font-size:13px}
+
+.compose .top{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px}
+.compose .top b{color:var(--fg);font-weight:600}
+.brackets{display:flex;height:30px}
+.brackets>div{display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+.brackets .lbl{font-size:12.5px;font-weight:600;text-align:center;white-space:nowrap;padding-bottom:3px}
+.brackets .need .lbl{color:var(--fg)}.brackets .rest .lbl{color:var(--muted);font-weight:500}
+.brackets .br{height:7px;border:1.5px solid;border-bottom:0;border-radius:4px 4px 0 0;margin:0 2px}
+.brackets .need .br{border-color:#64748B}.brackets .rest .br{border-color:#C0CCDA}
+.bar{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--line2);margin-top:2px}
+.bar>button{height:100%;min-width:6px;border-right:2px solid #fff;transition:opacity .15s}
+.bar>button:last-child{border-right:0}
+.bar>button.issue{background:var(--issue-bar)}.bar>button.manual{background:var(--manual-bar)}
+.bar>button.todo{background:repeating-linear-gradient(45deg,#9CA3AF 0 3px,#E5E7EB 3px 6px)}
+.bar>button.ok{background:var(--ok-bar);cursor:default}.bar>button.na{background:var(--na-bar);cursor:default}
+.bar.filtering>button{opacity:.28}.bar.filtering>button.on{opacity:1}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:8px;font-size:13px}
+.legend button{display:inline-flex;align-items:center;gap:6px;padding:2px 4px;border-radius:6px}
+.legend button.clickable:hover{background:var(--soft)}
+.legend button.static{cursor:default;color:var(--muted)}
+.legend button.on{background:var(--primary-soft);color:var(--primary)}
+.legend .n{font-weight:600}
+
+.notes{margin:0 28px 14px;padding:9px 14px;border-radius:8px;background:var(--soft);font-size:13px;color:var(--muted);display:flex;gap:10px;align-items:flex-start;position:relative}
+.notes .i{flex:none;width:16px;height:16px;border-radius:50%;border:1.5px solid var(--faint);color:var(--faint);font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+.notes .txt{flex:1}
+.notes .txt em{font-style:normal;color:var(--fg)}
+.notes .more{flex:none;color:var(--primary);font-size:13px}
+.notes-panel{display:none;margin:-6px 28px 14px;padding:14px 18px;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--fg)}
+.notes-panel.open{display:block}
+.notes-panel h5{font-size:13px;font-weight:600;margin:10px 0 4px}.notes-panel h5:first-child{margin-top:0}
+.notes-panel p,.notes-panel li{color:var(--muted)}.notes-panel ul{padding-left:18px}
+
+/* 主体：左问题地图 + 右详情 */
+.body{flex:1;min-height:0;display:grid;grid-template-columns:400px 1fr;border-top:1px solid var(--line2)}
+.list{overflow:auto;background:var(--panel);border-right:1px solid var(--line2);position:relative}
+.list-head{position:sticky;top:0;z-index:2;background:var(--panel);display:flex;align-items:center;gap:8px;padding:12px 16px 8px;font-size:12.5px;color:var(--muted)}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 6px 0 10px;border-radius:999px;background:var(--primary-soft);color:var(--primary);font-size:12.5px}
+.fchip button{width:18px;height:18px;border-radius:50%;color:var(--primary)}
+.fchip button:hover{background:#D5E3FC}
+.group{padding:6px 16px 14px}
+.group+.group{border-top:1px solid var(--line2);padding-top:14px}
+.ghead{display:flex;align-items:baseline;gap:8px}
+.ghead .name{font-size:15px;font-weight:650}
+.ghead .cnt{font-size:12.5px;color:var(--muted)}
+.gsnip{font-size:12.5px;color:var(--muted);margin-top:1px}
+.row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin-top:8px;padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:10px;transition:border-color .12s,background .12s}
+.row:hover{border-color:#AFC3DD}
+.row.sel{border-color:var(--primary);background:var(--primary-soft);box-shadow:inset 3px 0 0 var(--primary)}
+.row .asp{flex:1;font-size:14px;font-weight:550;min-width:0}
+.row .times{font-size:12px;color:var(--muted);white-space:nowrap}
+.lchip{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap}
+.lchip.issue{background:var(--issue-soft);color:var(--issue)}
+.lchip.manual{background:var(--manual-soft);color:var(--manual)}
+.lchip.todo{background:var(--todo-soft);color:var(--todo)}
+.rest{font-size:12px;color:var(--faint);margin:8px 2px 0}
+
+.detail{overflow:auto;padding:24px 40px 32px;position:relative}
+.crumb{font-size:13px;color:var(--muted)}
+.dtitle{display:flex;align-items:center;gap:12px;margin-top:2px}
+.dtitle h2{font-size:22px;font-weight:700}
+.dtitle .lchip{height:26px;font-size:13px;padding:0 10px}
+.multi{display:flex;align-items:center;gap:10px;margin-top:14px;padding:8px 12px;background:var(--soft);border-radius:8px;font-size:13px;color:var(--muted)}
+.multi .tabs{display:flex;gap:4px;margin-left:auto}
+.multi .tabs button{min-width:30px;height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--line);background:#fff;font-size:12.5px;color:var(--fg)}
+.multi .tabs button[aria-pressed=true]{border-color:var(--primary);color:var(--primary);background:var(--primary-soft);font-weight:600}
+.sec{margin-top:22px}
+.sec h4{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.target{display:flex;gap:16px;align-items:flex-start;padding:12px 16px;border:1px solid var(--line);border-radius:10px}
+.target .q{flex:1;font-size:14px}
+.target .loc{font-size:12.5px;color:var(--muted);margin-top:4px}
+.missing{padding:10px 14px;border-radius:8px;background:var(--manual-soft);color:var(--manual);font-size:13px}
+.reason{font-size:15px;line-height:1.8;max-width:860px}
+.suggest{display:flex;gap:10px;padding:12px 16px;border-radius:10px;background:#F0F6FF;font-size:14.5px;max-width:860px}
+.suggest b{flex:none;color:var(--primary);font-weight:600}
+.src{padding:12px 16px;border:1px solid var(--line);border-radius:10px;max-width:860px}
+.src+.src{margin-top:10px}
+.src .top{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.src .role{display:inline-flex;height:20px;align-items:center;padding:0 7px;border-radius:5px;background:var(--line2);color:#334155;font-size:12px;font-weight:600}
+.src .role.rule{background:#EDE9FE;color:#5B21B6}.src .role.guide{background:#E0F2FE;color:#075985}
+.src .top a{margin-left:auto}
+.src .quote{margin-top:6px;font-size:14px}
+.src .quote mark{background:var(--mark);padding:1px 2px;border-radius:3px;color:var(--fg)}
+.warn{display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:13px;color:#92400E;max-width:860px}
+.warn .i{flex:none;width:16px;height:16px;border-radius:50%;background:#FDE7C2;color:#92400E;font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+.policy{margin-top:22px;padding-top:14px;border-top:1px dashed var(--line);font-size:13px;color:var(--muted);max-width:860px}
+.dnav{display:flex;align-items:center;gap:10px;margin-top:28px}
+.dnav .hint{font-size:12px;color:var(--faint);margin-left:6px}
+.todo-box{padding:16px 18px;border-radius:10px;background:var(--todo-soft);max-width:860px}
+.todo-box b{display:block;font-size:15px;margin-bottom:4px}
+.todo-box p{color:var(--muted)}
+
+.empty{grid-column:1/-1;display:grid;place-items:center;text-align:center;padding:60px 20px;background:#fff}
+.empty .ok-ic{width:56px;height:56px;border-radius:50%;background:#ECFDF3;color:var(--ok);font-size:28px;display:grid;place-items:center;margin:0 auto 14px}
+.empty h3{font-size:18px;font-weight:650}
+.empty p{color:var(--muted);margin-top:6px}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);opacity:0;background:#0F1C2E;color:#fff;padding:9px 16px;border-radius:8px;font-size:13px;transition:all .2s;z-index:60;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* 设计说明 */
+.anno{display:none;position:absolute;width:22px;height:22px;border-radius:50%;background:#FACC15;color:#422006;font-size:12px;font-weight:800;place-items:center;box-shadow:0 0 0 3px rgba(250,204,21,.35);z-index:5}
+body.annotate .anno{display:grid}
+.legendpanel{display:none;position:fixed;top:60px;left:16px;width:316px;bottom:16px;overflow:auto;background:#FFFBEB;border:1px solid #F5D78A;border-radius:12px;padding:16px 16px 8px;z-index:20;font-size:13px}
+body.annotate .legendpanel{display:block}
+.legendpanel h3{font-size:14px;font-weight:700;margin-bottom:10px}
+.legendpanel li{list-style:none;display:flex;gap:10px;margin-bottom:12px;color:#3F3A2A}
+.legendpanel li span{flex:none;width:20px;height:20px;border-radius:50%;background:#FACC15;color:#422006;font-size:11.5px;font-weight:800;display:grid;place-items:center;margin-top:1px}
+.legendpanel .was{color:#8A7A4A;font-size:12px;margin-top:2px}
+</style>
+</head>
+<body>
+
+<div class="proto">
+  <b>原型 · 单份检查结果新设计</b>
+  <span class="tip">示例：</span>
+  <div class="seg" id="scSeg"></div>
+  <span class="tip">（头部“上一份／下一份”也能切换示例）</span>
+  <label><input type="checkbox" id="annoToggle" checked> 显示设计说明</label>
+</div>
+
+<div class="page" aria-hidden="true">
+  <div class="side"><i></i><i style="width:60%"></i><i></i><i style="width:70%"></i><i></i><i style="width:50%"></i></div>
+  <div class="main">
+    <i style="height:28px;width:280px"></i><i style="height:14px;width:420px"></i><i style="height:36px;width:120px;margin-bottom:28px"></i>
+    <i style="height:44px"></i><i style="height:44px"></i><i style="height:44px"></i><i style="height:44px"></i><i style="height:44px"></i><i style="height:44px"></i><i style="height:44px"></i>
+  </div>
+</div>
+<div class="scrim"></div>
+
+<aside class="legendpanel" id="legendPanel"></aside>
+
+<section class="drawer" role="dialog" aria-label="单份检查结果">
+  <header class="head" id="head"></header>
+  <div class="summary" id="summary"></div>
+  <div class="notes" id="notes"></div>
+  <div class="notes-panel" id="notesPanel"></div>
+  <div class="body" id="body"></div>
+</section>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===================== 示例数据 =====================
+   示例 1：按本机一份真实病例的结构整理（同一药品被当成 4 条记录各查一遍），文字略作脱敏。
+   示例 2：示意数据，参照一份 19 条用药记录的病例，另加 1 项“没查完”以展示该状态。
+   示例 3：示意数据，全部无需处理时的样子。 */
+const T1 = {q:'药品名称：注射用奥美拉唑钠　剂量：40mg　给药途径：静脉滴注　频次：qd　开始：2026-05-21　结束：2026-05-24', loc:'院内明细 · 医嘱记录'};
+const S = {
+ a:{
+  label:'本例：1 种药 4 条记录', title:'病案号 示例-01', verdict:['issue','有问题'], pos:'3 / 13',
+  meta:'住院PPI用药点评 · 4 条用药记录 × 4 个方面',
+  counts:{issue:4,manual:4,todo:0,ok:4,na:4},
+  notes:{general:'适应证、剂量频次、疗程', bg:'出院记录等 3 处病历内容'},
+  notesMore:{general:'这 3 个方面医院还没有设定本院标准，本次按技能里写的通用指南判断，共 12 项（含无需处理的项）。',
+    bg:['出院记录 · 诊断（已参考）','出院记录 · 出院带药（已参考）','出院记录 · 病情摘要（已参考）'], prep:null},
+  groups:[{
+    name:'注射用奥美拉唑钠', n:4, snip:'40mg · 静脉滴注 · 每日一次 · 05-21 至 05-24', rest:8,
+    rows:[
+     {asp:'适应证', cat:'issue', word:'有问题', recs:[
+       {tab:'记录 1', target:T1, reason:'该医嘱为住院期间用药（05-21 至 05-24）。患者诊断为左侧乳腺原位癌，没有消化性溃疡、消化道出血、反流病等需要抑酸治疗的疾病；同期未见抗血小板、抗凝或非甾体抗炎药，不支持胃肠损伤预防；也没有重症应激危险因素。常规化疗伴随或笼统“护胃”不构成用药理由，因此判为有问题。',
+        rec:'请补充 PPI 的使用指征说明；如有未记录的胃肠道症状或预防用药依据，请补记。',
+        src:[{role:'病历其他记录',cls:'',loc:'出院记录 · 诊断',quote:'<mark>左侧乳腺原位癌</mark>'}],
+        warns:['这条结论没有引用指南或本院规则的原文，判断标准请结合指南核对。'], general:true},
+       {tab:'记录 2', target:{q:T1.q,loc:'院内明细 · 医嘱记录（另一行，内容相同）'}, reason:'与记录 1 内容相同：同为 05-21 至 05-24 的住院医嘱。没有需要抑酸治疗的疾病，没有抗血小板、抗凝或非甾体抗炎药，也没有重症应激指征，因此判为有问题。',
+        rec:'请补充 PPI 使用指征说明。', src:[{role:'病历其他记录',cls:'',loc:'出院记录 · 诊断',quote:'<mark>左侧乳腺原位癌</mark>'}],
+        warns:['这条结论没有引用指南或本院规则的原文，判断标准请结合指南核对。'], general:true},
+       {tab:'记录 3', target:null, reason:'患者诊断为左侧乳腺原位癌，没有消化性溃疡、消化道出血、反流病等需要抑酸治疗的疾病；同期未见抗血小板、抗凝或非甾体抗炎药；术后恢复良好，没有重症应激危险因素。常规肿瘤手术及“护胃”不构成用药理由。',
+        rec:'请核实是否有未记录的用药理由（如消化道症状、合并用药），或确认这条医嘱是否误开。',
+        src:[{role:'病历其他记录',cls:'',loc:'出院记录 · 病情摘要',quote:'<mark>入院诊断为左侧乳腺原位癌（TisN0M0 0期）</mark>……术后恢复良好……'},
+             {role:'本院规则',cls:'rule',loc:'技能中的判断规则',quote:'<mark>常规化疗或笼统“护胃/减轻胃肠反应”不构成适应证。</mark>'}],
+        warns:['有一处引文没能在原文中逐字找到，请打开原文核对。'], general:true},
+       {tab:'记录 4', target:null, reason:'与记录 3 相同：患者没有 PPI 用药理由，背景中没有相关预防用药指征，也没有重症应激危险因素。',
+        rec:'请核实适应证。', src:[{role:'本院规则',cls:'rule',loc:'技能中的判断规则',quote:'<mark>常规化疗或笼统“护胃/减轻胃肠反应”不构成适应证。</mark>'}],
+        warns:['有一处引文没能在原文中逐字找到，请打开原文核对。'], general:true}
+     ]},
+     {asp:'疗程', cat:'manual', word:'待人工', recs:[
+       {tab:'记录 1', target:T1, reason:'该医嘱为连续用药（05-21 至 05-24），但缺少明确的适应证诊断或病程记录来支持疗程是否合理。适应证已判为有问题，也无法确认是否有其他未记录的疗程依据（如术后预防应激性溃疡的具体天数要求），现有记录不足以判断疗程是否符合指导原则，需要人工核实。',
+        rec:'请提供明确的疗程依据，或评估是否需要调整停药时间。', src:[],
+        warns:['这条结论没有引用指南或本院规则的原文，判断标准请结合指南核对。','有些说法没能在原文中找到对应文字，请结合原文核对。'], general:true},
+       {tab:'记录 2', target:{q:T1.q,loc:'院内明细 · 医嘱记录（另一行，内容相同）'}, reason:'与记录 1 相同：适应证缺失，也没有明确的疗程依据，现有记录不足以判断疗程是否合规，需要人工核实。',
+        rec:'请提供明确的疗程依据。', src:[], warns:['这条结论没有引用指南或本院规则的原文，判断标准请结合指南核对。'], general:true},
+       {tab:'记录 3', target:null, reason:'适应证存疑（已判为有问题），疗程是否合理无法脱离适应证单独评估。出院带药计划里只列了来曲唑，没有写奥美拉唑的疗程或停药时间，住院期间总疗程及出院后的衔接不明确。',
+        rec:'请补充奥美拉唑的使用目的及预计疗程，或确认是否应停用。',
+        src:[{role:'病历其他记录',cls:'',loc:'出院记录 · 出院带药',quote:'<mark>建议术后内分泌治疗（来曲唑5年）</mark>'}],
+        warns:['有些说法没能在原文中找到对应文字，请结合原文核对。'], general:true},
+       {tab:'记录 4', target:null, reason:'与记录 3 相同：适应证缺失，疗程评估缺少基础，出院计划也没有写明这个药的后续疗程。',
+        rec:'请明确疗程。', src:[{role:'病历其他记录',cls:'',loc:'出院记录 · 出院带药',quote:'<mark>建议术后内分泌治疗（来曲唑5年）</mark>'}], warns:[], general:true}
+     ]}
+    ]}]
+ },
+ b:{
+  label:'多种药品（示意）', title:'病案号 示例-02', verdict:['issue','有问题'], pos:'7 / 13',
+  meta:'住院PPI用药点评 · 19 条用药记录 × 4 个方面',
+  counts:{issue:3,manual:10,todo:1,ok:42,na:20},
+  notes:{general:'适应证、疗程、静脉转口服', bg:'病程记录、出院记录等 6 处病历内容'},
+  notesMore:{general:'这 3 个方面医院还没有设定本院标准，本次按技能里写的通用指南判断。',
+    bg:['病程记录 · 04-07 查房（已参考）','长期医嘱 · 阿司匹林肠溶片（已参考）','长期医嘱 · 硫酸氢氯吡格雷片（已参考）','出院记录 · 出院带药（已参考）','护理记录 · 饮食（没用上）'],
+    prep:'整理病程时有 2 条要点找不回原文，已舍弃。这不代表原文没有相关记载。'},
+  groups:[
+   {name:'艾司奥美拉唑注射液', n:9, snip:'04-07 至 04-14，各条时间不同', rest:31, rows:[
+     {asp:'适应证', cat:'issue', word:'有问题', recs:[
+       {tab:'04-13 至 04-14', target:{q:'药品名称：艾司奥美拉唑注射液　剂量：40mg　静脉滴注　qd　2026-04-13 至 2026-04-14',loc:'院内明细 · 医嘱记录'},
+        reason:'该药在 04-13 至 04-14 使用。同期有硫酸氢氯吡格雷片（抗血小板药），可以支持预防胃肠损伤；但病历摘要和病程记录只写了“护胃抑酸”，没有写明消化性溃疡、出血、反流病等治疗性诊断，也没有记录应激性溃疡预防的危险因素评估。',
+        rec:'补充明确的用药理由；如为预防用药，记录抗血小板药物使用情况及相应风险评估。',
+        src:[{role:'病历其他记录',cls:'',loc:'长期医嘱 · 04-12',quote:'<mark>硫酸氢氯吡格雷片 75mg 口服 qd</mark>'},{role:'病历其他记录',cls:'',loc:'病程记录 · 04-13',quote:'……予<mark>护胃抑酸</mark>等对症治疗……'},{role:'指南',cls:'guide',loc:'质子泵抑制剂临床应用指导原则（2020年版）· 第 12 页',quote:'<mark>应用抗血小板药物的患者，如合并消化道出血高危因素，推荐使用 PPI 预防。</mark>'}],
+        warns:[], general:true}]},
+     {asp:'疗程', cat:'manual', word:'待人工', recs:[
+       {tab:'04-07 至 04-13',target:{q:'药品名称：艾司奥美拉唑注射液　40mg　静脉滴注　qd　2026-04-07 至 2026-04-13',loc:'院内明细 · 医嘱记录'},reason:'出院带药计划中列了艾司奥美拉唑镁肠溶片，但没写具体疗程或停药时间，无法核实总疗程是否符合指导原则，需要人工核实。',rec:'请补充出院带药的疗程信息。',src:[{role:'病历其他记录',cls:'',loc:'出院记录 · 出院带药',quote:'<mark>艾司奥美拉唑镁肠溶片 20mg 口服 qd</mark>'}],warns:[],general:true},
+       {tab:'04-07 至 04-13（另一行）',target:{q:'药品名称：艾司奥美拉唑注射液　40mg　静脉滴注　qd　2026-04-07 至 2026-04-13',loc:'院内明细 · 费用明细'},reason:'住院期间连续使用，但病历中没有记录停药指征或总疗程评估（如应激性黏膜损伤预防是否及时评价），仅凭现有记录无法确定疗程是否合理，需要人工核实。',rec:'请补充病程中关于停药或疗程评估的记录。',src:[],warns:['这条结论没有引用指南或本院规则的原文，判断标准请结合指南核对。'],general:true},
+       {tab:'04-13 至 04-14',target:{q:'药品名称：艾司奥美拉唑注射液　40mg　静脉滴注　qd　2026-04-13 至 2026-04-14',loc:'院内明细 · 医嘱记录'},reason:'连续使用 2 天。适应证判断有争议（见“适应证”），病历中也没有写这 2 天的治疗目标和停药依据，无法依据指导原则核实疗程。',rec:'补充预计疗程、停药标准或转口服计划。',src:[],warns:['这条结论没有引用指南或本院规则的原文，判断标准请结合指南核对。'],general:true}]},
+     {asp:'静脉转口服', cat:'manual', word:'待人工', recs:[
+       {tab:'04-07 至 04-13',target:{q:'药品名称：艾司奥美拉唑注射液　40mg　静脉滴注　qd　2026-04-07 至 2026-04-13',loc:'院内明细 · 医嘱记录'},reason:'连续静脉给药。病程中有“护胃抑酸”记载及查房记录，但没有写明患者何时开始进食、能否耐受口服，无法判断是否延迟转为口服。',rec:'请核实患者实际进食时间及改为口服的指征记录。',src:[{role:'病历其他记录',cls:'',loc:'病程记录 · 04-07 查房',quote:'……继续<mark>护胃抑酸</mark>、营养支持……'}],warns:[],general:true}]}
+   ]},
+   {name:'注射用艾司奥美拉唑钠', n:2, snip:'04-13 至 04-14', rest:5, rows:[
+     {asp:'适应证', cat:'issue', word:'有问题', recs:[
+       {tab:'04-13 至 04-14',target:{q:'药品名称：注射用艾司奥美拉唑钠　40mg　静脉滴注　qd　2026-04-13 至 2026-04-14',loc:'院内明细 · 医嘱记录'},reason:'同期使用了硫酸氢氯吡格雷片（抗血小板药），可以支持预防胃肠损伤；但病历只写了“护胃抑酸”，没有明确治疗性诊断，也没有记录应激性溃疡预防的危险因素评估。',rec:'补充明确的用药理由，如具体的消化道出血风险因素、溃疡病史或内镜结果。',src:[{role:'病历其他记录',cls:'',loc:'长期医嘱 · 04-12',quote:'<mark>硫酸氢氯吡格雷片 75mg 口服 qd</mark>'}],warns:[],general:true}]},
+     {asp:'疗程', cat:'manual', word:'待人工', recs:[
+       {tab:'04-13 至 04-14',target:{q:'药品名称：注射用艾司奥美拉唑钠　40mg　静脉滴注　qd　2026-04-13 至 2026-04-14',loc:'院内明细 · 医嘱记录'},reason:'连续使用 2 天。适应证判断有争议，病历中也没有记录这段疗程的治疗目标及停药依据，现有记录不足以形成确定判断。',rec:'补充预计疗程、停药标准或转为口服的计划。',src:[],warns:['这条结论没有引用指南或本院规则的原文，判断标准请结合指南核对。'],general:true}]},
+     {asp:'静脉转口服', cat:'todo', word:'没查完', todo:{title:'资料太多，超出一次能处理的量',reason:'这一项需要一起查看的材料太多，本次没有处理完。没查完的项不算正常。',next:'可以重新运行这一份病历；仍未完成请联系管理员。'}, recs:[{tab:'04-13 至 04-14',target:null}]}
+   ]},
+   {name:'艾司奥美拉唑钠', n:1, snip:'临时医嘱 · 04-12', rest:3, rows:[
+     {asp:'适应证', cat:'issue', word:'有问题', recs:[
+       {tab:'04-12',target:{q:'药品名称：艾司奥美拉唑钠　40mg　静脉推注　st　2026-04-12',loc:'院内明细 · 临时医嘱'},reason:'临时静脉使用。同期有阿司匹林肠溶片和硫酸氢氯吡格雷片，按规则可以支持预防胃肠损伤；但病程只写了笼统的“护胃抑酸”，没有写明抗血小板治疗指征或溃疡病史。',rec:'在病程中补充使用 PPI 的具体理由，如抗血小板治疗史或消化道出血风险评估。',src:[{role:'病历其他记录',cls:'',loc:'长期医嘱 · 04-12',quote:'<mark>阿司匹林肠溶片 100mg 口服 qd</mark>'}],warns:[],general:true}]}
+   ]},
+   {name:'注射用艾司奥美拉唑', n:7, snip:'04-07 至 04-13', rest:23, rows:[
+     {asp:'疗程', cat:'manual', word:'待人工', recs:[
+       {tab:'记录 1',target:{q:'药品名称：注射用艾司奥美拉唑　40mg　静脉滴注　qd　2026-04-07 至 2026-04-13',loc:'院内明细 · 医嘱记录'},reason:'疗程为 04-07 至 04-13（共 7 天）。适应证明确（抗血小板预防），但 7 天是否符合“最短疗程”原则，是否有持续高危因素支持，需要结合病程详细评估；出院带药也可能影响总疗程判断。',rec:'请人工核实这 7 天疗程的临床依据，以及出院后是否继续用药。',src:[],warns:[],general:true},
+       {tab:'记录 2',target:{q:'药品名称：注射用艾司奥美拉唑　40mg　静脉滴注　qd　2026-04-07 至 2026-04-13',loc:'院内明细 · 费用明细'},reason:'出院带药计划中列了艾司奥美拉唑镁肠溶片，但没写具体疗程或停药时间，无法核实总疗程是否符合指导原则，需要人工核实。',rec:'请补充出院带药的疗程信息。',src:[],warns:[],general:true},
+       {tab:'记录 3',target:{q:'药品名称：注射用艾司奥美拉唑　40mg　静脉滴注　qd　2026-04-07 至 2026-04-13',loc:'院内明细 · 执行记录'},reason:'住院期间连续使用，但病历中没有记录停药指征或总疗程评估，无法确定疗程是否合理。',rec:'请补充病程中关于停药或疗程评估的记录。',src:[],warns:[],general:true},
+       {tab:'记录 4',target:{q:'药品名称：注射用艾司奥美拉唑　40mg　静脉滴注　qd　2026-04-07 至 2026-04-13',loc:'院内明细 · 医嘱记录（另一行）'},reason:'连续静脉给药 7 天，缺少内镜结果、出血停止确认、进食恢复情况等依据来证明疗程长度符合指导原则。',rec:'补充评估这段疗程的临床依据，包括适应证类型、治疗阶段及停药指征。',src:[],warns:[],general:true}]},
+     {asp:'静脉转口服', cat:'manual', word:'待人工', recs:[
+       {tab:'04-07 至 04-13',target:{q:'药品名称：注射用艾司奥美拉唑　40mg　静脉滴注　qd　2026-04-07 至 2026-04-13',loc:'院内明细 · 医嘱记录'},reason:'连续静脉给药。背景中有口服药记录，但没有病程说明患者何时开始进食或能够耐受口服，以及为何住院期间一直静脉给药，无法确定是否延迟转换。',rec:'补充病程中关于进食情况、能否耐受口服的评估，以及静脉用药的理由和转换指征。',src:[],warns:[],general:true}]}
+   ]}
+  ]
+ },
+ c:{
+  label:'全部无需处理（示意）', title:'病案号 示例-03', verdict:['ok','未见问题'], pos:'8 / 13',
+  meta:'住院PPI用药点评 · 2 条用药记录 × 4 个方面',
+  counts:{issue:0,manual:0,todo:0,ok:6,na:2},
+  notes:{general:'适应证、剂量频次、疗程', bg:'出院记录等 2 处病历内容'},
+  notesMore:{general:'这 3 个方面医院还没有设定本院标准，本次按技能里写的通用指南判断。',bg:['出院记录 · 诊断（已参考）','长期医嘱 · 阿司匹林肠溶片（已参考）'],prep:null},
+  groups:[]
+ }
+};
+const ORDER=['a','b','c'];
+const CAT={issue:'有问题',manual:'待人工',todo:'没查完',ok:'未见问题',na:'不涉及'};
+
+let st={sc:'a',filter:null,sel:null,rec:0,notesOpen:false};
+
+const $=id=>document.getElementById(id);
+function toast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),1800);}
+const A=(n,style)=>`<span class="anno" style="${style}">${n}</span>`;
+
+function flatRows(s){const out=[];s.groups.forEach((g,gi)=>g.rows.forEach((r,ri)=>{if(!st.filter||r.cat===st.filter)out.push({gi,ri});}));return out;}
+
+function renderSeg(){$('scSeg').innerHTML=ORDER.map(k=>`<button aria-pressed="${st.sc===k}" data-sc="${k}">${S[k].label}</button>`).join('');}
+
+function renderHead(s){
+  const i=ORDER.indexOf(st.sc);
+  $('head').innerHTML=`${A(1,'left:8px;top:8px')}
+   <div><h1>${s.title}<span class="vchip ${s.verdict[0]}">${s.verdict[1]}</span></h1><div class="meta">${s.meta}</div></div>
+   <div class="right">
+     <button class="btn" data-nav="-1" ${i===0?'disabled style="opacity:.45"':''}>‹ 上一份</button>
+     <span class="pos">${s.pos}</span>
+     <button class="btn" data-nav="1" ${i===ORDER.length-1?'disabled style="opacity:.45"':''}>下一份 ›</button>
+     <button class="btn icon" title="在新页面打开" data-toast="在新页面打开这一份结果（原型不跳转）">↗</button>
+     <button class="btn icon" title="关闭" data-toast="关闭抽屉，回到逐份结果列表（原型不关闭）">×</button>
+   </div>`;
+}
+
+function renderSummary(s){
+  const c=s.counts,need=c.issue+c.manual,total=c.issue+c.manual+c.todo+c.ok+c.na,rest=c.ok+c.na;
+  const pct=v=>total?v*100/total:0;
+  const segs=['issue','manual','todo','ok','na'].filter(k=>c[k]>0);
+  const clickable=k=>['issue','manual','todo'].includes(k);
+  const left= need>0
+    ? `<div class="big">需要处理 ${need} 项</div>
+       <div class="sub">${c.issue?`<span><i class="dot issue"></i>有问题 ${c.issue}</span>`:''}${c.manual?`<span><i class="dot manual"></i>待人工 ${c.manual}</span>`:''}</div>
+       ${c.todo?`<div class="todo-pill">另有 ${c.todo} 项没查完，不算正常</div>`:''}`
+    : `<div class="big ok">未见需要处理的问题</div><div class="sub" style="color:var(--muted)">共检查 ${total} 项，都无需处理</div>`;
+  const needW=pct(need+c.todo), restW=pct(rest);
+  $('summary').innerHTML=`${A(2,'left:8px;top:14px')}
+   <div>${left}</div>
+   <div class="compose">
+     <div class="top"><span><b>共检查 ${total} 项</b>（${s.meta.split('· ')[1].replace(' × ',' × ')}）</span>${need+c.todo?'<span>点颜色段可以只看这一类</span>':''}</div>
+     <div class="brackets">
+       ${need+c.todo?`<div class="need" style="width:${needW}%"><div class="lbl">需要处理 ${need}${c.todo?` · 没查完 ${c.todo}`:''}</div><div class="br"></div></div>`:''}
+       <div class="rest" style="width:${restW}%"><div class="lbl">无需处理 ${rest}</div><div class="br"></div></div>
+     </div>
+     <div class="bar ${st.filter?'filtering':''}">${segs.map(k=>`<button class="${k} ${st.filter===k?'on':''}" style="width:${pct(c[k])}%" ${clickable(k)?`data-filter="${k}"`:''} title="${CAT[k]} ${c[k]} 项${clickable(k)?'':'（只计数量）'}"></button>`).join('')}</div>
+     <div class="legend">${segs.map(k=>`<button class="${clickable(k)?'clickable':'static'} ${st.filter===k?'on':''}" ${clickable(k)?`data-filter="${k}"`:''}><i class="dot ${k}"></i>${CAT[k]} <span class="n">${c[k]}</span></button>`).join('')}</div>
+   </div>`;
+}
+
+function renderNotes(s){
+  $('notes').innerHTML=`${A(3,'left:-11px;top:6px')}<span class="i">i</span>
+    <div class="txt"><em>${s.notes.general}</em> 按通用指南判断（本院尚未设定标准） · 参考了${s.notes.bg} · 结果为 AI 初筛，需药师复核${s.notesMore.prep?' · <em style="color:#92400E">有 1 条整理提醒</em>':''}</div>
+    <button class="more" data-notes>${st.notesOpen?'收起':'更多说明'} ${st.notesOpen?'▴':'▾'}</button>`;
+  const m=s.notesMore;
+  $('notesPanel').className='notes-panel'+(st.notesOpen?' open':'');
+  $('notesPanel').innerHTML=`<h5>判断标准</h5><p>${m.general}</p>
+    <h5>参考的病历内容</h5><ul>${m.bg.map(x=>`<li>${x}</li>`).join('')}</ul>
+    ${m.prep?`<h5>整理提醒</h5><p>${m.prep}</p>`:''}
+    <h5>关于结果</h5><p>正常和不涉及的项只计数量，不逐条列出；没查完的项单独标出，不算正常。</p>`;
+}
+
+function renderBody(s){
+  const c=s.counts;
+  if(c.issue+c.manual+c.todo===0){
+    $('body').innerHTML=`<div class="empty"><div><div class="ok-ic">✓</div><h3>这份病历没有需要处理的项目</h3>
+      <p>共检查 ${c.ok+c.na} 项：未见问题 ${c.ok} · 不涉及 ${c.na}</p><p style="font-size:13px">正常项只计数量，不逐条列出。可以点右上角“下一份”继续。</p></div></div>`;
+    return;
+  }
+  const rows=flatRows(s);
+  if(!st.sel||!rows.some(r=>r.gi===st.sel.gi&&r.ri===st.sel.ri)){st.sel=rows[0]||null;st.rec=0;}
+  const groups=s.groups.map((g,gi)=>{
+    const rs=g.rows.map((r,ri)=>({r,ri})).filter(x=>!st.filter||x.r.cat===st.filter);
+    if(!rs.length)return '';
+    return `<div class="group">
+      <div class="ghead"><span class="name">${g.name}</span><span class="cnt">${g.n} 条记录</span></div>
+      <div class="gsnip">${g.snip}</div>
+      ${rs.map(({r,ri})=>{const sel=st.sel&&st.sel.gi===gi&&st.sel.ri===ri;
+        const times=r.recs.length>1?`${r.recs.length} 条记录`:(g.n>1?r.recs[0].tab:'');
+        return `<button class="row ${sel?'sel':''}" data-gi="${gi}" data-ri="${ri}"><i class="dot ${r.cat}"></i><span class="asp">${r.asp}</span><span class="times">${times}</span><span class="lchip ${r.cat}">${r.word}</span></button>`;}).join('')}
+      ${!st.filter?`<div class="rest">其余 ${g.rest} 项无需处理</div>`:''}
+    </div>`;}).join('');
+  const fchip=st.filter?`<span class="fchip">只看：${CAT[st.filter]}<button data-clear title="清除">×</button></span>`:`<span>按药品列出需要处理的项</span>`;
+  $('body').innerHTML=`<div class="list">${A(4,'right:10px;top:10px')}<div class="list-head">${fchip}</div>${groups}</div><div class="detail" id="detail"></div>`;
+  renderDetail(s);
+}
+
+function renderDetail(s){
+  const el=$('detail');if(!el)return;
+  if(!st.sel){el.innerHTML='';return;}
+  const g=s.groups[st.sel.gi],r=g.rows[st.sel.ri];
+  const rec=r.recs[Math.min(st.rec,r.recs.length-1)];
+  const rows=flatRows(s),idx=rows.findIndex(x=>x.gi===st.sel.gi&&x.ri===st.sel.ri);
+  const multi=r.recs.length>1?`<div class="multi">这个药品有 ${r.recs.length} 条记录在“${r.asp}”上都判为${r.word}，逐条查看：
+      <div class="tabs">${r.recs.map((x,i)=>`<button aria-pressed="${i===st.rec}" data-rec="${i}">${x.tab}</button>`).join('')}</div></div>`:'';
+  let main;
+  if(r.cat==='todo'){
+    main=`<div class="sec"><div class="todo-box"><b>${r.todo.title}</b><p>${r.todo.reason}</p><p style="margin-top:6px">${r.todo.next}</p></div></div>`;
+  } else {
+    const why=r.cat==='issue'?'为什么有问题':'为什么需要人工核对';
+    main=`
+    <div class="sec">${A(5,'left:12px;margin-top:-2px')}<h4>被检查的记录（原文）</h4>
+      ${rec.target?`<div class="target"><div style="flex:1"><div class="q">${rec.target.q}</div><div class="loc">${rec.target.loc}</div></div><a href="#" data-toast="在病历原文中打开并定位到这一段（原型不跳转）">打开原文</a></div>`
+        :`<div class="missing">这条结论没有引用被检查记录本身的原文，请打开病历核对。</div>`}
+    </div>
+    <div class="sec"><h4>${why}</h4><p class="reason">${rec.reason}</p></div>
+    <div class="sec"><div class="suggest"><b>建议</b><span>${rec.rec}</span></div></div>
+    <div class="sec" style="position:relative">${A(6,'left:-30px;top:-2px')}<h4>依据原文${rec.src.length?`（${rec.src.length}）`:''}</h4>
+      ${rec.src.map(x=>`<div class="src"><div class="top"><span class="role ${x.cls}">${x.role}</span><span>${x.loc}</span>${x.cls==='rule'?'':`<a href="#" data-toast="打开原文并定位（原型不跳转）">打开原文</a>`}</div><div class="quote">${x.quote}</div></div>`).join('')}
+      ${!rec.src.length?`<p style="color:var(--muted);font-size:13px">这条结论没有引用其他原文。</p>`:''}
+      ${rec.warns.map(w=>`<div class="warn"><span class="i">!</span><span>${w}</span></div>`).join('')}
+    </div>
+    ${rec.general?`<div class="policy">判断标准：通用指南（本院尚未设定“${r.asp}”的标准）</div>`:''}`;
+  }
+  el.innerHTML=`
+    <div class="crumb">${g.name}${r.recs.length===1&&g.n>1?' · '+rec.tab:''}</div>
+    <div class="dtitle"><h2>${r.asp}</h2><span class="lchip ${r.cat}">${r.word}</span></div>
+    ${multi}${main}
+    <div class="dnav">${A(7,'position:relative;display:none')}
+      <button class="btn" data-step="-1" ${idx<=0?'disabled style="opacity:.45"':''}>↑ 上一条</button>
+      <button class="btn" data-step="1" ${idx>=rows.length-1?'disabled style="opacity:.45"':''}>下一条 ↓</button>
+      <span class="hint">第 ${idx+1} / ${rows.length} 条 · 键盘 ↑ ↓ 也可切换</span>
+    </div>`;
+}
+
+function renderLegend(){
+  const items=[
+   ['头部','加“上一份／下一份”，逐份看完不用关抽屉；“打开结果页”收成右上角图标。','原来：标题下再写一遍“有问题”，再单独一行“打开结果页”。'],
+   ['一句话结论 + 构成条','先说“需要处理 8 项”，再用一根条讲清楚 16 项怎么分：需要处理 8（有问题 4 + 待人工 4）+ 无需处理 8（未见问题 4 + 不涉及 4）。点颜色段只看这一类。','原来：“待处理 8 / 有问题 4 / 需人工 4”并排，像有 16 个状况；数字还在卡片和按钮里各出现一次。'],
+   ['说明只说一次','通用标准、参考了哪些病历内容、AI 初筛需复核，合成一行；细节点“更多说明”。','原来：顶部一个框 + 每张卡片一条黄色“此项按通用判断”。'],
+   ['左侧：问题在哪','按药品分组，只列要处理的。同一药品、同一方面、结论相同的几条记录合成一行（“4 条记录”）。正常项只计数。','原来：8 张大卡片平铺，其实是同一种药的两件事各重复 4 次。'],
+   ['右侧：一条看懂','被检查的原文 → 为什么 → 建议 → 依据原文。出处直接展开，不用再点“查看出处”弹窗。多条记录可逐条切换。','原来：标题、“问题：有问题”、右上角标签重复三遍结论；出处要另开弹窗。'],
+   ['出处提示说人话','“没有引用指南原文”“有引文没逐字找到”放在依据旁边，只在详情里出现。','原来：每张卡片一个“部分说明还需结合原文核对”的折叠条，点开才知道说什么。'],
+   ['逐条处理','底部上一条／下一条，键盘 ↑ ↓ 也能切换。','']
+  ];
+  $('legendPanel').innerHTML=`<h3>设计说明（对照旧版）</h3><ol>${items.map((x,i)=>`<li><span>${i+1}</span><div><b>${x[0]}</b>　${x[1]}${x[2]?`<div class="was">${x[2]}</div>`:''}</div></li>`).join('')}</ol>`;
+}
+
+function render(){const s=S[st.sc];renderSeg();renderHead(s);renderSummary(s);renderNotes(s);renderBody(s);}
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button,a');if(!t)return;
+  if(t.tagName==='A')e.preventDefault();
+  if(t.dataset.sc){st={...st,sc:t.dataset.sc,filter:null,sel:null,rec:0};render();return;}
+  if(t.dataset.nav){const i=ORDER.indexOf(st.sc)+Number(t.dataset.nav);if(i>=0&&i<ORDER.length){st={...st,sc:ORDER[i],filter:null,sel:null,rec:0};render();}return;}
+  if(t.dataset.toast){toast(t.dataset.toast);return;}
+  if(t.dataset.filter){st.filter=st.filter===t.dataset.filter?null:t.dataset.filter;st.sel=null;st.rec=0;render();return;}
+  if('clear' in t.dataset){st.filter=null;render();return;}
+  if('notes' in t.dataset){st.notesOpen=!st.notesOpen;renderNotes(S[st.sc]);return;}
+  if(t.dataset.gi!==undefined){st.sel={gi:+t.dataset.gi,ri:+t.dataset.ri};st.rec=0;renderBody(S[st.sc]);return;}
+  if(t.dataset.rec!==undefined){st.rec=+t.dataset.rec;renderDetail(S[st.sc]);return;}
+  if(t.dataset.step){step(+t.dataset.step);return;}
+});
+function step(d){const s=S[st.sc],rows=flatRows(s),i=rows.findIndex(x=>st.sel&&x.gi===st.sel.gi&&x.ri===st.sel.ri)+d;if(i>=0&&i<rows.length){st.sel=rows[i];st.rec=0;renderBody(s);const el=document.querySelector('.row.sel');el&&el.scrollIntoView({block:'nearest'});}}
+document.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();step(1);}if(e.key==='ArrowUp'){e.preventDefault();step(-1);}});
+$('annoToggle').addEventListener('change',e=>document.body.classList.toggle('annotate',e.target.checked));
+document.body.classList.add('annotate');
+renderLegend();render();
+</script>
+</body>
+</html>

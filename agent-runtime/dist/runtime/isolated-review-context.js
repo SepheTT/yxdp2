@@ -499,6 +499,10 @@ export function compactActiveControlledToolHistory(payload) {
                 return false;
             try {
                 const parsed = JSON.parse(content.text);
+                // A completion preflight constrains the next action; it carries no
+                // replacement reading workset and must not supersede delivered units.
+                if (parsed.local_completion_reason === "completion_preflight_requires_evidence")
+                    return false;
                 return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23", "default-agent-controlled-excerpt-tool/v24"]
                     .includes(String(parsed.contract_version));
             }
@@ -604,6 +608,16 @@ function activeControlledGeneratorState(request) {
         const allowedActions = Array.isArray(result.allowed_actions)
             ? result.allowed_actions.filter((item) => typeof item === "string")
             : [];
+        if (result.phase === "completion_review"
+            && result.local_completion_reason === "completion_preflight_requires_evidence") {
+            const reading = activeControlledGeneratorState({ ...request,
+                context: { ...context, messages: context.messages.slice(0, index) } });
+            if (reading !== undefined)
+                return { ...reading,
+                    allowedActions: allowedActions.filter((action) => reading.allowedActions.includes(action)),
+                    nextTaskActions: [], nextRequestParts: [],
+                };
+        }
         const readRefs = [];
         const collectReadRef = (value) => {
             if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -799,7 +813,7 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
         return {
             ...tool,
             description: v24
-                ? "Submit one Host-allowed QFO action. Read accepts an issued read_ref. Use read_kind/page/locator: exact_unit is one hit; anchor_window includes nearby full units, previous_window/next_window continue at that location. Find.window_read_ref selects the anchor window. Choose Explain when delivered evidence supports the requested facts at the source's specificity, even if finer detail remains unresolved. Find/Read must address a concrete unresolved requested fact or necessary source condition; do not keep searching for optional detail. Preserve necessary cross-page or second-source reading. New navigation is not new evidence. Submit supported partial answers with accurate bounded gaps through the same Review."
+                ? "Submit one Host-allowed QFO action. Read accepts an issued read_ref. Use read_kind/page/locator: exact_unit is one hit; anchor_window includes nearby full units, previous_window/next_window continue at that location. Find.window_read_ref selects the anchor window. With relevant source units delivered, use Explain to submit explanation_segments with text and evidence_refs copied verbatim from each supporting unit's unit_ref. Do not end with ordinary source-answer prose before source verification and publication. For candidate_ref_not_issued, correct invalid_refs in the same candidate and resubmit Explain (Revise after a rejected review); do not Query just to repair identifiers. Find/Read must address a concrete unresolved requested fact or necessary source condition; do not keep searching for optional detail. Preserve necessary cross-page or second-source reading. New navigation is not new evidence. Submit supported partial answers through the same Review, keeping unsupported gaps as 本轮未核实 with the Host bounded_read_result_text."
                 : v16
                     ? "Submit one Host-allowed QFO action. Read accepts an issued read_ref. Use read_kind/page/locator: exact_unit is one hit; anchor_window includes nearby full units, previous_window/next_window continue at that location. Find.window_read_ref selects the anchor window. Read only for a concrete evidence_gap; once all requested parts are supported, Explain the complete answer."
                     : v14

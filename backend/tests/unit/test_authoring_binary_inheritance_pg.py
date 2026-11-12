@@ -29,7 +29,7 @@ class BinaryInheritancePGTests(unittest.TestCase):
         route = SimpleNamespace(provider_id='offline-provider', model_id='offline-model', model_name='offline-model',
                                 api_base='https://example.invalid/v1', api_base_fingerprint='offline', config_version=1)
         self.enterContext(patch.object(sessions, '_resolve_route', return_value=route))
-        self.enterContext(patch.object(sessions, 'route_is_qualified', return_value=True))
+        self.enterContext(patch.object(sessions, 'route_is_available', return_value=True))
         self.enterContext(patch.object(governance, 'qualification_model_configuration_fingerprint', return_value='offline-config'))
         for owner in (sessions, apply_owner):
             self.enterContext(patch.object(owner, '_runtime_model_ready', return_value=True))

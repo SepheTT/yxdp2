@@ -107,7 +107,8 @@ class Junction1PG(unittest.TestCase):
         self.assertIn(dict(name=name,count=2),candidates.json()['data']['items'])
         c.update(target=dict(source_id='drug_name' if domain=='medication' else 'item_name',mode='exact_names',
             exact_names=['合成甲' if domain=='medication' else '合成检验甲'],sample_version_ids=[self.vid]),
-            background_source_ids=[s['id'] for s in data['sources']],
+            # Keep J1's original four-category scope when optional subsets are added.
+            background_source_ids=['CASE_INFO', 'item_name', 'drug_name', 'treatment_name'],
             background_mode='all',  # J1/J2 retain their approved whole-background acceptance scope.
             label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
         return dict(expected_revision=d['revision'],expected_bridge_revision=data['bridge_revision'],request_id=str(uuid4()),confirmation=c)

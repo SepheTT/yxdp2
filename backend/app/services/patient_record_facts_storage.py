@@ -17,7 +17,10 @@ from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_i
 from app.services import patient_record_processing as parsing
 from app.services import patient_record_structure_storage as structures
 from app.services import patient_record_facts as facts
-from app.services.patient_record_models import MODEL, call_model
+from app.services.patient_record_models import call_model
+
+# Historical generation identity/label only; calls always use exact task routing.
+LEGACY_MODEL_LABEL = 'qwen3.8-27b'
 from app.services.patient_record_reading import page_reading_view
 from app.services.patient_record_fact_schema import DIMENSIONS
 from app.services import terminology_store as vocabulary, patient_record_terminology as terms
@@ -87,7 +90,7 @@ def manifest(conn,version,*,pinned=None,_encoded=None,mapping_version=None,maint
     if _encoded is not None:_encoded.append(serialized)
     return row,facts.digest({'snapshot_hash':hashlib.sha256(serialized.encode()).hexdigest(),'version':version['version_id'],'run':run['parse_run_id'],
         'structure':row['structure_id'],'structure_input':row['input_hash'],'result':json.loads(row['result_json']),
-        'ruleset':facts.RULESET,'model':MODEL}),snapshot
+        'ruleset':facts.RULESET,'model':LEGACY_MODEL_LABEL}),snapshot
 
 
 def load_input(conn,version,row,*,frozen=None,directory=None,mapping_version=None):
@@ -201,7 +204,7 @@ def schedule(conn,version,*,preparation=None):
         inserted=fetch_one(conn,"""INSERT INTO encounter_fact_generations
             (generation_id,version_id,parse_run_id,structure_id,input_hash,ruleset,model_name,snapshot_json,created_at,updated_at)
             VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(version_id,input_hash) DO NOTHING RETURNING generation_id""",
-            (gid,version['version_id'],row['parse_run_id'],row['structure_id'],digest,facts.RULESET,MODEL,serialized[0] if serialized else facts.encode(snapshot),now,now))
+            (gid,version['version_id'],row['parse_run_id'],row['structure_id'],digest,facts.RULESET,LEGACY_MODEL_LABEL,serialized[0] if serialized else facts.encode(snapshot),now,now))
         if not inserted:
             return fetch_one(conn,'SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s AND input_hash=%s',
                              (version['version_id'],digest))['generation_id']
@@ -335,7 +338,7 @@ def prepare_facts(version_id):
                 (generation_id,version_id,parse_run_id,structure_id,input_hash,ruleset,model_name,snapshot_json,state_json,created_at,updated_at)
                 VALUES(%s,%s,%s,%s,%s,%s,%s,'{}',%s,%s,%s)
                 ON CONFLICT(version_id,input_hash) DO NOTHING""",
-                (uuid.uuid4().hex,version_id,version['parse_run_id'],row['structure_id'],digest,facts.RULESET,MODEL,state,now,now))
+                (uuid.uuid4().hex,version_id,version['parse_run_id'],row['structure_id'],digest,facts.RULESET,LEGACY_MODEL_LABEL,state,now,now))
         else: schedule(conn,version)
         conn.commit()
 

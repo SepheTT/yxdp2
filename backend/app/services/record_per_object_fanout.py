@@ -625,7 +625,8 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
 
 def real_trial_audits(conn, parent):
     """A model-free parent must prove real child calls, never mint a parent audit."""
-    from app.services.patient_record_models import SKILL_RUN_TASK, MODEL
+    from app.services.patient_record_models import SKILL_RUN_TASK
+    expected_model = (loads_json(parent.get('skill_version_snapshot_json'), {}) or {}).get('_runtime_limits', {}).get('model_name')
     report = loads_json(parent.get('output_object_json'), {})
     validate_saved(report)
     rows = [r for r in store.items(conn,parent['run_id']) if r['profile']==PROFILE]
@@ -643,22 +644,22 @@ def real_trial_audits(conn, parent):
             if batch is None:
                 return False
             audit=fetch_one(conn,'''SELECT audit_call_id FROM llm_call_audit WHERE run_id=%s AND task_name=%s
-                AND model_name=%s AND source_kind='general_run' AND source_id=%s AND generation_params_json->'audit_metadata'->>'batch_id'=%s
+                AND (%s::text IS NULL OR model_name=%s) AND source_kind='general_run' AND source_id=%s AND generation_params_json->'audit_metadata'->>'batch_id'=%s
                 AND generation_params_json->'audit_metadata'->>'segment_index'=%s
                 AND generation_params_json->'audit_metadata'->>'stage'='object_scope'
                 AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL AND request_hash IS NOT NULL LIMIT 1''',
-                (parent['run_id'],SKILL_RUN_TASK,MODEL,parent['run_id'],batch['item_key'],str(batch['item_index'])))
+                (parent['run_id'],SKILL_RUN_TASK,expected_model,expected_model,parent['run_id'],batch['item_key'],str(batch['item_index'])))
             if not audit:
                 return False
             continue
         if not item['child_run_id'] or child_scope(conn,item['child_run_id'])['snapshot'] != report['coverage_snapshot']:
             return False
         audit = fetch_one(conn, '''SELECT audit_call_id FROM llm_call_audit
-            WHERE run_id=%s AND task_name=%s AND model_name=%s
+            WHERE run_id=%s AND task_name=%s AND (%s::text IS NULL OR model_name=%s)
             AND source_kind='general_run' AND source_id=%s
             AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL
             AND request_hash IS NOT NULL LIMIT 1''',
-            (item['child_run_id'],SKILL_RUN_TASK,MODEL,item['child_run_id']))
+            (item['child_run_id'],SKILL_RUN_TASK,expected_model,expected_model,item['child_run_id']))
         if not audit:
             return False
     return True
