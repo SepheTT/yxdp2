@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import sys
 import unittest
 from pathlib import Path
@@ -117,6 +118,73 @@ class _FakeVisionClient:
 
 
 class TestDocumentVisualStructureService(unittest.TestCase):
+    def test_recorded_graph_with_empty_node_text_preserves_structure_for_review(self) -> None:
+        from app.services.document_structure_contract import graph_qa_eligible, validate_figure_graph
+        from app.services.document_visual_structure_service import VisualStructureCandidate, extract_figure_graph
+        from backend.tests.fixtures.visual_graph_35b_generic import CANDIDATE
+
+        # Geometry and topology from the recorded 35B output; labels are generic.
+        candidate = copy.deepcopy(CANDIDATE)
+        blank_indices = (3, 9, 19, 30)
+        for index in blank_indices:
+            candidate["nodes"][index]["text"] = ""
+        payload = VisualStructureCandidate.model_validate(candidate).model_dump()
+
+        with patch(
+            "app.services.document_visual_structure_service.resolve_provider_for_exact_task_route",
+            return_value=_resolved(),
+        ):
+            graph, nodes, edges = extract_figure_graph(
+                object(), figure=_figure(), image_bytes=b"png",
+                source_document_id="doc-1", parse_run_id="run-1",
+                settings=_settings(), client=_FakeVisionClient(payload),
+            )
+
+        self.assertEqual(len(nodes), 31)
+        self.assertEqual(len(edges), 32)
+        self.assertEqual([index for index, node in enumerate(nodes) if not node["text"]], list(blank_indices))
+        self.assertEqual(graph["graph_extraction_status"], "needs_human_review")
+        self.assertEqual(graph["graph_review_status"], "unreviewed")
+        self.assertIn("node_text_missing", graph["ambiguities"])
+        self.assertFalse(graph["qa_eligible"])
+        self.assertFalse(graph_qa_eligible(graph))
+        validation = validate_figure_graph({**_figure(), **graph}, nodes, edges)
+        self.assertTrue(validation["valid"], validation["errors"])
+        self.assertEqual(graph["graph_hash"], validation["graph_hash"])
+        self.assertEqual(graph["structure_mermaid"].count("（文字缺失）"), len(blank_indices))
+        self.assertEqual(len(graph["natural_language_paths"]), len(edges))
+
+    def test_one_blank_node_alone_requires_review_after_text_normalization(self) -> None:
+        from app.services.document_visual_structure_service import VisualStructureCandidate, _normalize_graph
+
+        for text in ("", " \t\n", "\u3000"):
+            with self.subTest(text=text):
+                candidate = _candidate()
+                candidate["nodes"][2]["text"] = text
+                payload = VisualStructureCandidate.model_validate(candidate).model_dump()
+                graph, nodes, edges = _normalize_graph(figure=_figure(), candidate=payload)
+
+                self.assertEqual(nodes[2]["text"], "")
+                self.assertEqual(len(nodes), 4)
+                self.assertEqual(len(edges), 3)
+                self.assertEqual(graph["ambiguities"], ["node_text_missing"])
+                self.assertEqual(graph["graph_extraction_status"], "needs_human_review")
+                self.assertFalse(graph["qa_eligible"])
+
+    def test_node_text_still_requires_a_string_with_at_most_1000_characters(self) -> None:
+        from pydantic import ValidationError
+
+        from app.services.document_visual_structure_service import VisualNodeCandidate
+
+        node = _candidate()["nodes"][0]
+        self.assertEqual(VisualNodeCandidate.model_validate({**node, "text": "x" * 1000}).text, "x" * 1000)
+        for text in (None, "x" * 1001):
+            with self.subTest(text_length=len(text) if isinstance(text, str) else None):
+                with self.assertRaises(ValidationError):
+                    VisualNodeCandidate.model_validate({**node, "text": text})
+        with self.assertRaises(ValidationError):
+            VisualNodeCandidate.model_validate({key: value for key, value in node.items() if key != "text"})
+
     def test_edge_segment_endpoints_are_canonicalized_to_bbox(self) -> None:
         from app.services.document_visual_structure_service import VisualEdgeCandidate
 
