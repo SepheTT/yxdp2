@@ -337,7 +337,12 @@ _composable_function["parameters"]["properties"]["segment_updates"] = {
 _composable_function["description"] = (
     "Read the current Host-authorized knowledge-base scope inside an ordinary Chat turn. "
     "Query starts or restarts one local evidence task; Find and Read continue it; Select, "
-    "Explain/Review, and Stop complete only that evidence task so other Chat or Skill work may continue."
+    "Explain/Review, and Stop complete only that evidence task so other Chat or Skill work may continue. "
+    "With relevant source units already delivered, use Explain to submit explanation_segments with text "
+    "and evidence_refs copied verbatim from each supporting unit's unit_ref. Do not end with ordinary "
+    "source-answer prose before source verification and publication. For candidate_ref_not_issued, correct "
+    "invalid_refs in the same candidate and resubmit Explain (Revise after a rejected review); do not Query "
+    "just to repair identifiers. Keep unsupported gaps as 本轮未核实."
 )
 _composable_function["parameters"]["properties"]["query_text"] = {
     "type": "string",

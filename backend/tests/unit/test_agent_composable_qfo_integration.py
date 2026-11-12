@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -25,6 +26,97 @@ from app.services.agent_runtime_contracts import canonical_sha256
 from app.services.chat_content_work_context_service import resolve_content_source
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.tool_runtime.orchestration_tools import _request_skill_selection_schema
+
+
+class EnhancedCompletionRecoveryTests(unittest.TestCase):
+    """Frozen reading/retry states; storage is synthetic, never a live model run."""
+
+    def fixture(self):
+        from backend.tests.unit.test_composable_delivery_boundary import DeliveryStateTransitions
+        return DeliveryStateTransitions().fixture()
+
+    def completion(self, f, *, round_number=14, rows=None):
+        from app.services import agent_controlled_excerpt_tool_service as tool
+        rows = rows if rows is not None else [
+            {"status": "succeeded", "effect_committed": True, "result_json": r} for r in f.prior
+        ]
+        candidate = "尚未核验的普通候选正文。"
+        with patch.object(tool, "_completion_preflight_secret", return_value=b"enhanced-recovery-test"):
+            preflight = tool.composable_completion_preflight_context(
+                run_id=f.invocation["run_id"], attempt_id=f.invocation["attempt_id"],
+                frozen_target=f.invocation["frozen_target_json"], candidate_text=candidate,
+                candidate_text_hash=hashlib.sha256(candidate.encode()).hexdigest(),
+                current_round=round_number - 1, tool_rows=rows,
+            )
+            invocation = {**f.invocation, "host_current_round": round_number,
+                          "_test_prior_tool_rows": rows, "args_json": {
+                              "action": "completion_review", "evidence_requirement": "required",
+                              "delivery_coverage": "partial",
+                              "completion_token": preflight["review_context"]["completion_token"],
+                          }}
+            with patch.object(tool, "fetch_one", return_value={"response_json": {
+                "composable_completion_preflight": preflight["_host_preflight_state"],
+            }}):
+                return tool.execute_controlled_excerpt_tool(object(), invocation)
+
+    def test_bad_refs_then_ordinary_prose_recovers_explain_without_reset_or_publication(self):
+        f = self.fixture()
+        state = f.prior[-1]["_host_state"]
+        state.update(tool_action_count=11, parent_model_round=11)
+        state["reading_budget"]["action_count"] = 11
+        f.prior[-1]["_host_state_hash"] = canonical_sha256(state)
+        rejected = f.step({"action": "explain", "explanation_segments": [
+            {"text": "已有原文支持的事实。", "evidence_refs": ["unit:unissued"]},
+        ]}, round_number=12)
+        self.assertEqual("protocol_error_recoverable", rejected["status"])
+        self.assertEqual(["unit:unissued"], rejected["protocol_error"]["details"]["invalid_refs"])
+        before = copy.deepcopy(f.prior)
+        result = self.completion(f)
+        self.assertIn("explain", result["allowed_actions"])
+        for text in ("Explain", "explanation_segments", "evidence_refs", "invalid_refs", "same candidate", "本轮未核实"):
+            self.assertIn(text, result["instruction"])
+        self.assertIn("do not Query just", result["instruction"])
+        self.assertNotIn("publication_result", result)
+        self.assertNotIn("output", result)
+        self.assertEqual(before, f.prior)
+        self.assertIn("invalid_refs", rejected["protocol_error"]["instruction"])
+        self.assertIn("Do not Query", rejected["protocol_error"]["instruction"])
+
+    def test_no_reading_task_still_only_allows_query(self):
+        result = self.completion(self.fixture(), round_number=2, rows=[])
+        self.assertEqual(["query"], result["allowed_actions"])
+        self.assertIn("Use Query", result["instruction"])
+        self.assertNotIn("publication_result", result)
+
+    def test_unrelated_chat_tools_do_not_enter_reading_recovery_history(self):
+        f = self.fixture()
+        rows = [{"tool_name": "document_source_quote", "status": "succeeded",
+                 "effect_committed": True, "result_json": f.prior[-1]},
+                {"tool_name": "task_list", "status": "succeeded", "effect_committed": True,
+                 "result_json": {"tasks": []}}]
+        result = self.completion(f, round_number=3, rows=rows)
+        self.assertIn("explain", result["allowed_actions"])
+        self.assertNotIn("publication_result", result)
+
+    def test_rejected_review_preserves_revision_path(self):
+        from backend.tests.unit.test_composable_delivery_boundary import DeliveryStateTransitions
+        f = self.fixture()
+        helper = DeliveryStateTransitions()
+        helper.review(f, helper.explain(f), "unknown")
+        result = self.completion(f, round_number=5)
+        self.assertIn("revise", result["allowed_actions"])
+        self.assertNotIn("explain", result["allowed_actions"])
+        self.assertIn("Use Revise", result["instruction"])
+
+    def test_completion_does_not_regrant_unaffordable_or_byte_filtered_actions(self):
+        f = self.fixture()
+        result = self.completion(f, round_number=15)
+        self.assertNotIn("explain", result["allowed_actions"])
+        self.assertNotIn("query", result["allowed_actions"])
+        self.assertNotIn("publication_result", result)
+        f.prior[-1]["allowed_actions"] = ["stop"]
+        result = self.completion(f, round_number=3)
+        self.assertEqual(["stop"], result["allowed_actions"])
 
 
 class AgentComposableQfoIntegrationTests(unittest.TestCase):
