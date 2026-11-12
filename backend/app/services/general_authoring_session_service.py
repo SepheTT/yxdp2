@@ -3006,7 +3006,7 @@ def _align_check_quotes(checks, raw):
             elif located:
                 reason = next(r for found, r in located if not found)
         if reason:
-            errors.append(dict(item=number, reason_code=reason))
+            errors.append(dict(item=number, reason_code=reason, source_quote=quote))
         else:
             check['source_quote'] = span
     return errors
@@ -3026,10 +3026,13 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_refer
     context = dict(object_type='table_checks',user_requirement=raw,
             bound_reference_file_ids=list(bound_reference_file_ids),
             platform_modules=[dict(name=name, purpose=tool.purpose) for name, tool in REGISTRY.items()],
-            instruction='只整理用户明确写出的检查要点，语义归并成检查清单，不机械按换行切分。'
+            instruction='只整理用户明确写出的检查要点，独立判断的不同要点分别保留，仅重复表达同一判断时归并，不机械按换行切分。'
+                '必须完整保留全部独立检查要点，不可漏项，不可通过删除检查项避开原话定位错误，也不新增原文未写的判定条件。'
                 '不要把输出字段、资料来源、展示要求当作检查项，不新增专业标准或阈值。'
                 '返回turn_type=checks及checks列表：每项含简短label、instruction（检查什么、怎么判断，只用用户写的内容）'
-                '和从需求原文逐字复制的source_quote。scope_text保留范围原话及条件，scope_mode填each（逐个）或group（整组）；'
+                '和从需求原文逐字复制的source_quote。source_quote只能取原文中的一个连续片段，不能把不同编号或不相邻段落拼接。'
+                'instruction可以纳入末尾单独一行的相关补充说明，但source_quote只需引用本项原文，不必覆盖instruction的全部内容。'
+                'scope_text保留范围原话及条件，scope_mode填each（逐个）或group（整组）；'
                 '未写范围时scope_text填每组、scope_mode填group。检查项需要用到下列平台能力时，在tools填其名字，未用到填空列表。'
                 '绑定文件是独立的资料原文来源，通过知识检索和原文读取核验；它不等于结构化说明书包。'
                 '用户要求按绑定文件核对时，使用reference_original依据角色，不得因为提到说明书就要求read_drug_label。'
@@ -3040,8 +3043,23 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_refer
             draft, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK, resolved=resolved,
                 output_model=TableChecksOrganizeOutput, source_context=_turn_source_context(session['session_id'],user_id),
                 context=deepcopy(context))
-        except ValidationError as exc:
-            raise AuthoringError('checks_output_invalid', '检查清单整理结果格式不完整，请把检查要点逐条写明后重试。') from exc
+        except (ValidationError, json.JSONDecodeError) as exc:
+            errors = []
+            if isinstance(exc, json.JSONDecodeError):
+                errors.append(dict(item=None, field=[], reason_code='invalid_json', line=exc.lineno,
+                    column=exc.colno, offset=exc.pos, returned_value=exc.doc[:20000]))
+            for error in exc.errors(include_url=False, include_context=False) if isinstance(exc, ValidationError) else []:
+                loc = error['loc']
+                number = loc[1] + 1 if len(loc) > 1 and loc[0] == 'checks' and type(loc[1]) is int else None
+                errors.append(dict(item=number, field=list(loc), reason_code=error['type'],
+                                   returned_value=error.get('input')))
+            if attempt == 1:
+                numbers = list(dict.fromkeys(e['item'] for e in errors if e['item']))
+                detail = '、'.join(f'第 {n} 项' for n in numbers) + '的内容不完整。' if numbers else ''
+                raise AuthoringError('checks_output_invalid', detail + '检查清单没整理完整，请重新整理；仍失败可把检查要点逐条写明。') from exc
+            context.update(output_errors=errors, instruction=context['instruction'] +
+                '上次整理的output_errors列出了格式不完整的位置和返回内容。请修正这些位置，返回符合要求的完整清单；原话仍须逐字来自需求原文。')
+            continue
         if draft.get('turn_type') != 'checks' or not draft.get('checks'):
             raise AuthoringError('checks_empty', '未整理出检查项，请写明检查要点后重试。')
         errors = _align_check_quotes(draft['checks'], raw)
@@ -3050,10 +3068,10 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_refer
         if attempt == 1:
             detail = '；'.join(f"第 {e['item']} 项的原话" +
                 ('在原文里找不到' if e['reason_code'] == 'source_quote_not_found' else '在原文里有多处匹配，无法唯一定位') +
-                f"（{e['reason_code']}）" for e in errors)
+                f"（{e['reason_code']}）：“" + e['source_quote'] + '”' for e in errors)
             raise AuthoringError('checks_source_quote_invalid', detail + '，请检查是否改动过原文，或把对应检查要点逐条写明。')
         context.update(quote_errors=errors, previous_checks=draft['checks'], instruction=context['instruction'] +
-            '上次整理中quote_errors所列检查项的原话未通过定位。请重新返回完整清单，对这些项逐字复制原文中可唯一定位的完整片段，不改写标点或空白。')
+            '上次整理中quote_errors所列检查项的原话未通过定位。请重新返回完整清单，对这些项逐字复制原文中可唯一定位的一个连续片段，不改写标点、空白或编号，不拼接不同位置；补充条件写在instruction，不拼入source_quote。')
     checks = [dict(c, check_id=f'check_{i}',
                    no_concern_basis_roles=c.get('no_concern_basis_roles',['object_original']))
               for i, c in enumerate(draft['checks'], 1)]

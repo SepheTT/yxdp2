@@ -158,6 +158,31 @@ class FormCompilePGTests(unittest.TestCase):
         contract = json.loads(self.row(result)['output_schema_json'])['result_contract']
         self.assertEqual(contract['checks'][0]['no_concern_requires_tools'], ['read_drug_label'])
 
+    def test_author_rule_original_survives_create_and_regeneration_without_rewriting_old_version(self):
+        from app.services.skill_rule_basis_service import AUTHOR_CHECKS_PATH, SKILL_RULE_BASIS, validate_rule_declaration
+        draft = self.create('table')
+        first = self.generate(draft, self.prepare(draft))
+        first_row = self.row(first)
+        first_path = Path(first_row['bundle_root_path']) / AUTHOR_CHECKS_PATH
+        self.assertEqual(first_path.read_text(), '核对年龄')
+        form = AuthoringFormInput(**draft['form'])
+        form.checks = '核对数量'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+                form=form, user_id=self.user)
+        self.model.call_structured_exact.return_value = ({'turn_type':'checks', 'checks':[
+            dict(label='数量', instruction='核对数量', source_quote='核对数量')]}, {})
+        prepared = self.prepare(updated)
+        self.assertFalse(prepared['issues'], prepared)
+        second = self.generate(updated, prepared)
+        second_row = self.row(second)
+        self.assertNotEqual(first['version_id'], second['version_id'])
+        self.assertEqual(first_path.read_text(), '核对年龄')
+        self.assertEqual((Path(second_row['bundle_root_path']) / AUTHOR_CHECKS_PATH).read_text(), '核对数量')
+        for row, text in ((first_row, '核对年龄'), (second_row, '核对数量')):
+            self.assertEqual(json.loads(row['output_schema_json'])['result_contract']['skill_rule_basis'], SKILL_RULE_BASIS)
+            self.assertEqual(validate_rule_declaration(row)[0]['text'], text)
+
     def test_table_contract_and_publish_materializes_existing_batch_owner(self):
         draft = self.create('table')
         prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])

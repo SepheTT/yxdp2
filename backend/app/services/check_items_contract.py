@@ -188,7 +188,15 @@ def declaration(version):
         if 'packet_execution' in cfg:
             return validate_declaration(contract)
         from app.services.skill_rule_basis_service import bind_rule_checks
-        return bind_rule_checks(validate_declaration(contract), cfg.get('local_rules', []))
+        rules = cfg.get('local_rules', [])
+        from app.services.skill_rule_basis_service import SKILL_RULE_BASIS, BOUND_REFERENCES_KEY
+        if contract.get('skill_rule_basis') == SKILL_RULE_BASIS and version.get(BOUND_REFERENCES_KEY) is True:
+            rules = []
+        bound = bind_rule_checks(validate_declaration(contract), rules)
+        if contract.get('skill_rule_basis') == SKILL_RULE_BASIS and rules:
+            for check in bound['checks']:
+                check['_skill_rule_basis'] = True
+        return bound
     marker = cfg.get('record_reading_contract')
     if marker not in (None, 'legacy', 'skill_loop_v1', 'bound_document_v1', *ITEM_MARKERS):
         raise ValueError('unsupported_record_reading_contract')
@@ -214,6 +222,10 @@ def normalize_required_reference_tools(tools):
 
 def validate_declaration(contract):
     table = contract.get('kind') == 'table_review_report' and contract.get('object_collection') == 'table_objects'
+    if 'skill_rule_basis' in contract:
+        from app.services.skill_rule_basis_service import SKILL_RULE_BASIS
+        if not table or contract['skill_rule_basis'] != SKILL_RULE_BASIS:
+            raise ValueError('skill_rule_basis_invalid')
     if not table and (contract.get('kind') != 'patient_record_report' or contract.get('object_collection') not in ('medication_entries', 'record_source_rows')):
         raise ValueError('check_items_collection_invalid')
     if contract.get('object_collection') == 'record_source_rows':
@@ -236,6 +248,9 @@ def validate_declaration(contract):
             normalize_required_reference_tools(check['no_concern_requires_tools'])
         if 'no_concern_allows_local_rule' in check and type(check['no_concern_allows_local_rule']) is not bool:
             raise ValueError('no_concern_allows_local_rule_invalid')
+        if contract.get('skill_rule_basis') and (not isinstance(check.get('source_quote'), str)
+                or not check['source_quote'].strip() or check.get('no_concern_allows_local_rule') is True):
+            raise ValueError('skill_rule_check_source_invalid')
         from app.services.per_check_packet_contract import validate_check_content
         validate_check_content(check)
         for key in ('assessed_basis_roles', 'scope_basis_roles'):
@@ -254,6 +269,7 @@ def validate_declaration(contract):
     from app.services.per_check_packet_contract import CHECK_FIELDS, validate_check_content
     for check in normalized['checks']:
         check.pop('_local_rule_ids', None)
+        check.pop('_skill_rule_basis', None)
         content = validate_check_content(check)
         for key in CHECK_FIELDS:
             check.pop(key, None)
@@ -291,6 +307,8 @@ def freeze(contract, objects, *, complete, generation, context, version_id):
         **({'table_ref':deepcopy(context['table_ref'])} if contract['object_collection'] == 'table_objects' else
            {'encounter_ref':{k:context[k] for k in ('encounter_id', 'version_id')}}),
         run_id=context['general_run_id'], skill_version_id=version_id)
+    if contract.get('skill_rule_basis'):
+        snapshot['skill_rule_basis'] = contract['skill_rule_basis']
     if contract.get('local_rules'):
         snapshot['local_rule_snapshot'] = dict(skill_version_id=version_id,rules=deepcopy(contract['local_rules']))
     snapshot['snapshot_hash'] = digest(snapshot)
@@ -481,7 +499,8 @@ def render(report):
             lines.append('待核原判断：'+item['proposed_conclusion'])
         for b in item['basis']:
             if b['role'] == 'local_rule_original':
-                lines.append(f"本院规则原文：{b['rule_id']} · 技能版本 {b['skill_version_id']} · {b.get('document_name','')}\n{b['quote']}")
+                label = '技能规则原文' if b.get('rule_origin') == 'skill_check' else '本院规则原文'
+                lines.append(f"{label}：{b['rule_id']} · 技能版本 {b['skill_version_id']} · {b.get('document_name','')}\n{b['quote']}")
                 continue
             if report['coverage_snapshot'].get('local_rule_snapshot'):
                 label = '对象原文' if b['role'] == 'object_original' else '指南·说明书原文'
@@ -608,6 +627,9 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
             # Package text is not a KB document: it stays citable while the same version is installed.
             return None if receipt_current(receipt) else 'check_items_reference_access_or_content_changed'
         if source.get('channel') == 'read_skill_rules':
+            from app.services.skill_rule_basis_service import SKILL_RULE_BASIS
+            if context.get('skill_rule_basis') == SKILL_RULE_BASIS:
+                return 'skill_rule_reference_not_allowed'
             # The run's own frozen skill text: the receipt identity above already binds it to this run.
             return None
         from app.services.document_retrieval_gateway import (
@@ -662,7 +684,8 @@ def authorize_saved_sources(accumulator, *, checked=None):
             draft['conclusion_code']=item.get('proposed_conclusion_code',item['conclusion_code'])
             draft['conclusion']=item.get('proposed_conclusion',item['conclusion'])
             updated,finding=qualify_item(draft,checks[key[1]],accepted,
-                [*item['rejected_citations'],*rejected],item['unverified_mentions'],item['gap_reasons'])
+                [*item['rejected_citations'],*rejected],item['unverified_mentions'],item['gap_reasons'],
+                object_collection=accumulator.item_snapshot['object_collection'])
             updated={**item, **updated, 'origin':item['origin']}
             accumulator.item_rows[key],accumulator.item_findings[key]=updated,finding
 
@@ -805,6 +828,8 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
     table_ref = {k:deepcopy(obj[k]) for k in ('file_id','file_hash','sheet','item_key','row_indices','source_type')}
     delivery = DocumentDelivery(registry,budget,steps)
     context = dict(general_run_id=accumulator.run_id,user_id=user_id,table_ref=table_ref)
+    if accumulator.item_contract.get('skill_rule_basis'):
+        context['skill_rule_basis'] = accumulator.item_contract['skill_rule_basis']
     originals, sources = [], []
     for row in obj['rows']:
         # Calculation receipts never masquerade as input originals.
@@ -879,7 +904,8 @@ def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_fin
             reference_tools_called=reference_tools_called,
             reference_tools_unverified=reference_tools_unverified, reference_tools_hit=reference_tools_hit)
         updated, finding = qualify_item(draft, check, item['basis'], item['rejected_citations'],
-            item['unverified_mentions'], extra_gaps=[*item['gap_reasons'], *reference_tool_gaps(draft, check, item['basis'])])
+            item['unverified_mentions'], extra_gaps=[*item['gap_reasons'], *reference_tool_gaps(draft, check, item['basis'])],
+            object_collection=snapshot['object_collection'])
         qualified_items[key], qualified_findings[key] = updated, finding
 
 
@@ -913,7 +939,7 @@ def build_check_items_report(snapshot, qualified_items, qualified_findings, miss
                     labels[why] = stop_label(reason) + '，停止前没有提交该项'
                 draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
                     reason='【未检查】本次未形成该项结果：'+labels.get(why,'该小包未形成可保存的结果，需人工核对'),recommendation='继续读取并检查该项')
-                item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why])
+                item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why],object_collection=snapshot['object_collection'])
                 item['origin']='host_missing'
             from app.services.result_display import object_label
             item.update(object_name=object_label(objects[o].get('name') or o, snapshot['object_ids'].index(o)+1),object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
@@ -950,4 +976,12 @@ def local_rule_item_prompt(contract, checks):
     prompt = item_prompt(legacy)
     old = ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
            '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。')
-    return prompt.replace(old, '依据角色由宿主确定。各项必须有对象原文；有关联本院规则的项，有问题须规范原文或本院规则原文至少一类。未见可疑保留该项原依据要求，仅no_concern_allows_local_rule=true的项可用关联本院规则替代规范。范围外/不适用仍按scope_basis_roles。未关联规则的项仍按原要求。本院规则仅证明判断标准，不能证明患者事实。')
+    from app.services.skill_rule_basis_service import SKILL_RULE_BASIS
+    if contract.get('skill_rule_basis') == SKILL_RULE_BASIS:
+        policy = ('各项必须有表格对象原文；有问题还须显式引用本项关联的技能规则原文或规范资料原文。'
+            '技能规则编号和原话复制首轮local_rule_originals，按check_ids适用，不能引用别项规则。'
+            '未见问题保留该项no_concern_basis_roles要求，技能规则不能替代其资料原文要求。'
+            '技能规则只证明判断标准，不能证明表格事实。范围外/不适用仍按scope_basis_roles。')
+    else:
+        policy = '依据角色由宿主确定。各项必须有对象原文；有关联本院规则的项，有问题须规范原文或本院规则原文至少一类。未见可疑保留该项原依据要求，仅no_concern_allows_local_rule=true的项可用关联本院规则替代规范。范围外/不适用仍按scope_basis_roles。未关联规则的项仍按原要求。本院规则仅证明判断标准，不能证明患者事实。'
+    return prompt.replace(old, policy)

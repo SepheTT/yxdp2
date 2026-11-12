@@ -43,6 +43,15 @@ const ruleBlock=ruleHtml.slice(ruleHtml.indexOf('本院规则原文'),ruleHtml.i
 assert.doesNotMatch(ruleBlock,/第.*页|page=|查看补充原文|下载原文件/);
 console.log('Local rule roles, version, rule id and no fabricated PDF location passed');
 
+const skillRuleReport:CheckItemsReportValue={...ruleReport,table_review_contract:'frozen_table_items_v1',
+ table_ref:{file_id:'synthetic',sheet:'明细表',row_indices:[2],source_type:'spreadsheet'},items:ruleReport.items.map(item=>({...item,
+  basis:item.basis.map(b=>b.role==='local_rule_original'?{...b,rule_origin:'skill_check',document_name:'作者检查项',quote:'同一项目不能重复收费。'}:b)}))};
+const skillRuleHtml=renderToStaticMarkup(<CheckItemsReport report={skillRuleReport}/>);
+assert.match(skillRuleHtml,/技能规则原文/);assert.match(skillRuleHtml,/技能规则引文：引文已核对/);
+assert.match(skillRuleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(skillRuleHtml,/同一项目不能重复收费/);
+assert.doesNotMatch(skillRuleHtml,/本院规则原文|本院规则引文/);
+console.log('Table author rules retain their own label and exact skill version: passed');
+
 // Rendering filters presentation only; the persisted coverage denominator stays complete.
 const mixed: CheckItemsReportValue = {...report, completion: {...report.completion, expected_pairs:6,
  counts:{issue:1,manual_required:1,not_checked:1,no_concern:1,not_applicable:1,out_of_scope:1}},

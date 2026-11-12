@@ -1007,7 +1007,8 @@ class TableRowAccumulator:
                             reference_tools_called=self.reference_tools_called,
                             reference_tools_unverified=self.reference_tools_unverified,
                             reference_tools_hit=self.reference_tools_hit)
-                    item,finding = qualify_item(draft,checks[key[1]],basis,bad,gaps,scope_gaps)
+                    item,finding = qualify_item(draft,checks[key[1]],basis,bad,gaps,scope_gaps,
+                        object_collection=self.item_snapshot['object_collection'])
                     if correcting:
                         offered = self.item_correction_pending.pop(key)
                         item['submission_correction'] = dict(previous_submission=previous, attempts=1,

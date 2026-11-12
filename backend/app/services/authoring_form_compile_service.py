@@ -206,9 +206,17 @@ def freeze_form_assets(conn, form, generation, candidate, *, previous, user_id, 
         uploaded_paths = {a.path for a in (op.upload for op in operations) if a}
         changed_paths = {entries[f['path']].path for f in prior_files if f['path'] in entries and entries[f['path']].asset_ref in targets}
         from app.services.authoring_runtime_bridge import RULES_PATH
+        from app.services.skill_rule_basis_service import AUTHOR_CHECKS_PATH, skill_rule_contract
+        author_checks = not preserved and skill_rule_contract(candidate['skill_spec']) is not None
+        if author_checks and generation.get('base') and AUTHOR_CHECKS_PATH in entries:
+            base_version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',
+                (generation['base']['version_id'],))
+            if not skill_rule_contract(base_version or {}):
+                raise BundleAssetError('asset_path_collision', AUTHOR_CHECKS_PATH)
         candidate['skill_spec']['bundle_files'] = [f for f in candidate['skill_spec']['bundle_files']
             if f['path'] not in uploaded_paths | changed_paths and (f['path'] == 'rules/decision.json'
                 or generation.get('bridge_version') and f['path'] == RULES_PATH
+                or author_checks and f['path'] == AUTHOR_CHECKS_PATH
                 or not generation['base'] or f['path'] not in entries)]
         declarations = None
         if preserved:
@@ -522,7 +530,9 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             detail = (exc.detail if reason in ('checks_source_quote_invalid', 'checks_output_invalid', 'checks_empty')
                       else '检查项整理失败，请稍后重试；仍失败请把检查要点逐条写明。')
             checks, status = [], 'failed'
-            checks_error = f'{detail}（{reason}）原文已保留；可重试或只核对原文。'
+            recovery = ('原文已保留，请重新整理；表格检查清单整理成功后才能试跑。' if form.processing == 'table'
+                        else '原文已保留；可重新整理或只核对原文。')
+            checks_error = f'{detail}（{reason}）{recovery}'
     from app.services.check_runner.contract import authoring_enabled
     if form.processing == 'table' and checks and authoring_enabled():
         from app.services.skill_brief import scoped_table_checks

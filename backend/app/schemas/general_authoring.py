@@ -165,6 +165,7 @@ class ResultContract(BaseModel):
     required_keys: list[str] = Field(default_factory=list)
     export_formats: list[Literal["xlsx"]] | None = None
     schema_version: Literal['check_items/v1', 'check_runner/v1'] | None = None
+    skill_rule_basis: Literal['author_check_quote/v1'] | None = None
     object_collection: Literal['medication_entries', 'table_objects', 'record_source_rows'] | None = None
     source_rows: dict[str, Any] | None = None
     scopes: list[ScopeDeclaration] | None = None
@@ -177,7 +178,7 @@ class ResultContract(BaseModel):
         result = handler(self)
         if not self.export_formats:
             result.pop('export_formats', None)
-        for key in ('schema_version','object_collection','source_rows','checks','scopes','result_scope','display'):
+        for key in ('schema_version','skill_rule_basis','object_collection','source_rows','checks','scopes','result_scope','display'):
             if result.get(key) is None:
                 result.pop(key,None)
         return result
@@ -445,6 +446,9 @@ class SkillDraftSpec(BaseModel):
         self.template = config.get('template')
         self.material_plan = config.get('material_plan')
         packet_config = {}
+        if self.output_schema.result_contract.kind == 'table_review_report' and self.output_schema.result_contract.schema_version == 'check_items/v1':
+            from app.services.check_items_contract import TABLE_MARKER
+            packet_config['table_review_contract'] = TABLE_MARKER
         if self.check_runner is not None:
             packet_config['check_runner'] = self.check_runner.model_dump()
         if self.object_scope is not None:

@@ -2740,8 +2740,9 @@ def _build_tool_runtime_tool_set(
             record_reader=record_reader,
             ordinary_text=_ordinary_text_skill_policy(run_ctx, dispatch_ctx))
     accumulator = getattr(dispatch_ctx, 'table_row_accumulator', None)
+    from app.services.skill_rule_basis_service import skill_rule_contract
     if (run_ctx.encounter_context or getattr(accumulator, 'item_contract', None) is not None) and \
-            str(dispatch_ctx.version_meta.get('logic_notes') or '').strip():
+            str(dispatch_ctx.version_meta.get('logic_notes') or '').strip() and not skill_rule_contract(dispatch_ctx.version_meta):
         # Checks cite the standard they apply: the skill's own rules are a host source.
         from app.services.tool_runtime.skill_rules_tool import SPEC as SKILL_RULES_SPEC, build_skill_rules_tool
         if dispatch_ctx.knowledge_receipt_registry is None:
@@ -3975,6 +3976,8 @@ def run_tool_runtime_agent(
     # The legacy report adapter suppresses tools for planned material. Decision
     # packages need the existing tool loop to submit their facts on every record.
     record_skill_loop = patient_report_bound and (record_skill_loop_enabled(version_meta) or decision_rule_active)
+    from app.services.skill_rule_basis_service import BOUND_REFERENCES_KEY
+    version_meta.setdefault(BOUND_REFERENCES_KEY, True)
     from app.services.check_items_contract import declaration as items_declaration
     items_contract = items_declaration(version_meta)
     from app.services.document_section_organize import section_version, SectionIdentityError

@@ -174,6 +174,8 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     derived = report.get('result_completion') or derive({**report, 'schema_version':'check_items/v1'})
     table = report.get('table_review_contract') == 'frozen_table_items_v1'
     local = bool(report.get('coverage_snapshot', {}).get('local_rule_snapshot'))
+    from app.services.skill_rule_basis_service import SKILL_RULE_BASIS
+    skill_policy = report.get('coverage_snapshot', {}).get('local_rule_snapshot', {}).get('skill_rule_basis') == SKILL_RULE_BASIS
     sheet = book.create_sheet(prefix+'逐项明细')
     append_row(sheet,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
     public_sources=book.create_sheet(prefix+'原文依据')
@@ -181,18 +183,25 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     sources=book.create_sheet(prefix+'技术详情')
     append_row(sources,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
     if local:
-        sheet.cell(1,15,'本院规则依据')
+        sheet.cell(1,15,'技能规则依据' if skill_policy else '本院规则依据')
         sources.cell(1,13,'规则ID'); sources.cell(1,14,'技能版本')
+        for index, label in enumerate(('依据类型', '规则ID', '技能版本', '来源位置'), 7):
+            public_sources.cell(1,index,label)
     for item in report['items']:
         append_row(sheet,[record_label,item['object_name'],state_label(item.get('object_source_role')),item['check_label'],LABELS[item['conclusion_code']],
             item['conclusion'],item.get('proposed_conclusion'),item['reason'],item['recommendation'],
             state_label(item['basis_status']['object_original']),state_label(item['basis_status']['reference_original']),state_label(item['evidence_floor_verdict']),
             '\n'.join(item.get('review_reasons',item['gap_reasons'])),'待药师审核'] + ([item['basis_status'].get('local_rule_original','not_required')] if local else []))
         for source in item['basis']:
+            rule_label = '技能规则原文' if source.get('rule_origin') == 'skill_check' else '本院规则原文'
+            locator = source.get('source_locator') or {}
+            source_position = f"{locator['path']}:{locator['start']}–{locator['end']}" if locator else None
             for offset in range(0,max(1,len(source['quote'])),30000):
-                append_row(public_sources,[item['object_name'],item['check_label'],source.get('document_name'),source.get('page_no'),source['quote'][offset:offset+30000],source.get('original_page_url')])
+                append_row(public_sources,[item['object_name'],item['check_label'],source.get('document_name'),source.get('page_no'),source['quote'][offset:offset+30000],source.get('original_page_url')]
+                    + ([rule_label if source['role']=='local_rule_original' else '对象原文' if source['role']=='object_original' else '规范资料原文',
+                        source.get('rule_id'),source.get('skill_version_id'),source_position] if local else []))
                 append_row(sources,[record_label,item['object_name'],item['check_label'],
-                    ('本院规则原文' if source['role']=='local_rule_original' else '对象原文' if source['role']=='object_original' else '指南·说明书原文') if local else
+                    (rule_label if source['role']=='local_rule_original' else '对象原文' if source['role']=='object_original' else '指南·说明书原文') if local else
                     ('表格对象原文' if table else '病历对象原文') if source['role']=='object_original' else '规范资料原文',source.get('document_name'),None if source['role']=='local_rule_original' else source.get('page_no'),
                     source.get('unit_id'),source.get('start'),source.get('end'),source['quote'][offset:offset+30000],source.get('original_page_url'),
                     json.dumps({k:source.get(k) for k in ('quality','recognition','physical_spans','location') if source.get(k) is not None},ensure_ascii=False)] + ([source.get('rule_id'),source.get('skill_version_id')] if local else []))

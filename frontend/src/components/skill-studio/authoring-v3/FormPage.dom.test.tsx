@@ -268,6 +268,7 @@ mock("@/components/skill-editor/TestRunner", { __esModule: true, default: (props
 } });
 const { render, cleanup, fireEvent, screen, within } = require("@testing-library/react") as typeof import("@testing-library/react");
 const { FormPage } = require("./FormPage") as typeof import("./FormPage");
+const { ReviewStep } = require("./ReviewStep") as typeof import("./ReviewStep");
 const { AssetRoleDialog } = require("./AssetRoleDialog") as typeof import("./AssetRoleDialog");
 // Flushes promise chains (save → look → prepare) and zero-delay reads; fake timers leave setImmediate real.
 async function settle() { await React.act(async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); }); }
@@ -1737,16 +1738,115 @@ test("four steps ②: open suggestions also hold ② back until each one is chos
   for (const no of [1, 2, 3]) { fireEvent.click(suggestion(no).getByRole("button", { name: "先不管" })); await settle(); }
   assert.equal(next().disabled, false);
 });
-test("four steps ②: a look that did not finish and a checklist that was not organized say so plainly and block nothing once understood", async () => {
+test("four steps ②: a non-table checklist failure keeps the explanation and permits confirming the original text", async () => {
   reviewResult = { status: "failed", reason: "model_failed" };
   stored = draft({ ...emptyForm, purpose: "用途", input: "输入", checks: "原文", output: "输出" });
-  prepareResult = { ...prepared(), checks_status: "failed", checks: [] };
+  prepareResult = { ...prepared(), checks_status: "failed", checks: [], checks_error: "第 2 项的内容不完整。（checks_output_invalid）原文已保留；可重试或只核对原文。" };
   await mount(true);
   assert.ok(reviewStep().getByText("这次没看成。可以再看一遍，也可以先往下走。"));
-  assert.match(reviewText(), /检查项没整理成，生成时按原文核对/);
+  assert.ok(reviewStep().getByText("第 2 项的内容不完整。"));
+  assert.ok(reviewStep().getByText("原文已保留。可以重新整理，也可以核对原文后继续。"));
+  assert.doesNotMatch(reviewText(), /checks_output_invalid|生成时按原文核对/);
+  assert.equal((button("重新整理检查项") as HTMLButtonElement).disabled, false);
   assert.equal((reviewStep().getByRole("button", { name: "让助手再看一遍" }) as HTMLButtonElement).disabled, false);
   await click("理解对了");
   assert.equal((button("处理完了，下一步：确认结果样子") as HTMLButtonElement).disabled, false);
+});
+test("four steps ②: a failed table checklist retries once per click and can recover to a confirmed trial version", async () => {
+  stored = draft(fullForm({ processing: "table", checks: "逐条核对" }));
+  stored.assist = { understanding: { hash: checksHash, at: "before", revision: 0 } };
+  prepareResult = { ...prepared(), checks_status: "failed", checks: [], checks_error: "检查项没整理完整。（checks_output_invalid）原文已保留；可重试或只核对原文。" };
+  await mount(true);
+  assert.ok(reviewStep().getByText("检查项没整理完整。"));
+  assert.ok(reviewStep().getByText("原文已保留。表格检查项整理成功并确认后，才能试跑。"));
+  assert.doesNotMatch(reviewText(), /checks_output_invalid|只核对原文|生成时按原文核对/);
+  assert.equal((button("理解对了") as HTMLButtonElement).disabled, true);
+  assert.equal(reviewStep().queryByText("你确认过了"), null, "an old confirmation cannot confirm a failed table checklist");
+  assert.equal((button("处理完了，下一步：确认结果样子") as HTMLButtonElement).disabled, true);
+  const before = calls.filter(c => c.name === "prepare").length;
+  await click("重新整理检查项");
+  assert.equal(calls.filter(c => c.name === "prepare").length, before + 1, "a failed retry does not trigger an automatic retry");
+  assert.deepEqual(calls.filter(c => c.name === "prepare").at(-1)!.args[1], { expected_revision: 0, retry_checks: true });
+  prepareResult = { ...prepared(), checks_review_hash: "reorganized-checks" };
+  await click("重新整理检查项");
+  assert.equal(screen.queryByRole("button", { name: "重新整理检查项" }), null);
+  assert.equal((button("处理完了，下一步：确认结果样子") as HTMLButtonElement).disabled, true);
+  await click("理解对了");
+  assert.equal(stored.assist!.understanding!.hash, "reorganized-checks");
+  await click("处理完了，下一步：确认结果样子"); await goStep(4); await click("生成试跑版本");
+  assert.equal(calls.filter(c => c.name === "generate").length, 1);
+  assert.ok(stored.generation?.apply_result);
+});
+test("four steps ②: retry is disabled while busy, unsaved or unavailable", async () => {
+  stored = draft(fullForm({ processing: "table", checks: "逐条核对" }));
+  const prepareCalls: unknown[] = [];
+  const props = { draft: stored, form: stored.form as AbilityAuthoringFormInput, prepared: { ...prepared(), checks_status: "failed" as const, checks: [] },
+    assist: { review: { revision: 0, at: "look", result: { status: "done" as const, elapsed_s: 1, revision: 0, issues: [], questions: [] } } },
+    dirty: false, busy: false, disabled: false, basisNames: {}, onAssist: () => undefined, onChange: () => undefined,
+    onPrepare: async (options: unknown) => { prepareCalls.push(options); }, onOpenPicker: () => undefined, onSelectBasis: () => undefined, onBack: () => undefined, onNext: () => undefined };
+  const view = render(<ReviewStep {...props} />);
+  for (const flag of ["busy", "dirty", "disabled"] as const) {
+    view.rerender(<ReviewStep {...props} {...{ [flag]: true }} />); await settle();
+    const retry = button("重新整理检查项") as HTMLButtonElement;
+    assert.equal(retry.disabled, true, flag); fireEvent.click(retry); await settle();
+  }
+  assert.equal(prepareCalls.length, 0);
+  view.rerender(<ReviewStep {...props} />); await settle(); await click("重新整理检查项");
+  assert.deepEqual(prepareCalls, [{ retry_checks: true }]);
+});
+test("four steps ②: a request failure preserves the checklist and allows another explicit retry without a hidden loop", async () => {
+  stored = draft(fullForm({ processing: "table", checks: "逐条核对" }));
+  stored.generation = { ...prepared(), checks_status: "failed", checks: [], checks_error: "第 2 项的内容不完整。（checks_output_invalid）原文已保留。" };
+  await mount(true);
+  let reject!: (reason: Error) => void;
+  delayedPrepare = () => new Promise((_resolve, rejectCall) => { reject = rejectCall; });
+  await click("重新整理检查项");
+  assert.equal((button("重新整理检查项") as HTMLButtonElement).disabled, true);
+  assert.ok(reviewStep().getByText("第 2 项的内容不完整。"));
+  await React.act(async () => reject(new api.ApiRequestError(503, "unavailable"))); await settle();
+  assert.equal(calls.filter(c => c.name === "prepare").length, 1);
+  assert.equal((button("重新整理检查项") as HTMLButtonElement).disabled, false);
+  assert.ok(reviewStep().getByText("第 2 项的内容不完整。"));
+  delayedPrepare = null; prepareResult = { ...prepared(), checks_review_hash: "retry-recovered" };
+  await click("重新整理检查项");
+  assert.equal(calls.filter(c => c.name === "prepare").length, 2);
+  assert.equal(screen.queryByRole("button", { name: "重新整理检查项" }), null);
+  await click("理解对了");
+  assert.equal(stored.assist!.understanding!.hash, "retry-recovered");
+});
+test("four steps ④: a prepared table-check issue returns to ② and reorganizes once", async () => {
+  stored = draft(fullForm({ processing: "table", checks: "逐条核对" }));
+  prepareResult = { ...prepared(), checks_status: "failed", checks: [], issues: [{ code: "form_table_checks_required", field_keys: ["checks"], asset_id: null, message_template: "请先整理并核对逐项检查清单。", owner_ref: "skill_brief.scoped_table_checks" }] };
+  await mount(true); await goStep(4);
+  assert.ok(screen.getByText("表格检查项整理成功并确认后，才能试跑。请回到 ② 重新整理。"));
+  const before = calls.filter(c => c.name === "prepare").length;
+  await click("回 ② 重新整理检查项");
+  assert.equal(currentStep(), 2);
+  assert.equal(calls.filter(c => c.name === "prepare").length, before + 1);
+  assert.equal(calls.filter(c => c.name === "prepare").at(-1)!.args[1].retry_checks, true);
+  assert.ok(button("重新整理检查项"), "the explanation and retry remain available after another failed attempt");
+});
+for (const wrapped of [false, true]) test(`four steps ④: ${wrapped ? "wrapped" : "direct"} table-check rejection offers recovery through ②`, async () => {
+  stored = draft(fullForm({ processing: "table", checks: "逐条核对" }));
+  stored.assist = { understanding: { hash: checksHash, at: "earlier", revision: 0 } };
+  await mount(true); await goStep(4);
+  generationFailure = wrapped
+    ? new api.ApiRequestError(422, "blocked", "form_platform_issues", undefined, { issues: [{ code: "form_table_checks_required" }] })
+    : new api.ApiRequestError(422, "blocked", "form_table_checks_required");
+  await click("生成试跑版本");
+  assert.ok(screen.getByText("表格检查项还没整理好，请回到 ② 重新整理，成功后再试跑。"));
+  assert.doesNotMatch(document.body.textContent || "", /form_table_checks_required|form_platform_issues/);
+  const before = calls.filter(c => c.name === "prepare").length;
+  prepareResult = { ...prepared(), checks_review_hash: "recovered-table-checks" };
+  generationFailure = null; await click("回 ② 重新整理检查项");
+  assert.equal(currentStep(), 2);
+  assert.equal(calls.filter(c => c.name === "prepare").length, before + 1);
+  assert.equal(calls.filter(c => c.name === "prepare").at(-1)!.args[1].retry_checks, true);
+  await click("理解对了"); await goStep(4);
+  assert.equal(screen.queryByRole("button", { name: "回 ② 重新整理检查项" }), null);
+  await click("生成试跑版本");
+  assert.equal(calls.filter(c => c.name === "generate").length, 2);
+  assert.ok(stored.generation?.apply_result);
 });
 test("four steps ③: the result shape is laid out once ③ opens, edited, confirmed, and holds ④ back until then", async () => {
   fakeTimers();
