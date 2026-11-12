@@ -5,6 +5,7 @@ import time
 import unittest
 from contextlib import ExitStack
 from types import SimpleNamespace
+from tests.support.model_targets import exact_target
 from unittest.mock import MagicMock, patch
 
 from app.services import source_qa_service as qa
@@ -158,7 +159,7 @@ class FailureTests(unittest.TestCase):
              patch.object(qa,'revalidate'),patch.object(qa,'get_conn',return_value=MagicMock()), \
              patch('app.llm.chat_stream.stream_chat_completion_to_target',side_effect=stream):
             got=asyncio.run(qa.execute_source_qa(frozen(),turn_id='t',token='token',runtime_run_id='r',
-                checkpoint_fn=checkpoint,finish_fn=finish,resolve_target=lambda **k:SimpleNamespace(
+                checkpoint_fn=checkpoint,finish_fn=finish,resolve_target=lambda **k:exact_target(
                     model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='offline',task_name='offline',resolved=None)))
         self.assertTrue(got['completed'])
 

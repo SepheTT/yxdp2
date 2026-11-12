@@ -86,9 +86,12 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
         audit = real_trial_audits(conn,run)
     if not audit:
         raise ValueError('encounter_trial_real_model_required')
-    from app.core.forbidden_models import assert_model_allowed
+    from app.core.forbidden_models import ForbiddenModelError, assert_model_allowed
     if isinstance(audit, dict):
-        assert_model_allowed(audit.get('model_name'), where='encounter_trial_real_model')
+        try:
+            assert_model_allowed(audit.get('model_name'), where='encounter_trial_real_model')
+        except ForbiddenModelError as exc:
+            raise ValueError('encounter_trial_real_model') from exc
     from app.services.patient_record_run_context import start_run_context
     try:
         context, _, _ = start_run_context(conn, run_id, lock=lock)

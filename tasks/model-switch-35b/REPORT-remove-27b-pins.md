@@ -194,3 +194,135 @@
 - **Not needed**：新增配置项、模型名别名表、35B 特例、扩大创建助手资格、改比较模型、改容量常数、跨机操作、部署、提交、全量测试。没有触发这些工作。
 
 FIX_READY
+
+## 合并门禁修复（2026-11-13）
+
+本节接续上文历史 verdict。修复基于分支 `fix/remove-27b-model-pins` 的 `6ff74fe7126ca3bd52223a4973ba220bfab6fdad`，保留 Claude 的启动补齐失败仅记日志改动。没有提交、暂存、改写历史、连接测试机或部署。
+
+失败基线采用 Claude 提供的门禁记录 `/Users/ryan/.yxdp2/ops/test-runs/yxdp2-wt-modelpin-20261113-002239-63653/summary.json`：`backend.failures` 为 24 项。本轮没有重跑全量或 test-affected。逐项复核后为 **20 项 (a) 旧夹具/旧契约，4 项 (b) 生产遗漏**；没有删测试、改成恒真或降低证据/禁用/精确路由校验。
+
+### 逐项分类和改法
+
+编号对应门禁中的完整测试 ID（前缀统一为 `unit.`）。
+
+| 项 | 门禁失败 ID | 分类 | 改法 |
+| --- | --- | --- | --- |
+| 1 | `test_b2_integration_registry_pg.IntegrationRegistryPG.test_admin_patch_omitted_preserves_explicit_null_restores_sql_null_and_version` | (a) | 只迁移共用夹具；容量省略/显式 null、并发版本与权限断言完全保留。 |
+| 2 | `test_b2_integration_registry_pg.IntegrationRegistryPG.test_complete_explicit_routes_need_no_seed_model_and_missing_only_is_seeded` | (a) | 完整显式路由无需默认；缺路由且默认禁用时改断言明确 DEFAULT_CHAT_MODEL_NOT_REGISTERED，恢复默认后只补缺项。 |
+| 3 | `test_b2_integration_registry_pg.IntegrationRegistryPG.test_explicit_wrong_model_or_capability_fails_without_repair` | (a) | 旧测试把已登记 35B 当作错误型号，与新需求冲突。改名为 test_explicit_other_model_resolves_and_wrong_capability_fails_without_repair，精确断言返回 35B 的 model_name/model_id；能力错误仍拒绝，已有路由仍不覆盖。 |
+| 4 | `test_b2_integration_registry_pg.IntegrationRegistryPG.test_fresh_database_seeds_once_then_keeps_admin_35b_across_startup_and_record_entries` | (a) | 按唯一默认补齐；管理员将技能路由指向 35B 后所有入口返回该路由目标，反复启动不覆盖。 |
+| 5 | `test_b2_integration_registry_pg.IntegrationRegistryPG.test_insert_conflict_keeps_concurrent_admin_route_and_version` | (a) | 仅用测试常量引用候选条目；并发管理员路由不覆盖、版本不变断言保留。 |
+| 6 | `test_check_runner_cells_f5.CellsF5Tests.test_malformed_model_tool_output_is_classified_through_adapter` | (b) | 型号检查原先抢占无效工具输出分类。没有型号且没有可用工具参数时仍返回无效输出；显式异名始终拒绝，有效参数缺型号也拒绝。补真实目标形状的替身。 |
+| 7 | `test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_none_fit_continues_worker_with_existing_evidence` | (a) | 使用共用 exact_target 补齐 resolved.model_name/exact_route，并替换新的 resolve_source_qa_target；原补查容量、发送次数和已有证据断言保留。 |
+| 8 | `test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_scope_overflow_continues_worker_with_existing_evidence` | (a) | 使用共用 exact_target 补齐 resolved.model_name/exact_route，并替换新的 resolve_source_qa_target；原补查容量、发送次数和已有证据断言保留。 |
+| 9 | `test_label_qa_source.LabelQaSourceTests.test_full_execution_with_only_package_and_no_kb` | (a) | 资料问答传输替身改用 exact_target；仅说明书包、无知识库时仍须完成并满足原出处断言。 |
+| 10 | `test_middle_retest_defects.SelfContainedCompletenessTests.test_followup_generation_loop_publishes_without_correction_call` | (a) | 自包含追问的目标替身补精确路由证明；不纠正重试、单次发布等原断言保留。 |
+| 11 | `test_middle_test_defects.AnswerContractTests.test_actual_loop_arithmetic_and_followup_without_documents` | (a) | 三个模型替身均补精确路由目标；原算术追问、不发布无来源医疗结论、页码引用和调用次数断言不变。 |
+| 12 | `test_middle_test_defects.AnswerContractTests.test_actual_loop_unsourced_medical_answer_is_never_published` | (a) | 三个模型替身均补精确路由目标；原算术追问、不发布无来源医疗结论、页码引用和调用次数断言不变。 |
+| 13 | `test_middle_test_defects.AnswerContractTests.test_page_form_published_by_real_generation_loop_without_retry` | (a) | 三个模型替身均补精确路由目标；原算术追问、不发布无来源医疗结论、页码引用和调用次数断言不变。 |
+| 14 | `test_source_qa_evidence_boundary.EvidenceBoundaryTests.test_actual_worker_dispatches_the_frozen_boundary` | (a) | 复用的 ProgressTests.execute_worker 改为替换新目标解析入口并提供 exact_target；本测试仍核对冻结证据策略原值，无需改单测正文。 |
+| 15 | `test_patient_record_facts_fix8.Fix8RecordingIntegrationTests.test_worker_recording_switch_and_replay` | (b) | Recorder 的 META_KEYS 丢弃 resolved_model_name，导致 Replay 再核对失败；将宿主已解析目标原样写入录制元信息，不从返回型号反推，不放宽 validate_meta。 |
+| 16 | `test_patient_record_facts_fix8.Fix8Tests.test_record_replay_deterministic_missing_and_tamper` | (b) | Recorder 的 META_KEYS 丢弃 resolved_model_name，导致 Replay 再核对失败；将宿主已解析目标原样写入录制元信息，不从返回型号反推，不放宽 validate_meta。 |
+| 17 | `test_record_skill_path.ReadinessProjectionTests.test_every_encounter_reason_has_backend_chinese_mapping` | (b) | 新增禁用检查的 where 标签被原因码扫描测试识别；同时该失败原先没有接入发布门禁中文投影。将禁用异常转为稳定同名门禁码，并按现有 YAML 映射中文；新增真实拒绝分支测试。 |
+| 18 | `test_source_qa_deadline_failure.FailureTests.test_shared_loop_checkpoints_reading_and_verifying` | (a) | 离线目标改为 exact_target；仍校验 reading/verifying 检查点实际发生。 |
+| 19 | `test_source_qa_progress.ProgressTests.test_cancelled_and_incomplete_transport_never_show_success` | (a) | 共用 worker 夹具替换新的精确目标解析入口，补齐目标证明；取消、未完成传输、事件顺序、SSE/历史重放原断言不变。 |
+| 20 | `test_source_qa_progress.ProgressTests.test_worker_sse_history_supplement_replay_share_events` | (a) | 共用 worker 夹具替换新的精确目标解析入口，补齐目标证明；取消、未完成传输、事件顺序、SSE/历史重放原断言不变。 |
+| 21 | `test_his_prerun_refresh_pg.RefreshPG.test_qa_accept_changes_block_before_messages_and_replay_never_refreshes` | (a) | 仅在私有测试 schema 登记启用的唯一默认对话 35B，清除该 schema 旧测试路由；让接单保存实际目标。刷新、重放、读失败沿用旧版和消息数断言保留。 |
+| 22 | `test_his_prerun_refresh_pg.RefreshPG.test_qa_read_failure_accepts_old_version_and_persists_warning` | (a) | 仅在私有测试 schema 登记启用的唯一默认对话 35B，清除该 schema 旧测试路由；让接单保存实际目标。刷新、重放、读失败沿用旧版和消息数断言保留。 |
+| 23 | `test_his_snapshot_runtime.SnapshotRuntime.test_six_step_preset_result_keeps_no_page_original_and_snapshot_notice` | (a) | 六步服务的直接调用夹具缺 context.model_name；补与 Harness 返回相同的已解析目标，不改服务校验。 |
+| 24 | `test_his_snapshot_runtime.SnapshotRuntime.test_sourceqa_shared_loop_preset_model_publishes_pageless_multidetail` | (a) | 共享资料问答目标改为 exact_target；直接构造六步 QAService 的 context 补本次目标 model_name。无页码、原文位置、快照提示等断言保留。 |
+
+### 生产修正及重点核对
+
+- `check_runner/llm.py`：先拒绝显式不同的型号；缺身份的畸形/空工具输出保留 `tool_output_invalid` 语义；只有身份等于本次路由目标才可返回有效参数。增加有效参数缺名/异名拒绝，以及畸形输出显式异名仍拒绝的测试。
+
+- `patient_record_facts_replay.py`：录制白名单新增 `resolved_model_name`，仍保留录制哈希、请求哈希、提示词哈希和敏感字段排除。27B、35B、带 FP8 后缀的目标均测试录制→回放→校验；返回异名仍失败。旧录制若没有宿主目标证明，仍按现有校验拒绝，本轮没有伪造或补写旧录制。
+
+- `patient_record_publish_service.py` 与 `skill_normalizer/publish_gate_readiness_map.yml`：`encounter_trial_real_model` 是上一轮新增的内部位置标签，门禁扫描将其计入原因集合。现在禁用模型失败转为同名 `ValueError` 门禁码，沿用现有中文映射机制；实际禁用仍拒绝，界面可显示“试跑使用了平台禁用的模型”。新增合成禁用审计行的拒绝/中文投影测试，无实际配置禁用模型。
+
+- **资料问答不改生产代码**：核对 `resolve_source_qa_target`、`validate_source_qa_target`、共享生成循环和病历增强入口。正常目标由宿主精确路由解析器生成并附 `resolved.model_name` / `exact_route=True`；现有注入入口也能接受该形状。旧测试替身缺这些字段或替换旧 `resolve_chat_completion_target`，故提前失败。新增测试证实全局模式 false/shadow 仍走精确任务路由，不调用通用回退解析；mock/关闭模型在解析前拒绝，与本轮既定真实模型、精确路由要求一致。没有恢复环境默认型号回退或放行无路由证明目标。
+
+本轮生产 diff 仅以上 4 个文件；其余为 14 个测试文件的夹具迁移或定向回归断言。`patient_record_models`、资料问答生产校验、默认模型补齐、容量、思考策略、比较模型和创建助手闸门均未修改。
+
+### 共享契约消费方复核
+
+- 录制元信息：`patient_record_facts_storage.process_step` 的可选 `Recorder` 包装 → `patient_record_facts._model` / `validate_meta`；`Replay.__call__` → `replay()` → 同一 facts 校验；模块 CLI `main()` → `replay()`。全部保留宿主目标字段，既有 Fix8 worker/回放集成和新增三种名字回放测试覆盖。
+
+- 检查器适配器：`check_runner/scope.model_call`、`items.model_call`、`cells.model_call` 这三处均消费 `call_tool` 的 `CallResult | None`；有效输出才出参数，空/畸形输出沿原空值分类，显式异名不产出结论。没有改变返回契约。
+
+- 发布原因码：`trial_proof` 的消费者为 `encounter_publish_readiness`、`approve_encounter_trial`、`encounter_trial_readiness`；发布检查经 `assert_encounter_publish_ready` 接入。就绪投影和 `api/v1/skills.py` 的现有 `readiness_http_detail_for_publish_gate_error` 均消费同一 YAML 中文映射。原 RuntimeError 转为该处现用的 ValueError 门禁码，让这些消费方统一处理禁用失败。
+
+- 原任务的 `resolve_model`、`validate_meta`、source QA 校验和 `check_runner.resolve` 签名及判断本轮均未更改；上一节完整消费方清单仍适用，并由本轮全部 34 个原相关模块回归。
+
+### 单跑失败模块结果
+
+每个模块单独进程、串行运行：工作区 `backend/.venv/bin/python -m unittest backend.tests.unit.<模块> -v`，显式 `PYTHONPATH` 指向本工作区 `backend`。使用 `modelpin_gatefix_20261113_test` 测试库及测试基类创建的私有 schema，合成资产随 schema 清理；没有修改本机业务库模型、路由或全局设置。
+
+首次定向轮还剩 supplement 两项失败，原因是其 worker 仍替换旧解析入口；改到新的入口后重新运行全部 13 模块。首次日志保存在 `failures-first/`，不算通过证据。最终结果见下表及 `failures/results.json`。
+
+| 模块 | 最终结果行 |
+| --- | --- |
+| `test_b2_integration_registry_pg` | `Ran 5 tests in 1.468s / OK`；exit=0 |
+| `test_check_runner_cells_f5` | `Ran 10 tests in 0.740s / OK`；exit=0 |
+| `test_source_qa_supplement_input_capacity` | `Ran 8 tests in 0.817s / OK`；exit=0 |
+| `test_label_qa_source` | `Ran 29 tests in 0.338s / OK`；exit=0 |
+| `test_middle_retest_defects` | `Ran 16 tests in 0.436s / OK`；exit=0 |
+| `test_middle_test_defects` | `Ran 12 tests in 0.120s / OK`；exit=0 |
+| `test_source_qa_evidence_boundary` | `Ran 10 tests in 0.589s / OK (skipped=1)`；exit=0 |
+| `test_patient_record_facts_fix8` | `Ran 14 tests in 1.394s / OK`；exit=0 |
+| `test_record_skill_path` | `Ran 21 tests in 1.237s / OK`；exit=0 |
+| `test_source_qa_deadline_failure` | `Ran 11 tests in 0.097s / OK`；exit=0 |
+| `test_source_qa_progress` | `Ran 5 tests in 0.932s / OK`；exit=0 |
+| `test_his_prerun_refresh_pg` | `Ran 7 tests in 3.579s / OK`；exit=0 |
+| `test_his_snapshot_runtime` | `Ran 9 tests in 0.082s / OK`；exit=0 |
+
+13 模块共 157 项：156 通过、1 项既有跳过、0 失败；无数据库连接容量重试。跳过项是 `test_source_qa_evidence_boundary` 的私有历史资料检查，沿用仓库原条件。
+
+### 上一轮全部相关模块回归
+
+回归清单与上一轮 34 模块一致；同样逐模块独立进程运行，只跑相关模块。
+
+| 模块 | 最终结果行 |
+| --- | --- |
+| `test_patient_record_models` | `Ran 12 tests in 0.226s / OK`；exit=0 |
+| `test_patient_record_qa_comparison` | `Ran 12 tests in 0.898s / OK`；exit=0 |
+| `test_patient_record_identity` | `Ran 23 tests in 7.965s / OK`；exit=0 |
+| `test_patient_record_structure` | `Ran 16 tests in 0.018s / OK (skipped=1)`；exit=0 |
+| `test_patient_record_structure_storage` | `Ran 18 tests in 15.997s / OK`；exit=0 |
+| `test_patient_record_structure_fix1` | `Ran 9 tests in 0.028s / OK (skipped=1)`；exit=0 |
+| `test_patient_record_p2m2` | `Ran 29 tests in 1.310s / OK`；exit=0 |
+| `test_patient_record_p2m2_pg` | `Ran 4 tests in 3.835s / OK`；exit=0 |
+| `test_check_runner_llm` | `Ran 19 tests in 0.012s / OK`；exit=0 |
+| `test_llm_model_switch_settings` | `Ran 33 tests in 0.106s / OK`；exit=0 |
+| `test_source_qa_contract` | `Ran 24 tests in 2.165s / OK`；exit=0 |
+| `test_source_qa_following_context` | `Ran 6 tests in 0.862s / OK`；exit=0 |
+| `test_source_qa_answer_fidelity` | `Ran 5 tests in 0.804s / OK`；exit=0 |
+| `test_skill_run_encounter_contract` | `Ran 13 tests in 8.772s / OK`；exit=0 |
+| `test_skill_runs_routing_diagnostic` | `Ran 7 tests in 1.295s / OK`；exit=0 |
+| `test_patient_record_json_constrained` | `Ran 21 tests in 0.772s / OK`；exit=0 |
+| `test_his_narrative_extraction_pg` | `Ran 5 tests in 3.828s / OK`；exit=0 |
+| `test_patient_record_material_blocks` | `Ran 62 tests in 1.243s / OK`；exit=0 |
+| `test_patient_record_facts` | `Ran 36 tests in 0.251s / OK`；exit=0 |
+| `test_patient_record_facts_storage` | `Ran 23 tests in 18.368s / OK`；exit=0 |
+| `test_patient_record_sourceqa_trial` | `Ran 25 tests in 0.104s / OK`；exit=0 |
+| `test_patient_record_sourceqa_enhanced_runtime` | `Ran 12 tests in 0.088s / OK`；exit=0 |
+| `test_patient_record_sourceqa_enhanced_fix1` | `Ran 6 tests in 0.831s / OK`；exit=0 |
+| `test_patient_record_sourceqa_enhanced_fix2` | `Ran 3 tests in 0.040s / OK`；exit=0 |
+| `test_patient_record_sourceqa_enhanced_fix3` | `Ran 3 tests in 0.824s / OK`；exit=0 |
+| `test_patient_record_sourceqa_enhanced_fix4` | `Ran 5 tests in 0.819s / OK`；exit=0 |
+| `test_patient_record_sourceqa_enhanced_fix5` | `Ran 11 tests in 0.806s / OK`；exit=0 |
+| `test_patient_record_sourceqa_degrade` | `Ran 11 tests in 1.075s / OK`；exit=0 |
+| `test_patient_record_sourceqa_answerability_policy` | `Ran 4 tests in 0.001s / OK`；exit=0 |
+| `test_packet_v2_publish_proof_pg` | `Ran 12 tests in 24.645s / OK`；exit=0 |
+| `test_publish_patient_record_trial` | `Ran 16 tests in 9.642s / OK`；exit=0 |
+| `test_per_object_scope_fanout_pg` | `Ran 4 tests in 4.257s / OK`；exit=0 |
+| `test_patient_record_sourceqa_round6` | `Ran 14 tests in 0.208s / OK`；exit=0 |
+| `test_routed_model_targets` | `Ran 13 tests in 0.162s / OK`；exit=0 |
+
+34 模块共 516 项：514 通过、2 项既有跳过、0 失败；无连接容量重试。两批合计 673 次测试执行，覆盖 47 个不同模块，新增 6 个定向测试方法，未删原测试。
+
+证据目录：`/Users/ryan/.yxdp2/logs/modelpin-gatefix-20261113`。`failures/results.json` 和 `regression/results.json` 含每模块原始结果行、退出码、耗时与日志路径；可复跑脚本为同目录的 `run_modelpin_gatefix.py`。
+
+本轮只做离线单测和私有测试库验证，真实模型请求 0 次；不重做上一轮真实问答，不改其恢复证据。本执行会话额度无可读计量接口。没有跑 test-affected、全量或前端构建；本轮无前端改动。`git diff --check` 已通过，代码未暂存/提交。全量合并门禁仍由 Claude 运行，本结果不宣称全量已过。
+
+FIX_READY

@@ -123,6 +123,30 @@ class RoutedModelTargets(unittest.TestCase):
                 self.assertTrue(result.exact_route)
                 exact.assert_called_once_with(unittest.mock.ANY,task_name='default_agent_turn_v1',capability='chat')
 
+    def test_source_qa_legacy_registry_modes_still_resolve_exact_route(self):
+        from app.core.config import get_settings
+        for mode in ('false', 'shadow'):
+            settings = replace(get_settings(), llm_enabled=True, llm_mock_mode=False, model_registry_enabled=mode)
+            resolved = SimpleNamespace(model_name=NAMES[1], api_base='http://fixture/v1', api_key='fixture')
+            with self.subTest(mode=mode), patch('app.core.config.get_settings', return_value=settings), \
+                 patch('app.services.source_qa_service.get_conn', return_value=Mock(__enter__=Mock(return_value=object()), __exit__=Mock(return_value=False))), \
+                 patch.object(registry, 'resolve_provider_for_exact_task_route', return_value=resolved) as exact, \
+                 patch.object(registry, 'resolve_provider_for_task', side_effect=AssertionError('fallback')), \
+                 patch('app.services.system_settings_service.get_effective_qwen36_thinking_mode', return_value=('disabled', 'fixture')):
+                target = resolve_source_qa_target(task_name='default_agent_turn_v1', source_context={})
+                validate_source_qa_target(target)
+                self.assertIs(target.resolved, resolved)
+                exact.assert_called_once()
+
+    def test_source_qa_mock_or_disabled_transport_never_resolves_or_calls_provider(self):
+        from app.core.config import get_settings
+        for enabled, mock in ((True, True), (False, False)):
+            settings = replace(get_settings(), llm_enabled=enabled, llm_mock_mode=mock)
+            with self.subTest(enabled=enabled, mock=mock), patch('app.core.config.get_settings', return_value=settings), \
+                 patch('app.services.source_qa_service.get_conn', side_effect=AssertionError('unexpected DB')), \
+                 self.assertRaisesRegex(ValueError, 'MODEL_MOCK_REJECTED'):
+                resolve_source_qa_target(task_name='default_agent_turn_v1', source_context={})
+
     def test_qwen36_suffixes_disable_thinking(self):
         from app.llm.request_options import apply_llm_request_options
         for name in NAMES[:3]:

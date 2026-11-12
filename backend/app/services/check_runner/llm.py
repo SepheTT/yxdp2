@@ -60,7 +60,9 @@ def call_tool(conn, task, messages, tool, *, source_context, should_continue=Non
     response = client.chat_tools_exact(
         task_name=task, resolved=target, messages=messages, tools=[tool],
         source_context=source_context, should_continue=should_continue, budget_seconds=budget_seconds)
-    if isinstance(response, dict) and response.get('model_name') != target.model_name:
+    # Preserve malformed-output classification when there is no model identity.
+    # An explicitly different identity is always rejected, even for bad output.
+    if isinstance(response, dict) and response.get('model_name') is not None and response['model_name'] != target.model_name:
         raise ValueError('CHECK_RUNNER_MODEL_MISMATCH')
     if not isinstance(response, dict) or not isinstance(response.get('tool_calls'), list):
         return None
@@ -74,6 +76,8 @@ def call_tool(conn, task, messages, tool, *, source_context, should_continue=Non
             except ValueError:
                 continue
         if isinstance(args, dict):
+            if response.get('model_name') != target.model_name:
+                raise ValueError('CHECK_RUNNER_MODEL_MISMATCH')
             usage = response.get('usage')
             return CallResult(args, usage if isinstance(usage, dict) else {}, response.get('logical_call_id'))
     return None

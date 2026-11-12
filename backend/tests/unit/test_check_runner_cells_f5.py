@@ -5,6 +5,7 @@ from dataclasses import replace
 import json
 import unittest
 from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 import httpx
 
@@ -145,7 +146,7 @@ class CellsF5Tests(unittest.TestCase):
     def test_malformed_model_tool_output_is_classified_through_adapter(self):
         for response in (None, {'tool_calls': []}, {'tool_calls': [
                 {'name': 'submit_cells', 'arguments': '{invalid'}]}):
-            with self.subTest(response=response), patch.object(cells.llm, 'resolve'), \
+            with self.subTest(response=response), patch.object(cells.llm, 'resolve', return_value=SimpleNamespace(model_name='qwen3.6-35b-a3b')), \
                     patch('app.llm.client.get_llm_client') as client:
                 client.return_value.chat_tools_exact.return_value = response
                 with self.assertLogs(cells.logger, level='WARNING'):

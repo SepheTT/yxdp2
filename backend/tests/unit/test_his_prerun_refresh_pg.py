@@ -23,6 +23,17 @@ class RefreshPG(SnapshotPGBase):
         self.user = CurrentUser(self.owner, 'member', 'synthetic', 'synthetic', 'standard')
         self.enterContext(patch.object(refresh, 'get_conn', self.connection))
         self.enterContext(patch.object(qa, 'get_conn', self.connection))
+        # QA acceptance now records the exact route target even without a paid call.
+        # This connection is the private test schema, never the local platform DB.
+        from app.services import llm_registry_service as registry
+        with self.connection() as conn:
+            conn.execute('DELETE FROM llm_task_routing')
+            conn.execute('UPDATE llm_model_registry SET is_default_chat=false')
+            provider = registry.create_provider(conn, provider_name='synthetic-refresh-' + self.owner,
+                display_name='Synthetic', api_base='http://127.0.0.1:9/v1', api_key='synthetic-test-only')
+            self.qa_model = registry.create_model(conn, provider_id=provider['provider_id'],
+                model_alias='synthetic-refresh-' + self.owner, model_name='qwen3.6-35b-a3b',
+                display_name='Synthetic', capabilities=['chat'], is_default_chat=True)
         self.source = self.seed()
         self.operation = self.read(self.source)
         self.version = self.freeze(self.operation)

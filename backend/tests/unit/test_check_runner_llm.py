@@ -164,6 +164,19 @@ class CheckRunnerCallTests(unittest.TestCase):
         return llm.call_tool(self.conn, llm.CELLS_TASK, self.messages, self.tool,
                              source_context=self.source_context, client=self.client, **kwargs)
 
+    def test_missing_or_different_identity_never_accepts_valid_tool_output(self):
+        response = self.client.chat_tools_exact.return_value
+        for name in (None, 'another-registered-model'):
+            with self.subTest(model_name=name):
+                response['model_name'] = name
+                with self.assertRaisesRegex(ValueError, 'CHECK_RUNNER_MODEL_MISMATCH'):
+                    self.call()
+
+    def test_explicit_identity_mismatch_is_rejected_even_for_malformed_output(self):
+        self.client.chat_tools_exact.return_value = {'model_name': 'another-registered-model', 'tool_calls': []}
+        with self.assertRaisesRegex(ValueError, 'CHECK_RUNNER_MODEL_MISMATCH'):
+            self.call()
+
     def test_only_matching_tool_is_accepted(self):
         self.client.chat_tools_exact.return_value['tool_calls'] = [
             {'name': 'other_tool', 'arguments': {'cells': []}}]

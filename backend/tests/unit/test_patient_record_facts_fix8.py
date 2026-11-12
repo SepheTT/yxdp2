@@ -10,6 +10,26 @@ from app.services import patient_record_facts as f
 from tests.unit.test_patient_record_facts import unit, snapshot, META, no_fact
 
 class Fix8Tests(unittest.TestCase):
+    def test_recording_preserves_route_identity_and_replay_rejects_mismatch(self):
+        from app.services.patient_record_facts_replay import Recorder, Replay
+        from app.services.patient_record_fact_schema import Extraction
+        from app.services.patient_record_models import validate_meta
+        for name in ('qwen3.8-27b', 'qwen3.6-35b-a3b', 'Qwen3.6-35B-A3B-FP8'):
+            for returned in (name, 'different-model'):
+                with self.subTest(target=name, returned=returned), tempfile.TemporaryDirectory() as td:
+                    path = Path(td) / 'calls.jsonl'
+                    meta = {**META, 'model_name': returned, 'resolved_model_name': name}
+                    context = {'units': [{'ref': 'u1', 'text': '合成原文'}]}
+                    Recorder(path, lambda *args: ({}, meta))('task', context, Extraction, 'v', {})
+                    _, restored = Replay(path)('task', context, Extraction, 'v', {})
+                    self.assertEqual(restored['resolved_model_name'], name)
+                    self.assertEqual(restored['model_name'], returned)
+                    if returned == name:
+                        validate_meta(restored)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'PATIENT_RECORD_MODEL_MISMATCH'):
+                            validate_meta(restored)
+
     def test_groups_keep_good_facts_and_dimension_gap(self):
         calls=[]
         def model(task, context, *args):

@@ -30,7 +30,7 @@ def request_key(task,context,schema,version):
             'prompt_hash':prompt_hash(task,schema)}
 
 
-META_KEYS=('llm_mode','model_name','fallback_used','schema_fallback','fallback','schema_fallback_used',
+META_KEYS=('llm_mode','model_name','resolved_model_name','fallback_used','schema_fallback','fallback','schema_fallback_used',
            'finish_reason','completion_tokens','max_tokens')
 
 

@@ -6,6 +6,7 @@ import time
 import unittest
 from contextlib import ExitStack
 from types import SimpleNamespace
+from tests.support.model_targets import exact_target
 from unittest.mock import MagicMock, patch
 from app.services import source_qa_service as qa
 from app.services.source_qa_progress import append_event, events_for_state, source_summary
@@ -65,7 +66,7 @@ class ProgressTests(unittest.TestCase):
         with ExitStack() as stack:
             for name,value in [('get_conn',lambda:cm),('fetch_one',fetch),('execute',execute),('retrieve',retrieve),('revalidate',lambda *a,**k:None)]:
                 stack.enter_context(patch.object(qa,name,value))
-            stack.enter_context(patch('app.llm.registry_runtime.resolve_chat_completion_target',return_value=SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='test',task_name='test',resolved=None)))
+            stack.enter_context(patch.object(qa,'resolve_source_qa_target',return_value=exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='off',api_base='test',task_name='test',resolved=None)))
             outbound=stack.enter_context(patch('app.llm.chat_stream.stream_chat_completion_to_target',side_effect=model))
             insert=stack.enter_context(patch('app.services.agent_runtime_chat_adapter._insert_message'))
             asyncio.run(qa.run_source_qa_job({},'t'))
