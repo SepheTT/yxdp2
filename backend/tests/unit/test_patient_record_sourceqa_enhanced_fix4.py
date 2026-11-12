@@ -1,4 +1,5 @@
 """Offline regressions for real answer segmentation and rejected review diagnostics."""
+from tests.support.model_targets import exact_target
 import json
 from pathlib import Path
 import time
@@ -82,7 +83,7 @@ class RealAnswerSegments(unittest.TestCase):
 
 class ReviewDiagnostics(unittest.IsolatedAsyncioTestCase):
     async def test_tool_argument_json_is_captured_verbatim_and_truncated_after_validation_failure(self):
-        target = SimpleNamespace(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
+        target = exact_target(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
                                  qwen36_thinking_source='fixture')
         enhanced = Enhanced(frozen={'question': 'q', 'version': VERSION, 'max_input_bytes': 100000},
                             resolve_target=MagicMock(return_value=target), checkpoint=MagicMock())

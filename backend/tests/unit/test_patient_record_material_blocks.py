@@ -289,7 +289,7 @@ class RuntimeTests(unittest.TestCase):
 
     def run_agent(self,model,**kw):
         return run_record_agent(conn=None,run_id='run',context=self.context,version_meta=self.meta,prompt=gate.report_prompt(self.context),
-            user_input='检查病历',tool_set=self.tools,registry=self.registry,call_model=model,llm_kwargs={},source_context={},**kw)
+            user_input='检查病历',tool_set=self.tools,registry=self.registry,call_model=model,llm_kwargs={'model':'qwen3.8-27b'},source_context={},**kw)
 
     def response(self,draft=None,requests=None):
         draft=copy.deepcopy(self.draft if draft is None else draft)
@@ -894,10 +894,10 @@ class TransportBudgetTests(unittest.TestCase):
         settings=replace(get_settings(),llm_enabled=True,llm_mock_mode=False,llm_retry_attempts=8)
         target=ChatCompletionTarget(settings=settings,task_name=models.SKILL_RUN_TASK,
             source_context={'source_kind':'general_run','source_id':'run','run_id':'run'},
-            model_name=models.MODEL,api_base='http://fixture/v1',api_key='test-only',registry_mode='true',
+            model_name='qwen3.8-27b',api_base='http://fixture/v1',api_key='test-only',registry_mode='true',
             qwen36_thinking_mode='disabled',qwen36_thinking_source='patient_record_required',
             resolved=SimpleNamespace(capability='chat',provider_id='fixture',provider_name='fixture',
-                api_base_fingerprint='fixture',model_id='fixture',model_alias=models.MODEL,config_version=1))
+                api_base_fingerprint='fixture',model_id='fixture',model_alias='qwen3.8-27b',config_version=1))
         client=MagicMock();client.__enter__.return_value=client
         client.post.side_effect=httpx.ReadTimeout('fixture')
         budget=RunBudget({'max_outer_model_attempts':2})

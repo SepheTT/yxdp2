@@ -52,7 +52,8 @@ class TrialGatePG(unittest.TestCase):
         return result
 
     def remote_fixture(self,conn,run_id=None):
-        from app.services.patient_record_models import MODEL, SKILL_RUN_TASK
+        from app.services.patient_record_models import SKILL_RUN_TASK
+        MODEL = 'qwen3.8-27b'
         run_id=run_id or self.run_id
         audit_id=uuid.uuid4().hex
         conn.execute('''INSERT INTO llm_call_audit(audit_call_id,logical_call_id,source_kind,source_id,run_id,

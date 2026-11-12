@@ -8,7 +8,7 @@ import time
 from app.services import document_source_limited_explanation_service as review
 from app.services.patient_record_inline_images import MARKERS
 from app.services.source_qa_contract import digest, parse_answer
-from app.services.patient_record_models import MODEL
+from app.services.source_qa_service import validate_source_qa_target
 
 CONFIG_SOURCE = '病历单次调用显式 disabled（不读取全局设置）'
 ANSWERABILITY_MODE_SOURCE = '沿用主系统配置（2026-09-28 核实）'
@@ -266,9 +266,8 @@ class Enhanced:
             raise TimeoutError('patient_record_enhanced_deadline')
         target = self.resolve_target(task_name=task, source_context={
             'run_id':self.frozen.get('patient_record_context',{}).get('qa_run_id'), 'role':role})
-        if target.model_name != MODEL or target.qwen36_thinking_mode != 'disabled':
-            raise ValueError('patient_record_enhanced_model_mismatch')
-        route_task = target.task_name if self.frozen.get('patient_record_context', {}).get('general_run_id') else task
+        validate_source_qa_target(target)
+        route_task = target.task_name
         step = dict(role=role, task_name=route_task, model=target.model_name,
                     model_source='病历专用精确 resolver，无回退', thinking='disabled',
                     thinking_source=target.qwen36_thinking_source, started_epoch=time.time(), elapsed_seconds=0, status='running')
@@ -332,10 +331,8 @@ class Enhanced:
                 'run_id': self.frozen.get('patient_record_context', {}).get('qa_run_id'),
                 'role': 'answerability',
             })
-            if target.model_name != MODEL or target.qwen36_thinking_mode != 'disabled':
-                raise ValueError('patient_record_enhanced_model_mismatch')
-            route_kwargs = ({'route_task_name': target.task_name}
-                            if self.frozen.get('patient_record_context', {}).get('general_run_id') else {})
+            validate_source_qa_target(target)
+            route_kwargs = {'route_task_name': target.task_name}
             step = dict(role='answerability', task_name=route_kwargs.get('route_task_name', ANSWERABILITY_TASK), model=target.model_name,
                         model_source='病历专用精确 resolver，无回退', thinking='disabled',
                         thinking_source=target.qwen36_thinking_source, started_epoch=time.time(),

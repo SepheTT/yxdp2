@@ -8,7 +8,8 @@ from uuid import uuid4
 from app.core.database import dumps_json, loads_json
 from app.services import per_check_packet_service as packets, patient_record_publish_service as gate
 from app.services.common_result_exit_service import seal_submission
-from app.services.patient_record_models import MODEL, SKILL_RUN_TASK
+from app.services.patient_record_models import SKILL_RUN_TASK
+MODEL = 'qwen3.8-27b'
 from tests.unit import test_packet_v2_pg as fixtures
 
 

@@ -377,7 +377,7 @@ class StructureStorageTests(api.PatientRecordApiTests):
         from app.services import patient_record_models as models
         from app.services import llm_registry_service as registry
         with self.connection() as conn:
-            with self.assertRaisesRegex(ValueError,'QWEN_NOT_REGISTERED'):
+            with self.assertRaisesRegex(ValueError,'DEFAULT_CHAT_MODEL_NOT_REGISTERED'):
                 models.ensure_patient_record_task_routes(conn)
             conn.execute("""INSERT INTO llm_provider(provider_id,provider_name,display_name,api_base,api_key_cipher,api_key_kid)
                 VALUES('prp-provider','prp-provider','test','http://127.0.0.1:19999','test-cipher','test-kid')""")
@@ -387,12 +387,12 @@ class StructureStorageTests(api.PatientRecordApiTests):
             models.ensure_patient_record_task_routes(conn)
             models.ensure_patient_record_task_routes(conn)
             routes=conn.execute('SELECT task_name,model_id FROM llm_task_routing').fetchall()
-            self.assertEqual({r['task_name']:r['model_id'] for r in routes},{t:'qwen' for t in models.TASKS})
+            self.assertEqual({r['task_name']:r['model_id'] for r in routes},{t:'other' for t in models.TASKS})
             self.assertEqual(conn.execute('SELECT model_id FROM llm_model_registry WHERE is_default_chat').fetchone()['model_id'],'other')
             # Dedicated worker resolves exactly, independently of global registry rollout mode.
             with patch.object(registry,'_resolved_from_row',return_value=type('Target',(),{
-                'model_name':models.MODEL,'api_base':'http://127.0.0.1:19999'})()):
-                self.assertEqual(models.resolve_model(conn,models.IDENTITY_TASK).model_name,models.MODEL)
+                'model_name':'qwen3.8-27b','api_base':'http://127.0.0.1:19999'})()):
+                self.assertEqual(models.resolve_model(conn,models.IDENTITY_TASK).model_name,'qwen3.8-27b')
             conn.execute('DELETE FROM llm_task_routing')
             conn.execute('DELETE FROM llm_model_registry')
             conn.execute('DELETE FROM llm_provider')

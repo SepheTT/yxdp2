@@ -49,7 +49,6 @@ class NarrativeExtractionPGTests(legacy.HisFactsPGTests):
         self.assertEqual(result['dimensions']['basic_info']['count'],1)
         self.assertEqual(result['dimensions']['diagnosis']['count'],1)
         self.assertEqual(result['dimensions']['medication_order']['count'],1)
-        self.assertEqual(models.MODEL,'qwen3.8-27b')
 
     def frozen_rows(self, v, gid):
         with self.connection() as c:

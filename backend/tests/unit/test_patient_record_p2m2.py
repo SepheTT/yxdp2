@@ -34,11 +34,11 @@ class Harness:
         elif step=='followup':out={'terms':[],'reason':'无新线索'}
         else:out={'verdicts':[{'id':f['id'],'status':'unsupported' if self.reject else 'supported',
             'checks':{k:True for k in ('subject','time','value','unit','assertion','record_kind')},'reason':'逐字相符'} for f in context['facts']]}
-        return out,{'model_name':'qwen3.8-27b','llm_mode':'remote_exact','prompt_tokens':10,'completion_tokens':10}
+        return out,{'model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b','llm_mode':'remote_exact','prompt_tokens':10,'completion_tokens':10}
     async def publish(self,state):self.events.append(copy.deepcopy(state))
     async def cancelled(self):return self.cancel
     async def run(self,**kw):
-        engine=QAService({'qa_run_id':'run','user_id':'u','version_id':'v','parse_run_id':'p','encounter_id':'e'},self.tool,self.model,self.publish,self.cancelled)
+        engine=QAService({'model_name':'qwen3.8-27b','qa_run_id':'run','user_id':'u','version_id':'v','parse_run_id':'p','encounter_id':'e'},self.tool,self.model,self.publish,self.cancelled)
         result=await engine.run('记录了什么',**kw);return result
 
 
@@ -69,7 +69,7 @@ class SixSteps(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(c['retry'] for c in r['budget']['calls']),1)
         self.assertLessEqual(len(r['budget']['calls']),17)
     async def test_long_question_partial(self):
-        h=Harness();engine=QAService({'qa_run_id':'run','user_id':'u','version_id':'v'},h.tool,h.model,h.publish,h.cancelled)
+        h=Harness();engine=QAService({'model_name':'qwen3.8-27b','qa_run_id':'run','user_id':'u','version_id':'v'},h.tool,h.model,h.publish,h.cancelled)
         r=await engine.run('问'*30000);self.assertEqual(r['status'],'partial');self.assertEqual(h.calls,[])
     async def test_cancel_stops_new_calls(self):
         h=Harness();h.cancel=True;r=await h.run();self.assertEqual(h.calls,[]);self.assertEqual(r['status'],'cancelled')
@@ -126,7 +126,7 @@ class AdditionalAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(r['facts']),100);self.assertEqual(r['status'],'partial')
         self.assertTrue(any('unverified_ids' in x for x in r['raw_gaps']))
     async def test_deadline_stops_without_additional_calls(self):
-        h=Harness();now=[0.0];engine=QAService({'qa_run_id':'run','user_id':'u','version_id':'v'},h.tool,h.model,h.publish,h.cancelled,clock=lambda:now[0])
+        h=Harness();now=[0.0];engine=QAService({'model_name':'qwen3.8-27b','qa_run_id':'run','user_id':'u','version_id':'v'},h.tool,h.model,h.publish,h.cancelled,clock=lambda:now[0])
         now[0]=301;r=await engine.run('问题');self.assertEqual(r['status'],'partial');self.assertEqual(h.calls,[])
     async def test_cancel_during_call_no_subsequent_call(self):
         h=Harness();original=h.model
@@ -134,14 +134,14 @@ class AdditionalAcceptance(unittest.IsolatedAsyncioTestCase):
             out=await original(*args,**kw);h.cancel=True;return out
         h.model=model;r=await h.run();self.assertEqual(h.calls,['expand']);self.assertEqual(r['status'],'cancelled')
     async def test_budget_17_including_retry(self):
-        h=Harness();engine=QAService({'qa_run_id':'run','user_id':'u','version_id':'v'},h.tool,h.model,h.publish,h.cancelled)
+        h=Harness();engine=QAService({'model_name':'qwen3.8-27b','qa_run_id':'run','user_id':'u','version_id':'v'},h.tool,h.model,h.publish,h.cancelled)
         from app.services.patient_record_qa_service import BudgetStop
         engine.calls=[{'input_reserved':1,'output_reserved':1}]*17
         with self.assertRaises(BudgetStop):await engine.call('expand',{'question':'x'})
         self.assertEqual(h.calls,[])
     def test_table_skip_only_complete_row_and_context(self):
         h=Harness(text='药 10mg qd 停用\n');s=h.source;s['representation']='table_text'
-        engine=QAService({'qa_run_id':'run','user_id':'u','version_id':'v'},h.tool,h.model,h.publish,h.cancelled)
+        engine=QAService({'model_name':'qwen3.8-27b','qa_run_id':'run','user_id':'u','version_id':'v'},h.tool,h.model,h.publish,h.cancelled)
         row={'row_no':1,'cells':['药','10mg','qd','停用'],'start':0,'end':len(h.text),'context_supplied':True}
         source={**s,'row_no':1,'field_spans':{'name':'药','dose':'10mg'}}
         engine.selected={'x':{'sources':[source]}}
@@ -251,7 +251,7 @@ class RouteTests(unittest.TestCase):
         from app.services import patient_record_models as models,llm_registry_service as registry
         self.assertEqual(len(models.QA_TASKS),6)
         for task in models.QA_TASKS:
-            for name in ('deepseek-v4-flash','global-default','MiniMax-M2.7'):
+            for name in ('MiniMax-M2.7',):
                 with patch.object(models,'ensure_patient_record_task_routes'),patch.object(registry,'resolve_provider_for_exact_task_route',return_value=Mock(model_name=name,api_base='http://local')):
                     with self.assertRaises((ValueError,RuntimeError)):models.resolve_model(None,task)
     def test_transport_one_attempt_no_thinking_with_exact_limit(self):
@@ -261,7 +261,7 @@ class RouteTests(unittest.TestCase):
         from app.services import patient_record_qa_model as model,patient_record_models as models
         from app.llm.client import LLMClient
         from app.services.patient_record_qa_contract import QAExpand
-        target=Mock(model_name=models.MODEL,model_id='m',provider_id='p',config_version=1,model_alias='q',api_base='http://local/v1',api_key='dummy')
+        target=Mock(model_name='qwen3.8-27b',model_id='m',provider_id='p',config_version=1,model_alias='q',api_base='http://local/v1',api_key='dummy')
         @contextmanager
         def conn():yield Mock()
         received=[]

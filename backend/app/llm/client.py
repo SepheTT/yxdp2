@@ -745,6 +745,7 @@ class LLMClient:
             "content": message.get("content"),
             "tool_calls": calls,
             "raw_tool_calls": raw_calls,
+            "model_name": resolved.model_name,
             "finish_reason": body.get("choices", [{}])[0].get("finish_reason"),
             "usage": usage,
             "logical_call_id": logical_call_id,

@@ -867,7 +867,7 @@ export function ModelConfigurationWorkspace({
                           <option value="enabled">始终开启</option>
                           <option value="disabled">始终关闭</option>
                         </select>
-                        <span className="block">当前适用于 qwen3.8-27b，也兼容已接入的 Qwen3.6 模型。</span>
+                        <span className="block">控制支持此功能的模型是否先深度思考，再生成回答。</span>
                       </label>
                     ) : null}
                   </div>

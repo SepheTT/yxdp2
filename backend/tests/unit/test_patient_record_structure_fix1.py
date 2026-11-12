@@ -16,7 +16,7 @@ from tests.unit import test_patient_record_pages as page_tests
 
 
 def strong_signal_double(task, context, schema, version_id, policy):
-    meta={'llm_mode':'remote_exact','model_name':s.MODEL}
+    meta={'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
     if task == s.TYPE_TASK:
         # No page/sample identifiers: classify only explicit headings, then abstain.
         for u in context['units']:

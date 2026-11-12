@@ -85,7 +85,7 @@ class PatientRecordSkillRoutingTests(unittest.TestCase):
         from app.llm import registry_runtime as transport
         settings = replace(get_settings(), llm_enabled=True, llm_mock_mode=False, llm_api_key='',
                            model_registry_enabled='false', llm_retry_attempts=1)
-        resolved = MagicMock(model_name=models.MODEL, task_name=models.SKILL_RUN_TASK, capability='chat',
+        resolved = MagicMock(model_name='qwen3.8-27b', task_name=models.SKILL_RUN_TASK, capability='chat',
                              api_base='http://127.0.0.1:9999/v1', api_key='test-only')
         response = MagicMock(status_code=200)
         response.json.return_value = {'choices': [{'message': {'content': '完成'}, 'finish_reason': 'stop'}], 'usage': {}}
@@ -107,7 +107,7 @@ class PatientRecordSkillRoutingTests(unittest.TestCase):
         self.assertEqual(result['content'], '完成')
         self.assertEqual(exact.call_args.kwargs['task_name'], models.SKILL_RUN_TASK)
         self.assertEqual(client.post.call_count, 2)
-        self.assertTrue(all(call.kwargs['json']['model'] == models.MODEL for call in client.post.call_args_list))
+        self.assertTrue(all(call.kwargs['json']['model'] == 'qwen3.8-27b' for call in client.post.call_args_list))
         self.assertEqual([call.kwargs['retry_index'] for call in audit.call_args_list], [0, 1])
         self.assertTrue(all(call.args[0].task_name == models.SKILL_RUN_TASK and call.args[0].exact_route for call in audit.call_args_list))
 
@@ -132,7 +132,7 @@ class PatientRecordSkillRoutingTests(unittest.TestCase):
             kwargs['call_fn']({})
             kwargs['retry_call_fn']({})
             return {'answerability': 'none'}, {}
-        target = MagicMock(task_name=models.SKILL_RUN_TASK, model_name=models.MODEL, qwen36_thinking_mode='disabled', qwen36_thinking_source='patient_record_required')
+        target = MagicMock(exact_route=True, resolved=MagicMock(model_name='qwen3.8-27b'), task_name=models.SKILL_RUN_TASK, model_name='qwen3.8-27b', qwen36_thinking_mode='disabled', qwen36_thinking_source='patient_record_required')
         with ExitStack() as stack:
             stack.enter_context(patch.object(qa, 'get_conn', return_value=nullcontext(MagicMock())))
             stack.enter_context(patch.object(reading, 'freeze_context', return_value={'question': 'fixture', 'deadline_seconds': 10, 'max_input_bytes': 24000, 'patient_record_context': context}))
@@ -161,7 +161,8 @@ class PatientRecordSkillRoutingTests(unittest.TestCase):
         import httpx
         from app.core.config import get_settings
         from app.llm.client import LLMClient
-        from app.services.patient_record_models import MODEL, SKILL_RUN_TASK
+        from app.services.patient_record_models import SKILL_RUN_TASK
+        MODEL = 'qwen3.8-27b'
         from app.services.document_dual_layer_rag_service import DocumentRagAnswerabilityResult, ANSWERABILITY_TASK
         client = LLMClient()
         self.addCleanup(client._http.close)

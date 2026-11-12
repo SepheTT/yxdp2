@@ -71,12 +71,13 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
         raise ValueError('encounter_trial_run_in_progress')
     # S2 forbids mock transport. Additionally require a successful remote outer
     # call recorded by the host, so synthetic/mock historical rows fail closed.
-    from app.services.patient_record_models import SKILL_RUN_TASK, MODEL
-    audit = fetch_one(conn, '''SELECT audit_call_id FROM llm_call_audit
-        WHERE run_id=%s AND task_name=%s AND model_name=%s
+    from app.services.patient_record_models import SKILL_RUN_TASK
+    expected_model = (snapshot.get('_runtime_limits') or {}).get('model_name')
+    audit = fetch_one(conn, '''SELECT audit_call_id,model_name FROM llm_call_audit
+        WHERE run_id=%s AND task_name=%s AND (%s::text IS NULL OR model_name=%s)
         AND source_kind='general_run' AND source_id=%s
         AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL
-        AND request_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1''', (run_id, SKILL_RUN_TASK, MODEL, run_id))
+        AND request_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1''', (run_id, SKILL_RUN_TASK, expected_model, expected_model, run_id))
     from app.services.record_per_object_fanout import enabled as per_object_enabled, real_trial_audits
     from app.services.per_check_packet_service import is_parent as packet_parent, real_trial_audits as packet_trial_audits
     if '_packet_execution' in loads_json(run.get('options_json'),{}):
@@ -85,6 +86,9 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
         audit = real_trial_audits(conn,run)
     if not audit:
         raise ValueError('encounter_trial_real_model_required')
+    from app.core.forbidden_models import assert_model_allowed
+    if isinstance(audit, dict):
+        assert_model_allowed(audit.get('model_name'), where='encounter_trial_real_model')
     from app.services.patient_record_run_context import start_run_context
     try:
         context, _, _ = start_run_context(conn, run_id, lock=lock)
