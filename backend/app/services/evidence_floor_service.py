@@ -836,7 +836,7 @@ def reference_review_reason(gap, item):
     return ITEM_REASONS[gap] + '：' + '；'.join(details[:10]) + (f'；等 {len(details)-10} 对' if len(details) > 10 else '')
 
 
-def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=()):
+def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(), *, object_collection=None):
     """The sole explicit-item floor. No judgement words or report-wide matching."""
     from copy import deepcopy
     from app.services.check_items_contract import ROLES, LABELS
@@ -889,8 +889,13 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
                  code == 'not_checked' and 'conclusion_reason_inconsistent' in gaps):
         item.update(proposed_conclusion_code=code, proposed_conclusion=item['conclusion'],
             conclusion_code='manual_required', conclusion='需人工核查：'+item['conclusion'])
+    reasons = ITEM_REASONS
+    if object_collection == 'table_objects':
+        reasons = {**reasons, 'object_original_basis_missing': '缺少本项表格原文依据'}
+    if check.get('_skill_rule_basis'):
+        reasons = {**reasons, 'normative_original_basis_missing': '缺少本项技能规则或规范资料原文依据'}
     review_reasons = [reference_review_reason(g, item) if g in REFERENCE_TOOL_GAPS
-        else ITEM_REASONS.get(g, REASONS.get(g, g)) for g in gaps]
+        else reasons.get(g, REASONS.get(g, g)) for g in gaps]
     item.update(basis=deepcopy(basis), basis_status=statuses, gap_reasons=gaps,
         rejected_citations=deepcopy(list(rejected)), unverified_mentions=deepcopy(list(literal_gaps)),
         evidence_floor_verdict='需人工' if gaps else '已核对依据', origin='model',

@@ -10,6 +10,31 @@ import re
 from pathlib import Path, PurePosixPath
 
 ROLE = 'local_rule_original'
+SKILL_RULE_BASIS = 'author_check_quote/v1'
+AUTHOR_CHECKS_PATH = 'rules/author-checks.md'
+BOUND_REFERENCES_KEY = '_skill_rule_basis_has_references'
+
+
+def skill_rule_contract(version):
+    raw = version.get('output_schema') or version.get('output_schema_json') or {}
+    raw = json.loads(raw) if isinstance(raw, str) else raw
+    contract = raw.get('result_contract') or {}
+    return contract if contract.get('skill_rule_basis') == SKILL_RULE_BASIS else None
+
+
+def author_check_rules(checks, original):
+    """Only the author's check quotes, pinned to a version-owned original file."""
+    rules = []
+    for check in checks:
+        text = check.get('source_quote')
+        start = original.find(text) if isinstance(text, str) and text.strip() else -1
+        if start < 0:
+            raise ValueError('skill_rule_source_quote_invalid')
+        rules.append(dict(rule_id='skill_rule_' + hashlib.sha256(check['check_id'].encode()).hexdigest()[:20],
+            label=check['label'], text=text, check_ids=[check['check_id']],
+            source_locator=dict(path=AUTHOR_CHECKS_PATH, start=start, end=start+len(text),
+                text_hash=hashlib.sha256(text.encode()).hexdigest())))
+    return validate_rule_shape(rules)
 
 
 def _config(version):
@@ -80,6 +105,15 @@ def validate_rule_declaration(version):
     raw = version.get('output_schema') or version.get('output_schema_json') or {}
     raw = json.loads(raw) if isinstance(raw, str) else raw
     flags = any('no_concern_allows_local_rule' in c for c in (raw.get('result_contract') or {}).get('checks', []))
+    skill_contract = skill_rule_contract(version)
+    if skill_contract:
+        # The marker may only promote the source quote of this exact check, never
+        # a different rule or model-generated instruction.
+        checks = {c['check_id']: c for c in skill_contract['checks']}
+        if (len(rules) != len(checks) or {tuple(r['check_ids']) for r in rules} != {(c,) for c in checks}
+                or any(r['text'] != checks[r['check_ids'][0]].get('source_quote')
+                       or r['source_locator']['path'] != AUTHOR_CHECKS_PATH for r in rules)):
+            raise ValueError('skill_rule_check_source_mismatch')
     if not rules and not flags:
         return rules
     # Declaration validates opt-in flags even when there are no rules.
@@ -103,6 +137,9 @@ def validate_rule_declaration(version):
 
 def deliver_rule_windows(accumulator, version):
     rules = validate_rule_declaration(version)
+    skill_policy = skill_rule_contract(version) is not None
+    if skill_policy and version.get(BOUND_REFERENCES_KEY) is not False:
+        return None  # Missing host snapshot does not prove there are no references.
     if not rules:
         return None
     from app.services.check_items_contract import digest
@@ -114,6 +151,8 @@ def deliver_rule_windows(accumulator, version):
         raise ValueError('local_rule_version_invalid')
     originals = []
     snapshot = dict(skill_version_id=version_id, rules=deepcopy(rules))
+    if skill_policy:
+        snapshot['skill_rule_basis'] = SKILL_RULE_BASIS
     for r in rules:
         ref = 'rule_'+digest([accumulator.run_id, version_id, r])
         source = dict(source_ref=ref, source_kind='skill_rule', source_role='local_rule',
@@ -121,14 +160,17 @@ def deliver_rule_windows(accumulator, version):
             rule_id=r['rule_id'], skill_version_id=version_id, text_hash=r['source_locator']['text_hash'],
             check_ids=deepcopy(r['check_ids']), source_locator=deepcopy(r['source_locator']),
             document_name=r['label'], start=0)
+        if skill_policy:
+            source['rule_origin'] = 'skill_check'
         registry.prepare_window(ref,start=0,end=len(r['text']),text=r['text'],source=source)
         registry.return_window(ref)
         originals.append(dict(source=source,text=r['text']))
     registry.local_rule_snapshot = snapshot
     accumulator.item_snapshot['local_rule_snapshot'] = deepcopy(snapshot)
     accumulator.item_snapshot['snapshot_hash'] = digest({k:v for k,v in accumulator.item_snapshot.items() if k != 'snapshot_hash'})
+    label = '技能规则' if skill_policy else '本院规则'
     return dict(role='user',content=json.dumps(dict(local_rule_originals=originals,
-        notice='以下仅为技能作者明确声明的本院规则原文，按check_ids适用，与指南分开。本院规则不能证明患者事实；basis只传source_ref与逐字quote，不传PDF页码。'),ensure_ascii=False))
+        notice=f'以下仅为技能作者明确声明的{label}原文，按check_ids适用，与指南分开。{label}不能证明对象事实；basis只传source_ref与逐字quote，不传PDF页码。'),ensure_ascii=False))
 
 
 def authorize_rule_source(source, ref, *, registry, run_id):
@@ -143,6 +185,7 @@ def authorize_rule_source(source, ref, *, registry, run_id):
             or source.get('origin_run_id') != run_id or source.get('check_ids') != r['check_ids']
             or source.get('source_locator') != r['source_locator'] or source.get('text_hash') != r['source_locator']['text_hash']
             or source.get('document_name') != r['label'] or source.get('start') != 0
+            or source.get('rule_origin') != ('skill_check' if frozen.get('skill_rule_basis') == SKILL_RULE_BASIS else None)
             or any(k in source for k in ('page_no','document_id','original_page_url'))
             or window['text'] != r['text']):
         raise ItemIdentityError('local_rule_source_identity_invalid')
@@ -154,3 +197,7 @@ def restore_rule_snapshot(registry, snapshot):
     if snapshot is not None:
         rules = validate_rule_shape(snapshot['rules'])
         registry.local_rule_snapshot = dict(skill_version_id=snapshot['skill_version_id'],rules=rules)
+        if 'skill_rule_basis' in snapshot:
+            if snapshot['skill_rule_basis'] != SKILL_RULE_BASIS:
+                raise ValueError('skill_rule_basis_invalid')
+            registry.local_rule_snapshot['skill_rule_basis'] = SKILL_RULE_BASIS

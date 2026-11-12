@@ -71,7 +71,7 @@ class OrganizeChecksTests(unittest.TestCase):
                     [self.reply('核对名称', '不存在的原话'), self.reply('核对名称', '核对编号')], enabled)
                 self.assertEqual(len(rows), 2)
                 self.assertEqual(len(contexts), 2)
-                self.assertEqual(contexts[1]['quote_errors'], [dict(item=2, reason_code='source_quote_not_found')])
+                self.assertEqual(contexts[1]['quote_errors'], [dict(item=2, reason_code='source_quote_not_found', source_quote='不存在的原话')])
                 self.assertEqual(contexts[1]['previous_checks'][1]['source_quote'], '不存在的原话')
                 self.assertEqual(contexts[1]['user_requirement'], '核对名称；核对编号')
 
@@ -132,7 +132,8 @@ class OrganizeChecksTests(unittest.TestCase):
         for message in (first['checks_error'], '\n'.join(logs.output)):
             self.assertIn('checks_source_quote_invalid', message)
             self.assertNotIn(raw, message)
-            self.assertNotIn('虚构原话', message)
+        self.assertIn('虚构原话', first['checks_error'])  # The author can see which returned quote failed.
+        self.assertNotIn('虚构原话', '\n'.join(logs.output))
         self.assertIn('第 1 项', first['checks_error'])
         self.assertIn('原文已保留', first['checks_error'])
         self.assertIn('AuthoringError', '\n'.join(logs.output))

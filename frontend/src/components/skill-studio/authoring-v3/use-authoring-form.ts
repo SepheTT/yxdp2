@@ -34,11 +34,20 @@ function workflowFrom(previous: AuthoringFormInput) {
     : '';
   return text ? { ...emptyWorkflowForm(), purpose: text } : emptyWorkflowForm();
 }
+/** The table check gate may arrive directly or inside a platform-issues response. */
+export function hasTableChecksIssue(value: unknown): boolean {
+  if (value === "form_table_checks_required") return true;
+  if (Array.isArray(value)) return value.some(hasTableChecksIssue);
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return [item.code, item.error_code, item.issues, item.detail, item.raw_detail].some(hasTableChecksIssue);
+}
 export function formError(error: unknown) {
   if (error instanceof ApiRequestError) {
     if (error.status === 404) return "无法读取填写内容或当前服务尚未提供填写页接口，请确认链接和服务版本。原文仍保留在本页。";
     if (error.status === 410) return "生成准备已过期，请重新核对；已保存的原稿仍保留。";
     if (error.status === 403) return "你目前没有执行这项操作的权限。原文仍保留在本页。";
+    if (hasTableChecksIssue(error)) return "表格检查项还没整理好，请回到 ② 重新整理，成功后再试跑。";
     const code = error.error_code || error.detail || error.message;
     const messages: Record<string, string> = {
       content_release_managed: "该能力由内容发布管理，请在来源环境修改后重新发布。",
@@ -100,7 +109,6 @@ export function formError(error: unknown) {
       basis_bound_with_other_role: "所选资料已作为样例或其他用途绑定，不能直接转为依据，请先核对资料用途。",
       form_previous_generation_pending: "上一次生成还没有结束，请稍后刷新页面再核对。",
       form_check_selection_invalid: "检查项范围的设置已失效，请重新核对检查项后再试。",
-      form_table_checks_required: "表格逐行处理需要先整理并核对逐项检查清单。",
       form_catalog_unavailable: "暂时无法核对平台能力，请稍后重试。",
       form_mode_change_requires_new_form: "已生成过版本的填写内容不能切换能力/流程，请新建一份。",
       form_archived: "这份填写内容已归档，不能再修改。",
@@ -197,6 +205,7 @@ export function useAuthoringForm() {
   const [loading, setLoading] = useState(false);
   const [loadFailedId, setLoadFailedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tableChecksRequired, setTableChecksRequired] = useState(false);
   const [questionErrorIds,setQuestionErrorIds]=useState<string[]>([]);
   const [conflict, setConflict] = useState(false);
   const [pendingDeletes, setPendingDeletes] = useState<PendingAssetDelete[]>([]);
@@ -215,7 +224,7 @@ export function useAuthoringForm() {
 
   const change = useCallback((next: AuthoringFormInput) => {
     current.current = next; epoch.current += 1;
-    setForm(next); setPreviewRunId(null); setGenerationStale(true); setPrepared(null); setReviewed(false); setError(null); setPendingDeletes([]);
+    setForm(next); setPreviewRunId(null); setGenerationStale(true); setPrepared(null); setReviewed(false); setError(null); setTableChecksRequired(false); setPendingDeletes([]);
   }, []);
 
   const receiveSaved = useCallback((next: AuthoringFormDraft) => {
@@ -226,12 +235,12 @@ export function useAuthoringForm() {
     setGenerationAttempt(value => value + 1);
     setGenerationStale(!!next.recovery_reason || (!!next.last_applied_generation && next.last_applied_generation.source_revision !== next.revision));
     setPreviewRunId(next.generation?.preview_run_id || null);
-    setReviewed(false); setConflict(false); setError(null); setLoadFailedId(null); setPendingDeletes([]);
+    setReviewed(false); setConflict(false); setError(null); setTableChecksRequired(false); setLoadFailedId(null); setPendingDeletes([]);
   }, []);
 
   const load = useCallback(async (id: string) => {
     if (operation.current) return;
-    operation.current = true; setLoading(true); setError(null); setPendingDeletes([]);
+    operation.current = true; setLoading(true); setError(null); setTableChecksRequired(false); setPendingDeletes([]);
     try {
       const params = new URL(window.location.href).searchParams;
       reopenRequestId.current ||= crypto.randomUUID();
@@ -263,6 +272,7 @@ export function useAuthoringForm() {
   }, [load]);
 
   const failed = useCallback((err: unknown) => {
+    setTableChecksRequired(hasTableChecksIssue(err));
     if (err instanceof ApiRequestError && err.status === 409 && (err.error_code || err.detail) === "form_revision_conflict") {
       setConflict(true); setError("服务器中的这份填写内容已变化。请保留本页原文，或选择重新加载服务器内容。");
     } else {
@@ -291,7 +301,7 @@ export function useAuthoringForm() {
 
   const save = useCallback(async () => {
     if (operation.current || conflict || loadFailedId) return;
-    operation.current = true; setBusy(true); setError(null);
+    operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false);
     try { return await saveSnapshot(current.current); }
     catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
@@ -299,7 +309,9 @@ export function useAuthoringForm() {
 
   const prepare = useCallback(async (options: Omit<PrepareAuthoringFormRequest, "expected_revision"> = {}) => {
     if (operation.current || conflict || loadFailedId) return;
-    operation.current = true; setBusy(true); setError(null); setPendingDeletes([]); setReviewed(false); setPrepared(null); setGenerationStale(true);
+    operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false); setPendingDeletes([]); setReviewed(false); setGenerationStale(true);
+    // Keep a failed checklist visible and retryable if the explicit retry cannot reach the server.
+    if (!options.retry_checks) setPrepared(null);
     const sourceEpoch = epoch.current;
     try {
       const next = await saveSnapshot(current.current);
@@ -316,7 +328,7 @@ export function useAuthoringForm() {
     const prepared = using?.prepared ?? preparedState, reviewed = using?.reviewed ?? reviewedState;
     if (operation.current || conflict || loadFailedId || !prepared?.prepared_hash || !prepared.checks_review_hash
         || (prepared.checks_status !== "empty" && !reviewed) || prepared.issues.length) return;
-    operation.current = true; setBusy(true); setError(null);
+    operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false);
     const sourceEpoch = epoch.current;
     try {
       const next = await saveSnapshot(current.current);
@@ -340,7 +352,7 @@ export function useAuthoringForm() {
 
   const switchMode = useCallback(async (mode: 'ability' | 'workflow') => {
     if (operation.current || conflict || loadFailedId || (current.current.mode || 'ability') === mode) return;
-    operation.current = true; setBusy(true); setError(null); setPendingDeletes([]);
+    operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false); setPendingDeletes([]);
     const sourceEpoch = epoch.current;
     try {
       const previous = current.current;
@@ -380,7 +392,7 @@ export function useAuthoringForm() {
     const intentEpoch = epoch.current;
     while (operation.current && mounted.current) await new Promise(resolve => setTimeout(resolve, 25));
     if (!mounted.current || intentEpoch !== epoch.current || conflict || loadFailedId) return;
-    operation.current = true; setBusy(true); setError(null);setQuestionErrorIds([]);
+    operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false);setQuestionErrorIds([]);
     try {
       const next = await saveSnapshot(current.current);
       if (!mounted.current || epoch.current !== intentEpoch) return;
@@ -450,7 +462,7 @@ export function useAuthoringForm() {
 
   useAuthoringLeaveGuard(dirty);
 
-  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, conflict, pendingDeletes, load, receiveSaved, save, prepare,
+  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
     editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds };
 }
 

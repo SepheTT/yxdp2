@@ -60,8 +60,15 @@ function Marked({ text, marks }: { text: string; marks: { quote: string; no: num
   return <p className="whitespace-pre-wrap break-words leading-7">{parts}</p>;
 }
 
-export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disabled, basisNames, onAssist, onChange, onPrepare, onOpenPicker, onSelectBasis, onBack, onNext, hasRules = false }: {
+/** Keep the explanation, without internal reason codes or an older recovery instruction. */
+function checksErrorMessage(value?: string | null) {
+  return value?.split("原文已保留")[0].replace(/[（(]\s*[A-Za-z][A-Za-z0-9_]*\s*[）)]/g, "").trim()
+    || "这次没能整理出完整的检查项，请重新整理；仍失败请把检查要点逐条写明。";
+}
+
+export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disabled, basisNames, onAssist, onChange, onPrepare, onOpenPicker, onSelectBasis, onBack, onNext, hasRules = false, retryChecksOnOpen = false }: {
   hasRules?: boolean;
+  retryChecksOnOpen?: boolean;
   draft: AuthoringFormDraft | null; form: AbilityAuthoringFormInput; prepared: AuthoringFormPrepared | null; assist: AuthoringAssist;
   dirty: boolean; busy: boolean; disabled: boolean; basisNames: Record<string, string>;
   onAssist: (next: AuthoringAssist) => void; onChange: (next: Partial<AbilityAuthoringFormInput>) => void;
@@ -85,7 +92,9 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
   const chosen = (key: string) => choices[key]?.choice as AssistChoice | undefined;
   const open = items.filter(item => !chosen(item.key)).length;
   const preparedNow = !!prepared && prepared.source_revision === revision && !dirty;
-  const understood = !!assist.understanding?.hash && !!prepared?.checks_review_hash && assist.understanding.hash === prepared.checks_review_hash;
+  const checksFailed = prepared?.source_revision === revision && prepared.checks_status === "failed";
+  const tableChecksFailed = form.processing === "table" && checksFailed;
+  const understood = !tableChecksFailed && !!assist.understanding?.hash && !!prepared?.checks_review_hash && assist.understanding.hash === prepared.checks_review_hash;
   const lookedAtOlder = handEdited && !!assist.review && assist.review.revision !== revision;
 
   async function look() {
@@ -105,9 +114,9 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
   }); // eslint-disable-line react-hooks/exhaustive-deps
   // What the platform made of the checks comes from preparing the saved text; once per revision.
   useEffect(() => {
-    if (!draft || dirty || busy || preparedNow || prepareAsked.current === revision) return;
+    if (!draft || dirty || busy || (preparedNow && !retryChecksOnOpen) || prepareAsked.current === revision) return;
     prepareAsked.current = revision;
-    void onPrepare();
+    void onPrepare(retryChecksOnOpen ? { retry_checks: true } : undefined);
   }); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (editing) editor.current?.focus(); }, [editing]);
 
@@ -143,6 +152,12 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
     try { onAssist((await confirmAssistUnderstanding(draft.form_draft_id, draft.revision)).assist); }
     catch (err) { setError(formError(err)); }
   }
+  async function retryChecks() {
+    if (disabled || busy || dirty || !draft) return;
+    // An unsuccessful manual retry must not start an extra automatic preparation.
+    prepareAsked.current = revision;
+    await onPrepare({ retry_checks: true });
+  }
 
   const marksFor = (key: AuthoringFormSectionKey) => items.flatMap(item => [item.quote, item.quote2].filter(Boolean)
     .filter(q => (form[key] || "").includes(q!)).map(q => ({ quote: q!, no: item.no, done: !!chosen(item.key) })));
@@ -151,7 +166,7 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
   const checks = preparedNow && prepared?.checks_status === "organized" ? prepared.checks : null;
   const documents = review?.documents || [];
   const missingRequired = sections.filter(s => ["purpose", "input", "output"].includes(s.key) && !form[s.key].trim());
-  const ready = !missingRequired.length && (review?.status === "failed" ? understood : !!review && open === 0 && understood);
+  const ready = !missingRequired.length && !tableChecksFailed && (review?.status === "failed" ? understood : !!review && open === 0 && understood);
 
   return <div className="space-y-4" data-testid="review-step">
     {!!missingRequired.length && <div role="alert" className="rounded-md border p-3 text-sm text-danger-fg">
@@ -163,7 +178,7 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
       <CardTitle className="text-base">先看平台是不是这样理解的</CardTitle>
       <div className="flex flex-wrap items-center gap-2">
         {understood && <span role="status" className="rounded-full bg-secondary px-3 py-1 text-xs text-primary">你确认过了</span>}
-        <Button size="sm" variant={understood ? "outline" : "default"} disabled={disabled || !preparedNow || understood} onClick={() => void understand()}>理解对了</Button>
+        <Button size="sm" variant={understood ? "outline" : "default"} disabled={disabled || busy || !preparedNow || understood || tableChecksFailed} onClick={() => void understand()}>理解对了</Button>
         <Button size="sm" variant="outline" disabled={disabled} onClick={onBack}>处理对象不对，回 ① 改</Button>
       </div></CardHeader>
       <CardContent className="grid gap-x-8 gap-y-2 text-sm md:grid-cols-2">
@@ -172,7 +187,12 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
         {form.decision && <p className="md:col-span-2" aria-label="规则包审阅上下文">助手审阅时会一并读取规则包的结论选项、章节与条目、使用者填写项；这些已定义的内容无需重复补写。{assist.review && <span>如仍显示旧审阅建议，可点“让助手再看一遍”更新。</span>}</p>}
         <div className="md:col-span-2"><span className="text-muted-foreground">查哪几方面　</span>
           {!form.checks.trim() ? "描述里没写检查项" : checks ? checks.map(c => c.label).join(" · ")
-            : prepared?.checks_status === "failed" && preparedNow ? <span className="text-warning-fg">检查项没整理成，生成时按原文核对</span> : "正在整理检查项…"}
+            : checksFailed ? <span className="text-warning-fg">检查项还没整理好</span> : "正在整理检查项…"}
+          {checksFailed && <div role="alert" className="mt-2 space-y-2 rounded-md border p-3 text-sm">
+            <p>{checksErrorMessage(prepared?.checks_error)}</p>
+            <p>{form.processing === "table" ? "原文已保留。表格检查项整理成功并确认后，才能试跑。" : "原文已保留。可以重新整理，也可以核对原文后继续。"}</p>
+            <Button size="sm" variant="outline" disabled={disabled || busy || dirty || !draft} onClick={() => void retryChecks()}>重新整理检查项</Button>
+          </div>}
           {checks && <p className="mt-1 text-xs text-muted-foreground">只是把你写的检查项分开列出，原文不变；分错了就改原文里的“检查项”一段。</p>}
           {checks && form.processing === "table" && <details className="mt-2 text-xs">
             <summary className="cursor-pointer">对“未见问题”的要求（可选，逐项设）</summary>
@@ -271,7 +291,7 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
     <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4 shadow-sm">
       <Button variant="ghost" onClick={onBack}>← 回到 ① 说需求</Button>
       <div className="flex flex-wrap items-center gap-3">
-        <p role="status" className="text-xs text-muted-foreground">{dirty ? "正在保存…" : !understood ? "先确认上面“平台是这样理解的”" : open ? `还有 ${open} 条没选（选“先不管”也算）` : review?.status === "failed" ? "助手这次没看成，可以先往下走" : "都选过了；“先不管”的会在发布前再提醒一次"}</p>
+        <p role="status" className="text-xs text-muted-foreground">{dirty ? "正在保存…" : tableChecksFailed ? "先重新整理检查项，成功后再确认" : !understood ? "先确认上面“平台是这样理解的”" : open ? `还有 ${open} 条没选（选“先不管”也算）` : review?.status === "failed" ? "助手这次没看成，可以先往下走" : "都选过了；“先不管”的会在发布前再提醒一次"}</p>
         <Button disabled={!ready || dirty || busy} onClick={onNext}>{hasRules?'处理完了，下一步：确认规则和结果样子':'处理完了，下一步：确认结果样子'}</Button>
       </div>
     </div>

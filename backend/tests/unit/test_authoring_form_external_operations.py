@@ -54,7 +54,7 @@ class FormExternalOperationTests(unittest.TestCase):
         catalog = self.catalog()
         for processing in ('material', 'table', 'encounter'):
             with self.subTest(processing=processing):
-                form = self.form(processing, operation=OPERATION)
+                form = self.form(processing, operation=OPERATION, checks='核对资料')
                 checks = [dict(check_id='check_1', label='核对', instruction='核对资料', source_quote='核对资料', no_concern_basis_roles=['object_original'])]
                 errors, _, brief, candidate = compile.deterministic_form_checks(form, catalog, [], bundle=[], asset_errors=[], checks=checks)
                 self.assertFalse(bool(errors), 'authoring_form: operation selection')

@@ -32,7 +32,7 @@ import { normalizeStudioReturnHref, workflowChildFormHref, workflowParentFormHre
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
 import { WorkflowCardDraftPreview } from "./workflow-cards/WorkflowCardDraftPreview";
 import { useWorkflowReturn } from "./workflow-cards/use-workflow-return";
-import { formError, useAuthoringForm } from "./use-authoring-form";
+import { formError, hasTableChecksIssue, useAuthoringForm } from "./use-authoring-form";
 import { useAuthoringAnalysis } from "./use-authoring-analysis";
 import { AnalysisPanel } from "./AnalysisPanel";
 import { ShapeConfirm } from "./ShapeConfirm";
@@ -76,6 +76,7 @@ function FormEntryPage() {
   const [shapeTab, setShapeTab] = useState('rules');
   const [assist, setAssist] = useState<AuthoringAssist>({});
   const [needRecheck, setNeedRecheck] = useState(false);
+  const [retryChecksOnReview, setRetryChecksOnReview] = useState(false);
   const stepChosen = useRef<string | null>(null);
   // A page opened blank creates its draft on the first save; that save must not move the author.
   const startedBlank = useRef(false);
@@ -244,6 +245,8 @@ function FormEntryPage() {
   // Step ③ is the one hard gate: a new skill needs a confirmed result shape; a version reopened
   // without one keeps its old result until it is migrated, unless a shape has been started.
   const ability = !workflow && !preserved;
+  const tableChecksRequired = ability && form.processing === "table" &&
+    (prepared?.checks_status === "failed" || hasTableChecksIssue(prepared?.issues) || state.tableChecksRequired);
   const shapeConfirmed = ability && !!form.author_shape && !!form.author_shape_confirmation;
   const shapeRequired = ability && (!revising || !!form.author_shape);
   const shapeMissing = shapeRequired && !shapeConfirmed;
@@ -348,7 +351,8 @@ function FormEntryPage() {
       {materialsCard({ note: materialCopy.review })}
       <ReviewStep draft={state.draft} form={form as AbilityAuthoringFormInput} prepared={prepared} assist={assist} dirty={dirty} busy={busy}
         hasRules={hasRules}
-        disabled={disabled} basisNames={names} onAssist={setAssist} onChange={update} onPrepare={options => state.prepare(options)}
+        disabled={disabled} basisNames={names} onAssist={setAssist} onChange={update} retryChecksOnOpen={retryChecksOnReview}
+        onPrepare={options => { setRetryChecksOnReview(false); return state.prepare(options); }}
         onOpenPicker={() => setPickerOpen(true)} onSelectBasis={selectBasis} onBack={() => setStep(1)} onNext={() => setStep(3)} /></>;
     if (step === 3) return <>{nav}{childReturn}{saveFailed}
       {hasRules && <Tabs value={shapeTab} onValueChange={setShapeTab}><TabsList><TabsTrigger value="rules">评分规则</TabsTrigger><TabsTrigger value="shape">结果样子</TabsTrigger></TabsList></Tabs>}
@@ -371,6 +375,10 @@ function FormEntryPage() {
     return <>{nav}{childReturn}{saveFailed}
       {materialsCard({ note: form.assets.some(a => a.role === "output_sample" || a.role === "template") ? materialCopy.recheckShape : undefined, advanced: true })}
       {issuesCard}
+      {tableChecksRequired && <div role="alert" className="space-y-2 rounded-md border p-4 text-sm">
+        <p>表格检查项整理成功并确认后，才能试跑。请回到 ② 重新整理。</p>
+        <Button variant="outline" disabled={busy || disabled || dirty} onClick={() => { setNeedRecheck(false); setRetryChecksOnReview(true); setStep(2); }}>回 ② 重新整理检查项</Button>
+      </div>}
       {needRecheck && <p role="alert" className="rounded-md border p-4 text-sm">检查项整理得和你在 ② 确认的不一样了。<button type="button" className="ml-1 underline" onClick={() => setStep(2)}>回 ② 再确认一次</button></p>}
       {shapeMissing && <p role="alert" className="rounded-md border p-4 text-sm">结果样子还没确认。<button type="button" className="ml-1 underline" onClick={() => setStep(3)}>去 ③ 确认</button></p>}
       {decisionMissing && <p role="alert" className="rounded-md border p-4 text-sm">评分规则还没确认。<button type="button" className="ml-1 underline" onClick={()=>{setShapeTab('rules');setStep(3);}}>去 ③ 确认规则</button></p>}

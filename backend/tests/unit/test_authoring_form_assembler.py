@@ -40,7 +40,7 @@ class FormAssemblerTests(unittest.TestCase):
 
     def table_candidate(self, checks):
         form = AuthoringFormInput(name='表格能力', purpose='核对内容', input='表格输入', output='说明问题', processing='table',
-                                  checks='要点一\n要点二')
+                                  checks='\n'.join(c.get('source_quote', '') for c in checks) or '要点一\n要点二')
         return assembler.assemble_form_candidate(form, checks=checks, bundle_files=[dict(path='README.md', content='说明')], resources=[])
 
     def test_table_form_compiles_to_item_ledger_with_reference_tools_by_default(self):

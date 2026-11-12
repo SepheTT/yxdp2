@@ -350,6 +350,13 @@ def freeze(conn, *, skill_id, version, user_id, is_admin, run_purpose, options, 
     exact = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
         (skill_id, version.get('skill_version_id'))) if run_purpose == 'studio_eval' else None
     basis = _trial_basis(exact or version) if run_purpose == 'studio_eval' else None
+    from app.services.skill_rule_basis_service import skill_rule_contract, BOUND_REFERENCES_KEY
+    if skill_rule_contract(version):
+        # Availability/search results are not absence of a binding. Candidate
+        # trials use their own exact-version membership, even before publishing.
+        has_bound = bool(basis['members']) if basis is not None else bool(fetch_one(conn,
+            "SELECT 1 FROM skill_kb_bindings WHERE skill_id=%s AND COALESCE(binding_role,'reference')='reference' LIMIT 1", (skill_id,)))
+        version[BOUND_REFERENCES_KEY] = has_bound or bool((requested_scope or {}).get('doc_ids') or (requested_scope or {}).get('collection_ids'))
     if basis is not None:
         if not candidate_trial:
             raise ValueError('reference_trial_entry_unsupported')

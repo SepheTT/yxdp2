@@ -614,6 +614,9 @@ def materialize_local_skill_package(
     if rules is not None:
         from app.services.decision_input_fields import merge_schema
         overrides['input_schema'] = merge_schema(overrides.get('input_schema'), rules)
+    # This staged directory is host-owned. Version validation needs its exact
+    # original files before insertion, rather than only after materialization.
+    overrides['bundle_root_path'] = str(bundle_root)
     result = create_skill_from_markdown(
         conn,
         file_name="SKILL.md",

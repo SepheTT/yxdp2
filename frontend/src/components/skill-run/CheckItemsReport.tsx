@@ -21,7 +21,7 @@ export type CheckItem = {
   origin?: 'model' | 'host_missing' | 'host_scope';
   completion_state?: 'done' | 'manual_required' | 'not_checked';
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
-  basis: (OriginalSource & { quote: string; wire_ref?: string; role: 'object_original' | 'reference_original' | 'local_rule_original' | 'background' | 'calculation'; source_role?: string; rule_id?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number })[];
+  basis: (OriginalSource & { quote: string; wire_ref?: string; role: 'object_original' | 'reference_original' | 'local_rule_original' | 'background' | 'calculation'; source_role?: string; rule_id?: string; rule_origin?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number })[];
   basis_status: { object_original: string; reference_original: string; local_rule_original?: string }; evidence_floor_verdict: string;
   execution_errors?: string[]; hard_failures?: string[]; format_errors?: string[];
   gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
@@ -38,7 +38,7 @@ export type CheckItemsReportValue = {
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
   evidence_policy?: string;
-  coverage_snapshot?: {local_rule_snapshot?: unknown; object_ids?: string[]; check_ids?: string[];
+  coverage_snapshot?: {local_rule_snapshot?: {skill_rule_basis?: string}; object_ids?: string[]; check_ids?: string[];
     objects?: {object_id: string; name?: string; members?: {sources?: {source_date?: string | null}[]}[]}[];
     packet_v2?: {answer_contract?: {label_aliases: Record<string, string>}; [key: string]: unknown}};
   preparation_coverage?: {narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
@@ -103,8 +103,10 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
     ? "" : resultVisibilityNotice(counts, report.items.length).replace('没查成', '未完成');
   const table = report.table_review_contract === 'frozen_table_items_v1';
   const local = Boolean(report.coverage_snapshot?.local_rule_snapshot) || report.items.some(i=>i.basis_status.local_rule_original !== undefined);
+  const skillRules = report.coverage_snapshot?.local_rule_snapshot?.skill_rule_basis === 'author_check_quote/v1'
+    || report.items.some(i=>i.basis.some(b=>b.rule_origin === 'skill_check'));
   const itemSources=(item:CheckItem)=><details><summary>查看出处</summary>{item.basis.map((b,i)=><div key={`${b.source_ref}:${i}`}>
-          <p>{b.role==='local_rule_original' ? '本院规则原文' : local ? (b.role==='object_original' ? '对象原文' : '指南·说明书原文') : b.role==='object_original'?(table ? '表格对象原文' : '病历对象原文'):'规范资料原文'} · {b.document_name} · {b.role==='local_rule_original' ? `${b.rule_id} · 技能版本 ${b.skill_version_id}` : table && b.role==='object_original' ? `第${b.row}行` : citationLocationLabel(b)}</p>
+          <p>{b.role==='local_rule_original' ? (b.rule_origin === 'skill_check' ? '技能规则原文' : '本院规则原文') : local ? (b.role==='object_original' ? '对象原文' : '指南·说明书原文') : b.role==='object_original'?(table ? '表格对象原文' : '病历对象原文'):'规范资料原文'} · {b.document_name} · {b.role==='local_rule_original' ? `${b.rule_id} · 技能版本 ${b.skill_version_id}` : table && b.role==='object_original' ? `第${b.row}行` : citationLocationLabel(b)}</p>
           <blockquote className="whitespace-pre-wrap">{b.quote}</blockquote>
           {b.channel?.startsWith('supplement') ? <Supplement source={b} /> : b.role==='object_original' && !table && report.encounter_ref ?
             <ReportSources sources={[{...b,excerpt:b.quote}]} encounterRef={report.encounter_ref} /> : null}
@@ -133,7 +135,7 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
         <p className="whitespace-pre-wrap">结论：<MarkedText text={item.conclusion} /></p>
         {item.proposed_conclusion && <p className="whitespace-pre-wrap">待核原判断：<MarkedText text={item.proposed_conclusion} /></p>}
         <p className="whitespace-pre-wrap">原因：<MarkedText text={item.reason} /></p><p className="whitespace-pre-wrap">建议动作：<MarkedText text={item.recommendation} /></p>
-        <p>{table ? '表格对象引文' : '病历对象引文'}：{basisLabel(item.basis_status.object_original)} · 规范资料引文：{basisLabel(item.basis_status.reference_original)}{local && <> · 本院规则引文：{basisLabel(item.basis_status.local_rule_original || 'not_required')}</>}</p>
+        <p>{table ? '表格对象引文' : '病历对象引文'}：{basisLabel(item.basis_status.object_original)} · 规范资料引文：{basisLabel(item.basis_status.reference_original)}{local && <> · {skillRules ? '技能规则引文' : '本院规则引文'}：{basisLabel(item.basis_status.local_rule_original || 'not_required')}</>}</p>
         {item.gap_reasons.length>0 && <p>缺口：{pendingReason(item)}</p>}
         {item.rejected_citations?.map((r,i)=><p key={i}>出处需核对：{unfinishedExplanation({...item,gap_reasons:[r.code]}).title}</p>)}
         {itemSources(item)}

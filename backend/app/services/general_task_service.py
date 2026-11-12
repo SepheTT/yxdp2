@@ -436,6 +436,9 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
         "published_at": version.get("published_at"),
         "_unavailable_references": version.get("_unavailable_references"),
     }
+    from app.services.skill_rule_basis_service import BOUND_REFERENCES_KEY
+    if BOUND_REFERENCES_KEY in version:
+        snapshot[BOUND_REFERENCES_KEY] = version[BOUND_REFERENCES_KEY]
     if version.get('runtime_mode') == 'workflow':
         from app.services.fixed_batch_authoring import table_grouping
         if table_grouping(version):
@@ -2089,6 +2092,9 @@ def run_skill_sync(
         if existing:
             saved_snapshot = loads_json(existing.get('skill_version_snapshot_json'), {}) or {}
             version_snapshot['_unavailable_references'] = saved_snapshot.get('_unavailable_references', [])
+            from app.services.skill_rule_basis_service import BOUND_REFERENCES_KEY
+            if BOUND_REFERENCES_KEY in saved_snapshot:
+                version_snapshot[BOUND_REFERENCES_KEY] = saved_snapshot[BOUND_REFERENCES_KEY]
         if not frozen_row:
             version_snapshot["_runtime_limits_enabled"] = True
             from app.services.runtime_limits import freeze_version
@@ -5829,6 +5835,8 @@ def _execute_deep_agent(
         frozen_snapshot = loads_json((frozen_limits_row or {}).get("skill_version_snapshot_json"), {}) or {}
         version_meta["_runtime_limits"] = frozen_snapshot.get("_runtime_limits")
         version_meta["_unavailable_references"] = frozen_snapshot.get("_unavailable_references", [])
+        from app.services.skill_rule_basis_service import BOUND_REFERENCES_KEY
+        version_meta[BOUND_REFERENCES_KEY] = frozen_snapshot.get(BOUND_REFERENCES_KEY, True)
     from app.services.reference_readiness_service import prompt as reference_readiness_prompt
     system_prompt += reference_readiness_prompt(version_meta.get('_unavailable_references'))
     if isinstance(runtime_options, dict):
