@@ -1635,7 +1635,14 @@ def _validate_args(
     if answer_support_boundary:
         accepted.add("answer_support")
     if not isinstance(args, dict) or set(args) - accepted:
-        raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_tool_args_invalid",
+            details={
+                "path": "args",
+                "received_fields": sorted(str(key) for key in args) if isinstance(args, dict) else [],
+                "allowed_fields": sorted(accepted),
+            },
+        )
     action = str(args.get("action") or "")
     if typed_action_fields:
         expected_keys = {
@@ -4191,7 +4198,8 @@ def _recoverable_protocol_result(
             "retry_permitted": bool(allowed) and not repeated_read,
             "current_allowed_actions": allowed,
             **({"details": dict(failure_details)} if failure_details else {}),
-            **({"instruction": (
+            **({"instruction": "继续当前任务就不要填 request_part；只有开启原问题中尚未处理的独立分句任务时才填写。"}
+               if (failure_details or {}).get("path") == "request_part" else {"instruction": (
                 "Reading has stopped because the same request repeated after feedback. "
                 "All delivered complete units remain available. Use Explain (or Revise "
                 "after a rejected candidate) to submit an evidence-bound answer for Review, "
@@ -4343,10 +4351,24 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     from app.services.agent_composable_delivery_service import request_scope
                     request = str((invocation.get("frozen_target_json") or {}).get("execution_request") or "")
                     span = approved_scope if approved_scope is not None else request_scope(request, str(request_part))
-                    if (model_args.get("action") not in {"query", "explain"} or not isinstance(request_part,str)
-                            or request[span[0]:span[1]] != request_part.strip()
-                            or list(span) != invocation.get("_host_request_scope")):
-                        raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
+                    current_scope = invocation["_host_request_scope"]
+                    in_current_task = (
+                        approved_scope is None and isinstance(request_part, str) and bool(request_part.strip())
+                        and request_part.strip() in request[current_scope[0]:current_scope[1]]
+                    )
+                    reason = None
+                    if model_args.get("action") not in {"query", "explain"} or not isinstance(request_part, str) or not request_part.strip():
+                        reason = "request_part_invalid"
+                    elif not in_current_task and (
+                        request[span[0]:span[1]] != request_part.strip() or list(span) != current_scope
+                    ):
+                        reason = ("request_part_not_in_request" if request_part.strip() not in request
+                                  else "request_part_outside_current_task")
+                    if reason is not None:
+                        raise AgentControlledExcerptToolError(
+                            "agent_controlled_tool_args_invalid",
+                            details={"path": "request_part", "reason": reason},
+                        )
             query_text = str(model_args.pop("query_text", "") or "").strip()
             if len(query_text) > 1200 or (
                 query_text and str(model_args.get("action") or "") != "query"

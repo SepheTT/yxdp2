@@ -353,7 +353,7 @@ _composable_function["parameters"]["properties"]["query_text"] = {
 _composable_properties = _composable_function["parameters"]["properties"]
 _composable_properties["request_part"] = {
     "type": "string", "minLength": 1, "maxLength": 1200,
-    "description": "v24 Query/Explain only: optional exact complete clause from the original user request identifying an independent requested deliverable. After local completion, only a previously unstarted disjoint clause can get its own bounded task. Use Explain with existing unit refs to reuse evidence without retrieval. Never invent or paraphrase this field.",
+    "description": "v24 Query/Explain only: optional exact complete clause from the original user request identifying an independent requested deliverable. Fill only when starting a new independent clause task; omit when continuing the current task. After local completion, only a previously unstarted disjoint clause can get its own bounded task. Use Explain with existing unit refs to reuse evidence without retrieval. Never invent or paraphrase this field.",
 }
 _composable_properties["segment_support_bases"] = {
     "type":"array", "minItems":1, "maxItems":6,
