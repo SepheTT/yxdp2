@@ -841,14 +841,18 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
                     "composable_completion_preflight": preflight["_host_preflight_state"]
                 }
             }
-            with self.assertRaisesRegex(
-                Exception, "completion_publication_only_without_publication"
+            with patch(
+                "app.services.agent_controlled_excerpt_tool_service.fetch_one",
+                return_value=persisted,
             ):
-                with patch(
-                    "app.services.agent_controlled_excerpt_tool_service.fetch_one",
-                    return_value=persisted,
-                ):
-                    execute_controlled_excerpt_tool(object(), invocation)
+                result = execute_controlled_excerpt_tool(object(), invocation)
+            self.assertEqual("evidence_required", result["status"])
+            self.assertFalse(result["terminal"])
+            self.assertNotIn("output", result)
+            self.assertEqual("agent_composable_completion_publication_only_without_publication",
+                             result["protocol_error"]["code"])
+            self.assertIn("Explain", result["protocol_error"]["instruction"])
+            self.assertEqual(["query"], result["allowed_actions"])
 
 
 if __name__ == "__main__":

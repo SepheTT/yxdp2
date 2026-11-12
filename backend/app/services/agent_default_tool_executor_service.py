@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -46,6 +47,17 @@ class AgentDefaultToolExecutionError(ValueError):
         super().__init__(code)
         self.code = code
         self.status_code = status_code
+
+
+def _safe_dispatch_error_code(exc: Exception) -> str:
+    """Only typed, bounded platform codes may enter a durable failure receipt."""
+    from app.services.agent_controlled_excerpt_tool_service import AgentControlledExcerptToolError
+
+    code = getattr(exc, "code", None)
+    if isinstance(exc, (AgentControlledExcerptToolError, AgentDefaultToolExecutionError)) and isinstance(code, str):
+        if re.fullmatch(r"[a-z][a-z0-9_]{2,159}", code):
+            return code
+    return type(exc).__name__
 
 
 def _utc(value: datetime | None = None) -> datetime:
@@ -628,7 +640,7 @@ def execute_agent_runtime_tool_job_sync(
             payload, dispatch_ctx = (dispatcher or _dispatch)(claimed)
             dispatch_raised = False
         except Exception as exc:  # noqa: BLE001
-            payload, dispatch_ctx = ({"ok": False, "error": type(exc).__name__}, None)
+            payload, dispatch_ctx = ({"ok": False, "error": _safe_dispatch_error_code(exc)}, None)
             dispatch_raised = True
     tracker = source_lifecycle.carrier(claimed)
     if tracker is not None and tracker.snapshot()["status"] == "partial_unknown":

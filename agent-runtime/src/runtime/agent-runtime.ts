@@ -25,6 +25,7 @@ import {
   type Phase2RunPrepareBody,
 } from "./manual-drive-adapter.js";
 import { DefaultAgentLocalTools } from "./default-agent-local-tools.js";
+import { limitModelToolResults } from "./tool-result-limit.js";
 import {
   isolateComposableCompletionPreflightRequest,
   isolateControlledReviewRequest,
@@ -770,9 +771,9 @@ export class AgentRuntimeService {
               ? "default-agent-controlled-excerpt-tool/v14"
               : undefined,
           );
-          const dispatchedPayload = isolateComposableCompletionPreflightRequest(
+          const dispatchedPayload = limitModelToolResults(isolateComposableCompletionPreflightRequest(
             isolateControlledReviewRequest(continuationPayload),
-          );
+          ));
           await toolGateway.prepareDefaultAgentModelRound({
             run_id: current.runId,
             attempt_id: current.attemptId,

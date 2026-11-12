@@ -567,6 +567,37 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
     completed_qfo = _completed_composable_qfo_status(
         conn, invocation, policy, rows_override=tool_rows,
     )
+    if requirement == "publication_only" and completed_qfo is None:
+        # A mistaken completion verdict has not failed a source read. Resume
+        # the existing workset instead of closing it and losing the answer.
+        prior = _prior_results(conn, invocation, policy, rows_override=tool_rows)
+        return {
+            **result,
+            # Node compacts older QFO receipts. Repeat the already-issued
+            # public workset, as normal read results do, so Explain can still
+            # cite it without another Query/Read or a fresh reading grant.
+            **({key: prior[-1][key] for key in (
+                "units", "read_refs", "source_coverage", "source_availability_projection",
+                "evidence_presentation_version",
+            ) if key in prior[-1]} if prior else {}),
+            "status": "evidence_required",
+            "control": "continue",
+            "terminal": False,
+            "local_completion": True,
+            "local_completion_reason": "completion_preflight_requires_evidence",
+            "allowed_actions": sorted(_expected_actions(
+                prior, policy, current_round=host_current_round,
+                delivery_mode=_delivery_mode(invocation, policy),
+            )),
+            "protocol_error": {
+                "code": "agent_composable_completion_publication_only_without_publication",
+                "instruction": (
+                    "尚无已发布的资料答案，不能选择 publication_only。检索或读取成功不等于答案已发布。"
+                    "请沿用已读原文与引用，按当前 allowed_actions 提交 Explain，再经 Review 发布；"
+                    "不要重置读取任务。若资料不足，明确说明未核实部分。"
+                ),
+            },
+        }
     if requirement == "publication_only" and completed_qfo != "published":
         raise AgentControlledExcerptToolError(
             "agent_composable_completion_publication_only_without_publication",
