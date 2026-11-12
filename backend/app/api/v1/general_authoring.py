@@ -549,7 +549,7 @@ def _raise_authoring_error(exc: Exception) -> None:
     if value in {"resource_not_accessible", "resource_not_ready"}:
         raise HTTPException(status_code=422, detail=value) from exc
     if (
-        value in {"request_cancelled", "route_unavailable", "authoring_model_unqualified"}
+        value in {"request_cancelled", "route_unavailable"}
         or "exact task route" in value
     ):
         raise HTTPException(status_code=409, detail=value) from exc
@@ -575,7 +575,6 @@ def _raise_session_error(exc: Exception) -> None:
         "base_version_conflict",
         "authoring_route_changed",
         "route_unavailable",
-        "authoring_model_unqualified",
     }:
         raise HTTPException(status_code=409, detail=reason) from exc
     if reason:

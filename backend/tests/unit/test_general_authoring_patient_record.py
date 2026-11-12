@@ -273,7 +273,7 @@ class CreationApplyPG(unittest.TestCase):
         from tests.unit.test_general_authoring_service import _FakeRedis
         client=MagicMock();client.call_structured_exact.return_value=(draft(),{})
         with self.connection() as conn, patch.object(catalog,'get_settings',return_value=replace(get_settings(),feature_general_engine=True)), \
-             patch.object(service,'resolve_provider_for_exact_task_route'), patch.object(service,'route_is_qualified',return_value=True), \
+             patch.object(service,'resolve_provider_for_exact_task_route'), patch.object(service,'route_is_available',return_value=True), \
              patch.object(service,'_runtime_model_ready',return_value=True):
             # Trial capabilities now require a real admin/dev actor projection.
             conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))

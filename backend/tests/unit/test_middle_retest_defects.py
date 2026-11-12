@@ -219,54 +219,25 @@ class SelfContainedCompletenessTests(unittest.TestCase):
                 self.parse(value, sources={"S1": {}})
 
 
-class QualifiedRouteSeedTests(unittest.TestCase):
-    def test_missing_route_prefers_qualified_model_over_unqualified_default(self):
-        with patch.object(registry, "fetch_one", side_effect=[None, {"model_id": "qualified"}]) as fetch, patch.object(
-            registry, "fetch_all", return_value=[{"model_id": "default"}, {"model_id": "qualified"}]
-        ), patch.object(
-            governance, "authoring_model_is_qualified", side_effect=[False, True]
-        ) as qualifies, patch.object(
-            registry, "_require_active_model"
-        ) as active, patch.object(
-            registry, "_bump_config_version", return_value=12
-        ), patch.object(
-            registry, "_after_config_write"
-        ):
+class DefaultAuthoringRouteSeedTests(unittest.TestCase):
+    def test_missing_route_uses_default_without_reading_checks(self):
+        with patch.object(registry, "fetch_one", side_effect=[None, {"model_id": "default", "capabilities": ["chat"]}, {"model_id": "default"}]) as fetch, \
+             patch.object(registry, "fetch_all", side_effect=AssertionError("must not query detection history")), \
+             patch.object(registry, "_require_active_model") as active, \
+             patch.object(registry, "_bump_config_version", return_value=12), patch.object(registry, "_after_config_write"):
             result = registry.ensure_general_authoring_task_route(MagicMock())
-        self.assertEqual(result["model_id"], "qualified")
-        self.assertTrue(result["changed"])
-        self.assertEqual(qualifies.call_count, 2)
-        self.assertEqual(active.call_args.args[1], "qualified")
-        self.assertEqual(fetch.call_args.args[2][1], "qualified")
+        self.assertEqual(result, {"changed": True, "model_id": "default"})
+        self.assertEqual(active.call_args.args[1], "default")
+        self.assertIn("is_default_chat=true", fetch.call_args_list[1].args[1])
 
-    def test_fallback_logs_need_for_qualification_without_fabricating_it(self):
-        with patch.object(
-            registry,
-            "fetch_one",
-            side_effect=[None, {"model_id": "default", "capabilities": ["chat"]}, {"model_id": "default"}],
-        ), patch.object(registry, "fetch_all", return_value=[]), patch.object(
-            registry, "_require_active_model"
-        ), patch.object(
-            registry, "_bump_config_version", return_value=12
-        ), patch.object(
-            registry, "_after_config_write"
-        ), self.assertLogs(
-            registry.logger, level="WARNING"
-        ) as logs:
-            self.assertEqual(registry.ensure_general_authoring_task_route(MagicMock())["model_id"], "default")
-        self.assertIn("需先完成资格评测", "\n".join(logs.output))
-
-    def test_unqualified_readiness_explains_required_action(self):
-        with patch.object(authoring, "_resolve_route", return_value=MagicMock()), patch.object(
-            authoring, "route_is_qualified", return_value=False
-        ):
+    def test_unavailable_readiness_explains_model_state(self):
+        with patch.object(authoring, "_resolve_route", return_value=MagicMock()), patch.object(authoring, "route_is_available", return_value=False):
             result = authoring.authoring_readiness(MagicMock(), store=MagicMock())
-        self.assertFalse(result["authoring_ready"])
-        self.assertEqual(result["reason_code"], "authoring_model_unqualified")
-        self.assertIn("需先完成资格评测", result["message"])
+        self.assertEqual(result["reason_code"], "route_unavailable")
+        self.assertIn("是否已启用", result["message"])
 
 
-class QualifiedRouteSeedPGTests(unittest.TestCase):
+class DefaultAuthoringRouteSeedPGTests(unittest.TestCase):
     def seed_models(self, conn):
         conn.execute("DELETE FROM llm_task_routing WHERE task_name=%s", (registry.GENERAL_CAPABILITY_AUTHORING_ROUTE,))
         conn.execute("UPDATE llm_model_registry SET status='disabled', is_default_chat=false")
@@ -298,7 +269,7 @@ class QualifiedRouteSeedPGTests(unittest.TestCase):
 
     def health(self, conn, provider, model, version, *, passed=True, missing=(), date="2026-10-08"):
         cases = [
-            {"suite": governance.QUALIFICATION_SUITE, "case": case, "passed": True}
+            {"suite": governance.QUALIFICATION_SUITE, "case": case, "passed": passed}
             for case in sorted(governance.QUALIFICATION_CASES - set(missing))
         ]
         conn.execute(
@@ -307,36 +278,40 @@ class QualifiedRouteSeedPGTests(unittest.TestCase):
             (uuid.uuid4().hex, provider, model, version, passed, json.dumps(cases), date),
         )
 
-    def test_latest_failed_incomplete_disabled_are_skipped_and_route_preserved(self):
+    def test_failed_checks_do_not_change_default_seed_or_overwrite_existing_route(self):
         with get_conn() as conn:
             provider, models, version = self.seed_models(conn)
-            self.health(conn, provider, models["default"], version, date="2026-10-01")
             self.health(conn, provider, models["default"], version, passed=False)
-            self.health(conn, provider, models["incomplete"], version, missing=("workflow_v2_build",))
-            self.health(conn, provider, models["disabled"], version)
             self.health(conn, provider, models["qualified"], version)
             count = conn.execute("SELECT count(*) FROM llm_capability_health").fetchone()["count"]
             result = registry.ensure_general_authoring_task_route(conn)
-            self.assertEqual(result["model_id"], models["qualified"])
-            self.assertTrue(result["changed"])
-            # Qualifications survive the route-only config-version bump.
-            self.assertTrue(governance.authoring_model_is_qualified(conn, models["qualified"]))
-            conn.execute("UPDATE llm_model_registry SET model_name='changed' WHERE model_id=%s", (models["qualified"],))
-            self.assertFalse(governance.authoring_model_is_qualified(conn, models["qualified"]))
-            self.assertEqual(
-                registry.ensure_general_authoring_task_route(conn), {"changed": False, "model_id": models["qualified"]}
-            )
+            self.assertEqual(result, {"changed": True, "model_id": models["default"]})
+            conn.execute("UPDATE llm_task_routing SET model_id=%s WHERE task_name=%s", (models["qualified"], registry.GENERAL_CAPABILITY_AUTHORING_ROUTE))
+            self.assertEqual(registry.ensure_general_authoring_task_route(conn), {"changed": False, "model_id": models["qualified"]})
             self.assertEqual(conn.execute("SELECT count(*) FROM llm_capability_health").fetchone()["count"], count)
             conn.rollback()
 
-    def test_stale_configuration_or_no_passed_latest_record_falls_back(self):
+    def test_no_receipts_can_set_authoring_route_but_disabled_model_is_rejected(self):
         with get_conn() as conn:
-            provider, models, version = self.seed_models(conn)
-            self.health(conn, provider, models["qualified"], version)
-            conn.execute("UPDATE llm_model_registry SET model_name='changed' WHERE model_id=%s", (models["qualified"],))
-            with self.assertLogs(registry.logger, level="WARNING") as logs:
-                result = registry.ensure_general_authoring_task_route(conn)
-            self.assertEqual(result["model_id"], models["default"])
-            self.assertIn("需先完成资格评测", "\n".join(logs.output))
-            self.assertFalse(governance.authoring_model_is_qualified(conn, models["default"]))
+            provider, models, _ = self.seed_models(conn)
+            count = conn.execute("SELECT count(*) FROM llm_capability_health WHERE model_id=%s", (models["qualified"],)).fetchone()["count"]
+            self.assertEqual(count, 0)
+            route = dict(task_name=registry.GENERAL_CAPABILITY_AUTHORING_ROUTE, model_id=models["qualified"], capability="chat")
+            registry.set_task_routes(conn, [route])
+            resolved = SimpleNamespace(provider_id=provider, model_id=models["qualified"])
+            self.assertTrue(governance.route_is_available(conn, resolved))
+            conn.execute("UPDATE llm_model_registry SET status='disabled' WHERE model_id=%s", (models["qualified"],))
+            self.assertFalse(governance.route_is_available(conn, resolved))
+            with self.assertRaisesRegex(ValueError, "model_not_active"):
+                registry.set_task_routes(conn, [route])
+            conn.rollback()
+
+    def test_no_receipts_seed_default_and_missing_active_default_fails(self):
+        with get_conn() as conn:
+            _, models, _ = self.seed_models(conn)
+            self.assertEqual(registry.ensure_general_authoring_task_route(conn)["model_id"], models["default"])
+            conn.execute("DELETE FROM llm_task_routing WHERE task_name=%s", (registry.GENERAL_CAPABILITY_AUTHORING_ROUTE,))
+            conn.execute("UPDATE llm_model_registry SET status='disabled' WHERE model_id=%s", (models["default"],))
+            with self.assertRaisesRegex(registry.ProviderNotConfigured, "general_authoring_default_chat_unavailable"):
+                registry.ensure_general_authoring_task_route(conn)
             conn.rollback()

@@ -57,8 +57,8 @@ class TestExactRouteQualificationPolicy(unittest.TestCase):
         ), patch(
             "app.services.default_agent_model_governance.route_is_qualified", return_value=True
         ) as default_qualified, patch(
-            "app.services.authoring_model_governance.route_is_qualified", return_value=False
-        ) as authoring_qualified:
+            "app.services.authoring_model_governance.route_is_available", return_value=False
+        ) as authoring_available:
             target = resolve_exact_chat_completion_target(
                 task_name="default_agent_turn_v1",
                 source_context={"source_kind": "agent_runtime_run", "source_id": "run-1"},
@@ -66,11 +66,11 @@ class TestExactRouteQualificationPolicy(unittest.TestCase):
             )
 
         default_qualified.assert_called_once_with(conn, resolved)
-        authoring_qualified.assert_not_called()
+        authoring_available.assert_not_called()
         self.assertTrue(target.exact_route)
         self.assertEqual(target.model_name, "deepseek-v4-flash")
 
-    def test_authoring_exact_route_keeps_authoring_qualification(self) -> None:
+    def test_authoring_exact_route_only_checks_availability(self) -> None:
         from app.llm.registry_runtime import resolve_exact_chat_completion_target
 
         conn = SimpleNamespace(commit=lambda: None)
@@ -90,15 +90,15 @@ class TestExactRouteQualificationPolicy(unittest.TestCase):
         ), patch(
             "app.services.default_agent_model_governance.route_is_qualified", return_value=False
         ) as default_qualified, patch(
-            "app.services.authoring_model_governance.route_is_qualified", return_value=True
-        ) as authoring_qualified:
+            "app.services.authoring_model_governance.route_is_available", return_value=True
+        ) as authoring_available:
             target = resolve_exact_chat_completion_target(
                 task_name="general_capability_authoring_v1",
                 source_context={"source_kind": "agent_runtime_run", "source_id": "run-1"},
                 settings=self._settings(),
             )
 
-        authoring_qualified.assert_called_once_with(conn, resolved)
+        authoring_available.assert_called_once_with(conn, resolved)
         default_qualified.assert_not_called()
         self.assertTrue(target.exact_route)
 

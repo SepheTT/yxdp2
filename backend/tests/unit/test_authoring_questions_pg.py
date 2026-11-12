@@ -39,7 +39,7 @@ class AuthoringQuestionsPGTests(unittest.TestCase):
             'app.llm.client.LLMClient.call_structured_exact',
             'app.llm.client.LLMClient.call_structured_multimodal_exact',
             'app.services.general_authoring_session_service._resolve_route',
-            'app.services.general_authoring_session_service.route_is_qualified',
+            'app.services.general_authoring_session_service.route_is_available',
             'app.services.general_authoring_session_service._runtime_model_ready',
             'app.services.general_authoring_session_service._brief_catalog',
             'app.services.general_authoring_session_service.organize_checks',

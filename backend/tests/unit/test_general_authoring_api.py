@@ -252,7 +252,7 @@ class TestAuthoringCollectionRouteContract(unittest.TestCase):
     ):
         with patch(f"{self._SESSION}.GeneralAuthoringDraftStore", self._store()), \
              patch(f"{self._SESSION}._resolve_route", return_value=MagicMock()), \
-             patch(f"{self._SESSION}.route_is_qualified", return_value=True), \
+             patch(f"{self._SESSION}.route_is_available", return_value=True), \
              patch(f"{self._SESSION}._runtime_model_ready", return_value=True), \
              patch(f"{self._SESSION}.route_provenance", return_value={
                  "provider_id": "test-provider", "model_id": "test-model", "config_version": 1,

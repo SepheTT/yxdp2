@@ -138,8 +138,8 @@ class WorkflowFormPG(unittest.TestCase):
             with self.connection() as conn:
                 conn.execute("UPDATE skill_versions SET is_published=1,runtime_status='ready' WHERE skill_version_id='version_a'")
         form = self.create();prepared = self.prepare(form)
-        with patch.object(sessions, 'route_is_qualified', return_value=False):
-            with self.assertRaisesRegex(sessions.AuthoringError, 'authoring_model_unqualified'):
+        with patch.object(sessions, 'route_is_available', return_value=False):
+            with self.assertRaisesRegex(sessions.AuthoringError, 'route_unavailable'):
                 self.generate(form, prepared)
 
     def test_apply_ttl_and_commit_then_redis_failure_recover_one_version(self):

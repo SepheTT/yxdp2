@@ -1,23 +1,19 @@
-"""Shared exact-route qualification and stability owner for Authoring runtimes."""
+"""Shared availability and route identity for Authoring runtimes; checks are advisory."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from types import SimpleNamespace
+from datetime import datetime, timezone
 from typing import Any
 
-from app.core.database import fetch_one, loads_json
+from app.core.database import fetch_all, fetch_one, loads_json
 from app.core.forbidden_models import ForbiddenModelError, assert_api_base_allowed, assert_model_allowed
 from app.services.llm_registry_service import (
     GENERAL_CAPABILITY_AUTHORING_ROUTE,
     ProviderNotConfigured,
     qualification_model_configuration_fingerprint,
     resolve_provider_for_exact_task_route,
-)
-from app.services.agent_model_qualification import (
-    latest_qualification_row,
-    qualification_row_passes,
 )
 
 QUALIFICATION_SUITE = "general_authoring_v1"
@@ -36,29 +32,41 @@ def _sha256(value: str) -> str:
     return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
 
 
-def _qualification_row(conn, resolved: Any, *, fetcher=fetch_one) -> dict[str, Any] | None:
-    return latest_qualification_row(
-        conn, resolved, suite=QUALIFICATION_SUITE,
-        gate_phase=QUALIFICATION_GATE_PHASE, fetcher=fetcher,
-    )
+def route_is_available(conn, resolved: Any, *, fetcher=fetch_one) -> bool:
+    """Only current availability and forbidden-model policy can block authoring."""
+    row = fetcher(conn, """
+        SELECT p.api_base, m.model_id, m.model_alias, m.model_name
+        FROM llm_model_registry m JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE p.provider_id = %s AND m.model_id = %s
+          AND p.status = 'enabled' AND m.status = 'enabled'
+          AND m.capabilities @> '["chat"]'::jsonb
+        """, (str(resolved.provider_id or ""), str(resolved.model_id or "")))
+    if not row:
+        return False
+    try:
+        assert_model_allowed(row.get("model_id"), row.get("model_alias"), row.get("model_name"), where="authoring route")
+        assert_api_base_allowed(row.get("api_base"), where="authoring route")
+    except ForbiddenModelError:
+        return False
+    return True
 
 
-def route_is_qualified(
-    conn,
-    resolved: Any,
-    *,
-    fetcher=fetch_one,
-    configuration_matches=None,
-) -> bool:
-    """Require the latest complete manual suite for the unchanged technical route."""
-    kwargs: dict[str, Any] = {"fetcher": fetcher}
-    if configuration_matches is not None:
-        kwargs["configuration_matches"] = configuration_matches
-    return qualification_row_passes(
-        conn, resolved, suite=QUALIFICATION_SUITE,
-        required_cases=QUALIFICATION_CASES,
-        gate_phase=QUALIFICATION_GATE_PHASE, **kwargs,
-    )
+def authoring_model_checks(conn, *, fetcher=fetch_all) -> list[dict[str, Any]]:
+    """Latest manual suite counts for admins, independent of route eligibility."""
+    rows = fetcher(conn, """
+        SELECT DISTINCT ON (provider_id, model_id) model_id, case_results, created_at
+        FROM llm_capability_health
+        WHERE gate_phase = %s AND case_results @> %s::jsonb
+        ORDER BY provider_id, model_id, created_at DESC, health_id DESC
+        """, (QUALIFICATION_GATE_PHASE, json.dumps([{"suite": QUALIFICATION_SUITE}])))
+    results = []
+    for row in rows:
+        cases = loads_json(row.get("case_results"), [])
+        passed = {item.get("case") for item in cases if isinstance(item, dict)
+                  and item.get("suite") == QUALIFICATION_SUITE and item.get("passed") is True} if isinstance(cases, list) else set()
+        results.append(dict(model_id=row["model_id"], total_cases=len(QUALIFICATION_CASES),
+                            passed_cases=len(QUALIFICATION_CASES & passed), checked_at=row.get("created_at")))
+    return results
 
 
 def resolve_authoring_route(conn) -> Any:
@@ -67,8 +75,8 @@ def resolve_authoring_route(conn) -> Any:
         task_name=GENERAL_CAPABILITY_AUTHORING_ROUTE,
         capability="chat",
     )
-    if not route_is_qualified(conn, resolved):
-        raise ProviderNotConfigured("authoring_model_unqualified")
+    if not route_is_available(conn, resolved):
+        raise ProviderNotConfigured("route_unavailable")
     return resolved
 
 
@@ -111,18 +119,15 @@ def route_provenance(conn, resolved: Any) -> dict[str, Any]:
 
 def route_change_descriptor(conn, resolved: Any) -> dict[str, Any]:
     identity = route_identity(conn, resolved)
-    row = _qualification_row(conn, resolved)
-    qualified = route_is_qualified(conn, resolved)
-    checked = (row or {}).get("created_at")
-    if hasattr(checked, "isoformat"):
-        checked_at = checked.isoformat(timespec="microseconds").replace("+00:00", "Z")
-    else:
-        checked_at = str(checked or "1970-01-01T00:00:00.000000Z")
+    available = route_is_available(conn, resolved)
+    checked_at = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    # Preserve the shared Agent wire shape; these fields report availability
+    # for authoring, while default chat retains its independent suite policy.
     return {
         "provider_id": identity["provider_id"],
         "model_name": identity["model_name"],
         "api_base_fingerprint": identity["api_base_fingerprint"],
-        "qualification_status": "qualified" if qualified else ("stale" if row else "unqualified"),
+        "qualification_status": "qualified" if available else "unqualified",
         "qualification_checked_at": checked_at,
         "expected_new_route_fingerprint": identity["route_fingerprint"],
     }
@@ -143,48 +148,3 @@ def legacy_or_current_route_matches(frozen: dict[str, Any], current: dict[str, A
         if frozen_api != current_api:
             return False
     return True
-
-
-def authoring_model_is_qualified(
-    conn,
-    model_id: str,
-    *,
-    fetcher=fetch_one,
-    qualification_check=route_is_qualified,
-) -> bool:
-    normalized = str(model_id or "").strip()
-    row = fetcher(
-        conn,
-        """
-        SELECT p.provider_id, p.api_base, m.model_id, m.model_alias, m.model_name, m.capabilities
-        FROM llm_model_registry m
-        JOIN llm_provider p ON p.provider_id = m.provider_id
-        WHERE (m.model_id = %s OR m.model_name = %s OR m.model_alias = %s)
-          AND m.status = 'enabled'
-          AND p.status = 'enabled'
-        ORDER BY
-          CASE WHEN m.model_id = %s THEN 0 WHEN m.model_name = %s THEN 1 ELSE 2 END,
-          m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.created_at ASC
-        LIMIT 1
-        """,
-        (normalized, normalized, normalized, normalized, normalized),
-    )
-    if not row:
-        return False
-    capabilities = row.get("capabilities")
-    if isinstance(capabilities, str):
-        capabilities = loads_json(capabilities, [])
-    if not isinstance(capabilities, list) or "chat" not in capabilities:
-        return False
-    try:
-        assert_model_allowed(
-            row.get("model_id"),
-            row.get("model_alias"),
-            row.get("model_name"),
-            where="authoring qualification",
-        )
-        assert_api_base_allowed(row.get("api_base"), where="authoring qualification")
-    except ForbiddenModelError:
-        return False
-    resolved = SimpleNamespace(provider_id=row.get("provider_id"), model_id=row.get("model_id"))
-    return qualification_check(conn, resolved)

@@ -6310,7 +6310,7 @@ export type LlmRegistryInfo = {
   models: LlmRegistryModelRow[];
   task_routing: LlmTaskRouteRow[];
   model_health: LlmModelHealthRow[];
-  authoring_qualified_model_ids: string[];
+  authoring_model_checks: Array<{ model_id: string; total_cases: number; passed_cases: number; checked_at?: string | null }>;
   phase0_startup_check_passed: boolean;
   phase0_runtime_check_passed: boolean;
   settings_encryption_key_present: boolean;

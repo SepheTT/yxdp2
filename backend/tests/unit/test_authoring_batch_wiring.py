@@ -173,7 +173,7 @@ class BatchAuthoringPG(TestCase):
             with self.subTest(description=description):
                 store = _store()
                 with self.connection() as conn, patch('app.services.general_authoring_session_service._resolve_route', return_value=MagicMock()), \
-                     patch('app.services.general_authoring_session_service.route_is_qualified', return_value=True), \
+                     patch('app.services.general_authoring_session_service.route_is_available', return_value=True), \
                      patch('app.services.general_authoring_session_service.route_provenance', return_value={'model_id': 'offline-route'}), \
                      patch('app.services.general_authoring_session_service._runtime_model_ready', return_value=True), \
                      patch('app.services.general_authoring_session_service._run_workflow_v2_turn') as model:
