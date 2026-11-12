@@ -5,6 +5,7 @@ import { canonicalSha256 } from "../contracts.js";
 import { measureControlledNextInput } from "../runtime/controlled-input-measurement.js";
 import { compactActiveControlledToolHistory, projectControlledGeneratorRequest, projectControlledContinuation } from "../runtime/isolated-review-context.js";
 import { AgentRuntimeService } from "../runtime/agent-runtime.js";
+import { limitModelToolResults } from "../runtime/tool-result-limit.js";
 import { cleanupTestResources, createPostgresTestDatabase, getPostgresTestDsn } from "./postgres-test-utils.js";
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value), "utf8");
 function fixture() {
@@ -39,6 +40,24 @@ function fixture() {
         current_model_payload_hash: canonicalSha256(payload), public_result: result, public_result_hash: canonicalSha256(result) };
     return { raw, snapshot, input, result, assistant };
 }
+test("input measurement uses the same final cap as a resumed model request", () => {
+    const f = fixture();
+    f.raw.context.messages.unshift({ role: "toolResult", toolName: "other_tool", toolCallId: "other",
+        content: [{ type: "text", text: "中".repeat(300000) }], timestamp: 1 });
+    const payload = limitModelToolResults(f.raw);
+    const basis = { payload: structuredClone(f.raw), generatorContractVersion: null };
+    Object.assign(f.snapshot.fact, { payload, payload_hash: canonicalSha256(payload), input_bytes: bytes(payload),
+        measurement_basis: basis, measurement_basis_hash: canonicalSha256(basis) });
+    f.input.current_model_payload_hash = canonicalSha256(payload);
+    const measured = measureControlledNextInput("run", f.input, f.snapshot);
+    const next = structuredClone(f.raw);
+    next.context.messages.push(f.assistant.message, { role: "toolResult", toolCallId: "read-call",
+        toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(f.result) }],
+        isError: false, timestamp: 9_999_999_999_999 });
+    const final = limitModelToolResults(projectControlledContinuation(next));
+    assert.equal(measured.input_bytes, bytes(final));
+    assert.equal(measured.measured_template_hash, canonicalSha256(final));
+});
 test("new full result uses shared compaction and dynamic schema for every action candidate", () => {
     for (const actions of [["find", "read", "explain", "stop"], ["explain", "stop"], ["stop"]]) {
         const f = fixture();

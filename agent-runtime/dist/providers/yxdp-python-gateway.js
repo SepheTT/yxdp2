@@ -3,8 +3,25 @@ import Ajv2020Module from "ajv/dist/2020.js";
 import { createAssistantMessageEventStream, createModels, createProvider, } from "@earendil-works/pi-ai";
 import { validateContract } from "../contracts.js";
 import { jsonReviewCarrier, jsonReviewSource, MAX_REVIEW_JSON_BYTES } from "../runtime/json-review.js";
+import { limitModelToolResults } from "../runtime/tool-result-limit.js";
 export const YXDP_GATEWAY_API = "yxdp-python-gateway-v1";
 export const YXDP_GATEWAY_PROVIDER = "yxdp-python-gateway";
+/** Opaque completion identity belongs to the dispatched Host request, not the model. */
+function bindCompletionPreflightArguments(request, name, args) {
+    const context = request.context;
+    if (name !== "document_source_quote" || args.action !== "completion_review"
+        || !context.systemPrompt?.startsWith("You are the completion preflight for one ordinary Chat turn.")
+        || context.messages?.length !== 1 || context.messages[0]?.role !== "user"
+        || typeof context.messages[0].content !== "string")
+        return args;
+    const source = JSON.parse(context.messages[0].content);
+    if (source.schema_version !== "default-agent-composable-completion-preflight/v4")
+        return args;
+    if (typeof source.completion_token !== "string" || !/^v2\.[A-Za-z0-9_-]{43}$/.test(source.completion_token)) {
+        throw new Error("agent_completion_preflight_token_invalid");
+    }
+    return { ...args, completion_token: source.completion_token };
+}
 function emptyUsage() {
     return {
         input: 0,
@@ -352,7 +369,7 @@ function consumeGatewayStream(model, response, request, signal) {
                             type: "toolCall",
                             id: event.id,
                             name: event.name,
-                            arguments: event.args,
+                            arguments: bindCompletionPreflightArguments(request, event.name, event.args),
                         };
                         partial.content[index] = toolCall;
                         stream.push({ type: "toolcall_end", contentIndex: index, toolCall, partial: { ...partial } });
@@ -528,7 +545,7 @@ export function createYxdpPythonGateway(options) {
                     return;
                 }
                 const prepared = await options.beforeRequest?.(cloneJson(request));
-                const dispatched = prepared === undefined ? request : cloneJson(prepared);
+                const dispatched = limitModelToolResults(prepared === undefined ? request : cloneJson(prepared));
                 const validation = validateContract("model-gateway-request.schema.json", dispatched);
                 if (!validation.valid)
                     throw new Error(`agent_runtime_model_request_invalid:${validation.errors.join("|")}`);
