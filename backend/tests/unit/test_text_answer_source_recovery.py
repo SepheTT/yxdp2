@@ -302,6 +302,79 @@ class StructuralAnswerLines(unittest.TestCase):
         self.assertTrue(result['needs_manual'])
         self.assertIn('answer_source_missing',result['findings'][-1]['gap_reasons'])
 
+    def test_source_leadins_in_three_domains_only_describe_the_source(self):
+        cases = [
+            ('用药', '根据《硫酸庆大霉素注射液》说明书（辰欣药业，2ml:80mg）第2页“孕妇及哺乳期妇女用药”项：',
+             '使用前应充分权衡利弊。'),
+            ('用药文件名', '根据《硫酸庆大霉素注射液-辰欣药业-2ml：80mg.pdf》说明书第2页内容：',
+             '使用前应充分权衡利弊。'),
+            ('医保收费', '依据《医疗服务收费目录》（2026版）第3章“收费项目”部分：',
+             '同一项目每日最多一次。'),
+            ('检查检验', '参考检验操作规程.pdf第2节标本采集一节:',
+             '采血前须空腹八小时。'),
+        ]
+        for domain, leadin, body in cases:
+            with self.subTest(domain=domain):
+                source = ContinuousTextSources().sources()[:1]
+                source[0]['excerpt'] = body
+                registry, _, _, _ = delivered(source, [dict(tool='search_skill_kb', refs=['a'])])
+                sources = actually_sent_sources(registry)
+                text = leadin + '\n\n' + body + f"[[source:{sources[0]['source_ref']}]]"
+                result = self.audit(text, sources)
+                self.assertFalse(result['needs_manual'], result)
+                self.assertEqual(len(result['findings']), 1)
+                self.assertEqual(result['output'], text)
+
+    def test_source_leadin_variants_still_render_without_becoming_claims(self):
+        for leadin in ['见《资料》：', '摘自《资料》第三章内容：', '来自资料.docx（修订版）第十二页：',
+                '按照《资料》说明书第2页原文：', '根据《资料》第2页第3节“范围”项：',
+                '**根据《资料》第2页内容：**', '### 根据《资料》第2页内容：']:
+            with self.subTest(leadin=leadin):
+                result = self.audit(leadin)
+                self.assertEqual(result['findings'], [], result)
+                self.assertEqual(result['output'], leadin)
+
+    def test_source_leadins_with_claims_or_ambiguous_syntax_still_need_sources(self):
+        for text in ['根据《X》说明书，孕妇慎用：', '依据说明书应减量：',
+                '根据指南第3页，剂量为40mg：', '根据《X》第3页剂量40mg：',
+                '依据《X》孕妇可以使用项：', '参考《X》检查正常部分：',
+                '根据《X》说明书（孕妇慎用）第2页：', '根据《X》第2页“本项为安全”部分：',
+                '根据《X》第2页“孕妇能用”项：', '根据《X》“用量四十毫克”项：',
+                '根据《X》“本品穿过胎盘。”项：',
+                '根据《X》第2页需要核实：', '根据《X》第2页建议：',
+                '根据《X》第2页内容', '根据《X》第2页：孕妇慎用',
+                '根据上述原文：', '依据上方原文：', '根据《X》第2页 [[source:invented]]：']:
+            with self.subTest(text=text):
+                result = self.audit(text)
+                self.assertTrue(result['needs_manual'], result)
+                self.assertTrue(any('answer_source_missing' in f['gap_reasons']
+                                    for f in result['findings']), result)
+
+    def test_source_leadin_never_lends_evidence_to_the_next_paragraph(self):
+        source = ContinuousTextSources().sources()[:1]
+        source[0]['excerpt'] = '同一项目每日最多一次。'
+        registry, _, _, _ = delivered(source, [dict(tool='search_skill_kb', refs=['a'])])
+        sources = actually_sent_sources(registry)
+        text = (f"同一项目每日最多一次。[[source:{sources[0]['source_ref']}]]\n\n"
+                '根据《合成资料.pdf》第2页内容：\n依据上述原文，本项可以重复收费。')
+        result = self.audit(text, sources)
+        self.assertEqual(len(result['findings']), 2, result)
+        self.assertEqual(result['findings'][0]['gap_reasons'], [])
+        self.assertEqual(result['findings'][1]['gap_reasons'], ['answer_source_missing'])
+        self.assertTrue(result['needs_manual'])
+
+    def test_source_leadin_does_not_relax_quote_page_or_delivery_checks(self):
+        for sent, page, quote in [(False, 2, '同一项目每日最多一次。'),
+                (True, 3, '同一项目每日最多一次。'), (True, 2, '本项目没有任何次数限制。')]:
+            with self.subTest(sent=sent, page=page, quote=quote):
+                source = ContinuousTextSources().sources()[:1]
+                source[0]['excerpt'] = '同一项目每日最多一次。'
+                registry, _, _, _ = delivered(source, [dict(tool='search_skill_kb', refs=['a'])], send=sent)
+                text = ('根据《合成资料.pdf》第2页内容：\n\n同一项目每日最多一次。\n'
+                        f'依据：《合成资料.pdf》第{page}页\n原文：“{quote}”')
+                result = self.audit(text, actually_sent_sources(registry))
+                self.assertTrue(result['needs_manual'], result)
+
     def test_correction_explains_how_to_handle_unproven_opening_and_closing(self):
         from app.services.tool_runtime.general_skill_text import source_correction
         correction=source_correction(self.audit('请务必在医生指导下使用'))
