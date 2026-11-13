@@ -115,7 +115,7 @@ class MaterialObjectOriginalBasisTests(unittest.TestCase):
         def with_input(**kwargs):
             return original(**{**kwargs, 'user_input': RAW})
         with patch.object(deep, 'run_tool_runtime_agent', side_effect=with_input):
-            agent, _, _ = delivery.TextSkillDeliveryTests.run_agent(self, delivery.meta(), 'none', [{'content': text, 'tool_calls': []}])
+            agent, _, _ = delivery.TextSkillDeliveryTests.run_agent(self, delivery.meta(), 'none', [{'content': text, 'tool_calls': []}]*2)
         for result in (native, agent):
             self.assertEqual(result['output'], text)
             self.assertFalse(result['trace']['evidence_floor']['needs_manual'])
@@ -133,7 +133,7 @@ class MaterialObjectOriginalBasisTests(unittest.TestCase):
         def with_input(**kwargs):
             return original(**{**kwargs, 'user_input': 'input: ' + RAW})
         with patch.object(deep, 'run_tool_runtime_agent', side_effect=with_input):
-            result, _, _ = delivery.TextSkillDeliveryTests.run_agent(self, delivery.meta(), 'none', [{'content': answer(), 'tool_calls': []}])
+            result, _, _ = delivery.TextSkillDeliveryTests.run_agent(self, delivery.meta(), 'none', [{'content': answer(), 'tool_calls': []}]*2)
         self.assertFalse(result['trace']['evidence_floor']['needs_manual'])
         self.assertEqual(result['output'], answer())
         self.assertNotIn('tool_runtime_kb_citation_unverified', result['warnings'])
@@ -170,5 +170,6 @@ class MaterialObjectOriginalBasisTests(unittest.TestCase):
                 with patch.object(deep, 'run_tool_runtime_agent', side_effect=with_upload):
                     result, _, _ = delivery.TextSkillDeliveryTests.run_agent(self, version, 'docker', [
                         {'tool_calls': [runtime._tool_call('read_file', {'path': path})]},
+                        {'content': '1. 检查：不合理\n原文：字段甲：原始内容甲字段乙：原始内容乙', 'tool_calls': []},
                         {'content': '1. 检查：不合理\n原文：字段甲：原始内容甲字段乙：原始内容乙', 'tool_calls': []}], session=session)
                 self.assertEqual(result['trace']['evidence_floor']['needs_manual'], manual)

@@ -306,7 +306,25 @@ def _judgement(text, config):
     return False
 
 
-def _sections(text, config, *, answer_mode=False):
+def _structural_answer_line(line, config):
+    """Only a whole title/colon label; formatting never hides a sentence."""
+    match = re.fullmatch(r'\s*(?:#{1,6}\s+(.+?)\s*#*|\*\*([^*\n]+[:：])\*\*|__([^_\n]+[:：])__)\s*', line)
+    if not match:
+        return False
+    title = next(value for value in match.groups() if value is not None).strip()
+    title = re.sub(r'^(?:[一二三四五六七八九十百]+[、.．]|\d+(?:\.\d+)*(?:[、.．)）]|\s+))\s*', '', title)
+    if re.fullmatch('(?:' + TODO_HEADING.pattern + r')(?:事项|清单|列表)?[:：]?', title):
+        return True
+    # Fail closed for locators, numeric facts, sentence punctuation and
+    # predicates/modality. These are language forms, not domain verdict rules.
+    if (not re.fullmatch(r'[\w\s/、（）()·-]+[:：]?', title)
+            or re.search(r'\d|根据|请|务必|必须|建议(?=[^：:\s])|应该|应当|不得|不能|可以|需要|慎|勿|[应须宜能需是有无不]|每[日天次]|最[多少]|至[多少]|\b(?:is|are|must|should|can|has|have)\b', title, re.I)
+            or _judgement(title, config)):
+        return False
+    return True
+
+
+def _sections(text, config, *, answer_mode=False, literal_headings=False):
     # A numbered heading always starts a new check, including a neutral one:
     # its citations may never support the previous negative check.
     lines = text.splitlines(keepends=True)
@@ -366,7 +384,8 @@ def _sections(text, config, *, answer_mode=False):
             check_start = start
         # Extraction entries also carry independently claimed original text.
         # Verify each quoted bullet even when its heading has no verdict term.
-        if (answer_mode and _has_answer_content(re.sub(r'(?m)^\s*(?:#{1,6}\s+[^\n]*|[-*_]{3,}\s*)$', '', section))) or judgement(section.splitlines()[0]) or (re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)', section)
+        content = section if literal_headings else re.sub(r'(?m)^\s*(?:#{1,6}\s+[^\n]*|[-*_]{3,}\s*)$', '', section)
+        if (answer_mode and _has_answer_content(content)) or judgement(section.splitlines()[0]) or (re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)', section)
                                                   and ORIGINAL_QUOTE_LINE.search(section)):
             if check_start is not None:
                 start = check_start
@@ -394,10 +413,10 @@ def qualify_basis(section, *, config, record, source_basis, rejected=()):
     return ('source_text' if source_only else 'record'), gaps
 
 
-def _check(section, *, config, records, sources, run_id, rejected_claims=()):
+def _check(section, *, config, records, sources, run_id, rejected_claims=(), read_windows=()):
     original_quotes = object_original_quotes(section, records)
     remaining = without_object_quotes(section, original_quotes)
-    source_basis, rejected = child_basis(remaining, sources, run_id)
+    source_basis, rejected = child_basis(remaining, sources, run_id, read_windows=read_windows)
     record = [b for _, _, bases in original_quotes for b in bases]
     record.extend(record_basis(records, remaining, rejected=rejected))
     rejected.extend(rejected_claims)
@@ -425,16 +444,27 @@ def _has_answer_content(text):
     return any(c.strip() and not no_answer.fullmatch(c.strip()) for c in clauses)
 
 
-def _answer_floor(text, *, sources, run_id, rejected_claims=(), allow_source_markers=False):
+def _answer_floor(text, *, sources, run_id, rejected_claims=(), allow_source_markers=False, read_windows=()):
     # Legacy routes retain their visible-verbatim floor. Ordinary text may also
     # bind a marker to a complete receipt window actually sent in this run.
     visible = re.sub(r'\[\[source:[^\]]+\]\]', '', text)
-    basis, rejected = child_basis(visible, sources, run_id)
+    basis, rejected = child_basis(visible, sources, run_id, read_windows=read_windows)
     compact = re.sub(r'\s+', '', visible)
-    basis = [b for b in basis if re.sub(r'\s+', '', b['quote']) in compact]
+    # A literal quote can start/end inside its first/last unit. child_basis
+    # stores those full unit excerpts for cross-unit matches, so requiring the
+    # whole excerpt to appear in the answer would reject a genuine subrange.
+    cross_refs = set()
+    if read_windows:
+        from app.services.table_finding_evidence import delivered_quote_basis
+        for quote in re.findall(r'[“「"]([^”」"\n]+)[”」"]', visible):
+            for source in sources:
+                matched = delivered_quote_basis(quote, source, read_windows)
+                if len(matched) > 1:  # Only the exact cross-unit path, never single-unit fuzzy matching.
+                    cross_refs.update(s['source_ref'] for s, _ in matched)
+    basis = [b for b in basis if re.sub(r'\s+', '', b['quote']) in compact or b['source_ref'] in cross_refs]
     if allow_source_markers:
         sent = [s for s in sources if s.get('actually_sent') is True and s.get('origin_run_id') == run_id]
-        marker_basis, marker_rejected = child_basis(text, sent, run_id)
+        marker_basis, marker_rejected = child_basis(text, sent, run_id, read_windows=read_windows)
         refs = set(re.findall(r'\[\[source:([^\]]+)\]\]', text))
         basis.extend(b for b in marker_basis if b['source_ref'] in refs and b not in basis)
         rejected.extend(r for r in marker_rejected if r not in rejected)
@@ -523,7 +553,7 @@ def manual_review(findings):
 
 
 def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), run_id='', rejected_claims=(),
-                         source_required=None, allow_source_markers=False) -> dict:
+                         source_required=None, allow_source_markers=False, read_windows=()) -> dict:
     config = evidence_config(version)
     # Invalid historical configs cannot silently weaken the floor.
     validate_evidence_config(config)
@@ -546,7 +576,14 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     patches = [(start, end, '附注（不参与总体结论）：\n' + section + '\n') for start, end, section in note_ranges]
     summaries = []
     derived, noted = [], set()
-    for start, end, section in _sections(scoped, config,
+    # Mask only for evidence segmentation; retain all display text, offsets and
+    # the original heading hierarchy used by derived/todo sections below.
+    # literal_headings preserves factual titles but must not revive separators.
+    floor_text = ''.join(''.join('\n' if c == '\n' else ' ' for c in line)
+        if allow_source_markers and (_structural_answer_line(line, config)
+            or re.fullmatch(r'\s*[-*_－＊＿]{3,}\s*', line)) else line
+        for line in scoped.splitlines(keepends=True))
+    for start, end, section in _sections(floor_text, config, literal_headings=allow_source_markers,
             answer_mode=answer_contract or allow_source_markers and bool(source_required or any(
                 e['require'] == 'source_text' for e in config.get('evidence_requirements', [])))):
         if not answer_contract and SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', section.splitlines()[0])):
@@ -557,13 +594,14 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         local_rejected = [*rejected_claims, *_ordinary_explicit_claim_rejections(section, sources)] if allow_source_markers else rejected_claims
         if answer_contract:
             finding = _answer_floor(section, sources=list(sources), run_id=run_id,
-                rejected_claims=local_rejected, allow_source_markers=allow_source_markers)
+                rejected_claims=local_rejected, allow_source_markers=allow_source_markers, read_windows=read_windows)
         elif (allow_source_markers and not _judgement(section.splitlines()[0], config)
                 and not object_original_quotes(section, records or {})):
             finding = _answer_floor(section, sources=list(sources), run_id=run_id,
-                rejected_claims=local_rejected, allow_source_markers=True)
+                rejected_claims=local_rejected, allow_source_markers=True, read_windows=read_windows)
         else:
-            finding = _check(section, config=config, records=records or {'rows': []}, sources=list(sources), run_id=run_id, rejected_claims=local_rejected)
+            finding = _check(section, config=config, records=records or {'rows': []}, sources=list(sources), run_id=run_id,
+                rejected_claims=local_rejected, read_windows=read_windows)
         if allow_source_markers:
             source_by_ref = {s['source_ref']: s for s in sources}
             for basis in finding['basis']:
@@ -590,7 +628,7 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     if (not findings and not summaries and ORIGINAL_QUOTE_LINE.search(scoped)
             and not any(e['require'] == 'source_text' for e in config.get('evidence_requirements', []))):
         finding = _check(scoped, config=config, records=records or {'rows': []}, sources=list(sources),
-                         run_id=run_id, rejected_claims=rejected_claims)
+                         run_id=run_id, rejected_claims=rejected_claims, read_windows=read_windows)
         findings.append(finding)
         if finding['gap_reasons']:
             patches.append((0, 0, MANUAL_MARK))
@@ -615,9 +653,10 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     # This closes the empty-findings hole for evidence-bound text answers only.
     if source_required is None:
         source_required = any(e['require'] == 'source_text' for e in config.get('evidence_requirements', []))
-    if not findings and source_required and (_has_answer_content(scoped) or summary_notes):
-        finding = _answer_floor(scoped if _has_answer_content(scoped) else raw,
-            sources=list(sources), run_id=run_id, rejected_claims=rejected_claims, allow_source_markers=allow_source_markers)
+    if not findings and source_required and (_has_answer_content(floor_text) or summary_notes):
+        finding = _answer_floor(floor_text if _has_answer_content(floor_text) else raw,
+            sources=list(sources), run_id=run_id, rejected_claims=rejected_claims,
+            allow_source_markers=allow_source_markers, read_windows=read_windows)
         findings.append(finding)
         if finding['gap_reasons']:
             patches = [(0, 0, MANUAL_MARK)]
@@ -640,7 +679,8 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
 
 
 def apply_evidence_floor(result: dict, *, version=None, original_input=None, registry=None, refs=None,
-                         sources=None, run_id='', rejected_claims=(), source_required=None, allow_source_markers=False) -> dict:
+                         sources=None, run_id='', rejected_claims=(), source_required=None, allow_source_markers=False,
+                         read_windows=()) -> dict:
     text_before = result.get('output') or ''
     records = original_records(original_input)
     served = delivered_sources(registry, refs) if sources is None else sources
@@ -648,14 +688,16 @@ def apply_evidence_floor(result: dict, *, version=None, original_input=None, reg
         structured = json.loads(text_before) if isinstance(text_before, str) else text_before
     except (ValueError, TypeError):
         structured = None
-    if isinstance(structured, (dict, list)):
+    # Ordinary source-bound text cannot opt out of its answer floor merely by
+    # returning JSON-looking prose. Structured/table/report owners keep theirs.
+    if isinstance(structured, (dict, list)) and not (allow_source_markers and source_required is True):
         safe, audit = audit_structured_floor(structured, version=version, records=records,
             sources=served, run_id=run_id or getattr(registry, 'run_id', ''), rejected_claims=rejected_claims)
         audit['output'] = json.dumps(safe, ensure_ascii=False) if audit['findings'] else text_before
     else:
         audit = audit_evidence_floor(text_before, version=version, records=records, sources=served,
             run_id=run_id or getattr(registry, 'run_id', ''), rejected_claims=rejected_claims,
-            source_required=source_required, allow_source_markers=allow_source_markers)
+            source_required=source_required, allow_source_markers=allow_source_markers, read_windows=read_windows)
     if audit['findings'] or audit.get('summary_notes') or audit.get('derived_sections'):
         result['output'] = audit.pop('output')
         audit['original_output'] = str(text_before)

@@ -124,7 +124,8 @@ class GeneralSkillCapacityTests(unittest.TestCase):
         self.assertEqual(fragments(projected), raw['results'])
         self.assertEqual(raw, snapshot)
         self.assertNotIn('source_ref', projected['groups'][0])
-        self.assertIn('跨片段', projected['citation_notice'])
+        self.assertIn('连续交付', projected['citation_notice'])
+        self.assertIn('不得跨来源、跨页', projected['citation_notice'])
         with self.reading() as (read, registry, _):
             result = read(dict(document_name=FIXTURE['doc_title']))
             delivery = GeneralSkillTextDelivery(registry, None, [])
