@@ -788,6 +788,11 @@ class TableRowAccumulator:
                     gap['rejected_citations'] = [dict(deepcopy(r), reason=r.get('correction_hint') or CITATION_CORRECTION_REASONS.get(
                         r['code'], '该引用未通过来源/交付核验：'+r['code']+'；请补读有效原文或改判需人工'))
                         for r in item['rejected_citations']]
+                    if self.item_contract['object_collection'] == 'table_objects':
+                        for rejected in gap['rejected_citations']:
+                            if (rejected['code'] == 'invalid_basis_claim' and isinstance(rejected.get('claim'), dict)
+                                    and 'cell_ref' in rejected['claim']):
+                                rejected['reason'] += '。对象单元格请复制本次cell_refs中的编号；示例：{"cell_ref":"c4"}，一条basis对应一个单元格，不附加quote等字段。'
                 elif gap['code'] == 'literal_claim_unverified':
                     gap['unverified_mentions'] = deepcopy(item['unverified_mentions'])
                 elif gap['code'] == 'rule_inconsistent' and item.get('consistency_review'):
@@ -894,9 +899,9 @@ class TableRowAccumulator:
             if not isinstance(args, dict):
                 issues.append(dict(field='arguments', fix='工具参数须为JSON对象。'))
             if values.get('columns') != COLUMNS:
-                issues.append(dict(field='columns', expected=COLUMNS, fix='columns须按expected_columns原样传入，保持顺序。'))
+                issues.append(dict(field='columns', expected=COLUMNS, fix='columns须为数组本身，不是字符串；按expected_columns原样传入，保持顺序。示例：columns='+json.dumps(COLUMNS,ensure_ascii=False)))
             if not isinstance(values.get('rows'), list) or len(values['rows']) > 100:
-                issues.append(dict(field='rows', fix='rows须为数组，每批最多100项；每项包含cells与basis。'))
+                issues.append(dict(field='rows', fix='rows须为数组本身，不是字符串，每批最多100项；每项包含cells与basis，cells填写本项真实编号与结论。示例：rows=[{"cells":{"object_id":"当前对象编号","check_id":"检查项编号","conclusion_code":"no_concern","conclusion":"未见可疑","reason":"【未见可疑】已核对原文","recommendation":""},"basis":[{"cell_ref":"c4"}]}]'))
             if type(values.get('start_row')) is not int:
                 issues.append(dict(field='start_row', expected=saved, fix='start_row须为整数，使用next_start_row。'))
             return receipt(False, error='check_items_envelope_invalid', issues=issues)

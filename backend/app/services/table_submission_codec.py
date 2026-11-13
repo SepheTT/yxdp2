@@ -1,6 +1,7 @@
 """Expand compact table submissions before the existing evidence validators."""
 from copy import deepcopy
 import hashlib
+import json
 
 
 # Table-original metadata repeats source_ref as unit_id. Read-tool chunk IDs
@@ -88,6 +89,16 @@ def cell_locators(obj):
 
 
 def expand_submission(args, *, registry, object_ids=(), frozen_object=None, columns=None, cell_locations=None):
+    if isinstance(args, dict):
+        args = dict(args)
+        for field in ('rows', 'columns'):
+            if isinstance(args.get(field), str):
+                try:
+                    decoded = json.loads(args[field])
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(decoded, list):
+                    args[field] = decoded
     value = source_refs(args, registry)
     if not isinstance(value, dict):
         return value
@@ -109,10 +120,19 @@ def expand_submission(args, *, registry, object_ids=(), frozen_object=None, colu
             if set(claim) - {'cell_ref', 'source_ref'} or cells.get('object_id') != frozen_object.get('item_key'):
                 continue
             locator = claim['cell_ref']
+            coordinate = locator
+            if isinstance(locator, dict) and not set(locator) - {'row', 'column', '行', '列'}:
+                # Aliases may name a coordinate, never choose among conflicting
+                # values or infer a row/column the frozen object does not contain.
+                rows = [locator[k] for k in ('row', '行') if k in locator]
+                cols = [locator[k] for k in ('column', '列') if k in locator]
+                if (rows and cols and all(type(r) is int and r == rows[0] for r in rows)
+                        and all(isinstance(c, str) and c == cols[0] for c in cols)):
+                    coordinate = dict(row=rows[0], column=cols[0])
             candidates = []
             for cell in table_cells(frozen_object):
                 if ((isinstance(locator, str) and locator in (cell['cell_ref'], cell['column']))
-                        or (isinstance(locator, dict) and locator == dict(row=cell['row'], column=cell['column']))):
+                        or (isinstance(coordinate, dict) and coordinate == dict(row=cell['row'], column=cell['column']))):
                     candidates.append(cell)
             if len(candidates) != 1 or not candidates[0]['quote']:
                 continue
