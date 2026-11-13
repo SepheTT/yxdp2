@@ -4,7 +4,7 @@ from copy import deepcopy
 import hashlib
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.services.material_blocks.skill_input import (
     FINDING_INSTRUCTION, RECORD_CONTEXT_WINDOW_NOTICE, skill_report_prompt,
@@ -258,6 +258,57 @@ class RecordFindingTests(unittest.TestCase):
         result = reader.finish('', failure_reason='finalize_empty_output')
         self.assertFalse(result['output_object']['facts'])
         self.assertEqual(result['output_object']['analysis_completion'], 'not_completed')
+
+    def test_budget_refused_closing_keeps_verified_findings_without_model_call(self):
+        # Exercise admission -> failed finalize -> real report validation, rather
+        # than supplying a failure string directly to finish(). Finding labels
+        # describe conditions, so quotes survive as manual facts, not issues.
+        for reason in ('cumulative_input_cap', 'time_cap'):
+            with self.subTest(reason=reason):
+                reader = self.make()
+                message = self.original(reader, text='合成对象原文：已记录；尚需判断。')
+                reader.input_sent([message])
+                labels = ('用药条件', '医保收费条件', '检查检验条件')
+                for label in labels:
+                    saved = self.finding(reader, label=label, quote='合成对象原文：已记录',
+                        note='这条笔记不是已核实的问题结论')
+                    self.assertTrue(saved['ok'], saved)
+                # A rejected quote and an unquoted scope entry cannot become
+                # verified facts merely because the execution was interrupted.
+                rejected = self.finding(reader, label='无效引文', quote='原文中没有这句话')
+                self.assertFalse(rejected['ok'])
+                unquoted = reader.dispatch('record_finding',
+                    dict(label='范围外条件', status='out_of_record')).payload
+                self.assertTrue(unquoted['ok'], unquoted)
+                budget = reader.loop_budget
+                if reason == 'cumulative_input_cap':
+                    budget.total_input = budget.max_total_input
+                else:
+                    budget.clock = lambda: budget.started + budget.max_seconds + 1
+                model = Mock(side_effect=AssertionError('No model call is allowed after admission refusal'))
+                closing = budget.finalize([message], call_model=model, kwargs={}, reason=reason)
+                self.assertEqual(closing['status'], 'failed')
+                self.assertEqual(closing['audit']['failure'], reason)
+                model.assert_not_called()
+                result = reader.finish('', bounded=True, failure_reason=closing['audit']['failure'],
+                    stop_reason=reason)
+                report = result['output_object']
+                self.assertEqual(result['status'], 'success')
+                self.assertEqual(report['analysis_completion'], 'not_completed')
+                self.assertEqual({f['finding_label'] for f in report['facts']}, set(labels))
+                self.assertEqual(result['audit']['preserved_manual_findings'], len(labels))
+                self.assertEqual(report['issues'], [])
+                self.assertTrue(any(g['code'] == 'coverage_incomplete' for g in report['gaps']))
+                self.assertEqual(report['material_coverage']['stop_reason'], reason)
+                self.assertTrue(report['material_coverage']['interrupted'])
+                for fact in report['facts']:
+                    self.assertEqual(fact['review_status'], 'needs_manual')
+                    self.assertEqual(fact['record_evidence_status'], 'verified')
+                    self.assertEqual(fact['record_refs'][0]['source_ref'], 'record')
+                    self.assertEqual(fact['record_refs'][0]['excerpt'], '合成对象原文：已记录')
+                self.assertEqual(result['output'].count('【需人工】已保存原文线索'), len(labels))
+                self.assertNotIn('未见问题', result['output'])
+                self.assertNotIn('这条笔记不是已核实的问题结论', result['output'])
 
     def test_prompt_and_bound_document_tool_boundary(self):
         reader = self.make()
