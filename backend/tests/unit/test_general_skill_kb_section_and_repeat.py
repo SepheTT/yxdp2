@@ -133,7 +133,7 @@ class OrdinaryRepeatTests(unittest.TestCase):
             stack.enter_context(patch.object(runtime, '_build_tool_runtime_tool_set', side_effect=build_tools))
             def model(messages, tools, **kwargs):
                 seen.append((deepcopy(messages), deepcopy(tools)))
-                if not tools or change_query and len(seen) == 5:
+                if not tools or change_query and len(seen) >= 5:
                     return dict(content='基于已交付原文完成部分答复；绑定资料第2页尚未读到，相关项需人工。')
                 return dict(tool_calls=[tool_call(args={'query':str(len(seen)) if change_query else '评分'})])
             stack.enter_context(patch.object(tasks, '_call_llm_with_tools', side_effect=model))

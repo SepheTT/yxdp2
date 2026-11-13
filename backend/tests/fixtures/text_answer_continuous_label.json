@@ -1,0 +1,99 @@
+{
+  "run_id": "acd9a7cb-3dc9-4357-9bad-aae10f145648",
+  "original_output": "依据：《硫酸庆大霉素注射液-辰欣药业-2ml：80mg.pdf》第2页\n原文：“【孕妇及哺乳期妇女用药】本品可穿过胎盘屏障进入胎儿组织，有引起胎儿听力损害的可能，孕妇使用本品前应充分权衡利弊。本品在乳汁中分泌量很少，但通常哺乳期妇女在用药期仍宜暂停哺乳。”\n\n**回答：**\n\n*   **孕妇：** **慎用**。说明书指出本品可能引起胎儿听力损害，使用前需充分权衡利弊。\n*   **哺乳期妇女：** **慎用（建议暂停哺乳）**。虽然药物在乳汁中分泌量很少，但说明书建议用药期间暂停哺乳。",
+  "sources": [
+    {
+      "source_ref": "src1-16c4d58b1b44",
+      "document_id": "cfaacffa-b087-4715-974a-9987d69f6a2d",
+      "document_name": "硫酸庆大霉素注射液-辰欣药业-2ml：80mg.pdf",
+      "chunk_id": "kbc_9baa4c9371e4d11f5e7eebaad59abf31c3ea6075",
+      "page_no": 2,
+      "parse_run_id": "prun_d83c5538d03785c97791be045f92f1e4",
+      "projection_id": "drp_c2ae4a21f47a128fa10f12fb6a282066",
+      "excerpt": "【孕妇及哺乳期妇女用药】"
+    },
+    {
+      "source_ref": "src2-16c4d58b1b44",
+      "document_id": "cfaacffa-b087-4715-974a-9987d69f6a2d",
+      "document_name": "硫酸庆大霉素注射液-辰欣药业-2ml：80mg.pdf",
+      "chunk_id": "kbc_533e6c789862fd20f295119a08d4d8ed17b01b8e",
+      "page_no": 2,
+      "parse_run_id": "prun_d83c5538d03785c97791be045f92f1e4",
+      "projection_id": "drp_c2ae4a21f47a128fa10f12fb6a282066",
+      "excerpt": "本品可穿过胎盘屏障进入胎儿组织，有引起胎儿听力损害的可能，孕妇使用本品前应充分权衡利弊。本品在乳汁中分泌量很少，但通常哺乳期妇女在用药期仍宜暂停哺乳。"
+    },
+    {
+      "source_ref": "src3-16c4d58b1b44",
+      "document_id": "cfaacffa-b087-4715-974a-9987d69f6a2d",
+      "document_name": "硫酸庆大霉素注射液-辰欣药业-2ml：80mg.pdf",
+      "chunk_id": "kbc_7aadf881bdc862449d3c4bc481f3579f99cfb4a7",
+      "page_no": 2,
+      "parse_run_id": "prun_d83c5538d03785c97791be045f92f1e4",
+      "projection_id": "drp_c2ae4a21f47a128fa10f12fb6a282066",
+      "excerpt": "1. 与其他氨基糖苷类合用或先后连续局部或全身应用，可能增加其产生耳毒性、肾毒性及神经肌肉阻滞作用的可能性。2. 与神经肌肉阻滞剂合用，可加重神经肌肉阻滞作用，导致肌肉软弱、呼吸抑制等症状。3. 与卷曲霉素、顺铂、依他尼酸、呋塞米或万古霉素(或去甲万古霉素)等合用，或先后连续局部或全身应用，可能增加耳毒性与肾毒性。4. 与头孢噻吩、头孢唑林局部或全身合用可能增加肾毒性。5. 与多粘菌素类注射剂合用或先后连续局部或全身应用，可增加肾毒性和神经肌肉阻滞作用。6. 其他肾毒性及耳毒性药物均不宜与本品合用或先后连续应用，以免加重肾毒性或耳毒性。7. 氨基糖苷类与\\beta-内酰胺类(头孢菌素类与青霉素类)混合时可导致相互失活。本品与上述抗生素联合应用时必须分瓶滴注。本品亦不宜与其他药物同瓶滴注。"
+    },
+    {
+      "source_ref": "src4-16c4d58b1b44",
+      "document_id": "cfaacffa-b087-4715-974a-9987d69f6a2d",
+      "document_name": "硫酸庆大霉素注射液-辰欣药业-2ml：80mg.pdf",
+      "chunk_id": "kbc_45b49c1297bd616733a70222aecc11e54b08dfb4",
+      "page_no": 2,
+      "parse_run_id": "prun_d83c5538d03785c97791be045f92f1e4",
+      "projection_id": "drp_c2ae4a21f47a128fa10f12fb6a282066",
+      "excerpt": "庆大霉素属氨基糖苷类，在儿科中应慎用，尤其早产儿及新生儿，因其肾脏组织尚未发育完全，使本类药物的半衰期延长，易在体内积蓄而产生毒性反应。"
+    },
+    {
+      "source_ref": "src5-16c4d58b1b44",
+      "document_id": "cfaacffa-b087-4715-974a-9987d69f6a2d",
+      "document_name": "硫酸庆大霉素注射液-辰欣药业-2ml：80mg.pdf",
+      "chunk_id": "kbc_7b81c6d438c516af1b7b7a2262ff869ddd328a03",
+      "page_no": 2,
+      "parse_run_id": "prun_d83c5538d03785c97791be045f92f1e4",
+      "projection_id": "drp_c2ae4a21f47a128fa10f12fb6a282066",
+      "excerpt": "本品为氨基糖苷类抗生素。对各种革兰阴性细菌及革兰阳性细菌都有良好抗菌作用，对各种肠杆菌科细菌如大肠埃希菌、克雷伯菌属、变形杆菌属、沙门菌属、志贺菌属、肠杆菌属、沙雷菌属及铜绿假单胞菌等有良好抗菌作用。奈瑟菌属和流感嗜血杆菌对本品中度敏感。对布鲁菌属、鼠疫杆菌、不动杆菌属、胎儿弯曲菌也有一定作用。对葡萄球菌属（包括金黄色葡萄球菌和凝固酶阴性葡萄球菌）中甲氧西林敏感菌株的约80%有良好抗菌作用，但甲氧西林耐药株则对本品多数耐药。对链球菌属和肺炎链球菌的作用较差，肠球菌属则对本品大多耐药。本品与β-内酰胺类合用时，多数可获得协同抗菌作用。本品的作用机制是与细菌核糖体30S亚单位结合，抑制细菌蛋白质的合成。近年来革兰阴性杆菌对庆大霉素耐药株显著增多。"
+    },
+    {
+      "source_ref": "src6-16c4d58b1b44",
+      "document_id": "cfaacffa-b087-4715-974a-9987d69f6a2d",
+      "document_name": "硫酸庆大霉素注射液-辰欣药业-2ml：80mg.pdf",
+      "chunk_id": "kbc_9baa4c9371e4d11f5e7eebaad59abf31c3ea6075",
+      "page_no": 2,
+      "parse_run_id": "prun_d83c5538d03785c97791be045f92f1e4",
+      "projection_id": "drp_c2ae4a21f47a128fa10f12fb6a282066",
+      "excerpt": "【孕妇及哺乳期妇女用药】"
+    },
+    {
+      "source_ref": "src7-16c4d58b1b44",
+      "document_id": "cfaacffa-b087-4715-974a-9987d69f6a2d",
+      "document_name": "硫酸庆大霉素注射液-辰欣药业-2ml：80mg.pdf",
+      "chunk_id": "kbc_533e6c789862fd20f295119a08d4d8ed17b01b8e",
+      "page_no": 2,
+      "parse_run_id": "prun_d83c5538d03785c97791be045f92f1e4",
+      "projection_id": "drp_c2ae4a21f47a128fa10f12fb6a282066",
+      "excerpt": "本品可穿过胎盘屏障进入胎儿组织，有引起胎儿听力损害的可能，孕妇使用本品前应充分权衡利弊。本品在乳汁中分泌量很少，但通常哺乳期妇女在用药期仍宜暂停哺乳。"
+    }
+  ],
+  "reads": [
+    {
+      "tool": "read_drug_label",
+      "refs": []
+    },
+    {
+      "tool": "search_skill_kb",
+      "refs": [
+        "src1-16c4d58b1b44",
+        "src2-16c4d58b1b44",
+        "src3-16c4d58b1b44",
+        "src4-16c4d58b1b44",
+        "src5-16c4d58b1b44"
+      ]
+    },
+    {
+      "tool": "read_skill_kb_section",
+      "refs": [
+        "src6-16c4d58b1b44",
+        "src7-16c4d58b1b44"
+      ]
+    }
+  ]
+}

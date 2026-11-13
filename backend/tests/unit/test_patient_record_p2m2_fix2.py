@@ -125,7 +125,12 @@ class Stream(unittest.IsolatedAsyncioTestCase):
     async def test_idle_state_heartbeats_and_disconnect_do_not_accumulate_polls(self):
         from app.services import patient_record_qa_store as store
         state={'status':'running','message_id':'m','progress':{'step':3}}
-        with patch.object(store,'load',return_value=state) as load:
+        # This tests idle/disconnect polling, not whether a real executor can
+        # start within 1ms. Blocked real-thread heartbeats are tested above.
+        async def immediate(func,*args):
+            return func(*args)
+        with patch.object(store,'load',return_value=state) as load, \
+             patch.object(store.asyncio,'to_thread',side_effect=immediate):
             stream=store.stream_states('s',None,'r',interval=.001)
             self.assertEqual(await anext(stream),state)
             self.assertEqual(await anext(stream),state)

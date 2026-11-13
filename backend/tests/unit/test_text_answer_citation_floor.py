@@ -177,11 +177,11 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
         self.assertEqual(safe, value)
         self.assertEqual(floor['findings'], [])
 
-    def test_inline_prompt_requires_title_page_verbatim_and_source_marker(self):
+    def test_inline_prompt_requires_local_verbatim_or_source_marker(self):
         prompt = svc._build_tool_runtime_prompt(base_prompt='system', bound_files=[], runtime_files=None,
             version_meta=meta(), agent_policy={}, tool_schemas=[search.SEARCH_SKILL_KB_SCHEMA],
             evidence_contract_active=True)
-        for phrase in ('每个判断', '《文件名》第N页', '原文', '不得改写', '[[source:'):
+        for phrase in ('每段回答', '《文件名》第N页', '原文', '不得改写', '[[source:', '或写', '技能要求展示原文'):
             self.assertIn(phrase, prompt)
         self.assertNotIn('/output', prompt)
         self.assertNotIn('write_file', prompt)

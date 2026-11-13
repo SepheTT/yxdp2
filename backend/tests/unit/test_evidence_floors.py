@@ -282,12 +282,15 @@ class DeepRuntimeTests(TestCase):
                 stack.enter_context(patch.object(deep,'build_search_skill_kb_runtime_tool',side_effect=builder))
                 model=stack.enter_context(patch.object(tasks,'_call_llm_with_tools',side_effect=[
                     {'content':'','tool_calls':[{'id':'search','type':'function','function':{'name':'search_skill_kb','arguments':'{"query":"规则"}'}}]},
+                    {'content':text,'tool_calls':[]},  # Repeating it after the one repair preserves the floor.
                     {'content':text,'tool_calls':[]}]))
                 result=deep.run_tool_runtime_agent(run_id='floor-run',system_prompt='检查',user_input=json.dumps(INPUT,ensure_ascii=False),
                     bound_files=[],agent_policy={'max_steps':max_steps},host_conn=MagicMock(),
                     version_meta={'skill_id':'floor-skill','bundle_root_path':'/bundle','skill_config':version.get('skill_config',{}),
                         'tool_runtime_tools_json':{'schema_version':'tool_runtime_tools_v1','enabled_tools':['search_skill_kb']}})
-                self.assertEqual(model.call_count,2)
+                corrections=sum(s.get('tool')=='text_answer_source_correction' for s in result['trace']['steps'])
+                self.assertLessEqual(corrections,1)
+                self.assertEqual(model.call_count,2+corrections)
                 self.assertEqual(result['trace']['evidence_floor']['needs_manual'],manual)
                 self.assertEqual(result['output_object']['schema_version'],'evidence_floor/v1')
                 self.assertTrue(result['trace']['knowledge_grounding_audit']['served_sources'])

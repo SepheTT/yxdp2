@@ -5218,6 +5218,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                     "tool_calls": [_tool_call("search_skill_kb", {"query": "PPI"}, call_id="call-search-kb")],
                 },
                 {"content": "结论。\n依据：《不存在指南》第 9 页", "tool_calls": []},
+                {"content": "结论。\n依据：《不存在指南》第 9 页", "tool_calls": []},
             ]
 
             result = run_tool_runtime_agent(
@@ -5238,7 +5239,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
         # Generic runtime now runs the same kb_citation_audit as Default Agent:
         # the fabricated title is not in the returned hits, so it is removed and
         # the answer is prefixed with the unverified notice.
-        self.assertEqual(result["output"], f"{KB_CITATION_UNVERIFIED_NOTICE}\n\n结论。\n依据：出处未核实，待人工核对")
+        self.assertIn(KB_CITATION_UNVERIFIED_NOTICE, result["output"])
+        self.assertNotIn("不存在指南", result["output"])
+        self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
+        self.assertEqual(sum(s.get('tool')=='text_answer_source_correction' for s in result['trace']['steps']),1)
         self.assertIn(KB_CITATION_UNVERIFIED_WARNING, result["warnings"])
         audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
         self.assertEqual(len(audit_steps), 1)
@@ -5253,7 +5257,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_generic_agent_without_kb_search_keeps_answer_and_adds_no_banner(
+    def test_generic_agent_without_kb_search_is_reminded_and_adds_no_fake_citation_banner(
         self,
         mock_settings,
         mock_call_llm,
@@ -5287,7 +5291,9 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 {"ok": True, "query": "PPI", "results": [], "total": 0},
             )
             final_text = "结论。无需检索知识库。"
-            mock_call_llm.side_effect = [{"content": final_text, "tool_calls": []}]
+            # Ignore the one read reminder and one citation correction: the
+            # ungrounded answer is manual, but it has no fabricated citation.
+            mock_call_llm.side_effect = [{"content": final_text, "tool_calls": []}]*3
 
             result = run_tool_runtime_agent(
                 run_id="run-generic-kb-audit-noop",
@@ -5304,7 +5310,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 host_conn=_NoCancelHostConn(),
             )
 
-        self.assertEqual(result["output"], final_text)
+        self.assertIn(final_text, result["output"])
+        self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
+        self.assertEqual(sum(s.get('tool')=='text_answer_source_tool_reminder' for s in result['trace']['steps']),1)
+        self.assertEqual(sum(s.get('tool')=='text_answer_source_correction' for s in result['trace']['steps']),1)
         self.assertNotIn(KB_CITATION_UNVERIFIED_NOTICE, result["output"])
         self.assertNotIn(KB_CITATION_UNVERIFIED_WARNING, result["warnings"])
         audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
