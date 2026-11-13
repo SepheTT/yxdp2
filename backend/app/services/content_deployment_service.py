@@ -837,9 +837,18 @@ def _general_target_payload(conn: Any, refs: Mapping[str, Any]) -> dict:
     skill, version = _general_configuration(row["skill"], row["version"])
     payload["skill"], payload["version"] = skill, version
     target_docs = refs.get("document_map") or {}
+    pending_packet = refs.get('packet_references_pending', False)
     for dep in payload["dependencies"]:
         if dep["family"] == "uploaded_knowledge":
-            dep["source_refs"] = {"doc_id": target_docs[dep["asset_key"]]}
+            if not pending_packet:
+                dep["source_refs"] = {"doc_id": target_docs[dep["asset_key"]]}
+    if pending_packet and 'kb_scope' in version['skill_config']:
+        # Packet selectors retain their valid source scope until target indexing
+        # completes. Compare the already mapped KB scope in that same namespace.
+        inverse_docs = {target_docs[d['asset_key']]: d['source_refs']['doc_id']
+                        for d in payload['dependencies'] if d['family'] == 'uploaded_knowledge'}
+        version['skill_config']['kb_scope']['doc_ids'] = [inverse_docs.get(d, d)
+            for d in version['skill_config']['kb_scope']['doc_ids']]
     # Invert the exact target backlink for content comparison; source IDs are audit only.
     source_meta = refs["source_payload"]["version"]["authoring_meta"]
     release_meta = version.get("authoring_meta", {}).get("content_release") or {}
@@ -1044,7 +1053,7 @@ def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[s
         manifest: Mapping[str, Any], staging_root: Path, created_by: str, managed: Mapping[str, Any] | None,
         item_refs: list) -> dict:
     from copy import deepcopy
-    from app.services.general_skill_release_codec import validate_general_skill_payload
+    from app.services.general_skill_release_codec import validate_general_skill_payload, packet_reference_selectors
     from app.services.local_skill_package_service import LocalPackageUpload, import_local_skill_package
     from app.services.skill_service import create_skill, create_skill_version
     from app.services.skill_package_service import get_skill_package
@@ -1137,7 +1146,8 @@ def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[s
         owned_by_deployment=before.get("owned_by_deployment", True), reused=False,
         source_version_id=(asset.get("source_identity") or {}).get("skill_version_id"),
         before_refs={k: before[k] for k in ("skill_id", "skill_version_id", "package_id", "content_projection_hash") if k in before},
-        install_stage="version_saved", owner_user_id=created_by)
+        install_stage="version_saved", owner_user_id=created_by,
+        packet_references_pending=bool(packet_reference_selectors(version)))
 
 
 def _rebuild_general_skill_kb_bindings(conn: Any, *, deployment_id: str, generation: int, owner_token: str, item_refs: list) -> None:
@@ -1906,6 +1916,107 @@ def install_content_deployment(
     return get_content_deployment(conn, deployment_id)
 
 
+def _relocate_confirmed_scope(conn: Any, scope: dict, exact: Any, units: list, hits: dict) -> dict:
+    from app.services import authoring_reference_scope as owner
+    from app.services.per_check_packet_contract import ConfirmedReferenceScope, digest
+    ConfirmedReferenceScope.model_validate(scope)
+    by_hash: dict[str, list] = {}
+    for order, unit in enumerate(units):
+        hit = hits.get(unit['kb_chunk_id'])
+        if hit is not None:
+            by_hash.setdefault(owner.text_hash(hit['text']), []).append((order, unit, hit['text']))
+    ranges, mapped = [], {}
+    for span in scope['ranges']:
+        candidates = by_hash.get(span['text_hash'], [])
+        if not candidates:
+            raise ContentReleaseError('general_skill_reference_range_not_found')
+        # Equal text may repeat. Stable unit identity, page and canonical order
+        # are tie breakers only; never choose the first hit or a fuzzy excerpt.
+        for key in ('unit_id', 'page_no', 'order'):
+            if len(candidates) == 1:
+                break
+            matches = [c for c in candidates if
+                (c[1]['source_unit_id'] if key == 'unit_id' else c[1]['page_no'] if key == 'page_no' else c[0]) == span[key]]
+            if matches:
+                candidates = matches
+        if len(candidates) != 1:
+            raise ContentReleaseError('general_skill_reference_range_ambiguous')
+        order, unit, text = candidates[0]
+        if span['start'] != 0 or span['end'] != len(text) or not unit.get('source_unit_id'):
+            raise ContentReleaseError('general_skill_reference_range_invalid')
+        chunk = unit['kb_chunk_id']
+        if chunk in mapped.values():
+            raise ContentReleaseError('general_skill_reference_range_ambiguous')
+        mapped[span['chunk_id']] = chunk
+        ranges.append(dict(span, chunk_id=chunk, unit_id=unit['source_unit_id'], page_no=unit['page_no'], order=order))
+    pages = {r['chunk_id']: r['page_no'] for r in ranges}
+    clauses = None if scope.get('clauses') is None else [dict(c,
+        chunk_ids=[mapped[cid] for cid in c['chunk_ids']],
+        pages=sorted({pages[mapped[cid]] for cid in c['chunk_ids']})) for c in scope['clauses']]
+    target = owner.freeze(owner.document_identity(conn, exact), ranges, scope['title'], clauses=clauses)
+    if clauses is None:
+        # Preserve an explicitly absent clause declaration as content.
+        target['clauses'] = None
+        target['scope_hash'] = digest({k:v for k,v in target.items() if k != 'scope_hash'})
+    owner.validate_current(conn, exact, target, units)
+    return target
+
+
+def _relocate_general_packet_references(conn: Any, deployment_id: str, generation: int, owner_token: str) -> None:
+    from copy import deepcopy
+    from app.services.general_skill_release_codec import packet_reference_selectors
+    from app.services.document_retrieval_gateway import (
+        AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children)
+    from app.services.tool_runtime.read_skill_kb_section_tool import ordered_children
+    for item in _items(conn, deployment_id):
+        refs = loads_json(item.get('target_refs_json'), {}) or {}
+        if item['family'] != 'general_skill' or not refs.get('packet_references_pending'):
+            continue
+        _check_general_target(conn, item, refs)
+        row = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s FOR UPDATE', (refs['skill_version_id'],))
+        version = dict(skill_config=loads_json(row['skill_config_json'], {}), output_schema=loads_json(row['output_schema_json'], {}))
+        source_map = {d['source_refs']['doc_id']: refs['document_map'][d['asset_key']]
+            for d in refs['source_payload']['dependencies'] if d['family'] == 'uploaded_knowledge'}
+        # Prevent a concurrent activation from changing the projection half way
+        # through one installation. This transaction also owns the deployment.
+        fetch_all(conn, 'SELECT doc_id FROM kb_documents WHERE doc_id=ANY(%s) ORDER BY doc_id FOR SHARE', (list(source_map.values()),))
+        resolved = resolve_retrieval_scope(conn,
+            AuthorizationContext(kind='content_validation', deployment_id=deployment_id, generation=generation, owner_token=owner_token),
+            RequestedScope(requested_doc_ids=tuple(source_map.values())))
+        exacts = {e.doc_id: e for e in resolved.canonical_scopes}
+        documents, scopes = {}, {}
+        for selector in packet_reference_selectors(version):
+            source_doc = selector['doc_id']
+            if source_doc not in source_map:
+                raise ContentReleaseError('general_skill_dependency_reference_missing')
+            target_doc = source_map[source_doc]
+            scope = selector.get('confirmed_scope')
+            if scope is not None:
+                exact = exacts.get(target_doc)
+                if exact is None:
+                    raise ContentReleaseError('general_skill_reference_projection_unavailable')
+                if target_doc not in documents:
+                    units = ordered_children(conn, exact)
+                    hits = []
+                    for index in range(0, len(units), 8):
+                        hits.extend(open_canonical_children(conn, resolved_scope=resolved, exact_scope=exact,
+                            chunk_ids=[u['kb_chunk_id'] for u in units[index:index+8]]))
+                    documents[target_doc] = (units, {h['chunk_id']:h for h in hits})
+                key = (source_doc, scope['scope_hash'])
+                if key not in scopes:
+                    units, hits = documents[target_doc]
+                    scopes[key] = _relocate_confirmed_scope(conn, scope, exact, units, hits)
+                selector['confirmed_scope'] = deepcopy(scopes[key])
+            selector['doc_id'] = target_doc
+        for policy in (version['skill_config'].get('judgement_policy') or {}).get('checks', {}).values():
+            policy['reference_refs'] = [source_map[doc] for doc in policy.get('reference_refs', [])]
+        conn.execute('UPDATE skill_versions SET skill_config_json=%s,output_schema_json=%s WHERE skill_version_id=%s',
+            (dumps_json(version['skill_config']), dumps_json(version['output_schema']), refs['skill_version_id']))
+        refs['packet_references_pending'] = False
+        _check_general_target(conn, item, refs)
+        _save_general_refs(conn, deployment_id, item, refs, generation)
+
+
 def reconcile_content_deployment(
     conn: Any,
     deployment_id: str,
@@ -2065,6 +2176,15 @@ def reconcile_content_deployment(
                 generation,
             ),
         )
+    if not failed and not pending:
+        try:
+            # All target projections are now live. Complete packet installation
+            # before exposing the validation/trial step, under this generation.
+            with conn.transaction():
+                _relocate_general_packet_references(conn, deployment_id, generation, effective_owner)
+        except (ValueError, OSError) as exc:
+            failed = exc if isinstance(exc, ContentReleaseError) else ContentReleaseError(
+                'general_skill_reference_relocation_failed', detail=str(exc))
     if failed:
         _mark_content_install_failed(
             conn,

@@ -271,6 +271,54 @@ def _project_meta(meta: dict, refs: dict) -> dict:
     return result
 
 
+def packet_reference_selectors(version: Mapping[str, Any]) -> list[dict]:
+    """Only the declared packet slots, never IDs embedded in author text."""
+    if ((version.get('skill_config') or {}).get('packet_execution') or {}).get('mode') != 'per_check_packet/v2':
+        return []
+    return [ref for check in (version.get('output_schema') or {}).get('result_contract', {}).get('checks', [])
+            for ref in check.get('references') or []]
+
+
+def _project_packet_references(version: dict, refs: dict) -> None:
+    for selector in packet_reference_selectors(version):
+        selector['doc_id'] = _reference(refs, 'doc_id', selector.get('doc_id'))
+        scope = selector.get('confirmed_scope')
+        if scope is None:
+            continue
+        scope = _object(scope, 'confirmed_scope')
+        portable = _inventory(scope, frozenset({'schema_version', 'title'}),
+            frozenset({'identity', 'ranges', 'clauses', 'scope_hash'}), 'confirmed_scope')
+        ranges = scope.get('ranges')
+        if not isinstance(ranges, list) or not ranges:
+            _fail('reference_scope_invalid')
+        portable['ranges'] = [_inventory(_object(r, 'reference_range'),
+            frozenset({'start', 'end', 'text_hash'}), frozenset({'chunk_id', 'unit_id', 'page_no', 'order'}),
+            'reference_range') for r in ranges]
+        indices = {r['chunk_id']: i for i, r in enumerate(ranges)}
+        if len(indices) != len(ranges):
+            _fail('reference_scope_invalid')
+        portable['clauses'] = None
+        if scope.get('clauses') is not None:
+            portable['clauses'] = []
+            for clause in scope['clauses']:
+                value = _inventory(_object(clause, 'reference_clause'), frozenset({'title'}),
+                    frozenset({'pages', 'chunk_ids'}), 'reference_clause')
+                if any(c not in indices for c in clause.get('chunk_ids', [])):
+                    _fail('reference_scope_invalid')
+                value['range_indices'] = [indices[c] for c in clause['chunk_ids']]
+                portable['clauses'].append(value)
+        selector['confirmed_scope'] = portable
+    config = version['skill_config']
+    if (config.get('packet_execution') or {}).get('mode') == 'per_check_packet/v2':
+        policy = config.get('judgement_policy') or {}
+        for check in policy.get('checks', {}).values():
+            check['reference_refs'] = [_reference(refs, 'doc_id', doc) for doc in check.get('reference_refs', [])]
+        if 'authoring_checkpoint_ref' in policy:
+            policy['authoring_checkpoint_ref'] = _inventory(_object(policy['authoring_checkpoint_ref'], 'authoring_checkpoint_ref'),
+                frozenset({'general_policy_version', 'platform_policy_version'}),
+                frozenset({'id', 'hash', 'source_description_ref'}), 'authoring_checkpoint_ref')
+
+
 def project_general_skill_content(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Return content only. Transport bytes always retain their original hashes."""
     value = deepcopy(dict(payload))
@@ -310,6 +358,7 @@ def project_general_skill_content(payload: Mapping[str, Any]) -> dict[str, Any]:
     if version["execution_protocol"] not in {"code_block_v1", "tool_runtime_v1"}:
         _fail("protocol_required")
     dependencies, refs = _dependencies(value.get("dependencies"))
+    _project_packet_references(version, refs)
     version["authoring_meta"] = _project_meta(version["authoring_meta"], refs)
     if isinstance(version.get("authoring_bundle"), dict) and isinstance(version["authoring_bundle"].get("authoring_meta"), dict):
         version["authoring_bundle"]["authoring_meta"] = _project_meta(version["authoring_bundle"]["authoring_meta"], refs)

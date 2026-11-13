@@ -110,6 +110,46 @@ def write_archive(root, payload=None, bundle=None, mutate_manifest=None, overrid
 
 
 class GeneralSkillProjectionTests(unittest.TestCase):
+    def packet_payload(self):
+        payload = fixture(); dependency(payload)
+        scope = dict(schema_version='confirmed_reference_scope/v1', title='合成范围',
+            identity=dict(file_id='source-file', exact=dict(doc_id='source-doc', active_parse_run_id='parse', active_projection_id='projection')),
+            ranges=[dict(chunk_id='chunk', unit_id='unit', start=0, end=2, text_hash='a'*64, page_no=1, order=0)],
+            clauses=[dict(title='合成条款', chunk_ids=['chunk'], pages=[1])], scope_hash='b'*64)
+        payload['version']['output_schema']['result_contract']['checks'] = [dict(references=[dict(doc_id='source-doc', confirmed_scope=scope)])]
+        payload['version']['skill_config'] = dict(packet_execution=dict(mode='per_check_packet/v2'),
+            judgement_policy=dict(authoring_checkpoint_ref=dict(id='checkpoint', hash='old', source_description_ref={'hash':'source'},
+                general_policy_version='1', platform_policy_version='1'), checks={'check':dict(reference_refs=['source-doc'])}))
+        return payload
+
+    def test_packet_local_identities_and_audit_do_not_change_content_hash(self):
+        source=self.packet_payload(); target=deepcopy(source)
+        target['dependencies'][0]['source_refs']['doc_id']='target-doc'
+        selector=target['version']['output_schema']['result_contract']['checks'][0]['references'][0]
+        selector['doc_id']='target-doc';scope=selector['confirmed_scope']
+        scope['identity']=dict(file_id='target-file', exact=dict(doc_id='target-doc',active_parse_run_id='target-parse',active_projection_id='target-projection'),document_ir_hash='target-ir')
+        scope['scope_hash']='c'*64;scope['ranges'][0].update(chunk_id='target-chunk',unit_id='target-unit',page_no=4,order=3)
+        scope['clauses'][0].update(chunk_ids=['target-chunk'],pages=[4])
+        policy=target['version']['skill_config']['judgement_policy']
+        policy['checks']['check']['reference_refs']=['target-doc']
+        policy['authoring_checkpoint_ref'].update(id='target-checkpoint',hash='target',source_description_ref={'hash':'target'})
+        self.assertEqual(general_skill_content_hash(source),general_skill_content_hash(target))
+        audit=deepcopy(source);audit['version']['skill_config']['judgement_policy']['authoring_checkpoint_ref']['id']='another'
+        self.assertEqual(general_skill_content_hash(source),general_skill_content_hash(audit))
+
+    def test_packet_originals_clause_membership_and_policy_versions_are_content(self):
+        source=self.packet_payload()
+        for mutation in ('text_hash','title','range_end','policy_version','dependency'):
+            with self.subTest(mutation=mutation):
+                changed=deepcopy(source)
+                scope=changed['version']['output_schema']['result_contract']['checks'][0]['references'][0]['confirmed_scope']
+                if mutation=='text_hash':scope['ranges'][0]['text_hash']='d'*64
+                elif mutation=='title':scope['clauses'][0]['title']='另一条款'
+                elif mutation=='range_end':scope['ranges'][0]['end']=3
+                elif mutation=='dependency':changed['dependencies'][0]['content_hash']=sha256_uri(b'changed')
+                else:changed['version']['skill_config']['judgement_policy']['authoring_checkpoint_ref']['platform_policy_version']='2'
+                self.assertNotEqual(general_skill_content_hash(source),general_skill_content_hash(changed))
+
     def bridge_payload(self):
         payload = fixture()
         meta = payload['version']['authoring_meta']
