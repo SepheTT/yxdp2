@@ -886,6 +886,12 @@ class TableRowAccumulator:
         def receipt(ok, **extra):
             count = len(self.item_rows)
             notice = f'已保存{count}项；下一批start_row={count}。依据缺口的项已保留待人工；仅correction_rows所列项允许一次完整重交，其他已保存项不可改写。'
+            if (extra.get('error') == 'check_items_no_entries_reason_required'
+                    and self.item_contract['object_collection'] == 'table_objects'
+                    and count == len(self.item_snapshot['object_ids'])*len(self.item_snapshot['check_ids'])):
+                notice += ('全部检查项已保存；rows=[]不能纠正已有项。'
+                    '有新依据则只按correction_rows重交完整cells与basis；'
+                    '没有新依据、决定保留待人工时，直接输出{"complete":true}，不要反复提交空rows。')
             if unchanged_corrections:
                 extra['unchanged_correction_pairs'] = deepcopy(unchanged_corrections)
                 notice += '本次原样重交的项内容与已保存相同，不算纠正；本次纠正机会已结束。没有新依据就保留待人工，按 next_start_row 继续或结束。'
@@ -915,6 +921,16 @@ class TableRowAccumulator:
                 issues.append(dict(field='columns', expected=COLUMNS, fix='columns须为数组本身，不是字符串；按expected_columns原样传入，保持顺序。示例：columns='+json.dumps(COLUMNS,ensure_ascii=False)))
             if not isinstance(values.get('rows'), list) or len(values['rows']) > 100:
                 issues.append(dict(field='rows', fix='rows须为数组本身，不是字符串，每批最多100项；每项包含cells与basis，cells填写本项真实编号与结论。示例：rows=[{"cells":{"object_id":"当前对象编号","check_id":"检查项编号","conclusion_code":"no_concern","conclusion":"未见可疑","reason":"【未见可疑】已核对原文","recommendation":""},"basis":[{"cell_ref":"c4"}]}]'))
+                if isinstance(values.get('rows'), str):
+                    try:
+                        json.loads(values['rows'])
+                    except json.JSONDecodeError as exc:
+                        issues[-1]['json_error'] = dict(line=exc.lineno, column=exc.colno, message=exc.msg)
+                        issues[-1]['fix'] = (
+                            f'本次rows字符串不是合法JSON（第{exc.lineno}行第{exc.colno}列：{exc.msg}），未保存这一批。'
+                            '请重新构造数组，先只提交一个检查项；数组中每行都是含cells与basis的完整对象，多行时逐个包在{}内并用逗号分隔。'
+                            'columns与rows同层，object_id放在cells内；不要原样重交错误字符串。'
+                            + issues[-1]['fix'])
             if type(values.get('start_row')) is not int:
                 issues.append(dict(field='start_row', expected=saved, fix='start_row须为整数，使用next_start_row。'))
             return receipt(False, error='check_items_envelope_invalid', issues=issues)
