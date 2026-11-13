@@ -221,6 +221,12 @@ void (async () => {
   assert.equal(interruptedView.queryByText('正在准备材料'),null);
   cleanup();
   console.log('PASS interrupted terminal page exposes original-input rerun and no active spinner');
+  detail={...batchDetail,status:'success',analysis_result:{output:'合成未完报告'},result_completion:{state:'incomplete',label:'未完成',can_claim_clear:false,coverage_known:true,expected:2,checked:0,manual_count:0,issue_count:0,pending:[],manual:[],stop_reasons:[]}} as typeof detail;
+  const unfinishedView=render(<SkillRunDetailPage runId={detail.run_id}/>);
+  await waitFor(()=>assert.ok(unfinishedView.queryByText('没查完')));
+  assert.equal(unfinishedView.queryByText('已完成'),null);
+  cleanup();
+  console.log('PASS successful execution with unfinished check never has a completed page header');
   await batchCase();
   await queuedBatchCase();
   await ordinaryCase();

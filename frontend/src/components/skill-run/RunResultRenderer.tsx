@@ -33,6 +33,7 @@ import { RunArtifactDownload } from './RunArtifactDownload';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
 import { DocumentSectionResult } from './DocumentSectionResult';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
+import {WorkflowReportParts, workflowReportParts} from './WorkflowReportParts';
 
 function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
@@ -62,10 +63,12 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   const documentSections = (analysis.output_object as {kind?: string} | undefined)?.kind === "document_sections/v1" ? analysis.output_object : null;
   const patientReport = (analysis.patient_record_report || (analysis.output_object as {schema_version?: string} | undefined)?.schema_version === "check_items/v1") && analysis.output_object
     ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
+  const composite = !documentSections && !analysis.table_review_summary && !analysis.batch_check_summary && workflowReportParts(detail.workflow_trace).length > 0;
 
   const evidenceFloor = analysis.evidence_floor || ((analysis.output_object as { schema_version?: string } | undefined)?.schema_version === 'evidence_floor/v1' ? analysis.output_object : undefined);
   const original = <>
-      {documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
+      {composite ? <WorkflowReportParts trace={detail.workflow_trace} completion={detail.result_completion} />
+        : documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
         : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
         : patientReport ? <PatientRecordReport report={{...patientReport,result_completion:detail.result_completion || patientReport.result_completion}} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
@@ -89,7 +92,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
 
 
 
-      {!runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor} />}
+      {!composite && !runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor} />}
 
       <AnswerSourcesWithPreview
         grounding={detail.knowledge_grounding}
@@ -104,7 +107,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
     return <BatchCheckSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} />;
   }
 
-  if (detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision) {
+  if (!composite && detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision) {
     return <><RuntimeLimitNotice value={detail.result_completion?.runtime_limits} />
       <LegacyRunResult runId={detail.run_id} output={output} outputObject={analysis.output_object} /></>;
   }
@@ -121,8 +124,11 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
           </AlertDescription>
         </Alert>
       ) : null}
-      <WorkflowCardRunResults snapshot={detail.skill_version_snapshot?.workflow_cards_display_snapshot}
-        trace={detail.workflow_trace} status={String(detail.status)} runId={detail.run_id} grounding={detail.knowledge_grounding} purpose={runPurpose} />
+      {composite ? <details><summary className="cursor-pointer text-sm">查看处理步骤</summary>
+        <WorkflowCardRunResults snapshot={detail.skill_version_snapshot?.workflow_cards_display_snapshot}
+          trace={detail.workflow_trace} status={String(detail.status)} runId={detail.run_id} purpose={runPurpose} summariesHidden />
+      </details> : <WorkflowCardRunResults snapshot={detail.skill_version_snapshot?.workflow_cards_display_snapshot}
+        trace={detail.workflow_trace} status={String(detail.status)} runId={detail.run_id} grounding={detail.knowledge_grounding} purpose={runPurpose} />}
 
       {!hasOutput && !hasAnalysis && !detail.error ? (
         <div className="rounded-[10px] border border-dashed border-faint px-4 py-10 text-center">
@@ -131,7 +137,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
         </div>
       ) : null}
 
-      {decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
+      {composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
         <AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
       </> : original}
 
@@ -170,7 +176,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
       ) : null}
 
       {detail.platform_context ? <PlatformContextSection context={detail.platform_context} /> : null}
-      {authorView ? <>
+      {!composite && authorView ? <>
         {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
         <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
           <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容" : "查看整理前的内容"}</summary>

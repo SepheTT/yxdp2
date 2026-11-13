@@ -10,7 +10,7 @@ globalThis.fetch=async()=>{throw new Error('Unexpected live fetch');};
 function mock(path:string,exports:unknown){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 let child:any, form:any, receipt:any, calls:string[]=[];
 mock('next/link',{__esModule:true,default:({href,children,...rest}:any)=><a href={href} {...rest}>{children}</a>});
-mock('@/lib/api',{ getSavedVersionPreview:async(id:string)=>{calls.push(id);if(child instanceof Error)throw child;return child;}, getAuthoringForm:async()=>form,
+mock('@/lib/api',{ getUnifiedSkillRunDetail:async(id:string)=>{calls.push('ordinary:'+id);if(child instanceof Error)throw child;return child;}, getSavedVersionPreview:async(id:string)=>{calls.push(id);if(child instanceof Error)throw child;return child;}, getAuthoringForm:async()=>form,
   getWorkflowV2PublishResult:async()=>{if(receipt instanceof Error)throw receipt;return receipt;},
   getLibraryFile:async(id:string)=>({file_id:id,original_name:'样例.txt',inline_context:'仅设计参考'}) });
 mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:any)=><div>子运行原结果：{detail.analysis_result.output}{detail.result_view && <p>统一作者结果：{detail.result_view.fields[0].value}</p>}</div>});
@@ -25,7 +25,7 @@ const {WorkflowV2PublishSuccess}=require('@/components/skill-editor/workflow-mod
 const step={step_id:'a',label:'批量初评',skill_name:'初评能力',skill_id:'child',skill_version_id:'pinned-v1',version_label:'固定旧版',node_map:{container:'each',skill:'body',extracts:[],merge:null}};
 const snapshot={steps:[step]};
 const trace={format:'general_workflow_v2',nodes:[{node_id:'each',label:'逐项处理',status:'success',item_count:2,item_statuses:[{index:0,status:'success'},{index:1,status:'failed'}]},
-  {node_id:'body',iteration_index:0,label:'初评',status:'success',child_run_id:'child-old',outputs_summary:{text:{preview:'有界摘要'}}},
+  {node_id:'body',iteration_index:0,label:'初评',status:'success',child_run_id:'child-old',child_run_purpose:'studio_eval',outputs_summary:{text:{preview:'有界摘要'}}},
   {node_id:'body',iteration_index:1,label:'初评',status:'failed',error_code:'workflow_skill_failed'}]};
 afterEach(()=>{cleanup();calls=[];});
 test('table mapping from a historical start step is retained only in a closed settings disclosure',()=>{
@@ -126,4 +126,23 @@ test('workflow child popup forwards the author result from that exact child',asy
  render(<WorkflowCardRunResults snapshot={snapshot} trace={trace} status="success" purpose="studio_eval" runId="parent"/>);
  fireEvent.click(screen.getByRole('button',{name:'打开子运行完整结果',hidden:true}));
  await waitFor(()=>assert.ok(screen.queryByText('统一作者结果：子运行作者视图')));
+});
+
+ test('trial parent opens production child with the ordinary detail API and exact child completion',async()=>{
+  child={run_id:'child-old',run_purpose:'production_review',runner_scope:'general',status:'success',events:[],analysis_result:{output:'生产子运行完整结果'}};
+  const productionTrace={...trace,nodes:trace.nodes.map(n=>({...n,child_run_purpose:'production_review',result_completion:{state:'incomplete'}}))};
+  render(<WorkflowCardRunResults snapshot={snapshot} trace={productionTrace} status="success" purpose="studio_eval" runId="parent"/>);
+  assert.ok(screen.getByText('初评 · 没查完'));
+  fireEvent.click(screen.getByRole('button',{name:'打开子运行完整结果',hidden:true}));
+  await waitFor(()=>assert.ok(screen.queryByText('子运行原结果：生产子运行完整结果')));
+  assert.deepEqual(calls,['ordinary:child-old']);
+ });
+
+test('a successful card and all successful iterations still show the least complete check result',()=>{
+ const allSuccess={...trace,nodes:trace.nodes.map((n:any,i:number)=>i===0?{...n,item_statuses:[{index:0,status:'success'},{index:1,status:'success'}]}:
+  {...n,status:'success',child_run_id:`child-${i}`,error_code:undefined,result_completion:{state:i===1?'complete':'incomplete',can_claim_clear:i===1}})};
+ render(<WorkflowCardRunResults snapshot={snapshot} trace={allSuccess} status="success" runId="parent"/>);
+ assert.ok(screen.getByText('1. 批量初评 · 没查完'));
+ assert.ok(screen.getByText('对象 2 · 没查完'));
+ assert.equal(screen.queryByText(/已完成/),null);
 });

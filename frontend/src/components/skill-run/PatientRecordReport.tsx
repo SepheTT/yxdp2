@@ -167,7 +167,12 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
       const group = issues.map((issue, index) => ({issue, index})).filter(({issue}) => (issue.evidence_floor_verdict === "需人工") === manual);
       return <section key={String(manual)} className="space-y-3" aria-label={manual ? "待人工核对的问题" : "分析结果（待人工审核）"}>
       <h2 className="text-base font-semibold text-primary">{manual ? "待人工核对的问题" : "分析结果（待人工审核）"}</h2>
-      {!group.length ? <p>{manual ? "暂无待人工问题。" : "暂无可展示的分析结果。"}</p> : group.map(({issue, index}) => <article key={index} id={`patient-record-issue-${issue.issue_id || `I${index + 1}`}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
+      {!group.length ? <p>{manual ? (report.result_completion?.manual.length ? '仍有内容需人工核对，详见检查完成情况。' : '暂无待人工问题。')
+        : report.result_completion?.state === 'incomplete' || report.result_completion?.pending.length
+          ? '本次没查完，已核结果保留；未完成范围和原因见检查完成情况。'
+          : report.gaps.length || report.result_completion?.manual_count
+            ? '仍有未完成或需人工核对的内容，请查看下方说明。'
+            : report.result_completion?.can_claim_clear ? '完整检查后未发现问题。' : '覆盖范围尚未确认，不能据此认定没有问题。'}</p> : group.map(({issue, index}) => <article key={index} id={`patient-record-issue-${issue.issue_id || `I${index + 1}`}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <p className="font-medium">{issue.evidence_floor_verdict === "需人工" ? "待人工核对 · " : ""}问题 {issue.issue_id || `I${index + 1}`}</p>
         {issue.evidence_floor_verdict === "需人工" && <p>部分出处不足，保留已核实来源；{issue.evidence_floor_reasons?.join("；") || "请人工核对缺失依据"}</p>}
         <StatusLine value={issue} />
