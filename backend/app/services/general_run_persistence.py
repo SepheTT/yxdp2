@@ -13,7 +13,7 @@ from app.core.database import fetch_all, execute as raw_execute, fetch_one as ra
 
 logger = logging.getLogger(__name__)
 SOURCE_COLUMNS = ('status', 'output_object_json', 'trace_json', 'agent_trace_json',
-                  'skill_version_snapshot_json', 'options_json')
+                  'skill_version_snapshot_json', 'options_json', 'inputs_json')
 
 
 def project_completion(row):

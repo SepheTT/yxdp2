@@ -2011,13 +2011,18 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                         original_input=loads_json((saved_input or {}).get('inputs_json'),None),check_input=new_items)
             except ValueError as exc:
                 raise NodeFailure('workflow_skill_source_invalid', '子运行提交结果无法验证') from exc
+            from app.services.runtime_limit_visibility import safe_for_saved_run
+            completion = safe_for_saved_run({**child, 'skill_version_snapshot': child.get('skill_version_snapshot') or child_version})
+            child_summary = {'child_run_id': child_run_id, 'status': 'success',
+                'child_run_purpose': child.get('run_purpose') or 'production_review',
+                **({'result_completion': completion} if completion else {})}
             # Medical sources stay in the bound child's canonical report. The
             # parent receives only an index and cannot reuse those receipts.
             return NodeResult(outputs={
                 'text': RuntimeValue(value=None),
-                'object': RuntimeValue(value={'child_run_id': child_run_id, 'status': 'success'}),
+                'object': RuntimeValue(value=child_summary),
                 'artifacts': RuntimeValue(value=[]), 'source_refs': RuntimeValue(value=[]),
-            }, trace={'child_run_id': child_run_id, 'terminal_status': 'success', 'source_ref_count': 0,
+            }, trace={**child_summary, 'terminal_status': 'success', 'source_ref_count': 0,
                       **({'evidence_floor': adopted_floor(child)} if returned_trace.get('result_submission') or new_items else {})})
 
         from app.services.general_workflow_runtime import _remint_child_grounding
@@ -2067,6 +2072,8 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         raise NodeFailure('workflow_skill_source_invalid', '子运行提交结果无法验证') from exc
     artifacts = [item for item in (child.get('artifacts') or []) if isinstance(item, dict)]
     output_object = child.get('output_object') if isinstance(child.get('output_object'), dict) else None
+    from app.services.runtime_limit_visibility import safe_for_saved_run
+    completion = safe_for_saved_run({**child, 'skill_version_snapshot': child.get('skill_version_snapshot') or child_version})
     return NodeResult(
         outputs={
             "text": RuntimeValue(value=child.get("output"), refs=refs),
@@ -2077,6 +2084,8 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         artifacts=artifacts,
         trace={
             "child_run_id": child_run_id,
+            "child_run_purpose": child.get('run_purpose') or 'production_review',
+            **({'result_completion': completion} if completion else {}),
             "terminal_status": "success",
             "source_ref_count": len(refs),
             **({"evidence_floor": child["trace"]["evidence_floor"]} if child.get("evidence_floor_active") else {}),

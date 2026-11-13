@@ -652,7 +652,7 @@ def _finished_event(entry: dict[str, Any]) -> dict[str, Any]:
                 key: entry.get(key)
                 for key in (
                     "node_id", "type", "label", "status", "attempts", "duration_ms",
-                    "iteration_index", "matched_case", "child_run_id",
+                    "iteration_index", "matched_case", "child_run_id", "child_run_purpose", "result_completion",
                     "error_code", "effect", "test_mode", "rejection_diagnostics",
                     # Which control ports really opened. The incremental
                     # (`after_seq`) read projects step status from this exactly like
@@ -1592,14 +1592,16 @@ def execute_general_workflow_v2(
         "workflow_trace": _trace_payload(state),
     }
     floors = [entry.get('evidence_floor') for entry in state.trace_nodes]
-    floors = [f for f in floors if isinstance(f, dict) and f.get('findings')]
+    floors = [f for f in floors if isinstance(f, dict) and (f.get('findings') or f.get('needs_manual'))]
     if floors:
-        findings = [finding for floor in floors for finding in floor['findings']]
-        floor = {'schema_version': 'evidence_floor/v1', 'findings': findings,
-                 'needs_manual': any(f.get('gap_reasons') for f in findings)}
-        result['trace'] = {'evidence_floor': floor}
-        result['evidence_floor_active'] = True
-        result['output_object']['evidence_floor'] = floor
+        from app.services.common_result_exit_service import inherit_floors
+        inherit_floors(result, floors)
+        result['output_object']['evidence_floor'] = result['trace']['evidence_floor']
+    if not (document_active or user_table_active or batch_marker):
+        from app.services.workflow_result_completion import workflow_parts, compose
+        completion = compose(workflow_parts(result), status=result['status'])
+        if completion:
+            result['result_completion'] = completion
     if document_active:
         from app.services.document_section_organize import finalize_parent
         finalize_parent(result, result['output_object']['table'])

@@ -3,6 +3,12 @@ export function recordReportStatus(value: string | null | undefined): string {
     source_verified: "来源已核实", unverified: "未核实", pending_pharmacist_review: "待药师审核" } as Record<string, string>)[value || ""] || value || "尚未生成";
 }
 
+/** Shape recognition only; issue rendering/filtering stays in PatientRecordReport. */
+export function isPatientRecordReport(value: unknown): boolean {
+  const report = value as {encounter_ref?: unknown; facts?: unknown; issues?: unknown} | null;
+  return !!(report?.encounter_ref && Array.isArray(report.facts) && Array.isArray(report.issues));
+}
+
 // Historical persisted text uses the same labels as the structured report.
 // Only host-rendered status lines are projected; arbitrary model text is retained.
 export function patientRecordReportText(value: string): string {

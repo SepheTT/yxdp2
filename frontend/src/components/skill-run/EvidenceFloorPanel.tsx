@@ -1,9 +1,11 @@
 "use client";
+import {ReportSources, type OriginalSource} from './ReportSources';
 
-export type EvidenceBasis = {
+export type EvidenceBasis = Partial<OriginalSource> & {
   kind?: 'kb' | 'record'; source_ref?: string; document_id?: string;
   document_name?: string; page_no?: number | null; quote?: string;
   row?: number; column_name?: string; value?: unknown;
+  encounter_id?: string; version_id?: string;
 };
 export type EvidenceFinding = {
   conclusion?: string; verdict?: string; reason?: string; basis?: EvidenceBasis[];
@@ -19,9 +21,12 @@ export function FindingEvidence({ finding }: { finding: EvidenceFinding }) {
   return <>
     {explanations.length > 0 ? <p className="text-sm text-warning-fg">需人工原因：{explanations.join(' ')}</p> : null}
     <details className="text-sm"><summary className="cursor-pointer">展开依据（{finding.basis?.length || 0}）</summary>
-      {(finding.basis || []).map((b, i) => <blockquote key={i} className="mt-2 border-l-2 pl-3">
+      {(finding.basis || []).map((b, i) => b.kind === 'record' && b.encounter_id && b.version_id
+        ? <ReportSources key={i} encounterRef={{encounter_id:b.encounter_id, version_id:b.version_id}}
+            sources={[{...b, source_ref:b.source_ref || '', excerpt:b.excerpt || b.quote || ''}]} />
+        : <blockquote key={i} className="mt-2 border-l-2 pl-3">
         {b.kind === 'record' ? <><p>处方/病历/审核对象原文 · 原表第 {b.row} 行 · {b.column_name}</p><p className="whitespace-pre-wrap">{String(b.value ?? '')}</p></>
-          : <><p>资料原文 · {b.document_name} {b.page_no ? `第${b.page_no}页` : '页码未提供'}</p><p className="whitespace-pre-wrap">{b.quote}</p></>}
+          : <><p>资料原文 · {b.document_name} {b.page_no ? `第${b.page_no}页` : '页码未提供'}</p><p className="whitespace-pre-wrap">{b.excerpt || b.quote}</p></>}
       </blockquote>)}
       {!finding.basis?.length ? <p>没有已核对依据。</p> : null}
     </details>

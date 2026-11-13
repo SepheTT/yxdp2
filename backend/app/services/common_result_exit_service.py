@@ -433,7 +433,7 @@ def adopt_child_result(child, *, run_id, version_id=None, parent_version=None, o
         result['output_object'] = deepcopy(floor)
     result['verification_status'] = 'needs_manual' if floor['needs_manual'] else 'verified' if floor['findings'] else 'not_applicable'
     result['trace'] = trace
-    result['evidence_floor_active'] = bool(floor['findings'])
+    result['evidence_floor_active'] = bool(floor['findings'] or floor['needs_manual'])
     return result
 
 
@@ -443,11 +443,11 @@ def inherit_floors(result, floors):
         findings = [deepcopy(f) for floor in floors for f in floor['findings']]
         result.setdefault('trace', {})['evidence_floor'] = dict(
             schema_version='evidence_floor/v1', findings=findings,
-            needs_manual=any(f['gap_reasons'] for f in findings))
+            needs_manual=any(floor.get('needs_manual') for floor in floors) or any(f['gap_reasons'] for f in findings))
         notes = [deepcopy(note) for floor in floors for note in floor.get('summary_notes', [])]
         if notes:
             result['trace']['evidence_floor']['summary_notes'] = notes
-        result['evidence_floor_active'] = bool(findings)
+        result['evidence_floor_active'] = bool(findings or result['trace']['evidence_floor']['needs_manual'])
     return result
 
 

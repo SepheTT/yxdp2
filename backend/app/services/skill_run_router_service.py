@@ -1092,6 +1092,12 @@ def get_skill_run_detail(
         normalized['record_version_status'] = version_status
     from app.services.runtime_limit_visibility import safe_list_summary as list_summary, safe_for_saved_run as for_saved_run
     c = for_saved_run({**detail, **author}, error_target=normalized)
+    from app.services.workflow_result_completion import project_saved
+    display = {**normalized, 'inputs': detail.get('inputs')}
+    c = project_saved(conn, display, user_id=user_id, role=role) or c
+    # project_saved decorates a presentation trace, never the saved report.
+    if c and c.get('parts'):
+        normalized['workflow_trace'] = display['workflow_trace']
     if c:
         normalized['result_completion'] = c
         # Keep output_object byte-equivalent to its sealed saved payload. Only

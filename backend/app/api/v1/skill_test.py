@@ -355,6 +355,12 @@ def _project_saved_version_preview(
         payload["workflow_trace"] = workflow_trace
     from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
     completion = for_saved_run(dict(row), error_target=payload)
+    from app.services.workflow_result_completion import project_saved
+    display = {**payload, 'inputs': _loads('inputs_json', {})}
+    completion = project_saved(conn, display,
+        user_id=user_id, role='admin' if is_admin else 'member') or completion
+    if completion and completion.get('parts'):
+        payload['workflow_trace'] = display['workflow_trace']
     if completion:
         payload['result_completion'] = completion
     author_result = _loads('author_result_json', None)

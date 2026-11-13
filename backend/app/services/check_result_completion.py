@@ -62,6 +62,10 @@ def for_saved_run(row):
     contract = schema.get('result_contract') or {}
     options = _object(row.get('options')) or _object(row.get('options_json'))
     c = None
+    from app.services.workflow_result_completion import workflow_parts, compose
+    parts = workflow_parts(row)
+    if parts:
+        c = compose(parts, status=row.get('status'))
     if (is_check_result(report) or options.get('_table_object_binding') or snapshot.get('_unavailable_references')
             or contract.get('kind') in ('patient_record_report', 'check_items_report', 'check_runner_report')):
         c = derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot)
@@ -416,6 +420,9 @@ def explanation(c):
 def list_summary(c):
     # No report prose or source excerpts on list summaries.
     summary = {k: v for k, v in c.items() if k != 'runtime_limits'}
+    if c.get('parts'):
+        summary['parts'] = [{**p, 'result_completion': list_summary(p['result_completion'])}
+            if isinstance(p.get('result_completion'), dict) else dict(p) for p in c['parts']]
     if c.get('runtime_limits'):
         summary['limit_codes'] = sorted({e['code'] for e in c['runtime_limits']['hits']})
         summary['limit_message'] = c['runtime_limits']['message']
