@@ -64,6 +64,16 @@ def seal(payload):
     return payload
 
 
+def bridge_form_source():
+    """Source shape produced by authoring_runtime_bridge.generate()."""
+    return dict(form_draft_id='source-draft', session_id='source-session',
+        source_revision=2, source_hash='source-hash', assembler_version='authoring_runtime_bridge/v1',
+        candidate_hash='candidate-hash', checks_source='deterministic', checks_review_hash='review-hash',
+        external_assets=[], prepared_asset_digest='asset-digest', confirmed=True, processing='encounter',
+        runtime_bridge=dict(schema_version='authoring_runtime_bridge/v1', generation_key='source-generation',
+                            checkpoint_id='source-checkpoint', checkpoint_hash='source-checkpoint-hash'))
+
+
 def write_archive(root, payload=None, bundle=None, mutate_manifest=None, override=None):
     payload = deepcopy(payload or fixture())
     bundle = bundle or {}
@@ -100,6 +110,58 @@ def write_archive(root, payload=None, bundle=None, mutate_manifest=None, overrid
 
 
 class GeneralSkillProjectionTests(unittest.TestCase):
+    def bridge_payload(self):
+        payload = fixture()
+        meta = payload['version']['authoring_meta']
+        meta['form_source'] = bridge_form_source()
+        payload['version']['authoring_bundle'] = {'authoring_meta': deepcopy(meta)}
+        return payload
+
+    def test_bridge_source_and_bundle_mirror_separate_content_from_audit(self):
+        payload = self.bridge_payload()
+        projected = project_general_skill_content(payload)['version']
+        for meta in (projected['authoring_meta'], projected['authoring_bundle']['authoring_meta']):
+            source = meta['form_source']
+            self.assertEqual(source['runtime_bridge'], {'schema_version': 'authoring_runtime_bridge/v1'})
+            self.assertNotIn('session_id', source)
+        before = general_skill_content_hash(payload)
+        for meta in (payload['version']['authoring_meta'], payload['version']['authoring_bundle']['authoring_meta']):
+            meta['form_source']['session_id'] = 'another-session'
+            for field in ('generation_key', 'checkpoint_id', 'checkpoint_hash'):
+                meta['form_source']['runtime_bridge'][field] = 'another-' + field
+                self.assertEqual(before, general_skill_content_hash(payload))
+
+    def test_bridge_presence_and_schema_change_content_in_each_mirror(self):
+        original = self.bridge_payload()
+        for mirror in (False, True):
+            for action in ('remove', 'schema'):
+                with self.subTest(mirror=mirror, action=action):
+                    changed = deepcopy(original)
+                    version = changed['version']
+                    source = (version['authoring_bundle']['authoring_meta'] if mirror else version['authoring_meta'])['form_source']
+                    if action == 'remove':
+                        source.pop('runtime_bridge')
+                    else:
+                        source['runtime_bridge']['schema_version'] = 'authoring_runtime_bridge/v2'
+                    self.assertNotEqual(general_skill_content_hash(original), general_skill_content_hash(changed))
+
+    def test_bridge_unknown_fields_and_malformed_structure_fail_closed(self):
+        for mirror in (False, True):
+            for invalid in (None, [], 'bridge', {}, {'schema_version': 1}, {'schema_version': ''}):
+                with self.subTest(mirror=mirror, invalid=invalid):
+                    payload = self.bridge_payload()
+                    version = payload['version']
+                    meta = version['authoring_bundle']['authoring_meta'] if mirror else version['authoring_meta']
+                    meta['form_source']['runtime_bridge'] = invalid
+                    self.assert_rejected(payload, 'object_required' if not isinstance(invalid, dict) else 'bridge_schema_invalid')
+            for unknown in ('future', False, 0, [], {}):
+                with self.subTest(mirror=mirror, unknown=unknown):
+                    payload = self.bridge_payload()
+                    version = payload['version']
+                    meta = version['authoring_bundle']['authoring_meta'] if mirror else version['authoring_meta']
+                    meta['form_source']['runtime_bridge']['future_required'] = unknown
+                    self.assert_rejected(payload, 'unknown_field')
+
     def test_archive_history_and_previous_status_are_host_metadata(self):
         before = fixture()
         after = deepcopy(before)

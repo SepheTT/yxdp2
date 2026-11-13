@@ -217,8 +217,18 @@ def project_form_source(raw: Any) -> dict:
     value = _object(raw, 'form_source')
     result = _inventory(value, frozenset({
         'assembler_version', 'processing', 'choices', 'source_text', 'table_checks', 'decision_authoring'}), frozenset({
-        'form_draft_id', 'source_revision', 'source_hash', 'candidate_hash', 'checks_source',
-        'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed', 'preserved_runtime'}), 'form_source')
+        'form_draft_id', 'session_id', 'source_revision', 'source_hash', 'candidate_hash', 'checks_source',
+        'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed', 'preserved_runtime', 'runtime_bridge'}), 'form_source')
+    if 'runtime_bridge' in value:
+        # Presence selects bridge approval/routing. Only the schema is portable;
+        # generation/checkpoint identities belong to source-local provenance.
+        bridge = _inventory(_object(value['runtime_bridge'], 'form_source.runtime_bridge'),
+                            frozenset({'schema_version'}),
+                            frozenset({'generation_key', 'checkpoint_id', 'checkpoint_hash'}),
+                            'form_source.runtime_bridge')
+        if not isinstance(bridge.get('schema_version'), str) or not bridge['schema_version']:
+            _fail('bridge_schema_invalid', 'form_source.runtime_bridge.schema_version')
+        result['runtime_bridge'] = bridge
     if value.get('preserved_runtime') is not None:
         # The kept version's authoring schema decides run/publish behaviour (behavior_meta),
         # so it travels as content; its local skill/version anchor is audit only.
