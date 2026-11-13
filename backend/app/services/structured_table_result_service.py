@@ -180,6 +180,7 @@ class TableRowAccumulator:
         self.item_snapshot = None
         self.item_rows, self.item_findings, self.item_digests = {}, {}, {}
         self.item_rejections = []
+        self.rejected_item_batches = set()
         self.reference_tools_called = set()
         self.reference_tools_hit = set()
         self.reference_tools_unverified = {}
@@ -784,6 +785,13 @@ class TableRowAccumulator:
                 if (gap['code'] == 'reference_original_basis_missing'
                         and self.item_contract['object_collection'] == 'table_objects'):
                     gap['fix'] = self._reference_basis_correction(item)
+                elif (gap['code'] == 'normative_original_basis_missing'
+                        and self.item_contract.get('skill_rule_basis')):
+                    gap['fix'] = ('理由正文reason里写技能规则不算依据；技能规则原文也要放进rows[].basis（与cells并列）。'
+                        'source_ref复制首轮local_rule_originals中source.check_ids包含本项'
+                        + c + '的规则source_ref，quote逐字复制同条text原文；不能引用别项规则。'
+                        '示例：rows[0].basis=[{"cell_ref":"c1"},{"source_ref":"本项规则的source_ref",'
+                        '"quote":"逐字复制该条规则text原文"}]。重交完整cells与basis，所有依据仍重新核对。')
                 elif gap['code'] == 'citation_rejected':
                     gap['rejected_citations'] = [dict(deepcopy(r), reason=r.get('correction_hint') or CITATION_CORRECTION_REASONS.get(
                         r['code'], '该引用未通过来源/交付核验：'+r['code']+'；请补读有效原文或改判需人工'))
@@ -867,6 +875,7 @@ class TableRowAccumulator:
         self.item_revalidate()
         saved = len(self.item_rows)
         unchanged_corrections = []
+        submission_digest = digest(args)
 
         def abandon_unchanged_correction(key):
             if key in self.item_correction_pending:
@@ -880,6 +889,10 @@ class TableRowAccumulator:
             if unchanged_corrections:
                 extra['unchanged_correction_pairs'] = deepcopy(unchanged_corrections)
                 notice += '本次原样重交的项内容与已保存相同，不算纠正；本次纠正机会已结束。没有新依据就保留待人工，按 next_start_row 继续或结束。'
+            if not ok or extra.get('rejected_rows'):
+                if submission_digest in self.rejected_item_batches:
+                    notice += '这一批上次已被拒绝，原因如下，请按原因修改后再交，不要原样重复；查看issues、rejected_rows中的具体字段及correction_rows。'
+                self.rejected_item_batches.add(submission_digest)
             return dict(ok=ok, saved_rows=count, next_start_row=count, expected_columns=COLUMNS,
                 remaining_pairs=len(self.item_snapshot['object_ids'])*len(self.item_snapshot['check_ids'])-count,
                 notice=notice,
@@ -929,6 +942,7 @@ class TableRowAccumulator:
         accepted, rejected, already = [], [], []
         for index,row in enumerate(rows):
             key = None
+            issues = []
             if isinstance(row,dict) and isinstance(row.get('cells'),dict):
                 cells = row['cells']
                 o,c = cells.get('object_id'),cells.get('check_id')
@@ -938,6 +952,29 @@ class TableRowAccumulator:
                     or set(row['cells']) != set(COLUMNS) or any(not isinstance(v,str) for v in row['cells'].values())
                     or row['cells'].get('conclusion_code') not in CODES or not row['cells'].get('conclusion','').strip()):
                 error = 'invalid_item_submission'
+                path = f'rows[{index}]'
+                if not isinstance(row, dict):
+                    issues.append(dict(field=path, fix='每行须为包含cells与basis的对象。'))
+                else:
+                    for field in sorted({'cells','basis'} - row.keys()):
+                        issues.append(dict(field=path+'.'+field, fix='缺少必填字段。'))
+                    for field in sorted(row.keys() - {'cells','basis'}):
+                        issues.append(dict(field=path+'.'+field, fix='行对象仅含cells与basis，移除此额外字段。'))
+                    cells = row.get('cells')
+                    if not isinstance(cells, dict):
+                        issues.append(dict(field=path+'.cells', fix='cells须为对象，字段按expected_columns填写。'))
+                    else:
+                        for field in sorted(set(COLUMNS) - cells.keys()):
+                            issues.append(dict(field=path+'.cells.'+field, fix='缺少必填单元格，按expected_columns补齐字符串值。'))
+                        for field in sorted(cells.keys() - set(COLUMNS)):
+                            issues.append(dict(field=path+'.cells.'+field, fix='移除此额外单元格，字段须与expected_columns一致。'))
+                        for field, value in cells.items():
+                            if not isinstance(value, str):
+                                issues.append(dict(field=path+'.cells.'+field, fix='单元格值须为字符串。'))
+                        if cells.get('conclusion_code') not in CODES:
+                            issues.append(dict(field=path+'.cells.conclusion_code', expected=sorted(CODES), fix='使用列出的结论代码。'))
+                        if not isinstance(cells.get('conclusion'), str) or not cells['conclusion'].strip():
+                            issues.append(dict(field=path+'.cells.conclusion', fix='填写非空结论字符串。'))
             elif key is None:
                 error = 'unknown_object_or_check'
             else:
@@ -1027,12 +1064,15 @@ class TableRowAccumulator:
                     accepted.append(dict(object_id=key[0],check_id=key[1]))
                     continue
             rejection = dict(index=index,code=error)
+            if issues:
+                rejection['issues'] = issues
             if key:
                 rejection.update(object_id=key[0],check_id=key[1])
             rejected.append(rejection)
         self.item_rejections.extend(rejected)
         self._review_saved_items()
-        self.saved_batches[start,batch_digest] = True
+        if not rejected:
+            self.saved_batches[start,batch_digest] = True
         # Keep legacy tool progress code usable without duplicating storage ownership.
         self.table = dict(columns=COLUMNS,rows=list(self.item_rows.values()))
         return receipt(True, accepted_pairs=accepted, rejected_rows=rejected, already_saved_pairs=already,

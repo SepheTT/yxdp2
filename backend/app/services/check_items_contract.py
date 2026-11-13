@@ -1000,6 +1000,7 @@ def local_rule_item_prompt(contract, checks):
     if contract.get('skill_rule_basis') in SKILL_RULE_BASES:
         policy = ('各项必须有表格对象原文；有问题还须显式引用本项关联的技能规则原文或规范资料原文。'
             '技能规则编号和原话复制首轮local_rule_originals，按check_ids适用，不能引用别项规则。'
+            '技能规则也须放进rows[].basis：source_ref复制本项规则的source.source_ref，quote逐字复制同条text；理由正文写规则不算依据。'
             '未见问题保留该项no_concern_basis_roles要求，技能规则不能替代其资料原文要求。'
             '技能规则只证明判断标准，不能证明表格事实。范围外/不适用仍按scope_basis_roles。')
     else:
