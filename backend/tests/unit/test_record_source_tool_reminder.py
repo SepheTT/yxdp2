@@ -19,19 +19,24 @@ from tests.unit.test_patient_record_material_blocks import INPUT, plan, declarat
 
 
 class RecordSourceToolReminder(unittest.TestCase):
-    def exercise(self, tool='patient_record_read_original', *, read=False, read_first=False, declared=True, available=True):
+    def exercise(self, tool='patient_record_read_original', *, read=False, read_first=False, declared=True, available=True, prelude=()):
         fixture=fixtures.RecordSkillInputTests()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         seen=[]
-        schemas=[dict(type='function',function=dict(name=tool,parameters=dict(type='object',properties={})))] if available else []
+        names=list(dict.fromkeys([*prelude,*([tool] if available else [])]))
+        schemas=[dict(type='function',function=dict(name=name,parameters=dict(type='object',properties={}))) for name in names]
         executors={'patient_record_list_records':lambda a:fixture.dispatch('patient_record_list_records',a)}
-        if available:
-            executors[tool]=lambda a:fixture.dispatch(tool,a)
+        for name in names:
+            executors[name]=lambda a,name=name:fixture.dispatch(name,a)
         tools=RuntimeToolSet(schemas=schemas,executors=executors)
         def model(messages, tools, **kwargs):
             seen.append(deepcopy(messages))
-            if read and len(seen)==(1 if read_first else 2):
+            if len(seen)<=len(prelude):
+                name=prelude[len(seen)-1]
+                args=dict(keywords=['合成']) if name=='patient_record_search' else {}
+                return dict(content='',tool_calls=[dict(id=f'nav-{len(seen)}',type='function',function=dict(name=name,arguments=json.dumps(args)))])
+            if read and len(seen)==len(prelude)+(1 if read_first else 2):
                 args=dict(keywords=['合成']) if tool=='patient_record_search' else dict(page_no=1)
                 return dict(content='',tool_calls=[dict(id='read',type='function',function=dict(name=tool,arguments=json.dumps(args)))])
             return dict(content=json.dumps(fixture.empty_report()))
@@ -51,7 +56,7 @@ class RecordSourceToolReminder(unittest.TestCase):
             version=dict(skill_version_id='new',runtime_mode='deep_agent',runtime_adapter='deep_agent',execution_protocol='tool_runtime_v1',
                 input_schema=INPUT,output_schema={'result_contract':{'kind':'patient_record_report'}},
                 skill_config_json={'record_reading_contract':CONTRACT,'material_plan':plan([declaration('record.diagnoses')])},
-                tool_runtime_tools_json={'schema_version':TOOL_RUNTIME_TOOLS_SCHEMA_VERSION,'enabled_tools':[tool] if declared else []})
+                tool_runtime_tools_json={'schema_version':TOOL_RUNTIME_TOOLS_SCHEMA_VERSION,'enabled_tools':list(dict.fromkeys([tool,*prelude])) if declared else []})
             result=runtime.run_tool_runtime_agent(run_id='run',system_prompt='核对病历',user_input='合成输入',
                 bound_files=[],agent_policy={'max_steps':5},run_tool_context=context,version_meta=version)
         return result,seen,fixture.calls
@@ -86,6 +91,26 @@ class RecordSourceToolReminder(unittest.TestCase):
 
     def test_model_that_already_read_is_not_reminded(self):
         result,seen,_=self.exercise(read=True,read_first=True)
+        self.assertEqual(self.reminders(result),[])
+        self.assertEqual(len(seen),2)
+
+    def test_navigation_without_an_original_read_gets_one_reminder(self):
+        navigation=('patient_record_overview','patient_record_search')
+        for read in (True,False):
+            with self.subTest(read_after_reminder=read):
+                result,seen,calls=self.exercise(prelude=navigation,read=read)
+                self.assertEqual(len(self.reminders(result)),1)
+                self.assertIn('先读原文',seen[3][-1]['content'])
+                self.assertEqual(len(seen),5 if read else 4)
+                self.assertEqual(sum(name=='patient_record_read_original' for name,_ in calls),int(read))
+
+    def test_navigation_followed_by_an_original_read_does_not_get_a_reminder(self):
+        result,seen,_=self.exercise(prelude=('patient_record_overview',),read=True,read_first=True)
+        self.assertEqual(self.reminders(result),[])
+        self.assertEqual(len(seen),3)
+
+    def test_navigation_only_declaration_keeps_the_existing_zero_tool_rule(self):
+        result,seen,_=self.exercise(tool='patient_record_search',prelude=('patient_record_search',))
         self.assertEqual(self.reminders(result),[])
         self.assertEqual(len(seen),2)
 
