@@ -306,12 +306,39 @@ def _judgement(text, config):
     return False
 
 
-def _structural_answer_line(line, config):
-    """Only a whole title/colon label; formatting never hides a sentence."""
-    match = re.fullmatch(r'\s*(?:#{1,6}\s+(.+?)\s*#*|\*\*([^*\n]+[:：])\*\*|__([^_\n]+[:：])__)\s*', line)
+def _source_leadin(line):
+    """Accept only a whole bibliographic introduction, never a claim."""
+    match = re.fullmatch(
+        r'(?:根据|依据|参考|见|摘自|来自|按照)\s*'
+        r'(?:《[^《》\n]+》|[^《》\s，,；;。！？!?（）()“”"‘’\'：:]+?\.(?i:pdf|docx?|xlsx?|pptx?|txt|md|csv))\s*'
+        r'(?:说明书|指南|文件|报告|通知|手册|规程|标准|目录)?\s*'
+        r'(?P<metadata>（[^（）\n]+）|\([^()\n]+\))?\s*'
+        r'(?P<locator>(?:第\s*[0-9零〇一二三四五六七八九十百千万两]+\s*[页节章]\s*)*'
+        r'(?:(?:“[^“”\n]+”|「[^「」\n]+」|"[^"\n]+"|\'[^\'\n]+\'|[\u3400-\u9fffA-Za-z、/· -]+)'
+        r'(?:项|部分|一节))?\s*(?:内容|原文)?)\s*[:：]', line)
     if not match:
         return False
-    title = next(value for value in match.groups() if value is not None).strip()
+    # Titles/filenames are opaque identifiers. Specifications (including doses)
+    # belong only in the metadata brackets; numeric facts elsewhere fail closed.
+    locator = re.sub(r'第\s*[0-9零〇一二三四五六七八九十百千万两]+\s*[页节章]', '', match['locator'])
+    section = re.sub(r'一节\s*(?:内容|原文)?$', '', locator)
+    if re.search(r'\d|[零〇一二三四五六七八九十百千万两]', section):
+        return False
+    remaining = (match['metadata'] or '') + locator
+    return not re.search(
+        r'[。；;！？!?]|可以|慎用|禁用|建议|必须|不得|不能|不宜|需要|[应须宜能需是为可会有无不]|每|最|'
+        r'合理|正确|有效|安全|正常|异常|可行|减量|增量|'
+        r'\b(?:is|are|must|should|can|has|have)\b', remaining, re.I)
+
+
+def _structural_answer_line(line, config):
+    """Only whole titles, colon labels and source introductions are structure."""
+    match = re.fullmatch(r'\s*(?:#{1,6}\s+(.+?)\s*#*|\*\*([^*\n]+[:：])\*\*|__([^_\n]+[:：])__)\s*', line)
+    title = next(value for value in match.groups() if value is not None).strip() if match else line.strip()
+    if _source_leadin(title):
+        return True
+    if not match:
+        return False
     title = re.sub(r'^(?:[一二三四五六七八九十百]+[、.．]|\d+(?:\.\d+)*(?:[、.．)）]|\s+))\s*', '', title)
     if re.fullmatch('(?:' + TODO_HEADING.pattern + r')(?:事项|清单|列表)?[:：]?', title):
         return True
