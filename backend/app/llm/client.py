@@ -765,6 +765,7 @@ class LLMClient:
         deterministic: bool = False,
         source_context: dict[str, Any] | None = None,
         request_admission: Any = None,
+        max_attempts: int | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Call one pre-resolved route with no mock or schema fallback.
 
@@ -778,15 +779,23 @@ class LLMClient:
         template_prompt = load_prompt("templates", "json_output")
         response_json_schema = output_model.model_json_schema()
         structured_tool_name: str | None = None
+        json_array_output = False
         if task_name == "general_capability_authoring_v1":
             from app.schemas.authoring_assist import OutputDefinitionDraft, RequirementReviewOutput, TrialDiagnosisOutput, ReferenceSuggestionOutput
             from app.schemas.authoring_form import FormDescribeOutput
-            from app.schemas.general_authoring import GeneralAuthoringModelDraft, TableChecksOrganizeOutput
+            from app.schemas.general_authoring import GeneralAuthoringModelDraft, TableChecksOrganizeOutput, CheckLabelsOutput
 
             if output_model is GeneralAuthoringModelDraft:
                 response_json_schema = _general_authoring_tool_schema(
                     response_json_schema, object_type=str(context.get("object_type") or ""),
                 )
+            elif output_model is CheckLabelsOutput:
+                # A bare array has no function-argument object. This optional
+                # naming call must not inherit the whole-skill authoring prompt.
+                system_prompt = '你只为作者已写好的检查项起短名字，不改写检查项。'
+                task_prompt = '按输入顺序，每项起一个不超过12字的名字；只返回JSON字符串数组，数组长度与项数相同。'
+                template_prompt = ''
+                json_array_output = True
             elif output_model is TableChecksOrganizeOutput:
                 # Check-list organizing on the same exact route: its own small
                 # schema (ids and basis roles are host-assigned afterwards).
@@ -854,6 +863,8 @@ class LLMClient:
             force_audit=True,
             structured_tool_name_override=structured_tool_name,
             request_admission=request_admission,
+            max_attempts=max_attempts,
+            json_array_output=json_array_output,
         )
         parsed = output_model.model_validate(_decode_stringified_containers(raw, output_model)).model_dump(by_alias=True)
         return parsed, {
@@ -981,6 +992,8 @@ class LLMClient:
         thinking_mode_override: str | None = None,
         strict_json: bool = False,
         request_admission: Any = None,
+        max_attempts: int | None = None,
+        json_array_output: bool = False,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -1017,6 +1030,11 @@ class LLMClient:
             "response_format": {"type": "json_object"},
         }
         effective_response_schema = response_json_schema
+        if json_array_output:
+            # Provider json_object/function-parameter modes require an object;
+            # names deliberately use ordinary content containing a bare array.
+            payload.pop('response_format', None)
+            effective_response_schema = None
         if effective_response_schema is not None:
             if structured_tool_name_override:
                 # Workflow Planner / Node Builder share the authoring route but have
@@ -1112,7 +1130,7 @@ class LLMClient:
             request_admission(payload)
         url = _chat_completions_url(api_base)
         last_error: Optional[Exception] = None
-        attempts = max(1, self.settings.llm_retry_attempts + 1)
+        attempts = max(1, max_attempts if max_attempts is not None else self.settings.llm_retry_attempts + 1)
         body: Dict[str, Any] = {}
         logical_call_id = f"llml_{hashlib.sha256((task_name + str(time.time_ns())).encode()).hexdigest()[:24]}"
         source = source_context or {"source_kind": "unknown", "source_id": f"synthetic:{logical_call_id}"}
@@ -1240,6 +1258,11 @@ class LLMClient:
                 raise ValueError("MODEL_OUTPUT_TRUNCATED")
         message = choice.get("message", {})
         content = message.get("content")
+        if json_array_output:
+            parsed = json.loads(_strip_think_blocks(content)) if isinstance(content, str) else content
+            # RootModel validation, including array and label length, is owned by
+            # call_structured_exact. The authoring caller supplies its fallback.
+            return parsed, [], _extract_reasoning_details(message)
         parsed: Dict[str, Any] = {}
         raw_tool_calls = message.get("tool_calls", []) or []
         arguments = None

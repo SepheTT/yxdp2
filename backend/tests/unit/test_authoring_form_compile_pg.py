@@ -221,10 +221,11 @@ class FormCompilePGTests(unittest.TestCase):
         self.assertEqual(retried['checks'][0]['no_concern_basis_roles'], ['object_original'])
         self.assertEqual(retried['checks_review_hash'], canceled['checks_review_hash'])
         # Editing another item creates a new source revision. IDs/order may change;
-        # only exact source text is a match, including whitespace.
-        changed = dict(suggestion, label='新增项', source_quote='核对年龄 ', instruction='新的核对要求')
+        # Only the exact retained source is a match. The new item must have its
+        # own uniquely locatable quote rather than a repeated age quote.
+        changed = dict(suggestion, label='新增项', source_quote='核对姓名', instruction='新的核对要求')
         form = AuthoringFormInput(**draft['form'])
-        form.checks = '核对年龄\n核对年龄 '
+        form.checks = '核对年龄\n核对姓名'
         with self.connection() as conn:
             updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0,
                 form=form, user_id=self.user)

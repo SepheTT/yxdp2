@@ -83,13 +83,26 @@ class Stream(unittest.IsolatedAsyncioTestCase):
         from app.services import patient_record_qa_store as store
         from psycopg_pool import PoolTimeout
         final={'status':'complete','message_id':'m','result':{'facts':[]}}
-        with patch.object(store,'load',side_effect=[PoolTimeout('private connection details'),final]):
+        with patch.object(store,'load',side_effect=[PoolTimeout('private connection details'),final]) as load:
             stream=store.stream_states('s',None,'r',interval=.001)
-            waiting=await anext(stream)
-            self.assertTrue(waiting['progress']['heartbeat'])
-            self.assertNotIn('private',str(waiting))
-            self.assertEqual(await anext(stream),final)
-            await stream.aclose()
+            async def terminal():
+                saw_heartbeat=False
+                async for state in stream:
+                    self.assertNotIn('private',str(state))
+                    if state.get('status') in store.TERMINAL:
+                        self.assertTrue(saw_heartbeat)
+                        return state
+                    self.assertEqual(state['status'],'running')
+                    self.assertTrue(state['progress']['heartbeat'])
+                    saw_heartbeat=True
+                self.fail('stream ended without its final state')
+            try:
+                self.assertEqual(await asyncio.wait_for(terminal(),3),final)
+                self.assertEqual(load.call_count,2)
+                with self.assertRaises(StopAsyncIteration):
+                    await asyncio.wait_for(anext(stream),3)
+            finally:
+                await stream.aclose()
 
     async def test_blocked_load_keeps_sending_heartbeat_then_final(self):
         from app.services import patient_record_qa_store as store

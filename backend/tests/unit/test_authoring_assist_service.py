@@ -1,5 +1,6 @@
 from tests.support import test_env  # noqa: F401
 
+import json
 import unittest
 from unittest.mock import patch
 
@@ -144,7 +145,7 @@ class ReviewTests(unittest.TestCase):
             dict(name='糖皮质激素类药物临床应用指导原则(2023年版).pdf', status='资料库已有，可检索')])
 
     def test_format_failure_retries_once_then_reports_without_blocking(self):
-        client = FakeClient(ValueError('bad json'), ValueError('still bad'))
+        client = FakeClient(json.JSONDecodeError('bad json', '{', 1), json.JSONDecodeError('still bad', '{', 1))
         out = assist.review_requirement(object(), FORM, user_id='u', is_admin=False, llm_client=client)
         self.assertEqual(out['status'], 'failed')
         self.assertIn('bad json', client.contexts[1]['previous_format_error'])
