@@ -1889,10 +1889,11 @@ def _build_tool_runtime_prompt(
         from app.services.general_task_service import _SOURCE_JUDGMENT_PROMPT
         from app.services.check_items_contract import declaration as items_declaration
         text_citation_rule = (
-            '- 每个判断必须附本次检索实际返回的出处和原文，格式：依据：《文件名》第N页；'
-            '下一行写 原文：“检索返回的原文片段”。原文不得改写，文件名与页码不得猜测。\n'
-            '- 工具返回 source_ref 时，保留文字引用标记 [[source:<source_ref>]]，原样复制；'
-            '标记不能替代上述文件名、页码和原文。缺少原文写“资料未提及，需人工核实”，不作无依据判断。\n'
+            '- 每段回答须紧跟本次工具真实返回的出处：在该段末原样保留 [[source:<source_ref>]]，'
+            '或写 依据：《文件名》第N页，下一行写 原文：“检索返回的逐字原文”。'
+            '结论与出处放在一起，不把一处引文用作后面所有段落的依据。\n'
+            '- 技能要求展示原文时仍须给出逐字原文；原文不得改写，文件名与页码不得猜测。'
+            '缺少原文写“资料未提及，需人工核实”，不作无依据判断。\n'
             if not table_contract(version_meta) and not _uses_patient_record_report(version_meta)
             and items_declaration(version_meta) is None
             and {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)) else ''
@@ -4611,6 +4612,17 @@ def run_tool_runtime_agent(
             table_output_stop_reason = None
             table_submit_only = False
             items_final_reminded = False
+            text_source_reminded = False
+            text_source_corrected = False
+            record_source_reminded = False
+            from app.services.tool_runtime.general_skill_text import SOURCE_TOOLS, declared_source_tools
+            from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
+            text_sources_declared = declared_source_tools(version_meta) if dispatch_ctx.ordinary_text_policy else set()
+            record_sources_declared = (declared_source_tools(version_meta, SOURCE_TOOLS | PATIENT_RECORD_TOOL_NAMES)
+                if record_input is not None and items_contract is None
+                and not _is_default_agent_chat_substrate(version_meta) else set())
+            text_source_required = bool(bound_files or text_sources_declared
+                or SOURCE_TOOLS.intersection(_tool_names_from_schemas(tool_schemas)))
             from app.services.structured_table_result_service import SubmissionProgress
             submission_progress = SubmissionProgress()
             output_limit_hits = []
@@ -5387,6 +5399,15 @@ def run_tool_runtime_agent(
 
                 if not tool_calls:
                     if record_input is not None:
+                        if (record_sources_declared and counters.tool_calls_executed == 0
+                                and not record_source_reminded):
+                            record_source_reminded = True
+                            messages.extend([dict(role='assistant', content=content), dict(role='user', content=(
+                                '[宿主病历读取提醒] 请先用本轮可用、技能声明的资料/病历读取工具查到原文再交报告。'
+                                '不得在未读取时声称未找到记录或没有问题；工具不可用或查不到时，'
+                                '按现有报告格式如实说明资料缺口，不能把未读取当作已检查。只提醒一次。'))])
+                            trace_steps.append(dict(tool='patient_record_source_tool_reminder', round=round_idx+1))
+                            continue
                         patient_report = record_input.finish(content)
                         if patient_report['status'] != 'success' and round_idx < max_steps + 4:
                             messages.append({'role':'user', 'content':json.dumps({
@@ -5752,6 +5773,35 @@ def run_tool_runtime_agent(
                         messages.append({"role": "user", "content": unfinished["nudge"]})
                         continue
 
+                    if dispatch_ctx.ordinary_text_policy:
+                        from app.services.evidence_floor_service import audit_evidence_floor
+                        from app.services.tool_runtime.general_skill_text import (
+                            actually_sent_sources, normalize_short_source_markers, source_correction,
+                        )
+                        if (text_sources_declared and counters.tool_calls_executed == 0
+                                and not text_source_reminded):
+                            text_source_reminded = True
+                            messages.extend([dict(role='assistant', content=content), dict(role='user', content=(
+                                '[宿主资料读取提醒] 请先用本轮可用的资料工具查到原文再回答。'
+                                '只依据实际返回的原文作答并逐段附出处；工具不可用或查不到时，'
+                                '相关部分写“资料未提及，需人工核实”，不得凭已有知识补出答案。'))])
+                            trace_steps.append(dict(tool='text_answer_source_tool_reminder', round=round_idx+1))
+                            continue
+                        if text_source_required and not text_source_corrected:
+                            sources = actually_sent_sources(dispatch_ctx.knowledge_receipt_registry)
+                            candidate, _ = normalize_short_source_markers(content, sources)
+                            delivery = getattr(dispatch_ctx, 'general_text_delivery', None)
+                            audit = audit_evidence_floor(candidate, version=version_meta, records=original_input_records,
+                                sources=sources, run_id=run_id, source_required=True, allow_source_markers=True,
+                                read_windows=delivery.read_windows if delivery is not None else ())
+                            correction = source_correction(audit)
+                            if correction is not None:
+                                text_source_corrected = True
+                                messages.extend([dict(role='assistant', content=content),
+                                    dict(role='user', content=correction['prompt'])])
+                                trace_steps.append(dict(tool='text_answer_source_correction', round=round_idx+1,
+                                    paragraphs=correction['paragraphs']))
+                                continue
                     output_text = content
                     break
                 counters.constrained_stall_rounds = 0
@@ -6545,10 +6595,13 @@ def run_tool_runtime_agent(
             # Encounter reports already bind each issue to host facts/source receipts.
             # Their rendered prose deliberately omits internal receipt markers.
             ordinary_sources = None
+            ordinary_read_windows = ()
             if getattr(dispatch_ctx, 'ordinary_text_policy', False):
                 from app.services.tool_runtime.general_skill_text import actually_sent_sources, normalize_short_source_markers
                 ordinary_sources = actually_sent_sources(dispatch_ctx.knowledge_receipt_registry)
                 output_text, ref_mapping = normalize_short_source_markers(output_text, ordinary_sources)
+                delivery = getattr(dispatch_ctx, 'general_text_delivery', None)
+                ordinary_read_windows = delivery.read_windows if delivery is not None else ()
             # Normalize once: floor and grounding consume the same marker body.
             floor_result = {"output": output_text, "warnings": []}
             if table_rows is not None:
@@ -6563,7 +6616,9 @@ def run_tool_runtime_agent(
                     version=version_meta, decision_session=getattr(dispatch_ctx, 'decision_session', None), original_input=original_input_records,
                     registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id,
                     sources=ordinary_sources, allow_source_markers=ordinary_sources is not None,
-                    source_required=(False if _is_default_agent_chat_substrate(version_meta) or sandbox_available
+                    read_windows=ordinary_read_windows,
+                    source_required=(text_source_required if dispatch_ctx.ordinary_text_policy
+                        else False if _is_default_agent_chat_substrate(version_meta) or sandbox_available
                         else True if bound_files or 'search_skill_kb' in _tool_names_from_schemas(tool_schemas)
                         else None))
             if table_contract(version_meta) and floor_result.get('output_object') is not None:
@@ -6656,7 +6711,8 @@ def run_tool_runtime_agent(
                         delivery_events=delivery.steps if delivery is not None else [])
                 output_text = display_text
                 kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit,
-                    registry=dispatch_ctx.knowledge_receipt_registry, records=original_input_records)
+                    registry=dispatch_ctx.knowledge_receipt_registry, records=original_input_records,
+                    read_windows=ordinary_read_windows)
                 output_text = kb_audit_outcome.new_text
                 for warning in kb_audit_outcome.warnings:
                     if warning not in warnings:

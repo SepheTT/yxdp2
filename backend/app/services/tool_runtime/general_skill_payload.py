@@ -4,8 +4,8 @@ import json
 from app.services.material_blocks.run_budget import estimate_tokens
 
 MODEL_RESULT_MAX_CHARS = 32000
-CITATION_NOTICE = ('每个fragments子片段是独立原文边界，引用时写它自己的完整source_ref；'
-                   '跨片段内容须分开引用，不得把整个分组当成一条可引用原文。')
+CITATION_NOTICE = ('每个fragments子片段带自己的完整source_ref；同次读取中同一来源、同页连续交付的片段可逐字相接引用，'
+                   '附起始片段的source_ref及逐字原文。不得跨来源、跨页、跳过中间片段或改写后拼接。')
 
 
 def project_section_result(payload):

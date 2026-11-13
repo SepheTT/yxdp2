@@ -102,7 +102,10 @@ class SavedRecordTrialJSON(unittest.TestCase):
                 with self.connection() as conn:
                     row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
                 self.assertEqual(row['status'], 'success', row['error_text'])
-                self.assertEqual(len(seen), 1)
+                self.assertEqual(len(seen), 2)
+                self.assertIn('[宿主病历读取提醒]', seen[1][-1]['content'])
+                self.assertEqual(sum('[宿主病历读取提醒]' in str(message.get('content', ''))
+                    for message in seen[1]), 1)
                 self.assertEqual(row['run_purpose'], 'studio_eval')
                 self.assertIn('material_model_delivery', row['agent_trace_json'])
 

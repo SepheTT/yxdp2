@@ -195,6 +195,7 @@ class ConfirmedDraftPG(unittest.TestCase):
             responses = [{"content": "", "tool_calls": [{"id": "search-1", "function": {
                 "name": "search_skill_kb", "arguments": json.dumps({"query": "PPI处方"})}}]},
                 {"content": "绑定资料未覆盖，需人工。", "tool_calls": []}]
+            responses.append({"content": "绑定资料未覆盖，需人工。", "tool_calls": []})  # One source correction, same gap.
             with patch("app.services.tool_runtime.search_skill_kb_tool.build_search_skill_kb_payload_executor", return_value=search) as builder, \
                 patch.object(runtime, "_call_llm_with_tools", side_effect=responses), \
                 patch("app.services.sandbox_backend_adapter.create_sandbox_session", side_effect=AssertionError("no sandbox")):

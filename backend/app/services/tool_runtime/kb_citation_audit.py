@@ -39,7 +39,7 @@ class AuditOutcome:
 
 
 def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | None,
-                       *, registry: Any = None, records: dict | None = None) -> AuditOutcome:
+                       *, registry: Any = None, records: dict | None = None, read_windows=()) -> AuditOutcome:
     """Adapt S1's delivered-passage matcher to the legacy visible audit/notice.
 
     A title mention claims neither a page nor a quote. Only child_basis (also
@@ -81,7 +81,8 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
         if _unavailable(text[:match.start()], segment[match.end() - match.start():]):
             basis, rejected = [], []
         else:
-            basis, rejected = child_basis(claim, sources, getattr(registry, "run_id", ""), quote_names_document=True)
+            basis, rejected = child_basis(claim, sources, getattr(registry, "run_id", ""),
+                quote_names_document=True, read_windows=read_windows)
         cited.append(item)
         if rejected:
             stripped.append(item)
@@ -109,7 +110,7 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
             continue
         if any(start == quote.start() and end == quote.end() for start, end, _ in object_ranges):
             continue
-        _, rejected = child_basis(quote.group(), sources, getattr(registry, "run_id", ""))
+        _, rejected = child_basis(quote.group(), sources, getattr(registry, "run_id", ""), read_windows=read_windows)
         if rejected:
             stripped.append({"doc_title": "", "page_no": None})
             patches.append((quote.start(), quote.end()))
