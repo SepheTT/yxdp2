@@ -18,7 +18,7 @@ from app.services.general_skill_release_codec import general_skill_content_hash,
 from app.services.skill_service import create_skill, create_skill_version
 from app.services.local_skill_package_service import import_local_skill_package, LocalPackageUpload
 from app.services.skill_package_service import get_skill_package
-from tests.unit.test_general_skill_release_codec import fixture
+from tests.unit.test_general_skill_release_codec import bridge_form_source, fixture
 
 
 class GeneralInstallUnitTests(unittest.TestCase):
@@ -124,7 +124,7 @@ class GeneralInstallPGTests(unittest.TestCase):
         self.conn.execute("DELETE FROM system_settings WHERE setting_key='content_release_write_fence'")
         self.conn.commit()
 
-    def make_payload(self, deep=False):
+    def make_payload(self, deep=False, version_updates=None):
         p=fixture(); p['skill'].update(skill_code='pr3_'+uuid.uuid4().hex, skill_name='fixture_'+uuid.uuid4().hex,
             skill_category='general',applicable_review_type='general_task',skill_scope='general')
         v=p['version']; v['runtime_mode']='deep_agent' if deep else 'default'; v['runtime_adapter']='deep_agent' if deep else None
@@ -135,6 +135,7 @@ class GeneralInstallPGTests(unittest.TestCase):
             package=import_local_skill_package(self.conn,owner_user_id='pr3-owner',files=[LocalPackageUpload(filename='SKILL.md',content=b'---\nname: fixture\nexecution_profile: general_flexible\nruntime_mode: deep_agent\n---\n\nOriginal content.')])
             pkg=get_skill_package(self.conn,package['package_id'],owner_user_id='pr3-owner',is_admin=True)
             v.update(package_id=package['package_id'],bundle_root_path=pkg['bundle_root_path'])
+        v.update(deepcopy(version_updates or {}))
         sid=create_skill(self.conn,p['skill']); vid=create_skill_version(self.conn,sid,v,caller_is_admin=True)
         row=fetch_one(self.conn,"SELECT row_to_json(s) AS skill,row_to_json(v) AS version FROM skills s JOIN skill_versions v ON v.skill_id=s.skill_id WHERE v.skill_version_id=%s",(vid,))
         p['skill'],p['version']=_general_configuration(row['skill'],row['version'])
@@ -222,6 +223,49 @@ class GeneralInstallPGTests(unittest.TestCase):
         version = fetch_one(self.conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (refs['skill_version_id'],))
         self.assertEqual(json.loads(version['output_schema_json'])['batch_report'], expected)
         service._check_general_target(self.conn, self.asset, refs)
+
+    def test_bridge_export_install_roundtrip_preserves_marker_and_packet_config(self):
+        from tests.unit.test_content_release_general_export import GeneralExportTests, snapshot
+        from tests.support.packet_v2 import version as packet_version
+        from app.services import content_release_service as exporter
+        v2 = packet_version()
+        updates = {field: v2[field] for field in ('input_schema', 'output_schema', 'skill_config', 'logic_notes')}
+        updates['authoring_meta'] = dict(fixture()['version']['authoring_meta'],
+            evidence_required=True, form_source=bridge_form_source())
+        source = self.make_payload(deep=True, version_updates=updates)
+        helper = GeneralExportTests()
+        helper.setUp()
+        self.addCleanup(helper.doCleanups)
+        helper.skill = dict(source['skill'], skill_id='source-skill')
+        helper.version = {key + '_json' if isinstance(value, (dict, list)) else key:
+            dumps_json(value) if isinstance(value, (dict, list)) else value
+            for key, value in source['version'].items()}
+        helper.version.update(skill_id='source-skill', skill_version_id='source-version', is_published=1)
+        packet = deepcopy(source['version']['skill_config'])
+        snapshot(helper.root, helper.skill, helper.version, {'SKILL.md':
+            b'---\nname: fixture\nexecution_profile: general_flexible\nruntime_mode: deep_agent\n---\n\nOriginal content.'})
+        row = dict(export_id='bridge-release', created_at='2026-10-09', source_env='source', target_env=self.target,
+            git_commit_sha=service.current_build_git_commit(), items_json=dumps_json([helper.selection]),
+            result_json=dumps_json({'target_schema_capabilities': ['content_release_v1', GENERAL_SKILL_CAPABILITY]}))
+        exported = exporter._serialize_release(None, row)
+        entries = dict(exported['files'], **{'manifest.json': canonical_json_bytes(exported['manifest']),
+            'CHECKSUMS.json': canonical_json_bytes(build_checksums(exported['file_entries']))})
+        path = self.root / 'bridge-export.zip'
+        _write_deterministic_zip(path, entries)
+        dep = self.upload(path)
+        self.assertEqual(self.preflight(dep)['status'], 'preflight_passed')
+        result = self.install(dep)
+        self.assertEqual(result['status'], 'validation_required', result)
+        item = result['items'][0]
+        refs = item['target_refs']
+        version = fetch_one(self.conn, 'SELECT authoring_meta_json,authoring_bundle_json,skill_config_json FROM skill_versions WHERE skill_version_id=%s',
+                            (refs['skill_version_id'],))
+        for target_meta in (json.loads(version['authoring_meta_json']), json.loads(version['authoring_bundle_json'])['authoring_meta']):
+            source = target_meta['form_source']
+            self.assertEqual(source['runtime_bridge'], {'schema_version': 'authoring_runtime_bridge/v1'})
+            self.assertNotIn('session_id', source)
+        self.assertEqual(json.loads(version['skill_config_json']), packet)
+        service._check_general_target(self.conn, item, refs)
 
     def test_default_install_roundtrip_replay_unpublished(self):
         path=self.archive();dep=self.upload(path)

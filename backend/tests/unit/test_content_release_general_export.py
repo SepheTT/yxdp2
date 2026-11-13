@@ -16,7 +16,7 @@ from app.core.database import dumps_json, get_conn, init_db
 from app.services import content_release_service as service
 from app.services.content_release_contract import ContentReleaseError, canonical_json_bytes, sha256_uri, validate_content_archive
 from app.services.user_table_review import definition
-from tests.unit.test_general_skill_release_codec import fixture
+from tests.unit.test_general_skill_release_codec import bridge_form_source, fixture
 
 
 def rows(mode="default"):
@@ -62,6 +62,17 @@ def snapshot(root, skill, version, bundle=None):
 
 
 class GeneralExportTests(unittest.TestCase):
+    def test_bridge_source_export_preserves_both_transport_mirrors(self):
+        meta = json.loads(self.version['authoring_meta_json'])
+        meta['form_source'] = bridge_form_source()
+        self.version['authoring_meta_json'] = dumps_json(meta)
+        self.version['authoring_bundle_json'] = dumps_json({'authoring_meta': deepcopy(meta)})
+        snapshot(self.root, self.skill, self.version)
+        item = self.export()[0]
+        payload = json.loads(item.files[item.manifest['payload_prefix'] + '/asset.json'])
+        for value in (payload['version']['authoring_meta'], payload['version']['authoring_bundle']['authoring_meta']):
+            self.assertEqual(value['form_source'], bridge_form_source())
+
     def test_reference_snapshots_are_host_only_in_both_transport_mirrors(self):
         meta = json.loads(self.version['authoring_meta_json'])
         meta.update(reference_basis={'doc_id':'local-only'}, published_reference_basis={'file_id':'local-only'})
