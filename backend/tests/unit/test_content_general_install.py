@@ -12,6 +12,9 @@ from unittest.mock import patch, MagicMock
 from app.core.config import get_settings
 from app.core.database import get_conn, fetch_one, fetch_all, dumps_json
 from app.services import content_deployment_service as service
+# Load the real identity owner before other tests temporarily mock database
+# imports; this PG fixture must never retain an import-time mock from F5.
+from app.services import authoring_reference_scope as reference_scope_owner
 from app.services.content_release_service import _general_configuration, _write_deterministic_zip
 from app.services.content_release_contract import ContentReleaseError, build_manifest, build_checksums, canonical_json_bytes, sha256_uri
 from app.services.general_skill_release_codec import general_skill_content_hash, GENERAL_SKILL_CAPABILITY
@@ -266,6 +269,179 @@ class GeneralInstallPGTests(unittest.TestCase):
             self.assertNotIn('session_id', source)
         self.assertEqual(json.loads(version['skill_config_json']), packet)
         service._check_general_target(self.conn, item, refs)
+
+    def packet_reference_fixture(self):
+        """Real export codec/snapshot, synthetic source, target-only PG writes."""
+        from tests.support.packet_v2 import version as packet_version
+        from tests.unit.test_content_release_general_export import GeneralExportTests, snapshot
+        from app.services import content_release_service as exporter
+        from app.services.content_release_service import ContentAssetPayload
+        scopes = reference_scope_owner
+        v = packet_version()
+        self.payload = self.make_payload(deep=True, version_updates={
+            **{k: v[k] for k in ('input_schema', 'output_schema', 'skill_config', 'logic_notes')},
+            'authoring_meta': dict(evidence_required=True)})
+        self.originals = ['合成用药：按原始标准检查。', '合成收费：保留全部依据。', '合成检验：逐字核对范围。']
+        self.knowledge(data=('\n'.join(self.originals)+'\n'+self.target).encode(), title='合成跨环境资料')
+        source_doc = self.payload['dependencies'][0]['source_refs']['doc_id']
+        self.source_scope = scopes.freeze(dict(file_id='source-file', file_hash='a'*64,
+            document_ir_hash='source-ir', projection_identity_hash='source-projection-identity',
+            projection_hash='source-projection-hash', exact=dict(doc_id=source_doc,
+                active_parse_run_id='source-parse', active_projection_id='source-projection', retrieval_tier='canonical')),
+            [dict(chunk_id=f'source-chunk-{i}', unit_id=f'source-unit-{i}', start=0, end=len(text),
+                text_hash=scopes.text_hash(text), page_no=i+1, order=i) for i, text in enumerate(self.originals)], '合成范围',
+            clauses=[dict(title=f'条款{i}', pages=[i+1], chunk_ids=[f'source-chunk-{i}']) for i in range(3)])
+        for check in self.payload['version']['output_schema']['result_contract']['checks']:
+            check['references'] = [dict(doc_id=source_doc, confirmed_scope=deepcopy(self.source_scope))]
+            self.payload['version']['skill_config']['judgement_policy']['checks'][check['check_id']]['reference_refs'] = [source_doc]
+        self.payload['bindings'][0]['enabled'] = True
+        helper = GeneralExportTests(); helper.setUp(); self.addCleanup(helper.doCleanups)
+        helper.skill = dict(self.payload['skill'], skill_id='source-skill')
+        helper.version = {k+'_json' if isinstance(value, (dict,list)) else k:
+            dumps_json(value) if isinstance(value, (dict,list)) else value for k,value in self.payload['version'].items()}
+        helper.version.update(skill_id='source-skill', skill_version_id='source-version', is_published=1)
+        self.bundle = {'SKILL.md': b'---\nname: fixture\nexecution_profile: general_flexible\nruntime_mode: deep_agent\n---\n\nOriginal content.'}
+        snapshot(helper.root, helper.skill, helper.version, self.bundle)
+        knowledge = [ContentAssetPayload(manifest=a, files=f) for a,f,_ in self.documents]
+        exported = exporter._portable_general_skill(None, helper.selection, knowledge=knowledge,
+            bindings=self.payload['bindings'], exported_at='fixture')
+        self.payload = json.loads(exported.files[exported.manifest['payload_prefix']+'/asset.json'])
+        # Existing archive fixture builds/signs the exported exact payload and dependencies.
+        dep = self.upload(); self.assertEqual(self.preflight(dep)['status'], 'preflight_passed')
+        installed = self.install(dep); self.assertEqual(installed['status'], 'indexing', installed)
+        return dep, installed
+
+    def activate_packet_projection(self, installed, texts=None):
+        """Canonical target projection with all local IDs distinct from the source."""
+        knowledge = next(i for i in installed['items'] if i['family']=='uploaded_knowledge')['target_refs']
+        did, fid = knowledge['kb_doc_id'], knowledge['file_id']
+        parse, projection = [uuid.uuid4().hex for _ in range(2)]
+        self.conn.execute('''INSERT INTO document_parse_runs(parse_run_id,source_document_id,source_file_id,
+            source_file_sha256,document_ir_hash,parse_strategy,parse_status,created_by,created_at,updated_at)
+            VALUES(%s,%s,%s,'synthetic','target-ir','fast','success','pr3-owner','test','test')''', (parse,did,fid))
+        self.conn.execute('''INSERT INTO document_structure_annotations(annotation_id,source_document_id,parse_run_id,
+            document_ir_hash,schema_version,ruleset_version,annotation_identity_hash,status,created_at,updated_at)
+            VALUES(%s,%s,%s,'target-ir','v3','synthetic',%s,'verified','test','test')''', (projection,did,parse,projection))
+        self.conn.execute('''INSERT INTO document_retrieval_projections(projection_id,source_document_id,parse_run_id,
+            structure_annotation_id,schema_version,projection_identity_hash,projection_hash,status,write_token,created_at,updated_at)
+            VALUES(%s,%s,%s,%s,'v3','target-identity','target-projection-hash','active','synthetic','test','test')''', (projection,did,parse,projection))
+        self.conn.execute("UPDATE kb_documents SET active_parse_run_id=%s,active_retrieval_projection_id=%s,retrieval_tier='canonical',index_status='success',is_searchable=TRUE,availability_state='ready' WHERE doc_id=%s", (parse,projection,did))
+        self.conn.execute("UPDATE document_ingest_requests SET request_status='success' WHERE source_document_id=%s", (did,))
+        # The queue is stubbed by this fixture; no ingest request was submitted.
+        # Publish the completed target state through the legacy no-request path.
+        knowledge.pop('ingest_request_id', None)
+        self.conn.execute('UPDATE content_deployment_items SET target_refs_json=%s WHERE import_id=%s AND family=\'uploaded_knowledge\'',
+            (dumps_json(knowledge), installed['deployment_id']))
+        for i,text in enumerate(texts if texts is not None else self.originals):
+            unit,chunk = [uuid.uuid4().hex for _ in range(2)]
+            ref = dumps_json(dict(unit_kind='block',block_id=unit))
+            self.conn.execute('''INSERT INTO document_blocks(document_block_id,parse_run_id,block_id,page_no,
+                order_index,block_kind,text_hash,block_hash) VALUES(%s,%s,%s,%s,%s,'paragraph','synthetic','synthetic')''', (unit,parse,unit,i+1,i))
+            self.conn.execute('''INSERT INTO kb_chunks(kb_chunk_id,doc_id,chunk_order,page_no,paragraph_id,chunk_text,
+                evidence_text,created_at,parse_run_id,projection_id,source_unit_id,source_ref_json,retrieval_tier)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,'test',%s,%s,%s,%s,'canonical')''', (chunk,did,i,i+1,unit,text,text,parse,projection,unit,ref))
+        self.conn.commit()
+
+    def reconcile_packet(self, dep, installed):
+        doc = next(i for i in installed['items'] if i['family']=='uploaded_knowledge')['target_refs']['kb_doc_id']
+        # Search transport is unrelated; identity resolution and canonical reads are real PG.
+        bundle = type('Bundle', (), dict(candidates=[{'doc_id':doc}], trace={'retrieval_status':'complete'},receipt={}))()
+        with patch('app.services.document_retrieval_gateway.search', return_value=bundle):
+            result = service.reconcile_content_deployment(self.conn, dep, generation=1)
+        self.conn.commit()
+        return result
+
+    def test_packet_reference_export_install_freeze_and_original_readback(self):
+        from dataclasses import asdict
+        from types import SimpleNamespace
+        from app.services.per_check_packet_contract import freeze_packet_version
+        from app.services.packet_v2_capacity import freeze_capacity
+        from tests.support.packet_v2 import ROUTE, CAPACITY
+        from app.services import authoring_reference_scope as scopes
+        from app.services.document_version_scope_service import CanonicalDocumentScope
+        from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children
+        from app.services.tool_runtime.read_skill_kb_section_tool import ordered_children
+        dep, installed = self.packet_reference_fixture()
+        before=deepcopy(next(i for i in installed['items'] if i['family']=='general_skill')['target_refs'])
+        waiting=self.reconcile_packet(dep,installed)
+        self.assertEqual(waiting['status'],'indexing')
+        row=fetch_one(self.conn,'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',(before['skill_version_id'],))
+        self.assertEqual(json.loads(row['output_schema_json'])['result_contract']['checks'][0]['references'][0]['confirmed_scope'],self.source_scope)
+        self.activate_packet_projection(installed)
+        result = self.reconcile_packet(dep, installed)
+        self.assertEqual(result['status'], 'validation_required', result)
+        item = next(i for i in result['items'] if i['family']=='general_skill'); refs=item['target_refs']
+        row=fetch_one(self.conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (refs['skill_version_id'],))
+        version=_general_configuration(self.payload['skill'], row)[1];version.update(skill_id=refs['skill_id'],skill_version_id=refs['skill_version_id'],bundle_root_path=row['bundle_root_path'])
+        doc=next(iter(refs['document_map'].values()))
+        resolved=resolve_retrieval_scope(self.conn,AuthorizationContext(kind='content_validation',deployment_id=dep,generation=1,owner_token=f'content-reconcile:{dep}:1'),RequestedScope(requested_doc_ids=(doc,)))
+        exact=resolved.canonical_scopes[0]
+        route=dict(**ROUTE,capacity_contract=freeze_capacity(SimpleNamespace(model_capacity=deepcopy(CAPACITY)),version['skill_config']['packet_runtime']))
+        frozen=freeze_packet_version(version,run_id='synthetic-freeze',content_hash=item['content_hash'],
+            references=[dict(doc_id=doc,document_name='合成跨环境资料',exact=asdict(exact))], route_identity=route)
+        scope=frozen['checks'][0]['references'][0]['confirmed_scope']
+        scopes.validate_current(self.conn, exact, scope, ordered_children(self.conn,exact))
+        self.assertNotEqual(scope['identity'], self.source_scope['identity'])
+        self.assertNotEqual(scope['scope_hash'], self.source_scope['scope_hash'])
+        self.assertEqual(scope['identity']['exact'], asdict(exact))
+        self.assertTrue(all(r['chunk_id'] not in {s['chunk_id'] for s in self.source_scope['ranges']} for r in scope['ranges']))
+        hits=open_canonical_children(self.conn,resolved_scope=resolved,exact_scope=exact,chunk_ids=[r['chunk_id'] for r in scope['ranges']])
+        self.assertEqual([h['text'] for h in hits], self.originals)
+        # The actual runtime reader must also accept the target scope and return
+        # every original through continuations, with real trial ACLs in PG.
+        from app.services import skill_reference_scope_service as references
+        from app.services.tool_runtime.read_skill_kb_section_tool import build_read_skill_kb_section_tool
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        run_id=uuid.uuid4().hex;options={}
+        docs,_=references.freeze(self.conn,skill_id=refs['skill_id'],version=row,user_id='pr3-owner',is_admin=True,
+            run_purpose='studio_eval',options=options,run_id=run_id)
+        options['kb_scope']={'doc_ids':docs}
+        self.conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,
+            status,options_json,created_at,run_purpose) VALUES(%s,%s,%s,'pr3-owner','','running',%s,'test','studio_eval')''',
+            (run_id,refs['skill_id'],refs['skill_version_id'],dumps_json(options)))
+        reader=build_read_skill_kb_section_tool(self.conn,bound_document_id=doc,confirmed_reference_scope=scope,
+            receipt_minter=lambda hit:'synthetic-'+hit['chunk_id'])
+        dispatch=SimpleNamespace(version_meta=row,evidence_ledger=None,kb_read_progress={},kb_search_audit=[])
+        read=reader.build_executor(RunToolContext.from_run(run_id=run_id,user_id='pr3-owner',is_admin=True,kb_scope=options['kb_scope']),dispatch)
+        args=dict(document_name='合成跨环境资料',max_chars=9);returned={}
+        for _ in range(100):
+            payload=read(args).payload;self.assertTrue(payload['ok'],payload)
+            for hit in payload['results']:
+                cid=hit['source_chunk_id'];returned[cid]=returned.get(cid,'')+hit['content']
+            if not payload['continuation']:break
+            args=dict(continuation=payload['continuation'],max_chars=9)
+        self.assertEqual([returned[r['chunk_id']] for r in scope['ranges']],self.originals)
+        self.assertEqual(payload['reading_progress']['scope'],'confirmed_reference_scope')
+        self.assertEqual(scope['clauses'][0]['chunk_ids'], [scope['ranges'][0]['chunk_id']])
+        self.assertEqual(frozen['judgement_policy']['checks']['c1']['reference_refs'],[doc])
+        service._check_general_target(self.conn,item,refs)
+        self.assertEqual(general_skill_content_hash(service._general_target_payload(self.conn,refs)), item['content_hash'])
+        # Next release projects the actual target configuration, never the source payload.
+        row=fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],))
+        next_payload=deepcopy(self.payload);next_payload['version']=_general_configuration(self.payload['skill'],row)[1]
+        next_payload['dependencies'][0]['source_refs']={'doc_id':doc}
+        self.assertEqual(general_skill_content_hash(next_payload),item['content_hash'])
+        again=self.reconcile_packet(dep,installed)
+        again_refs=next(i for i in again['items'] if i['family']=='general_skill')['target_refs']
+        self.assertFalse(again_refs['packet_references_pending'])
+        self.assertEqual(again_refs['skill_version_id'],refs['skill_version_id'])
+
+    def test_packet_reference_ambiguous_text_fails_during_install(self):
+        dep,installed=self.packet_reference_fixture()
+        self.activate_packet_projection(installed,[*self.originals[:2],'插入的另一段',self.originals[2],self.originals[2]])
+        result=self.reconcile_packet(dep,installed)
+        self.assertEqual(result['status'],'install_failed',result)
+        self.assertEqual(result['error_code'],'general_skill_reference_range_ambiguous')
+        self.assertFalse(service.get_content_write_fence(self.conn)['active'])
+
+    def test_packet_reference_changed_text_fails_during_install_and_releases_fence(self):
+        dep, installed = self.packet_reference_fixture()
+        self.activate_packet_projection(installed, [self.originals[0], '另一段原文', self.originals[2]])
+        result=self.reconcile_packet(dep,installed)
+        self.assertEqual(result['status'],'install_failed',result)
+        self.assertEqual(result['error_code'],'general_skill_reference_range_not_found')
+        self.assertFalse(result['maintenance']['write_fence_active'])
+        self.assertFalse(service.get_content_write_fence(self.conn)['active'])
 
     def test_default_install_roundtrip_replay_unpublished(self):
         path=self.archive();dep=self.upload(path)
