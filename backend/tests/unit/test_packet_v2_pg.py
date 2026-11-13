@@ -48,14 +48,15 @@ class PacketV2PG(unittest.TestCase):
         self.content['skill_config']['material_plan']['fact_preparation']['source_sets'][0]['data_types']=['MEDICATION']
         self.create_version()
 
-    def set_rows(self,n):
+    def set_rows(self,n,*,data_source='LONGTERM_ORDER',data_type='MEDICATION',fields=None,text='合成原行'):
         with self.connection() as conn:
             conn.execute('DELETE FROM mda_medcase_data WHERE mcid=%s',(self.source,))
             for i in range(n):
-                fields=dict(name='甲',date='2026-01-01',kind='x',amount=i+1)
+                values=dict(name='甲',date='2026-01-01',kind='x',amount=i+1)
+                values.update(fields or {})
                 conn.execute('''INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content,data_json,visit_date)
-                    VALUES(%s,%s,'LONGTERM_ORDER','MEDICATION',%s,%s::jsonb,'2026-01-01')''',
-                    (uuid4().hex,self.source,'合成原行 '+str(i+1),json.dumps(fields)))
+                    VALUES(%s,%s,%s,%s,%s,%s::jsonb,'2026-01-01')''',
+                    (uuid4().hex,self.source,data_source,data_type,text+' '+str(i+1),json.dumps(values)))
         record=self.freeze(self.read(self.source));self.vid=record['version_id'];self.eid=self.confirm(self.vid)
 
     def model(self,messages,tools,**kwargs):
@@ -300,13 +301,167 @@ class PacketV2PG(unittest.TestCase):
         self.assertEqual(report['completion']['clinical_manual_pairs'],0)
         self.assertEqual(len(json.loads(ledger[0]['attempts_json'])[-1]['packet_responses']),2)
 
-    def test_illegal_json_and_truncation_have_no_followup(self):
+    def test_illegal_json_still_has_no_followup(self):
         self.set_rows(2)
-        for mode in ('invalid','truncated'):
-            self.mode=mode;self.requests=[]
-            _,report,_=self.exercise()
-            self.assertEqual(len(self.requests),1)
-            self.assertEqual(report['completion']['uncompleted_pairs'],6)
+        self.mode='invalid'
+        _,report,ledger=self.exercise(resume=True)
+        self.assertEqual(len(self.requests),1)
+        self.assertEqual(report['completion']['uncompleted_pairs'],6)
+        self.assertEqual(ledger[0]['error_code'],'packet_invalid_json')
+
+    def test_truncated_page_reasks_all_targets_for_three_source_domains_and_rebuilds(self):
+        domains=[('LONGTERM_ORDER','MEDICATION','drug_name',dict(drug_name='甲',dose='1 mg',route='口服'),'合成药品原行 剂量1 mg','length'),
+            ('FEE_DETAIL','CHARGE_ITEM','charge_name',dict(charge_name='甲',quantity=2,unit_price=3.5,insurance_code='合成码'),'合成收费原行 数量2 单价3.5','max_tokens'),
+            ('LABORATORY_REPORT','LAB_ITEM','item_name',dict(item_name='甲',item_value='7.2',item_unit='mmol/L'),'合成检验原行 结果7.2 mmol/L','length')]
+        original=self.model
+        for source,typ,name_field,fields,text,finish in domains:
+            with self.subTest(data_type=typ):
+                self.requests=[]
+                self.set_rows(2,data_source=source,data_type=typ,fields=fields,text=text)
+                contract=self.content['output_schema']['result_contract']['source_rows']['selections'][0]
+                contract.update(data_types=[typ],name_field=name_field)
+                prep=self.content['skill_config']['material_plan']['fact_preparation']['source_sets'][0]
+                prep.update(data_types=[typ],name_field=name_field)
+                self.create_version()
+                delivered=[];request_ids=[]
+                def model(messages,tools,**kwargs):
+                    response=original(messages,tools,**kwargs)
+                    delivered.append(json.loads(messages[1]['content']))
+                    request_ids.append(kwargs['source_context']['packet_request_id'])
+                    if len(self.requests)==1:
+                        # Even a complete-looking first row is never recovered
+                        # from a provider-declared truncated response.
+                        response['finish_reason']=finish
+                    return response
+                with patch.object(self,'model',side_effect=model):
+                    parent,report,ledger=self.exercise(resume=True)
+                self.assertEqual([len(r) for r in self.requests],[6,6])
+                self.assertEqual(self.requests[0],self.requests[1])
+                self.assertEqual(report['completion']['model_pairs'],6)
+                self.assertEqual(report['completion']['uncompleted_pairs'],0)
+                self.assertEqual((report['completion']['automatic_pairs'],report['completion']['expected_pairs']),(6,6))
+                self.assertEqual({i['request_id'] for i in report['items']},
+                    {request_ids[1]})
+                self.assertTrue(all(text in material['text'] for material in delivered[0]['target_materials']))
+                snapshot=report['coverage_snapshot']
+                self.assertEqual({m['data_type'] for o in snapshot['objects'] for m in o['members']},{typ})
+                self.assertTrue(all(o['raw_fields'][name_field]=='甲' for o in snapshot['objects']))
+                history=json.loads(ledger[0]['attempts_json'])[-1]
+                self.assertEqual((ledger[0]['attempt'],history['logical_calls']),(1,2))
+                self.assertEqual([r['round'] for r in history['packet_responses']],[0,1])
+                self.assertIsNone(ledger[0]['error_code'])
+                with self.connection() as conn:
+                    binding=conn.execute('SELECT context_json FROM encounter_run_bindings WHERE run_id=%s',
+                        (parent['run_id'],)).fetchone()
+                    host=SimpleNamespace(run_id=parent['run_id'],item_snapshot=snapshot,
+                        item_contract=self.content['output_schema']['result_contract'],
+                        item_input=SimpleNamespace(context=json.loads(binding['context_json'])))
+                    rows,_=packets._adopt_v2(conn,host,snapshot,ledger[0])
+                self.assertEqual(list(rows.values()),json.loads(ledger[0]['result_json'])['submission']['output_object']['items'])
+                detail=self.http.get('/api/v1/skill-editor/previews/'+parent['run_id'])
+                self.assertEqual(detail.status_code,200,detail.text)
+                self.assertEqual(detail.json()['output_object']['items'],report['items'])
+
+    def test_twice_truncated_has_two_logical_calls_and_no_adopted_rows(self):
+        self.set_rows(2);self.mode='truncated'
+        _,report,ledger=self.exercise(resume=True)
+        self.assertEqual([len(r) for r in self.requests],[6,6])
+        self.assertEqual(report['completion']['model_pairs'],0)
+        self.assertEqual(report['completion']['uncompleted_pairs'],6)
+        self.assertEqual((report['completion']['automatic_pairs'],report['completion']['expected_pairs']),(0,6))
+        self.assertTrue(all(i['origin']=='host_missing' for i in report['items']))
+        history=json.loads(ledger[0]['attempts_json'])[-1]
+        self.assertEqual((ledger[0]['attempt'],history['logical_calls']),(1,2))
+        self.assertEqual(len(history['packet_responses']),2)
+        self.assertEqual(ledger[0]['error_code'],'output_truncated')
+        self.assertEqual(json.loads(ledger[0]['result_json'])['submission']['output_object']['items'],[])
+
+    def test_truncation_followup_checkpoint_recovers_crash_before_progress(self):
+        self.set_rows(2)
+        original=self.model;save=store.save_packet_progress
+        def model(*args,**kwargs):
+            response=original(*args,**kwargs)
+            if len(self.requests)==1:response['finish_reason']='length'
+            return response
+        def progress(*args,**kwargs):
+            if len(self.requests)==2:raise RuntimeError('synthetic crash after followup checkpoint')
+            return save(*args,**kwargs)
+        with patch.object(self,'model',side_effect=model),patch.object(store,'save_packet_progress',side_effect=progress):
+            _,report,ledger=self.exercise(resume=True)
+        self.assertEqual(len(self.requests),2)
+        self.assertEqual(report['completion']['model_pairs'],6)
+        self.assertEqual(report['completion']['uncompleted_pairs'],0)
+        self.assertEqual(json.loads(ledger[0]['result_json'])['submission']['output_object']['items'],[])
+        self.assertEqual(len(json.loads(ledger[0]['attempts_json'])[-1]['packet_responses']),2)
+
+    def test_truncated_followup_preserves_first_complete_rows(self):
+        self.set_rows(2);self.mode='partial'
+        original=self.model
+        def model(*args,**kwargs):
+            response=original(*args,**kwargs)
+            if len(self.requests)==2:response['finish_reason']='max_tokens'
+            return response
+        with patch.object(self,'model',side_effect=model):
+            _,report,ledger=self.exercise(resume=True)
+        self.assertEqual([len(r) for r in self.requests],[6,5])
+        self.assertEqual(report['completion']['model_pairs'],1)
+        self.assertEqual(report['completion']['uncompleted_pairs'],5)
+        self.assertEqual(ledger[0]['error_code'],'output_truncated')
+        self.assertEqual((report['completion']['automatic_pairs'],report['completion']['expected_pairs']),(1,6))
+        sealed=json.loads(ledger[0]['result_json'])['submission']['output_object']['items']
+        self.assertEqual([(i['object_id'],i['check_id']) for i in sealed],self.requests[0][:1])
+
+    def test_truncation_followup_respects_existing_attempt_cap(self):
+        self.set_rows(2)
+        original=self.model
+        def model(*args,**kwargs):
+            from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
+            budget=ACTIVE_TOOL_LOOP_BUDGET.get()
+            budget.max_attempts=1
+            response=original(*args,**kwargs)
+            response['finish_reason']='length'
+            return response
+        with patch.object(self,'model',side_effect=model):
+            _,report,ledger=self.exercise(resume=True)
+        self.assertEqual(len(self.requests),1)
+        self.assertEqual(report['completion']['model_pairs'],0)
+        self.assertEqual(report['completion']['uncompleted_pairs'],6)
+        self.assertEqual(ledger[0]['error_code'],'model_attempt_cap')
+        history=json.loads(ledger[0]['attempts_json'])[-1]
+        self.assertEqual(history['logical_calls'],2)
+        self.assertEqual(len(history['packet_responses']),1)
+
+    def test_truncation_followup_respects_persistent_token_pool_before_sending(self):
+        from app.services import runtime_limits as limits
+        from app.services.packet_v2_capacity import count_request
+        self.set_rows(2)
+        self.content['skill_config']['packet_runtime']['total_token_limit']=100000
+        self.create_version()
+        original=self.model;pool_attempts=[]
+        def model(messages,tools,**kwargs):
+            target=SimpleNamespace(source_context=kwargs['source_context'])
+            receipt=count_request(kwargs['packet_v2_snapshot'],messages)
+            reservation=limits.reserve_packet_attempt(target,dict(messages=messages,max_tokens=kwargs['max_tokens']),
+                uuid4().hex,count_receipt=receipt)
+            pool_attempts.append(reservation)
+            response=original(messages,tools,**kwargs)
+            response['usage']=dict(prompt_tokens=100000-kwargs['max_tokens'],completion_tokens=kwargs['max_tokens'])
+            limits.settle_packet_attempt(reservation,response['usage'],outcome='success')
+            # The synthetic first usage consumes the frozen allowance. The
+            # real persistent reserve rejects the second request before send.
+            response['finish_reason']='length'
+            return response
+        with patch('app.core.database.get_conn',self.connection),patch.object(self,'model',side_effect=model):
+            parent,report,ledger=self.exercise(resume=True)
+        self.assertEqual(len(self.requests),1)
+        self.assertEqual(len(pool_attempts),1)
+        self.assertEqual(report['completion']['model_pairs'],0)
+        self.assertEqual(report['completion']['uncompleted_pairs'],6)
+        self.assertEqual(ledger[0]['error_code'],'total_token_cap')
+        options=json.loads(parent['options_json']);pool=options['_runtime_input_pool']
+        self.assertEqual(len(pool['packet_attempts']),1)
+        self.assertEqual(limits.packet_occupancy(pool),dict(known=100000,unknown=0,inflight=0))
+        self.assertEqual(options['_packet_budget_last_block']['reason'],'remaining_tokens_insufficient')
 
     def test_cancel_in_followup_preserves_signed_first_answer(self):
         self.set_rows(2);self.mode='cancel_follow'

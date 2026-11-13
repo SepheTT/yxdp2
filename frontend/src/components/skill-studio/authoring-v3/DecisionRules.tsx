@@ -194,7 +194,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
     {!shapeConfirmed && <p className="text-sm">请在“结果样子”标签确认输出内容。</p>}
     <div className="flex justify-end"><Button disabled={!canConfirm || !!editing} onClick={()=>void action(async()=>{
       const value=await confirmDecisionRules(draft.form_draft_id,draft.revision,draft.decision_hash!);await onSaved(value);onNext();
-    })}>{busy?'正在保存…':'确认，下一步：试跑与发布'}</Button></div>
+    })}>{busy?'正在保存…':'确认，下一步：试一试并发布'}</Button></div>
   </div>;
 }
 

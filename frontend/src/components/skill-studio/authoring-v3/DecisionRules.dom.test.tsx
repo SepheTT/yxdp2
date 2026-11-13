@@ -88,7 +88,7 @@ test('collapsed rule content has no empty frame, while editing still renders',as
   assert.ok(within(card).getByText('标准原文'));
 });
 test('step ③ expands the right question, never preselects, and skipped questions still block',async()=>{
-  render(<Harness/>);const next=screen.getByRole('button',{name:'确认，下一步：试跑与发布'});
+  render(<Harness/>);const next=screen.getByRole('button',{name:'确认，下一步：试一试并发布'});
   assert.equal(next.disabled,true);fireEvent.click(screen.getByRole('button',{name:'去确认'}));
   assert.ok(screen.getByText('你的原话：“本院标准”'));assert.equal(screen.getAllByRole('radio').some((r:any)=>r.checked),false);
   fireEvent.click(screen.getByRole('button',{name:'先跳过'}));await screen.findByText('已先跳过，仍需要确认。');assert.equal(next.disabled,true);
@@ -125,8 +125,8 @@ test('calculator labels example data and sends explicit unknown state to the rea
 test('unanswered questions, validator errors and unconfirmed result shape each block confirmation',()=>{
   const value=draft(false);value.decision_validation={valid:false,errors:[{id:'conclusion',path:'conclusion',code:'gap',message:'70分时没有写怎么处理'}],hints:[]};
   const view=render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
-  assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);view.unmount();
-  render(<Harness pending={false} shapeConfirmed={false}/>);assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);
+  assert.equal(screen.getByRole('button',{name:'确认，下一步：试一试并发布'}).disabled,true);view.unmount();
+  render(<Harness pending={false} shapeConfirmed={false}/>);assert.equal(screen.getByRole('button',{name:'确认，下一步：试一试并发布'}).disabled,true);
 });
 test('calculator generates choices, booleans, times and repeatable records with explicit unknown states',async()=>{
   const value=draft(false),rules=(value.form as AbilityAuthoringFormInput).decision!;
@@ -186,7 +186,7 @@ test('technical adjustments are separate from confirmations and jump to the affe
   const adjustments=screen.getByRole('region',{name:'需要调整的地方'});assert.match(adjustments.textContent,/1 处/);
   fireEvent.click(within(adjustments).getByRole('button',{name:'调整这里'}));
   assert.ok(screen.getByLabelText('计入的总分的最高分'));
-  assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);
+  assert.equal(screen.getByRole('button',{name:'确认，下一步：试一试并发布'}).disabled,true);
 });
 
 test('more than twenty independent business decisions fold without dropping or preanswering any',()=>{
@@ -199,7 +199,7 @@ test('more than twenty independent business decisions fold without dropping or p
   const hidden=screen.getByText('其余 5 处需要确认').parentElement!;
   assert.equal(hidden.tagName,'DETAILS');assert.equal(hidden.open,false);
   assert.equal(within(hidden).getAllByRole('radio',{hidden:true}).some((r:HTMLInputElement)=>r.checked),false);
-  assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);
+  assert.equal(screen.getByRole('button',{name:'确认，下一步：试一试并发布'}).disabled,true);
 });
 
 test('a shared business question appears once with links from its other affected rules',()=>{
@@ -296,7 +296,7 @@ test('select references display named scores in author rows and editing without 
 
 test('chapter reviews persist on remount and edits invalidate the changed and dependent chapters',async()=>{
   const view=render(<Harness pending={false}/>);
-  const next=screen.getByRole('button',{name:'确认，下一步：试跑与发布'});
+  const next=screen.getByRole('button',{name:'确认，下一步：试一试并发布'});
   assert.equal(next.disabled,true);assert.equal(screen.getAllByRole('checkbox',{name:/我已对照原文核对这一章/}).length,4);
   assert.ok(screen.getByText('请逐章对照原文核对导入的评分规则后勾选。'));
   await checkAllChapters();assert.equal(next.disabled,false);
@@ -311,7 +311,7 @@ test('chapter reviews persist on remount and edits invalidate the changed and de
   await waitFor(()=>assert.equal((screen.getByLabelText('评分资料：我已对照原文核对这一章') as HTMLInputElement).checked,false));
   assert.equal((screen.getByLabelText('最后怎样给建议：我已对照原文核对这一章') as HTMLInputElement).checked,false);
   assert.equal((screen.getByLabelText('哪些情况需要人工判断：我已对照原文核对这一章') as HTMLInputElement).checked,true);
-  assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);
+  assert.equal(screen.getByRole('button',{name:'确认，下一步：试一试并发布'}).disabled,true);
 });
 test('chapter review conflict does not check a box and technical hints stay out of the author view',async()=>{
   const value=draft(false);saved=value;

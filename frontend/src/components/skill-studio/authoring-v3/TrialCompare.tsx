@@ -304,7 +304,7 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
           {active ? <Button variant="outline" disabled={!detail?.run_id && !trackedRunId} onClick={() => {
             const runId = detail?.run_id || trackedRunId;
             if (runId) void cancelSavedVersionPreview(runId).then(() => getSavedVersionPreview(runId)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
-          }}>停止试跑</Button> : valid ? <><PublishControls version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approval?.approved}
+          }}>停止试跑</Button> : valid ? <><PublishControls adminReviewed={approval?.approved} requiresAdmin={form.processing === "encounter"} version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approval?.approved}
               formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
               onPublished={async (id, entry, message, warnings) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublishWarnings(warnings || []); setPublished(true); await onPublished?.(id); }} />
             <Button variant="outline" disabled={linking} onClick={() => void startTrial()}>重新试跑</Button></>

@@ -54,11 +54,15 @@ class CommonFormInput(BaseModel):
     notes: RawText = ''
     assets: list[FormAsset] = Field(default_factory=list, max_length=32)
     basis_file_ids: list[FileId] = Field(default_factory=list, max_length=100)
+    authoring_entry: AuthoringEntry | None = None
 
     @model_validator(mode='after')
     def validate_saved_input(self):
         # Save allows missing required generation fields and binary references.
         raw = [getattr(self, k) for k in ('name', 'purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes')]
+        if self.authoring_entry is not None:
+            import json
+            raw.append(json.dumps(self.authoring_entry.model_dump(), ensure_ascii=False))
         # PostgreSQL JSONB cannot represent U+0000; reject rather than lose text
         # or let an otherwise valid request fail inside the database.
         if any('\x00' in value for value in raw):
@@ -199,6 +203,8 @@ class AuthoringFormInput(CommonFormInput):
         for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions'):
             if getattr(self, key) is None:
                 data.pop(key, None)
+        if self.authoring_entry is None:
+            data.pop('authoring_entry', None)
         if self.decision is None:
             data.pop('decision', None)
         else:
@@ -228,6 +234,47 @@ class BatchFlowPlan(BatchFlowSuggestion):
     confirmed: bool = False
 
 
+class EntrySuggestion(BaseModel):
+    """Saved UI suggestion, never an execution or confirmation declaration."""
+    model_config = {'extra': 'forbid'}
+    processing: Literal['material', 'table', 'encounter', 'document']
+    multi_step: bool
+    name: str = Field(default='', max_length=200)
+    batch_plan: BatchFlowSuggestion | None = None
+    empty_sections: list[Literal['purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes']] = Field(default_factory=list, max_length=7)
+    fallback: bool = False
+    fallback_reason: Literal['quote_unlocated', 'model_failed'] | None = None
+
+
+class AuthoringEntry(BaseModel):
+    model_config = {'extra': 'forbid'}
+    original_text: RawText = ''
+    route: Literal['material', 'table', 'encounter', 'document', 'batch', 'workflow'] | None = None
+    suggestion: EntrySuggestion | None = None
+
+    @model_validator(mode='after')
+    def validate_text(self):
+        import json
+        raw = json.dumps(self.model_dump(), ensure_ascii=False)
+        def texts(value):
+            if isinstance(value, str):
+                yield value
+            elif isinstance(value, dict):
+                for item in value.values():
+                    yield from texts(item)
+            elif isinstance(value, list):
+                for item in value:
+                    yield from texts(item)
+        if any('\x00' in value for value in texts(self.model_dump())):
+            raise ValueError('form_text_invalid_character')
+        try:
+            if len(raw.encode('utf-8')) > 1048576:
+                raise ValueError('form_text_too_large')
+        except UnicodeEncodeError as exc:
+            raise ValueError('form_text_invalid_utf8') from exc
+        return self
+
+
 class WorkflowFormInput(CommonFormInput):
     mode: Literal['workflow']
     cards: WorkflowCards
@@ -236,6 +283,8 @@ class WorkflowFormInput(CommonFormInput):
     @model_serializer(mode='wrap')
     def omit_absent_plan(self, handler):
         data = handler(self)
+        if self.authoring_entry is None:
+            data.pop('authoring_entry', None)
         if self.batch_plan is None:
             data.pop('batch_plan', None)
         return data

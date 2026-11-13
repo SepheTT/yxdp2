@@ -101,7 +101,8 @@ class FactsTests(unittest.TestCase):
         for content,finish in [('{"items":[{"object_id":"o1"}', 'stop'),(json.dumps({'items':[answer()]}),'length'),
             ('{"items":[],"items":[]}', 'stop')]:
             result=codec.parse(dict(content=content,finish_reason=finish),[['o1','c1']])
-            self.assertTrue(result['error']);self.assertEqual(result['rows'],[]);self.assertEqual(result['missing'],[])
+            self.assertTrue(result['error']);self.assertEqual(result['rows'],[])
+            self.assertEqual(result['missing'],[['o1','c1']] if finish=='length' else [])
         result=codec.parse(dict(content=json.dumps({'items':[answer(),answer(),answer('o2')]})),[['o1','c1']])
         self.assertEqual(result['missing'],[['o1','c1']]);self.assertEqual(result['rows'],[]);self.assertEqual(len(result['extras']),1)
 

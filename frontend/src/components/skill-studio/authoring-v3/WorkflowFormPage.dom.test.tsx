@@ -185,6 +185,7 @@ mock("@/lib/api", { ...api,
     const result = { skill_id: "skill-one", version_id: "version-one", editor_url: "/skills/skill-one/edit" };
     stored.generation = { ...prepared(), apply_result: result }; return result;
   },
+  listWorkflowV2TestRuns: async () => ({items:[],total:0}),
   getSkillDetail: async () => ({ visibility_scope: "user" }),
   getDecisionPublishGate: async () => ({ ready: true, items: [] }),
   listSkillVersions: async (id: string) => id === 'ability' ? [
@@ -407,6 +408,19 @@ test('failed mode save keeps current text and does not open another draft', asyn
   assert.equal(!!screen.queryByText('流程设计概要'), false); assert.ok(screen.getByRole('alert'));
   await goStep(2); assert.equal(abilityText('purpose'), '未保存原文');
 });
+test('switching an organized entry to workflow preserves exact original words and attachment roles',async()=>{
+  const original='  合成原话\n保留空格与否定。 ';
+  install({...emptyForm,purpose:'整理后的说明',authoring_entry:{original_text:original,route:'material'},
+    assets:[{file_id:'synthetic-file',role:'template'}],basis_file_ids:['guide']},'entry-parent');
+  await mount();fireEvent.click(screen.getByText('名称、材料和依据'));await mode('workflow');
+  await click('保存草稿');assert.equal(stored.form.mode,'workflow');
+  assert.equal(stored.form.authoring_entry?.original_text,original);assert.equal(stored.form.authoring_entry?.route,'workflow');
+  assert.deepEqual(stored.form.assets,[{file_id:'synthetic-file',role:'template'}]);assert.deepEqual(stored.form.basis_file_ids,['guide']);
+  await mode('ability');await goStep(2);
+  assert.equal(abilityText('purpose'),'整理后的说明');await goStep(1);
+  assert.equal((screen.getByLabelText('你想让助手帮你做什么？') as HTMLTextAreaElement).value,original);
+  assert.equal(calls.some(c=>c.name==='generate'),false);
+});
 test('add delete and keyboard-operable reorder preserve identities and dependent sources', async () => {
   const f = workflow(); f.cards.steps[0].description = '前步'; f.cards.steps[1].description = '后步';
   f.cards.steps[1].inputs.input = { source: { scope: 'step', step_id: 'first', output_key: 'text', path: [] }, encoding: 'native' };
@@ -418,7 +432,7 @@ test('add delete and keyboard-operable reorder preserve identities and dependent
 });
 test('incomplete design saves but missing capability cannot generate executable draft', async () => {
   install(); await mount(); fireEvent.change(screen.getByLabelText('步骤 1 做什么'), { target: { value: '缺能力也保留' } }); await click('保存草稿');
-  await click('核对并准备草稿'); assert.equal((button('生成草稿') as HTMLButtonElement).disabled, true);
+  await goStep(4); await click('核对并准备草稿'); assert.equal((button('生成草稿') as HTMLButtonElement).disabled, true);
   assert.ok(screen.getByText(/这一步还没有已发布能力/)); assert.equal(calls.some(c => c.name === 'generate'), false);
   await click('定位填写项 1');
 });
@@ -463,19 +477,19 @@ test('shared reference picker samples and role dialog remain in workflow form', 
 });
 test('prepare response edited in flight cannot certify the newer revision', async () => {
   install(); await mount(); let resolve!: (v: AuthoringFormPrepared) => void; delayedPrepare = () => new Promise(done => { resolve = done; });
-  fireEvent.click(button('核对并准备草稿')); await settle(); edit('purpose', '更新设计');
+  await goStep(4); fireEvent.click(button('核对并准备草稿')); await settle(); edit('purpose', '更新设计');
   await React.act(async () => resolve({ ...prepared(), issues: [] })); await settle();
   assert.equal(screen.queryByRole('button', { name: '生成草稿' }), null); assert.ok(screen.getByText(/已修改，待平台重新核对/));
 });
 test('revision conflict blocks writes without replacing the workflow raw design', async () => {
   install(); await mount(); edit('purpose', '本页原文'); saveError = new api.ApiRequestError(409, 'conflict', 'form_revision_conflict', 'form_revision_conflict');
-  await click('保存草稿'); assert.equal(input('purpose').value, '本页原文'); assert.equal((button('核对并准备草稿') as HTMLButtonElement).disabled, true);
+  await click('保存草稿'); assert.equal(input('purpose').value, '本页原文'); await goStep(4); assert.equal((button('核对并准备草稿') as HTMLButtonElement).disabled, true);
   saveError = null; await click('重新加载服务器内容'); assert.equal(input('purpose').value, '不同能力协作');
 });
 test('expired generation retains saved design and allows prepare again', async () => {
-  const f = workflow(); f.cards.steps.forEach(s => { s.skill_ref = { skill_id: 'ability', skill_version_id: 'v1' }; }); install(f); await mount(); await click('核对并准备草稿');
+  const f = workflow(); f.cards.steps.forEach(s => { s.skill_ref = { skill_id: 'ability', skill_version_id: 'v1' }; }); install(f); await mount(); await goStep(4); await click('核对并准备草稿');
   generateFailure = new api.ApiRequestError(410, 'expired', 'session_expired', 'session_expired'); await click('生成草稿'); assert.ok(screen.getByRole('alert'));
-  assert.equal(navigations.length, 0); assert.equal(input('purpose').value, f.purpose); generateFailure = null; await click('核对并准备草稿'); await click('生成草稿');
+  assert.equal(navigations.length, 0); assert.equal(input('purpose').value, f.purpose); generateFailure = null; await goStep(4); await click('核对并准备草稿'); await click('生成草稿');
   assert.equal(navigations[navigations.length - 1], '/skill-studio/create?mode=workflow&skill_id=skill-one&version_id=version-one'); assert.equal(screen.queryByTestId('authoring-trial'), null);
 });
 test('restored saved workflow offers exact version without another generate or ability publication', async () => {
@@ -485,7 +499,7 @@ test('restored saved workflow offers exact version without another generate or a
 });
 test('stale restored prepared draft is not executable and still restores text', async () => {
   const d = install(); d.revision = 3; d.generation = { ...prepared(), source_revision: 2, apply_result: { skill_id: 'flow', version_id: 'old', editor_url: '/skills/flow/edit' } }; await mount();
-  assert.equal(screen.queryByRole('button', { name: '打开已保存版本' }), null); assert.ok(button('核对并准备草稿')); assert.equal(input('purpose').value, d.form.purpose);
+  assert.equal(screen.queryByRole('button', { name: '打开已保存版本' }), null); await goStep(4); assert.ok(button('核对并准备草稿')); assert.equal(input('purpose').value, d.form.purpose);
 });
 test('create child saves parent first and uses durable server seed context for navigation', async () => {
   install(); await mount(); fireEvent.change(screen.getByLabelText('步骤 1 做什么'), { target: { value: '新能力意图' } }); await click('为步骤 1 新建一个能力');
@@ -557,6 +571,7 @@ test('saved exact graph cards are authoritative and writes use both host hashes 
   assert.equal(testHref.searchParams.get('returnTo'), '/skill-studio/create?mode=workflow&skill_id=flow&version_id=precise');
   assert.ok(screen.getByText(/下一步：分步试跑与发布/));
   assert.ok(screen.getByRole('link', { name: '分步试跑与发布' }).compareDocumentPosition(screen.getByLabelText('开始输入 1 的名称')) & Node.DOCUMENT_POSITION_FOLLOWING, 'next action appears before the cards');
+  await goStep(2);
   fireEvent.change(screen.getByLabelText('步骤 1 做什么'), { target: { value: '修改当前版本' } }); await click('保存步骤修改');
   const call = calls.find(c => c.name === 'save-cards')!; assert.deepEqual(call.args.slice(0, 2), ['flow', 'precise']);
   assert.equal(call.args[2].expected_draft_etag_hash, 'etag'); assert.equal(call.args[2].expected_cards_hash, 'cards-hash');
@@ -569,6 +584,7 @@ test('unreversible graph displays all nodes read-only and cannot be simplified o
   savedProjection = { reversible: false, draft_etag_hash: 'etag', cards_hash: '', reason: 'complex', message: 'internal ignored', nodes: [
     { node_id: 'a', label: '判断', type: 'condition', parent_node_id: null }, { node_id: 'b', label: '嵌套能力', type: 'skill', parent_node_id: 'a' }, { node_id: 'c', label: '额外处理', type: 'future', parent_node_id: null }] };
   render(<FormPage savedVersion={{ skillId: 'flow', versionId: 'complex' }} />); await settle();
+  await goStep(2);
   assert.equal(within(screen.getByRole('list', { name: '当前流程全部步骤' })).getAllByRole('listitem').length, 3);
   assert.equal(screen.queryByRole('button', { name: '保存步骤修改' }), null); assert.ok(screen.getByRole('link', { name: '专业编辑（画布）' }));
   assert.equal(calls.some(c => ['save-cards', 'update'].includes(c.name)), false);
@@ -582,6 +598,7 @@ test('published exact version is read-only in card editing surface', async () =>
 });
 test('saved graph conflict retains local text and requires reload with current graph', async () => {
   render(<FormPage savedVersion={{ skillId: 'flow', versionId: 'precise' }} />); await settle();
+  await goStep(2);
   fireEvent.change(screen.getByLabelText('步骤 1 做什么'), { target: { value: '本页新标签' } });
   cardsSaveFailure = new api.ApiRequestError(409, 'conflict', 'cards_revision_conflict'); await click('保存步骤修改');
   assert.equal((screen.getByLabelText('步骤 1 做什么') as HTMLTextAreaElement).value, '本页新标签');
@@ -640,16 +657,16 @@ test('server ability defaults and field ordering do not leave saved raw text dir
 test('server workflow options and null transform defaults do not prevent generation after save', async () => {
   const f = workflow(); f.cards.steps.forEach(s => { s.skill_ref = { skill_id: 'ability', skill_version_id: 'v1' }; s.handling = 'all'; s.inputs.input = { source: { scope: 'start', output_key: 'input', path: [] }, encoding: 'native' }; });
   install(f); normalizeServer = true; await mount(); edit('purpose', '新的流程原文'); await click('保存草稿');
-  assert.equal((button('保存草稿') as HTMLButtonElement).disabled, true); await click('核对并准备草稿'); assert.equal((button('生成草稿') as HTMLButtonElement).disabled, false);
+  assert.equal((button('保存草稿') as HTMLButtonElement).disabled, true); await goStep(4); await click('核对并准备草稿'); assert.equal((button('生成草稿') as HTMLButtonElement).disabled, false);
   assert.equal(input('purpose').value, '新的流程原文');
 });
 
 test('F05 new workflow URL opens plain words; advanced entry initializes cards without creating an ability draft', async () => {
   window.history.replaceState({}, '', '/skill-studio/create?mode=workflow');
   render(<FormPage />); await settle();
-  assert.ok(screen.getByLabelText('把需求写下来，或者整段贴进来'));
+  assert.ok(screen.getByLabelText('你想让助手帮你做什么？'));
   assert.equal(calls.some(c => c.name === 'create'), false);
-  await click('先不贴，下一步分段写');
+  await click('自己填写');
   assert.ok(screen.getByText('把几个能力串成流程'));
   assert.equal(screen.queryByRole('radiogroup', { name: '处理什么' }), null);
   assert.equal(calls.some(c => c.name === 'create'), false);
@@ -661,7 +678,7 @@ test('F05 draft restoration wins over workflow query', async () => {
   install({ ...emptyForm, name: '已有普通能力' }, 'ability-draft');
   window.history.replaceState({}, '', '/skill-studio/create?mode=workflow&draft_id=ability-draft');
   render(<FormPage />); await settle();
-  assert.ok(screen.getByText('处理什么')); assert.equal(calls.some(c => c.name === 'create'), false);
+  assert.ok(screen.getAllByText('处理什么').length); assert.equal(calls.some(c => c.name === 'create'), false);
 });
 test('F16 saved workflow breadcrumb returns to my abilities or validated source', async () => {
   for (const [query, expected] of [['', '/my-skills'], ['?returnTo=%2Freleases', '/skill-studio'], ['?returnTo=https%3A%2F%2Fother.test', '/skill-studio']]) {

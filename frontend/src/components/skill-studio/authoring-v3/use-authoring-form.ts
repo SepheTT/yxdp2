@@ -8,8 +8,8 @@ import type { AuthoringFormApplyResult, AuthoringFormDraft, AbilityAuthoringForm
 import { emptyForm } from "./form-content";
 import { emptyWorkflowForm } from "./workflow-cards/workflow-form-model";
 
-// Compare content, including the defaults parse_form adds; JSON key order is not an edit.
-// Raw text and array order remain exact. Never adopt a save response over newer local text.
+// Legacy input shapes have equivalent optional defaults; JSON key order is not an edit.
+// Save acknowledgements adopt the server's complete canonical form below.
 function same(a: AuthoringFormInput, b: AuthoringFormInput) {
   function normalized(form: AuthoringFormInput) {
     return form.mode === 'workflow' ? { ...form, cards: { ...form.cards,
@@ -32,7 +32,8 @@ function workflowFrom(previous: AuthoringFormInput) {
     ? [previous.purpose, previous.input, previous.checks, previous.steps, previous.output, previous.basis, previous.notes]
       .map(part => (part || '').trim()).filter(Boolean).join('\n\n')
     : '';
-  return text ? { ...emptyWorkflowForm(), purpose: text } : emptyWorkflowForm();
+  return { ...emptyWorkflowForm(), purpose: text, assets: previous.assets, basis_file_ids: previous.basis_file_ids,
+    ...(previous.authoring_entry ? {authoring_entry: {...previous.authoring_entry, route: 'workflow' as const}} : {}) };
 }
 /** The table check gate may arrive directly or inside a platform-issues response. */
 export function hasTableChecksIssue(value: unknown): boolean {
@@ -292,7 +293,14 @@ export function useAuthoringForm() {
       ? await updateAuthoringForm(saved.current.form_draft_id, { expected_revision: saved.current.revision, form: snapshot })
       : await createAuthoringForm({ create_request_id: requestId.current, form: snapshot,
         ...(isAbility(snapshot) && snapshot.authoring_questions ? {authoring_flow: 'questions_v1' as const} : {}) });
-    if (isAbility(snapshot) && snapshot.authoring_questions && !mounted.current) return next;
+    if (!mounted.current) return next;
+    // The server owns normalization (including nested plan/card defaults). Once
+    // this exact input is acknowledged, edit that canonical value too; otherwise
+    // dirty compares the submitted shape to the returned shape forever.
+    // A later keystroke owns a different object and must never be replaced.
+    if (current.current === snapshot) {
+      current.current = next.form; setForm(next.form);
+    }
     saved.current = next; setDraft(next);
     const url = new URL(window.location.href); url.searchParams.set("draft_id", next.form_draft_id);
     window.history.replaceState(window.history.state, "", url);
@@ -300,12 +308,30 @@ export function useAuthoringForm() {
   }, []);
 
   const save = useCallback(async () => {
-    if (operation.current || conflict || loadFailedId) return;
+    const intent = epoch.current;
+    while (operation.current && mounted.current) await new Promise(resolve => setTimeout(resolve, 25));
+    if (!mounted.current || intent !== epoch.current || conflict || loadFailedId) return;
     operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false);
     try { return await saveSnapshot(current.current); }
     catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
   }, [conflict, loadFailedId, failed, saveSnapshot]);
+
+  async function startRecordForm() {
+    if (conflict || loadFailedId) return false;
+    const source = current.current;
+    if (dirty && !await save()) return false;
+    // Dedicated entry uses the existing questionnaire POST on its first save.
+    // Preserve any saved source draft; never PUT a marker into that draft.
+    const next: AbilityAuthoringFormInput = {...emptyForm, name: source.name, assets: source.assets,
+      basis_file_ids: source.basis_file_ids, processing: 'encounter',
+      authoring_questions: {schema_version: 'authoring_questions/v3', original_requirement: source.authoring_entry?.original_text || ''}};
+    current.current = next; saved.current = null; requestId.current = undefined; epoch.current += 1;
+    setForm(next); setDraft(null); setPrepared(null); setGenerated(null); setPreviewRunId(null); setReviewed(false); setGenerationStale(false);
+    const url = new URL(window.location.href); url.searchParams.delete('draft_id');
+    window.history.replaceState(window.history.state, '', url);
+    return true;
+  }
 
   const prepare = useCallback(async (options: Omit<PrepareAuthoringFormRequest, "expected_revision"> = {}) => {
     if (operation.current || conflict || loadFailedId) return;
@@ -358,8 +384,10 @@ export function useAuthoringForm() {
       const previous = current.current;
       const next = await saveSnapshot(previous);
       if (sourceEpoch !== epoch.current) return;
-      slots.current[previous.mode === 'workflow' ? 'workflow' : 'ability'] = { form: previous, saved: next, requestId: requestId.current };
-      const slot = slots.current[mode] || { form: mode === 'workflow' ? workflowFrom(previous) : { ...emptyForm }, saved: null };
+      slots.current[previous.mode === 'workflow' ? 'workflow' : 'ability'] = { form: next.form, saved: next, requestId: requestId.current };
+      const slot = slots.current[mode] || { form: mode === 'workflow' ? workflowFrom(previous) : { ...emptyForm,
+        purpose: previous.authoring_entry?.original_text || previous.purpose, assets: previous.assets, basis_file_ids: previous.basis_file_ids,
+        ...(previous.authoring_entry ? {authoring_entry: {...previous.authoring_entry, route: 'material' as const}} : {}) }, saved: null };
       saved.current = slot.saved; requestId.current = slot.requestId; current.current = slot.form; epoch.current += 1;
       setForm(slot.form); setDraft(slot.saved);
       const generation = slot.saved?.generation?.source_revision === slot.saved?.revision ? slot.saved?.generation : null;
@@ -367,6 +395,7 @@ export function useAuthoringForm() {
       const url = new URL(window.location.href);
       if (slot.saved) url.searchParams.set('draft_id', slot.saved.form_draft_id); else url.searchParams.delete('draft_id');
       window.history.replaceState(window.history.state, '', url);
+      return true;
     } catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
   }, [conflict, loadFailedId, saveSnapshot, failed]);
@@ -463,7 +492,7 @@ export function useAuthoringForm() {
   useAuthoringLeaveGuard(dirty);
 
   return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
-    editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds };
+    editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, startRecordForm };
 }
 
 export function useAuthoringLeaveGuard(dirty: boolean) {
