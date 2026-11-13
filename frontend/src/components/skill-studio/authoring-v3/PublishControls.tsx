@@ -1,5 +1,6 @@
 "use client";
 
+import {AuthoringProgressStatus} from './AuthoringProgressStatus';
 import {useEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
@@ -23,9 +24,9 @@ export function previewCanPublish(detail: SavedVersionPreviewDetail | null, vers
       && value.stage === 'fill' && Array.isArray(value.objects) && value.objects.length > 0
       && !value.coverage.scope_pending.length && value.objects.every(object=>!object.completion.technical_incomplete));
 }
-export function PublishControls({version, name, detail, stale, disabled, noSample = false, requireFill = false, onPublishingChange, onPublished, formatError}: {
+export function PublishControls({version, name, detail, stale, disabled, noSample = false, requireFill = false, requiresAdmin = false, adminReviewed, onPublishingChange, onPublished, formatError}: {
   version: AuthoringFormApplyResult; name: string; detail: SavedVersionPreviewDetail | null; stale: boolean; disabled: boolean;
-  noSample?: boolean; requireFill?: boolean; formatError?: (error:unknown)=>string; onPublishingChange?: (value:boolean)=>void; onPublished?: (id:string, entry?: import('@/lib/api').RecordBatchEntry | null, message?: string | null, warnings?: string[])=>Promise<void>;
+  adminReviewed?: boolean; requiresAdmin?: boolean; noSample?: boolean; requireFill?: boolean; formatError?: (error:unknown)=>string; onPublishingChange?: (value:boolean)=>void; onPublished?: (id:string, entry?: import('@/lib/api').RecordBatchEntry | null, message?: string | null, warnings?: string[])=>Promise<void>;
 }) {
   const [open,setOpen]=useState(false), [checked,setChecked]=useState(false), [busy,setBusy]=useState(false);
   const [published,setPublished]=useState(false), [note,setNote]=useState(''), [scope,setScope]=useState('正在读取使用范围…'), [error,setError]=useState('');
@@ -83,6 +84,9 @@ export function PublishControls({version, name, detail, stale, disabled, noSampl
     finally {setBusy(false);onPublishingChange?.(false);}
   }
   return <div className="space-y-3">
+    <AuthoringProgressStatus saved trial={stale?undefined:detail?['queued','running'].includes(detail.status)?'running':previewCanPublish(detail,version,requireFill)?'done':'failed':undefined}
+      reviewed={requiresAdmin?adminReviewed ?? gate?.items.find(item=>item.code==='record_admin_review')?.passed:'not_required'} published={published} scope={scope}/>
+    {stale&&<p role="status">要求已改动，请按新要求再试一次。</p>}
     {noSample && <p role="status" className="text-sm text-muted-foreground">未经样例试做</p>}
     {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <Button disabled={!valid || busy} onClick={()=>{setChecked(false);setOpen(true);}}>发布能力</Button>}
     {error && <p role="alert">{error}</p>}

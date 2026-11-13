@@ -9,7 +9,7 @@ Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 function mock(path:string,exports:object) { const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as any; }
 let runner:any;
 const records = [{encounter_id:'record-a',version_id:'fixed-a',label:'第一份'}, {encounter_id:'record-b',version_id:'fixed-b',label:'第二份'}];
-mock('@/lib/api', {BATCH_OBJECT_MAX:300,getWorkflowV2Draft:async()=>({is_published:false}),listWorkflowV2TestRuns:async()=>({items:[]}),getWorkflowV2PublishReadiness:async()=>({publishable:false})});
+mock('@/lib/api', {BATCH_OBJECT_MAX:300,getSkillDetail:async()=>({visibility_scope:'user'}),getWorkflowV2Draft:async()=>({is_published:false}),listWorkflowV2TestRuns:async()=>({items:[]}),getWorkflowV2PublishReadiness:async()=>({publishable:false})});
 mock('./use-authoring-form',{formError:()=> '操作未完成'});
 mock('@/components/skill-editor/TestRunner',{__esModule:true,default:(props:any)=>{runner=props;return null;}});
 mock('@/components/skill-run/TableReviewPrepare',{TableReviewPrepare:()=>null});

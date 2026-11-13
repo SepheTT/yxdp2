@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, FileInput, Loader2, Sparkles, Workflow } from "lucide-react";
+import { ArrowRight, Loader2, Sparkles } from "lucide-react";
 
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -11,29 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { listCapabilityLibrary, type CapabilityLibraryItem } from "@/lib/api";
 
-const START_ENTRIES = [
-  {
-    title: "创建能力",
-    description: "描述一个可以独立运行、复用和持续迭代的工作能力。",
-    hint: "适合问答、审查、分析和内容生成",
-    href: "/skill-studio/create?returnTo=%2Fskill-studio",
-    Icon: Sparkles,
-  },
-  {
-    title: "创建流程",
-    description: "用大白话说：每行或每份做一件事，再汇总。",
-    hint: "选单份技能、确认对象、试跑后发布",
-    href: "/skill-studio/create?mode=workflow&returnTo=%2Fskill-studio",
-    Icon: Workflow,
-  },
-  {
-    title: "导入能力",
-    description: "从本地文件、网址或仓库检测并创建个人草稿。",
-    hint: "确认前只检测，不创建也不发布",
-    href: "/skill-studio/import",
-    Icon: FileInput,
-  },
-] as const;
+const START_ENTRIES = [{title: "新建能力", description: "像交代同事一样写下工作要求，随时保存，回来继续。",
+  hint: "先说需求，再核对做法、试用和发布", href: "/skill-studio/create?returnTo=%2Fskill-studio", Icon: Sparkles}] as const;
 
 function formatUpdatedAt(value?: string | null): string {
   if (!value) return "更新时间未知";
@@ -86,9 +65,9 @@ export default function SkillStudioPage(): JSX.Element {
         <section aria-labelledby="start-new-work" className="space-y-4">
           <div>
             <h2 id="start-new-work" className="text-lg font-semibold text-foreground">开始新工作</h2>
-            <p className="mt-1 text-sm text-muted-foreground">选择一种入口，系统会引导你形成可继续编辑的草稿。</p>
+            <p className="mt-1 text-sm text-muted-foreground">先写下你想完成的工作，后面再逐步核对。</p>
           </div>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="max-w-2xl">
             {START_ENTRIES.map(({ title, description, hint, href, Icon }) => (
               <Link key={title} href={href} className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                 <Card className="h-full min-h-[196px] gap-0 rounded-md border-border bg-surface p-5 shadow-sm transition-colors group-hover:border-primary group-hover:bg-surface-raised">
@@ -105,6 +84,7 @@ export default function SkillStudioPage(): JSX.Element {
               </Link>
             ))}
           </div>
+          <Link className="inline-block text-sm text-primary underline" href="/skill-studio/import">导入已有能力</Link>
         </section>
 
         <section aria-labelledby="recent-work" className="space-y-4">
@@ -123,7 +103,7 @@ export default function SkillStudioPage(): JSX.Element {
           ) : loadFailed ? (
             <div className="rounded-md border border-danger-border bg-danger-bg px-4 py-5 text-sm text-danger-fg">最近工作暂时加载失败，不影响上方创建与导入入口。</div>
           ) : recent.length === 0 ? (
-            <div className="rounded-md border border-dashed border-border bg-surface-subtle px-5 py-8 text-center text-sm text-muted-foreground">还没有个人草稿。从上方任一入口开始创建。</div>
+            <div className="rounded-md border border-dashed border-border bg-surface-subtle px-5 py-8 text-center text-sm text-muted-foreground">还没有个人草稿。从上方“新建能力”开始。</div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
               {recent.map((item) => (

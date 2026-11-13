@@ -31,6 +31,8 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     result['name'] = data.get('name') or ('未命名流程' if data.get('mode') == 'workflow' else '未命名能力')
     result['mode'] = data.get('mode') or 'ability'
     result['processing'] = data.get('processing') or 'material'
+    if data.get('authoring_entry') is not None:
+        result['entry_pending'] = data['authoring_entry'].get('route') is None
     waiting = (row.get('assist_json') or {}).get('decision_package_wait')
     result['waiting_for_rule_package'] = bool(waiting)
     result['rule_package_wait_stale'] = bool(waiting and waiting.get('stale'))

@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
+import {AuthoringProgressStatus} from './AuthoringProgressStatus';
 import {Check} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Textarea} from '@/components/ui/textarea';
@@ -46,12 +47,14 @@ export function BridgePublishPanel({version,versionNumber,name,detail,stale,disa
     }catch(reason){if(alive.current)setError('这次未能发布，当前版本和试跑结果已保留。请重新核对后再试。'+bridgeError(reason));}
     finally{lock.current=false;if(alive.current){setBusy(false);onBusyChange(false);}}
   }
-  if(alreadyPublished)return <section className="bl-card bl-success"><div className="bl-success-icon"><Check size={28}/></div><h2>第 {versionNumber} 版已发布。</h2><p className="bl-muted">这一版已可在当前使用范围内使用。</p><dl><dt>发布内容</dt><dd>已经确认、试跑并核对的这一版</dd><dt>使用范围</dt><dd>{scope}</dd><dt>发布状态</dt><dd>已发布</dd></dl><Button asChild><a href={`/skills/${encodeURIComponent(version.skill_id)}?version_id=${encodeURIComponent(version.version_id)}`}>查看技能</a></Button></section>;
-  return <><div className="b2-generate-grid"><section className="bl-card"><div className="bl-card-head"><h2>发布前核对</h2><p>核对这一版的试跑、材料与出处，再发布给当前使用范围内的人。</p></div><div className="bl-card-body">
+  const progress=<AuthoringProgressStatus saved trial={stale?undefined:detail?['running','queued'].includes(detail.status)?'running':validPreview?'done':'failed':undefined}
+    reviewed={gate?.items.find(item=>item.code==='record_admin_review')?.passed} published={alreadyPublished} scope={scope}/>;
+  if(alreadyPublished)return <section className="bl-card bl-success">{progress}<div className="bl-success-icon"><Check size={28}/></div><h2>第 {versionNumber} 版已发布。</h2><p className="bl-muted">这一版已可在当前使用范围内使用。</p><dl><dt>发布内容</dt><dd>已经确认、试跑并核对的这一版</dd><dt>使用范围</dt><dd>{scope}</dd><dt>发布状态</dt><dd>已发布</dd></dl><Button asChild><a href={`/skills/${encodeURIComponent(version.skill_id)}?version_id=${encodeURIComponent(version.version_id)}`}>查看技能</a></Button></section>;
+  return <>{progress}<div className="b2-generate-grid"><section className="bl-card"><div className="bl-card-head"><h2>发布前核对</h2><p>核对这一版的试跑、材料与出处，再发布给当前使用范围内的人。</p></div><div className="bl-card-body">
     {checking&&<p role="status">正在检查发布条件…</p>}{error&&<p role="alert" className="bl-callout bl-error">{error}</p>}
     <div className="b2-gate-list"><div className="b2-gate-item"><h3>完整草稿与本版内容</h3><p>主要要求和生成选择已保存到第 {versionNumber} 版。</p></div>
       <div className="b2-gate-item"><div className="bl-between"><h3>试跑记录</h3><Button variant="outline" disabled={!detail||busy} onClick={onResult}>查看本次结果</Button></div><p>{detail?'试跑结果需人工复核。':'需先有符合发布要求的试跑记录，再由管理员核对。'}</p></div>
-      <div className="b2-gate-item"><div className="bl-between"><h3>材料与出处核对</h3><span className={`bl-status ${ready?'confirmed':waiting?'stale':''}`}>{ready?'已通过':waiting?'等待管理员核对':'尚未通过'}</span></div>
+      <div className="b2-gate-item"><div className="bl-between"><h3>材料与出处核对</h3><span className={`bl-status ${ready?'confirmed':waiting?'stale':''}`}>{ready?'已通过':waiting&&validPreview?'等待管理员核对':'尚未通过'}</span></div>
         {gate?.items.map(item=><p key={item.code}>{item.passed?'已核对：':''}{/[a-z][a-z0-9]+_[a-z0-9_]+/i.test(item.message)?'请核对这一版的材料和试跑结果。':item.message}</p>)}
         <Button variant="ghost" disabled={busy} onClick={()=>setAdmin(true)}>查看管理员核对说明</Button>
       </div><div className="b2-gate-item"><h3>使用范围</h3><p>{scope}</p><p>发布不会自动改变共享范围。</p></div></div>

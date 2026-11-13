@@ -3872,6 +3872,7 @@ export type FormAssetOperation = {
   target_ref?: string | null; before_sha256?: string | null; confirmed?: boolean;
 };
 export type AuthoringFormCommonInput = {
+  authoring_entry?: AuthoringEntry;
   name: string;
   purpose: string;
   input: string;
@@ -3882,6 +3883,12 @@ export type AuthoringFormCommonInput = {
   notes: string;
   assets: { file_id: string; role: AuthoringFormAssetRole }[];
   basis_file_ids: string[];
+};
+export type AuthoringRoute = 'material' | 'table' | 'encounter' | 'document' | 'batch' | 'workflow';
+export type AuthoringEntry = {
+  original_text: string;
+  route: AuthoringRoute | null;
+  suggestion?: (Omit<AuthoringFormTextDraft, 'sections' | 'batch_plan'> & {batch_plan?: BatchFlowSuggestion | null}) | null;
 };
 export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   authoring_questions?: { schema_version: 'authoring_questions/v1' | 'authoring_questions/v2' | 'authoring_questions/v3'; original_requirement: string };
@@ -3914,6 +3921,7 @@ export type BatchFlowOption = { skill_id: string; version_id: string; object_kin
 export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/general-authoring/batch-flow/options');
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
+  entry_pending?: boolean;
   authoring_profile?:'b1_light/v1';
   questionnaire_progress?: {total:number;confirmed:number;pending?:number;stale?:number;resolved_count?:number;total_instances?:number};
   authoring_flow?: 'questions_v1';
