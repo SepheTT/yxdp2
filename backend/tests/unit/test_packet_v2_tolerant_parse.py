@@ -181,6 +181,24 @@ class TolerantParseTests(unittest.TestCase):
         self.assertEqual(codec.parse(dict(content=wire),[])['error'],'packet_invalid_json')
         self.assertEqual(frozen(modern=True)['output_parse_policy'],OUTPUT_PARSE_POLICY)
 
+    def test_truncation_discards_even_complete_or_ambiguous_rows_and_marks_all_targets_missing(self):
+        self.install()
+        targets=self.req['manifest']['target_pairs']
+        conflicting=json.dumps(self.raw()).replace('"object_id": "o1"',
+            '"object_id": "o1", "object_id": "other"')
+        contents=[json.dumps(dict(items=[self.raw(),self.raw('c2')])),
+            '{"items":['+json.dumps(self.raw())+','+conflicting+',',
+            json.dumps(dict(items=[self.raw(object_id='other'),self.raw(basis=[dict(ref='E9999',quote='伪造')])]))]
+        for policy in (None,OUTPUT_PARSE_POLICY):
+            for finish in ('length','max_tokens'):
+                for content in contents:
+                    with self.subTest(policy=policy,finish=finish,content_length=len(content)):
+                        parsed=codec.parse(dict(content=content,finish_reason=finish),targets,policy=policy)
+                        self.assertEqual(parsed,dict(error='output_truncated',rows=[],missing=targets,extras=[]))
+                        self.assertEqual([(r['object_id'],r['check_id']) for r in evidence.repair_targets(self.acc,parsed,self.req)],
+                            [tuple(p) for p in targets])
+                        self.assertEqual(self.acc.item_rows,{})
+
 
 if __name__ == '__main__':
     unittest.main()
