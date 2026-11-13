@@ -63,9 +63,9 @@ class _ParsedRow(dict):
 
 
 def parse(response, targets, *, policy=None):
-    """Malformed/truncated JSON has no recoverable identities and no followup."""
+    """Never recover partial rows; truncation leaves all targets for coverage repair."""
     if response.get('finish_reason') in ('length', 'max_tokens'):
-        return dict(error='output_truncated', rows=[], missing=[], extras=[])
+        return dict(error='output_truncated', rows=[], missing=[list(p) for p in targets], extras=[])
     if response.get('tool_calls'):
         return dict(error='packet_unexpected_tools', rows=[], missing=[], extras=[])
     from app.services.packet_v2_contract import OUTPUT_PARSE_POLICY

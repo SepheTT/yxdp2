@@ -813,7 +813,9 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
                 # A response is not accepted unless the actual transport observed
                 # these precise serialized messages (also required by test stubs).
                 parsed = parse_json(response, targets, policy=frozen.get('output_parse_policy'))
-                if parsed['error']:
+                # A truncated first response contributes no rows, but may use
+                # the same one coverage followup as a missing answer.
+                if parsed['error'] and (parsed['error'] != 'output_truncated' or round_index == 1):
                     error = parsed['error']
                     break
                 if request['request_id'] not in acc.item_input.packet_sent_requests:
@@ -924,7 +926,7 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
         if on_delivery is not None:
             on_delivery(request)
         parsed = parse_json(data['response'], targets, policy=resource['frozen'].get('output_parse_policy'))
-        if parsed['error']:
+        if parsed['error'] and (parsed['error'] != 'output_truncated' or round_index == 1):
             break
         for raw in parsed['rows']:
             receipt = acc._append_items(to_submission(raw, start_row=len(acc.item_rows)))
