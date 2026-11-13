@@ -7,6 +7,7 @@ reader's own library deterministically, and builds the shape the author then con
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 import logging
 import re
 import time
@@ -136,7 +137,8 @@ def _norm(value) -> str:
     return ''.join(str(value or '').split())
 
 
-def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, error_formatter=None, format_attempts=2):
+def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, error_formatter=None, format_attempts=2,
+          retry_exceptions=None, max_attempts=None, accept_parsed_json=False):
     """Bounded tries on the exact route; subsequent tries see compact format feedback."""
     resolved = sessions._assert_route_stable(conn, {})
     client = llm_client or LLMClient()
@@ -145,14 +147,42 @@ def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, err
     for _ in range(format_attempts):
         try:
             output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
-                output_model=output_model, context=deepcopy(context), source_context=source)
+                output_model=output_model, context=deepcopy(context), source_context=source,
+                **({'max_attempts': max_attempts} if max_attempts is not None else {}))
             return output, None
         except Exception as exc:  # the author's text stays as written; the caller shows "没检查成"
             last = exc
+            if accept_parsed_json and isinstance(exc, json.JSONDecodeError):
+                # The shared client expects a JSON object. A valid JSON array/scalar is
+                # unusable advice, but is not a syntax failure worth another request.
+                try:
+                    parsed = json.loads(exc.doc)
+                except json.JSONDecodeError:
+                    pass
+                else:
+                    return output_model.model_validate(parsed).model_dump(), None
             logger.warning('%s_failed exception_type=%s', purpose, type(exc).__name__)
+            if retry_exceptions is not None and not isinstance(exc, retry_exceptions):
+                return None, exc
             context = dict(context, previous_format_error=error_formatter(exc) if error_formatter else str(exc)[:600], instruction=context['instruction'] +
                 '上次提交的结果不符合格式要求（见 previous_format_error），请只按 response_json_schema 的字段重新提交完整结果，不要自创字段。')
     return None, last
+
+
+def _review_format_error(exc):
+    """Give the exact format location without echoing the author's/model's text."""
+    if isinstance(exc, json.JSONDecodeError):
+        if exc.msg == 'No JSON object found':
+            try:
+                json.loads(exc.doc)
+            except json.JSONDecodeError as detail:
+                exc = detail
+        error = dict(error='JSONDecodeError', message=exc.msg, line=exc.lineno,
+                     column=exc.colno, position=exc.pos)
+    else:
+        error = dict(error='ValidationError', errors=exc.errors(
+            include_url=False, include_context=False, include_input=False)[:5])
+    return json.dumps(error, ensure_ascii=False)
 
 
 # A suggested change names its section by title (as the model saw it) or by key.
@@ -191,9 +221,13 @@ def _filtered(out, form):
         if not item['verified']:
             item['quote'] = ''
     issues = []
+    discarded = out.setdefault('discarded_items', {})
+    out['discarded_source_quotes'] = 0
     for n, issue in enumerate(out['issues']):
         q1, q2 = _norm(issue.get('quote')), _norm(issue.get('quote2'))
         if not q1 or q1 not in body or (issue['kind'] == '前后矛盾' and (not q2 or q2 not in body or q2 == q1)):
+            discarded['issues'] = discarded.get('issues', 0) + 1
+            out['discarded_source_quotes'] += 1
             continue
         issue['kind'] = issue['kind'] if issue['kind'] in ISSUE_KINDS else '其他'
         edit = valid_edit(form, issue.get('edit'))
@@ -322,11 +356,14 @@ def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dic
     if summary is not None:
         context['rule_package_summary'] = summary
     out, error = _call(conn, RequirementReviewOutput, context, user_id=user_id, purpose='requirement_review',
-                       llm_client=llm_client)
+                       llm_client=llm_client, error_formatter=_review_format_error, format_attempts=2,
+                       retry_exceptions=(json.JSONDecodeError,), max_attempts=1, accept_parsed_json=True)
     elapsed = round(time.monotonic() - started, 1)
     if out is None:
-        reason = 'output_invalid' if isinstance(error, ValidationError) else 'model_failed'
+        reason = 'output_invalid' if isinstance(error, (json.JSONDecodeError, ValidationError)) else 'model_failed'
         return dict(status='failed', reason=reason, elapsed_s=elapsed)
+    if not out['job']['what'].strip():
+        out['job']['what'] = form.purpose or form.name
     out = _filtered(out, form)
     if summary is not None:
         out['written']['结论选项'] = dict(status='写了', verified=True,

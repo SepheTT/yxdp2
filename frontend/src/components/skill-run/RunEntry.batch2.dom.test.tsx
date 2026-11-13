@@ -85,7 +85,7 @@ test('record picker: five filters, page selection, pagination, cancel and latest
  let confirmed:any[]=[];let closed=false;
  render(<RecordPicker open skillId="s" value={[]} onOpenChange={(v:boolean)=>{closed=!v;}} onConfirm={(v:any[])=>{confirmed=v;}}/>);
  await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
- assert.ok(screen.getByText('另有 1 份病历尚未就绪，准备完成后才能选'));
+ await waitFor(()=>assert.ok(screen.getByText('另有 1 份病历尚未就绪，准备完成后才能选')));
  assert.equal(calls.filter(c=>c.name==='list').length,1); // options and counts arrive with the first page
  assert.match(screen.getByRole('table').textContent||'',/这个能力最近一次：.*部分合理/);
  assert.match(screen.getByRole('table').textContent||'',/没跑过/);

@@ -79,6 +79,7 @@ class OrganizedTableCheck(PacketCheckFields):
     label: str = Field(min_length=1)
     instruction: str = Field(min_length=1)
     source_quote: str = Field(min_length=1)
+    supplemental_source_quotes: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=100)
     scope_text: str = Field(default='每组', min_length=1)
     scope_mode: Literal['each', 'group'] = 'group'
     tools: list[str] = Field(default_factory=list)
@@ -88,6 +89,8 @@ class OrganizedTableCheck(PacketCheckFields):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
+        if not value.get('supplemental_source_quotes'):
+            value.pop('supplemental_source_quotes', None)
         for key in (*CHECK_FIELDS, 'no_concern_requires_tools', 'scope_text', 'scope_mode', 'tools'):
             if value.get(key) is None or (key in ('scope_text', 'scope_mode', 'tools') and key not in self.model_fields_set):
                 value.pop(key, None)
@@ -106,6 +109,7 @@ class TableCheckOrganizeItem(BaseModel):
     label: str = Field(min_length=1)
     instruction: str = Field(min_length=1)
     source_quote: str
+    supplemental_source_quotes: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=100)
     scope_text: str = Field(default='每组', min_length=1)
     scope_mode: Literal['each', 'group'] = 'group'
     tools: list[str] = Field(default_factory=list)
@@ -115,6 +119,8 @@ class TableCheckOrganizeItem(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
+        if not value.get('supplemental_source_quotes'):
+            value.pop('supplemental_source_quotes', None)
         for key in ('scope_text', 'scope_mode', 'tools', 'no_concern_requires_tools'):
             if key not in self.model_fields_set or value.get(key) is None:
                 value.pop(key, None)
@@ -133,6 +139,11 @@ class TableChecksOrganizeOutput(BaseModel):
     turn_type: Literal['checks','ask']
     assistant_text: str = ''
     checks: list[TableCheckOrganizeItem] = Field(default_factory=list)
+    shared_source_quotes: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=100)
+
+
+class CheckLabelsOutput(RootModel[list[Annotated[str, Field(min_length=1, max_length=12)]]]):
+    """Names only: the host owns the numbered checklist and all original spans."""
 
 
 class CheckDeclaration(PacketCheckFields):
@@ -141,6 +152,7 @@ class CheckDeclaration(PacketCheckFields):
     label: str = Field(min_length=1)
     instruction: str = Field(min_length=1)
     source_quote: str | None = None
+    supplemental_source_quotes: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=100)
     assessed_basis_roles: list[Literal['object_original','reference_original']]
     scope_basis_roles: list[Literal['object_original','reference_original']]
     no_concern_requires_tools: RequiredReferenceTools | None = None
@@ -149,6 +161,8 @@ class CheckDeclaration(PacketCheckFields):
     @model_serializer(mode='wrap')
     def serialize(self,handler):
         value=handler(self)
+        if not value.get('supplemental_source_quotes'):
+            value.pop('supplemental_source_quotes', None)
         for key in ('source_quote','no_concern_basis_roles', 'no_concern_requires_tools', *CHECK_FIELDS):
             if value.get(key) is None: value.pop(key,None)
         return value
@@ -165,7 +179,7 @@ class ResultContract(BaseModel):
     required_keys: list[str] = Field(default_factory=list)
     export_formats: list[Literal["xlsx"]] | None = None
     schema_version: Literal['check_items/v1', 'check_runner/v1'] | None = None
-    skill_rule_basis: Literal['author_check_quote/v1'] | None = None
+    skill_rule_basis: Literal['author_check_quote/v1', 'author_check_quote/v2'] | None = None
     object_collection: Literal['medication_entries', 'table_objects', 'record_source_rows'] | None = None
     source_rows: dict[str, Any] | None = None
     scopes: list[ScopeDeclaration] | None = None

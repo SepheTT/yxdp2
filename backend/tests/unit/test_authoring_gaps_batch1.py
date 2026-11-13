@@ -143,11 +143,16 @@ class AuthoringGapsPG(unittest.TestCase):
             brief_choices=dict(object='table',source='bound',result='json',multiple_steps=False,batch_child=None),resources=[{'file_id':fid,'role':'reference'}]),
             user_id=self.user,is_admin=True,store=self.store)
         self.assertFalse(session['brief']['platform_gaps'])
-        self.model.call_structured_exact.return_value = (dict(turn_type='checks',checks=[dict(label='审核',instruction=REQUIREMENTS,source_quote=REQUIREMENTS)]),{})
+        lines = session['brief']['raw_text'].splitlines()
+        numbered_quotes, shared_quotes = lines[1:9], [lines[0], lines[-1]]
+        self.model.call_structured_exact.return_value = (dict(turn_type='checks', checks=[
+            dict(label=f'审核{i}', instruction=quote, source_quote=quote)
+            for i, quote in enumerate(numbered_quotes, 1)], shared_source_quotes=shared_quotes), {})
         reviewed=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=1,
             content_hash=session['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
         self.assertEqual(reviewed['revision'],0)
-        self.assertEqual(reviewed['brief']['table_checks'][0]['source_quote'],REQUIREMENTS)
+        self.assertEqual([c['source_quote'] for c in reviewed['brief']['table_checks']], numbered_quotes)
+        self.assertTrue(all(c['supplemental_source_quotes'] == shared_quotes for c in reviewed['brief']['table_checks']))
         generated=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=2,
             content_hash=reviewed['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
         self.assertEqual(generated['revision'],1,generated.get('turn_validation'))

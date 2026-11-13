@@ -144,12 +144,13 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
             # Explicit version opt-in; saved/preserved versions never acquire it
             # merely by being loaded after this release.
             if not form.basis_file_ids and not resources and not any(a.role == 'reference' for a in form.assets):
-                from app.services.skill_rule_basis_service import SKILL_RULE_BASIS, AUTHOR_CHECKS_PATH, author_check_rules
+                from app.services.skill_rule_basis_service import SKILL_RULE_BASIS, SKILL_RULE_BASIS_V2, AUTHOR_CHECKS_PATH, author_check_rules
                 if any(f['path'] == AUTHOR_CHECKS_PATH for f in spec['bundle_files']):
                     raise ValueError('skill_rule_original_path_conflict')
                 spec['local_rules'] = author_check_rules(checks, form.checks)
                 spec['bundle_files'].append(dict(path=AUTHOR_CHECKS_PATH, content=form.checks))
-                contract['skill_rule_basis'] = SKILL_RULE_BASIS
+                contract['skill_rule_basis'] = (SKILL_RULE_BASIS_V2 if any(c.get('supplemental_source_quotes') for c in checks)
+                                               else SKILL_RULE_BASIS)
         spec['output_schema'] = _output_schema(dict(input_schema=spec['input_schema'], output_schema=dict(result_contract=contract)))
     from app.services.result_display import normalize_display, is_check_contract
     contract = spec['output_schema']['result_contract']

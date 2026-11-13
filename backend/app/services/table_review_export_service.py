@@ -174,8 +174,8 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     derived = report.get('result_completion') or derive({**report, 'schema_version':'check_items/v1'})
     table = report.get('table_review_contract') == 'frozen_table_items_v1'
     local = bool(report.get('coverage_snapshot', {}).get('local_rule_snapshot'))
-    from app.services.skill_rule_basis_service import SKILL_RULE_BASIS
-    skill_policy = report.get('coverage_snapshot', {}).get('local_rule_snapshot', {}).get('skill_rule_basis') == SKILL_RULE_BASIS
+    from app.services.skill_rule_basis_service import SKILL_RULE_BASES
+    skill_policy = report.get('coverage_snapshot', {}).get('local_rule_snapshot', {}).get('skill_rule_basis') in SKILL_RULE_BASES
     sheet = book.create_sheet(prefix+'逐项明细')
     append_row(sheet,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
     public_sources=book.create_sheet(prefix+'原文依据')

@@ -11,6 +11,8 @@ from pathlib import Path, PurePosixPath
 
 ROLE = 'local_rule_original'
 SKILL_RULE_BASIS = 'author_check_quote/v1'
+SKILL_RULE_BASIS_V2 = 'author_check_quote/v2'
+SKILL_RULE_BASES = (SKILL_RULE_BASIS, SKILL_RULE_BASIS_V2)
 AUTHOR_CHECKS_PATH = 'rules/author-checks.md'
 BOUND_REFERENCES_KEY = '_skill_rule_basis_has_references'
 
@@ -19,21 +21,31 @@ def skill_rule_contract(version):
     raw = version.get('output_schema') or version.get('output_schema_json') or {}
     raw = json.loads(raw) if isinstance(raw, str) else raw
     contract = raw.get('result_contract') or {}
-    return contract if contract.get('skill_rule_basis') == SKILL_RULE_BASIS else None
+    return contract if contract.get('skill_rule_basis') in SKILL_RULE_BASES else None
 
 
 def author_check_rules(checks, original):
     """Only the author's check quotes, pinned to a version-owned original file."""
     rules = []
+    multiple = any(c.get('supplemental_source_quotes') for c in checks)
+    by_range = {}
     for check in checks:
-        text = check.get('source_quote')
-        start = original.find(text) if isinstance(text, str) and text.strip() else -1
-        if start < 0:
-            raise ValueError('skill_rule_source_quote_invalid')
-        rules.append(dict(rule_id='skill_rule_' + hashlib.sha256(check['check_id'].encode()).hexdigest()[:20],
-            label=check['label'], text=text, check_ids=[check['check_id']],
-            source_locator=dict(path=AUTHOR_CHECKS_PATH, start=start, end=start+len(text),
-                text_hash=hashlib.sha256(text.encode()).hexdigest())))
+        quotes = [check.get('source_quote'), *check.get('supplemental_source_quotes', [])]
+        for text in dict.fromkeys(quotes):
+            start = original.find(text) if isinstance(text, str) and text.strip() else -1
+            if start < 0 or multiple and original.find(text, start + 1) >= 0:
+                raise ValueError('skill_rule_source_quote_invalid')
+            key = (start, start + len(text), text)
+            if multiple and key in by_range:
+                by_range[key]['check_ids'].append(check['check_id'])
+                continue
+            identity = f'{start}:{start + len(text)}:{text}' if multiple else check['check_id']
+            rule = dict(rule_id='skill_rule_' + hashlib.sha256(identity.encode()).hexdigest()[:20],
+                label=check['label'], text=text, check_ids=[check['check_id']],
+                source_locator=dict(path=AUTHOR_CHECKS_PATH, start=start, end=start+len(text),
+                    text_hash=hashlib.sha256(text.encode()).hexdigest()))
+            rules.append(rule)
+            by_range[key] = rule
     return validate_rule_shape(rules)
 
 
@@ -110,9 +122,20 @@ def validate_rule_declaration(version):
         # The marker may only promote the source quote of this exact check, never
         # a different rule or model-generated instruction.
         checks = {c['check_id']: c for c in skill_contract['checks']}
-        if (len(rules) != len(checks) or {tuple(r['check_ids']) for r in rules} != {(c,) for c in checks}
+        if skill_contract['skill_rule_basis'] == SKILL_RULE_BASIS:
+            mismatch = (any(c.get('supplemental_source_quotes') for c in checks.values())
+                or len(rules) != len(checks) or {tuple(r['check_ids']) for r in rules} != {(c,) for c in checks}
                 or any(r['text'] != checks[r['check_ids'][0]].get('source_quote')
-                       or r['source_locator']['path'] != AUTHOR_CHECKS_PATH for r in rules)):
+                       or r['source_locator']['path'] != AUTHOR_CHECKS_PATH for r in rules))
+        else:
+            expected = {(c['check_id'], text) for c in checks.values()
+                        for text in [c.get('source_quote'), *c.get('supplemental_source_quotes', [])]}
+            actual = [(check_id, r['text']) for r in rules for check_id in r['check_ids']]
+            mismatch = (set(actual) != expected or len(actual) != len(set(actual))
+                        or any(r['source_locator']['path'] != AUTHOR_CHECKS_PATH for r in rules)
+                        or any(text not in checks[check_id]['instruction'] for check_id, text in expected
+                               if text != checks[check_id].get('source_quote')))
+        if mismatch:
             raise ValueError('skill_rule_check_source_mismatch')
     if not rules and not flags:
         return rules
@@ -152,7 +175,7 @@ def deliver_rule_windows(accumulator, version):
     originals = []
     snapshot = dict(skill_version_id=version_id, rules=deepcopy(rules))
     if skill_policy:
-        snapshot['skill_rule_basis'] = SKILL_RULE_BASIS
+        snapshot['skill_rule_basis'] = skill_rule_contract(version)['skill_rule_basis']
     for r in rules:
         ref = 'rule_'+digest([accumulator.run_id, version_id, r])
         source = dict(source_ref=ref, source_kind='skill_rule', source_role='local_rule',
@@ -185,7 +208,7 @@ def authorize_rule_source(source, ref, *, registry, run_id):
             or source.get('origin_run_id') != run_id or source.get('check_ids') != r['check_ids']
             or source.get('source_locator') != r['source_locator'] or source.get('text_hash') != r['source_locator']['text_hash']
             or source.get('document_name') != r['label'] or source.get('start') != 0
-            or source.get('rule_origin') != ('skill_check' if frozen.get('skill_rule_basis') == SKILL_RULE_BASIS else None)
+            or source.get('rule_origin') != ('skill_check' if frozen.get('skill_rule_basis') in SKILL_RULE_BASES else None)
             or any(k in source for k in ('page_no','document_id','original_page_url'))
             or window['text'] != r['text']):
         raise ItemIdentityError('local_rule_source_identity_invalid')
@@ -198,6 +221,6 @@ def restore_rule_snapshot(registry, snapshot):
         rules = validate_rule_shape(snapshot['rules'])
         registry.local_rule_snapshot = dict(skill_version_id=snapshot['skill_version_id'],rules=rules)
         if 'skill_rule_basis' in snapshot:
-            if snapshot['skill_rule_basis'] != SKILL_RULE_BASIS:
+            if snapshot['skill_rule_basis'] not in SKILL_RULE_BASES:
                 raise ValueError('skill_rule_basis_invalid')
-            registry.local_rule_snapshot['skill_rule_basis'] = SKILL_RULE_BASIS
+            registry.local_rule_snapshot['skill_rule_basis'] = snapshot['skill_rule_basis']

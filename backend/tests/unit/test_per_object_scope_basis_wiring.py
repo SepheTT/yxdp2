@@ -67,7 +67,7 @@ class ScopeBasisWiring(unittest.TestCase):
             self.assertEqual(basis['start'], obj['rows'][0]['source']['start'])
             self.assertEqual(basis['end'], obj['rows'][0]['source']['end']-1)
 
-    def test_before_wiring_reproduces_both_rejection_codes(self):
+    def test_without_row_ranges_only_duplicate_original_stays_uncertain(self):
         from app.services.check_items_contract import resolve_item_basis
         ri, snap, group, raw, scope = shared_table()
         ri.delivery.input_sent(scope_service.messages(scope, group))
@@ -76,9 +76,12 @@ class ScopeBasisWiring(unittest.TestCase):
             return resolve_item_basis(*args, **kwargs)
         with patch.object(scope_service, 'resolve_item_basis', side_effect=old_resolver):
             result = self.validate(ri, snap, group, raw, scope)
+        # Row separators now survive citation normalization, so the two unique
+        # numeric rows remain valid without source_ranges. The last duplicate
+        # still resolves to the preceding object's row and must be rejected.
         self.assertEqual([d['decision'] for d in result.values()],
-            ['uncertain', 'uncertain', 'out_of_scope', 'uncertain'])
-        self.assertTrue(all(result['o'+str(i)]['gap']=='scope_object_basis_invalid' for i in (0,1,3)))
+            ['out_of_scope', 'out_of_scope', 'out_of_scope', 'uncertain'])
+        self.assertEqual(result['o3']['gap'], 'scope_object_basis_invalid')
 
     def test_extracted_private_shared_source_shapes(self):
         shapes = json.loads((Path(__file__).parents[1]/'fixtures/per_object_scope_basis_shape.json').read_text())

@@ -148,6 +148,7 @@ class NarrativePolicyTests(unittest.TestCase):
     def test_report_notices_survive_rebuild_without_changing_conclusions(self):
         from tests.unit.test_packet_v2 import EvidenceTests
         fixture = EvidenceTests()
+        self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         fixture.submit(dict(object_id='o1', check_id='c1', label='issue', scope='applicable',
                             scenario='合成场景', reason='合成说明', recommendation='', basis=[]))

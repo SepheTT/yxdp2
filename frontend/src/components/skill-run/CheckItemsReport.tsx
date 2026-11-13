@@ -103,7 +103,8 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
     ? "" : resultVisibilityNotice(counts, report.items.length).replace('没查成', '未完成');
   const table = report.table_review_contract === 'frozen_table_items_v1';
   const local = Boolean(report.coverage_snapshot?.local_rule_snapshot) || report.items.some(i=>i.basis_status.local_rule_original !== undefined);
-  const skillRules = report.coverage_snapshot?.local_rule_snapshot?.skill_rule_basis === 'author_check_quote/v1'
+  const skillRuleBasis = report.coverage_snapshot?.local_rule_snapshot?.skill_rule_basis;
+  const skillRules = skillRuleBasis === 'author_check_quote/v1' || skillRuleBasis === 'author_check_quote/v2'
     || report.items.some(i=>i.basis.some(b=>b.rule_origin === 'skill_check'));
   const itemSources=(item:CheckItem)=><details><summary>查看出处</summary>{item.basis.map((b,i)=><div key={`${b.source_ref}:${i}`}>
           <p>{b.role==='local_rule_original' ? (b.rule_origin === 'skill_check' ? '技能规则原文' : '本院规则原文') : local ? (b.role==='object_original' ? '对象原文' : '指南·说明书原文') : b.role==='object_original'?(table ? '表格对象原文' : '病历对象原文'):'规范资料原文'} · {b.document_name} · {b.role==='local_rule_original' ? `${b.rule_id} · 技能版本 ${b.skill_version_id}` : table && b.role==='object_original' ? `第${b.row}行` : citationLocationLabel(b)}</p>
