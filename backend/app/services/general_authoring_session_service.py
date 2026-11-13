@@ -2977,7 +2977,7 @@ def _quote_text_with_offsets(text):
     return ''.join(chars), offsets
 
 
-def _align_check_quotes(checks, raw):
+def _align_check_quotes(checks, raw, shared_source_quotes=None):
     normalized, offsets = _quote_text_with_offsets(raw)
 
     def locate(text):
@@ -2991,37 +2991,111 @@ def _align_check_quotes(checks, raw):
 
     errors = []
     for number, check in enumerate(checks, 1):
-        quote = check['source_quote']
-        if quote.strip() and quote in raw:
-            continue
+        for field in ('source_quote', 'supplemental_source_quotes'):
+            quotes = [check[field]] if field == 'source_quote' else check.get(field, [])
+            for index, quote in enumerate(quotes):
+                span, reason = locate(quote)
+                if reason:
+                    error = dict(item=number, reason_code=reason, source_quote=quote)
+                    if field != 'source_quote':
+                        error.update(field=field, index=index)
+                    errors.append(error)
+                elif field == 'source_quote':
+                    check[field] = span
+                else:
+                    check[field][index] = span
+    for index, quote in enumerate(shared_source_quotes or []):
         span, reason = locate(quote)
-        if reason == 'source_quote_not_found':
-            # A check's rule often sits in two places of the author's text (the numbered line plus a later
-            # paragraph); the model joins them. Each part must still be a unique verbatim part of the text,
-            # and the first part (the check's own line) becomes the anchor.
-            parts = [part for part in re.split(r'\n+', quote) if len(_quote_text_with_offsets(part)[0]) >= 4]
-            located = [locate(part) for part in parts] if len(parts) > 1 else []
-            if located and all(found for found, _ in located):
-                span, reason = located[0][0], None
-            elif located:
-                reason = next(r for found, r in located if not found)
         if reason:
-            errors.append(dict(item=number, reason_code=reason, source_quote=quote))
+            errors.append(dict(item=None, field='shared_source_quotes', index=index,
+                               reason_code=reason, source_quote=quote))
         else:
-            check['source_quote'] = span
+            shared_source_quotes[index] = span
     return errors
 
 
-def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_reference_file_ids=()):
-    """Creation model organizes explicit requirements before the user confirms C.
+_CHECK_NUMBER_PREFIX = re.compile(
+    r'(?m)^[ \t]*(?:#{1,6}[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*|__)?'
+    r'(?:\d+[.．](?!\d)|\d+[、)）]|[（(]\d+[)）]|'
+    r'[一二三四五六七八九十百]+[、.．)）]|[（(][一二三四五六七八九十百]+[)）]|'
+    r'[①-⑳㉑-㉟㊱-㊿])[ \t]*')
 
-    Reuses the authoring route/schema; it cannot publish a skill or call runtime
-    tools. Failed/ambiguous output leaves the requirement card unchanged.
-    """
+
+def _shared_tail_start(line):
+    """Recognize generic note labels/field definitions, never a business rule."""
+    text = line.strip()
+    if re.match(r'^(?:补充(?:说明|原文)?|说明|备注)[：:]', text):
+        return True
+    quoted_name = r'(?:“[^”\n]+”|‘[^’\n]+’|"[^"\n]+"|\'[^\'\n]+\')'
+    return bool(re.match(quoted_name + r'[ \t]*(?:列|字段|参数)[ \t]*(?:就是|是指|定义为|表示)', text))
+
+
+def _split_numbered_checks(raw):
+    """Return contiguous author originals; numbered items never depend on LLMs."""
+    markers = list(_CHECK_NUMBER_PREFIX.finditer(raw))
+    if not markers:
+        return [], []
+    # Exclude pure labels from the prefix, retaining each remaining continuous
+    # range instead of joining text from opposite sides of a removed label.
+    shared, chunk, offset = [], None, 0
+    for line in raw[:markers[0].start()].splitlines(keepends=True):
+        title = line.strip().strip('*_# \t')
+        label = bool(re.fullmatch(r'[^：:。！？；;.!?,，\n]+[：:]', title))
+        if label:
+            if chunk is not None and raw[chunk:offset].strip():
+                shared.append(raw[chunk:offset].strip())
+            chunk = None
+        elif chunk is None and line.strip():
+            chunk = offset
+        offset += len(line)
+    if chunk is not None and raw[chunk:markers[0].start()].strip():
+        shared.append(raw[chunk:markers[0].start()].strip())
+    checks = []
+    for index, marker in enumerate(markers):
+        end = markers[index + 1].start() if index + 1 < len(markers) else len(raw)
+        if index == len(markers) - 1:
+            # A structurally marked definition/note takes precedence over an
+            # adjacent continuation. Otherwise only a blank line starts shared
+            # tail text; an ordinary adjacent line stays with the final item.
+            lines = raw[marker.start():end].splitlines(keepends=True)
+            cursor = marker.start() + len(lines[0])
+            for line in lines[1:]:
+                if not line.strip() or _shared_tail_start(line):
+                    tail = raw[cursor:end].strip()
+                    if tail:
+                        shared.append(tail)
+                        end = cursor
+                    break
+                cursor += len(line)
+        quote = raw[marker.start():end].strip()
+        body = _CHECK_NUMBER_PREFIX.sub('', quote, count=1).strip('*_ \t\r\n')
+        checks.append(dict(label=''.join(body.split())[:12] or '检查项', instruction=quote, source_quote=quote))
+    return checks, shared
+
+
+def _name_numbered_checks(conn, session, checks, user_id, client):
+    from app.schemas.general_authoring import CheckLabelsOutput
+    try:
+        labels, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,
+            resolved=_assert_route_stable(conn, session), output_model=CheckLabelsOutput,
+            source_context=_turn_source_context(session['session_id'], user_id), max_attempts=1,
+            context=dict(object_type='check_labels', checks=[c['source_quote'] for c in checks],
+                instruction='只按顺序给每项起不超过12字的短名字。返回JSON字符串数组；不拆项、不合并、不重写原文。'))
+        labels = CheckLabelsOutput.model_validate(labels).root
+        if len(labels) != len(checks) or any(not label.strip() for label in labels):
+            return
+    except Exception:
+        # Names are optional presentation. A format/provider/route failure must
+        # never prevent the author's numbered originals from being kept.
+        return
+    for check, label in zip(checks, labels):
+        check['label'] = label
+
+
+def _model_organize_checks(conn, session, *, raw, user_id, client, bound_reference_file_ids):
+    """Unnumbered requirements retain the existing one format/quote correction."""
     from app.schemas.general_authoring import TableChecksOrganizeOutput
-    from app.services.skill_brief import scoped_table_checks
     from app.services.check_runner.tools import REGISTRY
-    client = llm_client or LLMClient()
     resolved = _assert_route_stable(conn, session)
     context = dict(object_type='table_checks',user_requirement=raw,
             bound_reference_file_ids=list(bound_reference_file_ids),
@@ -3031,7 +3105,8 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_refer
                 '不要把输出字段、资料来源、展示要求当作检查项，不新增专业标准或阈值。'
                 '返回turn_type=checks及checks列表：每项含简短label、instruction（检查什么、怎么判断，只用用户写的内容）'
                 '和从需求原文逐字复制的source_quote。source_quote只能取原文中的一个连续片段，不能把不同编号或不相邻段落拼接。'
-                'instruction可以纳入末尾单独一行的相关补充说明，但source_quote只需引用本项原文，不必覆盖instruction的全部内容。'
+                '本项在其他位置的补充原文逐段复制到supplemental_source_quotes数组；每段必须独立连续，不能拼接。'
+                '对全部检查项共同适用的原文（例如输出或资料要求）逐段复制到顶层shared_source_quotes数组，宿主会分配给每项。'
                 'scope_text保留范围原话及条件，scope_mode填each（逐个）或group（整组）；'
                 '未写范围时scope_text填每组、scope_mode填group。检查项需要用到下列平台能力时，在tools填其名字，未用到填空列表。'
                 '绑定文件是独立的资料原文来源，通过知识检索和原文读取核验；它不等于结构化说明书包。'
@@ -3060,18 +3135,55 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_refer
             context.update(output_errors=errors, instruction=context['instruction'] +
                 '上次整理的output_errors列出了格式不完整的位置和返回内容。请修正这些位置，返回符合要求的完整清单；原话仍须逐字来自需求原文。')
             continue
-        if draft.get('turn_type') != 'checks' or not draft.get('checks'):
+        if draft.get('turn_type') == 'ask':
             raise AuthoringError('checks_empty', '未整理出检查项，请写明检查要点后重试。')
-        errors = _align_check_quotes(draft['checks'], raw)
-        if not errors:
+        empty = draft.get('turn_type') != 'checks' or not draft.get('checks')
+        if empty:
+            draft['checks'] = []
+        shared = draft.get('shared_source_quotes', [])
+        errors = _align_check_quotes(draft['checks'], raw, shared)
+        if not empty and not errors:
             break
         if attempt == 1:
-            detail = '；'.join(f"第 {e['item']} 项的原话" +
-                ('在原文里找不到' if e['reason_code'] == 'source_quote_not_found' else '在原文里有多处匹配，无法唯一定位') +
-                f"（{e['reason_code']}）：“" + e['source_quote'] + '”' for e in errors)
-            raise AuthoringError('checks_source_quote_invalid', detail + '，请检查是否改动过原文，或把对应检查要点逐条写明。')
-        context.update(quote_errors=errors, previous_checks=draft['checks'], instruction=context['instruction'] +
-            '上次整理中quote_errors所列检查项的原话未通过定位。请重新返回完整清单，对这些项逐字复制原文中可唯一定位的一个连续片段，不改写标点、空白或编号，不拼接不同位置；补充条件写在instruction，不拼入source_quote。')
+            if empty:
+                raise AuthoringError('checks_empty', '未整理出检查项，请写明检查要点后重试。')
+            if errors:
+                detail = '；'.join((f"第 {e['item']} 项的原话" if e['item'] else '全项适用的原话') +
+                    ('在原文里找不到' if e['reason_code'] == 'source_quote_not_found' else '在原文里有多处匹配，无法唯一定位') +
+                    f"（{e['reason_code']}）：“" + e['source_quote'] + '”' for e in errors)
+                raise AuthoringError('checks_source_quote_invalid', detail +
+                    '，请检查是否改动过原文，或把对应检查要点逐条写明。')
+        context.update(quote_errors=errors, previous_checks=draft['checks'],
+            previous_shared_source_quotes=shared, instruction=context['instruction'] +
+            '上次quote_errors所列原话未通过定位，请返回完整清单并修正：'
+            'source_quote锚定本项，补充原文逐段放supplemental_source_quotes，'
+            '全项适用原文放shared_source_quotes。各段逐字复制可唯一定位的连续原文，不能改数字或拼接不同位置。')
+    return draft
+
+
+def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_reference_file_ids=()):
+    """Host splits numbered originals; the model only names those fixed items."""
+    from app.services.skill_brief import scoped_table_checks
+    client = llm_client or LLMClient()
+    numbered, shared = _split_numbered_checks(raw)
+    if numbered:
+        _name_numbered_checks(conn, session, numbered, user_id, client)
+        draft = dict(checks=numbered, shared_source_quotes=shared)
+    else:
+        draft = _model_organize_checks(conn, session, raw=raw, user_id=user_id,
+            client=client, bound_reference_file_ids=bound_reference_file_ids)
+    for check in draft['checks']:
+        supplements = list(dict.fromkeys([*check.get('supplemental_source_quotes', []), *draft.get('shared_source_quotes', [])]))
+        supplements = [quote for quote in supplements if quote != check['source_quote']]
+        if supplements:
+            check['supplemental_source_quotes'] = supplements
+            # The full original remains available both to the author and to the
+            # ordinary runtime, independently of model paraphrasing.
+            missing = [quote for quote in supplements if quote not in check['instruction']]
+            if missing:
+                check['instruction'] += '\n补充要求原文：\n' + '\n'.join(missing)
+        else:
+            check.pop('supplemental_source_quotes', None)
     checks = [dict(c, check_id=f'check_{i}',
                    no_concern_basis_roles=c.get('no_concern_basis_roles',['object_original']))
               for i, c in enumerate(draft['checks'], 1)]

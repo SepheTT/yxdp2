@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_serializer, model_validator
 from typing import Literal
 
 OBJECTS = ['单个病人病历', '一批病人或处方', '一份表格', '一份材料', '对话问答', '运营数据', '其他']
@@ -119,6 +119,65 @@ class RequirementReviewOutput(Tolerant):
     questions: list[ReviewQuestion] = Field(default_factory=list, description='最多 5 个，按重要性排序；可以为空')
     documents: list[str] = Field(default_factory=list,
         description='作者点名要依据的资料名称（指南、说明书、院内规定等），逐字摘录作者写的名称；没有就空')
+
+    _discarded_items: dict[str, int] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode='wrap')
+    @classmethod
+    def _keep_valid_advice(cls, data, handler):
+        """An invalid piece of advice cannot discard the rest of a parsed review.
+
+        Defaults describe an unreviewed field, not a finding about the author's rules.
+        The normal schemas and the service's quote/edit checks still validate kept items.
+        """
+        if isinstance(data, cls):
+            return handler(data)
+        data = _unstring(data)
+        discarded = dict(job=0, split=0, written=0, issues=0, questions=0, documents=0, response=0)
+        if not isinstance(data, dict):
+            discarded['response'] = 1
+            data = {}
+
+        def keep(model, value, category, default):
+            try:
+                return model.model_validate(value).model_dump()
+            except ValidationError:
+                discarded[category] += 1
+                return default
+
+        clean = dict(
+            job=keep(ReviewJob, data.get('job'), 'job', dict(what='', object='其他')),
+            split=keep(ReviewSplit, data.get('split'), 'split', dict(needed=False, parts=[])),
+        )
+        written = data.get('written')
+        written = written if isinstance(written, dict) else {}
+        clean['written'] = {key: keep(Written, written.get(key), 'written', dict(status='待核对', quote=''))
+                            for key in Inventory.model_fields}
+        for key, model in (('issues', ReviewIssue), ('questions', ReviewQuestion), ('documents', None)):
+            values = data.get(key, [])
+            if not isinstance(values, list):
+                discarded[key] += 1
+                values = []
+            items = []
+            for value in values:
+                if model is None:
+                    if isinstance(value, str):
+                        items.append(value)
+                    else:
+                        discarded[key] += 1
+                else:
+                    item = keep(model, value, key, None)
+                    if item is not None:
+                        items.append(item)
+            clean[key] = items
+        result = handler(clean)
+        result._discarded_items = discarded
+        return result
+
+    @model_serializer(mode='wrap')
+    def _with_discarded_items(self, handler):
+        # Host-owned metadata is serialized for API readback, never requested from the model.
+        return dict(handler(self), discarded_items=dict(self._discarded_items))
 
 
 class DefinitionColumn(Tolerant):

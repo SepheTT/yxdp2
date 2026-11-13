@@ -40,17 +40,20 @@ class OrganizeChecksTests(unittest.TestCase):
                 self.assertEqual(rows[0]['source_quote'], raw)
                 self.assertEqual(len(contexts), 1)
 
-    def test_quote_joining_two_places_of_the_text_anchors_on_its_first_part(self):
-        raw = '1. 检查一：核对名称。\n2. 检查二：核对编号。\n\n检查一的补充说明：名称须与登记一致。'
-        joined = '1. 检查一：核对名称。\n\n检查一的补充说明：名称须与登记一致。'
+    def test_quote_joining_two_places_must_be_repaired_as_independent_ranges(self):
+        raw = '检查一：核对名称。\n检查二：核对编号。\n\n检查一的补充说明：名称须与登记一致。'
+        joined = '检查一：核对名称。\n\n检查一的补充说明：名称须与登记一致。'
         for enabled in (0, 1):
             with self.subTest(enabled=enabled):
-                rows, contexts, _ = self.organize(raw, [self.reply(joined)], enabled)
-                self.assertEqual(rows[0]['source_quote'], '1. 检查一：核对名称。')
-                self.assertEqual(len(contexts), 1)
+                fixed = self.reply('检查一：核对名称。', '检查二：核对编号。')
+                fixed['checks'][0]['supplemental_source_quotes'] = ['检查一的补充说明：名称须与登记一致。']
+                rows, contexts, _ = self.organize(raw, [self.reply(joined), fixed], enabled)
+                self.assertEqual(rows[0]['source_quote'], '检查一：核对名称。')
+                self.assertEqual(rows[0]['supplemental_source_quotes'], ['检查一的补充说明：名称须与登记一致。'])
+                self.assertEqual(len(contexts), 2)
         # Every part must be found; one invented part still fails after the single retry.
         with self.assertRaises(sessions.AuthoringError) as caught:
-            self.organize(raw, [self.reply('1. 检查一：核对名称。\n原文没有的一段话。')], 1)
+            self.organize(raw, [self.reply('检查一：核对名称。\n原文没有的一段话。')], 1)
         self.assertEqual(caught.exception.reason_code, 'checks_source_quote_invalid')
 
     def test_packet_fields_absent_from_schema_and_invalid_extras_ignored(self):
@@ -80,16 +83,17 @@ class OrganizeChecksTests(unittest.TestCase):
         raw = '\n'.join(quotes) + '\n结果保留原文。'
         self.assertGreater(len(raw), 1300)
         replies = self.reply(*(quote.replace('“', '"').replace('”', '"').replace('：', ':') for quote in quotes))
+        replies['shared_source_quotes'] = ['结果保留原文。']
         for enabled in (0, 1):
             with self.subTest(enabled=enabled):
                 rows, contexts, _ = self.organize(raw, [replies], enabled)
                 self.assertEqual([row['source_quote'] for row in rows], quotes)
                 self.assertEqual(len(contexts), 1)
 
-    def test_exact_match_wins_even_if_repeated(self):
-        rows, contexts, _ = self.organize('核对名称；核对名称', [self.reply('核对名称')], 1)
-        self.assertEqual(rows[0]['source_quote'], '核对名称')
-        self.assertEqual(len(contexts), 1)
+    def test_repeated_exact_quote_requires_unique_source_context(self):
+        with self.assertRaises(sessions.AuthoringError) as caught:
+            self.organize('核对名称；核对名称', [self.reply('核对名称')], 1)
+        self.assertIn('source_quote_ambiguous', caught.exception.detail)
 
     def test_missing_ambiguous_overlapping_and_empty_quotes_fail_after_one_retry(self):
         for enabled in (0, 1):
@@ -131,7 +135,8 @@ class OrganizeChecksTests(unittest.TestCase):
         self.assertEqual(first['checks_error'], second['checks_error'])
         for message in (first['checks_error'], '\n'.join(logs.output)):
             self.assertIn('checks_source_quote_invalid', message)
-            self.assertNotIn(raw, message)
+        self.assertEqual(row['form_json']['checks'], raw)  # Source stays on the requirement card.
+        self.assertNotIn(raw, '\n'.join(logs.output))
         self.assertIn('虚构原话', first['checks_error'])  # The author can see which returned quote failed.
         self.assertNotIn('虚构原话', '\n'.join(logs.output))
         self.assertIn('第 1 项', first['checks_error'])

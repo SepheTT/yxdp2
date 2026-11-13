@@ -189,11 +189,11 @@ def declaration(version):
             return validate_declaration(contract)
         from app.services.skill_rule_basis_service import bind_rule_checks
         rules = cfg.get('local_rules', [])
-        from app.services.skill_rule_basis_service import SKILL_RULE_BASIS, BOUND_REFERENCES_KEY
-        if contract.get('skill_rule_basis') == SKILL_RULE_BASIS and version.get(BOUND_REFERENCES_KEY) is True:
+        from app.services.skill_rule_basis_service import SKILL_RULE_BASES, BOUND_REFERENCES_KEY
+        if contract.get('skill_rule_basis') in SKILL_RULE_BASES and version.get(BOUND_REFERENCES_KEY) is True:
             rules = []
         bound = bind_rule_checks(validate_declaration(contract), rules)
-        if contract.get('skill_rule_basis') == SKILL_RULE_BASIS and rules:
+        if contract.get('skill_rule_basis') in SKILL_RULE_BASES and rules:
             for check in bound['checks']:
                 check['_skill_rule_basis'] = True
         return bound
@@ -223,8 +223,8 @@ def normalize_required_reference_tools(tools):
 def validate_declaration(contract):
     table = contract.get('kind') == 'table_review_report' and contract.get('object_collection') == 'table_objects'
     if 'skill_rule_basis' in contract:
-        from app.services.skill_rule_basis_service import SKILL_RULE_BASIS
-        if not table or contract['skill_rule_basis'] != SKILL_RULE_BASIS:
+        from app.services.skill_rule_basis_service import SKILL_RULE_BASES
+        if not table or contract['skill_rule_basis'] not in SKILL_RULE_BASES:
             raise ValueError('skill_rule_basis_invalid')
     if not table and (contract.get('kind') != 'patient_record_report' or contract.get('object_collection') not in ('medication_entries', 'record_source_rows')):
         raise ValueError('check_items_collection_invalid')
@@ -246,6 +246,12 @@ def validate_declaration(contract):
         ids.add(check['check_id'])
         if 'no_concern_requires_tools' in check:
             normalize_required_reference_tools(check['no_concern_requires_tools'])
+        if 'supplemental_source_quotes' in check:
+            quotes = check['supplemental_source_quotes']
+            if (not isinstance(quotes, list) or len(quotes) > 100
+                    or any(not isinstance(q, str) or not q.strip() for q in quotes)
+                    or len(quotes) != len(set(quotes))):
+                raise ValueError('check_items_supplemental_sources_invalid')
         if 'no_concern_allows_local_rule' in check and type(check['no_concern_allows_local_rule']) is not bool:
             raise ValueError('no_concern_allows_local_rule_invalid')
         if contract.get('skill_rule_basis') and (not isinstance(check.get('source_quote'), str)
@@ -285,7 +291,7 @@ def table_declaration(checks, *, description):
         raise ValueError('请先核对并确认逐项检查清单')
     return validate_declaration(dict(kind='table_review_report', schema_version=SCHEMA,
         object_collection='table_objects', description=description, export_formats=['xlsx'],
-        checks=[dict({k: c[k] for k in ('check_id', 'label', 'instruction', 'source_quote') if c.get(k)},
+        checks=[dict({k: c[k] for k in ('check_id', 'label', 'instruction', 'source_quote', 'supplemental_source_quotes') if c.get(k)},
                      **({'no_concern_requires_tools': c['no_concern_requires_tools']} if 'no_concern_requires_tools' in c else {}),
                      assessed_basis_roles=list(ROLES), scope_basis_roles=['object_original'],
                      no_concern_basis_roles=c.get('no_concern_basis_roles') or ['object_original'])
@@ -627,8 +633,8 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
             # Package text is not a KB document: it stays citable while the same version is installed.
             return None if receipt_current(receipt) else 'check_items_reference_access_or_content_changed'
         if source.get('channel') == 'read_skill_rules':
-            from app.services.skill_rule_basis_service import SKILL_RULE_BASIS
-            if context.get('skill_rule_basis') == SKILL_RULE_BASIS:
+            from app.services.skill_rule_basis_service import SKILL_RULE_BASES
+            if context.get('skill_rule_basis') in SKILL_RULE_BASES:
                 return 'skill_rule_reference_not_allowed'
             # The run's own frozen skill text: the receipt identity above already binds it to this run.
             return None
@@ -713,12 +719,26 @@ def item_quote_supported(quote, excerpt):
     from app.services.table_finding_evidence import _quote_supported, _passage_text, _SUPERSCRIPT
     if not _quote_supported(quote,excerpt):
         return False
-    q=_passage_text(quote.translate(_SUPERSCRIPT));e=_passage_text(excerpt.translate(_SUPERSCRIPT))
+    # A line or tab separates source rows/cells, even after typography cleanup.
+    # Removing it would turn "26\nRB001" into one ASCII token, rejecting a real
+    # row quote, or make "10\n0" support the invented number "100".
+    def normalized(text):
+        text = re.sub(r'\r\n?', '\n', text.translate(_SUPERSCRIPT))
+        return ''.join(part if part in ('\n', '\t') else _passage_text(part)
+                       for part in re.split(r'([\n\t])', text))
+    # _quote_parts strips outer whitespace too. Check the content's own token
+    # boundary so a trailing line/tab cannot hide "10" being taken from "100".
+    q=normalized(quote).strip('\n\t');e=normalized(excerpt)
     if q in e:
         return item_quote_offset(q,e) >= 0
     # Existing typography matcher is retained; deletion of a negation is not typography.
     for tag,a,b,c,d in SequenceMatcher(None,q,e,autojunk=False).get_opcodes():
         if tag!='equal' and any(char in '未不无否' for char in q[a:b]+e[c:d]):
+            return False
+        # The near-verbatim fallback must not silently delete a boundary inside
+        # the claimed span. Source rows before/after that span are irrelevant.
+        if tag!='equal' and (any(char in '\n\t' for char in q[a:b])
+                or 0<a<len(q) and any(char in '\n\t' for char in e[c:d])):
             return False
     return True
 
@@ -976,8 +996,8 @@ def local_rule_item_prompt(contract, checks):
     prompt = item_prompt(legacy)
     old = ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
            '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。')
-    from app.services.skill_rule_basis_service import SKILL_RULE_BASIS
-    if contract.get('skill_rule_basis') == SKILL_RULE_BASIS:
+    from app.services.skill_rule_basis_service import SKILL_RULE_BASES
+    if contract.get('skill_rule_basis') in SKILL_RULE_BASES:
         policy = ('各项必须有表格对象原文；有问题还须显式引用本项关联的技能规则原文或规范资料原文。'
             '技能规则编号和原话复制首轮local_rule_originals，按check_ids适用，不能引用别项规则。'
             '未见问题保留该项no_concern_basis_roles要求，技能规则不能替代其资料原文要求。'

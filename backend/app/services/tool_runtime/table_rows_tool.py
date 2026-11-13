@@ -63,8 +63,8 @@ def builder(item_contract=None, *, section=False):
                 '有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。'
                 '资料原文仍用返回编号+逐字quote。issue须规范原文；no_concern按no_concern_basis_roles；不适用/范围外只需对象原文。')
     if item_contract is not None and item_contract.get('local_rules'):
-        from app.services.skill_rule_basis_service import SKILL_RULE_BASIS
-        skill_policy = item_contract.get('skill_rule_basis') == SKILL_RULE_BASIS
+        from app.services.skill_rule_basis_service import SKILL_RULE_BASES
+        skill_policy = item_contract.get('skill_rule_basis') in SKILL_RULE_BASES
         properties['rows']['items']['properties']['basis']['description'] = (
             ('有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。资料原文仍用返回编号+逐字quote。'
              'columns和单对象object_id可省略。issue须规范或本项关联规则原文。' if item_contract['object_collection'] == 'table_objects' else

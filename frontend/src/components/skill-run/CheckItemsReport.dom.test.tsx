@@ -52,6 +52,19 @@ assert.match(skillRuleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(
 assert.doesNotMatch(skillRuleHtml,/本院规则原文|本院规则引文/);
 console.log('Table author rules retain their own label and exact skill version: passed');
 
+for (const marker of ['author_check_quote/v1', 'author_check_quote/v2']) {
+ const markedReport: CheckItemsReportValue = {...ruleReport,
+  coverage_snapshot: {local_rule_snapshot: {skill_rule_basis: marker}}};
+ const markedHtml = renderToStaticMarkup(<CheckItemsReport report={markedReport}/>);
+ assert.match(markedHtml, /技能规则引文：引文已核对/);
+ assert.doesNotMatch(markedHtml, /本院规则引文/);
+}
+const unknownRuleHtml = renderToStaticMarkup(<CheckItemsReport report={{...ruleReport,
+ coverage_snapshot: {local_rule_snapshot: {skill_rule_basis: 'author_check_quote/v999'}}}}/>);
+assert.match(unknownRuleHtml, /本院规则引文：引文已核对/);
+assert.doesNotMatch(unknownRuleHtml, /技能规则引文/);
+console.log('Only supported v1/v2 author-check markers receive the skill-rule citation label: passed');
+
 // Rendering filters presentation only; the persisted coverage denominator stays complete.
 const mixed: CheckItemsReportValue = {...report, completion: {...report.completion, expected_pairs:6,
  counts:{issue:1,manual_required:1,not_checked:1,no_concern:1,not_applicable:1,out_of_scope:1}},

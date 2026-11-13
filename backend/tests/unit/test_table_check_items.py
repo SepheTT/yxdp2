@@ -459,7 +459,8 @@ class TableItemsAuthoringPG(unittest.TestCase):
                 user_id=self.user,is_admin=True,store=self.store)
             self.model.call_structured_exact.return_value=(dict(turn_type='checks',checks=[
                 dict(label='同类重复用药',instruction='检查同类重复用药',source_quote='检查同类重复用药和剂量。判同类重复未发现问题时也须引用资料原文。',no_concern_basis_roles=['object_original','reference_original']),
-                dict(label='剂量',instruction='检查剂量',source_quote='检查同类重复用药和剂量。')]),{})
+                dict(label='剂量',instruction='检查剂量',source_quote='检查同类重复用药和剂量。')],
+                shared_source_quotes=['Excel保留处方号、诊断、原文。']),{})
             def confirm(s):
                 return sessions.confirm_brief(conn,session_id=s['session_id'],payload=dict(expected_revision=s['revision'],
                     expected_brief_revision=s['brief']['revision'],content_hash=s['brief']['content_hash'],turn_id=uuid.uuid4().hex),
@@ -468,6 +469,8 @@ class TableItemsAuthoringPG(unittest.TestCase):
             reviewed=confirm(session)
             self.assertEqual(reviewed['revision'],0);self.assertEqual(reviewed['brief_phase'],'review')
             self.assertEqual(len(reviewed['brief']['table_checks']),2)
+            self.assertTrue(all(c['supplemental_source_quotes'] == ['Excel保留处方号、诊断、原文。']
+                                for c in reviewed['brief']['table_checks']))
             self.assertEqual(reviewed['brief']['table_checks'][0]['no_concern_basis_roles'],['object_original','reference_original'])
             self.assertEqual(reviewed['brief']['table_checks'][1]['no_concern_basis_roles'],['object_original'])
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skills').fetchone()['n'],before)
