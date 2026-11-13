@@ -4615,12 +4615,14 @@ def run_tool_runtime_agent(
             text_source_reminded = False
             text_source_corrected = False
             record_source_reminded = False
+            record_original_read = False
             from app.services.tool_runtime.general_skill_text import SOURCE_TOOLS, declared_source_tools
             from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
             text_sources_declared = declared_source_tools(version_meta) if dispatch_ctx.ordinary_text_policy else set()
             record_sources_declared = (declared_source_tools(version_meta, SOURCE_TOOLS | PATIENT_RECORD_TOOL_NAMES)
                 if record_input is not None and items_contract is None
                 and not _is_default_agent_chat_substrate(version_meta) else set())
+            record_original_tools = record_sources_declared & {'patient_record_read_original'}
             text_source_required = bool(bound_files or text_sources_declared
                 or SOURCE_TOOLS.intersection(_tool_names_from_schemas(tool_schemas)))
             from app.services.structured_table_result_service import SubmissionProgress
@@ -5399,11 +5401,13 @@ def run_tool_runtime_agent(
 
                 if not tool_calls:
                     if record_input is not None:
-                        if (record_sources_declared and counters.tool_calls_executed == 0
-                                and not record_source_reminded):
+                        if (not record_source_reminded and (
+                                record_sources_declared and counters.tool_calls_executed == 0
+                                or record_original_tools and not record_original_read)):
                             record_source_reminded = True
                             messages.extend([dict(role='assistant', content=content), dict(role='user', content=(
                                 '[宿主病历读取提醒] 请先用本轮可用、技能声明的资料/病历读取工具查到原文再交报告。'
+                                '请先读原文再下结论，概览、分类和搜索不能替代原文读取。'
                                 '不得在未读取时声称未找到记录或没有问题；工具不可用或查不到时，'
                                 '按现有报告格式如实说明资料缺口，不能把未读取当作已检查。只提醒一次。'))])
                             trace_steps.append(dict(tool='patient_record_source_tool_reminder', round=round_idx+1))
@@ -6091,6 +6095,8 @@ def run_tool_runtime_agent(
                             disposition='submit_only_finalize'))
                     failed_payload = (tool_payload.get('status') in ('missing', 'failed', 'error')
                                       or tool_payload.get('ok') is False)
+                    if tool_name in record_original_tools and not failed_payload:
+                        record_original_read = True
                     if 'package_version' in tool_payload:
                         empty_tool_versions[tool_name] = tool_payload['package_version']
                     empty_payload = (not failed_payload and (tool_payload.get('result_count') == 0

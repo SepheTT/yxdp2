@@ -41,7 +41,7 @@ def _handwriting_notices(segment, sources):
     return notices
 
 
-def _candidate_from_answer_body(body):
+def _candidate_from_answer_body(body, *, require_references=True):
     """Partition losslessly into bounded, citation-local review segments."""
     def row(text, refs):
         return {'text': text, 'evidence_unit_refs': refs}
@@ -162,7 +162,7 @@ def _candidate_from_answer_body(body):
             else:
                 merged.append(segment)
         segments = merged
-    if not segments or any(not segment['evidence_unit_refs'] for segment in segments):
+    if not segments or require_references and any(not segment['evidence_unit_refs'] for segment in segments):
         raise ValueError('patient_record_review_reference_capacity_unavailable')
     for index, segment in enumerate(segments, 1):
         segment['segment_id'] = f'segment-{index}'
@@ -516,11 +516,15 @@ class Enhanced:
         return review.review_publication_outcome(checked) == "verified"
 
     async def assess(self, answer, sources, deadline, role):
-        candidate = _candidate_from_answer_body(answer['body'])
+        # Keep the candidate for the existing unverified fallback even when a
+        # legal partial/insufficient answer has no reviewable source references.
+        candidate = _candidate_from_answer_body(answer['body'], require_references=False)
         segments = candidate['segments']
         self._candidate_segments = segments
         self._review_sources = sources
         self._review_batch_failed = False
+        if any(not segment['evidence_unit_refs'] for segment in segments):
+            raise ValueError('patient_record_review_reference_capacity_unavailable')
         full = self._review_messages(candidate, sources, role)
         def fits(prepared):
             rows = prepared[0]['segments']
