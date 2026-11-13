@@ -58,7 +58,11 @@ def builder(item_contract=None, *, section=False):
             schema['function']['description'] = (
                 '保存当前对象依据已齐的检查项，可合批。columns和单对象object_id可省略。'
                 'reason须以对应中文标签开头；仅correction_rows可纠正一次。'
-                'remaining_pairs=0且无待纠正项时自动结束。')
+                'remaining_pairs=0且无待纠正项时自动结束。'
+                'rows=[]不能纠正已有项；全部项已保存且没有新依据时，保留待人工，直接输出{"complete":true}，不要反复提交空rows。')
+            properties['no_entries_reason']['description'] = (
+                '仅用于已实际读取且本轮无可提交项时说明原因；rows=[]不能纠正已有项。'
+                '全部项已保存且无新依据时，保留待人工，直接输出{"complete":true}。')
             properties['rows']['items']['properties']['basis']['description'] = (
                 '有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。'
                 '资料原文仍用返回编号+逐字quote。issue须规范原文；no_concern按no_concern_basis_roles；不适用/范围外只需对象原文。')
