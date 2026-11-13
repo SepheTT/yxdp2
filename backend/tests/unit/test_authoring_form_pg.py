@@ -124,6 +124,23 @@ class AuthoringFormPGTests(unittest.TestCase):
             with self.connection() as conn:
                 self.assertEqual(conn.execute(f'SELECT count(*) AS n FROM {table}').fetchone()['n'], 0)
 
+    def test_entry_words_refresh_list_retry_and_revision(self):
+        raw = '  合成工作要求\r\n不要漏掉否定与例外。 '
+        d = self.create({'authoring_entry': {'original_text': raw, 'route': None}})
+        self.assertEqual(self.client().get(self.path(d)).json()['data']['form']['authoring_entry']['original_text'], raw)
+        items = self.client().get('/api/v1/general-authoring/forms').json()['data']['items']
+        self.assertTrue(next(item for item in items if item['form_draft_id'] == d['form_draft_id'])['entry_pending'])
+        updated = {**d['form'], 'processing': 'encounter', 'authoring_entry': {
+            'original_text': raw, 'route': 'encounter', 'suggestion': {'processing': 'encounter', 'multi_step': False}}}
+        result = self.client().put(self.path(d), json={'expected_revision': d['revision'], 'form': updated})
+        self.assertEqual(result.status_code, 200, result.text)
+        saved = result.json()['data']
+        self.assertEqual(saved['form']['authoring_entry']['original_text'], raw)
+        self.assertNotIn('authoring_questions', saved['form'])
+        self.assertEqual(self.client().put(self.path(d), json={'expected_revision': d['revision'], 'form': updated}).status_code, 409)
+        self.assertEqual(self.client(self.other).get(self.path(d)).status_code, 404)
+        self.assertEqual(self.client().get(self.path(d)).json()['data']['revision'], saved['revision'])
+
     def test_post_retry_returns_same_id_after_edit_without_overwrite(self):
         saved = self.create({'purpose': 'first'})
         form = saved['form'] | {'purpose': 'edited'}

@@ -118,9 +118,9 @@ test('new root preserves the raw requirement and advances with no model or inges
   await click('下一步：核对与补充');await new Promise(resolve=>setTimeout(resolve,15));await settle();
   const create=calls.find(c=>c.name==='create')!.args[0];
   assert.equal(create.authoring_flow,'questions_v1');
-  assert.equal(create.form.authoring_questions.original_requirement,control);
+  assert.equal((stored.form as any).authoring_questions.original_requirement,control);
   for(const key of ['purpose','checks','notes','output'])assert.equal(create.form[key],'');
-  assert.equal(create.form.authoring_questions.schema_version,'authoring_questions/v3');assert.ok(screen.getByRole('button',{name:'核对与补充'}));
+  assert.equal(create.form.authoring_questions.schema_version,'authoring_questions/v3');assert.ok(screen.getByRole('button',{name:/② 核对做法/}));
   assert.equal(screen.queryByRole('button',{name:'生成试跑版本'}),null);
   assert.equal(screen.queryByRole('button',{name:'上传要处理的材料'}),null);
   assert.deepEqual(forbiddenCalls(),[]);
@@ -175,7 +175,7 @@ test('CAS conflict keeps local input and presents an explicit reload choice',asy
 
 test('manual blank output structure confirms independently, completes and reopens the same checkpoint',async()=>{
   stored=fixture(true);await open(true);
-  await click(/③ 确认结果样子/);
+  await click(/③ 看结果样子/);
   assert.equal((screen.getByLabelText('输出结构') as HTMLSelectElement).value,'');
   assert.equal((screen.getByLabelText('展示范围') as HTMLSelectElement).value,'');
   fireEvent.change(screen.getByLabelText('输出结构'),{target:{value:'row'}});
@@ -184,7 +184,7 @@ test('manual blank output structure confirms independently, completes and reopen
   fireEvent.change(screen.getByLabelText('栏目名称 1'),{target:{value:'示意字段与出处'}});
   assert.match(screen.getByLabelText('格式示意').textContent||'',/无患者结论/);
   await click('确认输出结构与已保存的输出问题');
-  await click(/④ 完整创建草稿/);
+  await click(/④ 试一试并发布/);
   await click('保存完整草稿');
   assert.ok(screen.getByText('完整创建草稿已保存，尚未生成运行版本'));
   assert.equal(calls.find(c=>c.name==='complete')!.args[1].expected_revision,stored.revision);
@@ -212,15 +212,15 @@ test('manual source UI reads the authorized clause and preserves context attesta
   assert.equal(screen.queryByText('原条款：仅在合成前提成立时采用，例外交人工。'),null);
 });
 
-test('manual describe path remains editable and has no assistant busy dependency',async()=>{
+test('controlled describe saves the author words without a model call',async()=>{
   let raw='';
-  render(<DescribeFirst disabled={false} onFill={()=>assert.fail('model fill')} onSkip={()=>assert.fail('legacy path')}
-    onQuestions={text=>{raw=text;}} materials={<p>已有资料稍后选择</p>}/>);
-  fireEvent.change(screen.getByLabelText('把需求写下来，或者整段贴进来'),{target:{value:'自己填写，不等助手。'}});
-  assert.equal((screen.getByLabelText('把需求写下来，或者整段贴进来') as HTMLTextAreaElement).readOnly,false);
-  await click('按问题补充');
-  assert.equal(raw,'自己填写，不等助手。');
-  assert.deepEqual(forbiddenCalls(),[]);
+  function Input(){const [text,setText]=React.useState('');return <DescribeFirst text={text} onText={setText} disabled={false}
+    onFill={()=>assert.fail('model fill')} onSkip={()=>{}} onSave={async()=>{raw=text;return true;}}
+    onResume={()=>{}} saveStatus="尚未保存" materials={<p>已有资料稍后选择</p>}/>;}
+  render(<Input/>);
+  fireEvent.change(screen.getByLabelText('你想让助手帮你做什么？'),{target:{value:'自己填写，不等助手。'}});
+  assert.equal((screen.getByLabelText('你想让助手帮你做什么？') as HTMLTextAreaElement).readOnly,false);
+  await click('保存，稍后继续');assert.equal(raw,'自己填写，不等助手。');assert.deepEqual(forbiddenCalls(),[]);
 });
 
 test('a late first save cannot change the URL or inputs of the page opened after leaving',async()=>{

@@ -1,0 +1,902 @@
+[
+  {
+    "route": "material",
+    "describe": {
+      "processing": "material",
+      "multi_step": false,
+      "name": "合成工作",
+      "sections": {
+        "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+        "input": "合成材料",
+        "checks": "按所列标准核对",
+        "steps": "",
+        "output": "问题、原因及出处",
+        "basis": "",
+        "notes": ""
+      },
+      "empty_sections": [
+        "steps",
+        "basis",
+        "notes"
+      ],
+      "fallback": false,
+      "fallback_reason": null
+    },
+    "entry_client": {
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null
+      }
+    },
+    "entry_server": {
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null,
+        "suggestion": null
+      },
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    },
+    "client": {
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "material",
+        "suggestion": {
+          "processing": "material",
+          "multi_step": false,
+          "name": "合成工作",
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      }
+    },
+    "server": {
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "material",
+        "suggestion": {
+          "processing": "material",
+          "multi_step": false,
+          "name": "合成工作",
+          "batch_plan": null,
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      },
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    }
+  },
+  {
+    "route": "table",
+    "describe": {
+      "processing": "table",
+      "multi_step": false,
+      "name": "合成工作",
+      "sections": {
+        "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+        "input": "合成材料",
+        "checks": "按所列标准核对",
+        "steps": "",
+        "output": "问题、原因及出处",
+        "basis": "",
+        "notes": ""
+      },
+      "empty_sections": [
+        "steps",
+        "basis",
+        "notes"
+      ],
+      "fallback": false,
+      "fallback_reason": null
+    },
+    "entry_client": {
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null
+      }
+    },
+    "entry_server": {
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null,
+        "suggestion": null
+      },
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    },
+    "client": {
+      "mode": "ability",
+      "processing": "table",
+      "record_variant": "general_record_check",
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "table",
+        "suggestion": {
+          "processing": "table",
+          "multi_step": false,
+          "name": "合成工作",
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      }
+    },
+    "server": {
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "table",
+        "suggestion": {
+          "processing": "table",
+          "multi_step": false,
+          "name": "合成工作",
+          "batch_plan": null,
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      },
+      "mode": "ability",
+      "processing": "table",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    }
+  },
+  {
+    "route": "document",
+    "describe": {
+      "processing": "document",
+      "multi_step": false,
+      "name": "合成工作",
+      "sections": {
+        "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+        "input": "合成材料",
+        "checks": "按所列标准核对",
+        "steps": "",
+        "output": "问题、原因及出处",
+        "basis": "",
+        "notes": ""
+      },
+      "empty_sections": [
+        "steps",
+        "basis",
+        "notes"
+      ],
+      "fallback": false,
+      "fallback_reason": null
+    },
+    "entry_client": {
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null
+      }
+    },
+    "entry_server": {
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null,
+        "suggestion": null
+      },
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    },
+    "client": {
+      "mode": "ability",
+      "processing": "document",
+      "record_variant": "general_record_check",
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "document",
+        "suggestion": {
+          "processing": "document",
+          "multi_step": false,
+          "name": "合成工作",
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      }
+    },
+    "server": {
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "document",
+        "suggestion": {
+          "processing": "document",
+          "multi_step": false,
+          "name": "合成工作",
+          "batch_plan": null,
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      },
+      "mode": "ability",
+      "processing": "document",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    }
+  },
+  {
+    "route": "encounter",
+    "describe": {
+      "processing": "encounter",
+      "multi_step": false,
+      "name": "合成工作",
+      "sections": {
+        "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+        "input": "合成材料",
+        "checks": "按所列标准核对",
+        "steps": "",
+        "output": "问题、原因及出处",
+        "basis": "",
+        "notes": ""
+      },
+      "empty_sections": [
+        "steps",
+        "basis",
+        "notes"
+      ],
+      "fallback": false,
+      "fallback_reason": null
+    },
+    "entry_client": {
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null
+      }
+    },
+    "entry_server": {
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null,
+        "suggestion": null
+      },
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    },
+    "client": {
+      "mode": "ability",
+      "processing": "encounter",
+      "record_variant": "general_record_check",
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "encounter",
+        "suggestion": {
+          "processing": "encounter",
+          "multi_step": false,
+          "name": "合成工作",
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      }
+    },
+    "server": {
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "encounter",
+        "suggestion": {
+          "processing": "encounter",
+          "multi_step": false,
+          "name": "合成工作",
+          "batch_plan": null,
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      },
+      "mode": "ability",
+      "processing": "encounter",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    }
+  },
+  {
+    "route": "workflow",
+    "describe": {
+      "processing": "material",
+      "multi_step": true,
+      "name": "合成工作",
+      "sections": {
+        "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+        "input": "合成材料",
+        "checks": "按所列标准核对",
+        "steps": "",
+        "output": "问题、原因及出处",
+        "basis": "",
+        "notes": ""
+      },
+      "empty_sections": [
+        "steps",
+        "basis",
+        "notes"
+      ],
+      "fallback": false,
+      "fallback_reason": null
+    },
+    "entry_client": {
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null
+      }
+    },
+    "entry_server": {
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null,
+        "suggestion": null
+      },
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    },
+    "client": {
+      "mode": "workflow",
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "workflow",
+        "suggestion": {
+          "processing": "material",
+          "multi_step": true,
+          "name": "合成工作",
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      },
+      "cards": {
+        "schema_version": "workflow_cards/v1",
+        "form_revision": 0,
+        "start_fields": [
+          {
+            "key": "input",
+            "label": "材料",
+            "type": "text",
+            "required": true
+          }
+        ],
+        "steps": [
+          {
+            "step_id": "single",
+            "inputs": {
+              "input": {
+                "source": {
+                  "scope": "start",
+                  "output_key": "input"
+                },
+                "encoding": "native"
+              }
+            }
+          }
+        ],
+        "output_fields": []
+      }
+    },
+    "server": {
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "workflow",
+        "suggestion": {
+          "processing": "material",
+          "multi_step": true,
+          "name": "合成工作",
+          "batch_plan": null,
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      },
+      "mode": "workflow",
+      "cards": {
+        "schema_version": "workflow_cards/v1",
+        "form_revision": 0,
+        "start_fields": [
+          {
+            "key": "input",
+            "label": "材料",
+            "type": "text",
+            "required": true,
+            "options": []
+          }
+        ],
+        "steps": [
+          {
+            "step_id": "single",
+            "description": "",
+            "skill_ref": null,
+            "handling": null,
+            "items_source": null,
+            "inputs": {
+              "input": {
+                "source": {
+                  "scope": "start",
+                  "output_key": "input",
+                  "path": []
+                },
+                "encoding": "native",
+                "transform": null
+              }
+            },
+            "handoff_text": "",
+            "handoff": [],
+            "collect_sources": []
+          }
+        ],
+        "output_fields": []
+      }
+    }
+  },
+  {
+    "route": "batch",
+    "describe": {
+      "processing": "table",
+      "multi_step": true,
+      "name": "合成工作",
+      "sections": {
+        "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+        "input": "合成材料",
+        "checks": "按所列标准核对",
+        "steps": "",
+        "output": "问题、原因及出处",
+        "basis": "",
+        "notes": ""
+      },
+      "empty_sections": [
+        "steps",
+        "basis",
+        "notes"
+      ],
+      "fallback": false,
+      "fallback_reason": null,
+      "batch_plan": {
+        "object_kind": "table",
+        "grouping": "row",
+        "child_query": "逐份核对合成材料",
+        "summary_requirement": "汇总问题及出处",
+        "unsupported_reason": ""
+      }
+    },
+    "entry_client": {
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null
+      }
+    },
+    "entry_server": {
+      "name": "",
+      "purpose": "",
+      "input": "",
+      "checks": "",
+      "steps": "",
+      "output": "",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": null,
+        "suggestion": null
+      },
+      "mode": "ability",
+      "processing": "material",
+      "record_variant": "general_record_check",
+      "asset_operations": []
+    },
+    "client": {
+      "mode": "workflow",
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "batch",
+        "suggestion": {
+          "processing": "table",
+          "multi_step": true,
+          "name": "合成工作",
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null,
+          "batch_plan": {
+            "object_kind": "table",
+            "grouping": "row",
+            "child_query": "逐份核对合成材料",
+            "summary_requirement": "汇总问题及出处",
+            "unsupported_reason": ""
+          }
+        }
+      },
+      "cards": {
+        "schema_version": "workflow_cards/v1",
+        "form_revision": 0,
+        "start_fields": [],
+        "steps": [
+          {
+            "step_id": "batch_single",
+            "description": "逐份核对合成材料",
+            "skill_ref": null,
+            "handling": null,
+            "items_source": null,
+            "inputs": {},
+            "handoff_text": "",
+            "handoff": [],
+            "collect_sources": []
+          }
+        ],
+        "output_fields": []
+      },
+      "batch_plan": {
+        "object_kind": "table",
+        "grouping": "row",
+        "child_query": "逐份核对合成材料",
+        "summary_requirement": "汇总问题及出处",
+        "unsupported_reason": "",
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "confirmed": false
+      }
+    },
+    "server": {
+      "name": "合成工作",
+      "purpose": "  合成工作要求\n否定、例外与空白保留。 ",
+      "input": "合成材料",
+      "checks": "按所列标准核对",
+      "steps": "",
+      "output": "问题、原因及出处",
+      "basis": "",
+      "notes": "",
+      "assets": [],
+      "basis_file_ids": [],
+      "authoring_entry": {
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "route": "batch",
+        "suggestion": {
+          "processing": "table",
+          "multi_step": true,
+          "name": "合成工作",
+          "batch_plan": {
+            "object_kind": "table",
+            "grouping": "row",
+            "child_query": "逐份核对合成材料",
+            "summary_requirement": "汇总问题及出处",
+            "unsupported_reason": ""
+          },
+          "empty_sections": [
+            "steps",
+            "basis",
+            "notes"
+          ],
+          "fallback": false,
+          "fallback_reason": null
+        }
+      },
+      "mode": "workflow",
+      "cards": {
+        "schema_version": "workflow_cards/v1",
+        "form_revision": 0,
+        "start_fields": [],
+        "steps": [
+          {
+            "step_id": "batch_single",
+            "description": "逐份核对合成材料",
+            "skill_ref": null,
+            "handling": null,
+            "items_source": null,
+            "inputs": {},
+            "handoff_text": "",
+            "handoff": [],
+            "collect_sources": []
+          }
+        ],
+        "output_fields": []
+      },
+      "batch_plan": {
+        "object_kind": "table",
+        "grouping": "row",
+        "child_query": "逐份核对合成材料",
+        "summary_requirement": "汇总问题及出处",
+        "unsupported_reason": "",
+        "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "child_skill_id": null,
+        "child_version_id": null,
+        "confirmed": false
+      }
+    }
+  }
+]

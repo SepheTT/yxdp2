@@ -20,6 +20,7 @@ import {bridgeStyles} from './bridge-styles';
 import {BridgeGeneratePanel} from './BridgeGeneratePanel';
 import {BridgeTrialPanel,matchesBridgeTrial} from './BridgeTrialPanel';
 import {BridgePublishPanel} from './BridgePublishPanel';
+import {StepNav,type AbilityStep} from './AbilitySteps';
 import {bridgeCategoryLabels,bridgeError,bridgeMissing,bridgeRequiresRefresh,bridgeStepFromUrl,rebaseBridgeChoices,setBridgeUrl,type BridgeStep} from './bridge-model';
 import {suggestAuthoringBridgeReferences} from '@/lib/api';
 
@@ -27,7 +28,7 @@ type Detail=SavedVersionPreviewDetail<unknown>;
 export function isBridgeReport(value:unknown):value is CheckItemsReportValue {
   return !!value&&typeof value==='object'&&(value as CheckItemsReportValue).schema_version==='check_items/v1'&&Array.isArray((value as CheckItemsReportValue).items)&&!!(value as CheckItemsReportValue).completion;
 }
-export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview}:{draft:AuthoringFormDraft;returnTo:string;onEdit:(key?:CoreKey)=>void;onDraft:(draft:AuthoringFormDraft)=>void;onRecordPreview:(runId:string)=>Promise<void>}) {
+export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,onNavigate}:{onNavigate?:(step:AbilityStep)=>void;draft:AuthoringFormDraft;returnTo:string;onEdit:(key?:CoreKey)=>void;onDraft:(draft:AuthoringFormDraft)=>void;onRecordPreview:(runId:string)=>Promise<void>}) {
   const [step,setStep]=useState<BridgeStep>(bridgeStepFromUrl),[data,setData]=useState<AuthoringBridge|null>(null),[value,setValue]=useState<BridgeConfirmation|null>(null);
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[operation,setOperation]=useState<'saving'|'generating'|'suggesting'|null>(null),[trialBusy,setTrialBusy]=useState(false),[publishBusy,setPublishBusy]=useState(false);
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[stale,setStale]=useState(false),[attempted,setAttempted]=useState(false),[replacement,setReplacement]=useState<AuthoringBridge|null>(null);
@@ -227,11 +228,12 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview}:
   const latestTrial=!!latestGeneration?.preview_run_id||!!latestGeneration?.preview_run_ids.length||(latestVersion?.version_id===selected?.version_id&&hasTrial);
   const generateState=currentSame?`第 ${latestNumber} 版已生成 · ${latestPublished?'已发布':!latestSavedVersion?'正在读取版本状态':latestTrial?'已试跑':restoring?'正在读取试跑状态':'尚未试跑'}`:latestVersion?'内容已修改，需另生成新版本':'尚未生成版本';
   function viewLatestVersion(){if(!latestVersion)return;setSelected(latestVersion);selection.current=latestVersion;setPublished(false);setStep('version');setBridgeUrl('version',latestVersion);}
-  const stepLabels=['完整草稿','生成版本','版本与试跑','查看结果','发布'];const stepKeys:BridgeStep[]=['draft','generate','version','result','publish'];
+
   const titleText=!data?error?'暂时无法读取保存状态':'正在读取保存状态…':step==='draft'?selected?'完整草稿，已有生成版本':'草稿已完成，尚未生成版本':step==='generate'?currentSame?`当前内容已生成为第 ${latestNumber} 版`:!numberingReady?'正在读取版本信息':`生成第 ${nextNumber} 版`:step==='version'?versionHeading:step==='trial'?`试跑第 ${versionNumber} 版`:step==='result'?`第 ${versionNumber} 版 · 本次试跑结果`:published||savedVersion?.is_published?`第 ${versionNumber} 版已发布`:'发布前核对';
   return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'创建能力'}]}/><style>{lightAuthoringStyles+bridgeStyles}</style><a className="bl-skip" href="#bridge-main">跳到主要内容</a><main ref={main} id="bridge-main" className="b1-light b2-bridge">
     <div className="bl-page-head"><div><h1 ref={title} tabIndex={-1}>{titleText}</h1>{!(step==='result'&&packetResult)&&<p>{!data?'正在核对草稿与已保存版本。':step==='draft'?'10 件主要要求已确认。下一步把这些要求变成可以试跑的版本。':step==='generate'?currentSame?'内容未变，可以直接查看已保存版本。':'主要要求已经保存。核对下面的修改后，可以生成新版本。':step==='trial'?'选择一份病历，看看这一版会给出什么结果。':step==='result'?'结果需人工复核':step==='publish'?'核对这一版的试跑、材料与出处，再发布给当前使用范围内的人。':isPublished?'这一版已发布。修改要求后，需要另生成新版本。':hasTrial?'这一版已试跑，可以查看结果或去发布。':'这一版内容已经保存。选择一份病历，看看实际会给出什么结果。'}</p>}</div><Button variant="ghost" disabled={locked||runtimeActive} asChild={!locked&&!runtimeActive}>{locked||runtimeActive?'返回':<a href={returnTo}>返回</a>}</Button></div>
-    <nav className="bl-steps" aria-label="后续步骤">{stepKeys.map((key,i)=><button type="button" key={key} aria-current={step===key||key==='version'&&step==='trial'?'step':undefined} disabled={locked||runtimeActive||i>1&&!selected||key==='result'&&!detail} onClick={()=>go(key)}><span className="bl-step-num" aria-hidden="true">{i+1}</span>{stepLabels[i]}</button>)}</nav>
+    <StepNav step={4} states={{1:'done',2:'done',3:'done',4:isPublished?'done':'todo'}} notes={{}} onOpen={target=>{if(target!==4&&!locked&&!runtimeActive)void (async()=>{if(dirty&&!await manualSave())return;onNavigate?onNavigate(target):onEdit();})();}} />
+    <Button variant="outline" disabled={locked||runtimeActive} onClick={()=>go('generate')}>修改生成选择</Button>
     {error&&<div role="alert" className="bl-callout bl-error bl-notice"><p>{error}</p>{stale&&<p>请重新查看保存内容，再核对需要修改的选择。</p>}<Button variant="outline" disabled={locked||loading} onClick={()=>void read()}>重新查看</Button></div>}
     {versionError&&<div role="alert" className="bl-callout bl-error"><p>{versionError}</p><Button variant="outline" onClick={()=>setVersionRetry(n=>n+1)}>重新读取版本</Button></div>}
     {notice&&<p role="status" className="bl-callout bl-notice">{notice}</p>}

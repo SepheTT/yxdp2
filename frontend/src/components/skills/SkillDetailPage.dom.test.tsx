@@ -334,11 +334,14 @@ test("legacy edit forwards only version, supported tab and safe return for gener
   cleanup(); reset(); params = new URLSearchParams("tab=product&version_id=v2&returnTo=https://evil.invalid"); render(<EditEntry />);
   await waitFor(() => assert.equal(redirects[0], "/skills/s?version_id=v2&returnTo=%2Fskill-studio"));
 });
-test("studio has one default ability card, separate professional mode and workflow form entry", async () => {
+test("studio has one new ability entry, secondary import and no separate workflow card", async () => {
   reset(); render(<Studio />); await act(async () => {});
-  assert.equal(screen.getByRole("link", { name: /创建能力/ }).getAttribute("href"), "/skill-studio/create?returnTo=%2Fskill-studio");
+  assert.equal(screen.getAllByRole("link", { name: /新建能力/ }).length, 1);
+  assert.equal(screen.getByRole("link", { name: /新建能力/ }).getAttribute("href"), "/skill-studio/create?returnTo=%2Fskill-studio");
   assert.equal(screen.queryByRole("link", { name: "专业模式" }), null);
-  assert.equal(screen.getByRole("link", { name: /创建流程/ }).getAttribute("href"), "/skill-studio/create?mode=workflow&returnTo=%2Fskill-studio");
+  assert.equal(screen.queryByRole("link", { name: /创建流程/ }), null);
+  assert.equal(screen.getByRole("link", { name: "导入已有能力" }).getAttribute("href"), "/skill-studio/import");
+  assert.ok(screen.getByRole("heading", { name: "继续最近工作" }));
 });
 
 test("empty production records are explicit and do not offer fabricated results", async () => {

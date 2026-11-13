@@ -69,14 +69,14 @@ function Harness(){const state=useAuthoringForm();if(new URL(window.location.hre
 async function mount(which:string='populated'){stored=clone(snapshots[which]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();}
 async function fresh(){window.history.replaceState(null,'','/skill-studio/create');render(<Harness/>);await settle();}
 async function click(name:string|RegExp){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';fireEvent.click(screen.getByRole('button',{name}));await settle();}
-async function go(key:CoreKey){if(!screen.queryByRole('button',{name:new RegExp('^'+model.coreCopy[key].title+'，')}))await click('核对与补充');await click(new RegExp('^'+model.coreCopy[key].title+'，'));}
+async function go(key:CoreKey){if(!screen.queryByRole('button',{name:new RegExp('^'+model.coreCopy[key].title+'，')}))await click(/^② 核对做法/);await click(new RegExp('^'+model.coreCopy[key].title+'，'));}
 function change(label:string,value:string){fireEvent.change(screen.getByLabelText(new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))),{target:{value}});}
 function currentQuestion(){return document.getElementById('light-question-title')!.textContent;}
 function progress(){return Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));}
 afterEach(()=>{cleanup();calls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;useFrozenConfirmations=true;});
 
 test('review F1: same-draft conflict reload replaces all metadata before the next save',async()=>{
-  await mount();await click('写下需求');change('给这项工作起个名字','本页未保存名称');
+  await mount();await click(/^① 说需求/);change('给这项工作起个名字','本页未保存名称');
   change('你希望完成什么检查？','本页未保存需求');change('以后会用到什么材料？','record');
   stored.revision++;stored.form.name='远端新名称';
   (stored.form as any).authoring_questions.original_requirement='远端新需求';
@@ -95,17 +95,17 @@ test('review F1: same-draft conflict reload replaces all metadata before the nex
 
 test('review F1: failed reload preserves local writing; retry replaces it only on success',async()=>{
   await mount();await go('C2');change('哪些记录在这次检查范围内？','本地待保留范围');
-  await click('写下需求');change('给这项工作起个名字','本地待保留名称');
+  await click(/^① 说需求/);change('给这项工作起个名字','本地待保留名称');
   stored.revision++;stored.form.name='远端名称';await click('保存草稿');
   loadFailure=true;await click('读取服务器内容以比较');
   assert.equal((screen.getByLabelText('给这项工作起个名字') as HTMLInputElement).value,'本地待保留名称');
   await go('C2');assert.equal((screen.getByLabelText('哪些记录在这次检查范围内？') as HTMLTextAreaElement).value,'本地待保留范围');
-  loadFailure=false;await click('重新读取草稿');await click('写下需求');
+  loadFailure=false;await click('重新读取草稿');await click(/^① 说需求/);
   assert.equal((screen.getByLabelText('给这项工作起个名字') as HTMLInputElement).value,'远端名称');assert.equal(leaveIsBlocked(),false);
 });
 
 test('review F1: a normal save response preserves metadata typed while the request is pending',async()=>{
-  await mount();await click('写下需求');change('给这项工作起个名字','提交中的名称');
+  await mount();await click(/^① 说需求/);change('给这项工作起个名字','提交中的名称');
   let release!:()=>void;gate=new Promise<void>(resolve=>{release=resolve;});
   fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));await settle();
   change('给这项工作起个名字','等待期间的新名称');change('你希望完成什么检查？','等待期间的新需求');change('以后会用到什么材料？','report');
@@ -159,15 +159,15 @@ test('help never fills input; ten navigation items and progress are independent 
 
 test('moving between questions retains unconfirmed writing and saving never confirms it',async()=>{await mount();await go('C2');change('哪些记录在这次检查范围内？','作者新写的范围原话');await go('C7');await go('C2');assert.equal((screen.getByLabelText('哪些记录在这次检查范围内？') as HTMLTextAreaElement).value,'作者新写的范围原话');await click('保存草稿');assert.equal(progress(),0);assert.equal(calls.filter(c=>c.name==='confirm').length,0);assert.ok(calls.some(c=>c.name==='update'&&c.args[1].questionnaire_edits.some((e:any)=>e.action==='core_answer'&&e.core_answer.range==='作者新写的范围原话')));});
 
-test('incomplete summary uses the amber guidance, does not jump automatically and can locate first item',async()=>{await mount();await go('C7');await click('确认内容');assert.equal(currentQuestion(),model.coreCopy.C7.question);const hint=screen.getByText('还有 10 件事没确认').closest('[role=status]')!;assert.ok(hint.classList.contains('bl-warning'));assert.equal(hint.querySelector('details')?.open,false);await click('去第一件');assert.equal(currentQuestion(),model.coreCopy.C1.question);assert.equal(document.activeElement?.id,'light-question-title');});
+test('incomplete summary uses the amber guidance, does not jump automatically and can locate first item',async()=>{await mount();await go('C7');await click('查看已确认内容');assert.equal(currentQuestion(),model.coreCopy.C7.question);const hint=screen.getByText('还有 10 件事没确认').closest('[role=status]')!;assert.ok(hint.classList.contains('bl-warning'));assert.equal(hint.querySelector('details')?.open,false);await click('去第一件');assert.equal(currentQuestion(),model.coreCopy.C1.question);assert.equal(document.activeElement?.id,'light-question-title');});
 
 test('four not-involved choices are the first option and do not add progress before confirmation',async()=>{stored=clone(snapshots.confirmations[3]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();for(const key of ['C5','C6','C7','C8'] as CoreKey[]){await go(key);const radios=screen.getAllByRole('radio');assert.match(radios[0].closest('label')!.textContent!,/^不涉及/);assert.equal(radios.length,key==='C7'?2:key==='C6'?5:4);assert.equal(progress(),4);}await click('确认这一题');assert.equal(progress(),5);assert.equal(calls.filter(c=>c.name==='confirm')[0].args[2].disposition,'not_applicable');});
 
-test('exactly ten explicit core actions lead to summary, then server-confirmed complete and reload',async()=>{await mount();for(let i=0;i<10;i++){assert.equal(progress(),i);await click('确认这一题');}assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));assert.equal(calls.filter(c=>c.name==='confirm').length,10);assert.equal(calls.filter(c=>c.name==='complete').length,0);assert.ok(screen.getByText('暂未补充，不影响保存完整草稿。'));await click('完成并保存');assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));assert.equal(calls.filter(c=>c.name==='complete').length,1);assert.equal((screen.getByRole('button',{name:'发布'}) as HTMLButtonElement).disabled,true);cleanup();render(<Harness/>);await settle();assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));await click('查看已保存内容');assert.ok(screen.getByRole('heading',{name:'查看已保存内容'}));});
+test('exactly ten explicit core actions lead to summary, then server-confirmed complete and reload',async()=>{await mount();for(let i=0;i<10;i++){assert.equal(progress(),i);await click('确认这一题');}assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));assert.equal(calls.filter(c=>c.name==='confirm').length,10);assert.equal(calls.filter(c=>c.name==='complete').length,0);assert.ok(screen.getByText('暂未补充，不影响保存完整草稿。'));await click('完成并保存');assert.ok(screen.getByText('下面是样式示例，还没有开始检查'));await click('下一步：试一试并发布');assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));assert.equal(calls.filter(c=>c.name==='complete').length,1);assert.equal(screen.queryByRole('button',{name:/^发布第/}),null);cleanup();render(<Harness/>);await settle();assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));await click('查看已保存内容');assert.ok(screen.getByRole('heading',{name:'查看已保存内容'}));});
 
-test('sidebar complete is enabled at ten and confirmed question keeps its disabled confirm button',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();assert.equal(progress(),10);assert.equal((screen.getByRole('button',{name:'确认这一题'}) as HTMLButtonElement).disabled,true);assert.equal((screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement).disabled,false);await click('完成并保存');assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));});
+test('sidebar complete is enabled at ten and confirmed question keeps its disabled confirm button',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();assert.equal(progress(),10);assert.equal((screen.getByRole('button',{name:'确认这一题'}) as HTMLButtonElement).disabled,true);assert.equal((screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement).disabled,false);await click('完成并保存');assert.ok(screen.getByText('下面是样式示例，还没有开始检查'));await click('下一步：试一试并发布');assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));});
 
-test('complete failure retains summary and never shows success',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();await click('确认内容');completeFailure=true;await click('完成并保存');assert.equal(screen.queryByRole('heading',{name:'草稿已完成，尚未生成版本'}),null);assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));assert.ok(screen.getByRole('alert'));});
+test('complete failure retains summary and never shows success',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();await click('查看已确认内容');completeFailure=true;await click('完成并保存');assert.equal(screen.queryByRole('heading',{name:'草稿已完成，尚未生成版本'}),null);assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));assert.ok(screen.getByRole('alert'));});
 
 test('failed save and a late response preserve the latest local input and do not confirm old content',async()=>{await mount();await go('C2');change('哪些记录在这次检查范围内？','失败后要保留的原话');saveFailure=true;await click('保存草稿');assert.equal((screen.getByLabelText('哪些记录在这次检查范围内？') as HTMLTextAreaElement).value,'失败后要保留的原话');saveFailure=false;let release!:()=>void;gate=new Promise<void>(r=>release=r);fireEvent.click(screen.getByRole('button',{name:'确认这一题'}));await settle();change('哪些记录在这次检查范围内？','等待期间继续输入的新原话');await act(async()=>{release();await new Promise(r=>setTimeout(r,40));});gate=null;assert.equal((screen.getByLabelText('哪些记录在这次检查范围内？') as HTMLTextAreaElement).value,'等待期间继续输入的新原话');assert.equal(calls.filter(c=>c.name==='confirm').length,0);});
 
@@ -187,7 +187,7 @@ test('information gap continuation has no label value and sparse differences kee
 
 test('boundary display choice never changes participation and no-time mode keeps previously typed evidence',async()=>{let latest:any;function Editor(){const [a,setA]=useState<CoreAnswer>({key:'C6',advanced_question_ids:[],mode:'background',note:'作者原话',separate:false,diffs:[]});latest=a;return <LightCoreEditor answer={a} onChange={setA} aspects={[]} labels={[]} files={[]} confirmedScopes={[]} onGo={()=>{}} onSources={()=>{}} onAdded={()=>{}} errorId="error"/>;}render(<Editor/>);fireEvent.click(screen.getByLabelText('需要单独列出来说明'));assert.equal(latest.mode,'background');assert.equal(latest.separate,true);fireEvent.click(screen.getByLabelText(/^不涉及：范围外记录和计划不参与判断。/));assert.equal(latest.note,'作者原话');assert.equal(screen.queryByLabelText('补充说明'),null);});
 
-test('an optional stale edit is excluded from summary while core completion stays available',async()=>{await mount('optional_stale');if(screen.queryByRole('button',{name:'继续修改'}))await click('继续修改');assert.equal(progress(),10);await click('确认内容');assert.ok(screen.getByText('有补充改动后未重新采用，本次按通常的判断方法处理；修改文字仍留在草稿中。'));assert.equal(within(document.querySelector('.bl-summary')! as HTMLElement).queryByText('修改后的可选原话，未再次采用。'),null);assert.equal((screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement).disabled,false);});
+test('an optional stale edit is excluded from summary while core completion stays available',async()=>{await mount('optional_stale');if(screen.queryByRole('button',{name:'继续修改'}))await click('继续修改');assert.equal(progress(),10);await click('查看已确认内容');assert.ok(screen.getByText('有补充改动后未重新采用，本次按通常的判断方法处理；修改文字仍留在草稿中。'));assert.equal(within(document.querySelector('.bl-summary')! as HTMLElement).queryByText('修改后的可选原话，未再次采用。'),null);assert.equal((screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement).disabled,false);});
 
 
 test('editing scope immediately marks only its real dependencies and preserves answers before saving',async()=>{
@@ -226,9 +226,10 @@ test('mixed source edits confirm the current text once, stay confirmed after sam
 
 test('ten confirmed requirements can finish with a complete unsaved name; finish saves it before completing',async()=>{
   stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();
-  await click('写下需求');change('给这项工作起个名字','作者修改后的名称');await click('确认内容');
+  await click(/^① 说需求/);change('给这项工作起个名字','作者修改后的名称');await click(/^② 核对做法/);await click('查看已确认内容');
   const complete=screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement;
   assert.equal(complete.disabled,false);fireEvent.click(complete);await settle();
+  assert.ok(screen.getByText('下面是样式示例，还没有开始检查'));await click('下一步：试一试并发布');
   assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));assert.equal(stored.form.name,'作者修改后的名称');assert.equal(leaveIsBlocked(),false);
 });
 
@@ -323,7 +324,7 @@ test('the footer keeps fixed geometry and the primary action in the rightmost re
 
 test('the summary footer keeps the back button at natural width on the left and save actions on the right',async()=>{
   stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();
-  await click('确认内容');
+  await click('查看已确认内容');
   assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));
   const back=screen.getByRole('button',{name:'返回核对'}),footer=back.closest('.bl-footer')!;
   assert.equal(footer.firstElementChild,back);
