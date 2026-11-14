@@ -175,6 +175,19 @@ test("source ids written in prose open the source; unknown ids stay plain text",
   assert.ok(screen.getByText(/X9不是出处/));
 });
 
+test("a 【出处：…】 marker shows only the source chip; uncited ids read as unverified; prose brackets stay", () => {
+  const v = { ...written(), kind: 'row', fields: [
+    {key: 'full', label: '问题', type: 'text', value: '应口服序贯【出处：B1】。另见【出处：B1、R9】；【出处：见说明书第3页】', sources: []}],
+    sections: [], refs: {B1: {source_kind: 'reference', document_name: '指南.pdf', page_no: 6, quote: '应口服序贯'}} };
+  const page = render(<AuthorResult runId="r" view={v} />);
+  const text = page.container.textContent!;
+  assert.equal(text.includes('【出处：B1】'), false);
+  assert.equal(/\bB1\b|\bR9\b/.test(text), false);
+  assert.equal(screen.getAllByRole('button', {name: '指南.pdf 第6页'}).length, 2);
+  assert.ok(text.includes('（出处未核实）'));
+  assert.ok(text.includes('【出处：见说明书第3页】'));
+});
+
 test("text floor reasons are shown in a separate manual review footer", () => {
   const { EvidenceFloorPanel } = require("@/components/skill-run/EvidenceFloorPanel");
   const box = render(<><p>表格后的最后一段</p><EvidenceFloorPanel value={{ findings: [

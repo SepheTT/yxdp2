@@ -86,7 +86,9 @@ class ChatSkillRunContract(unittest.TestCase):
             ['encounter_ref_filled_by_host', 'facts[2].dimension_unknown_as_other',
              '平台底线规则变化：缺少本次已核对依据的判断改为需人工。'])
         manual = [i['text'] for i in view['attention'] if i['group'] == 'manual']
-        self.assertEqual(len(manual), 11)
+        # Host-side repairs (filled encounter ref, unknown fact dimension) are silent, not an unexplained notice.
+        self.assertEqual(len(manual), 10)
+        self.assertFalse(any('未能说明具体原因' in t for t in manual))
         card = self.card(report, completion, result_view=view)
         self.assertEqual(card['counts'], dict(issues=0, manual=len(manual), unfinished=None,
                                              unit='item', coverage_known=False))
