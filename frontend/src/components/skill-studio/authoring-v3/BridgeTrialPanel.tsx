@@ -5,7 +5,7 @@ import {Button} from '@/components/ui/button';
 import TestRunner from '@/components/skill-editor/TestRunner';
 import {PatientRecordPicker,type PendingRecordSelection} from '@/components/chat/PatientRecordPicker';
 import {cancelSavedVersionPreview,type AuthoringFormApplyResult,type SavedVersionPreviewDetail,type PacketTrialStageCode,type PacketTrialStage} from '@/lib/api';
-import {bridgeError} from './bridge-model';
+import {bridgeError,bridgeRecoveryNotice} from './bridge-model';
 
 type Detail=SavedVersionPreviewDetail<unknown>;
 export function matchesBridgeTrial(detail:Detail,version:AuthoringFormApplyResult){return detail.run_purpose==='studio_eval'&&detail.skill_id===version.skill_id&&detail.skill_version_id===version.version_id;}
@@ -19,6 +19,7 @@ export function BridgeTrialPanel({version,versionNumber,record,onRecord,columns,
   const [connection,setConnection]=useState(false),[uncertain,setUncertain]=useState(false),[recovering,setRecovering]=useState(false),[error,setError]=useState(''),[request,setRequest]=useState<{token:number;record:PendingRecordSelection}|null>(null);
   const sequence=useRef(0),starting=useRef(false),seen=useRef(new Set<string>()),alive=useRef(true);
   const active=detail?.status==='running'||detail?.status==='queued'||running&&!detail;
+  const recoveryNotice=bridgeRecoveryNotice(detail);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   useEffect(()=>{onBusyChange(active);return()=>onBusyChange(false);},[active,onBusyChange]);
   async function change(snapshot:{runId:string|null;running:boolean;detail:Detail|null;error?:string|null}) {
@@ -77,8 +78,10 @@ export function BridgeTrialPanel({version,versionNumber,record,onRecord,columns,
       <p className="bl-help-text">只显示已经发生的阶段，不估算剩余时间。</p>{projection&&<p className="bl-help-text">阶段结束表示该步骤已返回；检查完成程度以最终报告为准。</p>}{stages.every(s=>s.state==='pending')&&<p role="status" className="bl-help-text">试跑中</p>}
       <div className="bl-divider"/><div className="bl-between"><p className="bl-help-text">已完成的结果会保留。</p><Button variant="outline" disabled={!detail?.run_id||stopping||stopRequested} onClick={()=>void stop()}>{stopRequested?'正在停止试跑…':'停止试跑'}</Button></div>
     </div></section>:<>
-      {detail?.status==='cancelled'&&<p role="status" className="bl-callout">本次试跑已停止，已完成的结果保留。</p>}
-      {detail?.status==='failed'&&<p role="status" className="bl-callout bl-warning">这次试跑未能全部完成，已完成的结果保留。请查看逐项原因。</p>}
+      {recoveryNotice?<div role="status" className="bl-callout bl-warning"><p>{recoveryNotice}</p><Button variant="outline" disabled={recovering||disabled} onClick={()=>void recover()}>{recovering?'正在读取…':'重新读取结果'}</Button></div>:<>
+        {detail?.status==='cancelled'&&<p role="status" className="bl-callout">本次试跑已停止，已完成的结果保留。</p>}
+        {detail?.status==='failed'&&<p role="status" className="bl-callout bl-warning">这次试跑未能全部完成，已完成的结果保留。请查看逐项原因。</p>}
+      </>}
       <section className="bl-card" id="bridge-trial-record" tabIndex={-1}><div className="bl-card-head"><h2>用哪份病历试跑</h2><p>选择只用于本次试跑，不会改变这一版的检查要求。</p></div><div className="bl-card-body">
         <div className="bl-reference"><div><strong>{record?.label||'还没有选择病历'}</strong><p>从你有权查看的病历中选择一份。</p></div><Button variant="outline" disabled={disabled} onClick={()=>setPicker(true)}>{record?'更换病历':'选择病历'}</Button></div>
         {attempted&&!record&&<p role="alert" className="b2-required">请先选择一份病历，再开始试跑。</p>}

@@ -1247,6 +1247,7 @@ def _format_result(result: dict) -> str:
 def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, execute_fn, *, conn=None) -> dict:
     """The executing thread owns persistence even when the HTTP waiter leaves."""
     result = None
+    recovery_needed = False
     try:
         result = execute_fn()
         from app.services.general_run_cancel_service import intent_requested
@@ -1274,13 +1275,18 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
             # This worker owns the final boundary: receipts, drafts and the
             # terminal row become durable together before its waiter returns.
             conn.commit()
+        recovery_needed = result.get('status') in ('failed', 'cancelled') and not result.get('output') and not result.get('output_object')
         return result
     except Exception as exc:
+        recovery_needed = True
         logger.exception("Streamed %s execution failed for run_id=%s", runtime_mode, run_id)
         # The independent failure writer cannot lock our run until the host
         # releases it. Its failed terminal must survive the outer rollback.
         if conn is not None:
-            conn.rollback()
+            try:
+                conn.rollback()
+            except Exception:
+                logger.warning('stream_execution_connection_unavailable run_id=%s', run_id)
         quota_error = find_quota_error(exc)
         failure = dict(error_text=str(quota_error or exc)[:500],
             error_stage=QUOTA_CODE if quota_error else getattr(exc, 'error_stage', 'execution'))
@@ -1291,6 +1297,11 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
             failure['partial_trace'] = partial_trace
         _update_run_failed(run_id, runtime_mode=runtime_mode, **failure)
         raise
+    finally:
+        from app.services.packet_v2_contract import enabled
+        if recovery_needed and enabled(version):
+            from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery
+            schedule_terminal_packet_recovery(run_id)
 
 
 def _update_run_success(
@@ -1309,6 +1320,7 @@ def _update_run_success(
     Studio preview endpoint expose the real status, output and grounding without
     admitting ``studio_eval`` rows into the production view.
     """
+    own_connection = conn is None
     try:
         from app.services.material_blocks.transaction import bounded_lock_wait
         with (nullcontext(conn) if conn is not None else bounded_run_connection(get_conn)) as conn, bounded_lock_wait(conn):
@@ -1411,6 +1423,11 @@ def _update_run_success(
             if final_status in ('failed', 'cancelled'):
                 from app.services.record_per_object_fanout import finish_terminal_run
                 finish_terminal_run(conn, run_id)
+        if (own_connection and final_status in ('failed','cancelled') and not (result or {}).get('output')
+                and not (result or {}).get('output_object')
+                and (loads_json(row.get('skill_version_snapshot_json'), {}).get('packet_execution') or {}).get('mode') == 'per_check_packet/v2'):
+            from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery
+            schedule_terminal_packet_recovery(run_id)
     except Exception:
         logger.exception("Failed to finalize streamed run %s", run_id)
         raise

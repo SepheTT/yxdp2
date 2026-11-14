@@ -4,6 +4,10 @@ export type BridgeStep='draft'|'generate'|'version'|'trial'|'result'|'publish';
 export type BridgeSection='target'|'background'|'columns'|'labels'|'references'|'refscope';
 export const bridgeSections:Record<BridgeSection,string>={target:'检查哪些记录',background:'背景记录',columns:'病程先整理这些要点',labels:'结果用词放在哪一类',references:'这份资料怎样用',refscope:'参考资料范围'};
 export const bridgeCategoryLabels={no_concern:'正常',issue:'有问题',manual_required:'需人工'} as const;
+export function bridgeRecoveryNotice(detail:{status:string;output?:unknown;output_object?:unknown;warnings?:string[]}|null) {
+  if(!detail||!['failed','cancelled'].includes(detail.status)||detail.output||detail.output_object)return null;
+  return detail.warnings?.find(w=>w==='正在保存已完成的部分结果，请稍后刷新。'||w==='部分结果尚未保存，请联系管理员处理。')||null;
+}
 export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{section:BridgeSection;message:string}[] {
   const errors:{section:BridgeSection;message:string}[]=[];
   if(data.reference_scope_proposal?.status&&data.reference_scope_proposal.status!=='suggested'&&!value.reference_scope)errors.push({section:'refscope',message:'请先建议参考范围，再查看原文确认。'});

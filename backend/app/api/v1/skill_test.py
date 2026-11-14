@@ -313,6 +313,8 @@ def _project_saved_version_preview(
     if bound_error:
         if str(bound_error).startswith("SUPPLEMENT_"): raise HTTPException(403, bound_error)
         raise HTTPException(404, "Preview run not found")
+    from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice
+    schedule_terminal_packet_recovery(run_id, row=row)
     agent_trace, workflow_trace, trace_version, _convergence, grounding = parse_general_run_trace_view(dict(row))
 
     def _loads(field: str, fallback):
@@ -345,6 +347,8 @@ def _project_saved_version_preview(
         "cancel_requested_at": row.get("cancel_requested_at"),
         "trace_version": trace_version,
     }
+    if notice := recovery_notice(row):
+        payload['warnings'].append(notice)
     from app.services.packet_v2_progress import read_progress
     packet_progress = read_progress(conn, dict(row))
     if packet_progress is not None:

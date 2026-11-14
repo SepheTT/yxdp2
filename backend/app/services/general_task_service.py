@@ -771,6 +771,8 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
             managed_conn.commit()
             return cleaned
 
+    from app.services.packet_result_recovery_service import schedule_pending_packet_recoveries
+    schedule_pending_packet_recoveries(conn)
     current_time = datetime.now(timezone.utc)
     cutoff_iso = (current_time - timedelta(hours=max_age_hours)).isoformat()
     heartbeat_seconds = get_settings().general_run_stale_heartbeat_seconds
@@ -2812,7 +2814,17 @@ def run_skill_sync(
         from app.services.per_check_packet_service import finish_terminal_run as finish_packet_run
         from app.services.per_check_packet_contract import packet_enabled
         if packet_enabled(version):
-            finish_packet_run(conn, run_id)
+            try:
+                finish_packet_run(conn, run_id)
+            except Exception:
+                logger.warning('packet_terminal_cleanup_unavailable run_id=%s', run_id)
+            finally:
+                from app.services.packet_v2_contract import enabled as v2_enabled
+                if (v2_enabled(version) and locals().get('terminal_status') != 'success'
+                        and not (locals().get('result') or {}).get('output')
+                        and not (locals().get('result') or {}).get('output_object')):
+                    from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery
+                    schedule_terminal_packet_recovery(run_id)
         from app.services.record_per_object_fanout import enabled, finish_terminal_run
         if enabled(version):
             finish_terminal_run(conn, run_id)
@@ -2868,6 +2880,9 @@ def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = Fals
     if not row:
         return None
 
+    from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice
+    schedule_terminal_packet_recovery(run_id, row=row)
+
     artifacts = []
     if row.get("output_artifacts_json"):
         try:
@@ -2881,6 +2896,8 @@ def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = Fals
             warnings = _json.loads(row["warnings_json"])
         except (ValueError, TypeError):
             pass
+    if notice := recovery_notice(row):
+        warnings.append(notice)
 
     (
         trace,
@@ -6461,8 +6478,18 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
         from app.services.per_check_packet_service import finish_terminal_run as finish_packet_run
         from app.services.per_check_packet_contract import packet_enabled
         if packet_enabled(version):
-            with get_conn() as packet_cleanup_conn:
-                finish_packet_run(packet_cleanup_conn, run_id)
+            try:
+                with get_conn() as packet_cleanup_conn:
+                    finish_packet_run(packet_cleanup_conn, run_id)
+            except Exception:
+                logger.warning('packet_terminal_cleanup_unavailable run_id=%s', run_id)
+            finally:
+                from app.services.packet_v2_contract import enabled as v2_enabled
+                if (v2_enabled(version) and locals().get('final_status') != 'success'
+                        and not (locals().get('result') or {}).get('output')
+                        and not (locals().get('result') or {}).get('output_object')):
+                    from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery
+                    schedule_terminal_packet_recovery(run_id)
         from app.services.record_per_object_fanout import enabled, finish_terminal_run
         if enabled(version):
             with get_conn() as cleanup_conn:

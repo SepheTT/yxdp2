@@ -3,6 +3,7 @@
 from app.services.general_run_persistence import execute_run_write as execute
 
 from copy import deepcopy
+from contextlib import ExitStack
 from types import SimpleNamespace
 import json
 import re
@@ -951,6 +952,147 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
     return acc.item_rows, acc.item_findings
 
 
+def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stopped, blocked, background_deliveries):
+    report_coverage = deepcopy(preparation['coverage'])
+    if report_coverage.get('background_selection'):
+        from app.services.packet_material_selection import delivery_summary
+        report_coverage['background_delivery'] = delivery_summary(report_coverage['background_selection'], snapshot,
+            preparation['required_sources'], background_deliveries)
+        report_coverage['background_required_sources'] = deepcopy(preparation['required_sources'])
+    report, floor = build_check_items_report(snapshot, qualified, findings, gaps,
+        dict(stop_reason=stopped, preparation_coverage=report_coverage))
+    report['execution_mode'] = 'per_check_packet/v2'
+    report['packet_execution'] = dict(mode='per_check_packet/v2', expected_packets=len(ledger),
+        sealed_packets=sum(bool(loads_json(r['result_json'], {}).get('submission')) for r in ledger),
+        **{k:report['completion'][k] for k in ('expected_pairs', 'model_pairs', 'host_pairs', 'uncompleted_pairs')})
+    report['preparation_coverage'] = report_coverage
+    if preparation.get('selection_ref'):
+        report['selection_ref'] = deepcopy(preparation['selection_ref'])
+    report['preparation_ref'] = deepcopy(preparation.get('preparation_ref'))
+    report['blocked_pairs'] = deepcopy(blocked)
+    report['scope_annotations'] = list(preparation['scope'].values())
+    validate_saved(report, snapshot=snapshot)
+    return report, floor
+
+
+def project_terminal_v2_result(conn, row):
+    """Read-only recovery when interruption lost only the parent's aggregation.
+
+    Callers retain their run-reader ACL. Rebuild the original denominator from
+    its bound immutable source, require the saved identity, then use the same
+    signed-response and source gates as execution. Never restart or write a run.
+    """
+    if row.get('status') not in ('failed', 'cancelled') or row.get('output') or row.get('output_object_json'):
+        return row
+    options = loads_json(row.get('options_json'), {})
+    frozen = options.get(INTERNAL_KEY) if isinstance(options, dict) else None
+    if not isinstance(frozen, dict) or frozen.get('mode') != 'per_check_packet/v2':
+        return row
+    read_scope = ExitStack()
+    try:
+        from app.services.check_items_contract import declaration
+        from app.services.patient_record_publish_service import version_fingerprint
+        from app.services.patient_record_snapshots import bound_source_rows
+        from app.services.skill_reference_scope_service import meta
+        from app.services.packet_layered_evidence import host_item
+        validate_packet_snapshot(frozen, run_id=row['run_id'], version_id=row['skill_version_id'])
+        original_input = loads_json(row.get('inputs_json'), {})
+        if options.get('_packet_run_input_hash') != digest(original_input):
+            raise ItemIdentityError('packet_run_input_drift')
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
+        if not version or version_fingerprint(version) != frozen['content_hash']:
+            raise ItemIdentityError('packet_version_content_drift')
+        contract = declaration(version)
+        if not contract or contract['object_collection'] != 'record_source_rows':
+            return row
+        binding = fetch_one(conn, 'SELECT context_json FROM encounter_run_bindings WHERE run_id=%s', (row['run_id'],))
+        context = loads_json((binding or {}).get('context_json'), {})
+        if context.get('general_run_id') != row['run_id']:
+            raise ItemIdentityError('packet_run_binding_drift')
+        from app.services.patient_record_bound_snapshot import reading_session
+        read_scope.enter_context(reading_session(context))
+        enumeration, _ = bound_source_rows(conn, context, contract['source_rows'],
+            inspected_scope=bool((meta(version).get('form_source') or {}).get('runtime_bridge')))
+        host = TableRowAccumulator(run_id=row['run_id'], item_contract=contract)
+        host.bind_items(SimpleNamespace(conn=conn, context=context, registry=None,
+            delivery=SimpleNamespace(expected=enumeration['objects'], expected_complete=enumeration['complete']),
+            source_rows=True, source_enumeration=enumeration, version=dict(_packet_snapshot=frozen)), row['skill_version_id'])
+        snapshot = host.item_snapshot
+        cached = options['_packet_v2_preparation']
+        plan = options['_packet_v2_plan']
+        blocked = options['_packet_v2_blocked']
+        if (cached['hash'] != digest({k:v for k,v in cached.items() if k != 'hash'})
+                or cached['coverage_hash'] != snapshot['snapshot_hash']
+                or plan['plan_hash'] != digest({k:v for k,v in plan.items() if k != 'plan_hash'})
+                or plan['coverage_hash'] != snapshot['snapshot_hash'] or plan['preparation_hash'] != cached['hash']
+                or plan['version_snapshot_hash'] != frozen['snapshot_hash']
+                or plan['input_cap'] != frozen['capacity_contract']['input_budget'] or plan['blocked_hash'] != digest(blocked)):
+            raise ItemIdentityError('packet_v2_plan_identity_drift')
+        preparation = cached['preparation']
+        qualified, findings, gaps, background_deliveries = {}, {}, {}, {}
+        for proof in preparation['host_pairs']:
+            key = proof['object_id'], proof['check_id']
+            qualified[key], findings[key] = host_item(snapshot, key, proof['proof'])
+        gaps.update({(b['object_id'], b['check_id']):b['code'] for b in blocked})
+        ledger = store.packet_items(conn, row['run_id'])
+        resources = [loads_json(item['frozen_input_json'], {}) for item in ledger]
+        if [r['packet_hash'] for r in resources] != plan['page_hashes']:
+            raise ItemIdentityError('packet_v2_plan_identity_drift')
+        for index, (item, resource) in enumerate(zip(ledger, resources)):
+            identity = dict(run_id=row['run_id'], version_id=row['skill_version_id'], page_index=index,
+                packet_spec_hash=frozen['packet_spec_hash'], target_pairs_hash=digest(resource['target_pairs']),
+                object_generation=snapshot['object_generation'])
+            validate_resource(resource, host, snapshot)
+            if (item['parent_run_id'] != row['run_id'] or item['profile'] != frozen['mode']
+                    or item['iteration_node_id'] != NODE or item['item_index'] != index
+                    or resource['identity'] != identity or item['item_key'] != digest(identity)
+                    or resource['item_key'] != item['item_key'] or resource['frozen'] != frozen
+                    or resource['version_snapshot_hash'] != frozen['snapshot_hash']
+                    or digest(resource['preparation']) != digest(preparation) or resource['windows'] != cached['windows']):
+                raise ItemIdentityError('packet_v2_plan_identity_drift')
+        expected = [(o,c) for o in snapshot['object_ids'] for c in snapshot['check_ids']
+            if (o,c) not in qualified and (o,c) not in gaps]
+        if [tuple(p) for resource in resources for p in resource['target_pairs']] != expected:
+            raise ItemIdentityError('packet_v2_ledger_coverage_drift')
+        def delivered(request):
+            sources = {rid for m in request['manifest']['host_map'].values() if m['kind']=='source_row' for rid in m['object_ids']}
+            for oid in {p[0] for p in request['manifest']['target_pairs']}:
+                background_deliveries.setdefault(oid, set()).update(sources)
+        for item, resource in zip(ledger, resources):
+            try:
+                saved, floor = _adopt_v2(conn, host, snapshot, item, on_delivery=delivered)
+            except (ValueError, KeyError, TypeError, HTTPException):
+                # A bad page remains unchecked; it cannot erase qualified siblings.
+                saved, floor = {}, {}
+            qualified.update(saved)
+            findings.update(floor)
+            gaps.update({tuple(p):item.get('error_code') or 'missing_or_duplicate_after_followup'
+                for p in resource['target_pairs'] if tuple(p) not in saved})
+        # Page isolation must not swallow a run-wide ACL/input change that
+        # occurred after an earlier page was qualified.
+        authority(conn, host, dict(parent_coverage_hash=snapshot['snapshot_hash'],
+            version_snapshot_hash=frozen['snapshot_hash']), allow_terminal=True)
+        report, floor = _v2_report(snapshot, preparation, ledger, qualified, findings, gaps,
+            stopped=options.get('_packet_v2_stop_reason') or ('cancelled' if row['status']=='cancelled' else 'execution_failed'),
+            blocked=blocked, background_deliveries=background_deliveries)
+        from app.services.common_result_exit_service import seal_submission
+        from app.services.trace_view_service import build_general_run_trace_payload
+        from app.core.database import dumps_json
+        result = dict(output=render(report), output_object=report, trace=dict(evidence_floor=floor,
+            check_items_snapshot=snapshot, packet_result_recovery=dict(source='signed_packet_checkpoints', read_only=True)))
+        seal_submission(result, run_id=row['run_id'], version=version, original_input=original_input)
+        trace = build_general_run_trace_payload(runtime_mode=row.get('runtime_mode') or 'deep_agent',
+            agent_trace=result['trace'], error_stage=row.get('error_stage'), result=result,
+            version=loads_json(row.get('skill_version_snapshot_json'), {}), status=row['status'], run_id=row['run_id'])
+        return {**row, 'output':result['output'], 'output_object_json':dumps_json(report),
+            'agent_trace_json':dumps_json(result['trace']), 'trace_json':dumps_json(trace)}
+    except (ValueError, KeyError, TypeError, HTTPException):
+        # An unavailable identity/source never grants a new readable result.
+        return row
+    finally:
+        read_scope.close()
+
+
 def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progress):
     """Version branch of run(), using the existing ledger and item dispatcher."""
     from app.core.database import dumps_json
@@ -1139,26 +1281,9 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
             consume(row)
         from app.services.packet_v2_progress import mark_stage
         mark_stage(conn, run_id, 'summarizing')
-        report_coverage = deepcopy(preparation['coverage'])
-        if report_coverage.get('background_selection'):
-            from app.services.packet_material_selection import delivery_summary
-            report_coverage['background_delivery'] = delivery_summary(report_coverage['background_selection'],snapshot,
-                preparation['required_sources'],background_deliveries)
-            report_coverage['background_required_sources'] = deepcopy(preparation['required_sources'])
-        report, floor = build_check_items_report(snapshot, qualified, findings, gaps,
-            dict(stop_reason=stopped,preparation_coverage=report_coverage))
         ledger = store.packet_items(conn, run_id)
-        report['execution_mode'] = 'per_check_packet/v2'
-        report['packet_execution'] = dict(mode='per_check_packet/v2', expected_packets=len(ledger),
-            sealed_packets=sum(bool(loads_json(r['result_json'], {}).get('submission')) for r in ledger),
-            **{k:report['completion'][k] for k in ('expected_pairs', 'model_pairs', 'host_pairs', 'uncompleted_pairs')})
-        report['preparation_coverage'] = report_coverage
-        if preparation.get('selection_ref'):
-            report['selection_ref'] = deepcopy(preparation['selection_ref'])
-        report['preparation_ref'] = deepcopy(preparation.get('preparation_ref'))
-        report['blocked_pairs'] = deepcopy(blocked)
-        report['scope_annotations'] = list(preparation['scope'].values())
-        validate_saved(report, snapshot=snapshot)
+        report, floor = _v2_report(snapshot, preparation, ledger, qualified, findings, gaps,
+            stopped=stopped, blocked=blocked, background_deliveries=background_deliveries)
         result = dict(output=render(report), output_object=report, trace=dict(evidence_floor=floor,
             check_items_snapshot=snapshot, patient_record_report=dict(step='check_items_contract', status='success')),
             status='cancelled' if stopped == 'cancelled' else 'success', warnings=[], patient_record_report_active=True,
