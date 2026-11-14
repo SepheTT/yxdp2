@@ -142,6 +142,16 @@ test('general policy is a single small line for the selected completed item',()=
   const v=value([item(1,'issue')]);v.items[0].policy_applied=true;v.items[0].policy_notice='notice';render(<CheckItemsReport report={v}/>);
   assert.ok(within(detail()).getByText('判断标准：通用标准（未设定本院“方面甲”的标准）'));
 });
+test('general policy notice requires that adopted citations used neither an author rule nor a bound reference (three object kinds)',()=>{
+  const modes:[string,string|undefined,boolean][]=[];
+  for(const kind of ['合成用药','合成收费项','合成检验'])for(const [mode,shown] of [['mixed',false],['authored_rule',false],['bound_reference',false],['model_general',true]] as [string,boolean][])modes.push([`${kind}${mode}`,mode,shown]);
+  modes.push(['旧结果无字段',undefined,true]);
+  const v=value(modes.map(([label,mode],i)=>{const it={...item(i+1,'issue'),object_name:label,check_label:label,policy_applied:true,policy_notice:'notice'} as CheckItem;if(mode)(it as CheckItem&{basis_mode?:string}).basis_mode=mode;return it;}));
+  render(<CheckItemsReport report={v}/>);
+  for(const [label,,shown] of modes){pick(label);assert.equal(!!within(detail()).queryByText(`判断标准：通用标准（未设定本院“${label}”的标准）`),shown,label);}
+  notes();assert.ok(screen.getByText('有 4 项按通用标准判断（未设定本院标准）。'));
+  assert.ok(screen.getByText('涉及方面：合成用药model_general、合成收费项model_general、合成检验model_general、旧结果无字段。'));
+});
 test('F4 preparation warnings deduplicate identities and retain hidden normal warnings',()=>{
   const v=report('success');const warning={code:'narrative_proposals_discarded',notice:'保留整理提醒原文。',discarded_count:2,discarded:[{segment_id:'segment-a',proposal_index:1},{segment_id:'segment-a',proposal_index:2}]};
   v.items.forEach(i=>i.preparation_warnings=[warning]);render(<CheckItemsReport report={v}/>);assert.ok(screen.getByText('有整理提醒'));notes();

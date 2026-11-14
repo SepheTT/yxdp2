@@ -246,6 +246,26 @@ class EvidenceTests(unittest.TestCase):
         report['items'][0]['policy_notice']=''
         with self.assertRaises(ValueError):validate_saved(report)
 
+    def test_text_report_general_notice_follows_adopted_citation_roles(self):
+        # The saved policy fields stay byte-identical (validate_saved recomputes them);
+        # only the rendered text decides from the persisted, role-derived basis_mode.
+        self.submit(answer(label='问题',basis=[dict(ref='e-2',role='background',quote='合成背景')]))
+        report,_=build_check_items_report(self.s,self.acc.item_rows,self.acc.item_findings)
+        validate_saved(report)
+        self.assertEqual(report['items'][0]['basis_mode'],'model_general')
+        notice=report['items'][0]['policy_notice'];self.assertTrue(notice)
+        for name in ('合成用药甲','合成收费项乙','合成检验丙'):
+            for mode,shown in (('model_general',True),('mixed',False),('authored_rule',False),('bound_reference',False),(None,True)):
+                saved=deepcopy(report);saved['items'][0]['object_name']=name
+                if mode is None:saved['items'][0].pop('basis_mode')
+                else:saved['items'][0]['basis_mode']=mode
+                text=layered.render(saved)
+                self.assertIn(f'{name} · ',text)
+                self.assertEqual(notice in text.split('\n'),shown,(name,mode))
+                self.assertEqual('涉及未定院内口径的检查方面' in text,shown,(name,mode))
+        saved=deepcopy(report);saved['items'][0]['policy_notice']=''
+        self.assertNotIn('涉及未定院内口径的检查方面',layered.render(saved))
+
     def test_bad_label_scope_and_exact_alias_raw_preserved(self):
         item=self.submit(answer(label='问题',basis=[dict(ref='E0001',role='object_original',quote='合成原行1')]))
         self.assertEqual(item['normalized_label'],'issue');self.assertEqual(item['raw_answer']['label'],'问题')
