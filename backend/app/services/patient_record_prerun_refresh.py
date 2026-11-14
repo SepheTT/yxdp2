@@ -19,14 +19,18 @@ def expired(read_at, now):
         return True
 
 
+def can_refresh(version, user):
+    # Admin read access is not authority to import on behalf of the owner.
+    return version.get('uploaded_by') == user.user_id and user.role in {'member', 'admin'}
+
+
 def refresh(version, user):
     if version.get('source_kind') != 'mda_medcase':
         return {'status': 'not_needed', 'version_id': version['version_id']}
     source = version['source_metadata_json']['source']
     result = {'status': 'fresh', 'version_id': version['version_id'],
               'read_at': source['source_read_completed_at']}
-    # Admin read access is not authority to import on behalf of the owner.
-    if version['uploaded_by'] != user.user_id or user.role not in {'member', 'admin'}:
+    if not can_refresh(version, user):
         return {**result, 'status': 'failed', 'reason': 'owner_required'}
     try:
         # import_snapshot owns commits; isolate it from launch/session transactions.

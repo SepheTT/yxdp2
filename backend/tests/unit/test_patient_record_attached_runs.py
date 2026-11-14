@@ -249,4 +249,19 @@ class AttachedRunReadsPG(unittest.TestCase):
         self.assertNotIn(self.sid, {item['skill_id'] for item in items})
 
 
+    def test_record_input_block_keeps_skill_listed_with_plain_reason(self):
+        from app.api.v1.skills import router
+        from app.services import patient_record_run_context as contexts
+        with self.connection() as conn:
+            conn.execute("UPDATE skill_versions SET bundle_root_path='fixture-bundle' WHERE skill_version_id=%s", (self.svid,))
+        client = self.client()
+        client.app.include_router(router, prefix='/api/v1')
+        block = {'code': contexts.SOURCE_UNSUPPORTED, 'message': '所选病历是上传的 PDF 病历。'}
+        with patch.object(contexts, 'version_prerequisite', return_value=block):
+            items = client.get('/api/v1/skills?encounter_input=true&active_published=true&record_version_ids=any').json()['data']
+        selected = [item for item in items if item['skill_id'] == self.sid]
+        self.assertEqual(len(selected), 1)
+        self.assertIs(selected[0]['run_available'], False)
+        self.assertEqual(selected[0]['run_block_message'], block['message'])
+
 if __name__ == '__main__': unittest.main()

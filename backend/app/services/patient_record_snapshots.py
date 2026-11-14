@@ -327,7 +327,7 @@ def validate_bridge_source_scope(snapshot, version):
     verifies structural source semantics, never judges an authored conclusion.
     """
     descriptor = authoring_bridge_sources(None, user_id=None, is_admin=False)
-    if directory_version(version) not in descriptor['directory_types_versions']:
+    if not bridge_directory_supported(version, descriptor):
         raise ValueError('record_source_description_mapping_unverified')
     entries = {e['data_type']:e for e in descriptor['entries']}
     for detail in snapshot['payload'].data:
@@ -337,6 +337,12 @@ def validate_bridge_source_scope(snapshot, version):
                 or entry['representation'] == 'free_text' and (not isinstance(fields, dict)
                     or fields.get('content') != detail['data_content'])):
             raise ValueError('record_source_description_range_unverified')
+
+
+def bridge_directory_supported(version, descriptor=None):
+    """Whether this import's type directory is one the inspected description covers."""
+    descriptor = descriptor or authoring_bridge_sources(None, user_id=None, is_admin=False)
+    return directory_version(version) in descriptor['directory_types_versions']
 
 
 def directory_version(version):

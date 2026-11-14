@@ -100,6 +100,15 @@ def safe_item_error(exc):
     return 'workflow_skill_version_drift' if str(exc) == 'workflow_skill_version_drift' else 'workflow_batch_item_failed'
 
 
+def stream_launch_freezes(version, run_purpose):
+    """Streaming launches freeze a batch before commit under the runtime's own freeze condition.
+
+    The same predicate decides whether the workflow handoff keeps that persisted marker.
+    """
+    return run_purpose == 'studio_eval' or (
+        run_purpose == 'production_review' and bool(int(version.get('is_published') or 0)))
+
+
 def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_mode=False):
     frozen = fixed_batch_child(conn, definition)
     if frozen is None:
@@ -162,6 +171,11 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                                   user_id=user_id)
     if version_fingerprint(child) != frozen['content_hash']:
         raise ValueError('workflow_skill_version_drift')
+    from app.services.patient_record_run_context import RECORD_INPUT_BLOCKS, source_requirement
+    # Name every record the skill cannot read, so the whole selection can be fixed at once.
+    blocked = source_requirement(conn, child, [r['version_id'] for r in resources], user_id=user_id, refreshable=False)
+    if blocked:
+        raise HTTPException(409, blocked)
     mapping = next(n for n in definition['nodes'] if n['id'] == 'check_records')['config']['body']['nodes'][0]['config']['input_mapping']
     marker = {'kind': 'encounter_batch_v1', 'inputs': inputs, 'hashes': hashes,
               'wrapper_content_hash': wrapper_hash, 'budget_seconds': budget,
@@ -186,8 +200,7 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                         inputs=child_inputs, user_id=user_id, parent_run_id=run_id, content_hash=frozen['content_hash'],
                         safe_mode=safe_mode, commit_launch=False)['run_id']
             except (HTTPException, ValueError) as exc:
-                from app.services.patient_record_run_context import FACTS_NOT_READY, FACTS_PAUSED
-                if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) and exc.detail.get('code') in (FACTS_NOT_READY, FACTS_PAUSED):
+                if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) and exc.detail.get('code') in RECORD_INPUT_BLOCKS:
                     raise
                 logger.info('batch %s item %s rejected during freeze: %s', run_id, index, type(exc).__name__)
                 error = safe_item_error(exc)
