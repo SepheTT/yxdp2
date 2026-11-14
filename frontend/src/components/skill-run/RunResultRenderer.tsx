@@ -34,6 +34,10 @@ import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerRep
 import { DocumentSectionResult } from './DocumentSectionResult';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 import {WorkflowReportParts, workflowReportParts} from './WorkflowReportParts';
+import {AnswerSources} from '@/components/knowledge-sources/AnswerSources';
+import {SourcePanel} from '@/components/result-view/SourcePanel';
+import {KnowledgeSourcePreviewDialog} from '@/components/knowledge-sources/KnowledgeSourcePreviewDialog';
+import {answerSourceSelections, knowledgeSourceForRef} from '@/lib/knowledge-grounding';
 
 function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
@@ -41,6 +45,16 @@ function displayName(value: Record<string, unknown>, index: number): string {
 
 export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange }: { onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const [rawOpen, setRawOpen] = useState(false);
+  const [selectedSource, setSelectedSource] = useState<{runId: string; ref: string} | null>(null);
+  const sourceRunId = sourceOwner?.runtime === 'skill_run' ? sourceOwner.runId : detail.run_id;
+  const labelSources = (sourceOwner === undefined || sourceOwner?.runtime === 'skill_run')
+    && detail.knowledge_grounding?.sources.some(source => source.document_id.startsWith('label:'));
+  const selectedRef = selectedSource?.runId === sourceRunId ? selectedSource.ref : null;
+  const selected = selectedRef ? knowledgeSourceForRef(detail.knowledge_grounding, selectedRef) : null;
+  const selectedLabel = selected?.document_id.startsWith('label:')
+    ? answerSourceSelections(detail.knowledge_grounding).find(selection => selection.group.key === selected.document_id) : null;
+  const sourceRefs = Object.fromEntries((selectedLabel?.sources || []).map(source => [source.source_ref,
+    {...source, page_no: source.page_no ?? undefined, chunk_id: source.chunk_id ?? undefined, excerpt: source.excerpt ?? undefined}]));
   // Edits replace the shown author result in place; a new detail (refresh) resets it.
   const [edited, setAuthorView] = useState<{ runId: string; view: AuthorResultView } | null>(null);
   const analysis = getSkillRunAnalysisResult(detail);
@@ -94,10 +108,21 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
 
       {!composite && !runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor} />}
 
-      <AnswerSourcesWithPreview
+      {labelSources ? <>
+        <AnswerSources grounding={detail.knowledge_grounding}
+          onOpenSource={ref => setSelectedSource({runId: sourceRunId, ref})} />
+        {selectedLabel && selectedRef ? <SourcePanel id={selectedRef}
+          source={{...sourceRefs[selectedRef], refs:selectedLabel.sources.map(source => source.source_ref)}}
+          refs={sourceRefs} runId={sourceRunId} /> : null}
+        <KnowledgeSourcePreviewDialog open={Boolean(selected && !selectedLabel)}
+          onOpenChange={open => {if (!open) setSelectedSource(null);}}
+          owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
+          sourceRef={selected && !selectedLabel ? selectedRef : null}
+          initialPage={selected?.page_no} docTitle={selected?.document_name} />
+      </> : <AnswerSourcesWithPreview
         grounding={detail.knowledge_grounding}
         owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
-      />
+      />}
   </>;
 
   if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} />;

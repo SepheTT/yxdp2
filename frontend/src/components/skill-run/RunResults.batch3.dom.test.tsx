@@ -18,6 +18,7 @@ mock('@/lib/auth-context',{useAuth:()=>({user:{user_id:'owner',role:'member'}}),
 const downloads:{blob:Blob;name:string}[]=[];
 const exportsCalled:string[]=[];
 const retries:string[]=[];
+const labelReads:string[]=[];
 const filters:(string|null)[]=[];
 let cancelCount=0;
 let progress:SkillRunProgressEvent[]=[];
@@ -29,6 +30,8 @@ let rows:BatchResultView;
 let author:AuthorResultView;
 const api=require('@/lib/api');
 mock('@/lib/api',{...api,
+ getLabelLibraryLabel:async(id:string)=>{labelReads.push(id);return {label_id:id,package_version:'pkg-v1',
+  sections:[{section:'用法用量',text:'合成原文，说明书完整后文',items:[]}]};},
  getUnifiedSkillRunDetail:async()=>{if(detailFailure)throw detailFailure;return detail;},
  getSavedVersionPreview:async()=>previewDetail,
  getUnifiedSkillRunProgress:async()=>({events:progress,event_count:progress.length,technical_access:true}),
@@ -67,7 +70,19 @@ function run():SkillRunDetail{return {run_id:'r',runner_scope:'general',status:'
  capability_version_label:'package-technical',operator_display_name:'合成运行人',object_display_name:'合成病历 · 住院号 SYN-1',material_encounter_id:'e1',material_record_version_id:'rv1',
  started_at:'2026-10-27T01:00:00Z',duration_ms:130000,events:[],analysis_result:{output:'旧结果正文'},result_view:author};}
 function event(seq:number,type:string,tool='patient_record_read_original',id?:string):SkillRunProgressEvent{return {seq,event_type:type,status:type==='tool_call_started'?'running':type==='tool_call_failed'?'failed':'success',category:'tool',group:'tool_activity',title:'工具事件',tool,tool_call_id:id,duration_ms:type==='tool_call_started'?null:1500};}
-afterEach(()=>{cleanup();downloads.length=0;exportsCalled.length=0;retries.length=0;filters.length=0;progress=[];cancelCount=0;detailFailure=null;previewDetail=null;});
+afterEach(()=>{cleanup();downloads.length=0;exportsCalled.length=0;retries.length=0;labelReads.length=0;filters.length=0;progress=[];cancelCount=0;detailFailure=null;previewDetail=null;});
+
+test('ordinary fallback label citations use the same source chips and the label original owner',async()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer');
+ const source={source_kind:'kb' as const,source_ref:'src1-token',document_id:'label:pkg-v1:test:1',
+  document_name:'合成说明书',chunk_id:'test:1#用法用量',locator_kind:'chunk' as const,excerpt:'合成原文',usage:'citation' as const};
+ render(<RunResultRenderer detail={{run_id:'r',runner_scope:'general',status:'success',events:[],analysis_result:{output:'已核对正文'},
+  knowledge_grounding:{status:'used',scope:'skill_kb',sources:[source]}} as SkillRunDetail}/>);
+ fireEvent.click(screen.getByTestId('answer-source-chip'));
+ fireEvent.click(await screen.findByTestId('answer-source-open'));
+ await screen.findByText('，说明书完整后文',{exact:false});
+ assert.deepEqual(labelReads,['test:1']);
+});
 
 test('single header has capability, object, exact ordinal, runner, exports, pinned material and result/process tabs',async()=>{
  author=result();detail=run();render(<SkillRunDetailPage runId="r"/>);

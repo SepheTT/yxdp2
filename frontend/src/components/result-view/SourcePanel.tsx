@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getPatientRecordPageContent, patientRecordPageImage, getPatientRecordSnapshotDetail,
   getTableReviewItem, getSupplementSource, getSkillRunKnowledgeSourceMeta, getSkillRunKnowledgeSourceDownloadUrl,
+  getLabelLibraryLabel,
   userHeaders, type ResultSource, type PatientRecordPageContent } from "@/lib/api";
 import { unitBoxPercent } from "@/lib/patient-record-reading";
 import { PdfPageViewer } from "@/components/review-detail/PdfPageViewer";
@@ -162,6 +163,35 @@ function TableRecord({source, runId}: {source: ResultSource; runId?: string}) {
   </table>)}{error ? <p role="status">{error}</p> : null}<Excerpt source={source} /></div>;
 }
 
+function LabelOriginal({source}: {source: ResultSource}) {
+  const [text, setText] = useState<string | null>(null), [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    setText(null); setError('');
+    const identity = /^label:([^:]+):(.+)$/.exec(source.document_id || '');
+    const section = identity && source.chunk_id?.startsWith(`${identity[2]}#`)
+      ? source.chunk_id.slice(identity[2].length + 1) : '';
+    const failed = () => {if (active) setError('说明书原文无法核对，以下保留已保存的摘录。');};
+    if (!identity || !section) failed();
+    else void getLabelLibraryLabel(identity[2]).then(value => {
+      const part = value.sections.find(item => item.section === section);
+      const items = (part?.items || []).map(item => [item.content || '',
+        ...item.table_rows.map(row => row.join(' | '))].filter(line => line.trim()).join('\n')).filter(Boolean);
+      const original = part?.text ?? items.map((item, index) => `${index + 1}. ${item}`).join('\n');
+      const quote = source.quote || source.excerpt || '';
+      const compact = (value: string) => value.replace(/\s/g, '');
+      if (value.label_id !== identity[2] || value.package_version !== identity[1]
+          || !quote || !compact(original).includes(compact(quote))) throw Error('source changed');
+      if (active) setText(original);
+    }).catch(failed);
+    return () => {active = false;};
+  }, [source]);
+  return <div className="space-y-2"><h4 className="text-sm font-medium">说明书原文</h4>
+    {text !== null ? <div className="whitespace-pre-wrap break-words text-sm leading-7"><Highlight text={text} quote={source.quote || source.excerpt || ''} /></div> : null}
+    {error ? <p role="status" className="text-xs text-muted-foreground">{error}</p> : null}<Excerpt source={source} />
+  </div>;
+}
+
 function KnowledgePage({source, runId}: {source: ResultSource; runId: string}) {
   const [open, setOpen] = useState(false), [error, setError] = useState('');
   const headers = useMemo(() => userHeaders(), []);
@@ -197,6 +227,7 @@ function SourceOriginal({source, runId}: {source: ResultSource; runId?: string})
     return () => {active = false;};
   }, [source, runId, supplemental]);
   if (source.source_kind === 'table_object' || source.fields || source.rows) return <TableRecord source={source} runId={runId} />;
+  if (source.document_id?.startsWith('label:')) return <LabelOriginal source={source} />;
   const snapshots = locs.filter(loc => loc.kind === 'snapshot_detail');
   if (snapshots.length) return <>{snapshots.map((loc, i) => <SnapshotRecord key={i} loc={loc} source={source} />)}</>;
   const pages = new Map<string, {version: string; page: number; parse?: string; units: string[]}>();
