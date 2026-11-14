@@ -142,7 +142,7 @@ class ToolLoopBudget:
             if reason == 'input_cap':
                 used = attempted = estimate_tokens(payload)
             elif reason == 'cumulative_input_cap':
-                attempted = self.admission_tokens(payload)
+                attempted = estimate_tokens(payload)
         provenance = self.limit_provenance.get(key, {})
         self.add_limit_hit(hit(reason, effective_value=value, used=used, attempted=attempted,
             reserved=reserved, measurement='estimated' if unit == 'tokens' else 'actual',
@@ -227,25 +227,33 @@ class ToolLoopBudget:
         payload = self.payload(messages, tools, kwargs)
         size = estimate_tokens(payload)
         if self.max_total_input is not None:
-            growth = self.admission_tokens(payload)
-            if self.total_input + growth + self._closing_reserve(size, growth) > self.max_total_input:
+            reserve = self._closing_reserve()
+            # Cache hits are reconciled after a response, never promised before
+            # it. An uncached round must not consume the final request's room.
+            if self.total_input + size + reserve > self.max_total_input:
                 return record('cumulative_input_cap', payload=payload,
-                    reserved=self._closing_reserve(size, growth))
+                    reserved=reserve)
         if self.remaining() <= self.reserve_seconds:
             return record('time_cap', reserved=self.reserve_seconds)
         if size > self.max_input:
             return record('input_cap', payload=payload)
         return None
 
-    def _closing_reserve(self, size, growth):
+    def _closing_reserve(self, size=None, growth=None):
         """Room left for the closing call after this round.
 
-        Closing sends another tool list, so the provider's cached prefix does
-        not apply and the whole history is computed again: this request plus
-        one more round of the growth just observed, never more than one
-        request can hold (max_input).
+        Tool results can grow independently of the previous request's delta.
+        S is the only generic bound on the next complete closing request;
+        finalization compacts anything larger. Nested model calls use the same
+        reserve at transport admission, so cannot spend it behind the loop.
+        The optional arguments remain for table progress consumers.
         """
-        return min(self.max_input, size + growth)
+        return self.max_input
+
+    def _closing_input_target(self):
+        """A rewritten close cannot assume a cache hit, including on retry."""
+        return min(self.max_input, max(0, self.max_total_input - self.total_input)) \
+            if self.max_total_input is not None else self.max_input
 
     def admit(self, payload, *, input_reserved=False):
         """Recheck the complete payload after model resolution/request options."""
@@ -258,9 +266,11 @@ class ToolLoopBudget:
         if self.max_attempts is not None and self.attempts >= self.max_attempts - (0 if self.finalizing else 1):
             self.record_limit_hit('model_attempt_cap', reserved=0 if self.finalizing else 1)
             raise ToolLoopBudgetExceeded('model_attempt_cap')
-        if not input_reserved and self.max_total_input is not None and self.total_input + self.admission_tokens(payload) > self.max_total_input:
-            self.record_limit_hit('cumulative_input_cap', payload=payload)
-            raise ToolLoopBudgetExceeded('cumulative_input_cap')
+        if not input_reserved and self.max_total_input is not None:
+            reserve = 0 if self.finalizing else self._closing_reserve()
+            if self.total_input + estimate_tokens(payload) + reserve > self.max_total_input:
+                self.record_limit_hit('cumulative_input_cap', payload=payload, reserved=reserve)
+                raise ToolLoopBudgetExceeded('cumulative_input_cap')
 
     @contextmanager
     def activate(self):
@@ -280,29 +290,32 @@ class ToolLoopBudget:
                 preserve_submission_arguments=preserve_submission_arguments,
                 instruction=submission_instruction, max_rounds=max_submission_rounds)
         """Never send oversized input or execute a tool during finalization."""
+        final_kwargs = {**kwargs, "max_tokens": self.output_limit(max(int(kwargs.get("max_tokens") or 0), self.final_output_tokens))}
         if self.message_compactor is not None:
-            self.message_compactor(messages, [], kwargs, force=True)
+            self.message_compactor(messages, [], final_kwargs, force=True)
         final_messages = copy.deepcopy(messages)
         final_messages.append({"role": "system", "content": (
             _FINDINGS_COMPLETE_INSTRUCTION if reason == 'findings_complete'
             else _FINAL_INSTRUCTION.format(reason=reason))})
         from app.services.runtime_limits import stop_label
-        before = estimate_tokens(self.payload(final_messages, [], kwargs))
+        before = estimate_tokens(self.payload(final_messages, [], final_kwargs))
         audit = {"reason": reason, "input_tokens_before": before, "compressed_results": 0,
             'runtime_limits':copy.deepcopy(self.frozen_limits),'cumulative_input_estimated':self.total_input}
         content = ''
         try:
             if self.ordinary_text_policy:
                 _lossless_general_text_results(final_messages, audit)
-                audit['input_tokens_after_lossless'] = estimate_tokens(self.payload(final_messages, [], kwargs))
+                audit['input_tokens_after_lossless'] = estimate_tokens(self.payload(final_messages, [], final_kwargs))
             compression_source = copy.deepcopy(final_messages) if self.ordinary_text_policy else messages
             # Earlier results are reduced first. Protocol pairs and host metadata
             # remain intact; referenced evidence objects are never truncated.
             protected = "\n".join(str(m.get("content") or "") for m in messages
                                   if m.get("role") == "assistant")
+            target = self._closing_input_target()
+            audit['input_token_target'] = target
             for limit in (2000, 1000, 400, 0):
                 for index, message in enumerate(final_messages):
-                    if estimate_tokens(self.payload(final_messages, [], kwargs)) <= self.max_input:
+                    if estimate_tokens(self.payload(final_messages, [], final_kwargs)) <= target:
                         break
                     if message.get("role") != "tool":
                         continue
@@ -313,11 +326,10 @@ class ToolLoopBudget:
                         audit["compressed_results"] += 1
                         if self.ordinary_text_policy:
                             audit['lossy_compressed_results'] = audit.get('lossy_compressed_results', 0) + 1
-            audit["input_tokens_after"] = estimate_tokens(self.payload(final_messages, [], kwargs))
+            audit["input_tokens_after"] = estimate_tokens(self.payload(final_messages, [], final_kwargs))
             self.finalizing = True
             # The final answer must cover every requested item at once; the
             # per-round output cap of the tool loop is too small for that.
-            final_kwargs = {**kwargs, "max_tokens": self.output_limit(max(int(kwargs.get("max_tokens") or 0), self.final_output_tokens))}
             def closing_call():
                 self.admit(self.payload(final_messages, [], final_kwargs))
                 with self.activate():
@@ -390,7 +402,9 @@ class ToolLoopBudget:
             for round_index in range(max_rounds):
                 # Leave room for a rejected call and its actionable receipt in
                 # round two, without changing the request/time/attempt ceilings.
-                target = self.max_input - min(self.final_output_tokens + 1024, self.max_input // 4)
+                target = min(self._closing_input_target(),
+                    self.max_input - min(self.final_output_tokens + 1024, self.max_input // 4))
+                audit['input_token_target'] = target
                 _deduplicate_tool_results(final_messages, audit)
                 protected = '\n'.join(str(m.get('content') or '') for m in final_messages if m.get('role') == 'assistant')
                 for limit in (2000, 1000, 400):
