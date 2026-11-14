@@ -424,3 +424,50 @@ test('generation never guesses the next number before the complete version list 
  await act(async()=>{release();});await settle();
  assert.ok(screen.getByRole('button',{name:'确认并生成第 5 版'}));
 });
+
+const savingPartial='正在保存已完成的部分结果，请稍后刷新。';
+const partialNeedsAdmin='部分结果尚未保存，请联系管理员处理。';
+function recoveryBridge(){const data=savedBridge();data.generations[0].preview_run_ids=[run.run_id];return data;}
+for(const status of ['failed','cancelled'] as const)for(const notice of [savingPartial,partialNeedsAdmin]){
+  test(`${status} terminal recovery notice is visible in trial and result with the existing reload action: ${notice}`,async()=>{
+    run={...detail('partial'),status,output:'',output_object:null,warnings:['packet_result_internal_error',notice]};
+    const data=recoveryBridge();await mount('trial',data);
+    assert.ok(screen.getByText(notice));assert.ok(screen.getByRole('button',{name:'重新读取结果'}));
+    assert.equal(screen.queryByText('packet_result_internal_error'),null);
+    assert.equal(screen.queryByText('这次试跑未能全部完成，已完成的结果保留。请查看逐项原因。'),null);
+    assert.equal(screen.queryByText('本次试跑已停止，已完成的结果保留。'),null);
+    await click('查看结果');assert.ok(screen.getByText(notice));
+    assert.ok(screen.getByRole('button',{name:'重新读取结果'}));
+    assert.equal(calls.some(c=>c.name==='runner'),false);
+  });
+}
+test('terminal recovery reload in trial reads the saved partial report without starting another run',async()=>{
+  run={...detail('partial'),status:'failed',output:'',output_object:null,warnings:[savingPartial]};
+  await mount('trial',recoveryBridge());const reads=calls.filter(c=>c.name==='read-run').length;
+  run={...detail('partial'),status:'failed'};await click('重新读取结果');
+  assert.ok(calls.filter(c=>c.name==='read-run').length>reads);
+  assert.equal(screen.queryByText(savingPartial),null);await click('查看结果');
+  assert.ok(screen.getByText('另有 3 项未完成，不算正常'));
+  assert.equal(calls.some(c=>c.name==='runner'),false);
+});
+test('terminal recovery reload in result replaces the notice with the stored partial report',async()=>{
+  run={...detail('partial'),status:'cancelled',output:'',output_object:null,warnings:[partialNeedsAdmin]};
+  await mount('result',recoveryBridge());const reads=calls.filter(c=>c.name==='read-run').length;
+  run={...detail('partial'),status:'cancelled'};await click('重新读取结果');
+  assert.ok(calls.filter(c=>c.name==='read-run').length>reads);
+  assert.equal(screen.queryByText(partialNeedsAdmin),null);
+  assert.ok(screen.getByText('另有 3 项未完成，不算正常'));
+  assert.ok(screen.getByRole('button',{name:'下载本次结果'}));
+  assert.equal(calls.some(c=>c.name==='runner'),false);
+});
+test('technical warnings are hidden and an existing report takes precedence over stale recovery notices',async()=>{
+  const technical='packet_result_recovery_failed /private/technical-path';
+  run={...detail('partial'),status:'failed',output:'',output_object:null,warnings:[technical]};
+  await mount('result',recoveryBridge());assert.equal(screen.queryByText(technical),null);
+  assert.equal(screen.queryByRole('button',{name:'重新读取结果'}),null);
+  cleanup();run={...detail('partial'),status:'failed',warnings:[technical,savingPartial,partialNeedsAdmin]};
+  const saved=clone(run.output_object);await mount('result',recoveryBridge());
+  assert.equal(screen.queryByText(technical),null);assert.equal(screen.queryByText(savingPartial),null);
+  assert.equal(screen.queryByText(partialNeedsAdmin),null);
+  assert.ok(screen.getByText('另有 3 项未完成，不算正常'));assert.deepEqual(run.output_object,saved);
+});

@@ -100,7 +100,7 @@ def mark_run_terminal(
                    error_text = COALESCE(%s, error_text),
                    ended_at = COALESCE(ended_at, %s)
              WHERE run_id = %s AND status = 'running'
-            RETURNING run_id
+            RETURNING run_id,status,output,output_object_json,options_json
             """,
             (status, error_text, utc_now_iso(), run_id),
         )
@@ -125,6 +125,9 @@ def mark_run_terminal(
                 "mark_run_terminal: failed to append terminal event for run_id=%s status=%s",
                 run_id, status,
             )
+    if changed and status in ('failed', 'cancelled'):
+        from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery
+        schedule_terminal_packet_recovery(run_id, row=row)
     return changed
 
 

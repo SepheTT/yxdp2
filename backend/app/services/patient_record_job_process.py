@@ -57,7 +57,12 @@ def locked_version(conn, version_id):
                      (version_id,))
 
 
-async def run_child(target, args, *, seconds):
+async def run_child(target, args, *, seconds, deadline_monotonic=None):
+    # Opt-in absolute budget includes spawn and up to ten seconds of reaping.
+    # Existing record jobs retain their original post-spawn time envelope.
+    hard_deadline = deadline_monotonic
+    if hard_deadline is not None and time.monotonic() >= hard_deadline - 10:
+        raise TimeoutError('PATIENT_RECORD_CHILD_TIMEOUT')
     process = multiprocessing.get_context('spawn').Process(target=target, args=args)
     # Set libpq's child-only connection check before spawn, including connections
     # opened by interpreter startup hooks. Restore the parent's environment before
@@ -69,23 +74,26 @@ async def run_child(target, args, *, seconds):
     finally:
         if previous_options is None: os.environ.pop('PGOPTIONS', None)
         else: os.environ['PGOPTIONS'] = previous_options
-    deadline = time.monotonic() + seconds
+    deadline = (min(hard_deadline - 10, time.monotonic() + seconds)
+                if hard_deadline is not None else time.monotonic() + seconds)
     try:
         while process.is_alive():
             if time.monotonic() >= deadline:
                 raise TimeoutError('PATIENT_RECORD_CHILD_TIMEOUT')
             await asyncio.sleep(.1)
         if process.exitcode:
-            raise RuntimeError('PATIENT_RECORD_CHILD_FAILED')
+            error = RuntimeError('PATIENT_RECORD_CHILD_FAILED')
+            error.exitcode = process.exitcode
+            raise error
     finally:
         # Never delegate cleanup to an executor thread. Cancellation must finish
         # reaping the child (and therefore its sockets) before this job exits.
         if process.is_alive():
             process.terminate()
-        process.join(timeout=5)
+        process.join(timeout=5 if hard_deadline is None else min(5, max(0, hard_deadline-time.monotonic())))
         if process.is_alive():
             process.kill()
-            process.join(timeout=5)
+            process.join(timeout=5 if hard_deadline is None else min(5, max(0, hard_deadline-time.monotonic())))
         if process.is_alive():
             raise RuntimeError('PATIENT_RECORD_CHILD_NOT_REAPED')
         process.close()
