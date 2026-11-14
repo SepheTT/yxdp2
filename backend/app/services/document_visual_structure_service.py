@@ -109,7 +109,8 @@ class VisualEdgeCandidate(BaseModel):
 class VisualStructureCandidate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    contract_version: Literal[VISUAL_STRUCTURE_CONTRACT]
+    # Protocol identity is host-owned; a supplied conflicting value still fails.
+    contract_version: Literal[VISUAL_STRUCTURE_CONTRACT] = VISUAL_STRUCTURE_CONTRACT
     figure_kind: Literal["flowchart", "chart", "image", "other"]
     nodes: list[VisualNodeCandidate] = Field(default_factory=list, max_length=200)
     edges: list[VisualEdgeCandidate] = Field(default_factory=list, max_length=400)

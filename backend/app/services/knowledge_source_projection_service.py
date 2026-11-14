@@ -967,6 +967,12 @@ def parse_citation_claims(raw: Any) -> tuple[list[CitationClaim], list[str]]:
     return claims, sorted(ignored)
 
 
+def normalize_source_marker_syntax(text: str) -> str:
+    """Normalize a receipt-shaped shorthand; admission still requires its receipt."""
+    return re.sub(r'\[\[\s*(src[1-9][0-9]*(?:-[A-Za-z0-9]{1,32})?)\s*\]\]',
+                  r'[[source:\1]]', text)
+
+
 def extract_source_markers(text: Any) -> tuple[str, list[str]]:
     """Split a final answer into `(display_text, cited_refs)`.
 
@@ -975,7 +981,7 @@ def extract_source_markers(text: Any) -> tuple[str, list[str]]:
     stored answer or an export. Refs are returned in first-appearance order and
     deduplicated; validation against the run's registry happens separately.
     """
-    raw = text if isinstance(text, str) else ("" if text is None else str(text))
+    raw = normalize_source_marker_syntax(text if isinstance(text, str) else ("" if text is None else str(text)))
     if "[[" not in raw:
         return raw, []
 
@@ -1097,6 +1103,16 @@ def resolve_grounding_status(
     return STATUS_NOT_USED
 
 
+def _grounding_receipt(receipt: SourceReceipt, *, usage: str | None = None) -> dict[str, Any]:
+    # Delivery/restore keeps the full receipt. The frozen display schema has no
+    # transport window; seal the final display body after removing that field.
+    public = receipt.to_public()
+    public.pop('delivery_window', None)
+    if usage is not None:
+        public['usage'] = usage
+    return seal_persisted_source_receipt(public)
+
+
 def project_knowledge_grounding(
     registry: HostReceiptRegistry,
     validation: CitationValidation | None = None,
@@ -1115,7 +1131,7 @@ def project_knowledge_grounding(
             access_counts=registry.access_counts(),
         ),
         "scope": registry.scope,
-        "sources": [receipt.to_public() for receipt in result.accepted],
+        "sources": [_grounding_receipt(receipt) for receipt in result.accepted],
     }
 
 
@@ -1162,14 +1178,7 @@ def project_receipt_refs_with_usage(
         receipt = registry.get(raw_ref)
         if receipt is None:
             continue
-        public = receipt.to_public()
-        public["usage"] = clean_usage
-        # ``usage`` is part of the immutable canonical seal body.  This path
-        # deliberately upgrades the receipt's original adoption strength, so
-        # the complete payload must be sealed again after that final value is
-        # known; otherwise the persisted source is displayable but cannot be
-        # replayed by the fail-closed source resolver.
-        public = seal_persisted_source_receipt(public)
+        public = _grounding_receipt(receipt, usage=clean_usage)
         position = position_by_ref.get(receipt.source_ref)
         if position is not None:
             # Same served source, stronger evidence of adoption: overwrite in

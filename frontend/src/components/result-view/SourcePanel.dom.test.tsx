@@ -12,6 +12,7 @@ const reads: unknown[][] = [];
 let pageContent: any = {units: []};
 let pageFailure = false, imageFailure = false, detailFailure = false;
 let detailText = '前文😀目标片段后文';
+let labelVersion = 'pkg-v1', labelFailure = false, labelOriginal = '说明书原文，完整后文';
 const api = require('@/lib/api'), apiId = require.resolve('@/lib/api');
 require.cache[apiId] = {id: apiId, filename: apiId, loaded: true, exports: {...api,
   patientRecordPageImage: async (...args: unknown[]) => {reads.push(['image', ...args]); if (imageFailure) throw Error('read failed'); return 'blob:record-page';},
@@ -20,6 +21,9 @@ require.cache[apiId] = {id: apiId, filename: apiId, loaded: true, exports: {...a
   getTableReviewItem: async (...args: unknown[]) => {reads.push(['table', ...args]); return {rows: [{row: 3, fields: {'药品': '合成药', '剂量': '5mg'}}]};},
   getSupplementSource: async (...args: unknown[]) => {reads.push(['supplement', ...args]); return {excerpt: '前文目标片段后文'};},
   getSkillRunKnowledgeSourceMeta: async (...args: unknown[]) => {reads.push(['kb', ...args]); return {preview_supported: 'pdf'};},
+  getLabelLibraryLabel: async (...args: unknown[]) => {reads.push(['label', ...args]); if (labelFailure) throw Error('403');
+    return {label_id: 'test:1', package_version: labelVersion,
+      sections: [{section:'用法用量', text:labelOriginal, items:[]}]};},
   getSkillRunKnowledgeSourceDownloadUrl: () => 'http://localhost/kb-download',
   userHeaders: () => ({'X-User-Id': 'synthetic'}),
 }} as never;
@@ -33,7 +37,29 @@ const {SourcePanel} = require('./SourcePanel');
 const source = (extra: any = {}) => ({source_kind: 'record', version_id: 'v1', parse_run_id: 'frozen-parse', page_no: 2,
   unit_id: 'u1', quote: '目标片段', ...extra});
 function panel(value: any) {return render(<SourcePanel id="R1" source={value} refs={{R1: value}} runId="run1" />);}
-afterEach(() => {cleanup(); reads.length = 0; pageContent = {units: []}; pageFailure = false; imageFailure = false; detailFailure = false; detailText = '前文😀目标片段后文';});
+afterEach(() => {cleanup(); reads.length = 0; pageContent = {units: []}; pageFailure = false; imageFailure = false; detailFailure = false; detailText = '前文😀目标片段后文';
+  labelVersion = 'pkg-v1'; labelFailure = false; labelOriginal = '说明书原文，完整后文';});
+
+test('package label opens its existing member-authorized owner, preserving product, version and section', async () => {
+  panel({source_kind:'kb', source_ref:'src1-token', document_id:'label:pkg-v1:test:1',
+    chunk_id:'test:1#用法用量', excerpt:'说明书原文'});
+  await screen.findByText('，完整后文', {exact:false});
+  assert.deepEqual(reads, [['label','test:1']]);
+  assert.ok(document.querySelector('div.leading-7 mark'));
+});
+
+test('denied, changed-package and changed-text labels keep only the saved excerpt', async () => {
+  const value = {source_kind:'kb', source_ref:'src1-token', document_id:'label:pkg-v1:test:1',
+    chunk_id:'test:1#用法用量', excerpt:'说明书原文'};
+  for (const failure of ['denied','version','text']) {
+    labelFailure = failure === 'denied'; labelVersion = failure === 'version' ? 'pkg-v2' : 'pkg-v1';
+    labelOriginal = failure === 'text' ? '与引用不符的文字' : '说明书原文，完整后文';
+    panel(value); await screen.findByRole('status');
+    assert.equal(screen.queryByText('与引用不符的文字'), null);
+    assert.equal(document.querySelector('blockquote mark')?.textContent, '说明书原文'); cleanup();
+  }
+  assert.equal(reads.some(r => r[0] === 'kb'), false);
+});
 
 test('PDF original has a yellow unit box using the frozen parse and existing coordinate conversion', async () => {
   pageContent.units = [{unit_id: 'u1', coordinates: {bbox: [100, 200, 400, 500], coordinate_space: 'mineru_normalized_1000',

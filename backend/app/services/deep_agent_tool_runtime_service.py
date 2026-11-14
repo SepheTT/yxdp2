@@ -103,6 +103,7 @@ from app.services.knowledge_source_projection_service import (
     HostReceiptRegistry,
     project_marker_citations,
     project_receipt_refs_with_usage,
+    normalize_source_marker_syntax,
 )
 from app.services.tool_runtime.network_tools import (
     build_network_tool_catalog,
@@ -5778,6 +5779,7 @@ def run_tool_runtime_agent(
                         continue
 
                     if dispatch_ctx.ordinary_text_policy:
+                        content = normalize_source_marker_syntax(content)
                         from app.services.evidence_floor_service import audit_evidence_floor
                         from app.services.tool_runtime.general_skill_text import (
                             actually_sent_sources, normalize_short_source_markers, source_correction,
@@ -6605,6 +6607,7 @@ def run_tool_runtime_agent(
             if getattr(dispatch_ctx, 'ordinary_text_policy', False):
                 from app.services.tool_runtime.general_skill_text import actually_sent_sources, normalize_short_source_markers
                 ordinary_sources = actually_sent_sources(dispatch_ctx.knowledge_receipt_registry)
+                output_text = normalize_source_marker_syntax(output_text)
                 output_text, ref_mapping = normalize_short_source_markers(output_text, ordinary_sources)
                 delivery = getattr(dispatch_ctx, 'general_text_delivery', None)
                 ordinary_read_windows = delivery.read_windows if delivery is not None else ()

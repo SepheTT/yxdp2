@@ -74,18 +74,19 @@ class LoopCumulativeTests(unittest.TestCase):
             with self.subTest(messages=len(payload['messages']), tools=bool(payload.get('tools'))):
                 self.assertEqual(loop.admission_tokens(payload), estimate_tokens(payload))
 
-    def test_finalize_reserve_is_the_closing_request_not_the_whole_max_input(self):
+    def test_finalize_reserve_covers_uncached_round_and_unexpected_tool_growth(self):
         loop = self.loop()
         loop.max_input, loop.max_total_input = 60000, 100000
         loop.reserve_attempt(loop.payload(history(1), TOOLS, {}))
         loop.total_input = 50000  # Reconciled actual compute so far.
         current = loop.payload(history(2), TOOLS, {})
         growth = loop.admission_tokens(current)
-        # The former reserve (whole max_input) would already stop here.
+        # Growth alone cannot bound the next tool response or promise a cache hit.
         self.assertGreater(loop.total_input + growth + loop.max_input, loop.max_total_input)
+        self.assertEqual(loop.stop_reason(history(2), TOOLS, {}), 'cumulative_input_cap')
+        loop.total_input = loop.max_total_input - estimate_tokens(current) - loop.max_input
         self.assertIsNone(loop.stop_reason(history(2), TOOLS, {}))
-        # Without room for the full closing request the loop still stops.
-        loop.total_input = loop.max_total_input - estimate_tokens(current)
+        loop.total_input += 1
         self.assertEqual(loop.stop_reason(history(2), TOOLS, {}), 'cumulative_input_cap')
 
     def test_single_request_input_cap_is_unchanged(self):

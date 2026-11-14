@@ -336,12 +336,13 @@ class VisibilityTests(unittest.TestCase):
 
     def test_cumulative_reserve_is_visible_before_cap_is_fully_used(self):
         loop = ToolLoopBudget(SimpleNamespace())
+        loop.max_input = 100
         loop.max_total_input, loop.total_input = 200, 100
         with patch('app.services.tool_loop_budget.estimate_tokens', return_value=60), \
              patch.object(loop, 'admission_tokens', return_value=50):
             self.assertEqual(loop.stop_reason([], [], {}), 'cumulative_input_cap')
         entry = loop.limit_hits[0]
-        self.assertEqual((entry['effective_value'], entry['used'], entry['attempted'], entry['reserved']), (200, 100, 50, 110))
+        self.assertEqual((entry['effective_value'], entry['used'], entry['attempted'], entry['reserved']), (200, 100, 60, 100))
 
     def test_non_enforcing_probe_does_not_record_hit(self):
         loop = ToolLoopBudget(SimpleNamespace())
