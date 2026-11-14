@@ -111,7 +111,8 @@ class VisualKeyTokenCandidate(BaseModel):
 class VisualTableCandidate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    contract_version: Literal[VISUAL_TABLE_CONTRACT]
+    # Protocol identity is host-owned; a supplied conflicting value still fails.
+    contract_version: Literal[VISUAL_TABLE_CONTRACT] = VISUAL_TABLE_CONTRACT
     structure_kind: Literal["table", "not_table", "multiple_tables"]
     caption: list[VisualTextRegion] = Field(default_factory=list, max_length=20)
     row_count: int = Field(default=0, ge=0, le=500)
