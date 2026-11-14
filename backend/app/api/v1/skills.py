@@ -567,7 +567,8 @@ def get_skills(
                                                    is_admin=current_user.is_admin,
                     **(dict(record_version_ids=[v for v in record_version_ids.split(',') if v]) if isinstance(record_version_ids,str) and record_version_ids else {}))
                 version = target.get('version') or {}
-                if (target['can_run'] or target.get('block_reason') in {'PATIENT_RECORD_FACTS_PAUSED','PATIENT_RECORD_FACTS_NOT_READY'}) and any(f.get('type') == 'encounter' for f in schema_fields(version)):
+                from app.services.patient_record_run_context import RECORD_INPUT_BLOCKS
+                if (target['can_run'] or target.get('block_reason') in RECORD_INPUT_BLOCKS) and any(f.get('type') == 'encounter' for f in schema_fields(version)):
                     try:
                         validate_encounter_launch_contract(version)
                     except ValueError:

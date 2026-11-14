@@ -13,6 +13,10 @@ FACTS_NOT_READY = 'PATIENT_RECORD_FACTS_NOT_READY'
 FACTS_NOT_READY_MESSAGE = '病历分类信息还在整理，完成后再运行'
 FACTS_PAUSED = facts.PAUSED
 FACTS_PAUSED_MESSAGE = '分类信息已暂停整理，此技能需要分类信息，请改用只读原文的版本'
+SOURCE_UNSUPPORTED = 'PATIENT_RECORD_SOURCE_UNSUPPORTED'
+# Selected records do not meet the skill's input need: reject before any run starts.
+RECORD_INPUT_BLOCKS = (FACTS_NOT_READY, FACTS_PAUSED, SOURCE_UNSUPPORTED)
+NAMED_RECORD_LIMIT = 20
 
 
 SNAPSHOT_KEYS = ('user_id', 'general_run_id', 'encounter_id', 'version_id', 'document_id',
@@ -92,9 +96,82 @@ def version_requires_facts(version):
         return True
 
 
+def source_rows_scope(version):
+    """None unless the skill declares structured source rows; else whether the inspected bridge applies."""
+    from app.services.check_items_contract import declaration
+    try:
+        contract = declaration(version)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+    if not contract or contract.get('object_collection') != 'record_source_rows':
+        return None
+    from app.services.skill_reference_scope_service import meta
+    return dict(inspected=bool((meta(version).get('form_source') or {}).get('runtime_bridge')))
+
+
+def _which_records(conn, ids, total, kind):
+    if total == 1:
+        return f'所选病历是{kind}'
+    if len(ids) == total:
+        return f'所选的 {total} 份病历都是{kind}'
+    # Same record label the batch result page shows; never the patient's name.
+    from app.services.patient_record_report_presentation import record_identity
+    labels = [record_identity(conn, vid)['label'] for vid in ids[:NAMED_RECORD_LIMIT]]
+    more = f' 等，共 {len(ids)} 份' if len(ids) > NAMED_RECORD_LIMIT else ''
+    return f'所选病历中有 {len(ids)} 份是{kind}：' + '；'.join(labels) + more
+
+
+def source_block(conn, scope, records, user, *, refreshable):
+    """Metadata-only check of record source against a source-row skill; no record text is read."""
+    from app.services.patient_record_snapshots import authoring_bridge_sources, bridge_directory_supported
+    from app.services.patient_record_prerun_refresh import can_refresh
+    descriptor = authoring_bridge_sources(None, user_id=None, is_admin=False) if scope['inspected'] else None
+    uploaded, early = [], []
+    for record in records:
+        if record.get('source_kind') != 'mda_medcase':
+            uploaded.append(record['version_id'])
+        elif descriptor and not bridge_directory_supported(record, descriptor):
+            # The importer's own launch re-reads the hospital source first and gets a current version.
+            if not (refreshable and can_refresh(record, user)):
+                early.append(record['version_id'])
+    if not uploaded and not early:
+        return None
+    total, parts = len(records), []
+    these = lambda ids: '这份' if len(ids) == 1 else '这几份'
+    if uploaded:
+        partial = len(uploaded) < total
+        parts.append(_which_records(conn, uploaded, total, '上传的 PDF 病历') + '。这个技能只能读取从院内系统导入的病历，'
+                     + (f'请去掉{these(uploaded)}后再运行' if partial else '请改选院内导入的病历') + '；PDF 病历请改用能读取病历原文的技能。')
+    if early:
+        partial = len(early) < total
+        parts.append(_which_records(conn, early, total, '早期导入的版本') + '，这个技能读不了。'
+                     + (f'请去掉{these(early)}，或' if partial else '请') + '由原导入账号重新读取一次院内数据，生成新版本后再运行。')
+    return dict(code=SOURCE_UNSUPPORTED, message=''.join(parts))
+
+
+def source_requirement(conn, skill_version, record_version_ids, *, user_id, refreshable=True):
+    scope = source_rows_scope(skill_version)
+    if scope is None or not record_version_ids:
+        return None
+    user = load_user(conn, user_id)
+    records = []
+    for version_id in dict.fromkeys(record_version_ids):
+        try:
+            records.append(access.version(conn, version_id, user))
+        except HTTPException:
+            continue  # Unreadable records keep their existing per-record handling.
+    return source_block(conn, scope, records, user, refreshable=refreshable) if records else None
+
+
 def version_prerequisite(version, *, conn=None, record_version_ids=None, user_id=None):
     from app.services.patient_record_skill_input import schema_fields
-    if not any(f.get('type') == 'encounter' for f in schema_fields(version)) or not version_requires_facts(version):
+    if not any(f.get('type') == 'encounter' for f in schema_fields(version)):
+        return None
+    if record_version_ids and conn is not None and user_id:
+        block = source_requirement(conn, version, record_version_ids, user_id=user_id)
+        if block:
+            return block
+    if not version_requires_facts(version):
         return None
     if record_version_ids and conn is not None and user_id:
         user = load_user(conn, user_id)
@@ -158,6 +235,11 @@ def bind_run(conn, run_id, encounter_id, version_id):
     from app.core.database import loads_json
     if ((loads_json((frozen or {}).get('options_json'), {}) or {}).get('_packet_execution') or {}).get('object_collection') == 'record_source_rows':
         context['object_collection'] = 'record_source_rows'
+        skill=fetch_one(conn,'''SELECT v.* FROM skill_versions v JOIN general_runs r
+            ON r.skill_version_id=v.skill_version_id WHERE r.run_id=%s''',(run_id,))
+        # Launch gate after the prerun refresh: nobody is exempt here.
+        block=source_block(conn,source_rows_scope(skill or {}) or dict(inspected=False),[version],user,refreshable=False)
+        if block:raise HTTPException(409,block)
     execute(conn,'''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
         VALUES(%s,%s,%s,%s,%s)''',(run_id,encounter_id,version_id,json.dumps(context,ensure_ascii=False),utc_now_iso()))
     return context

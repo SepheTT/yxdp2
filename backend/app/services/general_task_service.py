@@ -2125,7 +2125,8 @@ def run_skill_sync(
             (existing or {}).get('inputs_json'), {}) or {}).get('general_input')
         if structured_inputs is not None:
             inputs_snapshot['general_input'] = structured_inputs
-        if runtime_mode == 'workflow' and effective_run_purpose == 'studio_eval' and existing:
+        from app.services.batch_check_service import stream_launch_freezes
+        if runtime_mode == 'workflow' and existing and stream_launch_freezes(version, effective_run_purpose):
             # The streaming launcher has already frozen this batch and its
             # children. Keep only the host's persisted marker across this handoff;
             # the runtime revalidates its input/version hashes before dispatch.

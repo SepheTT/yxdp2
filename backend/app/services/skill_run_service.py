@@ -914,11 +914,12 @@ async def stream_skill_run(
                     now,
                 ),
             )
-            if runtime_mode == 'workflow' and run_purpose == 'studio_eval':
-                # The saved-version preview must enter the same fixed-batch
-                # owner as formal launch, before the stream can dispatch children.
-                # This owner rechecks the author, published child and record ACLs.
-                from app.services.batch_check_service import freeze_batch_if_eligible
+            from app.services.batch_check_service import freeze_batch_if_eligible, stream_launch_freezes
+            if runtime_mode == 'workflow' and stream_launch_freezes(version, run_purpose):
+                # Saved-version previews and published streaming launches enter the
+                # same fixed-batch owner as formal launch, before the parent commits
+                # (the runtime later re-enters the frozen marker). This owner rechecks
+                # the author, published child, record ACLs and record input requirements.
                 freeze_batch_if_eligible(conn, run_id, compiled_definition, workflow_inputs,
                     user_id=user_id, safe_mode=safe_mode)
     except LockNotAvailable as exc:

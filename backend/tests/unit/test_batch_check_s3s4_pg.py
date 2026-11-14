@@ -109,6 +109,41 @@ class BatchLedgerPG(unittest.TestCase):
         self.assertEqual(result[1]['error_code'], 'workflow_batch_child_failed')
         self.assertNotIn('synthetic child failure', json.dumps(result))
 
+    def test_published_stream_launch_freezes_once_and_runs_each_child_once(self):
+        """Public streaming launch: frozen before commit, marker survives the handoff, no second freeze."""
+        import asyncio
+        from app.services import skill_run_service as streams, general_workflow_v2_runtime as runtime
+        resources = [self.raw()['record'], dict(zip(('encounter_id', 'version_id'), self.readable()))]
+        calls = []
+        def child(run_id, *args, **kwargs):
+            calls.append(run_id)
+            return self.saved_report(run_id, *args, **kwargs)
+        async def consume(stream):
+            return [chunk async for chunk in stream]
+        with patch.object(v2, 'require_workflow_v2_enabled'), \
+             patch.object(tasks, '_execute_deep_agent', side_effect=child), \
+             patch.object(tasks, 'get_conn', self.connection), \
+             patch.object(streams, 'get_conn', self.connection), \
+             patch.object(runtime, 'get_conn', self.connection), \
+             patch('app.services.material_blocks.templates.assert_template_selection'):
+            with self.connection() as conn:
+                run_id, stream = asyncio.run(streams.stream_skill_run(conn, self.skill, self.wrapper,
+                    user_id=self.owner, is_admin=False, inputs={'encounters': resources, 'focus': '固定范围'},
+                    run_purpose='production_review'))
+                with self.connection() as observer:
+                    frozen = store.items(observer, run_id)
+                    self.assertEqual(len(frozen), 2)
+                asyncio.run(consume(stream))
+        with self.connection() as conn:
+            items = store.items(conn, run_id)
+            children = conn.execute('SELECT run_id FROM general_runs WHERE parent_run_id=%s', (run_id,)).fetchall()
+            parent = conn.execute('SELECT status,inputs_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+        self.assertEqual([i['child_run_id'] for i in items], [i['child_run_id'] for i in frozen])
+        self.assertEqual(sorted(c['run_id'] for c in children), sorted(i['child_run_id'] for i in frozen))
+        self.assertEqual(sorted(calls), sorted(i['child_run_id'] for i in frozen))
+        self.assertIn('_batch_check', json.loads(parent['inputs_json']))
+        self.assertEqual([i['status'] for i in items], ['success', 'success'])
+
     def test_fifty_rows_are_frozen_atomically_and_unique(self):
         self.freeze(count=50)
         rows = self.rows()
