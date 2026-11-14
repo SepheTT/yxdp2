@@ -296,15 +296,23 @@ PY
 }
 
 clear_storage_paths() {
-  # storage 数据现在落在 STORAGE_HOST_PATH（具名卷 storage_data 的宿主路径）
-  [[ -d "$STORAGE_HOST_PATH" ]] || mkdir -p "$STORAGE_HOST_PATH"
-  rm -rf \
-    "$STORAGE_HOST_PATH/uploads" \
-    "$STORAGE_HOST_PATH/parsed" \
-    "$STORAGE_HOST_PATH/reports" \
-    "$STORAGE_HOST_PATH/sandbox_staged" \
-    "$STORAGE_HOST_PATH/artifacts" \
-    "$STORAGE_HOST_PATH/bundles"
+  # 完整 storage 备份必须替换全部子项（含新 namespace 和隐藏文件），保留挂载根目录。
+  local storage_path
+  storage_path="$(python3 - "${STORAGE_HOST_PATH:-}" "$ROOT_DIR" "$RESTORE_DIR" <<'PY_STORAGE'
+from pathlib import Path
+import sys
+
+storage = Path(sys.argv[1]).resolve()
+anchors = [Path(value).resolve() for value in sys.argv[2:]]
+if not sys.argv[1] or storage == Path(storage.anchor) or any(
+    storage == anchor or storage in anchor.parents for anchor in anchors
+):
+    raise SystemExit("unsafe storage restore path")
+print(storage)
+PY_STORAGE
+)" || die "拒绝清理不安全的 storage 路径"
+  mkdir -p "$storage_path"
+  find "$storage_path" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 }
 
 clear_qdrant_runtime() {
@@ -495,11 +503,17 @@ main() {
 
   if [[ -f "$RESTORE_DIR/redis.rdb" ]]; then
     mkdir -p "$ROOT_DIR/infra/redis"
+    # appendonly=yes 不会加载独立 RDB。用 Redis 原生 legacy-AOF/RDB-preamble
+    # 兼容路径载入备份；启动时 Redis 自行迁移为 multipart AOF，保持 appendonly=yes。
+    rm -rf "$ROOT_DIR/infra/redis/appendonlydir" "$ROOT_DIR/infra/redis/appendonly.aof"
     cp "$RESTORE_DIR/redis.rdb" "$ROOT_DIR/infra/redis/dump.rdb"
+    cp "$RESTORE_DIR/redis.rdb" "$ROOT_DIR/infra/redis/appendonly.aof"
   fi
 
   if [[ -f "$RESTORE_DIR/storage.tar.gz" ]]; then
     log "恢复 storage/ (-> $STORAGE_HOST_PATH)"
+    # 先确认备份包能完整读出，再清空现有 storage；损坏的包不能先删后失败。
+    tar -tzf "$RESTORE_DIR/storage.tar.gz" >/dev/null || die "storage.tar.gz 无法完整读出，未清理现有 storage"
     clear_storage_paths
     # 兼容两种 tar 格式：
     #   - 老格式：tar 内 ./storage/uploads/...（来自 4-18 之前的 backup.sh）
