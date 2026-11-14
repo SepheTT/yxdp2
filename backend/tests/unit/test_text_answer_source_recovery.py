@@ -135,6 +135,19 @@ class ContinuousTextSources(unittest.TestCase):
 
 
 class TextSourceRecoveryLoop(unittest.TestCase):
+    def test_bare_current_receipt_survives_the_real_floor_and_grounding_exit(self):
+        def bare(observation):
+            return {**self.corrected(observation),
+                'content': self.corrected(observation)['content'].replace('[[source:', '[[')}
+        result, seen, dispatched = self.run_agent([self.call(), bare])
+        from app.services.chat_artifact_service import validate_knowledge_grounding
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(len(dispatched), 1)
+        self.assertNotIn('[[', result['output'])
+        self.assertFalse(result['trace']['evidence_floor']['needs_manual'])
+        self.assertIsNotNone(validate_knowledge_grounding(result['knowledge_grounding']))
+        self.assertEqual(len(result['knowledge_grounding']['sources']), 1)
+
     def run_agent(self, responses, *, tool='read_skill_kb_section', declared=True, available=True):
         seen, dispatched = [], []
         with TemporaryDirectory() as tmp, ExitStack() as stack:

@@ -711,6 +711,8 @@ def list_skill_runs(
 
 
 def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, Any] | None) -> dict[str, Any]:
+    from app.services.chat_artifact_service import validate_knowledge_grounding
+    grounding = validate_knowledge_grounding(detail.get("knowledge_grounding"))
     analysis_result: dict[str, Any] = {
         "output": detail.get("output"),
         "artifacts": detail.get("artifacts", []),
@@ -759,6 +761,7 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
         # detail projection. Product clients use /progress; authorized
         # diagnostics use the separately gated /events endpoint.
         "events": [],
+        **({"knowledge_grounding": grounding} if grounding is not None else {}),
         **{key: detail[key] for key in ("result_completion", "runtime_limits_error") if key in detail},
     }
 

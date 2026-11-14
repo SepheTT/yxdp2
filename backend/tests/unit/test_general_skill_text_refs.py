@@ -12,6 +12,41 @@ from app.services.tool_runtime.general_skill_text import (
 
 
 class GeneralSkillTextRefsTests(unittest.TestCase):
+    def test_window_receipts_project_to_the_frozen_display_schema_and_reseal(self):
+        from app.services.chat_artifact_service import validate_knowledge_grounding
+        from app.services.knowledge_source_projection_service import (
+            project_receipt_refs_with_usage, verify_persisted_source_receipt_seal,
+        )
+        for title in ('用药原文', '收费原文', '检查检验原文'):
+            with self.subTest(title=title):
+                registry = HostReceiptRegistry(request_id='run', run_id='run')
+                receipt = registry.mint(document_id='doc', document_name=title, chunk_id='chunk',
+                    excerpt='实际交付原文', delivery_window=(0, 6), page_no=1,
+                    parse_run_id='parse', projection_id='projection',
+                    origin_run_id='run', usage='citation', runtime_owner='tool_runtime')
+                self.send(registry)
+                _, marker, _ = project_marker_citations(registry, f'[[source:{receipt.source_ref}]]')
+                formal = project_receipt_refs_with_usage(registry, [receipt.source_ref], usage='formal_evidence')
+                for grounding in (marker, formal):
+                    self.assertIsNotNone(validate_knowledge_grounding(grounding))
+                    self.assertNotIn('delivery_window', grounding['sources'][0])
+                    self.assertTrue(verify_persisted_source_receipt_seal(grounding['sources'][0]))
+                # Delivery/restore receipts must keep the exact window.
+                self.assertEqual(receipt.to_public()['delivery_window'], [0, 6])
+
+    def test_bare_receipt_markers_resolve_only_actual_current_run_sources(self):
+        registry = self.registry()
+        self.send(registry)
+        ref = registry.receipts[0].source_ref
+        raw = f'回答。[[{ref}]] [[src999-foreign]]'
+        text, grounding, audit = project_marker_citations(registry, raw,
+            allowed_source_refs={s['source_ref'] for s in actually_sent_sources(registry)})
+        self.assertNotIn('[[', text)
+        self.assertEqual([s['source_ref'] for s in grounding['sources']], [ref])
+        self.assertEqual(audit['rejected_citations'][0]['source_ref'], 'src999-foreign')
+        _, unserved, _ = project_marker_citations(registry, f'[[{ref}]]', allowed_source_refs=set())
+        self.assertEqual(unserved['sources'], [])
+
     def registry(self, count=1):
         registry = HostReceiptRegistry(request_id='run', run_id='run', registry_token='1946b73195bc')
         for i in range(count):
