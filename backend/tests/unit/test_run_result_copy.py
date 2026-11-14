@@ -2,6 +2,7 @@
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 from io import BytesIO
+import re
 import unittest
 
 from docx import Document
@@ -88,3 +89,117 @@ class PlainLanguageTests(unittest.TestCase):
         self.assertIn('联系管理员', projected['attention'][1]['text'])
         self.assertEqual(projected['attention'][1]['originals'], [raw[1]])
         self.assertEqual(projected['state'], 'done')
+
+
+DEGRADED = '收尾未形成可用报告，未完成检查，需人工复核（cumulative_input_cap）（停止原因：本次检查已达到使用限额）'
+
+
+def degraded_view(pending=True):
+    completion = dict(state='incomplete', label='未完成', stop_reasons=[],
+                      pending=[dict(label='检查范围', reason=DEGRADED, next_step='重试')] if pending else [])
+    return dict(state='manual_required', reasons=[], notes=[], result_completion=completion)
+
+
+class AttentionPlainTextTests(unittest.TestCase):
+    """Display-only wording; saved reasons and warnings stay byte-identical (A4)."""
+
+    def texts(self, view):
+        return [m['text'] for m in view['attention']]
+
+    def test_stop_code_already_named_is_dropped_and_unnamed_known_code_is_translated(self):
+        view = degraded_view()
+        before = deepcopy(view)
+        texts = self.texts(views.with_run_warnings(view, []))
+        self.assertIn('检查范围：收尾未形成可用报告，未完成检查，需人工复核（停止原因：本次检查已达到使用限额）；下一步：重试', texts)
+        self.assertFalse(any('cumulative_input_cap' in t for t in texts))
+        self.assertEqual(view, before)
+        from app.services.runtime_limits import stop_label
+        self.assertEqual(views.attention_text('收尾未形成可用报告（cumulative_input_cap）'),
+                         f'收尾未形成可用报告（{stop_label("cumulative_input_cap")}）')
+        # Not a stop code: an unrecognised token is not rewritten or guessed.
+        self.assertEqual(views.attention_text('请核对（some_vendor_token）'), '请核对（some_vendor_token）')
+
+    def test_removed_fact_and_issue_numbers_become_unnumbered_and_keep_the_original_text(self):
+        notes = ['依据缺口：事实 f1 的病历原文引用未通过核对，已移除，需人工复核',
+                 '依据缺口：问题 I2 已移除，需人工复核；原因：引用的病历事实未通过核对；原问题：I2 医嘱单中检出注射用头孢呋辛钠（1.5g），但缺乏给药时间。']
+        texts = [views.attention_text(n) for n in notes]
+        self.assertEqual(texts[0], '依据缺口：一条病历事实的病历原文引用未通过核对，已移除，需人工复核')
+        self.assertEqual(texts[1], '依据缺口：一个问题已移除，需人工复核；原因：引用的病历事实未通过核对；原问题：医嘱单中检出注射用头孢呋辛钠（1.5g），但缺乏给药时间。')
+        for text in texts:
+            self.assertIsNone(re.search(r'\b[fI]\d+\b', text))
+
+    def test_merged_removed_facts_say_how_many_instead_of_one(self):
+        notes = [f'依据缺口：事实 f{i} 的病历原文引用未通过核对，已移除，需人工复核' for i in (1, 2, 3)]
+        texts = self.texts(views.with_attention(dict(state='manual_required', reasons=[], notes=notes)))
+        self.assertEqual(texts, ['依据缺口：3 条病历事实的病历原文引用未通过核对，已移除，需人工复核'])
+        single = self.texts(views.with_attention(dict(state='manual_required', reasons=[], notes=notes[:1])))
+        self.assertEqual(single, ['依据缺口：一条病历事实的病历原文引用未通过核对，已移除，需人工复核'])
+
+    def test_report_level_codes_are_silent_only_when_the_page_already_explains_them(self):
+        raw = ['patient_record_report_invalid', 'patient_record_report_degraded_needs_manual',
+               'patient_record_items_omitted_needs_manual']
+        explained = views.with_run_warnings(degraded_view(pending=True), raw)
+        self.assertFalse(any('未能说明具体原因' in t or '报告未通过核对' in t for t in self.texts(explained)))
+        alone = views.with_run_warnings(degraded_view(pending=False), raw)
+        self.assertIn('报告未通过核对，已转人工复核。', self.texts(alone))
+        self.assertFalse(any('未能说明具体原因' in t for t in self.texts(alone)))
+        self.assertEqual(views.with_run_warnings(degraded_view(), raw, admin=True)['attention_technical'], raw)
+
+    def test_host_repairs_are_silent_note_omission_is_explained_and_new_codes_still_fall_back(self):
+        raw = ['encounter_ref_filled_by_host', 'facts[2].dimension_unknown_as_other', 'facts[13].dimension_unknown_as_other',
+               'patient_record_note_omitted', 'brand_new_unmapped_code']
+        projected = views.with_run_warnings(dict(state='done', reasons=[], notes=[]), raw)
+        texts = self.texts(projected)
+        self.assertIn('有一条说明不符合格式，已省略；请以列出的结论和原文为准。', texts)
+        self.assertEqual(sum('未能说明具体原因' in t for t in texts), 1)
+        self.assertEqual([m['originals'] for m in projected['attention'] if '未能说明具体原因' in m['text']], [['brand_new_unmapped_code']])
+        self.assertEqual(views.with_run_warnings(dict(state='done', reasons=[], notes=[]), raw, admin=True)['attention_technical'], raw)
+
+    def test_remaining_run_codes_use_existing_words_or_stay_silent(self):
+        from app.services.runtime_limits import stop_label
+        raw = ['gaps_filled_by_host', 'report_json_wrapper_removed', 'report_json_syntax_repaired',
+               'tool_loop_time_cap_reached', 'tool_loop_tool_call_repeated_reached',
+               'patient_record_note_fact_unverified', 'patient_record_basis_unverified', 'issue_kept_without_sourceless_fact']
+        projected = views.with_run_warnings(dict(state='done', reasons=[], notes=[]), raw)
+        texts = self.texts(projected)
+        self.assertFalse(any('未能说明具体原因' in t for t in texts))
+        self.assertIn('停止原因：' + stop_label('time_cap'), texts)
+        self.assertIn('停止原因：' + stop_label('tool_call_repeated'), texts)
+        self.assertIn(views.ATTENTION_WORDS['patient_record_note_fact_unverified'], texts)
+        self.assertIn(views.ATTENTION_WORDS['patient_record_basis_unverified'], texts)
+        self.assertIn(views.REPORT_LEVEL_WORDS['issue_kept_without_sourceless_fact'], texts)
+        self.assertEqual(len(texts), 5)
+        self.assertEqual(projected['attention_technical'], [])
+        self.assertEqual(views.with_run_warnings(dict(state='done', reasons=[], notes=[]), raw, admin=True)['attention_technical'], raw)
+        # A stop the page already states is not said twice; an explaining gap silences the kept-issue code.
+        stated = dict(degraded_view(), result_completion=dict(degraded_view()['result_completion'], stop_reasons=[stop_label('time_cap')]))
+        again = self.texts(views.with_run_warnings(stated, ['tool_loop_time_cap_reached', 'issue_kept_without_sourceless_fact']))
+        self.assertEqual(sum(stop_label('time_cap') in t for t in again), 1)
+        self.assertNotIn(views.REPORT_LEVEL_WORDS['issue_kept_without_sourceless_fact'], again)
+        # Unknown stop names are not guessed.
+        self.assertIn('未能说明具体原因', self.texts(views.with_run_warnings(dict(state='done', reasons=[], notes=[]),
+                                                                    ['tool_loop_brand_new_stop_reached']))[0])
+
+    def test_listed_fact_numbers_are_counted(self):
+        text = views.attention_text('依据缺口：问题 I1 已剔除无原文来源的事实 f2、f5，保留已核实事实支持的问题，需人工核对')
+        self.assertEqual(text, '依据缺口：一个问题已剔除无原文来源的2 条病历事实，保留已核实事实支持的问题，需人工核对')
+
+    def test_file_notice_needs_input_files_a_declared_file_result_or_produced_files(self):
+        def run(**kw):
+            row = dict(input_files_json='[]', output_artifacts_json='[]', output_file_id=None,
+                       skill_version_snapshot_json='{"output_schema": {"result_contract": {"kind": "patient_record_report"}}}')
+            row.update(kw)
+            return row
+        self.assertFalse(views.run_uses_files(run()))
+        self.assertTrue(views.run_uses_files(run(input_files_json='["file-1"]')))
+        self.assertTrue(views.run_uses_files(run(output_artifacts_json='[{"name": "整理结果.xlsx"}]')))
+        self.assertTrue(views.run_uses_files(run(output_file_id='file-2')))
+        self.assertTrue(views.run_uses_files(run(skill_version_snapshot_json='{"output_schema": {"result_contract": {"kind": "file"}}}')))
+        self.assertIsNone(views.run_uses_files(dict(skill_version_snapshot_json='{}')))
+        notice = views.ATTENTION_WORDS['tool_runtime_file_operations_unavailable']
+        raw = ['tool_runtime_file_operations_unavailable']
+        view = dict(state='done', reasons=[], notes=[])
+        self.assertNotIn(notice, self.texts(views.with_run_warnings(view, raw, uses_files=False)))
+        self.assertIn(notice, self.texts(views.with_run_warnings(view, raw, uses_files=True)))
+        self.assertIn(notice, self.texts(views.with_run_warnings(view, raw)))
+        self.assertEqual(views.with_run_warnings(view, raw, uses_files=False, admin=True)['attention_technical'], raw)

@@ -66,6 +66,16 @@ ATTENTION_WORDS = {
     'terminal_result_failed': '本次未能形成符合要求的完整结果，请核对结果或重新运行。',
     'completion_contract_failed': '本次结果未满足完成要求，请核对未完成范围。',
     'tool_runtime_search_skill_kb_no_readable_docs': '这个技能还没有可查的依据资料，查资料这一步没有结果；请在技能里选好依据资料。',
+    'patient_record_note_omitted': '有一条说明不符合格式，已省略；请以列出的结论和原文为准。',
+    'patient_record_note_fact_unverified': '有说明引用的病历内容未核实到原文，请以原文为准。',
+    'patient_record_basis_unverified': '部分问题引用的依据资料未能全部核实到原文，请人工核对依据。',
+}
+# Report-level degradations: the pending/gap lines already say what happened; these only speak when nothing else does.
+REPORT_LEVEL_WORDS = {
+    'patient_record_report_invalid': '报告未通过核对，已转人工复核。',
+    'patient_record_report_degraded_needs_manual': '报告未通过核对，已转人工复核。',
+    'patient_record_items_omitted_needs_manual': '部分条目未通过核对，已移除并转人工复核。',
+    'issue_kept_without_sourceless_fact': '部分问题去掉了未对上原文的病历内容，只保留已核实的部分，请人工核对。',
 }
 
 
@@ -82,7 +92,27 @@ def attention_text(text):
                   '再次核对时发现判断与检查要求或所引原文不一致，需要重新判断。', text)
     text = re.sub(r'^经平台核对需人工确认的问题（(\d+) 条）：', r'以下 \1 条问题待核对：', text)
     text = text.removeprefix('没查全的地方：')
-    return text
+    return _plain_internal_ids(text)
+
+
+def _plain_internal_ids(text):
+    """Stop codes and removed-item numbers are host ids, not words; saved text is unchanged."""
+    from app.services.runtime_limits import STOP_LABELS, stop_label
+    from app.services.runtime_limit_visibility import ALIASES, LIMITS
+    def stop(match):
+        code = match.group(1)
+        if code not in STOP_LABELS and ALIASES.get(code, code) not in LIMITS:
+            return match.group(0)
+        label = stop_label(code)
+        return '' if label in text else f'（{label}）'
+    text = re.sub(r'[（(]([a-z][a-z0-9_]{2,})[）)]', stop, text)
+    # These messages name facts/issues the report removed, so a number would point at nothing on the page.
+    text = re.sub(r'原问题：I\d+\s*', '原问题：', text)
+    def facts(match):
+        n = len(re.findall(r'f\d+', match.group(0)))
+        return '一条病历事实' if n == 1 else f'{n} 条病历事实'
+    text = re.sub(r'事实 ?f\d+(?: ?[、,，] ?f\d+)* ?', facts, text)
+    return re.sub(r'问题 ?I\d+ ?', '一个问题', text)
 
 
 def attention_messages(view):
@@ -140,6 +170,12 @@ def attention_messages(view):
         for section in view.get('sections') or []:
             if section.get('unverified'):
                 add(section['title'] + '：未能找到对应的已核实原文，请人工核对。', 'unverified')
+    for item in messages.values():
+        # Removed facts/issues lose their numbers above, so identical lines merge; say how many merged.
+        for pattern, one, unit in ((r'事实 ?f\d+', '一条病历事实', '条病历事实'), (r'问题 ?I\d+', '一个问题', '个问题')):
+            n = sum(re.search(pattern, o) is not None for o in item['originals'])
+            if n > 1:
+                item['text'] = item['text'].replace(one, f'{n} {unit}')
     return list(messages.values())
 
 
@@ -149,23 +185,55 @@ def with_attention(view):
 
 # Run events the user needs no word for: a recovered model-protocol slip, and a spent input
 # budget that the completion stop reason already states. Admins still see them.
-SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_cap_reached'}
+SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_cap_reached',
+                   # The host repaired these before checking; there is nothing for the reader to do.
+                   'encounter_ref_filled_by_host', 'gaps_filled_by_host', 'wrapped_output_unwrapped',
+                   'report_think_wrapper_removed', 'report_json_wrapper_removed', 'report_json_syntax_repaired'}
+FILE_NOTICE = 'tool_runtime_file_operations_unavailable'
 
 
 def silent_warning(warning, warnings):
-    return warning in SILENT_WARNINGS or (warning.startswith('tool_runtime_protocol_error:')
-                                          and 'tool_call_protocol_recovered' in warnings)
+    return (warning in SILENT_WARNINGS or re.fullmatch(r'facts\[\d+\]\.dimension_unknown_as_other', warning) is not None
+            or (warning.startswith('tool_runtime_protocol_error:') and 'tool_call_protocol_recovered' in warnings))
 
 
-def with_run_warnings(view, warnings, *, admin=False):
-    import re
+def run_uses_files(run):
+    """Whether files could matter to this run: input files, a declared file result, or files it produced.
+
+    None means the row does not carry the columns, so callers keep showing the notice."""
+    if not isinstance(run, dict) or 'input_files_json' not in run:
+        return None
+    if loads_json(run.get('input_files_json'), []) or loads_json(run.get('output_artifacts_json'), []) or run.get('output_file_id'):
+        return True
+    snapshot = run.get('skill_version_snapshot') or loads_json(run.get('skill_version_snapshot_json'), {}) or {}
+    schema = snapshot.get('output_schema') or loads_json(snapshot.get('output_schema_json'), {}) or {}
+    schema = loads_json(schema, {}) if isinstance(schema, str) else schema
+    return ((schema or {}).get('result_contract') or {}).get('kind') == 'file'
+
+
+def _stop_reached(warning):
+    """tool_loop_<stop>_reached names a stop that already has words people read in the stop reasons."""
+    from app.services.runtime_limits import STOP_LABELS
+    code = re.fullmatch(r'tool_loop_([a-z0-9_]+)_reached', warning)
+    return STOP_LABELS.get(code.group(1)) if code else None
+
+
+def with_run_warnings(view, warnings, *, admin=False, uses_files=None):
     warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
-    shown = [w for w in warnings if not silent_warning(w, warnings)]
-    translated = [attention_text(w) for w in shown]
+    existing = attention_messages(view)
+    explained = any({'pending', 'notes'} & set(m['sources']) for m in existing)
+    said = ' '.join(m['text'] for m in existing)
+    shown = [w for w in warnings if not silent_warning(w, warnings)
+             and not (w in REPORT_LEVEL_WORDS and explained) and not (w == FILE_NOTICE and uses_files is False)
+             and not (_stop_reached(w) and _stop_reached(w) in said)]
+    translated = [REPORT_LEVEL_WORDS.get(w) or (f'停止原因：{label}' if (label := _stop_reached(w)) else attention_text(w))
+                  for w in shown]
     plain = [w if re.search(r'[\u3400-\u9fff]', w)
              else '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。' for w in translated]
+    worded = set(ATTENTION_WORDS) | set(REPORT_LEVEL_WORDS)
     return with_attention({**view, 'warning_messages': plain, 'warning_originals': shown,
-                           'attention_technical': warnings if admin else [w for w in shown if w not in ATTENTION_WORDS and not re.search(r'[\u3400-\u9fff]', w)]})
+                           'attention_technical': warnings if admin else [w for w in shown if w not in worded and not _stop_reached(w)
+                                                                          and not re.search(r'[\u3400-\u9fff]', w)]})
 
 
 class ResultViewError(ValueError):
@@ -248,7 +316,8 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
     if error:
         raise ResultViewError('access_denied', 403)
     run = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, created_at, ended_at,
-        author_result_json,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json FROM general_runs WHERE run_id=%s''', (run_id,))
+        author_result_json,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json,
+        input_files_json,output_artifacts_json,output_file_id FROM general_runs WHERE run_id=%s''', (run_id,))
     if not run:
         raise ResultViewError('result_not_found', 404)
     header = dict(run_id=run['run_id'], skill_id=run['skill_id'], skill_version_id=run['skill_version_id'],
@@ -259,7 +328,8 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
         view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable),
             loads_json(run.get('output_object_json'), {}), completion=for_saved_run(run))
         from app.services.decision_result_presentation import review_fingerprint
-        return dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin'), header=header,
+        return dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin',
+            uses_files=run_uses_files(run)), header=header,
             **({'review_hash': review_fingerprint(run, view['revision'])} if view.get('decision') else {}))
     output_object = loads_json(run.get('output_object_json'), {})
     decision = output_object.get('decision') if isinstance(output_object, dict) else None
@@ -410,7 +480,8 @@ def _raw_row(item, child, edits, *, label, readable=True) -> dict:
     row.update({key: (child or {}).get(key) if readable else None for key in ('started_at', 'ended_at', 'duration_ms')})
     author_result = loads_json((child or {}).get('author_result_json'), None) if readable else None
     if isinstance(author_result, dict) and author_result.get('shape'):
-        view = with_run_warnings(author_view(author_result, edits), loads_json((child or {}).get('warnings_json'), []))
+        view = with_run_warnings(author_view(author_result, edits), loads_json((child or {}).get('warnings_json'), []),
+                                 uses_files=run_uses_files(child))
         conclusion = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')
         if view['state'] != 'done':
             conclusion = view['state_label'] or PENDING
@@ -478,7 +549,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
         (parent_run_id, list(BATCH_PROFILES)))
     ids = [i['child_id'] for i in items if i['child_id']]
-    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, options_json, error_text, started_at, ended_at, duration_ms,
+    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, input_files_json, output_artifacts_json, output_file_id, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, options_json, error_text, started_at, ended_at, duration_ms,
         options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
         options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN

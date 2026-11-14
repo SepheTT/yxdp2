@@ -1072,17 +1072,18 @@ def get_skill_run_detail(
             # Each object's findings are already in its own report; the parent copy is megabytes the page never shows.
             normalized['trace'] = {**normalized['trace'], 'evidence_floor': {k: v for k, v in floor.items() if k != 'findings'}}
     # The author-shaped result travels with the detail so a page decides how to show it in one read.
-    author = fetch_one(conn, 'SELECT user_id, author_result_json,options_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (run_id,)) or {}
+    author = fetch_one(conn, 'SELECT user_id, author_result_json,options_json,skill_version_snapshot_json,input_files_json,output_artifacts_json,output_file_id FROM general_runs WHERE run_id=%s', (run_id,)) or {}
     author_result = loads_json(author.get('author_result_json'), None)
     if isinstance(author_result, dict) and author_result.get('shape'):
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import author_view
-        from app.services.skill_result_view_service import completion_view, with_run_warnings
+        from app.services.skill_result_view_service import completion_view, with_run_warnings, run_uses_files
         from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
         normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
                                                 editable=role == 'admin' or author.get('user_id') == user_id),
             detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized))
-        normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'), admin=role == 'admin')
+        normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'), admin=role == 'admin',
+            uses_files=run_uses_files(author))
     from app.services.skill_result_view_service import result_view_source
     normalized['result_view_source'] = result_view_source({**detail, **author}, author_result, conn)
     from app.services.patient_record_run_access import bound_run_version_status
