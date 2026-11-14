@@ -259,6 +259,36 @@ class RecordFindingTests(unittest.TestCase):
         self.assertFalse(result['output_object']['facts'])
         self.assertEqual(result['output_object']['analysis_completion'], 'not_completed')
 
+    def test_bounded_valid_report_keeps_saved_verified_quotes_for_generic_objects(self):
+        for label, quote in (('用药原文', '合成医嘱：阿司匹林100mg每日一次'),
+                ('收费原文', '合成收费：床位费每日一次'), ('检验原文', '合成检验：血钾4.0mmol/L')):
+            with self.subTest(label=label):
+                reader = self.make()
+                reader.input_sent([self.original(reader, text=quote)])
+                self.assertTrue(self.finding(reader, label=label, quote=quote)['ok'])
+                draft = dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')},
+                    facts=[], issues=[], notes=[], ledger=[], gaps=[])
+                result = reader.finish(draft, bounded=True, stop_reason='cumulative_input_cap')
+                report = result['output_object']
+                self.assertEqual(len(report['facts']), 1)
+                self.assertEqual(report['facts'][0]['finding_label'], label)
+                self.assertEqual(report['facts'][0]['review_status'], 'needs_manual')
+                self.assertEqual(report['facts'][0]['record_evidence_status'], 'verified')
+                self.assertEqual(report['facts'][0]['assertion'], quote)
+                self.assertNotEqual(report['analysis_completion'], 'completed')
+                self.assertEqual(report['issues'], [])
+
+    def test_failed_closing_detail_uses_chinese_and_keeps_raw_audit_reason(self):
+        reader, _ = self.ready()
+        self.finding(reader)
+        result = reader.finish('', bounded=True, failure_reason='cumulative_input_cap',
+            stop_reason='cumulative_input_cap')
+        degradation = result['output_object']['report_degradation']
+        self.assertEqual(degradation['reason'], 'cumulative_input_cap')
+        self.assertNotIn('cumulative_input_cap', degradation['detail'])
+        self.assertNotIn('cumulative_input_cap', result['output'])
+        self.assertIn('本次检查已达到使用限额', degradation['detail'])
+
     def test_budget_refused_closing_keeps_verified_findings_without_model_call(self):
         # Exercise admission -> failed finalize -> real report validation, rather
         # than supplying a failure string directly to finish(). Finding labels
