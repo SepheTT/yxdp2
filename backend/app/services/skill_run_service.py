@@ -1254,9 +1254,22 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
         from app.services.general_run_cancel_service import intent_requested
         if conn is not None and intent_requested(conn, run_id):
             from app.services.common_result_exit_service import verify_submission
+            report = result.get('output_object')
+            coverage = report.get('material_coverage') if isinstance(report, dict) else None
             if ((result.get('output_object') or {}).get('execution_mode') == 'per_check_packet/v2'
                     and verify_submission(result, run_id=run_id)):
                 result = {**result, 'status': 'cancelled'}
+            elif (result.get('status') == 'cancelled'
+                    and result.get('patient_record_report_active') is True
+                    and isinstance(report, dict) and isinstance(coverage, dict)
+                    and report.get('record_reading_contract') == 'skill_loop_v1'
+                    and coverage.get('interrupted') is True
+                    and isinstance(result.get('trace'), dict)
+                    and result['trace'].get('cancelled') is True
+                    and coverage.get('stop_reason') in ('cancelled', None)
+                    and verify_submission(result, run_id=run_id, version_id=version.get('skill_version_id'))):
+                # The host already cancelled and sealed this safe partial report.
+                pass
             else:
                 result = {**result, 'status': 'cancelled', 'output': '', 'output_object': None}
         from app.services.common_result_exit_service import submit_result, submission_input
