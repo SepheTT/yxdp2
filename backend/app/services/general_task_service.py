@@ -529,6 +529,23 @@ def freeze_packet_run_options(version, run_id, options, *, conn=None):
         field_catalog=catalog, content_hash=version_fingerprint(version), route_identity=route)
 
 
+def _load_saved_run_options(row, *, run_id, version_id, runtime_options=None):
+    """Restore frozen state from storage, retaining transient launch/resume options."""
+    from copy import deepcopy
+    # Continuations add workflow inputs/resume flags only to their internal
+    # dispatch payload. Frozen run state must still come exclusively from DB.
+    options = deepcopy(runtime_options) if isinstance(runtime_options, dict) else {}
+    for key in ('_packet_execution', '_object_scope', '_table_object_binding',
+                '_runtime_input_pool', '_workflow_runtime_limits', '_resume_attempts'):
+        options.pop(key, None)
+    options.update(deepcopy(loads_json((row or {}).get('options_json'), {}) or {}))
+    packet = options.get('_packet_execution')
+    if packet is not None:
+        from app.services.per_check_packet_contract import validate_packet_snapshot
+        validate_packet_snapshot(packet, run_id=run_id, version_id=version_id)
+    return options
+
+
 def build_inputs_snapshot(
     *,
     input_text: str | None = None,
@@ -1271,8 +1288,8 @@ def _create_general_task_internal(
         task_options = dict(payload.get("options") or {})
         from app.services.skill_reference_scope_service import reject_external
         reject_external(task_options)
-        # Host-owned run state never seeds another run (pools, limits, resume count).
-        for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
+        # Host-owned run state/bindings never seed another run from a request.
+        for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts','_table_object_binding'):
             task_options.pop(key,None)
         task_options.pop("label_catalog_scope", None)
         task_options["_match_method"] = skill_match_method
@@ -1864,7 +1881,8 @@ def run_skill_sync(
         skill_id, user_id = frozen_row['skill_id'], frozen_row['user_id']
         is_admin = actor.role == 'admin'
         input_text = inputs_snapshot['input_text']
-        options_override = loads_json(frozen_row.get('options_json'), {}) or {}
+        options_override = _load_saved_run_options(frozen_row,
+            run_id=frozen_row['run_id'], version_id=version.get('skill_version_id'))
         runtime_file_ids = loads_json(frozen_row.get('input_files_json'), []) or []
         run_id_override, parent_run_id = frozen_row['run_id'], frozen_row['parent_run_id']
         run_purpose = frozen_row['run_purpose']
@@ -2078,15 +2096,12 @@ def run_skill_sync(
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
         existing = fetch_one(conn, "SELECT run_id, options_json, inputs_json, skill_version_snapshot_json FROM general_runs WHERE run_id = %s", (run_id,))
         if existing:
-            saved_scope = loads_json(existing.get('options_json'), {}).get('_object_scope')
-            if saved_scope is not None:
-                options_override['_object_scope'] = saved_scope
-        saved_packet = (loads_json(existing.get('options_json'), {}) or {}).get('_packet_execution') if existing else None
-        if saved_packet is not None:
-            from app.services.per_check_packet_contract import validate_packet_snapshot
-            validate_packet_snapshot(saved_packet, run_id=run_id, version_id=version.get('skill_version_id'))
-            options_override['_packet_execution'] = saved_packet
-        elif not existing:
+            saved_options = _load_saved_run_options(existing,
+                run_id=run_id, version_id=version.get('skill_version_id'))
+            for key in ('_object_scope', '_packet_execution', '_table_object_binding'):
+                if key in saved_options:
+                    options_override[key] = saved_options[key]
+        else:
             freeze_packet_run_options(version, run_id, options_override, conn=conn)
         options_json = dumps_json(options_override) if options_override else None
 
@@ -6041,8 +6056,11 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 (run_id,),
             )
             task_user = run_row.get("user_id", "system") if run_row else "system"
+            task_options = _load_saved_run_options(run_row,
+                run_id=run_id, version_id=version.get('skill_version_id'),
+                runtime_options=payload.get('options'))
             from app.services.per_check_packet_contract import require_packet_executor
-            require_packet_executor(loads_json((run_row or {}).get('options_json'), {}))
+            require_packet_executor(task_options)
             task_is_admin = bool(run_row.get("caller_is_admin")) if run_row else False
             task_department_id = run_row.get("department_id") if run_row else None
             run_purpose = str((run_row or {}).get("run_purpose") or "production_review")
@@ -6196,9 +6214,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         temperature_override=None,
                         lifecycle_enforcement=lifecycle_enforcement,
                         run_purpose=run_purpose,
-                        workflow_inputs=(payload.get("options") or {}).get("_workflow_inputs")
-                        if isinstance(payload.get("options"), dict)
-                        and isinstance((payload.get("options") or {}).get("_workflow_inputs"), dict)
+                        workflow_inputs=task_options.get("_workflow_inputs")
+                        if isinstance(task_options.get("_workflow_inputs"), dict)
                         else None,
                         progress_callback=_progress_callback,
                     )
@@ -6213,7 +6230,6 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     )
 
                     require_workflow_v2_enabled()
-                    task_options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
                     frozen_batch = (loads_json((run_row or {}).get('inputs_json'), {}) or {}).get('_batch_check') or {}
                     wrapper_was_published = (frozen_batch.get('kind') == 'encounter_batch_v1'
                         and frozen_batch.get('wrapper_published_at_launch') is True
@@ -6254,7 +6270,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     file_role_context=file_role_context,
                     sample_data_context=sample_data_context,
                     progress_callback=_progress_callback,
-                    runtime_options=payload.get("options") if isinstance(payload, dict) else None,
+                    runtime_options=task_options,
                     run_user_id=task_user,
                     run_is_admin=task_is_admin,
                     run_department_id=task_department_id,
@@ -6268,7 +6284,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     runtime_files=runtime_files,
                     user_id=task_user,
                     is_admin=task_is_admin,
-                    runtime_options=payload.get("options") if isinstance(payload, dict) else None,
+                    runtime_options=task_options,
                     receipt_registry=grounding_registry,
                     external_operation_bindings=resolve_eligible_version_bindings(conn, version),
                     run_purpose=run_purpose,
