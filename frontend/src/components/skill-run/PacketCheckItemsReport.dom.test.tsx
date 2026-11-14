@@ -61,13 +61,13 @@ test('clicking a bar segment filters the list and the chip clears it',()=>{
 });
 test('merged row shows record count and switches records in the detail',()=>{
   render(<CheckItemsReport report={merged()}/>);assert.equal(within(list()).getAllByRole('button').length,2);
-  assert.match(list().textContent||'',/4 条记录/);assert.ok(within(detail()).getByText('记录object-1的issue理由'));
-  fireEvent.click(within(detail()).getByRole('button',{name:'05-22'}));assert.ok(within(detail()).getByText('记录object-2的issue理由'));
-  assert.equal(within(detail()).queryByText('记录object-1的issue理由'),null);assert.ok(within(list()).getByText('05-21 至 05-24'));
+  assert.match(list().textContent||'',/4 条记录/);assert.ok(within(detail()).getByText('记录object-1的有问题理由'));
+  fireEvent.click(within(detail()).getByRole('button',{name:'05-22'}));assert.ok(within(detail()).getByText('记录object-2的有问题理由'));
+  assert.equal(within(detail()).queryByText('记录object-1的有问题理由'),null);assert.ok(within(list()).getByText('05-21 至 05-24'));
   for(const category of ['issue','manual_required']){
     pick(`方面${category}`);
     for(const n of [1,2,3,4]){fireEvent.click(within(detail()).getByRole('button',{name:`05-${20+n}`}));
-      assert.ok(within(detail()).getByText(`记录object-${n}的${category}理由`));assert.ok(within(detail()).getByText(`原文object-${n}的${category}`));}
+      assert.ok(within(detail()).getByText(`记录object-${n}的${({issue:'有问题',manual_required:'待人工'} as Record<string,string>)[category]}理由`));assert.ok(within(detail()).getByText(`原文object-${n}的${category}`));}
   }
 });
 test("detail shows the item's own object quote or the missing-quote warning",()=>{
@@ -137,6 +137,21 @@ test('F4 general judgement on hidden normal items stays in the notes, never on u
   render(<CheckItemsReport report={v}/>);assert.ok(screen.getByText('方面甲 按通用标准判断（未设定本院标准）'));notes();
   assert.ok(screen.getByText('有 1 项按通用标准判断（未设定本院标准）。'));assert.ok(screen.getByText('其中包括只计数量的正常项；提醒在这里保留。'));
   assert.equal(within(detail()).queryByText(/判断标准：通用标准/),null);
+});
+test('reason prose shows readable evidence names and author words instead of internal numbers and codes (three object kinds)',()=>{
+  for(const kind of ['合成用药','合成收费项','合成检验']){
+    const it={...item(1,'issue'),object_name:kind,reason:'见E0002与E0009，故选manual_required。',recommendation:'请核对E0002。'} as CheckItem;
+    it.basis=[...it.basis,{source_ref:'bg',excerpt:'背景片段',quote:'背景片段',wire_ref:'E0002',role:'background'}];
+    const v=value([it]),before=structuredClone(v);render(<CheckItemsReport report={v}/>);
+    assert.ok(within(detail()).getByText('见依据原文第1条与其他材料，故选待核。'));assert.ok(within(detail()).getByText('请核对依据原文第1条。'));
+    assert.equal(within(detail()).queryByText(/E0002|E0009|manual_required/),null);assert.deepEqual(v,before);cleanup();
+  }
+});
+test('the unadopted original answer is shown with the same readable replacement',()=>{
+  const it={...item(1,'not_checked'),origin:'model',reason:'依据E0002判为issue。'} as CheckItem;
+  it.basis=[{source_ref:'bg',excerpt:'背景片段',quote:'背景片段',wire_ref:'E0002',role:'background'}];
+  render(<CheckItemsReport report={value([it])}/>);fireEvent.click(within(detail()).getByText('原回答（未采用）'));
+  assert.ok(within(detail()).getByText('依据依据原文第1条判为需处理。'));
 });
 test('general policy is a single small line for the selected completed item',()=>{
   const v=value([item(1,'issue')]);v.items[0].policy_applied=true;v.items[0].policy_notice='notice';render(<CheckItemsReport report={v}/>);

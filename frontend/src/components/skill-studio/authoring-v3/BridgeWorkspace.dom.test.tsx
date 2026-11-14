@@ -164,8 +164,18 @@ test('result download replaces handles in reason and suggestion while retaining 
   const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};
   await mount('result',savedBridge(),d);assert.ok(screen.getByText('同被引用记录（05-21），请核对。'));
   await click('下载本次结果');assert.equal(downloads.length,1);const text=await downloads[0].blob.text();
-  assert.ok(text.includes('\n同被引用记录（05-21），请核对。\n请参考被引用记录（05-21）及E0029。\n'));
+  assert.ok(text.includes('\n同被引用记录（05-21），请核对。\n请参考被引用记录（05-21）及其他材料。\n'));
   assert.ok(text.includes(`原文保留${handle}。`));assert.deepEqual(result,before);
+});
+test('result download names cited evidence numbers and label codes the same way as the detail page',async()=>{
+  run=detail('success');const result=run.output_object!;
+  result.items[1].reason='见E0005，故选manual_required。';result.items[1].recommendation='请核对E0005。';
+  result.items[1].basis=[...result.items[1].basis,{source_ref:'bg',excerpt:'背景原文',quote:'背景原文',wire_ref:'E0005',role:'background'}];const before=clone(result);
+  const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};
+  await mount('result',savedBridge(),d);await click('下载本次结果');const text=await downloads[0].blob.text();
+  assert.ok(text.includes('\n见依据原文第1条，故选待核。\n请核对依据原文第1条。\n'));
+  assert.ok(text.includes('原文出处（依据原文第1条）：'));assert.ok(text.includes('背景原文'));
+  assert.equal(/E0005|manual_required/.test(text),false);assert.deepEqual(result,before);
 });
 test('trial is an explicit action bound to saved skill/version and selected encounter; no new version is generated',async()=>{await mount('trial',savedBridge());await click('开始试跑');assert.ok(screen.getByText('请先选择一份病历，再开始试跑。'));await click('选择病历');await click('使用样例甲');await click('开始试跑');assert.deepEqual(calls.find(c=>c.name==='runner')?.payload,{skillId:generated.skill_id,skillVersionId:generated.version_id,inputs:{encounter:{encounter_id:'encounter-a',version_id:'record-a'}}});assert.equal(calls.some(c=>c.name==='generate'),false);assert.equal(calls.filter(c=>c.name==='attach').length,1);});
 test('running and disconnected state prevents duplicate trial and keeps a secondary stop action',async()=>{run={...detail('partial'),status:'running',events:[{event_type:'packet_progress'}]};trialMode='running';await mount('trial',savedBridge());await click('选择病历');await click('使用样例甲');await click('开始试跑');assert.equal(screen.queryByRole('button',{name:'开始试跑'}),null);assert.ok(screen.getByRole('button',{name:'停止试跑'}));assert.ok(screen.getByText('正在逐项检查…'));assert.equal(screen.queryByText('已逐项检查'),null);assert.equal(screen.getByRole('button',{name:'修改生成选择'}).hasAttribute('disabled'),true);await act(async()=>{await runnerProps.onSavedVersionRunChange({runId:run.run_id,running:false,detail:clone(run),error:'synthetic connection failure'});});assert.ok(screen.getByText('连接已断开，正在查看后台结果，请勿重复试跑。'));await click('停止试跑');assert.equal(calls.filter(c=>c.name==='cancel').length,1);assert.equal((screen.getByRole('button',{name:'正在停止试跑…'}) as HTMLButtonElement).disabled,true);});

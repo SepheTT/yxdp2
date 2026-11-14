@@ -8,7 +8,7 @@ import {CheckItemsReport,type CheckItemsReportValue} from '@/components/skill-ru
 import {downloadBlob} from '@/lib/artifact-export';
 import {citationLocationLabel} from '@/lib/patient-record-location';
 import {packetAuthorWord,packetCategory,packetLabels,packetNotices,unfinishedExplanation,usesGeneralPolicy} from '@/components/skill-run/packet-result-presentation';
-import {objectHandleLabels,replaceObjectHandles} from '@/components/skill-run/packet-result-model';
+import {displayProse,evidenceRefLabels,objectHandleLabels} from '@/components/skill-run/packet-result-model';
 import {getAuthoringBridge,saveAuthoringBridge,prepareAuthoringForm,generateAuthoringForm,getAuthoringForm,getPatientRecordVersion,getSavedVersionPreview,listSkillVersions,type AuthoringBridge,type BridgeConfirmation,type AuthoringFormApplyResult,type AuthoringFormDraft,type SaveAuthoringBridgeRequest,type SkillVersion,type SavedVersionPreviewDetail} from '@/lib/api';
 import {patientRecordEncounterLabel,patientRecordRunReady} from '@/lib/patient-records';
 import type {CoreKey} from '@/lib/authoring-light';
@@ -213,9 +213,10 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     lines.push(...n.preparationMessages);
     for(const item of report.items){const category=packetCategory(item);if(category==='no_concern'||category==='not_applicable')continue;
       lines.push('',`${item.object_name} · ${item.check_label} · ${packetAuthorWord(item,report).word}`);
-      if(category==='not_checked'){const why=unfinishedExplanation(item,columnCount>0);lines.push(why.title,why.reason,why.next,'这不是“需人工”的判断结论，也不计为正常。');}else lines.push(replaceObjectHandles(item.reason,labels),replaceObjectHandles(item.recommendation,labels));
+      if(category==='not_checked'){const why=unfinishedExplanation(item,columnCount>0);lines.push(why.title,why.reason,why.next,'这不是“需人工”的判断结论，也不计为正常。');}else lines.push(displayProse(item.reason,item,report,labels),displayProse(item.recommendation,item,report,labels));
       if(usesGeneralPolicy(item))lines.push('按通用标准判断（未设定本院标准）');
-      for(const b of item.basis)lines.push(`原文出处：${b.document_name||'相关材料'} · ${citationLocationLabel(b)}；${b.quote}`);
+      const refs=evidenceRefLabels(item);
+      for(const b of item.basis){const ref=b.wire_ref&&refs.get(b.wire_ref);lines.push(`原文出处${ref?`（${ref}）`:''}：${b.document_name||'相关材料'} · ${citationLocationLabel(b)}；${b.quote}`);}
     }
     downloadBlob(new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}),`第${versionNumber}版-本次试跑结果.txt`);setNotice('已下载本次结果，保留了未完成项和整理提醒。');
   }
