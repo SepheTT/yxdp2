@@ -4,7 +4,7 @@ import {MarkedText} from '@/components/result-view/MarkedText';
 import {citationLocationLabel} from '@/lib/patient-record-location';
 import type {CheckItem, CheckItemsReportValue} from '../CheckItemsReport';
 import {originalSourceLinks} from '../ReportSources';
-import {evidenceWarningText, objectHandleLabels, replaceObjectHandles, type PacketGroup, type PacketRow} from '../packet-result-model';
+import {displayProse, evidenceWarningText, objectHandleLabels, type PacketGroup, type PacketRow} from '../packet-result-model';
 import {packetAuthorWord, unfinishedExplanation, usesGeneralPolicy} from '../packet-result-presentation';
 
 type Basis = CheckItem['basis'][number];
@@ -64,14 +64,14 @@ export function ItemDetail({group, row, report, index, total, onStep}: {
     </div>}
     {unfinished ? <div className="pr-unfinished">
       <h3>{explanation.title}</h3><p>{explanation.reason}</p><p>{explanation.next}</p><p>这不是需人工的判断结论，也不计为正常。</p>
-      {item.origin !== 'host_missing' && (item.raw_answer?.reason || item.reason) && <details><summary>原回答（未采用）</summary><p><MarkedText text={replaceObjectHandles(item.raw_answer?.reason || item.reason, labels)}/></p></details>}
+      {item.origin !== 'host_missing' && (item.raw_answer?.reason || item.reason) && <details><summary>原回答（未采用）</summary><p><MarkedText text={displayProse(item.raw_answer?.reason || item.reason, item, report, labels)}/></p></details>}
     </div> : <>
       <section className="pr-detail-section" aria-label="本条引用的记录原文"><h3>本条引用的记录原文</h3>
         {originals.length ? originals.map((basis, i) => <SourceCard key={i} basis={basis} item={item} report={report}/>)
           : <p className="pr-evidence-warning">这条结论没有引用被检查记录本身的原文，请打开病历核对。</p>}
       </section>
-      <section className="pr-detail-section"><h3>{reasonTitle}</h3><p className="pr-preserved"><MarkedText text={replaceObjectHandles(item.reason, labels)}/></p></section>
-      {item.recommendation?.trim() && <section className="pr-detail-section pr-suggestion"><h3>建议</h3><p className="pr-preserved"><MarkedText text={replaceObjectHandles(item.recommendation, labels)}/></p></section>}
+      <section className="pr-detail-section"><h3>{reasonTitle}</h3><p className="pr-preserved"><MarkedText text={displayProse(item.reason, item, report, labels)}/></p></section>
+      {item.recommendation?.trim() && <section className="pr-detail-section pr-suggestion"><h3>建议</h3><p className="pr-preserved"><MarkedText text={displayProse(item.recommendation, item, report, labels)}/></p></section>}
     </>}
     {(!unfinished || evidence.length > 0) && <section className="pr-detail-section" aria-label={`依据原文（${evidence.length}）`}><h3>依据原文（{evidence.length}）</h3>
       {evidence.length ? evidence.map((basis, i) => <SourceCard key={i} basis={basis} item={item} report={report}/>) : <p className="pr-muted">这条结论没有引用其他原文。</p>}

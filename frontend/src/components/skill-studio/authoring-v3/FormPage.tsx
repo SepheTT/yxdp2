@@ -155,7 +155,10 @@ function FormEntryPage() {
     return () => { cancelled = true; };
   }, [referenceIds, assetIds]);
 
-  useEffect(() => { setPreviewPath(null); }, [form]);
+  // A closed preview needs no update. Scheduling null -> null on every input
+  // keeps React's passive-update chain alive throughout a fast typing burst.
+  // Only form edits close a preview; opening it must not trigger this effect.
+  useEffect(() => { if (previewPath !== null) setPreviewPath(null); }, [form]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function fillFromText(result: AuthoringFormTextDraft, text: string) {
     if (!describeOpen.current || formRef.current.authoring_entry?.original_text !== text) return;

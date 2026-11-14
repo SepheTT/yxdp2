@@ -18,9 +18,11 @@ export function packetAuthorWord(item: CheckItem, report: CheckItemsReportValue)
   if (words.length === 1) return {word:words[0],corresponding:[]};
   return {word:packetLabels[category],corresponding:words};
 }
+/** The saved basis_mode is derived from adopted citation roles; a cited author rule or bound reference is not "general". Saved results without the field keep the old rule. */
 export function usesGeneralPolicy(item: CheckItem) {
   const category=packetCategory(item);
-  return category!=='not_checked' && category!=='not_applicable' && item.policy_applied === true && !!item.policy_notice;
+  return category!=='not_checked' && category!=='not_applicable' && item.policy_applied === true && !!item.policy_notice
+    && (item.basis_mode === undefined || item.basis_mode === 'model_general');
 }
 export function packetNotices(report: CheckItemsReportValue) {
   const general=report.items.filter(usesGeneralPolicy);

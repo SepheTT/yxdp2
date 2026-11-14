@@ -28,7 +28,7 @@ export type CheckItem = {
   raw_answer?: {label?: string; reason?: string; recommendation?: string} | null;
   normalized_label?: string | null; adoption_status?: 'adopted' | 'rejected' | 'not_adopted';
   execution_status?: 'completed' | 'uncompleted' | 'host_completed';
-  policy_applied?: boolean; policy_notice?: string; general_policy_topic_refs?: string[];
+  policy_applied?: boolean; policy_notice?: string; general_policy_topic_refs?: string[]; basis_mode?: string | null;
   evidence_warnings?: {code: string; ref?: string; mentions?: unknown}[];
   preparation_warnings?: {code: string; notice: string; discarded_count: number; discarded: {segment_id: string; proposal_index: number; code?: string; relation_gap?: unknown}[]}[];
 };
