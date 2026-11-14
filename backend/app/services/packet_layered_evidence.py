@@ -492,6 +492,13 @@ def validate_saved(saved, snapshot=None):
     return saved
 
 
+def _general_notice_shown(item):
+    """Display-only: the saved basis_mode comes from adopted citation roles, so an item that
+    cited an author rule or bound reference is not called "general". Saved policy fields are
+    untouched (validate_saved recomputes them); results saved without basis_mode keep the old rule."""
+    return bool(item.get('policy_notice')) and item.get('basis_mode', 'model_general') == 'model_general'
+
+
 def render(saved):
     c = saved['completion']
     lines = [saved['overall_verdict'], f"已完成 {c['resolved_pairs']}/{c['expected_pairs']} 项；"
@@ -515,7 +522,7 @@ def render(saved):
     from app.services.result_display import partition_items
     shown, counts = partition_items(saved['items'], saved['display'])
     lines.append('；'.join(f'{LABELS.get(k, k)} {v} 项' for k, v in counts.items()))
-    topics = sorted({i['check_label'] for i in saved['items'] if i.get('policy_notice')})
+    topics = sorted({i['check_label'] for i in saved['items'] if _general_notice_shown(i)})
     if topics:
         lines.append('涉及未定院内口径的检查方面：' + '、'.join(topics))
     warning_count = sum(bool(i['evidence_warnings']) for i in saved['items'])
@@ -525,7 +532,7 @@ def render(saved):
         reason = ('该项未通过来源身份或输出合同核对，原回答保留在台账' if item['adoption_status'] == 'rejected'
             else item['reason'] or '未提供说明')
         lines.extend([f"{item['object_name']} · {item['check_label']}：{item['conclusion']}", reason])
-        if item['policy_notice']:
+        if _general_notice_shown(item):
             lines.append(item['policy_notice'])
         if item['evidence_warnings']:
             lines.append('证据提示：' + '、'.join(w['code'] for w in item['evidence_warnings']))
