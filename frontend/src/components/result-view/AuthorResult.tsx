@@ -30,22 +30,39 @@ function SourceChips({ ids, refs, selected, onSelect }: { ids: string[]; refs: R
 
 const INLINE_REF = /(?<![A-Za-z0-9])([PBRFS]\d{1,3})(?![0-9])/g;
 
+/** A marker made only of source ids, e.g. “【出处：B1】” or “【出处：B1、R2】”; prose inside the brackets is left alone. */
+const WRAPPED_REF = /【出处[：:]\s*([PBRFS]\d{1,3}(?:\s*[、,，;；]\s*[PBRFS]\d{1,3})*)\s*】/g;
+
 /** Model prose may name a source by its id (“F1”, “B1”); only ids this result really cites become clickable. */
 function RefText({ text, refs, selected, onSelect }: { text: string; refs: Record<string, ResultSource>; selected: string | null; onSelect: (id: string) => void }) {
   const parts: React.ReactNode[] = [];
-  let last = 0;
-  for (const match of text.matchAll(INLINE_REF)) {
-    const id = match[1], at = match.index ?? 0;
-    if (!refs[id]) continue;
-    parts.push(text.slice(last, at));
+  const chip = (id: string, at: number) => {
     const kind = refs[id].source_kind;
-    parts.push(<button key={`${id}-${at}`} type="button" onClick={() => onSelect(id)} aria-pressed={selected === id}
+    return <button key={`${id}-${at}`} type="button" onClick={() => onSelect(id)} aria-pressed={selected === id}
       title={sourceLabel(refs[id], id, refs)} aria-label={sourceLabel(refs[id], id, refs)}
       className={`mx-0.5 rounded px-1 text-sm underline-offset-2 ${selected === id ? "bg-primary text-primary-foreground" : "text-primary underline"}`}>
-      {kind === "record" || kind === "record_fact" || kind === "mda_medcase" ? "病历" : kind === "table_object" ? "原表" : "依据"}</button>);
-    last = at + id.length;
+      {kind === "record" || kind === "record_fact" || kind === "mda_medcase" ? "病历" : kind === "table_object" ? "原表" : "依据"}</button>;
+  };
+  const inline = (segment: string, offset: number) => {
+    let last = 0;
+    for (const match of segment.matchAll(INLINE_REF)) {
+      const id = match[1], at = match.index ?? 0;
+      if (!refs[id]) continue;
+      parts.push(segment.slice(last, at), chip(id, offset + at));
+      last = at + id.length;
+    }
+    parts.push(segment.slice(last));
+  };
+  let last = 0;
+  for (const match of text.matchAll(WRAPPED_REF)) {
+    const at = match.index ?? 0, ids = [...match[1].matchAll(INLINE_REF)].map(m => m[1]);
+    inline(text.slice(last, at), last);
+    // The bracket is markup around ids: keep the clickable source, never show an id that was not cited.
+    ids.filter(id => refs[id]).forEach((id, n) => parts.push(chip(id, at + n)));
+    if (ids.some(id => !refs[id])) parts.push("（出处未核实）");
+    last = at + match[0].length;
   }
-  parts.push(text.slice(last));
+  inline(text.slice(last), last);
   return <>{parts}</>;
 }
 
