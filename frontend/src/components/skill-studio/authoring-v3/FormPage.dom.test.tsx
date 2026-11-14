@@ -2444,6 +2444,62 @@ test('old creation=legacy bookmark opens the same unified empty input',async()=>
   window.history.replaceState(null,'','/skill-studio/create?creation=legacy');render(<FormPage/>);await settle();
   assert.equal(describeBox().value,'');assert.ok(screen.getByRole('button',{name:'帮我整理'}));
 });
+for(const strict of [false,true])for(const pendingSave of [false,true])test(`legacy creation accepts rapid native input then a button (strict=${strict}, pendingSave=${pendingSave})`,async t=>{
+  const depthWarnings:string[]=[];const previousError=console.error;
+  console.error=(...args:unknown[])=>{if(args.some(value=>/Maximum update depth exceeded/.test(String(value))))depthWarnings.push(args.map(String).join(' '));previousError(...args);};
+  t.after(()=>{console.error=previousError;});
+  const uncaught:unknown[]=[];const onError=(event:ErrorEvent)=>{uncaught.push(event.error || event.message);};
+  window.addEventListener('error',onError);t.after(()=>window.removeEventListener('error',onError));
+  fakeTimers();window.history.replaceState(null,'','/skill-studio/create?creation=legacy');
+  render(strict?<React.StrictMode><FormPage/></React.StrictMode>:<FormPage/>);await settle();
+  let release!:(value:AuthoringFormDraft)=>void;
+  if(pendingSave){
+    fireEvent.change(describeBox(),{target:{value:'首存时的旧原话'}});
+    delayedSave=()=>new Promise(resolve=>{release=resolve;});
+    await advance(1500);assert.equal(calls.filter(c=>c.name==='create').length,1);
+  }
+  const text='请核对提供的材料，保留原文中的否定、例外与出处，不推断没有提供的信息。\n'.repeat(8);
+  const box=describeBox();
+  const setValue=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value')!.set!;
+  // fireEvent's per-event act drains pending work after every letter and hides
+  // the browser timing. Native inputs with microtask gaps leave that work queued.
+  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:false});
+  try{
+    for(let n=1;n<=text.length;n++){
+      setValue.call(box,text.slice(0,n));
+      box.dispatchEvent(new window.Event('input',{bubbles:true}));
+      await Promise.resolve();
+    }
+  }finally{Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});}
+  // Click before a pending first POST returns, just as an author can do.
+  if(pendingSave){
+    fireEvent.click(button('保存，稍后继续'));
+    const sent=calls.find(c=>c.name==='create')!.args[0].form;
+    stored=draft(serverForm(sent));
+    await React.act(async()=>{release(clone(stored));});await settle();
+    assert.equal(describeBox().value,text);assert.equal(currentStep(),1);
+    delayedSave=null;await advance(1500);
+  }else{
+    describeResult=described();fireEvent.click(button('帮我整理'));await settle();
+    assert.equal(currentStep(),2);assert.equal(calls.filter(c=>c.name==='describe').length,1);
+    assert.equal(calls.find(c=>c.name==='describe')!.args[0],text);
+  }
+  assert.equal(stored.form.authoring_entry?.original_text,text);
+  assert.equal(calls.filter(c=>c.name==='create').length,1);
+  assert.equal(new URL(window.location.href).searchParams.get('draft_id'),'draft-one');
+  await advance(1500);const savedCount=calls.filter(c=>['create','update'].includes(c.name)).length;
+  await advance(1500*3);assert.equal(calls.filter(c=>['create','update'].includes(c.name)).length,savedCount);
+  const event=new window.Event('beforeunload',{cancelable:true});window.dispatchEvent(event);assert.equal(event.defaultPrevented,false);
+  assert.deepEqual(uncaught,[]);
+  assert.deepEqual(depthWarnings,[]);
+});
+test('an open preview stays open at rest and closes when its form changes',async()=>{
+  stored=draft({...emptyForm,purpose:'预览的原话'});await mount(true);await goStep(4);await click('SKILL.md');
+  assert.ok(screen.getByRole('dialog'));await settle();assert.ok(screen.getByRole('dialog'));
+  // An edit invalidates the displayed snapshot even when made externally to the modal.
+  await goStep(1);fireEvent.change(document.getElementById('ability-name')!,{target:{value:'修改后的名称'}});await settle();
+  assert.equal(screen.queryByRole('dialog'),null);
+});
 test('new workflow still starts with the shared input and the existing card path',async()=>{
   window.history.replaceState(null,'','/skill-studio/create?mode=workflow');render(<FormPage/>);await settle();
   assert.ok(describeBox());assert.ok(screen.getByRole('navigation',{name:'创建步骤'}));
