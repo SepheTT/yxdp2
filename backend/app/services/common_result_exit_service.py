@@ -345,7 +345,7 @@ def _submit_result(result, *, version=None, original_input=None, registry=None, 
         warnings = result.setdefault('warnings', [])
         if RULE_CHANGE not in warnings:
             warnings.append(RULE_CHANGE)
-        if result.get('patient_record_report_active'):
+        if result.get('patient_record_report_active') and isinstance(result.get('output_object'), dict):
             result['output_object']['platform_rule_change'] = RULE_CHANGE
             if RULE_CHANGE not in result['output']:
                 result['output'] += '\n' + RULE_CHANGE
