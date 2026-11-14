@@ -66,6 +66,41 @@ export function replaceObjectHandles(text: string, labels: Map<string, string>):
   });
 }
 
+const EVIDENCE_RANGE = /(?<![A-Za-z0-9_])E\d{3,6}\s*(?:-|~|～|—|–|至|到)\s*E?\d{3,6}(?!\d)/g;
+const EVIDENCE_REF = /(?<![A-Za-z0-9_])E\d{3,6}(?!\d)/g;
+const LABEL_CODE = /\b(issue|no_concern|manual_required|not_applicable|out_of_scope|not_checked)\b/g;
+const CODE_CATEGORY: Record<string, PacketCategory> = {issue: 'issue', no_concern: 'no_concern', manual_required: 'manual_required',
+  not_applicable: 'not_applicable', out_of_scope: 'not_applicable', not_checked: 'not_checked'};
+
+/** Request-local evidence numbers mapped to what the detail page shows for this item; the numbering follows its 依据原文 list. */
+export function evidenceRefLabels(item: CheckItem): Map<string, string> {
+  const listed = packetCategory(item) === 'not_checked' ? item.basis : item.basis.filter(b => b.role !== 'object_original');
+  const labels = new Map<string, string>();
+  for (const basis of item.basis) {
+    if (!basis.wire_ref || labels.has(basis.wire_ref)) continue;
+    const n = listed.indexOf(basis) + 1;
+    labels.set(basis.wire_ref, basis.role === 'object_original' ? '本条记录原文'
+      : basis.role === 'local_rule_original' ? '作者规则'
+        : basis.role === 'reference_original' && basis.document_name?.trim() ? `依据资料《${basis.document_name.trim()}》`
+          : n > 0 ? `依据原文第${n}条` : '其他材料');
+  }
+  return labels;
+}
+
+/** Display-only, deterministic: saved reason/raw answers are never rewritten. Unmatched numbers are not guessed. */
+export function displayProse(text: string, item: CheckItem, report: CheckItemsReportValue, handleLabels: Map<string, string>): string {
+  if (!text) return text;
+  const refs = evidenceRefLabels(item);
+  const aliases = report.coverage_snapshot?.packet_v2?.answer_contract?.label_aliases || {};
+  return replaceObjectHandles(text, handleLabels)
+    .replace(EVIDENCE_RANGE, '多条材料')
+    .replace(EVIDENCE_REF, ref => refs.get(ref) ?? '其他材料')
+    .replace(LABEL_CODE, code => {
+      const words = Object.entries(aliases).filter(([, value]) => value === code).map(([word]) => word);
+      return words.length === 1 ? words[0] : packetLabels[CODE_CATEGORY[code]];
+    });
+}
+
 export function buildPacketResultModel(report: CheckItemsReportValue): PacketResultModel {
   const counts: Record<PacketCategory, number> = {issue: 0, manual_required: 0, not_checked: 0, no_concern: 0, not_applicable: 0};
   const dates = objectDates(report);

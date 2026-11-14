@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
 import {item, report} from '../skill-studio/authoring-v3/bridge-fixtures.test-support';
-import {buildPacketResultModel, objectDates, objectHandleLabels, replaceObjectHandles, evidenceWarningText, filterRows} from './packet-result-model';
+import {buildPacketResultModel, objectDates, objectHandleLabels, replaceObjectHandles, evidenceWarningText, filterRows, displayProse, evidenceRefLabels} from './packet-result-model';
 import {packetLabels} from './packet-result-presentation';
 
 function value(items: CheckItem[]): CheckItemsReportValue {
@@ -139,4 +139,38 @@ test('material handles such as E0029 and all other text stay unchanged', () => {
 test('multiple complete and abbreviated handles are replaced independently', () => {
   assert.equal(replaceObjectHandles(`${handleA}、rs_ba124a...；rs_28f73e…，E0029；rs_ffffff…`,objectHandleLabels(handleReport())),
     '合成记录甲（05-21）、合成记录乙（05-21）；合成记录甲（05-21），E0029；rs_ffffff…');
+});
+
+type Basis = CheckItem['basis'][number];
+function cited(index:number,kind:string,category:Parameters<typeof item>[1]='issue'):CheckItem{
+  const src=(wire:string,role:Basis['role'],extra:Partial<Basis>={}):Basis=>({source_ref:`${kind}-${wire}`,excerpt:'片段',quote:'片段',wire_ref:wire,role,...extra});
+  return {...item(index,category),object_name:`${kind}${index}`,basis:[src('E0010','object_original'),src('E0020','background'),src('E0030','local_rule_original',{rule_id:'rule_a'}),
+    src('E0040','reference_original',{document_name:'合成指南'}),src('E0050','reference_original'),src('E0060','calculation')]};
+}
+function proseReport(items:CheckItem[],aliases:Record<string,string>={需处理:'issue',符合:'no_concern',待核:'manual_required'}):CheckItemsReportValue{
+  const v=value(items);v.coverage_snapshot!.packet_v2!.answer_contract!.label_aliases=aliases as never;return v;
+}
+test('evidence numbers in prose become what the reader can find, per adopted citation role (three object kinds)', () => {
+  for(const kind of ['合成用药','合成收费项','合成检验']){
+    const it=cited(1,kind),v=proseReport([it]),before=structuredClone(v);
+    assert.deepEqual([...evidenceRefLabels(it)],[['E0010','本条记录原文'],['E0020','依据原文第1条'],['E0030','作者规则'],['E0040','依据资料《合成指南》'],['E0050','依据原文第4条'],['E0060','依据原文第5条']]);
+    const text='见E0010与E0020；根据规则E0030、E0040、E0050和E0060；另见E0999及E0087-E0138、E0001～E0003；E00100不是本页编号。';
+    assert.equal(displayProse(text,it,v,objectHandleLabels(v)),
+      '见本条记录原文与依据原文第1条；根据规则作者规则、依据资料《合成指南》、依据原文第4条和依据原文第5条；另见其他材料及多条材料、多条材料；其他材料不是本页编号。');
+    assert.deepEqual(v,before);
+  }
+});
+test('unfinished items number every citation because the detail lists them all', () => {
+  const it=cited(1,'合成用药','not_checked');it.basis=cited(1,'合成用药').basis;
+  assert.equal(evidenceRefLabels(it).get('E0020'),'依据原文第2条');assert.equal(evidenceRefLabels(it).get('E0010'),'本条记录原文');
+});
+test('label codes become the unique author word, otherwise the platform word, never inside other words', () => {
+  const it=cited(1,'合成检验'),v=proseReport([it],{需处理:'issue',另一问题词:'issue',符合:'no_concern',待核:'manual_required'});
+  assert.equal(displayProse('故选manual_required；非issue而是no_concern；not_applicable/out_of_scope/not_checked；my_issue_x不变。',it,v,new Map()),
+    '故选待核；非有问题而是符合；不涉及/不涉及/未完成；my_issue_x不变。');
+});
+test('object handles keep their existing replacement and empty prose stays empty', () => {
+  const v=handleReport(),it=v.items[0];
+  assert.equal(displayProse(`同${handleA}，见E0029。`,it,v,objectHandleLabels(v)),'同合成记录甲（05-21），见其他材料。');
+  assert.equal(displayProse('',it,v,new Map()),'');
 });
