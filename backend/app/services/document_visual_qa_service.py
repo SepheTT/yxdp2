@@ -41,7 +41,8 @@ _FLOW_QUESTION_RE = re.compile(
 class VisualPageQaCandidate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    contract_version: Literal[VISUAL_PAGE_QA_CONTRACT]
+    # Protocol identity is host-owned; a supplied conflicting value still fails.
+    contract_version: Literal[VISUAL_PAGE_QA_CONTRACT] = VISUAL_PAGE_QA_CONTRACT
     answerability: Literal["direct", "partial", "insufficient"]
     answer_text: str = Field(default="", max_length=8000)
     evidence_texts: list[str] = Field(default_factory=list, max_length=12)

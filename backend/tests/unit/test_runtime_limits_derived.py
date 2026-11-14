@@ -132,6 +132,10 @@ class RuntimeLimitsTests(unittest.TestCase):
         loop.max_input = size
         loop.max_total_input = 2*size
         loop.reserve_attempt(payload)
+        # Ordinary calls leave S for closing; the final call may spend it.
+        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'cumulative_input_cap'):
+            loop.reserve_attempt(payload)
+        loop.finalizing = True
         loop.reserve_attempt(payload)
         with self.assertRaises(ToolLoopBudgetExceeded) as caught: loop.reserve_attempt(payload)
         self.assertEqual(caught.exception.reason,'cumulative_input_cap')

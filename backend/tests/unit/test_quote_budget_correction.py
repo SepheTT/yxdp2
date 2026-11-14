@@ -110,14 +110,14 @@ class BudgetPressureTests(unittest.TestCase):
         return [m['content'] for m in messages if '累计输入额度' in (m.get('content') or '')]
 
     def test_cumulative_plus_closing_reserve_reminds_once_at_65_percent_without_pausing_reads(self):
-        # total + closing reserve (10000 + 0) against cap 200000.
-        notices = self.cumulative_rounds([109999, 120000, 123000, 130000])
+        # total + the bounded closing request (S=100000) against cap 200000.
+        notices = self.cumulative_rounds([29999, 30000, 33000, 40000])
         self.assertEqual(len(notices), 1)
         self.assertIn('65%', notices[0])
         self.assertIn('先把已查清的项保存，再继续查剩下的', notices[0])
 
     def test_cumulative_reminds_again_after_crossing_80_percent(self):
-        notices = self.cumulative_rounds([120000, 130000, 150000, 155000, 170000])
+        notices = self.cumulative_rounds([30000, 40000, 60000, 65000, 70000])
         self.assertEqual(len(notices), 2)
         self.assertIn('65%', notices[0])
         self.assertIn('80%', notices[1])

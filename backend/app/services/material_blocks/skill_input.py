@@ -1563,17 +1563,39 @@ class RecordSkillInput:
             checked.update(status='success', error=None)
             checked['warnings'].append('patient_record_report_degraded_needs_manual')
             checked['audit']['degraded_to_manual'] = True
-            detail = manual + ('（' + failure_reason + '）' if failure_reason else '') + stopped
+            detail = manual + ('（' + stop_label(failure_reason) + '）'
+                if failure_reason and failure_reason != stop_reason else '') + stopped
             report['facts'], report['issues'], report['summary_notes'] = [], [], []
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail=detail))
             report['report_degradation'] = dict(reason=failure_reason or 'report_format_invalid', detail=detail)
-        if degraded and self.findings_enabled:
+        if (degraded or bounded and not failed) and self.findings_enabled:
             with material_connection_scope(self.conn, self.cancelled):
-                report['facts'] = self._manual_finding_facts()
-            checked['audit']['preserved_manual_findings'] = len(report['facts'])
-            if report['facts']:
-                report['record_evidence_status'] = 'verified'
-                checked['audit'].update(facts=deepcopy(report['facts']), record_evidence_status='verified')
+                saved = self._manual_finding_facts()
+            # A bounded model report may omit previously saved literal facts.
+            # Keep them as verified quotes requiring judgement, never issues.
+            def evidence_key(fact):
+                return (fact.get('finding_label'), fact.get('assertion'), tuple((r.get('source_ref'), r.get('start'),
+                    r.get('end'), r.get('excerpt')) for r in fact.get('record_refs', [])))
+            existing = {evidence_key(fact) for fact in report['facts']}
+            ids = {fact['fact_id'] for fact in report['facts']}
+            preserved = 0
+            for fact in saved:
+                if evidence_key(fact) in existing:
+                    continue
+                index = len(report['facts']) + 1
+                while f'saved_finding_{index}' in ids:
+                    index += 1
+                fact['fact_id'] = f'saved_finding_{index}'
+                ids.add(fact['fact_id'])
+                existing.add(evidence_key(fact))
+                report['facts'].append(fact)
+                preserved += 1
+            checked['audit']['preserved_manual_findings'] = preserved
+            if preserved:
+                if all(fact.get('record_evidence_status') == 'verified' for fact in report['facts']):
+                    report['record_evidence_status'] = 'verified'
+                checked['audit'].update(facts=deepcopy(report['facts']),
+                    record_evidence_status=report['record_evidence_status'])
         report['record_reading_contract'] = config(self.version).get('record_reading_contract', CONTRACT)
         rows = {r['entry_id']:r for r in report['ledger']}
         for key, entry in self.delivery.expected.items():
