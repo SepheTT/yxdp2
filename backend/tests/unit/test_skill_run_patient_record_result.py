@@ -228,8 +228,12 @@ class PatientReportSavingPG(unittest.TestCase):
         from app.services import deep_agent_tool_runtime_service as agent
         from app.services.tool_runtime.run_tool_context import RunToolContext
         with self.connection() as conn:
-            run_id=self.launch(conn,False)
+            run_id=self.launch(conn,True)
             context,registry,draft=self.draft(conn,run_id)
+            unused = registry.mint(document_id='unused-kb', document_name='未采用的指南',
+                chunk_id='unused-chunk', parse_run_id='unused-parse', projection_id='unused-projection',
+                excerpt='本次检索过但报告未采用', runtime_owner='tool_runtime',
+                usage='citation', origin_run_id=run_id, channel='search_skill_kb')
             events=[]
             drafts=[]
             with patch.object(tasks,'_call_llm_with_tools',return_value={'content':json.dumps(draft),'tool_calls':[]}) as model, \
@@ -253,6 +257,24 @@ class PatientReportSavingPG(unittest.TestCase):
             self.assertEqual(result['status'],'success',result)
             self.assertTrue(result['patient_record_report_active'])
             self.assertEqual(result['output_object']['basis_status'],'source_verified')
+            from app.services.chat_artifact_service import validate_knowledge_grounding
+            from app.services.knowledge_source_projection_service import verify_persisted_source_receipt_seal
+            grounding = result.get('knowledge_grounding')
+            self.assertIsNotNone(grounding, 'verified report references must be reopenable')
+            self.assertIsNotNone(validate_knowledge_grounding(grounding))
+            adopted = result['output_object']['issues'][0]['basis_refs'][0]['source_ref']
+            self.assertEqual([s['source_ref'] for s in grounding['sources']], [adopted])
+            self.assertTrue(verify_persisted_source_receipt_seal(grounding['sources'][0]))
+            conn.commit()
+            with patch.object(streams, 'get_conn', self.connection):
+                streams._update_run_success(run_id, result, runtime_mode='deep_agent')
+            from app.services.general_run_knowledge_source_service import _find_grounding_source, ERR_SOURCE_NOT_FOUND
+            saved = _find_grounding_source(conn, run_id=run_id, source_ref=adopted)
+            self.assertEqual(saved, grounding['sources'][0])
+            with self.assertRaisesRegex(ValueError, ERR_SOURCE_NOT_FOUND):
+                _find_grounding_source(conn, run_id=run_id, source_ref=unused.source_ref)
+            with self.assertRaisesRegex(ValueError, ERR_SOURCE_NOT_FOUND):
+                _find_grounding_source(conn, run_id=run_id, source_ref='kb')
             self.assertIn('病历报告宿主契约',model.call_args.args[0][0]['content'])
             self.assertNotIn('"facts"',str(events))
             self.assertEqual(result['artifacts'],[])

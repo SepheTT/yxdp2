@@ -7334,6 +7334,19 @@ def run_tool_runtime_agent(
             from app.services.patient_record_result_contract import render_report
             result["output_object"]["display"] = display_from_version(version_meta)
             result['output'] = render_report(result['output_object'])
+            registry = dispatch_ctx.knowledge_receipt_registry
+            if registry is not None:
+                # The report gate already checked each retained basis against
+                # this run's receipt and actual delivery. Its rendered prose
+                # omits source markers, so project the accepted structured refs
+                # through the same sealed-receipt path as other tool results.
+                record_kb_search_accesses(registry, dispatch_ctx.kb_search_audit)
+                adopted = [ref['source_ref']
+                    for item in [*result['output_object'].get('issues', []), *result['output_object'].get('ledger', [])]
+                    for ref in item.get('basis_refs', [])]
+                if registry.receipts or registry.accesses:
+                    result['knowledge_grounding'] = project_receipt_refs_with_usage(
+                        registry, adopted, usage=USAGE_CITATION)
         result["patient_record_report_active"] = True
         result["trace"]["patient_record_report"] = patient_report["audit"]
         from app.services.material_blocks.supplements import PRIVATE_KEY
