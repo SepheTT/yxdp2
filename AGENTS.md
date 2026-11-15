@@ -25,7 +25,7 @@ All AI agents and developers working in this repository must follow these rules:
 7. **Stop when done.** Verify with the original reproduction and proportionate tests, report what remains optional, and stop once the completion condition is met. If three consecutive actions do not improve the target metric, stop and re-check the root cause.
 8. **Review discipline.** A read-only review changes no code, database, running state, branch, or plan. Read the current git state, code, database, and runtime evidence yourself — do not defer to a plan, a Codex summary, or another agent's conclusion. When a review is scoped `closure-only`, re-check only the named findings; do not reopen the architecture. Reserve P0/P1 for issues that directly block the current goal, safety, data consistency, or release; P2 goes to follow-up unless you explain why it blocks. Never describe a planned test as one that already passed — unit tests, real runs, database checks, and browser verification prove different facts, so pick by risk. End with an explicit `APPROVE / CHANGES REQUIRED` or `READY / NOT READY`.
 9. **MiniMax-M2.7 is permanently banned.** Never select, recommend, configure, route to, or silently retain it; MiniMax provider endpoints are banned too. The ban is enforced in code at three layers from a single source (`backend/app/core/forbidden_models.py`): config load, registry writes, and model resolution. If a plan, config, environment variable, or database row names it, report the conflict before acting and propose a non-M2.7 alternative — never switch silently, and never carry it forward. An explicit user ban or non-goal outranks any historical plan or default config.
-10. **Git and dirty-worktree discipline.** Tracked and untracked user changes belong to the user unless proven part of the current task; never overwrite, revert, delete, or incidentally reformat unrelated work, and never use destructive git operations to clean the tree. Stage only files the current task explicitly covers. Review, implementation, commit, push, merge, and release are separate authorization stages — none of the later ones is implied by an earlier one. Standing exception: merging to main is pre-authorized under the conditions in `docs/handoff/RULES.md` R6; deploying to the two test machines still needs per-deploy user confirmation (R2). If concurrent external edits appear, re-read the affected files and re-judge rather than assuming the repository is unchanged.
+10. **Git and dirty-worktree discipline.** Tracked and untracked user changes belong to the user unless proven part of the current task; never overwrite, revert, delete, or incidentally reformat unrelated work, and never use destructive git operations to clean the tree. Stage only files the current task explicitly covers. Review, implementation, commit, push, merge, and release are separate authorization stages — none of the later ones is implied by an earlier one. Standing exception: merging to main is pre-authorized under the conditions in `docs/handoff/RULES.md` R6; deploying to the middle machine still needs per-deploy user confirmation; the verification machine may be deployed once the exact-SHA pre-deploy full gate passes and a verified backup exists, reporting afterwards (R2). If concurrent external edits appear, re-read the affected files and re-judge rather than assuming the repository is unchanged.
 
 ### Skill Authoring
 
@@ -39,7 +39,7 @@ All AI agents and developers working in this repository must follow these rules:
 
 ### 用户长期规则（摘要）
 
-- **红线**：R1 禁用 MiniMax-M2.7（第 9 条）。R2 部署中间机/验证机前要用户对这一次部署确认。R3 执行会话可读配置和密钥，但不打印、不写入；汇报不出现患者身份。
+- **红线**：R1 禁用 MiniMax-M2.7（第 9 条）。R2 中间机部署前要用户对这一次确认；验证机门禁通过、备份完成即可部署，事后汇报；两机删除或覆盖已有数据仍先问。R3 执行会话可读配置和密钥，但不打印、不写入；汇报不出现患者身份。
 - **R4 一口气做完（长期）**：已定目标内的诊断、开发、合并 main、派执行会话、本机测试、两机只读排查都直接做，权限关卡不问，额度不限；改目标/方向、换全局模型或部署策略、把单个案例做成平台机制，先说一句并等回复（等待时并行干别的）；工具层权限拒绝不绕过。
 - **R6 合并 main 长期授权**：亲自读过报告和关键 diff、已合最新 origin/main、safe_merge 验收与相关单测通过，就用 `~/.yxdp2/ops/safe_merge.sh` 合并并告知；要登记主干已知失败才能过的先问。
 - **R7 代确认**：测试资料是否与医院一致、已定口径下的纯技术接线，主会话审完代确认并在记录里标明；新口径、新方向、用户可见变化仍问。R8 两机运维走固定脚本（前端包只用 `build_frontend.sh`；改入库规则后重做老文件；切换版本要在跑任务为 0）。
@@ -77,7 +77,9 @@ All AI agents and developers working in this repository must follow these rules:
 两台都是测试机，验证机与中间机同一标准（地址、端口、发布脚本和回退命令见交接记录里的 `reference_middle_machine_release.md`、`reference_verification_machine.md`）。
 
 - 不必每次问、事后在汇报里说明做了什么和怎么回退：`ssh`/`scp` 登录、只读查库/看日志、容器内只读脚本、接口原题重问、只读排查。
-- **部署到任何一台之前，必须先得到用户对这一次部署的确认**（用户 2026-11-10：“部署中间机前与我确认”）。两机上会改变已有数据的修复或重建，随部署一起问；删除或覆盖已有数据先问。
+- **中间机：每次部署前必须先得到用户对这一次部署的确认**（用户 2026-11-10：“部署中间机前与我确认”）；会改变已有数据的修复或重建随部署一起问。
+- **验证机：精确提交全量门禁通过、部署前备份完成并核验、活跃任务为 0，即可直接部署，事后汇报**（用户 2026-11-15：“验证机放开”）；部署手册外会改变已有数据的操作仍先问。
+- 两台机器上删除或覆盖已有数据都先问。
 - 新功能先在本机验证通过再上机；部署前先备份。
 
 ### 用户问“做过什么、没做什么、定了没做、试过什么”时去哪查
@@ -103,7 +105,7 @@ Codex 自带记忆（`~/.codex/memories`）里本项目内容截至 2026-10，�
 - 已停用、只作历史（不是当前进度，也不要再维护）：`tasks/roadmap-2026-10.md`（11-02 后不更新）、`tasks/codex-master-board/`（11-04 核对快照，未纳入 git）。
 - Claude 账号里文档的本地副本：`~/Documents/yxdp2-claude-docs-backup/`（四份技术交底书 Word+纯文本、设计页 HTML）。
 - Codex 当主力时的分工（用户 2026-11-11 同意）：主会话用 `gpt-6-astra`（xhigh），负责设计、调度和审核；写代码、修复、实验、部署另派 `gpt-6.1-sol`（xhigh）会话执行，主会话审核结果并做真实验证。
-- Codex 当主力后，进度、待问、用户原话决定继续记在上面那份 `MEMORY.md` 和它链接的条目文件里，状态一变当场改（R12），不另建记录；这样谁当主力都只有一份现状。Codex 主会话没有 Claude 那层自动权限拦截，部署两机、改或删两机数据前必须自己停下来问用户（R2）。
+- Codex 当主力后，进度、待问、用户原话决定继续记在上面那份 `MEMORY.md` 和它链接的条目文件里，状态一变当场改（R12），不另建记录；这样谁当主力都只有一份现状。Codex 主会话没有 Claude 那层自动权限拦截，部署中间机、改或删两机数据前必须自己停下来问用户；验证机部署按 R2 的门禁与备份条件执行（R2）。
 
 ## Commands
 
