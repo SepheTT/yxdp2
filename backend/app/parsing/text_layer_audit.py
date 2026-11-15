@@ -49,29 +49,31 @@ def _unmappable_text_layer_pages(source_path: Path, page_numbers: set[int]) -> s
     try:
         with fitz.open(str(source_path)) as document:
             for page_no in sorted(page_numbers):
-                if not 1 <= page_no <= document.page_count:
-                    continue
-                page = document[page_no - 1]
-                fonts = [
-                    (basefont.split("+", 1)[-1], _font_text_unmappable(document, xref, font_type, encoding))
-                    for xref, _ext, font_type, basefont, _name, encoding, *_rest in page.get_fonts(full=True)
-                ]
-                total = mapped_out = 0
-                for block in page.get_text("rawdict").get("blocks") or []:
-                    if block.get("type") != 0:
-                        continue
-                    for line in block.get("lines") or []:
-                        for span in line.get("spans") or []:
-                            count = len(span.get("chars") or [])
-                            # MuPDF truncates span font names; require every
-                            # matching font to be unmappable.
-                            matches = [flag for name, flag in fonts if name.startswith(str(span.get("font") or ""))]
-                            total += count
-                            if matches and all(matches):
-                                mapped_out += count
-                if total and mapped_out / total >= _TEXT_LAYER_UNMAPPABLE_RATIO:
+                if 1 <= page_no <= document.page_count and page_text_unmappable(document, document[page_no - 1]):
                     unmappable.add(page_no)
     except Exception:
         logger.warning("document text layer font audit failed for %s", source_path.name, exc_info=True)
         return set()
     return unmappable
+
+
+def page_text_unmappable(document: Any, page: Any) -> bool:
+    """True when most of one page's text is drawn with fonts that have no Unicode mapping."""
+    fonts = [
+        (basefont.split("+", 1)[-1], _font_text_unmappable(document, xref, font_type, encoding))
+        for xref, _ext, font_type, basefont, _name, encoding, *_rest in page.get_fonts(full=True)
+    ]
+    total = mapped_out = 0
+    for block in page.get_text("rawdict").get("blocks") or []:
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines") or []:
+            for span in line.get("spans") or []:
+                count = len(span.get("chars") or [])
+                # MuPDF truncates span font names; require every
+                # matching font to be unmappable.
+                matches = [flag for name, flag in fonts if name.startswith(str(span.get("font") or ""))]
+                total += count
+                if matches and all(matches):
+                    mapped_out += count
+    return bool(total) and mapped_out / total >= _TEXT_LAYER_UNMAPPABLE_RATIO

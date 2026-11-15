@@ -286,6 +286,28 @@ def _native_blocks(page, table_boxes):
             for i, b in enumerate(flattened)]
 
 
+_CJK = re.compile(r'[\u4e00-\u9fff]')
+_CONTROL_CHARS = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]')
+
+
+def _text_layer_unusable(page, raw):
+    """Why a present text layer cannot be read as text, or None.
+
+    Fonts without a Unicode mapping extract as code garbage (control characters,
+    stray Latin letters) in every extractor; the page must be transcribed by OCR.
+    """
+    from app.parsing.text_layer_audit import page_text_unmappable
+    try:
+        if page_text_unmappable(page.parent, page):
+            return 'font_unmappable'
+    except Exception:
+        pass
+    visible = len(re.sub(r'\s', '', raw))
+    if visible >= 20 and len(_CONTROL_CHARS.findall(raw)) / visible >= .05:
+        return 'control_characters'
+    return None
+
+
 def inspect_page(page, page_no, file_hash):
     geometry = Geometry(page.cropbox.width, page.cropbox.height, page.rect.width,
                         page.rect.height, page.rotation, list(page.rotation_matrix),
@@ -308,6 +330,7 @@ def inspect_page(page, page_no, file_hash):
     no_text = not result.text_layer_raw.strip()
     vectors = bool(page.get_drawings())
     confirmed_blank = no_text and not boxes and not vectors
+    unusable = None if no_text or scan else _text_layer_unusable(page, result.text_layer_raw)
     _signal(result, 'native_layout', {'image_coverage': coverage, 'text_coverage': text_coverage,
                                     'watermark': watermark, 'vector_content': vectors}, True,
             '综合图片覆盖、文字空间覆盖与重复片段选择逐页策略')
@@ -316,8 +339,13 @@ def inspect_page(page, page_no, file_hash):
         _signal(result, 'blank_native', True, True, '没有文字、图片或矢量内容，疑似空白', 'review')
     elif scan or no_text:
         result.page_kind, result.needs_ocr = 'scan', True
+    elif unusable:
+        # The raw text layer is kept for audit; OCR becomes the page text.
+        result.page_kind, result.needs_ocr = 'scan', True
+        _signal(result, 'text_layer_unusable', unusable, True,
+                '文字层是乱码（字体无法映射为文字），本页改用 OCR 转录', 'review', affects_grade=False)
     table_boxes = []
-    if not scan and not no_text:
+    if not scan and not no_text and not unusable:
         try:
             for i, table in enumerate(page.find_tables().tables):
                 # Exclude decorative single-cell boxes.
@@ -337,7 +365,7 @@ def inspect_page(page, page_no, file_hash):
         body_image = coverage >= .08
         if result.table_detected or body_image:
             result.page_kind, result.needs_ocr = 'electronic_mixed', True
-    result.blocks = _native_blocks(page, table_boxes)
+    result.blocks = [] if unusable else _native_blocks(page, table_boxes)
     result.selected_text = '\n'.join(b.text for b in result.blocks)
     result.native_response_hash = _hash({'raw': result.text_layer_raw,
                                         'blocks': [asdict(b) for b in result.blocks]})
@@ -386,6 +414,13 @@ def _apply_ocr(page, parsed_page, items, response_hash, structured):
     page.raw_response_ref = f'raw_responses/{response_hash}'
     page.ocr_raw = str(parsed_page.get('text') or '')
     page.parser_versions['ocr'] = structured.get('schema_version', 'adapter/unknown')
+    if page.page_kind != 'scan' and len(_CJK.findall(page.ocr_raw)) >= 20 and not _CJK.search(page.text_layer_raw):
+        # OCR reads Chinese where the text layer has none: the layer is not this page's text.
+        page.page_kind = 'scan'
+        page.blocks = [b for b in page.blocks if b.source != 'text_layer']
+        page.tables = [t for t in page.tables if t.source != 'text_layer']
+        _signal(page, 'text_layer_unusable', 'no_chinese_in_text_layer', True,
+                '文字层是乱码（字体无法映射为文字），本页改用 OCR 转录', 'review', affects_grade=False)
     page.recognition_method = 'ocr' if page.page_kind == 'scan' else 'text_layer+ocr'
     if parsed_page.get('source') == 'ocr_failed':
         _fail(page, 'OCR 页面识别失败')
