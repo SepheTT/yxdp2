@@ -92,17 +92,19 @@ def page_units(conn, context, version, run, page):
     else:
         content=access.page_content(conn,version,run,page,view='all')
         projected=fragments(content,directory,page)
+    # The whole-directory identity is constant across fragments of this read.
+    projection_id=projection(context) if projected else None
     units=[]
     for fragment in projected:
         text=fragment['text'];search_text=fragment['search_text']
         identity=dict(doc_id=context['document_id'],parse_run_id=run['parse_run_id'],
-            projection_id=projection(context),version_id=context['version_id'],
+            projection_id=projection_id,version_id=context['version_id'],
             record_document_id=fragment['record_document_id'],physical_spans=fragment['physical_spans'],
             annotation_hash=digest(fragment.get('system_annotations', [])))
         if fragment.get('locators'): identity['locators']=fragment['locators']
         cid='prqa:'+digest(identity)
         units.append(dict(**fragment,chunk_id=cid,candidate_id=cid,
-            doc_id=context['document_id'],parse_run_id=run['parse_run_id'],projection_id=projection(context),
+            doc_id=context['document_id'],parse_run_id=run['parse_run_id'],projection_id=projection_id,
             version_id=context['version_id'],run_id=run['parse_run_id'],source_scope=SCOPE,
             doc_version=context['version_id'],file_id=version['file_id'],owner_user_id=version['uploaded_by'],
             page_no=page,paragraph_id=cid,
