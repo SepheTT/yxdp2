@@ -241,6 +241,106 @@ class GenericTablePG(TestCase):
                 if all(r['status']=='failed' for r in rows):break
                 time.sleep(.01)
 
+    def test_child_cancel_row_lock_keeps_stop_signal_and_next_row_runs(self):
+        import threading
+        from app.services import batch_check_service as batch
+        from app.services.material_blocks import transaction
+        from app.services.workflow_item_dispatch import dispatch_items
+        objects = table.prepare(self.ctx, self.inputs).outputs['items'].value
+        child_id = uuid.uuid4().hex
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,user_id,input_text,status,created_at,parent_run_id)
+                VALUES(%s,%s,%s,'','running','test',%s)""", (child_id,self.sid,self.user,self.run_id))
+        entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+        contexts, futures, attempted = {}, [], []
+        actual_cancel = batch.request_child_cancel
+        def callback(index, ctx):
+            contexts[index] = ctx
+            if index == 0:
+                ctx.user_table_child = {'run_id':child_id}
+                entered.set()
+                release.wait(5)
+                try:
+                    raise RuntimeError('released synthetic executor')
+                finally:
+                    finished.set()
+            return index, {'item_key':objects[index]['object']['item_key'], 'verdict':'合理', 'findings':[]}, frozenset(), {}
+        def cancel(conn, identity):
+            attempted.append(identity)
+            return actual_cancel(conn, identity)
+        def short_dispatch(*args, **kwargs):
+            actual_start = kwargs['start']
+            def start(row, pool):
+                task = actual_start(row, pool)
+                futures.append(task.future)
+                if row['item_index'] == 0:
+                    self.assertTrue(entered.wait(3))
+                else:
+                    task.future.result(timeout=3)
+                return task
+            kwargs.update(start=start, concurrency=1, timeout_seconds=0, grace_seconds=0)
+            return dispatch_items(*args, **kwargs)
+        try:
+            with self.connection() as holder, patch.object(transaction, 'LOCK_WAIT_MS', 30):
+                holder.execute('SELECT run_id FROM general_runs WHERE run_id=%s FOR UPDATE', (child_id,))
+                with patch.object(batch, 'request_child_cancel', side_effect=cancel), \
+                        patch('app.services.workflow_item_dispatch.dispatch_items', side_effect=short_dispatch):
+                    values = table.execute_items(self.ctx, callback)
+                self.assertEqual(attempted, [child_id])
+                self.assertFalse(finished.is_set(), 'the stop signal must precede executor cleanup')
+                self.assertTrue(contexts[0].user_table_stop.is_set())
+                self.assertEqual([value['status'] for value in values], ['running', 'success'])
+                with self.connection() as conn:
+                    child = conn.execute('SELECT status,cancel_requested_at,ended_at FROM general_runs WHERE run_id=%s', (child_id,)).fetchone()
+                    self.assertEqual(child['status'], 'running')
+                    self.assertIsNone(child['cancel_requested_at'])
+                    self.assertIsNone(child['ended_at'])
+        finally:
+            release.set()
+            for future in futures:
+                future.result(timeout=5)
+
+    def test_child_cancel_non_lock_database_error_still_stops_table(self):
+        import threading
+        from psycopg import OperationalError
+        from app.services import batch_check_service as batch
+        from app.services.workflow_item_dispatch import dispatch_items
+        table.prepare(self.ctx, self.inputs)
+        child_id = uuid.uuid4().hex
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,user_id,input_text,status,created_at,parent_run_id)
+                VALUES(%s,%s,%s,'','running','test',%s)""", (child_id,self.sid,self.user,self.run_id))
+        entered, release = threading.Event(), threading.Event()
+        contexts, futures = {}, []
+        failure = OperationalError('synthetic cancel connection failure')
+        def callback(index, ctx):
+            contexts[index] = ctx
+            ctx.user_table_child = {'run_id':child_id}
+            entered.set()
+            release.wait(5)
+            raise RuntimeError('released synthetic executor')
+        def short_dispatch(*args, **kwargs):
+            actual_start = kwargs['start']
+            def start(row, pool):
+                task = actual_start(row, pool)
+                futures.append(task.future)
+                self.assertTrue(entered.wait(3))
+                return task
+            kwargs.update(start=start, concurrency=1, timeout_seconds=0, grace_seconds=0)
+            return dispatch_items(*args, **kwargs)
+        try:
+            with patch.object(batch, 'execute', side_effect=failure), \
+                    patch('app.services.workflow_item_dispatch.dispatch_items', side_effect=short_dispatch):
+                with self.assertRaises(OperationalError) as raised:
+                    table.execute_items(self.ctx, callback)
+            self.assertIs(raised.exception, failure)
+            self.assertEqual(list(contexts), [0])
+            self.assertTrue(contexts[0].user_table_stop.is_set())
+        finally:
+            release.set()
+            for future in futures:
+                future.result(timeout=5)
+
     def test_authoring_confirm_compiles_and_preserves_original_without_model(self):
         from dataclasses import replace
         from unittest.mock import MagicMock

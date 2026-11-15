@@ -58,6 +58,29 @@ class ChildBudgetTests(unittest.TestCase):
         self.assertEqual(clock[0], 450)
         cancel.assert_not_called()
 
+    def test_waiter_unconfirmed_cancel_keeps_existing_grace_and_terminal_semantics(self):
+        from app.services.general_workflow_v2_executors import NodeFailure, RunCancelled
+        for cancelled in (False, True):
+            with self.subTest(cancelled=cancelled):
+                clock = [0.0]
+                row = {'status':'running', 'skill_version_snapshot_json':'{}'}
+                def advance(*args):
+                    clock[0] += 1
+                with patch.object(batch, 'child_row', return_value=row), \
+                        patch.object(batch, 'child_wait_budget', return_value=5), \
+                        patch.object(batch.time, 'monotonic', side_effect=lambda:clock[0]), \
+                        patch.object(batch.time, 'sleep', side_effect=advance), \
+                        patch.object(batch, 'heartbeat'), \
+                        patch.object(batch, 'request_child_cancel', return_value=False) as cancel:
+                    with self.assertRaises(RunCancelled if cancelled else NodeFailure) as raised:
+                        batch.wait_child(MagicMock(), SimpleNamespace(parent_run_id='parent',
+                            cancel_probe=lambda:cancelled, deadline=100), 'child')
+                if not cancelled:
+                    self.assertEqual(raised.exception.code, batch.CHILD_TIMEOUT_CODE)
+                self.assertEqual(clock[0], 5)
+                self.assertEqual(row['status'], 'running')
+                cancel.assert_called_once()
+
     def test_janitor_uses_new_frozen_formula(self):
         now = datetime.now(timezone.utc)
         marker = dict(kind='encounter_batch_v1', inputs={'encounters': [{}] * 3},
@@ -134,6 +157,130 @@ class ChildTimeoutPG(unittest.TestCase):
         self.assertEqual([r['status'] for r in result], ['pending', 'success'])
         self.assertEqual(result[0]['error_code'], batch.CHILD_TIMEOUT_CODE)
         self.assertEqual(self.rows()[0]['attempt'], 1)
+
+    def test_timeout_cancel_row_lock_keeps_item_unfinished_and_sibling_success(self):
+        from app.services.material_blocks import transaction
+        with patch.object(batch, 'child_wait_budget', return_value=.25):
+            self.freeze(count=2)
+        before = self.rows()
+        slow_id, sibling_id = [row['child_run_id'] for row in before]
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET status='running' WHERE run_id=%s", (slow_id,))
+        with self.connection() as holder, self.connection() as control:
+            holder.execute('SELECT run_id FROM general_runs WHERE run_id=%s FOR UPDATE', (slow_id,))
+            with patch.object(transaction, 'LOCK_WAIT_MS', 30), \
+                    patch.object(batch, 'CANCEL_GRACE_SECONDS', .02), \
+                    patch.object(tasks, '_execute_deep_agent', side_effect=self.completed) as model:
+                result = batch.execute_iteration(self.ctx, control_conn=control)
+            self.assertEqual([row['status'] for row in result], ['pending', 'success'])
+            self.assertEqual(result[0]['error_code'], batch.CHILD_TIMEOUT_CODE)
+            self.assertEqual(model.call_count, 1)
+            # The failed UPDATE was rolled back; the controller can still use
+            # its connection and never forges a terminal or delivered signal.
+            child = batch.child_row(control, slow_id)
+            self.assertEqual(child['status'], 'running')
+            self.assertIsNone(child['cancel_requested_at'])
+            self.assertIsNone(child['ended_at'])
+            self.assertEqual(batch.child_row(control, self.parent)['status'], 'running')
+        with self.connection() as conn:
+            batch.request_child_cancel(conn, slow_id)
+            self.assertIsNotNone(batch.child_row(conn, slow_id)['cancel_requested_at'])
+            # Only the child's real executor may seal it. Simulate that receipt
+            # after releasing its lock, then use the existing continuation path.
+            conn.execute("UPDATE general_runs SET status='cancelled' WHERE run_id=%s", (slow_id,))
+            conn.execute("UPDATE general_runs SET status='success' WHERE run_id=%s", (self.parent,))
+        with self.connection() as conn:
+            summary = batch.summary(conn, self.parent, user_id=self.owner)
+            self.assertTrue(summary['can_continue'])
+            self.assertEqual([item['status'] for item in summary['items']], ['not_completed', 'success'])
+        with patch.object(tasks, '_execute_deep_agent', side_effect=self.completed) as model:
+            batch.execute_iteration(self.ctx)
+        after = self.rows()
+        self.assertEqual([row['status'] for row in after], ['success', 'success'])
+        self.assertEqual(model.call_count, 1, 'continuation runs only the unfinished child')
+        self.assertNotEqual(after[0]['child_run_id'], slow_id)
+        self.assertEqual(after[1]['child_run_id'], sibling_id)
+        self.assertEqual(after[1]['attempt'], before[1]['attempt'])
+
+    def test_cancel_lock_timeout_is_unconfirmed_even_with_existing_intent(self):
+        from app.services.material_blocks import transaction
+        self.freeze(count=1)
+        child_id = self.rows()[0]['child_run_id']
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET status='running' WHERE run_id=%s", (child_id,))
+            self.assertTrue(batch.request_child_cancel(conn, child_id))
+            original = batch.child_row(conn, child_id)['cancel_requested_at']
+        with self.connection() as holder, self.connection() as control:
+            holder.execute('SELECT run_id FROM general_runs WHERE run_id=%s FOR UPDATE', (child_id,))
+            with patch.object(transaction, 'LOCK_WAIT_MS', 30):
+                self.assertFalse(batch.request_child_cancel(control, child_id))
+            child = batch.child_row(control, child_id)
+            self.assertEqual(child['cancel_requested_at'], original)
+            self.assertEqual(child['status'], 'running')
+        with self.connection() as conn:
+            self.assertTrue(batch.request_child_cancel(conn, child_id))
+
+    def test_cancel_commit_failure_is_not_an_unconfirmed_lock_attempt(self):
+        from psycopg.errors import LockNotAvailable
+        self.freeze(count=1)
+        child_id = self.rows()[0]['child_run_id']
+        class CommitFault:
+            def __init__(self, conn): self.conn = conn
+            def __getattr__(self, name): return getattr(self.conn, name)
+            def commit(self): raise LockNotAvailable('synthetic commit failure')
+        with self.connection() as conn:
+            with self.assertRaises(LockNotAvailable):
+                batch.request_child_cancel(CommitFault(conn), child_id)
+            conn.rollback()
+
+    def test_stop_cancel_row_lock_preserves_original_error_and_signals_other_child(self):
+        from app.services.material_blocks import transaction
+        from app.services.general_workflow_v2_executors import RunCancelled
+        self.freeze(count=2)
+        children = [row['child_run_id'] for row in self.rows()]
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET status='running' WHERE run_id=ANY(%s)", (children,))
+            inputs = json.loads(batch.child_row(conn, self.parent)['inputs_json'])
+            inputs['_batch_check']['concurrency'] = 2
+            conn.execute('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (json.dumps(inputs), self.parent))
+        def stop_after_admission():
+            if all(row['status'] == 'running' for row in self.rows()):
+                raise original
+        self.ctx.check_budget = stop_after_admission
+        for original in (RuntimeError('synthetic parent budget exhausted'), RunCancelled()):
+            with self.subTest(error=type(original).__name__):
+                with self.connection() as conn:
+                    conn.execute('UPDATE general_runs SET cancel_requested_at=NULL WHERE run_id=ANY(%s)', (children,))
+                    for item in self.rows():
+                        store = batch.store
+                        store.update(conn, item, status='pending')
+                with self.connection() as holder, self.connection() as control:
+                    holder.execute('SELECT run_id FROM general_runs WHERE run_id=%s FOR UPDATE', (children[0],))
+                    with patch.object(transaction, 'LOCK_WAIT_MS', 30), \
+                            patch.object(batch, 'CANCEL_GRACE_SECONDS', .02), \
+                            patch.object(tasks, '_execute_deep_agent') as model:
+                        with self.assertRaises(type(original)) as raised:
+                            batch.execute_iteration(self.ctx, control_conn=control)
+                    self.assertIs(raised.exception, original)
+                    model.assert_not_called()
+                    locked = batch.child_row(control, children[0])
+                    other = batch.child_row(control, children[1])
+                    self.assertIsNone(locked['cancel_requested_at'])
+                    self.assertIsNotNone(other['cancel_requested_at'])
+                    self.assertEqual([locked['status'], other['status']], ['running', 'running'])
+
+    def test_cancel_other_database_errors_still_interrupt_iteration(self):
+        from psycopg import OperationalError
+        with patch.object(batch, 'child_wait_budget', return_value=.02):
+            self.freeze(count=1)
+        child_id = self.rows()[0]['child_run_id']
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET status='running' WHERE run_id=%s", (child_id,))
+        with patch.object(batch, 'CANCEL_GRACE_SECONDS', .02), \
+                patch.object(batch, 'request_child_cancel', side_effect=OperationalError('synthetic connection failure')):
+            with self.assertRaises(OperationalError):
+                batch.execute_iteration(self.ctx)
+        self.assertEqual(self.rows()[0]['status'], 'running')
 
     def test_timeout_confirmed_cancel_is_still_not_completed_and_other_report_survives(self):
         with patch.object(batch, 'child_wait_budget', return_value=.15):
