@@ -1,5 +1,6 @@
 """Synthetic scheduling and HTTP stream regressions; no live model calls."""
 import json
+import queue
 import socket
 import threading
 import time
@@ -64,6 +65,58 @@ class FakeResponse:
     def close(self):
         self.closed.set()
         self._sock.close()
+
+
+class ScriptedStream:
+    """Advance logical arrival time only when the consumer requests the next item.
+
+    The real reader thread must put that item before get returns. Wall-clock
+    waits only guard against a broken fixture; they never decide stream expiry.
+    Socket interruption and blocked reads are covered separately by FakeResponse.
+    """
+    def __init__(self, events, *, stall=False):
+        self.events = list(events)
+        self.delays = iter([delay for delay, _ in self.events] + ([] if stall else [0]))
+        self.now = 1000.0
+        self.inbox = queue.Queue()
+        self.permit = threading.Semaphore(0)
+        self.aborted = threading.Event()
+        self.closed = threading.Event()
+        self.reader_done = threading.Event()
+
+    def monotonic(self):
+        return self.now
+
+    def put(self, item, timeout):
+        self.inbox.put(item, timeout=5)
+
+    def get(self, timeout):
+        delay = next(self.delays, float('inf'))
+        if delay >= timeout:
+            self.now += timeout
+            raise queue.Empty
+        self.now += delay
+        self.permit.release()
+        return self.inbox.get(timeout=5)
+
+    def iter_lines(self):
+        try:
+            for line in [line for _, line in self.events] + [None]:
+                if not self.permit.acquire(timeout=5):
+                    raise AssertionError('consumer did not request the next scripted arrival')
+                if self.aborted.is_set() or line is None:
+                    return
+                yield line
+        finally:
+            self.reader_done.set()
+
+    def interrupt(self, response):
+        assert response is self
+        self.aborted.set()
+        self.permit.release()
+
+    def close(self):
+        self.closed.set()
 
 
 class BatchSettingsTests(unittest.TestCase):
@@ -155,6 +208,25 @@ class ContentStreamTests(unittest.TestCase):
             result = list(lines)
         return result, metrics
 
+    def scripted(self, events, *, stall=False, idle=.05, tool_idle=None, total=None, metrics=None):
+        from app.llm import content_stream as stream
+        response = ScriptedStream(events, stall=stall)
+        metrics = {} if metrics is None else metrics
+        with patch.object(stream, 'time', response), \
+                patch.object(stream, 'queue', SimpleNamespace(Queue=lambda **_: response,
+                                                            Empty=queue.Empty, Full=queue.Full)), \
+                patch.object(stream, '_interrupt', side_effect=response.interrupt), \
+                closing(content_lines(response, idle_seconds=idle, tool_idle_seconds=tool_idle,
+                                      started=response.now, metrics=metrics,
+                                      deadline=None if total is None else response.now + total)) as lines:
+            try:
+                return list(lines), metrics
+            finally:
+                lines.close()
+                self.scripted_elapsed = response.now - 1000.0
+                self.assertTrue(response.closed.is_set())
+                self.assertTrue(response.reader_done.is_set())
+
     def test_blocked_read_is_aborted(self):
         response = FakeResponse([(0, event({'content': 'x'}))], stall=True)
         with self.assertRaises(ContentIdleTimeout):
@@ -163,42 +235,42 @@ class ContentStreamTests(unittest.TestCase):
         self.assertTrue(response.reader_done.wait(.5))
 
     def test_heartbeats_and_empty_deltas_do_not_reset_deadline(self):
-        response = FakeResponse([(0, event({'content': 'x'}))] +
+        events = [(0, event({'content': 'x'}))] + \
             [(.01, line) for line in (': ping', 'data: {}', event({}),
-                                      'data: heartbeat', ': ping', ': ping', ': ping')])
-        started = time.monotonic()
-        with self.assertRaises(ContentIdleTimeout):
-            self.read(response)
-        self.assertLess(time.monotonic() - started, .3)
-        self.assertTrue(response.closed.is_set())
+                                      'data: heartbeat', ': ping', ': ping', ': ping')]
+        with self.assertRaisesRegex(ContentIdleTimeout, 'llm_stream_content_idle_timeout'):
+            self.scripted(events)
+        self.assertLess(self.scripted_elapsed, .3)
 
     def test_normal_stream_longer_than_idle_total_succeeds(self):
-        response = FakeResponse([(.015, event({'content': 'x'})) for _ in range(8)] +
-                                [(0, 'data: [DONE]')])
-        lines, metrics = self.read(response)
+        lines, metrics = self.scripted([(.015, event({'content': 'x'})) for _ in range(8)] +
+                                       [(0, 'data: [DONE]')])
         self.assertEqual(len(lines), 9)
         self.assertIsNotNone(metrics['first_content_ms'])
         self.assertGreaterEqual(metrics['max_content_gap_ms'], 10)
 
     def test_reasoning_and_arguments_are_content(self):
-        response = FakeResponse([(.015, event(delta)) for delta in (
+        lines, metrics = self.scripted([(.015, event(delta)) for delta in (
             {'reasoning_content': 'thinking'}, {'reasoning': 'more'},
             {'tool_calls': [{'id': 'call', 'function': {'name': 'test'}}]},
             {'tool_calls': [{'function': {'arguments': '{'}}]},
             {'tool_calls': [{'function': {'arguments': '}'}}]},
         )])
-        self.assertEqual(len(self.read(response)[0]), 5)
+        self.assertEqual(len(lines), 5)
+        self.assertIsNotNone(metrics['first_content_ms'])
+        self.assertLess(metrics['first_content_ms'], 20)
+        self.assertGreaterEqual(metrics['max_content_gap_ms'], 10)
+        self.assertLess(metrics['max_content_gap_ms'], 20)
 
     def test_held_tool_arguments_wait_for_the_tool_limit(self):
         # Observed provider behaviour: reasoning streams, the call name arrives,
         # then the whole argument string comes after a long silent gap.
-        response = FakeResponse([
+        lines, metrics = self.scripted([
             (0, event({'reasoning_content': 'thinking'})),
             (.01, event({'tool_calls': [{'id': 'call', 'function': {'name': 'submit'}}]})),
             (.15, event({'tool_calls': [{'function': {'arguments': '{"items": []}'}}]})),
             (0, 'data: [DONE]'),
-        ])
-        lines, metrics = self.read(response, idle=.05, tool_idle=.5)
+        ], idle=.05, tool_idle=.5)
         self.assertEqual(len(lines), 4)
         self.assertGreaterEqual(metrics['max_content_gap_ms'], 140)
 
@@ -212,29 +284,27 @@ class ContentStreamTests(unittest.TestCase):
         self.assertTrue(response.closed.is_set())
 
     def test_text_gap_keeps_the_short_limit_before_any_tool_call(self):
-        response = FakeResponse([(0, event({'reasoning_content': 'thinking'})),
-                                 (.15, event({'tool_calls': [{'id': 'call', 'function': {'name': 'submit'}}]}))])
-        with self.assertRaises(ContentIdleTimeout):
-            self.read(response, idle=.05, tool_idle=.5)
+        with self.assertRaisesRegex(ContentIdleTimeout, 'llm_stream_content_idle_timeout'):
+            self.scripted([(0, event({'reasoning_content': 'thinking'})),
+                           (.15, event({'tool_calls': [{'id': 'call', 'function': {'name': 'submit'}}]}))],
+                          idle=.05, tool_idle=.5)
 
     def test_an_overall_deadline_ends_a_stream_that_keeps_sending(self):
-        response = FakeResponse([(.02, event({'content': 'x'}))] * 100)
-        started = time.monotonic()
         with self.assertRaises(ContentIdleTimeout) as caught:
-            list(content_lines(response, idle_seconds=1, started=started, metrics={}, deadline=started + .2))
+            self.scripted([(.02, event({'content': 'x'}))] * 100, idle=1, total=.2)
         self.assertEqual(str(caught.exception), 'llm_stream_deadline')
-        self.assertLess(time.monotonic() - started, 1)
+        self.assertLess(self.scripted_elapsed, 1)
 
     def test_no_first_content_also_times_out(self):
-        response = FakeResponse([(.01, ': ping')] * 10)
-        with self.assertRaises(ContentIdleTimeout):
-            self.read(response)
+        metrics = {}
+        with self.assertRaisesRegex(ContentIdleTimeout, 'llm_stream_content_idle_timeout'):
+            self.scripted([(.01, ': ping')] * 10, metrics=metrics)
+        self.assertIsNone(metrics['first_content_ms'])
 
     def test_audit_metrics_include_stalled_interval(self):
         metrics = {}
-        response = FakeResponse([(.005, event({'content': 'x'}))], stall=True)
-        with self.assertRaises(ContentIdleTimeout):
-            list(content_lines(response, idle_seconds=.05, started=time.monotonic(), metrics=metrics))
+        with self.assertRaisesRegex(ContentIdleTimeout, 'llm_stream_content_idle_timeout'):
+            self.scripted([(.005, event({'content': 'x'}))], stall=True, metrics=metrics)
         self.assertIsNotNone(metrics['first_content_ms'])
         self.assertGreaterEqual(metrics['max_content_gap_ms'], 49)
 
