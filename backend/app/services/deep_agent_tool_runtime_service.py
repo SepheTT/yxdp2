@@ -4662,9 +4662,13 @@ def run_tool_runtime_agent(
                 review_kwargs = {k: v for k, v in llm_kwargs.items() if k != 'max_tokens'}
 
                 def _review_call(review_messages):
+                    call_kwargs = review_kwargs
+                    if record_input is not None and items_contract is None and not decision_rule_active:
+                        call_kwargs = {**review_kwargs, 'should_stop':
+                            lambda: _general_run_cancel_requested(host_conn, run_id)}
                     with loop_budget.activate():
                         return _call_llm_with_tools(review_messages, [], source_context=llm_source_context,
-                                                    max_tokens=3000, **review_kwargs)
+                                                    max_tokens=3000, **call_kwargs)
                 if items_contract is not None:
                     table_rows.reviewer, table_rows.review_rules = _review_call, review_rules
                 else:
@@ -4769,7 +4773,8 @@ def run_tool_runtime_agent(
                     return result
                 if record_input is not None:
                     from app.services.material_blocks.runtime import no_judgement
-                    cancelled_report = record_input.finish(no_judgement(record_input.context, record_input.delivery), bounded=True)
+                    cancelled_report = record_input.finish(no_judgement(record_input.context, record_input.delivery),
+                        bounded=True, stop_reason='cancelled', terminal=True)
                     result.update(output=cancelled_report['output'], output_object=cancelled_report['output_object'],
                         patient_record_report_active=True)
                     result['trace']['steps'].extend(record_input.steps)
@@ -5414,13 +5419,17 @@ def run_tool_runtime_agent(
                             trace_steps.append(dict(tool='patient_record_source_tool_reminder', round=round_idx+1))
                             continue
                         patient_report = record_input.finish(content)
-                        if patient_report['status'] != 'success' and round_idx < max_steps + 4:
-                            messages.append({'role':'user', 'content':json.dumps({
-                                'instruction':'报告未通过来源/格式核验。只用已交付来源，修正或补读后交严格报告JSON。',
-                                'errors':patient_report['audit']['rejections']}, ensure_ascii=False)})
+                        if (patient_report['status'] != 'success' or patient_report.get('repair_required')) and round_idx < max_steps + 4:
+                            messages.extend([{'role':'assistant', 'content':content}, {'role':'user', 'content':json.dumps({
+                                'instruction':'报告未通过来源/格式核验。修正上一条被拒候选，只用已交付来源，修正或补读后交原合同的严格报告JSON。',
+                                'errors':patient_report['audit']['rejections']}, ensure_ascii=False)}])
                             trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
                                 rejections=patient_report['audit']['rejections']))
                             continue
+                        if patient_report.get('repair_required'):
+                            patient_report = record_input.finish(content, terminal=True, stop_reason='max_rounds')
+                        if _general_run_cancel_requested(host_conn, run_id):
+                            return _cancelled_result()
                         challenge = (report_review.challenge(patient_report)
                                      if report_review is not None and patient_report['status'] == 'success'
                                      and round_idx < max_steps + 4 else None)
@@ -6565,10 +6574,12 @@ def run_tool_runtime_agent(
                 if record_input is not None and items_contract is None and not decision_rule_active:
                     # Reuse the final call without declaring a budget interruption;
                     # finish still enforces real evidence and material coverage.
+                    if _general_run_cancel_requested(host_conn, run_id):
+                        return _cancelled_result()
                     patient_report = record_input.finish(
                         '' if closing.get('status') == 'failed' else output_text,
                         bounded=budget_stop_reason != 'findings_complete',
-                        failure_reason=closing['audit'].get('failure'), stop_reason=budget_stop_reason)
+                        failure_reason=closing['audit'].get('failure'), stop_reason=budget_stop_reason, terminal=True)
 
             table_execution_active = False
             if patient_report_bound and decision_rule_active and items_contract is None:
@@ -6589,9 +6600,13 @@ def run_tool_runtime_agent(
                         medication_deliveries=patient_medication_deliveries,
                     )
                 if record_input is not None:
+                    if _general_run_cancel_requested(host_conn, run_id):
+                        return _cancelled_result()
                     trace_steps.extend(record_input.steps)
                 if report_review is not None and patient_report["status"] == "success":
                     report_review.settle(patient_report)
+                    if record_input is not None and _general_run_cancel_requested(host_conn, run_id):
+                        return _cancelled_result()
                     trace_steps.append(report_review.step)
                 output_text = patient_report["output"]
                 warnings.extend(patient_report["warnings"])

@@ -111,7 +111,8 @@ class RecordSkillInputTests(unittest.TestCase):
                     if not medication_plan:
                         report = reader.finish(self.empty_report())['output_object']
                         self.assertEqual(report['ledger'], [])
-                        self.assertEqual(report['analysis_completion'], 'completed')
+                        self.assertEqual(report['analysis_completion'], 'not_completed')
+                        self.assertTrue(report['material_coverage']['interrupted'])
                         self.assertEqual(report['material_coverage']['expected_count'],
                             1 if tool == 'patient_record_medication_list' else 0)
                         self.assertEqual(report['material_coverage']['required_expected_count'], 0)
@@ -241,7 +242,10 @@ class RecordSkillInputTests(unittest.TestCase):
                 self.assertEqual(redact_result(refused)['reason'], reason)
 
     def test_final_brace_closed_only_when_model_ended_its_reply(self):
-        raw = json.dumps(self.empty_report(), ensure_ascii=False)[:-1]
+        self.add_rows('diagnosis', 1)
+        draft = self.empty_report()
+        draft['facts'] = [dict(fact_id='f', dimension='diagnosis', record_refs=[dict(source_ref='record-diagnosis-0')])]
+        raw = json.dumps(draft, ensure_ascii=False)[:-1]
         for finish_reason, status in (('stop', 'success'), ('length', 'failed'), (None, 'failed')):
             with self.subTest(finish_reason=finish_reason):
                 reader = self.make()
@@ -258,7 +262,9 @@ class RecordSkillInputTests(unittest.TestCase):
         reader = self.make(plan([declaration('record.basics'), declaration('record.key_labs', {'terms':['肌酐']}),
                                  declaration('record.procedures', max_chars=2000)]))
         reader.input_sent([reader.message()])
-        result = reader.finish(self.empty_report())
+        draft = self.empty_report()
+        draft['facts'] = [copy.deepcopy(next(iter(reader.delivery.facts.values())))]
+        result = reader.finish(draft)
         report = result['output_object']
         self.assertGreater(report['material_coverage']['pending_count'], 0)
         self.assertIn('体重', json.dumps(report['material_coverage'], ensure_ascii=False))
@@ -858,3 +864,298 @@ class RecordSkillInputPG(unittest.TestCase):
             refused = reader.dispatch('patient_record_read_original', {'source_ref':source}).payload
             self.assertEqual((refused['ok'], refused['error_code']), (False, 'record_tool_arguments_invalid'))
             self.assertFalse(reader.delivery.ranges)
+
+
+class RecordAbsenceCompletionTests(unittest.TestCase):
+    """Exact final absence statements joined to existing actual-delivery owners."""
+    setUp = RecordSkillInputTests.setUp
+    dispatch = RecordSkillInputTests.dispatch
+    make = RecordSkillInputTests.make
+    add_rows = RecordSkillInputTests.add_rows
+    add_basics = RecordSkillInputTests.add_basics
+    empty_report = RecordSkillInputTests.empty_report
+    OBJECTS = ('用药对象甲', '收费对象甲', '检验对象甲')
+
+    def search_receipt(self, reader, word, scope=None, *, sent=True, changes=None, rewrite=False):
+        payload = dict(ok=True, **{k:self.context[k] for k in
+            ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')},
+            status='complete', has_more=False, total=0, items=[],
+            search_scope=scope or dict(kind='whole_record', document_types=[], record_document_ids=[]))
+        payload.update(changes or {})
+        reader.returned('patient_record_search', payload, dict(keywords=[word]))
+        if sent:
+            actual = copy.deepcopy(payload)
+            if rewrite: actual['total'] = 1
+            reader.input_sent([dict(role='tool', content=json.dumps(actual, ensure_ascii=False))])
+        return payload
+
+    def absence_result(self, reader, text=None, *, ids=None, **kwargs):
+        draft = self.empty_report()
+        if text is not None:
+            draft['notes'] = [dict(text=text, fact_ids=ids or [])]
+        return reader.finish(draft, **kwargs)
+
+    def assert_delivery(self, result, accepted):
+        from app.services.check_result_completion import derive
+        report = result['output_object']
+        self.assertEqual(report['material_coverage']['interrupted'], not accepted, result['audit'])
+        self.assertEqual(report['analysis_completion'], 'completed' if accepted else 'not_completed')
+        self.assertEqual(derive(report, status=result['status'])['state'], 'complete' if accepted else 'incomplete')
+        self.assertEqual(any('尚未形成有已交付病历原文' in g.get('detail', '')
+            for g in report['gaps']), not accepted)
+
+    def field_reader(self, word, *, names=True, duplicate=False, sent=True, no_plan=False):
+        self.add_basics(fields=(('已提供字段', '合成值'),))
+        params = dict(names=[word, '已提供字段']) if names else {}
+        declarations = [declaration('record.basics', params)]
+        if duplicate:
+            declarations.append(declaration('record.basics', dict(names=['另一字段']), key='other'))
+        reader = self.make(plan(declarations))
+        if no_plan:
+            # Exercise actual constructor default-plan injection, not a hand-set flag.
+            tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
+                parameters=dict(type='object', properties={}))) for n in
+                ('patient_record_medication_list','patient_record_list_records','patient_record_read_original','search_skill_kb')],
+                executors={n:(lambda args,n=n:self.dispatch(n,args)) for n in
+                ('patient_record_medication_list','patient_record_list_records','patient_record_read_original','search_skill_kb')})
+            reader = RecordSkillInput(conn=None, run_id='run', context=self.context,
+                version=dict(input_schema=INPUT, skill_config_json=dict(record_reading_contract=CONTRACT)),
+                tool_set=tool_set, registry=self.registry, loop_budget=ToolLoopBudget(SimpleNamespace()),
+                prompt='system', user_input='check')
+        if sent: reader.input_sent([reader.message()])
+        return reader
+
+    @staticmethod
+    def field_statement(word):
+        from app.services.material_blocks.registry import BLOCKS
+        return f'在已声明的“{BLOCKS["record.basics"].label}”材料范围内，未记载“{word}”。'
+
+    def test_exact_complete_sent_search_same_scope_is_a_valid_empty_result(self):
+        scopes = [
+            (dict(kind='whole_record', document_types=[], record_document_ids=[]), '整份病历'),
+            (dict(kind='documents', document_types=['文书类型甲'], record_document_ids=[]), '文书类型“文书类型甲”'),
+            (dict(kind='documents', document_types=[], record_document_ids=['doc-1']), '文书“doc-1”'),
+            (dict(kind='documents', document_types=['文书类型甲'], record_document_ids=['doc-1']), '文书类型“文书类型甲”且文书“doc-1”')]
+        for word in self.OBJECTS:
+            for scope, label in scopes:
+                with self.subTest(word=word, scope=scope):
+                    reader = self.make()
+                    self.search_receipt(reader, word, scope)
+                    result = self.absence_result(reader, f'在{label}范围内，未检索到“{word}”的记录。')
+                    self.assertFalse(result['output_object']['facts'])
+                    self.assertFalse(result['output_object']['issues'])
+                    self.assert_delivery(result, True)
+
+    def test_only_complete_final_statement_can_use_a_search_receipt(self):
+        for word in self.OBJECTS:
+            statements = [None, '', '已完成检查。', '未发现问题。', f'检索{word}，仅命中普通记录。',
+                f'未见{word}明显异常。', f'患者未使用{word}。', f'整份病历不存在{word}。',
+                f'在整份病历范围内，未检索到“{word}”的记录。但未完成检查。',
+                f'在整份病历范围内，未检索到“{word[:-1]}”的记录。',
+                f'在整份病历范围内，未检索到“{word}及另一对象”的记录。']
+            for statement in statements:
+                with self.subTest(word=word, statement=statement):
+                    reader = self.make(); self.search_receipt(reader, word)
+                    self.assert_delivery(self.absence_result(reader, statement), False)
+
+    def test_sent_receipt_is_required_and_failed_or_incomplete_search_cannot_qualify(self):
+        changes = [dict(ok=False), dict(status='partial'), dict(has_more=True),
+            dict(unsearched_pages=[1]), dict(total=1), dict(items=[dict(snippet='导航命中')]),
+            dict(general_run_id='other'), dict(encounter_id='other'), dict(version_id='other'), dict(parse_run_id='other')]
+        for word in self.OBJECTS:
+            text = f'在整份病历范围内，未检索到“{word}”的记录。'
+            for changed in changes:
+                with self.subTest(word=word, changes=changed):
+                    reader = self.make(); self.search_receipt(reader, word, changes=changed)
+                    self.assert_delivery(self.absence_result(reader, text), False)
+            for sent, rewrite in ((False, False), (True, True)):
+                with self.subTest(word=word, sent=sent, rewrite=rewrite):
+                    reader = self.make(); self.search_receipt(reader, word, sent=sent, rewrite=rewrite)
+                    self.assert_delivery(self.absence_result(reader, text), False)
+
+    def test_search_scope_cannot_expand_or_join_multiple_receipts(self):
+        for word in self.OBJECTS:
+            combined = dict(kind='documents', document_types=['文书类型甲'], record_document_ids=['doc-1'])
+            for statement in (f'在整份病历范围内，未检索到“{word}”的记录。',
+                    f'在文书类型“文书类型甲”范围内，未检索到“{word}”的记录。',
+                    f'在文书“doc-2”范围内，未检索到“{word}”的记录。'):
+                with self.subTest(word=word, statement=statement):
+                    reader = self.make(); self.search_receipt(reader, word, combined)
+                    self.assert_delivery(self.absence_result(reader, statement), False)
+            reader = self.make()
+            for doc in ('doc-1','doc-2'):
+                self.search_receipt(reader, word, dict(kind='documents', document_types=[], record_document_ids=[doc]))
+            self.assert_delivery(self.absence_result(reader,
+                f'在文书“doc-1”、“doc-2”范围内，未检索到“{word}”的记录。'), False)
+
+    def test_unresolved_or_rejected_note_cannot_independently_use_absence(self):
+        for word in self.OBJECTS:
+            reader = self.make(); self.search_receipt(reader, word)
+            for text in (f'检索{word}，未见记录。', f'在整份病历范围内，未检索到“{word}”的记录。'):
+                with self.subTest(word=word, text=text):
+                    self.assert_delivery(self.absence_result(reader, text, ids=['missing_fact']), False)
+            draft = self.empty_report()
+            draft['notes'] = [dict(text=f'在整份病历范围内，未检索到“{word}”的记录。', extra='invalid')]
+            checked = reader.finish(draft)
+            self.assertTrue(checked['audit']['note_rejections'])
+            self.assert_delivery(checked, False)
+
+    def test_explicit_declared_field_settled_and_sent_with_final_note_qualifies(self):
+        for word in self.OBJECTS:
+            with self.subTest(word=word):
+                reader = self.field_reader(word)
+                material = reader.materials[0]
+                self.assertIn(dict(code='field_not_found', field=word), material['gaps'])
+                self.assertTrue(reader.delivery.ranges, 'declared scope originals really reached input_sent')
+                self.assertFalse(reader.delivery.search_mentions.receipts)
+                result = self.absence_result(reader, self.field_statement(word))
+                coverage = result['output_object']['material_coverage']['objects']
+                self.assertTrue(coverage)
+                self.assertTrue(all(o['delivery_status'] == 'delivered' for o in coverage))
+                self.assertTrue(reader._absence_settled(material, coverage))
+                self.assertFalse(result['output_object']['facts'])
+                self.assertFalse(result['output_object']['issues'])
+                self.assert_delivery(result, True)
+
+    def test_settled_host_gap_or_saved_finding_without_final_statement_is_not_submission(self):
+        for word in self.OBJECTS:
+            reader = self.field_reader(word)
+            for note in (None, '已完成检查。'):
+                with self.subTest(word=word, note=note):
+                    self.assert_delivery(self.absence_result(reader, note), False)
+            reader = self.make(findings_enabled=True)
+            self.search_receipt(reader, word)
+            reader.searched = [word]
+            self.assertTrue(reader.record_finding(dict(label=word,status='not_found'))['ok'])
+            self.assert_delivery(self.absence_result(reader), False)
+
+    def test_default_fields_or_ambiguous_material_declarations_do_not_qualify(self):
+        for options, word in ((dict(names=False), '体重'), (dict(no_plan=True), '体重'),
+                (dict(duplicate=True), '字段甲')):
+            with self.subTest(options=options):
+                reader = self.field_reader(word, **options)
+                result = self.absence_result(reader, self.field_statement(word))
+                if options.get('no_plan'):
+                    # The actual default currently declares a medication ledger;
+                    # its independent coverage contract remains unchanged.
+                    from app.services.check_result_completion import derive
+                    self.assertFalse(reader._submitted_absence(result['output_object'], []))
+                    self.assertNotEqual(derive(result['output_object'],status='success')['state'], 'complete')
+                else:
+                    self.assert_delivery(result, False)
+
+    def test_field_owner_requires_actual_delivery_enumeration_and_matching_material(self):
+        for mutation in ('unsent', 'partial_delivery', 'enumeration', 'projection', 'material_id', 'field', 'unresolved'):
+            with self.subTest(mutation=mutation):
+                reader = self.field_reader('字段甲', sent=mutation != 'unsent')
+                if mutation == 'partial_delivery': reader.delivery.ranges.clear()
+                elif mutation == 'enumeration': reader.preparation.enumeration_complete['record.basics'] = False
+                elif mutation == 'projection': reader.materials[0]['gaps'].append(dict(code='projection_partial'))
+                elif mutation == 'material_id': reader.materials[0]['delivery']['material_id'] = 'not-the-declared-material'
+                elif mutation == 'field':
+                    reader.materials[0]['gaps'] = [g for g in reader.materials[0]['gaps'] if g.get('field') != '字段甲']
+                self.assert_delivery(self.absence_result(reader, self.field_statement('字段甲'),
+                    ids=['missing_fact'] if mutation == 'unresolved' else None), False)
+
+    def test_unusable_absence_note_does_not_discard_a_valid_first_packet_fact(self):
+        self.add_rows('diagnosis', 1)
+        reader = self.make(); reader.input_sent([reader.message()])
+        draft = self.empty_report()
+        draft['facts'] = [dict(fact_id='valid',dimension='other',record_refs=[dict(source_ref='record-diagnosis-0')])]
+        draft['notes'] = [dict(text='未发现问题。', fact_ids=['missing_fact'])]
+        result = reader.finish(draft)
+        self.assertEqual(len(result['output_object']['facts']),1)
+        self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'],'verified')
+        self.assertFalse(result.get('repair_required'))
+        self.assert_delivery(result,True)
+
+    def test_valid_absence_never_clears_an_independent_budget_interruption_or_model_gap(self):
+        for word in self.OBJECTS:
+            reader = self.make(); self.search_receipt(reader,word)
+            text = f'在整份病历范围内，未检索到“{word}”的记录。'
+            result = self.absence_result(reader,text,bounded=True,stop_reason='cumulative_input_cap')
+            self.assertTrue(result['output_object']['material_coverage']['interrupted'])
+            self.assertNotIn('尚未形成有已交付病历原文', result['output'])
+            draft = self.empty_report(); draft['notes']=[dict(text=text)]
+            draft['gaps']=[dict(code='coverage_incomplete',detail='其他声明范围尚未核查')]
+            result = reader.finish(draft)
+            from app.services.check_result_completion import derive
+            self.assertEqual(derive(result['output_object'],status='success')['state'],'incomplete')
+
+    def test_kb_only_really_sent_content_cannot_be_record_task_evidence(self):
+        for word in self.OBJECTS:
+            for statement in (f'在整份病历范围内，未检索到“{word}”的记录。', '已完成检查，未发现问题。'):
+                with self.subTest(word=word, statement=statement):
+                    reader = self.make()
+                    content = word + '：合成知识资料，不能证明病历记载。'
+                    receipt = self.registry.mint(document_id='synthetic-kb', document_name='合成知识',
+                        chunk_id='synthetic-chunk', page_no=1, parse_run_id='synthetic-kp',
+                        projection_id='synthetic-projection', excerpt=content,
+                        runtime_owner='tool_runtime', usage='citation', origin_run_id='run',
+                        channel='search_skill_kb')
+                    payload = dict(ok=True, results=[dict(source_ref=receipt.source_ref, content=content)])
+                    reader.returned('search_skill_kb', payload, dict(query=word))
+                    self.assertFalse(reader.delivery.kb_content)
+                    reader.input_sent([dict(role='tool', content=json.dumps(payload, ensure_ascii=False))])
+                    self.assertEqual(reader.delivery.kb_content[receipt.source_ref], content)
+                    self.assertTrue(any(s.get('step') == 'material_supplement_delivery'
+                        and s.get('tool') == 'search_skill_kb' for s in reader.steps))
+                    self.assertFalse(reader.delivery.ranges)
+                    self.assertFalse(reader.delivery.facts)
+                    self.assertFalse(reader.delivery.search_mentions.receipts)
+                    result = self.absence_result(reader, statement)
+                    self.assertFalse(result['output_object']['facts'])
+                    self.assertFalse(result['output_object']['issues'])
+                    self.assert_delivery(result, False)
+
+    def test_navigation_only_really_sent_directory_cannot_be_record_task_evidence(self):
+        for word in self.OBJECTS:
+            for statement in (f'在整份病历范围内，未检索到“{word}”的记录。', '已完成检查，未发现问题。'):
+                with self.subTest(word=word, statement=statement):
+                    reader = self.make()
+                    payload = dict(ok=True, **{k:self.context[k] for k in
+                        ('general_run_id','encounter_id','version_id','parse_run_id')},
+                        directory=dict(items=[dict(document_id='synthetic-doc', title=word+'目录')]),
+                        citation_eligible=False, status='complete')
+                    reader.returned('patient_record_overview', payload)
+                    self.assertFalse(reader.sent_hashes)
+                    reader.input_sent([dict(role='tool', content=json.dumps(payload, ensure_ascii=False))])
+                    self.assertTrue(reader.sent_hashes)
+                    delivery = [s for s in reader.steps if s.get('step') == 'material_supplement_delivery'
+                        and s.get('tool') == 'patient_record_overview']
+                    self.assertEqual(len(delivery), 1)
+                    self.assertEqual(delivery[0]['record_ranges'], [])
+                    self.assertFalse(reader.delivery.ranges)
+                    self.assertFalse(reader.delivery.facts)
+                    self.assertFalse(reader.delivery.search_mentions.receipts)
+                    result = self.absence_result(reader, statement)
+                    self.assertFalse(result['output_object']['facts'])
+                    self.assertFalse(result['output_object']['issues'])
+                    self.assert_delivery(result, False)
+
+    def test_field_material_version_must_match_its_frozen_declaration(self):
+        for word in self.OBJECTS:
+            with self.subTest(word=word):
+                reader = self.field_reader(word)
+                self.assertTrue(reader.delivery.ranges)
+                material = reader.materials[0]
+                self.assertIn(dict(code='field_not_found', field=word), material['gaps'])
+                material['block_version'] += 1
+                self.assert_delivery(self.absence_result(reader, self.field_statement(word)), False)
+
+    def test_one_sent_search_receipt_with_multiple_scope_values_stays_unsupported(self):
+        scopes = [
+            (dict(kind='documents', document_types=['类型甲','类型乙'], record_document_ids=[]),
+                '文书类型“类型甲”、“类型乙”'),
+            (dict(kind='documents', document_types=[], record_document_ids=['doc-1','doc-2']),
+                '文书“doc-1”、“doc-2”'),
+            (dict(kind='documents', document_types=['类型甲','类型乙'], record_document_ids=['doc-1','doc-2']),
+                '文书类型“类型甲”、“类型乙”且文书“doc-1”、“doc-2”')]
+        for word in self.OBJECTS:
+            for scope, label in scopes:
+                with self.subTest(word=word, scope=scope):
+                    reader = self.make(); self.search_receipt(reader, word, scope)
+                    self.assertEqual(len(reader.delivery.search_mentions.receipts), 1)
+                    self.assertEqual(reader.delivery.search_mentions.receipts[0]['search_scope'], scope)
+                    self.assert_delivery(self.absence_result(reader,
+                        f'在{label}范围内，未检索到“{word}”的记录。'), False)

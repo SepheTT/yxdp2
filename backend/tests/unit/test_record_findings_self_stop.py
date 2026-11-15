@@ -831,7 +831,9 @@ class QuestionScopedCompletionTests(unittest.TestCase):
             reader.searched = ['线索']  # as after a patient_record_search for it
             self.assertIs(reader.tool_set.executors['record_finding'](
                 dict(label='线索', status='not_found')).payload['ok'], True)
-        return reader.finish(self.empty_report())
+        draft = self.empty_report()
+        draft['facts'] = [deepcopy(next(iter(reader.delivery.facts.values())))]
+        return reader.finish(draft)
 
     def test_recorded_findings_count_unread_objects_instead_of_owing_them(self):
         result = self.finish(record=True)
@@ -908,7 +910,9 @@ class ScopedDefaultFieldGapTests(unittest.TestCase):
         if record:
             reader.searched = ['线索']  # as after a patient_record_search for it
             reader.tool_set.executors['record_finding'](dict(label='线索', status='not_found'))
-        return reader.finish(self.empty_report())
+        draft = self.empty_report()
+        draft['facts'] = [deepcopy(next(iter(reader.delivery.facts.values())))]
+        return reader.finish(draft)
 
     def test_scoped_run_omits_unrequested_default_field_gaps(self):
         result = self.finish(True, True)

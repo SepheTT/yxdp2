@@ -278,9 +278,12 @@ class BoundInputTests(unittest.TestCase):
             coverage['required_pending_count']),(1,0,1))
         self.assertEqual({(obj['block_id'],obj['object_id']) for obj in coverage['objects']
             if obj['required_delivery']},{('record.procedures','procedures_procedure-1')})
-        self.assertEqual(report['analysis_completion'],'completed')
+        self.assertEqual(report['analysis_completion'],'not_completed')
+        self.assertTrue(coverage['interrupted'])
+        self.assertTrue(any(g['code']=='coverage_incomplete' and
+            '尚未形成有已交付病历原文' in g.get('detail','') for g in report['gaps']))
         from app.services.check_result_completion import derive
-        self.assertEqual(derive(report,status='success')['state'],'coverage_unknown')
+        self.assertEqual(derive(report,status='success')['state'],'incomplete')
         self.assertIsNone(reader.loop_budget.max_attempts)
         # Existing navigation uses an entry-id map key. A detailed re-request
         # must reuse its frozen object rather than add a second object-id key.
@@ -293,6 +296,76 @@ class BoundInputTests(unittest.TestCase):
         self.assertEqual((coverage['expected_count'],coverage['required_expected_count'],
             coverage['required_pending_count']),(2,2,2))
         self.assertEqual(len(coverage['objects']),2)
+
+    def test_real_constructor_completes_verified_actually_sent_objects(self):
+        from app.services import patient_record_result_contract as gate
+        from app.services.check_result_completion import derive
+        for kind,label in (('medication','用药'),('charge','收费'),('lab','检验')):
+            with self.subTest(kind=kind):
+                self.context,self.source,self.registry,_ = fixture()
+                self.context['directory'] = dict(items=[])
+                reader=self.make(1,material_plan=plan([declaration('record.diagnoses')]))
+                text=f'合成{label}对象原文。'
+                source=dict(self.source,source_ref=f'record-{kind}',excerpt=text,
+                    end=len(text),unit_id=f'unit-{kind}',unit_length=len(text),
+                    content_hash=gate.evidence.digest(text))
+                catalogue=dict(ok=True,category='procedure',status='complete',has_more=False,next_cursor=None,
+                    items=[dict(fact_id='procedure-1',fields={'name':f'合成{label}对象'},
+                        sources=[dict(page_no=source['page_no'],unit_id=source['unit_id'],start=0,end=len(text))])])
+                reader.returned('patient_record_list_records',catalogue,dict(category='procedure',detail=False))
+                self.assertEqual(reader.requested_object_ids,set())
+                reader.returned('patient_record_list_records',catalogue,dict(category='procedure',detail=True))
+                self.assertEqual(reader.requested_object_ids,{('record.procedures','procedures_procedure-1')})
+                pending=self.finish_empty(reader)['material_coverage']
+                self.assertEqual((pending['expected_count'],pending['pending_count']),(2,2))
+                self.assertEqual((pending['required_expected_count'],pending['required_delivered_count'],
+                    pending['required_pending_count']),(1,0,1))
+                payload=dict(ok=True,source_kind='record',**{k:self.context[k] for k in
+                    ('general_run_id','encounter_id','version_id','parse_run_id')},
+                    items=[dict(text=text,source=source)],has_more=False)
+                reader.returned('patient_record_read_original',payload)
+                window=self.registry.delivery_windows[source['source_ref']]
+                self.assertFalse(window['actually_sent'])
+                reader.loop_budget.input_sent([*reader.messages(),
+                    dict(role='tool',content=json.dumps(payload,ensure_ascii=False))])
+                self.assertTrue(window['actually_sent'])
+                self.assertEqual(window['source']['source_role'],'object')
+                self.assertTrue(reader.delivery.allows(source['source_ref'],0,len(text)))
+                draft=dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')},
+                    facts=[dict(fact_id='verified-object',dimension='other',
+                        record_refs=[dict(source_ref=source['source_ref'],excerpt=text)])],
+                    issues=[],ledger=[],notes=[],gaps=[])
+                with patch.object(gate.contexts,'start_run_context',return_value=(self.context,{},{})), \
+                     patch.object(gate.contexts,'receipt_context',return_value=(self.context,{},{})), \
+                     patch.object(gate.evidence,'lookup',return_value=source):
+                    result=reader.finish(draft)
+                self.assertEqual(result['status'],'success',result['audit'])
+                self.assertEqual(result['audit']['rejections'],[])
+                report=result['output_object']
+                self.assertEqual(report['facts'][0]['record_evidence_status'],'verified')
+                self.assertEqual(report['facts'][0]['record_refs'][0]['source_ref'],source['source_ref'])
+                self.assertEqual(report['facts'][0]['record_refs'][0]['excerpt'],text)
+                self.assertEqual(report['analysis_completion'],'completed')
+                coverage=report['material_coverage']
+                self.assertFalse(coverage['interrupted'])
+                self.assertEqual((coverage['expected_count'],coverage['delivered_count'],coverage['pending_count']),(2,1,1))
+                self.assertEqual((coverage['required_expected_count'],coverage['required_delivered_count'],
+                    coverage['required_pending_count']),(1,1,0))
+                self.assertEqual({(obj['block_id'],obj['object_id'],obj['delivery_status'])
+                    for obj in coverage['objects'] if obj['required_delivery']},
+                    {('record.procedures','procedures_procedure-1','delivered')})
+                self.assertTrue(any(obj['entry_id']=='m0' and obj['delivery_status']=='not_delivered'
+                    and obj['required_delivery'] is False for obj in coverage['navigation_objects']))
+                self.assertFalse(any(g['code']=='coverage_incomplete' and
+                    '尚未形成有已交付病历原文' in g.get('detail','') for g in report['gaps']))
+                projection=derive(report,status='success')
+                self.assertNotEqual(projection['state'],'incomplete')
+                print(json.dumps(dict(event='bound_document_positive_control',kind=kind,
+                    analysis_completion=report['analysis_completion'],
+                    required_expected=coverage['required_expected_count'],
+                    required_delivered=coverage['required_delivered_count'],
+                    navigation_pending=coverage['pending_count'],interrupted=coverage['interrupted'],
+                    gaps=report['gaps'],projection=projection),ensure_ascii=False))
 
     def test_large_schema_declaration_keeps_legacy_caps(self):
         reader=self.make(8,limits=dict(max_prompt_tokens=2000000,

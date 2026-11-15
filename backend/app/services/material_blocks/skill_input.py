@@ -1538,7 +1538,63 @@ class RecordSkillInput:
                 for fact in safe['output_object']['facts']
                 if fact['record_evidence_status'] == 'verified']
 
-    def finish(self, raw, *, bounded=False, failure_reason=None, stop_reason=None):
+    def _submitted_absence(self, report, coverage):
+        """Join one complete final statement to an existing delivered scope."""
+        notes = {n['text'] for n in report['summary_notes'] if not n.get('unverified_fact_ids')}
+        if not notes:
+            return False
+
+        def literal(value):
+            return isinstance(value, str) and bool(value.strip()) and not any(c in value for c in '“”\r\n')
+
+        for receipt in self.delivery.search_mentions.receipts:
+            if receipt.get('zero_hits') is not True or receipt.get('general_run_id') != self.run_id or any(
+                    receipt.get(k) != self.context[k] for k in ('encounter_id', 'version_id', 'parse_run_id')):
+                continue
+            scope = receipt.get('search_scope') or {}
+            types, documents = scope.get('document_types', []), scope.get('record_document_ids', [])
+            if (set(scope) - {'kind', 'document_types', 'record_document_ids'}
+                    or not isinstance(types, list) or not isinstance(documents, list)
+                    or len(types) > 1 or len(documents) > 1 or not all(literal(v) for v in [*types, *documents])):
+                continue  # Multiple/ambiguous ranges are outside this narrow association.
+            if scope.get('kind') == 'whole_record' and not types and not documents:
+                label = '整份病历'
+            elif scope.get('kind') == 'documents' and (types or documents):
+                label = '且'.join([*(f'文书类型“{v}”' for v in types), *(f'文书“{v}”' for v in documents)])
+            else:
+                continue
+            if any(literal(word) and f'在{label}范围内，未检索到“{word}”的记录。' in notes
+                   for word in receipt['keywords']):
+                return True
+
+        from app.services.material_blocks.contracts import resolve_params
+        from app.services.material_blocks.registry import BLOCKS
+        # Use the frozen declaration, not default_plan or assembly's default names.
+        declarations = (config(self.version).get('material_plan') or {}).get('blocks', [])
+        for declaration in declarations:
+            block_id, params = declaration['block'], declaration.get('params', {})
+            names = params.get('names')
+            if (not isinstance(names, list) or not names
+                    or sum(d['block'] == block_id for d in declarations) != 1):
+                continue
+            try:
+                resolved = resolve_params(params, self.version.get('material_inputs') or {}, {})
+            except KeyError:
+                continue  # A scope that needs an unavailable material binding is unknown.
+            identity = hashlib.sha256(encoded([block_id, resolved]).encode()).hexdigest()[:24]
+            materials = [m for m in self.materials if m['block_id'] == block_id
+                and m['block_version'] == declaration['version']
+                and m['delivery']['material_id'] == identity]
+            if len(materials) != 1 or not self._absence_settled(materials[0], coverage):
+                continue
+            fields = {g.get('field') for g in materials[0]['gaps'] if g['code'] == 'field_not_found'}
+            label = BLOCKS[block_id].label
+            if any(literal(field) and field in fields
+                   and f'在已声明的“{label}”材料范围内，未记载“{field}”。' in notes for field in names):
+                return True
+        return False
+
+    def finish(self, raw, *, bounded=False, failure_reason=None, stop_reason=None, terminal=False):
         raw_text = raw if isinstance(raw, str) else encoded(raw)
         if hashlib.sha256(raw_text.encode()).hexdigest() != self.last_output_hash and not failure_reason:
             self.observe_output(dict(content=raw_text))
@@ -1550,9 +1606,16 @@ class RecordSkillInput:
         # Discard malformed drafts, not evidence errors. An empty safe report
         # makes no patient claim and preserves the actual-delivery coverage below.
         rejections = checked['audit']['rejections']
-        degraded = failed and checked['audit'].get('report_exception_type') != 'HTTPException' and bool(rejections) and all(r['path'] == 'report' and
+        malformed = failed and checked['audit'].get('report_exception_type') != 'HTTPException' and bool(rejections) and all(r['path'] == 'report' and
             r['reason'] not in ('encounter_ref_mismatch', 'PATIENT_RECORD_SCOPE_INVALID',
                                'PATIENT_RECORD_RUN_CANCELLED') for r in rejections)
+        # Candidate validation is distinct from final safe preservation. A local
+        # shape rejection is repairable even when the shared gate saves peers.
+        repair_errors = [r for r in rejections if r['reason'] == 'issue_shape_invalid'
+                         or malformed and r['path'] == 'report']
+        checked['repair_required'] = bool(repair_errors)
+        terminal = terminal or bounded or bool(failure_reason)
+        degraded = malformed and terminal
         # Name why a bounded run stopped, so unfinished items say why they need manual review.
         from app.services.runtime_limits import stop_label
         # A completed check is a normal close, not an interruption to explain.
@@ -1565,12 +1628,24 @@ class RecordSkillInput:
             checked['audit']['degraded_to_manual'] = True
             detail = manual + ('（' + stop_label(failure_reason) + '）'
                 if failure_reason and failure_reason != stop_reason else '') + stopped
-            report['facts'], report['issues'], report['summary_notes'] = [], [], []
+            previous = getattr(self, '_safe_partial_report', {})
+            # Only previously accepted content survives a draft that cannot parse.
+            # Rejected items were already removed by the unchanged validator.
+            for key in ('facts', 'issues', 'summary_notes'):
+                report[key] = deepcopy(previous.get(key, []))
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail=detail))
             report['report_degradation'] = dict(reason=failure_reason or 'report_format_invalid', detail=detail)
-        if (degraded or bounded and not failed) and self.findings_enabled:
+        if stop_reason == 'cancelled':
+            # The runtime discarded the late draft before calling this closeout.
+            # Retain only content accepted before cancellation was observed.
+            previous = getattr(self, '_safe_partial_report', {})
+            for key in ('facts', 'issues', 'summary_notes'):
+                report[key] = deepcopy(previous.get(key, report[key]))
+            checked.update(status='cancelled', error='user_stop')
+        if terminal:
+            saved = deepcopy(getattr(self, '_safe_partial_report', {}).get('facts', []))
             with material_connection_scope(self.conn, self.cancelled):
-                saved = self._manual_finding_facts()
+                saved += self._manual_finding_facts() if self.findings_enabled else []
             # A bounded model report may omit previously saved literal facts.
             # Keep them as verified quotes requiring judgement, never issues.
             def evidence_key(fact):
@@ -1628,7 +1703,7 @@ class RecordSkillInput:
         required_expected_complete = self.delivery.expected_complete and all(done for block,done in
             self.preparation.enumeration_complete.items() if block in required_blocks)
         # All protective closeouts are interruptions, never proof of coverage.
-        cut_short = bounded or bool(failure_reason) or degraded
+        cut_short = bounded or bool(failure_reason) or degraded or terminal and bool(repair_errors)
         # Question-scoped work need not read every prepared object. Its saved
         # findings still cannot prove a full skill checklist: the read-only
         # presentation labels that denominator unknown.
@@ -1684,6 +1759,17 @@ class RecordSkillInput:
                     detail=f'{label}未随首条交付' + (f'，准备时有缺口（{"、".join(codes)}）' if codes else '，本次未交给模型')
                         + '，已计入未完成，需按需补读或人工复核'))
                 causes['material_gap'] = not question
+        # Neither an empty material denominator nor a free-form summary is a
+        # checked submission. Use the actual-send owner and validated output.
+        # A complete sent search may support a scoped 'not recorded' result;
+        # merely dispatching/searching in host memory grants no such authority.
+        verified = any(f.get('record_evidence_status') == 'verified' and f.get('record_refs')
+                       for f in report['facts'])
+        no_task_delivery = question and not (verified or self._submitted_absence(report, required_coverage))
+        if no_task_delivery:
+            causes['interrupted'] = True
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
+                detail='尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'))
         incomplete = any(causes.values())
         report['material_coverage'] = dict(expected_count=len(coverage),
             delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
@@ -1694,7 +1780,7 @@ class RecordSkillInput:
             required_pending_count=sum(c['delivery_status'] != 'delivered' for c in required_coverage),
             required_expected_complete=required_expected_complete,
             blocks=blocks, navigation_objects=navigation, question_scoped=question or scoped, ledger_mode=self.plan['ledger_mode'],
-            stop_reason=stop_reason, interrupted=failed or cut_short, needs_manual=material_gap)
+            stop_reason=stop_reason, interrupted=causes['interrupted'], needs_manual=material_gap)
         report['ledger_status'] = 'partial' if incomplete else report['ledger_status']
         report['analysis_completion'] = 'partial' if incomplete else 'completed'
         if not scoped and not report['issues'] and not any(r['verdict'] not in ('not_checked', 'class_confirmation_required') for r in rows.values()):
@@ -1703,7 +1789,7 @@ class RecordSkillInput:
             report['analysis_completion'] = 'not_completed'
         if question:
             report['ledger_status'] = 'not_applicable'
-            report['analysis_completion'] = 'not_completed' if failed or cut_short else 'completed'
+            report['analysis_completion'] = 'not_completed' if failed or cut_short or no_task_delivery else 'completed'
         from app.services.runtime_limit_visibility import safe_completion_blockers
         diagnostic = {}
         blockers = safe_completion_blockers(report, error_target=diagnostic)
@@ -1723,5 +1809,7 @@ class RecordSkillInput:
         if supplements.frozen_inputs(self.conn, self.run_id):
             checked[supplements.PRIVATE_KEY] = supplements.private_area(self.delivery, self.conn, self.run_id)
         checked['output'] = render_report(report)
+        if checked['status'] == 'success':
+            self._safe_partial_report = deepcopy(report)
         self.steps.append(dict(step='material_coverage', **report['material_coverage']))
         return checked
