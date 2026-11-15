@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from psycopg import Error as PGError
+from psycopg.errors import LockNotAvailable
 
 from app.core.database import fetch_one, dumps_json, loads_json, utc_now_iso
 from app.schemas.skill_runs import BATCH_OBJECT_MAX
@@ -225,11 +226,18 @@ def child_row(conn, child_id):
 
 
 def request_child_cancel(conn, child_id):
+    """Return whether this attempt committed, not whether prior intent exists."""
     from app.services.material_blocks.transaction import bounded_lock_wait
-    with bounded_lock_wait(conn):
-        execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
-            WHERE run_id=%s AND status IN ('queued','running')''', (utc_now_iso(), child_id))
+    try:
+        with bounded_lock_wait(conn):
+            execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
+                WHERE run_id=%s AND status IN ('queued','running')''', (utc_now_iso(), child_id))
+    except LockNotAvailable:
+        # The savepoint has rolled back this attempt. Earlier cancellation
+        # intent may already be durable; a lock timeout cannot disprove it.
+        return False
     conn.commit()
+    return True
 
 
 def recently_active(row, now=None):
@@ -466,7 +474,8 @@ def execute_iteration(ctx, *, control_conn=None):
 
         def cancel(task, timed_out):
             conn.rollback()
-            request_child_cancel(conn, task.key)
+            if not request_child_cancel(conn, task.key):
+                logger.warning('Batch child cancellation write unconfirmed: run row is locked')
             if timed_out:
                 task.data = store.update(conn, task.data, status='pending', error_code=CHILD_TIMEOUT_CODE)
 
