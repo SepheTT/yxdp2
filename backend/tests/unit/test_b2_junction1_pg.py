@@ -189,8 +189,11 @@ class Junction1PG(unittest.TestCase):
                 material=next(m for m in body['target_materials'] if oid in m['object_ids'])
                 label='资料不足' if len(self.judge_calls)==1 else '符合本项要求'
                 # The follow-up writes explicit nulls for the empty optional
-                # fields, as the real model did on 11-10; they must still be adopted.
-                empty=dict(recommendation='') if len(self.judge_calls)==1 else dict(recommendation=None,scenario=None)
+                # fields, as the real model did on 11-10, and (reason-first
+                # output, 11-16) can omit the trailing recommendation entirely;
+                # both must still be adopted.
+                empty=(dict(recommendation='') if len(self.judge_calls)==1
+                       else dict(recommendation=None,scenario=None) if index==0 else {})
                 items.append(dict(object_id=oid,check_id=cid,label=label,reason='合成回答',**empty,
                     basis=[dict(ref=material['ref'],role='object_original',quote=material['text'])]))
             result=dict(items=items)

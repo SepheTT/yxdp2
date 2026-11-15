@@ -146,12 +146,13 @@ def evidence(acc, raw, oid, cid, request):
 def qualify(acc, row, request):
     raw = deepcopy(row['packet_v2_raw'])
     # Tolerant parsing: null in an optional field means the field was omitted,
-    # and a null recommendation means "nothing to recommend". Neither changes
-    # the answer, so neither is a structural defect.
+    # and a null or omitted recommendation means "nothing to recommend" (with
+    # reason-first output the trailing field is sometimes dropped). Neither
+    # changes the answer, so neither is a structural defect.
     for key in ('scenario', 'scope_code'):
         if key in raw and raw[key] is None:
             del raw[key]
-    if raw.get('recommendation', '') is None:
+    if raw.get('recommendation') is None:
         raw['recommendation'] = ''
     oid, cid = raw['object_id'], raw['check_id']
     snapshot = acc.item_snapshot
