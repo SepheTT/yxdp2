@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from app.services.evidence_floor_service import audit_evidence_floor
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
-from app.services.tool_runtime.general_skill_text import GeneralSkillTextDelivery, actually_sent_sources
+from app.services.tool_runtime.general_skill_text import GeneralSkillTextDelivery, actually_sent_sources, source_correction
 from app.services.tool_runtime.general_skill_payload import project_section_result
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
 from app.services import deep_agent_tool_runtime_service as runtime, general_task_service as tasks
@@ -79,6 +79,17 @@ class ContinuousTextSources(unittest.TestCase):
                 src=self.sources();src[0]['excerpt']=heading;src[1]['excerpt']=body
                 registry, delivery, _, _=delivered(src,[dict(tool='read_skill_kb_section',refs=['a','b'])])
                 self.assertFalse(self.audit(registry,delivery,heading+body)['needs_manual'])
+                pending_registry, pending_delivery, _, _ = delivered(src,
+                    [dict(tool='read_skill_kb_section',refs=['a','b'])], send=False)
+                unproven = audit_evidence_floor(body, version=ANSWER,
+                    sources=actually_sent_sources(pending_registry), run_id='run', source_required=True,
+                    allow_source_markers=True, read_windows=pending_delivery.read_windows)
+                correction = source_correction(unproven)
+                self.assertIsNotNone(correction)
+                self.assertEqual(correction['paragraphs'], [dict(paragraph=1, start=body[:20])])
+                self.assertIn('未找到支持该结论的原文，需人工核实', correction['prompt'])
+                self.assertNotIn('资料未提及', correction['prompt'])
+                self.assertNotIn('未记载', correction['prompt'])
 
     def test_separate_reads_search_hits_foreign_document_and_page_are_not_joined(self):
         cases=[(self.sources(),[dict(tool='read_skill_kb_section',refs=['a']),dict(tool='read_skill_kb_section',refs=['b'])]),
@@ -211,6 +222,8 @@ class TextSourceRecoveryLoop(unittest.TestCase):
         steps=[s for s in result['trace']['steps'] if s.get('tool')=='text_answer_source_correction']
         self.assertEqual(len(steps),1)
         self.assertIn('第1段',seen[-1][0][-1]['content'])
+        self.assertIn('未找到支持该结论的原文，需人工核实',seen[-1][0][-1]['content'])
+        self.assertNotIn('资料未提及',seen[-1][0][-1]['content'])
         self.assertFalse(result['trace']['evidence_floor']['needs_manual'])
 
     def test_zero_tool_reminder_then_label_read_is_required_and_verifies(self):
@@ -219,7 +232,17 @@ class TextSourceRecoveryLoop(unittest.TestCase):
         self.assertEqual(len(seen),3)
         self.assertEqual(len(dispatched),1)
         self.assertEqual(sum(s.get('tool')=='text_answer_source_tool_reminder' for s in result['trace']['steps']),1)
+        reminder = seen[1][0][-1]['content']
+        self.assertIn('未找到支持该结论的原文，需人工核实',reminder)
+        self.assertNotIn('资料未提及',reminder)
         self.assertFalse(result['trace']['evidence_floor']['needs_manual'])
+
+    def test_unconfirmed_correction_keeps_existing_source_floor(self):
+        result,seen,_=self.run_agent([self.call(),dict(content='每天最多一次。'),
+            dict(content='未找到支持该结论的原文，需人工核实')])
+        self.assertEqual(len(seen),3)
+        self.assertEqual(sum(s.get('tool')=='text_answer_source_correction' for s in result['trace']['steps']),1)
+        self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
 
     def test_repeated_no_tool_answer_gets_only_one_of_each_then_manual(self):
         result,seen,_=self.run_agent([dict(content='每天最多一次。')]*3,tool='read_drug_label')

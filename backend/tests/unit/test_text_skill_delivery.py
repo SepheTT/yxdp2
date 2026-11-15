@@ -70,6 +70,8 @@ class TextSkillDeliveryTests(unittest.TestCase):
                 self.assertNotIn("/output", prompt)
                 self.assertNotIn("write_file", prompt)
                 self.assertNotIn("沙箱环境", prompt)
+                self.assertIn('缺少原文写“未找到支持该结论的原文，需人工核实”', prompt)
+                self.assertNotIn("资料未提及", prompt)
                 self.assertEqual(starts, 0)
                 self.assertEqual(result["output"], "资料未提及，需人工核实")
 
@@ -118,8 +120,9 @@ class TextSkillDeliveryTests(unittest.TestCase):
     def test_shared_general_prompt_constrains_source_based_judgments(self):
         from app.services.general_task_service import _build_system_prompt
         prompt = _build_system_prompt({"logic_notes": "资料问答"})
-        for phrase in ("本次检索到的资料原文", "个人知识", "结论或质疑依据", "资料未提及，需人工核实"):
+        for phrase in ("本次检索到的资料原文", "个人知识", "结论或质疑依据", "未找到支持该结论的原文，需人工核实"):
             self.assertIn(phrase, prompt)
+        self.assertNotIn("资料未提及", prompt)
 
     def test_dispatch_rejects_unadvertised_file_call_without_starting_backend(self):
         def finish(observation):

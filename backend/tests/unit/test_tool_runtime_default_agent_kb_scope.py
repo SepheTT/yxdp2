@@ -76,6 +76,8 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
         self.assertIn("使用用户原问题检索一次", prompt)
         self.assertIn("医疗和非医疗文档一视同仁", prompt)
         self.assertIn("不要调用 list_skills", prompt)
+        self.assertIn("未找到支持该结论的原文，需人工核实", prompt)
+        self.assertNotIn("资料未提及", prompt)
 
     def test_default_agent_resolves_scope_and_passes_bound_doc_ids(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set

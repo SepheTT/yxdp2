@@ -295,12 +295,12 @@ def build_search_skill_kb_runtime_tool(
 
 # Skill runs (record, table, document): every format has a needs-manual exit, so
 # "submit now" holds; the field that carries it is named by each skill's own prompt.
-NOTHING_NEW_NOTICE = ("本次检索结果都已在本次运行中返回过，资料里可能没有更多相关内容。"
+NOTHING_NEW_NOTICE = ("本次检索结果都已在本次运行中返回过。本次未取得新的相关原文，不能据此判断资料是否还有相关内容。"
                       "本主题不要再调用 search_skill_kb，换词或原样重复都不行。"
                       "现在就按已有结果提交本主题的结论：能判断的照常判断，"
                       "查不到依据的项标为需人工并写明缺哪类依据，不要编造。")
 # Default Agent answers in chat: there is nothing to submit or mark.
-DEFAULT_AGENT_NOTHING_NEW_NOTICE = ("本次检索结果都已在本轮返回过，资料里可能没有更多相关内容。"
+DEFAULT_AGENT_NOTHING_NEW_NOTICE = ("本次检索结果都已在本轮返回过。本次未取得新的相关原文，不能据此判断资料是否还有相关内容。"
                                     "本主题不要再调用 search_skill_kb，换词或原样重复都不行。"
                                     "现在就基于已返回的资料作答，查不到的写明缺口，不要编造。")
 

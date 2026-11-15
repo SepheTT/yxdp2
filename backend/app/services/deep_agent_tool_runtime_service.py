@@ -1854,7 +1854,7 @@ def _build_default_agent_document_rag_prompt(
         "- 询问某份文档写了什么属于只读知识问答，即使文档内容中出现任务、能力、报告、审查等词，也不要调用 list_skills。\n"
         "- 有相关片段时，综合片段自然回答，不要逐段粘贴，也不要因为单条片段不完整就声称未找到。\n"
         "- 只引用工具本轮真实返回的标题和页码；可以归纳和解释，但不要补充与片段冲突的事实。\n"
-        "- 没有相关片段时不要用个人知识补出资料结论；写：资料未提及，需人工核实。\n"
+        "- 没有相关片段时不要用个人知识补出资料结论；写：未找到支持该结论的原文，需人工核实。\n"
     )
 
 
@@ -1894,7 +1894,7 @@ def _build_tool_runtime_prompt(
             '或写 依据：《文件名》第N页，下一行写 原文：“检索返回的逐字原文”。'
             '结论与出处放在一起，不把一处引文用作后面所有段落的依据。\n'
             '- 技能要求展示原文时仍须给出逐字原文；原文不得改写，文件名与页码不得猜测。'
-            '缺少原文写“资料未提及，需人工核实”，不作无依据判断。\n'
+            '缺少原文写“未找到支持该结论的原文，需人工核实”，不作无依据判断。\n'
             if not table_contract(version_meta) and not _uses_patient_record_report(version_meta)
             and items_declaration(version_meta) is None
             and {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)) else ''
@@ -5799,7 +5799,7 @@ def run_tool_runtime_agent(
                             messages.extend([dict(role='assistant', content=content), dict(role='user', content=(
                                 '[宿主资料读取提醒] 请先用本轮可用的资料工具查到原文再回答。'
                                 '只依据实际返回的原文作答并逐段附出处；工具不可用或查不到时，'
-                                '相关部分写“资料未提及，需人工核实”，不得凭已有知识补出答案。'))])
+                                '相关部分写“未找到支持该结论的原文，需人工核实”，不得凭已有知识补出答案。'))])
                             trace_steps.append(dict(tool='text_answer_source_tool_reminder', round=round_idx+1))
                             continue
                         if text_source_required and not text_source_corrected:
