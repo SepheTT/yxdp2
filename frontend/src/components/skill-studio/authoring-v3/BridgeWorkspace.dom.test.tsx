@@ -39,7 +39,7 @@ mock('@/lib/artifact-export',{downloadBlob:(blob:Blob,name:string)=>downloads.pu
 const {BridgeWorkspace}=require('./BridgeWorkspace') as typeof import('./BridgeWorkspace');
 const {BridgeGeneratePanel}=require('./BridgeGeneratePanel') as typeof import('./BridgeGeneratePanel');
 const {BridgePublishPanel}=require('./BridgePublishPanel') as typeof import('./BridgePublishPanel');
-const {render,screen,fireEvent,cleanup,act,within}=require('@testing-library/react') as typeof import('@testing-library/react');
+const {render,screen,fireEvent,cleanup,act,within,waitFor}=require('@testing-library/react') as typeof import('@testing-library/react');
 async function settle(ms=20){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';await act(async()=>{await new Promise(r=>setTimeout(r,ms));});}
 const onDraft=(_d:AuthoringFormDraft)=>{};const onRecordPreview=async(id:string)=>{calls.push({name:'attach',payload:id});};
 async function mount(step='draft',data:AuthoringBridge=bridge(),savedDraft=draft()){stored=clone(data);window.history.replaceState(null,'',`/skill-studio/create?draft_id=draft-synthetic&bridge_step=${step}`);render(<BridgeWorkspace draft={savedDraft} returnTo="/skill-studio" onEdit={key=>edited.push(key)} onDraft={onDraft} onRecordPreview={onRecordPreview}/>);await settle();}
@@ -49,7 +49,32 @@ function controlled(data=bridge()){function Harness(){const [value,setValue]=Rea
 afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;prepareFailure=null;saveWait=null;generateWait=null;suggestionWait=null;suggestionFailure=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;trialMode='success';});
 test('approved complete draft has one main generation action, no demo switches and no auto generation/run',async()=>{await mount();assert.ok(screen.getByRole('heading',{level:1,name:'草稿已完成，尚未生成版本'}));assert.ok(screen.getByRole('button',{name:'生成可试跑的版本'}));assert.equal(calls.some(c=>['prepare','generate','runner'].includes(c.name)),false);assert.equal(screen.queryByText('查看示例'),null);assert.equal(screen.queryByText('查看状态'),null);});
 test('four visible sections unless a material role is ambiguous; no default target mode or result category',async()=>{await mount('generate');assert.equal(screen.queryByRole('region',{name:'这份资料怎样用'}),null);assert.equal(Array.from(document.querySelectorAll<HTMLInputElement>('input[name=bridge-mode]')).some(r=>r.checked),false);assert.ok(screen.getByText('已备好 2 / 4 处'));await click('确认并生成第 1 版');assert.ok(screen.getByText('还有 2 处需要选择，其他内容已保留'));assert.equal(calls.some(c=>c.name==='prepare'),false);});
-test('name selection survives search, pagination, viewing selected, changing sample and all-mode round trip',async()=>{controlled();await click('选择样例');await click('使用样例甲');fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();fireEvent.click(screen.getByRole('checkbox',{name:/名称01/}));await click('下一页');fireEvent.click(screen.getByRole('checkbox',{name:/名称21/}));await click('查看已选（2）');assert.ok(screen.getByRole('checkbox',{name:'名称01'}));assert.ok(screen.getByRole('checkbox',{name:'名称21'}));await click('查看样例名称');fireEvent.change(screen.getByRole('searchbox',{name:'查找名称'}),{target:{value:'名称02'}});await settle(300);assert.ok(screen.getByText(/已选 2 个名称/));await click('更换 / 补充样例');await click('使用样例乙');fireEvent.click(screen.getByRole('radio',{name:/这一类记录全部检查/}));await settle();assert.equal(screen.queryByRole('searchbox',{name:'查找名称'}),null);fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();assert.ok(screen.getByText(/已选 2 个名称/));await click('查看已选（2）');assert.equal(screen.getAllByRole('checkbox').filter(c=>(c as HTMLInputElement).checked).length,2);});
+test('name selection survives search, pagination, viewing selected, changing sample and all-mode round trip',async()=>{
+  controlled();await click('选择样例');await click('使用样例甲');
+  fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));
+  fireEvent.click(await screen.findByRole('checkbox',{name:/名称01/}));
+  fireEvent.click(screen.getByRole('button',{name:'下一页'}));
+  fireEvent.click(await screen.findByRole('checkbox',{name:/名称21/}));
+  fireEvent.click(screen.getByRole('button',{name:'查看已选（2）'}));
+  assert.ok(await screen.findByRole('checkbox',{name:'名称01'}));
+  assert.ok(await screen.findByRole('checkbox',{name:'名称21'}));
+  fireEvent.click(screen.getByRole('button',{name:'查看样例名称'}));
+  await screen.findByRole('checkbox',{name:/名称01/});
+  fireEvent.change(screen.getByRole('searchbox',{name:'查找名称'}),{target:{value:'名称02'}});
+  await waitFor(()=>assert.equal(calls.filter(c=>c.name==='candidates').at(-1)?.payload.search,'名称02'));
+  assert.ok(await screen.findByRole('checkbox',{name:/名称02/}));
+  await waitFor(()=>assert.equal(screen.queryByRole('checkbox',{name:/名称01/}),null));
+  assert.ok(screen.getByText(/已选 2 个名称/));
+  await click('更换 / 补充样例');await click('使用样例乙');
+  fireEvent.click(screen.getByRole('radio',{name:/这一类记录全部检查/}));await settle();
+  assert.equal(screen.queryByRole('searchbox',{name:'查找名称'}),null);
+  fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));
+  await screen.findByRole('searchbox',{name:'查找名称'});
+  assert.ok(screen.getByText(/已选 2 个名称/));
+  fireEvent.click(screen.getByRole('button',{name:'查看已选（2）'}));
+  await screen.findByRole('checkbox',{name:'名称21'});
+  assert.equal(screen.getAllByRole('checkbox').filter(c=>(c as HTMLInputElement).checked).length,2);
+});
 test('background editor distinguishes an empty list from explicit no additional background',async()=>{controlled();const section=screen.getByRole('region',{name:'还要参考哪些记录'});fireEvent.click(within(section).getByRole('button',{name:'修改'}));await settle();const dialog=screen.getByRole('dialog');fireEvent.click(within(dialog).getByRole('checkbox',{name:'类别甲'}));fireEvent.click(within(dialog).getByRole('checkbox',{name:'类别乙'}));fireEvent.click(within(dialog).getByRole('button',{name:'保存参考背景'}));await settle();assert.ok(screen.getByText('请选择记录类别，或明确选择“不额外参考其他记录”。'));fireEvent.click(within(dialog).getByRole('checkbox',{name:'不额外参考其他记录'}));fireEvent.click(within(dialog).getByRole('button',{name:'保存参考背景'}));await settle();assert.ok(within(section).getByText('不额外参考其他记录。'));});
 test('column edit validates title, purpose, unique title and aspect; deleting all never resurrects suggestions',async()=>{controlled();await click('添加栏目');await click('保存栏目');assert.ok(screen.getByText('请填写栏目名称。'));assert.ok(screen.getByText('请说明要整理哪些内容。'));assert.ok(screen.getByText('请至少选择一个使用此栏目的检查方面。'));const dialog=screen.getByRole('dialog');fireEvent.change(within(dialog).getByLabelText('栏目名称'),{target:{value:'方面甲相关记载'}});fireEvent.change(within(dialog).getByLabelText('整理哪些内容'),{target:{value:'核对相关内容'}});fireEvent.click(within(dialog).getByRole('checkbox',{name:'方面甲'}));await click('保存栏目');assert.ok(screen.getByText('已有同名栏目，请换一个容易区分的名称。'));await click('取消');await click('删除方面甲相关记载');assert.ok(screen.getByText('本版不整理病程'));assert.equal(screen.queryByRole('button',{name:'修改方面甲相关记载'}),null);});
 test('only ambiguous reference pairs require a role; no whole-form approval buttons are added',async()=>{controlled(bridge(true));assert.ok(screen.getByRole('region',{name:'这份资料怎样用'}));assert.equal(screen.getAllByRole('radio',{name:/作为判断标准|作为补充说明/}).length,2);assert.equal(screen.queryByRole('button',{name:/确认此块|确认资料/}),null);});
