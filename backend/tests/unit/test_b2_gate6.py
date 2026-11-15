@@ -48,7 +48,7 @@ class UniqueLabelScopeTests(unittest.TestCase):
         f = self.modern()
         f.pop('answer_scope_policy', None)
         old = inputs.request(f, self.s, self.p, [['o1','c1']])
-        self.assertEqual(old['messages'][0]['content'], inputs.SYSTEM_V2)
+        self.assertEqual(old['messages'][0]['content'], inputs.SYSTEM_V2_LEGACY)
         self.assertNotIn('response_requirements', json.loads(old['messages'][1]['content']))
         item = self.submit(self.raw())
         self.assertIn('invalid_label_scope_combination', item['hard_failures'])
