@@ -39,6 +39,8 @@ class NothingNewNoticeTests(unittest.TestCase):
         self.assertNotIn('notice', first)
         notice = second['notice']
         self.assertEqual(notice, kb.NOTHING_NEW_NOTICE)
+        self.assertIn('本次未取得新的相关原文，不能据此判断资料是否还有相关内容。', notice)
+        self.assertNotIn('资料里可能没有', notice)
         for phrase in ('本主题不要再调用 search_skill_kb', '原样重复都不行', '现在就按已有结果提交',
                        '查不到依据的项标为需人工'):
             self.assertIn(phrase, notice)
@@ -46,6 +48,8 @@ class NothingNewNoticeTests(unittest.TestCase):
     def test_default_agent_notice_answers_instead_of_submitting(self):
         notice = self.search(default_agent=True)[0]['notice']
         self.assertEqual(notice, kb.DEFAULT_AGENT_NOTHING_NEW_NOTICE)
+        self.assertIn('本次未取得新的相关原文，不能据此判断资料是否还有相关内容。', notice)
+        self.assertNotIn('资料里可能没有', notice)
         self.assertIn('本主题不要再调用 search_skill_kb', notice)
         self.assertIn('作答', notice)
         self.assertNotIn('提交', notice)
