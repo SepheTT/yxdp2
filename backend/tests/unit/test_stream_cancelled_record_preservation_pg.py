@@ -171,7 +171,7 @@ class StreamCancelledRecordPG(unittest.TestCase):
         self.returned[run_id] = copy.deepcopy(result)
         self.assertEqual(result['status'], 'cancelled')
         self.assertIs(result['trace']['cancelled'], True)
-        self.assertIs(result['output_object']['material_coverage']['stop_reason'], None)
+        self.assertEqual(result['output_object']['material_coverage']['stop_reason'], 'cancelled')
         self.assertIs(result['output_object']['material_coverage']['interrupted'], True)
         self.assertTrue(verify_submission(result, run_id=run_id, version_id=version['skill_version_id']))
         self.assertTrue(intent_requested(conn, run_id))

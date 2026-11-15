@@ -71,14 +71,31 @@ class FactsFirstTests(unittest.TestCase):
         self.dispatch = missing
         reader = self.make()
         self.assertTrue(any(g['code'] == 'classification_unavailable' for g in reader.materials[0]['gaps']))
-        reader.input_sent([reader.message()])
-        result = reader.finish(self.empty_report())
+        self.assertEqual(reader.materials[0]['items'], [])
+        draft = self.empty_report()
+        self.assertTrue(all(draft[key] == [] for key in ('facts', 'issues', 'notes')))
+        message = reader.message()
+        self.assertTrue(all(not m['items'] and not m.get('originals')
+            for m in json.loads(message['content'])['prepared_materials']))
+        reader.input_sent([message])
+        self.assertFalse(reader.delivery.ranges)
+        self.assertFalse(reader.delivery.facts)
+        self.assertFalse(reader.delivery.search_mentions.receipts)
+        result = reader.finish(draft)
         report = result['output_object']
+        self.assertTrue(all(report[key] == [] for key in ('facts', 'issues', 'summary_notes')))
         self.assertFalse(report['material_coverage']['expected_complete'])
-        self.assertEqual(report['analysis_completion'], 'completed')
+        self.assertEqual(report['analysis_completion'], 'not_completed')
+        self.assertTrue(report['material_coverage']['interrupted'])
+        self.assertTrue(any(g['code'] == 'coverage_incomplete' and
+            '尚未形成有已交付病历原文' in g.get('detail', '') for g in report['gaps']))
         self.assertTrue(report['material_coverage']['needs_manual'])
+        from app.services.check_result_completion import derive
+        projection = derive(report, status=result['status'])
+        self.assertEqual(projection['state'], 'incomplete')
         from app.services.common_result_exit_service import submit_result
-        self.assertEqual(submit_result(result,run_id='run')['verification_status'],'needs_manual')
+        submission = submit_result(result,run_id='run')
+        self.assertEqual(submission['verification_status'],'needs_manual')
 
     def test_whole_page_prefetch_is_replaced_by_navigation(self):
         reader = self.make(plan([declaration('record.original_pages', {'pages':[1]})]))
