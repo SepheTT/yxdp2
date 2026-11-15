@@ -100,7 +100,7 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
       {failedGroups>0&&<Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>补跑未完成的（{failedGroups}）</Button>}
     </div>
     {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
-    {summary ? <BatchReportCard runId={runId} runStatus={status} onDownloadDetails={embedded ? undefined : download} /> : null}
+    {summary ? <BatchReportCard runId={runId} runStatus={status} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : download} /> : null}
     {error || actionError ? <p role="alert">{actionError || error}</p> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {stopPhase === 'waiting' ? <p role="status">已请求停止，正在等待审核结束；结果会自动刷新。</p> : null}

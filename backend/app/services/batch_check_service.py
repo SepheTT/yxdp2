@@ -602,6 +602,25 @@ def _decorate_item_completion(result, item, child, report):
     return result
 
 
+def timeout_child_state(item, child):
+    """Read-time facts for a child whose ledger still carries a wait timeout."""
+    if item.get('error_code') != CHILD_TIMEOUT_CODE:
+        return {}
+    status = (child or {}).get('status')
+    if status == 'running':
+        return dict(execution_status=status)
+    reasons = {
+        'cancelled': '这份检查已取消，尚未完成。',
+        'failed': '这份检查已失败，尚未完成。',
+        'success': None,
+        'queued': '这份检查仍在排队，请稍后查看。',
+        'cancel_requested': '已请求取消这份检查，正在等待停止确认。',
+    }
+    return dict(execution_status=status or item['status'],
+        error_code=None if status in ('success', 'failed', 'cancelled') else CHILD_TIMEOUT_CODE,
+        safe_reason=reasons.get(status, '尚未确认这份检查的状态，请刷新结果后核对。'))
+
+
 def _project_item(item, child, report, *, record_label=None):
     """One deterministic projection; missing reports have unknown counts."""
     result = {key: item[key] for key in ('item_index', 'encounter_id', 'version_id', 'child_run_id')}
@@ -613,6 +632,8 @@ def _project_item(item, child, report, *, record_label=None):
                   error_code=item.get('error_code'), safe_reason=item.get('safe_reason'))
     if item.get('error_code') == CHILD_TIMEOUT_CODE:
         result['status'] = 'not_completed'
+        # Keep the outcome/retry contract; only replace stale execution facts.
+        result.update(timeout_child_state(item, child))
     elif item['status'] == 'failed' or (child and child['status'] in ('failed', 'cancelled')):
         result['status'] = 'failed'
         if child and 'PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT' in (child.get('error_text') or ''):

@@ -146,7 +146,10 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   const calls = pairProcessCalls(events, detail.status);
   const current = [...calls].reverse().find(c => c.state === 'active');
   const start = detail.started_at || detail.created_at;
-  const elapsed = active && start ? Math.max(0, now - new Date(start).getTime()) : detail.duration_ms;
+  const started = detail.started_at ? Date.parse(detail.started_at) : NaN;
+  const ended = detail.ended_at ? Date.parse(detail.ended_at) : NaN;
+  const elapsed = active && start ? Math.max(0, now - new Date(start).getTime())
+    : detail.duration_ms ?? (Number.isFinite(started) && Number.isFinite(ended) && ended >= started ? ended - started : null);
   const interrupted = serviceInterrupted(String(detail.status),detail.error);
   const href = interrupted ? null : runAgainHref(detail);
   async function excel() {

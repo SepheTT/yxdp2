@@ -185,6 +185,25 @@ async function queuedBatchCase() {
   cleanup();
   console.log("PASS queued batch: summary visible before child reports/output exist");
 }
+async function terminalBatchTimingCase() {
+  for (const status of ['failed', 'cancelled', 'success'] as const) {
+    detail = { ...batchDetail, status, started_at: '2026-11-16T00:00:00Z',
+      ended_at: '2026-11-16T00:01:05Z', duration_ms: null,
+      analysis_result: { batch_check_summary: { ...batchSummary, status } } };
+    const view = render(<SkillRunDetailPage runId={detail.run_id} />);
+    await waitFor(() => assert.ok(view.queryByTestId('run-result-header')));
+    const header = within(view.getByTestId('run-result-header'));
+    assert.equal(header.getByText('用时').nextElementSibling?.textContent, '1 分 5 秒');
+    cleanup();
+  }
+  detail = { ...batchDetail, status: 'cancelled', started_at: null, duration_ms: null,
+    ended_at: '2026-11-16T00:01:05Z', analysis_result: null };
+  const unstarted = render(<SkillRunDetailPage runId={detail.run_id} />);
+  await waitFor(() => assert.ok(unstarted.queryByTestId('run-result-header')));
+  assert.equal(within(unstarted.getByTestId('run-result-header')).getByText('用时').nextElementSibling?.textContent, '—');
+  cleanup();
+  console.log('PASS terminal batch timing: elapsed timestamps for ended runs, unknown before start');
+}
 void (async () => {
   detail = { ...batchDetail, analysis_result: {
     output: "病历分析报告\n病历引用状态：not_found",
@@ -228,6 +247,7 @@ void (async () => {
   cleanup();
   console.log('PASS successful execution with unfinished check never has a completed page header');
   await batchCase();
+  await terminalBatchTimingCase();
   await queuedBatchCase();
   await ordinaryCase();
   await unarrangedCase();

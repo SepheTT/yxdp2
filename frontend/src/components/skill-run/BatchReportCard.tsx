@@ -3,15 +3,17 @@ import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { isTerminalSkillRunStatus } from './skillRunStatus';
 import { getBatchReport, regenerateBatchReport, confirmBatchReport, downloadChatArtifact, type BatchReport } from '@/lib/api';
 
-export function BatchReportCard({ runId, runStatus, onDownloadDetails, onConfirmed }: {
-  runId: string; runStatus?: string; onDownloadDetails?: () => Promise<void>; onConfirmed?: () => void;
+export function BatchReportCard({ runId, runStatus, canContinue, onDownloadDetails, onConfirmed }: {
+  runId: string; runStatus?: string; canContinue?: boolean; onDownloadDetails?: () => Promise<void>; onConfirmed?: () => void;
 }) {
   const [report, setReport] = useState<BatchReport | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const checking = runStatus === 'running' || runStatus === 'queued';
+  const ended = isTerminalSkillRunStatus(runStatus);
   const current = useRef(runId); current.current = runId;
   const refresh = useCallback(async () => {
     try {
@@ -22,10 +24,10 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails, onConfirm
   useEffect(() => { setReport(null); setError(''); setBusy(false); void refresh(); }, [refresh, runStatus]);
   const generating = report?.status === 'pending' || report?.status === 'running';
   useEffect(() => {
-    if (!generating && report?.status !== 'waiting' && !(checking && !report)) return;
+    if (!generating && !(report?.status === 'waiting' && !ended) && !(checking && !report)) return;
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => window.clearInterval(timer);
-  }, [generating, report?.status, checking, report, refresh]);
+  }, [generating, report?.status, checking, ended, report, refresh]);
   async function generate() {
     if (busy || generating || !report?.can_generate) return;
     setBusy(true); setError('');
@@ -53,7 +55,10 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails, onConfirm
     </dl> : null}
     {!report && !error ? <p role="status">{checking ? '逐项检查进行中，结束后生成汇总报告。' : '正在读取…'}</p> : null}
     {generating ? <p role="status">生成中，完成后可下载。</p> : null}
-    {report?.status === 'waiting' ? <p role="status">批量跑完后自动生成。</p> : null}
+    {report?.status === 'waiting' ? <p role="status">{ended
+      ? canContinue ? '批量已结束，未生成汇总报告。可补跑未完成的，再生成汇总。'
+        : '批量已结束，未生成汇总报告。请查看每份结果中的未完成原因。'
+      : '批量跑完后自动生成。'}</p> : null}
     {report?.status === 'done' ? <p role="status">已生成{report.row_count != null ? ` · ${report.row_count} 个对象` : ''}。人工修改结果后，请重新生成。</p> : null}
     {report?.status === 'failed' ? <p role="alert">{report.reason || '汇总报告生成失败'}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
