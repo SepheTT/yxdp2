@@ -378,7 +378,7 @@ def _legacy_summary(item, child) -> tuple[str | None, str]:
 
 
 def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dict:
-    if readable and item['profile'] == 'encounter_batch_v1':
+    if readable and item.get('profile') == 'encounter_batch_v1':
         from app.services.batch_check_service import timeout_child_state
         item = {**item, **timeout_child_state(item, child)}
     # A closed batch cannot continue its queued objects. Interpret stale active
