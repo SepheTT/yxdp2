@@ -539,7 +539,7 @@ main() {
 
   log "导出 PostgreSQL"
   compose exec -T -e PGPASSWORD="$POSTGRES_PASSWORD" postgres \
-    pg_dump -h 127.0.0.1 -U postgres pharmacy_review | gzip >"$backup_dir/postgres.sql.gz"
+    pg_dump -h 127.0.0.1 -U postgres pharmacy_review | gzip -1 >"$backup_dir/postgres.sql.gz"
 
   if [[ "$DB_ONLY" == "false" ]]; then
     backup_qdrant "$backup_dir/qdrant-snapshots"
@@ -549,9 +549,9 @@ main() {
       log "打包 storage/ (来自 $STORAGE_HOST_PATH)"
       # tar 第一级是 STORAGE_HOST_PATH 的 basename（默认 storage），
       # restore.sh 用 --strip-components=1 抹掉这层，兼容老的 ./storage/ 前缀格式
-      tar -czf "$backup_dir/storage.tar.gz" \
+      tar -cf - \
         -C "$(dirname "$STORAGE_HOST_PATH")" \
-        "$(basename "$STORAGE_HOST_PATH")"
+        "$(basename "$STORAGE_HOST_PATH")" | gzip -1 >"$backup_dir/storage.tar.gz"
     else
       warn "STORAGE_HOST_PATH 不存在，跳过 storage 备份: $STORAGE_HOST_PATH"
     fi

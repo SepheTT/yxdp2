@@ -1,5 +1,7 @@
 """Run shell functions with synthetic files/command doubles; never run Docker."""
+import gzip
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,6 +11,118 @@ from tests.unit.test_document_deployment_closeout import shell_function, run_she
 
 
 class BackupRestoreScriptsTests(unittest.TestCase):
+    def run_backup(self, root, failure=''):
+        """Run the real main/pipefail; replace service calls, never run Docker."""
+        script = (ROOT / 'scripts/backup.sh').read_text().splitlines()[1] + '\n'
+        script += shell_function('scripts/backup.sh', 'main') + '''
+parse_args() { :; }
+ensure_prereqs() { :; }
+load_env() { :; }
+ensure_directories() { :; }
+cleanup_on_exit() { :; }
+wait_for_service_state() { :; }
+stop_application_layer() { :; }
+start_application_layer() { touch "$ROOT_DIR/restarted"; }
+cleanup_old_backups() { :; }
+backup_qdrant() { :; }
+backup_redis() { :; }
+write_manifest() { touch "$1/manifest.json"; }
+compose() {
+  if [[ "$*" == *'pg_dump -h 127.0.0.1 -U postgres pharmacy_review' ]]; then
+    cat "$ROOT_DIR/input.sql"
+    [[ "$FAIL_COMMAND" != pg_dump ]]
+  fi
+}
+tar() {
+  if [[ "$FAIL_COMMAND" == tar ]]; then
+    printf partial-tar
+    return 22
+  fi
+  command tar "$@"
+}
+gzip() {
+  # Both streams must explicitly request the fast level and still be real gzip.
+  [[ "$*" == -1 ]] || return 97
+  local count=0
+  [[ ! -f "$ROOT_DIR/gzip-calls" ]] || read -r count < "$ROOT_DIR/gzip-calls"
+  count=$((count + 1))
+  printf '%s\\n' "$count" > "$ROOT_DIR/gzip-calls"
+  if [[ "$FAIL_COMMAND" == "gzip-$count" ]]; then
+    cat >/dev/null
+    return 23
+  fi
+  command gzip "$@"
+}
+main
+'''
+        return run_shell(script, ROOT_DIR=str(root), STORAGE_HOST_PATH=str(root / 'custom storage'),
+                         BACKUP_TRACK_FILE=str(root / 'last-backup'), CONTENT_STATE_RECEIPT='',
+                         POSTGRES_PASSWORD='synthetic', DB_ONLY='false', FAIL_COMMAND=failure)
+
+    def backup_fixture(self, root):
+        (root / 'input.sql').write_bytes(b'-- frozen SQL\nSELECT 1;\n')
+        storage = root / 'custom storage'
+        (storage / 'new-namespace/empty directory').mkdir(parents=True)
+        (storage / '.hidden').write_bytes(b'hidden')
+        (storage / 'new-namespace/file with spaces').write_bytes(b'content')
+        (storage / 'link').symlink_to('new-namespace/file with spaces')
+        os.link(storage / '.hidden', storage / 'hardlink')
+        return storage
+
+    def test_fast_gzip_streams_are_readable_by_existing_restore_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.backup_fixture(root)
+            result = self.run_backup(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            backup = Path((root / 'last-backup').read_text().strip())
+            sql = subprocess.run(['gunzip', '-c', str(backup / 'postgres.sql.gz')], capture_output=True)
+            self.assertEqual(sql.returncode, 0, sql.stderr)
+            self.assertEqual(sql.stdout, (root / 'input.sql').read_bytes())
+            for name in ('postgres.sql.gz', 'storage.tar.gz'):
+                checked = subprocess.run(['gzip', '-t', str(backup / name)], capture_output=True)
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+            source = shell_function('scripts/restore.sh', 'main')
+            start = source.index('  if [[ -f "$RESTORE_DIR/storage.tar.gz" ]]')
+            block = source[start:source.index('\n  fi', start) + len('\n  fi')]
+            destination = root / 'restored storage'
+            destination.mkdir()
+            (destination / 'stale').write_text('remove')
+            restored = run_shell(shell_function('scripts/restore.sh', 'clear_storage_paths') + '\n' + block,
+                                 ROOT_DIR=str(root / 'project'), RESTORE_DIR=str(backup),
+                                 STORAGE_HOST_PATH=str(destination))
+            self.assertEqual(restored.returncode, 0, restored.stderr)
+            self.assertFalse((destination / 'stale').exists())
+            self.assertTrue((destination / 'new-namespace/empty directory').is_dir())
+            self.assertEqual((destination / '.hidden').read_bytes(), b'hidden')
+            self.assertEqual((destination / 'new-namespace/file with spaces').read_bytes(), b'content')
+            self.assertEqual(os.readlink(destination / 'link'), 'new-namespace/file with spaces')
+            self.assertEqual((destination / '.hidden').stat().st_ino, (destination / 'hardlink').stat().st_ino)
+            self.assertFalse((destination / 'custom storage').exists())
+
+    def test_compression_pipeline_failures_never_publish_success(self):
+        for failure in ('pg_dump', 'tar', 'gzip-1', 'gzip-2'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.backup_fixture(root)
+                result = self.run_backup(root, failure)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((root / 'last-backup').exists())
+                self.assertFalse(list(root.glob('backups/*/manifest.json')))
+                self.assertFalse((root / 'restarted').exists())
+                self.assertNotIn('备份完成', result.stdout)
+
+    def test_gzip_rejects_truncated_stream_and_bad_crc(self):
+        compressed = gzip.compress(b'frozen backup content\n' * 10, compresslevel=1)
+        bad_crc = bytearray(compressed)
+        bad_crc[-8] ^= 1
+        for name, data in (('truncated', compressed[:-4]), ('bad-crc', bad_crc)):
+            with self.subTest(kind=name), tempfile.TemporaryDirectory() as temp:
+                archive = Path(temp) / 'backup.gz'
+                archive.write_bytes(data)
+                result = subprocess.run(['gzip', '-t', str(archive)], capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+
     def test_shell_syntax(self):
         for path in ('scripts/backup.sh', 'scripts/restore.sh', 'scripts/lib/backup-restore-compose.sh'):
             result = subprocess.run(['bash', '-n', str(ROOT / path)], capture_output=True, text=True)
