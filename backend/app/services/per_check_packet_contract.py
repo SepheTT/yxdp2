@@ -451,6 +451,7 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         snapshot['input_projection'] = INPUT_PROJECTION
         snapshot['citation_role_policy'] = CITATION_ROLE_POLICY
         snapshot['output_parse_policy'] = OUTPUT_PARSE_POLICY
+        snapshot['reason_before_label'] = True
         from app.services.packet_narrative_preparation import REQUEST_CONTRACT
         snapshot['narrative_request_contract'] = REQUEST_CONTRACT
         from app.services.packet_v2_background import ENCODING
