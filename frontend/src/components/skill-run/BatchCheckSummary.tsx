@@ -64,7 +64,7 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
       {retryCount>0&&<Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>补跑未完成的（{retryCount}）</Button>}
       </div>
     {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
-    {summary ? <BatchReportCard runId={runId} runStatus={status} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
+    {summary ? <BatchReportCard runId={runId} runStatus={status} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}

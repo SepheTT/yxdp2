@@ -45,6 +45,29 @@ test('pending/running poll to done; both downloads refer to the saved snapshot',
   await waitFor(() => assert.equal(downloads.length, 2));
   assert.deepEqual(downloads.map(d => d[1]), ['exports/batch-a.docx', 'exports/batch-b.xlsx']); assert.equal(details, 0);
 });
+test('ended batches explain a missing report and stop waiting polls; retry advice follows permission', async () => {
+  for (const runStatus of ['failed', 'cancelled']) {
+    for (const canContinue of [true, false]) {
+      state = { status: 'waiting', can_generate: false };
+      render(<BatchReportCard runId="r" runStatus={runStatus} canContinue={canContinue} />);
+      await screen.findByText(canContinue
+        ? '批量已结束，未生成汇总报告。可补跑未完成的，再生成汇总。'
+        : '批量已结束，未生成汇总报告。请查看每份结果中的未完成原因。');
+      assert.equal(screen.queryByText('批量跑完后自动生成。'), null);
+      assert.equal(tick, undefined, 'a terminal batch without a report must not keep waiting');
+      cleanup();
+    }
+  }
+});
+test('running batch switches from waiting copy when the parent ends', async () => {
+  state = { status: 'waiting', can_generate: false };
+  const view = render(<BatchReportCard runId="r" runStatus="running" />);
+  await screen.findByText('批量跑完后自动生成。');
+  assert.ok(tick);
+  view.rerender(<BatchReportCard runId="r" runStatus="failed" />);
+  await screen.findByText('批量已结束，未生成汇总报告。请查看每份结果中的未完成原因。');
+  assert.equal(tick, undefined);
+});
 test('failed says why, and repeated clicks while pending do not regenerate', async () => {
   state = { status: 'failed', reason: '生成中断', can_generate: true };
   render(<BatchReportCard runId="r" />); await screen.findByText('生成中断');

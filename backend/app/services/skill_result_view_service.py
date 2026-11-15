@@ -378,6 +378,9 @@ def _legacy_summary(item, child) -> tuple[str | None, str]:
 
 
 def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dict:
+    if readable and item['profile'] == 'encounter_batch_v1':
+        from app.services.batch_check_service import timeout_child_state
+        item = {**item, **timeout_child_state(item, child)}
     # A closed batch cannot continue its queued objects. Interpret stale active
     # receipts as unfinished in this read-only projection; keep saved state intact.
     execution_status = (child or {}).get('status') or item.get('status')
@@ -537,7 +540,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
     from app.core.database import fetch_all
     # The saved contract is also needed for the same coverage projection as the
     # batch page and export. It never travels as a raw report on the row list.
-    items = fetch_all(conn, '''SELECT item_index, item_key, profile, status, safe_reason, encounter_id, version_id, frozen_input_json, result_json,
+    items = fetch_all(conn, '''SELECT item_index, item_key, profile, status, error_code, safe_reason, encounter_id, version_id, frozen_input_json, result_json,
         COALESCE(child_run_id, r.doc->'result'->>'child_run_id', r.doc->'child_run'->>'run_id') AS child_id,
         r.doc->'result'->>'verdict' AS legacy_verdict,
         (SELECT json_agg(json_build_object('l', f->>'check_label', 'r', left(f->>'reason', 80)))::text
