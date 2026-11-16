@@ -134,6 +134,7 @@ const REASON_MESSAGES: Record<string, string> = {
   // -- selected-step test and 修复后从这里继续 ---------------------------------
   workflow_selected_step_not_reached: "所选步骤这次没有产生结果，请检查它前面的步骤。",
   workflow_resume_step_missing: "这一步已经不在当前流程里，请完整重新测试。",
+  workflow_resume_process_expired: "过程明细已按保留期清理，无法接着继续，请完整重新测试。",
   workflow_resume_definition_changed: "草稿已经改过了，之前那次测试的结果不能再接着用，请完整重新测试。",
   workflow_resume_upstream_missing: "这一步前面还有步骤没有成功完成，无法接着继续，请完整重新测试。",
   workflow_resume_value_unavailable: "前面步骤的结果太大，没有保留下来，无法接着继续，请完整重新测试。",

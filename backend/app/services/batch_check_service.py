@@ -772,12 +772,15 @@ def summary(conn, run_id, *, user_id):
     from app.services.decision_runtime_service import batch_projection
     from app.services.decision_result_presentation import batch_rules
     rules = batch_rules(conn, run_id, projected) if marker.get('decision_rules') else None
+    if row.get('process_cleared_at'):
+        for item in projected:
+            item.update(retry_available=False, retry_block_reason='过程明细已按保留期清理，请整次重跑。')
     return {**diagnostic, 'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
             'owner_user_id': row['user_id'],
             'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
             'completion_counts': completion_counts,
             **({'decision_projection': batch_projection(projected, rules=rules)} if marker.get('decision_rules') or any(i.get('decision') for i in projected) else {}),
-            'can_continue': row['status'] not in ('queued', 'running') and any(i.get('retry_available') for i in projected),
+            'can_continue': not row.get('process_cleared_at') and row['status'] not in ('queued', 'running') and any(i.get('retry_available') for i in projected),
             'unfinished': row['status'] in ('queued', 'running') or bool(counts['not_run'])
                           or any(i.get('error_code') == CHILD_TIMEOUT_CODE for i in projected)}
 
@@ -863,6 +866,9 @@ def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
     from app.services.general_workflow_v2_service import workflow_v2_hashes
     tasks._ensure_skill_runs_create_accept()
     row, marker = authorized_parent(conn, run_id, user_id)
+    from app.services.run_process_retention import require_process_input
+    try: require_process_input(row)
+    except ValueError as exc: raise HTTPException(409, str(exc)) from exc
     # Request actor and original executor actor are separately checked live.
     from app.services.patient_record_run_context import load_user
     original_actor = load_user(conn, row['user_id'])
@@ -880,6 +886,8 @@ def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
     conn.commit()
     with store.executor_lock(conn, run_id) as free:
         row, marker = authorized_parent(conn, run_id, user_id)
+        try: require_process_input(row)
+        except ValueError as exc: raise HTTPException(409, str(exc)) from exc
         live = row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row))
         if not free or (live and not janitor_claimed):
             conn.commit()

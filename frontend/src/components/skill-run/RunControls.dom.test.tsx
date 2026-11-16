@@ -72,6 +72,19 @@ test('context-dependent rerun gives a direct link to original chat',async()=>{
   await waitFor(()=>assert.equal(v.getByRole('link',{name:'打开原对话'}).getAttribute('href'),'/chat/synthetic-chat'));
   assert.equal(v.getByRole('button',{name:'重跑'}).disabled,true);
 });
+test('expired process explains recovery loss and keeps full rerun available', async () => {
+  const v=mount(true,{process_cleared:true,process_notice:'过程明细已按保留期清理，结论和引用仍可查看',replay_reason:'无法补跑失败项，请整次重跑。'});
+  await waitFor(()=>assert.ok(v.getByText(/结论和引用仍可查看/)));
+  assert.equal(v.getByRole('button',{name:'重跑'}).disabled,false);
+  fireEvent.click(v.getByRole('button',{name:'重跑'}));
+  await waitFor(()=>assert.equal(reran,1));
+});
+test('normal terminal detail still shows expiry when controls only stop active work', async () => {
+  policy={status:'success',can_stop:false,can_rerun:true,stop_requested:false,process_notice:'过程明细已按保留期清理，结论和引用仍可查看'};
+  const v=render(<RunControls runId="original" status="success" onRefresh={()=>{}} stopOnly />);
+  await waitFor(()=>assert.ok(v.getByText(/结论和引用仍可查看/)));
+  assert.equal(v.queryByRole('button',{name:'停止'}),null);
+});
 
 test('unknown preparation needs explicit cost confirmation and navigates to the new run', async()=>{
   const v=mount(true,{can_retry_preparation:true});

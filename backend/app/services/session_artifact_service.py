@@ -175,6 +175,9 @@ def create_artifact(
     if source_type == "job_run" and not source_run_id:
         raise ValueError("job_run artifact requires source_run_id")
 
+    if source_type == 'job_run':
+        from app.services.run_process_retention import lock_reference_run
+        lock_reference_run(conn, source_run_id, needs_process=False)
     norm_type = normalize_content_type(content_type)
     title = (title or "").strip() or "未命名产物"
     extension = _extension_for(norm_type, language)

@@ -52,7 +52,9 @@ export function RunControls({ runId, status, onRefresh, stopOnly = false, prepar
     finally { setBusy(false); setConfirmRetry(false); }
   }
   if (preparationRetry === 'only' && !controls?.can_retry_preparation || preparationRetry === 'hide' && controls?.can_retry_preparation) return null;
-  if (stopOnly && terminal && !controls?.can_retry_preparation) return null;
+  if (stopOnly && terminal && !controls?.can_retry_preparation) return controls?.process_notice ? <section aria-label="运行过程说明" className="mb-4 text-sm text-muted-foreground">
+    <p role="status">{controls.process_notice}。{controls.replay_reason}</p>
+  </section> : null;
   if (terminal && controls?.can_retry_preparation) return <section aria-label="准备未完成" className="my-3 flex flex-wrap items-center gap-3 rounded-md border border-warning-border bg-warning-bg p-4">
     <p className="text-sm">部分资料准备未完成，上次请求是否送达暂时无法确认。</p>
     <Button variant="outline" disabled={busy} onClick={() => setConfirmRetry(true)}>{busy ? '正在重试…' : '重试'}</Button>
@@ -74,6 +76,7 @@ export function RunControls({ runId, status, onRefresh, stopOnly = false, prepar
       {terminal ? busy ? '正在重跑…' : '重跑' : busy || stopping || controls?.stop_requested ? '正在停止…' : '停止'}
     </Button>
     {!stopOnly && controls?.chat_session_id && <Link className="text-primary underline" href={`/chat/${encodeURIComponent(controls.chat_session_id)}`}>打开原对话</Link>}
+    {controls?.process_notice && <p role="status" className="w-full text-sm text-muted-foreground">{controls.process_notice}。{controls.replay_reason}</p>}
     {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
     {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
     {error && !controls && <Button variant="outline" onClick={() => { setError(null); void load(); }}>重试加载操作</Button>}

@@ -134,7 +134,7 @@ class IncrementalEventTests(unittest.TestCase):
 class ResumePlanTests(unittest.TestCase):
     """「修复后从这里继续」 is allowed only when reuse is provably safe."""
 
-    def _plan(self, *, trace_nodes, hashes_match=True, definition=None, node_id="b", include_seeds=False):
+    def _plan(self, *, trace_nodes, hashes_match=True, definition=None, node_id="b", include_seeds=False, process_cleared=False):
         graph = definition or _definition()
         proof_hashes = {
             "execution_definition_hash": "h1",
@@ -152,6 +152,8 @@ class ResumePlanTests(unittest.TestCase):
             workflow_trace_json=json.dumps({"nodes": trace_nodes}),
             skill_version_snapshot_json=json.dumps({"workflow_v2_proof": {**run_hashes, "test_scope": "full_workflow"}}),
         )
+        if process_cleared:
+            run_row['process_cleared_at'] = '2020-01-01'
         with patch.object(projection, "fetch_one", side_effect=[version_row, run_row]), \
                 patch(f"{_V2}.require_workflow_v2_enabled"), \
                 patch(f"{_V2}.workflow_v2_hashes", return_value=proof_hashes):
@@ -160,6 +162,11 @@ class ResumePlanTests(unittest.TestCase):
                 node_id=node_id, user_id="u1", is_admin=False,
                 include_seeds=include_seeds,
             )
+
+    def test_process_expiry_blocks_reuse_before_seed_projection(self):
+        plan = self._plan(trace_nodes=self._REUSABLE_TRACE, include_seeds=True, process_cleared=True)
+        self.assertFalse(plan['can_resume'])
+        self.assertEqual(plan['blocking_code'], 'workflow_resume_process_expired')
 
     _REUSABLE_TRACE = [
         {"node_id": "start", "status": "success", "active_ports": ["default"], "resume_outputs": {"q": "问题"}},

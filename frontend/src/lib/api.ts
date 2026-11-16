@@ -12077,6 +12077,7 @@ export async function batchUpdateLibraryDocType(body: {
 }
 
 export type SkillRunControls = {
+  process_cleared?: boolean; process_notice?: string | null; replay_reason?: string | null;
   status: string; can_stop: boolean; stop_requested: boolean; can_rerun: boolean;
   can_retry_preparation?: boolean;
   stop_reason?: string | null; rerun_reason?: string | null; chat_session_id?: string | null;
@@ -12546,3 +12547,12 @@ export const getTextSupplementDetail = (doc: string, draft: string) =>
       revision_history: SupplementDraft[];
     }
   >(`${supplementPath(doc)}/${draft}`);
+
+
+export type RunProcessRetentionSettings = { enabled: boolean; days: number; exclude_run_ids: string[] };
+export function getRunProcessRetentionSettings(): Promise<RunProcessRetentionSettings> {
+  return requestJson('/settings/run-process-retention', {cache: 'no-store'});
+}
+export function updateRunProcessRetentionSettings(value: RunProcessRetentionSettings): Promise<RunProcessRetentionSettings> {
+  return requestJson('/settings/run-process-retention', {method: 'PUT', body: JSON.stringify(value)});
+}
