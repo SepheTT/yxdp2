@@ -223,6 +223,55 @@ class TestLlmClientVisualExact(unittest.TestCase):
             "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"),
         )
 
+    def test_graph_format_correction_reuses_image_route_and_reports_exact_path(self) -> None:
+        from app.llm.client import LLMClient
+        task, model, _, raw = self._visual_cases()[1]
+        invalid = copy.deepcopy(raw)
+        invalid["nodes"][0]["bbox"][2] = 1200
+        client = LLMClient.__new__(LLMClient)
+        client.settings = SimpleNamespace(llm_temperature=0.7, llm_top_p=0.8, llm_max_tokens=500)
+        client._remote_response = MagicMock(side_effect=[(invalid, [], []), (raw, [], [])])
+        resolved = _resolved(task_name=task)
+        source = {"source_kind": "document_distillation", "source_id": "run:figure"}
+        parsed, receipt = client.call_structured_multimodal_exact(
+            task_name=task, context={"image_coordinate_space": "crop_normalized_1000"},
+            image_bytes=b"same-image", image_mime_type="image/png", output_model=model,
+            resolved=resolved, source_context=source, allow_format_correction=True,
+        )
+        self.assertEqual(parsed["nodes"][0]["bbox"], [10, 10, 100, 100])
+        self.assertEqual(invalid["nodes"][0]["bbox"][2], 1200)
+        self.assertTrue(receipt["format_correction_attempted"])
+        first, second = [call.kwargs for call in client._remote_response.call_args_list]
+        self.assertEqual(first["user_content_override"][1], second["user_content_override"][1])
+        self.assertIs(second["resolved"], resolved)
+        self.assertEqual(second["source_context"], source)
+        self.assertTrue(second["force_audit"])
+        self.assertEqual(first["response_json_schema"], second["response_json_schema"])
+        feedback = second["context"]["format_correction"]
+        self.assertEqual(feedback["previous_candidate"], invalid)
+        self.assertEqual(feedback["errors"][0]["path"], "nodes.0.bbox.2")
+        self.assertEqual(feedback["errors"][0]["constraint"], {"le": 1000.0})
+
+    def test_graph_format_correction_is_bounded_and_never_retries_transport(self) -> None:
+        from app.llm.client import LLMClient
+        task, model, _, raw = self._visual_cases()[1]
+        raw["nodes"][0]["bbox"][2] = 1200
+        for responses, error, count in (
+            ([(raw, [], []), (raw, [], [])], ValidationError, 2),
+            ([RuntimeError("provider_quota_circuit_open")], RuntimeError, 1),
+        ):
+            with self.subTest(error=error):
+                client = LLMClient.__new__(LLMClient)
+                client.settings = SimpleNamespace(llm_temperature=0.7, llm_top_p=0.8, llm_max_tokens=500)
+                client._remote_response = MagicMock(side_effect=responses)
+                with self.assertRaises(error):
+                    client.call_structured_multimodal_exact(
+                        task_name=task, context={}, image_bytes=b"image", image_mime_type="image/png",
+                        output_model=model, resolved=_resolved(task_name=task),
+                        source_context={"source_kind": "document_distillation"}, allow_format_correction=True,
+                    )
+                self.assertEqual(client._remote_response.call_count, count)
+
     def test_exact_multimodal_call_rejects_non_vision_or_wrong_task_route(self) -> None:
         from app.llm.client import LLMClient
         from app.services.llm_registry_service import ProviderNotConfigured

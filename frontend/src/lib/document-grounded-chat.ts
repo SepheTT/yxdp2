@@ -441,7 +441,7 @@ export type DocumentAnswerEnvelope = {
 
 export type DocumentSourceDetail = {
   source_key: string;
-  source_kind: "approved_evidence" | "raw_locator" | "runtime_source";
+  source_kind: "approved_evidence" | "raw_locator" | "runtime_source" | "document_visual_page";
   trust_label: string;
   source_text: string;
   complete_block_available: boolean;
@@ -454,6 +454,11 @@ export type DocumentSourceDetail = {
   matched_excerpt?: string;
   document_id?: string;
   page_semantics?: "physical_page" | "logical_partition" | "manual_note" | "runtime_unit";
+  source_file_id?: string;
+  source_file_sha256?: string;
+  source_unit_id?: string;
+  asset_kind?: "figure_crop" | "full_page";
+  asset_hash?: string;
 };
 
 export const DOCUMENT_FEEDBACK_ISSUES = [

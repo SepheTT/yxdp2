@@ -374,6 +374,81 @@ def resolve_visual_page_question(
     }
 
 
+def _bound_tool_context(conn: Any, *, frozen: dict[str, Any], session_id: str, user_id: str) -> dict[str, Any]:
+    from app.services.document_composable_chat_service import (
+        BINDING_KEY, IDENTITY_KEYS, document_binding, load_document_binding, validate_document_scope,
+    )
+    from app.services.agent_runtime_contracts import canonical_sha256
+    contract = frozen.get("composable_qfo_contract") or {}
+    if (canonical_sha256(contract) != frozen.get("composable_qfo_contract_hash")
+            or contract.get("actor_user_id") != user_id or contract.get("chat_session_id") != session_id):
+        raise ValueError("document_visual_contract_drift")
+    scope = contract.get("document_context") or {}
+    documents = scope.get("documents") or []
+    if (scope.get("scope_kind") != "fixed_document" or len(documents) != 1
+            or frozen.get("chat_session_id") != session_id or frozen.get("subject_user_id") != user_id):
+        raise ValueError("document_visual_scope_invalid")
+    context = document_binding(documents[0])
+    persisted = load_document_binding(conn, session_id=session_id)
+    if context is None or persisted is None or any(context.get(key) != persisted.get(key) for key in (*IDENTITY_KEYS, BINDING_KEY)):
+        raise ValueError("document_composable_scope_drift")
+    validate_document_scope(conn, persisted, user_id=user_id, is_admin=frozen.get("caller_role") == "admin")
+    return persisted
+
+
+def execute_bound_visual_page_tool(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
+    """Read through the existing resolver; the model cannot supply a source identity."""
+    args = invocation.get("args_json") or {}
+    if (set(args) != {"question", "kind"} or args.get("kind") not in {"flow", "table"}
+            or not isinstance(args.get("question"), str) or not 1 <= len(args["question"].strip()) <= 1200):
+        raise ValueError("document_visual_arguments_invalid")
+    frozen = invocation.get("frozen_target_json") or {}
+    identity = {"frozen": frozen, "session_id": str(invocation["resource_id"]), "user_id": str(invocation["subject_user_id"])}
+    context = _bound_tool_context(conn, **identity)
+    answer = resolve_visual_page_question(conn, context, args["question"], kind=args["kind"], require_anchor=True)
+    _bound_tool_context(conn, **identity)
+    if answer is None:
+        answer = _limitation("visual_page_not_located", "未定位到指定图表或原页视觉读取当前不可用，请明确页码和图表。", kind=args["kind"])
+    return {
+        "ok": True, "terminal": True, "terminal_reason": DOCUMENT_VISUAL_QA_TASK,
+        "output": str(answer.get("answer_markdown") or answer.get("answer_text") or ""),
+        "document_grounded_answer": answer,
+        "display_title": "查看原页图表", "display_summary": "已按原页读取，出处随答案提供",
+    }
+
+
+def revalidate_bound_visual_tool_answer(
+    conn: Any, *, frozen: dict[str, Any], session_id: str, user_id: str, rows: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    visual_rows = [row for row in rows if row.get("tool_name") == "document_read_visual_page"]
+    if not visual_rows:
+        return None
+    if len(visual_rows) != 1 or visual_rows[0].get("status") != "succeeded" or visual_rows[0].get("effect_committed") is not True:
+        raise ValueError("document_visual_receipt_invalid")
+    context = _bound_tool_context(conn, frozen=frozen, session_id=session_id, user_id=user_id)
+    answer = (visual_rows[0].get("result_json") or {}).get("document_grounded_answer")
+    if not isinstance(answer, dict) or answer.get("contract_version") != VISUAL_PAGE_QA_CONTRACT:
+        raise ValueError("document_visual_answer_invalid")
+    sources = answer.get("raw_block_matches") or []
+    if answer.get("answer_status") in {"answered", "partial"} and not sources:
+        raise ValueError("document_visual_source_missing")
+    for source in sources:
+        validate_visual_page_source(conn, source=source, document_contexts=[context])
+    return answer
+
+
+def visual_tool_display_answer(answer: dict[str, Any], publications: list[dict[str, Any]], unfinished_status: str) -> dict[str, Any]:
+    """Keep the vision receipt intact; expose Host coverage in the existing answer card."""
+    text = "\n\n".join(part for part in [
+        *(str(item["body_markdown"]) for item in publications), str(answer["answer_markdown"]), unfinished_status,
+    ] if part)
+    display = {**answer, "answer_markdown": text, "answer_text": text}
+    if unfinished_status and answer.get("answer_status") in {"answered", "partial"}:
+        display["answer_status"] = "partial"
+        display["answerability"] = "partial"
+    return display
+
+
 def validate_visual_page_source(
     conn: Any,
     *,
@@ -449,6 +524,10 @@ def validate_visual_page_source(
         "source_role": "visual_page",
         "asset_hash": source.get("asset_hash"),
         "matched_excerpt": source.get("matched_excerpt"),
+        "source_file_id": str(file_row["file_id"]),
+        "source_file_sha256": str(file_row.get("file_sha256") or ""),
+        "source_unit_id": str(source.get("source_unit_id") or ""),
+        "asset_kind": asset_kind,
     }
 
 

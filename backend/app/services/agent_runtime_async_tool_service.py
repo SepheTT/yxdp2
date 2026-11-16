@@ -30,6 +30,11 @@ _ALL_DEFAULT_AGENT_TOOL_SPECS = {
 }
 _controlled_spec = controlled_document_source_tool_spec()
 _ALL_DEFAULT_AGENT_TOOL_SPECS[str(_controlled_spec["name"])] = _controlled_spec
+_ALL_DEFAULT_AGENT_TOOL_SPECS.update({
+    str(item["name"]): item
+    for item in get_default_agent_tool_specs(composable_qfo=True, fixed_document=True)
+    if item.get("owner") == "python"
+})
 ASYNC_TOOL_NAMES = frozenset(_ALL_DEFAULT_AGENT_TOOL_SPECS)
 _HOST_TERMINAL_INPUT_BUDGET_KEY = "_host_terminal_input_budget"
 

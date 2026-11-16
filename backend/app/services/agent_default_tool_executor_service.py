@@ -450,6 +450,11 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             dict(version_value),
             list(frozen.get("tool_specs") or []),
         )
+        if str(invocation["tool_name"]) == "document_read_visual_page":
+            from app.services.document_visual_qa_service import execute_bound_visual_page_tool
+            payload = execute_bound_visual_page_tool(conn, invocation)
+            conn.rollback()
+            return payload, None
         if str(invocation["tool_name"]) == "document_source_quote":
             # A user-confirmed Skill continuation already carries its Host-bound
             # content source.  Until that Skill has actually executed, another
