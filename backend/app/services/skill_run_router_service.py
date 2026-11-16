@@ -613,7 +613,7 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
     from app.services.patient_record_run_access import bound_run_read_where
     visible, params = build_object_read_where(user_id=user_id, role=role, department=department,
         table_alias="gr", owner_column="user_id")
-    record_sql, record_params = bound_run_read_where(user_id=user_id)
+    record_sql, record_params = bound_run_read_where(user_id=user_id, conn=conn)
     clauses = ["srv.runner_scope='general'", "gr.parent_run_id IS NULL", "gr.external_run_id IS NULL",
         "(srv.run_purpose='production_review' OR (srv.run_purpose='pinned_skill_chat' AND gr.runtime_origin='internal'))",
         f"((NOT EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id) AND {visible}) OR {record_sql})",
@@ -1179,7 +1179,8 @@ def check_run_technical_access(
         from app.services.patient_record_run_access import bound_run_read_access
         bound, error = bound_run_read_access(conn, base_row['run_id'], user_id)
         if bound:
-            return error is None
+            from app.services.patient_record_run_access import bound_run_technical_access
+            return bound_run_technical_access(conn, base_row['run_id'], user_id)
     if str(role or "") == "admin":
         return True
     skill_id = str(base_row.get("skill_id") or "").strip()

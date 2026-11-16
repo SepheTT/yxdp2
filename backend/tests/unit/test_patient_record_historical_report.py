@@ -29,7 +29,7 @@ class HistoricalReportPG(unittest.TestCase):
             with self.connection() as conn:
                 self.assertEqual(access.bound_run_read_access(conn, run_id, actor),
                     (True, None if allowed else 'access_denied'))
-                clause, params = access.bound_run_read_where(user_id=actor)
+                clause, params = access.bound_run_read_where(user_id=actor, conn=conn)
                 visible = conn.execute(f'SELECT run_id FROM general_runs gr WHERE run_id=%s AND {clause}',
                     [run_id, *params]).fetchall()
                 self.assertEqual(bool(visible), allowed)
@@ -54,7 +54,7 @@ class HistoricalReportPG(unittest.TestCase):
         with self.connection() as conn:
             conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.other,))
             self.assertEqual(access.bound_run_read_access(conn, run_id, self.other), (True, None))
-            clause, params = access.bound_run_read_where(user_id=self.other)
+            clause, params = access.bound_run_read_where(user_id=self.other, conn=conn)
             self.assertEqual(len(conn.execute(f'SELECT run_id FROM general_runs gr WHERE run_id=%s AND {clause}',
                 [run_id, *params]).fetchall()), 1)
         for stream in (False, True):
@@ -65,6 +65,6 @@ class HistoricalReportPG(unittest.TestCase):
         with self.connection() as conn:
             conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, self.eid))
             self.assertEqual(access.bound_run_read_access(conn, run_id, self.owner), (True, 'access_denied'))
-            clause, params = access.bound_run_read_where(user_id=self.owner)
+            clause, params = access.bound_run_read_where(user_id=self.owner, conn=conn)
             self.assertFalse(conn.execute(f'SELECT run_id FROM general_runs gr WHERE run_id=%s AND {clause}',
                 [run_id, *params]).fetchall())

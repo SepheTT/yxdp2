@@ -119,7 +119,7 @@ require.cache[navPath] = {
   },
 } as never;
 const authPath = require.resolve("@/lib/auth-context");
-const user = { role: "member", access_profile: "standard" };
+const user = { user_id: "member-a", role: "member", access_profile: "standard" };
 require.cache[authPath] = {
   id: authPath,
   filename: authPath,
@@ -283,4 +283,20 @@ test('two unchanged recognized candidates can be confirmed without a modificatio
     assert.ok(screen.getByText('修改依据'));
     assert.equal(confirm.disabled, true);
   } finally { cleanup(); found.candidates = previous; }
+});
+
+test('shared unconfirmed upload is readable without polling or identity edits', async () => {
+  const { render, screen, waitFor, cleanup } = await import('@testing-library/react');
+  const { default: Page } = await import('../../app/(reviewer)/patient-records/uploads/[uploadId]/page');
+  user.user_id = 'same-department-reader';
+  const before = identityRequests;
+  poll = undefined;
+  try {
+    render(<Page />);
+    await waitFor(() => assert.ok(screen.getByText(/record.pdf/)));
+    assert.equal(identityRequests, before);
+    assert.equal(poll, undefined);
+    assert.equal(screen.queryByRole('button', { name: '作废这次上传' }), null);
+    assert.equal(screen.queryByRole('button', { name: '确认并进入病历' }), null);
+  } finally { cleanup(); user.user_id = 'member-a'; }
 });

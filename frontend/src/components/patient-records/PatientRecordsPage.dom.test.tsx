@@ -10,10 +10,11 @@ for (const name of ["window", "document", "navigator", "HTMLElement", "Element",
 }
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, React });
 let params = new URLSearchParams();
-let user = { role: "member", access_profile: "standard" };
+let user: { role: string; access_profile: string; user_id?: string } = { role: "member", access_profile: "standard", user_id: "owner" };
 const routes: string[] = [];
 let ownLoads = 0;
 let versions: PatientRecordVersion[] = [];
+let encounters = [{ encounter_id: "own", uploaded_by: "owner", uploader_name: "本人", display_summary: "本人演示", created_at: "2026", identifier_summary: [], version_count: 1 }];
 const router = { push: (url: string) => { routes.push(url); params = new URL(url, "http://local").searchParams; },
   replace: (url: string) => { routes.push(url); params = new URL(url, "http://local").searchParams; } };
 for (const [path, exports] of [
@@ -26,7 +27,7 @@ for (const [path, exports] of [
     BATCH_OBJECT_MAX: 100,
     getFeatureFlagsResult: async () => ({ flags: { chat: false } }),
     listPatientRecordVersions: async () => { ownLoads++; return { items: versions, total: versions.length }; },
-    listPatientRecordEncounters: async () => ({ items: [{ encounter_id: "own", created_at: "2026", identifier_summary: [], version_count: 1 }], total: 1 }),
+    listPatientRecordEncounters: async () => ({ items: encounters, total: encounters.length }),
     listHisSourceRecords: async () => ({ items: [{ source_record_id: "his", mc_code: "synthetic", detail_count: 2 }], total: 101 }),
     readHisSourceRecord: async () => ({ version: { version_id: "frozen" } }),
   }],
@@ -55,7 +56,7 @@ test("tabs replace the table, keep URL through refresh/history and scope upload 
   await waitFor(() => assert.ok(screen.getByText("synthetic")));
   assert.equal(screen.getByRole("tab", { name: "院内病案" }).getAttribute("aria-selected"), "true");
   assert.equal(ownLoads, before);
-  fireEvent.mouseDown(screen.getByRole("tab", { name: "我的病历" }), { button: 0, ctrlKey: false });
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "可查看病历" }), { button: 0, ctrlKey: false });
   await act(async () => refreshed.rerender(<Page />));
   await waitFor(() => assert.ok(screen.getByRole("button", { name: "查看" })));
   assert.equal(params.get("tab"), null);
@@ -65,6 +66,29 @@ test("tabs replace the table, keep URL through refresh/history and scope upload 
   await waitFor(() => assert.ok(screen.getByText("synthetic")));
   assert.equal(screen.getAllByRole("table").length, 1);
   cleanup();
+});
+
+test("department records show uploader and keep selection while hiding record management", async () => {
+  const { render, screen, waitFor, cleanup, within } = await import("@testing-library/react");
+  const { default: Page } = await import("../../app/(reviewer)/patient-records/page");
+  const previous = encounters;
+  user = { user_id: "owner", role: "member", access_profile: "standard" };
+  params = new URLSearchParams();
+  encounters = [previous[0], { ...previous[0], encounter_id: "peer-record", uploaded_by: "peer",
+    uploader_name: "同科室医生", display_summary: "同科室演示" }];
+  try {
+    render(<Page />);
+    await waitFor(() => assert.ok(screen.getByText("上传人：同科室医生")));
+    const own = screen.getByText("本人演示").closest("tr")!;
+    const peer = screen.getByText("同科室演示").closest("tr")!;
+    assert.equal(within(own).queryByText("上传人：本人"), null);
+    assert.ok(within(own).getByRole("button", { name: /更多操作/ }));
+    assert.equal(within(peer).queryByRole("button", { name: /更多操作/ }), null);
+    assert.ok(within(peer).getByRole("button", { name: "查看" }));
+    assert.ok(within(peer).getByRole("checkbox"));
+  } finally {
+    cleanup(); encounters = previous;
+  }
 });
 
 test("HIS pagination persists in URL and read navigation carries the return destination", async () => {

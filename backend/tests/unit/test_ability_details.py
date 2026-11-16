@@ -87,8 +87,10 @@ class AbilityDetailsTests(unittest.TestCase):
         for call in (count.call_args, page.call_args_list[0]):
             self.assertRegex(call.args[1], r'srv\.skill_id\s*=\s*%s'); self.assertRegex(call.args[1], r'srv\.skill_version_id\s*=\s*%s')
             self.assertIn('encounter_run_bindings', call.args[1]); self.assertIn('gr.user_id = %s', call.args[1])
-            self.assertIn('e.uploaded_by=u.user_id', call.args[1])
-            self.assertIn('v.uploaded_by=u.user_id', call.args[1])
+            self.assertIn('e.uploaded_by = %s', call.args[1])
+            self.assertIn('v.uploaded_by = %s', call.args[1])
+            self.assertIn('record_owner.department=record_reader.department', call.args[1])
+            self.assertIn("record_reader.department<>''", call.args[1])
             self.assertIn('s', call.args[2]); self.assertIn('v', call.args[2])
         self.assertEqual(page.call_args_list[0].args[2][-2:], (10, 20))
 

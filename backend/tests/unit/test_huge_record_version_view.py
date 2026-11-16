@@ -76,8 +76,8 @@ class HugeRecordVersionViewTests(unittest.TestCase):
         conn = Mock()
         calls = []
         conn.commit.side_effect = lambda: calls.append('commit')
-        with patch.object(api, '_version', return_value=row), \
-             patch.object(api, '_encounter', return_value={'uploaded_by':'u'}), \
+        with patch.object(api, '_manage_version', return_value=row), \
+             patch.object(api, '_manage_encounter', return_value={'uploaded_by':'u'}), \
              patch.object(api, 'execute'), \
              patch.object(api, '_refresh_pointers', side_effect=lambda *a: calls.append('pointers')), \
              patch.object(api, '_record_event', side_effect=lambda *a, **k: calls.append('event')), \
@@ -91,7 +91,7 @@ class HugeRecordVersionViewTests(unittest.TestCase):
     def test_lifecycle_event_failure_never_commits(self):
         row=dict(version_id='v',encounter_id=None,revision=1,status='active')
         conn=Mock()
-        with patch.object(api,'_version',return_value=row), patch.object(api,'execute'), \
+        with patch.object(api,'_manage_version',return_value=row), patch.object(api,'execute'), \
              patch.object(api,'_record_event',side_effect=RuntimeError('event failure')):
             with self.assertRaises(RuntimeError):
                 api._set_version_status(conn,'v',api.RevisionBody(revision=1),CurrentUser('u','admin','test','test'),'void')
