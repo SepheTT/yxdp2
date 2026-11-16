@@ -34,10 +34,10 @@ NAME_MAX_CHARS = 20
 # Section guide mirrors the form page's titles and hints; processing mirrors its type cards.
 _SECTION_GUIDE = [
     dict(key='purpose', title='用途 · 什么时候用', hint='要帮谁完成什么工作，以及什么时候使用。'),
-    dict(key='input', title='输入说明', hint='要上传什么、从哪里取信息；同一条记录怎么认。'),
+    dict(key='input', title='输入说明', hint='用户提供的文件、要上传什么、从哪里取信息；同一条记录怎么认。'),
     dict(key='checks', title='检查项和判断规则', hint='要查什么、凭什么判断；不知道时怎么办。'),
     dict(key='steps', title='处理步骤', hint='按顺序的工作过程，数量或抽样范围。'),
-    dict(key='output', title='输出要求', hint='结果给谁看、需要哪些栏目、是否要下载文件。'),
+    dict(key='output', title='输出要求', hint='结果给谁看、需要哪些栏目、要交付或导出什么文件。'),
     dict(key='basis', title='依据资料说明', hint='判断应依照什么资料。'),
     dict(key='notes', title='注意事项和举例', hint='容易误解的情况、例外，以及交给人工处理的情况。'),
 ]
@@ -56,6 +56,8 @@ _INSTRUCTION = (
     'sections 每栏是一个片段列表，每个片段都从 user_text 逐字复制：必须是原文中能唯一定位的连续一段，'
     '不改动任何字、标点和空白；片段之间不能重叠，同一段不能放进两栏。一句话里含几栏的内容时，可以按逗号、分号拆成几个片段分别放。'
     '按 section_guide 的说明对号入座：要查什么、怎么判断放检查项，结果给谁看、要哪些栏目放输出要求，用途只放做什么工作、什么时候用。'
+    '文件按流向分栏，不按文件格式分栏：用户提供的文件属于输入，要交付或导出的文件属于输出。'
+    '例如“读取用户提供的CSV表格”放输入，“将筛选结果交付为CSV文件”放输出；同是CSV也要分别放入输入和输出，不能放在用途里。'
     '放不进任何栏的内容可以不放，平台会把它放进注意事项。'
     'processing 按要处理的对象从 processing_options 选一个。'
     '按文档逐段整理再汇总选择 document，这个固定过程的 multi_step 填 false。'
@@ -242,16 +244,26 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
         sections, errors = place_sections(text, output['sections'])
         # Valid quotes can still be assigned to the wrong column. Repair an
         # explicitly stated input/output before asking the author to repeat it.
-        elsewhere = '\n'.join(sections[k] for k in SECTION_KEYS if k not in ('input', 'output'))
-        misplaced = [key for key, marker in (('input', r'输入|上传|提供.{0,12}材料'),
-            ('output', r'输出|结果|回答|列出|原文.{0,8}页码'))
-            if not sections[key].strip() and re.search(marker, elsewhere)]
+        direction_markers = {
+            'input': r'输入|上传|提供的[^，。；\n]{0,40}(?:文件|表格|材料)|提供.{0,12}材料',
+            'output': r'输出|交付|导出|结果给|回答|列出|原文.{0,8}页码',
+        }
+        # Include the opposite I/O column: a deliverable can be misplaced in
+        # input. Supply both directions to the same correction, so repairing
+        # output also moves a provided file out of purpose when needed.
+        direction_quotes = {key: [quote for other in SECTION_KEYS if other != key
+            for quote in sections[other].splitlines() if re.search(marker, quote)]
+            for key, marker in direction_markers.items()}
+        misplaced = [key for key in direction_markers if not sections[key].strip() and direction_quotes[key]]
         if not errors and (not misplaced or attempt):
             return _result(output, sections, original_text=text)
         if attempt == 0 and misplaced:
-            context.update(misplaced_sections=misplaced, previous_sections=output['sections'],
-                instruction=_INSTRUCTION + '上次把明确的输入或输出信息塞进了其他栏：misplaced_sections 指出空栏。'
-                '请从原文拆出对应片段移到这些栏，其他片段保留，不重复、不补造；原文确实没有时才留空。')
+            context.update(misplaced_sections=misplaced, misplaced_source_quotes=direction_quotes,
+                previous_sections=output['sections'],
+                instruction=_INSTRUCTION + '上次输入输出分栏不准确：misplaced_sections 指出空栏，'
+                'misplaced_source_quotes 按目标栏列出可能放错的原文片段。请同时核对输入和输出，'
+                '把用户提供的文件放输入、要交付或导出的文件放输出；从原文拆出对应片段移栏，'
+                '其他无关片段保留，不重复、不补造；原文确实没有时才留空。')
             continue
         if attempt == 0:
             context.update(quote_errors=errors, previous_sections=output['sections'], instruction=_INSTRUCTION +
