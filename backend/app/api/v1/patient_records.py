@@ -27,6 +27,8 @@ from app.services.upload_service import UPLOAD_CHUNK_SIZE, save_uploaded_files
 
 from app.services.patient_record_access import (
     version as _version, encounter as _encounter, parse_binding as _parse_binding,
+    manage_version as _manage_version, manage_encounter as _manage_encounter,
+    read_where as _read_where, can_manage,
     page_view as _page_view, page_content as _page_content_data,
 )
 
@@ -52,7 +54,7 @@ def _writer(user: CurrentUser = Depends(_reader)) -> CurrentUser:
 def _scope(user: CurrentUser, uploaded_by: str | None) -> str | None:
     if uploaded_by and not user.is_admin and uploaded_by != user.user_id:
         raise HTTPException(403, "uploader filter requires administrator")
-    return uploaded_by if user.is_admin else user.user_id
+    return uploaded_by
 
 
 
@@ -65,6 +67,7 @@ def _version_view(row: dict, *, page_count: int | None = None, conn=None, defaul
     result = {
         "version_id": row["version_id"], "encounter_id": row["encounter_id"],
         "document_id": row["document_id"], "uploaded_by": row["uploaded_by"],
+        "uploader_name": row.get("uploader_name"),
         "upload_sequence": row["upload_sequence"], "original_name": row.get("original_name"),
         "file_size_bytes": row.get("file_size_bytes"), "file_sha256": row["file_sha256"],
         "created_at": row["created_at"], "status": row["status"],
@@ -165,7 +168,7 @@ def _encounter_view(conn, row: dict, *, list_view=False) -> dict:
     return {
         'encounter_id': row['encounter_id'], 'resolved_encounter_id': resolved,
         'redirect_required': resolved != row['encounter_id'],
-        'uploaded_by': row['uploaded_by'],
+        'uploaded_by': row['uploaded_by'], 'uploader_name': row.get('uploader_name'),
         'hospital': target['hospital'] or next(iter(locations['hospital_values']), None),
         'source': target['source'] or next(iter(locations['source_values']), None),
         **locations,
@@ -272,15 +275,19 @@ def list_versions(
 ):
     owner = _scope(user, uploaded_by)
     where = "v.status=%s AND d.owner_kind='encounter' AND " + patient_source_pair()
-    params: list = [status]
+    acl, acl_params = _read_where(user_id=user.user_id, role=user.role, table_alias="v")
+    where += " AND " + acl
+    params: list = [status, *acl_params]
     if owner:
         where += " AND v.uploaded_by=%s"
         params.append(owner)
     total = fetch_one(conn, "SELECT count(*) AS n FROM encounter_versions v JOIN documents d "
                       "ON d.document_id=v.document_id JOIN files f ON f.file_id=v.file_id WHERE " + where,
                       tuple(params))["n"]
-    rows = fetch_all(conn, "SELECT v.*,f.original_name,f.file_size_bytes,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v "
-                     "JOIN documents d ON d.document_id=v.document_id JOIN files f ON f.file_id=v.file_id WHERE "
+    rows = fetch_all(conn, "SELECT v.*,f.original_name,f.file_size_bytes,f.stored_path,f.storage_backend,f.storage_key,"
+                     "COALESCE(NULLIF(uploader.display_name,''),uploader.username,v.uploaded_by) AS uploader_name FROM encounter_versions v "
+                     "JOIN documents d ON d.document_id=v.document_id JOIN files f ON f.file_id=v.file_id "
+                     "LEFT JOIN users uploader ON uploader.user_id=v.uploaded_by WHERE "
                      + where + " ORDER BY v.created_at DESC,v.version_id DESC LIMIT %s OFFSET %s",
                      tuple(params + [limit, offset]))
     return ok({"items": [_version_view(row, conn=conn, list_view=True) for row in rows], "total": total})
@@ -346,7 +353,8 @@ def list_encounters(
             JOIN family f ON m.target_encounter_id=f.encounter_id)
             SELECT 1 FROM encounter_versions v WHERE v.encounter_id IN (SELECT encounter_id FROM family)
             AND v.uploaded_by=e.uploaded_by AND v.status='active')"""
-    params: list = []
+    acl, params = _read_where(user_id=user.user_id, role=user.role, table_alias="e")
+    condition += " AND " + acl
     if owner:
         condition += " AND e.uploaded_by=%s"
         params.append(owner)
@@ -376,13 +384,15 @@ def list_encounters(
     extended = bool(location or ready_only or skill_id or ids_only)
     if not extended:
         total = fetch_one(conn, "SELECT count(*) AS n FROM encounters e WHERE " + condition, tuple(params))["n"]
-        rows = fetch_all(conn, "SELECT e.* FROM encounters e WHERE " + condition +
+        rows = fetch_all(conn, "SELECT e.*,COALESCE(NULLIF(uploader.display_name,''),uploader.username,e.uploaded_by) AS uploader_name "
+                         "FROM encounters e LEFT JOIN users uploader ON uploader.user_id=e.uploaded_by WHERE " + condition +
                          " ORDER BY e.created_at DESC,e.encounter_id DESC LIMIT %s OFFSET %s",
                          tuple(params + [limit, offset]))
         return ok({"items": [_encounter_view(conn, row, list_view=True) for row in rows], "total": total})
     # Readiness and confirmed locations use the same projection as the record centre.
     # Apply them before paging/capping, otherwise “all” silently misses records.
-    rows = fetch_all(conn, "SELECT e.* FROM encounters e WHERE " + condition +
+    rows = fetch_all(conn, "SELECT e.*,COALESCE(NULLIF(uploader.display_name,''),uploader.username,e.uploaded_by) AS uploader_name "
+                         "FROM encounters e LEFT JOIN users uploader ON uploader.user_id=e.uploaded_by WHERE " + condition +
                      " ORDER BY e.created_at DESC,e.encounter_id DESC", tuple(params))
     views = [_encounter_view(conn, row, list_view=True) for row in rows]
     if ran:
@@ -457,7 +467,7 @@ def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: s
     from app.services.patient_record_run_access import formal_bound_runs_where
     encounter = _encounter(conn, encounter_id, user)
     family = versioning.members(conn, versioning.resolve(conn, encounter_id))
-    formal, params = formal_bound_runs_where(user_id=user.user_id)
+    formal, params = formal_bound_runs_where(user_id=user.user_id, conn=conn)
     condition = f"b.encounter_id=ANY(%s) AND {formal}"
     params = [family, *params]
     if version_id:
@@ -525,7 +535,7 @@ def _merge_candidates(conn, row):
 
 @router.get('/encounters/{encounter_id}/merge-candidates')
 def merge_candidates(encounter_id: str, user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
-    return ok(_merge_candidates(conn, _encounter(conn, encounter_id, user)))
+    return ok(_merge_candidates(conn, _manage_encounter(conn, encounter_id, user)))
 
 
 class MergeBody(BaseModel):
@@ -539,14 +549,14 @@ class MergeBody(BaseModel):
 def merge_encounters(encounter_id: str, body: MergeBody,
                      user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
     # Authorize both IDs before returning identity/revision information.
-    source = _encounter(conn, encounter_id, user)
-    target = _encounter(conn, body.target_encounter_id, user)
+    source = _manage_encounter(conn, encounter_id, user)
+    target = _manage_encounter(conn, body.target_encounter_id, user)
     if source['uploaded_by'] != target['uploaded_by']:
         raise HTTPException(409, 'ENCOUNTER_OWNER_CONFLICT')
     if not body.reason.strip():
         raise HTTPException(422, 'MERGE_REASON_REQUIRED')
     versioning.lock_owner(conn, source['uploaded_by'])
-    locked = {eid: _encounter(conn, eid, user, lock=True)
+    locked = {eid: _manage_encounter(conn, eid, user, lock=True)
               for eid in sorted({encounter_id, body.target_encounter_id})}
     source, target = locked[encounter_id], locked[body.target_encounter_id]
     if source['uploaded_by'] != target['uploaded_by']:
@@ -570,7 +580,7 @@ def merge_encounters(encounter_id: str, body: MergeBody,
     return ok({'merge_id': merge_id, 'source_encounter_id': encounter_id,
                'target_encounter_id': body.target_encounter_id, 'created_at': now,
                'source_revision': source['revision']+1, 'target_revision': target['revision']+1,
-               'target': _encounter_view(conn, _encounter(conn, body.target_encounter_id, user))})
+               'target': _encounter_view(conn, _manage_encounter(conn, body.target_encounter_id, user))})
 
 
 class RevisionBody(BaseModel):
@@ -596,12 +606,12 @@ def _refresh_pointers(conn, encounter_id: str):
 
 def _set_version_status(conn, version_id: str, body: RevisionBody, user: CurrentUser, action: str):
     # Lock the parent before the child, matching whole-encounter operations.
-    initial = _version(conn, version_id, user)
+    initial = _manage_version(conn, version_id, user)
     if initial["encounter_id"]:
-        encounter = _encounter(conn, initial["encounter_id"], user, lock=True)
+        encounter = _manage_encounter(conn, initial["encounter_id"], user, lock=True)
         if encounter["uploaded_by"] != initial["uploaded_by"]:
             raise HTTPException(409, "ENCOUNTER_OWNER_CONFLICT")
-    row = _version(conn, version_id, user, lock=True)
+    row = _manage_version(conn, version_id, user, lock=True)
     if row["encounter_id"] != initial["encounter_id"]:
         raise HTTPException(409, "ENCOUNTER_CHANGED")
     if row["revision"] != body.revision:
@@ -637,7 +647,7 @@ def restore_version(version_id: str, body: RevisionBody, user: CurrentUser = Dep
 
 @router.post("/encounters/{encounter_id}/void")
 def void_encounter(encounter_id: str, body: RevisionBody, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
-    row = _encounter(conn, encounter_id, user, lock=True)
+    row = _manage_encounter(conn, encounter_id, user, lock=True)
     if row["revision"] != body.revision:
         raise HTTPException(409, "REVISION_CONFLICT")
     if versioning.resolve(conn, encounter_id) != encounter_id:
@@ -658,12 +668,12 @@ def void_encounter(encounter_id: str, body: RevisionBody, user: CurrentUser = De
                   action="void", actor_id=user.user_id,
                   before={v["version_id"]: {"status": v["status"], "revision": v["revision"]} for v in versions},
                   after={v["version_id"]: {"status": "voided", "revision": v["revision"] + 1} for v in versions})
-    return ok(_encounter_view(conn, _encounter(conn, encounter_id, user)))
+    return ok(_encounter_view(conn, _manage_encounter(conn, encounter_id, user)))
 
 
 @router.get('/versions/{version_id}/identity-candidates')
 def identity_candidates(version_id: str, user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
-    row = _version(conn, version_id, user)
+    row = _manage_version(conn, version_id, user)
     return ok({**identity.identity_state(conn, version_id), 'revision': row['revision'],
                'config': identity.identity_config(conn)})
 
@@ -671,7 +681,7 @@ def identity_candidates(version_id: str, user: CurrentUser = Depends(_reader), c
 @router.post('/versions/{version_id}/identity-matches')
 def identity_matches(version_id: str, body: identity.ConfirmationBody,
                      user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
-    row = _version(conn, version_id, user)
+    row = _manage_version(conn, version_id, user)
     if row['status'] != 'active' or row['revision'] != body.revision:
         raise HTTPException(409, 'REVISION_OR_STATUS_CONFLICT')
     config = identity.identity_config(conn)
@@ -682,7 +692,7 @@ def identity_matches(version_id: str, body: identity.ConfirmationBody,
 @router.post('/versions/{version_id}/identity-confirmation')
 def confirm_identity(version_id: str, body: identity.ConfirmationBody,
                      user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
-    initial = _version(conn, version_id, user)
+    initial = _manage_version(conn, version_id, user)
     versioning.lock_owner(conn, initial['uploaded_by'])
     # Parent first, as in lifecycle writes. The lock serializes version numbering,
     # append/void races and target revision checks.
@@ -690,7 +700,7 @@ def confirm_identity(version_id: str, body: identity.ConfirmationBody,
     if body.action == 'append':
         if not body.encounter_id or body.encounter_revision is None:
             raise HTTPException(422, 'TARGET_AND_REVISION_REQUIRED')
-        target = _encounter(conn, body.encounter_id, user, lock=True)
+        target = _manage_encounter(conn, body.encounter_id, user, lock=True)
         if versioning.resolve(conn, body.encounter_id) != body.encounter_id:
             raise HTTPException(409, 'ENCOUNTER_ALREADY_MERGED')
         if target['uploaded_by'] != initial['uploaded_by']:
@@ -700,7 +710,7 @@ def confirm_identity(version_id: str, body: identity.ConfirmationBody,
             raise HTTPException(409, 'TARGET_REVISION_OR_STATUS_CONFLICT')
     elif body.encounter_id or body.encounter_revision is not None:
         raise HTTPException(422, 'NEW_ENCOUNTER_MUST_NOT_HAVE_TARGET')
-    row = _version(conn, version_id, user, lock=True)
+    row = _manage_version(conn, version_id, user, lock=True)
     if row['revision'] != body.revision or row['status'] != 'active' or row['encounter_id'] is not None:
         raise HTTPException(409, 'REVISION_OR_IDENTITY_CONFLICT')
     if row.get('source_kind')=='mda_medcase':
@@ -757,7 +767,7 @@ def confirm_identity(version_id: str, body: identity.ConfirmationBody,
          body.modification_basis, config['config_version'], json.dumps({'action': body.action, 'selected_encounter_id': eid,
          'suggestions': matches, 'config': config}), user.user_id, now))
     _refresh_pointers(conn, eid)
-    return ok(_version_view(_version(conn, version_id, user), conn=conn))
+    return ok(_version_view(_manage_version(conn, version_id, user), conn=conn))
 
 
 # M2-B: upload-version-bound reads. A supplied run is validated, never substituted.
@@ -895,7 +905,7 @@ class RetryPagesBody(BaseModel):
 def retry_parse_pages(version_id: str,body: RetryPagesBody,
                       user: CurrentUser = Depends(_writer),conn=Depends(get_db)):
     from app.services import patient_record_processing as processing
-    version,run = _parse_binding(conn,version_id,user,body.parse_run_id)
+    version,run = _parse_binding(conn,version_id,user,body.parse_run_id,manage=True)
     _require_pdf(version)
     try:
         changed = processing.retry_pages(conn,run['parse_run_id'],sorted(set(body.page_numbers)))
@@ -939,7 +949,7 @@ def fact_summary(version_id: str, parse_run_id: str | None = None,
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
     try:
         result=facts.summary(conn,version,run)
-        if version.get('source_kind')=='mda_medcase' and user.role == 'viewer': result['can_organize_narrative']=False
+        if not can_manage(version, user): result['can_organize_narrative']=False
         return ok({'version_id':version_id,'parse_run_id':run['parse_run_id'],
                    'voided':version['status']=='voided',**result})
     except ValueError as exc:
@@ -972,7 +982,7 @@ def read_facts(version_id: str, dimension: str | None = None, page: int = Query(
 @router.post('/versions/{version_id}/facts/organize-narrative')
 def organize_patient_narrative(version_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
     from app.services.patient_record_facts_storage import organize_narrative, PAUSED
-    version = _version(conn, version_id, user, lock=True)
+    version = _manage_version(conn, version_id, user, lock=True)
     try:
         result = organize_narrative(conn, version)
         conn.commit()
@@ -986,7 +996,7 @@ def organize_patient_narrative(version_id: str, user: CurrentUser = Depends(_wri
 @router.post('/versions/{version_id}/facts/resume')
 def resume_patient_facts(version_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
     from app.services.patient_record_facts_storage import resume_quota
-    version, run = _parse_binding(conn, version_id, user, None)
+    version, run = _parse_binding(conn, version_id, user, None, manage=True)
     _require_pdf(version)
     try: return ok(resume_quota(conn, version, run))
     except ValueError as exc: raise HTTPException(409, str(exc)) from exc

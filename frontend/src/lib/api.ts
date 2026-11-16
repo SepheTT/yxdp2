@@ -2441,7 +2441,7 @@ export function userHeaders(): Record<string, string> {
 }
 
 export type PatientRecordVersion = {
-  version_id: string; encounter_id: string | null; uploaded_by: string; upload_sequence: number;
+  version_id: string; encounter_id: string | null; uploaded_by: string; uploader_name?: string | null; upload_sequence: number;
   original_name: string; file_size_bytes: number; created_at: string; status: RecordStatus;
   revision: number; processing_status: string; voided?: boolean; is_valid?: boolean; is_readable?: boolean;
   is_default?: boolean; resolved_encounter_id?: string;
@@ -2457,6 +2457,7 @@ export type PatientRecordVersion = {
 };
 export type PatientRecordEncounter = {
   encounter_id: string; uploaded_by: string; hospital: string | null; source: string | null;
+  uploader_name?: string | null;
   hospital_values?: string[]; source_values?: string[];
   display_summary: string | null; encounter_time: string | null; created_at: string; revision: number;
   resolved_encounter_id?: string; redirect_required?: boolean; resolved_revision?: number;

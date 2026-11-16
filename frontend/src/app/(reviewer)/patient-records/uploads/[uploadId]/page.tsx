@@ -35,6 +35,7 @@ import {
   NUMBER_FIELDS,
   buildIdentityValues,
   canWritePatientRecords,
+  canManagePatientRecord,
   groupedCandidates,
   initialCandidateSelection,
   modificationBasis,
@@ -81,6 +82,7 @@ export default function PatientRecordUploadPage() {
   const { user } = useAuth();
   const canWrite = canWritePatientRecords(user);
   const [version, setVersion] = useState<PatientRecordVersion | null>(null);
+  const canManage = canManagePatientRecord(user, version);
   const [identity, setIdentity] = useState<PatientRecordIdentityState | null>(null);
   const [selection, setSelection] = useState<Record<string, string>>({});
   const touched = useRef(new Set<string>());
@@ -125,7 +127,9 @@ export default function PatientRecordUploadPage() {
     let active = true;
     setLoading(true);
     setError("");
-    void Promise.all([getPatientRecordVersion(uploadId), getPatientRecordIdentity(uploadId)])
+    void getPatientRecordVersion(uploadId).then(async (record) => [record,
+      canManagePatientRecord(user, record) ? await getPatientRecordIdentity(uploadId) : record.identity_candidates ?? null,
+    ] as const)
       .then(([record, state]) => {
         if (!active) return;
         if (record.encounter_id) {
@@ -150,7 +154,7 @@ export default function PatientRecordUploadPage() {
     };
   }, [uploadId, user, router, from, loadNonce]);
   useEffect(() => {
-    if (!version || (identity?.status && !["not_started", "running"].includes(identity.status)))
+    if (!canManage || !version || (identity?.status && !["not_started", "running"].includes(identity.status)))
       return;
     let active = true;
     const timer = window.setInterval(() => {
@@ -179,7 +183,7 @@ export default function PatientRecordUploadPage() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [version, identity?.status]);
+  }, [canManage, version, identity?.status]);
   useEffect(
     () => () => {
       uploadAbort.current?.();
@@ -210,7 +214,7 @@ export default function PatientRecordUploadPage() {
     selectedMatch.matched_by !== "medical_record_no_only";
   const canSubmit = Boolean(
     version &&
-      canWrite &&
+      canManage &&
       version.status === "active" &&
       values.some((value) => NUMBER_FIELDS.includes(value.field)) &&
       (!modified || basisText) &&
@@ -219,7 +223,7 @@ export default function PatientRecordUploadPage() {
   useEffect(() => {
     if (
       mode !== "append" ||
-      !version ||
+      !canManage || !version ||
       !values.some((value) => NUMBER_FIELDS.includes(value.field)) ||
       (modified && !basisText)
     ) {
@@ -263,7 +267,7 @@ export default function PatientRecordUploadPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [mode, version, JSON.stringify(values), modified, basisText]);
+  }, [canManage, mode, version, JSON.stringify(values), modified, basisText]);
   function upload(file?: File) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".pdf")) {
@@ -412,7 +416,7 @@ export default function PatientRecordUploadPage() {
                 {version.source_kind === "mda_medcase" ? "院内病案原件" : version.original_name} · {version.source_kind === "mda_medcase" ? `读取时间：${patientRecordReadTime(version.read_at)}` : `${version.page_count ?? "?"} 页`} ·{" "}
                 {version.status === "voided" ? "已作废" : "已接收"}
               </p>
-              {canWrite && version.status === "active" ? (
+              {canManage && version.status === "active" ? (
                 <Button
                   variant="outline"
                   onClick={(event) => {
@@ -422,7 +426,7 @@ export default function PatientRecordUploadPage() {
                 >
                   {version.source_kind === "mda_medcase" ? "作废这次读入" : "作废这次上传"}
                 </Button>
-              ) : canWrite && version.status === "voided" ? (
+              ) : canManage && version.status === "voided" ? (
                 <Button
                   variant="outline"
                   onClick={(event) => {
@@ -437,7 +441,7 @@ export default function PatientRecordUploadPage() {
             <RecordStatusBanner version={version} identity={identity} />
             <RecordProgress
               versionId={version.version_id}
-              canRetry={canWrite && version.status === "active"}
+              canRetry={canManage && version.status === "active"}
               onPage={setPage}
             />
             <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(340px,0.85fr)_minmax(0,1.15fr)]">
@@ -467,7 +471,7 @@ export default function PatientRecordUploadPage() {
                               type="radio"
                               name={`candidate-${field}`}
                               checked={selection[field] === candidate.candidate_id}
-                              disabled={!canWrite || version.status === "voided"}
+                              disabled={!canManage || version.status === "voided"}
                               onChange={() => {
                                 touched.current.add(field);
                                 setSelection((old) => ({
@@ -497,7 +501,7 @@ export default function PatientRecordUploadPage() {
                           </label>
                         ))}
                       </div>
-                      {current && field !== "name" && canWrite && version.status === "active" ? (
+                      {current && field !== "name" && canManage && version.status === "active" ? (
                         editing[field] ? (
                           <label className="mt-2 block text-sm">
                             按原件更正{FIELD_LABEL[field]}
@@ -531,7 +535,7 @@ export default function PatientRecordUploadPage() {
                 {identity?.status === "not_found" || identity?.status === "failed" ? (
                   <p className="text-sm">未识别到号码，可以手工添加。</p>
                 ) : null}
-                {canWrite && version.status === "active" ? (
+                {canManage && version.status === "active" ? (
                   <>
                     {!showManualForm ? (
                       <Button

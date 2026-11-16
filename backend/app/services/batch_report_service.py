@@ -259,6 +259,12 @@ def generate_document(run_id, data, requirement, *, limit_hits=None):
         # and the batch has always finished before its report starts.
         with create_sandbox_session(image='skill-runtime:latest', input_dir=str(input_dir), network_disabled=True,
                                     timeout=180, sandbox_session_id=f'batch-report:{run_id}') as session:
+            # A created sandbox can still have an incorrect input mount. The model
+            # cannot repair that host-side prerequisite by changing its Python code.
+            rc, _, _ = session.execute_command('python3 -c ' + shlex.quote(
+                "open('/input/明细总表.xlsx', 'rb').close()"), timeout=10)
+            if rc != 0:
+                raise ValueError('report_input_unavailable')
             for _ in range(30):
                 if time.monotonic() >= deadline:
                     _report_hit(limit_hits, run_id, 'time_cap', 'seconds', 900, 'seconds')
@@ -330,7 +336,7 @@ def generate_document(run_id, data, requirement, *, limit_hits=None):
                     except (ValueError, TypeError) as exc:
                         output = json.dumps(dict(error=str(exc)[:200]))
                     messages.append(dict(role='tool', tool_call_id=call['id'], content=output))
-    # Keep the last tool result in the log so a round-limit failure can be diagnosed.
+    # Reaching this point means the model used all allowed calls without finishing.
     _report_hit(limit_hits, run_id, 'max_rounds', 'rounds', 30, 'calls')
     raise TimeoutError('report_round_limit')
 
@@ -463,11 +469,12 @@ def run_report(run_id):
         log.exception('batch report generation failed: %s', run_id)
         with get_conn() as conn:
             code = str(exc).split(':', 1)[0]
-            code = code if code in ('report_deadline', 'report_round_limit', 'report_output_truncated', 'batch_report_children_running') else 'generation_failed'
+            code = code if code in ('report_deadline', 'report_round_limit', 'report_output_truncated', 'batch_report_children_running', 'report_input_unavailable') else 'generation_failed'
             if getattr(exc, 'finish_reason', None) == 'length':
                 code = 'report_output_truncated'
                 _report_hit(limit_hits, run_id, 'output_cap', 'max_tokens', 4096 if locals().get('projection') is not None else 8192, 'tokens')
             reason = ('还有检查正在结束，请稍后重新生成汇总报告。' if code == 'batch_report_children_running'
+                      else '报告生成环境无法读取明细总表，请联系管理员检查后重新生成。' if code == 'report_input_unavailable'
                       else '汇总报告生成失败，请重新生成')
             won = fetch_one(conn, """UPDATE batch_reports SET status='failed',failure_code=%s,reason=%s,
                 duration_ms=%s,ended_at=%s WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""",

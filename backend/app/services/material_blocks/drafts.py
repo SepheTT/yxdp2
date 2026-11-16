@@ -51,5 +51,8 @@ def read(conn, run_id, user_id):
     bound, error = bound_run_read_access(conn,run_id,user_id)
     if not bound or error:
         raise HTTPException(403 if error and error.startswith('SUPPLEMENT_') else 404, error if error and error.startswith('SUPPLEMENT_') else 'Run not found')
+    from app.services.patient_record_run_access import bound_run_technical_access
+    if not bound_run_technical_access(conn, run_id, user_id):
+        raise HTTPException(403, '只有运行发起人、病历上传人或管理员可查看运行明细')
     return fetch_all(conn, '''SELECT round_no,model_content,created_at,review_status,review_json
         FROM patient_record_report_drafts WHERE run_id=%s ORDER BY round_no''',(run_id,))
