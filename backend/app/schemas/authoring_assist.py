@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 
-from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_serializer, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError, field_validator, model_serializer, model_validator
 from typing import Literal
 
 OBJECTS = ['单个病人病历', '一批病人或处方', '一份表格', '一份材料', '对话问答', '运营数据', '其他']
@@ -60,6 +60,47 @@ class ReferenceSuggestionOutput(Tolerant):
     model_config = {'extra':'forbid'}
     reviewed_ids: list[str] = Field(max_length=10000)
     aspects: list[ReferenceSuggestionAspect] = Field(min_length=1, max_length=100)
+
+
+class MaterialQuote(Tolerant):
+    model_config = {'extra':'forbid'}
+    key: str = Field(min_length=1, max_length=200, description='author_segments 中对应原文的原 key，必须原样取用，不得猜测或自造。')
+    quote: str = Field(min_length=1, max_length=16000, description='从该 key 对应的 text 连续逐字复制完整原句，保留条件、否定和例外；不改写、不拼接、不省略。')
+
+
+class MaterialItemSuggestion(Tolerant):
+    model_config = {'extra':'forbid'}
+    kind: Literal['classification'] = Field(description='本项只整理作者明确写出的类别声明。')
+    definition_quote: MaterialQuote = Field(description='包含 key 和 quote 的对象，不是字符串；key 取 author_segments 原 key，quote 为对应 text 的完整连续原句。')
+    aspect_ids: list[str] = Field(min_length=1, max_length=100, description='从 aspects 选择原句明确所属的检查方面 id，不把方面名称当作类别。')
+    source_ids: list[str] = Field(min_length=1, max_length=20, description='逐字选择 source_descriptions 中的现有 id，不推导或拼造目录之外的值；同名字段不改变来源 id 的合法性。')
+    guideline_ids: list[str] = Field(min_length=1, max_length=100, description='逐字选择 guidelines 中已确认且适用于本项检查方面的原文条目 id，至少一处，不发明出处。')
+    class_name: str = Field(min_length=1, description='作者明确写出的类别名称，必须出现在本项 definition_quote.quote 原句中。')
+
+    @field_validator('class_name')
+    @classmethod
+    def nonblank_class(cls, value):
+        if not value.strip():raise ValueError('material_class_name_blank')
+        return value
+
+    @field_validator('aspect_ids','source_ids','guideline_ids')
+    @classmethod
+    def complete_bindings(cls, values):
+        if len(values)!=len(set(values)) or any(not value.strip() for value in values):
+            raise ValueError('material_item_binding_invalid')
+        return values
+
+
+class MaterialGapSuggestion(Tolerant):
+    model_config = {'extra':'forbid'}
+    message: str = Field(min_length=1, max_length=1000, description='仅说明作者类别定义或适用含义尚未明确的部分，不补写业务口径，不据本次有限目录推断平台无法读取普通背景记录。')
+    author_quote: MaterialQuote = Field(description='包含 key 和 quote 的对象，不是字符串；key 取 author_segments 原 key，quote 连续逐字引用该段 text 中要求准备材料的完整原句。')
+
+
+class MaterialSuggestionOutput(Tolerant):
+    model_config = {'extra':'forbid'}
+    items: list[MaterialItemSuggestion] = Field(max_length=200)
+    gaps: list[MaterialGapSuggestion] = Field(max_length=200)
 
 
 class ReviewJob(Tolerant):

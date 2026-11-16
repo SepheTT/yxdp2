@@ -460,8 +460,9 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         from app.services.packet_v2_contract import extract_profile
         snapshot['extract_profile'] = extract_profile(snapshot)
         if snapshot['fact_preparation'].get('classifications'):
-            from app.services.packet_classification_preparation import POLICY as CLASSIFICATION_POLICY
+            from app.services.packet_classification_preparation import POLICY as CLASSIFICATION_POLICY, REQUEST_CONTRACT as CLASSIFICATION_REQUEST_CONTRACT
             snapshot['classification_policy'] = CLASSIFICATION_POLICY
+            snapshot['classification_request_contract'] = CLASSIFICATION_REQUEST_CONTRACT
             from app.services.packet_classification_preparation import PAGE_PROJECTION
             from app.services.patient_record_snapshots import classification_date_bindings
             snapshot['classification_projection'] = dict(schema_version=PAGE_PROJECTION, **classification_date_bindings())
