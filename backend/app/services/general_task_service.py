@@ -14,6 +14,7 @@ from app.services.general_run_persistence import (
 )
 
 from app.llm.provider_quota import ProviderQuotaExhausted, find_quota_error, guarded_post
+from app.llm.chat_messages import normalize_chat_messages
 
 from app.services.document_figure_text_access import exclude_figure_text_sql
 
@@ -4968,7 +4969,7 @@ def _call_llm_with_tools(
         )
     payload: dict[str, Any] = {
         "model": target.model_name,
-        "messages": messages,
+        "messages": normalize_chat_messages(messages),
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "top_p": settings.llm_top_p,
         "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
@@ -5008,8 +5009,6 @@ def _call_llm_with_tools(
     attempts = max(1, settings.llm_retry_attempts + 1)
     last_error: Optional[Exception] = None
     logical_call_id = new_logical_call_id()
-    req_hash = request_hash(payload)
-
     from app.services.material_blocks.run_budget import ACTIVE
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
     loop_budget = ACTIVE_TOOL_LOOP_BUDGET.get()
@@ -5019,6 +5018,8 @@ def _call_llm_with_tools(
         loop_budget.admit(payload)
         if loop_budget.finalizing:
             attempts = 1
+    generation_params['max_tokens'] = payload.get('max_tokens')
+    req_hash = request_hash(payload)
     material_budget = ACTIVE.get() if patient_record_run_id else None
     request_timeout = max(settings.llm_timeout_seconds, 360) if patient_record_run_id else settings.llm_timeout_seconds
     from app.core.execution_settings import stream_content_idle_seconds, stream_tool_args_idle_seconds
@@ -7358,7 +7359,7 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
                             response.raise_for_status()
                         response.raise_for_status()
                         if loop:
-                            loop.input_sent(messages)
+                            loop.input_sent(payload['messages'])
                         body = response.json()
                         usage = body.get('usage', {}) if isinstance(body, dict) else {}
                         thinking_metadata = response_thinking_metadata(body)

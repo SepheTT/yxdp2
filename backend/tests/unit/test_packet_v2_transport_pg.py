@@ -117,6 +117,28 @@ class PacketV2TransportPG(unittest.TestCase):
             self.assertEqual(tasks._packet_retry_delay(self.response(429,headers={'Retry-After':'0'}),2),0)
             self.assertEqual([tasks._packet_retry_delay(self.response(429),i) for i in range(3)],[2.5,4.5,8.5])
 
+    def test_mid_system_normalization_reaches_http_and_same_count_audit(self):
+        from app.llm.registry_runtime import request_hash
+        from app.services.packet_v2_capacity import count_request
+        from app.services.per_check_packet_contract import digest
+        for obj in ('用药','医保/收费','检查检验'):
+            with self.subTest(obj=obj):
+                self.messages = [dict(role='system',content='固定'),dict(role='user',content=obj),
+                    dict(role='system',content='仅修复格式')]
+                before = deepcopy(self.messages)
+                calls = []
+                def send(*args, **kw):
+                    calls.append(deepcopy(kw['json']))
+                    return self.response()
+                with patch.object(tasks,'guarded_post',side_effect=send):
+                    self.call()
+                payload = calls[0]
+                self.assertEqual([m['role'] for m in payload['messages']],['system','user','user'])
+                self.assertEqual(payload['messages'][-1]['content'],'【系统提示】\n仅修复格式')
+                self.assertEqual(self.messages,before)
+                self.assertEqual(self.audits[-1]['request_hash_value'],request_hash(payload))
+                self.assertEqual(count_request(self.frozen,before)['messages_hash'],digest(payload['messages']))
+
     def test_judgment_429_exhaustion_is_rejected_and_next_call_can_send(self):
         def rejected(*args, **kwargs):
             return self.response(429,dict(error=dict(code='rate_limit_exceeded')),{'Retry-After':'0'})

@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 import httpx
 from app.llm.usage import cached_prompt_tokens
+from app.llm.chat_messages import normalize_chat_messages
 
 from app.llm.provider_quota import (ProviderQuotaExhausted, guarded_post, audit_error_kind, audit_error_text)
 
@@ -687,6 +688,7 @@ def _post_chat_completion_to_target(
         payload["response_format"] = response_format
     if extra_payload:
         payload.update(extra_payload)
+    payload['messages'] = normalize_chat_messages(payload['messages'])
     if deterministic:
         payload["temperature"] = DETERMINISTIC_TEMPERATURE
         payload["top_p"] = DETERMINISTIC_TOP_P

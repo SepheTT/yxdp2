@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 from app.services.per_check_packet_contract import ContentModel, digest
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 from app.services.packet_tokenizer_assets import COUNT_POLICY, PlatformTokenizerReference, resolve_tokenizer_asset
+from app.llm.chat_messages import normalize_chat_messages
 
 MARGIN_POLICY = 'ceil-1.02-plus-2048/v1'
 
@@ -161,6 +162,7 @@ def response_thinking_metadata(body):
 
 def count_request(frozen, messages):
     from app.services.packet_v2_input import input_upper
+    messages = normalize_chat_messages(messages)
     cap = frozen['capacity_contract']
     if cap['count_policy'] != COUNT_POLICY or cap['margin_policy'] != MARGIN_POLICY or cap['wrapper_token_allowance'] != 64:
         raise ValueError('packet_count_policy_unsupported')
@@ -202,5 +204,5 @@ def validate_count(frozen, messages, receipt):
 def payload_for(frozen, messages):
     cap = frozen['capacity_contract']
     cfg = cap['generation_params']
-    return dict(model=frozen['runtime_config']['model'],messages=messages,
+    return dict(model=frozen['runtime_config']['model'],messages=normalize_chat_messages(messages),
         **{k:cfg[k] for k in ('temperature','top_p','max_tokens')},**deepcopy(cap['request_options']))

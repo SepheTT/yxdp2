@@ -14,6 +14,7 @@ import httpx
 from app.llm.usage import cached_prompt_tokens
 
 from app.llm.provider_quota import (ProviderQuotaExhausted, guarded_post, audit_error_kind, audit_error_text)
+from app.llm.chat_messages import normalize_chat_messages
 
 from pydantic import BaseModel, ValidationError
 
@@ -581,7 +582,7 @@ class LLMClient:
         max_tokens = _task_max_tokens(task_name, self.settings.llm_max_tokens)
         payload: Dict[str, Any] = {
             "model": resolved.model_name,
-            "messages": messages,
+            "messages": normalize_chat_messages(messages),
             "temperature": controls["temperature"],
             "top_p": controls["top_p"],
             "max_tokens": max_tokens,
@@ -1173,6 +1174,7 @@ class LLMClient:
         # reaches this point without passing any earlier gate.
         assert_model_allowed(payload.get("model"), where=f"llm request (task={task_name!r})")
         assert_api_base_allowed(api_base, where=f"llm request (task={task_name!r})")
+        payload['messages'] = normalize_chat_messages(payload['messages'])
         if request_admission is not None:
             request_admission(payload)
         url = _chat_completions_url(api_base)

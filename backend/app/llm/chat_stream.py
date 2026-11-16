@@ -16,6 +16,7 @@ from app.llm.provider_quota import circuit, provider_identity, check_response, q
 from app.core.config import get_settings
 from app.llm.output_sanitizer import sanitize_llm_text
 from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
+from app.llm.chat_messages import normalize_chat_messages
 from app.llm.registry_runtime import (
     AuditWriteFailed,
     ChatCompletionTarget,
@@ -184,7 +185,7 @@ def _build_payload(
     settings = target.settings
     payload: dict[str, Any] = {
         "model": target.model_name,
-        "messages": messages,
+        "messages": normalize_chat_messages(messages),
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "max_tokens": max_tokens,
         "stream": True,
