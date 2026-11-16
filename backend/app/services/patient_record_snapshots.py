@@ -5,6 +5,7 @@ Deterministic transcription and directory; downstream full processing uses exist
 from __future__ import annotations
 import asyncio
 import base64
+from copy import deepcopy
 from datetime import date, datetime
 import hashlib
 import json
@@ -325,6 +326,15 @@ def classification_date_bindings():
     raw = (Path(__file__).resolve().parents[1] / 'assets' / 'record_material_capabilities.json').read_bytes()
     return dict(asset_hash=hashlib.sha256(raw).hexdigest(), date_bindings=json.loads(raw)['date_bindings'])
 
+
+
+def authoring_material_capabilities(capabilities):
+    """Inspected classification bindings, without changing historical bridge bytes."""
+    raw = (Path(__file__).resolve().parents[1] / 'assets' / 'record_material_capabilities.json').read_bytes()
+    asset = json.loads(raw)
+    sources = {source['id']: deepcopy(asset['sources'][source['id']])
+        for source in capabilities['sources'] if source['id'] in asset['sources']}
+    return dict(schema_version=asset['schema_version'], asset_hash=hashlib.sha256(raw).hexdigest(), sources=sources)
 
 
 def validate_bridge_source_scope(snapshot, version):

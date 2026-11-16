@@ -9,14 +9,17 @@ import {PatientRecordPicker,type PendingRecordSelection} from '@/components/chat
 import {listAuthoringBridgeCandidates,previewAuthoringBridge,type AuthoringBridge,type BridgeConfirmation,type BridgeColumn,type BridgeCandidates,type BridgePreview,type BridgeSample} from '@/lib/api';
 import {citationLocationLabel,citationTargets,citationHref} from '@/lib/patient-record-location';
 import {documentTypeLabel} from '@/lib/document-types';
-import {bridgeBackground,bridgeCategoryLabels,bridgeError,bridgeMissing,bridgeSections,focusBridgeSection,type BridgeSection} from './bridge-model';
+import type {CoreKey} from '@/lib/authoring-light';
+import {bridgeBackground,bridgeCategoryLabels,bridgeError,bridgeMaterialView,bridgeMissing,bridgeSections,focusBridgeSection,type BridgeSection} from './bridge-model';
 import {BridgeReferenceScopeCard} from './BridgeReferenceScopeCard';
+import {BridgeMaterialCard} from './BridgeMaterialCard';
 
-export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onChange,onSourceChange,onEditWords,onSample,statusText,alreadyGenerated=false,onSuggest,suggesting=false}:{
+export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onChange,onSourceChange,onEditWords,onSample,statusText,alreadyGenerated=false,onSuggest,suggesting=false,onSuggestMaterials,suggestingMaterials=false,onEditRequirement}:{
   draftId:string;data:AuthoringBridge;value:BridgeConfirmation;disabled:boolean;attempted:boolean;
   onChange:(value:BridgeConfirmation)=>void;onSourceChange:(id:string)=>Promise<void>;onEditWords:()=>void;
   onSample:(record:PendingRecordSelection)=>void; statusText?:string; alreadyGenerated?:boolean;
   onSuggest?:()=>Promise<void>;suggesting?:boolean;
+  onSuggestMaterials?:()=>Promise<void>;suggestingMaterials?:boolean;onEditRequirement?:(key?:CoreKey)=>void;
 }) {
   const [picker,setPicker]=useState(false),[sample,setSample]=useState<PendingRecordSelection|null>(null),[sampleError,setSampleError]=useState('');
   const [background,setBackground]=useState<string[]|null>(null),[backgroundOpen,setBackgroundOpen]=useState(false),[noBackground,setNoBackground]=useState(false),[backgroundError,setBackgroundError]=useState('');
@@ -24,7 +27,8 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
   const [preview,setPreview]=useState<BridgePreview|null>(null),[previewOpen,setPreviewOpen]=useState(false),[previewBusy,setPreviewBusy]=useState(false),[previewError,setPreviewError]=useState('');
   const [feedback,setFeedback]=useState('');const previewLock=useRef(false);
   const source=data.sources.find(s=>s.id===value.target.source_id),missing=bridgeMissing(data,value);
-  const sections=(Object.keys(bridgeSections) as BridgeSection[]).filter(key=>(key!=='references'||data.reference_questions.length>0)&&(key!=='refscope'||!!data.reference_scope_proposal||!!data.reference_scope_unavailable||!!value.reference_scope));
+  const material=bridgeMaterialView(data,value);
+  const sections=(Object.keys(bridgeSections) as BridgeSection[]).filter(key=>(key!=='references'||data.reference_questions.length>0)&&(key!=='refscope'||!!data.reference_scope_proposal||!!data.reference_scope_unavailable||!!value.reference_scope)&&(key!=='material'||!!material));
   const errors=(section:BridgeSection)=>attempted?missing.filter(e=>e.section===section):[];
   const sampleIds=value.target.sample_version_ids.join('|');
   useEffect(()=>{if(sample&&value.target.sample_version_ids.includes(sample.versionId))return;
@@ -76,6 +80,10 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
       </section>
       {sections.includes('refscope')&&<BridgeReferenceScopeCard data={data} value={value} disabled={disabled} onChange={onChange} onSuggest={onSuggest} suggesting={suggesting}/>}
       <section id="bridge-background" tabIndex={-1} className="bl-card" aria-label="还要参考哪些记录">{sectionHeader('background','这些记录帮助判断，不会多算成检查对象。')}<div className="bl-card-body"><div className="bl-between"><strong>{bridgeBackground(data,value)}</strong><Button variant="outline" disabled={disabled} onClick={()=>{setBackground(value.background_source_ids);setNoBackground(value.background_source_ids?.length===0);setBackgroundError('');setBackgroundOpen(true);}}>修改</Button></div><p className="bl-help-text mt-4">首次建议参考同类的全部记录。请对照你写的材料要求增减类别，也可以选择不额外参考其他记录。</p><blockquote className="b2-source-quote whitespace-pre-wrap">你写的材料要求：{data.records_requirement.facts}{data.records_requirement.limit&&<>{'\n'}{data.records_requirement.limit}</>}</blockquote><p className="bl-help-text">即使检查对象只选部分名称，参考背景仍保留所选类别的全程记录。</p>{sectionError('background')}</div></section>
+      {material&&<BridgeMaterialCard {...material} disabled={disabled} suggesting={suggestingMaterials} onSuggest={onSuggestMaterials} error={errors('material')[0]?.message} onEdit={key=>onEditRequirement?.(key)}
+        onUse={use=>{if(data.material_proposal)onChange({...value,material_selection:{proposal_hash:data.material_proposal.proposal_hash,selected_ids:use?data.material_proposal.items.map(item=>item.id):[]}});}}
+        onRemove={id=>{if(value.material_selection)onChange({...value,material_selection:{...value.material_selection,selected_ids:value.material_selection.selected_ids.filter(selected=>selected!==id)}});}}
+        onClear={()=>{const next={...value};delete next.material_selection;onChange(next);}}/>}
       <section id="bridge-columns" tabIndex={-1} className="bl-card" aria-label="病程先整理这些要点">{sectionHeader('columns','系统会先把病程按这些栏目整理成带原文出处的要点。')}<div className="bl-card-body"><p className="bl-help-text">根据你确认的检查方面、所用记录和依据资料，已列出以下栏目。可直接保留，也可删改。</p>
         <div className="mt-4">{value.columns?.map(c=><div className="bl-subcard" key={c.id}><div className="bl-between"><h3>{c.title}</h3><div className="bl-row"><Button variant="ghost" disabled={disabled} aria-label={`修改${c.title}`} onClick={()=>{setColumn(structuredClone(c));setNewColumn(false);setColumnErrors([]);}}>修改</Button><Button variant="ghost" disabled={disabled} aria-label={`删除${c.title}`} onClick={()=>{onChange({...value,columns:value.columns!.filter(row=>row.id!==c.id)});setFeedback(`已删除“${c.title}”；对应的检查方面仍会检查。`);}}>删除</Button></div></div><p className="whitespace-pre-wrap break-words">整理内容：{c.purpose}</p><p className="bl-help-text">用于：{c.aspect_ids.map(id=>data.aspects.find(a=>a.id===id)?.label).filter(Boolean).join('、')}</p></div>)}</div>
         {value.columns?.length===0&&<div className="bl-callout"><h3>本版不整理病程</h3><p>本版不整理病程，只使用已选择的记录和依据资料。需要病程证据却没有取得时，按你写的信息不足办法处理。</p></div>}
