@@ -559,3 +559,63 @@ class PacketV2PG(unittest.TestCase):
         self.assertIsNone(report['completion']['stop_reason'])
         self.assertEqual(len(report['blocked_pairs']),15)
         self.assertTrue(all(i['reason']=='必需材料超出本次容量，未完成' for i in report['items']))
+
+    def test_deduplicated_storage_expiry_keeps_exact_signed_results(self):
+        from app.services import packet_storage, run_process_retention as retention
+        from app.core.database import dumps_json
+        parent, report, ledger = self.exercise(resume=True)
+        rid=parent['run_id']
+        with self.connection() as conn:
+            raw=conn.execute('SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s ORDER BY item_index',(rid,)).fetchall()
+            shared=packet_storage.load_shared(conn,rid)
+            self.assertTrue(shared)
+            for stored, full in zip(raw,ledger):
+                frozen=json.loads(stored['frozen_input_json'])
+                self.assertNotIn('preparation',frozen)
+                self.assertNotIn('windows',frozen)
+                self.assertNotIn('frozen',frozen)
+                hydrated=packet_storage.hydrate_row(conn,stored,shared)
+                for column in ('frozen_input_json','attempts_json','result_json'):
+                    self.assertEqual(hydrated[column],full[column])
+            original=[json.loads(item['result_json']) for item in ledger]
+            original_wire=[json.loads(item['frozen_input_json'])['request']['messages'] for item in ledger]
+            from app.services.patient_record_run_context import new_qa_context
+            qa_context, _, _ = new_qa_context(conn, rid)
+            qa_id = qa_context['qa_run_id']
+            qa_before = conn.execute('SELECT context_json FROM patient_record_qa_runs WHERE qa_run_id=%s',(qa_id,)).fetchone()['context_json']
+            conn.execute('UPDATE patient_record_qa_runs SET state_json=%s WHERE qa_run_id=%s',
+                (dumps_json(dict(recent=['process'],source_qa_context={'messages':['process']},result={'answer':'合成回答'})),qa_id))
+            conn.execute('INSERT INTO patient_record_returned_sources(source_ref,qa_run_id,payload_json) VALUES(%s,%s,%s)',
+                ('retention-'+qa_id,qa_id,dumps_json({'quote':'合成原文'})))
+            conn.execute("UPDATE general_runs SET created_at='2020-01-01T00:00:00+00:00',ended_at='2020-01-01T00:00:00+00:00' WHERE run_id=%s",(rid,))
+            conn.commit()
+            retention.save_settings(conn,enabled=True,days=90,exclude_run_ids=[],updated_by='test')
+            result=retention.purge_process_data(conn)
+            self.assertEqual(result['cleared'],1,result)
+            cleared=conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(rid,)).fetchone()
+            evidence=json.loads(cleared['packet_shared_json'])
+            self.assertEqual(evidence['storage'],'packet_evidence/v1')
+            self.assertNotIn('preparation',evidence)
+            self.assertNotIn('frozen_key_order',evidence)
+            self.assertEqual(cleared['output_object_json'],parent['output_object_json'])
+            qa_after=conn.execute('SELECT context_json,state_json FROM patient_record_qa_runs WHERE qa_run_id=%s',(qa_id,)).fetchone()
+            self.assertEqual(qa_after['context_json'],qa_before)
+            self.assertEqual(json.loads(qa_after['state_json']),{'result':{'answer':'合成回答'}})
+            self.assertEqual(json.loads(conn.execute('SELECT payload_json FROM patient_record_returned_sources WHERE qa_run_id=%s',(qa_id,)).fetchone()['payload_json']),{'quote':'合成原文'})
+            after=store.packet_items(conn,rid)
+            for stored, old, full in zip(after,original,ledger):
+                self.assertEqual(stored['attempts_json'],'[]')
+                self.assertEqual(json.loads(stored['result_json']),old)
+                self.assertTrue(verify_submission(old['submission'],run_id=rid,version_id=self.version_id,
+                    original_input=packets.packet_seal_input(full,json.loads(full['frozen_input_json'])),check_input=True))
+            conn.execute('UPDATE general_runs SET packet_shared_json=NULL WHERE run_id=%s',(rid,))
+            with self.assertRaises(ValueError): store.packet_items(conn,rid)
+            damaged={**evidence,'hash':'tampered'}
+            conn.execute('UPDATE general_runs SET packet_shared_json=%s WHERE run_id=%s',(dumps_json(damaged),rid))
+            with self.assertRaises(ValueError): store.packet_items(conn,rid)
+            conn.execute('UPDATE general_runs SET packet_shared_json=%s WHERE run_id=%s',(cleared['packet_shared_json'],rid));conn.commit()
+            with self.assertRaisesRegex(Exception,'过程明细'): packets.continue_parent(conn,rid,user_id=self.owner)
+        detail=self.http.get('/api/v1/skill-editor/previews/'+rid)
+        self.assertEqual(detail.status_code,200,detail.text)
+        self.assertEqual(detail.json()['output_object']['items'],report['items'])
+        self.assertTrue(all(original_wire))

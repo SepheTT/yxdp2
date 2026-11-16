@@ -38,7 +38,9 @@ export function RunControls({ runId, status, onRefresh, stopOnly = false }: { st
     } catch (caught) { setError(caught instanceof Error ? caught.message : terminal ? '重跑失败，请重试。' : '停止失败，请重试。'); }
     finally { setBusy(false); }
   }
-  if (stopOnly && terminal) return null;
+  if (stopOnly && terminal) return controls?.process_notice ? <section aria-label="运行过程说明" className="mb-4 text-sm text-muted-foreground">
+    <p role="status">{controls.process_notice}。{controls.replay_reason}</p>
+  </section> : null;
   const reason = terminal ? controls?.rerun_reason : controls?.stop_reason;
   return <section aria-label="运行操作" className="mb-4 flex flex-wrap items-center gap-3">
     {!stopOnly && <Button asChild variant="outline"><Link href={returnTo}>返回</Link></Button>}
@@ -46,6 +48,7 @@ export function RunControls({ runId, status, onRefresh, stopOnly = false }: { st
       {terminal ? busy ? '正在重跑…' : '重跑' : busy || stopping || controls?.stop_requested ? '正在停止…' : '停止'}
     </Button>
     {!stopOnly && controls?.chat_session_id && <Link className="text-primary underline" href={`/chat/${encodeURIComponent(controls.chat_session_id)}`}>打开原对话</Link>}
+    {controls?.process_notice && <p role="status" className="w-full text-sm text-muted-foreground">{controls.process_notice}。{controls.replay_reason}</p>}
     {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
     {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
     {error && !controls && <Button variant="outline" onClick={() => { setError(null); void load(); }}>重试加载操作</Button>}

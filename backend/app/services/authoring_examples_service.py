@@ -44,6 +44,11 @@ def save_example(conn, *, form_draft_id, user_id, is_admin, run_id, label, input
     from app.services import authoring_form_service as forms
     from app.services.authoring_trial_diagnose_service import draft_trial_row
     skill_id, draft = _draft_skill(conn, form_draft_id, user_id)
+    from app.services.run_process_retention import lock_reference_run
+    try:
+        lock_reference_run(conn, str(run_id))
+    except ValueError as exc:
+        raise forms.AuthoringFormError('example_process_expired', 409, detail=str(exc)) from exc
     trial = draft_trial_row(conn, draft, run_id, user_id=user_id, is_admin=is_admin)
     label, conclusion, note = str(label or '').strip(), str(conclusion or '').strip(), str(note or '').strip()
     if (not isinstance(input, dict) or not input or len(json.dumps(input, ensure_ascii=False)) > MAX_INPUT_CHARS
