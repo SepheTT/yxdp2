@@ -628,7 +628,7 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
             clauses.append("srv.created_at "+operator+" %s")
             params.append(_normalize_date_filter(value,is_end=end) or value)
     if keyword:
-        child_record_sql, child_record_params = bound_run_read_where(user_id=user_id, run_alias="child")
+        child_record_sql, child_record_params = bound_run_read_where(user_id=user_id, run_alias="child", conn=conn)
         # Search only file references and confirmed numbers, never the material/result bodies.
         # EXISTS preserves one row per run before COUNT and pagination. Batch children are
         # hidden from this list, so readable direct record children can match their parent.

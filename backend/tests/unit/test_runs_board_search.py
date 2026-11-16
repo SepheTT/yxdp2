@@ -37,6 +37,14 @@ class RunsBoardSearchPG(unittest.TestCase):
                  json.dumps(files) if files is not None else None, created, parent))
         return rid
 
+    def outsider(self):
+        """A member of another department: same-department records are readable since #1433."""
+        uid = uuid.uuid4().hex
+        with self.connection() as conn:
+            conn.execute("INSERT INTO users(user_id,username,password_hash,role,department,created_at,updated_at) "
+                         "VALUES(%s,%s,'test-only','member','synthetic-other-dept','fixture','fixture')", (uid, uid))
+        return uid
+
     def record(self, name='合成上传病历.pdf', *, owner=None, encounter=None, sequence=1):
         owner = owner or self.owner
         fid = self.file(name, owner=owner, record=True)
@@ -98,7 +106,7 @@ class RunsBoardSearchPG(unittest.TestCase):
         self.assertEqual(self.search('SYN-NEW-VERSION')['total'], 0)
 
     def test_record_search_cannot_bypass_binding_acl_even_with_shared_run(self):
-        hidden = self.record('合成不应可见.pdf', owner=self.other)
+        hidden = self.record('合成不应可见.pdf', owner=self.outsider())
         rid = self.insert_run(owner=self.owner)
         self.bind(rid, hidden)
         self.identifier(hidden, 'SYN-HIDDEN')
@@ -115,7 +123,7 @@ class RunsBoardSearchPG(unittest.TestCase):
         child = self.insert_run(parent=parent)
         self.bind(child, visible)
         self.identifier(visible, 'SYN-BATCH-001')
-        hidden = self.record('合成批量隐私.pdf', owner=self.other)
+        hidden = self.record('合成批量隐私.pdf', owner=self.outsider())
         self.bind(self.insert_run(parent=parent), hidden)
         self.identifier(hidden, 'SYN-BATCH-HIDDEN')
         for keyword in ['批量病历', 'SYN-BATCH-001']:
