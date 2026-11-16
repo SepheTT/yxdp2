@@ -330,7 +330,7 @@ class FastAnswerReplayFingerprintTests(unittest.TestCase):
         self.assertIn("retrieval_policy_version", material)
         self.assertEqual(
             material["retrieval_policy_version"],
-            "kb_fast_retrieval_policy/v2",
+            "kb_fast_retrieval_policy/v3",
         )
         self.assertEqual(material["prompt_hash"], __import__("hashlib").sha256(
             Path(__file__).resolve().parents[2].joinpath(
@@ -354,6 +354,16 @@ class FastAnswerReplayFingerprintTests(unittest.TestCase):
             max_tokens=4096,
         )
         self.assertNotEqual(first_hash, changed_model_hash)
+
+
+    def test_named_topic_policy_invalidates_v2_answer_cache(self) -> None:
+        from app.services import kb_fast_answer_service as service
+
+        prepared = self._prepared()
+        with patch.object(service, "FAST_ANSWER_RETRIEVAL_POLICY_VERSION", "kb_fast_retrieval_policy/v2"):
+            old_fingerprint, _ = self._fingerprint(prepared)
+        current_fingerprint, _ = self._fingerprint(prepared)
+        self.assertNotEqual(old_fingerprint, current_fingerprint)
 
 
 class FastAnswerRetrievalTests(unittest.TestCase):
@@ -393,12 +403,30 @@ class FastAnswerRetrievalTests(unittest.TestCase):
         self.assertEqual(prepared.telemetry["model_invocation_count"], 0)
         self.assertEqual(prepared.telemetry["agent_runtime_invocation_count"], 0)
         self.assertTrue(calls[0]["prioritize_query_terms"])
+        self.assertTrue(calls[0]["query_title_context"])
+        self.assertEqual(calls[0]["named_doc_ids"], ("doc-1",))
         self.assertEqual(calls[0]["candidate_budget"], 18)
         self.assertEqual(prepared.telemetry["lexical_term_mode"], "prioritized")
         self.assertLessEqual(prepared.telemetry["selected_term_count"], 24)
         self.assertEqual(len(prepared.telemetry["priority_terms_hash"]), 64)
         self.assertNotIn("question", prepared.telemetry)
         self.assertNotIn("lexical_terms", prepared.telemetry)
+
+    def test_multi_document_scope_does_not_name_every_selected_document(self) -> None:
+        search = MagicMock(return_value=_bundle([_candidate()]))
+        prepare_fast_answer(
+            object(), question="甲资料的维护周期是什么？", recent_context=[],
+            selected_document_ids=["doc-a", "doc-b"], selected_collection_ids=[],
+            session_id="session-1", actor_user_id="user-1", rerank_mode="off",
+            search_fn=search, source_preflight_fn=_navigable_preflight,
+        )
+        self.assertTrue(search.call_args.kwargs["query_title_context"])
+        self.assertEqual(search.call_args.kwargs["named_doc_ids"], ())
+
+    def test_empty_answer_uses_the_source_opening_label(self) -> None:
+        from app.services.kb_fast_answer_service import FAST_ANSWER_EMPTY_TEXT
+        self.assertNotIn("Evidence Preview", FAST_ANSWER_EMPTY_TEXT)
+        self.assertIn("查看原文", FAST_ANSWER_EMPTY_TEXT)
 
     def test_unknown_relation_telemetry_is_counted_and_hashed_only(self) -> None:
         def search_fn(_conn, **_kwargs):
