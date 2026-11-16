@@ -12,6 +12,7 @@ KIND = 'classification_prepare/v1'
 POLICY = 'declared-classes/v1'
 RESULT_POLICY = 'source-bound-class-matrix/v1'
 PAGE_PROJECTION = 'class-page-projection/v2'
+REQUEST_CONTRACT = 'class-name-with-author-context/v1'
 STATES = {'member', 'non_member', 'unknown'}
 REPAIR_CODES = {'classification_response_not_complete', 'classification_invalid_json', 'classification_response_shape_invalid',
     'classification_cell_missing', 'classification_cell_duplicate', 'classification_cell_shape_invalid',
@@ -26,6 +27,9 @@ SYSTEM = ('只依据每个身份自己允许的来源窗口，分别判断它是
     'reason给简短依据摘要，basis只抄必要完整原句（通常不超过200字），不拼接、不改写为引文。'
     '只输出完整JSON：{"items":[{"identity_id":"身份ID","class_id":"类别ID",'
     '"state":"member","reason":"依据摘要","basis":[{"source_id":"窗口ID","quote":"连续原文"}]}]}。不调用工具。')
+CLASS_NAME_SYSTEM = SYSTEM + ('每项class_name和definition的类名为主要定义，单独识别该类别；author_context保留作者完整原句。'
+    'author_context中明确针对本类的定义、否定、条件和例外仍约束本类，不能忽略这些限定。'
+    '共同原句中列出的其他类别不作为本类定义；不能仅凭类名忽略作者原文的限定。')
 FINAL_INSTRUCTIONS = ('classification_annotations和declared_class_members是按作者声明整理的类别标注，不是原文或计算。'
     'method=b表示原文明示类别，method=a表示带原文的模型分类；unknown不等于不属于。'
     '只使用本页实送原行及资料原文编号引用，不引用标注自身；成员表只覆盖本页背景。'
@@ -34,6 +38,13 @@ FINAL_INSTRUCTIONS = ('classification_annotations和declared_class_members是按
 
 def compact(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+
+def request_contract(frozen):
+    value = frozen.get('classification_request_contract')
+    if 'classification_request_contract' in frozen and value != REQUEST_CONTRACT:
+        raise ItemIdentityError('classification_request_contract_invalid')
+    return value
 
 
 def preparation_key(frozen, plan, *, isolation_domain, record_ref):
@@ -86,6 +97,7 @@ def _check_identities(identities):
 
 def segment_request(frozen, declarations, segment):
     from app.services import packet_v2_capacity as capacity
+    contract = request_contract(frozen)
     ids = {p[0] for p in segment['expected_cells']}
     classes = {p[1] for p in segment['expected_cells']}
     identities = [v for v in segment['identities'] if v['identity_id'] in ids]
@@ -96,10 +108,12 @@ def segment_request(frozen, declarations, segment):
     mapping = {k: v for k, v in mapping.items() if k in allowed_sources}
     body = dict(identities=[dict(identity_id=v['identity_id'], identity=deepcopy(v['identity']),
         allowed_source_ids=allow[v['identity_id']]) for v in identities],
-        classes=[{k: deepcopy(v[k]) for k in ('id', 'class_name', 'definition')} for v in declarations if v['id'] in classes],
+        classes=[dict(id=v['id'], class_name=v['class_name'], definition=v['class_name'], author_context=v['definition'])
+            if contract else {k: deepcopy(v[k]) for k in ('id', 'class_name', 'definition')}
+            for v in declarations if v['id'] in classes],
         expected_cells=deepcopy(segment['expected_cells']),
         sources=[dict(source_id=sid, text=window['text']) for sid, window in mapping.items()])
-    messages = [dict(role='system', content=SYSTEM), dict(role='user', content=compact(body))]
+    messages = [dict(role='system', content=CLASS_NAME_SYSTEM if contract else SYSTEM), dict(role='user', content=compact(body))]
     return dict(messages=messages, source_map=mapping, identity_sources=allow,
         capacity_receipt=capacity.count_request(frozen, messages),
         output_upper_tokens=128 + 384 * len(segment['expected_cells']))
@@ -107,6 +121,7 @@ def segment_request(frozen, declarations, segment):
 
 def plan(frozen, identities, declarations, *, run_id, pending_cells=None, repair_of=None):
     from app.services.packet_v2_contract import extraction_snapshot
+    request_contract(frozen)
     stage = extraction_snapshot(frozen)
     identities, declarations = deepcopy(identities), deepcopy(declarations)
     _check_identities(identities)

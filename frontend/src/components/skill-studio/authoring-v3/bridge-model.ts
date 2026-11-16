@@ -1,8 +1,9 @@
-import {lightSignature} from '@/lib/authoring-light';
-import {ApiRequestError,type AuthoringBridge,type BridgeConfirmation,type AuthoringFormApplyResult} from '@/lib/api';
+import {coreCopy,lightSignature,type CoreKey} from '@/lib/authoring-light';
+import {ApiRequestError,type AuthoringBridge,type BridgeConfirmation,type AuthoringFormApplyResult,type BridgeMaterialAuthorSpan,type BridgeMaterialItem} from '@/lib/api';
+import type {BridgeMaterialCardProps,BridgeMaterialOriginal} from './BridgeMaterialCard';
 export type BridgeStep='draft'|'generate'|'version'|'trial'|'result'|'publish';
-export type BridgeSection='target'|'background'|'columns'|'labels'|'references'|'refscope';
-export const bridgeSections:Record<BridgeSection,string>={target:'检查哪些记录',background:'背景记录',columns:'病程先整理这些要点',labels:'结果用词放在哪一类',references:'这份资料怎样用',refscope:'参考资料范围'};
+export type BridgeSection='target'|'background'|'material'|'columns'|'labels'|'references'|'refscope';
+export const bridgeSections:Record<BridgeSection,string>={target:'检查哪些记录',background:'背景记录',material:'要识别的类别',columns:'病程先整理这些要点',labels:'结果用词放在哪一类',references:'这份资料怎样用',refscope:'参考资料范围'};
 export const bridgeCategoryLabels={no_concern:'正常',issue:'有问题',manual_required:'需人工'} as const;
 export function bridgeRecoveryNotice(detail:{status:string;output?:unknown;output_object?:unknown;warnings?:string[]}|null) {
   if(!detail||!['failed','cancelled'].includes(detail.status)||detail.output||detail.output_object)return null;
@@ -10,6 +11,11 @@ export function bridgeRecoveryNotice(detail:{status:string;output?:unknown;outpu
 }
 export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{section:BridgeSection;message:string}[] {
   const errors:{section:BridgeSection;message:string}[]=[];
+  if(value.material_selection?.selected_ids.length){
+    const proposal=data.material_proposal;
+    if(!proposal||proposal.status!=='suggested'||proposal.proposal_hash!==value.material_selection.proposal_hash)errors.push({section:'material',message:'原要求、资料或记录范围已更新，请重新整理类别建议，或移除本次建议。'});
+    else if(value.material_selection.selected_ids.some(id=>!proposal.items.some(item=>item.id===id)))errors.push({section:'material',message:'已选建议无法完整读回，请重新整理或移除本次建议。'});
+  }
   if(data.reference_scope_proposal?.status&&data.reference_scope_proposal.status!=='suggested'&&!value.reference_scope)errors.push({section:'refscope',message:'请先建议参考范围，再查看原文确认。'});
   if(value.reference_scope){
     const proposal=data.reference_scope_proposal;
@@ -31,11 +37,60 @@ export function bridgeBackground(data:AuthoringBridge,value:BridgeConfirmation) 
   const labels=value.background_source_ids?.map(id=>data.sources.find(s=>s.id===id)?.label||'所选记录').join('、');
   return labels?(value.background_mode==='author_relevant'?`按你的要求挑相关的：${labels}。`:`同一病历的全部${labels}作为参考背景。`):'不额外参考其他记录。';
 }
+export function bridgeMaterialBinding(value:BridgeConfirmation) {
+  return lightSignature({target:value.target,background_source_ids:value.background_source_ids,reference_scope:value.reference_scope});
+}
+export function bridgeMaterialOriginal(span:BridgeMaterialAuthorSpan):BridgeMaterialOriginal {
+  const key=Object.keys(coreCopy).find(key=>span.key===key||span.key.startsWith(`${key}:`)||span.key.startsWith(`${key}.`)) as CoreKey|undefined;
+  return {text:span.quote,label:key?coreCopy[key].title:'已确认的补充原文',...(key?{editKey:key}:{})};
+}
+export function bridgeMaterialView(data:AuthoringBridge,value:BridgeConfirmation):Pick<BridgeMaterialCardProps,'status'|'entries'|'originals'|'gaps'|'selectedIds'|'hasChoice'>|null {
+  const proposal=data.material_proposal;if(!proposal&&!value.material_selection)return null;
+  const choice=value.material_selection;
+  const stale=proposal?.status==='outdated'||!proposal&&!!choice;
+  const currentChoice=!!choice&&proposal?.status==='suggested'&&choice.proposal_hash===proposal.proposal_hash;
+  const originals=(proposal?.items||[]).flatMap(item=>item.author_spans).concat((proposal?.gaps||[]).flatMap(gap=>gap.author_spans));
+  const unique=new Map(originals.map(span=>[`${span.key}:${span.text_hash}`,span]));
+  const spanKey=(span:BridgeMaterialAuthorSpan)=>JSON.stringify([span.key,span.text_hash,span.quote]);
+  const sharedCounts=new Map<string,number>();
+  for(const item of proposal?.items||[])for(const key of new Set(item.author_spans.map(spanKey)))sharedCounts.set(key,(sharedCounts.get(key)||0)+1);
+  return {status:stale?'outdated':proposal?.status||'not_suggested',hasChoice:currentChoice,
+    selectedIds:currentChoice?choice!.selected_ids:[],originals:[...unique.values()].map(bridgeMaterialOriginal),
+    gaps:(proposal?.gaps||[]).map(gap=>({id:gap.id,message:gap.message,originals:gap.author_spans.map(bridgeMaterialOriginal)})),
+    entries:(proposal?.items||[]).map(item=>({id:item.id,kind:item.kind,title:item.class_name||item.title,definition:item.definition,
+      sources:item.source_labels,aspects:item.aspect_ids.flatMap(id=>{const aspect=data.aspects.find(a=>a.id===id);return aspect?[aspect.label]:[];}),
+      originals:item.author_spans.map(span=>({...bridgeMaterialOriginal(span),...((sharedCounts.get(spanKey(span))||0)>1?{shared:true}:{})})),references:item.guidelines.map(guideline=>({title:guideline.document_name,location:`${guideline.title}${guideline.pages.length?` · 第 ${guideline.pages.join('、')} 页`:''}`,text:data.reference_scope_proposal?.entries.find(entry=>entry.id===guideline.id)?.text||''})),
+    }))};
+}
 export function bridgeError(error:unknown) {
   if(error instanceof ApiRequestError){
     if(error.status===410)return '生成准备已过期，请重新查看后生成。你的选择已保留。';
     if(error.status===403)return '你目前没有执行这项操作的权限。草稿和选择已保留，请重新核对所选材料。';
     const code=error.error_code||error.detail||error.message;
+    if(code==='bridge_material_suggestion_failed'){
+      const detail=error.raw_detail as {issues?:unknown;model_calls_used?:unknown}|null;
+      const messages=new Set([
+        '类别名称未与引用的作者原句正确对应，请重新整理。',
+        '参考记录未从本次可选范围中完整选择，请重新整理。',
+        '资料出处未从已确认的原文条目中完整选择，请重新整理。',
+        '适用检查方面未与作者原句正确对应，请重新整理。',
+        '作者原文的位置未正确对应，请重新整理。',
+        '引用的作者原句无法逐字唯一对应，请重新整理。',
+        '类别建议内容不完整或包含不支持的内容，请按原要求重新整理。',
+      ]);
+      const fields=new Set(['items','gaps','kind','definition_quote','author_quote','key','quote','aspect_ids','source_ids','guideline_ids','class_name','message','content']);
+      const issues=detail?.issues;
+      if((detail?.model_calls_used===1||detail?.model_calls_used===2)&&Array.isArray(issues)&&issues.length>0&&issues.length<=2000&&issues.every(value=>{
+        if(!value||typeof value!=='object'||Array.isArray(value))return false;
+        const item=value as Record<string,unknown>;
+        return Object.keys(item).sort().join(',')==='field,item,message,reason_code'
+          &&(item.item===null||Number.isInteger(item.item)&&Number(item.item)>=1&&Number(item.item)<=200)
+          &&Array.isArray(item.field)&&item.field.length>0&&item.field.length<=6&&item.field.every(part=>typeof part==='string'?fields.has(part):Number.isInteger(part)&&Number(part)>=0&&Number(part)<1000)
+          &&typeof item.reason_code==='string'&&/^(schema_[a-z_]+|author_key_invalid|author_quote_invalid|aspect_binding_invalid|class_not_in_quote|source_not_available|guideline_not_confirmed|source_binding_mismatch|duplicate_item)$/.test(item.reason_code)
+          &&typeof item.message==='string'&&messages.has(item.message);
+      }))return issues.map(value=>`${value.item===null?'整理结果':`第 ${value.item} 项`}：${value.message}`).join('；');
+      return '这次未能完整整理类别，草稿和原选择已保留。请稍后重新整理。';
+    }
     const blocking=(error.raw_detail as {blocking?:unknown}|null)?.blocking;
     if(Array.isArray(blocking)&&blocking.includes('material_block_unavailable:record.original_pages'))return '这类检查需要的病历读取能力还没有对普通成员开放，请联系管理员。草稿和选择已保留。';
     if(Array.isArray(blocking)&&blocking.some(b=>typeof b==='string'&&/^(material_block_unavailable|packet_v2_capability_unavailable):[a-z0-9_./]+$/.test(b)))return '这类检查需要的能力暂未开放，请联系管理员。草稿和选择已保留。';
@@ -91,6 +146,7 @@ export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api
   // A new proposal is not permission to remap a saved range. Keep its anchor
   // until the author explicitly reviews and adopts the new originals.
   if(previous?.reference_scope)next.reference_scope=structuredClone(previous.reference_scope);
+  if(previous?.material_selection?.selected_ids.length)next.material_selection=structuredClone(previous.material_selection);
   if(!previous||previous.capabilities_hash!==next.capabilities_hash)return next;
   const old=draft.authoring_checkpoints?.find(c=>c.checkpoint_id===previous.checkpoint_id);
   const current=draft.authoring_checkpoints?.find(c=>c.checkpoint_id===next.checkpoint_id)||draft.authoring_checkpoint;

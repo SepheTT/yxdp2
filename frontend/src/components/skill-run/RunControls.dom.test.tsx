@@ -5,16 +5,18 @@ import type { SkillRunControls } from '@/lib/api';
 let policy: SkillRunControls;
 let failLoad = false, failAction = false, stopped = 0, reran = 0, refreshed = 0;
 let finishAction: (() => void) | null = null;
-let delay = false;
+let delay = false, retried = 0, navigated = '';
+mock('next/navigation', {useRouter: () => ({push: (href: string) => { navigated = href; }})});
 mock('next/link', { __esModule:true, default: ({children,...props}: any) => <a {...props}>{children}</a> });
 mock('@/lib/api', {
+  retrySkillRunPreparation: async () => { retried++; if (failAction) throw new Error('重试失败'); return {run_id:'recovered'}; },
   getSkillRunControls: async () => { if (failLoad) throw new Error('加载操作权限失败'); return policy; },
   cancelSkillRun: async () => { stopped++; if (failAction) throw new Error('停止失败'); if(delay) await new Promise<void>(resolve=>{finishAction=resolve;}); policy={...policy,stop_requested:true}; },
   rerunSkillRun: async () => { reran++; if (failAction) throw new Error('重跑失败'); return {run_id:'new-run'}; },
 });
 const { render, waitFor, fireEvent, cleanup } = require('@testing-library/react');
 const { RunControls } = require('./RunControls');
-afterEach(() => { cleanup(); failLoad=failAction=delay=false; stopped=reran=refreshed=0; finishAction=null; window.history.replaceState(null,'','/'); });
+afterEach(() => { cleanup(); failLoad=failAction=delay=false; stopped=reran=refreshed=retried=0; navigated=''; finishAction=null; window.history.replaceState(null,'','/'); });
 function mount(terminal=false, overrides: Partial<SkillRunControls> = {}) {
   policy={status:terminal?'success':'running',can_stop:!terminal,can_rerun:terminal,stop_requested:false,...overrides};
   return render(<RunControls runId="original" status={policy.status} onRefresh={()=>refreshed++} />);
@@ -82,4 +84,24 @@ test('normal terminal detail still shows expiry when controls only stop active w
   const v=render(<RunControls runId="original" status="success" onRefresh={()=>{}} stopOnly />);
   await waitFor(()=>assert.ok(v.getByText(/结论和引用仍可查看/)));
   assert.equal(v.queryByRole('button',{name:'停止'}),null);
+});
+
+test('unknown preparation needs explicit cost confirmation and navigates to the new run', async()=>{
+  const v=mount(true,{can_retry_preparation:true});
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'重试',exact:true})));
+  fireEvent.click(v.getByRole('button',{name:'重试',exact:true}));
+  assert.equal(retried,0);
+  assert.ok(v.getByText('上次请求是否送达未知，重试可能产生一次重复费用。确定重试？'));
+  fireEvent.click(v.getByRole('button',{name:'取消'}));
+  assert.equal(retried,0);
+  fireEvent.click(v.getByRole('button',{name:'重试',exact:true}));
+  fireEvent.click(v.getByRole('button',{name:'确认重试'}));
+  await waitFor(()=>assert.equal(retried,1));
+  assert.ok(navigated.includes('recovered'));
+  assert.equal(reran,0);
+});
+test('read-only policy hides recovery action',async()=>{
+  const v=mount(true,{can_rerun:false,can_retry_preparation:false});
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'重跑'})));
+  assert.equal(v.queryByRole('button',{name:'重试',exact:true}),null);
 });

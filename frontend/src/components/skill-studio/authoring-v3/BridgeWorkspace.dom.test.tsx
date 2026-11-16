@@ -4,7 +4,7 @@ import React,{useEffect} from 'react';
 import {JSDOM} from 'jsdom';
 import {webcrypto} from 'node:crypto';
 import type {AuthoringBridge,AuthoringFormDraft,BridgeCandidates,BridgePreview,SavedVersionPreviewDetail} from '@/lib/api';
-import {bridge,completeBridge,savedBridge,draft,generated,skillVersion,detail,clone,trialProgress} from './bridge-fixtures.test-support';
+import {bridge,completeBridge,materialBridge,savedBridge,draft,generated,skillVersion,detail,clone,trialProgress} from './bridge-fixtures.test-support';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/skill-studio/create?draft_id=draft-synthetic',pretendToBeVisual:true});
 for(const key of ['window','document','navigator','HTMLElement','HTMLInputElement','HTMLTextAreaElement','Element','Node','NodeFilter','DocumentFragment','MutationObserver','Event','CustomEvent','MouseEvent','KeyboardEvent','FocusEvent'] as const)Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)});
@@ -16,10 +16,12 @@ let stored:AuthoringBridge=bridge(),run=detail('partial'),saveFailure:unknown=nu
 const calls:{name:string;payload:any}[]=[],edited:(string|undefined)[]=[],downloads:{blob:Blob;name:string}[]=[];
 let runnerProps:any=null,previewResult:BridgePreview|null=null;
 let suggestionWait:Promise<void>|null=null,suggestionFailure:unknown=null;
+let materialWait:Promise<void>|null=null,materialFailure:unknown=null,materialResult:AuthoringBridge|null=null;
 mock('@/lib/api',{...api,
   getAuthoringBridge:async(_id:string,sourceId?:string)=>{calls.push({name:'get',payload:sourceId});const result=clone(stored);if(sourceId)result.suggestions.target.source_id=sourceId;return result;},
   saveAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'save',payload:clone(payload)});if(saveWait)await saveWait;if(saveFailure)throw saveFailure;stored={...stored,confirmation:clone(payload.confirmation),confirmation_current:true,bridge_revision:stored.bridge_revision+1};return clone(stored);},
   suggestAuthoringBridgeReferences:async(_id:string,payload:any)=>{calls.push({name:'suggest',payload:clone(payload)});if(suggestionWait)await suggestionWait;if(suggestionFailure)throw suggestionFailure;const next=semanticReferenceBridge();stored={...stored,bridge_revision:stored.bridge_revision+1,reference_scope_proposal:next.reference_scope_proposal,suggestions:{...stored.suggestions,reference_scope:clone(next.suggestions.reference_scope)}};return clone(stored);},
+  suggestAuthoringBridgeMaterials:async(_id:string,payload:any)=>{calls.push({name:'material-suggest',payload:clone(payload)});if(materialWait)await materialWait;if(materialFailure)throw materialFailure;const next=materialResult||materialBridge();stored={...stored,bridge_revision:stored.bridge_revision+1,material_proposal:clone(next.material_proposal)};return clone(stored);},
   listAuthoringBridgeCandidates:async(_id:string,query:any):Promise<BridgeCandidates>=>{calls.push({name:'candidates',payload:query});const names=Array.from({length:24},(_,i)=>({name:`名称${String(i+1).padStart(2,'0')}`,count:i%3+1})).filter(n=>n.name.includes(query.search||''));return {source_revision:7,source_id:query.source_id,version_id:query.version_id,identity:{},sample:null,total:names.length,page:query.page,page_size:20,unknown_rows:0,items:names.slice((query.page-1)*20,query.page*20)};},
   previewAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'preview',payload:clone(payload)});return previewResult?clone(previewResult):{source_revision:7,identity:{},object_count:4,check_count:2,item_count:8,background_count:6,unknown_count:0,objects:[],sample:null};},
   prepareAuthoringForm:async(_id:string,payload:any)=>{calls.push({name:'prepare',payload});if(prepareFailure)throw prepareFailure;return {source_revision:7,prepared_hash:'prepared',checks_review_hash:'reviewed',checks:[],issues:[],checks_status:'deterministic'};},
@@ -46,7 +48,119 @@ async function mount(step='draft',data:AuthoringBridge=bridge(),savedDraft=draft
 async function click(name:string|RegExp){fireEvent.click(screen.getByRole('button',{name}));await settle();}
 async function fill(){fireEvent.click(screen.getByRole('radio',{name:/这一类记录全部检查/}));for(const [word,category] of [['符合','正常'],['需处理','有问题'],['待核','需人工']]){const group=screen.getByRole('group',{name:`“${word}”`});fireEvent.click(within(group).getByRole('radio',{name:category}));}await settle();}
 function controlled(data=bridge()){function Harness(){const [value,setValue]=React.useState(clone(data.suggestions));return <BridgeGeneratePanel draftId="draft-synthetic" data={data} value={value} disabled={false} attempted={false} onChange={setValue} onSourceChange={async()=>{}} onEditWords={()=>{}} onSample={()=>{}}/>;}return render(<Harness/>);}
-afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;prepareFailure=null;saveWait=null;generateWait=null;suggestionWait=null;suggestionFailure=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;trialMode='success';});
+afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;prepareFailure=null;saveWait=null;generateWait=null;suggestionWait=null;suggestionFailure=null;materialWait=null;materialFailure=null;materialResult=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;trialMode='success';});
+test('material suggestions follow background, expose actual scope and do not adopt or call a model on reading',async()=>{
+  await mount('generate',materialBridge());const card=screen.getByRole('region',{name:'要识别的类别'});
+  assert.ok(screen.getByRole('region',{name:'还要参考哪些记录'}).compareDocumentPosition(card)&Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.equal(within(card).getAllByRole('radio').some(input=>(input as HTMLInputElement).checked),false);
+  const category=within(card).getByRole('heading',{name:'作者类别甲'}).closest('article')!;
+  assert.ok(within(category).getByText('方面乙'));assert.equal(within(category).queryByText('方面甲'),null);
+  fireEvent.click(within(category).getByText('展开原文与出处'));await settle();
+  assert.ok(within(category).getByText('参考资料中已确认的完整原文，不能用建议代替。'));
+  assert.equal(within(card).queryByText(/material-class|proposal_hash|canonical_name/),null);
+  assert.equal(calls.some(c=>c.name==='material-suggest'),false);assert.equal(Object.prototype.hasOwnProperty.call(stored.confirmation!,'material_selection'),false);
+});
+test('material correction failure uses the existing error area and retains all host issues and draft choices',async()=>{
+  await mount('generate',materialBridge('not_suggested'));
+  const issues=Array.from({length:12},(_,i)=>({item:i+1,field:['items',i,'source_ids'],reason_code:'source_not_available',message:'参考记录未从本次可选范围中完整选择，请重新整理。'}));
+  materialFailure=new api.ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{issues,model_calls_used:2,message:'raw private-document-uuid'});
+  await click('整理类别建议');
+  const text=screen.getAllByRole('alert').map(node=>node.textContent).join('');
+  assert.ok(text.length>240);assert.ok(text.includes('第 12 项'));assert.equal(/source_ids|private-document-uuid/.test(text),false);
+  assert.equal(calls.some(c=>c.name==='prepare'||c.name==='generate'),false);
+  assert.equal(stored.confirmation!.target.mode,'all');
+});
+test('one use choice, individual removal and the existing bottom action save exact material IDs and restore on refresh',async()=>{
+  await mount('generate',materialBridge());fireEvent.click(screen.getByRole('radio',{name:/本版使用下列建议/}));await settle();
+  await click('移除作者类别甲');await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.material_selection,{proposal_hash:'f'.repeat(64),selected_ids:['material-class-second']});
+  cleanup();await mount('generate',stored);assert.equal(screen.queryByRole('heading',{name:'作者类别甲'}),null);
+  assert.ok(screen.getByRole('heading',{name:'作者类别乙'}));
+  await click('确认并生成第 1 版');assert.equal(calls.filter(c=>c.name==='generate').length,1);
+  assert.deepEqual(calls.filter(c=>c.name==='save').at(-1)!.payload.confirmation.material_selection.selected_ids,['material-class-second']);
+  assert.equal(calls.some(c=>c.name==='material-suggest'),false);
+});
+test('organizing binds pending target background and references without replacing them with the returned server confirmation',async()=>{
+  const data=materialBridge('not_suggested');data.reference_scope_proposal!.entries.push({id:'reference-other',file_id:'reference-file',document_id:'reference-document',document_name:'合成核对说明',title:'补充定义',pages:[3],text:'另一处真实原文。'});
+  await mount('generate',data);
+  await click('选择样例');await click('使用样例甲');fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));
+  fireEvent.click(await screen.findByRole('checkbox',{name:/名称01/}));await settle();
+  const background=screen.getByRole('region',{name:'还要参考哪些记录'});fireEvent.click(within(background).getByRole('button',{name:'修改'}));await settle();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox',{name:'类别乙'}));await click('保存参考背景');
+  await click('添加其他内容');fireEvent.click(screen.getByRole('checkbox',{name:'补充定义（第3页）'}));await settle();
+  // The response deliberately still contains the older saved confirmation.
+  stored.confirmation=clone(data.confirmation!);await click('整理类别建议');
+  const request=calls.find(c=>c.name==='material-suggest')!.payload;
+  assert.equal(request.confirmation.target.mode,'exact_names');assert.deepEqual(request.confirmation.target.exact_names,['名称01']);
+  assert.deepEqual(request.confirmation.target.sample_version_ids,['record-a']);assert.deepEqual(request.confirmation.background_source_ids,['source-a']);
+  assert.deepEqual(request.confirmation.reference_scope.selected_ids,['reference-entry','reference-other']);
+  assert.equal((screen.getByRole('radio',{name:/从样例中选择名称/}) as HTMLInputElement).checked,true);
+  assert.ok(within(background).getByText('同一病历的全部类别甲作为参考背景。'));
+  assert.equal((screen.getByRole('checkbox',{name:'补充定义（第3页）'}) as HTMLInputElement).checked,true);
+  assert.equal(screen.getAllByRole('radio').filter(input=>(input as HTMLInputElement).name==='bridge-material-use').some(input=>(input as HTMLInputElement).checked),false);
+});
+test('organizing locks duplicate clicks and an uncertain retry reuses the same request and pending choices',async()=>{
+  await mount('generate',materialBridge('not_suggested'));let release!:()=>void;materialWait=new Promise(resolve=>{release=resolve;});materialFailure=Error('synthetic uncertain response');
+  const action=screen.getByRole('button',{name:'整理类别建议'});fireEvent.click(action);fireEvent.click(action);await settle();
+  assert.equal(calls.filter(c=>c.name==='material-suggest').length,1);assert.equal((screen.getByRole('button',{name:'正在整理类别建议…'}) as HTMLButtonElement).disabled,true);
+  await act(async()=>{release();await new Promise(resolve=>setTimeout(resolve,15));});
+  materialFailure=null;materialWait=null;await click('整理类别建议');
+  const requests=calls.filter(c=>c.name==='material-suggest');assert.equal(requests.length,2);assert.equal(requests[0].payload.request_id,requests[1].payload.request_id);
+  assert.deepEqual(requests[0].payload.confirmation,requests[1].payload.confirmation);
+  assert.equal(Object.prototype.hasOwnProperty.call(stored.confirmation!,'material_selection'),false);
+});
+test('selected outdated material blocks generation while removing the selection keeps the original no-declaration path',async()=>{
+  const data=materialBridge('outdated');data.confirmation_current=false;data.confirmation!.material_selection={proposal_hash:'f'.repeat(64),selected_ids:['material-class']};
+  await mount('generate',data);await click('确认并生成第 1 版');assert.equal(calls.some(c=>c.name==='prepare'),false);
+  assert.ok(screen.getByText(/原要求、资料或记录范围已更新，请重新整理类别建议/));
+  await click('移除本次类别建议');await click('确认并生成第 1 版');
+  assert.equal(calls.filter(c=>c.name==='generate').length,1);assert.equal(calls.some(c=>c.name==='material-suggest'),false);
+  assert.equal(Object.prototype.hasOwnProperty.call(calls.filter(c=>c.name==='save').at(-1)!.payload.confirmation,'material_selection'),false);
+});
+test('unused material is omitted when its binding changes and the normal autosave keeps all other choices',async()=>{
+  await mount('generate',materialBridge());fireEvent.click(screen.getByRole('radio',{name:/本次不使用，沿用原要求/}));await settle();
+  assert.equal((screen.getByRole('radio',{name:/本次不使用，沿用原要求/}) as HTMLInputElement).checked,true);
+  const background=screen.getByRole('region',{name:'还要参考哪些记录'});fireEvent.click(within(background).getByRole('button',{name:'修改'}));await settle();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox',{name:'类别乙'}));await click('保存参考背景');await settle(850);
+  const save=calls.filter(c=>c.name==='save').at(-1)!;assert.ok(save);
+  assert.equal(Object.prototype.hasOwnProperty.call(save.payload.confirmation,'material_selection'),false);
+  assert.deepEqual(save.payload.confirmation.background_source_ids,['source-a']);assert.equal(save.payload.confirmation.target.mode,'all');
+  assert.equal(calls.some(c=>c.name==='material-suggest'),false);await click('确认并生成第 1 版');assert.equal(calls.filter(c=>c.name==='generate').length,1);
+});
+test('reopening an invalidated empty selection leaves the old declaration-free path without restoring a stale empty hash',async()=>{
+  const data=materialBridge('outdated');data.confirmation_current=false;data.confirmation!.material_selection={proposal_hash:'d'.repeat(64),selected_ids:[]};
+  await mount('generate',data);await click('保存，稍后继续');
+  assert.equal(Object.prototype.hasOwnProperty.call(calls.filter(c=>c.name==='save').at(-1)!.payload.confirmation,'material_selection'),false);
+  await click('确认并生成第 1 版');assert.equal(calls.filter(c=>c.name==='generate').length,1);assert.equal(calls.some(c=>c.name==='material-suggest'),false);
+});
+test('editing a bound background invalidates used material immediately and a fresh proposal never remaps the old IDs',async()=>{
+  const data=materialBridge();data.confirmation!.material_selection={proposal_hash:'f'.repeat(64),selected_ids:['material-class']};
+  await mount('generate',data);const background=screen.getByRole('region',{name:'还要参考哪些记录'});
+  fireEvent.click(within(background).getByRole('button',{name:'修改'}));await settle();fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox',{name:'类别乙'}));await click('保存参考背景');
+  assert.ok(screen.getByText(/旧建议已失效/));await settle(850);assert.equal(calls.some(c=>c.name==='save'),false,'outdated material is not autosaved as valid confirmation');await click('确认并生成第 1 版');assert.equal(calls.some(c=>c.name==='prepare'),false);
+  materialResult=materialBridge();materialResult.material_proposal!.proposal_hash='a'.repeat(64);await click('重新整理类别建议');
+  assert.equal((screen.getByRole('radio',{name:/本版使用下列建议/}) as HTMLInputElement).checked,false);
+  fireEvent.click(screen.getByRole('radio',{name:/本次不使用，沿用原要求/}));await settle();await click('确认并生成第 1 版');
+  assert.deepEqual(calls.filter(c=>c.name==='save').at(-1)!.payload.confirmation.material_selection,{proposal_hash:'a'.repeat(64),selected_ids:[]});
+});
+test('unadopted gaps do not block the original path or compile an unknown requirement',async()=>{
+  const data=materialBridge();data.material_proposal!.gaps=[{id:'gap-one',message:'没有写明类别的定义，无法准确识别。',author_spans:[{key:'C4.facts',quote:'按作者明确的类别识别。',text_hash:'3'.repeat(64)}]}];
+  await mount('generate',data);assert.ok(screen.getByText('没有写明类别的定义，无法准确识别。'));
+  await click('确认并生成第 1 版');assert.equal(calls.filter(c=>c.name==='generate').length,1);
+  assert.equal(calls.some(c=>c.name==='material-suggest'),false);assert.equal(calls.some(c=>c.name==='save'&&c.payload.confirmation.material_selection),false);
+});
+test('saved material history uses its own author text scope and aspect labels rather than the current draft proposal',async()=>{
+  const data=savedBridge();data.generations[0].summary.material_items=clone(materialBridge().material_proposal!.items);
+  data.aspects[1].label='当前已改的方面名称';data.material_proposal=clone(materialBridge().material_proposal);data.material_proposal!.items[0].definition='当前草稿的新定义，不属于旧版。';
+  await mount('version',data);assert.ok(screen.getByText('本版类别建议（2 项）'));
+  assert.ok(screen.getByText('只纳入作者定义的范围甲。'));assert.ok(screen.getByText('评价方面：方面乙'));
+  assert.equal(screen.queryByText('当前草稿的新定义，不属于旧版。'),null);assert.equal(screen.queryByText(/当前已改的方面名称/),null);
+});
+test('editing a material original returns to the actual indexed author question',async()=>{
+  await mount('generate',materialBridge());const category=screen.getByRole('heading',{name:'作者类别甲'}).closest('article')!;
+  fireEvent.click(within(category).getByText('展开原文与出处'));await settle();
+  fireEvent.click(within(category).getByRole('button',{name:'返回原要求修改'}));await settle();assert.deepEqual(edited,['C3']);
+});
 test('approved complete draft has one main generation action, no demo switches and no auto generation/run',async()=>{await mount();assert.ok(screen.getByRole('heading',{level:1,name:'草稿已完成，尚未生成版本'}));assert.ok(screen.getByRole('button',{name:'生成可试跑的版本'}));assert.equal(calls.some(c=>['prepare','generate','runner'].includes(c.name)),false);assert.equal(screen.queryByText('查看示例'),null);assert.equal(screen.queryByText('查看状态'),null);});
 test('four visible sections unless a material role is ambiguous; no default target mode or result category',async()=>{await mount('generate');assert.equal(screen.queryByRole('region',{name:'这份资料怎样用'}),null);assert.equal(Array.from(document.querySelectorAll<HTMLInputElement>('input[name=bridge-mode]')).some(r=>r.checked),false);assert.ok(screen.getByText('已备好 2 / 4 处'));await click('确认并生成第 1 版');assert.ok(screen.getByText('还有 2 处需要选择，其他内容已保留'));assert.equal(calls.some(c=>c.name==='prepare'),false);});
 test('name selection survives search, pagination, viewing selected, changing sample and all-mode round trip',async()=>{

@@ -72,6 +72,8 @@ class ClassificationWireTests(unittest.TestCase):
 
     def test_old_snapshot_keeps_bytes_and_zero_classification_source_or_model_work(self):
         frozen=packet_samples.frozen(modern=True,projected=True,host_segment=True,reason_first=True)
+        self.assertEqual(digest(frozen),'844d4be428fee6e0f58cbba0a79a9ae3c98a102be6d30a5bff19b4c61bd783b1')
+        self.assertNotIn('classification_request_contract',frozen)
         self.assertNotIn('classification_policy',frozen)
         self.assertNotIn('classifications',frozen['fact_preparation'])
         before=json.dumps(frozen,ensure_ascii=False)
@@ -169,6 +171,31 @@ class ClassificationWireTests(unittest.TestCase):
             Classification.model_validate(bad)
         old = deepcopy(prep); old.pop('classifications')
         self.assertNotIn('classifications', FactPreparation.model_validate(old).model_dump())
+
+    def test_new_classification_request_contract_is_frozen_bound_and_unknown_or_tampered_rejected(self):
+        from app.services.packet_v2_contract import bound_content,classification_snapshot
+        from app.services.per_check_packet_contract import freeze_packet_version,validate_packet_snapshot
+        version=packet_samples.version()
+        version['skill_config']['material_plan']['fact_preparation']['classifications']=declarations()
+        version['tool_runtime_tools']=dict(schema_version='tool_runtime_tools_v1',enabled_tools=['read_drug_label'])
+        for check in version['output_schema']['result_contract']['checks']:
+            check['references']=[dict(doc_id='synthetic-guide')]
+        baseline=packet_samples.frozen()
+        frozen=freeze_packet_version(version,run_id='synthetic-run',content_hash='synthetic-content',
+            references=[dict(doc_id='synthetic-guide')],
+            route_identity=dict(**packet_samples.ROUTE,capacity_contract=baseline['capacity_contract']))
+        self.assertEqual(frozen['classification_request_contract'],'class-name-with-author-context/v1')
+        self.assertEqual(bound_content(frozen)['classification_request_contract'],frozen['classification_request_contract'])
+        self.assertEqual(classification_snapshot(frozen)['classification_request_contract'],frozen['classification_request_contract'])
+        changed=deepcopy(frozen);changed['classification_request_contract']='unrecognized/v9'
+        self.assertNotEqual(digest(bound_content(changed)),digest(bound_content(frozen)))
+        with self.assertRaisesRegex(ValueError,'packet_snapshot_identity_invalid'):
+            validate_packet_snapshot(changed,run_id=frozen['run_id'],version_id=frozen['skill_version_id'])
+        with self.assertRaisesRegex(ValueError,'classification_request_contract_invalid'):
+            classification_snapshot(changed)
+        old=deepcopy(frozen);old.pop('classification_request_contract')
+        self.assertNotIn('classification_request_contract',bound_content(old))
+        self.assertNotIn('classification_request_contract',classification_snapshot(old))
 
     def wire(self):
         frozen = packet_samples.frozen(modern=True, projected=True, host_segment=True, reason_first=True)

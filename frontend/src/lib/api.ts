@@ -2441,7 +2441,7 @@ export function userHeaders(): Record<string, string> {
 }
 
 export type PatientRecordVersion = {
-  version_id: string; encounter_id: string | null; uploaded_by: string; upload_sequence: number;
+  version_id: string; encounter_id: string | null; uploaded_by: string; uploader_name?: string | null; upload_sequence: number;
   original_name: string; file_size_bytes: number; created_at: string; status: RecordStatus;
   revision: number; processing_status: string; voided?: boolean; is_valid?: boolean; is_readable?: boolean;
   is_default?: boolean; resolved_encounter_id?: string;
@@ -2457,6 +2457,7 @@ export type PatientRecordVersion = {
 };
 export type PatientRecordEncounter = {
   encounter_id: string; uploaded_by: string; hospital: string | null; source: string | null;
+  uploader_name?: string | null;
   hospital_values?: string[]; source_values?: string[];
   display_summary: string | null; encounter_time: string | null; created_at: string; revision: number;
   resolved_encounter_id?: string; redirect_required?: boolean; resolved_revision?: number;
@@ -4021,6 +4022,21 @@ export type BridgeReferenceProposal = BridgeReferenceScope & {
   aspect_files?: Record<string,string[]>;
   entries: {id: string; file_id: string; document_id: string; document_name: string; title: string; pages: number[]; text: string}[];
 };
+export type BridgeMaterialSelection = {proposal_hash: string; selected_ids: string[]};
+export type BridgeMaterialAuthorSpan = {key: string; quote: string; text_hash: string};
+export type BridgeMaterialGuideline = {id: string; document_name: string; title: string; pages: number[]};
+export type BridgeMaterialItem = {
+  id: string; kind: 'classification'; title: string; definition: string;
+  author_spans: BridgeMaterialAuthorSpan[]; aspect_ids: string[]; aspect_labels: string[];
+  source_ids: string[]; source_labels: string[]; guidelines: BridgeMaterialGuideline[];
+  class_name?: string;
+
+};
+export type BridgeMaterialGap = {id: string; message: string; author_spans: BridgeMaterialAuthorSpan[]};
+export type BridgeMaterialProposal = {
+  status: 'not_suggested'|'suggested'|'outdated'; proposal_hash: string;
+  items: BridgeMaterialItem[]; gaps: BridgeMaterialGap[];
+};
 export type BridgeConfirmation = {
   checkpoint_id: string; capabilities_hash: string;
   target: {source_id: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[]; sample_version_ids: string[]};
@@ -4028,6 +4044,7 @@ export type BridgeConfirmation = {
   background_mode?: 'all' | 'author_relevant';
   label_categories: Record<string, BridgeCategory>; reference_roles: BridgeReferenceRole[]; object_unit: 'source_row' | null;
   reference_scope?: BridgeReferenceScope;
+  material_selection?: BridgeMaterialSelection;
 };
 export type BridgeGeneration = {
   generation_key: string; source_revision: number; checkpoint_id: string; checkpoint_hash: string;
@@ -4036,7 +4053,8 @@ export type BridgeGeneration = {
   preview_run_id: string | null; preview_run_ids: string[];
   summary: {target_label: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[];
     background_labels: (string | null)[]; background_mode?: 'all' | 'author_relevant'; columns: BridgeColumn[]; labels: Record<string, BridgeCategory>;
-    reference_clauses?: {document_name: string; title: string; pages: number[]}[]};
+    reference_clauses?: {document_name: string; title: string; pages: number[]}[];
+    material_items?: BridgeMaterialItem[]};
 };
 export type BridgeSample = {encounter_id: string; version_id: string; label: string};
 export type AuthoringBridge = {
@@ -4052,6 +4070,7 @@ export type AuthoringBridge = {
   stale_reason?: string; sample_unavailable?: boolean;
   reference_scope_proposal?: BridgeReferenceProposal;
   reference_scope_unavailable?: boolean;
+  material_proposal?: BridgeMaterialProposal;
 };
 export type SaveAuthoringBridgeRequest = {
   expected_revision: number; expected_bridge_revision: number; request_id: string; confirmation: BridgeConfirmation;
@@ -4080,6 +4099,12 @@ export function saveAuthoringBridge(formDraftId: string, payload: SaveAuthoringB
 }
 export function suggestAuthoringBridgeReferences(formDraftId: string, payload: {expected_revision:number;expected_bridge_revision:number;request_id:string}): Promise<AuthoringBridge> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/reference-suggestions`,{method:'POST',body:JSON.stringify(payload)});
+}
+export type SuggestAuthoringBridgeMaterialsRequest = {
+  expected_revision: number; expected_bridge_revision: number; request_id: string; confirmation: BridgeConfirmation;
+};
+export function suggestAuthoringBridgeMaterials(formDraftId: string, payload: SuggestAuthoringBridgeMaterialsRequest): Promise<AuthoringBridge> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/material-suggestions`,{method:'POST',body:JSON.stringify(payload)});
 }
 export function listAuthoringBridgeCandidates(formDraftId: string, query: {
   source_id: string; version_id: string; search?: string; page?: number; page_size?: number;
@@ -12054,6 +12079,7 @@ export async function batchUpdateLibraryDocType(body: {
 export type SkillRunControls = {
   process_cleared?: boolean; process_notice?: string | null; replay_reason?: string | null;
   status: string; can_stop: boolean; stop_requested: boolean; can_rerun: boolean;
+  can_retry_preparation?: boolean;
   stop_reason?: string | null; rerun_reason?: string | null; chat_session_id?: string | null;
 };
 export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
@@ -12061,6 +12087,12 @@ export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
 }
 export function rerunSkillRun(runId: string): Promise<SkillRunCreateResult> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' });
+}
+
+export function retrySkillRunPreparation(runId: string): Promise<SkillRunCreateResult> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/retry-preparation`, {
+    method: 'POST', body: JSON.stringify({duplicate_cost_confirmed: true}),
+  });
 }
 
 export type RecordBatchEntry = { skill_id: string; version_id: string; editor_url: string };

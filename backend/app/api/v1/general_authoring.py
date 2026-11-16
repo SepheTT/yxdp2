@@ -53,7 +53,7 @@ from app.services.general_workflow_v2_service import (
 from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest,
-    SaveBridgeRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest)
+    SaveBridgeRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest)
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
 from app.services import authoring_assist_service as assist
@@ -70,7 +70,7 @@ def _questionnaire_action_guard(request: Request, conn=Depends(get_db),
     if suffix in {'', '/shape-confirm', '/complete'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
         return
     try:
-        if suffix in {'/bridge', '/bridge/candidates', '/bridge/preview', '/bridge/reference-suggestions', '/prepare', '/generate'}:
+        if suffix in {'/bridge', '/bridge/candidates', '/bridge/preview', '/bridge/reference-suggestions', '/bridge/material-suggestions', '/prepare', '/generate'}:
             row = forms._owned(conn, str(draft_id), current_user.user_id)
             from app.services.authoring_light import is_light
             if forms.is_question_form(row) and is_light(row['form_json']['authoring_questions']):
@@ -123,6 +123,13 @@ def save_bridge_endpoint(form_draft_id: UUID, payload: SaveBridgeRequest, conn=D
 def suggest_bridge_references_endpoint(form_draft_id: UUID, payload: SuggestBridgeReferencesRequest, conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('member'))):
     from app.services.authoring_runtime_bridge import suggest_bridge_references
     return _form_call(suggest_bridge_references,conn,current_user,form_draft_id=str(form_draft_id),
+        payload=payload.model_dump(mode='json'),is_admin=current_user.is_admin)
+
+
+@router.post('/forms/{form_draft_id}/bridge/material-suggestions')
+def suggest_bridge_materials_endpoint(form_draft_id: UUID, payload: SuggestBridgeMaterialsRequest, conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('member'))):
+    from app.services.authoring_runtime_bridge import suggest_bridge_materials
+    return _form_call(suggest_bridge_materials,conn,current_user,form_draft_id=str(form_draft_id),
         payload=payload.model_dump(mode='json'),is_admin=current_user.is_admin)
 
 

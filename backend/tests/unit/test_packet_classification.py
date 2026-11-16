@@ -17,6 +17,73 @@ class ClassificationContractTests(unittest.TestCase):
         f, defaults, decls, _ = fixture(names=names)
         return classification.plan(f, identities or defaults, decls,run_id=run_id,pending_cells=pending_cells)
 
+    def test_class_name_request_keeps_shared_author_qualifiers_for_three_object_families(self):
+        context='甲类含复方成分时仍纳入，但明确否定项除外；乙类只在条件乙满足时纳入。'
+        for domain in DOMAIN_FACETS:
+            with self.subTest(domain=domain):
+                f,items,decls,run=fixture(domain=domain,names=('甲类','乙类'))
+                f['classification_request_contract']='class-name-with-author-context/v1'
+                for declared in decls:declared['definition']=context
+                before=deepcopy(decls)
+                p=classification.plan(f,items,decls,run_id=run)
+                request=p['segments'][0]['request'];body=json.loads(request['messages'][1]['content'])
+                self.assertEqual(body['classes'],[dict(id=d['id'],class_name=d['class_name'],
+                    definition=d['class_name'],author_context=context) for d in decls])
+                self.assertEqual(p['declarations'],before);self.assertEqual(decls,before)
+                system=request['messages'][0]['content']
+                for wording in ('类名为主要定义','author_context','否定','条件','例外','不能忽略'):
+                    self.assertIn(wording,system)
+                self.assertEqual(request['capacity_receipt'],count_request(extraction_snapshot(f),request['messages']))
+                self.assertEqual(body['identities'][0]['allowed_source_ids'],[items[0]['sources'][0]['source_id']])
+                single=classification.plan(f,items,decls[:1],run_id=run)
+                self.assertEqual(json.loads(single['segments'][0]['request']['messages'][1]['content'])['classes'][0]['author_context'],context)
+                # A single explicit definition has exactly the same preservation rule.
+                decls[0]['definition']='甲类仅在条件甲满足时纳入；明确否定或例外项不计入。'
+                one=classification.plan(f,items,decls[:1],run_id=run)
+                self.assertEqual(json.loads(one['segments'][0]['request']['messages'][1]['content'])['classes'][0]['author_context'],decls[0]['definition'])
+
+    def test_class_name_request_does_not_broaden_b_or_source_and_unknown_contracts(self):
+        f,items,decls,run=fixture(names=('甲类','乙类'))
+        f['classification_request_contract']='class-name-with-author-context/v1'
+        for d in decls:d['definition']='甲类仅限方式甲；乙类仅限方式乙，明确例外不计入。'
+        items[0]['sources'][0]=source_window('allowed','本对象属于甲类。')
+        p=classification.plan(f,items,decls,run_id=run)
+        self.assertEqual(p['deterministic_cells'],[])
+        segment=p['segments'][0]
+        wrong=answer(items[0]);wrong['basis'][0]['source_id']='neighbor-not-allowed'
+        out=classification.process(segment,response([wrong,answer(items[0],'class-2',state='unknown')]))
+        self.assertEqual([c['state'] for c in out['cells']],['unknown','unknown'])
+        self.assertIn('classification_source_not_allowed',out['cells'][0]['gap_codes'])
+        self.assertEqual(out['cells'][1]['gap_codes'],['classification_semantic_unknown'])
+        bare=classification.plan(f,items,declarations('甲类'),run_id=run)
+        self.assertEqual(bare['segments'],[]);self.assertEqual(bare['deterministic_cells'][0]['method'],'b')
+        items[0]['sources']=[]
+        no_source=classification.finalize(classification.plan(f,items,decls,run_id=run),[])
+        self.assertEqual({c['state'] for c in no_source['cells']},{'unknown'})
+        f['classification_request_contract']='unrecognized/v9'
+        with self.assertRaisesRegex(ValueError,'classification_request_contract_invalid'):
+            classification.plan(f,items,decls,run_id=run)
+        with self.assertRaisesRegex(ValueError,'classification_request_contract_invalid'):
+            classification.segment_request(f,decls,segment)
+
+    def test_legacy_request_and_entire_recomputed_plan_keep_frozen_bytes(self):
+        golden={'medication':'f6302bb0734ead56fa59fce1d6e77de0962115827dbd5d715597210478a9de69',
+            'charge':'b4ef00c77a2fe59fcd48b63f2562593169744dbcc4979a05909fe7bbb887fd28',
+            'laboratory':'403e895ae3f82de7fede54736b033c096f4bb2c74ecb83d836c540c53ba9a51d'}
+        for domain,expected_digest in golden.items():
+            with self.subTest(domain=domain):
+                f,items,decls,run=fixture(domain=domain,count=2,names=('甲类','乙类'))
+                for d in decls:d['definition']='甲类只含属性甲，否定项不纳入；乙类以属性乙为准，条件不足无法确定。'
+                self.assertNotIn('classification_request_contract',f)
+                p=classification.plan(f,items,decls,run_id=run)
+                self.assertEqual(digest(p),expected_digest)
+                replay=classification.plan(f,p['identities'],decls,run_id=run,pending_cells=p['expected_cells'],repair_of=p.get('repair_of'))
+                self.assertEqual(replay,p)
+                request=p['segments'][0]['request']
+                self.assertEqual(request['messages'][0]['content'],classification.SYSTEM)
+                self.assertEqual(json.loads(request['messages'][1]['content'])['classes'],
+                    [{k:d[k] for k in ('id','class_name','definition')} for d in decls])
+
     def test_three_synthetic_schemas_use_same_matrix_and_source_envelope(self):
         for domain in DOMAIN_FACETS:
             with self.subTest(domain=domain):

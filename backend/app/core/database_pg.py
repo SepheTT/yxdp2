@@ -3313,6 +3313,7 @@ _WORKFLOW_ITERATION_PROFILE_CHECK = (
 
 record_narrative_preparations = Table(
     'record_narrative_preparations', metadata,
+    Column('retry_json', Text, nullable=False, server_default='{}'),
     Column('preparation_key', String, primary_key=True),
     Column('owner_run_id', String, ForeignKey('general_runs.run_id'), nullable=False),
     Column('plan_json', Text, nullable=False),
@@ -5251,6 +5252,7 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        "ALTER TABLE record_narrative_preparations ADD COLUMN IF NOT EXISTS retry_json TEXT NOT NULL DEFAULT '{}'",
         CHAT_SKILL_RUN_LINKS_DDL,
         CHAT_SKILL_RUN_LINKS_INDEX_DDL,
         "CREATE INDEX IF NOT EXISTS idx_chat_sessions_owner_visible_updated ON chat_sessions(user_id,status,updated_at)",
