@@ -1,0 +1,15 @@
+{
+  "schema_version": "record-material-capabilities/v1",
+  "date_bindings": {
+    "MEDICATION": {
+      "point": "execution_date",
+      "start": "order_start_date",
+      "end": "order_end_date"
+    },
+    "V_MEDICATION": {
+      "point": "execution_date",
+      "start": "order_start_date",
+      "end": "order_end_date"
+    }
+  }
+}

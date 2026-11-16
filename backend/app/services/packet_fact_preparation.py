@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from app.services.per_check_packet_contract import ContentModel, RuleLocator, FieldSelector, digest
+from app.services.per_check_packet_contract import ContentModel, RuleLocator, FieldSelector, ReferenceSelector, digest
 
 Scalar = str | int | float | bool
 
@@ -184,6 +184,47 @@ class Column(ContentModel):
         return self
 
 
+class ClassificationSourceLookup(ContentModel):
+    tool_name: Literal['read_drug_label']
+    field_bindings: dict[str, str]
+    sections: list[str] = Field(min_length=1, max_length=10)
+    context_fields: list[str] = Field(default_factory=list)
+
+    @model_validator(mode='after')
+    def capability(self):
+        from app.services.tool_runtime.reference_data_tools import SCHEMAS
+        schema = SCHEMAS[self.tool_name]['function']['parameters']
+        allowed = set(schema['properties']) - {'sections'}
+        if (not set(schema['required']) <= set(self.field_bindings)
+                or not set(self.field_bindings) <= allowed
+                or any(not k.strip() or not v.strip() for k,v in self.field_bindings.items())
+                or any(len(values) != len(set(values)) or any(not v.strip() for v in values)
+                    for values in (self.sections,self.context_fields))):
+            raise ValueError('classification_source_lookup_invalid')
+        return self
+
+
+class Classification(ContentModel):
+    id: str = Field(min_length=1)
+    class_name: str = Field(min_length=1)
+    definition: str = Field(min_length=1)
+    source_set_refs: list[str] = Field(min_length=1)
+    identity_fields: list[str] = Field(min_length=1)
+    check_ids: list[str] = Field(min_length=1)
+    confirmed: Literal[True]
+    source_locator: RuleLocator
+    guideline_locators: list[ReferenceSelector] = Field(min_length=1)
+    source_lookup: ClassificationSourceLookup
+
+    @model_validator(mode='after')
+    def declaration(self):
+        if (any(not value.strip() for value in (self.id,self.class_name,self.definition))
+                or any(len(values) != len(set(values)) or any(not v.strip() for v in values)
+                    for values in (self.source_set_refs,self.identity_fields,self.check_ids))):
+            raise ValueError('classification_declaration_invalid')
+        return self
+
+
 class FactPreparation(ContentModel):
     schema_version: Literal['fact_preparation/v1']
     value_sets: dict[str, ValueSet] = Field(default_factory=dict)
@@ -192,6 +233,8 @@ class FactPreparation(ContentModel):
     columns: list[Column] = Field(default_factory=list)
     calculations: list[Calculation] = Field(default_factory=list)
     scope_annotation: ScopeAnnotation | None = None
+    # Absent on historical declarations and snapshots, including model_dump.
+    classifications: list[Classification] | None = None
 
     @model_validator(mode='after')
     def bindings(self):
@@ -240,6 +283,10 @@ class FactPreparation(ContentModel):
         s = self.scope_annotation
         if s and (s.source_set_ref not in sets or s.repeat_member_set_ref and s.repeat_member_set_ref not in self.value_sets):
             raise ValueError('packet_scope_binding_invalid')
+        if self.classifications is not None:
+            if (not self.classifications or len({c.id for c in self.classifications}) != len(self.classifications)
+                    or any(not set(c.source_set_refs) <= sets for c in self.classifications)):
+                raise ValueError('classification_binding_invalid')
         if self.columns:
             for c in self.columns:
                 selector = (FullDocumentSelector if c.reading_scope=='document_types' else FieldSelector).model_validate(c.selector)

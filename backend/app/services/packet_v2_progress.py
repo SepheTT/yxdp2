@@ -1,7 +1,7 @@
 """Content-free trial progress from durable packet ledgers, never elapsed time."""
 from app.core.database import fetch_all, loads_json
 
-LABELS = dict(background_select='正在挑选参考记录', source_read='读取来源', narrative='整理原文要点', judgement='逐项判断',
+LABELS = dict(background_select='正在挑选参考记录', source_read='读取来源', narrative='整理原文要点', classification='整理类别依据', judgement='逐项判断',
               followup='补问缺失项', summarizing='汇总结果')
 TERMINAL = {'success', 'failed', 'cancelled'}
 
@@ -14,7 +14,7 @@ def mark_stage(conn, run_id, stage):
     conn.commit()
 
 
-def project(row, *, events=(), narrative=(), packets=(), selection=()):
+def project(row, *, events=(), narrative=(), packets=(), selection=(), classification=()):
     """A read projection, not execution/adoption authority or a percent estimate."""
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {})
     if (snapshot.get('packet_execution') or {}).get('mode') != 'per_check_packet/v2':
@@ -47,6 +47,8 @@ def project(row, *, events=(), narrative=(), packets=(), selection=()):
         current, label = 'judgement', '准备逐项判断'
     elif last_stage == 'background_select':
         current, label = 'background_select', LABELS['background_select']
+    elif classification or last_stage == 'classification':
+        current, label = 'classification', LABELS['classification']
     elif narrative or last_stage == 'narrative':
         current, label = 'narrative', LABELS['narrative']
     elif last_stage == 'source_read':
@@ -67,27 +69,34 @@ def project(row, *, events=(), narrative=(), packets=(), selection=()):
     if '_packet_execution' not in options:
         needs_narrative = None
     for code in LABELS:
+        if code == 'classification' and not ((options.get('_packet_execution') or {}).get('fact_preparation') or {}).get('classifications'):
+            continue
         if code == 'background_select':
             declaration = options.get('_packet_execution',{}).get('background_selection') or {}
             if declaration.get('mode') != 'author_relevant' or not declaration.get('candidate_source_set_refs'):
                 continue
         state = 'pending'
         if code == 'background_select':
-            if cached or packets or final or last_stage in ('source_read','narrative','summarizing'):
+            if cached or packets or final or last_stage in ('source_read','narrative','classification','summarizing'):
                 state = 'completed'
             elif selection or last_stage == code:
                 state = 'running'
         elif code == 'source_read':
-            if cached or packets or narrative or last_stage in ('narrative', 'summarizing') or final:
+            if cached or packets or narrative or classification or last_stage in ('narrative', 'classification', 'summarizing') or final:
                 state = 'completed'
             elif reached_source:
                 state = 'running'
         elif code == 'narrative':
             if needs_narrative is False:
                 state = 'not_required'
-            elif cached or packets or final:
+            elif cached or packets or classification or last_stage == 'classification' or final:
                 state = 'completed'
             elif narrative or last_stage == 'narrative':
+                state = 'running'
+        elif code == 'classification':
+            if cached or packets or final:
+                state = 'completed'
+            elif classification or last_stage == 'classification':
                 state = 'running'
         elif code == 'judgement':
             if final or last_stage == 'summarizing':
@@ -109,6 +118,8 @@ def project(row, *, events=(), narrative=(), packets=(), selection=()):
         item = dict(code=code, label=LABELS[code], state=state)
         if code == 'narrative':
             item['segments'] = counts(narrative) if narrative else None
+        if code == 'classification':
+            item['segments'] = counts(classification) if classification else None
         if code == 'judgement':
             item['pages'] = counts(packets) if packets else None
         if code == 'followup':
@@ -141,6 +152,7 @@ def read_progress(conn, row):
           ((profile='per_check_packet/v2' AND iteration_node_id='check_packets') OR
            (profile='narrative_prepare/v1' AND iteration_node_id LIKE 'prepare:%%'))''', (row['run_id'],))
     return project(row, events=[dict(payload=loads_json(e['payload_json'], {})) for e in events],
-                   narrative=[p for p in items if p['profile'] == 'narrative_prepare/v1' and p.get('preparation_kind') != 'background_select/v1'],
+                   narrative=[p for p in items if p['profile'] == 'narrative_prepare/v1' and p.get('preparation_kind') not in ('background_select/v1','classification_prepare/v1')],
                    selection=[p for p in items if p.get('preparation_kind') == 'background_select/v1'],
+                   classification=[p for p in items if p.get('preparation_kind') == 'classification_prepare/v1'],
                    packets=[p for p in items if p['profile'] == 'per_check_packet/v2'])

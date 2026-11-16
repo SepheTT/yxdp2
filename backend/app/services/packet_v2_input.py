@@ -475,6 +475,79 @@ def _bind_relation_targets(public, mapping):
                     for a in m.get('annotations', []))])
 
 
+def _classification_page_materials(materials, result, background_ids, check_ids):
+    """Trim only untouched class-owned additions; unknown/shared ownership stays."""
+    from app.services.packet_classification_sources import materials as class_materials
+    original = {m['classification_source_id']: m for m in class_materials(result)}
+    used = {m['classification_source_id'] for m in class_materials(result, background_ids,
+        check_ids=check_ids, used_only=True)}
+    def pure(material):
+        return material == original.get(material.get('classification_source_id'))
+    def physical(material):
+        source = material.get('source')
+        if not source:
+            return None
+        return digest({k: v for k, v in source.items()
+            if k not in ('source_ref', 'receipt_seal', 'receipt_seal_version')})
+    shared = {physical(m) for m in materials if not pure(m)}
+    return [m for m in materials if not pure(m) or m['classification_source_id'] in used or physical(m) in shared]
+
+
+def _classification_target_rows(snapshot, mapping, target_ids):
+    """Bind every original target row to its own delivered record span."""
+    from app.services.check_items_contract import validate_snapshot
+    validate_snapshot(snapshot)
+    objects = {o['object_id']: o for o in snapshot['objects']}
+    rows = []
+    for oid in target_ids:
+        if oid not in objects or not objects[oid].get('members'):
+            raise ItemIdentityError('classification_target_original_missing')
+        for row in objects[oid]['members']:
+            def belongs(material):
+                source = material.get('source') or {}
+                if (material.get('wire_kind') != 'target_row' or material['kind'] != 'source_row'
+                        or not {oid, row['row_id']}.intersection(material['object_ids'])):
+                    return False
+                expected = dict(snapshot['object_generation'], **snapshot['encounter_ref'])
+                if any(source.get(k) != v for k, v in expected.items() if k in source):
+                    return False
+                return any(source.get('unit_id') == loc.get('unit_id')
+                    and source.get('page_no') == loc.get('page_no')
+                    and isinstance(source.get('start'), int) and isinstance(source.get('end'), int)
+                    and loc['char_start'] <= source['start'] < source['end'] <= loc['char_end']
+                    for loc in row.get('sources', []))
+            refs = [ref for ref, material in mapping.items() if belongs(material)]
+            if not refs:
+                raise ItemIdentityError('classification_target_source_not_delivered')
+            rows.append(dict(object_id=oid, row_id=row['row_id'], refs=refs,
+                data_type=row.get('data_type'), raw_fields=deepcopy(row['raw_fields']), sources=deepcopy(row['sources'])))
+    if len({(r['object_id'], r['row_id']) for r in rows}) != len(rows):
+        raise ItemIdentityError('classification_target_row_duplicate')
+    return rows
+
+
+def _classification_project(binding, mapping, target_pairs):
+    """One projection path for first send, encoding, compression and replay."""
+    from app.services import packet_classification_preparation as classes
+    kwargs = {}
+    if 'projection' in binding:
+        projection, snapshot = binding['projection'], binding['target_snapshot']
+        classes.validate_projection(projection)
+        frozen = snapshot.get('packet_v2') or {}
+        if (snapshot['run_id'] != binding['run_id'] or snapshot['skill_version_id'] != frozen.get('skill_version_id')
+                or frozen.get('classification_projection') != projection
+                or frozen.get('fact_preparation', {}).get('classifications') != binding['declarations']
+                or binding['check_ids'] != list(dict.fromkeys(cid for _, cid in target_pairs))):
+            raise ItemIdentityError('classification_projection_binding_invalid')
+        targets = _classification_target_rows(snapshot, mapping, list(dict.fromkeys(oid for oid, _ in target_pairs)))
+        if targets != binding['target_rows']:
+            raise ItemIdentityError('classification_target_rows_changed')
+        kwargs = dict(projection=projection, target_rows=targets)
+    elif any(k in binding for k in ('target_snapshot', 'target_rows')):
+        raise ItemIdentityError('classification_projection_binding_invalid')
+    return classes.project(binding['result'], mapping, check_ids=binding['check_ids'], **kwargs)
+
+
 def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=None, repairs=None):
     object_ids = list(dict.fromkeys(o for o, _ in pairs))
     check_ids = list(dict.fromkeys(c for _, c in pairs))
@@ -491,8 +564,26 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         from app.services.packet_v2_required_sources import page_scope
         required = page_scope(preparation['required_sources'], object_ids)
     selected, mapping = [], {}
+    class_projection = frozen.get('classification_projection')
+    if 'classification_projection' in frozen:
+        from app.services.packet_classification_preparation import validate_projection
+        from app.services.packet_v2_contract import bound_content
+        validate_projection(class_projection)
+        if snapshot.get('packet_v2') != bound_content(frozen):
+            raise ItemIdentityError('classification_projection_binding_invalid')
     materials = _request_materials(frozen, preparation['materials']) if projection else preparation['materials']
+    background_ids = {rid for m in materials if m['kind'] == 'source_row'
+        and (required is None or set(m['object_ids']).intersection(required['rows']))
+        and not set(object_ids).intersection(m['object_ids']) for rid in m['object_ids']}
+    if class_projection is not None and preparation.get('classification_result') is not None:
+        materials = _classification_page_materials(materials, preparation['classification_result'], background_ids, check_ids)
     for material in materials:
+        if material.get('classification_source_id') and not background_ids.intersection(material.get('classification_row_ids', [])):
+            if class_projection is None:
+                continue
+            from app.services.packet_classification_sources import materials as class_materials
+            if material in class_materials(preparation['classification_result']):
+                continue
         if material['kind'] == 'source_row' and required is not None and not set(material['object_ids']).intersection(required['rows']):
             continue
         if material['kind'] != 'source_row' and material['check_ids'] and not set(check_ids).intersection(material['check_ids']):
@@ -591,6 +682,23 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         background_do_not_answer=[m for m in selected if m['kind'] == 'background_row'],
         materials=[m for m in selected if m['kind'] not in ('target_row', 'background_row')],
         preparation_coverage=model_coverage)
+    classification_result = preparation.get('classification_result')
+    if classification_result is not None:
+        from app.services import packet_classification_preparation as classes
+        classes.validate_result(classification_result, run_id=frozen['run_id'], declarations=frozen['fact_preparation']['classifications'])
+        class_binding = dict(run_id=frozen['run_id'], declarations=deepcopy(frozen['fact_preparation']['classifications']),
+            result=deepcopy(classification_result), check_ids=check_ids)
+        if class_projection is not None:
+            class_binding.update(projection=deepcopy(class_projection), target_snapshot=deepcopy(snapshot),
+                target_rows=_classification_target_rows(snapshot, mapping, object_ids))
+        classified = _classification_project(class_binding, mapping, pairs)
+        for public in body['background_do_not_answer']:
+            if public['ref'] in classified['annotations_by_ref']:
+                public['classification_annotations'] = deepcopy(classified['annotations_by_ref'][public['ref']])
+        # Preserve the relative user-JSON position: background, class table,
+        # other originals, then response requirements.
+        body = {key: value for name, values in body.items() for key, value in
+            ([(name, values), ('declared_class_members', classified['members'])] if name == 'background_do_not_answer' else [(name, values)])}
     if repairs is not None:
         body['repair_requests'] = deepcopy(repairs)
     reason_first = frozen.get('reason_before_label') is True
@@ -600,6 +708,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if modern and frozen.get('answer_scope_policy') == ANSWER_SCOPE_POLICY:
         system = SYSTEM_UNIQUE_LABEL if reason_first else SYSTEM_UNIQUE_LABEL_LEGACY
         body['response_requirements'] = dict(item_count=len(pairs), target_pairs=[list(p) for p in pairs])
+    if classification_result is not None:
+        system += classes.FINAL_INSTRUCTIONS
     if projection:
         system += AUTHOR_INSTRUCTIONS
         body['input_projection'] = projection
@@ -686,6 +796,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             manifest['background_encoding'] = encoding if encoded else 'original/v1'
         if coverage.get('background_selection'):
             manifest['background_selection_hash'] = coverage['background_selection']['result_hash']
+    if classification_result is not None:
+        manifest['classification_binding'] = class_binding
     manifest['manifest_hash'] = digest(manifest)
     identity = dict(parent_run=frozen['run_id'], frozen_skill_hash=frozen['content_hash'],
         record_version=deepcopy(snapshot['encounter_ref']), page_target_pairs_hash=digest(pairs),
@@ -792,7 +904,23 @@ def validate_manifest(manifest):
     if manifest.get('required_sources') is not None:
         from app.services.packet_v2_required_sources import validate_delivery
         validate_delivery(manifest['required_sources'], manifest['host_map'])
+    if manifest.get('classification_binding') is not None:
+        _validate_classification_manifest(manifest, messages)
     return messages
+
+
+def _validate_classification_manifest(manifest, messages):
+    from app.services import packet_classification_preparation as classes
+    from app.services.packet_v2_background import publics
+    binding = manifest['classification_binding']
+    classes.validate_result(binding['result'], run_id=binding['run_id'], declarations=binding['declarations'])
+    expected = _classification_project(binding, manifest['host_map'], manifest['target_pairs'])
+    body = json.loads(messages[1]['content'])
+    if body.get('declared_class_members') != expected['members']:
+        raise ItemIdentityError('classification_member_table_changed')
+    actual = {p['ref']: p['classification_annotations'] for p, _ in publics(body) if 'classification_annotations' in p}
+    if actual != expected['annotations_by_ref']:
+        raise ItemIdentityError('classification_annotations_changed')
 
 
 def _validate_encoded_manifest(manifest, messages):
@@ -811,6 +939,8 @@ def _validate_encoded_manifest(manifest, messages):
     if len(decoded) != len(manifest['entries']):
         raise ItemIdentityError('packet_sent_manifest_refs_invalid')
     entries = {e['ref']:e for e in manifest['entries']}
+    annotations = (_classification_project(manifest['classification_binding'], manifest['host_map'],
+        manifest['target_pairs'])['annotations_by_ref'] if manifest.get('classification_binding') else {})
     seen = set()
     for public, paths in decoded:
         ref = public['ref']
@@ -844,6 +974,8 @@ def _validate_encoded_manifest(manifest, messages):
                 original['annotations'] = [a for a in original['annotations']
                     if set(a.get('check_ids',material['check_ids'])).intersection(checks)]
             _bind_relation_targets(original, manifest['host_map'])
+            if ref in annotations:
+                original['classification_annotations'] = annotations[ref]
             if digest(public) != digest(original):
                 raise ItemIdentityError('packet_sent_manifest_range_invalid')
 
@@ -875,6 +1007,8 @@ def _validate_projected_manifest(manifest, messages):
     if len(decoded) != len(public_map) or set(public_map) != set(mapping):
         raise ItemIdentityError('packet_sent_manifest_refs_invalid')
     checks = {cid for _,cid in manifest['target_pairs']}
+    annotations = (_classification_project(manifest['classification_binding'], mapping,
+        manifest['target_pairs'])['annotations_by_ref'] if manifest.get('classification_binding') else {})
     expected = []
     for ref, material in mapping.items():
         kind = material['wire_kind']
@@ -889,6 +1023,8 @@ def _validate_projected_manifest(manifest, messages):
         if public.get('annotations'):
             public['annotations'] = [a for a in public['annotations'] if
                 set(a.get('check_ids',material['check_ids'])).intersection(checks)]
+        if ref in annotations:
+            public['classification_annotations'] = annotations[ref]
         _bind_relation_targets(public, mapping)
         if projection and kind == 'narrative':
             _project_narrative(public)
