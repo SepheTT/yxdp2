@@ -848,10 +848,10 @@ def summary(conn,run_id,*,user_id):
         or (i['child_run']['run_id'] not in child_statuses and i['execution_status'] == 'running')
         for i in items if (i.get('child_run') or {}).get('run_id'))
     terminal = row['status'] in ('success', 'partial_failed', 'failed', 'blocked', 'cancelled')
-    projection['can_continue'] = terminal and not live_children and any(
+    projection['can_continue'] = not row.get('process_cleared_at') and terminal and not live_children and any(
         not table_retry_block_reason(i) and (i['execution_status'] != 'success' or unfinished_saved_item(i)) for i in items)
     for item in items:
-        item['retry_block_reason'] = table_retry_block_reason(item)
+        item['retry_block_reason'] = ('过程明细已按保留期清理，请整次重跑。' if row.get('process_cleared_at') else table_retry_block_reason(item))
         item['retry_available'] = projection['can_continue'] and not item['retry_block_reason'] and (
             item['execution_status'] != 'success' or unfinished_saved_item(item))
     from app.services.check_runner.contract import declaration
@@ -908,6 +908,9 @@ def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False)
     from app.services.batch_check_service import recently_active
     with store.executor_lock(conn, run_id) as free:
         row, marker = authorize(conn, run_id, user_id)
+        from app.services.run_process_retention import require_process_input
+        try: require_process_input(row)
+        except ValueError as exc: raise HTTPException(409, str(exc)) from exc
         # The executor holds this session lock for the whole run, so a free lock
         # plus a silent heartbeat means the process that owned it is gone.
         live = row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row))

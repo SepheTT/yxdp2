@@ -308,6 +308,16 @@ class GeneralRunKnowledgeSourceResolverTest(unittest.TestCase):
 
     # -- success -----------------------------------------------------------
 
+    def test_expired_process_keeps_openable_source_and_same_file_bytes(self):
+        from app.services.run_process_retention import compact_trace
+        before = self._resolve()
+        trace = json.loads(self.db.runs[_RUN_ID])
+        trace['agent_trace'] = {'steps': [{'messages': ['disposable process']}], 'evidence_floor': {'findings': []}}
+        self.db.runs[_RUN_ID] = json.dumps(compact_trace(trace))
+        after = self._resolve()
+        self.assertEqual(after.to_meta(), before.to_meta())
+        self.assertEqual(after.file_path.read_bytes(), before.file_path.read_bytes())
+
     def test_resolves_verified_source_and_meta_hides_filesystem_path(self):
         resolved = self._resolve()
 

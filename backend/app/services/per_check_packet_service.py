@@ -591,6 +591,9 @@ def continue_parent(conn, run_id, *, user_id):
     conn.commit()
     with store.executor_lock(conn,run_id) as free:
         parent=fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE',(run_id,))
+        from app.services.run_process_retention import require_process_input
+        try: require_process_input(parent)
+        except ValueError as exc: raise HTTPException(409, str(exc)) from exc
         if not free or parent['status']=='queued' or (parent['status']=='running' and recently_active(parent)):
             conn.commit();return dict(run_id=run_id,status=parent['status'],executor_active=True)
         # No reset of ledger attempts, no reissue of failed/unknown HTTP calls.
@@ -1103,7 +1106,7 @@ def project_terminal_v2_result(conn, row):
     its bound immutable source, require the saved identity, then use the same
     signed-response and source gates as execution. Never restart or write a run.
     """
-    if row.get('status') not in ('failed', 'cancelled') or row.get('output') or row.get('output_object_json'):
+    if row.get('process_cleared_at') or row.get('status') not in ('failed', 'cancelled') or row.get('output') or row.get('output_object_json'):
         return row
     options = loads_json(row.get('options_json'), {})
     frozen = options.get(INTERNAL_KEY) if isinstance(options, dict) else None
@@ -1139,7 +1142,8 @@ def project_terminal_v2_result(conn, row):
             delivery=SimpleNamespace(expected=enumeration['objects'], expected_complete=enumeration['complete']),
             source_rows=True, source_enumeration=enumeration, version=dict(_packet_snapshot=frozen)), row['skill_version_id'])
         snapshot = host.item_snapshot
-        cached = options['_packet_v2_preparation']
+        from app.services.packet_storage import load_preparation
+        cached = load_preparation(conn, row['run_id'], options['_packet_v2_preparation'])
         plan = options['_packet_v2_plan']
         blocked = options['_packet_v2_blocked']
         if (cached['hash'] != digest({k:v for k,v in cached.items() if k != 'hash'})
@@ -1258,7 +1262,13 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
         qualified, findings, gaps = {}, {}, {}
         stopped = options.get('_packet_v2_stop_reason')
         rows = store.packet_items(conn, run_id)
-        cached = options.get('_packet_v2_preparation')
+        from app.services.packet_storage import load_preparation, load_shared, shared_payload
+        cached = load_preparation(conn, run_id, options.get('_packet_v2_preparation'))
+        shared = load_shared(conn, run_id)
+        if shared:
+            if digest(shared['frozen']) != digest(frozen):
+                raise ItemIdentityError('packet_v2_shared_frozen_drift')
+            frozen = shared['frozen']
         if rows and not cached:
             raise ItemIdentityError('packet_v2_preparation_missing')
         if cached:
@@ -1304,8 +1314,9 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
             cached = dict(coverage_hash=snapshot['snapshot_hash'], preparation=preparation,
                 windows=host.item_input.registry.export_delivery_windows())
             cached['hash'] = digest(cached)
-            execute(conn, "UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_preparation',%s::jsonb))::text WHERE run_id=%s",
-                (dumps_json(cached), run_id))
+            execute(conn, "UPDATE general_runs SET packet_shared_json=%s, options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_preparation',%s::jsonb))::text WHERE run_id=%s",
+                (dumps_json(shared_payload(frozen, preparation, cached['windows'])),
+                 dumps_json(dict(coverage_hash=cached['coverage_hash'], hash=cached['hash'], storage='packet_shared/v1')), run_id))
             conn.commit()
         host_pairs = {(p['object_id'], p['check_id']):p['proof'] for p in preparation['host_pairs']}
         for key, proof in host_pairs.items():

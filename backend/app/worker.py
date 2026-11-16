@@ -307,6 +307,12 @@ async def purge_llm_call_audit_retention_job(ctx: dict[str, Any]) -> dict[str, i
         return result
 
 
+async def purge_run_process_retention_job(ctx: dict[str, Any]) -> dict:
+    from app.services.run_process_retention import purge_process_data
+    with get_conn() as conn:
+        return purge_process_data(conn)
+
+
 async def run_agent_runtime_tool_job(ctx: dict[str, Any], invocation_id: str) -> dict[str, Any]:
     """Execute an already-authorized Postgres-owned Agent tool job.
 
@@ -340,6 +346,7 @@ class WorkerSettings:
         index_kb_document,
         run_llm_capability_health,
         purge_llm_call_audit_retention_job,
+        purge_run_process_retention_job,
         reconcile_content_deployment_job,
         run_agent_runtime_tool_job,
     ]
@@ -348,6 +355,7 @@ class WorkerSettings:
         cron(reconcile_source_qa_turns, second={0, 15, 30, 45}, unique=True),
         cron(run_llm_capability_health, hour=2, minute=15),
         cron(purge_llm_call_audit_retention_job, hour=3, minute=5),
+        cron(purge_run_process_retention_job, hour=3, minute=20),
         cron(
             reconcile_pending_content_deployments_job,
             second={0, 15, 30, 45},
