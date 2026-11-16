@@ -18,3 +18,16 @@ def billable_prompt_tokens(usage: Any) -> int | None:
     if type(prompt) is not int or prompt < 0:
         return None
     return max(0, prompt - (cached_prompt_tokens(usage) or 0))
+
+
+def cumulative_prompt_tokens(usage: Any, reserved: int | None) -> int | None:
+    """Reconcile cumulative input only when cache usage was measured.
+
+    Missing cache telemetry does not mean zero cache hits. Keep the owning
+    budget's admitted estimate; an explicit zero still charges the full prompt.
+    The fallback is an optimistic estimate, not proof of cache reuse or a hard
+    bound on the provider's actual uncached work.
+    This does not affect single-request context checks or raw usage auditing.
+    """
+    measured = billable_prompt_tokens(usage) if cached_prompt_tokens(usage) is not None else None
+    return reserved if measured is None else measured

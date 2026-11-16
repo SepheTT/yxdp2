@@ -33,7 +33,7 @@ export type PatientRecordReportValue = Statuses & {
   ledger_status?: string;
   ledger?: { entry_id: string; name: string; source_role: string; verdict: string; reason: string; fact_ids?: string[]; basis_refs?: BasisRef[] }[];
   ledger_missing_entries?: { entry_id: string; name: string; source_role: string }[];
-  material_coverage?: { expected_count: number; delivered_count: number; pending_count: number; question_scoped?: boolean };
+  material_coverage?: { expected_count: number; delivered_count: number; pending_count: number; question_scoped?: boolean; original_read_count?: number };
 };
 // Fallback for old model gaps without detail; same sentences as the text report.
 const MODEL_GAP_DETAILS: Record<string, string> = {
@@ -210,7 +210,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
     </section>
     {blocked ? <p role="status">有 {blocked} 项已被拦下，未作为已核实事实或分析结果展示。</p> : null}
     {report.gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gapText(gap)}</p>)}
-    {report.material_coverage?.question_scoped ? <p className="text-sm">病历条目：预先整理 {report.material_coverage.expected_count} 条，本次按问题读取 {report.material_coverage.delivered_count} 条{report.material_coverage.pending_count ? "，其余未读取。" : "，已全部读取。"}</p> : null}
+    {report.material_coverage?.question_scoped ? <p className="text-sm">病历条目：预先整理 {report.material_coverage.expected_count} 条，本次按问题读取 {report.material_coverage.delivered_count} 条{report.material_coverage.original_read_count === 0 ? "，未读取病历原文。" : report.material_coverage.original_read_count === undefined && report.material_coverage.delivered_count === 0 ? "，原文读取情况未确认。" : report.material_coverage.pending_count ? "，其余未读取。" : report.material_coverage.expected_count > 0 ? "，已全部读取。" : "。"}</p> : null}
   </div>;
 }
 

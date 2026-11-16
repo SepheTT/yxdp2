@@ -18,6 +18,29 @@ from tests.unit import test_empty_tool_repeat as empty_loop
 
 
 class RecordFindingTests(unittest.TestCase):
+    def test_absence_empty_quotes_are_omitted_without_weakening_supported(self):
+        reader, _ = self.ready()
+        reader.searched.append('合成条件')
+        for status in ('not_found', 'out_of_record', 'supported', 'contradicted'):
+            for blank in ('', '  '):
+                with self.subTest(status=status, blank=blank):
+                    result = reader.dispatch('record_finding', dict(label='合成条件',
+                        status=status, quote=blank, source_ref=blank)).payload
+                    self.assertEqual(result['ok'], status in ('not_found', 'out_of_record'), result)
+
+    def test_absence_blank_normalization_is_shared_by_batch_forms_and_keeps_guards(self):
+        reader, _ = self.ready()
+        rows = [dict(label='范围外', status='out_of_record', quote='', source_ref=' ')]
+        for findings in (rows, json.dumps(rows)):
+            self.assertTrue(reader.dispatch('record_finding', dict(findings=findings)).payload['ok'])
+        unsearched = reader.dispatch('record_finding', dict(label='未查条件', status='not_found', quote='', source_ref='')).payload
+        self.assertEqual(unsearched['error_code'], 'finding_not_searched')
+        nonempty = reader.dispatch('record_finding', dict(label='范围外', status='out_of_record', source_ref='unserved', quote='')).payload
+        self.assertEqual(nonempty['error_code'], 'finding_source_not_delivered')
+        for invalid in (None, 0, []):
+            self.assertEqual(reader.dispatch('record_finding', dict(label='范围外', status='out_of_record',
+                quote=invalid, source_ref='')).payload['error_code'], 'finding_arguments_invalid')
+
     setUp = fixtures.RecordSkillInputTests.setUp
     dispatch = fixtures.RecordSkillInputTests.dispatch
     sent_tool = fixtures.RecordSkillInputTests.sent_tool

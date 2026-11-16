@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from app.llm.usage import billable_prompt_tokens
+from app.llm.usage import cumulative_prompt_tokens
 
 LIMITS = dict(max_supplement_rounds=2, max_supplement_calls=4, max_calls_per_round=2,
     max_qa_calls=1, max_kb_queries_total=3, max_prompt_tokens=48000,
@@ -129,16 +129,17 @@ class RunBudget:
         return tokens
 
     def reconcile(self, reserved, usage):
-        # The cumulative total counts actual compute (prompt minus cache hits);
+        # Cumulative input uses measured prompt minus cache hits when reported,
+        # otherwise it keeps this budget's existing reservation.
         # the single-request ceiling is the context window: the whole prompt.
         actual = (usage or {}).get('prompt_tokens')
         if type(actual) is int and actual > 0:
-            self.total_tokens += billable_prompt_tokens(usage) - reserved
+            self.total_tokens += cumulative_prompt_tokens(usage, reserved) - reserved
             if actual > self.limits['max_prompt_tokens'] or self.total_tokens > self.limits['max_total_prompt_tokens']:
                 self.reason = 'provider_input_cap'
 
     def snapshot(self):
-        return dict(limits=self.limits, counting='chars_x0.5_plus_512; calibrated qwen3.8-27b; estimated, then provider prompt minus cached',
+        return dict(limits=self.limits, counting='chars_x0.5_plus_512; calibrated qwen3.8-27b; estimated; provider prompt minus cached only when cache reported',
             attempts=self.attempts, outer_attempts=self.outer_attempts, qa_attempts=self.qa_attempts,
             input_tokens=self.total_tokens, supplement_rounds=self.supplement_rounds,
             supplement_calls=self.supplement_calls, qa_calls=self.qa_calls, kb_queries=self.kb_queries, host_kb_queries=self.host_kb_queries,

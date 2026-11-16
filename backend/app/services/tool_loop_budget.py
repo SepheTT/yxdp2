@@ -9,7 +9,7 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from app.llm.usage import billable_prompt_tokens
+from app.llm.usage import billable_prompt_tokens, cumulative_prompt_tokens
 from app.services.material_blocks.run_budget import estimate_tokens
 
 ACTIVE_TOOL_LOOP_BUDGET = ContextVar("native_tool_loop_budget", default=None)
@@ -76,10 +76,11 @@ def request_growth(previous, payload):
     """Admission estimate for one request, and the state to compare the next one with.
 
     A request that only appends messages to the previous one (same tool list)
-    keeps the provider's cached prefix, so only its growth is new work. Any
+    may reuse the provider's prefix, so its estimate counts only growth. Any
     rewrite of history, another tool list, or an identical new call counts in full.
     Transport retries reuse their logical call's reservation; the final response
-    replaces that single estimate with provider usage. All-failed retries keep it.
+    replaces that estimate only when provider cache usage is known. Failed
+    retries and missing cache measurements keep it.
     """
     full = estimate_tokens(payload)
     shape = _request_shape(payload)
@@ -105,8 +106,9 @@ class ToolLoopBudget:
         self.file_delivery_observer = None
         self.message_compactor = self.output_observer = None
         self.max_total_input = self.max_attempts = None
-        # Cumulative input counts actual compute: admitted estimates are
-        # replaced by provider usage minus prefix-cache hits.
+        # Cumulative input mixes measured uncached usage and estimates: admitted
+        # estimates are replaced by provider usage minus prefix-cache hits, or
+        # kept when the provider omits its cache measurement.
         self.total_input = self.attempts = 0
         self.last_request = None
         self.last_cache_hit_ratio = None
@@ -170,14 +172,15 @@ class ToolLoopBudget:
         return tokens
 
     def record_usage(self, reserved, usage):
-        """Replace a reserved estimate with the tokens the provider actually computed."""
+        """Use measured uncached tokens, retaining admission when cache is unknown."""
         billable = billable_prompt_tokens(usage)
         from app.llm.usage import cached_prompt_tokens
         cached = cached_prompt_tokens(usage)
         self.last_cache_hit_ratio = (cached / (billable + cached)
             if cached is not None and billable is not None and billable + cached > 0 else None)
-        if reserved is not None and billable is not None:
-            self.total_input += billable - reserved
+        charged = cumulative_prompt_tokens(usage, reserved)
+        if reserved is not None and charged is not None:
+            self.total_input += charged - reserved
 
     def input_sent(self, messages):
         if self.file_delivery_observer is not None:
