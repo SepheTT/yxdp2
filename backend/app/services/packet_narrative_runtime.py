@@ -38,7 +38,8 @@ def replay_checkpoint(segment, checkpoint, original_input, *, version_id):
     if raw['request'] != segment['request'] or raw.get('delivered_messages_hash') != digest(segment['request']['messages']):
         raise ItemIdentityError('narrative_response_request_changed')
     from app.services import packet_material_selection as selection
-    adapter = selection if segment.get('preparation_kind') == selection.KIND else narrative
+    from app.services import packet_classification_preparation as classification
+    adapter = classification if segment.get('preparation_kind') == classification.KIND else selection if segment.get('preparation_kind') == selection.KIND else narrative
     return adapter.process(segment,raw['response'])
 
 
@@ -107,28 +108,37 @@ def _bind_verified_source(record_input, fact, grouped, physical):
     return source
 
 
-def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model, kwargs, check, *, kind=None):
+def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model, kwargs, check, *, kind=None, planned=None):
     from app.services import packet_material_selection as selection
-    from app.services.packet_v2_contract import selection_snapshot
-    if kind not in (None, selection.KIND):
+    from app.services import packet_classification_preparation as classification
+    from app.services.packet_v2_contract import selection_snapshot, classification_snapshot
+    if kind not in (None, selection.KIND, classification.KIND):
         raise ItemIdentityError('preparation_kind_invalid')
     selecting = kind == selection.KIND
-    adapter = selection if selecting else narrative
+    classifying = kind == classification.KIND
+    adapter = classification if classifying else selection if selecting else narrative
     columns = preparation.get('narrative_columns',[])
-    if not selecting and not columns:
+    if not selecting and not classifying and not columns:
         return preparation
     check()
-    plan = (selection.plan(frozen,snapshot,preparation['source_sets']) if selecting else
+    plan = (planned if classifying else selection.plan(frozen,snapshot,preparation['source_sets']) if selecting else
         narrative.plan(frozen, preparation['narrative_sources'],columns,reading_coverage=preparation['coverage']['columns']))
+    if classifying and (not plan or plan.get('run_id') != host.run_id or plan.get('preparation_kind') != kind):
+        raise ItemIdentityError('classification_plan_required')
     domain = {k:host.item_input.context.get(k) for k in ('user_id','tenant_id','organization_id')}
     ref = {k:host.item_input.context.get(k) for k in ('encounter_id','version_id','parse_run_id','structure_id','file_sha256','source_manifest')}
     key = adapter.preparation_key(frozen,plan,isolation_domain=domain,record_ref=ref)
-    stage = selection_snapshot(frozen) if selecting else extraction_snapshot(frozen)
+    stage = classification_snapshot(frozen) if classifying else selection_snapshot(frozen) if selecting else extraction_snapshot(frozen)
     version_id = frozen['skill_version_id']
     root_input = dict(preparation_key=key,plan_hash=plan['plan_hash'])
-    if selecting:
+    if selecting or classifying:
         root_input['preparation_kind'] = kind
+    if classifying:
+        root_input['run_id'] = host.run_id
     def inject(result):
+        if classifying:
+            classification.validate_result(result, run_id=host.run_id, declarations=frozen['fact_preparation']['classifications'])
+            return dict(deepcopy(preparation),classification_result=deepcopy(result))
         if selecting:
             selection.validate_result(result)
             return dict(deepcopy(preparation),selection_result=deepcopy(result))
@@ -136,11 +146,11 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
             source_binder(host.item_input,preparation['narrative_sources']))
     def reference(result, reused, calls, stopped=None):
         value = dict(preparation_key=key,result_hash=result['result_hash'],reused_segments=reused,new_calls=calls)
-        value['selection_profile' if selecting else 'extract_profile'] = deepcopy(frozen['selection_profile' if selecting else 'extract_profile'])
+        value['classification_profile' if classifying else 'selection_profile' if selecting else 'extract_profile'] = deepcopy(frozen['selection_profile' if selecting else 'extract_profile'])
         if stopped is not None:
             value['stop_reason'] = stopped
         return value
-    ref_field = 'selection_ref' if selecting else 'preparation_ref'
+    ref_field = 'classification_ref' if classifying else 'selection_ref' if selecting else 'preparation_ref'
     reused, calls, results, stopped = 0, 0, [], None
     cache_recovery = None
     with preparation_lock(conn,key,check):
@@ -194,7 +204,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                 if item['result_json']:
                     result = unseal(loads_json(item['result_json'],{}),original,version_id=version_id)
                     if result.get('result_policy') == adapter.RESULT_POLICY or not result.get('response_processed'):
-                        if selecting and result.get('preparation_kind') != kind:
+                        if (selecting or classifying) and result.get('preparation_kind') != kind:
                             raise ItemIdentityError('preparation_result_kind_invalid')
                         results.append(result);reused += 1
                         continue
@@ -242,7 +252,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                         calls += 1
                         response = call_model(segment['request']['messages'],[],**{**kwargs,'force_tool':False,
                             'packet_v2_snapshot':stage,'packet_transport_check':admit,
-                            'source_context':dict(kwargs.get('source_context') or {},stage=kind if selecting else store.NARRATIVE_PROFILE,
+                            'source_context':dict(kwargs.get('source_context') or {},stage=kind if selecting or classifying else store.NARRATIVE_PROFILE,
                                 batch_id=segment['segment_id'],segment_index=item['item_index'],preparation_key=key),
                             'temperature':stage['runtime_config']['temperature'],'max_tokens':stage['runtime_config']['max_tokens'],
                             'model':stage['runtime_config']['model']})
@@ -309,3 +319,138 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
         injected[ref_field]['cache_recovery'] = {k:cache_recovery[k] for k in ('code','previous_hash')}
     conn.commit()
     return injected
+
+
+def prepare_classifications(conn, host, frozen, snapshot, preparation, row_ids,
+        parent_budget, call_model, kwargs, check):
+    """One run-local preparation lock; reuse only that run's signed receipts.
+
+    New background rows may appear after page splitting or a repair. The ledger
+    is the reusable index; no new cache, table or concurrent provider pool.
+    """
+    from app.services import packet_classification_preparation as classes
+    from app.services import packet_classification_sources as sources
+    declarations = frozen['fact_preparation'].get('classifications')
+    if not declarations or not row_ids:
+        return preparation
+    check()
+    with preparation_lock(conn, 'classifications:' + host.run_id, check):
+        prior, roots, corrections = [], [], {}
+        from app.core.database import fetch_all
+        for row in fetch_all(conn, '''SELECT * FROM record_narrative_preparations WHERE owner_run_id=%s
+                AND plan_json::jsonb->>'preparation_kind'=%s ORDER BY created_at,preparation_key''',
+                (host.run_id, classes.KIND)):
+            planned = loads_json(row['plan_json'], {})
+            if ('repair_of' in planned and (not isinstance(planned['repair_of'], str) or not planned['repair_of'])
+                    or classes.plan(frozen, planned['identities'], declarations, run_id=host.run_id,
+                        pending_cells=planned['expected_cells'], repair_of=planned.get('repair_of')) != planned):
+                raise ItemIdentityError('classification_cached_plan_changed')
+            if 'repair_of' in planned:
+                if planned['repair_of'] in corrections:
+                    raise ItemIdentityError('classification_correction_plan_conflict')
+                corrections[planned['repair_of']] = planned
+            if not row.get('result_json'):
+                continue
+            original = dict(preparation_key=row['preparation_key'], plan_hash=planned['plan_hash'],
+                preparation_kind=classes.KIND, run_id=host.run_id)
+            value = unseal(loads_json(row['result_json'], {}), original, version_id=frozen['skill_version_id'])
+            classes.validate_result(value, run_id=host.run_id, declarations=declarations)
+            if value['plan_hash'] != planned['plan_hash'] or value['identities'] != planned['identities']:
+                raise ItemIdentityError('classification_cached_plan_changed')
+            prior.append(value)
+            if 'repair_of' not in planned:
+                roots.append((planned, value))
+        if not set(corrections) <= {result['result_hash'] for _,result in roots}:
+            raise ItemIdentityError('classification_correction_root_missing')
+        cached = classes.merge_results(prior) if prior else None
+        existing = {i['identity_id']: i for i in cached['identities']} if cached else {}
+        wanted = sources.inventory(frozen, host.item_input.source_enumeration['all_rows'], row_ids,
+            complete=host.item_input.source_enumeration['complete'])
+        prepared = []
+        for identity in wanted:
+            old = existing.get(identity['identity_id'])
+            if old:
+                if old['identity'] != identity['identity']:
+                    raise ItemIdentityError('classification_cached_identity_changed')
+                if (old['source_lookup']['field_bindings'] != identity['source_lookup']['field_bindings']
+                        or set(old['source_lookup']['sections']) != set(identity['source_lookup']['sections'])):
+                    raise ItemIdentityError('classification_source_lookup_conflict')
+                value = deepcopy(old)
+                rows = {r['row_id']: r for r in value['rows']}
+                for row in identity['rows']:
+                    if row['row_id'] in rows and rows[row['row_id']] != row:
+                        raise ItemIdentityError('classification_cached_row_changed')
+                    rows[row['row_id']] = deepcopy(row)
+                value['rows'] = list(rows.values())
+                value['class_ids'] = list(dict.fromkeys([*value['class_ids'], *identity['class_ids']]))
+                prepared.append(value)
+            else:
+                prepared.append(sources.read(host, identity, preparation, check))
+        sources.restore_windows(host.item_input.registry, prepared)
+        sources.revalidate(host, prepared)
+        stop = None
+        seen = {r['result_hash'] for r in prior}
+        def retain(result):
+            if result['result_hash'] not in seen:
+                prior.append(result)
+                seen.add(result['result_hash'])
+        def correct(original_plan, result):
+            # The root's sealed identity/source binding and original failed set
+            # define the key. New row bindings must never change this one repair.
+            repair_plan = classes.plan(frozen, original_plan['identities'], declarations, run_id=host.run_id,
+                pending_cells=result['repairable_cells'], repair_of=result['result_hash'])
+            existing_plan = corrections.get(result['result_hash'])
+            if existing_plan is not None and existing_plan != repair_plan:
+                raise ItemIdentityError('classification_correction_plan_conflict')
+            originals = original_plan['identities']
+            sources.restore_windows(host.item_input.registry, originals)
+            def original_authority():
+                check()
+                sources.revalidate(host, originals)
+            original_authority()
+            repaired = prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model, kwargs,
+                original_authority, kind=classes.KIND, planned=repair_plan)
+            retain(repaired['classification_result'])
+            return repaired['classification_ref'].get('stop_reason')
+        # A crash may have committed a root seal before creating its correction.
+        # Native prepare owns all correction states, including a pending plan,
+        # response replay, completed reuse, and an uncertain send's no-resend.
+        for original_plan, result in roots:
+            if result['repairable_cells']:
+                stop = correct(original_plan, result)
+                if stop:
+                    break
+        cached = classes.merge_results(prior) if prior else None
+        known = {classes.pair(c) for c in cached['cells']} if cached else set()
+        pending = [[i['identity_id'], d['id']] for i in prepared for d in declarations
+            if d['id'] in i['class_ids'] and (i['identity_id'], d['id']) not in known]
+        # A zero-call supplement still seals new row-to-identity bindings. It
+        # never changes an already received model classification.
+        planned = classes.plan(frozen, prepared, declarations, run_id=host.run_id, pending_cells=pending)
+        def authority():
+            check()
+            sources.revalidate(host, prepared)
+        if not stop:
+            current = prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model, kwargs,
+                authority, kind=classes.KIND, planned=planned)
+            result = current['classification_result']
+            retain(result)
+            stop = current['classification_ref'].get('stop_reason')
+            # Only an original root can authorize its one correction. A bad
+            # correction or semantic unknown never becomes another repair root.
+            if result['repairable_cells'] and not stop:
+                stop = correct(planned, result)
+        combined = classes.merge_results(prior) if len(prior)>1 else prior[0]
+        value = deepcopy(preparation)
+        value['classification_result'] = combined
+        value['classification_ref'] = dict(result_hash=combined['result_hash'], run_id=host.run_id,
+            stop_reason=stop, preparation_refs=[dict(result_hash=r['result_hash'], plan_hash=r['plan_hash']) for r in prior])
+        value['materials'] = [m for m in value['materials'] if not m.get('classification_source_id')]
+        value['materials'].extend(sources.materials(combined))
+        coverage = value['coverage']
+        coverage['classification'] = dict(result_hash=combined['result_hash'], identities=len(combined['identities']),
+            cells=len(combined['cells']), members=sum(c['state'] == 'member' for c in combined['cells']),
+            non_members=sum(c['state'] == 'non_member' for c in combined['cells']),
+            unknown=sum(c['state'] == 'unknown' for c in combined['cells']),
+            methods={method: sum(c['method'] == method for c in combined['cells']) for method in ('b', 'a', 'unknown')})
+        return value

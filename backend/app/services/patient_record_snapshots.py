@@ -320,6 +320,13 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
         default_background_source_ids=[])
 
 
+def classification_date_bindings():
+    """Explicit adapter roles, frozen once; replay never reads the live asset."""
+    raw = (Path(__file__).resolve().parents[1] / 'assets' / 'record_material_capabilities.json').read_bytes()
+    return dict(asset_hash=hashlib.sha256(raw).hexdigest(), date_bindings=json.loads(raw)['date_bindings'])
+
+
+
 def validate_bridge_source_scope(snapshot, version):
     """Reject uninspected types/representations instead of extending R1 by guess.
 

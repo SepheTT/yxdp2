@@ -449,6 +449,9 @@ def validate_saved(saved, snapshot=None):
     coverage = saved['coverage_snapshot']
     validate_snapshot(coverage)
     preparation = saved.get('preparation_coverage') or {}
+    if saved.get('classification_result') is not None:
+        from app.services.packet_classification_preparation import validate_result
+        validate_result(saved['classification_result'], declarations=coverage['packet_v2']['fact_preparation']['classifications'])
     if preparation.get('background_selection'):
         from app.services.packet_material_selection import delivery_summary
         delivery = preparation.get('background_delivery') or {}

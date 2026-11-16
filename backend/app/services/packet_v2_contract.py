@@ -22,14 +22,14 @@ BOUND_FIELDS = ('packet_spec', 'judgement_policy', 'answer_contract', 'fact_prep
                 'route_identity', 'runtime_config', 'skill_version_id', 'content_hash',
                 'output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
                 'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy',
-                'reason_before_label')
+                'reason_before_label', 'classification_policy', 'classification_projection')
 
 
 def bound_content(frozen):
     return {key:deepcopy(frozen[key]) for key in BOUND_FIELDS
             if key not in ('output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
                            'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy',
-                           'reason_before_label') or key in frozen}
+                           'reason_before_label', 'classification_policy', 'classification_projection') or key in frozen}
 
 
 class TokenizerReference(ContentModel):
@@ -258,6 +258,20 @@ def validate(version, contract):
         raise ValueError('packet_scope_check_invalid')
     rules = {r['rule_id'] for r in cfg.get('local_rules', [])}
     references = {r['doc_id'] for c in contract['checks'] for r in c.get('references', [])}
+    if prep.get('classifications'):
+        from app.services.tool_runtime.tool_authority import load_tool_runtime_tools, normalize_tool_runtime_tools
+        raw_tools = version.get('tool_runtime_tools_json', version.get('tool_runtime_tools'))
+        if isinstance(raw_tools, list):
+            tools = normalize_tool_runtime_tools(raw_tools, runtime_mode=version.get('runtime_mode'),
+                execution_protocol=version.get('execution_protocol'), input_schema=object_value(version,'input_schema')) or {}
+        else:
+            tools = load_tool_runtime_tools(raw_tools) or {}
+        for declared in prep['classifications']:
+            if (not set(declared['check_ids']) <= checks
+                    or not {r['doc_id'] for r in declared['guideline_locators']} <= references):
+                raise ValueError('classification_check_or_guideline_binding_invalid')
+            if declared['source_lookup']['tool_name'] not in tools.get('enabled_tools', []):
+                raise ValueError('classification_source_tool_dependency_required')
     if any(not set(c['rule_refs']) <= rules or not set(c['reference_refs']) <= references for c in policy['checks'].values()):
         raise ValueError('packet_policy_basis_binding_invalid')
     result = dict(runtime_config=runtime, judgement_policy=policy, answer_contract=answers, fact_preparation=prep)
@@ -314,6 +328,17 @@ def extraction_snapshot(frozen):
     stage = deepcopy(frozen)
     stage.update(deepcopy(frozen['extract_profile']))
     stage['stage'] = 'narrative_prepare/v1'
+    stage['packet_spec_hash'] = digest({k:v for k,v in stage.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
+    stage['snapshot_hash'] = digest({k:v for k,v in stage.items() if k != 'snapshot_hash'})
+    return stage
+
+
+def classification_snapshot(frozen):
+    from app.services.packet_classification_preparation import KIND, POLICY
+    if frozen.get('classification_policy') != POLICY:
+        raise ValueError('classification_policy_required')
+    stage = extraction_snapshot(frozen)
+    stage['stage'] = KIND
     stage['packet_spec_hash'] = digest({k:v for k,v in stage.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
     stage['snapshot_hash'] = digest({k:v for k,v in stage.items() if k != 'snapshot_hash'})
     return stage

@@ -736,6 +736,87 @@ def _v2_accumulator(conn, host, snapshot, resource, budget, *, delivery=None, re
     return acc
 
 
+def _classification_background(plan):
+    return {rid for page in plan['pages'] for material in page['request']['manifest']['host_map'].values()
+        if material.get('wire_kind') == 'background_row' for rid in material['object_ids']}
+
+
+def _v2_pages(frozen, snapshot, preparation, *, input_cap):
+    from app.services.packet_v2_input import pages, request
+    planned = pages(frozen, snapshot, preparation, input_cap=input_cap)
+    pinned = {tuple((p['object_id'], p['check_id'])): p for p in preparation.get('classification_blocked_pairs', [])}
+    if not pinned:
+        return planned
+    blocked = {**{(p['object_id'], p['check_id']): p for p in planned['blocked_pairs']}, **pinned}
+    result = []
+    for page in planned['pages']:
+        pairs = [p for p in page['target_pairs'] if tuple(p) not in pinned]
+        if pairs:
+            req = request(frozen, snapshot, preparation, pairs)
+            result.append(dict(target_pairs=pairs, request=req, input_upper=req['capacity_receipt']['input_upper_tokens']))
+    return dict(pages=result, blocked_pairs=list(blocked.values()))
+
+
+def _prepare_v2_classifications(conn, host, frozen, snapshot, preparation, budget, call_model, kwargs, check):
+    from app.services import packet_classification_sources as sources
+    from app.services.packet_narrative_runtime import prepare_classifications
+    from app.services.packet_v2_progress import mark_stage
+    if not frozen['fact_preparation'].get('classifications'):
+        return preparation
+    prepared = deepcopy(preparation)
+    covered = {r['row_id'] for i in prepared.get('classification_result', {}).get('identities', []) for r in i['rows']}
+    entered = False
+    while True:
+        check()
+        planned = _v2_pages(frozen, snapshot, prepared, input_cap=budget.max_input)
+        pinned = {(p['object_id'], p['check_id']): p for p in prepared.get('classification_blocked_pairs', [])}
+        pinned.update({(p['object_id'], p['check_id']): p for p in planned['blocked_pairs']})
+        prepared['classification_blocked_pairs'] = list(pinned.values())
+        background = _classification_background(planned)
+        eligible = sources.inventory(frozen, host.item_input.source_enumeration['all_rows'], background,
+            complete=host.item_input.source_enumeration['complete'])
+        required = {r['row_id'] for i in eligible for r in i['rows']}
+        if not required - covered:
+            return prepared
+        if not entered:
+            mark_stage(conn, host.run_id, 'classification')
+            entered = True
+        value = prepare_classifications(conn, host, frozen, snapshot, prepared, background, budget, call_model, kwargs, check)
+        acquired = {r['row_id'] for i in value['classification_result']['identities'] for r in i['rows']}
+        if not (required - covered) <= acquired or not acquired - covered:
+            raise ItemIdentityError('classification_background_growth_stalled')
+        covered.update(acquired)
+        prepared = value
+        if prepared.get('classification_ref', {}).get('stop_reason'):
+            return prepared
+
+
+def _classification_receipt(preparation):
+    return {key: deepcopy(preparation[key]) for key in ('classification_result', 'classification_ref') if key in preparation}
+
+
+def _classification_from_receipt(base, receipt, frozen, host):
+    """Pure replay of a signed request's supplement, never a new preparation."""
+    from app.services import packet_classification_preparation as classes, packet_classification_sources as sources
+    result = receipt['classification_result']
+    classes.validate_result(result, run_id=host.run_id, declarations=frozen['fact_preparation']['classifications'])
+    available = sources.inventory(frozen, host.item_input.source_enumeration['all_rows'],
+        {r['row_id'] for r in host.item_input.source_enumeration['all_rows']}, complete=host.item_input.source_enumeration['complete'])
+    actual_rows = {r['row_id']: (i['identity_id'], r) for i in available for r in i['rows']}
+    for identity in result['identities']:
+        for row in identity['rows']:
+            if actual_rows.get(row['row_id']) != (identity['identity_id'], row):
+                raise ItemIdentityError('classification_repair_row_binding_invalid')
+    previous = {classes.pair(c): c for c in base.get('classification_result', {}).get('cells', [])}
+    current = {classes.pair(c): c for c in result['cells']}
+    if any(current.get(key) != value for key, value in previous.items()):
+        raise ItemIdentityError('classification_repair_changed_primary_cell')
+    value = dict(deepcopy(base), **deepcopy(receipt))
+    value['materials'] = [m for m in value['materials'] if not m.get('classification_source_id')]
+    value['materials'].extend(sources.materials(result))
+    return value
+
+
 def _v2_seal(item, resource, acc, *, error=None):
     from app.services.common_result_exit_service import seal_submission
     delivery = acc.registry.export_delivery_windows()
@@ -841,6 +922,21 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
                 request = page_request(frozen, snapshot, resource['preparation'], targets,
                     round_index=1, page_key=item['item_key'],
                     repairs=repairs if frozen.get('output_contract') == 'packet-answer/v2' else None)
+                if frozen['fact_preparation'].get('classifications'):
+                    from app.services.packet_narrative_runtime import prepare_classifications
+                    local_host = SimpleNamespace(run_id=host.run_id, item_input=SimpleNamespace(conn=conn,
+                        context=deepcopy(host.item_input.context), registry=acc.registry, delivery=acc.item_input.delivery,
+                        source_enumeration=host.item_input.source_enumeration))
+                    background = {rid for m in request['manifest']['host_map'].values()
+                        if m.get('wire_kind') == 'background_row' for rid in m['object_ids']}
+                    supplement = prepare_classifications(conn, local_host, frozen, snapshot, resource['preparation'],
+                        background, parent_budget, call_model, kwargs, check)
+                    if supplement.get('classification_ref', {}).get('stop_reason'):
+                        raise PacketRunStopped(supplement['classification_ref']['stop_reason'])
+                    request = page_request(frozen, snapshot, supplement, targets, round_index=1, page_key=item['item_key'],
+                        repairs=repairs if frozen.get('output_contract') == 'packet-answer/v2' else None)
+                    if supplement.get('classification_result'):
+                        request['classification_preparation'] = _classification_receipt(supplement)
             check()
             authorize_saved_sources(acc)
             result = _v2_seal(item, resource, acc, error=error)
@@ -914,11 +1010,19 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
         signed = checkpoint.get('submission') or {}
         data = signed.get('output_object') or {}
         request = data.get('request') or {}
-        if (request != expected_request or not verify_submission(signed, run_id=host.run_id,
+        if (not verify_submission(signed, run_id=host.run_id,
                 version_id=resource['identity']['version_id'], original_input=dict(packet_seal_input(item, resource),
                     round_index=round_index, request_id=request.get('request_id')), check_input=True)
                 or data.get('delivery_hash') != digest(checkpoint.get('delivery'))
                 or data.get('response') != record.get('response')):
+            raise ItemIdentityError('packet_v2_response_checkpoint_invalid')
+        if round_index == 1 and request.get('classification_preparation') is not None:
+            preparation = _classification_from_receipt(resource['preparation'], request['classification_preparation'], resource['frozen'], host)
+            expected_request = page_request(resource['frozen'], snapshot, preparation, targets,
+                round_index=1, page_key=item['item_key'],
+                repairs=repairs if resource['frozen'].get('output_contract') == 'packet-answer/v2' else None)
+            expected_request['classification_preparation'] = deepcopy(request['classification_preparation'])
+        if request != expected_request:
             raise ItemIdentityError('packet_v2_response_checkpoint_invalid')
         acc.registry.restore_delivery_windows(checkpoint['delivery'])
         acc.item_input.packet_sent_requests.add(request['request_id'])
@@ -952,7 +1056,8 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
     return acc.item_rows, acc.item_findings
 
 
-def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stopped, blocked, background_deliveries):
+def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stopped, blocked, background_deliveries,
+        classification_deliveries=None):
     report_coverage = deepcopy(preparation['coverage'])
     if report_coverage.get('background_selection'):
         from app.services.packet_material_selection import delivery_summary
@@ -971,6 +1076,22 @@ def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stop
     report['preparation_ref'] = deepcopy(preparation.get('preparation_ref'))
     report['blocked_pairs'] = deepcopy(blocked)
     report['scope_annotations'] = list(preparation['scope'].values())
+    if preparation.get('classification_result') is not None or classification_deliveries:
+        from app.services import packet_classification_preparation as classes
+        records = classification_deliveries or {}
+        distinct = {r['result']['result_hash']: r['result'] for r in records.values()}
+        if preparation.get('classification_result') is not None:
+            distinct[preparation['classification_result']['result_hash']] = preparation['classification_result']
+        result = classes.merge_results(list(distinct.values()))
+        report['classification_result'] = result
+        report['classification_ref'] = deepcopy(preparation.get('classification_ref'))
+        planned_rows = {rid for row in ledger for m in loads_json(row['frozen_input_json'], {})['request']['manifest']['host_map'].values()
+            if m.get('wire_kind') == 'background_row' for rid in m['object_ids']}
+        sent_rows = {rid for r in records.values() for rid in r['row_ids']}
+        report['classification_delivery'] = dict(prepared_identities=len(result['identities']),
+            planned_identities=sum(bool(planned_rows.intersection(r['row_id'] for r in i['rows'])) for i in result['identities']),
+            actually_sent_identities=sum(bool(sent_rows.intersection(r['row_id'] for r in i['rows'])) for i in result['identities']),
+            requests={key: dict(result_hash=r['result']['result_hash'], row_ids=deepcopy(r['row_ids'])) for key, r in records.items()})
     validate_saved(report, snapshot=snapshot)
     return report, floor
 
@@ -1029,7 +1150,7 @@ def project_terminal_v2_result(conn, row):
                 or plan['input_cap'] != frozen['capacity_contract']['input_budget'] or plan['blocked_hash'] != digest(blocked)):
             raise ItemIdentityError('packet_v2_plan_identity_drift')
         preparation = cached['preparation']
-        qualified, findings, gaps, background_deliveries = {}, {}, {}, {}
+        qualified, findings, gaps, background_deliveries, classification_deliveries = {}, {}, {}, {}, {}
         for proof in preparation['host_pairs']:
             key = proof['object_id'], proof['check_id']
             qualified[key], findings[key] = host_item(snapshot, key, proof['proof'])
@@ -1058,6 +1179,10 @@ def project_terminal_v2_result(conn, row):
             sources = {rid for m in request['manifest']['host_map'].values() if m['kind']=='source_row' for rid in m['object_ids']}
             for oid in {p[0] for p in request['manifest']['target_pairs']}:
                 background_deliveries.setdefault(oid, set()).update(sources)
+            if request['manifest'].get('classification_binding'):
+                classification_deliveries[request['request_id']] = dict(result=request['manifest']['classification_binding']['result'],
+                    row_ids=sorted({rid for m in request['manifest']['host_map'].values()
+                        if m.get('wire_kind') == 'background_row' for rid in m['object_ids']}))
         for item, resource in zip(ledger, resources):
             try:
                 saved, floor = _adopt_v2(conn, host, snapshot, item, on_delivery=delivered)
@@ -1074,7 +1199,7 @@ def project_terminal_v2_result(conn, row):
             version_snapshot_hash=frozen['snapshot_hash']), allow_terminal=True)
         report, floor = _v2_report(snapshot, preparation, ledger, qualified, findings, gaps,
             stopped=options.get('_packet_v2_stop_reason') or ('cancelled' if row['status']=='cancelled' else 'execution_failed'),
-            blocked=blocked, background_deliveries=background_deliveries)
+            blocked=blocked, background_deliveries=background_deliveries, classification_deliveries=classification_deliveries)
         from app.services.common_result_exit_service import seal_submission
         from app.services.trace_view_service import build_general_run_trace_payload
         from app.core.database import dumps_json
@@ -1172,6 +1297,9 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
                 mark_stage(conn, run_id, 'narrative')
             preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
             stopped = stopped or (preparation.get('preparation_ref') or {}).get('stop_reason')
+            if not stopped:
+                preparation = _prepare_v2_classifications(conn, host, frozen, snapshot, preparation, parent_budget, call_model, kwargs, check)
+                stopped = stopped or (preparation.get('classification_ref') or {}).get('stop_reason')
             preparation['host_pairs'] = [dict(object_id=k[0], check_id=k[1], proof=p) for k, p in preparation['host_pairs'].items()]
             cached = dict(coverage_hash=snapshot['snapshot_hash'], preparation=preparation,
                 windows=host.item_input.registry.export_delivery_windows())
@@ -1193,7 +1321,7 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
                 raise ItemIdentityError('packet_v2_plan_preparation_drift')
             preparation = first['preparation']
         page_input = dict(preparation, host_pairs=host_pairs)
-        plan = pages(frozen, snapshot, page_input, input_cap=parent_budget.max_input)
+        plan = _v2_pages(frozen, snapshot, page_input, input_cap=parent_budget.max_input)
         resources = []
         for index, page in enumerate(plan['pages']):
             identity = dict(run_id=run_id, version_id=frozen['skill_version_id'], page_index=index,
@@ -1232,10 +1360,15 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
         if not stopped and actual != expected:
             raise ItemIdentityError('packet_v2_ledger_coverage_drift')
         background_deliveries = {}
+        classification_deliveries = {}
         def delivered(request):
             rows = {rid for m in request['manifest']['host_map'].values() if m['kind']=='source_row' for rid in m['object_ids']}
             for oid in {p[0] for p in request['manifest']['target_pairs']}:
                 background_deliveries.setdefault(oid,set()).update(rows)
+            if request['manifest'].get('classification_binding'):
+                classification_deliveries[request['request_id']] = dict(result=request['manifest']['classification_binding']['result'],
+                    row_ids=sorted({rid for m in request['manifest']['host_map'].values()
+                        if m.get('wire_kind') == 'background_row' for rid in m['object_ids']}))
         def consume(item):
             saved, floor = _adopt_v2(conn, host, snapshot, item,on_delivery=delivered)
             qualified.update(saved)
@@ -1283,7 +1416,7 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
         mark_stage(conn, run_id, 'summarizing')
         ledger = store.packet_items(conn, run_id)
         report, floor = _v2_report(snapshot, preparation, ledger, qualified, findings, gaps,
-            stopped=stopped, blocked=blocked, background_deliveries=background_deliveries)
+            stopped=stopped, blocked=blocked, background_deliveries=background_deliveries, classification_deliveries=classification_deliveries)
         result = dict(output=render(report), output_object=report, trace=dict(evidence_floor=floor,
             check_items_snapshot=snapshot, patient_record_report=dict(step='check_items_contract', status='success')),
             status='cancelled' if stopped == 'cancelled' else 'success', warnings=[], patient_record_report_active=True,

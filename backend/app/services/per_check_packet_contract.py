@@ -459,6 +459,12 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         snapshot['tokenizer_artifact'] = freeze_tokenizer(version, snapshot['runtime_config'])
         from app.services.packet_v2_contract import extract_profile
         snapshot['extract_profile'] = extract_profile(snapshot)
+        if snapshot['fact_preparation'].get('classifications'):
+            from app.services.packet_classification_preparation import POLICY as CLASSIFICATION_POLICY
+            snapshot['classification_policy'] = CLASSIFICATION_POLICY
+            from app.services.packet_classification_preparation import PAGE_PROJECTION
+            from app.services.patient_record_snapshots import classification_date_bindings
+            snapshot['classification_projection'] = dict(schema_version=PAGE_PROJECTION, **classification_date_bindings())
         if ((snapshot.get('background_selection') or {}).get('mode') == 'author_relevant'
                 and snapshot['background_selection']['candidate_source_set_refs']):
             from app.services.packet_v2_contract import selection_profile
