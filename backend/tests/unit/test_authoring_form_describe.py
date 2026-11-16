@@ -81,6 +81,62 @@ class DescribeTests(unittest.TestCase):
         self.assertIn('回答是否能用', result['sections']['output'])
         self.assertNotIn('输入药品名称', result['sections']['purpose'])
 
+    def test_deliverable_in_input_is_pointed_out_in_existing_correction(self):
+        raw = '读取用户提供的CSV表格，保留金额不少于10的行，并将筛选结果交付为CSV文件。只整理创建要求，先不要发布。'
+        wrong = reply(processing='table', purpose=['读取用户提供的CSV表格'],
+            input=['并将筛选结果交付为CSV文件'], checks=['保留金额不少于10的行'],
+            notes=['只整理创建要求，先不要发布'])
+        right = reply(processing='table', input=['读取用户提供的CSV表格'],
+            output=['并将筛选结果交付为CSV文件'], checks=['保留金额不少于10的行'],
+            notes=['只整理创建要求，先不要发布'])
+        result, contexts = self.run_describe(raw, [wrong, right])
+        self.assertEqual(len(contexts), 2)
+        self.assertIn('output', contexts[1]['misplaced_sections'])
+        self.assertTrue(any('并将筛选结果交付为CSV文件' in q for q in contexts[1]['misplaced_source_quotes']['output']))
+        self.assertTrue(any('读取用户提供的CSV表格' in q for q in contexts[1]['misplaced_source_quotes']['input']))
+        self.assertIn('用户提供的CSV表格', result['sections']['input'])
+        self.assertIn('交付为CSV文件', result['sections']['output'])
+
+    def test_original_repeat_with_only_input_missing_is_corrected(self):
+        raw = '读取用户提供的CSV表格，保留金额不少于10的行，并将筛选结果交付为CSV文件。只整理创建要求，先不要发布。'
+        result, contexts = self.run_describe(raw, [
+            reply(processing='table', purpose=['读取用户提供的CSV表格'],
+                checks=['保留金额不少于10的行'], output=['并将筛选结果交付为CSV文件']),
+            reply(processing='table', input=['读取用户提供的CSV表格'],
+                checks=['保留金额不少于10的行'], output=['并将筛选结果交付为CSV文件']),
+        ])
+        self.assertEqual(len(contexts), 2)
+        self.assertEqual(contexts[1]['misplaced_sections'], ['input'])
+        self.assertIn('用户提供的CSV表格', result['sections']['input'])
+
+    def test_provided_results_file_does_not_invent_an_output_requirement(self):
+        raw = '读取用户提供的检验结果CSV文件。'
+        result, contexts = self.run_describe(raw, [reply(purpose=[raw]), reply(input=[raw])])
+        self.assertEqual(len(contexts), 2)
+        self.assertEqual(contexts[1]['misplaced_sections'], ['input'])
+        self.assertEqual(result['sections']['output'], '')
+
+    def test_provided_files_are_input_across_objects_and_formats(self):
+        for subject, format_ in [('用药记录', 'CSV'), ('收费记录', 'Excel'), ('检查检验记录', 'PDF')]:
+            with self.subTest(subject=subject):
+                source = f'读取用户提供的{format_}文件中的{subject}'
+                delivery = '将整理结果导出为文件'
+                raw = source + '，' + delivery + '。'
+                result, contexts = self.run_describe(raw, [
+                    reply(purpose=[source], output=[delivery]),
+                    reply(input=[source], output=[delivery]),
+                ])
+                self.assertEqual(len(contexts), 2)
+                self.assertTrue(any(source in q for q in contexts[1]['misplaced_source_quotes']['input']))
+                self.assertIn(source, result['sections']['input'])
+
+    def test_file_direction_is_explained_before_the_first_model_call(self):
+        _, contexts = self.run_describe('读取文件并整理', [reply(purpose=['读取文件并整理'])])
+        guides = {g['key']: g['hint'] for g in contexts[0]['section_guide']}
+        self.assertIn('用户提供的文件', guides['input'])
+        self.assertIn('交付', guides['output'])
+        self.assertIn('导出', guides['output'])
+
     def test_headings_and_list_markers_go_with_the_text_they_head(self):
         # A prompt pasted from another tool: headings and "- " markers are not part of any quote.
         raw = '# Role\n你是一位药师。\n**核心身份定位**\n- 熟练掌握指南。\n- 熟悉流程。\n其他说明一句。\n# Workflow\n1. **解析药物**：识别药名。'
