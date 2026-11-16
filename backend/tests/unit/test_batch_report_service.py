@@ -166,6 +166,7 @@ class BatchReportTests(unittest.TestCase):
 
     def test_report_receives_actual_generation_time_instead_of_guessing_a_date(self):
         sandbox = unittest.mock.MagicMock()
+        sandbox.__enter__.return_value.execute_command.return_value = (0, '', '')
         stamp = '2026-11-05T20:14:00+00:00'
         with patch.object(reports, 'utc_now_iso', return_value=stamp), \
                 patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=sandbox), \
@@ -176,6 +177,41 @@ class BatchReportTests(unittest.TestCase):
         self.assertIn(stamp, prompt)
         self.assertIn('不得使用示例日期', prompt)
         self.assertIn('按科室统计', prompt)
+
+    def test_unreadable_report_input_stops_before_model(self):
+        for requirement in ('用药汇总', '医保收费汇总', '检查检验汇总'):
+            with self.subTest(requirement=requirement):
+                session = unittest.mock.MagicMock()
+                session.write_text_file.return_value = (True, '')
+                session.execute_command.return_value = (1, '', 'FileNotFoundError: /input/明细总表.xlsx')
+                sandbox = unittest.mock.MagicMock(); sandbox.__enter__.return_value = session
+                responses = [dict(tool_calls=[dict(id=f't{n}', function=dict(name='run_python',
+                    arguments=json.dumps(dict(code=f'print({n})'))))]) for n in range(30)]
+                limits = []
+                with patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=sandbox), \
+                        patch('app.services.general_task_service._call_llm_with_tools', side_effect=responses) as model:
+                    with self.assertRaisesRegex(Exception, '^report_input_unavailable$'):
+                        reports.generate_document(self.parent, b'fake-xlsx', requirement, limit_hits=limits)
+                model.assert_not_called()
+                session.write_text_file.assert_not_called()
+                self.assertEqual(session.execute_command.call_count, 1)
+                self.assertEqual(limits, [])
+
+    def test_report_input_failure_is_specific_and_preserves_parent_result(self):
+        rows = [dict(label='合成对象', display='通过')]
+        with patch.object(reports, 'batch_rows', return_value=(rows, SHAPE)), \
+                patch.object(reports, 'generate_document', side_effect=ValueError('report_input_unavailable')):
+            self.request(); reports.run_report(self.parent)
+        result = self.get()
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['failure_code'], 'report_input_unavailable')
+        self.assertEqual(result['reason'], '报告生成环境无法读取明细总表，请联系管理员检查后重新生成。')
+        self.assertIsNone(result['docx_path'])
+        self.assertTrue(result['can_generate'])
+        with get_conn() as conn:
+            parent = fetch_one(conn, 'SELECT status,output_object_json FROM general_runs WHERE run_id=%s', (self.parent,))
+        self.assertEqual(parent['status'], 'success')
+        self.assertEqual(json.loads(parent['output_object_json']), {'batch_status': 'all_succeeded'})
 
     def test_version_without_author_shape_is_not_supported(self):
         self.update("UPDATE skill_versions SET output_schema_json='{}' WHERE skill_version_id=%s", (self.child_version,))
@@ -366,6 +402,7 @@ class BatchReportTests(unittest.TestCase):
 
     def test_ending_without_report_file_gets_one_reminder_then_fails(self):
         session = unittest.mock.MagicMock()
+        session.execute_command.return_value = (0, '', '')
         saved = []
         def collect(directory):
             p = Path(directory); p.mkdir(exist_ok=True)
@@ -403,12 +440,40 @@ class BatchReportTests(unittest.TestCase):
              patch('app.services.general_task_service._call_llm_with_tools', side_effect=answer), \
              self.assertRaisesRegex(TimeoutError, 'report_repeating'):
             reports.generate_document(self.parent, b'fake-xlsx', '默认要求')
-        self.assertEqual(session.execute_command.call_count, 1)
+        self.assertEqual(session.execute_command.call_count, 2)  # Input check, then one model script.
         self.assertEqual(len(seen), 4)
         # The repeated call is never answered as a tool result; the reminder comes from the user.
         self.assertEqual(seen[2][-1]['role'], 'user'); self.assertIn('完全相同', seen[2][-1]['content'])
         self.assertNotIn('tool_calls', seen[2][-2])
         self.assertEqual(temps, [None, None, 0.7, 0.7])
+
+    def test_python_error_with_readable_input_can_still_be_corrected(self):
+        session = unittest.mock.MagicMock()
+        session.write_text_file.return_value = (True, '')
+        session.execute_command.side_effect = [(0, '', ''), (1, '', 'ValueError: bad model code'), (0, '已自查', '')]
+        def collect(directory):
+            root = Path(directory); root.mkdir(); (root/'report.docx').write_bytes(docx_bytes())
+            return [dict(path='report.docx')]
+        session.collect_output_artifacts.side_effect = collect
+        sandbox = unittest.mock.MagicMock(); sandbox.__enter__.return_value = session
+        history = []
+        def answer(messages, tools, **kwargs):
+            history.append([dict(m) for m in messages])
+            n = len(history)
+            if n == 3:
+                return dict(content='已完成', model_name='stub')
+            return dict(tool_calls=[dict(id=f't{n}', function=dict(name='run_python',
+                arguments=json.dumps(dict(code=f'print({n})'))))], model_name='stub')
+        limits = []
+        with patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=sandbox), \
+                patch('app.services.general_task_service._call_llm_with_tools', side_effect=answer):
+            data, name = reports.generate_document(self.parent, b'fake-xlsx', '汇总', limit_hits=limits)
+        self.assertTrue(data.startswith(b'PK')); self.assertEqual(name, 'stub')
+        tool_error = json.loads(history[1][-1]['content'])
+        self.assertEqual(tool_error['exit_code'], 1)
+        self.assertIn('ValueError', tool_error['stderr'])
+        self.assertEqual(session.execute_command.call_count, 3)
+        self.assertEqual(limits, [])
 
     def test_get_and_post_routes(self):
         from app.api.v1.skill_runs import router
