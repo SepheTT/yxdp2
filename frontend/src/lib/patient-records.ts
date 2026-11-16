@@ -26,6 +26,13 @@ export function canWritePatientRecords(
     user?.access_profile !== "chat_first" && (user?.role === "member" || user?.role === "admin")
   );
 }
+export function canManagePatientRecord(
+  user: { role: string; access_profile: string; user_id?: string } | null | undefined,
+  record: { uploaded_by: string } | null | undefined,
+): boolean {
+  return Boolean(record && canWritePatientRecords(user) &&
+    (user?.role === "admin" || (user?.user_id && user.user_id === record.uploaded_by)));
+}
 export type IdentityField =
   | "hospital"
   | "source"

@@ -1,9 +1,34 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {getAuthoringBridge,saveAuthoringBridge,listAuthoringBridgeCandidates,previewAuthoringBridge,prepareAuthoringForm,generateAuthoringForm,ApiRequestError,type SaveAuthoringBridgeRequest} from './api';
-import {bridge,completeBridge,generated,detail} from '@/components/skill-studio/authoring-v3/bridge-fixtures.test-support';
+import {getAuthoringBridge,saveAuthoringBridge,suggestAuthoringBridgeMaterials,listAuthoringBridgeCandidates,previewAuthoringBridge,prepareAuthoringForm,generateAuthoringForm,ApiRequestError,type SaveAuthoringBridgeRequest} from './api';
+import {bridge,completeBridge,materialBridge,generated,detail} from '@/components/skill-studio/authoring-v3/bridge-fixtures.test-support';
+import {bridgeError} from '@/components/skill-studio/authoring-v3/bridge-model';
 async function transport(body:unknown,status:number,fn:(calls:{url:string;init:RequestInit}[])=>Promise<void>){const previous=globalThis.fetch,calls:{url:string;init:RequestInit}[]=[];globalThis.fetch=async(url,init={})=>{calls.push({url:String(url),init});return new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});};try{await fn(calls);}finally{globalThis.fetch=previous;}}
+test('material errors preserve every host item beyond 240 characters without displaying technical values',()=>{
+  const issues=Array.from({length:12},(_,i)=>({item:i+1,field:['items',i,'source_ids'],reason_code:'source_not_available',message:'参考记录未从本次可选范围中完整选择，请重新整理。'}));
+  const error=new ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{issues,model_calls_used:2,message:'raw private-document-uuid source_lookup'});
+  const text=bridgeError(error);assert.ok(text.length>240);assert.ok(text.includes('第 12 项'));assert.ok(text.includes(issues[0].message));
+  assert.equal(/source_ids|source_lookup|private-document|reason_code/.test(text),false);
+  const invalid=structuredClone(issues);invalid[0].message='原始病历 private-document-uuid';
+  const rejected=bridgeError(new ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{issues:invalid,model_calls_used:2}));
+  assert.equal(/private-document|原始病历/.test(rejected),false);
+});
 test('F5 typed client uses real scoped bridge routes and preserves unfilled author choices without runtime fields',async()=>{const value=bridge(),payload:SaveAuthoringBridgeRequest={expected_revision:7,expected_bridge_revision:0,request_id:'request-one',confirmation:value.suggestions};await transport({success:true,data:value},200,async calls=>{assert.deepEqual(await getAuthoringBridge('a/b','source & one'),value);assert.match(calls[0].url,/forms\/a%2Fb\/bridge\?source_id=source\+%26\+one$/);await saveAuthoringBridge('a/b',payload);assert.equal(calls[1].init.method,'PUT');assert.deepEqual(JSON.parse(String(calls[1].init.body)),payload);assert.deepEqual(Object.keys(payload.confirmation).sort(),['background_source_ids','capabilities_hash','checkpoint_id','columns','label_categories','object_unit','reference_roles','target'].sort());});});
+test('material suggestions use the explicit scoped action with current pending choices and no implicit adoption',async()=>{
+  const data=materialBridge(),payload={expected_revision:7,expected_bridge_revision:0,request_id:'material-request',confirmation:data.confirmation!};
+  await transport({success:true,data},200,async calls=>{
+    const result=await suggestAuthoringBridgeMaterials('a/b',payload);
+    assert.match(calls[0].url,/forms\/a%2Fb\/bridge\/material-suggestions$/);assert.equal(calls[0].init.method,'POST');
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)),payload);assert.deepEqual(result.material_proposal,data.material_proposal);
+    assert.equal(Object.prototype.hasOwnProperty.call(result.confirmation!,'material_selection'),false);assert.equal(calls.length,1);
+  });
+});
+test('material selection is author-owned IDs and hash only; explicit empty differs from the old omitted field',async()=>{
+  const data=materialBridge();data.confirmation!.material_selection={proposal_hash:data.material_proposal!.proposal_hash,selected_ids:[]};
+  const payload={expected_revision:7,expected_bridge_revision:0,request_id:'material-empty',confirmation:data.confirmation!};
+  await transport({success:true,data},200,async calls=>{await saveAuthoringBridge('draft',payload);assert.deepEqual(JSON.parse(String(calls[0].init.body)).confirmation.material_selection,{proposal_hash:'f'.repeat(64),selected_ids:[]});});
+  assert.equal(Object.prototype.hasOwnProperty.call(completeBridge().confirmation!,'material_selection'),false);
+});
 test('F5 candidates query binds exact sample, category, search and paging and does not call a model endpoint',async()=>{await transport({success:true,data:{items:[],total:0,page:2,page_size:20}},200,async calls=>{await listAuthoringBridgeCandidates('draft',{source_id:'source',version_id:'sample',search:'名称 / 甲',page:2,page_size:20});const url=new URL(calls[0].url,'http://localhost');assert.equal(url.pathname.endsWith('/draft/bridge/candidates'),true);assert.equal(url.searchParams.get('version_id'),'sample');assert.equal(url.searchParams.get('search'),'名称 / 甲');assert.equal(url.searchParams.get('page'),'2');assert.equal(calls.length,1);});});
 test('F5 preview is a read-only request using author confirmation and current form revision',async()=>{const confirmation=completeBridge().confirmation!;await transport({success:true,data:{object_count:2,check_count:2,item_count:4}},200,async calls=>{await previewAuthoringBridge('draft',{expected_revision:7,confirmation});assert.equal(calls[0].init.method,'POST');assert.match(calls[0].url,/\/bridge\/preview$/);assert.deepEqual(JSON.parse(String(calls[0].init.body)),{expected_revision:7,confirmation});});});
 test('F5 preview serializes the independent sample pointer without shrinking global name evidence',async()=>{

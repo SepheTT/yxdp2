@@ -29,7 +29,7 @@ class RecordPickerPagingTests(unittest.TestCase):
         sql, params = fetch.call_args.args[1:]
         self.assertIn('LIMIT %s OFFSET %s', sql)
         self.assertIn('i.raw_value ILIKE %s', sql)
-        self.assertEqual(params, ('u', '%A\\%\\_%', '%A\\%\\_%', '%A\\%\\_%', 50, 50))
+        self.assertEqual(params, ('u', 'u', '%A\\%\\_%', '%A\\%\\_%', '%A\\%\\_%', 50, 50))
         view.assert_called_once_with(None, {'encounter_id': 'e'}, list_view=True)
 
     def test_list_readiness_skips_runtime_snapshot_validation_but_detail_keeps_it(self):

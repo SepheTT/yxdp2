@@ -207,10 +207,10 @@ class EncounterListTests(unittest.TestCase):
         with patch('app.core.database.fetch_all',return_value=[{'root':'e1','run_id':'r','status':'cancelled'}]) as fetch:
             self.assertEqual(run_access.latest_encounter_runs(None,['e1','e2'],skill_id='s',user_id='u')['e1']['status'],'cancelled')
         sql=fetch.call_args.args[1];params=fetch.call_args.args[2]
-        self.assertEqual(fetch.call_count,1);self.assertEqual(params,(['e1','e2'],'u','s'))
+        self.assertEqual(fetch.call_count,1);self.assertEqual(params,(['e1','e2'],'u','u','u','u','u',[],'s'))
         for text in ['encounter_merges','encounter_run_bindings',"gr.run_purpose='production_review'","i.profile='encounter_batch_v1'",'DISTINCT ON (family.root)','u.is_active']:
             self.assertIn(text,sql)
-        formal,_=run_access.formal_bound_runs_where(user_id='u')
+        formal,_=run_access.formal_bound_runs_where(user_id='u', conn=None)
         self.assertIn(formal,sql)
 
     def test_endpoint_dates_are_validated_and_reused_with_scope(self):
@@ -221,7 +221,7 @@ class EncounterListTests(unittest.TestCase):
                 encounter_time_from=date(2026,1,1),encounter_time_to=date(2026,1,31),ready_only=False,skill_id=None,
                 ran=None,ids_only=True,user=user,conn=None)
         self.assertEqual(result['data']['total'],0)
-        self.assertEqual(fetch.call_args.args[2],('u','2026-01-01','2026-01-31'))
+        self.assertEqual(fetch.call_args.args[2],('u','u','2026-01-01','2026-01-31'))
         self.assertIn('encounter_merges',fetch.call_args.args[1])
         with self.assertRaisesRegex(Exception,'SKILL_ID_REQUIRED_FOR_RAN'):
             records.list_encounters(ran='yes',skill_id=None,user=user,conn=None)

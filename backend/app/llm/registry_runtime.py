@@ -63,6 +63,7 @@ _VISIBLE_OUTPUT_RECOVERY_CAP = 8192
 def _write_evaluation_capture(
     *, logical_call_id: str, attempt: int, request_payload: dict[str, Any],
     response_payload: dict[str, Any] | None = None, error: BaseException | None = None,
+    structured_validation: dict[str, Any] | None = None,
 ) -> None:
     """Persist an opt-in, credential-free evaluation transport observation."""
 
@@ -85,6 +86,8 @@ def _write_evaluation_capture(
         "response": response_payload,
         "error": None if error is None else {"type": type(error).__name__, "message": str(error)},
     }
+    if structured_validation is not None:
+        value["structured_validation"] = structured_validation
     temporary.write_text(
         json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True, default=str) + "\n",
         encoding="utf-8",
