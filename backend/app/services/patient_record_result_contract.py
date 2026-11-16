@@ -811,8 +811,13 @@ def render_report(report):
         lines.append('信息缺口：' + (gap_detail(gap) or MODEL_GAP_DETAILS.get(gap['code'], gap['code'])))
     coverage = report.get('material_coverage') or {}
     if coverage.get('question_scoped'):
+        read_count = coverage.get('original_read_count')
+        reading = ('，未读取病历原文。' if read_count == 0 else
+            '，原文读取情况未确认。' if read_count is None and not coverage['delivered_count'] else
+            '，其余未读取。' if coverage['pending_count'] else
+            '，已全部读取。' if coverage['expected_count'] else '。')
         lines.append(f"病历条目：预先整理 {coverage['expected_count']} 条，本次按问题读取 {coverage['delivered_count']} 条"
-            + ('，其余未读取。' if coverage['pending_count'] else '，已全部读取。'))
+            + reading)
     return '\n\n'.join(lines)
 
 

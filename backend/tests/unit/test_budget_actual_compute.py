@@ -51,8 +51,8 @@ class LoopCumulativeTests(unittest.TestCase):
         loop.record_usage(reserved, CACHED)
         self.assertEqual(loop.total_input, 300)
         reserved = loop.reserve_attempt(loop.payload(history(1), TOOLS, {}))
-        loop.record_usage(reserved, dict(prompt_tokens=1000))  # No cache field: full count.
-        self.assertEqual(loop.total_input, 1300)
+        loop.record_usage(reserved, dict(prompt_tokens=1000))  # No cache field: admitted growth.
+        self.assertEqual(loop.total_input, 300 + reserved)
 
     def test_append_only_history_is_estimated_by_growth(self):
         loop = self.loop()
@@ -98,6 +98,24 @@ class LoopCumulativeTests(unittest.TestCase):
             loop.admit(payload)
         self.assertEqual(caught.exception.reason, 'input_cap')
 
+    def test_failed_retry_keeps_one_logical_reservation_when_usage_is_missing(self):
+        loop = self.loop()
+        payload = loop.payload(history(1), TOOLS, {})
+        reserved = loop.reserve_attempt(payload)
+        loop.reserve_attempt(payload, retry_reserved=reserved)
+        loop.record_usage(reserved, None)
+        self.assertEqual(loop.total_input, reserved)
+        self.assertEqual(loop.attempts, 2)
+
+    def test_cache_unknown_limit_hit_is_marked_estimated(self):
+        loop = self.loop()
+        payload = loop.payload(history(1), TOOLS, {})
+        reserved = loop.reserve_attempt(payload)
+        loop.record_usage(reserved, dict(prompt_tokens=10000))
+        loop.max_total_input = loop.total_input
+        self.assertEqual(loop.stop_reason(history(2), TOOLS, {}), 'cumulative_input_cap')
+        self.assertEqual(loop.limit_hits[-1]['measurement'], 'estimated')
+
 
 class LogicalClock:
     """Only the tested module sees this clock; HTTP and retry waits advance it."""
@@ -112,6 +130,19 @@ class LogicalClock:
 
 
 class TransportUsageTests(unittest.TestCase):
+    def test_transport_three_cache_measurements_keep_the_same_raw_usage(self):
+        for cached, charged in ((700, 300), (0, 1000), (None, None)):
+            with self.subTest(cached=cached):
+                usage = dict(prompt_tokens=1000)
+                if cached is not None:
+                    usage['prompt_tokens_details'] = dict(cached_tokens=cached)
+                budget = ToolLoopBudget(self.cfg)
+                response = self.response(json=dict(choices=[dict(message=dict(content='完成'), finish_reason='stop')], usage=usage))
+                with patch.object(self.svc, 'guarded_post', return_value=response), budget.activate():
+                    result = self.svc._call_llm_with_tools(history(1), [])
+                self.assertEqual(result['usage'], usage)
+                self.assertEqual(budget.total_input, charged if charged is not None else budget.last_request[1])
+
     def setUp(self):
         from app.services import general_task_service as svc
         self.svc = svc
@@ -188,6 +219,27 @@ class TransportUsageTests(unittest.TestCase):
 
 
 class RunBudgetActualComputeTests(unittest.TestCase):
+    def test_cache_missing_keeps_reservation_but_zero_cache_is_measured(self):
+        for usage, expected in ((CACHED, 300),
+                (dict(prompt_tokens=1000, prompt_tokens_details=dict(cached_tokens=0)), 1000),
+                (dict(prompt_tokens=1000), 50), ({}, 50), (None, 50)):
+            with self.subTest(usage=usage):
+                loop = ToolLoopBudget(SimpleNamespace())
+                loop.total_input = 50
+                loop.record_usage(50, usage)
+                self.assertEqual(loop.total_input, expected)
+                budget = RunBudget()
+                reserved = budget.reserve(dict(messages=[]), tokens=50)
+                budget.reconcile(reserved, usage)
+                self.assertEqual(budget.total_tokens, expected)
+
+    def test_missing_cache_does_not_disable_full_context_check(self):
+        budget = RunBudget(dict(max_prompt_tokens=900))
+        reserved = budget.reserve(dict(messages=[]), tokens=50)
+        budget.reconcile(reserved, dict(prompt_tokens=1000))
+        self.assertEqual(budget.total_tokens, 50)
+        self.assertEqual(budget.reason, 'provider_input_cap')
+
     def test_record_run_total_counts_billable_and_loop_growth(self):
         budget = RunBudget()
         payload = dict(messages=history(1))
@@ -215,6 +267,18 @@ class RunBudgetActualComputeTests(unittest.TestCase):
 
 
 class SharedPoolActualComputeTests(unittest.TestCase):
+    def test_pool_missing_cache_records_reservation_between_measured_rounds(self):
+        from app.services.runtime_limits import record_pool_usage
+        from contextlib import nullcontext
+        with patch('app.core.database.get_conn', return_value=nullcontext(unittest.mock.Mock())), \
+                patch('app.services.runtime_limits.execute') as execute:
+            for usage, expected in ((CACHED, 300),
+                    (dict(prompt_tokens=1000, prompt_tokens_details=dict(cached_tokens=0)), 1000),
+                    (dict(prompt_tokens=1000), 50), ({}, 50), (None, 50)):
+                with self.subTest(usage=usage):
+                    record_pool_usage(dict(run_id='synthetic', estimated=50), usage)
+                    self.assertEqual(execute.call_args.args[2][0], expected)
+
     def test_pool_estimates_growth_and_records_billable_usage(self):
         from app.core.database import get_conn, loads_json
         from app.services.runtime_limits import freeze_pool, reserve_pool, record_pool_usage
@@ -248,6 +312,56 @@ class SharedPoolActualComputeTests(unittest.TestCase):
                 conn.execute('DELETE FROM general_runs WHERE skill_id=%s', (identity,))
                 conn.execute('DELETE FROM skills WHERE skill_id=%s', (identity,))
                 conn.commit()
+
+
+class RegistryUsageTests(unittest.TestCase):
+    def test_registry_transport_reuses_loop_accounting_for_all_cache_cases(self):
+        import httpx
+        from app.llm.registry_runtime import post_chat_completion_to_target
+        cfg = SimpleNamespace(llm_temperature=0, llm_retry_attempts=0, llm_timeout_seconds=5)
+        target = SimpleNamespace(settings=cfg, model_name='unit-model',
+            qwen36_thinking_mode='provider_default', qwen36_thinking_source='test',
+            url='http://127.0.0.1:1/v1/chat/completions', api_key='', resolved=None,
+            api_base='http://127.0.0.1:1', task_name='synthetic')
+        for cached, expected in ((700, 300), (0, 1000), (None, None)):
+            usage = dict(prompt_tokens=1000)
+            if cached is not None:
+                usage['prompt_tokens_details'] = dict(cached_tokens=cached)
+            response = httpx.Response(200, request=httpx.Request('POST', target.url),
+                json=dict(choices=[dict(message=dict(content='完成'), finish_reason='stop')], usage=usage))
+            loop = ToolLoopBudget(SimpleNamespace())
+            with self.subTest(cached=cached), loop.activate(), \
+                    patch('app.services.runtime_limits.admit_target_payload', return_value={}), \
+                    patch('app.services.runtime_limits.reserve_pool', return_value=None), \
+                    patch('app.llm.registry_runtime.record_chat_completion_attempt') as audit, \
+                    patch('app.llm.registry_runtime.guarded_post', return_value=response):
+                post_chat_completion_to_target(target, messages=history(1), apply_request_options=False)
+                self.assertEqual(loop.total_input, expected if expected is not None else loop.last_request[1])
+                self.assertEqual(audit.call_args.kwargs['usage'], usage)
+
+    def test_audit_preserves_raw_prompt_and_marks_missing_cache(self):
+        from contextlib import nullcontext
+        from app.llm.registry_runtime import ChatCompletionTarget, record_chat_completion_attempt
+        target = ChatCompletionTarget(settings=SimpleNamespace(), task_name='synthetic',
+            source_context=dict(source_kind='synthetic', run_id='synthetic'), model_name='unit-model',
+            api_base='http://127.0.0.1:1', api_key='', registry_mode='true',
+            resolved=SimpleNamespace(capability='chat', provider_id='p', provider_name='p',
+                api_base_fingerprint='fp', model_id='m', model_alias='m', config_version=1))
+        for cached in (700, 0, None):
+            usage = dict(prompt_tokens=1000)
+            if cached is not None:
+                usage['prompt_tokens_details'] = dict(cached_tokens=cached)
+            with self.subTest(cached=cached), \
+                    patch('app.llm.registry_runtime.get_conn', return_value=nullcontext(unittest.mock.Mock())), \
+                    patch('app.llm.registry_runtime.record_llm_call_with_policy') as record:
+                record_chat_completion_attempt(target, logical_call_id='synthetic', retry_index=0,
+                    request_hash_value='h', status_code=200, elapsed_ms=1, usage=usage)
+                saved = record.call_args.kwargs
+                self.assertEqual(saved['prompt_tokens'], 1000)
+                self.assertEqual(saved['cached_prompt_tokens'], cached)
+                self.assertEqual(saved['generation_params']['prompt_cache_reported'], cached is not None)
+                self.assertEqual(saved['generation_params']['cumulative_input_measurement'],
+                    'actual' if cached is not None else 'estimated')
 
 
 class FairShareTests(unittest.TestCase):

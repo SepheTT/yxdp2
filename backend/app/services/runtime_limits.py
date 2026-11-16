@@ -144,7 +144,8 @@ def reserve_pool(target, payload, tokens=None):
     """Atomic admission prevents N children from independently spending C.
 
     ``tokens`` is the owning loop's growth estimate for this request; usage
-    later records what the provider actually computed (cache hits excluded).
+    later records measured uncached tokens, or retains the reservation when
+    cache usage is unreported.
     """
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
     loop = ACTIVE_TOOL_LOOP_BUDGET.get()
@@ -188,17 +189,19 @@ def reserve_pool(target, payload, tokens=None):
 
 
 def record_pool_usage(reservation, usage):
-    from app.llm.usage import billable_prompt_tokens
-    billable = billable_prompt_tokens(usage)
-    if not reservation or billable is None:
+    from app.llm.usage import cumulative_prompt_tokens
+    if not reservation:
         return
+    # Include unknown-cache rounds at their own admitted estimate so a mixed
+    # measured/estimated pool cannot lose those rounds from its usage total.
+    charged = cumulative_prompt_tokens(usage, reservation['estimated'])
     from app.core.database import get_conn
     with get_conn() as conn:
         execute(conn, '''UPDATE general_runs SET options_json=jsonb_set(jsonb_set(options_json::jsonb,
             '{_runtime_input_pool,actual}',to_jsonb((options_json::jsonb #>>
             '{_runtime_input_pool,actual}')::bigint+%s)),
             '{_runtime_input_pool,actual_attempts}',to_jsonb((options_json::jsonb #>> '{_runtime_input_pool,actual_attempts}')::bigint+1))::text WHERE run_id=%s''',
-            (billable,reservation['run_id']))
+            (charged,reservation['run_id']))
         conn.commit()
 
 

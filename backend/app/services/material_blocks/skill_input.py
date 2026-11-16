@@ -1058,6 +1058,9 @@ class RecordSkillInput:
             return dict(ok=False, tool='record_finding', error_code='finding_arguments_invalid',
                 error_fields=fields, error='；'.join(descriptions) + '。请修正后重试。')
         def one(value):
+            if isinstance(value, dict) and value.get('status') in ('not_found', 'out_of_record'):
+                value = {k:v for k,v in value.items() if not (
+                    k in ('quote', 'source_ref') and isinstance(v, str) and not v.strip())}
             errors = list(Draft202012Validator(schema).iter_errors(value))
             result = invalid(errors) if errors else self.record_finding(value)
             self.steps.append(dict(step='record_finding', **{k:result[k] for k in
@@ -1766,12 +1769,15 @@ class RecordSkillInput:
         verified = any(f.get('record_evidence_status') == 'verified' and f.get('record_refs')
                        for f in report['facts'])
         no_task_delivery = question and not (verified or self._submitted_absence(report, required_coverage))
+        original_read_count = sum(any(b > a for a,b in ranges) for ranges in self.delivery.ranges.values())
         if no_task_delivery:
             causes['interrupted'] = True
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
-                detail='尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'))
+                detail=('未读取病历原文，' if not original_read_count else '') +
+                    '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'))
         incomplete = any(causes.values())
         report['material_coverage'] = dict(expected_count=len(coverage),
+            original_read_count=original_read_count,
             delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
             pending_count=sum(c['delivery_status'] != 'delivered' for c in coverage),
             expected_complete=expected_complete, objects=coverage,

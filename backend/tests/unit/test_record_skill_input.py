@@ -22,6 +22,26 @@ from tests.unit.test_patient_record_result_contract import fixture
 
 
 class RecordSkillInputTests(unittest.TestCase):
+    def test_zero_denominator_text_never_claims_all_originals_read(self):
+        reader = self.make(plan([]))
+        report = reader.finish(self.empty_report())['output_object']
+        report['material_coverage'].update(expected_count=0, delivered_count=0, pending_count=0, question_scoped=True)
+        self.assertNotIn('已全部读取', gate.render_report(report))
+        self.assertIn('未读取病历原文', gate.render_report(report))
+        report['material_coverage'].pop('original_read_count')
+        report['gaps'] = []
+        self.assertIn('原文读取情况未确认', gate.render_report(report))
+        self.assertNotIn('未读取病历原文', gate.render_report(report))
+
+    def test_zero_original_delivery_is_explicitly_unfinished(self):
+        reader = self.make(plan([declaration('record.basics')]))
+        reader.input_sent([reader.message()])
+        result = reader.finish(self.empty_report())
+        report = result['output_object']
+        self.assertEqual(report['analysis_completion'], 'not_completed')
+        self.assertIn('未读取病历原文', result['output'])
+        self.assertTrue(report['material_coverage']['interrupted'])
+
     def setUp(self):
         self.context, self.source, self.registry, _ = fixture()
         self.source.update(unit_id='unit', unit_length=self.source['end'])
@@ -944,6 +964,10 @@ class RecordAbsenceCompletionTests(unittest.TestCase):
                     result = self.absence_result(reader, f'在{label}范围内，未检索到“{word}”的记录。')
                     self.assertFalse(result['output_object']['facts'])
                     self.assertFalse(result['output_object']['issues'])
+                    report = result['output_object']
+                    self.assertEqual(report['analysis_completion'], 'completed')
+                    self.assertEqual(report['material_coverage']['original_read_count'], 0)
+                    self.assertFalse(any('尚未形成有已交付病历原文' in g.get('detail', '') for g in report['gaps']))
                     self.assert_delivery(result, True)
 
     def test_only_complete_final_statement_can_use_a_search_receipt(self):

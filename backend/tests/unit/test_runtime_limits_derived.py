@@ -474,7 +474,8 @@ class SharedInputPoolTests(unittest.TestCase):
                 target=SimpleNamespace(source_context=dict(general_run_id=identity+('-a' if n%2 else '-b')))
                 try:
                     reservation=reserve_pool(target,payload)
-                    record_pool_usage(reservation,dict(prompt_tokens=size-10))
+                    record_pool_usage(reservation,dict(prompt_tokens=size-10,
+                        prompt_tokens_details=dict(cached_tokens=0)))
                     return 'admitted'
                 except ToolLoopBudgetExceeded as exc:
                     return exc.reason

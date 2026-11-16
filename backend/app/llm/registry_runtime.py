@@ -441,6 +441,10 @@ def record_chat_completion_attempt(
     resolved = target.resolved
     source_kind = str(source.get("source_kind") or "unknown")
     audit_generation_params = dict(generation_params or {})
+    cache_reported = cached_prompt_tokens(usage) is not None
+    audit_generation_params['prompt_cache_reported'] = cache_reported
+    audit_generation_params['cumulative_input_measurement'] = (
+        'actual' if cache_reported and type((usage or {}).get('prompt_tokens')) is int else 'estimated')
     audit_metadata = _audit_metadata_from_source_context(source)
     if audit_metadata:
         audit_generation_params["audit_metadata"] = audit_metadata

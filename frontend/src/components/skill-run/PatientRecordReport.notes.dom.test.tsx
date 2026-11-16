@@ -25,6 +25,21 @@ const report: PatientRecordReportValue = { ...status, encounter_ref: { encounter
     { text: "  " },
   ] };
 
+for (const expected_count of [0, 3]) {
+  const unread = render(<PatientRecordReport report={{ ...report, material_coverage: {
+    expected_count, delivered_count: 0, pending_count: expected_count, question_scoped: true, original_read_count: 0,
+  } }} />);
+  assert.match(unread.container.textContent, /未读取病历原文/);
+  assert.doesNotMatch(unread.container.textContent, /已全部读取/);
+  cleanup();
+}
+const historical = render(<PatientRecordReport report={{ ...report, material_coverage: {
+  expected_count: 0, delivered_count: 0, pending_count: 0, question_scoped: true,
+} }} />);
+assert.match(historical.container.textContent, /原文读取情况未确认/);
+assert.doesNotMatch(historical.container.textContent, /未读取病历原文|已全部读取/);
+cleanup();
+
 // Model explanations are explicitly non-evidence; older and host gaps keep their labels.
 const gaps = render(<PatientRecordReport report={{ ...report, gaps: [
   { code: 'record_evidence_missing', fact_ids: [], detail: '治疗开始时间', detail_origin: 'model', citation_eligible: false },
