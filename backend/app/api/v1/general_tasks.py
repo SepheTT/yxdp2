@@ -41,6 +41,15 @@ def _require_general_engine() -> None:
         raise HTTPException(status_code=404, detail="general engine feature is disabled")
 
 
+def _require_record_technical_access(conn, run_id, user):
+    # These compatibility endpoints return raw inputs/traces/events. The
+    # ordinary report for record readers lives at /skill-runs/{run_id}.
+    from app.services.patient_record_run_access import bound_run_read_access, bound_run_technical_access
+    bound, _ = bound_run_read_access(conn, run_id, user.user_id)
+    if bound and not bound_run_technical_access(conn, run_id, user.user_id):
+        raise HTTPException(403, '请从运行记录查看结果')
+
+
 @router.post("", dependencies=[Depends(_require_general_engine)])
 def create_task_endpoint(
     payload: GeneralTaskRequest,
@@ -80,6 +89,7 @@ def get_task_endpoint(
     if acl_error:
         raise HTTPException(status_code=403, detail="access denied")
 
+    _require_record_technical_access(conn, run_id, current_user)
     result = get_general_task(conn, run_id)
     if not result:
         raise HTTPException(status_code=404, detail="general task not found")
@@ -104,6 +114,7 @@ def get_task_events_endpoint(
         raise HTTPException(status_code=404, detail="general task not found")
     if acl_error:
         raise HTTPException(status_code=403, detail="access denied")
+    _require_record_technical_access(conn, run_id, current_user)
     return ok({"items": list_general_run_events(conn, run_id, after_seq=after_seq)})
 
 

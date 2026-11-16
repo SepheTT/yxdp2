@@ -43,6 +43,7 @@ import {
   FIELD_LABEL,
   ONLY_ACTIVE_VERSION_VOID_DESCRIPTION,
   canWritePatientRecords,
+  canManagePatientRecord,
   encounterLocationValues,
   identifierExcerpt,
   parseRecordFilters,
@@ -245,7 +246,7 @@ export default function PatientRecordsPage() {
           <div>
             <h1 className="text-2xl font-semibold">病历中心</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              查看自己上传的病历；管理员可以查看全部。
+              查看自己和本科室同事上传的病历；管理员可以查看全部。
             </p>
           </div>
           {canWrite && tab === "mine" ? (
@@ -264,7 +265,7 @@ export default function PatientRecordsPage() {
           ...filters, tab: value === "his" ? "his" : undefined,
         }))} className="space-y-5">
           <TabsList className="self-start">
-            <TabsTrigger value="mine">我的病历</TabsTrigger>
+            <TabsTrigger value="mine">可查看病历</TabsTrigger>
             {canWrite ? <TabsTrigger value="his">院内病案</TabsTrigger> : null}
           </TabsList>
           {tab === "his" ? <TabsContent value="his">
@@ -368,6 +369,8 @@ export default function PatientRecordsPage() {
                 {current.map((row) => {
                   const id =
                     row.kind === "encounter" ? row.encounter.encounter_id : row.version.version_id;
+                  const record = row.kind === "encounter" ? row.encounter : row.version;
+                  const canManage = canManagePatientRecord(user, record);
                   const pending = row.kind === "version" && !row.version.encounter_id;
                   const display =
                     row.kind === "encounter" || row.encounter
@@ -389,6 +392,9 @@ export default function PatientRecordsPage() {
                           ? <span className="text-xs">{patientRecordNotReadyReason(versionsById.get(row.encounter.default_readable_version_id || row.encounter.latest_active_version_id || ''))}</span> : null}</TableCell> : null}
                       <TableCell className="font-medium">
                         <div>{rowName(row)}</div>
+                        {record.uploaded_by !== userId ? (
+                          <div className="text-xs font-normal text-muted-foreground">上传人：{record.uploader_name || "未填写姓名"}</div>
+                        ) : null}
                         {display?.subtitle ? (
                           <div className="text-xs font-normal text-muted-foreground">
                             {display.subtitle}
@@ -407,7 +413,7 @@ export default function PatientRecordsPage() {
                         <div className="flex items-center gap-1">
                           <Button variant="link" size="sm" onClick={() => router.push(href(row))}>
                             {pending && filters.status === "active"
-                              ? canWrite
+                              ? canManage
                                 ? "去确认"
                                 : "查看原件"
                               : "查看"}
@@ -419,7 +425,7 @@ export default function PatientRecordsPage() {
                             versionId={row.kind === "encounter" ? row.encounter.default_readable_version_id : row.version.version_id}
                             unavailableReason={filters.status === "voided" ? "这个版本已作废，请恢复后再提问。" : undefined}
                           />
-                          {canWrite ? (
+                          {canManage ? (
                             <DropdownMenu modal={false}>
                               <DropdownMenuTrigger asChild>
                                 <Button

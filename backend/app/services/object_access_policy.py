@@ -42,17 +42,29 @@ def build_object_read_where(
     department: Optional[str],
     table_alias: str = "t",
     owner_column: str = "owner_user_id",
+    department_from_owner: bool = False,
 ) -> tuple[str, list[Any]]:
     """Build SQL WHERE clause for object list visibility.
 
     Args:
         owner_column: column name for the owner field (e.g. 'owner_user_id' for files,
                       'user_id' for general_runs).
+        department_from_owner: records have no stored sharing scope; use the
+            uploader's and reader's current nonempty departments instead.
+            This mode grants no system/global access.
     """
     p = f"{table_alias}."
 
     if role == "admin":
         return "TRUE", []
+
+    if department_from_owner:
+        return (f"({p}{owner_column} = %s OR EXISTS ("
+                "SELECT 1 FROM users record_reader JOIN users record_owner "
+                "ON record_owner.department=record_reader.department "
+                f"WHERE record_reader.user_id=%s AND record_owner.user_id={p}{owner_column} "
+                "AND record_reader.department IS NOT NULL AND record_reader.department<>''))",
+                [user_id, user_id])
 
     parts: list[str] = []
     params: list[Any] = []

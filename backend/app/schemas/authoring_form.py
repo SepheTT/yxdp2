@@ -398,6 +398,18 @@ class BridgeReferenceScope(BaseModel):
         return self
 
 
+class BridgeMaterialSelection(BaseModel):
+    model_config = {'extra':'forbid'}
+    proposal_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    selected_ids: list[str] = Field(default_factory=list, max_length=200)
+
+    @model_validator(mode='after')
+    def unique(self):
+        if len(set(self.selected_ids)) != len(self.selected_ids) or any(not x.strip() for x in self.selected_ids):
+            raise ValueError('bridge_material_selection_invalid')
+        return self
+
+
 class BridgeConfirmation(BaseModel):
     """Only author choices. Sources, runtime config and receipts are host owned."""
     model_config = {'extra': 'forbid'}
@@ -411,6 +423,7 @@ class BridgeConfirmation(BaseModel):
     label_categories: dict[FileId, Literal['no_concern', 'issue', 'manual_required']] = Field(default_factory=dict, max_length=30)
     reference_roles: list[BridgeReferenceRole] = Field(default_factory=list, max_length=1000)
     reference_scope: BridgeReferenceScope | None = None
+    material_selection: BridgeMaterialSelection | None = None
     object_unit: Literal['source_row'] | None = None
 
     @model_serializer(mode='wrap')
@@ -420,6 +433,8 @@ class BridgeConfirmation(BaseModel):
             value.pop('background_mode',None)
         if value.get('reference_scope') is None:
             value.pop('reference_scope',None)
+        if value.get('material_selection') is None:
+            value.pop('material_selection',None)
         return value
 
     @model_validator(mode='after')
@@ -455,6 +470,14 @@ class SuggestBridgeReferencesRequest(BaseModel):
     expected_revision: int = Field(ge=0, strict=True)
     expected_bridge_revision: int = Field(ge=0, strict=True)
     request_id: UUID
+
+
+class SuggestBridgeMaterialsRequest(BaseModel):
+    model_config = {'extra':'forbid'}
+    expected_revision: int = Field(ge=0)
+    expected_bridge_revision: int = Field(ge=0)
+    request_id: UUID
+    confirmation: BridgeConfirmation
 
 
 class PreviewBridgeRequest(BaseModel):

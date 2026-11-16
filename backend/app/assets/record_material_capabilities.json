@@ -11,5 +11,53 @@
       "start": "order_start_date",
       "end": "order_end_date"
     }
+  },
+  "sources": {
+    "MEDICATION": {
+      "identity_fields": [
+        "drug_name",
+        "route"
+      ],
+      "source_lookup": {
+        "tool_name": "read_drug_label",
+        "field_bindings": {
+          "name": "drug_name",
+          "route": "route"
+        },
+        "sections": [
+          "成份",
+          "药理毒理"
+        ],
+        "context_fields": [
+          "order_start_date",
+          "order_end_date",
+          "execution_date",
+          "route"
+        ]
+      }
+    },
+    "drug_name": {
+      "identity_fields": [
+        "drug_name",
+        "route"
+      ],
+      "source_lookup": {
+        "tool_name": "read_drug_label",
+        "field_bindings": {
+          "name": "drug_name",
+          "route": "route"
+        },
+        "sections": [
+          "成份",
+          "药理毒理"
+        ],
+        "context_fields": [
+          "order_start_date",
+          "order_end_date",
+          "execution_date",
+          "route"
+        ]
+      }
+    }
   }
 }
