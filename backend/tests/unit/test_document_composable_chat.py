@@ -90,7 +90,8 @@ class DocumentComposableTests(unittest.TestCase):
     def test_same_catalog_projection_constrains_fixed_entry_not_ordinary_skill(self):
         names = lambda **kw: {s["name"] for s in get_default_agent_tool_specs(include_web_search=True, **kw)}
         fixed = names(composable_qfo=True, fixed_document=True)
-        self.assertEqual(NODE_LOCAL_TOOLS | {"document_source_quote"}, fixed)
+        self.assertEqual(NODE_LOCAL_TOOLS | {"document_source_quote", "document_read_visual_page"}, fixed)
+        self.assertNotIn("document_read_visual_page", names(composable_qfo=True))
         self.assertIn("run_skill", names(composable_qfo=True))
         self.assertIn("web_fetch", names(composable_qfo=True))
         with self.assertRaisesRegex(ValueError, "unavailable"):

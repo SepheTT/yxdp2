@@ -18,6 +18,12 @@ IDENTITY_KEYS = (
 DOCUMENT_PROMPT = """
 # Fixed-document source boundary
 This session reads only its server-bound document and exact parse/projection.
+For an original-page figure/table question (e.g. 看第 N 页图/表), call
+document_read_visual_page with the complete visual question and kind flow/table.
+It re-reads the original image and the Host publishes its exact answer and sources.
+This completes the turn; do not paraphrase its answer or issue a text Query first.
+Use it for one visual question before starting a text evidence task. Do not claim
+that reading one figure answered other pages or independent text questions.
 Use document_source_quote for this turn's source question, then Select for a
 literal quotation or Explain and the existing isolated Review for an answer.
 No other document, web, attachment, Skill or model-memory answer is available

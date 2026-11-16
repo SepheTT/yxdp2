@@ -16,7 +16,7 @@ import {
   MessageSquareWarning,
 } from "lucide-react";
 import { toast } from "sonner";
-import { downloadControlledPublication, getDocumentChatSource, setDocumentChatFeedback } from "@/lib/api";
+import { downloadControlledPublication, fetchLibraryFileBlob, fetchLibraryParsedFigureAsset, getDocumentChatSource, setDocumentChatFeedback } from "@/lib/api";
 import {
   controlledHostNoticeText,
   DOCUMENT_FEEDBACK_ISSUES,
@@ -126,12 +126,41 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
   const [detail, setDetail] = useState<DocumentSourceDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [visualAsset, setVisualAsset] = useState<{url: string; image: boolean; page: number} | null>(null);
+  useEffect(() => () => { if (visualAsset) URL.revokeObjectURL(visualAsset.url); }, [visualAsset]);
   const preview = sourcePreview(kind, source);
   const locator = sourceLocator(source);
   const isLong = preview.length > 260;
   const visibleText = isLong && !expanded ? `${preview.slice(0, 260).trim()}…` : preview;
   const structure = sourceStructure(source);
   const structuralLabel = structureLabel(structure?.unit_kind);
+
+  async function loadVisualSource() {
+    if (visualAsset) { setVisualAsset(null); return; }
+    setLoading(true);
+    setError("");
+    try {
+      // Resolve and revalidate the message's pinned source before reading any
+      // bytes. Never trust a file id or URL supplied in the model's answer.
+      const verified = await getDocumentChatSource(sessionId, messageId, source.source_key);
+      if (verified.source_kind !== "document_visual_page" || verified.source_key !== source.source_key
+        || !verified.source_file_id || !["figure_crop", "full_page"].includes(verified.asset_kind || "")) {
+        throw new Error("原图来源校验失败，请重新打开文档。");
+      }
+      const image = verified.asset_kind === "figure_crop";
+      if (image && !verified.source_unit_id) throw new Error("原图来源校验失败。");
+      const blob = image
+        ? await fetchLibraryParsedFigureAsset(verified.source_file_id, verified.source_unit_id!)
+        : await fetchLibraryFileBlob(verified.source_file_id, {inline: true});
+      const expected = image ? verified.asset_hash : verified.source_file_sha256;
+      const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+      const actual = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+      if (!expected || actual !== expected.replace(/^sha256:/, "")) throw new Error("原图版本已变化，请重新提问。");
+      setVisualAsset({url: URL.createObjectURL(blob), image, page: Number(verified.page_no) || 1});
+    } catch {
+      setError("原图打开失败或来源版本已变化，请重新打开文档后提问。");
+    } finally { setLoading(false); }
+  }
 
   async function loadFullSource() {
     if (detail) {
@@ -173,6 +202,9 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
         </blockquote>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-3">
+        {allowFullSource && source.source_key.startsWith("visual_page_") ? <Button
+          variant="ghost" size="sm" disabled={loading} onClick={() => void loadVisualSource()}
+        >{loading ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : null}{visualAsset ? "收起原图" : "查看原图"}</Button> : null}
         {isLong ? (
           <button
             type="button"
@@ -193,6 +225,10 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
           {detail ? "收起完整原文" : "查看完整原文"}
         </button> : null}
       </div>
+      {visualAsset ? visualAsset.image
+        ? <img src={visualAsset.url} alt={`第${visualAsset.page}页原图`} className="mt-3 max-h-[40rem] w-full object-contain" />
+        : <iframe src={`${visualAsset.url}#page=${visualAsset.page}`} title={`第${visualAsset.page}页原文`} className="mt-3 h-[40rem] w-full rounded border border-faint" />
+        : null}
       {detail ? (
         <div className="mt-3 border-t border-faint pt-3">
           <div className="mb-1 text-[11px] font-medium text-muted-foreground">

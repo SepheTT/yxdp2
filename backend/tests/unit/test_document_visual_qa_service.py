@@ -324,6 +324,9 @@ class DocumentVisualQaServiceTests(unittest.TestCase):
         )
         self.assertEqual("原始页面视觉证据", detail["trust_label"])
         self.assertEqual("sha256:page", detail["asset_hash"])
+        self.assertEqual("file-1", detail["source_file_id"])
+        self.assertEqual(source["asset_kind"], detail["asset_kind"])
+        self.assertEqual(source["source_unit_id"], detail["source_unit_id"])
 
 
 if __name__ == "__main__":

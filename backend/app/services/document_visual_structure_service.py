@@ -512,6 +512,7 @@ def extract_figure_graph(
         image_mime_type="image/png",
         output_model=VisualStructureCandidate,
         resolved=resolved,
+        allow_format_correction=True,
         source_context={
             "source_kind": "document_distillation",
             "source_id": f"{parse_run_id}:{figure.get('figure_id')}",
@@ -537,6 +538,9 @@ def extract_figure_graph(
         "config_version": receipt.get("config_version"),
         "prompt_hash": receipt.get("prompt_hash"),
         "llm_mode": receipt.get("llm_mode"),
+        "format_correction_attempted": bool(receipt.get("format_correction_attempted")),
+        "initial_validation_errors": receipt.get("initial_validation_errors", []),
+        "initial_prompt_hash": receipt.get("initial_prompt_hash"),
         "crop_transform": crop_transform,
     }
     return patch, nodes, edges

@@ -20,6 +20,26 @@ from app.services.tool_runtime.task_tools import build_task_tool_catalog
 
 
 NODE_LOCAL_TOOLS = frozenset({"task_create", "task_update", "task_list", "task_get"})
+DOCUMENT_VISUAL_PAGE_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "document_read_visual_page",
+        "description": (
+            "Look at the original page's figure or table in this session's fixed document. "
+            "Use for requests such as 看第 N 页图/表. Include the page number and the complete "
+            "visual question in question. The Host publishes the original vision answer with "
+            "verified openable sources; this completes the turn. Text-only questions use document_source_quote."
+        ),
+        "parameters": {
+            "type": "object", "additionalProperties": False,
+            "required": ["question", "kind"],
+            "properties": {
+                "question": {"type": "string", "minLength": 1, "maxLength": 1200},
+                "kind": {"type": "string", "enum": ["flow", "table"]},
+            },
+        },
+    },
+}
 # A process crash can happen after these tools changed a workspace/child run
 # but before PostgreSQL received the terminal receipt.  The existing executors
 # do not accept an invocation id as an idempotency key, so replay is unsafe.
@@ -419,6 +439,8 @@ def _catalog_schemas(*, include_web_search: bool) -> list[dict[str, Any]]:
 
 def _timeout_ms(name: str) -> int:
     settings = get_settings()
+    if name == "document_read_visual_page":
+        return 180_000
     if name == "run_skill":
         # The worker still clamps this against the immutable invocation
         # deadline and its own ARQ timeout.  V1's contract ceiling is 30 min;
@@ -525,6 +547,8 @@ def get_default_agent_tool_specs(
             if str((schema.get("function") or {}).get("name") or "") != "search_skill_kb"
         ]
     values = [_descriptor(schema) for schema in schemas]
+    if fixed_document:
+        values.append(_descriptor(DOCUMENT_VISUAL_PAGE_SCHEMA))
     if composable_qfo:
         values.append(controlled_document_source_tool_spec(composable=True))
     names = [item["name"] for item in values]

@@ -10,6 +10,7 @@ import uuid
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one
+from app.core.config import get_settings
 from app.services.agent_runtime_contracts import (
     AgentRuntimeContractError,
     canonical_domain_hash,
@@ -814,6 +815,7 @@ def finalize_default_agent_assistant(
     host = fetch_one(
         conn,
         """SELECT host.*,session.resource_id AS chat_session_id,session.runtime_profile,
+                  session.subject_user_id AS bound_subject_user_id,
                   run.state AS run_state,session.state AS session_state
              FROM agent_host_runs host
              JOIN agent_run_bindings run ON run.run_id=host.runtime_run_id
@@ -902,6 +904,14 @@ def finalize_default_agent_assistant(
     except AgentRuntimeContractError:
         _fatal(conn, run_id, "agent_finalizer_grounded_facts_contract_invalid", now)
     evidence_refs = sorted({str(ref) for row in rows for ref in row.get("evidence_refs") or []})
+    from app.services.document_visual_qa_service import revalidate_bound_visual_tool_answer
+    try:
+        visual_answer = revalidate_bound_visual_tool_answer(
+            conn, frozen=frozen_target, session_id=str(host["chat_session_id"]),
+            user_id=str(host.get("bound_subject_user_id") or ""), rows=rows,
+        )
+    except ValueError as exc:
+        _fatal(conn, run_id, str(exc), now)
     if discovery_only(frozen_target):
         if any(row.get('tool_name') not in DISCOVERY_TOOLS for row in rows):
             _fatal(conn, run_id, 'material_prepare_tool_forbidden', now)
@@ -914,6 +924,59 @@ def finalize_default_agent_assistant(
         artifact_projection['capability_status'] = status
         final_text = status['text']
         finalization_kind = 'generic_citation_audit'
+    elif visual_answer is not None:
+        # Vision has its own original-image evidence contract. Never present it
+        # as a paragraph/QFO quotation, or adopt the parent model's paraphrase.
+        from app.services.document_retrieval_gateway import AuthorizationContext
+        from app.services.document_source_quote_publication_service import (
+            validate_controlled_excerpt_result_for_commit, revalidate_controlled_excerpt_sources_for_commit,
+        )
+        publications = []
+        for row in composable_qfo_rows:
+            result = row.get("result_json") or {}
+            publication = result.get("publication_result")
+            if publication is None:
+                continue
+            if result.get("local_completion") is not True:
+                _fatal(conn, run_id, "agent_finalizer_composable_qfo_result_invalid", now)
+            guarded = validate_controlled_excerpt_result_for_commit(
+                publication, context=composable_qfo_contract["document_context"],
+            )
+            guarded = revalidate_controlled_excerpt_sources_for_commit(
+                conn, guarded, context=composable_qfo_contract["document_context"],
+                authorization_context=AuthorizationContext(
+                    kind="agent_run", actor_user_id=str(composable_qfo_contract["actor_user_id"]),
+                    persisted_run_id=run_id, session_id=str(host["chat_session_id"]),
+                    attempt_id=str(body["attempt_id"]), invocation_id=str(row["invocation_id"]),
+                ),
+            )
+            publications.append(guarded["publication"])
+        schema = get_settings().agent_runtime_pg_schema
+        import re
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", schema):
+            _fatal(conn, run_id, "agent_runtime_pg_schema_invalid", now)
+        task_state = fetch_one(
+            conn, f'''SELECT value FROM "{schema}".agent_registers
+                      WHERE session_id=%s AND namespace='fact.custom' AND register_key=%s''',
+            (host["runtime_session_id"], f"yxdp.tasks/{run_id}"),
+        )
+        tasks = ((task_state or {}).get("value") or {}).get("tasks") or []
+        unfinished = [str(task.get("title") or task.get("description") or "未完成事项")
+                      for task in tasks if isinstance(task, dict) and task.get("status") != "completed"]
+        unfinished_status = ("本轮尚未逐项确认完成：" + "；".join(unfinished) + "。") if unfinished else ""
+        from app.services.document_visual_qa_service import visual_tool_display_answer
+        displayed_answer = visual_tool_display_answer(visual_answer, publications, unfinished_status)
+        final_text = displayed_answer["answer_markdown"]
+        artifact_projection["document_grounded_answer"] = displayed_answer
+        visual_row = next(row for row in rows if row.get("tool_name") == "document_read_visual_page")
+        artifact_projection["document_visual_read_receipt"] = {
+            "receipt_id": str(visual_row["receipt_id"]), "answer_hash": canonical_sha256(visual_answer),
+            "unfinished_status": unfinished_status,
+        }
+        if publications:
+            artifact_projection["composable_evidence_publications"] = publications
+        evidence_refs = [str(source["source_key"]) for source in visual_answer.get("raw_block_matches") or []]
+        finalization_kind = "generic_citation_audit"
     elif controlled_contract is not None:
         from app.services.agent_controlled_excerpt_contract_service import (
             CONTRACT_VERSION,

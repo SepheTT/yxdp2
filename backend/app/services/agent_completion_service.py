@@ -195,6 +195,28 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
     no turn to update its task list, so the outcome kind does not matter; the
     partial-support disclosure lives in the rendered publications themselves.
     """
+    if finalizer is not None and tools:
+        from app.services.agent_runtime_contracts import canonical_sha256
+        projection = finalizer.get("artifact_projection_json") or {}
+        visual = projection.get("document_grounded_answer")
+        binding = projection.get("document_visual_read_receipt") or {}
+        terminal = tools[-1]
+        result = terminal.get("result_json") or {}
+        original = result.get("document_grounded_answer")
+        from app.services.document_visual_qa_service import visual_tool_display_answer
+        expected = visual_tool_display_answer(original, projection.get("composable_evidence_publications") or [],
+            str(binding.get("unfinished_status") or "")) if isinstance(original, dict) and "answer_markdown" in original else None
+        if (finalizer.get("finalization_kind") == "generic_citation_audit"
+                and expected is not None and finalizer.get("final_text") == expected["answer_markdown"]
+                and visual == expected and binding.get("answer_hash") == canonical_sha256(original)
+                and binding.get("receipt_id") == terminal.get("receipt_id")
+                and terminal.get("tool_name") == "document_read_visual_page"
+                and terminal.get("status") == "succeeded" and terminal.get("job_state") == "terminal"
+                and terminal.get("effect_committed") is True and terminal.get("termination_eligible") is True
+                and result.get("terminal") is True and result.get("control") == "terminate"
+                and result.get("terminal_reason") == "document_visual_page_qa_v1"
+                ):
+            return f"visual_source_closeout:{terminal['receipt_id']}"
     if finalizer is None or finalizer.get("finalization_kind") not in {
         "default_agent_composable_evidence_v2", "default_agent_composable_evidence_unavailable_v2",
         "default_agent_composable_ordinary_v2",
@@ -482,7 +504,9 @@ def _verify_default_agent_completion(
                 isinstance(task, dict) and task.get("status") in {"pending", "in_progress", "completed"}
                 for task in tasks
             )
-            closeout_ref = _host_source_closeout_ref(finalizer, authoritative_tools) if valid_tasks else None
+            visual_read = (finalizer.get("artifact_projection_json") or {}).get("document_visual_read_receipt")
+            visual_disclosed = not visual_read or bool(visual_read.get("unfinished_status"))
+            closeout_ref = _host_source_closeout_ref(finalizer, authoritative_tools) if valid_tasks and visual_disclosed else None
             if awaiting_capability_selection:
                 validation_refs.append(f"capability_selection:{selection_controls[0]['receipt_id']}")
             elif closeout_ref is not None:
