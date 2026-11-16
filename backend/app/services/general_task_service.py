@@ -1051,6 +1051,7 @@ def _create_general_task_internal(
     expected_content_hash: str | None = None,
     commit_launch: bool = True,
     batch_trial: bool = False,
+    refresh_source: bool | None = None,
 ) -> dict:
     """Validate, persist queued run, and submit background execution.
 
@@ -1154,7 +1155,7 @@ def _create_general_task_internal(
         conn, version, raw_inputs, user_id=user_id,
         input_files=payload.get("input_files"), case_id=payload.get("case_id"),
         supplementary_files=payload.get("supplementary_files"),
-        refresh_source=not bool(parent_run_id),
+        refresh_source=not bool(parent_run_id) if refresh_source is None else refresh_source,
     )
     if raw_inputs:
         from app.schemas.skill_runs import SkillRunCreateRequest

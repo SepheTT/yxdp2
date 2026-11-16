@@ -177,9 +177,9 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
             try { prepareRunAgain(detail); }
             catch { event.preventDefault(); setExportError('无法保存选择清单，请在能力运行页重新选择病历。'); }
           }}>用这份材料再跑一次</Link></Button> : null}
-          <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} stopOnly={!interrupted} />
+          <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} stopOnly={!interrupted} preparationRetry="hide" />
         </>}
-        workspace={<><RunResultRenderer detail={detail} headerExports onBatchReadyChange={setBatchReady} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
+        workspace={<><RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} preparationRetry="only" /><RunResultRenderer detail={detail} headerExports onBatchReadyChange={setBatchReady} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
         records={<RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed} eventCount={eventCount} technicalAccess={technicalAccess} batchParent={!!batchKind} />}
       />
     </div></Main>

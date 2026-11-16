@@ -33,6 +33,7 @@ function mock(path: string, exports: object) {
 mock("next/link", { __esModule: true, default: React.forwardRef<HTMLAnchorElement, React.ComponentProps<"a">>(
   ({ children, ...props }, ref) => <a ref={ref} {...props}>{children}</a>,
 ) });
+mock('next/navigation', {useRouter: () => ({push() {}})});
 mock("@/components/layout/header", { Header: ({breadcrumbs}: any) => <header aria-label="面包屑">{breadcrumbs.map((b:any,i:number)=><a key={i} href={b.href}>{b.label}</a>)}</header> });
 
 const batchDetail = batchDetailFixture as SkillRunDetail;

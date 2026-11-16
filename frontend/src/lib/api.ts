@@ -12053,6 +12053,7 @@ export async function batchUpdateLibraryDocType(body: {
 
 export type SkillRunControls = {
   status: string; can_stop: boolean; stop_requested: boolean; can_rerun: boolean;
+  can_retry_preparation?: boolean;
   stop_reason?: string | null; rerun_reason?: string | null; chat_session_id?: string | null;
 };
 export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
@@ -12060,6 +12061,12 @@ export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
 }
 export function rerunSkillRun(runId: string): Promise<SkillRunCreateResult> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' });
+}
+
+export function retrySkillRunPreparation(runId: string): Promise<SkillRunCreateResult> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/retry-preparation`, {
+    method: 'POST', body: JSON.stringify({duplicate_cost_confirmed: true}),
+  });
 }
 
 export type RecordBatchEntry = { skill_id: string; version_id: string; editor_url: string };
