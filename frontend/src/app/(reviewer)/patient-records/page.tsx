@@ -246,7 +246,7 @@ export default function PatientRecordsPage() {
           <div>
             <h1 className="text-2xl font-semibold">病历中心</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              查看自己上传的病历；管理员可以查看全部。
+              查看自己和本科室同事上传的病历；管理员可以查看全部。
             </p>
           </div>
           {canWrite && tab === "mine" ? (
