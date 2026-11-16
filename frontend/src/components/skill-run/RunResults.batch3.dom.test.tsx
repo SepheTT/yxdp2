@@ -11,6 +11,7 @@ for (const [key,value] of Object.entries({window:dom.window,self:dom.window,docu
  ResizeObserver:class {observe(){} unobserve(){} disconnect(){}},React,IS_REACT_ACT_ENVIRONMENT:true})) Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 mock('next/link',{__esModule:true,default:React.forwardRef<HTMLAnchorElement,any>(({href,children,...props},ref)=><a href={href} ref={ref} {...props}>{children}</a>)});
+mock('next/navigation',{useRouter:()=>({push(){}})});
 mock('@/components/layout/header',{Header:()=> <header>运行记录</header>});
 mock('@/components/knowledge-sources/AnswerSourcesWithPreview',{AnswerSourcesWithPreview:()=>null});
 mock('@/components/review-detail/PlatformContextSection',{PlatformContextSection:()=>null});
