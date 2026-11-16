@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpDown,
   ClipboardList,
@@ -89,6 +89,49 @@ const OUTCOME_META: Record<
 };
 
 const ALL_VALUE = "__all__";
+const COMPLETION_OPTIONS = [['complete','已完成'],['incomplete','未完成'],
+  ['coverage_unknown','覆盖范围待核对'],['processing','处理中'],['success_incomplete','成功但未完成']];
+const LIMIT_OPTIONS = [['input_cap','单次输入容量'],['cumulative_input_cap','累计输入额度'],
+  ['output_cap','输出上限'],['model_attempt_cap','模型调用次数'],['max_steps','工具次数'],['max_rounds','模型轮次'],
+  ['time_cap','运行时间'],['node_time_cap','对象或步骤时间'],['read_window_cap','读取窗口'],['read_total_cap','读取总量'],
+  ['object_count_cap','对象数'],['tool_result_cap','工具返回内容'],['retry_cap','恢复次数']];
+
+function readRunBoardQuery(search: string): ReviewQuery {
+  const params = new URLSearchParams(search);
+  const page = Number(params.get("page") ?? 1);
+  const pageSize = Number(params.get("page_size") ?? 10);
+  const result: ReviewQuery = { page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    page_size: [10, 20, 50].includes(pageSize) ? pageSize : 10 };
+  for (const key of ["keyword", "skill_id", "conclusion"] as const) {
+    const value = params.get(key)?.trim();
+    if (value) result[key] = value;
+  }
+  const status = params.get("status");
+  if (status && Object.prototype.hasOwnProperty.call(SKILL_RUN_STATUS_META, status)) result.status = status as RunStatus;
+  for (const [key, options] of [["completion", COMPLETION_OPTIONS], ["limit_code", LIMIT_OPTIONS]] as const) {
+    const value = params.get(key);
+    if (value && options.some(([option]) => option === value)) result[key] = value;
+  }
+  if (params.get("edited") === "true") result.edited = true;
+  for (const key of ["date_from", "date_to"] as const) {
+    const value = params.get(key);
+    if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const date = new Date(value);
+      if (!Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value) result[key] = value;
+    }
+  }
+  return result;
+}
+
+function runBoardHref(pathname: string, search: string, query: ReviewQuery): string {
+  const params = new URLSearchParams(search);
+  for (const key of ["keyword", "skill_id", "status", "completion", "limit_code", "conclusion", "edited", "date_from", "date_to", "page", "page_size"] as const) {
+    const value = query[key];
+    if (!value || (key === "page" && value === 1) || (key === "page_size" && value === 10)) params.delete(key);
+    else params.set(key, String(value));
+  }
+  return params.size ? `${pathname}?${params}` : pathname;
+}
 
 type SortKey = "case_name" | "status" | "created_at";
 type SortDirection = "asc" | "desc";
@@ -261,28 +304,49 @@ function RunActionsMenu({
 
 export function SkillRunsBoardPage(): JSX.Element {
   const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  const query = useMemo(() => readRunBoardQuery(search), [search]);
+  const returnHref = runBoardHref(pathname, search, query);
   const { user: authUser } = useAuth();
   const [items, setItems] = useState<ReviewListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const loadController = useRef<AbortController | null>(null);
-  const [query, setQuery] = useState<ReviewQuery>({ page: 1, page_size: 10 });
-  const [keywordInput, setKeywordInput] = useState("");
-  const [statusInput, setStatusInput] = useState<string>(ALL_VALUE);
-  const [completionInput, setCompletionInput] = useState<string>(ALL_VALUE);
-  const [limitInput, setLimitInput] = useState<string>(ALL_VALUE);
-  const [skillInput, setSkillInput] = useState<string>(ALL_VALUE);
-  const [conclusionInput, setConclusionInput] = useState<string>(ALL_VALUE);
-  const [editedInput, setEditedInput] = useState(false);
+  const [keywordInput, setKeywordInput] = useState(query.keyword ?? "");
+  const [statusInput, setStatusInput] = useState<string>(query.status || ALL_VALUE);
+  const [completionInput, setCompletionInput] = useState<string>(query.completion || ALL_VALUE);
+  const [limitInput, setLimitInput] = useState<string>(query.limit_code || ALL_VALUE);
+  const [skillInput, setSkillInput] = useState<string>(query.skill_id || ALL_VALUE);
+  const [conclusionInput, setConclusionInput] = useState<string>(query.conclusion || ALL_VALUE);
+  const [editedInput, setEditedInput] = useState(query.edited ?? false);
   const [skillOptions, setSkillOptions] = useState<NonNullable<ReviewListResponse["skills"]>>([]);
   const [conclusionOptions, setConclusionOptions] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
-  const [dateFromInput, setDateFromInput] = useState("");
-  const [dateToInput, setDateToInput] = useState("");
+  const [dateFromInput, setDateFromInput] = useState(query.date_from ?? "");
+  const [dateToInput, setDateToInput] = useState(query.date_to ?? "");
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [total, setTotal] = useState(0);
   const [schedulerEnabled, setSchedulerEnabled] = useState(false);
+
+  useEffect(() => {
+    setKeywordInput(query.keyword ?? "");
+    setStatusInput(query.status || ALL_VALUE);
+    setCompletionInput(query.completion || ALL_VALUE);
+    setLimitInput(query.limit_code || ALL_VALUE);
+    setSkillInput(query.skill_id || ALL_VALUE);
+    setConclusionInput(query.conclusion || ALL_VALUE);
+    setEditedInput(query.edited ?? false);
+    setDateFromInput(query.date_from ?? "");
+    setDateToInput(query.date_to ?? "");
+  }, [query]);
+
+  function setQuery(next: (previous: ReviewQuery) => ReviewQuery): void {
+    const href = runBoardHref(pathname, search, next(query));
+    if (href === `${pathname}${search ? `?${search}` : ""}`) void load();
+    else router.replace(href, { scroll: false });
+  }
 
   useEffect(() => {
     let active = true;
@@ -493,18 +557,14 @@ export function SkillRunsBoardPage(): JSX.Element {
               <ToolbarField label="完成情况">
                 <Select value={completionInput} onValueChange={setCompletionInput}>
                   <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
-                  <SelectContent>{[[ALL_VALUE,'全部完成情况'],['complete','已完成'],['incomplete','未完成'],
-                    ['coverage_unknown','覆盖范围待核对'],['processing','处理中'],['success_incomplete','成功但未完成']].map(([value,label]) =>
+                  <SelectContent>{[[ALL_VALUE,'全部完成情况'],...COMPLETION_OPTIONS].map(([value,label]) =>
                     <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                 </Select>
               </ToolbarField>
               <ToolbarField label="限额原因">
                 <Select value={limitInput} onValueChange={setLimitInput}>
                   <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
-                  <SelectContent>{[[ALL_VALUE,'全部限额原因'],['input_cap','单次输入容量'],['cumulative_input_cap','累计输入额度'],
-                    ['output_cap','输出上限'],['model_attempt_cap','模型调用次数'],['max_steps','工具次数'],['max_rounds','模型轮次'],
-                    ['time_cap','运行时间'],['node_time_cap','对象或步骤时间'],['read_window_cap','读取窗口'],['read_total_cap','读取总量'],
-                    ['object_count_cap','对象数'],['tool_result_cap','工具返回内容'],['retry_cap','恢复次数']].map(([value,label]) =>
+                  <SelectContent>{[[ALL_VALUE,'全部限额原因'],...LIMIT_OPTIONS].map(([value,label]) =>
                     <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                 </Select>
               </ToolbarField>
@@ -558,7 +618,7 @@ export function SkillRunsBoardPage(): JSX.Element {
 
               <ToolbarField label="关键词" className="min-w-[240px] flex-1">
                 <Input
-                  placeholder="任务名称 / 病例标识 / 能力名称"
+                  placeholder="上传文件名 / 病案号、住院号等编号 / 能力名称"
                   value={keywordInput}
                   onChange={(event) => setKeywordInput(event.target.value)}
                   onKeyDown={(event) => {
@@ -656,7 +716,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1 space-y-2">
                             <Link
-                              href={skillRunDetailHref(record.run_id, window.location.pathname + window.location.search)}
+                              href={skillRunDetailHref(record.run_id, returnHref)}
                               className="line-clamp-2 text-sm font-semibold leading-5 text-foreground hover:text-primary"
                             >
                               {displayTitle}
@@ -671,7 +731,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                           <RunActionsMenu
                             record={record}
                             canCancel={canCancel}
-                            onView={() => router.push(skillRunDetailHref(record.run_id, window.location.pathname + window.location.search))}
+                            onView={() => router.push(skillRunDetailHref(record.run_id, returnHref))}
                             onCancel={(runId) => void onCancel(runId)}
                           />
                         </div>
@@ -696,7 +756,7 @@ export function SkillRunsBoardPage(): JSX.Element {
 
                         <div className="mt-4 flex gap-2">
                           <Button size="sm" className="flex-1" asChild>
-                            <Link href={skillRunDetailHref(record.run_id, window.location.pathname + window.location.search)}>查看详情</Link>
+                            <Link href={skillRunDetailHref(record.run_id, returnHref)}>查看详情</Link>
                           </Button>
                           {null}
                         </div>
@@ -752,7 +812,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                             <TableCell className="align-top">
                               <div className="space-y-1.5">
                                 <Link
-                                  href={skillRunDetailHref(record.run_id, window.location.pathname + window.location.search)}
+                                  href={skillRunDetailHref(record.run_id, returnHref)}
                                   className="line-clamp-2 text-caption font-medium text-foreground transition-colors hover:text-primary"
                                 >
                                   {displayTitle}
@@ -789,12 +849,12 @@ export function SkillRunsBoardPage(): JSX.Element {
                             <TableCell className="align-top">
                               <div className="flex items-center justify-end gap-2">
                                 <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
-                                  <Link href={skillRunDetailHref(record.run_id, window.location.pathname + window.location.search)}>查看</Link>
+                                  <Link href={skillRunDetailHref(record.run_id, returnHref)}>查看</Link>
                                 </Button>
                                 <RunActionsMenu
                                   record={record}
                                   canCancel={canCancel}
-                                  onView={() => router.push(skillRunDetailHref(record.run_id, window.location.pathname + window.location.search))}
+                                  onView={() => router.push(skillRunDetailHref(record.run_id, returnHref))}
                                   onCancel={(runId) => void onCancel(runId)}
                                 />
                               </div>
