@@ -23,7 +23,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import {
-  FIELD_LABEL, canWritePatientRecords, identifierExcerpt, patientRecordDisplay, patientRecordError,
+  FIELD_LABEL, canWritePatientRecords, canManagePatientRecord, identifierExcerpt, patientRecordDisplay, patientRecordError,
   safeListReturn, uniqueIdentifiers, voidVersionSummary,
 } from "@/lib/patient-records";
 import type { PageFilter } from "@/lib/patient-record-reading";
@@ -44,6 +44,7 @@ export default function PatientRecordDetailPage() {
   const [encounter, setEncounter] = useState<PatientRecordEncounter | null>(null);
   const [versions, setVersions] = useState<PatientRecordVersion[]>([]);
   const [version, setVersion] = useState<PatientRecordVersion | null>(null);
+  const canManage = canManagePatientRecord(user, version);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [unavailable, setUnavailable] = useState(false);
@@ -217,7 +218,7 @@ export default function PatientRecordDetailPage() {
                 <Button ref={versionTrigger} variant="outline" onClick={() => setPanelOpen(true)}>
                   上传版本 · 第 {version.upload_sequence} 版
                 </Button>
-                {canWrite && !redirectId ? (
+                {canManage && !redirectId ? (
                   <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
                       <Button variant="outline" onClick={(event) => { actionTrigger.current = event.currentTarget; }}>
@@ -263,7 +264,7 @@ export default function PatientRecordDetailPage() {
             <RecordProgress
               key={`progress-${version.version_id}`}
               versionId={version.version_id}
-              canRetry={canWrite && version.status === "active"}
+              canRetry={canManage && version.status === "active"}
               onFilter={setFilter}
               onPage={(next) => {
                 setOriginalRequest((value) => value + 1);
@@ -297,7 +298,7 @@ export default function PatientRecordDetailPage() {
               onLocateUnit={(next, unitId) => setQuery({ page: String(next), unit: unitId })}
               filter={filter}
               onFilter={setFilter}
-              canRetry={canWrite && version.status === "active"}
+              canRetry={canManage && version.status === "active"}
               refreshKey={`${readingRefresh}:${progressStamp}`}
               originalRequest={originalRequest}
               onRetry={() => setReadingRefresh((value) => value + 1)}
@@ -312,7 +313,7 @@ export default function PatientRecordDetailPage() {
           open={panelOpen} onOpenChange={setPanelOpen} versions={versions}
           currentId={version.version_id} defaultId={encounter.default_readable_version_id}
           recordId={encounter.resolved_encounter_id || encounter.encounter_id}
-          canWrite={canWrite && !redirectId} switchingId={switchingId}
+          canWrite={canManage && !redirectId} switchingId={switchingId}
           onView={(id) => { setPanelOpen(false); setQuery({ version: id, page: "1", unit: null, detail: null, start: null, end: null }); }}
           onAction={(kind, versionId) => { actionTrigger.current = versionTrigger.current; setAction({ kind, versionId }); }}
           returnFocus={versionTrigger.current}

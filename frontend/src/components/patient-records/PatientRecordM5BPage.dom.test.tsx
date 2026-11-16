@@ -82,7 +82,7 @@ require.cache[navPath] = {
   },
 } as never;
 const authPath = require.resolve("@/lib/auth-context");
-const user = { role: "member", access_profile: "standard" };
+const user = { user_id: "a", role: "member", access_profile: "standard" };
 require.cache[authPath] = {
   id: authPath, filename: authPath, loaded: true, exports: { useAuth: () => ({ user }) },
 } as never;
@@ -222,4 +222,20 @@ test("record detail blocks unready runs and unlocks after published facts", asyn
   await waitFor(() => assert.equal((screen.getByRole("button", {name:"运行能力"}) as HTMLButtonElement).disabled, false));
   assert.equal(screen.queryByText("病历还在整理，完成后可运行"), null);
   cleanup();
+});
+
+test("shared member keeps the run entry but cannot manage the record", async () => {
+  reset();
+  user.user_id = "same-department-reader";
+  versionList[0] = { ...versionList[0], processing: { classification: { status: "published", has_published: true } } };
+  const { render, screen, waitFor, cleanup } = await import("@testing-library/react");
+  const { default: Page } = await import("../../app/(reviewer)/patient-records/[encounterId]/page");
+  try {
+    render(<Page />);
+    await waitFor(() => assert.equal((screen.getByRole("button", { name: "运行能力" }) as HTMLButtonElement).disabled, false));
+    assert.equal(screen.queryByRole("button", { name: "更多操作" }), null);
+    assert.equal(screen.queryByRole("button", { name: "合并病历" }), null);
+  } finally {
+    cleanup(); user.user_id = "a";
+  }
 });

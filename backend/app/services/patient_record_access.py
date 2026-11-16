@@ -11,11 +11,33 @@ from app.core.database import fetch_one, fetch_all
 from app.core.private_file_sources import patient_source_pair
 from app.schemas.auth import CurrentUser
 from app.services import patient_record_versions as versioning
+from app.services.object_access_policy import build_object_read_where
 
 
 def require_reader(user):
     if user.access_profile == 'chat_first' or user.role not in {'viewer','member','admin'}:
         raise HTTPException(403, 'patient records are unavailable for this user')
+
+
+def read_where(*, user_id, role, table_alias):
+    """One live uploader-department rule for records, lists and attached runs."""
+    return build_object_read_where(user_id=user_id, role=role, department=None,
+        table_alias=table_alias, owner_column='uploaded_by', department_from_owner=True)
+
+
+def can_manage(row, user):
+    return user.role in {'member', 'admin'} and (user.is_admin or row['uploaded_by'] == user.user_id)
+
+
+def _readable(conn, row, user, *, table, id_column):
+    if not row:
+        return False
+    if user.is_admin or row['uploaded_by'] == user.user_id:
+        return True
+    clause, params = read_where(user_id=user.user_id, role=user.role, table_alias='record')
+    allowed = fetch_one(conn, f'SELECT EXISTS (SELECT 1 FROM {table} record '
+        f'WHERE record.{id_column}=%s AND {clause}) AS allowed', (row[id_column], *params))
+    return bool(allowed and allowed.get('allowed'))
 
 
 def version(conn, version_id: str, user: CurrentUser, *, lock: bool = False, shared_lock: bool = False) -> dict:
@@ -32,7 +54,7 @@ def version(conn, version_id: str, user: CurrentUser, *, lock: bool = False, sha
         WHERE v.version_id = %s AND d.owner_kind = 'encounter'
           AND {patient_source_pair()}
     """ + lock_clause, (version_id,))
-    if not row or (not user.is_admin and row["uploaded_by"] != user.user_id):
+    if not _readable(conn, row, user, table='encounter_versions', id_column='version_id'):
         raise HTTPException(404, "PATIENT_RECORD_VERSION_NOT_FOUND")
     return row
 
@@ -43,13 +65,27 @@ def encounter(conn, encounter_id: str, user: CurrentUser, *, lock: bool = False)
         versioning.lock_owner(conn, initial['uploaded_by'])
     row = fetch_one(conn, "SELECT * FROM encounters WHERE encounter_id=%s" +
                     (" FOR UPDATE" if lock else ""), (encounter_id,))
-    if not row or (not user.is_admin and row["uploaded_by"] != user.user_id):
+    if not _readable(conn, row, user, table='encounters', id_column='encounter_id'):
         raise HTTPException(404, "PATIENT_RECORD_ENCOUNTER_NOT_FOUND")
     return row
 
-def parse_binding(conn, version_id, user, parse_run_id=None):
+def manage_version(conn, version_id, user, *, lock=False):
+    row = version(conn, version_id, user, lock=lock)
+    if not can_manage(row, user):
+        raise HTTPException(404, 'PATIENT_RECORD_VERSION_NOT_FOUND')
+    return row
+
+
+def manage_encounter(conn, encounter_id, user, *, lock=False):
+    row = encounter(conn, encounter_id, user)
+    if not can_manage(row, user):
+        raise HTTPException(404, 'PATIENT_RECORD_ENCOUNTER_NOT_FOUND')
+    return encounter(conn, encounter_id, user, lock=True) if lock else row
+
+
+def parse_binding(conn, version_id, user, parse_run_id=None, *, manage=False):
     from app.services import patient_record_processing as processing
-    selected = version(conn, version_id, user)
+    selected = (manage_version if manage else version)(conn, version_id, user)
     try:
         return selected, processing.bound_run(conn, selected, parse_run_id)
     except ValueError as exc:
