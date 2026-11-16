@@ -80,7 +80,7 @@ class RecordSkillInputTests(unittest.TestCase):
             payload.update(results=[])
         return ToolDispatchResult(payload)
 
-    def make(self, material_plan=None, limits=None, *, findings_enabled=False):
+    def make(self, material_plan=None, limits=None, *, findings_enabled=False, capacity=None):
         names = ('patient_record_medication_list','patient_record_list_records','patient_record_read_original','search_skill_kb')
         tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
             parameters=dict(type='object', properties={}))) for n in names],
@@ -88,6 +88,9 @@ class RecordSkillInputTests(unittest.TestCase):
         version = dict(input_schema=INPUT, material_inputs={}, skill_config_json={
             'record_reading_contract':CONTRACT, 'material_plan':material_plan or plan([declaration('record.diagnoses')])})
         budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=48000, **(limits or {})))
+        if capacity is not None:
+            from app.services.runtime_limits import apply_budget, derive_budget
+            apply_budget(budget, derive_budget(dict(S=capacity, O=16384, capacity_source='fixture'), route='record', checks=[]))
         return RecordSkillInput(conn=None, run_id='run', context=self.context, version=version,
             tool_set=tool_set, registry=self.registry, loop_budget=budget, prompt='system', user_input='check',
             findings_enabled=findings_enabled)

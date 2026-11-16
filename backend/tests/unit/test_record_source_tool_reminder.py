@@ -1,4 +1,4 @@
-"""Encounter report: one declared-read reminder before accepting a zero-tool final."""
+"""Encounter report: bounded declared-read reminders before a zero-read close."""
 from tests.support import test_env  # noqa: F401
 from contextlib import ExitStack
 from copy import deepcopy
@@ -78,8 +78,8 @@ class RecordSourceToolReminder(unittest.TestCase):
         for available in (True,False):
             with self.subTest(available=available):
                 result,seen,_=self.exercise(available=available)
-                self.assertEqual(len(self.reminders(result)),1)
-                self.assertEqual(len(seen),2)
+                self.assertEqual(len(self.reminders(result)),2 if available else 1)
+                self.assertEqual(len(seen),3 if available else 2)
                 self.assertIn('查不到',seen[1][-1]['content'])
 
     def test_undeclared_tools_and_non_read_tool_do_not_get_the_reminder(self):
@@ -94,14 +94,14 @@ class RecordSourceToolReminder(unittest.TestCase):
         self.assertEqual(self.reminders(result),[])
         self.assertEqual(len(seen),2)
 
-    def test_navigation_without_an_original_read_gets_one_reminder(self):
+    def test_navigation_without_an_original_read_gets_bounded_reminders(self):
         navigation=('patient_record_overview','patient_record_search')
         for read in (True,False):
             with self.subTest(read_after_reminder=read):
                 result,seen,calls=self.exercise(prelude=navigation,read=read)
-                self.assertEqual(len(self.reminders(result)),1)
+                self.assertEqual(len(self.reminders(result)),1 if read else 2)
                 self.assertIn('先读原文',seen[3][-1]['content'])
-                self.assertEqual(len(seen),5 if read else 4)
+                self.assertEqual(len(seen),5)
                 self.assertEqual(sum(name=='patient_record_read_original' for name,_ in calls),int(read))
 
     def test_navigation_followed_by_an_original_read_does_not_get_a_reminder(self):

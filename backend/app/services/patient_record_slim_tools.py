@@ -14,7 +14,14 @@ COMPACT_FIELDS = dict(
     medication_order=('name', 'dose', 'unit', 'route', 'frequency', 'start_time', 'stop_time', 'order_type', 'assertion'),
     exam_report=('name', 'conclusion', 'time'), vital_sign=('name', 'value', 'unit', 'time'),
     procedure=('name', 'date', 'assertion'), billing=('name', 'quantity', 'unit', 'amount', 'date'))
-NAVIGATION_NOTICE = '仅供导航，不能引用；返回有上限、可翻页；读原文请按页读。翻页保持筛选参数和 page_size。'
+NAVIGATION_NOTICE = '仅供导航，不能引用；返回有上限、可翻页。翻页保持筛选参数和 page_size。'
+
+
+def navigation_notice(ctx):
+    reading = ('快照原文用 patient_record_read_original 的 record_document_id 参数读取目录文书，不使用页码。'
+               if ctx.get('source_kind') == 'mda_medcase' else
+               'PDF 原文用 patient_record_read_original 的 page_no 参数按页读。')
+    return NAVIGATION_NOTICE + reading
 
 
 def navigation_page(args, ctx, items, metadata, filters):
@@ -41,14 +48,15 @@ def overview(conn, ctx, version, run, args, call_id):
         if args.document_type and kind != args.document_type:
             continue
         counts[kind] = counts.get(kind, 0) + 1
-        documents.append(dict(document_id=d.get('document_id'), type=kind,
+        documents.append(dict(document_id=d.get('document_id'), record_document_id=d.get('document_id'), type=kind,
             title=d.get('title'), start_page=d.get('start_page'), end_page=d.get('end_page'),
             count=len(d.get('unit_ids', [])),
             **({k:d[k] for k in ('detail_count',) if k in d}),
+            **({k:d[k] for k in ('date_raw', 'date') if d.get(k)}),
             **({'source_kind':'mda_medcase'} if ctx.get('source_kind')=='mda_medcase' else {})))
     return navigation_page(args, ctx, documents, {**old.metadata(conn, ctx),
         'total':len(documents), 'document_type_counts':counts,
-        'notice':(ctx.get('facts_availability') or {}).get('notice','')+'计数不证明完整。' + NAVIGATION_NOTICE}, dict(document_type=args.document_type))
+        'notice':(ctx.get('facts_availability') or {}).get('notice','')+'计数不证明完整。' + navigation_notice(ctx)}, dict(document_type=args.document_type))
 
 
 def records(conn, ctx, version, run, args, call_id):
@@ -58,7 +66,7 @@ def records(conn, ctx, version, run, args, call_id):
     if any(field not in allowed for field in args.fields):
         raise HTTPException(422, 'PATIENT_RECORD_FIELDS_INVALID')
     meta = dict(status='complete' if ctx['generation_id'] else 'classification_unavailable',
-                category=args.category, generation_id=ctx['generation_id'], notice=NAVIGATION_NOTICE)
+                category=args.category, generation_id=ctx['generation_id'], notice=navigation_notice(ctx))
     all_items = []; page = 1
     if ctx['generation_id']:
         while True:
@@ -93,7 +101,7 @@ def records(conn, ctx, version, run, args, call_id):
             if not MATERIAL_FETCH.get(): row['normalized'] = fact.get('normalized', {})
         items.append(row)
     return paginate(args.tool, items, {**meta, 'total': len(items) if ctx['generation_id'] else None,
-        'notice':(ctx.get('facts_availability') or {}).get('notice') or meta['notice']}, args.cursor, args.page_size)
+        'notice':((ctx.get('facts_availability') or {}).get('notice') or '') + meta['notice']}, args.cursor, args.page_size)
 
 
 def snapshot_search(conn, version, keywords, allowed):
@@ -182,7 +190,7 @@ def search_records(conn, ctx, version, run, args, call_id):
         match_count=scanned['match_count'], unsearched_pages=scanned['unsearched_pages'], search_scope=scope,
         **({'source_identity':scanned['source_identity']} if 'source_identity' in scanned else {}),
         citation_eligible=False, notice=(('限定范围内' if limited else '整份病历范围') +
-            ('检索尚未完成。' if unfinished else '完成检索。')) + NAVIGATION_NOTICE),
+            ('检索尚未完成。' if unfinished else '完成检索。')) + navigation_notice(ctx)),
         dict(**scope, keywords=words, include_other_text=args.include_other_text))
 
 

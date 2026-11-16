@@ -74,7 +74,7 @@ FAST_ANSWER_RELEASE_POLICY_VERSION = "kb_fast_release_policy/v1"
 RELEASE_REPLAY_CACHE_KEY_VERSION = "kb_fast_release_replay_key/v2"
 RELEASE_REPLAY_CACHE_VALUE_VERSION = "kb_fast_release_replay_value/v2"
 RELEASE_REPLAY_CACHE_PREFIX = "yxdp2:kb-fast:release-replay:v1:"
-FAST_ANSWER_RETRIEVAL_POLICY_VERSION = "kb_fast_retrieval_policy/v2"
+FAST_ANSWER_RETRIEVAL_POLICY_VERSION = "kb_fast_retrieval_policy/v3"
 FAST_ANSWER_TEMPERATURE = 0.1
 FAST_ANSWER_TOP_P: None = None
 FAST_ANSWER_SEED: None = None
@@ -86,7 +86,7 @@ RETRIEVAL_CANDIDATE_BUDGET = 18
 SERVED_EXCERPT_CHARS = 600
 FAST_ANSWER_EMPTY_TEXT = (
     "本轮在当前可访问范围内没有检索到可核验原文。"
-    "你可以调整问题或打开 Evidence Preview 查看当前资料。"
+    "你可以调整问题，或点击“查看原文”查看当前资料。"
 )
 FAST_ANSWER_CONFLICT_TEXT = (
     "本轮回答实际引用了同名、同页但内容不同的来源，系统未替你选择其中之一。"
@@ -929,6 +929,11 @@ def prepare_fast_answer(
         candidate_budget=RETRIEVAL_CANDIDATE_BUDGET,
         context_token_budget=0,
         prioritize_query_terms=True,
+        query_title_context=True,
+        # A single explicit selection identifies the document even when its
+        # upload title contains extra metadata. A multi-document search scope
+        # does not identify every selected document as a question subject.
+        named_doc_ids=selected_docs if len(selected_docs) == 1 else (),
     )
     retrieval_elapsed = round((time.monotonic() - retrieval_started) * 1000, 1)
     raw_candidates = list(bundle.candidates)

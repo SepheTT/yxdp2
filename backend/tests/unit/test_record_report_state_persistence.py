@@ -545,7 +545,8 @@ class RecordReportLastReviewCancellationPG(unittest.TestCase):
         def observe(frame, event, arg):
             if event == 'return' and frame.f_code is RecordSkillInput.finish.__code__ and isinstance(arg, dict):
                 reader = frame.f_locals['self']
-                if reader.run_id == rid and frame.f_locals.get('raw') == json.dumps(normal['draft']):
+                if (reader.run_id == rid and not frame.f_locals.get('preserve_previous')
+                        and frame.f_locals.get('raw') == json.dumps(normal['draft'])):
                     progress['phase'] = 'accepted_finish'
                     normal['finish_result'] = deepcopy(arg)
                     self.assertEqual(arg['status'], 'success')

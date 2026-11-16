@@ -193,6 +193,8 @@ class Preparation:
         self.enumerated_objects = {}
         self.navigation_pages = {}
         self.enumeration_complete = {}
+        self.overview_cache = None
+        self._overview_metadata = None
 
     def call(self, name, params, *, prefetch=True):
         if self.available_tools is not None and name not in self.available_tools:
@@ -227,6 +229,11 @@ class Preparation:
         fragments = {}
         while True:
             payload = self.call(name, {**params, 'cursor': cursor})
+            overview_metadata = (getattr(self, '_overview_metadata', None)
+                if name == 'patient_record_overview' and not params.get('document_type') else None)
+            if overview_metadata is not None:
+                overview_metadata.update({k:deepcopy(payload[k]) for k in
+                    ('total', 'document_type_counts') if k in payload})
             if payload.get('status') == 'classification_unavailable':
                 self.projection_gaps[(name, params.get('category'))] = 'classification_unavailable'
             for row in payload.get('items', []):
@@ -238,6 +245,9 @@ class Preparation:
                     if len(pieces) == row['fragment_count']:
                         item = json.loads(''.join(pieces)); del fragments[identity]
                         if row['kind'] == 'json_fragment': yield item, payload
+                        elif overview_metadata is not None:
+                            overview_metadata.update({k:deepcopy(item[k]) for k in
+                                ('total', 'document_type_counts') if k in item})
                 else: yield row, payload
             if not payload.get('has_more'):
                 if fragments: raise ValueError('MATERIAL_FRAGMENT_INCOMPLETE')
@@ -249,6 +259,21 @@ class Preparation:
             elif type(next_cursor) is not int or next_cursor <= cursor:
                 raise ValueError('MATERIAL_CURSOR_INVALID')
             cursor = next_cursor
+
+    def record_overview(self):
+        """Whole authorized directory and its original counts; navigation only."""
+        if self.available_tools is not None and 'patient_record_overview' not in self.available_tools:
+            return None
+        if self.overview_cache is None:
+            self._overview_metadata = {}
+            try:
+                documents = [row for row, _ in self.rows('patient_record_overview', {})]
+                # Empty streams still carry metadata. Missing counts stay unknown;
+                # selected pages are never used to estimate the whole record size.
+                self.overview_cache = dict(self._overview_metadata, items=documents)
+            finally:
+                self._overview_metadata = None
+        return self.overview_cache
 
     def original(self, location, max_packages=2):
         key = encoded(location)
@@ -309,6 +334,23 @@ def object_location(source):
 
 def gap(code, **fields):
     return dict(code=code, **fields)
+
+
+def original_navigation(location, documents):
+    locator = location.get('locator') or {}
+    document_id = location.get('record_document_id') or locator.get('record_document_id')
+    page = location.get('page_no')
+    matches = [doc for doc in documents if
+        (document_id and document_id == (doc.get('record_document_id') or doc.get('document_id'))) or
+        (not document_id and page is not None and doc.get('start_page') is not None and
+         doc.get('end_page') is not None and doc['start_page'] <= page <= doc['end_page'])]
+    kinds = list(dict.fromkeys(doc['type'] for doc in matches if doc.get('type')))
+    dates = list(dict.fromkeys(str(date) for doc in matches
+        for date in [doc.get('date_raw') or doc.get('date')] if date))
+    parts = ([' / '.join(kinds)] if kinds else []) + ([f'第{page}页'] if page is not None else []) + dates
+    source_kind = ('mda_medcase' if locator.get('kind') == 'snapshot_detail' or
+        any(doc.get('source_kind') == 'mda_medcase' for doc in matches) else 'pdf')
+    return dict(name=' · '.join(parts) or '原文', date=' / '.join(dates), source_kind=source_kind)
 
 
 def prune_originals(material):
@@ -444,19 +486,22 @@ def assemble(preparation, block, params, max_chars):
         elif kind == 'original_pages':
             enumeration_complete = True
             locations = params.get('locations', []) + [{'page_no':page} for page in params.get('pages', [])]
+            skill_loop = getattr(p.delivery, 'skill_defined_scope', False)
+            overview = p.record_overview() if skill_loop or params.get('document_types') else None
+            documents = (overview or {}).get('items', [])
             if params.get('document_types'):
-                for doc,_ in p.rows('patient_record_overview', {}):
+                for doc in documents:
                     if doc.get('type') in params['document_types']:
-                        if doc.get('source_kind')=='mda_medcase': locations.append({'record_document_id':doc['document_id']})
+                        if doc.get('source_kind')=='mda_medcase': locations.append({'record_document_id':doc.get('record_document_id') or doc['document_id']})
                         else: locations.extend({'page_no':page} for page in range(doc['start_page'], doc['end_page']+1))
             if not locations: result['gaps'].append(gap('page_selection_missing'))
-            skill_loop = getattr(p.delivery, 'skill_defined_scope', False)
             if skill_loop:
                 # Freeze all selected pages before bounded prefetch can stop.
                 for location in locations:
                     identity = 'page_' + hashlib.sha256(encoded(location).encode()).hexdigest()[:20]
                     p.navigation_pages[(block.id, identity)] = dict(block_id=block.id,
-                        object_id=identity, name='病历原文', date='', locations=[dict(location)], record_refs=[])
+                        object_id=identity, **original_navigation(location, documents),
+                        locations=[dict(location)], record_refs=[])
             if getattr(p.delivery, 'facts_first', False):
                 expected = len(locations)
                 result['gaps'].append(gap('original_navigation_only', count=expected))
