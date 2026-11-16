@@ -405,6 +405,12 @@ class RecordSkillInput:
                     self.input_mode = 'catalogue'
                     self.preparation.defer_medication_evidence = True
             self.materials = prepare_materials(self.plan, inputs, self.preparation)
+            from app.services.material_blocks.run_budget import BudgetExceeded
+            try:
+                self.record_overview = self.preparation.record_overview()
+            except BudgetExceeded as exc:
+                self.record_overview = None
+                self.steps.append(dict(step='record_overview_unavailable', reason=str(exc)))
             self.materials.extend(supplements.prepare(conn, run_id, self.budget))
             if conn is not None and self.delivery.expected:
                 from app.services.material_blocks.label_catalog import freeze
@@ -933,12 +939,25 @@ class RecordSkillInput:
 
     def navigation(self):
         result = dict(record_index=self.record_index)
+        if getattr(self, 'record_overview', None) is not None:
+            result['record_overview'] = dict(citation_eligible=False,
+                **{k:self.record_overview[k] for k in ('total', 'document_type_counts') if k in self.record_overview},
+                instruction='以上计数是整份病历的文书规模，下面的目录及预选页仅是导航入口，不代表全部病历。'
+                    '快照文书用 record_document_id 读取；PDF 用 page_no 按页读取，也可直接使用目录项的 read_args。')
         if self.input_mode != 'fast':
             result['material_summary'] = self.material_summary
         if len(self.record_index_pages) > 1:
             result['record_index_continuations'] = self.record_index_pages[1:]
             result['record_index_delivery'] = '目录所有分页已随本消息完整交付；各页has_more/next_cursor描述分页边界，不必重复取目录。目录仅导航，不能当证据。'
         return result
+
+    def original_read_count(self):
+        # Reference attachments and KB text share the delivery ranges map but
+        # cannot satisfy a request to read the bound record's original text.
+        references = set(self.delivery.kb_content) | {ref for ref, receipt in self.delivery.supplement_receipts.items()
+            if receipt.get('role') == 'reference'}
+        return sum(any(b > a for a, b in ranges) for ref, ranges in self.delivery.ranges.items()
+            if ref not in references)
 
     def message(self):
         if self.input_mode == 'fast':
@@ -1062,7 +1081,7 @@ class RecordSkillInput:
                 value = {k:v for k,v in value.items() if not (
                     k in ('quote', 'source_ref') and isinstance(v, str) and not v.strip())}
             errors = list(Draft202012Validator(schema).iter_errors(value))
-            result = invalid(errors) if errors else self.record_finding(value)
+            result = self._finding_rejected(value, invalid(errors)) if errors else self.record_finding(value)
             self.steps.append(dict(step='record_finding', **{k:result[k] for k in
                 ('ok','error_code','source_error_code','error_fields') if k in result}))
             return result
@@ -1079,7 +1098,7 @@ class RecordSkillInput:
             properties=dict(findings=dict(type='array', minItems=1, maxItems=20)))
         errors = list(Draft202012Validator(container).iter_errors(args))
         if errors:
-            result = invalid(errors)
+            result = self._finding_rejected(args, invalid(errors))
             self.steps.append(dict(step='record_finding', ok=False, error_code=result['error_code'], error_fields=result['error_fields']))
             return result
         results = [{**{k:v for k,v in one(value).items() if k != 'findings'}, 'index':i}
@@ -1088,23 +1107,27 @@ class RecordSkillInput:
         return dict(ok=bool(saved), tool='record_finding', results=results, recorded_count=len(saved),
             findings=[{k:v for k,v in f.items() if k != 'note'} for f in self.findings.values()],
             unchanged=bool(saved) and all(r.get('unchanged') for r in saved),
-            notice=f'本次记录成功{len(saved)}条，失败{len(results)-len(saved)}条；按index修正失败条目。')
+            notice=f'本次记录成功{len(saved)}条，失败{len(results)-len(saved)}条；按index处理失败条目，重复被拒的条目按提示转写报告notes。')
+
+    def _finding_rejected(self, args, result):
+        # Run-local only, including schema errors and failed rows in mixed batches.
+        key = hashlib.sha256(encoded(args).encode()).hexdigest()
+        failures = getattr(self, '_finding_rejections', {})
+        failures[key] = failures.get(key, 0) + 1
+        self._finding_rejections = failures
+        repeated = failures[key] > 1
+        result['repeated_rejection'] = repeated
+        if repeated:
+            result['error'] = ((result.get('diagnostic') or result['error'].removesuffix('。请修正后重试。')) +
+                '。同一参数已再次被拒绝，请将该条转写到最终报告 notes 并明确标为需人工；'
+                '不要反复提交或改写原文。继续核查其他项，或按原格式提交报告。')
+        return result
 
     def record_finding(self, args):
         from app.services.patient_record_result_contract import _record_ref
         def rejected(code, diagnostic, hint):
-            # Hash only for run-local repeat detection; neither literal arguments
-            # nor the digest are persisted in observability.
-            key = hashlib.sha256(encoded(args).encode()).hexdigest()
-            failures = getattr(self, '_finding_rejections', {})
-            failures[key] = failures.get(key, 0) + 1
-            self._finding_rejections = failures
-            repeated = failures[key] > 1
-            if repeated:
-                hint += ' 同一参数已再次被拒绝，请换做法：重新读取该页；仍不能核验时在最终报告附注中记为需人工，不要反复提交或改写原文。'
-            return dict(ok=False, tool='record_finding', error_code=code,
-                diagnostic=diagnostic, repeated_rejection=repeated,
-                error=diagnostic + '；' + hint + '。请修正后重试。')
+            return self._finding_rejected(args, dict(ok=False, tool='record_finding', error_code=code,
+                diagnostic=diagnostic, error=diagnostic + '；' + hint + '。请修正后重试。'))
         label, status = args['label'].strip(), args['status']
         ref, quote = args.get('source_ref'), args.get('quote')
         if not label:
@@ -1597,7 +1620,8 @@ class RecordSkillInput:
                 return True
         return False
 
-    def finish(self, raw, *, bounded=False, failure_reason=None, stop_reason=None, terminal=False):
+    def finish(self, raw, *, bounded=False, failure_reason=None, stop_reason=None, terminal=False,
+               preserve_previous=False):
         raw_text = raw if isinstance(raw, str) else encoded(raw)
         if hashlib.sha256(raw_text.encode()).hexdigest() != self.last_output_hash and not failure_reason:
             self.observe_output(dict(content=raw_text))
@@ -1617,6 +1641,11 @@ class RecordSkillInput:
         repair_errors = [r for r in rejections if r['reason'] == 'issue_shape_invalid'
                          or malformed and r['path'] == 'report']
         checked['repair_required'] = bool(repair_errors)
+        closing_format_errors = {'issue_shape_invalid', 'report_shape_invalid', 'report_arrays_required',
+            'duplicate_json_key', 'unclosed_think_block', 'malformed_json_wrapper', 'report_object_required',
+            'report_json_truncated', 'report_json_not_unique_or_missing'}
+        checked['format_repair_only'] = bool(repair_errors) and all(
+            r['reason'] in closing_format_errors for r in rejections)
         terminal = terminal or bounded or bool(failure_reason)
         degraded = malformed and terminal
         # Name why a bounded run stopped, so unfinished items say why they need manual review.
@@ -1645,7 +1674,7 @@ class RecordSkillInput:
             for key in ('facts', 'issues', 'summary_notes'):
                 report[key] = deepcopy(previous.get(key, report[key]))
             checked.update(status='cancelled', error='user_stop')
-        if terminal:
+        if terminal or preserve_previous:
             saved = deepcopy(getattr(self, '_safe_partial_report', {}).get('facts', []))
             with material_connection_scope(self.conn, self.cancelled):
                 saved += self._manual_finding_facts() if self.findings_enabled else []
@@ -1769,8 +1798,8 @@ class RecordSkillInput:
         verified = any(f.get('record_evidence_status') == 'verified' and f.get('record_refs')
                        for f in report['facts'])
         no_task_delivery = question and not (verified or self._submitted_absence(report, required_coverage))
-        original_read_count = sum(any(b > a for a,b in ranges) for ranges in self.delivery.ranges.values())
-        if no_task_delivery:
+        original_read_count = self.original_read_count()
+        if no_task_delivery or (not question and original_read_count == 0):
             causes['interrupted'] = True
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
                 detail=('未读取病历原文，' if not original_read_count else '') +

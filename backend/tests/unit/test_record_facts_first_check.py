@@ -107,7 +107,7 @@ class FactsFirstTests(unittest.TestCase):
         from app.services.patient_record_output_budget import size
         from app.services.material_blocks.record_index import INDEX_CHARS
         self.add_rows('diagnosis', 209)
-        reader = self.make()
+        reader = self.make(capacity=100000)
         payload = json.loads(reader.message()['content'])
         pages = [payload['record_index']] + payload['record_index_continuations']
         rows = [row for page in pages for row in page['items']]
@@ -119,6 +119,22 @@ class FactsFirstTests(unittest.TestCase):
         self.assertFalse(pages[-1]['has_more'])
         for before, after in zip(pages, pages[1:]):
             self.assertEqual(before['next_cursor'], after['cursor'])
+
+    def test_default_capacity_catalogue_still_pages_every_callable_navigation_item(self):
+        self.add_rows('diagnosis', 209)
+        reader = self.make()
+        self.assertIn(reader.input_mode, ('catalogue', 'summary'))
+        self.assertNotIn('record_index_continuations', reader.navigation())
+        page = reader.record_index
+        rows = list(page['items'])
+        while page['has_more']:
+            page = reader.dispatch('prepare_record_materials', dict(cursor=page['next_cursor'])).payload
+            rows.extend(page['items'])
+        self.assertEqual(len(rows), 209)
+        self.assertEqual(len({row['read_ref'] for row in rows}), 209)
+        self.assertTrue(all(row['read_args'] == dict(read_ref=row['read_ref']) for row in rows))
+        self.assertTrue(reader.dispatch('patient_record_read_original', rows[-1]['read_args']).payload['items'])
+        self.assertFalse(reader.delivery.ranges)
 
     def test_same_schema_pdf_and_his_locator_actual_send_and_forgery(self):
         from unittest.mock import patch

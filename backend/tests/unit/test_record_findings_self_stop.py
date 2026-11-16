@@ -124,6 +124,20 @@ class RecordFindingTests(unittest.TestCase):
         self.assertTrue(decoded['ok'])
         self.assertEqual(decoded['recorded_count'], 1)
 
+    def test_rejected_batch_rows_get_notes_hint_without_becoming_saved_evidence(self):
+        reader, _ = self.ready()
+        bad = dict(label='未核实线索', status='supported', source_ref='record', quote='合成不存在片段')
+        batch = dict(findings=[dict(label='范围外', status='out_of_record'), bad])
+        first = reader.dispatch('record_finding', batch).payload
+        second = reader.dispatch('record_finding', batch).payload
+        self.assertTrue(first['ok'])
+        self.assertFalse(first['results'][1]['repeated_rejection'])
+        self.assertIn('notes', second['results'][1]['error'])
+        self.assertNotIn(bad['label'], reader.findings)
+        changed = reader.dispatch('record_finding', dict(bad, quote='另一合成不存在片段')).payload
+        self.assertFalse(changed['repeated_rejection'])
+        self.assertIn('请修正后重试', changed['error'])
+
     def test_success_returns_full_list_overwrites_label_and_redacts_trace(self):
         reader, _ = self.ready()
         first = self.finding(reader)
@@ -710,20 +724,34 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6])
         self.assertNotIn('[宿主边查边存提醒]', str(requests[-2][0]))
 
-    def test_four_quote_rejections_then_fifth_failure_closeout_is_not_completed(self):
-        from app.services.check_result_completion import derive
+    def test_five_quote_rejections_continue_with_notes_instead_of_stopping_run(self):
         rejected = ('record_finding', dict(label='线索', status='supported', source_ref='record', quote='合成不存在片段'))
         result, requests, _, state = self.run_rounds([[self.read()], *[[rejected]] * 5], complete_report=True)
-        self.assertEqual(state['closing'], 1)
-        self.assertEqual(requests[-1][1], [])
+        self.assertEqual(state['closing'], 0)
         previews = [json.loads(s['result_preview']) for s in result['trace']['steps']
             if s.get('tool') == 'record_finding' and s.get('result_preview')]
-        self.assertEqual(len(previews), 4)
+        self.assertEqual(len(previews), 5)
         self.assertTrue(all(p['error_code'] == 'finding_quote_not_literal' for p in previews))
         self.assertTrue(previews[-1]['repeated_rejection'])
         self.assertNotIn('合成不存在片段', str(result['trace']))
-        self.assertEqual(next(s for s in result['trace']['steps'] if s.get('tool') == 'tool_loop_finalize')['reason'], 'tool_call_repeated')
-        self.assertEqual(derive(result['output_object'], trace=result['trace'])['state'], 'incomplete')
+        self.assertFalse(any(s.get('tool') == 'tool_call_repeat_stop' for s in result['trace']['steps']))
+        replies = [json.loads(m['content']) for m in requests[-1][0] if m.get('role') == 'tool'
+            and json.loads(m['content']).get('tool') == 'record_finding']
+        self.assertIn('notes', replies[1]['error'])
+        self.assertIn('需人工', replies[1]['error'])
+        self.assertNotIn('请修正后重试', replies[1]['error'])
+
+    def test_repeated_schema_rejection_continues_and_other_failed_tools_still_stop(self):
+        invalid = ('record_finding', dict(label='合' * 61, status='out_of_record'))
+        result, requests, _, state = self.run_rounds([[self.read()], *[[invalid]] * 5])
+        self.assertEqual(state['closing'], 0)
+        replies = [json.loads(m['content']) for m in requests[-1][0] if m.get('role') == 'tool'
+            and json.loads(m['content']).get('tool') == 'record_finding']
+        self.assertIn('notes', replies[1]['error'])
+        failed = self.read(synthetic_failure=True)
+        result, _, _, state = self.run_rounds([[failed]] * 5)
+        self.assertEqual(state['closing'], 1)
+        self.assertTrue(any(s.get('tool') == 'tool_call_repeat_stop' for s in result['trace']['steps']))
 
     def test_third_unchanged_finalizes_without_tools_or_budget_degradation(self):
         result, requests, _, state = self.run_rounds(

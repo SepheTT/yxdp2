@@ -33,7 +33,7 @@ class RejectionDiagnosticsTests(unittest.TestCase):
             self.assertEqual(len(reader.findings), 1)
             b = self.finding(reader, quote='丙丁')
             self.assertTrue(b['repeated_rejection'])
-            self.assertIn('重新读取该页', b['error'])
+            self.assertIn('notes', b['error'])
             self.assertIn('需人工', b['error'])
             reader.delivery.ranges['record'].append((103,106))
             self.assertTrue(self.finding(reader, quote='丙丁')['ok'], 'adjacent fully delivered windows may join')
