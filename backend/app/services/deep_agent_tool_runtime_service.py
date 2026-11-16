@@ -3868,6 +3868,12 @@ def _finalize_yibao_appeal_result(
     return next_step + 1
 
 
+def _record_report_repair_message(report):
+    return dict(role='user', content=json.dumps({
+        'instruction':'报告未通过来源/格式核验。修正上一条被拒候选，只用已交付来源，修正或补读后交原合同的严格报告JSON。',
+        'errors':report['audit']['rejections']}, ensure_ascii=False))
+
+
 def run_tool_runtime_agent(
     *,
     run_id: str,
@@ -4615,7 +4621,7 @@ def run_tool_runtime_agent(
             items_final_reminded = False
             text_source_reminded = False
             text_source_corrected = False
-            record_source_reminded = False
+            record_source_reminders = 0
             record_original_read = False
             from app.services.tool_runtime.general_skill_text import SOURCE_TOOLS, declared_source_tools
             from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
@@ -4623,7 +4629,8 @@ def run_tool_runtime_agent(
             record_sources_declared = (declared_source_tools(version_meta, SOURCE_TOOLS | PATIENT_RECORD_TOOL_NAMES)
                 if record_input is not None and items_contract is None
                 and not _is_default_agent_chat_substrate(version_meta) else set())
-            record_original_tools = record_sources_declared & {'patient_record_read_original'}
+            record_original_tools = (record_sources_declared & {'patient_record_read_original'}
+                & set(_tool_names_from_schemas(tool_schemas)))
             text_source_required = bool(bound_files or text_sources_declared
                 or SOURCE_TOOLS.intersection(_tool_names_from_schemas(tool_schemas)))
             from app.services.structured_table_result_service import SubmissionProgress
@@ -5407,22 +5414,35 @@ def run_tool_runtime_agent(
 
                 if not tool_calls:
                     if record_input is not None:
-                        if (not record_source_reminded and (
-                                record_sources_declared and counters.tool_calls_executed == 0
-                                or record_original_tools and not record_original_read)):
-                            record_source_reminded = True
-                            messages.extend([dict(role='assistant', content=content), dict(role='user', content=(
+                        original_delivered = (record_input.original_read_count() > 0
+                            if type(record_input) is RecordSkillInput else record_original_read)
+                        reminder_limit = 2 if type(record_input) is RecordSkillInput else 1
+                        if (not original_delivered and (
+                                record_original_tools and record_source_reminders < reminder_limit
+                                or record_sources_declared and counters.tool_calls_executed == 0
+                                and record_source_reminders == 0)):
+                            record_source_reminders += 1
+                            reminder = (
                                 '[宿主病历读取提醒] 请先用本轮可用、技能声明的资料/病历读取工具查到原文再交报告。'
                                 '请先读原文再下结论，概览、分类和搜索不能替代原文读取。'
                                 '不得在未读取时声称未找到记录或没有问题；工具不可用或查不到时，'
-                                '按现有报告格式如实说明资料缺口，不能把未读取当作已检查。只提醒一次。'))])
-                            trace_steps.append(dict(tool='patient_record_source_tool_reminder', round=round_idx+1))
+                                '按现有报告格式如实说明资料缺口，不能把未读取当作已检查。')
+                            if record_source_reminders == 2:
+                                reads = [dict(tool='patient_record_read_original', args=row['read_args'])
+                                    for page in record_input.record_index_pages for row in page['items']
+                                    if row.get('read_args')][:3]
+                                reminder += '仍未读取病历原文，请先调用下列导航给出的读取参数，再交报告：' + json.dumps(reads, ensure_ascii=False)
+                            messages.extend([dict(role='assistant', content=content), dict(role='user', content=reminder)])
+                            trace_steps.append(dict(tool='patient_record_source_tool_reminder', round=round_idx+1,
+                                reminder_count=record_source_reminders))
                             continue
+                        if record_original_tools and not original_delivered and record_source_reminders >= 2:
+                            patient_report = record_input.finish(content, terminal=True)
+                            output_text = patient_report['output']
+                            break
                         patient_report = record_input.finish(content)
                         if (patient_report['status'] != 'success' or patient_report.get('repair_required')) and round_idx < max_steps + 4:
-                            messages.extend([{'role':'assistant', 'content':content}, {'role':'user', 'content':json.dumps({
-                                'instruction':'报告未通过来源/格式核验。修正上一条被拒候选，只用已交付来源，修正或补读后交原合同的严格报告JSON。',
-                                'errors':patient_report['audit']['rejections']}, ensure_ascii=False)}])
+                            messages.extend([{'role':'assistant', 'content':content}, _record_report_repair_message(patient_report)])
                             trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
                                 rejections=patient_report['audit']['rejections']))
                             continue
@@ -5992,6 +6012,7 @@ def run_tool_runtime_agent(
                     previous_incomplete = incomplete_tool_calls.get(call_signature, 0)
                     if (not budget_stop_reason and not repeated_in_round
                             and previous_incomplete >= _MAX_REPEATED_CALLS - 1
+                            and not (record_findings_active and tool_name == 'record_finding')
                             and (record_input is not None or table_rows is not None)):
                         budget_stop_reason = 'tool_call_repeated'
                         trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
@@ -6576,6 +6597,24 @@ def run_tool_runtime_agent(
                     # finish still enforces real evidence and material coverage.
                     if _general_run_cancel_requested(host_conn, run_id):
                         return _cancelled_result()
+                    if closing.get('status') != 'failed' and type(record_input) is RecordSkillInput:
+                        candidate = record_input.finish(output_text, preserve_previous=True)
+                        if candidate.get('format_repair_only'):
+                            repair_messages = [*messages, dict(role='assistant', content=output_text),
+                                _record_report_repair_message(candidate)]
+                            trace_steps.append(dict(tool='patient_record_report_repair', phase='finalize',
+                                rejections=candidate['audit']['rejections']))
+                            if _general_run_cancel_requested(host_conn, run_id):
+                                return _cancelled_result()
+                            repaired = loop_budget.finalize(repair_messages, call_model=_call_llm_with_tools,
+                                kwargs={**llm_kwargs, 'source_context':llm_source_context}, reason=budget_stop_reason)
+                            trace_steps.append(dict(tool='patient_record_report_repair_finalize', **repaired['audit']))
+                            if _general_run_cancel_requested(host_conn, run_id):
+                                return _cancelled_result()
+                            # A failed repair must not discard the first candidate's
+                            # already validated peers or hide the original stop.
+                            if repaired.get('status') != 'failed':
+                                output_text = repaired['output']
                     patient_report = record_input.finish(
                         '' if closing.get('status') == 'failed' else output_text,
                         bounded=budget_stop_reason != 'findings_complete',

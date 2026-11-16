@@ -359,7 +359,7 @@ class S3RecordIndexPartialTests(unittest.TestCase):
         from app.services.material_blocks import skill_input
         self.add_rows('diagnosis', 209)
         with patch.object(skill_input, 'select_materials', wraps=skill_input.select_materials) as select:
-            reader = self.make()
+            reader = self.make(capacity=100000)
         budgeted = json.loads(select.call_args.kwargs['extra'][0]['content'])
         sent = json.loads(reader.message()['content'])
         self.assertEqual(budgeted, {k: sent[k] for k in reader.navigation()})
