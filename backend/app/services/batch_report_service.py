@@ -137,6 +137,11 @@ def _parent(conn, run_id, *, user_id, role, generate=False):
 
 
 def _terminal(row):
+    marker = (loads_json(row.get('inputs_json'), {}) or {}).get('_batch_check')
+    if marker:
+        from app.services.batch_check_service import preparation_ready
+        if not preparation_ready(marker):
+            return False
     # Some partially successful wrappers persist status=failed, with their useful results intact.
     output = loads_json(row.get('output_object_json'), {}) or {}
     return row['status'] in ('success', 'failed', 'cancelled') and (
@@ -232,6 +237,10 @@ def ensure_batch_report(run_id):
             marker = loads_json((row or {}).get('inputs_json'), {}) or {}
             if not (marker.get('_table_review') or marker.get('_batch_check')):
                 return
+            if marker.get('_batch_check'):
+                from app.services.batch_check_service import preparation_ready
+                if not preparation_ready(marker['_batch_check']):
+                    return
             from app.services.patient_record_run_context import load_user
             actor = load_user(conn, row['user_id'])
             request_report(conn, run_id, user_id=actor.user_id, role=actor.role, trigger='auto')

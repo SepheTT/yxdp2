@@ -27,6 +27,7 @@ export type BatchSummary = {
   owner_user_id?: string;
   kind: 'encounter_batch_summary_v1'; run_id: string; status: string; unfinished: boolean;
   can_continue?: boolean;
+  preparation_status?: 'pending' | 'ready' | 'source_updated';
   completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts;
   wrapper_version_id: string; counts: Record<string, number>; items: BatchItem[];
 };

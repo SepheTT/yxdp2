@@ -303,6 +303,13 @@ class ChatRecordBatchPG(unittest.TestCase):
     def test_two_records_one_formal_parent_link_and_one_frozen_child_per_record(self):
         with self.connection() as conn: first = batch.create_batch(conn, self.payload, user_id=self.owner)
         with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs WHERE parent_run_id=%s',
+                (first['run_id'],)).fetchone()['n'], 0)
+            from app.services import workflow_v2_iteration_store as store
+            with store.executor_lock(conn, first['run_id']) as acquired:
+                self.assertTrue(acquired)
+                batch.prepare_submitted_batch(conn, first['run_id'])
+        with self.connection() as conn:
             replay = batch.create_batch(conn, self.payload, user_id=self.owner)
             self.assertEqual(replay['run_id'], first['run_id'])
             children = conn.execute('SELECT run_id FROM general_runs WHERE parent_run_id=%s', (first['run_id'],)).fetchall()
@@ -316,6 +323,21 @@ class ChatRecordBatchPG(unittest.TestCase):
             self.assertEqual(run['skill_version_id'], self.wrapper_id)
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM chat_messages WHERE session_id=%s',
                                          (self.session_id,)).fetchone()['n'], 2)
+        self.assertEqual(self.submit.submit.call_count, 1)
+
+    def test_record_batch_retains_the_pre_uuid_chat_request_hash(self):
+        with self.connection() as conn:
+            # The historical request did not contain the new optional field,
+            # including its null default. Existing saved link hashes must match.
+            legacy = self.payload.model_dump(exclude={'chat_origin', 'client_request_id'})
+            expected = chat.validate_chat_origin(conn, self.payload.chat_origin,
+                actor=contexts.load_user(conn, self.owner), requested_skill_id=self.sid,
+                requested_version_id=self.svid, launch_kind='record_batch', business_request=legacy)
+            first = batch.create_batch(conn, self.payload, user_id=self.owner)
+        with self.connection() as conn:
+            saved = conn.execute('SELECT request_hash FROM chat_skill_run_links WHERE run_id=%s', (first['run_id'],)).fetchone()
+            self.assertEqual(saved['request_hash'], expected.request_hash)
+            self.assertEqual(batch.create_batch(conn, self.payload, user_id=self.owner)['run_id'], first['run_id'])
         self.assertEqual(self.submit.submit.call_count, 1)
 
     def test_batch_message_failure_rolls_back_parent_children_ledger_and_card(self):

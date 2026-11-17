@@ -167,7 +167,7 @@ export async function prepareSkillLaunch(config: SkillRunConfigV2, draft: SkillM
     if (results.some(r => r.status === 'updated')) throw new MaterialPreparationError('病历有更新，请重新核对版本', results);
     return results;
   };
-  if (records.length > 1) return { kind: 'record_batch', payload: { skill_id: config.skill_id, skill_version_id: config.selected_version_id!, encounters: records.map(resourceOnly), focus: String(checked.values.focus || ''), general_input: Object.fromEntries(decisionUserFields(fields).filter(f => String(checked.values[String(f.key)] ?? '').trim()).map(f => [String(f.key), checked.values[String(f.key)]])) }, refreshResults: await refreshRecords() };
+  if (records.length > 1) return { kind: 'record_batch', payload: { skill_id: config.skill_id, skill_version_id: config.selected_version_id!, encounters: records.map(resourceOnly), focus: String(checked.values.focus || ''), general_input: Object.fromEntries(decisionUserFields(fields).filter(f => String(checked.values[String(f.key)] ?? '').trim()).map(f => [String(f.key), checked.values[String(f.key)]])) }, refreshResults: [] };
   const files = assignMaterialFiles(config, checked.files);
   const uploaded = new Map<MaterialFile, string>();
   let general: Record<string, unknown> = {};
