@@ -807,6 +807,61 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(self.validate(self.id_only(), deliveries=empty)['output_object']['ledger_status'], 'complete')
 
 
+class LiteralProseAuditTests(unittest.TestCase):
+    def test_strict_original_spelling_does_not_borrow_canonical_or_derived_values(self):
+        for literal, source in (('2026-11-17', '2026年11月17日'),
+                ('20mg/d', '20mg/次'), ('2d', '2026-11-15至2026-11-17'),
+                ('10mg', '100mg'), ('3mg', '3.7mg'), ('拜阿司匹灵', '阿司匹林')):
+            with self.subTest(literal=literal, source=source):
+                text = '本项为'+literal+'。[S1]'
+                missing = gate.literal_prose_audit(text, [dict(citation='S1', text=source)])
+                self.assertEqual(missing['status'], 'literal_missing')
+                self.assertIn(literal, [m['text'] for m in missing['unmatched']])
+                matched = gate.literal_prose_audit(text, [dict(citation='S1', text=literal)])
+                self.assertEqual(matched['unmatched'], [])
+                self.assertTrue(all(m['matched_refs'] == ['S1'] for m in matched['mentions']))
+
+    def test_units_never_concatenate_or_use_metadata_and_input_stays_unchanged(self):
+        text = '日期2026-11-17。[S1][S2]'
+        units = [dict(citation='S1', text='2026-11-', source_ref='2026-11-17'),
+            dict(citation='S2', text='17', source_date='2026-11-17')]
+        before = copy.deepcopy(units)
+        audit = gate.literal_prose_audit(text, units)
+        self.assertEqual(audit['status'], 'literal_missing')
+        self.assertEqual(audit['unmatched'][0]['text'], '2026-11-17')
+        self.assertEqual(units, before)
+        self.assertEqual(audit['offset_scope'], 'input_text')
+        self.assertEqual(audit['evidence_units'][0]['text_hash'], 'sha256:'+evidence.digest('2026-11-'))
+
+    def test_display_masks_preserve_offsets_without_hiding_body_dates_or_quantities(self):
+        for prefix in ('1. ', '2、', '(3) ', '（4）'):
+            text = prefix+'20mg于2026-11-17记录。[S223]'
+            units = [dict(citation='S223', text='20mg于2026-11-17记录。')]
+            audit = gate.literal_prose_audit(text, units)
+            self.assertEqual(audit['unmatched'], [])
+            self.assertEqual({m['text'] for m in audit['mentions']}, {'20mg', '2026-11-17'})
+            for mention in audit['mentions']:
+                self.assertEqual(text[mention['start']:mention['end']], mention['text'])
+        for date in ('2026.11.17', '2026. 11. 17'):
+            text = date+'记录20mg。[S223]'
+            audit = gate.literal_prose_audit(text, [])
+            self.assertIn(date, [m['text'] for m in audit['unmatched']])
+
+    def test_three_object_types_use_dates_and_known_lexical_limits_are_explicit(self):
+        for subject in ('用药', '收费', '检验'):
+            text = subject+'日期2026-11-17。[S1]'
+            self.assertEqual(gate.literal_prose_audit(text,
+                [dict(citation='S1', text=subject+'日期2026-11-17')])['unmatched'], [])
+            self.assertEqual(gate.literal_prose_audit(text,
+                [dict(citation='S1', text=subject+'日期2026-11-16')])['status'], 'literal_missing')
+        for text, source in (('术后转康复，既往史见记录。[S1]', '既往史见记录。'),
+                ('收费100，日期11-17。[S1]', '收费99，日期11-16。')):
+            audit = gate.literal_prose_audit(text, [dict(citation='S1', text=source)])
+            self.assertEqual(audit['mentions'], [])  # Known limits, not full-sentence support.
+            self.assertEqual(audit['scope'], 'detected_literal_mentions_only')
+            self.assertEqual(audit['status'], 'no_literal_miss')
+
+
 class DrugMatcherUnionTests(unittest.TestCase):
     """The cached vocabulary trie plus per-report names behaves as one trie."""
 

@@ -38,6 +38,10 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None):
     if c is None:
         return view
     view = {**view, 'result_completion': c}
+    if isinstance(report.get('record_writing'), dict):
+        view.update(record_writing=c.get('record_writing') or report['record_writing'],
+            state='done' if c['state'] == 'complete' else 'not_checked',
+            state_label='' if c['state'] == 'complete' else c['label'])
     # The author's conclusion stays; only an unfinished check may not wear it.
     if view.get('conclusion') and c['state'] == 'incomplete':
         view['conclusion'] = {**view['conclusion'], 'display': c['label']}
@@ -266,8 +270,11 @@ def author_view(author_result, edits=(), *, editable=False) -> dict:
     sections = [dict(key=s.key, title=s.title, cited=s.cited, text=(view.get('sections') or {}).get(s.key, ''),
                      sources=(view.get('sources') or {}).get(s.key, []), unverified=s.key in (view.get('unverified') or []),
                      edit=view['edits'].get('sections.' + s.key)) for s in shape.sections]
+    writing = isinstance(view.get('record_writing'), dict)
     return with_attention(dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
-                state_label=STATE_LABEL.get(state, ''), reasons=list(view.get('reasons') or []),
+                state_label=('未完成' if writing and state == 'not_checked' else STATE_LABEL.get(state, '')),
+                **({k: view[k] for k in ('record_writing', 'result_completion') if k in view} if writing else {}),
+                reasons=list(view.get('reasons') or []),
                 notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=[dict(s, text=(view.get('sections') or {}).get(s['key'], s['text']),
                     edit=view['edits'].get('sections.' + s['key'])) for s in view.get('supplementary_sections') or []],
                 fields=fields, sections=sections, refs=view.get('refs') or {}, revision=view['revision'],

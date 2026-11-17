@@ -10,8 +10,10 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
         return None
     def fail(reason):
         raise ValueError('material_plan_invalid:' + reason)
-    if not isinstance(plan, dict) or set(plan) - {'schema_version', 'blocks', 'limits', 'profiles', 'ledger_mode', 'medication_kb_lookup', 'fact_preparation'}:
+    if not isinstance(plan, dict) or set(plan) - {'schema_version', 'blocks', 'limits', 'profiles', 'ledger_mode', 'medication_kb_lookup', 'fact_preparation', 'reading_scope'}:
         fail('shape')
+    if 'reading_scope' in plan and plan['reading_scope'] != {'mode': 'full_bound_source'}:
+        fail('reading_scope')
     if plan.get('schema_version') != 'material_plan_v1': fail('schema_version')
     if 'fact_preparation' in plan:
         from app.services.packet_fact_preparation import FactPreparation

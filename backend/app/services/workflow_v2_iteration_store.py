@@ -1,5 +1,6 @@
 """Durable ledger for the controlled encounter iteration, never report storage."""
 import hashlib
+import json
 from copy import deepcopy
 from contextlib import contextmanager
 
@@ -231,14 +232,86 @@ def packet_items(conn, run_id):
     return [packet_storage.hydrate_row(conn, r, shared) for r in rows]
 
 
-def packet_row(conn, item, *, lock=False):
+def _raw_packet_row(conn, item, *, lock=False):
     row = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND profile=%s'''
         + (' FOR UPDATE' if lock else ''),
         (item['parent_run_id'], PACKET_NODE, item['item_index'], item['profile']))
     if not row or row['attempt'] != item['attempt'] or row['status'] != item['status']:
         raise RuntimeError('packet_attempt_conflict')
+    return row
+
+
+def packet_row(conn, item, *, lock=False):
+    row = _raw_packet_row(conn, item, lock=lock)
     return packet_storage.hydrate_row(conn, row)
+
+
+def _save_packet_v2(conn, item, *, status=None, result=None, error_code=None,
+                    response=None, round_index=None, checkpoint=None):
+    """Prepare large JSON without locks, then commit only the unchanged raw row.
+
+    Diagnostics can arrive during preparation. Release both locks before a
+    reload, and check the parent's stop latch before doing that work again.
+    """
+    compared = ('frozen_input_json', 'attempts_json', 'result_json', 'cost_json',
+                'child_run_id', 'status', 'attempt')
+    try:
+        while True:
+            _parent_for_submission(conn, item['parent_run_id'], lock=False)
+            raw = _raw_packet_row(conn, item)
+            shared_raw = fetch_one(conn, 'SELECT packet_shared_json,options_json FROM general_runs WHERE run_id=%s',
+                (item['parent_run_id'],))
+            shared = packet_storage.expand_shared(shared_raw or {})
+            live = packet_storage.hydrate_row(conn, raw, shared)
+            history = loads_json(live['attempts_json'], [])
+            prepared_result = result
+            if status is None:
+                if not history or history[-1].get('logical_calls') != round_index + 1:
+                    raise RuntimeError('packet_attempt_conflict')
+                history[-1].setdefault('packet_responses', []).append(dict(
+                    round=round_index, response=deepcopy(response), checkpoint=deepcopy(checkpoint)))
+            elif history:
+                history[-1].update(status=status, error_code=error_code,
+                    cost=loads_json(live['cost_json'], {}))
+                if result is not None and 'model_response' in history[-1]:
+                    prepared_result = {**result, 'model_response':history[-1]['model_response']}
+            if shared:
+                resource = loads_json(live['frozen_input_json'], {})
+                if prepared_result is not None:
+                    prepared_result = packet_storage.pack_result(prepared_result, resource, history)
+                history = packet_storage.pack_attempts(history, resource)
+            history_json = dumps_json(history)
+            result_json = dumps_json(prepared_result) if prepared_result is not None else None
+
+            lock_parent_for_submission(conn, item['parent_run_id'])
+            current = _raw_packet_row(conn, item, lock=True)
+            current_shared = fetch_one(conn, 'SELECT packet_shared_json,options_json FROM general_runs WHERE run_id=%s',
+                (item['parent_run_id'],))
+            if current_shared != shared_raw or any(current.get(key) != raw.get(key) for key in compared):
+                conn.rollback()  # Never rehydrate/repack while holding either lock.
+                continue
+            if status is None:
+                execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
+                    WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
+                    AND profile=%s AND attempt=%s AND status='running' ''',
+                    (history_json, item['parent_run_id'], PACKET_NODE, item['item_index'], item['profile'], item['attempt']))
+                conn.commit()
+                return
+            row = fetch_one(conn, '''UPDATE workflow_v2_iteration_items SET status=%s,
+                attempts_json=%s,result_json=COALESCE(%s,result_json),error_code=%s,
+                safe_reason=NULL,updated_at=%s,child_run_id=%s
+                WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
+                AND profile=%s AND attempt=%s AND status=%s RETURNING *''',
+                (status, history_json, result_json, error_code, utc_now_iso(), live.get('child_run_id'),
+                 item['parent_run_id'], PACKET_NODE, item['item_index'], item['profile'], item['attempt'], item['status']))
+            if not row:
+                raise RuntimeError('packet_attempt_conflict')
+            conn.commit()
+            return packet_storage.hydrate_row(conn, row, shared)
+    except BaseException:
+        conn.rollback()
+        raise
 
 
 def claim_packet(conn, item):
@@ -267,6 +340,8 @@ def begin_packet_call(conn, item):
 
 
 def save_packet_attempt(conn, item, response, *, round_index, checkpoint=None):
+    if item['profile'] == 'per_check_packet/v2' and checkpoint is not None:
+        return _save_packet_v2(conn, item, response=response, round_index=round_index, checkpoint=checkpoint)
     if checkpoint is not None:
         lock_parent_for_submission(conn, item['parent_run_id'])
     live = packet_row(conn, item, lock=True)
@@ -287,10 +362,10 @@ def save_packet_attempt(conn, item, response, *, round_index, checkpoint=None):
 
 
 def finish_packet(conn, item, *, result, error_code=None):
+    if item['profile'] == 'per_check_packet/v2':
+        return _save_packet_v2(conn, item, status='success', result=result, error_code=error_code)
     lock_parent_for_submission(conn,item["parent_run_id"])
     packet_row(conn, item, lock=True)
-    if item['profile'] == 'per_check_packet/v2':
-        return update_table(conn, item, status='success', result=result, error_code=error_code)
     return update_table(conn, item, status='success' if result['execution_state'] in
         ('technical_complete', 'manual_required') else 'failed', result=result, error_code=error_code)
 
@@ -300,9 +375,28 @@ def cancel_packets(conn, run_id, *, reason='cancelled'):
         WHERE parent_run_id=%s AND profile=ANY(%s) AND iteration_node_id=%s
         AND status IN ('pending','running') FOR UPDATE''', (run_id, list(PACKET_PROFILES), PACKET_NODE))
     for row in rows:
-        preserved = loads_json(row['result_json'], {}) if row['profile'] == 'per_check_packet/v2' else {}
+        if row['profile'] == 'per_check_packet/v2':
+            # Cancellation changes only outer metadata. Keep packed references,
+            # response/checkpoint seals and their original JSON key order intact;
+            # expanding and repacking them here would hold this lock for minutes.
+            history = json.loads(row['attempts_json']) if row['attempts_json'] is not None else []
+            preserved = json.loads(row['result_json']) if row['result_json'] is not None else {}
+            if not isinstance(history, list) or any(not isinstance(entry, dict) for entry in history):
+                raise ValueError('packet_cancel_history_invalid')
+            if not isinstance(preserved, dict):
+                raise ValueError('packet_cancel_result_invalid')
+            if history:
+                history[-1].update(status='failed', error_code=reason, cost=loads_json(row['cost_json'], {}))
+            execute(conn, '''UPDATE workflow_v2_iteration_items SET status='failed',attempts_json=%s,
+                result_json=%s,error_code=%s,safe_reason=NULL,updated_at=%s
+                WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
+                AND profile=%s AND attempt=%s AND status=%s''',
+                (dumps_json(history), dumps_json(dict(preserved, execution_state='cancelled')), reason,
+                 utc_now_iso(), row['parent_run_id'], row['iteration_node_id'], row['item_index'],
+                 row['profile'], row['attempt'], row['status']))
+            continue
         update_table(conn, row, status='failed', error_code=reason,
-                     result=dict(preserved, execution_state='cancelled'), commit=False)
+                     result=dict(execution_state='cancelled'), commit=False)
     # Scope shares the parent lifetime; its late response CAS must fail too.
     rows = fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND profile='object_scope/v1' AND iteration_node_id='classify_object_scope'
@@ -313,7 +407,12 @@ def cancel_packets(conn, run_id, *, reason='cancelled'):
 
 def lock_parent_for_submission(conn, run_id):
     """Serialize terminal packet/scope writes with the parent's cancellation latch."""
-    row=fetch_one(conn,'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s FOR SHARE',(run_id,))
+    _parent_for_submission(conn, run_id, lock=True)
+
+
+def _parent_for_submission(conn, run_id, *, lock):
+    row=fetch_one(conn,'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s'
+        + (' FOR SHARE' if lock else ''),(run_id,))
     if not row or row['cancel_requested_at'] or row['status']=='cancelled':
         raise InterruptedError('cancelled')
     if row['status'] not in ('running','queued'):
@@ -322,6 +421,8 @@ def lock_parent_for_submission(conn, run_id):
 
 def save_packet_progress(conn, item, result):
     """Commit the signed first unique answers before any missing-item followup."""
+    if item['profile'] == 'per_check_packet/v2':
+        return _save_packet_v2(conn, item, status='running', result=result)
     lock_parent_for_submission(conn, item['parent_run_id'])
     packet_row(conn, item, lock=True)
     return update_table(conn, item, status='running', result=result)
