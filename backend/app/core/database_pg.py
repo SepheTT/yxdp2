@@ -3313,6 +3313,7 @@ _WORKFLOW_ITERATION_PROFILE_CHECK = (
 
 record_narrative_preparations = Table(
     'record_narrative_preparations', metadata,
+    Column('retry_json', Text, nullable=False, server_default='{}'),
     Column('preparation_key', String, primary_key=True),
     Column('owner_run_id', String, ForeignKey('general_runs.run_id'), nullable=False),
     Column('plan_json', Text, nullable=False),
@@ -3359,6 +3360,8 @@ general_runs = Table(
     Column("input_files_json", Text),
     Column("inputs_json", Text),
     Column("options_json", Text),
+    Column("packet_shared_json", Text),
+    Column("process_cleared_at", String),
     Column("output", Text),
     Column("output_object_json", Text),
     Column("completion_state", String),
@@ -5249,6 +5252,7 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        "ALTER TABLE record_narrative_preparations ADD COLUMN IF NOT EXISTS retry_json TEXT NOT NULL DEFAULT '{}'",
         CHAT_SKILL_RUN_LINKS_DDL,
         CHAT_SKILL_RUN_LINKS_INDEX_DDL,
         "CREATE INDEX IF NOT EXISTS idx_chat_sessions_owner_visible_updated ON chat_sessions(user_id,status,updated_at)",
@@ -5851,6 +5855,8 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS report_template_id VARCHAR",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS preview_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS mapping_coverage_json TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS packet_shared_json TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS process_cleared_at VARCHAR",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS last_dryrun_run_id VARCHAR",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS dryrun_approved_at TIMESTAMP",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS reasoning_schema_json TEXT",

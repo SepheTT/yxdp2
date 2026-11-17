@@ -12,6 +12,7 @@ from app.core.database import fetch_one, execute, loads_json, dumps_json, utc_no
 from app.services.check_items_contract import ItemIdentityError, digest
 from app.services import workflow_v2_iteration_store as store
 from app.services import packet_narrative_preparation as narrative
+from app.services import packet_narrative_retry_service as retry
 from app.services.packet_capacity import PacketBudget
 from app.services.packet_v2_contract import extraction_snapshot
 from app.services.common_result_exit_service import seal_submission, verify_submission
@@ -128,6 +129,8 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
     domain = {k:host.item_input.context.get(k) for k in ('user_id','tenant_id','organization_id')}
     ref = {k:host.item_input.context.get(k) for k in ('encounter_id','version_id','parse_run_id','structure_id','file_sha256','source_manifest')}
     key = adapter.preparation_key(frozen,plan,isolation_domain=domain,record_ref=ref)
+    if not selecting and not classifying:
+        retry.assert_target(conn, host.run_id, key, plan['plan_hash'])
     stage = classification_snapshot(frozen) if classifying else selection_snapshot(frozen) if selecting else extraction_snapshot(frozen)
     version_id = frozen['skill_version_id']
     root_input = dict(preparation_key=key,plan_hash=plan['plan_hash'])
@@ -146,6 +149,8 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
             source_binder(host.item_input,preparation['narrative_sources']))
     def reference(result, reused, calls, stopped=None):
         value = dict(preparation_key=key,result_hash=result['result_hash'],reused_segments=reused,new_calls=calls)
+        if not selecting and not classifying:
+            value['segment_refs'] = deepcopy(segment_refs)
         value['classification_profile' if classifying else 'selection_profile' if selecting else 'extract_profile'] = deepcopy(frozen['selection_profile' if selecting else 'extract_profile'])
         if stopped is not None:
             value['stop_reason'] = stopped
@@ -153,6 +158,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
     ref_field = 'classification_ref' if classifying else 'selection_ref' if selecting else 'preparation_ref'
     reused, calls, results, stopped = 0, 0, [], None
     cache_recovery = None
+    segment_refs = []
     with preparation_lock(conn,key,check):
         now = utc_now_iso()
         execute(conn, '''INSERT INTO record_narrative_preparations(preparation_key,owner_run_id,plan_json,created_at,updated_at)
@@ -179,6 +185,8 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
             if result['complete'] and result.get('result_policy') == adapter.RESULT_POLICY:
                 check()
                 injected = inject(result)
+                if not selecting and not classifying:
+                    segment_refs = retry.references(conn, key, host.run_id)
                 injected[ref_field] = reference(result,len(plan['segments']),0)
                 conn.commit()
                 return injected
@@ -189,6 +197,8 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                 store.insert_table(conn,host.run_id,index,resource,profile=store.NARRATIVE_PROFILE,iteration_node_id='prepare:'+key)
             conn.commit()
             rows = store.narrative_items(conn,key)
+        if not selecting and not classifying:
+            rows = retry.selected_items(conn, key, host.run_id, consume=True)
         if [r['item_key'] for r in rows] != [s['segment_id'] for s in plan['segments']]:
             raise ItemIdentityError('narrative_segment_ledger_drift')
         try:
@@ -198,7 +208,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                 expected_resource = dict(item_key=segment['segment_id'],preparation_key=key,plan_hash=plan['plan_hash'],segment=segment)
                 if resource != expected_resource:
                     raise ItemIdentityError('narrative_segment_input_drift')
-                original = dict(**root_input,segment_id=segment['segment_id'],attempt=item['attempt'])
+                original = retry.original_input(root_input, item)
                 history = loads_json(item['attempts_json'],[])
                 checkpoint = history[-1].get('narrative_response') if history else None
                 if item['result_json']:
@@ -228,7 +238,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                 if item['parent_run_id'] != host.run_id or item['attempt']:
                     item = store.reclaim_narrative_item(conn,item,host.run_id)
                 item = store.update_table(conn,item,status='running',retry=True)
-                original['attempt'] = item['attempt']
+                original = retry.original_input(root_input, item)
                 budget = PacketBudget(parent_budget)
                 budget.max_total_input = None
                 budget.max_input = stage['capacity_contract']['input_budget']
@@ -269,7 +279,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                     conn.rollback()
                     if isinstance(exc,(InterruptedError,ToolLoopBudgetExceeded,PacketRunStopped,ItemIdentityError)):
                         raise
-                    live = next(r for r in store.narrative_items(conn,key) if r['item_index'] == item['item_index'])
+                    live = store.narrative_row(conn,item)
                     saved_history = loads_json(live['attempts_json'],[])
                     if saved_history and saved_history[-1].get('narrative_response'):
                         # Processing/control crash AFTER the raw-response commit:
@@ -295,7 +305,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
             conn.rollback()
             stopped = 'cancelled' if isinstance(exc,InterruptedError) else exc.reason
             seen = {r['segment_id'] for r in results}
-            live_rows = {r['item_key']:r for r in store.narrative_items(conn,key)}
+            live_rows = {r['item_key']:r for r in retry.selected_items(conn,key,host.run_id)}
             for segment in plan['segments']:
                 if segment['segment_id'] in seen:
                     continue
@@ -311,6 +321,8 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
         signed = seal(result,run_id=host.run_id,version_id=version_id,original_input=root_input)
         execute(conn,'''UPDATE record_narrative_preparations SET result_json=%s,updated_at=%s WHERE preparation_key=%s''',
             (dumps_json(signed),utc_now_iso(),key))
+        if not selecting and not classifying:
+            segment_refs = retry.references(conn, key, host.run_id)
         conn.commit()
     injected = inject(result)
     injected[ref_field] = reference(result,reused,calls)

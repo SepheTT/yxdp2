@@ -212,6 +212,8 @@ def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note
         raise PermissionError('encounter_trial_admin_approval_required')
     fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (skill_id,))
     fetch_one(conn, 'SELECT skill_version_id FROM skill_versions WHERE skill_version_id=%s FOR UPDATE', (version_id,))
+    from app.services.run_process_retention import lock_reference_run
+    lock_reference_run(conn, run_id)
     version, proof = trial_proof(conn, skill_id, version_id, run_id)
     approval = {**proof, 'approved_by': user_id, 'approver_role': 'admin', 'approved_at': utc_now_iso(),
                 'scope': APPROVAL_SCOPE, 'audit_event_id': str(uuid.uuid4())}

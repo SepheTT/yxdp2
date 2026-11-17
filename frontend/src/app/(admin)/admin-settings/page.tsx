@@ -50,6 +50,7 @@ import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Activity, Archive, BrainCircuit, Check, Database, FileSearch, FileText, Globe2, KeyRound, Loader2, Power, PowerOff, Route, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
+import { RunProcessRetentionPanel } from "./RunProcessRetentionPanel";
 import { RerankerSettingsPanel } from "./RerankerSettingsPanel";
 import { ModelConfigurationWorkspace } from "./ModelConfigurationWorkspace";
 
@@ -633,6 +634,7 @@ export default function AdminSettingsPage() {
                   模型设置
                 </TabsTrigger>
                 <TabsTrigger value="reranker">检索重排</TabsTrigger>
+                <TabsTrigger value="retention">运行记录</TabsTrigger>
                 <TabsTrigger value="internet">
                   <Globe2 className="mr-2 size-4" />
                   互联网
@@ -651,6 +653,7 @@ export default function AdminSettingsPage() {
 
           <div className="space-y-4">
             {activeSettingsTab === "reranker" ? <RerankerSettingsPanel /> : null}
+            {activeSettingsTab === "retention" ? <RunProcessRetentionPanel /> : null}
             {activeSettingsTab === "models" ? (
               <ModelConfigurationWorkspace
                 registry={registry}

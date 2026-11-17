@@ -429,6 +429,21 @@ def get_skill_run_controls_endpoint(run_id: str, conn=Depends(get_db),
     return JSONResponse(ok(result), headers={"Cache-Control": "private, no-store"})
 
 
+@router.post("/{run_id}/retry-preparation")
+async def retry_preparation_endpoint(run_id: str, payload: dict, conn=Depends(get_db),
+        current_user: CurrentUser = Depends(require_role("member"))):
+    from app.services.packet_narrative_retry_service import retry_run
+    if not get_settings().skill_runs_create_accept:
+        _raise_skill_runs_maintenance_http_error()
+    try:
+        result = await retry_run(conn, run_id, confirmed=payload.get('duplicate_cost_confirmed') is True,
+            user_id=current_user.user_id, role=current_user.role,
+            department=current_user.department, is_department_head=current_user.is_department_head)
+    except SkillRunRouteError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    return ok(result)
+
+
 @router.post("/{run_id}/rerun")
 async def rerun_skill_run_endpoint(run_id: str, conn=Depends(get_db),
         current_user: CurrentUser = Depends(require_role("member"))):

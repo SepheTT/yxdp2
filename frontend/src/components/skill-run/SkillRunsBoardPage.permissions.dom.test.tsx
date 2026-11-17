@@ -7,7 +7,13 @@ for(const [key,value] of Object.entries({window:dom.window,document:dom.window.d
  getComputedStyle:dom.window.getComputedStyle.bind(dom.window)}))Object.defineProperty(globalThis,key,{value,configurable:true});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
-mock('next/navigation',{useRouter:()=>({push:()=>{}})});
+const navigationListeners=new Set<()=>void>();
+function navigate(href:string){window.history.replaceState(null,'',href);navigationListeners.forEach(fn=>fn());}
+const router={push:navigate,replace:navigate};
+mock('next/navigation',{useRouter:()=>router,usePathname:()=>'/skill-runs',useSearchParams:()=>{
+ const search=React.useSyncExternalStore(fn=>{navigationListeners.add(fn);return()=>{navigationListeners.delete(fn);};},()=>window.location.search);
+ return new URLSearchParams(search);
+}});
 mock('next/link',{__esModule:true,default:React.forwardRef(({children,...props}:any,ref:any)=><a ref={ref} {...props}>{children}</a>)});
 const {canExecuteOwnedRun}=require('@/lib/auth-context');
 let user:any={user_id:'owner',role:'viewer',access_profile:'standard'};
@@ -30,11 +36,12 @@ const downloads:string[]=[];mock('@/lib/artifact-export',{downloadBlob:(_blob:Bl
 const realApi=require('@/lib/api');let enabled=true,unknown=false;
 const records=['owner','other'].map((operator,index)=>({run_id:`run-${index}`,runner_scope:'general',case_name:`合成运行 ${index}`,patient_id_masked:'',review_types:[],status:'running',final_outcome:index===0?'超常处方':'',edited:index===0,created_at:'2026-10-13T01:00:00Z',operator}));
 const listQueries:any[]=[];const exportQueries:any[]=[];let exportStatus=200; let listFailure=false, listHang=false;
+let totalOverride:number|undefined;
 mock('@/lib/api',{...realApi,
  listSkillRuns:async(q:any,signal?:AbortSignal)=>{listQueries.push(q);
  if(listFailure)throw new Error('HTTP 504');
  if(listHang)return new Promise((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new Error('aborted'))));
- return {items:records,total:records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['超常处方','合理']};},
+ return {items:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['超常处方','合理']};},
  downloadSkillRunsExport:async(q:any)=>{exportQueries.push(q);if(exportStatus!==200)throw Object.assign(new Error('导出失败'),{status:exportStatus});return Object.assign(new Blob(['xlsx']),{downloadFilename:'合成能力甲.xlsx'});},
  getFeatureFlagsResult:async()=>({flags:{scheduler:enabled},statusUnknown:unknown})});
 const {SkillRunsBoardPage}=require('./SkillRunsBoardPage');
@@ -120,6 +127,65 @@ void(async()=>{
    await waitFor(()=>assert.match(view.getByRole('alert').textContent!,/超时/));
    assert.equal(view.queryByText('正在刷新'),null);assert.equal(completion.value,'incomplete');
   } finally {globalThis.setTimeout=originalTimeout;listHang=false;cleanup();}
+ }
+ {
+  // A shared URL is the initial request, with every existing filter and pagination restored.
+  const expected={keyword:'合成上传.xlsx',status:'success',completion:'incomplete',limit_code:'time_cap',
+   skill_id:'skill-a',conclusion:'合理',edited:true,date_from:'2026-10-01',date_to:'2026-10-31',page:2,page_size:20};
+  const params=new URLSearchParams(Object.entries(expected).map(([key,value])=>[key,String(value)]));
+  params.set('from','shared');navigate(`/skill-runs?${params}`);
+  totalOverride=100;
+  const before=listQueries.length;let view=render(<SkillRunsBoardPage/>);
+  await waitFor(()=>assert.ok(listQueries.length>before));
+  assert.deepEqual(listQueries[before],expected,'first load must use the shared URL, without a default unfiltered request');
+  const keyword=()=>view.getByPlaceholderText(/文件名/) as HTMLInputElement;
+  const select=(label:string)=>Array.from(document.querySelectorAll('select')).find(el=>el.textContent?.includes(label))!;
+  assert.equal(keyword().value,expected.keyword);assert.equal(select('全部状态').value,'success');
+  assert.equal(select('全部能力').value,'skill-a');assert.equal(select('全部结论').value,'合理');
+  assert.equal(select('全部完成情况').value,'incomplete');assert.equal(select('全部限额原因').value,'time_cap');
+  assert.equal(view.getByRole('checkbox').getAttribute('aria-checked'),'true');
+  assert.deepEqual(Array.from(document.querySelectorAll('input[type=date]')).map((el:any)=>el.value),['2026-10-01','2026-10-31']);
+  await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
+  const detailHref=view.getAllByRole('link',{name:'查看'})[0].getAttribute('href')!;
+  const returnTo=new URL(detailHref,'http://localhost').searchParams.get('returnTo')!;
+  assert.equal(returnTo,window.location.pathname+window.location.search);
+  // Refresh and the existing detail breadcrumb both remount using the same complete filter URL.
+  cleanup();navigate(detailHref);navigate(returnTo);view=render(<SkillRunsBoardPage/>);
+  await waitFor(()=>assert.equal(keyword().value,expected.keyword));
+  assert.deepEqual(listQueries.at(-1),expected);
+  fireEvent.change(keyword(),{target:{value:'  下一份.pdf  '}});fireEvent.click(view.getByRole('button',{name:/查询/}));
+  await waitFor(()=>assert.equal(new URLSearchParams(window.location.search).get('keyword'),'下一份.pdf'));
+  assert.equal(new URLSearchParams(window.location.search).get('page'),null,'query resets to the default first page');
+  assert.equal(new URLSearchParams(window.location.search).get('from'),'shared','unrelated parameters survive');
+  assert.equal(listQueries.at(-1).keyword,'下一份.pdf');
+  // Pagination writes the URL too, using the real pagination callbacks.
+  await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
+  const paging=view.getByText('1 / 5').parentElement!;
+  fireEvent.click(paging.querySelectorAll('button')[2]);
+  await waitFor(()=>assert.equal(new URLSearchParams(window.location.search).get('page'),'2'));
+  assert.equal(listQueries.at(-1).page,2);
+  assert.equal(listQueries.at(-1).keyword,'下一份.pdf');
+  fireEvent.change(select('50'),{target:{value:'50'}});
+  await waitFor(()=>assert.equal(new URLSearchParams(window.location.search).get('page_size'),'50'));
+  assert.equal(listQueries.at(-1).page,1);
+  // Back/forward provides an earlier URL without remounting the board.
+  const {act}=require('@testing-library/react');
+  await act(async()=>navigate(returnTo));
+  await waitFor(()=>assert.equal(keyword().value,expected.keyword));
+  assert.deepEqual(listQueries.at(-1),expected);
+  if(process.env.RUNSBOARD_EVIDENCE_DIR){
+   const snapshot=document.documentElement.cloneNode(true) as HTMLElement;
+   const liveOptions=document.querySelectorAll('option');
+   snapshot.querySelectorAll('option').forEach((option,index)=>option.toggleAttribute('selected',liveOptions[index].selected));
+   require('node:fs').writeFileSync(`${process.env.RUNSBOARD_EVIDENCE_DIR}/filters-restored.dom.html`,snapshot.outerHTML);
+  }
+  fireEvent.click(view.getByRole('button',{name:/重置/}));
+  await waitFor(()=>assert.deepEqual(Object.fromEntries(new URLSearchParams(window.location.search)),{from:'shared',page_size:'20'}));
+  assert.deepEqual(listQueries.at(-1),{page:1,page_size:20});assert.equal(keyword().value,'');
+  cleanup();navigate('/skill-runs?status=bad&completion=bad&limit_code=bad&page=-2&page_size=10000&date_from=bad');
+  view=render(<SkillRunsBoardPage/>);
+  await waitFor(()=>assert.deepEqual(listQueries.at(-1),{page:1,page_size:10}));
+  cleanup();navigate('/skill-runs');totalOverride=undefined;
  }
  console.log('Run board DOM: viewer/owner/non-owner/admin mutation entries, preserved read and retired export absent, disabled/unknown scheduler, conclusion/edited marker, skill/conclusion/edited filters and per-skill export passed');
 })().catch(e=>{cleanup();console.error(e);process.exitCode=1;});

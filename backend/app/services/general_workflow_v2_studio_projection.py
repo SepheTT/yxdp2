@@ -669,7 +669,7 @@ def build_workflow_v2_resume_plan(
     run_row = fetch_one(
         conn,
         """
-        SELECT run_id, user_id, status, run_purpose, workflow_trace_json,
+        SELECT run_id, user_id, status, run_purpose, workflow_trace_json, process_cleared_at,
                skill_version_snapshot_json
           FROM general_runs
          WHERE run_id = %s AND skill_id = %s AND skill_version_id = %s
@@ -682,6 +682,9 @@ def build_workflow_v2_resume_plan(
         or (not is_admin and str(run_row.get("user_id") or "") != user_id)
     ):
         raise LookupError("run_not_found")
+
+    if run_row.get('process_cleared_at'):
+        return blocked('workflow_resume_process_expired')
 
     node_map = {
         str(node.get("id") or ""): node

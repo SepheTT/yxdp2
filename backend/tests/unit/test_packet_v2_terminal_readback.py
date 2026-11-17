@@ -116,6 +116,7 @@ class TerminalReadbackTests(unittest.TestCase):
             return self.enumeration, {}
         self.enterContext(patch('app.services.patient_record_snapshots.bound_source_rows', side_effect=bound_source_rows))
         self.enterContext(patch.object(packets, 'fetch_one', side_effect=self.fetch))
+        self.enterContext(patch('app.services.packet_storage.fetch_one', side_effect=self.fetch))
         self.enterContext(patch.object(packets, 'execute', side_effect=AssertionError('readback wrote SQL')))
 
     def fetch(self, conn, sql, params=()):

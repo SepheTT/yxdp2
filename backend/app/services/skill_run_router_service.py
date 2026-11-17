@@ -628,8 +628,35 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
             clauses.append("srv.created_at "+operator+" %s")
             params.append(_normalize_date_filter(value,is_end=end) or value)
     if keyword:
-        clauses.append("(srv.run_id LIKE %s OR COALESCE(s.skill_name,'') LIKE %s OR COALESCE(s.skill_code,'') LIKE %s)")
-        params.extend([f"%{keyword}%"]*3)
+        child_record_sql, child_record_params = bound_run_read_where(user_id=user_id, run_alias="child", conn=conn)
+        # Search only file references and confirmed numbers, never the material/result bodies.
+        # EXISTS preserves one row per run before COUNT and pagination. Batch children are
+        # hidden from this list, so readable direct record children can match their parent.
+        clauses.append(f"""(srv.run_id LIKE %s OR COALESCE(s.skill_name,'') LIKE %s
+            OR COALESCE(s.skill_code,'') LIKE %s
+            OR EXISTS (
+                SELECT 1 FROM json_array_elements_text(
+                    CASE WHEN json_typeof(gr.input_files_json::json)='array'
+                         THEN gr.input_files_json::json ELSE '[]'::json END) ids(file_id)
+                JOIN files uploaded ON uploaded.file_id=ids.file_id
+                WHERE uploaded.original_name LIKE %s)
+            OR EXISTS (
+                SELECT 1 FROM (
+                    SELECT gr.run_id AS run_id
+                    UNION ALL
+                    SELECT child.run_id FROM general_runs child
+                    WHERE child.parent_run_id=gr.run_id AND {child_record_sql}
+                ) material_run
+                JOIN encounter_run_bindings rb ON rb.run_id=material_run.run_id
+                JOIN encounter_versions rv ON rv.version_id=rb.version_id
+                JOIN files rf ON rf.file_id=rv.file_id
+                WHERE rf.original_name LIKE %s OR rb.encounter_id LIKE %s
+                    OR rb.version_id IN (
+                        SELECT ri.source_version_id FROM encounter_identifiers ri
+                        WHERE ri.identifier_type IN ('medical_record_no','inpatient_no','outpatient_no','manual_no')
+                          AND ri.raw_value LIKE %s)))""")
+        pattern = f"%{keyword}%"
+        params.extend([pattern]*4 + child_record_params + [pattern]*3)
     if conclusion:
         clauses.append(f"({RUN_CONCLUSION_SQL}) = %s")
         params.append(conclusion)

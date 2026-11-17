@@ -5,6 +5,8 @@ from contextlib import contextmanager
 
 from app.core.database import execute, fetch_all, fetch_one, dumps_json, loads_json, utc_now_iso
 
+from app.services import packet_storage
+
 MAX_TABLE_MODEL_RESPONSE_CHARS = 65536
 
 
@@ -103,6 +105,8 @@ def index_projection(conn, parent_run_id):
 
 def insert_table(conn, parent_run_id, index, prescription, *, profile, iteration_node_id):
     now = utc_now_iso()
+    if profile == "per_check_packet/v2" and packet_storage.load_shared(conn, parent_run_id):
+        prescription = packet_storage.freeze_resource(prescription)
     execute(conn, '''INSERT INTO workflow_v2_iteration_items
         (parent_run_id,iteration_node_id,item_index,profile,item_key,frozen_input_json,
          status,attempt,attempts_json,created_at,updated_at)
@@ -121,6 +125,7 @@ def update_table(conn, item, *, status, retry=False, quota_pause=False, result=N
         (item['parent_run_id'], item['iteration_node_id'], item['item_index']))
     if not live or live['attempt'] != item['attempt'] or live['status'] != item['status']:
         raise RuntimeError('workflow_table_attempt_conflict')
+    live = packet_storage.hydrate_row(conn, live)
     attempt = max(0, item['attempt'] + int(retry) - int(quota_pause))
     history = loads_json(live['attempts_json'], [])
     if retry:
@@ -149,6 +154,11 @@ def update_table(conn, item, *, status, retry=False, quota_pause=False, result=N
             history[-1]['child_run_id']=child_run_id
             if (result.get('child_run') or {}).get('trace') is not None:
                 history[-1]['trace']=deepcopy(result['child_run']['trace'])
+    if item.get('profile') == 'per_check_packet/v2' and packet_storage.load_shared(conn, item['parent_run_id']):
+        resource = loads_json(live['frozen_input_json'], {})
+        if result is not None:
+            result = packet_storage.pack_result(result, resource, history)
+        history = packet_storage.pack_attempts(history, resource)
     row = fetch_one(conn, '''UPDATE workflow_v2_iteration_items SET status=%s,attempt=%s,
         attempts_json=%s,result_json=COALESCE(%s,result_json),cost_json=COALESCE(%s,cost_json),
         error_code=%s,safe_reason=%s,updated_at=%s,child_run_id=%s WHERE parent_run_id=%s AND iteration_node_id=%s
@@ -160,7 +170,7 @@ def update_table(conn, item, *, status, retry=False, quota_pause=False, result=N
         raise RuntimeError('workflow_table_attempt_conflict')
     if commit:
         conn.commit()
-    return row
+    return packet_storage.hydrate_row(conn, row)
 
 
 
@@ -214,9 +224,11 @@ PACKET_PROFILES = (PACKET_PROFILE, 'per_check_packet/v2')
 
 
 def packet_items(conn, run_id):
-    return fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
+    rows = fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND profile=ANY(%s) AND iteration_node_id=%s ORDER BY item_index''',
         (run_id, list(PACKET_PROFILES), PACKET_NODE))
+    shared = packet_storage.load_shared(conn, run_id) if any(r['profile'] == 'per_check_packet/v2' for r in rows) else None
+    return [packet_storage.hydrate_row(conn, r, shared) for r in rows]
 
 
 def packet_row(conn, item, *, lock=False):
@@ -226,7 +238,7 @@ def packet_row(conn, item, *, lock=False):
         (item['parent_run_id'], PACKET_NODE, item['item_index'], item['profile']))
     if not row or row['attempt'] != item['attempt'] or row['status'] != item['status']:
         raise RuntimeError('packet_attempt_conflict')
-    return row
+    return packet_storage.hydrate_row(conn, row)
 
 
 def claim_packet(conn, item):
@@ -244,6 +256,8 @@ def begin_packet_call(conn, item):
     if round_index >= 2:
         raise RuntimeError('packet_correction_exhausted')
     history[-1]['logical_calls'] = round_index + 1
+    if item['profile'] == 'per_check_packet/v2' and packet_storage.load_shared(conn, item['parent_run_id']):
+        history = packet_storage.pack_attempts(history, loads_json(live['frozen_input_json'], {}))
     execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
         WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
         AND profile=%s AND attempt=%s AND status='running' ''',
@@ -263,6 +277,8 @@ def save_packet_attempt(conn, item, response, *, round_index, checkpoint=None):
     if checkpoint is not None:
         entry['checkpoint'] = deepcopy(checkpoint)
     history[-1].setdefault('packet_responses', []).append(entry)
+    if item['profile'] == 'per_check_packet/v2' and packet_storage.load_shared(conn, item['parent_run_id']):
+        history = packet_storage.pack_attempts(history, loads_json(live['frozen_input_json'], {}))
     execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
         WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
         AND profile=%s AND attempt=%s AND status='running' ''',

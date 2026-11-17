@@ -12086,7 +12086,9 @@ export async function batchUpdateLibraryDocType(body: {
 }
 
 export type SkillRunControls = {
+  process_cleared?: boolean; process_notice?: string | null; replay_reason?: string | null;
   status: string; can_stop: boolean; stop_requested: boolean; can_rerun: boolean;
+  can_retry_preparation?: boolean;
   stop_reason?: string | null; rerun_reason?: string | null; chat_session_id?: string | null;
 };
 export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
@@ -12094,6 +12096,12 @@ export function getSkillRunControls(runId: string): Promise<SkillRunControls> {
 }
 export function rerunSkillRun(runId: string): Promise<SkillRunCreateResult> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/rerun`, { method: 'POST' });
+}
+
+export function retrySkillRunPreparation(runId: string): Promise<SkillRunCreateResult> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/retry-preparation`, {
+    method: 'POST', body: JSON.stringify({duplicate_cost_confirmed: true}),
+  });
 }
 
 export type RecordBatchEntry = { skill_id: string; version_id: string; editor_url: string };
@@ -12548,3 +12556,12 @@ export const getTextSupplementDetail = (doc: string, draft: string) =>
       revision_history: SupplementDraft[];
     }
   >(`${supplementPath(doc)}/${draft}`);
+
+
+export type RunProcessRetentionSettings = { enabled: boolean; days: number; exclude_run_ids: string[] };
+export function getRunProcessRetentionSettings(): Promise<RunProcessRetentionSettings> {
+  return requestJson('/settings/run-process-retention', {cache: 'no-store'});
+}
+export function updateRunProcessRetentionSettings(value: RunProcessRetentionSettings): Promise<RunProcessRetentionSettings> {
+  return requestJson('/settings/run-process-retention', {method: 'PUT', body: JSON.stringify(value)});
+}

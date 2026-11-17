@@ -6,7 +6,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
@@ -585,3 +585,24 @@ def probe_reranker_settings(conn=Depends(get_db), current_user: CurrentUser = De
     return ok({"ok": bool(result and "_rerank_score" in result[0]), "reason": reason,
                "backend": settings.reranker_backend, "version": settings.config_version,
                "elapsed_ms": round((time.monotonic() - started) * 1000)})
+
+
+class RunProcessRetentionUpdate(BaseModel):
+    enabled: bool
+    days: int = Field(default=90, ge=1, le=36500)
+    exclude_run_ids: list[str] = Field(default_factory=list)
+
+
+@router.get("/run-process-retention")
+def read_run_process_retention(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
+    from app.services.run_process_retention import settings
+    return ok(settings(conn))
+
+
+@router.put("/run-process-retention")
+def save_run_process_retention(body: RunProcessRetentionUpdate, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
+    from app.services.run_process_retention import save_settings
+    try:
+        return ok(save_settings(conn, **body.model_dump(), updated_by=current_user.user_id))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
