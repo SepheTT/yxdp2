@@ -298,7 +298,11 @@ class DurableAdapter(unittest.IsolatedAsyncioTestCase):
         def receipt_write(conn,sql,params):
             if 'INSERT' in sql:receipts[params[0]]=json.loads(params[2])
             else:
-                for ref in params[1]:receipts[ref]['returned']=True
+                qa_id,refs,call_id,user_id=params
+                for ref in [refs] if isinstance(refs,str) else refs:
+                    row=receipts.get(ref)
+                    if row and row['qa_run_id']==qa_id and row['tool_call_id']==call_id and row['returned_to']==user_id:
+                        row['returned']=True
         enhanced_fields=dict(semantic_review='not_performed',publication_outcome='partial',
             publication_issues=['未经独立核验'],answer_segments=[{'text':'部分结果，需核对'}])
         async def replay(frozen,**kwargs):

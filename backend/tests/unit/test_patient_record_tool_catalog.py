@@ -24,7 +24,11 @@ class CatalogFixture(unittest.TestCase):
     def write(self,conn,sql,params):
         if 'INSERT' in sql:self.receipts[params[0]]=json.loads(params[2])
         else:
-            for ref in params[1]:self.receipts[ref]['returned']=True
+            qa_id,refs,call_id,user_id=params
+            for ref in [refs] if isinstance(refs,str) else refs:
+                row=self.receipts.get(ref)
+                if row and row['qa_run_id']==qa_id and row['tool_call_id']==call_id and row['returned_to']==user_id:
+                    row['returned']=True
 
     def fetch(self,conn,sql,params):
         row=self.receipts.get(params[0])
