@@ -30,6 +30,21 @@ class BatchSummaryPG(unittest.TestCase):
     raw = fixture.BatchLedgerPG.raw
     def setUp(self):
         fixture.BatchLedgerPG.setUp(self)
+        # These reports exercise a medication ledger. Freeze that same plan in
+        # this summary-only fixture; the shared original-page fixture has none.
+        from tests.unit.test_patient_record_material_blocks import plan
+        from app.services import general_workflow_v2_service as v2
+        from app.services.encounter_batch_workflow import fixed_batch_definition
+        self.version['skill_config_json'] = json.dumps({'material_plan': plan()})
+        with self.connection() as conn, patch.object(v2, 'require_workflow_v2_enabled'):
+            conn.execute('UPDATE skill_versions SET skill_config_json=%s WHERE skill_version_id=%s',
+                (self.version['skill_config_json'], self.svid))
+            _, _, self.definition = v2.compile_workflow_v2_for_version(conn, parent_skill=self.skill,
+                workflow_definition=fixed_batch_definition(self.version), user_id=self.owner,
+                is_admin=False, freeze_dependencies=True)
+            conn.execute('UPDATE skill_versions SET compiled_dsl_json=%s WHERE skill_version_id=%s',
+                (json.dumps(self.definition), self.wrapper_id))
+            self.wrapper = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (self.wrapper_id,)).fetchone()
         # SQL fixtures stand for an already accepted published single. D1 now
         # rechecks this prerequisite; rejection itself is covered separately.
         self.enterContext(patch('app.services.patient_record_publish_service.assert_encounter_publish_ready'))

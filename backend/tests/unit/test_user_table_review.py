@@ -329,7 +329,7 @@ class GenericTablePG(TestCase):
             kwargs.update(start=start, concurrency=1, timeout_seconds=0, grace_seconds=0)
             return dispatch_items(*args, **kwargs)
         try:
-            with patch.object(batch, 'execute', side_effect=failure), \
+            with patch('app.services.general_run_lifecycle_service.request_cancel_intent', side_effect=failure), \
                     patch('app.services.workflow_item_dispatch.dispatch_items', side_effect=short_dispatch):
                 with self.assertRaises(OperationalError) as raised:
                     table.execute_items(self.ctx, callback)

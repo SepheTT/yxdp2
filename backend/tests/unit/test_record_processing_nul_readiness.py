@@ -180,6 +180,10 @@ class ReadinessTests(unittest.TestCase):
             stack.enter_context(patch.object(batch,'child_wait_budget',return_value=10))
             stack.enter_context(patch.object(batch,'batch_concurrency',return_value=1))
             stack.enter_context(patch.object(batch.launch,'eligible_child',return_value={}))
+            stack.enter_context(patch.object(contexts,'fetch_one',return_value=dict(user_id='u',role='member',is_active=True)))
+            stack.enter_context(patch.object(access,'encounter',return_value=dict(encounter_id='e')))
+            stack.enter_context(patch.object(access,'version',return_value=dict(encounter_id='e',status='active')))
+            stack.enter_context(patch.object(versions,'resolve',side_effect=lambda conn, identity: identity))
             stack.enter_context(patch.object(batch.launch,'create_child',side_effect=rejection))
             insert=stack.enter_context(patch.object(batch.store,'insert'))
             with self.assertRaises(HTTPException) as error:

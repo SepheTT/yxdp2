@@ -141,10 +141,11 @@ def require_readable_selection(conn, resources, actor):
                 raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
         except (HTTPException, ValueError):
             denied.append(dict(position=index + 1, **resource))
-    if denied:
+    if denied and len(denied) == len(resources):
         positions = '、'.join(str(record['position']) for record in denied)
         raise HTTPException(404, dict(code='BATCH_RECORD_ACCESS_DENIED', records=denied,
-            message=f'第 {positions} 份病历不存在或当前账号无权查看，请重新选择后提交。'))
+            message=f'所选病历均无法读取（第 {positions} 份病历不存在或当前账号无权查看），没有可检查的病历，请重新选择后提交。'))
+    return denied
 
 
 def safe_item_error(exc):
@@ -237,10 +238,13 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     if version_fingerprint(child) != frozen['content_hash']:
         raise ValueError('workflow_skill_version_drift')
     from app.services.patient_record_run_context import load_user
-    require_readable_selection(conn, resources, load_user(conn, user_id))
+    denied = require_readable_selection(conn, resources, load_user(conn, user_id))
+    denied_positions = {record['position'] for record in denied}
     from app.services.patient_record_run_context import RECORD_INPUT_BLOCKS, source_requirement
     # Name every record the skill cannot read, so the whole selection can be fixed at once.
-    blocked = source_requirement(conn, child, [r['version_id'] for r in resources], user_id=user_id, refreshable=admit_only)
+    blocked = source_requirement(conn, child,
+        [r['version_id'] for index, r in enumerate(resources) if index + 1 not in denied_positions],
+        user_id=user_id, refreshable=admit_only)
     if blocked:
         raise HTTPException(409, blocked)
     mapping = next(n for n in definition['nodes'] if n['id'] == 'check_records')['config']['body']['nodes'][0]['config']['input_mapping']
@@ -259,10 +263,11 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     # Item-domain errors roll back their savepoint; storage errors abort all.
     with conn.transaction():
         for index, resource in enumerate(resources):
-            child_id, error = None, None
+            child_id = None
+            error = RECORD_UNAVAILABLE_CODE if index + 1 in denied_positions else None
             try:
                 with conn.transaction():
-                    if not admit_only:
+                    if not error and not admit_only:
                         child_inputs = {key: resource if ref['scope'] == 'iteration' else inputs.get(ref['output_key'], '')
                                         for key, ref in mapping.items()}
                         child_inputs.update(shared)
@@ -363,7 +368,8 @@ def prepare_submitted_batch(conn, run_id):
     inputs = marker['inputs']
     from app.services.patient_record_run_context import source_requirement
     child_version = launch.eligible_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'], user_id=user.user_id)
-    blocked = source_requirement(conn, child_version, [r['version_id'] for r in inputs['encounters']],
+    blocked = source_requirement(conn, child_version,
+                                 [item['version_id'] for item in store.items(conn, run_id) if not item['error_code']],
                                  user_id=user.user_id, refreshable=False)
     if blocked:
         raise HTTPException(409, blocked)

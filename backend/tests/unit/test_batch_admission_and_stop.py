@@ -26,6 +26,12 @@ class BatchAdmissionAndStopPG(unittest.TestCase):
     raw = fixture.BatchSubmitAdmissionPG.raw
     new_batch = fixture.BatchSubmitAdmissionPG.new_batch
     prepare_parent = fixture.BatchSubmitAdmissionPG.prepare_parent
+    original_only_child = fixture.BatchSubmitAdmissionPG.original_only_child
+    his_resources = fixture.BatchSubmitAdmissionPG.his_resources
+    seed = fixture.BatchSubmitAdmissionPG.seed
+    read_his = fixture.BatchSubmitAdmissionPG.read_his
+    freeze_his = fixture.BatchSubmitAdmissionPG.freeze_his
+    confirm_his = fixture.BatchSubmitAdmissionPG.confirm_his
 
     def setUp(self):
         fixture.BatchSubmitAdmissionPG.setUp(self)
@@ -37,12 +43,113 @@ class BatchAdmissionAndStopPG(unittest.TestCase):
         with self.connection() as conn:
             before = conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n']
         with self.assertRaises(HTTPException) as raised:
-            self.new_batch(resources=[valid, wrong_binding, absent])
+            self.new_batch(resources=[wrong_binding, absent])
         self.assertEqual(raised.exception.status_code, 404)
         detail = raised.exception.detail
         self.assertEqual(detail['code'], 'BATCH_RECORD_ACCESS_DENIED')
-        self.assertEqual(detail['records'], [dict(position=2, **wrong_binding), dict(position=3, **absent)])
-        self.assertIn('第 2、3 份', detail['message'])
+        self.assertEqual(detail['records'], [dict(position=1, **wrong_binding), dict(position=2, **absent)])
+        self.assertIn('均无法读取', detail['message'])
+        self.assertIn('第 1、2 份', detail['message'])
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], before)
+        self.submit.submit.assert_not_called()
+
+    def test_mixed_admission_keeps_denied_positions_failed_without_preparing_or_binding_them(self):
+        from app.services import encounter_skill_run_launch as launch
+        from app.services import patient_record_prerun_refresh as refresh
+        from app.services import patient_record_report_presentation as presentation
+        valid, denied = self.resources[:2]
+        absent = dict(encounter_id='caller-supplied-missing', version_id='caller-supplied-version')
+        resources = [denied, valid, absent]
+        with self.connection() as conn:
+            conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, denied['encounter_id']))
+            before_bindings = conn.execute('SELECT count(*) AS n FROM encounter_run_bindings').fetchone()['n']
+        with patch.object(launch, 'create_child', wraps=launch.create_child) as create, \
+                patch.object(refresh, 'before_launch', side_effect=AssertionError('unreadable record must not refresh')):
+            run_id = self.new_batch(resources=resources)['run_id']
+            create.assert_not_called()
+            with self.connection() as conn:
+                rows = store.items(conn, run_id)
+                self.assertEqual([{k: row[k] for k in ('encounter_id','version_id')} for row in rows], resources)
+                self.assertEqual([row['status'] for row in rows], ['failed','pending','failed'])
+                self.assertEqual([row['error_code'] for row in rows], [batch.RECORD_UNAVAILABLE_CODE,None,batch.RECORD_UNAVAILABLE_CODE])
+                self.assertTrue(all(row['child_run_id'] is None for row in rows))
+            self.prepare_parent(run_id)
+            create.assert_called_once()
+            self.assertEqual(create.call_args.kwargs['inputs']['record'], valid)
+        with self.connection() as conn:
+            rows = store.items(conn, run_id)
+            self.assertEqual([row['status'] for row in rows], ['failed','pending','failed'])
+            self.assertIsNone(rows[0]['child_run_id'])
+            self.assertIsNotNone(rows[1]['child_run_id'])
+            self.assertIsNone(rows[2]['child_run_id'])
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM encounter_run_bindings').fetchone()['n'], before_bindings + 1)
+            real_identity = presentation.record_identity
+            def identity(conn, version_id):
+                self.assertEqual(version_id, valid['version_id'], 'unreadable record title/content must not be read')
+                return real_identity(conn, version_id)
+            with patch.object(presentation, 'record_identity', side_effect=identity):
+                result = batch.summary(conn, run_id, user_id=self.owner)
+            for position in (0, 2):
+                item = result['items'][position]
+                self.assertEqual(item['status'], 'failed')
+                self.assertEqual(item['record_identity'], {})
+                self.assertEqual(item['issues'], [])
+                self.assertIsNone(item['report_url'])
+        self.submit.submit.assert_called_once()
+
+    def source_selection(self):
+        valid = self.his_resources()[0]
+        wrong_binding = dict(encounter_id=self.resources[1]['encounter_id'], version_id=self.resources[0]['version_id'])
+        return [valid, wrong_binding]
+
+    def test_source_requirement_ignores_binding_denied_pdf_during_immediate_freeze(self):
+        from app.services import patient_record_run_context as contexts
+        from app.services import patient_record_report_presentation as presentation
+        resources = self.source_selection()
+        with patch.object(contexts, 'source_rows_scope', return_value=dict(inspected=False)), \
+                patch.object(contexts, 'source_requirement', wraps=contexts.source_requirement) as requirement, \
+                patch.object(presentation, 'record_identity', side_effect=AssertionError('denied title read')):
+            with self.connection() as conn:
+                batch.freeze_batch_if_eligible(conn, self.parent, self.definition,
+                    dict(encounters=resources, focus=''), user_id=self.owner)
+                rows = store.items(conn, self.parent)
+            self.assertEqual(requirement.call_args_list[0].args[2], [resources[0]['version_id']])
+        self.assertEqual([row['status'] for row in rows], ['pending','failed'])
+        self.assertIsNotNone(rows[0]['child_run_id'])
+        self.assertIsNone(rows[1]['child_run_id'])
+        self.assertEqual(rows[1]['error_code'], batch.RECORD_UNAVAILABLE_CODE)
+
+    def test_source_requirement_ignores_binding_denied_pdf_during_deferred_preparation(self):
+        from app.services import patient_record_run_context as contexts
+        from app.services import patient_record_report_presentation as presentation
+        from app.services import patient_record_prerun_refresh as refresh
+        resources = self.source_selection()
+        with patch.object(contexts, 'source_rows_scope', return_value=dict(inspected=False)), \
+                patch.object(contexts, 'source_requirement', wraps=contexts.source_requirement) as requirement, \
+                patch.object(presentation, 'record_identity', side_effect=AssertionError('denied title read')), \
+                patch.object(refresh, 'before_launch', return_value=dict(status='fresh')):
+            run_id = self.new_batch(resources=resources)['run_id']
+            self.prepare_parent(run_id)
+            self.assertGreaterEqual(requirement.call_count, 2)
+            self.assertTrue(all(call.args[2] == [resources[0]['version_id']] for call in requirement.call_args_list))
+        with self.connection() as conn:
+            rows = store.items(conn, run_id)
+        self.assertEqual([row['status'] for row in rows], ['pending','failed'])
+        self.assertIsNotNone(rows[0]['child_run_id'])
+        self.assertIsNone(rows[1]['child_run_id'])
+
+    def test_source_requirement_still_rejects_readable_unsupported_pdf_before_parent_creation(self):
+        from app.services import patient_record_run_context as contexts
+        resources = self.source_selection()
+        resources[1] = self.resources[0]
+        with self.connection() as conn:
+            before = conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n']
+        with patch.object(contexts, 'source_rows_scope', return_value=dict(inspected=False)), \
+                self.assertRaises(HTTPException) as raised:
+            self.new_batch(resources=resources)
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail['code'], contexts.SOURCE_UNSUPPORTED)
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], before)
         self.submit.submit.assert_not_called()

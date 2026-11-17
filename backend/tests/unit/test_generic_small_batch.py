@@ -181,7 +181,7 @@ class DefaultCancelTests(unittest.TestCase):
 class HeartbeatReaperTests(unittest.TestCase):
     def test_real_sql_old_null_stale_fresh_and_terminal(self):
         with psycopg.connect(os.environ['TEST_PG_DSN'], row_factory=dict_row) as conn:
-            conn.execute('CREATE TEMP TABLE general_runs (run_id text,status text,scheduled_task_id text,started_at text,created_at text,inputs_json text,last_heartbeat_at timestamptz,error_text text,error_stage text,ended_at text,parent_run_id text,user_id text,options_json text, output text, output_object_json text, trace_json text, agent_trace_json text, skill_version_snapshot_json text, completion_state text, limit_codes text[], completion_summary_json text)')
+            conn.execute('CREATE TEMP TABLE general_runs (run_id text,status text,scheduled_task_id text,started_at text,created_at text,inputs_json text,last_heartbeat_at timestamptz,cancel_requested_at timestamptz,error_text text,error_stage text,ended_at text,parent_run_id text,user_id text,options_json text, output text, output_object_json text, trace_json text, agent_trace_json text, skill_version_snapshot_json text, completion_state text, limit_codes text[], completion_summary_json text)')
             conn.execute('CREATE TEMP TABLE scheduled_tasks (task_id text,current_run_id text,lease_acquired_at text,last_run_id text,last_run_status text,last_run_at text,total_runs int,total_failures int,updated_at text)')
             now = datetime.now(timezone.utc); old = (now-timedelta(hours=4)).isoformat()
             for rid, status, heartbeat in [('null', 'running', None), ('stale', 'running', now-timedelta(minutes=11)),

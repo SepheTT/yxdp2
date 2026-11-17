@@ -405,7 +405,9 @@ class BatchLedgerPG(unittest.TestCase):
                 release.wait(5)
             return self.saved_report(*args, **kwargs)
         try:
-            with patch.object(tasks, '_execute_deep_agent', side_effect=slow), patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02):
+            with patch.object(tasks, '_execute_deep_agent', side_effect=slow), \
+                    patch.object(batch, 'child_wait_budget', return_value=.15), \
+                    patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02):
                 batch.execute_iteration(self.ctx)
                 self.assertEqual([r['status'] for r in self.rows()], ['pending', 'success'])
                 with self.connection() as conn:
@@ -586,6 +588,7 @@ class BatchLedgerPG(unittest.TestCase):
             conn.execute("UPDATE general_runs SET status='running',last_heartbeat_at=%s WHERE run_id=%s",
                          (datetime.now(timezone.utc) - timedelta(hours=3), rows[0]['child_run_id']))
         with patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02), \
+                patch.object(batch, 'child_wait_budget', return_value=.15), \
                 patch.object(tasks, '_execute_deep_agent', side_effect=self.saved_report) as executor:
             batch.execute_iteration(self.ctx)
             self.assertEqual(executor.call_count, 1)
