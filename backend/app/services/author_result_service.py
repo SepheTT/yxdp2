@@ -543,11 +543,47 @@ def project_record_writing(version, report) -> dict | None:
     organize additionally requires the out-of-band record_writing_active flag.
     Model-authored report metadata is never an entry point to this function.
     """
-    from app.services.material_blocks.record_writing import enabled, writing_source_audit_present, SEMANTIC_REVIEW_NOTICE
-    from app.services.check_result_completion import derive, record_writing_parts
+    from app.services.material_blocks.record_writing import enabled
     shape = version_shape(version)
     if not enabled(version) or shape is None or shape.kind != 'sections' or not isinstance(report.get('record_writing'), dict):
         return None
+    return _record_writing_projection(shape, report, version)
+
+
+def _writing_check_reason(claim):
+    """Presentation words only; saved diagnostic/decision payloads stay exact."""
+    reasons = []
+    for diagnostic in claim.get('diagnostics') or []:
+        code, message = diagnostic.get('code'), str(diagnostic.get('message') or '').strip().rstrip('。')
+        if code == 'citation_missing':
+            reason = '这句没有标出处'
+        elif code == 'literal_unmatched':
+            missing = list(dict.fromkeys(m.get('text') for m in
+                (claim.get('literal_audit') or {}).get('unmatched', []) if m.get('text')))
+            detail = '、'.join(missing) or message.partition('：')[2]
+            reason = '所引原文中没有找到 ' + detail if detail else '请核对这句与所引原文是否一致'
+        else:
+            reason = {
+                'unknown_citation': '这句的出处标记无法识别',
+                'citation_binding_invalid': '这句标的出处与保存的出处对不上',
+                'claim_empty': '这里只有出处，还没有正文',
+                'source_audit_incomplete': '这句的出处还没有核对完',
+                'source_unverified': '这句的出处还没有核对完',
+                'review_receipt_invalid': '这句还没有核对完',
+                'review_rejected': '这句还没有核对完',
+                'review_capacity': '这句和出处内容较多，本次未核对完',
+            }.get(code)
+            if reason is None:
+                reason = re.sub(r'^本句', '这句', message)
+        if reason:
+            reasons.append(reason)
+    return '；'.join(dict.fromkeys(reasons)) or '这句还没有核对完'
+
+
+def _record_writing_projection(shape, report, version):
+    """One display projection for execution and frozen saved author results."""
+    from app.services.material_blocks.record_writing import writing_source_audit_present, SEMANTIC_REVIEW_NOTICE
+    from app.services.check_result_completion import derive, record_writing_parts
     writing, refs, aliases = report['record_writing'], _Refs(), {}
     source_audit = writing_source_audit_present(writing)
 
@@ -574,6 +610,9 @@ def project_record_writing(version, report) -> dict | None:
                     if not text.strip():
                         fragments.append(text)
                     continue  # Frozen headings are already rendered by the author's shape.
+                if segment['segment_id'] in part['heading_ids']:
+                    fragments.append(text)
+                    continue  # Subheadings retain original text but are never factual claims.
                 claim = claims[segment['segment_id']]
                 status = claim['projection_status']
                 if status == 'blocked':
@@ -600,16 +639,8 @@ def project_record_writing(version, report) -> dict | None:
                     return f'【出处：{ident}】'
                 rendered = re.sub(r'\[(S[1-9][0-9]*)\]', marker, text)
                 mark = ''
-                if status == 'flagged':
-                    detail = '；'.join(d['message'] for d in claim.get('diagnostics') or []
-                        if d.get('code') in ('detail_unverified', 'support_unestablished') and d.get('message'))
-                    mark = '（本句尚未核实）（细节待核：' + detail + '）'
-                elif status == 'unreviewed':
-                    mark = '（本句尚未核实）'
-                    if source_audit:
-                        detail = '；'.join(d['message'] for d in claim.get('diagnostics') or [] if d.get('message'))
-                        if detail:
-                            mark += '（' + detail.rstrip('。') + '）'
+                if status in ('flagged', 'unreviewed'):
+                    mark = '（待核：' + _writing_check_reason(claim if source_audit or status == 'flagged' else {}) + '）'
                 fragments.append(rendered.rstrip() + mark + rendered[len(rendered.rstrip()):])
         else:
             fragments.append('本节正文位置尚未核实，未作为有效正文展示。')
@@ -628,6 +659,46 @@ def project_record_writing(version, report) -> dict | None:
         conclusion=PENDING if shape.conclusion else None, values={}, sections=sections, sources=sources,
         unverified=[], refs=refs.sources, organized=True, record_writing=report['record_writing'],
         result_completion=completion)
+
+
+def saved_record_writing_presentation(view):
+    """Refresh display after effective() has bound edits to the saved result.
+
+    The frozen shape and writing receipts are the only inputs. No version
+    policy is invented and no saved prose, receipt, hash or edit is rewritten.
+    """
+    if not isinstance(view.get('record_writing'), dict) or not view.get('shape'):
+        return view
+    shape = AuthorShape.model_validate(view['shape'])
+    if shape.kind != 'sections':
+        return view
+    projected = _record_writing_projection(shape, dict(record_writing=view['record_writing']),
+        dict(author_shape=view['shape']))
+    edited = {s.key for s in shape.sections if 'sections.' + s.key in view.get('edits', {})}
+    refs = dict(view.get('refs') or {}) if edited else {}
+    remap = {}
+    for ident, source in projected['refs'].items():
+        same = next((key for key, value in refs.items() if value == source), None)
+        target = same or ident
+        if target in refs and refs[target] != source:
+            index = 1
+            while ident[0] + str(index) in refs:
+                index += 1
+            target = ident[0] + str(index)
+        refs[target] = source
+        remap[ident] = target
+    sections, sources = dict(view.get('sections') or {}), dict(view.get('sources') or {})
+    for key, text in projected['sections'].items():
+        if key in edited:
+            continue
+        sections[key] = re.sub(r'【出处：([^】]+)】',
+            lambda match: '【出处：' + remap.get(match[1], match[1]) + '】', text)
+        sources[key] = [remap.get(ref, ref) for ref in projected['sources'].get(key, [])]
+    from app.services.material_blocks.record_writing import SEMANTIC_REVIEW_NOTICE
+    notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE]
+    notes = list(dict.fromkeys([*notes, *projected['notes']]))
+    return {**view, **{key: projected[key] for key in ('state', 'reasons', 'result_completion')},
+        'sections': sections, 'sources': sources, 'refs': refs, 'notes': notes}
 
 
 def organize(version, result, *, call_model) -> dict | None:

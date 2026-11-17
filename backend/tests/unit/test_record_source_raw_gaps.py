@@ -336,14 +336,15 @@ class LiveInlineUnknownGap(unittest.TestCase):
         self.assertFalse(live_result(text, data_type='AUXILIARY_EXAMINATION',
             data_source='COURSE_RECORD')['target_rows'])
 
-    def test_live_discharge_inline_list_keeps_clear_entries_and_only_the_local_unknown(self):
+    def test_live_discharge_disordered_inline_layout_retains_the_complete_parent_unknown(self):
+        # Q7: this declared layout does not prove reliable per-entry order.
         text = '前置叙述 入院诊断：1.对象甲2.对象乙3.对象丙（未闭合\n# (急)血液分析（紫管）：\n检查原文'
         result = live_result(text, data_type='DISCHARGE_INFO', data_source='DISCHARGE_RECORD')
-        self.assertEqual(candidates(result), ['对象甲', '对象乙'])
-        self.assertEqual(unresolved(result), ['对象丙（未闭合'])
-        self.assertFalse(any('检查原文' in row['raw_fields']['entry_text'] for row in result['target_rows']))
-        self.assertTrue(any(part['reason']=='declared_stop_region' for coverage in
-            result['raw_projection_coverage'] for part in coverage['segments']))
+        self.assertFalse(candidates(result))
+        self.assertEqual(unresolved(result), [text])
+        row = result['target_rows'][0]
+        self.assertEqual(row['parent_row_id'], result['all_rows'][0]['row_id'])
+        self.assertEqual(row['raw_identity']['physical_ranges'], [[0, len(text)]])
         self.assertFalse(live_result(text, data_type='DISCHARGE_INFO',
             data_source='ADMISSION_RECORD')['target_rows'])
         self.assertFalse(live_result(text, data_type='AUXILIARY_EXAMINATION',
@@ -358,8 +359,8 @@ class LiveInlineUnknownGap(unittest.TestCase):
                 self.assertFalse(unresolved(result))
                 self.assertTrue(all(len(row['source_scope_ids'])==1 for row in result['target_rows']))
 
-    def test_live_cover_long_table_headers_are_structure_and_keep_following_rows(self):
-        for heading in ('出院诊断 疾病编码 病情 入院 出院诊 断 疾病编码 入病照惰', '病理诊断 - 疾病编码'):
+    def test_live_cover_table_headers_keep_rows_but_pathology_column_is_outside_scope(self):
+        for heading in ('出院诊断 疾病编码 病情 入院 出院诊 断 疾病编码 入病照惰', '出院诊断 入院病情'):
             with self.subTest(heading=heading):
                 bare = live_result(heading, data_type='BASIC_INFO', data_source='CASE_COVER')
                 self.assertFalse(bare['target_rows'])
@@ -368,6 +369,10 @@ class LiveInlineUnknownGap(unittest.TestCase):
                     data_type='BASIC_INFO', data_source='CASE_COVER')
                 self.assertEqual(candidates(result), ['对象甲', '对象乙'])
                 self.assertFalse(unresolved(result))
+        excluded = live_result('病理诊断 - 疾病编码\n对象甲 有\n对象乙 A01.1 1',
+            data_type='BASIC_INFO', data_source='CASE_COVER')
+        self.assertFalse(excluded['target_rows'])
+        self.assertTrue(any(c.get('exclude_reason') for c in excluded['raw_projection_coverage']))
 
 
 class DeclaredRetainUnknown(unittest.TestCase):

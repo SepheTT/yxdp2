@@ -162,7 +162,7 @@ class WritingSupportDetailTests(unittest.TestCase):
         self.assertTrue(any(d['code'] == 'support_unestablished' for d in segment['diagnostics']))
         output = author.project_record_writing(e.version, snapshot(e))
         self.assertIn('甲项已执行以改善乙状态。', output['sections']['context'])
-        self.assertIn('（本句尚未核实）', output['sections']['context'])
+        self.assertIn('（待核：', output['sections']['context'])
         self.assertNotIn('未作为有效正文展示', output['sections']['context'])
 
     def test_original_non_supported_core_cannot_be_promoted_by_supported_details(self):
@@ -314,7 +314,7 @@ class WritingSupportDetailTests(unittest.TestCase):
                 self.assertEqual(target['projection_status'], 'unreviewed')
                 projected = author.project_record_writing(e.version, bad)
                 self.assertIn('甲项已执行。', projected['sections']['context'])
-                self.assertIn('（本句尚未核实）', projected['sections']['context'])
+                self.assertIn('（待核：', projected['sections']['context'])
 
     def test_new_version_cannot_use_legacy_receipt_to_restore_verified(self):
         saved = legacy_report()
@@ -347,7 +347,7 @@ class WritingSupportDetailTests(unittest.TestCase):
         target = next(c for part in parts for c in part['claims'])
         self.assertEqual(target['projection_status'], 'unreviewed')
         projected = author.project_record_writing(e.version, saved)
-        self.assertIn('（本句尚未核实）', projected['sections']['context'])
+        self.assertIn('（待核：', projected['sections']['context'])
 
     def test_old_sealed_snapshot_remains_readable_without_retroactive_details(self):
         saved = legacy_report()

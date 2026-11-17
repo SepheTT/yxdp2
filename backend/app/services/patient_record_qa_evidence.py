@@ -142,7 +142,7 @@ def mark_returned(conn,context,tool_call_id,result):
     A caller catching a failed tool and committing its transaction cannot turn
     merely staged content into evidence that was returned to the caller.
     """
-    refs=[];compact=[]
+    refs=[]
     # A compact source carries only source_ref; the response states the call
     # identity once, and SQL rechecks that each receipt belongs to this call.
     owned=(isinstance(result,dict) and result.get('tool_call_id')==tool_call_id
@@ -158,18 +158,16 @@ def mark_returned(conn,context,tool_call_id,result):
                 value['returned']=True
                 refs.append(value['source_ref'])
             elif owned and 'tool_call_id' not in value and isinstance(value.get('source_ref'),str):
-                compact.append(value['source_ref'])
+                refs.append(value['source_ref'])
             for child in value.values():visit(child)
         elif isinstance(value,list):
             for child in value:visit(child)
     visit(result)
+    refs=list(dict.fromkeys(refs))
     if refs:
-        execute(conn,"""UPDATE patient_record_returned_sources SET payload_json=
-            (payload_json::jsonb || '{"returned":true}'::jsonb)::text
-            WHERE qa_run_id=%s AND source_ref=ANY(%s)""",(context['qa_run_id'],refs))
-    if compact:
-        execute(conn,"""UPDATE patient_record_returned_sources SET payload_json=
-            (payload_json::jsonb || '{"returned":true}'::jsonb)::text
-            WHERE qa_run_id=%s AND source_ref=ANY(%s) AND payload_json::jsonb->>'tool_call_id'=%s
+        predicate='source_ref=%s' if len(refs)==1 else 'source_ref=ANY(%s)'
+        execute(conn,f"""UPDATE patient_record_returned_sources SET payload_json=
+            (payload_json::jsonb || '{{"returned":true}}'::jsonb)::text
+            WHERE qa_run_id=%s AND {predicate} AND payload_json::jsonb->>'tool_call_id'=%s
               AND payload_json::jsonb->>'returned_to'=%s""",
-            (context['qa_run_id'],compact,tool_call_id,context['user_id']))
+            (context['qa_run_id'],refs[0] if len(refs)==1 else refs,tool_call_id,context['user_id']))

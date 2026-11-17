@@ -36,7 +36,11 @@ def validate_projection(value):
             'data_types', 'data_sources', 'fields', 'typed_body', 'headings',
             'exclude_until_next_label', 'code_only_is_structure', 'literal_starts',
             'stop_headings', 'line_per_entry', 'attribute_columns', 'page_continuation',
-            'exclude_reason', 'retain_unknown'}, 'selector_invalid')
+            'exclude_reason', 'retain_unknown', 'literal_stops',
+            'terminal_numbered_item_newline_ends', 'scope_whole_body', 'recorded_time'}, 'selector_invalid')
+        if 'recorded_time' in selector:
+            from app.services.record_source_raw_time import validate_recorded_time
+            validate_recorded_time(selector['recorded_time'])
         for key in ('data_types', 'data_sources', 'fields', 'headings', 'stop_headings'):
             values = selector.get(key, [])
             _require(isinstance(values, list) and all(isinstance(v, str) and v.strip()
@@ -47,19 +51,28 @@ def validate_projection(value):
         _require(isinstance(selector.get('code_only_is_structure', False), bool), 'code_policy_invalid')
         _require(isinstance(selector.get('line_per_entry', False), bool), 'line_policy_invalid')
         _require(type(selector.get('retain_unknown', False)) is bool, 'retain_unknown_invalid')
+        for key in ('terminal_numbered_item_newline_ends', 'scope_whole_body'):
+            _require(type(selector.get(key, False)) is bool, key + '_invalid')
         starts = selector.get('literal_starts', [])
-        _require(isinstance(starts, list), 'literal_starts_invalid')
-        for start in starts:
-            _require(isinstance(start, dict) and set(start) == {'literal', 'position'}
-                and isinstance(start['literal'], str) and start['literal'].strip()
-                and '\n' not in start['literal'] and '\r' not in start['literal']
-                and isinstance(start['position'], str) and start['position'] in {'line_start', 'inline', 'inline_only'},
-                'literal_start_invalid')
+        for key in ('literal_starts', 'literal_stops'):
+            declarations = selector.get(key, [])
+            _require(isinstance(declarations, list), key + '_invalid')
+            for start in declarations:
+                _require(isinstance(start, dict) and set(start) == {'literal', 'position'}
+                    and isinstance(start['literal'], str) and start['literal'].strip()
+                    and '\n' not in start['literal'] and '\r' not in start['literal']
+                    and isinstance(start['position'], str) and start['position'] in {'line_start', 'inline', 'inline_only'},
+                    'literal_start_invalid' if key == 'literal_starts' else 'literal_stop_invalid')
+        if selector.get('scope_whole_body'):
+            _require(selector.get('retain_unknown') is True and starts
+                and all(s['position'] == 'inline_only' for s in starts)
+                and not selector.get('headings') and not selector.get('typed_body')
+                and not selector.get('fields'), 'whole_body_policy_invalid')
         columns = selector.get('attribute_columns', [])
         _require(isinstance(columns, list), 'attribute_columns_invalid')
         fields = []
         for column in columns:
-            _require(isinstance(column, dict) and set(column) in (
+            _require(isinstance(column, dict) and set(column) - {'literal_labels'} in (
                 {'field', 'literal_values'}, {'field', 'code_only'})
                 and isinstance(column['field'], str) and re.fullmatch('[a-z][a-z0-9_]{0,63}', column['field'])
                 and column['field'] not in {'entry_text', 'recorded_time_raw'}, 'attribute_column_invalid')
@@ -70,6 +83,10 @@ def validate_projection(value):
                     and not any(c.isspace() for c in v) for v in values)
                     and len(values) == len(set(values)), 'attribute_values_invalid')
             else: _require(column['code_only'] is True, 'attribute_code_invalid')
+            labels = column.get('literal_labels', [])
+            _require(isinstance(labels, list) and all(isinstance(v, str) and v.strip()
+                and not any(c in v for c in '\r\n') for v in labels)
+                and len(labels) == len(set(labels)), 'attribute_labels_invalid')
         _require(len(fields) == len(set(fields)), 'attribute_fields_duplicate')
         page = selector.get('page_continuation')
         if page is not None:
@@ -192,6 +209,11 @@ def _starts(text, selector):
     return sorted({lo: (lo, hi) for lo, hi in sorted(set(result))}.values())
 
 
+def _stops(text, selector):
+    return _starts(text, dict(headings=selector.get('stop_headings', []),
+        literal_starts=selector.get('literal_stops', [])))
+
+
 def _eligible_anchors(text, selector):
     """Independent literal scan: scope-matcher failure cannot certify no work."""
     result, offset = [], 0
@@ -309,25 +331,35 @@ def _partition(text, scope):
         while a < b and text[a].isspace(): a += 1
         while b > a and text[b - 1].isspace(): b -= 1
         return a, b
+    def attributes_at_end(a, b):
+        # Attribute columns are declared source layout, never clinical
+        # interpretation. Preserve each original column in the ledger.
+        attributes, end, used = {}, b, set()
+        while scope.get('attribute_columns'):
+            token = re.search(r'(?P<space>[ \t]+)(?P<value>[^\s]+)$', text[a:end])
+            if not token: break
+            value = token['value']
+            matches = [column for column in scope['attribute_columns']
+                if column['field'] not in used and value in column.get('literal_values', [])]
+            if not matches:
+                matches = [column for column in scope['attribute_columns'] if column['field'] not in used
+                    and column.get('code_only') and all(_CODE.fullmatch(part) for part in value.split(','))]
+            if len(matches) != 1: break
+            column = matches[0]; token_start = a + token.start('value')
+            attributes[column['field']] = dict(value=value, start=token_start, end=end)
+            used.add(column['field']); end = a + token.start('space')
+            for label in column.get('literal_labels', []):
+                prefix = text[a:end]
+                if prefix.endswith(label) and (len(prefix) == len(label)
+                        or prefix[-len(label)-1].isspace()):
+                    end -= len(label)
+                    while end > a and text[end-1] in ' \t': end -= 1
+                    break
+        return attributes, end
     def segment(lo, hi, reason):
         a, b = trim(lo, hi); add('structural_fragment', lo, a, 'spacing')
         if a < b:
-            # Attribute columns are declared source layout, never clinical
-            # interpretation. Preserve each original column in the ledger.
-            attributes, end, used = {}, b, set()
-            while scope.get('attribute_columns'):
-                token = re.search(r'(?P<space>[ \t]+)(?P<value>[^\s]+)$', text[a:end])
-                if not token: break
-                value = token['value']
-                matches = [column for column in scope['attribute_columns']
-                    if column['field'] not in used and value in column.get('literal_values', [])]
-                if not matches:
-                    matches = [column for column in scope['attribute_columns'] if column['field'] not in used
-                        and column.get('code_only') and bool(_CODE.fullmatch(value))]
-                if len(matches) != 1: break
-                column = matches[0]; token_start = a + token.start('value')
-                attributes[column['field']] = dict(value=value, start=token_start, end=end)
-                used.add(column['field']); end = a + token.start('space')
+            attributes, end = attributes_at_end(a, b)
             value = text[a:end]
             code = bool(_CODE.fullmatch(value))
             structural = bool(_LABEL.fullmatch(value)) or code and scope.get('code_only_is_structure', False)
@@ -356,10 +388,18 @@ def _partition(text, scope):
             segment(start, cut, 'explicit_outside_semicolon')
             add('structural_fragment', cut, cut + 1, 'explicit_semicolon'); start = cut + 1
         segment(start, hi, reason)
-    def body(lo, hi):
+    def body(lo, hi, physical_line=False):
+        # For a declared table layout, strip the physical row's tail columns
+        # before proposing list marks. A status value such as "1." is a column.
+        if scope.get('line_per_entry') and scope.get('attribute_columns') and not physical_line:
+            offset = lo
+            for line in text[lo:hi].splitlines(keepends=True):
+                body(offset, offset + len(line), True); offset += len(line)
+            return
         a, b = trim(lo, hi); add('structural_fragment', lo, a, 'spacing')
         if a == b: return
-        boundary = b
+        attributes, boundary = attributes_at_end(a, b) if physical_line else ({}, b)
+        before = len(result)
         marks = _number_marks(text, a, boundary)
         if marks:
             families = {m['family'] for m in marks}
@@ -395,7 +435,16 @@ def _partition(text, scope):
                     end = marks[index + 1]['start'] if index + 1 < len(marks) else boundary
                     page = (_page_header(text, mark['end'], end, scope.get('page_continuation'))
                         if index + 1 < len(marks) and mark['number'] is not None else None)
-                    plain(mark['end'], page if page is not None else end, 'same_level_numbered_item')
+                    item_end = page if page is not None else end
+                    if scope.get('terminal_numbered_item_newline_ends') and index + 1 == len(marks):
+                        newline = re.search(r'[\r\n]', text[mark['end']:item_end])
+                        if newline: item_end = mark['end'] + newline.start()
+                    plain(mark['end'], item_end, 'same_level_numbered_item')
+                    if item_end < (page if page is not None else end):
+                        tail_end = page if page is not None else end
+                        add('unresolved_block' if text[item_end:tail_end].strip() else 'structural_fragment',
+                            item_end, tail_end,
+                            'declared_numbered_line_tail')
                     if page is not None: add('structural_fragment', page, end, 'declared_page_continuation')
         elif text[a:boundary].strip():
             if scope.get('line_per_entry'):
@@ -406,9 +455,13 @@ def _partition(text, scope):
                 add('unresolved_block', a, boundary, 'unmarked_multiline_boundary_unproven')
             else: plain(a, boundary, 'single_explicit_value')
         else: add('structural_fragment', a, boundary, 'spacing')
+        if attributes:
+            entries = [part for part in result[before:] if part['state'] != 'structural_fragment']
+            if len(entries) == 1: entries[0]['raw_attributes'] = attributes
+            add('structural_fragment', boundary, b, 'declared_attribute_columns')
         add('structural_fragment', b, hi, 'spacing')
     def section(lo, hi):
-        stops = [(a, b) for a, b in _headings(text, scope.get('stop_headings', [])) if lo <= a < hi]
+        stops = [(a, b) for a, b in _stops(text, scope) if lo <= a < hi]
         stop = stops[0][0] if stops else hi
         if stop > lo: body(lo, stop)
         add('structural_fragment', stop, hi, 'declared_stop_region')
@@ -478,7 +531,8 @@ def _scopes(detail, projection):
         headings = selector.get('headings', [])
         policy = {key: deepcopy(selector[key]) for key in ('headings', 'code_only_is_structure',
             'literal_starts', 'stop_headings', 'line_per_entry', 'attribute_columns', 'page_continuation',
-            'exclude_reason', 'retain_unknown') if key in selector}
+            'exclude_reason', 'retain_unknown', 'literal_stops', 'terminal_numbered_item_newline_ends',
+            'scope_whole_body') if key in selector}
         policy['_selector_sha256'] = _digest(selector)
         fields_present = False
         for field in selector.get('fields', []):
@@ -495,9 +549,14 @@ def _scopes(detail, projection):
         labels = [match for match in _LABEL.finditer(body) if re.fullmatch(
             r'[A-Za-z\u4e00-\u9fff \t_-]{1,12}', match['label'].strip())]
         marks = _starts(body, selector)
+        if marks and selector.get('scope_whole_body'):
+            yield dict(field='data_content', pointer=body_pointer, text=body,
+                mapping=[(i, i + 1) for i in range(len(body))], binding='literal_original_heading',
+                kind='whole_body', **policy)
+            continue
         for lo, hi in marks:
             next_start = min([len(body)] + [a for a in declared_starts if a >= hi])
-            stops = {a for a, _ in _headings(body, selector.get('stop_headings', []))}
+            stops = {a for a, _ in _stops(body, selector)}
             stop_start = min([next_start] + [a for a in stops if hi <= a < next_start])
             number_marks = _number_marks(body, hi, next_start)
             headers = []
@@ -540,8 +599,39 @@ def project_detail(snapshot, directory, detail, parent_row, projection):
     identity = dict(schema_version='raw-source-identity/v1', **base,
         structure_document_ids=sorted({owners[u['unit_id']]['document_id'] for u in units if u['unit_id'] in owners}),
         detail_id=detail['id'], split_version=SPLIT, projection_sha256=_digest(projection))
+    time_policies = { _digest(selector['recorded_time']): selector['recorded_time']
+        for selector in projection['selectors'] if 'recorded_time' in selector
+        and detail['data_type'] in selector['data_types'] and (not selector.get('data_sources')
+            or detail.get('data_source') in selector['data_sources'])}
+    _require(len(time_policies) <= 1, 'recorded_time_policy_conflict')
+    time_policy = next(iter(time_policies.values()), None)
+
+    def attach_time(row, ranges):
+        if time_policy is None:
+            return
+        from app.services.record_source_raw_time import bind_recorded_time
+        bound = bind_recorded_time(detail['data_content'], ranges, time_policy)
+        time_sources = _fragments(detail, bound['source_ranges'], units, owners) or []
+        if bound['value'] is not None and not time_sources:
+            bound.update(value=None, gap='raw_time_source_unbound')
+        value = bound['value']
+        row.update(recorded_time_raw=value, recorded_time_sources=deepcopy(time_sources),
+            recorded_time=dict(value=value, role='recorded_time_raw', gap=bound['gap'],
+                sources=[{key:source.get(key) for key in ('unit_id', 'page_no', 'char_start', 'char_end')}
+                    for source in time_sources]))
+        row['raw_fields']['recorded_time_raw'] = value
+        for key in ('sources', 'source_fragments'):
+            for source in row.get(key, []):
+                source.update(recorded_time_raw=value, source_date=value)
+
+    attach_time(parent_row, [[0, len(detail['data_content'])]] if detail['data_content'] else [])
     rows, coverage, seen = {}, [], {}
     scopes = list(_scopes(detail, projection))
+    whole = [scope for scope in scopes if scope.get('scope_whole_body')]
+    if whole:
+        # A declared broken layout belongs to one parent-backed unknown, never
+        # to simultaneously emitted clear children from a second selector.
+        scopes = whole[:1]
     # This backstop deliberately runs outside the scope matcher. A matcher
     # returning no ranges cannot certify that declared literal anchors vanished.
     body = detail['data_content']
@@ -552,11 +642,13 @@ def project_detail(snapshot, directory, detail, parent_row, projection):
         anchors = _eligible_anchors(body, selector)
         selector_hash = _digest(selector)
         bound = [pair for scope in scopes if scope.get('_selector_sha256') == selector_hash
+            or scope.get('scope_whole_body')
             for pair in _ranges(scope['mapping'], 0, len(scope['text']))]
         if any(not any(lo <= anchor < hi for lo, hi in bound) for anchor in anchors):
             policy = {key: deepcopy(selector[key]) for key in ('headings', 'code_only_is_structure',
                 'literal_starts', 'stop_headings', 'line_per_entry', 'attribute_columns', 'page_continuation',
-                'exclude_reason', 'retain_unknown') if key in selector}
+                'exclude_reason', 'retain_unknown', 'literal_stops', 'terminal_numbered_item_newline_ends',
+                'scope_whole_body') if key in selector}
             scopes.append(dict(field='data_content', pointer='/content' if raw.get('content') == body else None,
                 text=body, mapping=[(i, i + 1) for i in range(len(body))],
                 binding='eligible_anchor_scope_unbound', kind='unbound_heading',
@@ -576,7 +668,8 @@ def project_detail(snapshot, directory, detail, parent_row, projection):
         scope_id = 'rss_' + _digest([identity, scope['pointer'], ranges, scope['kind'], _digest(text)])[:32]
         policy = {key: scope.get(key) for key in ('headings', 'code_only_is_structure', 'literal_starts',
             'stop_headings', 'line_per_entry', 'attribute_columns', 'page_continuation', 'exclude_reason',
-            'prefix_end', 'suffix_start', 'force_unknown')}
+            'prefix_end', 'suffix_start', 'force_unknown', 'literal_stops', 'terminal_numbered_item_newline_ends',
+            'scope_whole_body')}
         if scope_id in seen:
             _require(seen[scope_id] == policy or policy.get('force_unknown') ==
                 seen[scope_id].get('force_unknown') == 'conflicting_scope_policy', 'conflicting_scope_policy')
@@ -618,6 +711,7 @@ def project_detail(snapshot, directory, detail, parent_row, projection):
                     rows[row_id]['attribute_sources'] = {key: _fragments(detail,
                         _ranges(mapping, value['start'], value['end']), units, owners) or []
                         for key, value in attributes.items()}
+            attach_time(rows[row_id], physical)
             rows[row_id]['source_scope_ids'].append(scope_id)
         covered = sum(p['end'] - p['start'] for p in parts)
         _require(covered == len(text), 'scope_incomplete')

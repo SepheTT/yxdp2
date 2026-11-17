@@ -758,7 +758,7 @@ class RecordWritingTests(unittest.TestCase):
                 from app.services.author_result_service import project_record_writing
                 projected=project_record_writing(e.version,saved)
                 self.assertIn(subject+'记录'+literal,projected['sections']['context'])
-                self.assertEqual(projected['sections']['context'].count('（本句尚未核实）'),1)
+                self.assertEqual(projected['sections']['context'].count('（待核：'),1)
                 self.assertEqual(saved['record_writing']['segments'][1]['literal_audit'],missing)
 
     def test_literal_backstop_uses_only_own_record_or_reference_and_never_proof_scope(self):

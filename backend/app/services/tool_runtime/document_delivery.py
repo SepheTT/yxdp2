@@ -143,15 +143,19 @@ class DocumentDelivery:
     def returned(self, name, payload, args=None):
         self.search_mentions.returned(name, payload, args)
         self.prepared(payload)
+        citation_windows = []
+        seen = set()
         for item in nodes(payload):
             source = envelope(item)
             ref = source.get('source_ref')
             if ref in self.registry.delivery_windows:
                 self.registry.return_window(ref)
+                if ref not in seen:
+                    seen.add(ref)
+                    citation_windows.append(ref)
         self.pending[self.digest(payload)] = (name, deepcopy(payload))
         self.steps.append(dict(step='document_delivery_returned', tool=name,
-            payload_hash=self.digest(payload), citation_windows=[ref for ref in self.registry.delivery_windows
-                if any(n.get('source_ref') == ref for n in nodes(payload))]))
+            payload_hash=self.digest(payload), citation_windows=citation_windows))
 
     def input_sent(self, messages):
         for message in messages:

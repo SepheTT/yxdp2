@@ -108,7 +108,7 @@ class WritingDeterministicTests(unittest.TestCase):
     def test_literal_miss_and_no_ref_are_completed_with_specific_reason_and_original(self):
         cases = [(label+'日期2026-11-17。', label+'日期2026-11-18。[S1]', '2026-11-18')
             for label in ('用药', '收费', '检验')]
-        cases += [(label+'已执行。', label+'已执行。', '没有自己的出处') for label in ('用药', '收费', '检验')]
+        cases += [(label+'已执行。', label+'已执行。', '这句没有标出处') for label in ('用药', '收费', '检验')]
         for source, candidate, reason in cases:
             e, r = audited(source, candidate)
             self.assertEqual(r['status'], 'success')

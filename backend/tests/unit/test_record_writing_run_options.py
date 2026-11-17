@@ -241,7 +241,7 @@ class FrozenWritingOptionsTests(unittest.TestCase):
                 projected = author.project_record_writing(host.version, result['output_object'])
                 self.assertIn(source_text, projected['sections']['context'])
                 self.assertIn(absent, projected['sections']['context'])
-                self.assertEqual(projected['sections']['context'].count('（本句尚未核实）'), 1)
+                self.assertEqual(projected['sections']['context'].count('（待核：'), 1)
                 saved = dict(status=result['status'], output_object_json=writing.encoded(result['output_object']),
                     skill_version_snapshot_json=writing.encoded(tasks.build_skill_version_snapshot(host.version)))
                 completion = for_saved_run(saved)

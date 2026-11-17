@@ -138,14 +138,11 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
                 self.reader.read({key:value,'page_no':1})
 
     def test_reauthorization_after_read_prevents_partial_receipt_publication(self):
-        original=self.reader.authorize
-        calls=0
-        def revoke():
-            nonlocal calls
-            calls+=1
-            if calls==2:self.version['status']='voided'
-            return original()
-        with patch.object(self.reader,'authorize',side_effect=revoke), patch.object(adapter.evidence,'register') as mint:
+        original=adapter.contexts.new_qa_context
+        def revoke(*args,**kwargs):
+            self.version['status']='voided'
+            return original(*args,**kwargs)
+        with patch.object(adapter.contexts,'new_qa_context',side_effect=revoke), patch.object(adapter.evidence,'register') as mint:
             with self.assertRaises(HTTPException):self.reader.read(dict(page_no=1))
             mint.assert_not_called()
 
