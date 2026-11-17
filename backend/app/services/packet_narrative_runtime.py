@@ -122,7 +122,9 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
     if not selecting and not classifying and not columns:
         return preparation
     check()
-    plan = (planned if classifying else selection.plan(frozen,snapshot,preparation['source_sets']) if selecting else
+    from app.services.record_source_raw_entries import parent_rows
+    plan = (planned if classifying else selection.plan(frozen,snapshot,preparation['source_sets'],
+        parent_rows=parent_rows(snapshot,host.item_input.source_enumeration['all_rows'])) if selecting else
         narrative.plan(frozen, preparation['narrative_sources'],columns,reading_coverage=preparation['coverage']['columns']))
     if classifying and (not plan or plan.get('run_id') != host.run_id or plan.get('preparation_kind') != kind):
         raise ItemIdentityError('classification_plan_required')
@@ -140,7 +142,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
         root_input['run_id'] = host.run_id
     def inject(result):
         if classifying:
-            classification.validate_result(result, run_id=host.run_id, declarations=frozen['fact_preparation']['classifications'])
+            classification.validate_result(result, run_id=host.run_id, declarations=plan['declarations'])
             return dict(deepcopy(preparation),classification_result=deepcopy(result))
         if selecting:
             selection.validate_result(result)
@@ -334,7 +336,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
 
 
 def prepare_classifications(conn, host, frozen, snapshot, preparation, row_ids,
-        parent_budget, call_model, kwargs, check):
+        parent_budget, call_model, kwargs, check, *, purpose='background'):
     """One run-local preparation lock; reuse only that run's signed receipts.
 
     New background rows may appear after page splitting or a repair. The ledger
@@ -342,7 +344,8 @@ def prepare_classifications(conn, host, frozen, snapshot, preparation, row_ids,
     """
     from app.services import packet_classification_preparation as classes
     from app.services import packet_classification_sources as sources
-    declarations = frozen['fact_preparation'].get('classifications')
+    declarations = [d for d in frozen['fact_preparation'].get('classifications') or []
+        if (d.get('purpose')=='target') == (purpose=='target')]
     if not declarations or not row_ids:
         return preparation
     check()
@@ -353,6 +356,11 @@ def prepare_classifications(conn, host, frozen, snapshot, preparation, row_ids,
                 AND plan_json::jsonb->>'preparation_kind'=%s ORDER BY created_at,preparation_key''',
                 (host.run_id, classes.KIND)):
             planned = loads_json(row['plan_json'], {})
+            # Both uses share the existing ledger, with disjoint declaration authority.
+            other = [d for d in frozen['fact_preparation'].get('classifications') or []
+                if (d.get('purpose')=='target') != (purpose=='target')]
+            if other and planned.get('declarations') == other:
+                continue
             if ('repair_of' in planned and (not isinstance(planned['repair_of'], str) or not planned['repair_of'])
                     or classes.plan(frozen, planned['identities'], declarations, run_id=host.run_id,
                         pending_cells=planned['expected_cells'], repair_of=planned.get('repair_of')) != planned):
@@ -376,8 +384,10 @@ def prepare_classifications(conn, host, frozen, snapshot, preparation, row_ids,
             raise ItemIdentityError('classification_correction_root_missing')
         cached = classes.merge_results(prior) if prior else None
         existing = {i['identity_id']: i for i in cached['identities']} if cached else {}
-        wanted = sources.inventory(frozen, host.item_input.source_enumeration['all_rows'], row_ids,
-            complete=host.item_input.source_enumeration['complete'])
+        enumeration = host.item_input.source_enumeration
+        rows = (list({m['row_id']:m for o in snapshot['objects'] for m in o['members']}.values())
+            if purpose=='target' else enumeration['all_rows'])
+        wanted = sources.inventory(frozen, rows, row_ids, complete=enumeration['complete'], purpose=purpose)
         prepared = []
         for identity in wanted:
             old = existing.get(identity['identity_id'])

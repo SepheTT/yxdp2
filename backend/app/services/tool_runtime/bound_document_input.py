@@ -111,7 +111,7 @@ class BoundDocumentInput(RecordSkillInput):
             self.source_enumeration, self.source_snapshot = bound_source_rows(conn, self.context, version['_packet_snapshot']['source_rows'],
                 inspected_scope=inspected, source_field_projection=version['_packet_snapshot'].get('source_field_projection'))
             self.steps.append(dict(step='record_source_rows_enumeration', **{k:deepcopy(v)
-                for k,v in self.source_enumeration.items() if k not in ('objects', 'all_rows')}))
+                for k,v in self.source_enumeration.items() if k not in ('objects', 'all_rows', 'target_rows')}))
         from app.services.material_blocks.contracts import validate_plan
         from app.core.database import loads_json
         self.plan = validate_plan(config(version).get('material_plan') or default_plan(),

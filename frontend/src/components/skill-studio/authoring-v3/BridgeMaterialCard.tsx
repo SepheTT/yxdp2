@@ -6,7 +6,7 @@ import type {CoreKey} from '@/lib/authoring-light';
 export type BridgeMaterialOriginal = {text:string;label:string;editKey?:CoreKey;shared?:boolean};
 export type BridgeMaterialReference = {title:string;location:string;text:string};
 export type BridgeMaterialEntry = {
-  id:string;kind:'classification';title:string;definition:string;
+  id:string;kind:'classification';title:string;definition:string;purpose?:'target';
   aspects:string[];sources:string[];
   originals:BridgeMaterialOriginal[];references:BridgeMaterialReference[];
 };
@@ -29,10 +29,11 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
   </section>;
   function row(entry:BridgeMaterialEntry){return <article key={entry.id} className="bl-subcard b2-material-item">
     <div className="bl-between"><h3>{entry.title}</h3>{hasChoice&&<Button variant="ghost" disabled={disabled||stale} aria-label={`移除${entry.title}`} onClick={()=>onRemove(entry.id)}>移除</Button>}</div>
+    {entry.purpose==='target'&&<p className="bl-help-text">用于检查范围</p>}
     {entry.originals.some(original=>original.shared)&&<p className="bl-help-text">共同出处原句</p>}
     {entry.definition&&<p className="whitespace-pre-wrap break-words">{entry.definition}</p>}
     <dl className="b2-material-details">
-      <dt>参考记录</dt><dd>{entry.sources.length?entry.sources.join('、'):'记录范围待核对'}</dd>
+      <dt>{entry.purpose==='target'?'检查记录':'参考记录'}</dt><dd>{entry.sources.length?entry.sources.join('、'):'记录范围待核对'}</dd>
       <dt>评价方面</dt><dd>{entry.aspects.length?entry.aspects.join('、'):'检查方面待核对'}</dd>
     </dl>
     <details><summary>展开原文与出处</summary><div className="b2-material-originals">
@@ -60,7 +61,7 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
 
       </div>}
       {(hasChoice||stale||gaps.length>0)&&<Button variant="ghost" disabled={disabled} onClick={onClear}>移除本次类别建议</Button>}
-      <p className="bl-help-text b2-material-note">类别只帮助识别参考记录；每条记录的检查结论仍按你写的要求判断。不能确定的内容保留无法确定及原因。</p>
+      <p className="bl-help-text b2-material-note">{entries.some(entry=>entry.purpose==='target')?'类别用于你确认的检查范围或参考记录；每条记录的检查结论仍按你写的要求判断。拿不准的记录会保留。':'类别只帮助识别参考记录；每条记录的检查结论仍按你写的要求判断。不能确定的内容保留无法确定及原因。'}</p>
       {error&&<p role="alert" id="bridge-material-error" className="b2-required">{error}</p>}
     </div>
   </section>;

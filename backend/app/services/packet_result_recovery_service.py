@@ -221,3 +221,17 @@ def recovery_notice(row):
             and (marker.get('state') == 'failed' or (marker.get('state') == 'running' and marker.get('attempts', 0) >= 2))):
         return '部分结果尚未保存，请联系管理员处理。'
     return None
+
+
+def project_target_terminal_read(conn, row):
+    """The target-only pre-page stop has no persisted page plan to schedule."""
+    if (not row or row.get('status') not in ('failed','cancelled') or row.get('process_cleared_at')
+            or row.get('output') or row.get('output_object_json')):
+        return row
+    options=loads_json(row.get('options_json'),{})
+    frozen=options.get('_packet_execution') or {}
+    if (frozen.get('mode')!='per_check_packet/v2' or '_packet_v2_plan' in options or '_packet_v2_target_scope' not in options
+            or not any(d.get('purpose')=='target' for d in frozen.get('fact_preparation',{}).get('classifications') or [])):
+        return row
+    from app.services.per_check_packet_service import project_terminal_v2_result
+    return project_terminal_v2_result(conn,row)

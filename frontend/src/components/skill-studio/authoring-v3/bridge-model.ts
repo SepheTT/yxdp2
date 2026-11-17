@@ -9,6 +9,7 @@ export function bridgeRecoveryNotice(detail:{status:string;output?:unknown;outpu
   if(!detail||!['failed','cancelled'].includes(detail.status)||detail.output||detail.output_object)return null;
   return detail.warnings?.find(w=>w==='正在保存已完成的部分结果，请稍后刷新。'||w==='部分结果尚未保存，请联系管理员处理。')||null;
 }
+export function bridgeBackgroundSources(data:AuthoringBridge) {return data.sources.filter(source=>source.background_supported!==false);}
 export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{section:BridgeSection;message:string}[] {
   const errors:{section:BridgeSection;message:string}[]=[];
   if(value.material_selection?.selected_ids.length){
@@ -27,7 +28,7 @@ export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{se
   else if(value.target.mode!=='author_scope'||!value.target.source_id||!value.target.scope_proposal_hash)errors.push({section:'target',message:'请先理解检查范围，再采用与你要求一致的范围。'});
   else if(!scope||scope.proposal_hash!==value.target.scope_proposal_hash||scope.source_id!==value.target.source_id)errors.push({section:'target',message:'检查范围或材料已变化，请重新理解并采用范围。'});
   else if(!value.target.sample_version_ids.length)errors.push({section:'target',message:'请选择一份真实样例，看看会检查哪些记录。'});
-  if(value.background_source_ids===null)errors.push({section:'background',message:'请选择记录类别，或明确选择“不额外参考其他记录”。'});
+  if(value.background_source_ids===null||value.background_source_ids.some(id=>!bridgeBackgroundSources(data).some(source=>source.id===id)))errors.push({section:'background',message:'请选择记录类别，或明确选择“不额外参考其他记录”。'});
   if(value.columns===null)errors.push({section:'columns',message:'请核对病程栏目；也可以删除全部栏目。'});
   const missing=data.labels.filter(l=>!value.label_categories[l.id]);
   if(missing.length)errors.push({section:'labels',message:`还有 ${missing.length} 个结论词没归类。`});
@@ -36,12 +37,39 @@ export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{se
   }
   return errors;
 }
+export function bridgeBackgroundPending(data:AuthoringBridge,value:BridgeConfirmation) {
+  const previous=data.confirmation;
+  return value.background_source_ids===null&&!!previous&&previous.background_source_ids!==null
+    &&(previous.checkpoint_id!==value.checkpoint_id
+      ||previous.background_source_ids.some(id=>!bridgeBackgroundSources(data).some(source=>source.id===id)));
+}
 export function bridgeBackground(data:AuthoringBridge,value:BridgeConfirmation) {
+  if(value.background_source_ids===null||value.background_source_ids.some(id=>!bridgeBackgroundSources(data).some(source=>source.id===id)))return '参考记录待确认，请对照材料要求核对。';
   const labels=value.background_source_ids?.map(id=>data.sources.find(s=>s.id===id)?.label||'所选记录').join('、');
   return labels?(value.background_mode==='author_relevant'?`按你的要求挑相关的：${labels}。`:`同一病历的全部${labels}作为参考背景。`):'不额外参考其他记录。';
 }
-export function bridgeMaterialBinding(value:BridgeConfirmation) {
-  return lightSignature({target:value.target,background_source_ids:value.background_source_ids,reference_scope:value.reference_scope});
+export function bridgeScopeReceiptBinding(value:BridgeConfirmation) {
+  return lightSignature({checkpoint_id:value.checkpoint_id,capabilities_hash:value.capabilities_hash,
+    target:{source_id:value.target.source_id,mode:value.target.mode,scope_proposal_hash:value.target.scope_proposal_hash},
+    material_selection:value.material_selection,reference_scope:value.reference_scope,reference_roles:value.reference_roles});
+}
+export function bridgePreviewIdentity(data:AuthoringBridge,value:BridgeConfirmation) {
+  return lightSignature({source_revision:data.source_revision,checkpoint_id:data.checkpoint_id,
+    choices:bridgeScopeReceiptBinding(value),samples:value.target.sample_version_ids,
+    target_proposal:data.target_scope_proposal?.proposal_hash,material_proposal:data.material_proposal,
+    reference_proposal:data.reference_scope_proposal?.proposal_hash});
+}
+export function bridgeRetainScopeReceipts(previous:BridgeConfirmation|null,next:BridgeConfirmation):BridgeConfirmation {
+  if(!next.target.scope_receipt_refs)return next;
+  const refs=previous&&bridgeScopeReceiptBinding(previous)===bridgeScopeReceiptBinding(next)
+    ?Object.fromEntries(Object.entries(next.target.scope_receipt_refs).filter(([id])=>next.target.sample_version_ids.includes(id))):{};
+  const target={...next.target};if(Object.keys(refs).length)target.scope_receipt_refs=refs;else delete target.scope_receipt_refs;
+  return {...next,target};
+}
+export function bridgeMaterialBinding(value:BridgeConfirmation,targetClass=false) {
+  const {scope_receipt_refs:_,sample_version_ids,...scope}=value.target;
+  const target=targetClass?scope:{...scope,sample_version_ids};
+  return lightSignature({target,background_source_ids:value.background_source_ids,reference_scope:value.reference_scope});
 }
 export function bridgeMaterialOriginal(span:BridgeMaterialAuthorSpan):BridgeMaterialOriginal {
   const key=Object.keys(coreCopy).find(key=>span.key===key||span.key.startsWith(`${key}:`)||span.key.startsWith(`${key}.`)) as CoreKey|undefined;
@@ -60,7 +88,7 @@ export function bridgeMaterialView(data:AuthoringBridge,value:BridgeConfirmation
   return {status:stale?'outdated':proposal?.status||'not_suggested',hasChoice:currentChoice,
     selectedIds:currentChoice?choice!.selected_ids:[],originals:[...unique.values()].map(bridgeMaterialOriginal),
     gaps:(proposal?.gaps||[]).map(gap=>({id:gap.id,message:gap.message,originals:gap.author_spans.map(bridgeMaterialOriginal)})),
-    entries:(proposal?.items||[]).map(item=>({id:item.id,kind:item.kind,title:item.class_name||item.title,definition:item.definition,
+    entries:(proposal?.items||[]).map(item=>({id:item.id,kind:item.kind,...(item.purpose?{purpose:item.purpose}:{}),title:item.class_name||item.title,definition:item.definition,
       sources:item.source_labels,aspects:item.aspect_ids.flatMap(id=>{const aspect=data.aspects.find(a=>a.id===id);return aspect?[aspect.label]:[];}),
       originals:item.author_spans.map(span=>({...bridgeMaterialOriginal(span),...((sharedCounts.get(spanKey(span))||0)>1?{shared:true}:{})})),references:item.guidelines.map(guideline=>({title:guideline.document_name,location:`${guideline.title}${guideline.pages.length?` · 第 ${guideline.pages.join('、')} 页`:''}`,text:data.reference_scope_proposal?.entries.find(entry=>entry.id===guideline.id)?.text||''})),
     }))};
@@ -152,21 +180,25 @@ export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api
   const previous=data.confirmation,next=structuredClone(data.suggestions);
   // A server proposal is only a suggestion. Adoption is an explicit author action.
   next.target={...next.target,mode:null,exact_names:[],sample_version_ids:[...(previous?.target.sample_version_ids||next.target.sample_version_ids)]};
-  delete next.target.scope_proposal_hash;next.object_unit=null;
+  delete next.target.scope_proposal_hash;delete next.target.scope_receipt_refs;next.object_unit=null;
   // A new proposal is not permission to remap a saved range. Keep its anchor
   // until the author explicitly reviews and adopts the new originals.
   if(previous?.reference_scope)next.reference_scope=structuredClone(previous.reference_scope);
   if(previous?.material_selection?.selected_ids.length)next.material_selection=structuredClone(previous.material_selection);
-  if(!previous||previous.capabilities_hash!==next.capabilities_hash)return next;
+  if(!previous)return next;
+  if(previous.background_source_ids?.some(id=>!bridgeBackgroundSources(data).some(source=>source.id===id)))next.background_source_ids=null;
   const old=draft.authoring_checkpoints?.find(c=>c.checkpoint_id===previous.checkpoint_id);
   const current=draft.authoring_checkpoints?.find(c=>c.checkpoint_id===next.checkpoint_id)||draft.authoring_checkpoint;
   if(!old?.core_rules||!current?.core_rules)return next;
   const answer=(checkpoint:NonNullable<typeof current>,key:import('@/lib/authoring-light').CoreKey)=>checkpoint.core_rules?.find(r=>r.key===key)?.effective_answer||checkpoint.core_rules?.find(r=>r.key===key)?.core_answer;
   const same=(a:unknown,b:unknown)=>lightSignature(a)===lightSignature(b);
+  const sameMaterials=same(answer(old,'C4'),answer(current,'C4'));
+  if(!sameMaterials)next.background_source_ids=null;
+  if(previous.capabilities_hash!==next.capabilities_hash)return next;
   if(answer(old,'C2')?.key==='C2'&&answer(current,'C2')?.key==='C2'&&same(answer(old,'C2'),answer(current,'C2'))&&data.sources.some(s=>s.id===previous.target.source_id&&s.target_supported)){
     const scope=data.target_scope_proposal;
     if(previous.target.mode==='author_scope'&&scope?.status==='suggested'&&scope.proposal_hash===previous.target.scope_proposal_hash&&scope.source_id===previous.target.source_id){next.target=structuredClone(previous.target);next.object_unit=previous.object_unit;}
-    next.background_source_ids=previous.background_source_ids?.filter(id=>data.sources.some(s=>s.id===id))??null;
+    if(sameMaterials)next.background_source_ids=previous.background_source_ids?.every(id=>bridgeBackgroundSources(data).some(s=>s.id===id))?structuredClone(previous.background_source_ids):null;
   }
   const oldLabels=answer(old,'C10'),newLabels=answer(current,'C10');
   if(oldLabels?.key==='C10'&&newLabels?.key==='C10')for(const label of newLabels.labels){
@@ -182,8 +214,8 @@ export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api
     &&same(oldAspects.aspects.find(x=>x.id===a.id),newAspects.aspects.find(x=>x.id===a.id))
     &&same(oldStandards.standards.find(x=>x.aspect_id===a.id),newStandards.standards.find(x=>x.aspect_id===a.id))
     &&same(referenced(old,a.id),referenced(current,a.id))).map(a=>a.id));
-  const unchanged=new Set([...sameJudgement].filter(()=>same(answer(old,'C4'),answer(current,'C4'))));
-  if(same(answer(old,'C4'),answer(current,'C4'))){
+  const unchanged=new Set([...sameJudgement].filter(()=>sameMaterials));
+  if(sameMaterials){
     if(previous.background_mode)next.background_mode=previous.background_mode;else delete next.background_mode;
   }
   if(previous.columns?.length===0)next.columns=[];
@@ -194,7 +226,7 @@ export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api
     next.columns=[...retained,...proposed];
   }
   next.reference_roles=previous.reference_roles.filter(r=>sameJudgement.has(r.aspect_id)&&data.reference_questions.some(q=>q.aspect_id===r.aspect_id&&q.file_id===r.file_id));
-  return next;
+  return bridgeRetainScopeReceipts(previous,next);
 }
 
 /** Historical versions always describe their own frozen range. */

@@ -1,0 +1,288 @@
+"""Explicit C2 class authority is distinct from optional background annotation."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+import unittest
+from uuid import uuid4
+
+from app.services import authoring_runtime_bridge as bridge, authoring_target_scope as scope
+from app.services import authoring_material_preparation as materials
+from tests.unit.test_authoring_material_preparation import fixture
+
+
+class AuthoringTargetClassification(unittest.TestCase):
+    def fixture(self):
+        cp,caps,c,refs,raw,_,_ = fixture()
+        answer = next(r for r in cp['core_rules'] if r['key']=='C2')['effective_answer']
+        answer['range'] = '检查所有PPI医嘱'
+        proposal = scope.proposal(cp,caps,dict(status='suggested',source_id='orders',field_values={},
+            author_quote=answer['range'],unsupported_conditions=[],nonmatching_policy='retain_unrecognized',
+            nonmatching_author_quote=None,target_class=dict(class_name='PPI',author_quote=answer['range'])))
+        c['target'].update(mode='author_scope',scope_proposal_hash=proposal['proposal_hash'],sample_version_ids=[str(uuid4())])
+        c['background_source_ids'] = []
+        item = raw['items'][0]
+        item.update(purpose='target',class_name='PPI',definition_quote=dict(key='C2.range',quote=answer['range']))
+        return cp,caps,c,refs,raw,proposal
+
+    def test_c2_explicit_target_class_and_nonbackground_source_can_be_confirmed(self):
+        cp,caps,c,refs,raw,proposal = self.fixture()
+        catalogue = materials.catalog(cp,caps,c,refs,target_proposal=proposal)
+        validated = materials.validate_output(catalogue,raw)
+        self.assertEqual(validated['gaps'], [])
+        self.assertEqual(validated['items'][0]['purpose'], 'target')
+        self.assertEqual(validated['items'][0]['source_ids'], ['orders'])
+        saved = dict(schema_version=materials.ALGORITHM,catalog_hash=catalogue['catalog_hash'],**validated,model_calls=0)
+        saved['hash'] = materials.digest(saved)
+        c['material_selection'] = dict(proposal_hash=saved['hash'],selected_ids=[i['id'] for i in saved['items']])
+        compiled = bridge.compile_bridge(cp,c,caps,name='合成类别对象',target_suggestion=proposal,
+            material_items=validated['items'],reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}})
+        spec = compiled['candidate']['skill_spec']
+        declared = spec['material_plan']['fact_preparation']['classifications'][0]
+        self.assertEqual(declared['purpose'], 'target')
+        self.assertEqual(declared['check_ids'],[check['check_id'] for check in spec['output_schema']['result_contract']['checks']])
+        self.assertEqual(declared['target_binding']['author_quote'], '检查所有PPI医嘱')
+        self.assertEqual(declared['target_binding']['source_rows_hash'], materials.digest(
+            spec['output_schema']['result_contract']['source_rows']))
+        self.assertFalse(spec['material_plan']['fact_preparation']['source_sets'])
+
+    def test_background_item_cannot_satisfy_target_authority(self):
+        cp,caps,c,refs,raw,proposal = self.fixture()
+        raw['items'][0].pop('purpose')
+        catalogue = materials.catalog(cp,caps,c,refs,target_proposal=proposal)
+        validated = materials.validate_output(catalogue,raw)
+        with self.assertRaises(ValueError):
+            bridge.compile_bridge(cp,c,caps,name='合成',target_suggestion=proposal,material_items=validated['items'],
+                reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}})
+
+
+    def canonical_fixture(self, *, omit_lookup_defaults=False):
+        cp,caps,c,refs,raw,proposal = self.fixture()
+        if omit_lookup_defaults:
+            caps['material_preparation']['sources']['orders']['source_lookup'].pop('context_fields',None)
+            c['capabilities_hash']=bridge.capabilities_hash(caps)
+            proposal=scope.proposal(cp,caps,dict(status='suggested',source_id='orders',field_values={},
+                author_quote=proposal['author_quote'],unsupported_conditions=[],nonmatching_policy='retain_unrecognized',
+                nonmatching_author_quote=None,target_class=deepcopy(proposal['target_class'])))
+            c['target']['scope_proposal_hash']=proposal['proposal_hash']
+        catalogue=materials.catalog(cp,caps,c,refs,target_proposal=proposal)
+        validated=materials.validate_output(catalogue,raw)
+        saved=dict(schema_version=materials.ALGORITHM,catalog_hash=catalogue['catalog_hash'],**validated,model_calls=0)
+        saved['hash']=materials.digest(saved);items=validated['items']
+        c['material_selection']=dict(proposal_hash=saved['hash'],selected_ids=[i['id'] for i in items])
+        return bridge.compile_bridge(cp,c,caps,name='合成类别往返',target_suggestion=proposal,material_items=items,
+            reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}})['candidate']
+
+    def test_target_class_passes_form_canonicalization_and_real_packet_validator(self):
+        from app.services.general_authoring_session_service import validate_skill_candidate
+        from app.services.general_authoring_service import _draft_skill_config
+        from app.services.per_check_packet_contract import validate_packet_declaration
+        candidate=self.canonical_fixture()
+        original=deepcopy(candidate['skill_spec']['output_schema']['result_contract']['source_rows'])
+        self.assertEqual(validate_skill_candidate(candidate,inherited_bundle=True,canonicalize=True),[])
+        spec=candidate['skill_spec']
+        validate_packet_declaration(dict(runtime_mode=spec['runtime_mode'],execution_protocol=spec['execution_protocol'],
+            input_schema=spec['input_schema'],output_schema=spec['output_schema'],logic_notes=spec['system_prompt'],
+            bundle_files=spec['bundle_files'],tool_runtime_tools=spec['tool_runtime_tools'],
+            skill_config=_draft_skill_config(candidate),authoring_meta=dict(evidence_required=True)))
+        self.assertEqual(spec['output_schema']['result_contract']['source_rows'],original)
+        declared=spec['material_plan']['fact_preparation']['classifications'][0]
+        self.assertEqual(declared['target_binding']['source_rows_hash'],materials.digest(original))
+
+    def test_preview_target_receipt_survives_runtime_canonicalization_with_omitted_lookup_defaults(self):
+        from app.services import authoring_target_scope_receipts as receipts,packet_target_selection as ledger
+        from app.services import packet_classification_preparation as classes
+        from app.services.packet_fact_preparation import Classification,SourceRows
+        from tests.support import packet_v2 as samples
+        candidate=self.canonical_fixture(omit_lookup_defaults=True)
+        spec=candidate['skill_spec'];contract=spec['output_schema']['result_contract']
+        declared=spec['material_plan']['fact_preparation']['classifications'][0]
+        row=samples.row(1,name='合成对象');row['data_type']=contract['source_rows']['selections'][0]['data_types'][0]
+        enumeration=dict(identity=dict(kind='source_only',version_id='synthetic-version'),
+            objects={'o1':dict(name='合成对象',source_role='source_row',source_status='included',
+                members=[row],raw_fields=deepcopy(row['raw_fields']),sources=deepcopy(row['sources']),issues=[])})
+        snapshot=receipts.scope_snapshot(enumeration,contract['source_rows'],contract['checks'],declared)
+        result=classes.finalize(classes.plan(samples.frozen(),[],[declared],run_id='synthetic-preview'),[])
+        receipt=ledger.build_receipt(snapshot,declared,result)
+        runtime_snapshot=deepcopy(snapshot)
+        runtime_snapshot['target_source_rows']=SourceRows.model_validate(contract['source_rows']).model_dump()
+        runtime_snapshot['packet_v2']['fact_preparation']['classifications']=[Classification.model_validate(declared).model_dump()]
+        self.assertEqual(ledger.validate_receipt(runtime_snapshot,receipt),receipt)
+        self.assertEqual(declared['source_lookup']['context_fields'],[])
+        self.assertEqual(receipt['counts'],dict(candidate=1,included=0,excluded=0,unknown=1))
+
+
+class TargetScopeOwnerLifecycle(unittest.TestCase):
+    fixture=AuthoringTargetClassification.fixture
+    """Production owners; synthetic authorized I/O and a deterministic model seam."""
+    def test_preview_save_generation_runtime_and_stopped_read_share_semantics(self):
+        from contextlib import ExitStack
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import patch, MagicMock
+        from app.services import authoring_target_scope_receipts as receipts
+        from app.services import packet_target_selection as ledger, packet_target_runtime as runtime
+        from app.services import packet_classification_sources as sources
+        from app.services import packet_v2_contract as contract_owner
+        from app.services import authoring_form_compile_service as compile_owner
+        from app.services.material_blocks import label_catalog as cards
+        from app.services.knowledge_source_projection_service import HostReceiptRegistry,SCOPE_SKILL_KB
+        from app.services.check_items_contract import freeze,digest
+        from app.services.general_authoring_service import _draft_skill_config
+        from tests.support import packet_v2 as sample
+        cp,caps,c,refs,raw,proposal=self.fixture()
+        source=bridge.source_map(caps)[c['target']['source_id']]
+        name=source['name_field'];typ=source['data_types'][0]
+        caps['material_preparation']['sources'][source['id']].update(identity_fields=[name],
+            source_lookup=dict(tool_name='read_drug_label',field_bindings=dict(name=name),sections=['合成类别原文']))
+        c['capabilities_hash']=bridge.capabilities_hash(caps)
+        proposal_input={k:deepcopy(v) for k,v in proposal.items() if k in (
+            'status','source_id','field_values','author_quote','unsupported_conditions','nonmatching_policy','nonmatching_author_quote','target_class')}
+        proposal_input.update(nonmatching_policy='retain_unrecognized',nonmatching_author_quote=None)
+        proposal=scope.proposal(cp,caps,proposal_input)
+        c['target']['scope_proposal_hash']=proposal['proposal_hash']
+        catalogue=materials.catalog(cp,caps,c,refs,target_proposal=proposal)
+        added=deepcopy(c);added['target']['sample_version_ids'].append(str(uuid4()))
+        self.assertEqual(catalogue['catalog_hash'],materials.catalog(cp,caps,added,refs,target_proposal=proposal)['catalog_hash'])
+        saved=dict(schema_version=materials.ALGORITHM,catalog_hash=catalogue['catalog_hash'],
+            **materials.validate_output(catalogue,raw),model_calls=0)
+        saved['hash']=digest(saved)
+        c['material_selection']=dict(proposal_hash=saved['hash'],selected_ids=[i['id'] for i in saved['items']])
+        vid=c['target']['sample_version_ids'][0]
+        rows=[sample.row(n,name='合成'+str(n)) for n in range(1,4)]
+        for r in rows:
+            r.update(data_type=typ);r['raw_fields'][name]=r['raw_fields']['name']
+            r['raw_fields'].update(dosage_form='片',specification='1mg',manufacturer='合成厂家')
+        identity=dict(kind='source_only',version_id=vid,parse_run_id='parse',snapshot_sha256='snapshot',manifest_sha256='manifest')
+        enumeration=dict(identity=identity,sample=dict(encounter_id='encounter',version_id=vid,label='合成样例'),
+            complete=True,all_rows=rows,counts={},
+            objects={r['row_id']:dict(entry_id=r['row_id'],name=r['raw_fields'][name],source_role='source_row',
+                source_status='included',members=[deepcopy(r)],raw_fields=deepcopy(r['raw_fields']),sources=deepcopy(r['sources']),issues=[]) for r in rows},
+            decisions=[dict(row_id=r['row_id'],object_id=r['row_id'],data_type=typ,status='included',reason='exact_selection') for r in rows])
+        row=dict(form_draft_id='form',owner_user_id='u',revision=7,form_json=dict(name='合成'),generation_json=dict(
+            runtime_bridge=dict(revision=0,receipts={},target_suggestion=proposal,material_suggestion=saved)))
+        reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}}
+        docs=[dict(doc_id='label'+str(n),card=dict(product=dict(generic_name='合成'+str(n),
+            dosage_form='片',specifications=['1mg'],manufacturer='合成厂家')),reason=None,
+            card_hash='card'+str(n),card_revision='revision',source_version='source',source_snapshot={}) for n in (1,2)]
+        io_state=dict(changed=False,denied=False)
+        def originals(conn,doc,sections,scope_now,**kw):
+            if io_state['denied']:raise ValueError('label_access_denied')
+            text=('本对象属于PPI。' if doc['doc_id']=='label1' else '本对象不属于PPI。')+('已变化' if io_state['changed'] else '')
+            physical=dict(document_id=doc['doc_id'],chunk_id=doc['doc_id']+'-chunk',section_name='合成类别原文',
+                page_no=None,start=0,end=len(text),card_hash=doc['card_hash'],card_revision='revision',source_version='source',
+                source_snapshot={},parse_run_id='parse-label',projection_id='projection-label',exact_evidence_scope=None)
+            return [dict(text=text,chunk_text=text,physical=physical,document_name='合成资料',evidence_text_hash='evidence')],[]
+        calls=[]
+        def model(conn,output_model,context,**kw):
+            calls.append(kw.get('purpose'))
+            request=context['request'];items=[]
+            for iid,cid in request['expected_cells']:
+                item=next(i for i in request['identities'] if i['identity_id']==iid)
+                window=next(w for w in request['sources'] if w['source_id'] in item['allowed_source_ids'])
+                state='non_member' if '不属于' in window['text'] else 'member'
+                items.append(dict(identity_id=iid,class_id=cid,state=state,reason='合成出处',
+                    basis=[dict(source_id=window['source_id'],quote=window['text'])]))
+            return output_model.model_validate(dict(items=items)),None
+        def persist_state(conn,sql,params):
+            if sql.startswith('SELECT form_draft_id,owner_user_id,generation_json'):
+                return deepcopy(row)
+            if sql.startswith('UPDATE authoring_form_drafts'):
+                if len(params)>3 and params[-1].obj!=row['generation_json']:return None
+                row['generation_json']=deepcopy(params[0].obj);return dict(form_draft_id='form')
+            raise AssertionError('unexpected SQL seam')
+        def generation_persist(conn,**kw):
+            g=deepcopy(kw['generation']);values=row['generation_json'].setdefault('generations',[])
+            values[:]=[v for v in values if v['generation_key']!=g['generation_key']]+[g]
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(bridge,'_owned_context',side_effect=lambda *a,**kw:(deepcopy(row),cp,caps)))
+            stack.enter_context(patch.object(bridge,'read_sample',side_effect=lambda *a,**kw:deepcopy(enumeration)))
+            stack.enter_context(patch.object(bridge,'_resolve_reference_scope',return_value=reference_scopes))
+            stack.enter_context(patch.object(bridge,'_validate_references',return_value=[]))
+            stack.enter_context(patch('app.services.authoring_reference_scope.propose',return_value=refs))
+            stack.enter_context(patch.object(bridge,'_material_catalog',return_value=catalogue))
+            stack.enter_context(patch('app.core.database.fetch_one',side_effect=persist_state))
+            stack.enter_context(patch.object(cards,'inventory',return_value=docs))
+            stack.enter_context(patch.object(cards,'incomplete_identities',return_value=[]))
+            stack.enter_context(patch.object(cards,'setting',return_value={}))
+            stack.enter_context(patch('app.services.material_blocks.confirmed_label_windows.read',side_effect=originals))
+            stack.enter_context(patch('app.services.tool_runtime.reference_data_tools.label_package',return_value=(None,['label_package_unavailable'])))
+            stack.enter_context(patch.object(contract_owner,'freeze_route',return_value=dict(capacity_contract=sample.frozen()['capacity_contract'])))
+            call=stack.enter_context(patch('app.services.authoring_assist_service._call',side_effect=model))
+            viewed=bridge.preview(None,form_draft_id='form',payload=dict(expected_revision=7,confirmation=c),user_id='u')
+            self.assertEqual([viewed[k] for k in ('candidate_count','included_count','excluded_count','unknown_count','object_count')],[3,1,1,1,2])
+            self.assertEqual(viewed['bridge_revision'],1)
+            ref=viewed['scope_receipt_ref'];c['target']['scope_receipt_refs']={vid:{k:ref[k] for k in ('scope_key','hash','receipt_hash')}}
+            saved_bridge=bridge.save_bridge(None,form_draft_id='form',payload=dict(expected_revision=7,expected_bridge_revision=1,
+                request_id=str(uuid4()),confirmation=c),user_id='u')
+            self.assertEqual(saved_bridge['samples'],[enumeration['sample']])
+            state=bridge._state(row);semantic=deepcopy(state['target_scope_receipts'][ref['scope_key']]['receipt'])
+            # Prepare invokes the real compiler and immutable generation owner;
+            # only catalogue/asset persistence I/O is replaced.
+            stack.enter_context(patch('app.services.general_authoring_session_service._brief_catalog',return_value=dict(catalog_revision='catalog')))
+            stack.enter_context(patch.object(compile_owner,'freeze_form_assets',return_value=({'synthetic':True},dict(prepared_asset_digest='assets'),[])))
+            stack.enter_context(patch.object(compile_owner,'_persist',side_effect=generation_persist))
+            stack.enter_context(patch.object(compile_owner,'project_generation',side_effect=lambda g:dict(prepared_hash=g['prepared_hash'],checks_review_hash=g['checks_review_hash'])))
+            prepared=bridge.prepare_bridge(None,form_draft_id='form',expected_revision=7,user_id='u')
+            g=deepcopy(row['generation_json']['generations'][-1])
+            g=deepcopy(row['generation_json']['generations'][-1])
+            self.assertEqual(g['target_scope_receipts'][ref['scope_key']]['receipt'],semantic)
+            stack.enter_context(patch.object(compile_owner,'_result',return_value=None))
+            stack.enter_context(patch('app.services.authoring_bundle_asset_service.verify_upload_sources'))
+            stack.enter_context(patch('app.services.authoring_bundle_asset_service.restore_bundle',return_value={}))
+            stack.enter_context(patch('app.services.authoring_bundle_asset_service._load_baseline'))
+            stack.enter_context(patch.object(bridge,'trial_result',side_effect=lambda result,**kw:result))
+            def apply_generation(conn,**kw):
+                generated=kw['g'];generated['apply_result']=dict(skill_id='skill',version_id='skill-version')
+                generation_persist(conn,generation=generated)
+                return generated['apply_result']
+            stack.enter_context(patch.object(compile_owner,'_apply_generation',side_effect=apply_generation))
+            applied=bridge.generate_bridge(None,form_draft_id='form',expected_revision=7,
+                prepared_hash=prepared['prepared_hash'],checks_review_hash=prepared['checks_review_hash'],user_id='u',store=MagicMock())
+            self.assertEqual(applied,dict(skill_id='skill',version_id='skill-version'))
+            g=deepcopy(row['generation_json']['generations'][-1])
+            self.assertEqual(len(calls),1)
+            # Source/ACL drift is checked without another semantic classification.
+            io_state['changed']=True
+            with self.assertRaises(ValueError):bridge.validate_samples(None,c,caps,user_id='u',is_admin=False,checkpoint=cp,target_suggestion=proposal,state=state)
+            io_state['changed']=False;io_state['denied']=True
+            with self.assertRaises(ValueError):bridge.validate_samples(None,c,caps,user_id='u',is_admin=False,checkpoint=cp,target_suggestion=proposal,state=state)
+            io_state['denied']=False
+            # A terminal scope is the same semantic map; new pending scopes retain all.
+            spec=g['candidate']['skill_spec'];contract=spec['output_schema']['result_contract']
+            snap=freeze(contract,enumeration['objects'],complete=True,generation=identity,
+                context=dict(general_run_id='run',encounter_id='encounter',version_id=vid),version_id='skill-version')
+            declaration=spec['material_plan']['fact_preparation']['classifications'][0]
+            snap.update(target_source_rows=contract['source_rows'],packet_v2=dict(fact_preparation=dict(classifications=[declaration])))
+            snap['snapshot_hash']=digest({k:v for k,v in snap.items() if k!='snapshot_hash'})
+            bound=dict(state='frozen',candidate_snapshot_hash=snap['snapshot_hash'],receipt=semantic);bound['hash']=digest(bound)
+            stopped=runtime.terminal_preparation(snap,sample.frozen(),bound,run_id='run',reason='cancelled')
+            self.assertEqual(ledger.active_pairs(snap,stopped['target_selection']),[(o,cid) for o in ('o1','o3') for cid in snap['check_ids']])
+            self.assertEqual(stopped['target_selection'],semantic)
+            version=dict(skill_id='skill',skill_version_id='skill-version',authoring_meta=dict(form_source=g['bridge_source']))
+            self.assertEqual(receipts.load_generation_receipt(None,version,dict(version_id=vid),snap),semantic)
+            row['generation_json']['runtime_bridge']['target_scope_receipts'].clear()
+            self.assertEqual(receipts.load_generation_receipt(None,version,dict(version_id=vid),snap),semantic)
+            immutable=row['generation_json']['generations'][-1]
+            for field in ('actor','source_version_id','receipt_hash'):
+                previous=deepcopy(immutable['target_scope_receipts'][ref['scope_key']])
+                immutable['target_scope_receipts'][ref['scope_key']][field]='tampered'
+                with self.assertRaises(ValueError):receipts.load_generation_receipt(None,version,dict(version_id=vid),snap)
+                immutable['target_scope_receipts'][ref['scope_key']]=previous
+            from app.services.knowledge_source_projection_service import HostReceiptRegistry,SCOPE_SKILL_KB
+            registry=HostReceiptRegistry(request_id='run',run_id='run',scope=SCOPE_SKILL_KB);registry.windowed_delivery=True
+            host=SimpleNamespace(run_id='run',item_input=SimpleNamespace(conn=MagicMock(),context=dict(user_id='u',version_id=vid),
+                registry=registry,source_enumeration=enumeration))
+            options=dict(_packet_v2_target_scope=bound,_packet_run_input_hash=ledger.digest({}))
+            stack.enter_context(patch('app.core.database.fetch_one',return_value=dict(inputs_json='{}',options_json=options)))
+            stack.enter_context(patch.object(cards,'load_tool_scope',return_value=dict(documents=docs,preferences={},hospital_id=None,
+                incomplete_identities=[],transition={},preferences_revision='revision',catalog_complete=True)))
+            stack.enter_context(patch('app.services.check_items_contract.authorize_source',return_value=None))
+            frozen=dict(sample.frozen(),fact_preparation=spec['material_plan']['fact_preparation'])
+            active=runtime.prepare(None,host,version,frozen,snap,dict(materials=[],coverage={},host_pairs={},pair_input_gaps=[]),
+                None,lambda *a,**kw:self.fail('unknown receipt must never reclassify'),{},lambda:None)
+            self.assertEqual(active['target_selection'],semantic)
+            self.assertEqual(active['target_delivery']['receipt_hash'],semantic['receipt_hash'])
+            self.assertTrue(all(w['source']['origin_run_id']=='run' for w in active['target_delivery']['windows'].values()))
+            self.assertEqual(len(calls),1)
+
+
+if __name__ == '__main__':unittest.main()

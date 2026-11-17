@@ -764,7 +764,7 @@ def _prepare_v2_classifications(conn, host, frozen, snapshot, preparation, budge
     from app.services import packet_classification_sources as sources
     from app.services.packet_narrative_runtime import prepare_classifications
     from app.services.packet_v2_progress import mark_stage
-    if not frozen['fact_preparation'].get('classifications'):
+    if not any(d.get('purpose')!='target' for d in frozen['fact_preparation'].get('classifications') or []):
         return preparation
     prepared = deepcopy(preparation)
     covered = {r['row_id'] for i in prepared.get('classification_result', {}).get('identities', []) for r in i['rows']}
@@ -802,7 +802,7 @@ def _classification_from_receipt(base, receipt, frozen, host):
     """Pure replay of a signed request's supplement, never a new preparation."""
     from app.services import packet_classification_preparation as classes, packet_classification_sources as sources
     result = receipt['classification_result']
-    classes.validate_result(result, run_id=host.run_id, declarations=frozen['fact_preparation']['classifications'])
+    classes.validate_result(result, run_id=host.run_id, declarations=[d for d in frozen['fact_preparation']['classifications'] if d.get('purpose')!='target'])
     available = sources.inventory(frozen, host.item_input.source_enumeration['all_rows'],
         {r['row_id'] for r in host.item_input.source_enumeration['all_rows']}, complete=host.item_input.source_enumeration['complete'])
     actual_rows = {r['row_id']: (i['identity_id'], r) for i in available for r in i['rows']}
@@ -925,7 +925,7 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
                 request = page_request(frozen, snapshot, resource['preparation'], targets,
                     round_index=1, page_key=item['item_key'],
                     repairs=repairs if frozen.get('output_contract') == 'packet-answer/v2' else None)
-                if frozen['fact_preparation'].get('classifications'):
+                if any(d.get('purpose')!='target' for d in frozen['fact_preparation'].get('classifications') or []):
                     from app.services.packet_narrative_runtime import prepare_classifications
                     local_host = SimpleNamespace(run_id=host.run_id, item_input=SimpleNamespace(conn=conn,
                         context=deepcopy(host.item_input.context), registry=acc.registry, delivery=acc.item_input.delivery,
@@ -1141,9 +1141,42 @@ def project_terminal_v2_result(conn, row):
         host = TableRowAccumulator(run_id=row['run_id'], item_contract=contract)
         host.bind_items(SimpleNamespace(conn=conn, context=context, registry=None,
             delivery=SimpleNamespace(expected=enumeration['objects'], expected_complete=enumeration['complete']),
-            source_rows=True, source_enumeration=enumeration, version=dict(_packet_snapshot=frozen)), row['skill_version_id'])
+            source_rows=True, source_enumeration=enumeration, target_scope_read_only=True, version=dict(_packet_snapshot=frozen)), row['skill_version_id'])
         snapshot = host.item_snapshot
         from app.services.packet_storage import load_preparation
+        from app.services import packet_target_runtime as target_owner
+        if target_owner.ledger.target_declaration(frozen) and not options.get('_packet_v2_plan'):
+            if store.packet_items(conn,row['run_id']):
+                raise ItemIdentityError('packet_v2_plan_identity_drift')
+            authority(conn,host,dict(parent_coverage_hash=snapshot['snapshot_hash'],version_snapshot_hash=frozen['snapshot_hash']),allow_terminal=True)
+            semantic=options.get(target_owner.RUN_SCOPE_KEY)
+            target_owner.validate_scope(snapshot,semantic)
+            if options.get('_packet_v2_preparation'):
+                partial=load_preparation(conn,row['run_id'],options['_packet_v2_preparation'])
+                if (partial['hash']!=digest({k:v for k,v in partial.items() if k!='hash'})
+                        or partial['coverage_hash']!=snapshot['snapshot_hash']):
+                    raise ItemIdentityError('packet_v2_preparation_drift')
+                if semantic['state']=='pending':
+                    target_owner.validate_pending_preparation(snapshot,frozen,semantic,partial['preparation'],run_id=row['run_id'])
+                elif partial['preparation'].get('target_selection')!=semantic['receipt']:
+                    raise ItemIdentityError('packet_v2_preparation_drift')
+            if semantic['state']=='frozen':
+                target_owner.verify_semantic_sources(conn,context['user_id'],snapshot,semantic['receipt'])
+            preparation=target_owner.terminal_preparation(snapshot,frozen,semantic,run_id=row['run_id'],
+                reason='cancelled' if row['status']=='cancelled' else 'execution_failed')
+            report,floor=_v2_report(snapshot,preparation,[],{},{},{},
+                stopped=row['status'],blocked=[],background_deliveries={},classification_deliveries={})
+            from app.services.common_result_exit_service import seal_submission
+            from app.core.database import dumps_json
+            result=dict(output=render(report),output_object=report,trace=dict(evidence_floor=floor,check_items_snapshot=snapshot,
+                packet_result_recovery=dict(source='frozen_target_scope',read_only=True)))
+            seal_submission(result,run_id=row['run_id'],version=version,original_input=original_input)
+            from app.services.trace_view_service import build_general_run_trace_payload
+            trace=build_general_run_trace_payload(runtime_mode=row.get('runtime_mode') or 'deep_agent',agent_trace=result['trace'],
+                error_stage=row.get('error_stage'),result=result,version=loads_json(row.get('skill_version_snapshot_json'),{}),
+                status=row['status'],run_id=row['run_id'])
+            return {**row,'output':result['output'],'output_object_json':dumps_json(report),
+                'agent_trace_json':dumps_json(result['trace']),'trace_json':dumps_json(trace)}
         cached = load_preparation(conn, row['run_id'], options['_packet_v2_preparation'])
         plan = options['_packet_v2_plan']
         blocked = options['_packet_v2_blocked']
@@ -1155,6 +1188,8 @@ def project_terminal_v2_result(conn, row):
                 or plan['input_cap'] != frozen['capacity_contract']['input_budget'] or plan['blocked_hash'] != digest(blocked)):
             raise ItemIdentityError('packet_v2_plan_identity_drift')
         preparation = cached['preparation']
+        from app.services.packet_target_runtime import validate_cached
+        validate_cached(host,snapshot,preparation)
         qualified, findings, gaps, background_deliveries, classification_deliveries = {}, {}, {}, {}, {}
         for proof in preparation['host_pairs']:
             key = proof['object_id'], proof['check_id']
@@ -1176,7 +1211,8 @@ def project_terminal_v2_result(conn, row):
                     or resource['version_snapshot_hash'] != frozen['snapshot_hash']
                     or digest(resource['preparation']) != digest(preparation) or resource['windows'] != cached['windows']):
                 raise ItemIdentityError('packet_v2_plan_identity_drift')
-        expected = [(o,c) for o in snapshot['object_ids'] for c in snapshot['check_ids']
+        from app.services.packet_target_selection import active_pairs
+        expected = [(o,c) for o,c in active_pairs(snapshot,preparation.get('target_selection'))
             if (o,c) not in qualified and (o,c) not in gaps]
         if [tuple(p) for resource in resources for p in resource['target_pairs']] != expected:
             raise ItemIdentityError('packet_v2_ledger_coverage_drift')
@@ -1249,6 +1285,9 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
         from datetime import datetime, timezone
         elapsed = max(0, (datetime.now(timezone.utc)-datetime.fromisoformat(str(started).replace('Z', '+00:00'))).total_seconds())
         parent_budget.max_seconds = min(parent_budget.max_seconds, parent_budget.clock()-parent_budget.started + max(0, budget.max_seconds-elapsed))
+        if (any(d.get('purpose')=='target' for d in frozen['fact_preparation'].get('classifications') or [])
+                and options.get('_packet_run_input_hash') not in (None,digest(loads_json(parent['inputs_json'],{})))):
+            raise ItemIdentityError('packet_run_input_drift')
         if '_packet_parent_started_at' not in options:
             execute(conn, "UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_parent_started_at',%s::text,'_packet_run_input_hash',%s::text))::text WHERE run_id=%s",
                 (str(started), digest(loads_json(parent['inputs_json'], {})), run_id))
@@ -1277,6 +1316,8 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
                     or cached['coverage_hash'] != snapshot['snapshot_hash']):
                 raise ItemIdentityError('packet_v2_preparation_drift')
             preparation = cached['preparation']
+            from app.services.packet_target_runtime import validate_cached
+            validate_cached(host,snapshot,preparation)
         else:
             check()
             from app.services.packet_v2_progress import mark_stage
@@ -1299,7 +1340,9 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
             # an ordinary unresolved selection conservatively retains originals.
             if selected is not None and stopped:
                 from app.services.packet_v2_input import stopped_selection
-                preparation = stopped_selection(frozen,snapshot,source_sets,selected['selection_result'],selected['selection_ref'],stopped)
+                from app.services.record_source_raw_entries import parent_rows
+                preparation = stopped_selection(frozen,snapshot,source_sets,selected['selection_result'],selected['selection_ref'],stopped,
+                    parent_rows=parent_rows(snapshot,host.item_input.source_enumeration['all_rows']))
             elif selected is not None:
                 preparation = prepare(host,frozen,snapshot,check,source_sets=source_sets,
                     selection_result=selected['selection_result'],selection_ref=selected['selection_ref'])
@@ -1309,6 +1352,15 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
                 mark_stage(conn, run_id, 'narrative')
             preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
             stopped = stopped or (preparation.get('preparation_ref') or {}).get('stop_reason')
+            from app.services import packet_target_runtime as target_owner
+            if target_owner.ledger.target_declaration(frozen):
+                if stopped:
+                    scope=target_owner.freeze_scope(conn,host,version,snapshot)
+                    preparation=target_owner.stopped(frozen,snapshot,preparation,run_id=run_id,reason=stopped,
+                        receipt=scope.get('receipt'))
+                else:
+                    preparation=target_owner.prepare(conn,host,version,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                    stopped=stopped or preparation.get('target_classification_ref',{}).get('stop_reason')
             if not stopped:
                 preparation = _prepare_v2_classifications(conn, host, frozen, snapshot, preparation, parent_budget, call_model, kwargs, check)
                 stopped = stopped or (preparation.get('classification_ref') or {}).get('stop_reason')
@@ -1368,7 +1420,8 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
         live = fetch_one(conn,'SELECT options_json FROM general_runs WHERE run_id=%s',(run_id,))
         blocked = loads_json(live['options_json'],{}).get('_packet_v2_blocked',[])
         gaps.update({(b['object_id'],b['check_id']):b['code'] for b in blocked})
-        expected = [(o,c) for o in snapshot['object_ids'] for c in snapshot['check_ids'] if (o,c) not in host_pairs and (o,c) not in gaps]
+        from app.services.packet_target_selection import active_pairs
+        expected = [(o,c) for o,c in active_pairs(snapshot,preparation.get('target_selection')) if (o,c) not in host_pairs and (o,c) not in gaps]
         actual = [tuple(p) for row in rows for p in loads_json(row['frozen_input_json'], {})['target_pairs']]
         if not stopped and actual != expected:
             raise ItemIdentityError('packet_v2_ledger_coverage_drift')

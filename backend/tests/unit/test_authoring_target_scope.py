@@ -271,15 +271,21 @@ class TargetScope(unittest.TestCase):
         # Freeze the approved source descriptor used when the four pre-policy
         # hashes below were captured, before the later source-label wording edit.
         historical_caps=deepcopy(self.caps)
-        # This is a pre-PDF descriptor fixture: new advertised capabilities
-        # must not change the historical hashes being checked here.
-        historical_caps['version']='his-inspected-20261116-objext-step1'
-        historical_caps['narrative_scope']['version']=historical_caps['version']
-        historical_caps['sources']=[s for s in historical_caps['sources'] if s['id']!='pdf_order_rows']
+        # The capability revisions also changed the descriptor version copied
+        # into every source and the narrative scope. Restore its historical identity.
+        historical_version='his-inspected-20261116-objext-step1'
+        historical_caps['version']=historical_version
+        historical_caps['narrative_scope']['version']=historical_version
+        # This fixture predates raw and PDF advertisement. Keep every field of
+        # the six historical sources so unrelated identity drift still fails.
+        historical_caps['sources']=[s for s in historical_caps['sources']
+            if s['id'] not in {'raw_explicit_entries','pdf_order_rows'}]
+        self.assertEqual({s['id'] for s in historical_caps['sources']},
+            {'drug_name','MEDICATION','treatment_name','TREATMENT','item_name','CASE_INFO'})
+        self.assertEqual(len(historical_caps['sources']),6)
         historical_labels=dict(MEDICATION='用药医嘱（不含按天展开）',TREATMENT='基础医嘱（不含按天展开）')
         for source in historical_caps['sources']:
-            if 'description_version' in source:
-                source['description_version']=historical_caps['version']
+            source['description_version']=historical_version
             if source['id'] in historical_labels:
                 source['label']=historical_labels[source['id']]
         historical_caps['description_sha256']='3bbdf0e32b19d4ed7db4523773dd6b76fe645f78f3bb54c5acb59b5bce4abf2a'
@@ -381,7 +387,9 @@ class TargetScopeLifecycle(unittest.TestCase):
         self.assertEqual(self.call.call_args.kwargs['format_attempts'],1)
         self.assertEqual(self.call.call_args.kwargs['max_attempts'],1)
         context=self.call.call_args.args[2]
-        self.assertEqual(set(context),{'instruction','C2','context','allowed_sources','response_json_schema'})
+        self.assertEqual(set(context),{'instruction','C2','context','allowed_sources','classification_sources','response_json_schema'})
+        self.assertEqual(context['classification_sources'],['drug_name','MEDICATION'])
+        self.assertEqual(context['allowed_sources'],scope.vocabulary(self.caps))
         self.assertEqual(set(context['context']),{'C1','C5','C6'})
         self.reader.assert_not_called()
 

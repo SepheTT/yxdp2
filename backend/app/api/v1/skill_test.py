@@ -295,7 +295,7 @@ def _project_saved_version_preview(
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
                started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json,
-               author_result_json, inputs_json, options_json
+               author_result_json, inputs_json, options_json, process_cleared_at
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -313,7 +313,8 @@ def _project_saved_version_preview(
     if bound_error:
         if str(bound_error).startswith("SUPPLEMENT_"): raise HTTPException(403, bound_error)
         raise HTTPException(404, "Preview run not found")
-    from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice
+    from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice, project_target_terminal_read
+    row=project_target_terminal_read(conn,row)
     schedule_terminal_packet_recovery(run_id, row=row)
     agent_trace, workflow_trace, trace_version, _convergence, grounding = parse_general_run_trace_view(dict(row))
 

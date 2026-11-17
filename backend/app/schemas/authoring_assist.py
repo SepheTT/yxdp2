@@ -76,6 +76,7 @@ class MaterialItemSuggestion(Tolerant):
     source_ids: list[str] = Field(min_length=1, max_length=20, description='逐字选择 source_descriptions 中的现有 id，不推导或拼造目录之外的值；同名字段不改变来源 id 的合法性。')
     guideline_ids: list[str] = Field(min_length=1, max_length=100, description='逐字选择 guidelines 中已确认且适用于本项检查方面的原文条目 id，至少一处，不发明出处。')
     class_name: str = Field(min_length=1, description='作者明确写出的类别名称，必须出现在本项 definition_quote.quote 原句中。')
+    purpose: Literal['target'] | None = None
 
     @field_validator('class_name')
     @classmethod

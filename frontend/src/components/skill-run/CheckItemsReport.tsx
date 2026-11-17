@@ -41,7 +41,7 @@ export type CheckItemsReportValue = {
   coverage_snapshot?: {local_rule_snapshot?: {skill_rule_basis?: string}; object_ids?: string[]; check_ids?: string[];
     objects?: {object_id: string; name?: string; members?: {sources?: {source_date?: string | null}[]}[]}[];
     packet_v2?: {answer_contract?: {label_aliases: Record<string, string>}; [key: string]: unknown}};
-  preparation_coverage?: {narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
+  preparation_coverage?: {target_selection?: {counts?: {candidate:number;included:number;excluded:number;unknown:number}}; narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
     background_delivery?: {referenced_count:number;not_used_count:number;unread_count:number;all_retained_fallback:boolean;
       candidates:{row_id:string;name:string|null;source:string;time:(string|null)[];reason:string;referenced:boolean;unread:boolean}[]}};
   encounter_ref?: { encounter_id: string; version_id: string }; items: CheckItem[];
