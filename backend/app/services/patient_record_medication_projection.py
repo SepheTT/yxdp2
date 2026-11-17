@@ -474,49 +474,9 @@ SEMANTIC_FIELDS = FIELDS + ('assertion', 'encounter_scope', 'anaesthesia_region'
 
 
 def order_rows_from_transcription(snapshot):
-    """Enumerate every nonempty native data row, including unsupported templates."""
-    rows, limitations = [], []
-    for d in snapshot.get('documents', []):
-        if '医嘱单' not in d.get('document_type', ''):
-            continue
-        for u in sorted((u for u in snapshot.get('units', []) if u['unit_id'] in d.get('unit_ids', [])),
-                        key=lambda u: (u['page_no'], u.get('order_index', 0), u['unit_id'])):
-            if u['unit_type'] != 'table':
-                continue
-            native = (u.get('table_ref') or {}).get('raw_structure', {}).get('rows')
-            grid = [[{'text': text or '', 'col_span': 1, 'row_span': 1} for text in r] for r in native] if native else u.get('table_rows', [])
-            header = next((i for i, r in enumerate(grid) if any('医嘱内容' in c.get('text', '') for c in r)), None)
-            if header is None:
-                limitations.append({'code': 'unrecognised_order_table', 'page_no': u['page_no'], 'unit_id': u['unit_id']})
-            start = header + 1 if header is not None else 0
-            for n, r in enumerate(grid[start:], start):
-                cells, malformed = [], False
-                for c in r:
-                    cells.append(c.get('text') or '')
-                    span = c.get('col_span', 1)
-                    malformed |= span != 1 or c.get('row_span', 1) != 1
-                    cells.extend([''] * (span - 1))
-                if not any(c.strip() for c in cells):
-                    continue
-                known = header is not None and len(cells) in (6, 7, 9, 10) and not malformed
-                fields, columns = {}, {}
-                if known:
-                    fields['start_time'] = ' '.join(cells[:2]).strip() or None
-                    columns['start_time'] = [0, 1]
-                    if '长期' in d['document_type']:
-                        fields['stop_time'] = ' '.join(cells[5:7]).strip() or None
-                        columns['stop_time'] = [5, 6]
-                    else:
-                        fields['recorded_execution_time'] = cells[4] or None
-                        columns['recorded_execution_time'] = [4]
-                rows.append(dict(document_id=d['document_id'], document_type=d['document_type'], page_no=u['page_no'],
-                    unit_id=u['unit_id'], table_id=(u.get('content') or {}).get('table_id', u['unit_id']), row_no=n,
-                    physical_row=n-start+1, order_index=u.get('order_index', 0), cells=cells,
-                    name_raw=cells[2] if known else ' | '.join(cells), fields=fields, field_columns=columns,
-                    source_role='order', order_type='long_term' if '长期' in d['document_type'] else 'temporary' if '临时' in d['document_type'] else 'unknown',
-                    structure_defect=bool(u.get('structure_defect') or not known), scan_origin=bool(u.get('table_scan_origin') or u.get('scan_origin')),
-                    source_hash=hashlib.sha256(json.dumps(r, ensure_ascii=False, sort_keys=True).encode()).hexdigest()))
-    return rows, limitations
+    """Compatibility wrapper over the shared physical table reader."""
+    from app.services.patient_record_table_rows import legacy_order_rows
+    return legacy_order_rows(snapshot)
 
 
 def _name_pattern(catalog):

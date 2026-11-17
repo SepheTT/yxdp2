@@ -136,7 +136,7 @@ def evidence(acc, raw, oid, cid, request):
                 wire_ref=number, request_id=request['request_id'], material_hash=digest(material),
                 start=source['start'] if source else 0, end=source['end'] if source else len(material['text']),
                 document_name=(source or {}).get('document_name', ''),
-                **{k:deepcopy(source[k]) for k in ('page_no', 'unit_id', 'locator', 'record_document_id') if source and k in source})
+                **{k:deepcopy(source[k]) for k in ('page_no', 'unit_id', 'locator', 'record_document_id', 'row_no', 'representation') if source and k in source})
             if material.get('rule_id'):
                 accepted.update(rule_id=material['rule_id'], skill_version_id=acc.item_snapshot['skill_version_id'])
             basis.append(accepted)

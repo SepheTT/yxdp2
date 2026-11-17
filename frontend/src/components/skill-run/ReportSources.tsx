@@ -1,7 +1,8 @@
 import React from 'react';
-import {citationLocationLabel,citationTargets,citationHref} from '@/lib/patient-record-location';
+import {citationLocationLabel,citationTargets,citationHref,hasPdfRowLocation} from '@/lib/patient-record-location';
 export type OriginalSource = {
   source_date?:string|null; source_ref: string; excerpt: string; page_no?: number|null; locator?:import("@/lib/api").SnapshotLocator|null;
+  row_no?: number|null; representation?: string;
   locators?:(import("@/lib/api").SnapshotLocator & {start?:number;end?:number;unit_start?:number;unit_end?:number;chunk_start?:number;chunk_end?:number})[];
   original_locations?:{locator:import("@/lib/api").SnapshotLocator;start:number;end:number}[]; unit_id?: string; original_page_url?: string;
   document_name?: string; source_kind?: string; record_evidence_status?: string;
@@ -9,14 +10,17 @@ export type OriginalSource = {
   start?: number; end?: number;
 };
 export function originalSourceLinks(source: OriginalSource, encounterRef: {encounter_id: string; version_id: string}): {url: string; label: string}[] {
+  const pdfRow = hasPdfRowLocation(source);
   const spans = (source.physical_spans || []).filter(s =>
     (source.end === undefined || s.chunk_start < source.end) && (source.start === undefined || s.chunk_end > source.start));
-  const units = [...new Set(spans.length ? spans.map(s => s.unit_id) : [source.unit_id])];
+  const units = [...new Set(pdfRow ? [source.unit_id] : spans.length ? spans.map(s => s.unit_id) : [source.unit_id])];
   const targets = citationTargets(source);
   const links = targets.length ? targets.map(t => citationHref(encounterRef.encounter_id, t))
     : source.source_kind === 'basis' || source.source_kind === 'unlocated' ? [] : units.map(unit =>
       `/patient-records/${encodeURIComponent(encounterRef.encounter_id)}?${new URLSearchParams({
-        version: encounterRef.version_id, page: String(source.page_no), ...(unit ? {unit} : {})})}`);
+        version: encounterRef.version_id, page: String(source.page_no), ...(unit ? {unit} : {}),
+        ...(pdfRow && Number.isSafeInteger(source.start) && Number.isSafeInteger(source.end) && source.start! >= 0 && source.end! > source.start!
+          ? {start: String(source.start), end: String(source.end), representation: source.representation!} : {})})}`);
   if (!links.length && source.original_page_url) links.push(source.original_page_url);
   return links.map((url, n) => ({url, label: `${targets.length ? '查看原文' : '查看原页'} · ${citationLocationLabel(source)}${links.length > 1 ? ` · 来源 ${n + 1}` : ''}`}));
 }

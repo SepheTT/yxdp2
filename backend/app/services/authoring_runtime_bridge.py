@@ -226,13 +226,31 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
     else:
         selection_text = ('全部检查这类记录：'+target['label']+'；新出现的名称也检查。' if c['target']['mode']=='all'
             else '只检查已选择的精确名称：'+json.dumps(c['target']['exact_names'], ensure_ascii=False)+'；不自动扩展同义名称。')
+        if target.get('source_kind') == 'pdf' and c['target']['mode'] == 'exact_names':
+            selection_text += '尚未确认名称的原格保留检查，并说明范围尚不能确定。'
         loc = segment('检查对象', selection_text)
         selection = dict(data_types=deepcopy(target['data_types']), name_field=target['name_field'], source_locator=loc)
         if target.get('raw_projection'):
             selection['raw_projection'] = deepcopy(target['raw_projection'])
         if c['target']['mode'] == 'exact_names':
             selection.update(name_field=target['name_field'], exact_names=dict(values=c['target']['exact_names'], aliases={}, confirmed=True, source_locator=loc))
+            if target.get('source_kind') == 'pdf':
+                # These are literal cells confirmed against the selected samples,
+                # not a vocabulary inferred from every cell in this PDF.
+                selection['exact_names']['known_values'] = deepcopy(c['target']['exact_names'])
     source_rows = dict(selections=[selection])
+    pdf_tables = []
+    for sid in dict.fromkeys([c['target']['source_id'], *c['background_source_ids']]):
+        source = sources[sid]
+        if source.get('source_kind') == 'pdf':
+            for mapping in source.get('pdf_tables') or []:
+                if mapping not in pdf_tables:
+                    pdf_tables.append(deepcopy(mapping))
+            if not source.get('pdf_tables'):
+                fail('bridge_source_unavailable', '这类表格的列含义尚未核准，草稿和选择已保留。', 503)
+    if pdf_tables:
+        from app.services.patient_record_pdf_source_rows import validate_mappings
+        source_rows['pdf_tables'] = validate_mappings(pdf_tables)
     if target_class:
         from app.services.packet_fact_preparation import Classification, SourceRows
         source_rows = SourceRows.model_validate(source_rows).model_dump()
@@ -409,24 +427,46 @@ def read_sample(conn, *, version_id, source, user_id, is_admin, names=None, sele
     user = load_user(conn, user_id)
     selected = access.version(conn, version_id, user, lock=True, shared_lock=True)
     version, _ = authorized_version(conn, selected['encounter_id'], version_id, user, lock=True)
-    if version.get('source_kind') != 'mda_medcase':
+    kind = version.get('source_kind')
+    if kind not in ('mda_medcase', 'pdf'):
         fail('bridge_source_unsupported', '这类材料还不能按你要求的单位逐条检查。草稿已保留。')
-    snapshot, directory = snapshot_material(conn, version)
-    if source.get('description_version'):
-        try:
-            patient_record_snapshots.validate_bridge_source_scope(snapshot, version)
-        except ValueError:
-            fail('bridge_source_scope_unverified', '这份材料包含尚未核准的来源类型或正文范围，草稿和选择已保留。', 409)
-    enum = getattr(patient_record_snapshots, 'enumerate_source_rows', None)
-    if enum is None:
-        fail('bridge_runtime_unavailable', '逐条来源接口尚未接入，草稿已保留。', 503)
+    if source.get('source_kind', 'mda_medcase') != kind:
+        fail('bridge_source_mismatch', '样例与所选来源不一致，请选择对应的上传病历或院内导入材料。', 422)
     loc = dict(path='logic_notes', start=0, end=1, text_hash=hashlib.sha256(b'x').hexdigest())
     selection = deepcopy(selection) if selection is not None else dict(data_types=source['data_types'], name_field=source['name_field'], source_locator=loc)
     if source.get('raw_projection') and 'raw_projection' not in selection:
         selection['raw_projection'] = deepcopy(source['raw_projection'])
     if names is not None:
         selection['exact_names'] = dict(values=names, aliases={}, confirmed=True, source_locator=loc)
-    rows = enum(snapshot, directory, dict(selections=[selection]))
+        if kind == 'pdf':
+            selection['exact_names']['known_values'] = deepcopy(names)
+    if kind == 'pdf':
+        from app.services import patient_record_pdf_source_rows as pdf
+        declaration = dict(selections=[selection], pdf_tables=deepcopy(source.get('pdf_tables')))
+        try:
+            if not pdf.supported(declaration):
+                raise ValueError('pdf_table_mapping_required')
+            material = pdf.load_material(conn, version, declaration['pdf_tables'])
+            rows = pdf.enumerate_declared_source_rows(material, declaration)
+        except ValueError as exc:
+            fail('bridge_source_unavailable', '这份上传病历的目录或表格尚不能完整读取，请核对材料后重试。',
+                source_error=str(exc))
+        if not rows['complete']:
+            fail('bridge_source_incomplete', '这份上传病历的表格尚未完整读取，暂时不能确认检查范围。',
+                coverage_gaps=deepcopy(rows['coverage_gaps']))
+        if names is not None and not set(names) <= sample_names(rows, source):
+            fail('bridge_name_not_in_sample', '只能选择当前有权查看的样例中实际出现的名称，请重新核对。', 422)
+    else:
+        snapshot, directory = snapshot_material(conn, version)
+        if source.get('description_version'):
+            try:
+                patient_record_snapshots.validate_bridge_source_scope(snapshot, version)
+            except ValueError:
+                fail('bridge_source_scope_unverified', '这份材料包含尚未核准的来源类型或正文范围，草稿和选择已保留。', 409)
+        enum = getattr(patient_record_snapshots, 'enumerate_source_rows', None)
+        if enum is None:
+            fail('bridge_runtime_unavailable', '逐条来源接口尚未接入，草稿已保留。', 503)
+        rows = enum(snapshot, directory, dict(selections=[selection]))
     from app.services.patient_record_report_presentation import record_identity
     rows['sample']=dict(encounter_id=str(version['encounter_id']),version_id=str(version_id),label=record_identity(conn,version_id)['label'])
     return rows
@@ -994,7 +1034,7 @@ def preview(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client
         target_class_unknown='类别尚不能确定，保留检查',
         raw_entry_boundary_unknown='原始条目的边界尚不能确定，保留检查')
     for status in ('included','excluded','unknown'):
-        for d in [d for d in decisions if d['status']==status][:3]:
+        for d in [d for d in decisions if d['status']==status and d['row_id'] in rows][:3]:
             r=rows[d['row_id']]
             selection_samples.append(dict(object_id=d['row_id'],name=r['raw_fields'].get(source['name_field']) or '未识别来源条目',
                 status=status,reason=reasons.get(d['reason'],'范围暂不能确定，保留检查'),

@@ -43,7 +43,7 @@ function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
-export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange }: { onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
+export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const [rawOpen, setRawOpen] = useState(false);
   const [selectedSource, setSelectedSource] = useState<{runId: string; ref: string} | null>(null);
   const sourceRunId = sourceOwner?.runtime === 'skill_run' ? sourceOwner.runId : detail.run_id;
@@ -125,11 +125,11 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
       />}
   </>;
 
-  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} />;
+  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} onSummaryChange={onBatchSummaryChange} />;
 
 
   if ((analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1') {
-    return <BatchCheckSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} />;
+    return <BatchCheckSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} onSummaryChange={onBatchSummaryChange} />;
   }
 
   if (!composite && detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision) {

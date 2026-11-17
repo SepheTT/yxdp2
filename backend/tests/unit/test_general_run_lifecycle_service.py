@@ -239,7 +239,7 @@ class TestCancelCascade(unittest.TestCase):
         rows = [{"run_id": "parent"}, {"run_id": "child"}]
 
         with patch.object(self.module, "fetch_all", return_value=rows), \
-             patch.object(self.module, "execute") as execute_mock, \
+             patch.object(self.module, "request_cancel_intent") as intent_mock, \
              patch.object(self.module, "append_general_run_event") as event_mock, \
              patch.object(
                  self.module,
@@ -261,7 +261,9 @@ class TestCancelCascade(unittest.TestCase):
             )
 
         self.assertEqual(result["run_ids"], ["parent", "child"])
-        self.assertEqual(execute_mock.call_count, 2)
+        self.assertEqual(intent_mock.call_count, 2)
+        intent_mock.assert_any_call(conn, "parent", source="user")
+        intent_mock.assert_any_call(conn, "child", source="user")
         close_mock.assert_called_once_with(["parent", "child"], reason="user_cancel")
         self.assertGreaterEqual(event_mock.call_count, 3)
 
@@ -270,7 +272,7 @@ class TestCancelCascade(unittest.TestCase):
         rows = [{"run_id": "parent"}, {"run_id": "child"}]
 
         with patch.object(self.module, "fetch_all", return_value=rows), \
-             patch.object(self.module, "execute") as execute_mock, \
+             patch.object(self.module, "request_cancel_intent") as intent_mock, \
              patch.object(self.module, "append_general_run_event"), \
              patch.object(self.module, "force_close_labeled_sandboxes") as close_mock:
             result = self.module.request_cancel_cascade(
@@ -282,7 +284,9 @@ class TestCancelCascade(unittest.TestCase):
 
         self.assertEqual(result["run_ids"], ["parent", "child"])
         self.assertEqual(result["docker_results"], [])
-        self.assertEqual(execute_mock.call_count, 2)
+        self.assertEqual(intent_mock.call_count, 2)
+        intent_mock.assert_any_call(conn, "parent", source="unknown")
+        intent_mock.assert_any_call(conn, "child", source="unknown")
         close_mock.assert_not_called()
 
     def test_force_close_labeled_sandboxes_reports_docker_unavailable(self):

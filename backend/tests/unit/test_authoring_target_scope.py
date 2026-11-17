@@ -271,14 +271,15 @@ class TargetScope(unittest.TestCase):
         # Freeze the approved source descriptor used when the four pre-policy
         # hashes below were captured, before the later source-label wording edit.
         historical_caps=deepcopy(self.caps)
-        # The raw capability revision also changed the descriptor version copied
+        # The capability revisions also changed the descriptor version copied
         # into every source and the narrative scope. Restore its historical identity.
         historical_version='his-inspected-20261116-objext-step1'
         historical_caps['version']=historical_version
         historical_caps['narrative_scope']['version']=historical_version
-        # This fixture predates raw entry advertisement. Keep every field of
+        # This fixture predates raw and PDF advertisement. Keep every field of
         # the six historical sources so unrelated identity drift still fails.
-        historical_caps['sources']=[s for s in historical_caps['sources'] if s['id']!='raw_explicit_entries']
+        historical_caps['sources']=[s for s in historical_caps['sources']
+            if s['id'] not in {'raw_explicit_entries','pdf_order_rows'}]
         self.assertEqual({s['id'] for s in historical_caps['sources']},
             {'drug_name','MEDICATION','treatment_name','TREATMENT','item_name','CASE_INFO'})
         self.assertEqual(len(historical_caps['sources']),6)

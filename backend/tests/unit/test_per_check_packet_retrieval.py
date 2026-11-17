@@ -78,7 +78,8 @@ class PacketReferences(unittest.TestCase):
         return SimpleNamespace(build_executor=lambda *_:execute)
 
     def prepare(self):
-        return retrieval.prepare_references(None,self.acc,self.frozen,self.resource,self.budget,{},lambda:None)
+        return retrieval.prepare_references(None,self.acc,self.frozen,self.resource,self.budget,{},lambda:None,
+            version_meta=dict(skill_id='s'))
 
     def test_one_search_one_bounded_read_and_original_gate_requires_sent_window(self):
         acc,resource=self.setup_packet()
@@ -195,7 +196,8 @@ class PacketReferences(unittest.TestCase):
         self.budget.max_input=60000
         def fail():raise ItemIdentityError('packet_version_content_drift')
         with self.assertRaises(ItemIdentityError):
-            retrieval.prepare_references(None,self.acc,self.frozen,self.resource,self.budget,{},fail)
+            retrieval.prepare_references(None,self.acc,self.frozen,self.resource,self.budget,{},fail,
+                version_meta=dict(skill_id='s'))
 
     def test_packet_anchor_read_keeps_matched_unit_instead_of_chapter_heading(self):
         from app.services.tool_runtime import read_skill_kb_section_tool as reader

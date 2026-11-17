@@ -1052,6 +1052,7 @@ def _create_general_task_internal(
     commit_launch: bool = True,
     batch_trial: bool = False,
     refresh_source: bool | None = None,
+    defer_batch_prepare: bool = False,
 ) -> dict:
     """Validate, persist queued run, and submit background execution.
 
@@ -1373,7 +1374,9 @@ def _create_general_task_internal(
                 from app.services.batch_check_service import freeze_batch_if_eligible
                 if not table_workflow:
                     batch_marker = freeze_batch_if_eligible(conn, run_id, definition, workflow_inputs, user_id=user_id,
-                                                            safe_mode=safe_mode)
+                                                            safe_mode=safe_mode, admit_only=defer_batch_prepare)
+                    if defer_batch_prepare and not batch_marker:
+                        raise ValueError('BATCH_FIXED_WRAPPER_REQUIRED')
 
         append_general_run_event(
             conn,

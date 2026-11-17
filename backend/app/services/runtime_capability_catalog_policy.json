@@ -11248,16 +11248,16 @@
     },
     {
       "binding_scope": "support",
-      "canonical_ref": "source.frontend_navigation/platform.nanobot",
-      "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
-      "excluded_reason": null,
+      "canonical_ref": null,
+      "decision_ref": "user-authorized-nanobot-retirement-2026-11-17",
+      "excluded_reason": "user-confirmed-2026-11-17; nanobot retired; implementation removed",
       "source_key": {
         "contract_revision": null,
         "environment": "code",
         "item_id": "platform.nanobot",
         "source_id": "frontend_navigation"
       },
-      "verdict": "canonical"
+      "verdict": "excluded"
     },
     {
       "binding_scope": "support",
@@ -13822,9 +13822,6 @@
       "scope": "support"
     },
     "source.frontend_navigation/platform.external_tenants": {
-      "scope": "support"
-    },
-    "source.frontend_navigation/platform.nanobot": {
       "scope": "support"
     },
     "source.frontend_navigation/platform.settings": {

@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.forbidden_models import ForbiddenModelError
+from app.core.request_transaction import RequestTransactionMiddleware
 from app.schemas.common import fail
 
 from app.api.v1.auth import router as auth_router
@@ -63,6 +64,7 @@ from app.startup.preflight import preflight_check_env_and_keys
 preflight_check_env_and_keys(settings)
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
+app.add_middleware(RequestTransactionMiddleware)
 # The write-fence middleware runs before route dependency overrides.  Keep it
 # dormant until the real application startup has initialized the database
 # schema; this also keeps pre-lifespan TestClient requests from opening a
@@ -574,9 +576,3 @@ if settings.feature_skill_studio:
         )
     from app.api.v1.general_authoring import router as general_authoring_router
     app.include_router(general_authoring_router, prefix=settings.api_prefix)
-
-if settings.feature_mcp:
-    from app.api.v1.nanobot_admin import router as nanobot_router
-    from app.api.v1.nanobot_config import router as nanobot_config_router
-    app.include_router(nanobot_router, prefix=settings.api_prefix)
-    app.include_router(nanobot_config_router, prefix=settings.api_prefix)

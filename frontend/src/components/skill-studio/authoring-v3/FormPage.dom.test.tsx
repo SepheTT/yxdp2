@@ -73,6 +73,8 @@ let saveError: Error | null = null;
 let describeResult: any = null;
 let describeError: Error | null = null;
 let describeDelay: Promise<void> | null = null;
+let recordCreateError: Error | null = null;
+let recordCreateDelay: (() => Promise<AuthoringFormDraft>) | null = null;
 let normalizeServer = false;
 const saveFixtures = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/tests/fixtures/authoring_form/entry-save-roundtrip.json'), 'utf8'));
 let canonicalFixture: any = null;
@@ -209,6 +211,10 @@ mock("@/lib/api", { ...api,
     if (describeDelay) await describeDelay; if (describeError) throw describeError; return clone(describeResult); },
   createAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "create", args: clone(args) });
+    if (args[0].form.authoring_questions && args[0].authoring_flow !== 'questions_v1')
+      throw new api.ApiRequestError(422, 'questionnaire_flow_required');
+    if (args[0].form.authoring_questions && recordCreateError) throw recordCreateError;
+    if (args[0].form.authoring_questions && recordCreateDelay) return recordCreateDelay();
     if (saveError) throw saveError;
     if (delayedSave) return delayedSave();
     stored = draft(serverForm(args[0].form)); return clone(stored);
@@ -363,6 +369,7 @@ function checklist() {
 }
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 afterEach(() => {
+  recordCreateError = null; recordCreateDelay = null;
   creationAvailability = false; availabilityDelay = null;
   savedFocusLabel = undefined; savedDecisionFields = [];
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; capabilityStale = false; encounterApproved = false; batchMissing = false;
@@ -2410,7 +2417,7 @@ for(const approved of [false,true]) test('unified root stays empty without a mat
   assert.ok(screen.getByRole('button',{name:'帮我整理'}));
   assert.equal(screen.queryByRole('button',{name:'逐行检查表格'}),null);
   assert.equal(screen.queryByRole('button',{name:'问答或处理资料/文档'}),null);
-  assert.equal(!!screen.queryByRole('button',{name:'逐条检查病历'}),approved);
+  assert.equal(!!screen.queryByRole('button',{name:'逐条检查病历'}),false);
 });
 test('a batch suggestion enters the existing cards, fixed preview and guarded trial step',async()=>{
   fakeTimers();describeResult=described({batch_plan:{object_kind:'table',grouping:'row',child_query:'合成核对工作',summary_requirement:'汇总问题与出处',unsupported_reason:''}});
@@ -2422,7 +2429,7 @@ test('a batch suggestion enters the existing cards, fixed preview and guarded tr
   await goStep(4);assert.equal((screen.getByRole('button',{name:'准备试用版本'}) as HTMLButtonElement).disabled,true);
   assert.equal(calls.some(c=>c.name==='generate'),false);
 });
-for(const processing of ['encounter','table','material','document'] as const)test('describe retains main processing destination: '+processing,async()=>{
+for(const processing of ['table','material','document'] as const)test('describe retains main processing destination: '+processing,async()=>{
   fakeTimers();describeResult=described({processing});await rootCreation();
   fireEvent.change(describeBox(),{target:{value:'合成工作要求，不丢原话。'}});await click('帮我整理');await advance(50);
   assert.ok(stored.form.mode!=='workflow');assert.equal(stored.form.processing,processing);assert.equal(stored.form.authoring_questions,undefined);
@@ -2438,7 +2445,7 @@ for(const approved of [false,true])test('saved v3 restores without converting or
 });
 test('availability error preserves usable describe input and does not choose another record path',async()=>{
   creationAvailability='error';await rootCreation();fireEvent.change(describeBox(),{target:{value:'只保留这段原话'}});
-  assert.equal(describeBox().value,'只保留这段原话');assert.equal(screen.queryByRole('button',{name:'逐条检查病历'}),null);
+  assert.equal(describeBox().value,'只保留这段原话');assert.equal(!!screen.queryByRole('button',{name:'逐条检查病历'}),false);
 });
 test('old creation=legacy bookmark opens the same unified empty input',async()=>{
   window.history.replaceState(null,'','/skill-studio/create?creation=legacy');render(<FormPage/>);await settle();
@@ -2509,4 +2516,151 @@ test('completed v3 retains the existing Bridge in outer step four',async()=>{
   stored.authoring_checkpoint={checkpoint_id:'saved-checkpoint'} as any;await mount(true);
   assert.equal(calls.filter(c=>c.name==='bridge').length,1);
   assert.equal(screen.queryByRole('navigation',{name:'后续步骤'}),null);
+});
+
+// Unified-entry MVP uses the real FormPage + hook; all service/model calls are stubbed above.
+const recordWords = '逐项检查住院病历里所有抗菌药医嘱是否按规定给药时机';
+function recordDescription(text: string, checks = text) {
+  return described({ processing: 'encounter', name: '病历检查', sections: { ...described().sections,
+    purpose: text, checks, input: '', output: '', steps: '', basis: '', notes: '' } });
+}
+test('MVP checking automatically saves a new Light record with exact original words', async () => {
+  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords);
+  await rootCreation(); fireEvent.change(describeBox(), { target: { value: recordWords } }); await click('帮我整理');
+  assert.equal((screen.getByLabelText('你希望完成什么检查？') as HTMLTextAreaElement).value, recordWords);
+  assert.ok(stored.form.mode !== 'workflow'); assert.equal(stored.form.processing, 'encounter');
+  assert.equal(stored.form.authoring_questions?.schema_version, 'authoring_questions/v3');
+  assert.equal(stored.form.authoring_questions?.original_requirement, recordWords);
+  assert.equal(calls.filter(c => c.name === 'create' && c.args[0].form.authoring_questions).length, 1);
+  assert.equal(calls.find(c => c.name === 'create' && c.args[0].form.authoring_questions)!.args[0].authoring_flow, 'questions_v1');
+  assert.equal(calls.some(c => c.name === 'update' && c.args[1].form?.authoring_questions), false);
+  assert.equal(calls.some(c => ['prepare','generate'].includes(c.name)), false);
+  assert.equal(screen.queryByLabelText('病历检查侧重'), null);
+  cleanup(); await mount(true);
+  assert.equal((screen.getByLabelText('你希望完成什么检查？') as HTMLTextAreaElement).value, recordWords);
+});
+test('MVP writing stays a saved original even if describe suggests checking', async () => {
+  fakeTimers(); creationAvailability = true;
+  const text = '根据病历写药历，分 6 节'; describeResult = recordDescription(text);
+  await rootCreation(); fireEvent.change(describeBox(), { target: { value: text } }); await click('帮我整理');
+  assert.ok(screen.getByText('病历写作即将开放')); assert.equal(describeBox().value, text);
+  assert.equal(stored.form.authoring_entry?.route, null); assert.equal(stored.form.authoring_entry?.original_text, text);
+  assert.equal(calls.some(c => c.name === 'create' && c.args[0].form.authoring_questions), false);
+  assert.equal(calls.some(c => ['prepare','generate'].includes(c.name)), false);
+  cleanup(); await mount(true); assert.equal(describeBox().value, text);
+});
+test('MVP ambiguity asks one business question and protects writing choice', async () => {
+  fakeTimers(); creationAvailability = true;
+  const text = '帮我看看这份病历，给我一份报告'; describeResult = recordDescription(text, '');
+  await rootCreation(); fireEvent.change(describeBox(), { target: { value: text } }); await click('帮我整理');
+  assert.equal(screen.getAllByText('是逐项检查并给结论，还是按章节整理成文？').length, 1);
+  await click('按章节整理成文'); assert.ok(screen.getByText('病历写作即将开放'));
+  assert.equal(stored.form.authoring_entry?.route, null); assert.equal(describeBox().value, text);
+  assert.equal(calls.some(c => c.name === 'create' && c.args[0].form.authoring_questions), false);
+});
+test('MVP ambiguity checking choice enters the existing record workflow', async () => {
+  fakeTimers(); creationAvailability = true;
+  const text = '帮我看看这份病历，给我一份报告'; describeResult = recordDescription(text, '');
+  await rootCreation(); fireEvent.change(describeBox(), { target: { value: text } }); await click('帮我整理');
+  await click('逐项检查并给结论');
+  assert.equal((screen.getByLabelText('你希望完成什么检查？') as HTMLTextAreaElement).value, text);
+});
+test('MVP unavailable checking keeps original without a legacy fallback', async () => {
+  fakeTimers(); creationAvailability = false; describeResult = recordDescription(recordWords);
+  await rootCreation(); fireEvent.change(describeBox(), { target: { value: recordWords } }); await click('帮我整理');
+  assert.equal(describeBox().value, recordWords); assert.ok(screen.getByText(/病历逐项检查暂时无法创建/));
+  assert.equal(calls.some(c => c.name === 'create' && c.args[0].form.authoring_questions), false);
+  assert.equal(calls.some(c => ['prepare','generate'].includes(c.name)), false);
+});
+test('MVP manual new record selection enters the same Light path', async () => {
+  fakeTimers(); creationAvailability = true; await rootCreation(); await click('自己填写');
+  fireEvent.click(screen.getByRole('radio', { name: /一次住院病历/ })); await settle();
+  assert.ok(screen.getByLabelText('你希望完成什么检查？')); assert.equal(screen.queryByLabelText('病历检查侧重'), null);
+  assert.equal(calls.filter(c => c.name === 'create' && c.args[0].form.authoring_questions).length, 1);
+});
+test('MVP legacy encounter draft keeps its old choices unchanged', async () => {
+  fakeTimers(); stored = draft({ ...emptyForm, processing: 'encounter', record_variant: 'medication_review', purpose: '旧稿原文' });
+  await mount(true); await goStep(1); assert.ok(screen.getByLabelText('病历检查侧重'));
+  assert.equal(calls.some(c => c.name === 'create'), false);
+  assert.ok(stored.form.mode !== 'workflow'); assert.equal(stored.form.record_variant, 'medication_review');
+});
+test('MVP failed Light POST leaves the saved original retryable', async () => {
+  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords); recordCreateError = new Error('synthetic save failure');
+  await rootCreation(); fireEvent.change(describeBox(), { target: { value: recordWords } }); await click('帮我整理');
+  assert.equal(describeBox().value, recordWords); assert.equal(stored.form.authoring_entry?.route, null);
+  assert.ok(screen.getByRole('alert')); assert.equal(calls.some(c => ['prepare','generate'].includes(c.name)), false);
+  recordCreateError = null; await click('帮我整理'); assert.ok(screen.getByLabelText('你希望完成什么检查？'));
+  const attempts = calls.filter(c => c.name === 'create' && c.args[0].form.authoring_questions);
+  assert.equal(attempts[0].args[0].create_request_id, attempts[1].args[0].create_request_id);
+});
+test('MVP changed words during the Light POST reject its late reply', async () => {
+  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords);
+  let release!: (v: AuthoringFormDraft) => void; recordCreateDelay = () => new Promise(resolve => { release = resolve; });
+  await rootCreation(); fireEvent.change(describeBox(), { target: { value: recordWords } }); await click('帮我整理');
+  const sent = calls.find(c => c.name === 'create' && c.args[0].form.authoring_questions)?.args[0].form;
+  assert.ok(sent); fireEvent.change(describeBox(), { target: { value: '根据病历写一篇文字' } });
+  await React.act(async () => { release(draft(sent)); }); await settle();
+  assert.equal(describeBox().value, '根据病历写一篇文字'); assert.equal(screen.queryByLabelText('你希望完成什么检查？'), null);
+});
+test('MVP pending-original draft retains name and attachments on entry', async () => {
+  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords);
+  stored = draft({ ...emptyForm, name: '作者起的名称', authoring_entry: { original_text: recordWords, route: null },
+    assets: [{ file_id: 'synthetic-file', role: 'input_sample' }], basis_file_ids: ['guide'] });
+  await mount(true); await click('帮我整理');
+  assert.ok(stored.form.mode !== 'workflow'); assert.equal(stored.form.authoring_questions?.original_requirement, recordWords);
+  assert.equal(stored.form.name, '作者起的名称'); assert.deepEqual(stored.form.assets, [{ file_id: 'synthetic-file', role: 'input_sample' }]);
+  assert.deepEqual(stored.form.basis_file_ids, ['guide']);
+});
+for (const words of ['不要逐项检查这份病历，只看看', '给我一份病历检查报告']) test('MVP uncertain action does not silently choose checking: '+words, async () => {
+  fakeTimers(); creationAvailability = true; describeResult = recordDescription(words);
+  await rootCreation(); fireEvent.change(describeBox(), {target:{value: words}}); await click('帮我整理');
+  assert.ok(screen.getByText('是逐项检查并给结论，还是按章节整理成文？'));
+  assert.equal(calls.some(c => c.name === 'create' && c.args[0].form.authoring_questions), false);
+});
+test('MVP keyboard new record selection uses the same saved Light draft', async () => {
+  fakeTimers(); creationAvailability = true; await rootCreation(); await click('自己填写');
+  fireEvent.click(screen.getByRole('radio',{name:/表格逐行或分组/})); await settle();
+  fireEvent.keyDown(screen.getByRole('radio',{name:/表格逐行或分组/}),{key:'ArrowRight'}); await settle();
+  assert.ok(screen.getByLabelText('你希望完成什么检查？'));
+  assert.equal(calls.filter(c => c.name === 'create' && c.args[0].form.authoring_questions).length, 1);
+});
+test('MVP writing cannot bypass protection through self filling', async () => {
+  fakeTimers(); const words = '根据病历写药历，分 6 节'; await rootCreation();
+  fireEvent.change(describeBox(), {target:{value: words}}); await click('自己填写');
+  assert.ok(screen.getByText('病历写作即将开放')); assert.equal(describeBox().value, words);
+  assert.equal(stored.form.authoring_entry?.route, null);
+  assert.equal((button('自己填写') as HTMLButtonElement).disabled, true);
+});
+test('MVP manual record selection after first autosave still avoids the old default', async () => {
+  fakeTimers(); creationAvailability = true; await rootCreation(); await click('自己填写');
+  fireEvent.change(screen.getByLabelText('能力名称'), {target:{value:'先保存过的工作'}}); await advance(1600);
+  assert.ok(calls.some(c => c.name === 'create' && !c.args[0].form.authoring_questions));
+  fireEvent.click(screen.getByRole('radio',{name:/一次住院病历/})); await settle();
+  assert.ok(screen.getByLabelText('你希望完成什么检查？')); assert.equal(!!screen.queryByLabelText('病历检查侧重'), false);
+});
+test('MVP normal save normalization during delayed availability still enters Light', async () => {
+  fakeTimers(); normalizeServer = true; describeResult = recordDescription(recordWords);
+  let release!: (v: {available:boolean}) => void; availabilityDelay = new Promise(resolve => {release=resolve;});
+  await rootCreation(); fireEvent.change(describeBox(), {target:{value:recordWords}}); await click('帮我整理');
+  assert.ok(calls.some(c=>c.name==='bridge-availability'));
+  await React.act(async()=>{release({available:true});}); await settle();
+  assert.ok(screen.getByLabelText('你希望完成什么检查？'));
+});
+test('MVP edits while availability is delayed cancel automatic entry', async () => {
+  fakeTimers(); describeResult = recordDescription(recordWords);
+  let release!: (v: {available:boolean}) => void; availabilityDelay = new Promise(resolve => {release=resolve;});
+  await rootCreation(); fireEvent.change(describeBox(), {target:{value:recordWords}}); await click('帮我整理');
+  fireEvent.change(describeBox(), {target:{value:'根据病历写药历'}});
+  await React.act(async()=>{release({available:true});}); await settle();
+  assert.equal(describeBox().value,'根据病历写药历'); assert.equal(!!screen.queryByLabelText('你希望完成什么检查？'),false);
+  assert.equal(calls.some(c=>c.name==='create'&&c.args[0].form.authoring_questions),false);
+});
+test('MVP manual record choice waits for an in-flight source autosave', async () => {
+  fakeTimers(); creationAvailability = true; await rootCreation(); await click('自己填写');
+  let release!: (v: AuthoringFormDraft) => void; delayedSave = () => new Promise(resolve => {release=resolve;});
+  fireEvent.change(screen.getByLabelText('能力名称'), {target:{value:'正在保存的工作'}}); await advance(1600);
+  const sent = calls.find(c=>c.name==='create')!.args[0].form;
+  fireEvent.click(screen.getByRole('radio',{name:/一次住院病历/})); await settle();
+  delayedSave=null; stored=draft(serverForm(sent)); await React.act(async()=>{release(clone(stored));}); await advance(100);
+  assert.ok(screen.getByLabelText('你希望完成什么检查？'));
 });

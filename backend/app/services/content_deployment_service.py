@@ -836,6 +836,7 @@ def _general_target_payload(conn: Any, refs: Mapping[str, Any]) -> dict:
         raise ContentReleaseError("general_skill_target_missing")
     skill, version = _general_configuration(row["skill"], row["version"])
     payload["skill"], payload["version"] = skill, version
+    _restore_packet_reference_sources(conn, version, refs)
     target_docs = refs.get("document_map") or {}
     pending_packet = refs.get('packet_references_pending', False)
     for dep in payload["dependencies"]:
@@ -1916,10 +1917,127 @@ def install_content_deployment(
     return get_content_deployment(conn, deployment_id)
 
 
-def _relocate_confirmed_scope(conn: Any, scope: dict, exact: Any, units: list, hits: dict) -> dict:
+def _restore_packet_reference_sources(conn: Any, version: dict, refs: Mapping[str, Any]) -> None:
+    """Invert only a saved, byte-verified relocation, never hide target edits.
+
+    The imported package keeps its existing content identity. A fresh export
+    reads target raw originals and may correctly have a different content hash.
+    """
+    from copy import deepcopy
+    from app.services.general_skill_release_codec import packet_reference_selectors, validate_reference_texts
+    from app.services.content_reference_relocation import read_confirmed_reference_texts
+    payload = refs['source_payload']
+    if 'reference_texts' not in payload or refs.get('packet_references_pending'):
+        return
+    validate_reference_texts(payload['version'], payload['reference_texts'])
+    sources = packet_reference_selectors(payload['version'])
+    targets = packet_reference_selectors(version)
+    expected = refs.get('packet_reference_targets') or {}
+    required = {s['confirmed_scope']['scope_hash'] for s in sources if s.get('confirmed_scope') is not None}
+    if len(sources) != len(targets) or set(expected) != required:
+        raise ContentReleaseError('general_skill_reference_target_drift')
+    docs = {d['source_refs']['doc_id']: refs['document_map'][d['asset_key']]
+            for d in payload['dependencies'] if d['family'] == 'uploaded_knowledge'}
+    checked = set()
+    for source, target in zip(sources, targets):
+        if target['doc_id'] != docs[source['doc_id']]:
+            raise ContentReleaseError('general_skill_reference_target_drift')
+        scope = source.get('confirmed_scope')
+        if scope is None:
+            if target.get('confirmed_scope') is not None:
+                raise ContentReleaseError('general_skill_reference_target_drift')
+            continue
+        key = scope['scope_hash']
+        if target.get('confirmed_scope') != expected[key]:
+            raise ContentReleaseError('general_skill_reference_target_drift')
+        if key not in checked:
+            read_confirmed_reference_texts(conn, target['confirmed_scope'])
+            checked.add(key)
+        target['confirmed_scope'] = deepcopy(scope)
+
+
+def _relocate_normalized_scope(conn: Any, scope: dict, exact: Any, units: list, hits: dict, source_texts: dict) -> dict:
+    from app.services import authoring_reference_scope as owner
+    from app.services.content_reference_relocation import normalize_reference_text
+    from app.services.per_check_packet_contract import digest
+    spans = scope['ranges']
+    if (not isinstance(source_texts, dict) or set(source_texts) != {r['chunk_id'] for r in spans}
+            or any(not isinstance(source_texts[r['chunk_id']], str) or r['start'] != 0
+                   or r['end'] != len(source_texts[r['chunk_id']])
+                   or r['text_hash'] != owner.text_hash(source_texts[r['chunk_id']]) for r in spans)):
+        raise ContentReleaseError('general_skill_reference_source_text_invalid')
+    # Only same-page source units can merge: a multi-page concatenation loses
+    # internal page boundaries and cannot prove each original stayed within ±1.
+    # Gaps and clause boundaries must not admit unconfirmed text either.
+    clause_by_chunk = {cid: index for index, c in enumerate(scope.get('clauses') or []) for cid in c['chunk_ids']}
+    groups = []
+    for span in spans:
+        if (not groups or span['order'] != groups[-1][-1]['order'] + 1
+                or span['page_no'] != groups[-1][-1]['page_no']
+                or clause_by_chunk.get(span['chunk_id']) != clause_by_chunk.get(groups[-1][-1]['chunk_id'])):
+            groups.append([])
+        groups[-1].append(span)
+    mapped, selected, used, normalized = {}, [], set(), {}
+    for group in groups:
+        wanted = normalize_reference_text(''.join(source_texts[r['chunk_id']] for r in group))
+        if not wanted:
+            raise ContentReleaseError('general_skill_reference_range_invalid')
+        low, high = group[0]['page_no']-1, group[0]['page_no']+1
+        candidates = []
+        for start, first in enumerate(units):
+            if not low <= first['page_no'] <= high:
+                continue
+            texts = []
+            for end in range(start, len(units)):
+                unit = units[end]
+                hit = hits.get(unit['kb_chunk_id'])
+                if hit is None or not low <= unit['page_no'] <= high:
+                    break
+                texts.append(hit['text'])
+                key = start, end
+                if key not in normalized:
+                    normalized[key] = normalize_reference_text(''.join(texts))
+                if normalized[key] == wanted:
+                    candidates.append((start, end))
+        if not candidates:
+            raise ContentReleaseError('general_skill_reference_range_not_found')
+        if len(candidates) != 1:
+            raise ContentReleaseError('general_skill_reference_range_ambiguous')
+        start, end = candidates[0]
+        target_ids = [u['kb_chunk_id'] for u in units[start:end+1]]
+        if used.intersection(target_ids) or (selected and selected[-1]['order'] >= start):
+            raise ContentReleaseError('general_skill_reference_range_ambiguous')
+        used.update(target_ids)
+        for span in group:
+            mapped[span['chunk_id']] = target_ids
+        for order in range(start, end+1):
+            unit = units[order]
+            text = hits[unit['kb_chunk_id']]['text']
+            if not text or not unit.get('source_unit_id'):
+                raise ContentReleaseError('general_skill_reference_range_invalid')
+            selected.append(dict(chunk_id=unit['kb_chunk_id'], unit_id=unit['source_unit_id'],
+                page_no=unit['page_no'], order=order, start=0, end=len(text), text_hash=owner.text_hash(text)))
+    pages = {r['chunk_id']:r['page_no'] for r in selected}
+    clauses = None
+    if scope.get('clauses') is not None:
+        clauses = []
+        for clause in scope['clauses']:
+            ids = list(dict.fromkeys(cid for source_id in clause['chunk_ids'] for cid in mapped[source_id]))
+            clauses.append(dict(clause, chunk_ids=ids, pages=sorted({pages[cid] for cid in ids})))
+    target = owner.freeze(owner.document_identity(conn, exact), selected, scope['title'], clauses=clauses)
+    if clauses is None:
+        target['clauses'] = None
+        target['scope_hash'] = digest({k:v for k,v in target.items() if k != 'scope_hash'})
+    owner.validate_current(conn, exact, target, units)
+    return target
+
+
+def _relocate_confirmed_scope(conn: Any, scope: dict, exact: Any, units: list, hits: dict, *, source_texts: dict | None = None) -> dict:
     from app.services import authoring_reference_scope as owner
     from app.services.per_check_packet_contract import ConfirmedReferenceScope, digest
     ConfirmedReferenceScope.model_validate(scope)
+    if source_texts is not None:
+        return _relocate_normalized_scope(conn, scope, exact, units, hits, source_texts)
     by_hash: dict[str, list] = {}
     for order, unit in enumerate(units):
         hit = hits.get(unit['kb_chunk_id'])
@@ -2005,7 +2123,8 @@ def _relocate_general_packet_references(conn: Any, deployment_id: str, generatio
                 key = (source_doc, scope['scope_hash'])
                 if key not in scopes:
                     units, hits = documents[target_doc]
-                    scopes[key] = _relocate_confirmed_scope(conn, scope, exact, units, hits)
+                    originals = (refs['source_payload'].get('reference_texts') or {}).get(scope['scope_hash'])
+                    scopes[key] = _relocate_confirmed_scope(conn, scope, exact, units, hits, source_texts=originals)
                 selector['confirmed_scope'] = deepcopy(scopes[key])
             selector['doc_id'] = target_doc
         for policy in (version['skill_config'].get('judgement_policy') or {}).get('checks', {}).values():
@@ -2013,6 +2132,8 @@ def _relocate_general_packet_references(conn: Any, deployment_id: str, generatio
         conn.execute('UPDATE skill_versions SET skill_config_json=%s,output_schema_json=%s WHERE skill_version_id=%s',
             (dumps_json(version['skill_config']), dumps_json(version['output_schema']), refs['skill_version_id']))
         refs['packet_references_pending'] = False
+        if 'reference_texts' in refs['source_payload']:
+            refs['packet_reference_targets'] = {key[1]:value for key,value in scopes.items()}
         _check_general_target(conn, item, refs)
         _save_general_refs(conn, deployment_id, item, refs, generation)
 

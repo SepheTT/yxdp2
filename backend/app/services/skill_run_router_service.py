@@ -1102,7 +1102,7 @@ def get_skill_run_detail(
             # Each object's findings are already in its own report; the parent copy is megabytes the page never shows.
             normalized['trace'] = {**normalized['trace'], 'evidence_floor': {k: v for k, v in floor.items() if k != 'findings'}}
     # The author-shaped result travels with the detail so a page decides how to show it in one read.
-    author = fetch_one(conn, 'SELECT user_id, author_result_json,options_json,skill_version_snapshot_json,input_files_json,output_artifacts_json,output_file_id FROM general_runs WHERE run_id=%s', (run_id,)) or {}
+    author = fetch_one(conn, 'SELECT user_id, author_result_json,options_json,skill_version_snapshot_json,input_files_json,output_artifacts_json,output_file_id,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,)) or {}
     author_result = loads_json(author.get('author_result_json'), None)
     if isinstance(author_result, dict) and author_result.get('shape'):
         from app.services.author_result_edits import run_edits
@@ -1514,7 +1514,7 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
     if not ids:
         raise SkillRunRouteError(404, 'no_runs_to_export')
     runs = fetch_all(conn, """SELECT gr.run_id, gr.parent_run_id, gr.created_at, gr.skill_version_id, gr.author_result_json,
-        gr.output_object_json, gr.status, gr.options_json, gr.skill_version_snapshot_json,
+        gr.output_object_json, gr.status, gr.options_json, gr.skill_version_snapshot_json, gr.cancel_requested_at,
         COALESCE(sv.version_label, gr.skill_version_id) AS version_label
         FROM general_runs gr LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
         WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL

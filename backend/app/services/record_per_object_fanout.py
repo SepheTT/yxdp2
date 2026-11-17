@@ -135,6 +135,7 @@ def _clone_child(conn, parent, item):
     execute(conn, f'''INSERT INTO general_runs(run_id,status,created_at,parent_run_id,{','.join(columns)})
         SELECT %s,'queued',%s,run_id,{','.join(columns)} FROM general_runs WHERE run_id=%s''',
         (identity, utc_now_iso(), parent['run_id']))
+    execute(conn, "UPDATE general_runs SET options_json=(COALESCE(options_json,'{}')::jsonb - '_cancel_source')::text WHERE run_id=%s", (identity,))
     binding = fetch_one(conn, 'SELECT * FROM encounter_run_bindings WHERE run_id=%s', (parent['run_id'],))
     context = loads_json(binding['context_json'], {})
     context['general_run_id'] = identity

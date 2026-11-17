@@ -55,6 +55,18 @@ import { entrySuggestion } from "./authoring-entry-model";
 import { AuthoringResultPreview } from "./AuthoringResultPreview";
 import { getAuthoringBridgeAvailability } from "@/lib/api";
 
+// A conservative creation-only choice using the author's words. The describe
+// result identifies the input; neither "record" nor "report" identifies the job.
+function recordCreationIntent(result: Pick<AuthoringFormTextDraft, 'processing'> & Partial<Pick<AuthoringFormTextDraft, 'fallback' | 'batch_plan'>>, text: string) {
+  const writing = /(?:写|撰写|生成|整理)[^，。；\n]{0,16}(?:药历|成文|正文)|按[^，。；\n]{0,8}(?:章节|节|部分)[^，。；\n]{0,8}(?:写|整理)|整理成(?:一篇|文章)/.test(text);
+  const negatedWriting = /(?:不|别|无需|不要|不必)[^，。；\n]{0,8}(?:写|撰写|生成|整理)/.test(text);
+  if (writing && !negatedWriting && (result.processing === 'encounter' || /病历|药历/.test(text))) return 'writing';
+  if (result.fallback && /病历|药历/.test(text) && !result.batch_plan) return 'clarify';
+  if (result.processing !== 'encounter' || result.batch_plan) return null;
+  if (result.fallback || negatedWriting || /(?:不|别|无需|不要|不必)[^，。；\n]{0,8}(?:检查|核对|审查|点评|核查|审核)/.test(text)) return 'clarify';
+  return /(?:检查|核对|审查|点评|核查|审核)(?!报告|结果|结论|摘要)|逐[项条个]看/.test(text) ? 'checking' : 'clarify';
+}
+
 export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; versionId: string } }) {
   const params = useSearchParams();
   return savedVersion ? <WorkflowSavedCardPage key={`${savedVersion.skillId}:${savedVersion.versionId}`} {...savedVersion} /> : <FormEntryPage key={params.get('workflow_context') || 'root'} />;
@@ -64,10 +76,10 @@ function FormEntryPage() {
   const state = useAuthoringForm();
   const [returnTo, setReturnTo] = useState("/skill-studio");
   const [recordEntry, setRecordEntry] = useState(false);
-  const [recordAvailable, setRecordAvailable] = useState(false);
-  useEffect(() => { let live = true; void getAuthoringBridgeAvailability().then(value => {
-    if (live) setRecordAvailable(value.available);
-  }).catch(() => {}); return () => { live = false; }; }, []);
+  const [recordChoice, setRecordChoice] = useState<{text: string; kind: 'clarify' | 'writing' | 'unavailable'} | null>(null);
+  const entryTransition = useRef(false);
+  const entryAlive = useRef(true);
+  useEffect(() => { entryAlive.current = true; return () => { entryAlive.current = false; }; }, []);
   // A brand-new ability opens on "describe first"; saved drafts, versions and workflow mode do not.
   const [describing, setDescribing] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -86,6 +98,7 @@ function FormEntryPage() {
   const stepChosen = useRef<string | null>(null);
   // A page opened blank creates its draft on the first save; that save must not move the author.
   const startedBlank = useRef(false);
+  const newEntrySession = useRef(false);
   const addTrial = useRef<((trial: StartedTrial) => void) | null>(null);
   const registerTrial = useCallback((add: (trial: StartedTrial) => void) => { addTrial.current = add; }, []);
   useEffect(() => {
@@ -93,6 +106,7 @@ function FormEntryPage() {
     setReturnTo(normalizeStudioReturnHref(params.get("return_to") || params.get("returnTo")));
     setDescribing(!params.get("draft_id") && !(params.get("skill_id") && params.get("version_id")));
     startedBlank.current = !params.get("draft_id") && !(params.get("skill_id") && params.get("version_id"));
+    newEntrySession.current = startedBlank.current;
   }, []);
   const returning = useWorkflowReturn(state.draft, state.save, href => router.push(href));
   const { form, prepared, busy, loading, dirty, conflict } = state;
@@ -128,8 +142,14 @@ function FormEntryPage() {
   const revising = !workflow && (!!preserved || !!state.draft?.last_applied_generation?.apply_result);
   // Adding the first file can autosave a draft; only leaving this screen closes the description.
   const entry = form.authoring_entry;
+  // A saved pure-original draft is still at the new entry after a refresh.
+  // An old ordinary form that has already chosen its route is never migrated.
+  const pendingOriginal = !!entry && entry.route === null && !entry.suggestion
+    && !state.draft?.generation && !state.draft?.last_applied_generation && !preserved
+    && !('authoring_questions' in form && form.authoring_questions);
   const showDescribe = !loading && (describing || !!entry && (step === 1 || !entry.suggestion && entry.route === null));
   const workflowChild = typeof window !== 'undefined' && new URL(window.location.href).searchParams.has('workflow_context');
+  const newCreation = !workflowChild && (newEntrySession.current || pendingOriginal);
   describeOpen.current = showDescribe;
   useEffect(() => {
     if (state.generated && !workflow) {
@@ -163,6 +183,18 @@ function FormEntryPage() {
   async function fillFromText(result: AuthoringFormTextDraft, text: string) {
     if (!describeOpen.current || formRef.current.authoring_entry?.original_text !== text) return;
     const current = formRef.current;
+    const recordIntent = !workflow && newCreation ? recordCreationIntent(result, text) : null;
+    if (recordIntent) {
+      // Keep this a pending original rather than persisting the legacy encounter
+      // route. This also makes a writing/clarification draft safe to reopen.
+      state.change({...current, ...(current.name === '未命名能力' && result.name ? {name: result.name} : {}),
+        authoring_entry: {original_text: text, route: null}});
+      if (!await state.save() || !entryAlive.current || formRef.current.authoring_entry?.original_text !== text) return;
+      if (recordIntent === 'checking') await openRecordEntry(text);
+      else setRecordChoice({text, kind: recordIntent});
+      return;
+    }
+    setRecordChoice(null);
     const authoring_entry = {original_text: text, route: null, suggestion: entrySuggestion(result)};
     if (result.batch_plan) {
       const next = emptyWorkflowForm();
@@ -199,6 +231,20 @@ function FormEntryPage() {
       return;
     }
     state.change(merged);
+  }
+  function chooseProcessing(processing: AbilityAuthoringFormInput['processing']) {
+    if (processing === 'encounter' && newCreation && !workflow) {
+      const text = formRef.current.authoring_entry?.original_text || formRef.current.purpose;
+      const intent = text.trim() ? recordCreationIntent({processing: 'encounter'}, text) : 'checking';
+      if (intent && intent !== 'checking') { void holdRecordOriginal(text, intent); return; }
+      void openRecordEntry(); return;
+    }
+    update({processing});
+  }
+  async function holdRecordOriginal(text: string, kind: 'writing' | 'clarify' | 'unavailable') {
+    state.change({...formRef.current, authoring_entry: {original_text: text, route: null}});
+    setDescribing(true); setRecordChoice({text, kind});
+    await state.save();
   }
   async function upload(list: FileList | null) {
     if (!list?.length) return;
@@ -430,14 +476,14 @@ function FormEntryPage() {
                 event.preventDefault();
                 const next = event.key === "Home" ? 0 : event.key === "End" ? processingOptions.length - 1
                   : (index + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? processingOptions.length - 1 : 1)) % processingOptions.length;
-                update({ processing: processingOptions[next].key });
+                chooseProcessing(processingOptions[next].key);
                 event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
               }}
-              onClick={() => { if (form.processing !== option.key) update({ processing: option.key }); }}>
+              onClick={() => { if (form.processing !== option.key) chooseProcessing(option.key); }}>
               <span className="w-full min-w-0"><span className="block font-medium">{option.title}</span><span className="mt-2 block text-xs font-normal leading-5 text-muted-foreground">{option.hint}</span></span>
             </Button>)}
           </div>
-          {!form.authoring_questions && form.processing === "encounter" && <div className="space-y-2"><label htmlFor="record-report" className="text-sm">病历检查侧重</label>
+          {!newCreation && !form.authoring_questions && form.processing === "encounter" && <div className="space-y-2"><label htmlFor="record-report" className="text-sm">病历检查侧重</label>
             <Select value={form.record_variant} disabled={disabled} onValueChange={value => update({ record_variant: value as AbilityAuthoringFormInput["record_variant"] })}>
               <SelectTrigger id="record-report" className="w-full sm:w-64"><SelectValue /></SelectTrigger><SelectContent>
                 <SelectItem value="general_record_check">病历逐项检查</SelectItem><SelectItem value="medication_review">用药点评报告</SelectItem>
@@ -499,17 +545,40 @@ function FormEntryPage() {
   const planCard = entry && <CreationPlanCard entry={entry} saved={!dirty && !!state.draft} onEdit={() => setStep(1)} />;
   function describeCard(onContinue?: () => void) {
     return <><DescribeFirst text={formRef.current.authoring_entry?.original_text || ''}
-      onText={text => state.change({...formRef.current, authoring_entry: {original_text: text, route: null}})}
+      onText={text => { setRecordChoice(null); state.change({...formRef.current, authoring_entry: {original_text: text, route: null}}); }}
       disabled={disabled} materials={materialsCard()} saveStatus={busy ? '正在保存…' : dirty ? state.error ? '还没保存成功，请重试' : '有更改未保存，离开前请先保存' : state.draft ? '草稿已保存' : '填写后会自动保存'}
       onFill={async (result, text) => { await fillFromText(result, text); onContinue?.(); }}
       onSave={async () => !!await state.save()} onResume={() => setResumeOpen(true)}
-      onSkip={text => { if(text.trim())state.change({...formRef.current,purpose:text,authoring_entry:{original_text:text,route:formRef.current.mode==='workflow'?'workflow':'material'}}); setDescribing(false); setStep(text.trim() || workflow ? 2 : 1); onContinue?.(); }} />
-      {recordAvailable && !workflowChild && !workflow && <Button variant="link" disabled={busy || disabled} onClick={() => void openRecordEntry()}>逐条检查病历</Button>}
+      onSkip={text => {
+        if (!workflow && newCreation && recordChoice?.text === text) return;
+        if (!workflow && newCreation && /病历|药历/.test(text)) {
+          const intent = recordCreationIntent({processing: 'encounter'}, text);
+          if (intent) { if (intent === 'checking') void openRecordEntry(text); else void holdRecordOriginal(text, intent); return; }
+        }
+        if(text.trim())state.change({...formRef.current,purpose:text,authoring_entry:{original_text:text,route:formRef.current.mode==='workflow'?'workflow':'material'}});
+        setDescribing(false); setStep(text.trim() || workflow ? 2 : 1); onContinue?.();
+      }}
+      skipDisabled={!!recordChoice && recordChoice.text === (formRef.current.authoring_entry?.original_text || '')}
+      guidance={recordChoice && (recordChoice.text === (formRef.current.authoring_entry?.original_text || '')) ? <div className="space-y-3 rounded-md border p-4 text-sm">
+        {recordChoice.kind === 'clarify' ? <><p>是逐项检查并给结论，还是按章节整理成文？</p><div className="flex flex-wrap gap-2">
+          <Button disabled={busy || disabled} onClick={() => void openRecordEntry(recordChoice.text)}>逐项检查并给结论</Button>
+          <Button variant="outline" disabled={busy || disabled} onClick={() => setRecordChoice({text: recordChoice.text, kind: 'writing'})}>按章节整理成文</Button>
+        </div></> : recordChoice.kind === 'writing' ? <><p>病历写作即将开放</p><p className="text-muted-foreground">{dirty || !state.draft ? '你的原话仍在本页，请先保存草稿。' : '你的原话已保留在草稿中，开放后可以继续。'}现在也可以修改描述。</p></>
+          : <p role="alert">病历逐项检查暂时无法创建，原话已保留，请稍后重试。</p>}
+      </div> : undefined} />
       {workflow && state.error && <p role="alert">{state.error}</p>}{uploadError && <p role="alert">{uploadError}</p>}</>;
   }
-  async function openRecordEntry() {
-    if (busy || disabled) return;
-    if (await state.startRecordForm()) {setRecordEntry(true);setDescribing(false);}
+  async function openRecordEntry(text?: string) {
+    if (entryTransition.current || disabled) return;
+    const original = text ?? formRef.current.authoring_entry?.original_text ?? formRef.current.purpose;
+    const capturedEpoch = state.getEditEpoch();
+    entryTransition.current = true;
+    try {
+      const available = await getAuthoringBridgeAvailability().then(value => value.available).catch(() => false);
+      if (!entryAlive.current || state.getEditEpoch() !== capturedEpoch) return;
+      if (!available) { await holdRecordOriginal(original, 'unavailable'); return; }
+      if (await state.startRecordForm()) {setRecordEntry(true);setRecordChoice(null);setDescribing(false);}
+    } finally { entryTransition.current = false; }
   }
   const commonPortals = <>
     <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100} excludeFileIds={new Set(form.basis_file_ids)} onClose={() => setPickerOpen(false)}
@@ -525,7 +594,7 @@ function FormEntryPage() {
     <ResumeFormsDialog open={resumeOpen} onClose={() => setResumeOpen(false)} onSelect={id => {
       if (dirty && !window.confirm("载入另一份表单会替换未保存的内容。确定继续？")) return;
       // A draft picked here opens where its work stands, like one opened by link.
-      setResumeOpen(false); setFilled(null); setDescribing(false); startedBlank.current = false; void state.load(id);
+      setResumeOpen(false); setFilled(null); setDescribing(false); startedBlank.current = false; newEntrySession.current = false; void state.load(id);
     }} />
   </>;
   // Do not mount a legacy editor before the persisted opt-in marker is known.
@@ -539,12 +608,12 @@ function FormEntryPage() {
   </Main></>;
   if (!workflow && form.authoring_questions?.schema_version === 'authoring_questions/v3') return <>
     <LightQuestionnaireWorkspace state={state} returnTo={returnTo} recordOnly={recordEntry || form.processing === 'encounter'}
-      onLoad={id => {setRecordEntry(false);setDescribing(false);void state.load(id);}} />
+      onLoad={id => {newEntrySession.current=false;setRecordEntry(false);setDescribing(false);void state.load(id);}} />
     {commonPortals}
   </>;
   if (!workflow && form.authoring_questions) return <>
     <QuestionnaireWorkspace key={state.draft?.form_draft_id || 'new-questionnaire'} state={state} names={names}
-      name={nameCard} processing={processingCard} basis={basisField} returnTo={returnTo} onLoad={id=>{setDescribing(false);void state.load(id);}}/>
+      name={nameCard} processing={processingCard} basis={basisField} returnTo={returnTo} onLoad={id=>{newEntrySession.current=false;setDescribing(false);void state.load(id);}}/>
     <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100}
       excludeFileIds={new Set(form.basis_file_ids)} onClose={()=>setPickerOpen(false)} onConfirm={selection=>{
         selectBasis(selection.map(item=>item.file.file_id));setPickerOpen(false);

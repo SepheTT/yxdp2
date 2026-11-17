@@ -110,10 +110,27 @@ class RecordDerivedDeploymentTests(unittest.TestCase):
         self.assertEqual(fetch_one(self.conn, scope, (entry['skill_id'],)), fetch_one(self.conn, scope, (refs['skill_id'],)))
         from types import SimpleNamespace
         from app.services.batch_check_service import create_batch
-        encounters = [SimpleNamespace(model_dump=lambda i=i: dict(encounter_id=f'encounter-{i}', version_id=f'v-{i}')) for i in range(2)]
-        with patch('app.services.general_task_service._create_general_task_internal', return_value={'run_id': 'synthetic-queued'}) as launch:
+        from app.core.database import get_conn
+        from tests.unit.test_patient_record_p2m1_pg import PatientRecordM1PGTests
+        from tests.unit.test_patient_record_api import _pdf
+        record_fixture = PatientRecordM1PGTests()
+        record_fixture.owner, record_fixture.other = 'crwrap-member', 'pr3-owner'
+        record_fixture.connection, record_fixture.pdf = get_conn, _pdf()
+        self.conn.commit()
+        resources = [dict(zip(('encounter_id', 'version_id'), record_fixture.readable(for_run=True))) for _ in range(2)]
+        encounters = [SimpleNamespace(model_dump=lambda resource=resource: dict(resource)) for resource in resources]
+        def queued(conn, payload, **kwargs):
+            # The create owner now commits the stored payload before dispatch;
+            # preserve that contract while isolating this wrapper-selection test.
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,
+                created_at,input_files_json,options_json) VALUES('synthetic-queued',%s,%s,%s,'','queued','fixture','[]','{}')""",
+                (payload['skill_id'], kwargs['skill_version_id'], kwargs['user_id']))
+            return {'run_id': 'synthetic-queued', 'status': 'queued'}
+        with patch('app.services.general_task_service._create_general_task_internal', side_effect=queued) as launch, \
+                patch('app.services.general_task_service._EXECUTOR') as executor:
             create_batch(self.conn, SimpleNamespace(skill_id=refs['skill_id'], skill_version_id=refs['skill_version_id'],
                 trial=False, focus='', encounters=encounters, general_input={}), user_id='crwrap-member')
+        executor.submit.assert_called_once()
         self.assertEqual(len(launch.call_args.args[1]['general_input']['encounters']), 2)
         self.assertEqual(launch.call_args.kwargs['skill_version_id'], entry['version_id'])
         deployment._check_general_target(self.conn, single, refs, published=True)

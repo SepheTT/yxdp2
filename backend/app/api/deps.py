@@ -5,10 +5,11 @@ from collections.abc import Generator
 from typing import Optional
 
 import psycopg
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 
 from app.core.config import get_settings
 from app.core.database import execute, get_pool, utc_now_iso
+from app.core.request_transaction import REQUEST_DB_CONNECTIONS
 from app.schemas.auth import CurrentUser
 from app.services.auth_service import normalize_access_profile
 
@@ -55,17 +56,24 @@ def require_admin(
     return "admin"
 
 
-def get_db() -> Generator[psycopg.Connection, None, None]:
+def get_db(request: Request = None) -> Generator[psycopg.Connection, None, None]:
     from psycopg.rows import dict_row
 
     with get_pool().connection() as conn:
         conn.row_factory = dict_row
+        connections = request.scope.setdefault(REQUEST_DB_CONNECTIONS, []) if request is not None else []
+        connections.append(conn)
         try:
             yield conn
+            # The middleware already committed the handler before response
+            # headers. Retain cleanup for later stream/background-task writes
+            # and for direct callers outside the HTTP application.
             conn.commit()
-        except Exception:
+        except BaseException:
             conn.rollback()
             raise
+        finally:
+            connections.remove(conn)
 
 
 def _parse_token_map(raw: str) -> dict[str, str]:

@@ -215,6 +215,7 @@ export function useAuthoringForm() {
   const operation = useRef(false);
   const requestId = useRef<string>();
   const reopenRequestId = useRef<string>();
+  const recordRequest = useRef<{source: string; requestId: string}>();
   const epoch = useRef(0);
   const initialized = useRef(false);
   const mounted = useRef(true);
@@ -319,18 +320,29 @@ export function useAuthoringForm() {
 
   async function startRecordForm() {
     if (conflict || loadFailedId) return false;
+    const sourceEpoch = epoch.current;
+    if ((operation.current || !saved.current || !same(current.current, saved.current.form)) && !await save()) return false;
+    if (!mounted.current || sourceEpoch !== epoch.current) return false;
     const source = current.current;
-    if (dirty && !await save()) return false;
-    // Dedicated entry uses the existing questionnaire POST on its first save.
-    // Preserve any saved source draft; never PUT a marker into that draft.
+    // Keep the ordinary source draft recoverable. The questionnaire is a new
+    // POST, never a marker PUT into an existing ordinary draft.
     const next: AbilityAuthoringFormInput = {...emptyForm, name: source.name, assets: source.assets,
       basis_file_ids: source.basis_file_ids, processing: 'encounter',
-      authoring_questions: {schema_version: 'authoring_questions/v3', original_requirement: source.authoring_entry?.original_text || ''}};
-    current.current = next; saved.current = null; requestId.current = undefined; epoch.current += 1;
-    setForm(next); setDraft(null); setPrepared(null); setGenerated(null); setPreviewRunId(null); setReviewed(false); setGenerationStale(false);
-    const url = new URL(window.location.href); url.searchParams.delete('draft_id');
-    window.history.replaceState(window.history.state, '', url);
-    return true;
+      authoring_questions: {schema_version: 'authoring_questions/v3',
+        original_requirement: source.authoring_entry?.original_text || source.purpose}};
+    const sourceKey = JSON.stringify([saved.current?.form_draft_id, next]);
+    if (recordRequest.current?.source !== sourceKey) recordRequest.current = {source: sourceKey, requestId: crypto.randomUUID()};
+    operation.current = true; setBusy(true); setError(null);
+    try {
+      const created = await createAuthoringForm({form: next, create_request_id: recordRequest.current.requestId, authoring_flow: 'questions_v1'});
+      // Typing or loading another draft while the POST ran wins over its reply.
+      if (!mounted.current || sourceEpoch !== epoch.current) return false;
+      receiveSaved(created); requestId.current = undefined;
+      const url = new URL(window.location.href); url.searchParams.set('draft_id', created.form_draft_id);
+      window.history.replaceState(window.history.state, '', url);
+      return true;
+    } catch (err) { if (mounted.current && sourceEpoch === epoch.current) failed(err); return false; }
+    finally { operation.current = false; if (mounted.current) setBusy(false); }
   }
 
   const prepare = useCallback(async (options: Omit<PrepareAuthoringFormRequest, "expected_revision"> = {}) => {
@@ -492,7 +504,8 @@ export function useAuthoringForm() {
   useAuthoringLeaveGuard(dirty);
 
   return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
-    editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, startRecordForm };
+    editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, startRecordForm,
+    getEditEpoch: () => epoch.current };
 }
 
 export function useAuthoringLeaveGuard(dirty: boolean) {

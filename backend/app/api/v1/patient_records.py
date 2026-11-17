@@ -484,7 +484,7 @@ def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: s
         JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
         JOIN skills s ON s.skill_id=gr.skill_id'''
     from app.services.skill_run_router_service import RUN_CONCLUSION_SQL
-    columns = f'''gr.run_id,gr.status,gr.created_at,gr.ended_at,
+    columns = f'''gr.run_id,gr.status,gr.created_at,gr.ended_at,gr.cancel_requested_at,
         gr.skill_id,gr.skill_version_id,s.skill_name,sv.version_label,
         b.encounter_id,b.version_id,v.upload_sequence,v.status AS record_version_status,gr.output_object_json,gr.options_json,gr.skill_version_snapshot_json,
         ({RUN_CONCLUSION_SQL}) AS conclusion'''

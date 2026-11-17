@@ -6,6 +6,22 @@ from app.services.check_items_contract import ItemIdentityError
 VERSION = 'required-source-rows/v1'
 
 
+def row_locations(row):
+    """Original row plus explicit shared cells/header anchors, never fill-down."""
+    sources = deepcopy(row['sources'])
+    if row.get('data_type') == 'PDF_TABLE_ROW':
+        sources.extend(deepcopy(s) for values in row.get('field_sources', {}).values() for s in values)
+        if row['sources']:
+            base = row['sources'][0]
+            for binding in row.get('verification', {}).get('header_bindings', {}).values():
+                for cell in binding['header_cells']:
+                    if cell['char_start'] < cell['char_end']:
+                        sources.append(dict(base, row_no=cell['row_no'],
+                            char_start=cell['char_start'], char_end=cell['char_end']))
+    from app.services.check_items_contract import digest
+    return list({digest(s):s for s in sources}.values())
+
+
 def select(snapshot, sets, *, selection=None, parent_rows=None):
     # Source sets declare confirmed existing material, not optional candidates.
     # Association fields are for computations/shape proofs, never a substitute
@@ -25,7 +41,7 @@ def select(snapshot, sets, *, selection=None, parent_rows=None):
     for key, prepared in sets.items():
         for member in prepared['members']:
             rid = member['row_id']
-            rows[rid] = deepcopy(member['sources'])
+            rows[rid] = row_locations(member)
             if selected is None or rid not in candidates or rid in selected:
                 background.setdefault(rid, []).append('source_set:'+key)
     by_object = {}
@@ -33,7 +49,7 @@ def select(snapshot, sets, *, selection=None, parent_rows=None):
         reasons = deepcopy(background)
         for member in obj['members']:
             rid = member['row_id']
-            rows[rid] = deepcopy(member['sources'])
+            rows[rid] = row_locations(member)
             reasons.setdefault(rid, []).append('object_original')
             parent_id = member.get('parent_row_id')
             if parent_id:
@@ -85,6 +101,8 @@ def validate_delivery(required, mapping):
             for material in delivered.get(rid, []):
                 source = material.get('source') or {}
                 if (source.get('unit_id') == loc['unit_id'] and source.get('citation_eligible') is not False
+                        and (not loc.get('representation') or source.get('representation') == loc['representation'])
+                        and (loc.get('page_no') is None or source.get('page_no') == loc['page_no'])
                         and source['end']-source['start'] == len(material['text'])):
                     intervals.append((source['start'],source['end']))
             end = loc['char_start']

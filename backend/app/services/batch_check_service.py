@@ -8,6 +8,8 @@ import concurrent.futures
 import logging
 import math
 import time
+import hashlib
+import json
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 
@@ -15,7 +17,7 @@ from fastapi import HTTPException
 from psycopg import Error as PGError
 from psycopg.errors import LockNotAvailable
 
-from app.core.database import fetch_one, dumps_json, loads_json, utc_now_iso
+from app.core.database import fetch_all, fetch_one, dumps_json, loads_json, utc_now_iso
 from app.schemas.skill_runs import BATCH_OBJECT_MAX
 from app.core.execution_settings import batch_concurrency
 from app.services import workflow_v2_iteration_store as store
@@ -31,6 +33,23 @@ STALE_SECONDS = 60
 CHILD_TIMEOUT_CODE = 'workflow_batch_child_still_running'
 RECORD_UNAVAILABLE_CODE = 'workflow_batch_record_unavailable'
 RECORD_UNAVAILABLE_REASON = '这份病历不存在或当前账号无权查看，未展示其内容'
+SOURCE_UPDATED_REASON = '院内数据有更新，请在病历中心确认新版本后重新创建批次。'
+
+
+def preparation_ready(marker):
+    """Historical batches were fully frozen at submission."""
+    return marker.get('preparation_state', 'ready') == 'ready'
+
+
+def require_preparation_ready(marker):
+    if not preparation_ready(marker):
+        raise HTTPException(409, SOURCE_UPDATED_REASON if marker.get('preparation_state') == 'source_updated'
+                            else '病历还在准备，完成后才能检查或导出。')
+
+
+def require_batch_continuable(marker):
+    if marker.get('preparation_state') == 'source_updated':
+        raise HTTPException(409, SOURCE_UPDATED_REASON)
 
 
 def fixed_batch_child(conn, definition):
@@ -62,7 +81,13 @@ def child_wait_budget(version):
     """
     frozen = version.get('_runtime_limits')
     if frozen:
-        return frozen['item_seconds'] + CANCEL_GRACE_SECONDS
+        # Packet v2 owns a whole-record clock (apply_budget uses T - 600).
+        # item_seconds is one object's formula, not this run's allowance.
+        seconds = frozen['T'] - CONTROL_SECONDS if frozen.get('packet_v2') else frozen['item_seconds']
+        if (isinstance(seconds, bool) or not isinstance(seconds, (int, float))
+                or not math.isfinite(seconds) or not 0 <= seconds <= 432000):
+            raise ValueError('workflow_batch_child_budget_invalid')
+        return seconds + CANCEL_GRACE_SECONDS
     from app.services.material_blocks.templates import normalize_material_config
     config = normalize_material_config(
         version.get('skill_config') or loads_json(version.get('skill_config_json'), {}),
@@ -94,6 +119,35 @@ def remaining_parent_budget(conn, run_id, budget):
     return remaining_budget(budget, (row or {}).get('started_at'))
 
 
+def frozen_children_wait_budget(conn, run_id, baseline):
+    """Only persisted, bound child budgets can enlarge the host's wait."""
+    rows = fetch_all(conn, '''SELECT r.skill_version_snapshot_json::jsonb->'_runtime_limits' AS limits
+        FROM workflow_v2_iteration_items i JOIN general_runs r ON r.run_id=i.child_run_id
+        WHERE i.parent_run_id=%s AND i.profile='encounter_batch_v1' ''', (run_id,))
+    return max([baseline, *(child_wait_budget({'_runtime_limits': row['limits']})
+        for row in rows if isinstance(row.get('limits'), dict))])
+
+
+def require_readable_selection(conn, resources, actor):
+    """Cheap admission ACL/binding checks, before a parent or material read."""
+    from app.services import patient_record_access as access, patient_record_versions as versions
+    denied = []
+    for index, resource in enumerate(resources):
+        try:
+            encounter = access.encounter(conn, resource['encounter_id'], actor)
+            version = access.version(conn, resource['version_id'], actor)
+            if (version['status'] != 'active' or versions.resolve(conn, encounter['encounter_id'])
+                    != versions.resolve(conn, version['encounter_id'])):
+                raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
+        except (HTTPException, ValueError):
+            denied.append(dict(position=index + 1, **resource))
+    if denied and len(denied) == len(resources):
+        positions = '、'.join(str(record['position']) for record in denied)
+        raise HTTPException(404, dict(code='BATCH_RECORD_ACCESS_DENIED', records=denied,
+            message=f'所选病历均无法读取（第 {positions} 份病历不存在或当前账号无权查看），没有可检查的病历，请重新选择后提交。'))
+    return denied
+
+
 def safe_item_error(exc):
     # No raw exception message, patient name or source text in the parent.
     if isinstance(exc, HTTPException):
@@ -110,7 +164,7 @@ def stream_launch_freezes(version, run_purpose):
         run_purpose == 'production_review' and bool(int(version.get('is_published') or 0)))
 
 
-def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_mode=False):
+def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_mode=False, admit_only=False):
     frozen = fixed_batch_child(conn, definition)
     if frozen is None:
         if any(n.get('type') == 'start_input' and any(f.get('type') == 'list<encounter>'
@@ -151,6 +205,8 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     wrapper = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (parent.get('skill_version_id'),))
     wrapper_hash = version_fingerprint(wrapper) if wrapper else None
     if existing:
+        if not admit_only:
+            require_preparation_ready(existing)
         if (existing['hashes'] != hashes or existing['inputs'] != inputs
                 or existing.get('decision_inputs', {}) != shared
                 or existing.get('wrapper_content_hash') != wrapper_hash):
@@ -164,17 +220,31 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                 raise ValueError('workflow_batch_freeze_drift')
             existing.update(child_wait_seconds=child_seconds, concurrency=concurrency, budget_seconds=budget)
             execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(saved_inputs), run_id))
-        elif existing['child_wait_seconds'] != child_seconds or existing['budget_seconds'] != budget:
-            raise ValueError('workflow_batch_freeze_drift')
+        else:
+            observed = frozen_children_wait_budget(conn, run_id, child_seconds)
+            previous = existing['child_wait_seconds']
+            if (existing['budget_seconds'] != batch_budget(len(resources), child_seconds=previous, concurrency=concurrency)
+                    or previous > observed
+                    or (previous != child_seconds and existing.get('child_wait_source') != 'frozen_child_runtime_limits')):
+                raise ValueError('workflow_batch_freeze_drift')
+            if observed > previous:
+                existing.update(child_wait_seconds=observed, child_wait_source='frozen_child_runtime_limits',
+                    budget_seconds=batch_budget(len(resources), child_seconds=observed, concurrency=concurrency))
+                execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(saved_inputs), run_id))
         return existing
     # The child policy is global; reject it before item dispatch or persistence.
     child = launch.eligible_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
                                   user_id=user_id)
     if version_fingerprint(child) != frozen['content_hash']:
         raise ValueError('workflow_skill_version_drift')
+    from app.services.patient_record_run_context import load_user
+    denied = require_readable_selection(conn, resources, load_user(conn, user_id))
+    denied_positions = {record['position'] for record in denied}
     from app.services.patient_record_run_context import RECORD_INPUT_BLOCKS, source_requirement
     # Name every record the skill cannot read, so the whole selection can be fixed at once.
-    blocked = source_requirement(conn, child, [r['version_id'] for r in resources], user_id=user_id, refreshable=False)
+    blocked = source_requirement(conn, child,
+        [r['version_id'] for index, r in enumerate(resources) if index + 1 not in denied_positions],
+        user_id=user_id, refreshable=admit_only)
     if blocked:
         raise HTTPException(409, blocked)
     mapping = next(n for n in definition['nodes'] if n['id'] == 'check_records')['config']['body']['nodes'][0]['config']['input_mapping']
@@ -183,6 +253,8 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
               'child_wait_seconds': child_seconds, 'concurrency': concurrency,
               'wrapper_version_id': parent.get('skill_version_id'),
               'wrapper_published_at_launch': bool(wrapper and int(wrapper.get('is_published') or 0) == 1)}
+    if admit_only:
+        marker.update(preparation_state='pending', refresh_done=False, child=deepcopy(frozen))
     from app.services.decision_rules_lifecycle import declaration as decision_declaration
     if decision_declaration(child) is not None:
         marker['decision_rules'] = decision_declaration(child)
@@ -191,15 +263,17 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     # Item-domain errors roll back their savepoint; storage errors abort all.
     with conn.transaction():
         for index, resource in enumerate(resources):
-            child_id, error = None, None
+            child_id = None
+            error = RECORD_UNAVAILABLE_CODE if index + 1 in denied_positions else None
             try:
                 with conn.transaction():
-                    child_inputs = {key: resource if ref['scope'] == 'iteration' else inputs.get(ref['output_key'], '')
-                                    for key, ref in mapping.items()}
-                    child_inputs.update(shared)
-                    child_id = launch.create_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
-                        inputs=child_inputs, user_id=user_id, parent_run_id=run_id, content_hash=frozen['content_hash'],
-                        safe_mode=safe_mode, commit_launch=False)['run_id']
+                    if not error and not admit_only:
+                        child_inputs = {key: resource if ref['scope'] == 'iteration' else inputs.get(ref['output_key'], '')
+                                        for key, ref in mapping.items()}
+                        child_inputs.update(shared)
+                        child_id = launch.create_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
+                            inputs=child_inputs, user_id=user_id, parent_run_id=run_id, content_hash=frozen['content_hash'],
+                            safe_mode=safe_mode, commit_launch=False)['run_id']
             except (HTTPException, ValueError) as exc:
                 if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) and exc.detail.get('code') in RECORD_INPUT_BLOCKS:
                     raise
@@ -217,6 +291,136 @@ def heartbeat(conn, run_id):
     conn.commit()
 
 
+def prepare_submitted_batch(conn, run_id):
+    """Prepare one admitted batch under the existing session executor lock.
+
+    Source I/O and immutable material reads never retain the parent row lock.
+    A child, its binding and its attempt CAS commit together; no model runs here.
+    """
+    from app.services import patient_record_access as access, patient_record_prerun_refresh as refresh
+    from app.services.patient_record_run_context import load_user, RECORD_INPUT_BLOCKS
+    from app.services.general_workflow_v2_runtime import _cancel_requested
+    from app.services.general_run_lifecycle_service import GeneralRunCancelled
+    from app.services.general_workflow_v2_service import workflow_v2_hashes
+    from app.services.patient_record_publish_service import version_fingerprint
+    from app.services.run_process_retention import require_process_input
+
+    def read():
+        row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+        require_process_input(row)
+        return row, loads_json(row.get('inputs_json'), {})
+
+    def check_cancel():
+        cancelled = _cancel_requested(conn, run_id)
+        conn.commit()
+        if cancelled:
+            raise GeneralRunCancelled('user_stop')
+
+    def save(**changes):
+        with conn.transaction():
+            row = fetch_one(conn, 'SELECT inputs_json,status,cancel_requested_at FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+            if changes.get('preparation_state') == 'ready' and (row['cancel_requested_at'] or row['status'] == 'cancelled'):
+                raise GeneralRunCancelled('user_stop')
+            inputs = loads_json(row['inputs_json'], {})
+            inputs['_batch_check'].update(changes)
+            execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(inputs), run_id))
+        conn.commit()
+
+    row, saved = read()
+    marker = saved.get('_batch_check') or {}
+    require_batch_continuable(marker)
+    if preparation_ready(marker):
+        conn.commit()
+        return
+    from app.services.general_run_lifecycle_service import append_general_run_event
+    append_general_run_event(conn, run_id, event_type='batch_preparing', status='running', label='正在准备病历')
+    conn.commit()
+    check_cancel()
+    user = load_user(conn, row['user_id'])
+    wrapper = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
+    definition = loads_json((wrapper or {}).get('compiled_dsl_json'), {})
+    frozen = fixed_batch_child(conn, definition)
+    if (not frozen or frozen != marker.get('child') or workflow_v2_hashes(definition) != marker['hashes']
+            or version_fingerprint(wrapper) != marker['wrapper_content_hash']):
+        raise ValueError('workflow_batch_freeze_drift')
+    conn.commit()
+    if not marker.get('refresh_done'):
+        for item in store.items(conn, run_id):
+            check_cancel()
+            if item['error_code']:
+                continue
+            try:
+                selected = access.version(conn, item['version_id'], user)
+                conn.commit()
+                # before_launch's existing policy blocks updates only. A failed
+                # refresh retains its existing fallback, then normal gates run.
+                if selected.get('source_kind') == 'mda_medcase':
+                    refresh.before_launch(selected, user)
+            except HTTPException as exc:
+                if isinstance(exc.detail, dict) and exc.detail.get('error') == 'HIS_SOURCE_UPDATED':
+                    save(preparation_state='source_updated')
+                    raise HTTPException(409, SOURCE_UPDATED_REASON) from None
+                # Per-item live ACL failures retain the existing freeze handling.
+                conn.rollback()
+            check_cancel()
+        save(refresh_done=True)
+    mapping = next(n for n in definition['nodes'] if n['id'] == 'check_records')['config']['body']['nodes'][0]['config']['input_mapping']
+    inputs = marker['inputs']
+    from app.services.patient_record_run_context import source_requirement
+    child_version = launch.eligible_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'], user_id=user.user_id)
+    blocked = source_requirement(conn, child_version,
+                                 [item['version_id'] for item in store.items(conn, run_id) if not item['error_code']],
+                                 user_id=user.user_id, refreshable=False)
+    if blocked:
+        raise HTTPException(409, blocked)
+    from app.services.patient_record_skill_input import schema_fields
+    shared = {f['key']: saved.get('general_input', {})[f['key']] for f in schema_fields(child_version)
+              if f.get('decision_input') and f['key'] in saved.get('general_input', {})}
+    conn.commit()
+    for item in store.items(conn, run_id):
+        check_cancel()
+        if item['child_run_id'] or item['status'] == 'failed':
+            continue
+        child_inputs = {key: {k: item[k] for k in ('encounter_id', 'version_id')}
+                        if ref['scope'] == 'iteration' else inputs.get(ref['output_key'], '')
+                        for key, ref in mapping.items()}
+        child_inputs.update(shared)
+        conn.commit()
+        try:
+            with conn.transaction():
+                child = launch.create_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
+                    inputs=child_inputs, user_id=user.user_id, parent_run_id=run_id,
+                    content_hash=frozen['content_hash'], commit_launch=False)['run_id']
+                store.update(conn, item, status='pending', child_run_id=child, retry=True, commit=False)
+                # This short lock serializes commit with Stop, after all large
+                # reads. A stop committed during preparation rolls this item back.
+                stopped = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+                if stopped['cancel_requested_at'] or stopped['status'] == 'cancelled':
+                    raise GeneralRunCancelled('user_stop')
+            conn.commit()
+        except (HTTPException, ValueError) as exc:
+            conn.rollback()
+            if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) and exc.detail.get('code') in RECORD_INPUT_BLOCKS:
+                raise
+            store.update(conn, item, status='failed', error_code=safe_item_error(exc))
+        except BaseException:
+            conn.rollback()
+            raise
+    check_cancel()
+    # Recheck the immutable definition after the last preparation commit.
+    _, latest = read()
+    current = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
+    current_child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (frozen['skill_version_id'],))
+    if (version_fingerprint(current) != marker['wrapper_content_hash']
+            or workflow_v2_hashes(loads_json(current['compiled_dsl_json'], {})) != marker['hashes']
+            or fixed_batch_child(conn, loads_json(current['compiled_dsl_json'], {})) != frozen
+            or not current_child or version_fingerprint(current_child) != frozen['content_hash']):
+        raise ValueError('workflow_batch_freeze_drift')
+    conn.commit()
+    save(preparation_state='ready')
+    check_cancel()
+
+
 def child_row(conn, child_id):
     row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (child_id,))
     conn.commit()
@@ -225,13 +429,13 @@ def child_row(conn, child_id):
     return row
 
 
-def request_child_cancel(conn, child_id):
+def request_child_cancel(conn, child_id, *, source='time_budget'):
     """Return whether this attempt committed, not whether prior intent exists."""
     from app.services.material_blocks.transaction import bounded_lock_wait
+    from app.services.general_run_lifecycle_service import request_cancel_intent
     try:
         with bounded_lock_wait(conn):
-            execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
-                WHERE run_id=%s AND status IN ('queued','running')''', (utc_now_iso(), child_id))
+            request_cancel_intent(conn, child_id, source=source)
     except LockNotAvailable:
         # The savepoint has rolled back this attempt. Earlier cancellation
         # intent may already be durable; a lock timeout cannot disprove it.
@@ -287,7 +491,7 @@ def wait_child(conn, ctx, child_id, future=None):
         expired = now >= deadline or (ctx.deadline and now >= ctx.deadline)
         if cancelled or expired:
             if cancel_deadline is None:
-                request_child_cancel(conn, child_id)
+                request_child_cancel(conn, child_id, source='user' if cancelled else 'time_budget')
                 cancel_deadline = now + CANCEL_GRACE_SECONDS
             if now >= cancel_deadline:
                 # Local timeout signal; it is not proof of a child terminal.
@@ -407,6 +611,9 @@ def execute_iteration(ctx, *, control_conn=None):
         from app.services.workflow_item_dispatch import ItemTask, dispatch_items
         parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (ctx.parent_run_id,))
         marker = loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check') or {}
+        require_preparation_ready(marker)
+        if not any(item['child_run_id'] for item in items):
+            raise NodeFailure('workflow_batch_no_runnable_items', '所选病历均未能开始检查，请核对病历权限和准备情况后重试。')
         limit = marker.get('concurrency', batch_concurrency())
         child_seconds = marker.get('child_wait_seconds', CHILD_SECONDS + CANCEL_GRACE_SECONDS)
         last_beat = time.monotonic()
@@ -415,10 +622,38 @@ def execute_iteration(ctx, *, control_conn=None):
             with ctx.conn_factory() as child_conn:
                 return launch.execute_child(child_conn, identity)
 
+        def sync_budget(task, row):
+            snapshot = loads_json(row.get('skill_version_snapshot_json'), {})
+            seconds = child_wait_budget(snapshot)
+            # Queued time belongs to the finite parent budget, not an item
+            # execution clock. A resumed running child keeps its real start.
+            task.timeout_seconds = math.inf if row['status'] == 'queued' else max(0, seconds - CANCEL_GRACE_SECONDS)
+            if row['status'] == 'running' and row.get('started_at'):
+                from app.services.workflow_item_dispatch import remaining_budget
+                task.started_at = time.monotonic() - (seconds - remaining_budget(seconds, row['started_at']))
+            if not snapshot.get('_runtime_limits') or seconds <= marker.get('child_wait_seconds', child_seconds):
+                return
+            from app.services.material_blocks.transaction import bounded_lock_wait
+            from app.services.runtime_limits import parent_seconds
+            with bounded_lock_wait(conn):
+                parent = fetch_one(conn, '''SELECT inputs_json,started_at,skill_version_snapshot_json
+                    FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE''', (ctx.parent_run_id,))
+                saved = loads_json(parent['inputs_json'], {})
+                current = saved['_batch_check']
+                current.update(child_wait_seconds=seconds, child_wait_source='frozen_child_runtime_limits',
+                    budget_seconds=batch_budget(len(current['inputs']['encounters']), child_seconds=seconds, concurrency=limit))
+                execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(saved), ctx.parent_run_id))
+            conn.commit()
+            marker.update(current)
+            from app.services.workflow_item_dispatch import remaining_budget
+            left = remaining_budget(current['budget_seconds'], parent['started_at'])
+            ctx.deadline = time.monotonic() + parent_seconds(left, loads_json(parent['skill_version_snapshot_json'], {}))
+
         def observe(task, stopping=False):
             identity = task.key
             item, future = task.data, task.future
             row = child_row(conn, identity)
+            sync_budget(task, row)
             if future is not None and future.done():
                 try:
                     future.result()
@@ -474,7 +709,9 @@ def execute_iteration(ctx, *, control_conn=None):
 
         def cancel(task, timed_out):
             conn.rollback()
-            if not request_child_cancel(conn, task.key):
+            source = ('time_budget' if timed_out else 'user' if ctx.cancel_probe and ctx.cancel_probe()
+                      else 'time_budget' if ctx.deadline and time.monotonic() >= ctx.deadline else 'unknown')
+            if not request_child_cancel(conn, task.key, source=source):
                 logger.warning('Batch child cancellation write unconfirmed: run row is locked')
             if timed_out:
                 task.data = store.update(conn, task.data, status='pending', error_code=CHILD_TIMEOUT_CODE)
@@ -495,7 +732,7 @@ def authorized_parent(conn, run_id, user_id, *, lock=True):
     actor = load_user(conn, user_id)
     from app.services.material_blocks.transaction import bounded_lock_wait
     with bounded_lock_wait(conn):
-        row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s' + (' FOR UPDATE' if lock else ''), (run_id,))
+        row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s' + (' FOR NO KEY UPDATE' if lock else ''), (run_id,))
     if not row:
         raise HTTPException(404, 'BATCH_NOT_FOUND')
     marker = loads_json(row.get('inputs_json'), {}).get('_batch_check')
@@ -549,6 +786,9 @@ def batch_read_access(conn, run_id, user_id):
     batch, error = batch_parent_access(conn, run_id, user_id)
     if not batch or error:
         return batch, error
+    _, marker = authorized_parent(conn, run_id, user_id, lock=False)
+    if not preparation_ready(marker):
+        return True, 'BATCH_PREPARATION_INCOMPLETE'
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
     if not all(item_record_readable(conn, item, actor, user_id) for item in store.items(conn, run_id)):
@@ -575,15 +815,16 @@ def project_item(item, child, report, *, record_label=None):
 
 
 def _decorate_item_completion(result, item, child, report):
-    from app.services.check_result_completion import saved_trace as completion_trace, question_report
+    from app.services.check_result_completion import question_report
     from app.services.runtime_limit_visibility import safe_derive as derive
     available = bool(result.get('report_url'))
     version = loads_json((child or {}).get('skill_version_snapshot_json'), {})
     completion = derive(report if available else None, error_target=result,
         status=(child or {}).get('status') or item['status'],
-        trace=completion_trace(child or {}) if available else None,
+        trace=batch_child_trace(item, child),
         reason=None if available else result.get('safe_reason') or '尚未取得可核验报告', version=version)
     result.update({key: (child or {}).get(key) for key in ('started_at', 'ended_at', 'duration_ms')})
+    result['stop_requested'] = bool((child or {}).get('cancel_requested_at'))
     if completion is None:
         return result
     result['result_completion'] = completion
@@ -602,6 +843,29 @@ def _decorate_item_completion(result, item, child, report):
     return result
 
 
+def batch_child_trace(item, child):
+    """A saved timeout ledger can clarify old stops without rewriting history."""
+    from app.services.check_result_completion import saved_trace
+    trace = saved_trace(child or {})
+    if (item.get('error_code') == CHILD_TIMEOUT_CODE and (child or {}).get('status') in ('failed', 'cancelled')
+            and (child or {}).get('cancel_requested_at') and not trace.get('_cancel_source')):
+        trace = {**trace, '_cancel_source': 'time_budget', '_cancelled': True}
+    if ((child or {}).get('status') == 'stopped' and (child or {}).get('cancel_requested_at')
+            and trace.get('_cancel_source')):
+        trace = {**trace, '_cancelled': True}
+    return trace
+
+
+def child_stop_reason(item, child):
+    from app.services.runtime_limits import stop_label
+    source = batch_child_trace(item, child).get('_cancel_source')
+    label = stop_label({'user': 'user_cancelled', 'time_budget': 'system_time_budget'}.get(source, 'cancelled'))
+    if source == 'time_budget' and not (child or {}).get('started_at'):
+        return ('还未轮到这份检查，系统因检查时间已用完而请求停止。'
+            if (child or {}).get('status') == 'queued' else '还未轮到这份检查，系统因检查时间已用完而停止。')
+    return label + '，这份检查尚未完成。'
+
+
 def timeout_child_state(item, child):
     """Read-time facts for a child whose ledger still carries a wait timeout."""
     if item.get('error_code') != CHILD_TIMEOUT_CODE:
@@ -610,10 +874,10 @@ def timeout_child_state(item, child):
     if status == 'running':
         return dict(execution_status=status)
     reasons = {
-        'cancelled': '这份检查已取消，尚未完成。',
-        'failed': '这份检查已失败，尚未完成。',
+        'cancelled': child_stop_reason(item, child),
+        'failed': child_stop_reason(item, child) if (child or {}).get('cancel_requested_at') else '这份检查已失败，尚未完成。',
         'success': None,
-        'queued': '这份检查仍在排队，请稍后查看。',
+        'queued': child_stop_reason(item, child) if (child or {}).get('cancel_requested_at') else '这份检查仍在排队，请稍后查看。',
         'cancel_requested': '已请求取消这份检查，正在等待停止确认。',
     }
     return dict(execution_status=status or item['status'],
@@ -624,7 +888,7 @@ def timeout_child_state(item, child):
 def _project_item(item, child, report, *, record_label=None):
     """One deterministic projection; missing reports have unknown counts."""
     result = {key: item[key] for key in ('item_index', 'encounter_id', 'version_id', 'child_run_id')}
-    result.update(execution_status=item['status'], status='not_run', record_label=record_label,
+    result.update(execution_status=(child or {}).get('status') or item['status'], status='not_run', record_label=record_label,
                   report_url=None, issue_count=None, blocked_issue_count=None, not_checked_count=None, not_applicable_count=None, checked_ok_count=None,
                   class_confirmation_count=None, issues=[], summary_notes=[], analysis_completion=None, ledger_status=None, expected_complete=None,
                   record_evidence_status=None, basis_status=None, clinical_review_status=None,
@@ -636,9 +900,13 @@ def _project_item(item, child, report, *, record_label=None):
         result.update(timeout_child_state(item, child))
     elif item['status'] == 'failed' or (child and child['status'] in ('failed', 'cancelled')):
         result['status'] = 'failed'
+        if child and (child['status'] == 'cancelled' or child.get('cancel_requested_at')):
+            result['safe_reason'] = child_stop_reason(item, child)
         if child and 'PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT' in (child.get('error_text') or ''):
             result.update(error_code='PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT',
                           safe_reason='病历正在被系统整理/占用，请稍后重试')
+    if child and child['status'] == 'queued' and child.get('cancel_requested_at'):
+        result['safe_reason'] = child_stop_reason(item, child)
     if not child or child['status'] != 'success' or not isinstance(report, dict):
         if item['status'] == 'success':
             result.update(status='failed', error_code='workflow_batch_report_missing', safe_reason='已保存报告不可用')
@@ -730,7 +998,7 @@ def summary(conn, run_id, *, user_id):
     if len(items) != len(marker['inputs']['encounters']):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
     for item in items:
-        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json FROM general_runs WHERE run_id=%s',
+        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,skill_version_snapshot_json,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json,cancel_requested_at FROM general_runs WHERE run_id=%s',
                           (item['child_run_id'],)) if item['child_run_id'] else None
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
@@ -775,12 +1043,21 @@ def summary(conn, run_id, *, user_id):
     if row.get('process_cleared_at'):
         for item in projected:
             item.update(retry_available=False, retry_block_reason='过程明细已按保留期清理，请整次重跑。')
+    if marker.get('preparation_state') == 'source_updated':
+        for item in projected:
+            item.update(retry_available=False, retry_block_reason=SOURCE_UPDATED_REASON)
+    # Original ledger truth, not the current reader's ACL-filtered projection.
+    # Historical wrappers could succeed after every child failed admission.
+    never_started = (row['status'] in ('success', 'failed', 'cancelled')
+        and not row.get('process_cleared_at') and items and not any(i['child_run_id'] for i in items))
     return {**diagnostic, 'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
+            **({'execution_status': 'not_run', 'safe_reason': '本批病历均未开始检查，请查看逐份原因后重新提交。'} if never_started else {}),
+            'preparation_status': marker.get('preparation_state', 'ready'),
             'owner_user_id': row['user_id'],
             'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
             'completion_counts': completion_counts,
             **({'decision_projection': batch_projection(projected, rules=rules)} if marker.get('decision_rules') or any(i.get('decision') for i in projected) else {}),
-            'can_continue': not row.get('process_cleared_at') and row['status'] not in ('queued', 'running') and any(i.get('retry_available') for i in projected),
+            'can_continue': marker.get('preparation_state') != 'source_updated' and not row.get('process_cleared_at') and row['status'] not in ('queued', 'running') and (marker.get('preparation_state') == 'pending' or any(i.get('retry_available') for i in projected)),
             'unfinished': row['status'] in ('queued', 'running') or bool(counts['not_run'])
                           or any(i.get('error_code') == CHILD_TIMEOUT_CODE for i in projected)}
 
@@ -826,7 +1103,7 @@ def available_wrapper(conn, *, skill_id, version_id, user_id, trial=False):
 
 
 def create_batch(conn, payload, *, user_id):
-    from app.services.general_task_service import _create_general_task_internal
+    from app.services import general_task_service as tasks
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
     chat_launch = None
@@ -838,13 +1115,28 @@ def create_batch(conn, payload, *, user_id):
             raise HTTPException(422, 'chat_skill_run_trial_not_allowed')
         chat_launch = validate_chat_origin(conn, chat_origin, actor=actor,
             requested_skill_id=payload.skill_id, requested_version_id=payload.skill_version_id,
-            launch_kind='record_batch', business_request=payload.model_dump(exclude={'chat_origin'}))
+            launch_kind='record_batch', business_request=payload.model_dump(exclude={'chat_origin', 'client_request_id'}))
     if chat_launch is not None:
         from app.services.chat_skill_run_service import lock_and_replay_chat_launch
         replay = lock_and_replay_chat_launch(conn, chat_launch)
         if replay is not None:
             return replay
+    key = getattr(payload, 'client_request_id', None) if chat_launch is None else None
+    if key:
+        request_hash = hashlib.sha256(json.dumps(payload.model_dump(exclude={'chat_origin', 'client_request_id'}),
+            ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
+        lock = int.from_bytes(hashlib.sha256(json.dumps(['batch-submit', user_id, key]).encode()).digest()[:8], 'big', signed=True)
+        conn.execute('SELECT pg_advisory_xact_lock(%s)', (lock,))
+        previous = fetch_one(conn, '''SELECT run_id,status,inputs_json FROM general_runs
+            WHERE user_id=%s AND inputs_json::jsonb->'_batch_submission'->>'client_request_id'=%s
+            ORDER BY created_at LIMIT 1''', (user_id, key))
+        if previous:
+            if loads_json(previous['inputs_json'], {})['_batch_submission']['request_hash'] != request_hash:
+                raise HTTPException(409, '同一次提交的内容已变化，请重新提交。')
+            authorized_parent(conn, previous['run_id'], user_id, lock=False)
+            return dict(run_id=previous['run_id'], status=previous['status'], replayed=True)
     wrapper = available_wrapper(conn, skill_id=payload.skill_id, version_id=payload.skill_version_id, user_id=user_id, trial=payload.trial)
+    require_readable_selection(conn, [item.model_dump() for item in payload.encounters], actor)
     from app.services.patient_record_skill_input import schema_fields
     child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                       (payload.skill_id, payload.skill_version_id)) if payload.general_input else None
@@ -852,12 +1144,33 @@ def create_batch(conn, payload, *, user_id):
     if set(payload.general_input) - allowed or set(payload.general_input) & {'encounters', 'focus'}:
         raise HTTPException(422, 'BATCH_USER_INPUT_NOT_DECLARED')
     try:
-        return _create_general_task_internal(conn, {'skill_id': wrapper['skill_id'],
-            'general_input': {**payload.general_input, 'encounters': [item.model_dump() for item in payload.encounters], 'focus': payload.focus}},
-            user_id=user_id, is_admin=actor.role == 'admin', skill_version_id=wrapper['skill_version_id'], batch_trial=payload.trial,
-            **({'chat_launch': chat_launch} if chat_launch is not None else {}))
+        with conn.transaction():
+            result = tasks._create_general_task_internal(conn, {'skill_id': wrapper['skill_id'],
+                'general_input': {**payload.general_input, 'encounters': [item.model_dump() for item in payload.encounters], 'focus': payload.focus}},
+                user_id=user_id, is_admin=actor.role == 'admin', skill_version_id=wrapper['skill_version_id'], batch_trial=payload.trial,
+                defer_batch_prepare=True, defer_execution=True, commit_launch=False, refresh_source=False,
+                **({'chat_launch': chat_launch} if chat_launch is not None else {}))
+            if result.get('replayed'):
+                return result
+            if key:
+                saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (result['run_id'],))
+                inputs = loads_json(saved['inputs_json'], {})
+                inputs['_batch_submission'] = dict(client_request_id=key, request_hash=request_hash)
+                execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(inputs), result['run_id']))
+        conn.commit()
     except ValueError as exc:
         raise HTTPException(409, 'BATCH_INPUT_OR_SKILL_UNAVAILABLE') from exc
+    row = fetch_one(conn, 'SELECT input_text,input_files_json,options_json FROM general_runs WHERE run_id=%s', (result['run_id'],))
+    task_payload = dict(skill_id=wrapper['skill_id'], input_text=row['input_text'],
+        input_files=loads_json(row['input_files_json'], []), options=loads_json(row['options_json'], {}))
+    conn.commit()
+    try:
+        tasks._EXECUTOR.submit(tasks._run_task, result['run_id'], task_payload, dict(wrapper))
+    except Exception:
+        execute(conn, "UPDATE general_runs SET status='failed',error_text='executor submit failed' WHERE run_id=%s AND status='queued'", (result['run_id'],))
+        conn.commit()
+        raise
+    return result
 
 
 def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
@@ -866,6 +1179,7 @@ def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
     from app.services.general_workflow_v2_service import workflow_v2_hashes
     tasks._ensure_skill_runs_create_accept()
     row, marker = authorized_parent(conn, run_id, user_id)
+    require_batch_continuable(marker)
     from app.services.run_process_retention import require_process_input
     try: require_process_input(row)
     except ValueError as exc: raise HTTPException(409, str(exc)) from exc
@@ -886,6 +1200,7 @@ def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
     conn.commit()
     with store.executor_lock(conn, run_id) as free:
         row, marker = authorized_parent(conn, run_id, user_id)
+        require_batch_continuable(marker)
         try: require_process_input(row)
         except ValueError as exc: raise HTTPException(409, str(exc)) from exc
         live = row['status'] == 'queued' or (row['status'] == 'running' and recently_active(row))
@@ -906,7 +1221,7 @@ def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
                         with conn.transaction():
                             child_id = launch.retry_child(conn, item['child_run_id'], allow_incomplete=True)
                             items[index] = store.update(conn, item, status='pending', child_run_id=child_id, retry=True, commit=False)
-        if row['status'] == 'success' and all(item['status'] == 'success' for item in items):
+        if row['status'] == 'success' and items and all(item['status'] == 'success' for item in items):
             conn.commit()
             return {'run_id': run_id, 'status': row['status'], 'executor_active': False}
         # started_at restarts the queued age clock; the janitor's age rule must
@@ -932,15 +1247,13 @@ def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
 def cancel_batch(conn, run_id, *, user_id):
     row, _ = authorized_parent(conn, run_id, user_id)
     from app.services.material_blocks.transaction import bounded_lock_wait
+    from app.services.general_run_lifecycle_service import request_cancel_intent
     with bounded_lock_wait(conn):
         if row['status'] in ('queued', 'running'):
-            execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s),
-                status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END WHERE run_id=%s''',
-                (utc_now_iso(), run_id))
+            request_cancel_intent(conn, run_id, source='user', close_queued=True)
             for item in store.items(conn, run_id):
                 if item['child_run_id']:
-                    execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
-                        WHERE run_id=%s AND status='running' ''', (utc_now_iso(), item['child_run_id']))
+                    request_cancel_intent(conn, item['child_run_id'], source='user')
         current = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
     conn.commit()
     if current['status'] == 'cancelled':
@@ -964,7 +1277,9 @@ def active_long_batch(row, now=None):
         if 'child_wait_seconds' in marker:
             from app.services.material_blocks.run_budget import LIMITS
             seconds, concurrency = marker['child_wait_seconds'], marker['concurrency']
-            if not 0 <= seconds <= max(CHILD_SECONDS, LIMITS['max_run_seconds']) + CANCEL_GRACE_SECONDS or not 1 <= concurrency <= count:
+            ceiling = (432000 if marker.get('child_wait_source') == 'frozen_child_runtime_limits'
+                else max(CHILD_SECONDS, LIMITS['max_run_seconds'])) + CANCEL_GRACE_SECONDS
+            if not 0 <= seconds <= ceiling or not 1 <= concurrency <= count:
                 return False
             budget = batch_budget(count, child_seconds=seconds, concurrency=concurrency)
         else:

@@ -294,12 +294,6 @@ install_files() {
     cp -r "$pkg_dir/infra/nginx/"* "$ROOT_DIR/infra/nginx/"
   fi
 
-  # nanobot config 仅首次安装时复制（不覆盖已有配置）
-  if [[ "$first_install" == "true" && -d "$pkg_dir/infra/nanobot/config" ]]; then
-    mkdir -p "$ROOT_DIR/infra/nanobot/config"
-    cp -rn "$pkg_dir/infra/nanobot/config/"* "$ROOT_DIR/infra/nanobot/config/" 2>/dev/null || true
-  fi
-
   # env template 始终更新
   if [[ -f "$pkg_dir/.env.production.template" ]]; then
     cp "$pkg_dir/.env.production.template" "$ROOT_DIR/.env.production.template"
@@ -348,9 +342,6 @@ service_enabled() {
     scheduler|scheduled-worker)
       env_true "${FEATURE_SCHEDULER:-false}"
       ;;
-    hmac-proxy|nanobot)
-      env_true "${FEATURE_MCP:-false}"
-      ;;
     sandbox-build-worker)
       env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"
       ;;
@@ -364,9 +355,6 @@ runtime_services() {
   local services=(frontend worker document-distillation-worker kb-worker external-worker)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
-  fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
   fi
   if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
     services+=(sandbox-build-worker)
@@ -382,9 +370,6 @@ application_layer_services() {
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
-  fi
   if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
     services+=(sandbox-build-worker)
   fi
@@ -398,9 +383,6 @@ expected_services() {
   fi
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
-  fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
   fi
   if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
     services+=(sandbox-build-worker)
@@ -425,8 +407,6 @@ image_ref_for_service() {
     scheduler) printf 'medai-scheduler:%s\n' "$tag" ;;
     scheduled-worker) printf 'medai-scheduled-worker:%s\n' "$tag" ;;
     sandbox-build-worker) printf 'medai-sandbox-build-worker:%s\n' "$tag" ;;
-    hmac-proxy) printf 'medai-hmac-proxy:%s\n' "$tag" ;;
-    nanobot) printf 'medai-nanobot:%s\n' "$tag" ;;
     nginx) printf 'nginx:1.27-alpine\n' ;;
     *) return 1 ;;
   esac
@@ -514,10 +494,10 @@ assert_service_ready() {
   state="$(service_state "$service")"
   log "服务 $service => $state"
   case "$service" in
-    postgres|redis|qdrant|ocr-adapter|backend|agent-runtime|hmac-proxy)
+    postgres|redis|qdrant|ocr-adapter|backend|agent-runtime)
       [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
       ;;
-    frontend|worker|document-distillation-worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
+    frontend|worker|document-distillation-worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nginx)
       [[ "$state" == "running" || "$state" == "healthy" ]] || die "服务 $service 未运行，实际为 $state"
       ;;
     *)
@@ -586,7 +566,7 @@ check_ocr_adapter_ready() {
 
 stop_optional_services_if_disabled() {
   local service
-  for service in agent-runtime scheduler scheduled-worker hmac-proxy nanobot sandbox-build-worker; do
+  for service in agent-runtime scheduler scheduled-worker sandbox-build-worker; do
     if ! service_enabled "$service"; then
       compose stop "$service" >/dev/null 2>&1 || true
     fi
@@ -859,7 +839,7 @@ PY
 print_container_states() {
   local service container_id status
   printf 'containers:\n'
-  for service in postgres redis qdrant ocr-adapter backend agent-runtime frontend worker document-distillation-worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker hmac-proxy nanobot nginx; do
+  for service in postgres redis qdrant ocr-adapter backend agent-runtime frontend worker document-distillation-worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker nginx; do
     container_id="$(compose ps -q "$service" 2>/dev/null || true)"
     if [[ -z "$container_id" ]]; then
       printf '  %-24s %s\n' "$service" "not_created"

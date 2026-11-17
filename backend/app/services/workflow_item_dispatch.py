@@ -24,6 +24,7 @@ class ItemTask:
     future: object = None
     started_at: float = field(default_factory=time.monotonic)
     cancel_at: float | None = None
+    timeout_seconds: float | None = None
 
 
 def dispatch_items(items, *, concurrency, start, observe, cancel, check,
@@ -63,7 +64,8 @@ def dispatch_items(items, *, concurrency, start, observe, cancel, check,
             tick()
             now = time.monotonic()
             for key, task in list(active.items()):
-                if timeout_seconds is not None and now - task.started_at >= timeout_seconds:
+                allowance = task.timeout_seconds if task.timeout_seconds is not None else timeout_seconds
+                if allowance is not None and now - task.started_at >= allowance:
                     if task.cancel_at is None:
                         cancel(task, True)
                         task.cancel_at = now

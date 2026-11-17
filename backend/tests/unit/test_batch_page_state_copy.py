@@ -16,9 +16,20 @@ def timeout_item():
 
 
 class BatchPageStateCopyTests(unittest.TestCase):
+    def test_execution_copy_uses_child_state_even_without_timeout_marker(self):
+        for label in ('用药检查', '医保收费检查', '检查检验核对'):
+            for ledger_status in ('running', 'failed'):
+                for child_status in ('cancelled', 'failed', 'running', 'cancel_requested'):
+                    with self.subTest(label=label, ledger=ledger_status, child=child_status):
+                        item = {**timeout_item(), 'status': ledger_status, 'error_code': None}
+                        before = copy.deepcopy(item)
+                        projected = batch.project_item(item, dict(run_id='c', status=child_status), None, record_label=label)
+                        self.assertEqual(projected['execution_status'], child_status)
+                        self.assertEqual(item, before, 'display must not rewrite the saved ledger')
+
     def test_timeout_marker_does_not_override_terminal_child_in_either_projection(self):
         for label in ('用药检查', '医保收费检查', '检查检验核对'):
-            for status, expected in (('cancelled', '已取消'), ('failed', '失败')):
+            for status, expected in (('cancelled', '已停止'), ('failed', '失败')):
                 with self.subTest(label=label, status=status):
                     item, child = timeout_item(), dict(run_id='c', status=status)
                     before = copy.deepcopy(item)
@@ -32,6 +43,10 @@ class BatchPageStateCopyTests(unittest.TestCase):
                     self.assertEqual(row['bucket'], 'not_finished')
                     self.assertIn(expected, row['summary'])
                     self.assertNotIn('仍在运行', str(row))
+                    if status == 'cancelled':
+                        for text in (projected['safe_reason'], row['summary']):
+                            self.assertNotIn('用户', text)
+                            self.assertNotIn('系统因', text)
                     self.assertEqual(item, before, 'read projection must not change the saved ledger')
 
     def test_timeout_success_keeps_report_identity_validation_and_completion(self):

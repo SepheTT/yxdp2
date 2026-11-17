@@ -4825,6 +4825,7 @@ def _execute_additive_migration(conn: Any, sql: str) -> bool:
 # Exact comparison preserves the old replacement semantics (including drift),
 # while avoiding DROP/ADD on a schema already at the target.
 _STARTUP_CONSTRAINT_TARGETS = {
+    ('skills', 'ck_skills_execution_profile'): "CHECK ((((execution_profile)::text = 'general_flexible'::text) OR ((status)::text = 'archived'::text))) NOT VALID",
     ('chat_agent_turns', 'ck_chat_agent_turn_runtime_identity'): ' '.join("""CHECK ((((state)::text = ANY ((ARRAY['accepted'::character varying, 'provisioning'::character
         varying])::text[])) OR ((runtime_session_id IS NOT NULL) AND (runtime_run_id IS NOT NULL)) OR
         ((runtime_session_id IS NOT NULL) AND (runtime_run_id IS NULL) AND COALESCE(((((dispatch_context_json
@@ -7259,11 +7260,6 @@ def init_pg_tables() -> None:
             WHERE source_type = 'github' AND source_repo IS NOT NULL AND source_path IS NOT NULL
         """))
 
-        # Replace the legacy profile constraint without reinterpreting old skill rows.
-        old_profile_check = conn.execute(text("""SELECT pg_get_constraintdef(oid) FROM pg_constraint
-            WHERE conname='ck_skills_execution_profile' AND conrelid='skills'::regclass""")).fetchone()
-        if old_profile_check and "medical_strict" in old_profile_check[0]:
-            conn.execute(text("ALTER TABLE skills DROP CONSTRAINT ck_skills_execution_profile"))
         conn.execute(
             text(
                 """
@@ -7294,15 +7290,12 @@ def init_pg_tables() -> None:
             text(
                 """
                 DO $$ BEGIN
-                    IF NOT EXISTS (
-                        SELECT 1 FROM pg_constraint
-                        WHERE conname = 'ck_skills_execution_profile'
-                          AND conrelid = 'skills'::regclass
-                    ) THEN
-                        ALTER TABLE skills
-                            ADD CONSTRAINT ck_skills_execution_profile
-                            CHECK (execution_profile = 'general_flexible') NOT VALID;
-                    END IF;
+                    -- Replace atomically; the startup catalog guard skips the target definition.
+                    -- Retired profiles keep their meaning and may only enter the archive.
+                    ALTER TABLE skills DROP CONSTRAINT IF EXISTS ck_skills_execution_profile;
+                    ALTER TABLE skills
+                        ADD CONSTRAINT ck_skills_execution_profile
+                        CHECK (execution_profile = 'general_flexible' OR status = 'archived') NOT VALID;
                 END $$;
                 """
             )

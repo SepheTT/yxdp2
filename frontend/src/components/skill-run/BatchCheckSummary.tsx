@@ -9,16 +9,18 @@ import { ReportNotes } from "./ReportNotes";
 import Link from 'next/link';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { BatchReportCard } from "./BatchReportCard";
+import type { BatchCompletionSummary } from './batchCompletionCopy';
 import { Button } from '@/components/ui/button';
 import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck, downloadResultView } from '@/lib/api';
 import { BatchResultTable } from '@/components/result-view/BatchResultTable';
 import { downloadBlob } from '@/lib/artifact-export';
 import { type BatchItem, type BatchSummary, batchStatusLabel, verificationLabel } from './batch-check-types';
 
-export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange }: { onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
+export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange, onSummaryChange }: { onSummaryChange?: (summary: BatchCompletionSummary | null) => void; onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
   const { user } = useAuth();
   const request = useRef(0);
   const [summary, setSummary] = useState<BatchSummary | null>(null);
+  useEffect(() => { onSummaryChange?.(summary); }, [summary, onSummaryChange]);
   const [display, setDisplay] = useState<string | null>(null);
   const [decisionFilter, setDecisionFilter] = useState<DecisionBatchFilter>({display:'',problem:'',offset:0});
   useEffect(() => {setDecisionFilter({display:'',problem:'',offset:0});}, [runId]);
@@ -57,14 +59,18 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
     finally { setBusy(false); }
   }
   const retryCount=summary?.items.filter(i=>i.retry_available).length||0;
-  const capacityCount=summary?.items.filter(i=>i.retry_block_reason).length||0;
+  const resumePreparation=summary?.preparation_status==='pending' && summary.can_continue===true;
+  const sourceUpdated=summary?.preparation_status==='source_updated';
+  const capacityCount=sourceUpdated ? 0 : summary?.items.filter(i=>i.retry_block_reason).length||0;
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="batch-check-summary">
     <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-base font-semibold">多份运行结果</h2>
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>刷新结果</Button>
-      {retryCount>0&&<Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>补跑未完成的（{retryCount}）</Button>}
+      {(resumePreparation || retryCount>0)&&<Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>{resumePreparation ? '继续准备' : `补跑未完成的（${retryCount}）`}</Button>}
       </div>
+    {sourceUpdated&&<p className="text-sm text-muted-foreground">{summary?.items.find(i=>i.retry_block_reason)?.retry_block_reason || '院内数据有更新，请在病历中心确认新版本后重新创建批次。'}</p>}
+    {summary?.execution_status === 'not_run' && summary.safe_reason ? <p className="text-sm text-muted-foreground">{summary.safe_reason}</p> : null}
     {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
-    {summary ? <BatchReportCard runId={runId} runStatus={status} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
+    {summary ? <BatchReportCard runId={runId} runStatus={status} batchSummary={summary} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}

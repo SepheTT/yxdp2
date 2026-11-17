@@ -282,6 +282,12 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
     """One row per object; rule results and author-shaped results retain their own columns."""
     from app.services.batch_export_presentation import register_export
     from app.services.skill_result_view_service import ResultViewError, author_rows_xlsx, batch_rows, run_view
+    from app.core.database import fetch_one, loads_json
+    saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+    if (loads_json((saved or {}).get('inputs_json'), {}) or {}).get('_batch_check'):
+        from app.services.batch_check_service import authorized_parent, require_preparation_ready
+        _, marker = authorized_parent(conn, run_id, current_user.user_id, lock=False)
+        require_preparation_ready(marker)
     try:
         rows, shape = batch_rows(conn, run_id, user_id=current_user.user_id, role=current_user.role)
         if not rows:

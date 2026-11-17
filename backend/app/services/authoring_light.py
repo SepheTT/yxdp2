@@ -1,9 +1,10 @@
-"""Deterministic B1 light authoring. Does not create or execute a skill."""
+"""B1 light authoring and source-bound drafting. Does not create or execute a skill."""
 from copy import deepcopy
 from uuid import uuid4
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app.schemas.authoring_light import (Core1, Core2, Core3, Core4, Core5, Core6,
-                                        Core7, Core8, Core9, Core10)
+                                        Core7, Core8, Core9, Core10, CoreAnswer)
 from app.schemas.authoring_questions import DraftAnswer, RegisteredItem
 
 PROFILE = 'b1_light/v1'
@@ -52,6 +53,160 @@ DEFAULTS = {c().key: c().model_dump() for c in (Core1, Core2, Core3, Core4, Core
 MODE_NAMES = {'reference': '使用所选资料', 'input': '使用记录中的标准', 'own': '我来写判断标准', 'combined': '几种办法一起用'}
 BOUNDARY = {'exclude': '不参与判断', 'include': '纳入判断', 'background': '仅作背景参考', 'conditional': '有条件参与', 'partial': '只让部分情况参与'}
 BOUNDARY_CASES = {'outside': '范围外已发生的记录', 'plan': '尚未实施的计划', 'crossing': '跨越范围的部分'}
+
+
+class _CoreSuggestion(BaseModel):
+    model_config = {'extra': 'forbid'}
+    answer: CoreAnswer
+    quote: str = Field(max_length=262144)
+    # Paths are relative to answer, e.g. standards.0.mode; not a receipt.
+    evidence: dict[str, str] = Field(default_factory=dict, max_length=200)
+    # Some structured providers echo the discriminator on the containing row.
+    # Accept only redundant, consistent metadata; never resolve a disagreement.
+    key: str | None = Field(default=None, max_length=3)
+
+    @model_validator(mode='after')
+    def consistent_key(self):
+        if self.key is not None and self.key != self.answer.key:
+            raise ValueError('suggestion_key_mismatch')
+        return self
+
+
+class _LightDraft(BaseModel):
+    model_config = {'extra': 'forbid'}
+    name: str = Field(default='', max_length=40)
+    suggestions: list[_CoreSuggestion] = Field(default_factory=list, max_length=10)
+
+    @field_validator('suggestions', mode='before')
+    @classmethod
+    def valid_suggestion_rows(cls, value):
+        if not isinstance(value, list) or len(value) > 10:
+            raise ValueError('light_suggestions_invalid')
+        valid = []
+        for row in value:
+            try:
+                valid.append(_CoreSuggestion.model_validate(row))
+            except ValidationError:
+                # Reject the whole malformed row; never repair its key/source
+                # or discard independent, strictly valid questions with it.
+                continue
+        if value and not valid:
+            raise ValueError('light_suggestions_invalid')
+        return valid
+
+
+_DRAFT_INSTRUCTION = '''你是创建助手，只把作者原话整理为十项候选，不创建、不执行、不确认。
+回答必须符合 response_json_schema。各题最多一项；没有提到的题可以不返回。
+name取原话中的一段短句（40字以内）。所有自由文本字段逐字摘录原话，不改写、不补字；
+quote保留该题完整的原话句段，包括否定、条件和范围，禁止截掉“不”“只有”等改变意思。
+C1列作者明确要分别核对的独立问题，检查对象和范围放C2。原话要求“核对A，以及B”时，
+把两个问题分别列为方面，不要只填对象名；“以及”只是一个问题里的并列对象时不拆。
+每个方面的label优先逐字摘录完整问题片段，保留各自的条件、否定和范围；并在evidence的
+aspects.0.label、aspects.1.label等逐个提供该方面的原话，必须包含在本题quote中。
+若label用了概括名称，系统会用这段逐方面原话显示；没有逐方面原话不能补造常见检查项目。
+每个非空mode、overview、kind、ref、parts及true的separate、关联选择，都必须在evidence逐字段
+提供完整原话依据，路径如mode、standards.0.mode、common.mode、diffs.0.handling.mode。
+找不到明确原话依据就留空，不能用“通常”“一般”替作者决定。技术id用a1、l1等并保持内部一致。
+advanced_question_ids、file_ids必须空；不能绑定未提供的资料。C3只有作者明确给出的判断标准才能填写，
+如“是否超过7天”是作者给定的标准；“检查合理性”“按规定”没有给出实际标准，必须留空。
+C3.mode=own表示作者已在原话写了标准，input表示明确使用输入记录中的标准，禁止猜测来源。
+C4使用什么事实记录与如何处理概括说明是两件事，没说的字段留空。C7提到疗程可表示需要时间判断，
+但未说明的起止时间、足够条件必须留空。C10的输出栏目不等于结论用词，不得自造“正常/异常”。
+C5=all、C6=exclude、C7=no、C8=independent分别是明确的“不另设单次办法/排除范围外与计划/
+不判断时间/不合并汇总”约定；不能因原话没提就选它们。C9缺信息的办法未说就留空。
+“所有/全部/每一条”表示检查范围，不能据此填写一次性记录的处理方式；
+C5=all需要作者明确说明单次记录不另设办法。
+所有候选仍须作者核对，原话存在不代表已经证明语义正确。'''
+
+
+def draft_from_text(conn, *, text, user_id, llm_client=None):
+    """Reuse the authoring route once; no persistence or confirmation side effects."""
+    from app.services.authoring_assist_service import _call
+    from app.services.authoring_form_service import AuthoringFormError
+    if '\x00' in text:
+        raise AuthoringFormError('form_text_invalid_character')
+    if not text.strip():
+        raise AuthoringFormError('form_describe_text_empty')
+    try:
+        size = len(text.encode('utf-8'))
+    except UnicodeEncodeError as exc:
+        raise AuthoringFormError('form_text_invalid_utf8') from exc
+    if size > 262144:
+        raise AuthoringFormError('form_describe_text_too_large')
+    out, failure = _call(conn, _LightDraft, dict(user_text=text, instruction=_DRAFT_INSTRUCTION,
+        questions=[dict(key=k, title=TITLES[k], question=PROMPTS[k]) for k in ORDER]),
+        user_id=user_id, purpose='light_draft', llm_client=llm_client, format_attempts=1, max_attempts=1)
+    answers, sources = deepcopy(DEFAULTS), {}
+    # A model cannot smuggle a paraphrase, invented threshold, document binding,
+    # or unanchored choice into the editable suggestion. Semantics remain advice.
+    text_fields = {'label', 'range', 'unit', 'note', 'method', 'facts', 'limit', 'evidence',
+                   'enough', 'rule', 'word', 'meaning', 'gap', 'condition'}
+    choices = {'mode', 'overview', 'kind', 'ref', 'label_id'}
+    def clean(value, proof, path=''):
+        if isinstance(value, list):
+            return [clean(v, proof, f'{path}.{i}') for i, v in enumerate(value)]
+        if not isinstance(value, dict):
+            return value
+        result = {}
+        for field, v in value.items():
+            p = f'{path}.{field}' if path else field
+            witnessed = bool(proof.get(p, '').strip() and proof[p] in text)
+            if field in {'advanced_question_ids', 'file_ids'}:
+                v = []
+            elif field in text_fields and isinstance(v, str) and v and v not in text:
+                v = ''
+            elif field in choices and v and not witnessed:
+                v = ''
+            elif field == 'separate' and v and not witnessed:
+                v = False
+            elif field in {'parts', 'aspect_ids'}:
+                v = [x for i, x in enumerate(v) if proof.get(f'{p}.{i}', '').strip() and proof[f'{p}.{i}'] in text]
+            result[field] = clean(v, proof, p)
+        return result
+    seen = set()
+    for suggestion in (out or {}).get('suggestions', []):
+        a, quote = suggestion['answer'], suggestion['quote']
+        key = a['key']
+        if key in seen or not quote.strip() or quote not in text:
+            continue
+        seen.add(key)
+        if key == 'C1':
+            for i, aspect in enumerate(a['aspects']):
+                original = suggestion['evidence'].get(f'aspects.{i}.label', '')
+                if aspect['label'] and aspect['label'] not in text and original.strip() and original in quote:
+                    # Use the witnessed question itself, never the model's
+                    # paraphrase or a topic-wide quote as an inferred aspect.
+                    aspect['label'] = original
+        a = clean(a, suggestion['evidence'])
+        # External references require the later explicit reference picker.
+        if key == 'C3':
+            for standard in a['standards']:
+                if standard['mode'] == 'reference' or standard['mode'] == 'combined' and 'reference' in standard['parts']:
+                    standard['mode'] = ''
+        answers[key], sources[key] = a, quote
+    aspect_map = {x['id']: f'suggested-aspect-{i+1}' for i, x in enumerate(answers['C1']['aspects']) if x['label']}
+    label_map = {x['id']: f'suggested-label-{i+1}' for i, x in enumerate(answers['C10']['labels']) if x['word']}
+    answers['C1']['aspects'] = [dict(x, id=aspect_map[x['id']]) for x in answers['C1']['aspects'] if x['label']]
+    answers['C10']['labels'] = [dict(x, id=label_map[x['id']]) for x in answers['C10']['labels'] if x['word']]
+    def link(value):
+        if isinstance(value, list):
+            return [link(x) for x in value]
+        if not isinstance(value, dict):
+            return value
+        return {k: ([aspect_map[x] for x in v if x in aspect_map] if k == 'aspect_ids'
+                    else aspect_map.get(v, '') if k == 'aspect_id'
+                    else label_map.get(v, '') if k == 'label_id'
+                    else link(v)) for k, v in value.items()}
+    answers = {k: link(v) for k, v in answers.items()}
+    answers['C3']['standards'] = [s for s in answers['C3']['standards'] if s['aspect_id']]
+    for key in ('C6', 'C9'):
+        for i, difference in enumerate(answers[key]['diffs']):
+            difference['id'] = f'suggested-{key}-difference-{i+1}'
+    state = dict(core_answers=answers)
+    name = (out or {}).get('name', '')
+    return dict(original_text=text, name=name if name.strip() and name in text else text.strip()[:40],
+        answers=[answers[k] for k in ORDER], sources=sources,
+        missing={k: errors(state, k, {}, {dep: True for dep in ORDER}) for k in ORDER}, fallback=bool(failure))
 
 
 def is_light(state):

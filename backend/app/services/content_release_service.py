@@ -610,6 +610,16 @@ def _read_general_snapshot(skill: Mapping[str, Any], version: Mapping[str, Any])
         raise ContentReleaseError("general_skill_snapshot_unavailable") from exc
 
 
+def _packet_reference_texts(conn: Any, version: Mapping[str, Any]) -> dict:
+    from app.services.content_reference_relocation import read_confirmed_reference_texts
+    result = {}
+    for selector in general_codec.packet_reference_selectors(version):
+        scope = selector.get('confirmed_scope')
+        if scope is not None and scope['scope_hash'] not in result:
+            result[scope['scope_hash']] = read_confirmed_reference_texts(conn, scope)
+    return result
+
+
 def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledge: list[ContentAssetPayload],
                             bindings: list[dict], batch: ContentAssetPayload | None = None,
                             batch_ref: dict | None = None, exported_at: str,
@@ -648,6 +658,9 @@ def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledg
                "skill": s, "version": v, "dependencies": dependencies, "bindings": bindings,
                "bundle_files": [{"path": path, "size_bytes": len(data), "sha256": sha256_uri(data)}
                                 for path, data in sorted(bundle.items())]}
+    reference_texts = _packet_reference_texts(conn, v)
+    if reference_texts:
+        payload['reference_texts'] = reference_texts
     # Snapshot only stores a subset of version configuration. Compare that subset
     # via the same content projection; supplement the rest from the exact row.
     current = general_codec.project_general_skill_content(payload)
