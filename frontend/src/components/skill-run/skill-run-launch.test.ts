@@ -60,6 +60,22 @@ test('多病历只走批量 readiness，保留 decision 输入和固定版本', 
   assert.equal(validateSkillMaterials(c, { ...d, files: [stored()] }).ready, false);
 });
 
+test('批量提交只核对固定版本和可用性，不逐份刷新 HIS；单份继续刷新', async () => {
+  const c = config([{ key: 'record', type: 'encounter', required: true }]);
+  const refreshed: unknown[] = [], hydrated: unknown[] = [], readiness: string[] = [];
+  const deps = { ...dependencies,
+    hydrateRunPreselection: async (resources: { encounter_id: string; version_id: string }[]) => { hydrated.push(resources); return dependencies.hydrateRunPreselection(resources); },
+    getBatchCheckReadiness: async (skillId: string) => { readiness.push(skillId); return { ready: true }; },
+    prepareRecordInputs: async (resources: unknown) => { refreshed.push(resources); return []; },
+  };
+  const batch = await prepareSkillLaunch(c, draft(c, { recordsByField: { record: [record('e1'), record('e2')] }, batchReadiness: { ready: true } }), deps);
+  assert.equal(batch.kind, 'record_batch');
+  assert.equal(hydrated.length, 1); assert.deepEqual(readiness, ['skill']);
+  assert.equal(refreshed.length, 0, 'HIS refresh belongs to the queued worker for batches');
+  await prepareSkillLaunch(c, draft(c, { recordsByField: { record: [record('e1')] } }), deps);
+  assert.equal(refreshed.length, 1, 'single-record refresh keeps its existing behavior');
+});
+
 test('文件槽 0/1/多槽只按槽映射；单 file 放两份报错', () => {
   const noSlots = config([{ key: 'q', type: 'text' }]);
   assert.equal(validateSkillMaterials(noSlots, draft(noSlots, { files: [local()] })).ready, false);

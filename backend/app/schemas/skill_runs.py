@@ -104,6 +104,7 @@ class SkillRunCreateResponse(BaseModel):
 
 class BatchCheckCreateRequest(BaseModel):
     chat_origin: ChatRunOrigin | None = None
+    client_request_id: StrictStr | None = Field(default=None, min_length=36, max_length=36)
     model_config = {"extra": "forbid"}
     skill_id: StrictStr = Field(min_length=1, max_length=160)
     skill_version_id: StrictStr = Field(min_length=1, max_length=160)
@@ -114,6 +115,10 @@ class BatchCheckCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def unique_encounters(self):
+        if self.client_request_id is not None:
+            from uuid import UUID
+            if str(UUID(self.client_request_id)) != self.client_request_id:
+                raise ValueError('batch_request_id_invalid')
         if len({item.encounter_id for item in self.encounters}) != len(self.encounters):
             raise ValueError('BATCH_DUPLICATE_ENCOUNTER')
         return self

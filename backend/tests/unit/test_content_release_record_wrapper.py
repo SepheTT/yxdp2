@@ -111,9 +111,18 @@ class RecordDerivedDeploymentTests(unittest.TestCase):
         from types import SimpleNamespace
         from app.services.batch_check_service import create_batch
         encounters = [SimpleNamespace(model_dump=lambda i=i: dict(encounter_id=f'encounter-{i}', version_id=f'v-{i}')) for i in range(2)]
-        with patch('app.services.general_task_service._create_general_task_internal', return_value={'run_id': 'synthetic-queued'}) as launch:
+        def queued(conn, payload, **kwargs):
+            # The create owner now commits the stored payload before dispatch;
+            # preserve that contract while isolating this wrapper-selection test.
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,
+                created_at,input_files_json,options_json) VALUES('synthetic-queued',%s,%s,%s,'','queued','fixture','[]','{}')""",
+                (payload['skill_id'], kwargs['skill_version_id'], kwargs['user_id']))
+            return {'run_id': 'synthetic-queued', 'status': 'queued'}
+        with patch('app.services.general_task_service._create_general_task_internal', side_effect=queued) as launch, \
+                patch('app.services.general_task_service._EXECUTOR') as executor:
             create_batch(self.conn, SimpleNamespace(skill_id=refs['skill_id'], skill_version_id=refs['skill_version_id'],
                 trial=False, focus='', encounters=encounters, general_input={}), user_id='crwrap-member')
+        executor.submit.assert_called_once()
         self.assertEqual(len(launch.call_args.args[1]['general_input']['encounters']), 2)
         self.assertEqual(launch.call_args.kwargs['skill_version_id'], entry['version_id'])
         deployment._check_general_target(self.conn, single, refs, published=True)

@@ -84,6 +84,9 @@ def workbook_bytes(projection):
 
 
 def export_batch(conn, run_id, *, user_id):
+    from app.services.batch_check_service import authorized_parent, require_preparation_ready
+    _, marker = authorized_parent(conn, run_id, user_id, lock=False)
+    require_preparation_ready(marker)
     projection = summary(conn, run_id, user_id=user_id)
     if projection.get('decision_projection') is not None:
         from app.services.skill_result_view_service import batch_rows
