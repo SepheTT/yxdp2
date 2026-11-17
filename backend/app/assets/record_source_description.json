@@ -1,6 +1,6 @@
 {
   "schema_version": "record-source-description/v1",
-  "version": "his-inspected-20261109-R1",
+  "version": "his-inspected-20261116-objext-step1",
   "source_kind": "mda_medcase",
   "directory_types_versions": [
     "mda-source-types/v3"
@@ -11,6 +11,7 @@
     "BASIC_INFO",
     "CHIEF_COMPLAINT",
     "COURSE_INFO",
+    "DIAGNOSIS_INFO",
     "DISCHARGE_INFO",
     "FAMILY_HISTORY",
     "MARITAL_OBSTETRIC_HISTORY",
@@ -19,10 +20,10 @@
     "PHYSICAL_EXAMINATION",
     "PRELIMINARY_DIAGNOSIS",
     "PRESENT_ILLNESS_HISTORY",
-    "TREATMENT_PLAN"
+    "TREATMENT_PLAN",
+    "ULTRASOUND_REPORT"
   ],
   "unknown_type_policy": "range_gap_no_inference",
-  "description_sha256": "ffb2cb7e3bc66b1df1157c3c375f1efec4008ddba921f97b54ac37083c22c024",
   "entries": [
     {
       "data_type": "AUXILIARY_EXAMINATION",
@@ -53,6 +54,7 @@
     {
       "data_type": "CASE_INFO",
       "data_sources": [
+        "CASE_INFO",
         "SUMMARY"
       ],
       "document_types": [
@@ -81,6 +83,18 @@
       ],
       "document_types": [
         "日常病程记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "DIAGNOSIS_INFO",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
       ],
       "representation": "free_text",
       "name_field": null,
@@ -237,6 +251,18 @@
       "row_unit": "one_snapshot_detail"
     },
     {
+      "data_type": "ULTRASOUND_REPORT",
+      "data_sources": [
+        "ULTRASOUND_REPORT"
+      ],
+      "document_types": [
+        "超声报告"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
       "data_type": "V_MEDICATION",
       "data_sources": [
         "LONGTERM_ORDER"
@@ -263,9 +289,42 @@
   ],
   "source_labels": {
     "drug_name": "用药记录",
-    "MEDICATION": "用药医嘱（不含按天展开）",
+    "MEDICATION": "用药医嘱（不含每日执行记录）",
     "treatment_name": "治疗记录",
     "item_name": "检验项目",
-    "CASE_INFO": "病案摘要"
-  }
+    "CASE_INFO": "病案摘要",
+    "TREATMENT": "基础医嘱（不含每日执行记录）"
+  },
+  "source_target_metadata": {
+    "treatment_name": {
+      "target_supported": false
+    },
+    "TREATMENT": {
+      "target_supported": true,
+      "target_fields": {
+        "treatment_type": {
+          "label": "医嘱类别",
+          "known_values": [
+            "会诊类",
+            "手术类",
+            "护理类",
+            "检查类",
+            "治疗类",
+            "监护类",
+            "评估类",
+            "饮食类"
+          ]
+        }
+      }
+    }
+  },
+  "source_field_projection": {
+    "TREATMENT": {
+      "data_source": {
+        "container": "envelope",
+        "field": "data_source"
+      }
+    }
+  },
+  "description_sha256": "03cf2ba1a9774ed2acfa125a22eff007f4c6d06af0151d6303efdebef3e13a09"
 }

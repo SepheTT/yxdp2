@@ -22,8 +22,11 @@ export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{se
     if(!proposal||proposal.proposal_hash!==value.reference_scope.proposal_hash)errors.push({section:'refscope',message:'资料或判断方法已更新，请查看原文后重新确认参考范围。'});
     else if(value.reference_scope.by_aspect?Object.entries(proposal.aspect_files||{}).some(([aid,files])=>files.some(fid=>!proposal.entries.some(e=>e.file_id===fid&&value.reference_scope!.by_aspect?.[aid]?.includes(e.id)))):proposal.entries.some(e=>!proposal.entries.some(row=>row.file_id===e.file_id&&value.reference_scope!.selected_ids.includes(row.id))))errors.push({section:'refscope',message:'每个方面使用的资料请至少选择一处内容。'});
   }
-  if(!value.target.source_id||!value.target.mode)errors.push({section:'target',message:'请选择从样例中选择名称，或这一类记录全部检查。'});
-  else if(value.target.mode==='exact_names'&&(!value.target.exact_names.length||!value.target.sample_version_ids.length))errors.push({section:'target',message:'请勾选至少一个名称，或选择“这一类记录全部检查”。'});
+  const scope=data.target_scope_proposal;
+  if(scope?.status==='unsupported')errors.push({section:'target',message:'暂时无法按这段要求选择记录，请修改检查范围后重新理解。'});
+  else if(value.target.mode!=='author_scope'||!value.target.source_id||!value.target.scope_proposal_hash)errors.push({section:'target',message:'请先理解检查范围，再采用与你要求一致的范围。'});
+  else if(!scope||scope.proposal_hash!==value.target.scope_proposal_hash||scope.source_id!==value.target.source_id)errors.push({section:'target',message:'检查范围或材料已变化，请重新理解并采用范围。'});
+  else if(!value.target.sample_version_ids.length)errors.push({section:'target',message:'请选择一份真实样例，看看会检查哪些记录。'});
   if(value.background_source_ids===null)errors.push({section:'background',message:'请选择记录类别，或明确选择“不额外参考其他记录”。'});
   if(value.columns===null)errors.push({section:'columns',message:'请核对病程栏目；也可以删除全部栏目。'});
   const missing=data.labels.filter(l=>!value.label_categories[l.id]);
@@ -102,6 +105,10 @@ export function bridgeError(error:unknown) {
       bridge_narrative_scope_unavailable:'暂时无法确认哪些病程文字能用于整理。草稿已保留，请联系管理员处理。',
       bridge_checkpoint_required:'检查要求已修改。请先保存完整草稿，再生成新版本。',
       bridge_source_changed:'选用的材料已经变化，请重新查看后再生成。你的选择已保留。',
+      bridge_target_scope_required:'请先理解检查范围，再采用与你要求一致的范围。',
+      bridge_target_scope_changed:'检查范围或材料已变化，请重新理解并采用范围。',
+      bridge_target_scope_unsupported:'暂时无法按这段要求选择记录，请修改检查范围后重新理解。',
+      bridge_target_suggestion_failed:'这次没能理解检查范围，草稿和选择已保留。可以稍后重试。',
       bridge_reference_scope_changed:'参考资料或判断方法已更新，请查看原文后重新确认参考范围。',
       bridge_reference_scope_required:'每份使用的资料请至少选择一处内容。',
       bridge_reference_suggestion_failed:'这次没能完成参考范围建议，草稿和选择已保留。可以稍后重试。',
@@ -120,7 +127,7 @@ export function bridgeError(error:unknown) {
   return '操作未完成，草稿和选择已保留，请稍后重试。';
 }
 export function bridgeRequiresRefresh(error:unknown) {
-  return error instanceof ApiRequestError&&(error.status===410||error.status===409||['bridge_source_changed','bridge_sample_changed','bridge_reference_changed','bridge_reference_scope_changed'].includes(error.error_code||''));
+  return error instanceof ApiRequestError&&(error.status===410||error.status===409||['bridge_source_changed','bridge_target_scope_changed','bridge_sample_changed','bridge_reference_changed','bridge_reference_scope_changed'].includes(error.error_code||''));
 }
 export function bridgeStepFromUrl():BridgeStep {
   if(typeof window==='undefined')return 'draft';
@@ -143,6 +150,9 @@ export function focusBridgeSection(section:BridgeSection) {
  */
 export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api').AuthoringFormDraft):BridgeConfirmation {
   const previous=data.confirmation,next=structuredClone(data.suggestions);
+  // A server proposal is only a suggestion. Adoption is an explicit author action.
+  next.target={...next.target,mode:null,exact_names:[],sample_version_ids:[...(previous?.target.sample_version_ids||next.target.sample_version_ids)]};
+  delete next.target.scope_proposal_hash;next.object_unit=null;
   // A new proposal is not permission to remap a saved range. Keep its anchor
   // until the author explicitly reviews and adopts the new originals.
   if(previous?.reference_scope)next.reference_scope=structuredClone(previous.reference_scope);
@@ -154,7 +164,9 @@ export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api
   const answer=(checkpoint:NonNullable<typeof current>,key:import('@/lib/authoring-light').CoreKey)=>checkpoint.core_rules?.find(r=>r.key===key)?.effective_answer||checkpoint.core_rules?.find(r=>r.key===key)?.core_answer;
   const same=(a:unknown,b:unknown)=>lightSignature(a)===lightSignature(b);
   if(answer(old,'C2')?.key==='C2'&&answer(current,'C2')?.key==='C2'&&same(answer(old,'C2'),answer(current,'C2'))&&data.sources.some(s=>s.id===previous.target.source_id&&s.target_supported)){
-    next.target=structuredClone(previous.target);next.object_unit=previous.object_unit;next.background_source_ids=previous.background_source_ids?.filter(id=>data.sources.some(s=>s.id===id))??null;
+    const scope=data.target_scope_proposal;
+    if(previous.target.mode==='author_scope'&&scope?.status==='suggested'&&scope.proposal_hash===previous.target.scope_proposal_hash&&scope.source_id===previous.target.source_id){next.target=structuredClone(previous.target);next.object_unit=previous.object_unit;}
+    next.background_source_ids=previous.background_source_ids?.filter(id=>data.sources.some(s=>s.id===id))??null;
   }
   const oldLabels=answer(old,'C10'),newLabels=answer(current,'C10');
   if(oldLabels?.key==='C10'&&newLabels?.key==='C10')for(const label of newLabels.labels){
@@ -183,4 +195,10 @@ export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api
   }
   next.reference_roles=previous.reference_roles.filter(r=>sameJudgement.has(r.aspect_id)&&data.reference_questions.some(q=>q.aspect_id===r.aspect_id&&q.file_id===r.file_id));
   return next;
+}
+
+/** Historical versions always describe their own frozen range. */
+export function bridgeTargetSummary(confirmation:BridgeConfirmation,summary:{target_description?:string}) {
+  if(confirmation.target.mode==='author_scope')return summary.target_description||'按本版已确认的检查范围';
+  return confirmation.target.mode==='all'?'这一类记录全部检查':confirmation.target.exact_names.join('、')||'未保存检查范围';
 }

@@ -10,7 +10,7 @@ from app.services.packet_fact_preparation import prepare_sets, event_shape, calc
 MAX_PAIRS = 11
 
 
-def read_source_rows(host, rows, authority):
+def read_source_rows(host, rows, authority, *, source_projection=None):
     """Read all continuations using the bound reader, retaining exact spans."""
     materials, gaps, cache = [], [], {}
     for row in rows:
@@ -59,6 +59,10 @@ def read_source_rows(host, rows, authority):
                     raise ItemIdentityError('packet_source_window_missing')
                 materials.append(dict(kind='source_row', text=item['text'][lo-source['start']:hi-source['start']],
                     source=dict(deepcopy(window['source']), start=lo, end=hi), object_ids=[row['row_id']], check_ids=[]))
+                if 'source_fields' in row:
+                    materials[-1]['source_fields'] = deepcopy(row['source_fields'])
+                if source_projection is not None:
+                    materials[-1]['source_row_identity'] = {k:row[k] for k in ('data_type', 'detail_id')}
             end = location['char_start']
             for lo, hi in sorted(intervals):
                 if lo > end:
@@ -74,6 +78,12 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
     record_input = host.item_input
     spec = frozen['fact_preparation']
     rows = record_input.source_enumeration['all_rows']
+    from app.services.packet_source_fields import validate_projection, validate_source_row
+    source_projection = frozen.get('source_field_projection')
+    if source_projection is not None:
+        validate_projection(source_projection)
+    for row in rows:
+        validate_source_row(row, source_projection)
     sets = source_sets if source_sets is not None else prepare_sets(rows, spec, complete=record_input.source_enumeration['complete'])
     from app.services.packet_material_selection import active
     if active(frozen):
@@ -85,7 +95,8 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
     from app.services.packet_v2_required_sources import select
     required_sources = select(snapshot, sets, selection=selection_result)
     wanted = set(required_sources['rows'])
-    materials, gaps = read_source_rows(record_input, [r for r in rows if r['row_id'] in wanted], authority)
+    read_options = {'source_projection':source_projection} if source_projection is not None else {}
+    materials, gaps = read_source_rows(record_input, [r for r in rows if r['row_id'] in wanted], authority, **read_options)
     scope, calculations, host_pairs = {}, {}, {}
     for obj in snapshot['objects']:
         authority()
@@ -216,6 +227,10 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         narrative_sources=narrative_sources, narrative_columns=columns)
     if selection_ref is not None:
         result['selection_ref'] = deepcopy(selection_ref)
+    if source_projection is not None:
+        material_rows = {oid for material in unique if material['kind'] == 'source_row' for oid in material['object_ids']}
+        result['source_field_rows'] = {row['row_id']:deepcopy(row['source_fields']) for row in rows
+            if row['row_id'] in material_rows and 'source_fields' in row}
     return result
 
 
@@ -572,6 +587,15 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         if snapshot.get('packet_v2') != bound_content(frozen):
             raise ItemIdentityError('classification_projection_binding_invalid')
     materials = _request_materials(frozen, preparation['materials']) if projection else preparation['materials']
+    from app.services.packet_source_fields import validate_materials, public_fields
+    source_projection = frozen.get('source_field_projection')
+    if source_projection is not None:
+        from app.services.packet_v2_contract import bound_content
+        if snapshot.get('packet_v2') != bound_content(frozen):
+            raise ItemIdentityError('packet_source_field_projection_invalid')
+    if source_projection is not None and 'source_field_rows' not in preparation:
+        raise ItemIdentityError('packet_source_field_row_mismatch')
+    validate_materials(source_projection, materials, snapshot, preparation.get('source_field_rows'))
     background_ids = {rid for m in materials if m['kind'] == 'source_row'
         and (required is None or set(m['object_ids']).intersection(required['rows']))
         and not set(object_ids).intersection(m['object_ids']) for rid in m['object_ids']}
@@ -595,13 +619,7 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         public = dict(ref=ref, kind=kind, basis_roles=material_basis_roles(kind), text=material['text'])
         if role_policy:
             del public['basis_roles']
-        if material['check_ids']:
-            public['check_ids'] = deepcopy(material['check_ids'])
-        if material.get('column_id'):
-            public['column_id'] = material['column_id']
-        for field in ('column_ids','annotations'):
-            if material.get(field):
-                public[field] = deepcopy(material[field])
+        public.update(public_fields(material))
         if public.get('annotations'):
             # Physical dedup shares source bytes, not every proposal's logical
             # dependencies. Only expose annotations bound to this page's checks.
@@ -710,6 +728,9 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         body['response_requirements'] = dict(item_count=len(pairs), target_pairs=[list(p) for p in pairs])
     if classification_result is not None:
         system += classes.FINAL_INSTRUCTIONS
+    if source_projection is not None:
+        from app.services.packet_source_fields import INSTRUCTIONS
+        system += INSTRUCTIONS
     if projection:
         system += AUTHOR_INSTRUCTIONS
         body['input_projection'] = projection
@@ -798,6 +819,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             manifest['background_selection_hash'] = coverage['background_selection']['result_hash']
     if classification_result is not None:
         manifest['classification_binding'] = class_binding
+    if source_projection is not None:
+        manifest['source_field_projection'] = deepcopy(source_projection)
     manifest['manifest_hash'] = digest(manifest)
     identity = dict(parent_run=frozen['run_id'], frozen_skill_hash=frozen['content_hash'],
         record_version=deepcopy(snapshot['encounter_ref']), page_target_pairs_hash=digest(pairs),
@@ -901,6 +924,14 @@ def validate_manifest(manifest):
                 or public.get('ref') != entry['ref'] or public.get('text') != material['text']
                 or material['text_hash'] != digest(material['text']) or public.get('kind') != material['wire_kind']):
             raise ItemIdentityError('packet_sent_manifest_range_invalid')
+    from app.services.packet_source_fields import validate_materials, public_fields
+    from app.services.packet_v2_background import publics
+    validate_materials(manifest.get('source_field_projection'), manifest['host_map'].values())
+    for public, _ in publics(json.loads(messages[1]['content'])):
+        original = public_fields(manifest['host_map'][public['ref']])
+        if (('source_fields' in public) != ('source_fields' in original)
+                or digest(public.get('source_fields')) != digest(original.get('source_fields'))):
+            raise ItemIdentityError('packet_source_fields_changed')
     if manifest.get('required_sources') is not None:
         from app.services.packet_v2_required_sources import validate_delivery
         validate_delivery(manifest['required_sources'], manifest['host_map'])
@@ -966,9 +997,8 @@ def _validate_encoded_manifest(manifest, messages):
             # must not authorise a changed check binding or extra public field.
             original = dict(ref=ref, kind='background_row', basis_roles=material_basis_roles('background_row'),
                 text=material['text'])
-            for key in ('check_ids','column_id','column_ids','annotations'):
-                if material.get(key):
-                    original[key] = deepcopy(material[key])
+            from app.services.packet_source_fields import public_fields
+            original.update(public_fields(material))
             if original.get('annotations'):
                 checks = {cid for _,cid in manifest['target_pairs']}
                 original['annotations'] = [a for a in original['annotations']
@@ -1015,9 +1045,8 @@ def _validate_projected_manifest(manifest, messages):
         public = dict(ref=ref, kind=kind, text=material['text'])
         if not role_policy:
             public['basis_roles'] = material_basis_roles(kind)
-        for key in ('check_ids', 'column_id', 'column_ids', 'annotations'):
-            if material.get(key):
-                public[key] = deepcopy(material[key])
+        from app.services.packet_source_fields import public_fields
+        public.update(public_fields(material))
         if material['object_ids'] and (kind != 'background_row' or not isinstance(background, dict)):
             public['object_ids'] = deepcopy(material['object_ids'])
         if public.get('annotations'):

@@ -42,6 +42,62 @@ def fixture(domain='medication'):
 
 
 class MaterialContractTests(unittest.TestCase):
+    def test_author_scope_and_material_classification_compile_and_freeze_together(self):
+        from app.services import authoring_target_scope as scope
+        from app.services.general_authoring_service import _draft_skill_config
+        from app.services.packet_v2_contract import bound_content
+        from app.services.per_check_packet_contract import freeze_packet_version
+        from tests.support import packet_v2 as samples
+        for domain in ('medication', 'charge', 'laboratory'):
+            with self.subTest(domain=domain):
+                cp,caps,c,refs,raw,_,_=fixture(domain)
+                source=next(s for s in caps['sources'] if s['id']==c['target']['source_id'])
+                source['target_fields']={'source_kind':dict(label='来源类别',known_values=['甲','乙'])}
+                c['capabilities_hash']=bridge.capabilities_hash(caps)
+                answer=next(r for r in cp['core_rules'] if r['key']=='C2')['effective_answer']
+                answer['range']='逐条检查来源类别甲。'
+                proposal=scope.proposal(cp,caps,dict(status='suggested',source_id=source['id'],
+                    field_values={'source_kind':['甲']},author_quote=answer['range'],unsupported_conditions=[],
+                    nonmatching_policy='retain_unrecognized',nonmatching_author_quote=None))
+                c['target'].update(mode='author_scope',scope_proposal_hash=proposal['proposal_hash'],
+                    sample_version_ids=[str(uuid4())])
+                catalog=owner.catalog(cp,caps,c,refs)
+                saved=dict(schema_version=owner.ALGORITHM,catalog_hash=catalog['catalog_hash'],
+                    **owner.validate_output(catalog,raw),model_calls=1)
+                saved['hash']=owner.digest(saved)
+                c['material_selection']=dict(proposal_hash=saved['hash'],selected_ids=[i['id'] for i in saved['items']])
+                items=owner.resolve(saved,catalog,c['material_selection'])
+                compiled=bridge.compile_bridge(cp,c,caps,name='共同范围与类别声明',material_items=items,
+                    target_suggestion=proposal,reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}})
+                spec=compiled['candidate']['skill_spec']
+                selection=spec['output_schema']['result_contract']['source_rows']['selections'][0]
+                classifications=spec['material_plan']['fact_preparation']['classifications']
+                self.assertEqual(selection,scope.declaration(cp,caps,c['target'],proposal)['selection'])
+                self.assertEqual(classifications[0]['class_name'],raw['items'][0]['class_name'])
+                # Both declarations must still point at their own exact text after
+                # the author-scope prefix is prepended to the shared rules file.
+                for loc in [selection['source_locator'],selection['field_value_sets']['source_kind']['source_locator'],
+                        classifications[0]['source_locator'],*[r['source_locator'] for r in spec['local_rules']]]:
+                    text=spec['system_prompt'][loc['start']:loc['end']]
+                    self.assertEqual(owner.text_hash(text),loc['text_hash'])
+                v=dict(skill_id='synthetic-skill',skill_version_id='synthetic-version',
+                    runtime_mode=spec['runtime_mode'],execution_protocol=spec['execution_protocol'],
+                    input_schema=spec['input_schema'],output_schema=spec['output_schema'],logic_notes=spec['system_prompt'],
+                    bundle_files=spec['bundle_files'],tool_runtime_tools=spec['tool_runtime_tools'],
+                    skill_config=_draft_skill_config(compiled['candidate']),evidence_required=True)
+                projection=dict(schema_version='source-fields/v1',description_sha256='a'*64,
+                    bindings={source['data_types'][0]:{'data_source':dict(container='envelope',field='data_source')}})
+                baseline=samples.frozen()
+                with patch('app.services.patient_record_snapshots.source_field_projection',return_value=projection):
+                    frozen=freeze_packet_version(v,run_id='synthetic-run',content_hash='synthetic-content',
+                        references=[dict(doc_id='d')],route_identity=dict(baseline['route_identity'],
+                            capacity_contract=baseline['capacity_contract']))
+                self.assertEqual(frozen['classification_request_contract'],'class-name-with-author-context/v1')
+                self.assertEqual(frozen['source_field_projection'],projection)
+                bound=bound_content(frozen)
+                self.assertEqual(bound['classification_request_contract'],frozen['classification_request_contract'])
+                self.assertEqual(bound['source_field_projection'],projection)
+
     def test_different_classes_share_one_exact_author_quote_through_resolve_and_compile(self):
         text='合成甲类含复方成分时仍计入，明确例外除外；合成乙类仅在条件乙满足时计入。'
         for domain in ('medication','charge','laboratory'):
@@ -267,6 +323,24 @@ class MaterialActionTests(unittest.TestCase):
         self.payload['expected_bridge_revision']=0
         with self.assertRaises(AuthoringFormError) as err:self.invoke()
         self.assertEqual(err.exception.code,'bridge_revision_conflict')
+
+    def test_material_suggestion_reuses_the_current_author_scope_confirmation(self):
+        from app.services import authoring_target_scope as scope
+        proposal=scope.proposal(self.cp,self.caps,dict(status='suggested',source_id=self.c['target']['source_id'],
+            field_values={},author_quote=bridge.core_answers(self.cp)['C2']['range'],unsupported_conditions=[],
+            nonmatching_policy='retain_unrecognized',nonmatching_author_quote=None))
+        self.c['target'].update(mode='author_scope',scope_proposal_hash=proposal['proposal_hash'],
+            sample_version_ids=[str(uuid4())])
+        self.row['generation_json']=dict(runtime_bridge=dict(revision=0,receipts={},target_suggestion=proposal))
+        self.catalog=owner.catalog(self.cp,self.caps,self.c,self.refs)
+        self.saved=dict(schema_version=owner.ALGORITHM,catalog_hash=self.catalog['catalog_hash'],
+            **owner.validate_output(self.catalog,self.raw),model_calls=1)
+        self.saved['hash']=owner.digest(self.saved)
+        result,model,persist=self.invoke()
+        self.assertEqual(result['material_proposal']['status'],'suggested')
+        model.assert_called_once()
+        self.assertEqual(model.call_args.args[1]['selection_context']['target'],self.c['target'])
+        self.assertNotIn('confirmation',persist.call_args.args[2][0].obj['runtime_bridge'])
 
     def test_capacity_and_exact_general_authoring_route_with_fake_transport(self):
         resolved=SimpleNamespace(model_name='creation-task-model',model_id='creation-model-id',provider_id='creation-provider',config_version=1,model_capacity=dict(effective_input_tokens=64000))

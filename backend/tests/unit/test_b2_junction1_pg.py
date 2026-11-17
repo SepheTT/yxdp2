@@ -2,6 +2,8 @@
 
 All storage is in a private schema/temp roots/private Redis. Only LLM responses
 are substituted; source, compiler, ACL, admission, budgets and reports are real.
+New authoring uses whole base-source scopes, not the retired name-subset input;
+legacy exact-name enumeration and frozen recovery remain in the bridge/F5 tests.
 """
 from tests.support import test_env  # noqa: F401
 from contextlib import ExitStack
@@ -46,7 +48,6 @@ class Junction1PG(unittest.TestCase):
     populated=BridgePGTests.populated
     confirmed=BridgePGTests.confirmed
     confirm_payload=BridgePGTests.confirm_payload
-    drafted=BridgePGTests.drafted
     save=BridgePGTests.save
     prepare=BridgePGTests.prepare
     seed=SnapshotPGBase.seed
@@ -97,16 +98,44 @@ class Junction1PG(unittest.TestCase):
         app.dependency_overrides[get_db]=connect
         return TestClient(app,raise_server_exceptions=True)
 
+    def scope_answers(self,domain):
+        from backend.tests.unit.test_authoring_runtime_bridge import FIX
+        answers=FIX['answers'](domain)
+        answers['C2']['range']=('本次住院中每条基础用药医嘱，不含按天展开的记录。'
+            if domain=='medication' else '病历中每条检验项目原始记录。')
+        return answers
+
+    def drafted(self,domain='medication'):
+        from app.services import authoring_light as light
+        d=self.create();form=deepcopy(d['form'])
+        form['processing']='encounter' if domain=='medication' else 'material'
+        d=self.edit(d,[dict(action='light_material',text='record' if domain=='medication' else 'report')]+
+            [dict(action='core_answer',core_answer=a) for a in self.scope_answers(domain).values()],form=form)
+        self.assertEqual(d['processing'],'encounter' if domain=='medication' else 'material')
+        for key in light.ORDER:d=self.confirm(d,key)
+        return self.complete(d)[0]
+
     def choices(self,d,domain='medication'):
+        from app.services import authoring_target_scope as target_owner
         r=self.http.get(self.path(d)+'/bridge');self.assertEqual(r.status_code,200,r.text)
-        data=r.json()['data'];c=data['suggestions']
-        source_id='drug_name' if domain=='medication' else 'item_name'
+        data=r.json()['data']
+        source_id='MEDICATION' if domain=='medication' else 'item_name'
         name='合成甲' if domain=='medication' else '合成检验甲'
         candidates=self.http.get(self.path(d)+'/bridge/candidates',params=dict(source_id=source_id,version_id=self.vid))
         self.assertEqual(candidates.status_code,200,candidates.text)
         self.assertIn(dict(name=name,count=2),candidates.json()['data']['items'])
-        c.update(target=dict(source_id='drug_name' if domain=='medication' else 'item_name',mode='exact_names',
-            exact_names=['合成甲' if domain=='medication' else '合成检验甲'],sample_version_ids=[self.vid]),
+        def advice(conn,checkpoint,capabilities,**kwargs):
+            return target_owner.proposal(checkpoint,capabilities,dict(status='suggested',source_id=source_id,
+                field_values={},author_quote=bridge.core_answers(checkpoint)['C2']['range'],unsupported_conditions=[],
+                nonmatching_policy='retain_unrecognized',nonmatching_author_quote=None))
+        with patch.object(target_owner,'make_suggestion',side_effect=advice):
+            suggested=self.http.post(self.path(d)+'/bridge/target-suggestions',json=dict(expected_revision=d['revision'],
+                expected_bridge_revision=data['bridge_revision'],request_id=str(uuid4())))
+        self.assertEqual(suggested.status_code,200,suggested.text)
+        data=suggested.json()['data'];c=data['suggestions']
+        self.assertEqual((c['target']['mode'],c['target']['source_id']),('author_scope',source_id))
+        c['target']['sample_version_ids']=[self.vid]
+        c.update(
             # Keep J1's original four-category scope when optional subsets are added.
             background_source_ids=['CASE_INFO', 'item_name', 'drug_name', 'treatment_name'],
             background_mode='all',  # J1/J2 retain their approved whole-background acceptance scope.
@@ -133,13 +162,14 @@ class Junction1PG(unittest.TestCase):
 
     def source(self):
         source=self.seed(empty=True)
-        # Same selected name, different route field. Both must be targets (D01).
+        # Whole base sources contain two targets. Expanded medication and the
+        # separate treatment source remain background, without name filtering.
         values=[('MEDICATION','LONGTERM_ORDER',dict(drug_name='合成甲',route='A'),'目标用药原行 A。'),
             ('MEDICATION','TEMPORARY_ORDER',dict(drug_name='合成甲',route='B'),'目标用药原行 B。'),
-            ('MEDICATION','LONGTERM_ORDER',dict(drug_name='合成乙',route='A'),'目标外用药背景。'),
+            ('V_MEDICATION','LONGTERM_ORDER',dict(drug_name='合成乙',route='A'),'按天展开用药背景。'),
             ('LAB_ITEM','LABORATORY_REPORT',dict(item_name='合成检验甲',result='3',unit='u'),'目标检验原行甲。'),
             ('LAB_ITEM','LABORATORY_REPORT',dict(item_name='合成检验甲',result='4',unit='u'),'目标检验原行甲第二条。'),
-            ('LAB_ITEM','LABORATORY_REPORT',dict(item_name='合成检验乙',result='5',unit='u'),'目标外检验背景。'),
+            ('TREATMENT','LONGTERM_ORDER',dict(treatment_name='合成治疗背景',treatment_type='治疗类'),'合成治疗背景。'),
             ('CASE_INFO','SUMMARY',dict(summary='结构摘要不可丢失。'),'结构摘要不可丢失。'),
             ('COURSE_INFO','COURSE_RECORD',dict(content='记录明确未发现甲。随后更正：存在乙。'),'记录明确未发现甲。随后更正：存在乙。')]
         with self.connection() as conn:
@@ -209,7 +239,10 @@ class Junction1PG(unittest.TestCase):
             self.assertEqual(preview.status_code,200,preview.text)
             self.assertEqual(preview.json()['data']['object_count'],2)
             p=self.prepare(d);result=self.generate(d,p);spec=p['candidate']['skill_spec']
-            self.assertFalse(spec['output_schema']['result_contract']['source_rows']['selections'][0].get('field_value_sets'))
+            selection=spec['output_schema']['result_contract']['source_rows']['selections'][0]
+            self.assertEqual(selection['data_types'],['MEDICATION'] if domain=='medication' else ['LAB_ITEM'])
+            self.assertNotIn('exact_names',selection)
+            self.assertFalse(selection.get('field_value_sets'))
             self.expected=dict(packet_spec=deepcopy(spec['packet_execution']),runtime_config=RuntimeConfig.model_validate(spec['packet_runtime']).model_dump(),
                 answer_contract=AnswerContract.model_validate(spec['answer_contract']).model_dump(),
                 judgement_policy=JudgementPolicy.model_validate(spec['judgement_policy']).model_dump(),
@@ -309,15 +342,13 @@ class Junction1PG(unittest.TestCase):
         self.assertIn(trial.status_code,(409,422),trial.text)
 
     def test_saved_generation_ignores_pending_form_but_rechecks_reference_acl_identity_and_bytes(self):
-        from backend.tests.unit.test_authoring_runtime_bridge import FIX
+        self.source()
         fid,doc=self.document('依据A');other,_=self.document('候选B')
-        answers=FIX['answers']('medication');answers['C3']['standards'][0].update(mode='reference',file_ids=[fid])
+        answers=self.scope_answers('medication');answers['C3']['standards'][0].update(mode='reference',file_ids=[fid])
         d=self.complete(self.confirmed(basis=[fid],answers=answers))[0]
-        # all mode needs no sample, so this test isolates the reference gate.
-        r=self.http.get(self.path(d)+'/bridge');self.assertEqual(r.status_code,200,r.text)
-        choice=r.json()['data'];c=choice['suggestions'];c.update(target=dict(source_id='drug_name',mode='all',exact_names=[],sample_version_ids=[]),
-            background_source_ids=[],label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
-        payload=dict(expected_revision=d['revision'],expected_bridge_revision=choice['bridge_revision'],request_id=str(uuid4()),confirmation=c)
+        # Use the same confirmed base-source authoring prerequisite, then keep
+        # this test's reference-only background choice and all reference gates.
+        payload=self.choices(d);payload['confirmation']['background_source_ids']=[]
         saved=self.save(d,payload);first=self.generate(d,self.prepare(d))
         # Two generations share the form revision. The second must use its own
         # frozen selection, even if an earlier generation has a bad basis.

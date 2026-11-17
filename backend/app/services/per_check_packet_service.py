@@ -1136,7 +1136,8 @@ def project_terminal_v2_result(conn, row):
         from app.services.patient_record_bound_snapshot import reading_session
         read_scope.enter_context(reading_session(context))
         enumeration, _ = bound_source_rows(conn, context, contract['source_rows'],
-            inspected_scope=bool((meta(version).get('form_source') or {}).get('runtime_bridge')))
+            inspected_scope=bool((meta(version).get('form_source') or {}).get('runtime_bridge')),
+            source_field_projection=frozen.get('source_field_projection'))
         host = TableRowAccumulator(run_id=row['run_id'], item_contract=contract)
         host.bind_items(SimpleNamespace(conn=conn, context=context, registry=None,
             delivery=SimpleNamespace(expected=enumeration['objects'], expected_complete=enumeration['complete']),
