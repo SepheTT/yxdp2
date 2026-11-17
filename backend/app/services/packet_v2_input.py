@@ -73,6 +73,8 @@ def read_source_rows(host, rows, authority, *, source_projection=None):
                     # Change only the material copy; retain the reader receipt.
                     value = deepcopy(row['recorded_time_raw'])
                     materials[-1]['source'].update(recorded_time_raw=value, source_date=value)
+                if 'recorded_time' in row:
+                    materials[-1]['recorded_time'] = deepcopy(row['recorded_time'])
                 if row.get('data_type') == 'PDF_TABLE_ROW':
                     materials[-1]['source'].update(row_no=location['row_no'], representation=representation)
                 if 'source_fields' in row:
@@ -179,6 +181,17 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
                 object_ids=[], check_ids=deepcopy(column['check_ids']), column_ids=[column['id']])
             if raw_time:
                 value = deepcopy(source['recorded_time_raw']) if 'recorded_time_raw' in source else None
+                # A navigation category cannot lend another detail its time.
+                # Only a unique physical parent that proved one whole-record
+                # owner may annotate this narrative material copy.
+                parents = [row for row in rows if row.get('recorded_time') is not None
+                    and any(location['unit_id'] == source.get('unit_id')
+                        and (location.get('locator') or {}).get('record_document_id') == source.get('record_document_id')
+                        and location['char_start'] <= source['start'] < source['end'] <= location['char_end']
+                        for location in row['sources'])]
+                if len(parents) == 1:
+                    material['recorded_time'] = deepcopy(parents[0]['recorded_time'])
+                    value = deepcopy(parents[0]['recorded_time']['value'])
                 material['source'].update(recorded_time_raw=value, source_date=value)
             narrative_index[identity] = material
             narrative_sources.append(material)
@@ -782,6 +795,10 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if source_projection is not None:
         from app.services.packet_source_fields import INSTRUCTIONS
         system += INSTRUCTIONS
+    if any('recorded_time' in material for material in materials):
+        system += ('recorded_time仅为原文绑定的记录时间元数据，role说明时间角色；'
+            'value为null时不得借用就诊日期或另一记录时间，gap说明未绑定原因；'
+            'sources是原文坐标，不是text原句，不能用作basis.quote。')
     if any('source_input' in target for target in target_data):
         system += ('source_input仅说明PDF原行的字段对齐与未知状态，不是引文或业务结论。'
             'selection_status=unknown表示名称或范围未确认，不能据此默认属于检查范围或默认排除；'
@@ -993,9 +1010,11 @@ def validate_manifest(manifest):
     validate_materials(manifest.get('source_field_projection'), manifest['host_map'].values())
     for public, _ in publics(json.loads(messages[1]['content'])):
         original = public_fields(manifest['host_map'][public['ref']])
-        if (('source_fields' in public) != ('source_fields' in original)
-                or digest(public.get('source_fields')) != digest(original.get('source_fields'))):
-            raise ItemIdentityError('packet_source_fields_changed')
+        for key, code in (('source_fields', 'packet_source_fields_changed'),
+                ('recorded_time', 'packet_recorded_time_changed')):
+            if ((key in public) != (key in original)
+                    or digest(public.get(key)) != digest(original.get(key))):
+                raise ItemIdentityError(code)
     if manifest.get('required_sources') is not None:
         from app.services.packet_v2_required_sources import validate_delivery
         validate_delivery(manifest['required_sources'], manifest['host_map'])

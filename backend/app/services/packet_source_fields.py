@@ -67,7 +67,7 @@ def validate_row(value, projection, *, detail_id=None):
 def public_fields(material):
     """The same original metadata is reconstructed for send and every codec."""
     return {key: deepcopy(material[key]) for key in
-        ('check_ids', 'column_id', 'column_ids', 'annotations', 'source_fields') if material.get(key)}
+        ('check_ids', 'column_id', 'column_ids', 'annotations', 'source_fields', 'recorded_time') if material.get(key)}
 
 
 def validate_source_row(row, projection):
