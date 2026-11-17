@@ -32,7 +32,7 @@ NO_BASIS_NOTICE = '没有提供依据资料，回答只能依靠模型自身知�
 # File formats a material upload cannot be (see MATERIAL_FILE_TYPES); plain "表格" also names tables inside a PDF.
 TABLE_FILE_WORDS = re.compile(r'xlsx|xls|csv|excel|电子表格', re.I)
 RULES = {
-    'form_writing_runtime_not_ready': ('成文要求已保留；整份病历写作的核对能力尚未接通，暂时不能生成技能或试跑。', 'authoring_writing.require_writing_entry_closed'),
+    'record_writing_declaration_invalid': ('成文要求与所用病历设置不一致，请重新核对章节和材料要求。', 'material_blocks.record_writing.declaration'),
     'writing_intent_required': ('请先说清并核对要完成的工作，再生成技能。', 'authoring_writing.writing_form_issue'),
     'writing_one_bound_record_required': ('这次成文需要每次选择一份住院病历；其他材料或组合任务请先说明要写的内容。', 'authoring_writing.writing_form_issue'),
     'writing_sections_shape_required': ('请填写要写的章节；每节会保留出处，全部章节都显示。', 'authoring_writing.writing_form_issue'),
@@ -280,8 +280,7 @@ def preserved_form_checks(conn, form, base, *, user_id, is_admin):
     try:
         candidate = preserved_candidate(conn, form, base, user_id=user_id, is_admin=is_admin)
     except sessions.AuthoringError as exc:
-        from app.services.authoring_writing import NOT_READY
-        code = NOT_READY if exc.detail == NOT_READY else 'form_preserved_unavailable'
+        code = exc.detail if exc.detail in RULES and str(exc.detail).startswith(('writing_', 'record_writing_')) else 'form_preserved_unavailable'
         errors.append(issue(code, ['body']))
     if candidate and candidate['skill_spec']['runtime_mode'] != 'deep_agent' and form.assets:
         errors.append(issue('form_preserved_assets_unsupported', ['assets']))
@@ -389,7 +388,9 @@ def shape_gate_errors(form, *, revising: bool) -> list:
 def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None):
     """Shared current owner predicates; no AI analysis or persistent writes."""
     errors = list(asset_errors)
-    missing = [k for k in ('purpose', 'input', 'output') if not getattr(form, k).strip()]
+    from app.services.authoring_writing import is_writing_form
+    required = ('purpose', 'output') if is_writing_form(form) else ('purpose', 'input', 'output')
+    missing = [k for k in required if not getattr(form, k).strip()]
     if not form.name.strip() or form.name == '未命名能力':
         missing.append('name')
     if missing:
@@ -457,14 +458,11 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     form = AuthoringFormInput.model_validate(row['form_json'])
-    from app.services.authoring_writing import writing_entry_block_code, writing_form_issue, NOT_READY
-    blocked = writing_entry_block_code(form.model_dump())
-    if blocked:
-        # No valid candidate/session is manufactured until the actual writing
-        # validator and full-bound reading contract have been integrated.
-        code = writing_form_issue(form) or blocked
+    from app.services.authoring_writing import writing_form_issue
+    code = writing_form_issue(form)
+    if code:
         return dict(source_revision=expected_revision, checks=[], issues=[issue(code,
-            ['author_shape', 'writing_section_requirements'] if code != NOT_READY else ['creation_intent'])], candidate=None)
+            ['author_shape', 'writing_section_requirements'] if code != 'writing_intent_required' else ['creation_intent'])], candidate=None)
     forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     try:
         catalog = sessions._brief_catalog(conn, user_id=user_id, is_admin=is_admin)
@@ -653,8 +651,8 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     row = forms._owned(conn, form_draft_id, user_id)
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
-    from app.services.authoring_writing import writing_entry_block_code
-    blocked = writing_entry_block_code(row['form_json'])
+    from app.services.authoring_writing import writing_entry_block_code, writing_form_issue
+    blocked = writing_form_issue(AuthoringFormInput.model_validate(row['form_json']))
     if blocked:
         raise forms.AuthoringFormError(blocked, 409)
     g = _generation(row, expected_revision)

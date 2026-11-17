@@ -16,10 +16,16 @@ from app.services import patient_record_result_contract as contract
 
 
 def version():
-    return dict(skill_config=dict(creation_intent=dict(kind='writing'), record_reading_contract='bound_document_v1',
-        material_plan=dict(reading_scope=dict(mode='full_bound_source')),
+    from app.services.material_blocks.templates import resolve_template
+    template = resolve_template(dict(id='check_one_record', version=1, variant='general_record_check'))
+    plan = template.default_plan()
+    plan['reading_scope'] = dict(mode='full_bound_source')
+    return dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', evidence_required=True,
+        input_schema=template.catalog(privileged=True)['input_schema'],
+        skill_config=dict(creation_intent=dict(kind='writing'), record_reading_contract='bound_document_v1',
+        material_plan=plan,
         writing_section_requirements=dict(context='按原文说明活动背景。',ticketing='按原文说明票务安排。',
-            handoff='按原文说明交接状态。')), output_schema=dict(author_shape=dict(
+            handoff='按原文说明交接状态。')), output_schema=dict(result_contract={'kind': 'patient_record_report'}, author_shape=dict(
             kind='sections', sections=[dict(key='context', title='活动背景'),
                 dict(key='ticketing', title='票务安排'), dict(key='handoff', title='场地交接')], show='all')))
 

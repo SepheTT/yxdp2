@@ -48,7 +48,7 @@ _PROCESSING_OPTIONS = [
     dict(key='encounter', title='一次住院病历', hint='围绕一次住院的病历，按作者要求检查或组织成文。'),
 ]
 _INSTRUCTION = (
-    '把用户用大白话写的工作描述分到表单七栏，只做分配，不改写、不补写、不总结。'
+    '把用户用大白话写的工作描述分到表单七栏：sections 只做原文分配，不改写、不补写、不总结；writing_sections 单独提供待确认建议。'
     '另外识别批量流程：用户要求对一批病历每份、表格每行或每组按一个已有或待创建的技能处理，再汇总时，'
     '必须填写 batch_plan：object_kind=table或encounter，grouping=row（每行）、group（同号多行）或unspecified，'
     'child_query=用户指定的单份技能名或单份工作的原话，summary_requirement=汇总要求原话。没有说具体汇总要求可写“汇总每份结论、问题和出处，需人工和没查成单列，提供Word和Excel”。'
@@ -69,8 +69,11 @@ _INSTRUCTION = (
     'processing只表示处理什么材料，不能用病历输入推断任务一定是检查。task_intent.source_quotes必须逐字复制证明真实任务的完整原话；不能拿被否定的任务名、示例名称或引用标题当作者任务。'
     '检查结果报告不等于写文章；“不要写药历，只检查问题”是checking；正文中分析问题或给建议仍可以是writing。不要按药历等关键词判定。'
     '本批写作仅支持每次绑定一份住院病历；表格写文章、跨病历成文、先检查再另写一篇等复合需求填clarify，不能静默删掉一部分。'
-    'writing_sections给待作者采用的章节候选，每项title、requirement及source_quotes；明确章名和逐节要求时逐字保留，没有明确时不要擅自批准常用章表或业务规则。'
-    '每项source_quotes从原文逐字复制其依据；章名与要求都只是待确认建议，绝不代表作者已确认。不是writing时writing_sections为空。'
+    'writing_sections给待作者采用的章节候选，每项必须有非空title、非空requirement及source_quotes，不能省略标题或把几节要求合成无标题的一项；作者明确章名和逐节要求时严格逐字保留，不擅自增加章节或业务规则。'
+    '作者未明确章节时，根据其原话表达的任务，在同一次回答中提出合适的章表和逐节内容要求，供作者核对修改；建议章名不必出现在原话中。'
+    '建议只组织作者要完成的内容，不添加未要求的临床判断、结论、治疗建议或业务标准，不套用固定章表。'
+    '每项source_quotes从原文逐字复制能说明这项建议依据的任务要求，不伪称建议标题和要求是原话摘录；不要把建议写入sections。'
+    '章名与要求都只是助手建议，待作者确认，绝不代表作者已确认；不是writing时writing_sections为空。'
     '需要澄清时clarification_question只问一条关于想写的内容、材料或结果样子的普通话问题，不要求作者选择技术路径。'
 )
 

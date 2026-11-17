@@ -138,6 +138,7 @@ function FormEntryPage() {
   const formRef = useRef(form); formRef.current = form;
   const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy;
   const workflow = form.mode === "workflow";
+  const writing = !workflow && form.creation_intent?.kind === "writing";
   // A skill the form did not build (e.g. imported): one prose box, its runtime settings are kept.
   const preserved = workflow ? undefined : state.draft?.preserved_runtime;
   const body = "body" in form ? form.body || "" : "";
@@ -404,11 +405,12 @@ function FormEntryPage() {
   }
   /** Check and generate in one go from the current text; the version a trial runs on, or null with the reason on screen. */
   async function generateTrialVersion(): Promise<string | null> {
+    if (writing && (!shapeConfirmed || dirty)) return null;
     if (decisionMissing) { setStep(3);setShapeTab('rules');return null; }
     setNeedRecheck(false);
     const fresh = prepared && !dirty && prepared.source_revision === state.draft?.revision ? prepared : await state.prepare();
     if (!fresh || fresh.issues.length) return null;
-    if (fresh.checks_status !== "empty" && assist.understanding?.hash !== fresh.checks_review_hash) { setNeedRecheck(true); return null; }
+    if (!writing && fresh.checks_status !== "empty" && assist.understanding?.hash !== fresh.checks_review_hash) { setNeedRecheck(true); return null; }
     const result = await state.generate({ prepared: fresh, reviewed: true });
     if (!result) return null;
     return (abilityProcessing === "document" ? result.document_batch_entry || result : result).version_id;
@@ -535,15 +537,16 @@ function FormEntryPage() {
           }} /> : <DirectoryPreview form={form} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />;
   const issuesCard = !!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
             {prepared.issues.map((issue, index) => <p key={index} className="break-words">{"message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>;
-  const trialBlock = !workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
+  const renderTrialBlock = (localStale = false) => !workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{!writing && trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
         revision={state.draft?.revision || 0} onNotesChange={notes => update({ notes })} stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={async id => { setPublishedVersion(id); if (returning.childContext) await returning.finish("complete", id); }} /> : <TrialCompare formDraftId={state.draft?.form_draft_id} revision={state.draft?.revision} key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
-        stale={state.generationStale || dirty || pending.length > 0 || uploading}
-        regenerate={ability ? { ready: true, blocked: busy || disabled, run: generateTrialVersion } : { ready: readyToGenerate, blocked: draftStepBlocked, run: runDraftStep }}
+        stale={state.generationStale || dirty || pending.length > 0 || uploading || localStale}
+        regenerate={ability ? { ready: true, blocked: busy || disabled || writing && (!shapeConfirmed || dirty || localStale || uploading || pending.length > 0), run: generateTrialVersion } : { ready: readyToGenerate, blocked: draftStepBlocked, run: runDraftStep }}
         onTrialStarted={ability ? trial => addTrial.current?.(trial) : undefined}
-        checklist={[shapeConfirmed ? "✓ 结果样子已确认" : "! 结果样子还没确认", form.basis_file_ids.length ? `✓ 依据资料已选 ${form.basis_file_ids.length} 份` : "! 没选依据资料：结果里引不到资料原文",
+        checklist={[shapeConfirmed ? "✓ 结果样子已确认" : "! 结果样子还没确认", writing ? "✓ 本次病历事实保留原文出处" : form.basis_file_ids.length ? `✓ 依据资料已选 ${form.basis_file_ids.length} 份` : "! 没选依据资料：结果里引不到资料原文",
           ...skippedItems.map(item => `! 第 ${item.no} 条建议你选了先不管：${item.skip || item.text}`),
-          ...(ability ? trialChecklist(assist, trialVersionId) : [])]} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined}
+          ...(ability && !writing ? trialChecklist(assist, trialVersionId) : [])]} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined}
           onPublishedChange={value => setPublishedVersion(value ? state.generated!.version_id : null)} />}</div>;
+  const trialBlock = renderTrialBlock();
   const childReturn = <>{returning.childContext && <Card><CardContent className="space-y-3 pt-6"><p className="text-sm">为原流程创建能力。生成后仍是未发布稿；发布成功后回填原来的那一步。</p>
         <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || !returning.parent} onClick={() => void returning.finish("cancel")}>取消新建并返回流程</Button>
           {state.generated && <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || dirty || !returning.parent} onClick={() => void returning.finish("complete", state.generated!.version_id)}>已发布，返回流程</Button>}
@@ -624,7 +627,7 @@ function FormEntryPage() {
   </Main></>;
   if(!workflow&&form.creation_intent?.kind==='writing'&&!showDescribe)return <>
     <WritingRequirementsWorkspace key={state.draft?.form_draft_id||'new-writing'} state={state} returnTo={returnTo} names={names}
-      materials={materialsCard()} onSelectReferences={()=>setPickerOpen(true)} onReviseRequirement={reviseRequirement}/>{commonPortals}
+      materials={materialsCard()} trial={renderTrialBlock} published={publishedVersion===state.generated?.version_id} generationBlocked={disabled||uploading||pending.length>0} onGenerate={generateTrialVersion} onSelectReferences={()=>setPickerOpen(true)} onReviseRequirement={reviseRequirement}/>{commonPortals}
   </>;
   if (!workflow && form.authoring_questions?.schema_version === 'authoring_questions/v3'&&!showDescribe) return <>
     <LightQuestionnaireWorkspace state={state} returnTo={returnTo} recordOnly={recordEntry || form.processing === 'encounter'}

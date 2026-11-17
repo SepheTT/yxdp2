@@ -7,6 +7,7 @@ LocalPackageUpload/import owner. SKILL.md bytes come from that caller's serializ
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
@@ -574,7 +575,12 @@ def compose_bundle(baseline: FrozenBundle, *, skill_md: bytes, text_files: Mappi
     if declarations is not None:
         old_manifest = json.loads(files.get('skill.pkg.json', b'{}'))
         old_rule = (old_manifest.get('output_schema') or {}).get('decision_rules')
-        if declaration(declarations) or old_rule:
+        from app.services.material_blocks.record_writing import has_declaration, declaration as writing_declaration
+        writing = has_declaration(declarations)
+        if writing:
+            writing_declaration(dict(declarations, runtime_mode='deep_agent'), complete=True)
+            old_manifest.update(deepcopy(dict(declarations)))
+        if writing or declaration(declarations) or old_rule:
             old_manifest.update(pack_format=old_manifest.get('pack_format', 'deep_agent_bundle'),
                 runtime_mode='deep_agent', execution_protocol=declarations.get('execution_protocol', 'tool_runtime_v1'),
                 output_schema=declarations.get('output_schema') or {})

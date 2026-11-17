@@ -48,7 +48,9 @@ mock('@/lib/api',{...api,
   getAuthoringBridgeAvailability:async()=>{calls.push({name:'bridge-availability',args:[]});return {available:true};},
   draftAuthoringFormFromText:never('describe'),reviewAuthoringRequirement:never('review'),prepareAuthoringForm:never('prepare'),
   generateAuthoringForm:never('generate'),proposeAuthoringShape:never('propose'),beginAuthoringFormAnalysis:never('analysis'),
-  getRuntimeCapabilityCatalog:never('qualification'),getSkillBriefOptions:never('catalog'),requestSavedVersionPreviewStream:never('run'),
+  getRuntimeCapabilityCatalog:never('qualification'),requestSavedVersionPreviewStream:never('run'),
+  // Blank manual entry reads only directory metadata before record selection.
+  getSkillBriefOptions:async(...args:any[])=>{calls.push({name:'brief-metadata',args});return {objects:[],operations:[]};},
   createAuthoringForm:async(payload:any)=>{calls.push({name:'create',args:[clone(payload)]});if(createDelay)await createDelay;stored={...stored,form:{...emptyForm,...clone(payload.form)}};return clone(stored);},
   getAuthoringForm:async(id:string)=>{calls.push({name:'get',args:[id]});return clone(stored);},
   updateAuthoringForm:async(id:string,payload:any)=>{
@@ -107,11 +109,11 @@ async function open(saved=false){
   window.history.replaceState(null,'',saved?'/skill-studio/create?draft_id=draft-b1':'/skill-studio/create');
   render(<FormPage/>);await settle();
   if(!saved){
-    fireEvent.change(screen.getByLabelText('你想让助手帮你做什么？'),{target:{value:'逐项检查病历'}});
-    await click('自己填写');await settle();await settle();
+    await click('自己填写');
+    fireEvent.click(screen.getByRole('radio',{name:/一次住院病历/}));await settle();await settle();
   }
 }
-function forbiddenCalls(){return calls.filter(c=>['describe','review','prepare','generate','propose','analysis','qualification','catalog','run'].includes(c.name));}
+function forbiddenCalls(){return calls.filter(c=>['describe','review','prepare','generate','propose','analysis','qualification','run'].includes(c.name));}
 afterEach(()=>{cleanup();calls.length=0;stored=fixture();failConfirm=false;editDelay=null;createDelay=null;sourceFailure=false;window.history.replaceState(null,'','/skill-studio/create');});
 
 test('new root preserves the raw requirement and advances with no model or ingestion entry',async()=>{
@@ -130,6 +132,7 @@ test('new root preserves the raw requirement and advances with no model or inges
   assert.equal(create.form.authoring_questions.schema_version,'authoring_questions/v3');assert.ok(screen.getByRole('button',{name:/② 核对做法/}));
   assert.equal(screen.queryByRole('button',{name:'生成试跑版本'}),null);
   assert.equal(screen.queryByRole('button',{name:'上传要处理的材料'}),null);
+  assert.ok(calls.some(c=>c.name==='brief-metadata'));
   assert.deepEqual(forbiddenCalls(),[]);
 });
 

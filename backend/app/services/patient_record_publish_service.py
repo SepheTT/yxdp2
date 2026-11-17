@@ -106,7 +106,47 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
         agent_trace.get('patient_record_report') if isinstance(agent_trace, dict) else None) or {}
     from app.services.check_items_contract import declaration, validate_saved, SCHEMA
     contract=declaration(version)
-    if contract is not None:
+    from app.services.material_blocks.record_writing import (
+        has_declaration as writing_present, declaration as writing_declaration, writing_source_audit_present,
+    )
+    if writing_present(version):
+        from app.services.common_result_exit_service import verify_submission
+        from app.services.check_result_completion import derive, saved_trace
+        try:
+            writing_declaration(version, complete=True)
+        except ValueError as exc:
+            raise ValueError('encounter_trial_report_gate_required') from exc
+        stored_trace = saved_trace(run)
+        proof_result = dict(output=run.get('output'), output_object=report, trace=stored_trace)
+        if (run.get('status') != 'success' or not isinstance(report, dict)
+                or report.get('record_evidence_status') not in ('verified', 'partial', 'not_found')
+                or report.get('encounter_ref') != {k: context[k] for k in ('encounter_id', 'version_id')}
+                or any(not isinstance(report.get(k), list) for k in ('facts', 'issues', 'gaps'))
+                or report.get('clinical_review_status') != 'pending_pharmacist_review'
+                # Writing's terminal seal does not use the check-items input
+                # envelope. Its source identity is frozen in the bound manifest.
+                or not verify_submission(proof_result, run_id=run_id, version_id=version_id)):
+            raise ValueError('encounter_trial_report_gate_required')
+        writing = report.get('record_writing') or {}
+        if not isinstance(writing, dict):
+            raise ValueError('encounter_trial_report_gate_required')
+        source_audit = writing_source_audit_present(writing)
+        reading = writing.get('reading') or {}
+        manifest = (writing.get('audit_manifest') if source_audit
+            else reading.get('manifest') if isinstance(reading, dict) else None)
+        identity = {k: context.get(k) for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id',
+            'document_id', 'file_id', 'file_sha256', 'version_revision', 'source_kind', 'source_manifest', 'manifest_ref')}
+        identity['source_kind'] = context.get('source_kind') or 'pdf'
+        if (not isinstance(manifest, dict) or manifest.get('identity') != identity
+                or source_audit and writing.get('audit_run_id') != run_id):
+            raise ValueError('encounter_trial_report_gate_required')
+        try:
+            complete = derive(report, status=run['status'], trace=stored_trace, version=version)['state'] == 'complete'
+        except (ValueError, KeyError, TypeError, AttributeError):
+            complete = False
+        if not complete:
+            raise ValueError('encounter_trial_analysis_not_completed')
+    elif contract is not None:
         from app.services.common_result_exit_service import verify_submission
         stored_trace=trace.get('agent_trace',trace) if trace else agent_trace
         proof_result=dict(output=run.get('output'),output_object=report,trace=stored_trace)

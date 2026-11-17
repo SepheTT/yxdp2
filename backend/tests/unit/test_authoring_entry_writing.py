@@ -123,9 +123,11 @@ class WritingFormContracts(unittest.TestCase):
                 self.assertEqual(projected['output_schema']['author_shape'], form.author_shape.model_dump())
                 self.assertFalse({'check_runner', 'object_scope', 'packet_execution'} & projected.keys())
 
-    def test_real_candidate_cannot_silently_become_a_check_while_runtime_is_missing(self):
-        with self.assertRaisesRegex(ValueError, 'form_writing_runtime_not_ready'):
-            assembler.assemble_form_candidate(confirmed(writing_form()), checks=[], resources=[], bundle_files=[])
+    def test_real_candidate_uses_writing_instead_of_falling_back_to_checking(self):
+        candidate = assembler.assemble_form_candidate(confirmed(writing_form()), checks=[], resources=[],
+            bundle_files=[], inherited_bundle=True)
+        self.assertEqual(candidate['skill_spec']['creation_intent'], {'kind': 'writing'})
+        self.assertEqual(sessions.validate_skill_candidate(candidate, inherited_bundle=True), [])
 
     def test_snapshot_hash_and_diff_include_every_writing_declaration(self):
         from app.services.authoring_writing import writing_declarations
@@ -137,24 +139,25 @@ class WritingFormContracts(unittest.TestCase):
             self.assertNotEqual(sessions.snapshot_hash(snapshot), sessions.snapshot_hash(changed))
             self.assertIn(f'skill_spec.{key}', [entry['path'] for entry in sessions.build_diff(snapshot, changed)['entries']])
 
-    def test_candidate_and_create_revise_apply_are_explicitly_closed_before_writes(self):
+    def test_incomplete_candidate_and_create_revise_apply_reject_before_writes(self):
         from app.services.authoring_writing import writing_declarations
         spec = writing_declarations(confirmed(writing_form()))
+        spec.pop('record_reading_contract')
         candidate = dict(object_type='skill', display_name='摘要', skill_spec=spec)
-        self.assertEqual(sessions.validate_skill_candidate(candidate), ['form_writing_runtime_not_ready'])
+        self.assertEqual(sessions.validate_skill_candidate(candidate), ['record_writing_declaration_invalid'])
         conn = MagicMock()
         for owner, kwargs in ((authoring._apply_deep_agent_skill, {}), (authoring._apply_default_skill, {}),
                               (authoring._revise_deep_agent_skill, {'base': {'skill_id': 'never-written'}}),
                               (authoring._revise_preserved_skill, {'base': {'skill_id': 'never-written'}})):
-            with self.assertRaisesRegex(ValueError, 'form_writing_runtime_not_ready'):
+            with self.assertRaisesRegex(ValueError, 'record_writing_declaration_invalid'):
                 owner(conn, draft=dict(skill_spec=spec), user_id='synthetic-author', is_admin=False, **kwargs)
         conn.assert_not_called()
         self.assertEqual(conn.mock_calls, [])
         # A partial declaration without an intent must not turn into checking.
         self.assertEqual(sessions.validate_skill_candidate(dict(candidate, skill_spec={'writing_section_requirements': {}})),
-                         ['form_writing_runtime_not_ready'])
+                         ['record_writing_declaration_invalid'])
         scope_only = dict(material_plan=dict(reading_scope=dict(mode='full_bound_source')))
-        with self.assertRaisesRegex(ValueError, 'form_writing_runtime_not_ready'):
+        with self.assertRaisesRegex(ValueError, 'record_writing_declaration_invalid'):
             authoring._apply_deep_agent_skill(conn, draft=dict(skill_spec=scope_only), user_id='synthetic-author', is_admin=False)
         self.assertEqual(conn.mock_calls, [])
 
@@ -168,19 +171,20 @@ class WritingFormContracts(unittest.TestCase):
     def test_preserved_version_cannot_hide_writing_by_stripping_candidate_markers(self):
         original = dict(runtime_mode='deep_agent', skill_config_json=dict(creation_intent=dict(kind='writing')))
         with patch.object(authoring, 'fetch_one', return_value=original), patch.object(authoring, '_stage_deep_agent_package') as stage:
-            with self.assertRaisesRegex(ValueError, 'form_writing_runtime_not_ready'):
+            with self.assertRaisesRegex(ValueError, 'record_writing_declaration_invalid'):
                 authoring._revise_preserved_skill(MagicMock(), draft=dict(skill_spec={}),
                     base=dict(skill_id='synthetic-skill', version_id='synthetic-version'), user_id='synthetic-author', is_admin=False)
         stage.assert_not_called()
 
-    def test_baseline_projection_keeps_writing_fields_without_accepting_a_candidate(self):
+    def test_baseline_projection_keeps_a_valid_writing_candidate(self):
         from app.services.authoring_writing import writing_declarations, WRITING_FIELDS
         spec = writing_declarations(confirmed(writing_form()))
         config = {key: deepcopy(spec[key]) for key in (*WRITING_FIELDS, 'template', 'material_plan')}
         row = dict(skill_id='synthetic-skill', skill_version_id='synthetic-version', skill_name='摘要',
             execution_profile='general_flexible', owner_user_id='synthetic-author', visibility_scope='user',
-            runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', logic_notes=spec['system_prompt'],
+            runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', logic_notes=spec['system_prompt'], clinical_intent='整理病历摘要',
             input_schema_json=spec['input_schema'], output_schema_json=spec['output_schema'], skill_config_json=config)
+        row['authoring_meta_json'] = {'evidence_required': True}
         frozen = SimpleNamespace(state=lambda: {}, text_projection=[])
         with patch.object(sessions, 'fetch_one', return_value=row), patch.object(sessions, '_freeze_version_bundle', return_value=frozen):
             projected = sessions.project_baseline_snapshot(MagicMock(), skill_id='synthetic-skill', version_id='synthetic-version',
@@ -188,22 +192,24 @@ class WritingFormContracts(unittest.TestCase):
         actual = projected['snapshot']['skill_spec']
         for key, value in config.items():
             self.assertEqual(actual[key], value)
-        self.assertEqual(sessions.validate_skill_candidate(projected['snapshot']), ['form_writing_runtime_not_ready'])
+        self.assertEqual(sessions.validate_skill_candidate(projected['snapshot'], inherited_bundle=True), [])
 
-    def test_material_validator_still_rejects_unintegrated_reading_scope(self):
+    def test_material_validator_accepts_the_integrated_scope_and_rejects_extra_keys(self):
         from app.services.authoring_writing import writing_declarations
         from app.services.material_blocks.contracts import validate_plan
         spec = writing_declarations(confirmed(writing_form()))
-        with self.assertRaisesRegex(ValueError, 'material_plan_invalid:shape'):
+        self.assertEqual(validate_plan(spec['material_plan'], spec['input_schema']), spec['material_plan'])
+        spec['material_plan']['reading_scope']['unapproved'] = True
+        with self.assertRaisesRegex(ValueError, 'material_plan_invalid:reading_scope'):
             validate_plan(spec['material_plan'], spec['input_schema'])
 
-    def test_preserved_prepare_names_the_writing_integration_gap(self):
+    def test_preserved_prepare_names_invalid_writing_requirements(self):
         form = AuthoringFormInput(body='修改已有正文')
         with patch.object(compile, 'preserved_candidate', side_effect=sessions.AuthoringError(
-                'candidate_invalid', 'form_writing_runtime_not_ready')):
+                'candidate_invalid', 'writing_section_requirements_invalid')):
             errors, candidate = compile.preserved_form_checks(None, form, {}, user_id='synthetic-author', is_admin=False)
         self.assertIsNone(candidate)
-        self.assertEqual(errors[0]['code'], 'form_writing_runtime_not_ready')
+        self.assertEqual(errors[0]['code'], 'writing_section_requirements_invalid')
 
     def test_legacy_entry_suggestion_does_not_acquire_new_saved_fields(self):
         from app.schemas.authoring_form import EntrySuggestion

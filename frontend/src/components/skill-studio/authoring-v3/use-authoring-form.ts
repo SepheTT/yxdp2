@@ -361,6 +361,9 @@ export function useAuthoringForm() {
     if ((operation.current || !saved.current || !same(current.current, saved.current.form)) && !await save()) return false;
     if (!mounted.current || sourceEpoch !== epoch.current) return false;
     const source = current.current;
+    // Reopening the writer's original edits this draft; only question forms
+    // need a new ordinary draft. Keep its chapter table and edited fields.
+    if (isAbility(source) && source.creation_intent?.kind === 'writing') return true;
     const original = source.authoring_entry?.original_text || (isAbility(source) ? source.authoring_questions?.original_requirement : '') || source.purpose;
     const next: AbilityAuthoringFormInput = {...emptyForm, name: source.name, assets: source.assets, basis_file_ids: source.basis_file_ids,
       purpose: original, authoring_entry: {original_text: original, route: null}};

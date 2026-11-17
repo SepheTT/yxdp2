@@ -20,13 +20,14 @@ export function writingShape(parts: Part[]): AuthorShapeValue {
 
 /** The writing form owns the chapters and requirements together. Step ③ only
  * previews this same value; it cannot silently propose another business shape. */
-export function WritingRequirementsWorkspace({state, returnTo, names, materials, onSelectReferences, onReviseRequirement}: {
-  state: State; returnTo: string; names: Record<string,string>; materials: ReactNode;
+export function WritingRequirementsWorkspace({state, returnTo, names, materials, trial, published, generationBlocked, onGenerate, onSelectReferences, onReviseRequirement}: {
+  state: State; returnTo: string; names: Record<string,string>; materials: ReactNode; trial: (stale: boolean) => ReactNode;
+  published: boolean; generationBlocked: boolean; onGenerate: () => Promise<unknown>;
   onSelectReferences: () => void; onReviseRequirement: () => Promise<void>;
 }) {
   const form = state.form as AbilityAuthoringFormInput;
   const [parts, setParts] = useState<Part[]>(()=>form.author_shape?.sections.map(s=>({key:s.key,title:s.title,requirement:form.writing_section_requirements?.[s.key]||''}))||[]);
-  const [step,setStep]=useState<AbilityStep>(2),[message,setMessage]=useState('');
+  const [step,setStep]=useState<AbilityStep>(()=>state.generated&&!state.generationStale?4:2),[message,setMessage]=useState('');
   const mainRef=useRef<HTMLElement>(null);
   useLayoutEffect(()=>{
     const main=mainRef.current;if(!main)return;
@@ -38,10 +39,12 @@ export function WritingRequirementsWorkspace({state, returnTo, names, materials,
   const incompleteTitle=parts.some(p=>!p.title.trim());
   const duplicateTitle=new Set(parts.map(p=>p.title.trim()).filter(Boolean)).size!==parts.filter(p=>p.title.trim()).length;
   const missing= !parts.length ? '请先填写章节和每节内容要求。' : incompleteTitle ? '请给新加的章节填写标题，或去掉这一节。' : duplicateTitle ? '章节标题重名，请改成能区分的名称。' : parts.some(p=>!p.requirement.trim()) ? '每一节都需要写明内容要求。' : '';
-  const confirmed=!!form.author_shape_confirmation&&!state.dirty&&!missing;
   // Untitled rows cannot pass the existing AuthorShape schema. They stay on
   // screen, with an explicit save block; no typed row is silently discarded.
   const localUnsaved=incompleteTitle||duplicateTitle;
+  const confirmed=!!form.author_shape_confirmation&&!state.dirty&&!missing&&!localUnsaved;
+  const trialFresh=!!state.generated&&!state.generationStale&&!state.dirty&&!localUnsaved;
+  const generateBlocked=locked||generationBlocked||!confirmed||localUnsaved;
   useAuthoringLeaveGuard(state.dirty||localUnsaved);
   function edit(values:Partial<AbilityAuthoringFormInput>) {
     const {author_shape_confirmation:_stale,...current}=state.form as AbilityAuthoringFormInput;
@@ -59,25 +62,26 @@ export function WritingRequirementsWorkspace({state, returnTo, names, materials,
     if(missing||locked)return;
     if(await state.confirmWritingShape(writingShape(parts)))setMessage('结果样子已确认并保存。');
   }
+  async function generate(){if(generateBlocked)return;const result=await onGenerate();if(result){setStep(4);setMessage('试跑版本已生成，请选择一份病历试跑。');}}
   async function revise(){if(incompleteTitle||duplicateTitle){setMessage(missing);return;}await onReviseRequirement();}
   function open(target:AbilityStep){if(target===1){void revise();return;}setStep(target);setMessage('');}
   const fixedSources=<p className="rounded-md border border-faint bg-surface-raised p-4 text-sm text-muted-foreground">事实保留可核对的出处；核不实的句子就地标注；没有核实不能写成没有发生。</p>;
   const confirmAction=<Button disabled={locked||!!missing} onClick={()=>void confirm()}>{state.busy?'正在保存…':'样子对了，确认'}</Button>;
   return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'创建能力'}]}/><style>{lightAuthoringStyles}</style>
     <main ref={mainRef} className="b1-light space-y-5" data-testid="writing-workspace">
-      <div className="bl-page-head"><div><h1>{step===2?'核对与补充':step===3?'看结果样子':'要求已保存'}</h1><p>把这次工作写清楚，以后每次选一份病历，就按这些要求整理。</p></div>
+      <div className="bl-page-head"><div><h1>{step===2?'核对与补充':step===3?'看结果样子':'试一试并发布'}</h1><p>把这次工作写清楚，以后每次选一份病历，就按这些要求整理。</p></div>
         <div className="flex gap-2"><Button variant="outline" asChild><a href={returnTo}>返回</a></Button></div></div>
-      <StepNav step={step} states={{1:'done',2:confirmed?'done':'todo',3:confirmed?'done':'todo',4:'todo'}} notes={{4:'暂未开放'}} onOpen={open}/>
+      <StepNav step={step} states={{1:'done',2:confirmed?'done':'todo',3:confirmed?'done':'todo',4:trialFresh&&published?'done':state.generated&&!trialFresh?'stale':'todo'}} notes={state.generated&&!trialFresh?{4:'试跑结果是旧的'}:{}} onOpen={open}/>
       {state.error&&<div role="alert" className="bl-callout bl-error"><p>{state.error}</p>{!state.conflict&&<Button variant="outline" disabled={locked} onClick={()=>void save()}>重新保存</Button>}</div>}
       {message&&<p role="status" className="bl-callout">{message}</p>}
       <Card><CardContent><div className="flex items-start justify-between gap-6"><div><p className="font-medium">根据每次选中的一份住院病历，整理成你确认的几节正文。</p>
         <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">你的原话：{form.authoring_entry?.original_text||form.purpose}</p></div>
         <Button variant="ghost" disabled={locked} onClick={()=>void revise()}>修改我的要求</Button></div></CardContent></Card>
       {step===2?<div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-5">
-        <Card><CardHeader><CardTitle>1　写成什么样</CardTitle><p className="text-sm text-muted-foreground">章节和内容是建议；改成你需要的样子，再看预览。</p></CardHeader><CardContent className="space-y-4">
+        <Card><CardHeader><CardTitle>1　写成什么样</CardTitle><p className="text-sm text-muted-foreground">{confirmed?'章节和内容要求已确认；修改后需要重新确认。':'助手建议，待你确认'}</p></CardHeader><CardContent className="space-y-4">
           <label className="block space-y-2"><span className="text-sm font-medium">结果标题</span><Input aria-label="结果标题" value={form.name==='未命名能力'?'':form.name} disabled={locked} onChange={e=>edit({name:e.target.value})}/></label>
           <div className="flex items-center justify-between gap-3"><h3>章节顺序与每节要求</h3><span className="text-xs text-muted-foreground">可修改、增删和调整顺序</span></div>
-          {!parts.length&&<p className="bl-callout bl-warning">你还没有指定章节。先写第一节要叫什么、写哪些内容；不会自动替你定章节。</p>}
+          {!parts.length&&<p className="bl-callout bl-warning">你还没有指定章节，助手也没有给出可用建议。请先写第一节要叫什么、写哪些内容。</p>}
           {parts.map((p,i)=><div key={p.key} className="space-y-3 rounded-md border border-faint p-3"><div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{i+1}</span>
             <Input aria-label={`第${i+1}节标题`} value={p.title} placeholder="这一节叫什么" disabled={locked} onChange={e=>patch(p.key,{title:e.target.value})}/>
             <Button aria-label={`上移第${i+1}节`} variant="ghost" size="sm" disabled={locked||i===0} onClick={()=>move(i,-1)}>↑</Button>
@@ -104,13 +108,19 @@ export function WritingRequirementsWorkspace({state, returnTo, names, materials,
           {parts.map((p,i)=><section key={p.key} className="space-y-2"><h3>{i+1}　{p.title||'尚未填写章节名'}</h3><p className="text-sm text-muted-foreground">内容要求：{p.requirement||'尚未填写，请回②补充'}</p><p className="text-sm text-muted-foreground">这里将按这一节的要求整理正文。<span className="ml-1 rounded bg-secondary px-1 text-xs text-primary">出处</span></p></section>)}
           {missing&&<p className="bl-callout bl-warning">{missing}请回②补充。</p>}
           <p className="bl-callout">核不实的句子会在原处标注“尚未核实”，其余内容继续保留。</p></div>
-      </CardContent></Card>:<Card><CardContent className="space-y-3"><p className="font-medium">写作的生成、试跑和发布暂未开放。要求可以继续修改和保存。</p><p className="text-sm text-muted-foreground">{confirmed?'结果样子已确认并保存。':'可以先回③核对结果样子。'}</p><Button variant="outline" onClick={()=>setStep(3)}>回③看结果样子</Button></CardContent></Card>}
+      </CardContent></Card>:<div className="space-y-5">
+        {(!state.generated||!trialFresh)&&<Card><CardContent className="space-y-3 pt-6"><p className="font-medium">{state.generated?'要求已有改动，请重新确认并生成试跑版本。':'按确认的章节和要求生成试跑版本，再选择一份病历查看实际正文和出处。'}</p>
+          {!confirmed&&<p className="text-sm text-muted-foreground">先回③确认当前的章节和内容要求。</p>}
+          <Button disabled={generateBlocked} onClick={()=>void generate()}>{state.busy?'正在生成…':'生成试跑版本'}</Button></CardContent></Card>}
+        {state.prepared?.issues.length?<Card><CardContent className="space-y-2 pt-6">{state.prepared.issues.map((issue,index)=><p key={index}>{'message_template' in issue?issue.message_template:'请核对当前要求后重新生成。'}</p>)}</CardContent></Card>:null}
+        {trial(localUnsaved)}
+      </div>}
       {step===2&&<details className="rounded-md border bg-card p-4"><summary className="cursor-pointer text-sm">随附样例、模板与文件</summary><div className="mt-3">{materials}</div></details>}
       {fixedSources}
-      <div className="bl-footer"><div><p>{step===2?'核对三组内容后，再确认结果样子。':confirmed?'已确认并保存，生成与试跑暂未开放。':'先核对章节和内容要求，再确认结果样子。'}</p><p aria-live="polite">{state.busy?'正在保存…':state.dirty||localUnsaved?'有更改未保存':'草稿已保存'}</p></div>
+      <div className="bl-footer"><div><p>{step===2?'核对三组内容后，再确认结果样子。':step===4&&trialFresh?'核对试跑正文与出处，通过后按现有检查发布。':confirmed?'已确认并保存，可以生成试跑版本。':'先核对章节和内容要求，再确认结果样子。'}</p><p aria-live="polite">{state.busy?'正在保存…':state.dirty||localUnsaved?'有更改未保存':'草稿已保存'}</p></div>
         <div className="flex items-center gap-3">{step!==2&&<Button variant="outline" disabled={locked} onClick={()=>setStep(2)}>← 回②修改内容</Button>}
           <Button variant="outline" disabled={locked||incompleteTitle||duplicateTitle} onClick={()=>void save()}>保存草稿</Button>
-          {step===2?<Button disabled={locked||!!missing} onClick={()=>setStep(3)}>下一步：看结果样子</Button>:step===3&&!confirmed?confirmAction:<Button disabled>生成与试跑暂未开放</Button>}
+          {step===2?<Button disabled={locked||!!missing} onClick={()=>setStep(3)}>下一步：看结果样子</Button>:step===3&&!confirmed?confirmAction:step===3?<Button disabled={generateBlocked} onClick={()=>void generate()}>{state.busy?'正在生成…':'生成试跑版本'}</Button>:null}
         </div></div>
     </main></>;
 }

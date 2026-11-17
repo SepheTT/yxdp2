@@ -20,7 +20,7 @@ function when(at: string) {
 
 function SourceChips({ ids, refs, selected, onSelect }: { ids: string[]; refs: Record<string, ResultSource>; selected: string | null; onSelect: (id: string) => void }) {
   if (!ids.length) return null;
-  return <span className="ml-1 inline-flex flex-wrap gap-1 align-baseline">
+  return <span className="ml-1 inline-flex min-w-0 max-w-full flex-wrap gap-1 align-baseline">
     {ids.map((id, i) => <button key={id} type="button" onClick={() => onSelect(id)} aria-pressed={selected === id}
       title={sourceLabel(refs[id], id, refs)} aria-label={sourceLabel(refs[id], id, refs)}
       className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-2 text-sm font-medium ${selected === id ? "border-primary bg-primary text-primary-foreground" : "border-faint bg-secondary text-primary hover:border-primary"}`}>
@@ -209,8 +209,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         const path = `sections.${section.key}`;
         if (!section.text.trim() && editing?.path !== path) return null;
         return <section key={section.key} className="group space-y-1">
-          <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{section.title}</h3>{section.unverified ? <Badge variant="warning">待人工判断</Badge> : null}<SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
-            {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
+          <div className="flex flex-wrap items-center gap-2"><h3 className="max-w-full shrink-0 break-words text-base font-semibold">{section.title}</h3>{section.unverified ? <Badge variant="warning">待人工判断</Badge> : null}<SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
+            {view.editable && editing?.path !== path ? <button type="button" className="shrink-0 text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: section.text, reason: "" })}>改这一段</button> : null}</div>
           {editing?.path === path ? editor(path) : <p className="whitespace-pre-wrap break-words text-[15px] leading-8"><RefText text={section.text} refs={view.refs} selected={selected} onSelect={setSelected} />
 </p>}

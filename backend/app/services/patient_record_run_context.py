@@ -65,10 +65,16 @@ def facts_required(conn, run_id):
     try:
         snapshot=json.loads((row or {}).get('skill_version_snapshot_json') or '{}')
         material=snapshot.get('_material_plan_snapshot') or {}
-        return version_requires_facts(dict(input_schema=material.get('input_schema') or {},
+        frozen_config=dict(record_reading_contract=material.get('record_reading_contract'),
+            packet_execution=material.get('packet_execution'), material_plan=material.get('plan'))
+        for key in ('creation_intent', 'writing_section_requirements'):
+            if key in material:
+                frozen_config[key] = material[key]
+        return version_requires_facts(dict(runtime_mode=snapshot.get('runtime_mode'),
+            execution_protocol=snapshot.get('execution_protocol'), evidence_required=material.get('evidence_required'),
+            input_schema=material.get('input_schema') or {},
             output_schema=material.get('output_schema') or {},
-            skill_config=dict(record_reading_contract=material.get('record_reading_contract'),
-                packet_execution=material.get('packet_execution'), material_plan=material.get('plan'))))
+            skill_config=frozen_config))
     except (ValueError,TypeError,AttributeError,KeyError):
         return True
 
@@ -81,6 +87,11 @@ def version_requires_facts(version):
     from app.core.database import loads_json
     try:
         declared = config(version)
+        from app.services.material_blocks.record_writing import declaration as writing_declaration
+        if writing_declaration(version, complete=True) is not None:
+            # RecordWriting reads the bound originals directly; the retained
+            # template blocks are not its classification/medication runtime.
+            return False
         from app.services.check_items_contract import declaration
         from app.services.per_check_packet_contract import PacketExecution
         contract = declaration(version)

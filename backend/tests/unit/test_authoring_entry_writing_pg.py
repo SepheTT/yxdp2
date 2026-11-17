@@ -75,13 +75,13 @@ class WritingDraftPGTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'writing_section_requirements'):
                 self.confirm(draft)
 
-    def test_prepare_and_generation_reject_before_model_session_or_version_work(self):
-        draft = self.confirm(self.create(writing_form().model_dump()))
+    def test_unconfirmed_prepare_and_generation_reject_before_model_session_or_version_work(self):
+        draft = self.create(writing_form().model_dump())
         with self.connection() as conn, patch.object(compile.sessions, '_brief_catalog', side_effect=AssertionError('no catalog/model work')):
             prepared = compile.prepare_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'], user_id=self.owner)
-            self.assertEqual(prepared['issues'][0]['code'], 'form_writing_runtime_not_ready')
+            self.assertEqual(prepared['issues'][0]['code'], 'form_shape_unconfirmed')
             self.assertIsNone(prepared.get('candidate'))
-            with self.assertRaisesRegex(ValueError, 'form_writing_runtime_not_ready'):
+            with self.assertRaisesRegex(ValueError, 'form_shape_unconfirmed'):
                 compile.generate_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
                     prepared_hash='fake', checks_review_hash='fake', user_id=self.owner)
 

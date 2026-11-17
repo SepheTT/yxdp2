@@ -494,6 +494,11 @@ def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: boo
     spec = candidate.get("skill_spec")
     blocked = writing_entry_block_code(spec) if isinstance(spec, dict) else None
     if blocked:
+        if issue_details is not None:
+            location = ('skill_spec.writing_section_requirements' if blocked == 'writing_section_requirements_invalid'
+                else 'skill_spec.output_schema.author_shape' if blocked == 'writing_sections_shape_required'
+                else 'skill_spec.creation_intent')
+            issue_details.append(dict(code=blocked, location=location, rule_label='成文要求', message=blocked))
         return [blocked]
     if isinstance(spec, dict) and isinstance(spec.get("output_schema"), dict):
         normalize_result_contract(spec.get("input_schema"), spec["output_schema"])
@@ -926,6 +931,7 @@ def _projected_output_schema(raw: Any, *, check_runner=None) -> dict[str, Any]:
         "fields": _projected_fields(schema.get("fields")),
         "model_config": _projected_model_config(schema.get("model_config")),
         "result_contract": _projected_result_contract(schema.get("result_contract"), check_runner=check_runner),
+        **({'author_shape': deepcopy(schema['author_shape'])} if schema.get('author_shape') is not None else {}),
     }
 
 

@@ -2680,7 +2680,7 @@ function writingDescription(text = writingOriginal, titles = ['基本信息','�
     task_intent:{kind:'writing',source_quotes:[text],clarification_question:''},
     writing_sections:titles.map(title=>({title,requirement:title,source_quotes:[title]}))});
 }
-test('entry writing adopts exact original chapters, previews without checking controls and remains blocked from execution', async () => {
+test('entry writing adopts exact original chapters, confirms and uses existing record trial and publish controls', async () => {
   fakeTimers(); describeResult = writingDescription(); await rootCreation();
   fireEvent.change(describeBox(), {target:{value:writingOriginal}}); await click('帮我整理');
   assert.equal((screen.getByLabelText('结果标题') as HTMLInputElement).value,'药历');
@@ -2705,8 +2705,23 @@ test('entry writing adopts exact original chapters, previews without checking co
   await click('样子对了，确认');
   assert.ok(calls.some(c=>c.name==='confirm-shape'));
   await goStep(4);
-  assert.ok(screen.getByText(/写作的生成、试跑和发布暂未开放/));
-  assert.equal(calls.some(c=>['prepare','generate','preview','publish'].includes(c.name)),false);
+  assert.equal(screen.queryByText(/暂未开放/),null);
+  await click('生成试跑版本');
+  assert.equal(calls.filter(c=>c.name==='prepare').length,1);
+  assert.equal(calls.filter(c=>c.name==='generate').length,1);
+  assert.ok(screen.getByTestId('trial-compare'));
+  await click('选择固定病历'); await click('开始试跑');
+  assert.ok(screen.getByText('实际试跑答案'));
+  assert.equal(screen.queryByText(/可以先发布，之后补/),null);
+  assert.equal(runnerProps.runtimeMode,'deep_agent');
+  assert.equal(runnerProps.savedVersionPreview,true);
+  assert.deepEqual(runnerProps.inputs.encounter,{encounter_id:'record-one',version_id:'record-v1'});
+  assert.equal((button('发布能力') as HTMLButtonElement).disabled,true);
+  await click('我已核对病历事实与出处，批准用于发布');
+  await click('发布能力');
+  fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'}));await settle();
+  await click('确认发布');
+  assert.equal(calls.filter(c=>c.name==='publish').length,1);
   cleanup(); await mount(true); await goStep(2);
   assert.equal((screen.getByLabelText('第2节标题') as HTMLInputElement).value,'病历基本信息');
   assert.equal((screen.getByLabelText('第2节内容要求') as HTMLTextAreaElement).value,'保留病历记载的基本信息');
@@ -2721,6 +2736,53 @@ test('entry writing unspecified chapters remain empty and cannot confirm a fabri
   assert.equal((button('样子对了，确认') as HTMLButtonElement).disabled,true);
   assert.equal(calls.some(c=>c.name==='confirm-shape'),false);
 });
+test('entry writing an unsaved untitled chapter makes the previous trial stale and cannot regenerate or publish', async () => {
+  fakeTimers();describeResult=writingDescription();await rootCreation();fireEvent.change(describeBox(),{target:{value:writingOriginal}});await click('帮我整理');
+  await goStep(3);await click('样子对了，确认');await click('生成试跑版本');
+  await click('选择固定病历');await click('开始试跑');await click('我已核对病历事实与出处，批准用于发布');
+  assert.equal((button('发布能力') as HTMLButtonElement).disabled,false);
+  await goStep(2);await click('＋ 加一节');await goStep(4);
+  assert.equal(screen.queryByRole('button',{name:'发布能力'}),null);
+  assert.equal((button('生成试跑版本') as HTMLButtonElement).disabled,true);
+  assert.equal((button('重新生成') as HTMLButtonElement).disabled,true);
+  assert.equal(calls.filter(c=>c.name==='generate').length,1);
+});
+test('entry writing accepts grounded assistant chapters absent from the original and requires confirmation', async () => {
+  fakeTimers(); const text='根据住院病历写一份出院小结';
+  describeResult={...writingDescription(text,[]),writing_sections:[
+    {title:'住院经过',requirement:'按病历记载整理本次住院经过',source_quotes:[text]},
+    {title:'出院安排',requirement:'整理病历已记载的出院安排，未找到时说明',source_quotes:[text]}]};
+  await rootCreation();fireEvent.change(describeBox(),{target:{value:text}});await click('帮我整理');
+  assert.ok(screen.getByText('助手建议，待你确认'));
+  assert.equal((screen.getByLabelText('第1节标题') as HTMLInputElement).value,'住院经过');
+  assert.equal((stored.form as AbilityAuthoringFormInput).author_shape_confirmation,undefined);
+  assert.equal(stored.form.authoring_entry?.original_text,text);
+  assert.equal(stored.form.purpose,text);assert.equal(stored.form.checks,'');
+  await goStep(4);
+  assert.equal((button('生成试跑版本') as HTMLButtonElement).disabled,true);
+  assert.equal(calls.some(c=>c.name==='prepare'||c.name==='generate'),false);
+  await goStep(3);await click('样子对了，确认');
+  await goStep(2);fireEvent.change(screen.getByLabelText('第1节内容要求'),{target:{value:'逐日整理关键经过'}});await click('保存草稿');
+  await goStep(4);assert.equal((button('生成试跑版本') as HTMLButtonElement).disabled,true);
+  cleanup();await mount(true);await goStep(2);
+  assert.equal((screen.getByLabelText('第1节内容要求') as HTMLTextAreaElement).value,'逐日整理关键经过');
+  assert.equal((stored.form as AbilityAuthoringFormInput).author_shape_confirmation,undefined);
+  assert.equal(calls.filter(c=>c.name==='describe').length,1);
+});
+
+test('opening writing original edits preserves the existing chapter fields and draft', async () => {
+  fakeTimers();describeResult=writingDescription();await rootCreation();fireEvent.change(describeBox(),{target:{value:writingOriginal}});await click('帮我整理');
+  fireEvent.change(screen.getByLabelText('第1节内容要求'),{target:{value:'作者已补充的逐节口径'}});await click('保存草稿');
+  const previous=clone(stored.form);const creates=calls.filter(c=>c.name==='create').length;
+  await click('修改我的要求');
+  assert.equal(describeBox().value,writingOriginal);
+  assert.deepEqual(stored.form,previous);
+  assert.equal(calls.filter(c=>c.name==='create').length,creates);
+  cleanup();await mount(true);
+  assert.equal(stored.form.authoring_entry?.original_text,writingOriginal);
+  assert.equal((screen.getByLabelText('第1节内容要求') as HTMLTextAreaElement).value,'作者已补充的逐节口径');
+});
+
 test('entry writing can correct intent through original words without offering a path choice', async () => {
   fakeTimers(); describeResult=writingDescription(); creationAvailability=true;
   await rootCreation(); fireEvent.change(describeBox(),{target:{value:writingOriginal}}); await click('帮我整理');

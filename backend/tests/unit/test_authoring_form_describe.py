@@ -308,6 +308,46 @@ class DescribeTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, code)
         model.call_structured_exact.assert_not_called()
 
+    def test_writing_suggestions_use_one_describe_and_keep_verbatim_sections_separate(self):
+        raw = '根据住院病历写一份出院小结'
+        output = reply(processing='encounter', name='出院小结', purpose=[raw])
+        output.update(task_intent=dict(kind='writing', source_quotes=[raw]), writing_sections=[
+            dict(title='住院经过', requirement='按病历记载整理本次住院的主要经过', source_quotes=[raw]),
+            dict(title='出院安排', requirement='只整理原文已记载的出院安排，未找到时如实说明', source_quotes=[raw])])
+        result, contexts = self.run_describe(raw, [output])
+        self.assertEqual(len(contexts), 1)
+        self.assertEqual(result['writing_sections'], output['writing_sections'])
+        self.assertEqual(result['sections']['purpose'], raw)
+        self.assertEqual(result['sections']['output'], '')
+        self.assertNotIn('住院经过', ''.join(result['sections'].values()))
+        self.assertIn('未明确章节时', contexts[0]['instruction'])
+        self.assertIn('建议章名不必出现在原话中', contexts[0]['instruction'])
+        self.assertIn('不要把建议写入sections', contexts[0]['instruction'])
+
+    def test_writing_suggestion_without_located_task_basis_is_discarded(self):
+        raw = '根据住院病历写一份说明'
+        output = reply(processing='encounter', purpose=[raw])
+        output.update(task_intent=dict(kind='writing', source_quotes=[raw]), writing_sections=[
+            dict(title='助手建议章节', requirement='按已记载内容整理', source_quotes=['原话没有这个依据']),
+            dict(title='有依据的建议', requirement='按已记载内容整理', source_quotes=[raw])])
+        result, _ = self.run_describe(raw, [output])
+        self.assertEqual([p['title'] for p in result['writing_sections']], ['有依据的建议'])
+
+    def test_real_describe_missing_chapter_title_stays_invalid_without_inventing_one(self):
+        # Frozen shape of the 2026-11-18 real response: all chapter requirements
+        # arrived as one item without title. Keep the strict schema and fallback.
+        raw = '根据住院病历写一份出院小结'
+        output = reply(processing='encounter', purpose=[raw], input=['根据住院病历'], output=['写一份出院小结'])
+        output.update(task_intent=dict(kind='writing', source_quotes=[raw]), writing_sections=[
+            dict(requirement='按逻辑连贯组织本次住院核心信息', source_quotes=[raw])])
+        with self.assertLogs(describe.logger, 'WARNING'):
+            result, contexts = self.run_describe(raw, [output])
+        self.assertTrue(result['fallback'])
+        self.assertEqual(result['writing_sections'], [])
+        self.assertEqual(result['sections']['purpose'], raw)
+        self.assertEqual(len(contexts), 1)
+        self.assertIn('不能省略标题', contexts[0]['instruction'])
+
     def test_route_errors_propagate_without_model_call(self):
         model = MagicMock()
         with patch.object(sessions, '_assert_route_stable', side_effect=sessions.AuthoringError('route_unavailable')):
@@ -355,6 +395,9 @@ class DescribeClientSchemaTests(unittest.TestCase):
         kwargs = client._remote_response.call_args.kwargs
         self.assertNotIn('$defs', kwargs['response_json_schema'])
         self.assertEqual(kwargs['structured_tool_name_override'], 'submit_form_sections_v1')
+        self.assertIn('context.instruction', kwargs['task_prompt'])
+        self.assertIn('不是完整技能草稿', kwargs['task_prompt'])
+        self.assertNotEqual(kwargs['task_prompt'], 'prompt')
 
 
 if __name__ == '__main__':
