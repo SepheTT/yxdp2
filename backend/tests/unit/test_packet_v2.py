@@ -185,6 +185,7 @@ class FactsTests(unittest.TestCase):
         host,resource=case.setup_packet(references=[dict(doc_id='d',section_path=['维护周期'])])
         case.enterContext(patch('app.services.patient_record_run_context.load_user',return_value=SimpleNamespace(role='admin',user_id='owner')))
         host.item_input.registry=host.registry
+        host.item_input.version=dict(skill_id='s')
         seen=[]
         def reader(conn,*,receipt_minter,**kwargs):
             def execute(args):
