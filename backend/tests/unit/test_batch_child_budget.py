@@ -327,19 +327,35 @@ class ChildTimeoutPG(unittest.TestCase):
         self.assertEqual(self.rows()[0]['status'], 'success')
 
     def test_timeout_partial_parent_summary_and_continue_only_unfinished(self):
+        from app.services import workflow_item_dispatch as dispatch
+        real_task = dispatch.ItemTask
+        entered = threading.Event()
         release = threading.Event()
         exited = threading.Event()
         calls = []
-        # Fast scheduler policy, frozen through the same production seam.
+        # Freeze the same policy; control which task expires without racing PG.
         with patch.object(batch, 'child_wait_budget', return_value=.15):
             self.freeze()
         before = self.rows()
         slow_id = before[0]['child_run_id']
+        def controlled_task(key, data, future=None):
+            if key == slow_id:
+                self.assertTrue(entered.wait(10), 'slow child did not enter before watchdog')
+            elif future is not None:
+                # Real child execution, terminal commit and thread exit must finish.
+                # This fixture has concurrency=1; the dispatcher still observes the
+                # actual Future and saved row, rather than a fabricated success.
+                future.result(timeout=10)
+            task = real_task(key, data, future)
+            if key == slow_id:
+                task.started_at -= 1  # past the frozen .15s deadline; clock unchanged
+            return task
         def model(run_id, *args, **kwargs):
             calls.append(run_id)
             if run_id == slow_id:
+                entered.set()
                 try:
-                    release.wait(10)
+                    self.assertTrue(release.wait(30), 'slow child release watchdog expired')
                     return self.completed(run_id)
                 finally:
                     exited.set()
@@ -353,7 +369,8 @@ class ChildTimeoutPG(unittest.TestCase):
                     patch.object(v2, 'require_workflow_v2_enabled'):
                 fn(identity, payload, version)
         try:
-            with patch.object(tasks, '_execute_deep_agent', side_effect=model), \
+            with patch.object(dispatch, 'ItemTask', side_effect=controlled_task), \
+                    patch.object(tasks, '_execute_deep_agent', side_effect=model), \
                     patch.object(batch, 'CANCEL_GRACE_SECONDS', .02), \
                     patch.object(batch, 'child_wait_budget', return_value=.15):
                 with self.connection() as conn:

@@ -549,6 +549,36 @@ def _mentions(text, matcher, names, *, placeholders=False, short_drugs=()):
             for start, end, kind, value in sorted(spans)]
 
 
+def literal_prose_audit(text, units):
+    """Check detected original spellings against each supplied unit separately.
+
+    This is a literal backstop, not a semantic support verdict. Existing mention
+    detection deliberately leaves bare numbers and MM-DD dates outside its scope.
+    Mask display markers in an equal-length scan copy so all offsets still refer
+    to text; neither dictionary aliases nor normalised quantities grant support.
+    """
+    scanned = re.sub(r'\[S[1-9][0-9]*\]', lambda m: ' ' * len(m.group()), text)
+    def display_mask(match):
+        start = match.start()+len(match.group())-len(match.group().lstrip(' \t'))
+        # A leading full date may contain spaces after a dot; it is not a list number.
+        return match.group() if _DATE.match(match.string, start) else ' ' * len(match.group())
+    scanned = re.sub(r'(?m)^[ \t]*(?:[0-9]+\.(?=[ \t])|[0-9]+[、)]|[（(][0-9]+[)）])[ \t]*',
+        display_mask, scanned)
+    matcher, names = _drug_matcher([])
+    mentions = []
+    for mention in _mentions(scanned, matcher, names):
+        literal = text[mention['start']:mention['end']]
+        matched = [unit['citation'] for unit in units if _literal_field(literal, unit['text'])]
+        mentions.append({**mention, 'text': literal, 'matched_refs': matched})
+    unmatched = [mention for mention in mentions if not mention['matched_refs']]
+    return dict(scope='detected_literal_mentions_only', offset_scope='input_text',
+        status='literal_missing' if unmatched else 'no_literal_miss',
+        evidence_units=[dict(citation=unit['citation'], source_ref=unit.get('source_ref'),
+            text_hash='sha256:'+evidence.digest(unit['text']),
+            range={key:(unit.get('source') or {}).get(key) for key in ('start', 'end')}) for unit in units],
+        mentions=mentions, unmatched=unmatched)
+
+
 def _issue_text(text, fact_ids, basis_refs):
     """Only structure is blocking; ordinary prose has no word whitelist."""
     if not isinstance(text, str) or not text.strip():

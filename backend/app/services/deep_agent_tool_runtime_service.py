@@ -3979,6 +3979,8 @@ def run_tool_runtime_agent(
     ecl_active = False
     patient_report = None
     patient_report_bound = bool(run_tool_context and run_tool_context.encounter_context)
+    from app.services.material_blocks.record_writing import enabled as writing_enabled
+    record_writing_active = patient_report_bound and writing_enabled(version_meta)
     from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled
     decision_rule_active = decision_declaration(version_meta or {}) is not None
     # The legacy report adapter suppresses tools for planned material. Decision
@@ -4139,8 +4141,8 @@ def run_tool_runtime_agent(
             run_id=run_id,
         )
         from app.services.patient_record_bound_snapshot import reading_session
-        snapshot_read_context = (run_tool_context.encounter_context if run_tool_context and packet_snapshot
-            and packet_snapshot.get('mode') == 'per_check_packet/v2' else None)
+        snapshot_read_context = (run_tool_context.encounter_context if run_tool_context and (record_writing_active
+            or packet_snapshot and packet_snapshot.get('mode') == 'per_check_packet/v2') else None)
         with sandbox_manager, reading_session(snapshot_read_context):
             yibao_runtime_active = sandbox_available and _yibao_appeal_runtime_active(version_meta, _skill_dir)
             if yibao_runtime_active:
@@ -4364,6 +4366,37 @@ def run_tool_runtime_agent(
             result_schema = _load_version_meta_object(version_meta, "output_schema") or {}
             if is_check_contract(result_schema.get('result_contract') or {}) and (not patient_report_bound or record_skill_loop):
                 prompt += display_instruction(display_from_version(version_meta))
+            if record_writing_active:
+                from copy import deepcopy as copy_writing_budget_limits
+                from app.services.material_blocks.record_writing import RecordWriting, render_author
+                from app.services.runtime_limits import freeze_pool
+                loop_budget.use_host_direct_close_input_reserve()
+                freeze_pool(host_conn, run_id, loop_budget.frozen_limits)
+                writing = RecordWriting(conn=host_conn, run_ctx=run_tool_context,
+                    version=version_meta, tool_set=runtime_tool_set,
+                    registry=dispatch_ctx.knowledge_receipt_registry, budget=loop_budget,
+                    prompt=system_prompt, user_input=user_input, call_model=_call_llm_with_tools,
+                    kwargs=llm_kwargs, cancelled=lambda: _general_run_cancel_requested(host_conn, run_id),
+                    max_steps=max_steps,
+                    progress=lambda **event: emit(**event))
+                result = writing.run()
+                result['trace']['steps'] = [*trace_steps, *writing.steps]
+                result['trace']['host_direct_close'] = dict(
+                    runtime_limits=copy_writing_budget_limits(loop_budget.frozen_limits),
+                    closing_input_reserve=loop_budget._closing_reserve(), finalizing=loop_budget.finalizing,
+                    basis='record_writing.run -> submit_result -> project_record_writing -> seal_submission -> return')
+                result['warnings'] = list(dict.fromkeys([*warnings, *result.get('warnings', [])]))
+                from app.services.common_result_exit_service import submit_result, seal_submission
+                result = submit_result(result, version=version_meta, original_input=original_input_records,
+                    registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id)
+                # Evidence-floor annotations are final before the one shared
+                # projection is persisted/streamed. No second organizer call.
+                from app.services.author_result_service import project_record_writing
+                author = project_record_writing(version_meta, result['output_object'])
+                result['author_result'] = author
+                if author:
+                    result['output'] = render_author(author)
+                return seal_submission(result, version=version_meta, original_input=original_input_records, run_id=run_id)
             if patient_report_bound and not record_skill_loop:
                 from app.services.patient_record_result_contract import report_prompt
 

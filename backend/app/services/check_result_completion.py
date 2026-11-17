@@ -5,6 +5,7 @@ Only persisted denominators can prove coverage; stopping is never that proof.
 """
 from __future__ import annotations
 import json
+import hashlib
 import re
 
 from app.services.runtime_limits import stop_label, pending_reason
@@ -92,7 +93,8 @@ def _stops(report, trace):
     agent = trace.get('agent_trace') or trace
     steps = agent.get('steps') or []
     reasons = [(report.get('completion') or {}).get('stop_reason'),
-        (report.get('material_coverage') or {}).get('stop_reason')]
+        (report.get('material_coverage') or {}).get('stop_reason'),
+        (report.get('record_writing') or {}).get('stop_reason')]
     reasons += [agent.get('stop_reason')]
     reasons += [s.get('stop_reason') or s.get('reason') for s in steps
         if s.get('step') in ('findings_complete_submit', 'tool_loop_stop') or s.get('tool') == 'tool_loop_finalize']
@@ -199,6 +201,10 @@ def completion_blockers(report, *, version=None):
     Counts alone do not make unread default material a question obligation.
     Explicit model gaps and non-scoped delivery gaps remain blockers.
     """
+    if isinstance(report.get('record_writing'), dict):
+        # This branch has its own complete-source receipt; prepared check
+        # material and an empty ledger do not describe its writing obligations.
+        return []
     result = []
     from app.services.patient_record_report_presentation import gap_detail
     for gap in report.get('gaps') or []:
@@ -216,6 +222,216 @@ def completion_blockers(report, *, version=None):
     return result
 
 
+def _writing_missing_proof(writing, check_id):
+    from app.services.material_blocks.record_writing import encoded
+    proof = (writing.get('missing_checks') or {}).get(check_id) or {}
+    body, reading = proof.get('body') or {}, writing.get('reading') or {}
+    return (bool(re.fullmatch(r'S[1-9][0-9]*', str(check_id)))
+        and check_id not in (writing.get('sources') or {})
+        and proof.get('checked') is True and proof.get('sent') is True
+        and body.get('check_id') == check_id and body.get('target') == proof.get('target')
+        and bool(proof.get('target')) and bool(writing.get('manifest_id'))
+        and body.get('reading_scope') == writing.get('manifest_id')
+        and reading.get('manifest_complete') is True and reading.get('source_read_complete') is True
+        and type(reading.get('total_chars')) is int
+        and all(reading.get(k) == reading['total_chars'] for k in ('acquired_chars', 'delivered_chars', 'processed_chars'))
+        and bool(re.fullmatch(r'sha256:[0-9a-f]{64}', str(proof.get('review_hash') or '')))
+        and proof.get('body_hash') == proof.get('sent_hash')
+        == hashlib.sha256(encoded(body).encode('utf-8')).hexdigest())
+
+
+def record_writing_parts(report, version=None):
+    """Read the host's prose and review receipts, never a model's completion claim."""
+    from app.services.material_blocks.record_writing import (
+        saved_writing_support_valid, writing_support_contract_present,
+        saved_writing_source_audit, writing_source_audit_present, _support_text,
+    )
+    writing = report.get('record_writing') or {}
+    support_contract = writing_support_contract_present(writing)
+    source_audit = writing_source_audit_present(writing)
+    reading = writing.get('reading') or {}
+    total = reading.get('total_chars')
+    reading_complete = (reading.get('source_read_complete') is True
+        and reading.get('manifest_complete') is True and type(total) is int and total >= 0
+        and all(type(reading.get(k)) is int and reading[k] == total
+            for k in ('acquired_chars', 'delivered_chars', 'processed_chars'))
+        and not any(reading.get(k) for k in ('pending_acquisition', 'pending_read', 'pending_assessment', 'gaps')))
+    schema = _object((version or {}).get('output_schema')) or _object((version or {}).get('output_schema_json'))
+    shape = (version or {}).get('author_shape')
+    if not isinstance(shape, dict):
+        shape = schema.get('author_shape')
+    records = [s for s in writing.get('sections') or [] if isinstance(s, dict)]
+    # Saved runs freeze the shape at the top level; ordinary versions nest it.
+    # Only shape-free legacy calls may use delivered sections as a denominator.
+    definitions = (shape.get('sections') or []) if isinstance(shape, dict) else [
+        dict(key=s.get('key'), title=f'第{n}节') for n, s in enumerate(records, 1)]
+    prose = writing.get('prose') if isinstance(writing.get('prose'), str) else ''
+    segments = [s for s in writing.get('segments') or [] if isinstance(s, dict)]
+    by_id, cursor = {}, 0
+    position_ok = writing.get('prose_hash') == hashlib.sha256(prose.encode('utf-8')).hexdigest()
+    for segment in segments:
+        ident, start, end = (segment.get(k) for k in ('segment_id', 'start', 'end'))
+        valid = (ident and ident not in by_id and type(start) is int and type(end) is int
+            and start == cursor and start <= end <= len(prose) and segment.get('text') == prose[start:end])
+        position_ok = position_ok and bool(valid)
+        cursor = end if type(end) is int else cursor
+        if ident:
+            by_id[ident] = segment
+    position_ok = position_ok and cursor == len(prose)
+    parts, mapping_gaps = [], []
+    if not position_ok:
+        mapping_gaps.append('正文位置或覆盖范围尚未核实')
+    if writing.get('diagnostics'):
+        mapping_gaps.append('正文分节或核对仍有缺口')
+    for definition in definitions:
+        key, title = definition.get('key'), definition.get('title') or '章节'
+        matches = [s for s in records if s.get('key') == key]
+        row = matches[0] if len(matches) == 1 else {}
+        problems = [] if len(matches) == 1 else ['章节结果缺失或重复']
+        ids = row.get('segment_ids') or []
+        selected = [by_id[i] for i in ids if i in by_id]
+        start, end = row.get('start'), row.get('end')
+        mapped = (position_ok and len(ids) == len(set(ids)) == len(selected)
+            and ids == [s.get('segment_id') for s in segments if s.get('section_key') == key]
+            and type(start) is int and type(end) is int and 0 <= start <= end <= len(prose)
+            and (not selected or (selected[0]['start'] == start and selected[-1]['end'] == end))
+            and all(s.get('section_key') == key for s in selected))
+        if not mapped:
+            problems.append('本节正文位置尚未核实')
+        if row.get('title') != title:
+            problems.append('章节标题尚未对齐')
+        claims = []
+        for segment in selected:
+            if segment.get('kind') == 'structure':
+                continue
+            if source_audit:
+                audit = saved_writing_source_audit(writing, segment)
+                disposition = ('blocked' if audit['result'] == 'blocked' else
+                    'source_checked' if audit['completed'] and audit['result'] == 'source_available' else 'unreviewed')
+                if not audit['completed']:
+                    problems.append('有句子的出处检查尚未完成')
+                claims.append(dict(segment, projection_status=disposition, reviewed=False,
+                    audit_completed=audit['completed'], audit_result=audit['result'],
+                    diagnostics=audit['diagnostics'], valid_source_refs=audit['valid_source_refs'],
+                    missing_proof_valid=False, citation_bindings_valid=bool(audit['valid_source_refs'])))
+                continue
+            disposition = segment.get('status')
+            receipt = segment.get('review_receipt') or {}
+            valid_receipt = (receipt.get('protocol_validated') is True
+                and all(receipt.get(k) for k in ('candidate_hash', 'evidence_hash', 'review_hash')))
+            if support_contract:
+                valid_receipt = bool(valid_receipt and saved_writing_support_valid(writing, segment))
+            diagnostics = [d for d in segment.get('diagnostics') or [] if isinstance(d, dict)]
+            classified = bool(diagnostics) and all(d.get('code') in ('detail_unverified', 'support_unestablished')
+                and d.get('message') for d in diagnostics)
+            aliases = segment.get('evidence_refs') or []
+            missing = segment.get('missing_check_ids') or []
+            tokens = re.findall(r'\[([^\]\r\n]+)\]', segment.get('text') or '')
+            written = [token for token in tokens if re.fullmatch(r'S[1-9][0-9]*', token)]
+            written_missing = [ref for ref in written if ref in missing]
+            written_sources = [ref for ref in written if ref not in missing]
+            proof_pool, source_pool = writing.get('missing_checks') or {}, writing.get('sources') or {}
+            missing_proof_valid = all(_writing_missing_proof(writing, ref) for ref in set(missing))
+            if missing:
+                missing_proof_valid = (missing_proof_valid and valid_receipt
+                    and disposition == 'verified' and receipt.get('verdict') == 'supported')
+            # Missing canonical sources prevent credit; only the runtime's
+            # completed source check can establish a host hard block.
+            unknown = any(re.fullmatch(r'S[1-9][0-9]*', ref)
+                and ref not in missing and ref not in proof_pool
+                and (ref not in source_pool or source_pool[ref].get('source_kind') not in ('record', 'reference')
+                    or not isinstance(source_pool[ref].get('source'), dict)
+                    or not source_pool[ref]['source'].get('source_ref'))
+                for ref in set(aliases + written_sources))
+            bindings = (bool(aliases or missing) and not unknown
+                and len(written) == len(tokens) and not set(aliases).intersection(missing)
+                and not any(ref in proof_pool for ref in aliases)
+                and set(aliases) == set(written_sources)
+                and set(missing) == set(written_missing) and missing_proof_valid)
+            reviewed = bindings and valid_receipt and ((disposition == 'verified' and receipt.get('verdict') == 'supported')
+                or (disposition == 'flagged' and classified and receipt.get('verdict') in ('unsupported', 'conflict', 'unknown')))
+            if not missing_proof_valid or any(d.get('code') == 'absence_unverified' for d in diagnostics):
+                disposition, reviewed = 'unreviewed', False
+            # Generation checkpoints have not necessarily resolved originals.
+            # Preserve host hard blocks; missing canonical data is not itself a completed check.
+            if segment.get('status') == 'blocked':
+                disposition = 'blocked'
+            if disposition == 'blocked':
+                problems.append('有句子未通过出处或对象核对，未作为有效正文展示')
+            elif not reviewed:
+                disposition = 'unreviewed'
+                problems.append('有句子尚未完成支持关系核对')
+            claims.append(dict(segment, projection_status=disposition, reviewed=bool(reviewed),
+                missing_proof_valid=missing_proof_valid, citation_bindings_valid=bool(bindings)))
+        if not claims or not any(s.get('text', '').strip() for s in claims):
+            problems.append('本节尚未形成实质正文')
+        if source_audit and claims and not any(_support_text(s.get('text', '')) for s in claims):
+            problems.append('本节尚未形成实质正文')
+        complete = (row.get('completed') is True and row.get('status') == 'completed' and not problems
+            and (row.get('audit_completed') is True and row.get('review_completed') is False
+                and all(s['audit_completed'] for s in claims) if source_audit else row.get('review_completed') is True))
+        parts.append(dict(key=key, title=title, segments=selected, claims=claims, mapping_valid=mapped,
+            completed=complete, problems=list(dict.fromkeys(problems))))
+    expected_keys = {d.get('key') for d in definitions}
+    if any(s.get('key') not in expected_keys for s in records):
+        mapping_gaps.append('有结果未能归入作者确认的章节')
+    if any(s.get('kind') != 'structure' and s.get('section_key') not in expected_keys for s in segments):
+        mapping_gaps.append('有正文未能归入作者确认的章节')
+    return reading, reading_complete, parts, mapping_gaps
+
+
+def _record_writing_completion(report, *, status=None, trace=None, reason=None, version=None):
+    from app.services.material_blocks.record_writing import writing_source_audit_present
+    reading, reading_complete, parts, mapping_gaps = record_writing_parts(report, version)
+    source_audit = writing_source_audit_present(report.get('record_writing') or {})
+    pending, manual = [], []
+    if not reading_complete:
+        total, delivered, processed = (reading.get(k) for k in ('total_chars', 'delivered_chars', 'processed_chars'))
+        detail = ('原文总范围尚未确认' if reading.get('manifest_complete') is not True else
+            f'原文共 {total} 字，实际送达 {delivered} 字，已有效处理 {processed} 字；尚有未读、待处理或无法读取的范围')
+        pending.append(_pending('原文阅读', detail))
+    if not parts:
+        pending.append(_pending('正文整理', '未取得作者确认的章节结果'))
+    for part in parts:
+        if not part['completed']:
+            pending.append(_pending(part['title'], '；'.join(part['problems']) or '本节尚未整理完整'))
+    pending.extend(_pending('正文整理', gap) for gap in mapping_gaps)
+    claims = [s for part in parts for s in part['claims']]
+    for part in parts:
+        for segment in part['claims']:
+            if source_audit and segment.get('audit_completed') and segment.get('audit_result') in ('needs_check', 'blocked'):
+                manual.append(_pending(part['title'], '；'.join(d['message'] for d in segment.get('diagnostics') or []
+                    if d.get('message')), manual=True))
+            elif segment['projection_status'] == 'flagged':
+                manual.append(_pending(part['title'], '；'.join(d['message'] for d in segment.get('diagnostics') or []
+                    if d.get('code') in ('detail_unverified', 'support_unestablished') and d.get('message')), manual=True))
+    for resource in (version or {}).get('_unavailable_references') or []:
+        manual.append(_pending('资料“' + resource['display_name'] + '”', resource['reason'], manual=True))
+    stops = [c for c in _stops(report, trace) if c != 'findings_complete']
+    pending.extend(_pending('本次写作', stop_label(c)) for c in stops)
+    writing = report.get('record_writing') or {}
+    if not source_audit and (writing.get('review') or {}).get('status') != 'completed':
+        pending.append(_pending('正文复核', '本次正文的支持关系核对尚未完成'))
+    if writing.get('completed') is False or writing.get('status') in ('partial', 'incomplete'):
+        pending.append(_pending('正文整理', '本次写作尚未完成，已生成正文保留；未核实的句子已就地标注'))
+    if reason:
+        pending.append(_pending('本次写作', reason))
+    if status in FAILED and not pending:
+        pending.append(_pending('本次写作', '运行中断，已生成正文保留；未核实的句子已就地标注'))
+    state = 'processing' if status in ACTIVE else 'incomplete' if pending else 'complete'
+    label = '运行中' if state == 'processing' else '未完成' if state == 'incomplete' else (
+        f'已完成，{len(manual)} 处细节待核' if manual else '已完成')
+    return dict(state=state, label=label, coverage_known=reading_complete, expected=len(parts) or None,
+        scope_note=None, checked=sum(p['completed'] for p in parts), manual_count=len(manual),
+        issue_count=None, pending=pending, manual=manual, stop_reasons=[stop_label(c) for c in stops],
+        can_claim_clear=False, record_writing=dict(reading={**reading, 'completed': reading_complete},
+            sections=dict(expected=len(parts), completed=sum(p['completed'] for p in parts)),
+            segments={key: sum(s['projection_status'] == key for s in claims)
+                for key in (('source_checked', 'verified', 'flagged', 'unreviewed', 'blocked') if source_audit
+                    else ('verified', 'flagged', 'unreviewed', 'blocked'))},
+            judgements=dict(total=None, automatic=None, manual=None, automatic_rate=None)))
+
+
 def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     """Return a display contract, not a new persisted lifecycle state.
 
@@ -223,6 +439,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     and evidence validation before handing any result to the user.
     """
     report = report or {}
+    if isinstance(report.get('record_writing'), dict):
+        return _record_writing_completion(report, status=status, trace=trace, reason=reason, version=version)
     question = question_report(report, version)
     pending, manual = [], []
     unfinished_reasons = []
