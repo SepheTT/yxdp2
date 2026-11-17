@@ -117,7 +117,7 @@ def reference_scope(conn, host, refs):
     return scope
 
 
-def prepare_references(conn, host, frozen, resource, budget, kwargs, check_authority, *, context_fields=()):
+def prepare_references(conn, host, frozen, resource, budget, kwargs, check_authority, *, version_meta, context_fields=()):
     """Read once before persistence; same frozen data serve both submission rounds."""
     from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_payload_executor
     from app.services.tool_runtime.read_skill_kb_section_tool import build_read_skill_kb_section_tool, MAX_CHARS
@@ -154,8 +154,8 @@ def prepare_references(conn, host, frozen, resource, budget, kwargs, check_autho
             run_ctx = SimpleNamespace(run_id=host.run_id, user_id=host.item_input.context['user_id'],
                 is_admin=actor.role == 'admin',
                 kb_scope=dict(doc_ids=[r['doc_id'] for r in refs]))
-            dispatch = SimpleNamespace(version_meta=dict(skill_id=frozen.get('skill_id') or
-                host.item_input.context.get('skill_id')), evidence_ledger=None, kb_search_audit=[], kb_read_progress={})
+            dispatch = SimpleNamespace(version_meta=deepcopy(version_meta),
+                evidence_ledger=None, kb_search_audit=[], kb_read_progress={})
             # Exact paths and search are mutually exclusive; never a fallback loop.
             if all(r.get('section_path') for r in refs):
                 tasks = [(r['doc_id'], dict(document_name=r['document_name'], section_path=r['section_path'])) for r in refs]
@@ -279,7 +279,7 @@ def prepare_v2_references(conn, host, frozen, check, authority):
     actor = load_user(conn, host.item_input.context['user_id'])
     ctx = SimpleNamespace(run_id=host.run_id, user_id=actor.user_id, is_admin=actor.role == 'admin',
         kb_scope=dict(doc_ids=[r['doc_id'] for r in refs]))
-    dispatch = SimpleNamespace(version_meta=dict(skill_id=frozen['skill_id']), evidence_ledger=None,
+    dispatch = SimpleNamespace(version_meta=deepcopy(host.item_input.version), evidence_ledger=None,
         kb_search_audit=[], kb_read_progress={})
     tasks = []
     for r in refs:

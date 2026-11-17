@@ -465,7 +465,7 @@ def run(accumulator, version, *, budget, call_model, kwargs, original_input, tab
                         context_fields=adapter.prepare_context_fields(resource,check)
                         from app.services.per_check_packet_retrieval import prepare_references
                         resource=prepare_references(conn, host, frozen, resource, parent_budget, kwargs, check,
-                            context_fields=context_fields)
+                            version_meta=version, context_fields=context_fields)
                         resource=adapter.append_context(resource,parent_budget,kwargs,check)
                         resources.append(resource)
                 for index,resource in enumerate(resources):

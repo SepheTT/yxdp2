@@ -2,12 +2,16 @@
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 from dataclasses import asdict
+import hashlib
 import json
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
 from app.services import authoring_reference_scope as owner, authoring_runtime_bridge as bridge
+from app.services import skill_reference_scope_service as reference_basis
 from app.services import per_check_packet_retrieval as retrieval, packet_v2_input as inputs
 from app.services.per_check_packet_contract import ReferenceSelector
 from app.services.document_version_scope_service import CanonicalDocumentScope
@@ -173,7 +177,8 @@ class ReferenceScopeTests(unittest.TestCase):
             side_effect=AssertionError('confirmed ranges must never search or embed')))
         self.registry = HostReceiptRegistry(request_id='r',run_id='r',scope=SCOPE_SKILL_KB,registry_token='scope-test')
         self.registry.windowed_delivery = True
-        self.host = SimpleNamespace(run_id='r',item_input=SimpleNamespace(registry=self.registry,context=dict(user_id='actor')))
+        self.host = SimpleNamespace(run_id='r',item_input=SimpleNamespace(registry=self.registry,
+            context=dict(user_id='actor'),version=dict(skill_id='s')))
         self.frozen = dict(skill_id='s',field_catalog={},references=[dict(doc_id='d',document_name='设备手册',exact=asdict(EXACT))])
         self.check = dict(check_id='check',label='维护',references=[dict(doc_id='d',confirmed_scope=scope)])
         ctx = SimpleNamespace(run_id='r',user_id='actor',is_admin=True,kb_scope=dict(doc_ids=['d']))
@@ -182,6 +187,139 @@ class ReferenceScopeTests(unittest.TestCase):
         tool = reader.build_read_skill_kb_section_tool(None,bound_document_id='d',confirmed_reference_scope=scope,
             receipt_minter=lambda hit:self.minted.append(deepcopy(hit)) or f'source-{len(self.minted)}')
         return tool.build_executor(ctx,dispatch)
+
+    def install_saved_trial(self, scope):
+        """Keep reader, candidate/trial and membership owners real; fake storage rows."""
+        from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
+        self.install_reader(scope)
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        path = Path(directory) / 'reference.md'
+        path.write_text('合成保存引用原文', encoding='utf-8')
+        self.document = dict(doc_id='d',source_file_id='f',file_id='f',doc_title='设备手册',
+            original_name='reference.md',file_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+            lifecycle_status='active',source_channel='content_release',doc_type='guideline',
+            is_searchable=True,index_status='success',active_parse_run_id='parse',
+            active_retrieval_projection_id='projection')
+        member = dict(doc_id='d',file_id='f',binding_role='reference',binding_scope='specific_skill',
+            enabled=True,priority=0,identity=reference_basis._identity(self.document))
+        basis = dict(schema_version=reference_basis.SCHEMA,members=[member],
+            hash=reference_basis.scope_hash([member]),baseline=dict(members=[]),
+            source=dict(kind='content_release',deployment_id='synthetic-deployment'))
+        self.version = dict(skill_id='s',skill_version_id='v',runtime_mode='deep_agent',
+            execution_protocol='tool_runtime_v1',authoring_meta_json=json.dumps(dict(reference_basis=basis)))
+        descriptor = dict(schema_version=reference_basis.SCHEMA,run_id='r',skill_id='s',
+            version_id='v',user_id='actor',basis_hash=basis['hash'],source=basis['source'])
+        self.run = dict(run_id='r',skill_id='s',skill_version_id='v',user_id='actor',
+            run_purpose='studio_eval',options_json=dict(kb_scope=dict(doc_ids=['d']),
+                **{reference_basis.RUN_KEY:descriptor}))
+        self.host.item_input.version = deepcopy(self.version)
+        self.live_bindings = []
+
+        def fetch_one(conn, sql, args):
+            if 'FROM general_runs' in sql:
+                return deepcopy(self.run) if args == ('r',) else None
+            if 'FROM skill_versions' in sql:
+                return deepcopy(self.version) if args == ('v',) else None
+            if 'FROM kb_documents' in sql:
+                return deepcopy(self.document)
+            self.fail('unexpected reference-basis query: ' + sql)
+
+        def library_rows(conn, sql, args):
+            if 'FROM skill_kb_bindings' in sql:
+                return [dict(doc_id=d) for d in self.live_bindings]
+            if 'COALESCE(f.lifecycle_status' in sql:
+                return []
+            return [dict(doc_id='d')]
+
+        def resolved(conn, auth, requested):
+            return SimpleNamespace(canonical_scopes=tuple(EXACT for d in requested.requested_doc_ids if d == 'd'))
+
+        self.persisted = self.enterContext(patch.object(reference_basis,'fetch_one',side_effect=fetch_one))
+        self.enterContext(patch.object(reference_basis,'fetch_all',return_value=[dict(doc_id='d')]))
+        self.enterContext(patch('app.services.general_authoring_service.fetch_one',side_effect=lambda *a:deepcopy(self.document)))
+        self.enterContext(patch('app.services.document_identity_extractor.fetch_one',side_effect=lambda *a:deepcopy(self.document)))
+        self.enterContext(patch('app.services.reference_readiness_service.fetch_one',return_value=dict(present=1)))
+        self.enterContext(patch('app.services.library_access_service.fetch_all',side_effect=library_rows))
+        self.enterContext(patch('app.core.storage.require_local_path',return_value=path))
+        # Restore the actual live-binding resolver hidden by the older fixture.
+        self.enterContext(patch.object(reader,'_resolve_bound_doc_ids',side_effect=_resolve_bound_doc_ids))
+        self.enterContext(patch.object(reader,'resolve_retrieval_scope',side_effect=resolved))
+        self.enterContext(patch.object(retrieval,'resolve_retrieval_scope',side_effect=resolved))
+
+    def test_saved_candidate_v2_reads_confirmed_originals_with_empty_live_bindings(self):
+        for label in ('核对用药要求','核对收费条件','核对检验条件'):
+            with self.subTest(label=label):
+                scope=self.scope(['c4','c7']);self.install_saved_trial(scope)
+                self.check['label']=label
+                materials,gaps=retrieval.prepare_v2_references(None,self.host,self.frozen,self.check,lambda:None)
+                self.assertEqual(gaps,[])
+                self.assertEqual([m['text'] for m in materials],[h['text'] for h in self.hits[2:8]])
+                self.assertTrue(any('FROM general_runs' in c.args[1] for c in self.persisted.call_args_list))
+                self.assertEqual(self.live_bindings,[])
+                for material in materials:
+                    source=material['source'];window=self.registry.delivery_windows[source['source_ref']]
+                    self.assertEqual(window['text'],material['text'])
+                    self.assertEqual((source['start'],source['end']),(window['start'],window['end']))
+                    self.assertEqual(source['document_id'],'d')
+                    self.assertEqual((source['parse_run_id'],source['projection_id']),('parse','projection'))
+                self.search.assert_not_called()
+
+    def test_saved_candidate_v2_rejects_trial_or_content_drift_without_receipts(self):
+        def missing():self.run['options_json'].pop(reference_basis.RUN_KEY)
+        def descriptor():self.run['options_json'][reference_basis.RUN_KEY]['basis_hash']='tampered'
+        def actor():
+            self.run['user_id']='other'
+            self.run['options_json'][reference_basis.RUN_KEY]['user_id']='other'
+        def run_identity():self.run['options_json'][reference_basis.RUN_KEY]['run_id']='other'
+        def run_missing():self.host.run_id='other'
+        def scope():self.run['options_json']['kb_scope']['doc_ids']=[]
+        def original():self.hits[3]['text']+='changed'
+        for mutate in (missing,descriptor,actor,run_identity,run_missing,scope,original):
+            with self.subTest(mutate=mutate.__name__):
+                self.units,self.hits=originals();self.install_saved_trial(self.scope(['c4']))
+                mutate()
+                materials,gaps=retrieval.prepare_v2_references(None,self.host,self.frozen,self.check,lambda:None)
+                self.assertEqual(materials,[])
+                self.assertEqual(gaps,['packet_reference_scope_reconfirmation_required'])
+                self.assertEqual(self.registry.delivery_windows,{})
+                self.search.assert_not_called()
+
+    def test_published_and_production_v2_keep_existing_live_binding_resolution(self):
+        for historical_candidate in (False,True):
+            with self.subTest(historical_candidate=historical_candidate):
+                self.install_saved_trial(self.scope(['c4']))
+                self.run.update(run_purpose='production_review',options_json=dict(kb_scope=dict(doc_ids=['d'])))
+                if not historical_candidate:
+                    self.version['authoring_meta_json']='{}'
+                    self.host.item_input.version=deepcopy(self.version)
+                self.live_bindings=['d']
+                materials,gaps=retrieval.prepare_v2_references(None,self.host,self.frozen,self.check,lambda:None)
+                self.assertEqual(gaps,[])
+                self.assertEqual([m['text'] for m in materials],[h['text'] for h in self.hits[2:6]])
+                self.assertEqual(any('FROM general_runs' in c.args[1] for c in self.persisted.call_args_list),
+                    historical_candidate)
+                self.search.assert_not_called()
+
+    def test_saved_candidate_v1_uses_explicit_version_without_table_host_version(self):
+        from tests.unit.test_per_check_packet_input import PacketInputs
+        from app.services import per_check_packet_service as packets
+        from app.services.tool_loop_budget import ToolLoopBudget
+        scope=self.scope(['c4'])
+        self.units,self.hits=self.units[2:6],self.hits[2:6]
+        self.install_saved_trial(scope)
+        host,_,adapter=PacketInputs().table()
+        self.assertFalse(hasattr(host.item_input,'version'))
+        self.frozen.update(run_id='r',skill_version_id='v',packet_spec_hash='spec',snapshot_hash='version')
+        check=dict(host.item_contract['checks'][0],input_scope=dict(complete_object=True),
+            references=[dict(doc_id='d',section_path=['设备手册'])])
+        data=adapter.read(host.item_snapshot['objects'][0],check,lambda:None)
+        resource=packets.packet_resource(self.frozen,host.item_snapshot,host.item_snapshot['objects'][0],check,data)
+        result=retrieval.prepare_references(None,host,self.frozen,resource,ToolLoopBudget(SimpleNamespace()),
+            {},lambda:None,version_meta=self.version)
+        self.assertEqual(result['input']['gaps'],[])
+        self.assertEqual([r['text'] for r in result['input']['originals'] if r.get('role')=='reference_original'],
+            [h['text'] for h in self.hits])
+        self.search.assert_not_called()
 
     def test_semantic_defaults_keep_possible_unselected_and_bind_each_aspect(self):
         proposal=proposal_fixture();result=dict(catalog_hash=proposal['catalog_hash'],aspects=deepcopy(proposal['aspects']))
