@@ -4,8 +4,10 @@ import { getSkillRunStatusMeta, isTerminalSkillRunStatus } from './skillRunStatu
 // Both existing batch summaries expose these persisted completion/execution facts.
 export type BatchCompletionSummary = {
   status?: string;
+  execution_status?: string;
+  safe_reason?: string;
   completion_counts?: CheckCompletionCounts;
-  items?: { status?: string; execution_status?: string; result_completion?: CheckCompletionValue }[];
+  items?: { status?: string; execution_status?: string; started_at?: string | null; stop_requested?: boolean; result_completion?: CheckCompletionValue }[];
 };
 
 function completionFacts(summary?: BatchCompletionSummary | null) {
@@ -14,13 +16,16 @@ function completionFacts(summary?: BatchCompletionSummary | null) {
   const executions = items.map(item => item.execution_status || item.status);
   const cancelled = executions.filter(status => status === 'cancelled').length;
   const failed = executions.filter(status => status === 'failed').length;
+  const stoppedBeforeStart = (item: (typeof items)[number]) => isTerminalSkillRunStatus(summary?.status)
+    && item.execution_status === 'queued' && !item.started_at && item.stop_requested === true;
   // A cancelled parent can retain never-started ledger items as pending. Those
   // are unfinished, whereas queued/running child executions still need to stop.
   const running = executions.length
-    ? executions.filter(status => ['enqueueing', 'queued', 'running', 'cancel_requested'].includes(status || '')).length
+    ? items.filter(item => !stoppedBeforeStart(item)
+      && ['enqueueing', 'queued', 'running', 'cancel_requested'].includes(item.execution_status || item.status || '')).length
     : counts?.processing || 0;
   const unstarted = isTerminalSkillRunStatus(summary?.status)
-    ? items.filter(item => ['pending', 'not_run'].includes(item.execution_status || item.status || '')
+    ? items.filter(item => (['pending', 'not_run'].includes(item.execution_status || item.status || '') || stoppedBeforeStart(item))
       && item.result_completion?.state !== 'incomplete').length : 0;
   const incomplete = Math.max(counts?.incomplete || 0, cancelled + failed,
     items.filter(item => item.result_completion?.state === 'incomplete').length) + unstarted;
@@ -30,6 +35,8 @@ function completionFacts(summary?: BatchCompletionSummary | null) {
 export function batchCompletionStatus(runStatus: string, summary?: BatchCompletionSummary | null) {
   const status = getSkillRunStatusMeta(summary?.status || runStatus);
   if (!isTerminalSkillRunStatus(summary?.status || runStatus)) return status;
+  if (summary?.execution_status === 'not_run')
+    return { ...status, badge: 'warning' as const, label: '未开始检查' };
   const { counts, running, incomplete } = completionFacts(summary);
   if (running) return { ...status, badge: 'info' as const, label: `仍有 ${running} 份检查在运行` };
   if (incomplete) return { ...status, badge: 'warning' as const,
@@ -42,6 +49,7 @@ export function batchCompletionStatus(runStatus: string, summary?: BatchCompleti
 }
 
 export function batchReportCompletionMessage(summary: BatchCompletionSummary, canContinue?: boolean) {
+  if (summary.execution_status === 'not_run') return summary.safe_reason || '本批病历均未开始检查，请查看逐份原因后重新提交。';
   const { running, incomplete, cancelled, failed } = completionFacts(summary);
   if (running) return `仍有 ${running} 份检查在运行，结束后可重新生成汇总报告。`;
   if (summary.status && !isTerminalSkillRunStatus(summary.status))

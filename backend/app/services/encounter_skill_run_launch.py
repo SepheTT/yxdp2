@@ -138,6 +138,8 @@ def _retry_child(conn, run_id, *, allow_incomplete=False):
     execute(conn, f'''INSERT INTO general_runs(run_id,status,created_at,{','.join(columns)})
         SELECT %s,'queued',%s,{','.join(columns)} FROM general_runs WHERE run_id=%s''',
         (identity, utc_now_iso(), run_id))
+    # Stop provenance belongs to the old attempt, just like its timestamp.
+    execute(conn, "UPDATE general_runs SET options_json=(COALESCE(options_json,'{}')::jsonb - '_cancel_source')::text WHERE run_id=%s", (identity,))
     context['general_run_id'] = identity
     execute(conn, '''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
         VALUES(%s,%s,%s,%s,%s)''', (identity, context['encounter_id'], context['version_id'],

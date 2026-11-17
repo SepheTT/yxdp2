@@ -411,7 +411,7 @@ def build_runtime_execution_budget_baseline(conn: Any) -> dict[str, Any]:
         SELECT gr.run_id, gr.skill_id, s.skill_name, gr.skill_version_id,
                gr.runtime_mode, gr.execution_protocol, gr.status, gr.error_text,
                gr.agent_trace_json, gr.trace_json, gr.output_object_json, gr.options_json,
-               gr.skill_version_snapshot_json, gr.parent_run_id, gr.created_at
+               gr.skill_version_snapshot_json, gr.parent_run_id, gr.created_at, gr.cancel_requested_at
         FROM general_runs gr
         LEFT JOIN skills s ON s.skill_id = gr.skill_id
         ORDER BY gr.created_at ASC

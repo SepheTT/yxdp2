@@ -13,7 +13,7 @@ from app.core.database import fetch_all, execute as raw_execute, fetch_one as ra
 
 logger = logging.getLogger(__name__)
 SOURCE_COLUMNS = ('status', 'output_object_json', 'trace_json', 'agent_trace_json',
-                  'skill_version_snapshot_json', 'options_json', 'inputs_json')
+                  'skill_version_snapshot_json', 'options_json', 'inputs_json', 'cancel_requested_at')
 
 
 def project_completion(row):
@@ -23,6 +23,8 @@ def project_completion(row):
     try:
         # Decode once, including the legacy trace used twice by for_saved_run.
         for key in SOURCE_COLUMNS[1:]:
+            if key == 'cancel_requested_at':
+                continue  # Scalar stop evidence; never decode as JSON.
             raw = source.get(key)
             if not isinstance(raw, dict):
                 try:

@@ -110,7 +110,15 @@ class RecordDerivedDeploymentTests(unittest.TestCase):
         self.assertEqual(fetch_one(self.conn, scope, (entry['skill_id'],)), fetch_one(self.conn, scope, (refs['skill_id'],)))
         from types import SimpleNamespace
         from app.services.batch_check_service import create_batch
-        encounters = [SimpleNamespace(model_dump=lambda i=i: dict(encounter_id=f'encounter-{i}', version_id=f'v-{i}')) for i in range(2)]
+        from app.core.database import get_conn
+        from tests.unit.test_patient_record_p2m1_pg import PatientRecordM1PGTests
+        from tests.unit.test_patient_record_api import _pdf
+        record_fixture = PatientRecordM1PGTests()
+        record_fixture.owner, record_fixture.other = 'crwrap-member', 'pr3-owner'
+        record_fixture.connection, record_fixture.pdf = get_conn, _pdf()
+        self.conn.commit()
+        resources = [dict(zip(('encounter_id', 'version_id'), record_fixture.readable(for_run=True))) for _ in range(2)]
+        encounters = [SimpleNamespace(model_dump=lambda resource=resource: dict(resource)) for resource in resources]
         def queued(conn, payload, **kwargs):
             # The create owner now commits the stored payload before dispatch;
             # preserve that contract while isolating this wrapper-selection test.

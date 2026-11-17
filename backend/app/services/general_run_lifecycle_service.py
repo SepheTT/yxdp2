@@ -296,6 +296,25 @@ def _collect_cancel_descendant_run_ids(conn: Any, run_id: str, *, max_depth: int
     return [str(row.get("run_id") or "").strip() for row in rows if str(row.get("run_id") or "").strip()]
 
 
+def request_cancel_intent(conn, run_id, *, source='unknown', close_queued=False):
+    """Persist provenance with the first stop intent in one row update.
+
+    Callers retain transaction ownership. A later user/system stop cannot
+    relabel an already requested cancellation, including historical unknowns.
+    """
+    if source not in ('user', 'time_budget', 'unknown'):
+        raise ValueError('run_cancel_source_invalid')
+    from app.services.general_run_persistence import execute_run_write
+    execute_run_write(conn, '''UPDATE general_runs SET
+        options_json=CASE WHEN cancel_requested_at IS NULL THEN
+            (COALESCE(options_json,'{}')::jsonb || jsonb_build_object('_cancel_source',%s::text))::text
+            ELSE options_json END,
+        cancel_requested_at=COALESCE(cancel_requested_at,%s),
+        status=CASE WHEN status='queued' AND %s THEN 'cancelled' ELSE status END
+        WHERE run_id=%s AND status IN ('queued','running')''',
+        (source, utc_now_iso(), close_queued, run_id))
+
+
 def request_cancel_cascade(
     conn: Any,
     run_id: str,
@@ -317,20 +336,11 @@ def request_cancel_cascade(
     if root_run_id not in run_ids:
         run_ids.insert(0, root_run_id)
 
-    now = utc_now_iso()
     for rid in run_ids:
         from app.services.material_blocks.transaction import bounded_lock_wait
         with bounded_lock_wait(conn):
-            execute(
-                conn,
-                """
-                UPDATE general_runs
-                   SET cancel_requested_at = COALESCE(cancel_requested_at, %s)
-                 WHERE run_id = %s
-                   AND status IN ('queued', 'running')
-                """,
-                (now, rid),
-            )
+            request_cancel_intent(conn, rid,
+                source='user' if reason in ('user_stop', 'user_cancel') else 'unknown')
         try:
             with bounded_lock_wait(conn):
                 append_general_run_event(

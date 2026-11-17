@@ -68,6 +68,7 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
       {(resumePreparation || retryCount>0)&&<Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>{resumePreparation ? '继续准备' : `补跑未完成的（${retryCount}）`}</Button>}
       </div>
     {sourceUpdated&&<p className="text-sm text-muted-foreground">{summary?.items.find(i=>i.retry_block_reason)?.retry_block_reason || '院内数据有更新，请在病历中心确认新版本后重新创建批次。'}</p>}
+    {summary?.execution_status === 'not_run' && summary.safe_reason ? <p className="text-sm text-muted-foreground">{summary.safe_reason}</p> : null}
     {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
     {summary ? <BatchReportCard runId={runId} runStatus={status} batchSummary={summary} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
