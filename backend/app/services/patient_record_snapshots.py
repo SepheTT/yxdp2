@@ -324,6 +324,12 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
                     or len(known) != len(set(known))):
                 fail('bridge_source_descriptor_changed', '来源字段已变化，需要重新核准范围。草稿已保留。', 503)
         groups[source_id].update(deepcopy(metadata))
+    if value.get('pdf_source'):
+        pdf = deepcopy(value['pdf_source'])
+        from app.services.patient_record_pdf_source_rows import validate_mappings
+        validate_mappings(pdf['pdf_tables'])
+        groups[pdf['id']] = dict(pdf, target_supported=True, object_unit='source_row',
+            description_version=value['version'])
     return dict(version=value['version'], source_kind=value['source_kind'], sources=list(groups.values()),
         description_sha256=value['description_sha256'], directory_types_versions=value['directory_types_versions'],
         entries=entries, unknown_type_policy=value['unknown_type_policy'],
@@ -945,6 +951,18 @@ def enumerate_source_rows(snapshot, directory, declaration, *, source_field_proj
 def bound_source_rows(conn, context, declaration, *, inspected_scope=False, source_field_projection=None):
     from app.services.patient_record_run_context import revalidate
     _, version, _ = revalidate(conn, context)
+    if version.get('source_kind') == 'pdf':
+        from app.services.patient_record_pdf_source_rows import load_material, enumerate_declared_source_rows
+        from app.services.packet_fact_preparation import SourceRows
+        spec = SourceRows.model_validate(declaration).model_dump()
+        if not spec.get('pdf_tables'):
+            raise ValueError('record_source_rows_requires_snapshot')
+        snapshot = load_material(conn, version, spec['pdf_tables'])
+        if (snapshot['parse_run_id'] != context['parse_run_id']
+                or snapshot['structure_id'] != context['structure_id']):
+            raise ValueError('record_source_rows_identity_changed')
+        return enumerate_declared_source_rows(snapshot, spec,
+            expected_identity=context.get('source_rows_identity')), snapshot
     if version.get('source_kind') != 'mda_medcase':
         raise ValueError('record_source_rows_requires_snapshot')
     from app.services.patient_record_runtime_source import snapshot_material

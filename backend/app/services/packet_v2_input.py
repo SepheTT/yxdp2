@@ -13,15 +13,18 @@ MAX_PAIRS = 11
 def read_source_rows(host, rows, authority, *, source_projection=None):
     """Read all continuations using the bound reader, retaining exact spans."""
     materials, gaps, cache = [], [], {}
+    from app.services.packet_v2_required_sources import row_locations
     for row in rows:
         if not row['sources']:
             gaps.append(dict(row_id=row['row_id'], code='packet_source_original_missing'))
-        for location in row['sources']:
-            key = location['unit_id']
+        for location in row_locations(row):
+            unit_id = location['unit_id']
+            representation = location.get('representation', 'full_text')
+            key = unit_id, representation
             if key not in cache:
                 items, seen, unit_gaps = [], set(), []
-                args = dict(source_kind='record', unit_id=key, page_no=location.get('page_no'),
-                    representation='full_text', max_chars=12000)
+                args = dict(source_kind='record', unit_id=unit_id, page_no=location.get('page_no'),
+                    representation=representation, max_chars=12000)
                 while True:
                     authority()
                     response = host.dispatch('read_skill_kb_section', args).payload
@@ -30,7 +33,9 @@ def read_source_rows(host, rows, authority, *, source_projection=None):
                         unit_gaps.append('packet_source_read_failed')
                         break
                     for item in response.get('items', []):
-                        if item['source'].get('unit_id') != key:
+                        if (item['source'].get('unit_id') != unit_id
+                                or location.get('representation') and item['source'].get('representation') != representation
+                                or location.get('page_no') is not None and item['source'].get('page_no') != location['page_no']):
                             raise ItemIdentityError('packet_source_unit_mismatch')
                         items.append(deepcopy(item))
                     token = response.get('continuation')
@@ -47,6 +52,11 @@ def read_source_rows(host, rows, authority, *, source_projection=None):
             intervals = []
             for item in cache[key][0]:
                 source = item['source']
+                if (source.get('unit_id') != unit_id
+                        or location.get('representation') and source.get('representation') != representation
+                        or location.get('page_no') is not None and source.get('page_no') != location['page_no']
+                        or location.get('record_document_id') and source.get('record_document_id') != location['record_document_id']):
+                    raise ItemIdentityError('packet_source_unit_mismatch')
                 lo, hi = max(source['start'], location['char_start']), min(source['end'], location['char_end'])
                 if lo >= hi:
                     continue
@@ -59,6 +69,8 @@ def read_source_rows(host, rows, authority, *, source_projection=None):
                     raise ItemIdentityError('packet_source_window_missing')
                 materials.append(dict(kind='source_row', text=item['text'][lo-source['start']:hi-source['start']],
                     source=dict(deepcopy(window['source']), start=lo, end=hi), object_ids=[row['row_id']], check_ids=[]))
+                if row.get('data_type') == 'PDF_TABLE_ROW':
+                    materials[-1]['source'].update(row_no=location['row_no'], representation=representation)
                 if 'source_fields' in row:
                     materials[-1]['source_fields'] = deepcopy(row['source_fields'])
                 if source_projection is not None:
@@ -84,7 +96,9 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         validate_projection(source_projection)
     for row in rows:
         validate_source_row(row, source_projection)
-    sets = source_sets if source_sets is not None else prepare_sets(rows, spec, complete=record_input.source_enumeration['complete'])
+    sets = source_sets if source_sets is not None else prepare_sets(rows, spec,
+        complete=record_input.source_enumeration['complete'],
+        available_data_types=record_input.source_enumeration.get('available_data_types'))
     from app.services.packet_material_selection import active
     if active(frozen):
         refs = frozen['background_selection']['candidate_source_set_refs']
@@ -184,6 +198,9 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         members=[dict(row_id=m['row_id'], selected=m['selected'], verified=m['verified'],
             unknown_fields=m['unknown_fields'], missing_identity_fields=m['missing_identity_fields']) for m in value['members']],
         excluded=deepcopy(value['excluded'])) for key, value in sets.items()}
+    for key, value in sets.items():
+        if value.get('unavailable_data_types'):
+            source_set_coverage[key]['unavailable_data_types'] = deepcopy(value['unavailable_data_types'])
     read_rows = {oid for m in unique for oid in m['object_ids'] if m['kind'] == 'source_row'}
     # A partial row is not a completed read. Shared reader failures affect every
     # required member, including rows with a different association/detail ID.
@@ -657,6 +674,20 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         allowed_combinations=combinations_for(frozen['answer_contract'], cid, preparation['scope'].get(oid, {}).get('shape', 'undetermined')))
             for o, cid in pairs if o == oid],
             object_shape=deepcopy(preparation['scope'].get(oid))) for oid in object_ids]
+    for target in target_data:
+        obj = next(o for o in snapshot['objects'] if o['object_id'] == target['object_id'])
+        pdf = [m for m in obj.get('members', []) if m.get('data_type') == 'PDF_TABLE_ROW']
+        if pdf:
+            target['source_input'] = dict(source_kind='pdf', selection_status=obj.get('source_status'),
+                fields=[dict(row_id=m['row_id'], aligned_fields=list(m.get('field_sources', {})),
+                    unresolved_fields=deepcopy(m['verification']['unresolved_fields']),
+                    field_roles={f:dict(column=b['column'], header_path=[c['text'] for c in b['header_cells']])
+                        for f,b in m['verification']['header_bindings'].items()}) for m in pdf])
+            for check in target['checks']:
+                required_fields = [s['field_key'] for s in semantics[check['check_id']]['input_scope'].get('fields') or []
+                    if s['scope'] == 'object']
+                check['unresolved_source_fields'] = sorted({f for m in pdf for f in required_fields
+                    if f not in m['raw_fields'] or f in m['verification']['unresolved_fields']})
     modern = frozen.get('output_contract') == 'packet-answer/v2'
     if modern:
         for target in target_data:
@@ -688,6 +719,9 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         model_coverage['source_sets'] = {key:dict(enumeration_complete=value['enumeration_complete'],
             members=len(value['members']), unknown=sum(m['selected'] == 'unknown' or not m['verified'] for m in value['members']),
             excluded=len(value['excluded'])) for key,value in coverage['source_sets'].items()}
+        for key, value in coverage['source_sets'].items():
+            if value.get('unavailable_data_types'):
+                model_coverage['source_sets'][key]['unavailable_data_types'] = deepcopy(value['unavailable_data_types'])
     if coverage.get('background_selection'):
         selection = coverage['background_selection']
         model_coverage['background_selection'] = dict(mode='author_relevant',
@@ -731,6 +765,12 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if source_projection is not None:
         from app.services.packet_source_fields import INSTRUCTIONS
         system += INSTRUCTIONS
+    if any('source_input' in target for target in target_data):
+        system += ('source_input仅说明PDF原行的字段对齐与未知状态，不是引文或业务结论。'
+            'selection_status=unknown表示名称或范围未确认，不能据此默认属于检查范围或默认排除；'
+            '按技能原有范围与本页实送原格判断，范围外只能使用本检查项已允许的选项。'
+            'unresolved_source_fields仅影响需要这些字段的当前项；原文没有的内容不得补造，'
+            '可读但不足以判断时按技能的信息不足办法处理。开立、停止和执行列的角色不能互换。')
     if projection:
         system += AUTHOR_INSTRUCTIONS
         body['input_projection'] = projection

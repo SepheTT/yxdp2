@@ -1,6 +1,10 @@
 {
   "schema_version": "record-material-capabilities/v1",
   "date_bindings": {
+    "PDF_TABLE_ROW": {
+      "start": "start_date",
+      "end": "stop_date"
+    },
     "MEDICATION": {
       "point": "execution_date",
       "start": "order_start_date",

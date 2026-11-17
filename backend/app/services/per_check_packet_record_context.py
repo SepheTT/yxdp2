@@ -18,6 +18,40 @@ class RecordContext:
         self.fields = {}
         self.documents = {}
 
+    def physical_unit_ids(self, item, doc):
+        """Resolve the bound reader's native wrap receipt to physical units."""
+        src = item['source']
+        spans = src.get('physical_spans')
+        if not spans:
+            return {src.get('unit_id')}
+        from app.services.patient_record_qa_evidence import valid_subset
+        window = self.host.registry.delivery_windows.get(src.get('source_ref'))
+        record = window['source'] if window else None
+        if (not window or not window.get('returned')
+                or window.get('source_ref') != src.get('source_ref')
+                or self.host.registry.run_id != self.host.context.get('general_run_id')
+                or src.get('representation') != 'sourceqa_fragment' or not isinstance(spans, list)
+                or record and any(record.get(k) != self.host.context[k]
+                    for k in ('encounter_id', 'version_id', 'parse_run_id', 'general_run_id')
+                    if self.host.context.get(k) is not None)
+                or not record or not valid_subset(record, dict(src, excerpt=item.get('text') or ''),
+                    qa_run_id=record.get('qa_run_id'), user_id=self.host.context.get('user_id'),
+                    general_run_id=self.host.context.get('general_run_id'))):
+            raise ItemIdentityError('packet_context_document_identity_invalid')
+        units, end = set(), 0
+        for span in spans:
+            values = [span.get(k) for k in ('start', 'end', 'chunk_start', 'chunk_end')]
+            if (any(type(v) is not int for v in values) or values[0] < 0 or values[1] <= values[0]
+                    or values[2] != end or values[3]-values[2] != values[1]-values[0]
+                    or span.get('representation') != 'full_text' or span.get('unit_id') not in doc['unit_ids']):
+                raise ItemIdentityError('packet_context_document_identity_invalid')
+            end = values[3]
+            if values[2] < src['end'] and values[3] > src['start']:
+                units.add(span['unit_id'])
+        if not units or end < src['end']:
+            raise ItemIdentityError('packet_context_document_identity_invalid')
+        return units
+
     def document(self, doc, authority):
         key = doc['document_id']
         if key in self.documents:
@@ -36,7 +70,8 @@ class RecordContext:
                 src = item['source']
                 # Dispatch revalidates encounter/version/parse. Also constrain
                 # every returned unit to the selected authoritative section.
-                if src.get('unit_id') not in doc['unit_ids'] or src.get('record_document_id') != key:
+                if (not self.physical_unit_ids(item, doc) <= set(doc['unit_ids'])
+                        or src.get('record_document_id') != key):
                     raise ItemIdentityError('packet_context_document_identity_invalid')
                 if any(src.get(k) is not None and self.host.context.get(k) is not None
                        and src[k] != self.host.context[k] for k in ('encounter_id','version_id','parse_run_id','general_run_id')):
@@ -85,7 +120,7 @@ class RecordContext:
                 if gap:
                     gaps.append(gap)
                 for item in items:
-                    obtained_units.add(item['source']['unit_id'])
+                    obtained_units.update(self.physical_unit_ids(item, doc))
                     result['originals'].append(dict(text=item['text'], source=deepcopy(item['source']), context_field=selector['field_key']))
             if expected_units != obtained_units:
                 gaps.append('packet_context_original_incomplete')

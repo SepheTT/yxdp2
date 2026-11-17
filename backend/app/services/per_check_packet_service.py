@@ -1135,7 +1135,7 @@ def project_terminal_v2_result(conn, row):
             raise ItemIdentityError('packet_run_binding_drift')
         from app.services.patient_record_bound_snapshot import reading_session
         read_scope.enter_context(reading_session(context))
-        enumeration, _ = bound_source_rows(conn, context, contract['source_rows'],
+        enumeration, _ = bound_source_rows(conn, context, frozen['source_rows'],
             inspected_scope=bool((meta(version).get('form_source') or {}).get('runtime_bridge')),
             source_field_projection=frozen.get('source_field_projection'))
         host = TableRowAccumulator(run_id=row['run_id'], item_contract=contract)
@@ -1287,7 +1287,8 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
             if selection.active(frozen):
                 from app.services.packet_fact_preparation import prepare_sets
                 source_sets = prepare_sets(host.item_input.source_enumeration['all_rows'],frozen['fact_preparation'],
-                    complete=host.item_input.source_enumeration['complete'])
+                    complete=host.item_input.source_enumeration['complete'],
+                    available_data_types=host.item_input.source_enumeration.get('available_data_types'))
                 if any(source_sets[key]['members'] for key in frozen['background_selection']['candidate_source_set_refs']):
                     mark_stage(conn,run_id,'background_select')
                     selected = prepare_narrative(conn,host,frozen,snapshot,dict(source_sets=source_sets),
