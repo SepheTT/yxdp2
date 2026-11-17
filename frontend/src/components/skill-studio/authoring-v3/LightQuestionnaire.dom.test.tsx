@@ -24,10 +24,21 @@ const api=require('@/lib/api') as typeof import('@/lib/api');
 const model=require('@/lib/authoring-light') as typeof import('@/lib/authoring-light');
 const calls:{name:string;args:any[]}[]=[];
 let stored:AuthoringFormDraft=clone(snapshots.populated),saveFailure=false,loadFailure=false,completeFailure=false,gate:Promise<void>|null=null,useFrozenConfirmations=true;
+const original='检查住院病历里所有抗菌药物医嘱，核对每一条的用药疗程是否超过7天，超过的列出来并写明原因和病历出处。';
+let suggestionGate:Promise<void>|null=null,suggestionFailure=false;
+const suggestionReplies=new Map<string,{data:any;gate:Promise<void>|null}>();
+let loadForTest:(id:string)=>Promise<AuthoringFormDraft|undefined>;
+function suggestions(){return {original_text:original,name:'检查住院病历里所有抗菌药物医嘱',fallback:false,sources:{C1:'用药疗程',C2:'核对每一条',C3:'用药疗程是否超过7天',C7:'用药疗程是否超过7天'},answers:[
+  {...model.blankCore('C1'),aspects:[{id:'a1',label:'用药疗程'}]},
+  {...model.blankCore('C2'),range:'住院病历里所有抗菌药物医嘱',unit:'每一条'},
+  {...model.blankCore('C3'),standards:[{aspect_id:'a1',mode:'own',parts:[],file_ids:[],method:'用药疗程是否超过7天',note:''}]},
+  {...model.blankCore('C7'),mode:'yes'},
+],missing:Object.fromEntries(model.coreOrder.map(k=>[k,['C1','C2','C3'].includes(k)?[]:[{field:'missing',message:'请补充。'}]]))};}
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 function mock(path:string,exports:any){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as any;}
 const never=(name:string)=>(...args:any[])=>{calls.push({name,args});throw new Error('Forbidden model/runtime entry: '+name);};
 mock('@/lib/api',{...api,
+  draftAuthoringLightFromText:async(text:string)=>{calls.push({name:'lightSuggest',args:[text]});const reply=suggestionReplies.get(text);if(reply?.gate)await reply.gate;else if(suggestionGate)await suggestionGate;if(suggestionFailure)throw new Error('synthetic suggestion failure');return clone(reply?.data||suggestions());},
   getAuthoringBridge:async()=>bridge(),
   getAuthoringForm:async()=>{if(loadFailure)throw new Error('synthetic reload failure');return clone(stored);},listAuthoringForms:async()=>({items:[clone(stored)],page:1,page_size:10,total:1}),
   draftAuthoringFormFromText:never('describe'),reviewAuthoringRequirement:never('review'),prepareAuthoringForm:never('prepare'),generateAuthoringForm:never('generate'),
@@ -47,6 +58,8 @@ mock('@/lib/api',{...api,
         const aspects=(stored.questionnaire!.core_questions!.find(r=>r.key==='C1')!.core_answer as any).aspects;const labels=(stored.questionnaire!.core_questions!.find(r=>r.key==='C10')!.core_answer as any).labels;
         row.readback=model.renderCore(row.core_answer,aspects,labels,stored.questionnaire!.reference_options||[]);row.answer_hash=hash(row.core_answer);row.readback_hash=hash(row.readback);row.target_before_hash=hash('');row.errors=[];
         if(row.core_answer.key==='C1'&&(!row.core_answer.aspects.length||row.core_answer.aspects.some(x=>!x.label.trim())))row.errors=[{field:'aspects',message:'请至少填写一个检查方面，并补全空着的名称。'}];
+        if(row.core_answer.key==='C7'&&row.core_answer.mode==='yes'&&(!row.core_answer.evidence.trim()||!row.core_answer.enough.trim()))row.errors=[{field:'evidence',message:'请写清使用什么时间记录，以及怎样才足够判断。'}];
+        if(row.core_answer.key==='C9'&&!row.core_answer.common.mode)row.errors=[{field:'handling',message:'请选择共同办法或差异行的处理方式。'}];
       }
       if(edit.action==='supplement'){const row=stored.questionnaire!.supplements!.find(s=>s.topic===edit.topic)!;row.text=edit.text;row.readback=edit.text;row.status=row.status.startsWith('confirmed')?'stale':'open';row.confirmation=null;row.answer_hash=hash(edit.text);row.readback_hash=hash(edit.text);}
     }return clone(stored);},
@@ -65,7 +78,8 @@ const {LightQuestionnaireWorkspace}=require('./LightQuestionnaireWorkspace') as 
 const {LightCoreEditor}=require('./LightCoreEditor') as typeof import('./LightCoreEditor');
 const {render,screen,fireEvent,act,cleanup,within}=require('@testing-library/react') as typeof import('@testing-library/react');
 async function settle(){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';await act(async()=>{await new Promise(r=>setTimeout(r,30));});}
-function Harness(){const state=useAuthoringForm();if(new URL(window.location.href).searchParams.has('draft_id')&&!state.draft)return <p>正在加载</p>;return <LightQuestionnaireWorkspace state={state} returnTo="/skill-studio" onLoad={id=>void state.load(id)}/>;}
+function Harness({recordOnly=false}:{recordOnly?:boolean}){const state=useAuthoringForm();loadForTest=state.load;if(new URL(window.location.href).searchParams.has('draft_id')&&!state.draft)return <p>正在加载</p>;return <LightQuestionnaireWorkspace state={state} recordOnly={recordOnly} returnTo="/skill-studio" onLoad={id=>void state.load(id)}/>;}
+async function mountRecord(){stored=clone(snapshots.empty);stored.form.name='';(stored.form as AbilityAuthoringFormInput).authoring_questions!.original_requirement=original;stored.questionnaire!.light_material='record';window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness recordOnly/>);await settle();}
 async function mount(which:string='populated'){stored=clone(snapshots[which]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();}
 async function fresh(){window.history.replaceState(null,'','/skill-studio/create');render(<Harness/>);await settle();}
 async function click(name:string|RegExp){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';fireEvent.click(screen.getByRole('button',{name}));await settle();}
@@ -73,7 +87,69 @@ async function go(key:CoreKey){if(!screen.queryByRole('button',{name:new RegExp(
 function change(label:string,value:string){fireEvent.change(screen.getByLabelText(new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))),{target:{value}});}
 function currentQuestion(){return document.getElementById('light-question-title')!.textContent;}
 function progress(){return Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));}
-afterEach(()=>{cleanup();calls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;useFrozenConfirmations=true;});
+afterEach(()=>{cleanup();calls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;useFrozenConfirmations=true;suggestionGate=null;suggestionFailure=false;suggestionReplies.clear();});
+
+test('record entry suggests a name and automatically fills source-bound candidates without confirming',async()=>{
+  await mountRecord();await click('下一步：核对与补充');
+  assert.equal(calls.filter(c=>c.name==='lightSuggest').length,1);
+  assert.equal((screen.getByLabelText('检查方面 1') as HTMLInputElement).value,'用药疗程');
+  assert.ok(screen.getAllByText('助手建议，待你确认').length);assert.equal(progress(),0);assert.equal(calls.filter(c=>c.name==='confirm').length,0);
+  await go('C3');assert.equal((screen.getByLabelText(/^写下主要判断标准/) as HTMLTextAreaElement).value,'用药疗程是否超过7天');
+  await go('C5');assert.ok(screen.getByText('原话没提到，需要你补充或选“没有”'));assert.equal(screen.getAllByRole('radio').some(r=>(r as HTMLInputElement).checked),false);
+  await click(/^① 说需求/);assert.ok((screen.getByLabelText('给这项工作起个名字') as HTMLInputElement).value.includes('抗菌药物医嘱'));
+});
+
+test('batch acceptance uses host confirmations only for complete suggestions and retains missing questions',async()=>{
+  useFrozenConfirmations=false;await mountRecord();await click('下一步：核对与补充');await click('确认已补全的建议');await click('确认以上可确认内容');
+  assert.equal(calls.filter(c=>c.name==='confirm').length,3);assert.equal(progress(),3);
+  assert.ok(calls.filter(c=>c.name==='confirm').every(c=>c.args[2].disposition==='author'));
+  await go('C7');assert.ok(screen.getByText('原话已提到这部分，还有内容需要你补充或确认。'));assert.equal((screen.getByRole('radio',{name:/需要判断/}) as HTMLInputElement).checked,true);
+});
+
+test('late suggestion cannot overwrite typing and failure permits manual completion without automatic retries',async()=>{
+  let release!:()=>void;suggestionGate=new Promise<void>(r=>{release=r;});await mountRecord();await click('下一步：核对与补充');
+  await click('添加一个方面');change('检查方面 1','作者自己的方面');await act(async()=>{release();await new Promise(r=>setTimeout(r,30));});
+  assert.equal((screen.getByLabelText('检查方面 1') as HTMLInputElement).value,'作者自己的方面');assert.equal(calls.filter(c=>c.name==='lightSuggest').length,1);
+  cleanup();calls.length=0;suggestionGate=null;suggestionFailure=true;await mountRecord();await click('下一步：核对与补充');
+  assert.ok(screen.getByText(/没能整理好建议/));await go('C2');await go('C1');assert.equal(calls.filter(c=>c.name==='lightSuggest').length,1);await click('添加一个方面');change('检查方面 1','仍可手填');
+});
+
+test('saved candidate reload keeps answers pending and does not call the model again',async()=>{
+  await mountRecord();await click('下一步：核对与补充');await click('保存草稿');const saved=clone(stored);
+  cleanup();calls.length=0;stored=saved;render(<Harness recordOnly/>);await settle();
+  assert.equal(calls.filter(c=>c.name==='lightSuggest').length,0);assert.equal(progress(),0);
+  assert.equal((screen.getByLabelText('检查方面 1') as HTMLInputElement).value,'用药疗程');assert.ok(screen.getByText('待确认内容'));
+});
+
+test('switching draft while suggestions are in flight sends only each drafts own words and never adopts old words',async()=>{
+  for(const oldFirst of [true,false]){
+    cleanup();calls.length=0;let releaseOld!:()=>void,releaseNew!:()=>void;
+    const oldGate=new Promise<void>(r=>{releaseOld=r;}),newGate=new Promise<void>(r=>{releaseNew=r;});
+    const newWords='检查收费条目';const newData=suggestions();newData.original_text=newWords;newData.answers=[{...model.blankCore('C1'),aspects:[{id:'b1',label:newWords}]}];newData.sources={C1:newWords} as any;
+    suggestionReplies.set(original,{data:suggestions(),gate:oldGate});suggestionReplies.set(newWords,{data:newData,gate:newGate});
+    await mountRecord();await click('下一步：核对与补充');stored=clone(snapshots.empty);stored.form_draft_id='new-empty-draft';stored.form.name='新草稿';(stored.form as AbilityAuthoringFormInput).authoring_questions!.original_requirement=newWords;stored.questionnaire!.light_material='record';
+    await act(async()=>{await loadForTest('new-empty-draft');});await settle();
+    assert.deepEqual(calls.filter(c=>c.name==='lightSuggest').map(c=>c.args[0]),[original,newWords]);
+    await act(async()=>{(oldFirst?releaseOld:releaseNew)();});await settle();await act(async()=>{(oldFirst?releaseNew:releaseOld)();});await settle();
+    assert.equal((screen.getByLabelText('检查方面 1') as HTMLInputElement).value,newWords);
+  }
+});
+
+test('a formerly missing answer can be completed by the author and included in batch confirmation',async()=>{
+  useFrozenConfirmations=false;await mountRecord();await click('下一步：核对与补充');await go('C7');
+  change('用哪些时间记载，分别证明什么？','作者指定时间记录');change('时间记到什么程度才够判断？','作者指定足够条件');
+  await click('确认已补全的建议');assert.ok(screen.queryByText('原话没提到，需要你补充或选“没有”')===null);
+  await click('确认以上可确认内容');assert.equal(progress(),4);
+  assert.equal(stored.questionnaire!.core_questions!.find(r=>r.key==='C5')!.status,'open');
+});
+
+test('a source-pending standard remains visible and incomplete advice never offers a nonexistent option',async()=>{
+  const data=suggestions();(data.answers.find(a=>a.key==='C3') as any).standards[0].mode='';data.missing.C3=[{field:'standards',message:'请确认标准从哪来。'}];suggestionReplies.set(original,{data,gate:null});
+  await mountRecord();await click('下一步：核对与补充');await go('C3');
+  assert.equal((screen.getByLabelText(/^已整理的判断标准/) as HTMLTextAreaElement).value,'用药疗程是否超过7天');
+  assert.ok(screen.getByText('原话已提到这部分，还有内容需要你补充或确认。'));
+  assert.equal(screen.queryByText(/可选择题目中的“不涉及”/),null);assert.ok(screen.getByText('请补充判断依据，或选择要使用的依据资料。'));
+});
 
 test('review F1: same-draft conflict reload replaces all metadata before the next save',async()=>{
   await mount();await click(/^① 说需求/);change('给这项工作起个名字','本页未保存名称');
@@ -246,7 +322,7 @@ test('all ten question editors submit the last input before confirmation and cle
     else {
       if(key==='C5')fireEvent.click(screen.getByLabelText('另写处理办法'));
       if(key==='C6')fireEvent.click(screen.getByLabelText('有条件参与'));
-      if(key==='C7')fireEvent.click(screen.getByLabelText('需要判断先后、持续时间或阶段'));
+      if(key==='C7'){fireEvent.click(screen.getByLabelText('需要判断先后、持续时间或阶段'));change('时间记到什么程度才够判断？','作者要求有完整起止时间');}
       if(key==='C8')fireEvent.click(screen.getByLabelText('相关记录合在一起判断'));
       if(key==='C9')change('怎么处理？','continue');
       change(key==='C5'?'写下处理办法':label,text);

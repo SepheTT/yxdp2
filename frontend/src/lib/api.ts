@@ -4237,6 +4237,15 @@ export type AuthoringFormTextDraft = {
 export function draftAuthoringFormFromText(text: string): Promise<AuthoringFormTextDraft> {
   return requestJson('/general-authoring/forms/draft-from-text', { method: 'POST', body: JSON.stringify({ text }) });
 }
+/** Editable suggestions only; persisted and confirmed through the existing questionnaire actions. */
+export type AuthoringLightDraft = {
+  original_text: string; name: string; answers: import('@/lib/authoring-light').CoreAnswer[];
+  sources: Partial<Record<import('@/lib/authoring-light').CoreKey,string>>;
+  missing: Record<import('@/lib/authoring-light').CoreKey,{field:string;message:string}[]>; fallback: boolean;
+};
+export function draftAuthoringLightFromText(text:string):Promise<AuthoringLightDraft> {
+  return requestJson('/general-authoring/forms/light-draft-from-text',{method:'POST',body:JSON.stringify({text})});
+}
 // The creation assistant (backend authoring_assist_service): advice on the saved form, never a write.
 export type ReviewWritten = { status: string; quote: string; verified: boolean };
 /** A change the author can take as shown: the platform checked that `find` occurs exactly once in that section. */
