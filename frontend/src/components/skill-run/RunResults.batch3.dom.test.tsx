@@ -75,6 +75,26 @@ function run():SkillRunDetail{return {run_id:'r',runner_scope:'general',status:'
 function event(seq:number,type:string,tool='patient_record_read_original',id?:string):SkillRunProgressEvent{return {seq,event_type:type,status:type==='tool_call_started'?'running':type==='tool_call_failed'?'failed':'success',category:'tool',group:'tool_activity',title:'工具事件',tool,tool_call_id:id,duration_ms:type==='tool_call_started'?null:1500};}
 afterEach(()=>{reportState={status:'not_supported',can_generate:false};cleanup();downloads.length=0;exportsCalled.length=0;retries.length=0;labelReads.length=0;filters.length=0;progress=[];cancelCount=0;detailFailure=null;previewDetail=null;});
 
+test('病历准备中断后即使子记录都已排队仍可在原批次继续准备',async()=>{
+ rows=batchRows();batch={owner_user_id:'owner',status:'failed',preparation_status:'pending',can_continue:true,
+  counts:{total:1},items:[{item_index:0,execution_status:'pending',status:'not_run',retry_available:false,issues:[]}]};
+ render(<BatchCheckSummary runId="original-batch"/>);
+ const resume=await screen.findByRole('button',{name:'继续准备'});
+ assert.equal((resume as HTMLButtonElement).disabled,false);
+ fireEvent.click(resume);
+ await waitFor(()=>assert.deepEqual(retries,['record:original-batch']));
+});
+
+test('院内源更新提示不误称资料太多且不允许继续准备',async()=>{
+ rows=batchRows();batch={owner_user_id:'owner',status:'failed',preparation_status:'source_updated',can_continue:false,
+  counts:{total:1},items:[{item_index:0,execution_status:'pending',status:'not_run',retry_available:false,
+   retry_block_reason:'院内数据有更新，请在病历中心确认新版本后重新创建批次。',issues:[]}]};
+ render(<BatchCheckSummary runId="updated-batch"/>);
+ await screen.findByText('院内数据有更新，请在病历中心确认新版本后重新创建批次。');
+ assert.equal(screen.queryByText(/资料太多/),null);
+ assert.equal(screen.queryByRole('button',{name:'继续准备'}),null);
+});
+
 test('ordinary fallback label citations use the same source chips and the label original owner',async()=>{
  const {RunResultRenderer}=require('./RunResultRenderer');
  const source={source_kind:'kb' as const,source_ref:'src1-token',document_id:'label:pkg-v1:test:1',

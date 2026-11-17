@@ -22,7 +22,8 @@ NAMED_RECORD_LIMIT = 20
 SNAPSHOT_KEYS = ('user_id', 'general_run_id', 'encounter_id', 'version_id', 'document_id',
                  'file_id', 'file_sha256', 'parse_run_id', 'version_revision', 'page_manifest',
                  'structure_id', 'generation_id', 'directory', 'terminology_ref', 'facts_availability',
-                 'source_kind', 'source_manifest', 'source_metadata', 'manifest_ref', 'expected_detail_count', 'object_collection')
+                 'source_kind', 'source_manifest', 'source_metadata', 'manifest_ref', 'expected_detail_count', 'object_collection',
+                 'source_rows_identity')
 
 
 def load_user(conn, user_id):
@@ -106,7 +107,12 @@ def source_rows_scope(version):
     if not contract or contract.get('object_collection') != 'record_source_rows':
         return None
     from app.services.skill_reference_scope_service import meta
-    return dict(inspected=bool((meta(version).get('form_source') or {}).get('runtime_bridge')))
+    scope = dict(inspected=bool((meta(version).get('form_source') or {}).get('runtime_bridge')))
+    from app.services.patient_record_pdf_source_rows import supported
+    declared = contract.get('source_rows') or {}
+    if declared.get('pdf_tables') and supported(declared):
+        scope['pdf_source_rows'] = declared
+    return scope
 
 
 def _which_records(conn, ids, total, kind):
@@ -128,6 +134,8 @@ def source_block(conn, scope, records, user, *, refreshable):
     descriptor = authoring_bridge_sources(None, user_id=None, is_admin=False) if scope['inspected'] else None
     uploaded, early = [], []
     for record in records:
+        if record.get('source_kind') == 'pdf' and scope.get('pdf_source_rows'):
+            continue
         if record.get('source_kind') != 'mda_medcase':
             uploaded.append(record['version_id'])
         elif descriptor and not bridge_directory_supported(record, descriptor):
@@ -238,8 +246,23 @@ def bind_run(conn, run_id, encounter_id, version_id):
         skill=fetch_one(conn,'''SELECT v.* FROM skill_versions v JOIN general_runs r
             ON r.skill_version_id=v.skill_version_id WHERE r.run_id=%s''',(run_id,))
         # Launch gate after the prerun refresh: nobody is exempt here.
-        block=source_block(conn,source_rows_scope(skill or {}) or dict(inspected=False),[version],user,refreshable=False)
+        scope = source_rows_scope(skill or {}) or dict(inspected=False)
+        packet = (loads_json((frozen or {}).get('options_json'), {}) or {}).get('_packet_execution') or {}
+        if packet.get('source_rows'):
+            from app.services.patient_record_pdf_source_rows import supported
+            if supported(packet['source_rows']):
+                scope['pdf_source_rows'] = packet['source_rows']
+            else:
+                scope.pop('pdf_source_rows', None)
+        block=source_block(conn,scope,[version],user,refreshable=False)
         if block:raise HTTPException(409,block)
+        if version.get('source_kind') == 'pdf':
+            from app.services.patient_record_pdf_source_rows import load_material, enumerate_declared_source_rows
+            declared = scope['pdf_source_rows']
+            material = load_material(conn, version, declared['pdf_tables'])
+            if material['structure_id'] != context['structure_id']:
+                raise HTTPException(409, 'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+            context['source_rows_identity'] = enumerate_declared_source_rows(material, declared)['identity']
     execute(conn,'''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
         VALUES(%s,%s,%s,%s,%s)''',(run_id,encounter_id,version_id,json.dumps(context,ensure_ascii=False),utc_now_iso()))
     return context

@@ -18,6 +18,7 @@ import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from './Ski
 import { SkillRunMaterialForm } from './SkillRunMaterialForm';
 import { MaterialPreparationError, assignMaterialFiles, batchRecords, launchPreparedSkillRun, materialFields, newSkillMaterialDraft, prepareSkillLaunch, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
 import type { BatchResource } from './batch-check-types';
+import { batchCheckSubmission, type BatchCheckSubmission } from './batch-check-submission';
 import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
 
 type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean };
@@ -45,6 +46,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
   const tableFileId = preselectedFileId || undefined;
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const lock = useRef(false);
+  const batchSubmission = useRef<BatchCheckSubmission | null>(null);
   const selectedVersionIds = [...new Set(Object.values(draft.recordsByField).flat().map(r => r.version_id))];
   const [availability, setAvailability] = useState(config);
   const [checkingAvailability, setCheckingAvailability] = useState(false);
@@ -81,7 +83,12 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     try {
       const prepared = await prepareSkillLaunch(availability, draft);
       setDraft(d => ({ ...d, refreshResults: prepared.refreshResults }));
+      if (prepared.kind === 'record_batch') {
+        batchSubmission.current = batchCheckSubmission(prepared.payload, batchSubmission.current);
+        prepared.payload = { ...prepared.payload, client_request_id: batchSubmission.current.requestId };
+      }
       const result = await launchPreparedSkillRun(prepared);
+      batchSubmission.current = null;
       router.push(`/skill-runs/${result.run_id}`);
     } catch (reason) {
       if (reason instanceof MaterialPreparationError) setDraft(d => ({ ...(reason.materialDraft || d), refreshResults: reason.refreshResults }));

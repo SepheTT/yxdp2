@@ -99,10 +99,11 @@ def validate_materials(projection, materials, snapshot=None, rows=None):
         if projection is not None and material['kind'] == 'source_row':
             locator = (material.get('source') or {}).get('locator') or {}
             if (not isinstance(identity, dict) or set(identity) != {'data_type', 'detail_id'}
-                    or not all(isinstance(v, str) and v for v in identity.values())
-                    or identity['detail_id'] != locator.get('detail_id')):
+                    or not all(isinstance(v, str) and v for v in identity.values())):
                 raise ItemIdentityError('packet_source_field_row_mismatch')
             declared = identity['data_type'] in projection['bindings']
+            if declared and identity['detail_id'] != locator.get('detail_id'):
+                raise ItemIdentityError('packet_source_field_row_mismatch')
             if declared != (value is not None):
                 raise ItemIdentityError('packet_source_field_row_mismatch')
             for oid in material['object_ids']:

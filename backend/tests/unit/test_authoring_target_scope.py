@@ -271,8 +271,15 @@ class TargetScope(unittest.TestCase):
         # Freeze the approved source descriptor used when the four pre-policy
         # hashes below were captured, before the later source-label wording edit.
         historical_caps=deepcopy(self.caps)
+        # This is a pre-PDF descriptor fixture: new advertised capabilities
+        # must not change the historical hashes being checked here.
+        historical_caps['version']='his-inspected-20261116-objext-step1'
+        historical_caps['narrative_scope']['version']=historical_caps['version']
+        historical_caps['sources']=[s for s in historical_caps['sources'] if s['id']!='pdf_order_rows']
         historical_labels=dict(MEDICATION='用药医嘱（不含按天展开）',TREATMENT='基础医嘱（不含按天展开）')
         for source in historical_caps['sources']:
+            if 'description_version' in source:
+                source['description_version']=historical_caps['version']
             if source['id'] in historical_labels:
                 source['label']=historical_labels[source['id']]
         historical_caps['description_sha256']='3bbdf0e32b19d4ed7db4523773dd6b76fe645f78f3bb54c5acb59b5bce4abf2a'

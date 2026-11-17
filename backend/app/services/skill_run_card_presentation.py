@@ -45,6 +45,8 @@ def present_card(conn, link, detail, *, current_user):
             progress_label=f"已处理 {sum(r.get('bucket') != 'running' for r in rows)}/{len(rows)}"
                 if detail['status'] == 'success' or detail['status'] in ACTIVE else card['progress_label'],
             can_export=bool(rows), can_continue=bool((record_batch or {}).get('can_continue')))
+        if record_batch and record_batch.get('preparation_status', 'ready') != 'ready':
+            card.update(can_rerun=False, can_export=False)
         if table_batch and detail['status'] not in ACTIVE:
             from app.services.table_review_service import summary
             card['can_continue'] = bool(summary(conn, run_id, user_id=current_user.user_id).get('can_continue'))

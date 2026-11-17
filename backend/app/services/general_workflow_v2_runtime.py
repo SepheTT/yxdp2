@@ -1352,7 +1352,7 @@ def execute_general_workflow_v2(
     batch_marker = None
     run_seconds = MAX_RUN_SECONDS
     skill_runtime_limits = {}
-    limits_parent = fetch_one(conn, 'SELECT skill_version_snapshot_json,options_json FROM general_runs WHERE run_id=%s', (parent_run_id,))
+    limits_parent = fetch_one(conn, 'SELECT skill_version_snapshot_json,options_json,inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,))
     if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled'):
         from app.services.runtime_limits import freeze_workflow_limits
         frozen_options = loads_json(limits_parent['options_json'], {}) or {}
@@ -1370,7 +1370,9 @@ def execute_general_workflow_v2(
     parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) if run_purpose == 'studio_eval' else None
     trial_batch = bool(loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check'))
     if (run_purpose == 'production_review' and version_is_published) or trial_batch:
-        from app.services.batch_check_service import freeze_batch_if_eligible
+        from app.services.batch_check_service import freeze_batch_if_eligible, prepare_submitted_batch
+        if (loads_json((limits_parent or {}).get('inputs_json'), {}).get('_batch_check') or {}).get('preparation_state'):
+            prepare_submitted_batch(conn, parent_run_id)
         batch_marker = freeze_batch_if_eligible(conn, parent_run_id, definition,
             workflow_inputs, user_id=user_id, safe_mode=safe_mode)
         if batch_marker:
