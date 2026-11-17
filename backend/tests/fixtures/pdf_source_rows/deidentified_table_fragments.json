@@ -1,0 +1,44 @@
+{
+  "charge": {
+    "provenance": "f9a81953 p88; selected native table; first four columns",
+    "rows": [
+      [
+        "项目名称",
+        "规格",
+        "数量",
+        "金额（元）"
+      ],
+      [
+        "0.9%氯化钠注射液",
+        "50ml 0.45g袋/袋",
+        "6",
+        "25.56"
+      ]
+    ]
+  },
+  "lab": {
+    "provenance": "a5db1605 p44; unselected OCR reference; binding-only, values unverified",
+    "rows": [
+      [
+        "名称",
+        "结果",
+        "参考范围",
+        "单位",
+        "名称",
+        "结果",
+        "参考范围",
+        "单位"
+      ],
+      [
+        "★*白细胞",
+        "5.52",
+        "4-10",
+        "$10^9/L$",
+        "平均血小板体积",
+        "10.2",
+        "6.5-12",
+        "fL"
+      ]
+    ]
+  }
+}

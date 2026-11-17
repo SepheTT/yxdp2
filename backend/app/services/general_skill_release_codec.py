@@ -80,7 +80,7 @@ _SKILL_META_CONTENT = frozenset({"declared_patterns"})
 _SKILL_META_HOST = frozenset({"detected_patterns", "pattern_source", "detected_at"})
 _PAYLOAD_FIELDS = frozenset({
     "schema_version", "projection_version", "content_hash", "skill", "version",
-    "bundle_files", "dependencies", "bindings", "host_generated_header",
+    "bundle_files", "dependencies", "bindings", "host_generated_header", "reference_texts",
 })
 
 
@@ -279,6 +279,23 @@ def packet_reference_selectors(version: Mapping[str, Any]) -> list[dict]:
             for ref in check.get('references') or []]
 
 
+def validate_reference_texts(version: Mapping[str, Any], texts: Any) -> None:
+    """Redundant raw originals, bound to the existing content hashes, not new content."""
+    scopes = {s['confirmed_scope']['scope_hash']: s['confirmed_scope']
+              for s in packet_reference_selectors(version) if s.get('confirmed_scope') is not None}
+    if not isinstance(texts, dict) or set(texts) != set(scopes):
+        _fail('reference_source_text_invalid')
+    for key, scope in scopes.items():
+        originals = texts[key]
+        if not isinstance(originals, dict) or set(originals) != {r['chunk_id'] for r in scope['ranges']}:
+            _fail('reference_source_text_invalid')
+        for span in scope['ranges']:
+            text = originals[span['chunk_id']]
+            if (not isinstance(text, str) or span['start'] != 0 or span['end'] != len(text)
+                    or sha256_uri(text.encode())[7:] != span['text_hash']):
+                _fail('reference_source_text_invalid')
+
+
 def _project_packet_references(version: dict, refs: dict) -> None:
     for selector in packet_reference_selectors(version):
         selector['doc_id'] = _reference(refs, 'doc_id', selector.get('doc_id'))
@@ -329,6 +346,8 @@ def project_general_skill_content(payload: Mapping[str, Any]) -> dict[str, Any]:
     if value.get("projection_version") != GENERAL_SKILL_PROJECTION_VERSION:
         _fail("projection_unsupported")
     _check_declarations(value)
+    if 'reference_texts' in value:
+        validate_reference_texts(value['version'], value['reference_texts'])
     skill_raw = _object(value.get("skill"), "skill")
     version_raw = _object(value.get("version"), "version")
     skill = _inventory(skill_raw, _SKILL_CONTENT, _SKILL_HOST, "skill")

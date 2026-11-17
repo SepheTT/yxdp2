@@ -62,6 +62,27 @@ class BridgePGTests(unittest.TestCase):
                        'app.services.general_authoring_session_service.route_is_available','app.services.general_authoring_session_service.run_turn'):
             self.guards.enter_context(patch(target,side_effect=AssertionError('bridge must never call a creation model')))
         self.store=GeneralAuthoringDraftStore(redis.Redis.from_url(os.environ['REDIS_URL'],decode_responses=True))
+        self.synthetic_sample_ids=set()
+        self.real_sample_reader=bridge.read_sample
+        self.guards.enter_context(patch.object(bridge,'read_sample',side_effect=self.sample))
+
+    def sample(self,conn,*,version_id,source,user_id,is_admin,names=None,selection=None):
+        """Only registered synthetic versions replace the private-record reader."""
+        if version_id not in self.synthetic_sample_ids:
+            return self.real_sample_reader(conn,version_id=version_id,source=source,user_id=user_id,
+                is_admin=is_admin,names=names,selection=selection)
+        from types import SimpleNamespace
+        from app.services.patient_record_snapshots import enumerate_source_rows
+        loc=dict(path='logic_notes',start=0,end=1,text_hash='a'*64)
+        selection=selection or dict(data_types=source['data_types'],name_field=source['name_field'],source_locator=loc)
+        row=dict(id='synthetic-detail',data_type=source['data_types'][0],data_source='synthetic',
+            visit_date='2026-01-01',source_order=0,data_json={source['name_field']:'合成样例记录'},decode_status='decoded_object')
+        snapshot=dict(manifest=dict(version_id=version_id,parse_run_id='synthetic',snapshot_sha256='synthetic'),
+            payload=SimpleNamespace(data=[row]),units=[dict(unit_id='synthetic-unit',full_text='合成原文',
+                source=dict(locator=dict(detail_id=row['id'],manifest_sha256='synthetic-manifest')))])
+        result=enumerate_source_rows(snapshot,dict(items=[dict(document_id='synthetic:one',unit_ids=['synthetic-unit'])]),dict(selections=[selection]))
+        result['sample']=dict(version_id=version_id,encounter_id='synthetic',label='合成样例')
+        return result
 
     def drafted(self,domain='medication'):
         from app.services import authoring_light as light
@@ -72,13 +93,67 @@ class BridgePGTests(unittest.TestCase):
         for key in light.ORDER:d=self.confirm(d,key)
         return self.complete(d)[0]
 
-    def choices(self,d,domain='medication'):
+    def choices(self,d,domain='medication',source_id=None):
+        from app.services import authoring_target_scope as target_owner
         r=self.client().get(self.path(d)+'/bridge');self.assertEqual(r.status_code,200,r.text)
-        data=r.json()['data'];c=data['suggestions']
-        c.update(target=dict(source_id='orders' if domain=='medication' else 'results',mode='all',exact_names=[],sample_version_ids=[]),
-            background_source_ids=['orders','results'],background_mode='all',label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
+        data=r.json()['data']
+        supported={s['id'] for s in data['sources'] if s['target_supported']}
+        source_id=source_id or ('orders' if 'orders' in supported and domain=='medication' else
+            'results' if 'results' in supported else 'drug_name')
+        def advice(conn,checkpoint,capabilities,**kwargs):
+            return target_owner.proposal(checkpoint,capabilities,dict(status='suggested',source_id=source_id,
+                field_values={},author_quote=bridge.core_answers(checkpoint)['C2']['range'],unsupported_conditions=[],
+                nonmatching_policy='retain_unrecognized',nonmatching_author_quote=None))
+        with patch.object(target_owner,'make_suggestion',side_effect=advice):
+            response=self.client().post(self.path(d)+'/bridge/target-suggestions',json=dict(expected_revision=d['revision'],
+                expected_bridge_revision=data['bridge_revision'],request_id=str(uuid4())))
+            self.assertEqual(response.status_code,200,response.text)
+        data=response.json()['data'];c=data['suggestions']
+        vid=str(uuid4());self.synthetic_sample_ids.add(vid)
+        c['target']['sample_version_ids']=[vid]
+        c.update(background_source_ids=[s['id'] for s in data['sources'] if s['id'] in ('orders','results')],
+            background_mode='all',label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
         payload=dict(expected_revision=d['revision'],expected_bridge_revision=data['bridge_revision'],request_id=str(uuid4()),confirmation=c)
         return payload
+
+    def frozen_legacy(self,d,payload):
+        """Seed an already-started historical receipt, then use real recovery/apply.
+
+        Legacy creation is closed. This fixture models state persisted before
+        that change; it is not a production compatibility switch.
+        """
+        c=payload['confirmation']
+        authored=self.choices(d,source_id=c['target']['source_id'])
+        target=authored['confirmation']['target']
+        if c['target']['sample_version_ids']:
+            target['sample_version_ids']=list(c['target']['sample_version_ids'])
+        authored['confirmation']=dict(deepcopy(c),target=target)
+        self.save(d,authored);prepared=self.prepare(d)
+        with self.connection() as conn:
+            row,cp,caps=bridge._owned_context(conn,d['form_draft_id'],user_id=self.owner,is_admin=True)
+            compiled=bridge.compile_bridge(cp,c,caps,name=row['form_json']['name'])
+            self.assertEqual(sessions.validate_skill_candidate(compiled['candidate'],inherited_bundle=True,canonicalize=True),[])
+            state=row['generation_json'];g=state['generations'][-1]
+            samples=bridge.validate_samples(conn,c,caps,user_id=self.owner,is_admin=True)
+            chash=bridge.digest(bridge.effective_confirmation(c,cp))
+            g.update(generation_key=compiled['generation_key'],candidate=compiled['candidate'],confirmation=deepcopy(c),
+                confirmation_hash=chash,samples=samples,started=True,
+                checks=compiled['candidate']['skill_spec']['output_schema']['result_contract']['checks'],
+                checks_review_hash=bridge.digest(dict(checkpoint=compiled['checkpoint_hash'],confirmation=c)),
+                prepared_hash=bridge.digest(dict(key=compiled['generation_key'],fixture='already-started-legacy')))
+            from app.schemas.authoring_form import AuthoringFormInput
+            from app.services import authoring_form_compile_service as compile_owner
+            bundle,summary,external=compile_owner.freeze_form_assets(conn,AuthoringFormInput.model_validate(row['form_json']),
+                g,compiled['candidate'],previous=None,user_id=self.owner,is_admin=True)
+            g.update(bundle_asset_state=bundle,bundle_assets=summary,external_assets=external,
+                preview=dict(body=compiled['candidate']['skill_spec']['system_prompt'],
+                    bundle_files=compiled['candidate']['skill_spec']['bundle_files']))
+            g.pop('target_suggestion',None)
+            state['runtime_bridge'].update(confirmation=deepcopy(c),confirmation_hash=chash,samples=samples)
+            state['runtime_bridge']['receipts'][payload['request_id']]=dict(payload_hash=bridge.digest(payload),revision=state['runtime_bridge']['revision'])
+            from psycopg.types.json import Jsonb
+            conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s',(Jsonb(state),d['form_draft_id']))
+        return self.client().get(self.path(d)+'/bridge').json()['data']
 
     def save(self,d,payload,status=200):
         r=self.client().put(self.path(d)+'/bridge',json=payload);self.assertEqual(r.status_code,status,r.text)
@@ -108,10 +183,11 @@ class BridgePGTests(unittest.TestCase):
         from types import SimpleNamespace
         from app.services.patient_record_snapshots import enumerate_source_rows
         self.caps = self.inspected_capabilities()
-        d = self.drafted(); payload = self.choices(d); vid = str(uuid4())
+        d = self.drafted(); payload = self.choices(d,source_id='MEDICATION'); vid = str(uuid4())
         payload['confirmation'].update(background_source_ids=['CASE_INFO', 'drug_name'])
         payload['confirmation']['target'].update(source_id='MEDICATION', mode='exact_names',
             exact_names=['合成基础名称'], sample_version_ids=[vid])
+        payload['confirmation']['target'].pop('scope_proposal_hash')
         details, units = [], []
         for i, (typ, code, name) in enumerate([
             ('MEDICATION', 'LONGTERM_ORDER', '合成基础名称'),
@@ -137,14 +213,15 @@ class BridgePGTests(unittest.TestCase):
             self.assertEqual(listed.json()['data']['items'], [dict(name='合成基础名称', count=2)])
             bad = deepcopy(payload)
             bad['confirmation']['target']['exact_names'] = ['仅按天展开的名称']
-            denied = self.save(d, bad, status=422)
+            denied = self.client().post(self.path(d)+'/bridge/preview',json=dict(expected_revision=d['revision'],confirmation=bad['confirmation']))
+            self.assertEqual(denied.status_code,422,denied.text)
             self.assertEqual(denied.json()['detail']['code'], 'bridge_name_not_in_sample')
             preview = self.client().post(self.path(d) + '/bridge/preview', json=dict(
                 expected_revision=d['revision'], confirmation=payload['confirmation']))
             self.assertEqual(preview.status_code, 200, preview.text)
             self.assertEqual({k: preview.json()['data'][k] for k in ('object_count', 'item_count', 'background_count')},
                 dict(object_count=2, item_count=4, background_count=2))
-            self.save(d, payload)
+            self.frozen_legacy(d, payload)
             prepared = self.prepare(d); result = self.generate(d, prepared)
         with self.connection() as conn:
             baseline = sessions.project_baseline_snapshot(conn, skill_id=result['skill_id'],
@@ -167,8 +244,7 @@ class BridgePGTests(unittest.TestCase):
         self.caps = self.inspected_capabilities()
         new_caps = deepcopy(self.caps)
         self.caps['sources'] = [s for s in self.caps['sources'] if s['id'] != 'MEDICATION']
-        d = self.drafted(); payload = self.choices(d)
-        payload['confirmation']['target']['source_id'] = 'drug_name'
+        d = self.drafted(); payload = self.choices(d,source_id='drug_name')
         payload['confirmation']['background_source_ids'] = ['CASE_INFO', 'drug_name']
         saved = self.save(d, payload)
         prepared = self.prepare(d); result = self.generate(d, prepared)
@@ -205,8 +281,8 @@ class BridgePGTests(unittest.TestCase):
         self.assertEqual(readback.json()['output_object'], report)
         self.assertEqual(readback.json()['skill_version_id'], result['version_id'])
         # Reconfirm current metadata explicitly; keep the original mixed category.
-        payload.update(expected_bridge_revision=saved['bridge_revision'], request_id=str(uuid4()))
-        payload['confirmation']['capabilities_hash'] = bridge.capabilities_hash(self.caps)
+        payload=self.choices(d,source_id='drug_name')
+        payload['confirmation']['background_source_ids']=['CASE_INFO','drug_name']
         self.save(d, payload)
         refreshed = self.prepare(d)
         self.assertEqual(refreshed['candidate']['skill_spec']['output_schema']['result_contract']['source_rows']['selections'][0]['data_types'],
@@ -347,8 +423,10 @@ class BridgePGTests(unittest.TestCase):
 
     def test_name_acl_and_source_change_rechecked_before_duplicate_generation(self):
         d=self.drafted();payload=self.choices(d);vid=str(uuid4())
-        payload['confirmation']['target'].update(mode='exact_names',exact_names=['样例名称'],sample_version_ids=[vid])
-        rows=dict(identity=dict(version_id=vid,hash='one'),all_rows=[dict(data_type='SYNTHETIC_ORDER',raw_fields=dict(name='样例名称'),verified=True)])
+        payload['confirmation']['target']['sample_version_ids']=[vid]
+        rows=dict(identity=dict(version_id=vid,hash='one'),all_rows=[dict(data_type='SYNTHETIC_ORDER',raw_fields=dict(name='样例名称'),verified=True)],
+            decisions=[dict(row_id='synthetic-row',data_type='SYNTHETIC_ORDER',status='included',reason='exact_selection')],
+            sample=dict(version_id=vid,encounter_id='synthetic',label='合成样例'))
         with patch.object(bridge,'read_sample',return_value=rows):
             self.save(d,payload);p=self.prepare(d);result=self.generate(d,p)
         with patch.object(bridge,'read_sample',side_effect=forms.AuthoringFormError('sample_access_denied',404)):
@@ -392,8 +470,8 @@ class BridgePGTests(unittest.TestCase):
         fid=self.file(formal=True);a=FIX['answers']('medication')
         a['C3']['standards'][0].update(mode='combined',parts=['reference','own'],file_ids=[fid])
         d=self.complete(self.confirmed(basis=[fid],answers=a))[0]
-        payload=self.choices(d);self.save(d,payload);self.prepare(d,status=422)
-        payload.update(expected_bridge_revision=1,request_id=str(uuid4()))
+        payload=self.choices(d);saved=self.save(d,payload);self.prepare(d,status=422)
+        payload.update(expected_bridge_revision=saved['bridge_revision'],request_id=str(uuid4()))
         payload['confirmation']['reference_roles']=[dict(aspect_id='aspect:0',file_id=fid,role='supplement')]
         self.save(d,payload);p=self.prepare(d);result=self.generate(d,p)
         self.assertTrue(p['notices'])
@@ -529,13 +607,14 @@ class BridgePGTests(unittest.TestCase):
             self.assertEqual(listed.json()['data']['items'],[dict(name='名称甲',count=2)])
             self.assertEqual(listed.json()['data']['unknown_rows'],1)
             payload['confirmation']['target'].update(mode='exact_names',exact_names=['名称甲'],sample_version_ids=[vid])
+            payload['confirmation']['target'].pop('scope_proposal_hash')
             preview=self.client().post(self.path(d)+'/bridge/preview',json=dict(expected_revision=d['revision'],confirmation=payload['confirmation']))
             self.assertEqual(preview.status_code,200,preview.text)
             self.assertEqual({k:preview.json()['data'][k] for k in ('object_count','check_count','item_count','background_count','unknown_count')},dict(object_count=3,check_count=2,item_count=6,background_count=2,unknown_count=1))
             self.assertEqual([o['background_count'] for o in preview.json()['data']['objects']],[4,4,4])
-            self.save(d,payload)
+            historical=self.frozen_legacy(d,payload)
             # The literal variant did not occur in the sample; no fuzzy expansion.
-            bad=deepcopy(payload);bad.update(expected_bridge_revision=1,request_id=str(uuid4()));bad['confirmation']['target']['exact_names']=['名称甲的别名']
+            bad=deepcopy(payload);bad.update(expected_bridge_revision=historical['bridge_revision'],request_id=str(uuid4()));bad['confirmation']['target']['exact_names']=['名称甲的别名']
             self.save(d,bad,status=422)
         denied=self.client().get(self.path(d)+'/bridge/candidates',params=dict(source_id='orders',version_id=str(uuid4())))
         self.assertEqual(denied.status_code,404,denied.text)
@@ -623,9 +702,15 @@ class BridgePGTests(unittest.TestCase):
             self.assertEqual(denied.status_code,403,denied.text)
 
     def test_all_retained_names_survive_refresh_but_never_filter_or_create_a_version(self):
-        d=self.drafted();a=self.choices(d);a['confirmation']['target']['exact_names']=['未启用的旧名称']
-        state=self.save(d,a);p=self.prepare(d);first=self.generate(d,p)
+        d=self.drafted();a=self.choices(d)
+        a['confirmation']['target'].update(mode='all',exact_names=['未启用的旧名称'],sample_version_ids=[])
+        a['confirmation']['target'].pop('scope_proposal_hash')
+        state=self.frozen_legacy(d,a);p=self.prepare(d);first=self.generate(d,p)
         self.assertEqual(self.client().get(self.path(d)+'/bridge').json()['data']['confirmation']['target']['exact_names'],['未启用的旧名称'])
         b=deepcopy(a);b.update(expected_bridge_revision=state['bridge_revision'],request_id=str(uuid4()));b['confirmation']['target']['exact_names']=['其他保留名称']
-        self.save(d,b);self.assertEqual(self.generate(d,self.prepare(d))['version_id'],first['version_id'])
+        rejected=self.save(d,b,status=422)
+        self.assertEqual(rejected.json()['detail']['code'],'bridge_target_scope_required')
+        legacy=bridge.compile_bridge(d['authoring_checkpoint'],b['confirmation'],self.caps,name=d['form']['name'])
+        self.assertEqual(legacy['generation_key'],p['generation_key'])
+        self.assertEqual(self.generate(d,self.prepare(d))['version_id'],first['version_id'])
         self.assertNotIn('exact_names',p['candidate']['skill_spec']['output_schema']['result_contract']['source_rows']['selections'][0])

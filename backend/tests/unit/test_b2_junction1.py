@@ -43,13 +43,16 @@ class JunctionInputs(unittest.TestCase):
         self.assertEqual({k: v for k, v in current.items() if k != 'sources'},
                          {k: v for k, v in previous.items() if k != 'sources'})
         self.assertEqual(projected['MEDICATION'], dict(projected['drug_name'],
-            id='MEDICATION', label='用药医嘱（不含按天展开）', data_types=['MEDICATION']))
+            id='MEDICATION', label='用药医嘱（不含每日执行记录）', data_types=['MEDICATION']))
         self.assertEqual(projected['drug_name']['label'], '用药记录')
         self.assertEqual(projected['drug_name']['data_types'], ['MEDICATION', 'V_MEDICATION'])
         self.assertEqual(projected['item_name']['data_types'], ['LAB_ITEM'])
         self.assertEqual(projected['treatment_name']['data_types'], ['TREATMENT', 'V_TREATMENT'])
         self.assertEqual(projected['CASE_INFO']['data_types'], ['CASE_INFO'])
-        self.assertEqual(len(current['sources']), 5)
+        self.assertEqual(len(current['sources']), 7)
+        self.assertFalse(projected['treatment_name']['target_supported'])
+        self.assertEqual(projected['TREATMENT']['data_types'], ['TREATMENT'])
+        self.assertTrue(projected['TREATMENT']['target_supported'])
 
     def test_single_type_projection_uses_only_non_medication_metadata(self):
         asset = dict(version='synthetic/v1', source_kind='synthetic', description_sha256='synthetic',
@@ -63,6 +66,12 @@ class JunctionInputs(unittest.TestCase):
         self.assertEqual(projected['CHARGE'], dict(projected['fee_title'],
             id='CHARGE', label='合成基础收费条目', data_types=['CHARGE']))
         self.assertTrue(projected['CHARGE']['target_supported'])
+        asset['source_target_metadata'] = dict(fee_title=dict(target_supported=False),
+            CHARGE=dict(target_fields=dict(charge_category=dict(label='合成类别',known_values=['甲类','乙类']))))
+        scoped = {s['id']:s for s in self.descriptor(asset)['sources']}
+        self.assertFalse(scoped['fee_title']['target_supported'])
+        self.assertTrue(scoped['CHARGE']['target_supported'])
+        self.assertEqual(scoped['CHARGE']['target_fields']['charge_category']['known_values'],['甲类','乙类'])
 
     def test_single_type_label_must_resolve_to_an_inspected_structured_row(self):
         asset = json.loads((Path(sources.__file__).resolve().parents[1] / 'assets/record_source_description.json').read_text())
@@ -114,8 +123,8 @@ class JunctionInputs(unittest.TestCase):
         other={d for e in value['entries'] if e['representation']!='free_text' for d in e['document_types']}
         self.assertEqual(set(value['narrative_scope']['document_types']),free)
         self.assertFalse(free & other)
-        self.assertEqual(len(value['narrative_scope']['verified_free_text_data_types']),13)
-        self.assertEqual({s['name_field'] for s in value['sources'] if s['target_supported']},{'drug_name','treatment_name','item_name'})
+        self.assertEqual(len(value['narrative_scope']['verified_free_text_data_types']),15)
+        self.assertEqual({s['name_field'] for s in value['sources'] if s['target_supported']},{'drug_name','treatment_name','item_name','order_text'})
         self.assertTrue(any(not s['target_supported'] and s['name_field'] is None for s in value['sources']))
         with patch.dict(sources.SOURCE_TYPES,{'COURSE_RECORD':'changed'}),self.assertRaises(AuthoringFormError):
             sources.authoring_bridge_sources(None,user_id='author',is_admin=False)

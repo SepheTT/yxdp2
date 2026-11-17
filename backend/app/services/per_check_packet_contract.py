@@ -457,6 +457,12 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         from app.services.packet_v2_background import ENCODING
         snapshot['background_encoding'] = ENCODING
         snapshot['tokenizer_artifact'] = freeze_tokenizer(version, snapshot['runtime_config'])
+        from app.services.patient_record_snapshots import source_field_projection
+        source_types = {typ for selection in snapshot['source_rows']['selections'] for typ in selection['data_types']}
+        source_types.update(typ for source_set in snapshot['fact_preparation']['source_sets'] for typ in source_set['data_types'])
+        source_fields = source_field_projection(source_types)
+        if source_fields is not None:
+            snapshot['source_field_projection'] = source_fields
         from app.services.packet_v2_contract import extract_profile
         snapshot['extract_profile'] = extract_profile(snapshot)
         if snapshot['fact_preparation'].get('classifications'):
@@ -483,6 +489,9 @@ def validate_packet_snapshot(snapshot, *, run_id, version_id):
         raise ValueError('packet_snapshot_identity_invalid')
     if snapshot.get('mode') == 'per_check_packet/v2' and not snapshot.get('capacity_contract'):
         raise ValueError('packet_capacity_snapshot_required')
+    if 'source_field_projection' in snapshot:
+        from app.services.packet_source_fields import validate_projection
+        validate_projection(snapshot['source_field_projection'])
 
 
 def public_packet_snapshot(snapshot):
