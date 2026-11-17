@@ -1,0 +1,125 @@
+"""Writing spelling equivalences are exact and never grant semantic support."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+import unittest
+from unittest.mock import patch
+
+from app.services import patient_record_result_contract as gate
+from app.services.material_blocks import record_writing as writing
+from tests.unit.test_record_writing_deterministic import audited, host, generated, body
+
+
+class LiteralEquivalenceTests(unittest.TestCase):
+    def audit(self, text, source):
+        return gate.literal_prose_audit(text, [dict(citation='S1', text=source)])
+
+    def test_exact_equivalences_across_three_objects_and_source_offsets(self):
+        cases = (
+            ('2025-07-26', '2025年7月26日'), ('2025.7.26', '2025/07/26'),
+            ('2025－07－26', '2025-07-26'), ('20 mg', '２０毫克'),
+            ('0.2g', '0.20g'), ('1,000mg', '1000毫克'), ('1mL', '1ml'),
+            ('5×10^9/L', '5 x 10⁹/l'), ('5×10^9/L', '5 10^9/L'),
+            ('5*10^9/L', '5e9/L'), ('5×10^-3/L', '5×10⁻³/L'),
+            ('5×１０⁹/L', '5×10^9/L'),
+            ('q12h', 'Q12H'), ('Q12H', '每12小时'),
+            ('左氧氟沙星氯化钠注射液', '左氧氟沙星氯化钠注\n射液'),
+            ('Ⅰ期', 'I期'), ('91 U/L', '91U/L'),
+        )
+        for subject in ('用药', '收费', '检验'):
+            for candidate, source in cases:
+                with self.subTest(subject=subject, candidate=candidate, source=source):
+                    text = subject+'：'+candidate+'。[S1]'
+                    audit = self.audit(text, subject+'：'+source+'。')
+                    self.assertTrue(audit['mentions'])
+                    self.assertEqual(audit['unmatched'], [])
+                    self.assertEqual(audit['equivalence_version'], gate.LITERAL_EQUIVALENCE_VERSION)
+                    for mention in audit['mentions']:
+                        self.assertEqual(text[mention['start']:mention['end']], mention['text'])
+                        self.assertEqual(mention['matched_refs'], ['S1'])
+
+    def test_near_values_aliases_dimensions_and_frequency_are_not_equivalent(self):
+        cases = (
+            ('2025-07-26', '2025-07-27'), ('7月26日', '2025年7月26日'),
+            ('10mg', '100mg'), ('3mg', '3.7mg'), ('1mg', '1mcg'),
+            ('1mM', '1mm'), ('1M', '1m'), ('1Mg', '1mg'), ('1S', '1s'),
+            ('5m\ng', '5m'), ('5m g', '5m'),
+            ('20mg/d', '20mg/次'), ('20mg', '20mg/L'), ('1g', '1000mg'),
+            ('5×10^9/L', '5×10^8/L'), ('5×10^9/L', '5×10^9/mL'),
+            ('5×１０⁹/L', '109/L'),
+            ('1,000mg', '1,00mg'), ('q12h', 'q24h'), ('q12h', '12h'),
+            ('每12小时', '12小时'), ('12h', 'q12h'), ('abc12h', 'abc12h'),
+            ('利伐沙班片', '利伐沙班'), ('拜阿司匹灵', '阿司匹林'), ('Ⅰ期', 'I级'),
+        )
+        for subject in ('用药', '收费', '检验'):
+            for candidate, source in cases:
+                with self.subTest(subject=subject, candidate=candidate, source=source):
+                    audit = self.audit(subject+'：'+candidate+'。[S1]', subject+'：'+source+'。')
+                    self.assertEqual(audit['status'], 'literal_missing')
+
+    def test_frequency_is_one_whole_mention_and_score_verb_is_not_a_volume(self):
+        text = '用药频次Q12H。[S1]'
+        audit = self.audit(text, '每12小时')
+        self.assertEqual([(m['type'], m['text']) for m in audit['mentions']], [('frequency', 'Q12H')])
+        text = '评分由0分升至20分。[S1]'
+        self.assertEqual(self.audit(text, '未记载评分')['mentions'], [])
+        volume = self.audit('体积由0分升至20分升。[S1]', '0分升；20分升')
+        self.assertEqual([m['text'] for m in volume['mentions']], ['0分升', '20分升'])
+        self.assertEqual(volume['unmatched'], [])
+
+    def test_cited_units_stay_separate_and_hashes_cover_untouched_originals(self):
+        units = [dict(citation='S1', text='5×10^9/'), dict(citation='S2', text='L')]
+        before = deepcopy(units)
+        audit = gate.literal_prose_audit('结果5×10^9/L。[S1][S2]', units)
+        self.assertEqual(audit['status'], 'literal_missing')
+        self.assertEqual(units, before)
+        self.assertEqual(audit['evidence_units'][0]['text_hash'], 'sha256:'+gate.evidence.digest(units[0]['text']))
+
+    def test_three_objects_use_formal_writing_audit_and_keep_real_mismatch(self):
+        for subject in ('用药', '收费', '检验'):
+            source = subject+'日期2025年7月26日，数量20毫克，频次每12小时。'
+            candidate = subject+'日期2025-07-26，数量20mg，频次q12h。[S1]'
+            engine, result = audited(source, candidate)
+            self.assertEqual(result['status'], 'success')
+            for s in engine.segments:
+                if s['kind'] == 'claim':
+                    self.assertEqual(s['status'], 'source_checked')
+                    self.assertTrue(writing.saved_writing_source_audit(result['output_object']['record_writing'], s)['completed'])
+            engine, result = audited(source, candidate.replace('07-26', '07-27'))
+            self.assertTrue(all(s['status'] == 'unreviewed' for s in engine.segments if s['kind'] == 'claim'))
+
+    def test_old_saved_receipts_keep_old_algorithm_and_old_outcome(self):
+        current = gate.literal_prose_audit
+        def legacy(text, units, **kwargs):
+            return current(text, units, equivalences=False)
+        with patch.object(gate, 'literal_prose_audit', side_effect=legacy):
+            _, result = audited('日期2025年7月26日。', '日期2025-07-26。[S1]')
+        state = result['output_object']['record_writing']
+        for s in state['segments']:
+            if s['kind'] == 'claim':
+                old = deepcopy(s)
+                decision = writing.saved_writing_source_audit(state, s)
+                self.assertTrue(decision['completed'])
+                self.assertEqual(decision['reason_code'], 'literal_unmatched')
+                self.assertEqual(s, old)
+
+    def test_unknown_version_has_no_credit_and_cannot_unhide_a_hard_block(self):
+        _, result = audited()
+        state = result['output_object']['record_writing']
+        for s in state['segments']:
+            if s['kind'] == 'claim':
+                s['literal_audit']['equivalence_version'] = 'unknown'
+                self.assertFalse(writing.saved_writing_source_audit(state, s)['completed'])
+        engine = host()
+        generated(engine, body(engine, '不能展示的正文。[S1]'))
+        with patch.object(gate, '_record_ref', return_value=(None, 'frozen_identity_mismatch')):
+            engine.audit_prose()
+        state = engine.source_audit_state()
+        for marker in ('unknown', None):
+            for s in engine.segments:
+                if s['kind'] != 'claim':
+                    continue
+                damaged = deepcopy(s)
+                damaged['literal_audit'] = {'equivalence_version': marker}
+                decision = writing.saved_writing_source_audit(state, damaged)
+                self.assertEqual(decision['result'], 'blocked')
+                self.assertFalse(decision['completed'])

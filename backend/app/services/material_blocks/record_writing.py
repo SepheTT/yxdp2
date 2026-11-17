@@ -332,7 +332,7 @@ def _source_audit_receipt(writing, alias):
     return receipt
 
 
-def writing_source_audit_decision(writing, segment):
+def writing_source_audit_decision(writing, segment, *, literal_equivalences=True):
     """Pure V1 decision shared by execution and saved-result readback.
 
     Source-owner receipts establish identity and actual delivery only. The
@@ -360,7 +360,7 @@ def writing_source_audit_decision(writing, segment):
     evidence = [dict(citation=alias, source_ref=receipts[alias]['canonical']['source']['source_ref'],
         text=receipts[alias]['canonical']['source']['excerpt'], source=receipts[alias]['canonical']['source'])
         for alias in available]
-    literal = literal_prose_audit(text, evidence)
+    literal = literal_prose_audit(text, evidence, equivalences=literal_equivalences)
     result, diagnostics = 'source_available', []
     blocked = next(((alias,r) for alias,r in receipts.items() if r['result']=='blocked'), None)
     if blocked:
@@ -405,7 +405,15 @@ def saved_writing_source_audit(writing, segment):
     """Recompute every binding/literal outcome; persisted statuses grant no trust."""
     decision = None
     try:
-        decision = writing_source_audit_decision(writing, segment)
+        from app.services.patient_record_result_contract import LITERAL_EQUIVALENCE_VERSION
+        literal = segment.get('literal_audit')
+        # Only an absent marker selects the historical algorithm. Unknown or
+        # malformed versions never gain credit, but still recompute hard blocks.
+        legacy = isinstance(literal, dict) and 'equivalence_version' not in literal
+        decision = writing_source_audit_decision(writing, segment, literal_equivalences=not legacy)
+        if not legacy and (not isinstance(literal, dict)
+                or literal.get('equivalence_version') != LITERAL_EQUIVALENCE_VERSION):
+            raise ValueError('writing_literal_audit_version_invalid')
         expected_status = {'source_available':'source_checked','needs_check':'unreviewed','blocked':'blocked'}[decision['result']]
         if (segment.get('deterministic_audit') != decision or segment.get('status') != expected_status
                 or segment.get('literal_audit') != decision['literal_audit']

@@ -549,13 +549,98 @@ def _mentions(text, matcher, names, *, placeholders=False, short_drugs=()):
             for start, end, kind, value in sorted(spans)]
 
 
-def literal_prose_audit(text, units):
+LITERAL_EQUIVALENCE_VERSION = 'literal-spelling/v1'
+_LITERAL_NUMBER = r'[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
+_LITERAL_QUANTITY = re.compile(r'(?<![a-z0-9.,^×*])(?P<number>' + _LITERAL_NUMBER + r')'
+    r'(?:(?:\s*[×x*]\s*|\s+)10\s*\^\s*(?P<power>[+-]?[0-9]+)|[eE](?P<exponent>[+-]?[0-9]+))?'
+    r'\s*(?P<units>/?\s*(?:' + _UNIT_PATTERN + r')(?:\s*/\s*(?:' + _UNIT_PATTERN + r'))*)'
+    r'(?![a-z0-9/])')
+_LITERAL_FREQUENCY = re.compile(r'(?<![a-z0-9])(?:q\s*|每\s*)(?P<number>[0-9]+(?:\.[0-9]+)?)'
+    r'\s*(?P<unit>hrs|hr|h|小时)(?![a-z0-9])')
+_SUPERSCRIPTS = frozenset('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻')
+# Here 分 is a score followed by the verb 升, not the volume unit 分升.
+_SCORE_INCREASE = re.compile(_LITERAL_NUMBER + r'\s*分升(?:至|到)\s*' + _LITERAL_NUMBER + r'\s*分(?!升)')
+_SAFE_UNIT_CASES = frozenset(('L', 'mL', 'dL', 'uL', 'μL', 'mmHg', 'kPa', 'IU', 'U', '°C'))
+_LITERAL_UNIT_SPELLINGS = _SAFE_UNIT_CASES | frozenset(unicodedata.normalize('NFKC', x)
+    for aliases in UNIT_SYNONYMS.values() for x in aliases)
+
+
+def _literal_scan(text):
+    """NFKC with source offsets; preserve the exponent before folding superscripts."""
+    chars, positions = [], []
+    for index, char in enumerate(text):
+        if char in _SUPERSCRIPTS and unicodedata.normalize('NFKC', text[max(0, index-2):index]) == '10':
+            chars.append('^'); positions.append(index)
+        for normal in ('-' if char == '⁻' else unicodedata.normalize('NFKC', char).casefold()):
+            chars.append(normal); positions.append(index)
+    return ''.join(chars), positions
+
+
+def _literal_number(value):
+    # Decimal construction/formatting is exact; no arithmetic, rounding or scale conversion.
+    number = format(Decimal(value.replace(',', '')), 'f')
+    if '.' in number:
+        number = number.rstrip('0').rstrip('.')
+    return '0' if Decimal(number) == 0 else number.lstrip('+')
+
+
+def _literal_mentions(text, matcher, names):
+    original = _mentions(text, matcher, names)
+    mentions = [m for m in original if m['type'] != 'quantity']
+    for mention in mentions:
+        raw = text[mention['start']:mention['end']]
+        # Drug aliases and isolated grade numerals are not spelling equivalences.
+        value = mention['normalised'] if mention['type'] == 'date' else _compact(raw)[0]
+        mention['_key'] = (mention['type'], value)
+    scanned, offsets = _literal_scan(text)
+    scores = [(m.start(), m.end()) for m in _SCORE_INCREASE.finditer(scanned)]
+    for kind, pattern in (('frequency', _LITERAL_FREQUENCY), ('quantity', _LITERAL_QUANTITY)):
+        for match in pattern.finditer(scanned):
+            start, end = offsets[match.start()], offsets[match.end()-1]+1
+            if any(start < m['end'] and end > m['start'] for m in mentions):
+                continue
+            if any(m['type'] == 'quantity' and start < m['end'] and end > m['start']
+                    and not (start <= m['start'] and end >= m['end']) for m in original):
+                continue  # A shorter parse must not discard the old unit's tail.
+            if kind == 'quantity' and any(a <= match.start() < b for a, b in scores):
+                continue
+            number = _literal_number(match['number'])
+            if kind == 'frequency':
+                value, key = 'q'+number+'h', ('frequency', number, 'h')
+            else:
+                exponent = match['power'] or match['exponent']
+                units = _compact(match['units'])[0]
+                value = number + ('×10^'+str(int(exponent)) if exponent is not None else '')
+                value += _UNIT_RE.sub(lambda m: _UNIT_MAP[m.group()], units)
+                # SI case can change the dimension: mM is not mm and M is not m.
+                a, b = match.span('units')
+                raw_units = unicodedata.normalize('NFKC', text[offsets[a]:offsets[b-1]+1])
+                safe_case = all(u in _LITERAL_UNIT_SPELLINGS
+                    for u in re.split(r'\s*/\s*', raw_units.strip().lstrip('/').strip()))
+                key = ('quantity', value) if safe_case else ('quantity_raw', re.sub(r'\s+', '',
+                    unicodedata.normalize('NFKC', text[start:end])))
+            mentions.append(dict(type=kind, normalised=value, start=start, end=end, _key=key))
+    # Unrecognised syntax must retain the old literal backstop, not disappear
+    # merely because the equivalence grammar is deliberately narrower.
+    for mention in original:
+        if mention['type'] != 'quantity' or any(mention['start'] < m['end'] and mention['end'] > m['start']
+                for m in mentions):
+            continue
+        if any(offsets[a] <= mention['start'] < offsets[b-1]+1 for a, b in scores):
+            continue
+        mentions.append({**mention, '_key': None, '_legacy': True})
+    return sorted(mentions, key=lambda m: (m['start'], m['end']))
+
+
+def literal_prose_audit(text, units, *, equivalences=True):
     """Check detected original spellings against each supplied unit separately.
 
     This is a literal backstop, not a semantic support verdict. Existing mention
     detection deliberately leaves bare numbers and MM-DD dates outside its scope.
     Mask display markers in an equal-length scan copy so all offsets still refer
-    to text; neither dictionary aliases nor normalised quantities grant support.
+    to text. Only explicit spelling equivalences grant literal credit; dictionary
+    aliases, calculations, unit conversions and approximate values never do.
+    The legacy algorithm remains solely for validating unversioned saved receipts.
     """
     scanned = re.sub(r'\[S[1-9][0-9]*\]', lambda m: ' ' * len(m.group()), text)
     def display_mask(match):
@@ -565,13 +650,22 @@ def literal_prose_audit(text, units):
     scanned = re.sub(r'(?m)^[ \t]*(?:[0-9]+\.(?=[ \t])|[0-9]+[、)]|[（(][0-9]+[)）])[ \t]*',
         display_mask, scanned)
     matcher, names = _drug_matcher([])
+    source_keys = [{m['_key'] for m in _literal_mentions(unit['text'], matcher, names)}
+        for unit in units] if equivalences else []
     mentions = []
-    for mention in _mentions(scanned, matcher, names):
+    for mention in (_literal_mentions(scanned, matcher, names) if equivalences else _mentions(scanned, matcher, names)):
         literal = text[mention['start']:mention['end']]
-        matched = [unit['citation'] for unit in units if _literal_field(literal, unit['text'])]
+        if equivalences:
+            key = mention.pop('_key')
+            legacy = mention.pop('_legacy', False)
+            matched = [unit['citation'] for unit, keys in zip(units, source_keys) if key is not None and key in keys
+                or (legacy or mention['type'] == 'drug') and _literal_field(literal, unit['text'])]
+        else:
+            matched = [unit['citation'] for unit in units if _literal_field(literal, unit['text'])]
         mentions.append({**mention, 'text': literal, 'matched_refs': matched})
     unmatched = [mention for mention in mentions if not mention['matched_refs']]
-    return dict(scope='detected_literal_mentions_only', offset_scope='input_text',
+    return dict(**({'equivalence_version': LITERAL_EQUIVALENCE_VERSION} if equivalences else {}),
+        scope='detected_literal_mentions_only', offset_scope='input_text',
         status='literal_missing' if unmatched else 'no_literal_miss',
         evidence_units=[dict(citation=unit['citation'], source_ref=unit.get('source_ref'),
             text_hash='sha256:'+evidence.digest(unit['text']),
