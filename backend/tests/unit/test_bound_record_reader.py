@@ -132,6 +132,40 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
         tail=self.reader.read(dict(continuation=first['continuation']))
         self.assertFalse(tail['items'][0]['table_rows'][0]['context_supplied'])
 
+    def test_default_table_representation_excludes_serialized_structure(self):
+        for raw,text in [(dict(rows=[['用药甲','5mg']]),'用药甲 5mg'),
+                (dict(html='<table><tr><td>检验乙</td><td>5</td></tr></table>'),'检验乙 5')]:
+            unit=self.pages[2]['units'][0]
+            unit.update(unit_type='table',full_text=raw.get('html') or json.dumps(raw),
+                table_ref=dict(raw_structure=raw))
+            payload=self.reader.read(dict(page_no=2))
+            self.assertEqual(payload['items'][0]['text'],text)
+            self.assertEqual(payload['items'][0]['source']['representation'],'table_text')
+            self.assertNotIn('raw_structure',json.dumps(payload))
+        unit.update(full_text='收费丙 20元')
+        payload=self.reader.read(dict(page_no=2))
+        self.assertEqual(payload['items'][0]['text'],'收费丙 20元')
+        self.assertEqual(payload['items'][0]['source']['representation'],'full_text')
+
+    def test_default_empty_table_full_text_continues_past_500_unicode_rows(self):
+        rows=[['对象','结果']]+[[f'项目{i}',f'{i}💊检验收费'] for i in range(620)]
+        text='\n'.join(' '.join(row) for row in rows)
+        unit=self.pages[2]['units'][0]
+        unit.update(unit_type='table',full_text='',table_ref=dict(raw_structure=dict(rows=rows)))
+        args=dict(page_no=2,max_chars=137);parts=[];cursor=0
+        while True:
+            payload=self.reader.read(args)
+            for item in payload['items']:
+                source=item['source']
+                self.assertEqual(source['representation'],'table_text')
+                self.assertEqual((source['start'],source['end']),(cursor,cursor+len(item['text'])))
+                cursor=source['end'];parts.append(item['text'])
+            if payload['complete']:break
+            args=dict(continuation=payload['continuation'],max_chars=137)
+        self.assertEqual(''.join(parts),text)
+        self.assertEqual(cursor,len(text))
+        self.assertIn('项目619',parts[-1])
+
     def test_reference_locator_cannot_be_used_as_record_identity(self):
         for key, value in [('source_chunk_id','kb-id'),('document_name','指南'),('section_path',['儿科'])]:
             with self.subTest(key=key),self.assertRaisesRegex(ValueError,'reference_locator_invalid'):

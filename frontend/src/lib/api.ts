@@ -2678,8 +2678,8 @@ export function listPatientRecordPages(
     patientRecordPath(`versions/${recordId(id)}/pages?${params}`),
   );
 }
-export function getPatientRecordPageContent(id: string, page: number, parseRunId?: string) {
-  return requestJson<PatientRecordPageContent>(withQuery(patientRecordPath(`versions/${recordId(id)}/pages/${page}/content`), {parse_run_id: parseRunId}));
+export function getPatientRecordPageContent(id: string, page: number, parseRunId?: string, view: 'reading' | 'all' = 'reading') {
+  return requestJson<PatientRecordPageContent>(withQuery(patientRecordPath(`versions/${recordId(id)}/pages/${page}/content`), {parse_run_id: parseRunId, view: view === 'reading' ? undefined : view}));
 }
 export function getPatientRecordDirectory(id: string) {
   return requestJson<PatientRecordDirectory>(patientRecordPath(`versions/${recordId(id)}/documents`));

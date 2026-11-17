@@ -10,13 +10,14 @@ for (const [key, value] of Object.entries({window: dom.window, document: dom.win
   React, IS_REACT_ACT_ENVIRONMENT: true})) Object.defineProperty(globalThis, key, {value, configurable: true, writable: true});
 const reads: unknown[][] = [];
 let pageContent: any = {units: []};
+let pageContentsByView: Record<string, any> | null = null;
 let pageFailure = false, imageFailure = false, detailFailure = false;
 let detailText = '前文😀目标片段后文';
 let labelVersion = 'pkg-v1', labelFailure = false, labelOriginal = '说明书原文，完整后文';
 const api = require('@/lib/api'), apiId = require.resolve('@/lib/api');
 require.cache[apiId] = {id: apiId, filename: apiId, loaded: true, exports: {...api,
   patientRecordPageImage: async (...args: unknown[]) => {reads.push(['image', ...args]); if (imageFailure) throw Error('read failed'); return 'blob:record-page';},
-  getPatientRecordPageContent: async (...args: unknown[]) => {reads.push(['page', ...args]); if (pageFailure) throw Error('read failed'); return pageContent;},
+  getPatientRecordPageContent: async (...args: unknown[]) => {reads.push(['page', ...args]); if (pageFailure) throw Error('read failed'); return pageContentsByView?.[String(args[3] || 'reading')] || pageContent;},
   getPatientRecordSnapshotDetail: async (...args: unknown[]) => {reads.push(['his', ...args]); if (detailFailure) throw Error('denied'); return {data_content: detailText};},
   getTableReviewItem: async (...args: unknown[]) => {reads.push(['table', ...args]); return {rows: [{row: 3, fields: {'药品': '合成药', '剂量': '5mg'}}]};},
   getSupplementSource: async (...args: unknown[]) => {reads.push(['supplement', ...args]); return {excerpt: '前文目标片段后文'};},
@@ -37,7 +38,7 @@ const {SourcePanel} = require('./SourcePanel');
 const source = (extra: any = {}) => ({source_kind: 'record', version_id: 'v1', parse_run_id: 'frozen-parse', page_no: 2,
   unit_id: 'u1', quote: '目标片段', ...extra});
 function panel(value: any) {return render(<SourcePanel id="R1" source={value} refs={{R1: value}} runId="run1" />);}
-afterEach(() => {cleanup(); reads.length = 0; pageContent = {units: []}; pageFailure = false; imageFailure = false; detailFailure = false; detailText = '前文😀目标片段后文';
+afterEach(() => {cleanup(); reads.length = 0; pageContent = {units: []}; pageContentsByView = null; pageFailure = false; imageFailure = false; detailFailure = false; detailText = '前文😀目标片段后文';
   labelVersion = 'pkg-v1'; labelFailure = false; labelOriginal = '说明书原文，完整后文';});
 
 test('package label opens its existing member-authorized owner, preserving product, version and section', async () => {
@@ -68,9 +69,27 @@ test('PDF original has a yellow unit box using the frozen parse and existing coo
   const box = await screen.findByTestId('source-unit-highlight');
   assert.equal(box.style.left, '10%'); assert.equal(box.style.top, '20%');
   assert.equal(box.style.width, '30%'); assert.equal(box.style.height, '30%');
-  assert.deepEqual(reads, [['image', 'v1', 2], ['page', 'v1', 2, 'frozen-parse']]);
+  assert.deepEqual(reads, [['image', 'v1', 2], ['page', 'v1', 2, 'frozen-parse', 'all']]);
   assert.equal(screen.getByRole('link', {name: '放大整页（新窗口）'}).target, '_blank');
   assert.equal(screen.getByText('目标片段').tagName, 'MARK');
+});
+
+for (const subject of ['医嘱', '检验', '收费']) test(`PDF ${subject} citation finds its unit in all view when reading view omits it`, async () => {
+  const quote = `${subject}合成原文`;
+  const unit = {unit_id:'26:blocks:15', full_text:quote, coordinates:{
+    bbox:[100,200,400,500], coordinate_space:'mineru_normalized_1000', can_highlight:true,
+    geometry:{display_width:600,display_height:800}}};
+  pageContentsByView = {reading:{units:[]}, all:{units:[unit]}};
+  panel(source({page_no:26,unit_id:unit.unit_id,quote}));
+  const box = await screen.findByTestId('source-unit-highlight');
+  assert.equal(box.style.left,'10%');assert.equal(box.style.top,'20%');
+  assert.deepEqual(reads,[['image','v1',26],['page','v1',26,'frozen-parse','all']]);
+  const original = screen.getByRole('img', {name:'病历原页 · 第26页'});
+  Object.defineProperty(original,'naturalWidth',{value:1200,configurable:true});
+  Object.defineProperty(original,'naturalHeight',{value:1600,configurable:true});
+  fireEvent.load(original);
+  await screen.findByTestId('source-zoom');
+  assert.equal(screen.getByText(quote).tagName,'MARK');
 });
 
 test('missing or unusable geometry falls back to the page and highlighted excerpt', async () => {
