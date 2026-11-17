@@ -22,14 +22,14 @@ BOUND_FIELDS = ('packet_spec', 'judgement_policy', 'answer_contract', 'fact_prep
                 'route_identity', 'runtime_config', 'skill_version_id', 'content_hash',
                 'output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
                 'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy',
-                'reason_before_label', 'classification_policy', 'classification_projection', 'classification_request_contract')
+                'reason_before_label', 'classification_policy', 'classification_projection', 'classification_request_contract', 'source_field_projection')
 
 
 def bound_content(frozen):
     return {key:deepcopy(frozen[key]) for key in BOUND_FIELDS
             if key not in ('output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
                            'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy',
-                           'reason_before_label', 'classification_policy', 'classification_projection', 'classification_request_contract') or key in frozen}
+                           'reason_before_label', 'classification_policy', 'classification_projection', 'classification_request_contract', 'source_field_projection') or key in frozen}
 
 
 class TokenizerReference(ContentModel):

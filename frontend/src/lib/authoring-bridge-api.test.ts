@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {getAuthoringBridge,saveAuthoringBridge,suggestAuthoringBridgeMaterials,listAuthoringBridgeCandidates,previewAuthoringBridge,prepareAuthoringForm,generateAuthoringForm,ApiRequestError,type SaveAuthoringBridgeRequest} from './api';
+import {getAuthoringBridge,saveAuthoringBridge,suggestAuthoringBridgeMaterials,suggestAuthoringBridgeTarget,listAuthoringBridgeCandidates,previewAuthoringBridge,prepareAuthoringForm,generateAuthoringForm,ApiRequestError,type SaveAuthoringBridgeRequest} from './api';
 import {bridge,completeBridge,materialBridge,generated,detail} from '@/components/skill-studio/authoring-v3/bridge-fixtures.test-support';
 import {bridgeError} from '@/components/skill-studio/authoring-v3/bridge-model';
 async function transport(body:unknown,status:number,fn:(calls:{url:string;init:RequestInit}[])=>Promise<void>){const previous=globalThis.fetch,calls:{url:string;init:RequestInit}[]=[];globalThis.fetch=async(url,init={})=>{calls.push({url:String(url),init});return new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});};try{await fn(calls);}finally{globalThis.fetch=previous;}}
@@ -70,4 +70,23 @@ test('changing one aspect re-proposes only its column and retains author edits f
   const old={checkpoint_id:'checkpoint-one',source_revision:7,created_at:'2026-11-09',valid:false,core_rules:[{key:'C1' as const,core_answer:aspects},{key:'C3' as const,core_answer:standards},{key:'C4' as const,core_answer:blankCore('C4')}]};
   const current=clone(old);current.checkpoint_id='checkpoint-two';const changed=current.core_rules[1].core_answer;if(changed.key==='C3')changed.standards[0].method='作者修改了方面甲的标准';form.authoring_checkpoints=[old,current];form.authoring_checkpoint=current;
   const result=rebaseBridgeChoices(data,form);assert.equal(result.columns!.find(c=>c.id==='shared-column')?.title,'作者改过的栏目');assert.deepEqual(result.columns!.find(c=>c.id==='shared-column')?.aspect_ids,['aspect-b']);assert.ok(result.columns!.some(c=>c.aspect_ids.includes('aspect-a')&&c.title==='方面甲相关记载'));
+});
+
+
+test('target understanding uses one explicit revision-bound request and returns only a server-owned scope proposal',async()=>{
+  const data=completeBridge(),payload={expected_revision:7,expected_bridge_revision:0,request_id:'understand-once'};
+  await transport({success:true,data},200,async calls=>{const result=await suggestAuthoringBridgeTarget('a/b',payload);assert.equal(result.target_scope_proposal!.proposal_hash,data.target_scope_proposal!.proposal_hash);assert.match(calls[0].url,/forms\/a%2Fb\/bridge\/target-suggestions$/);assert.equal(calls[0].init.method,'POST');assert.deepEqual(JSON.parse(String(calls[0].init.body)),payload);assert.equal(calls.length,1);});
+});
+test('new proposals are not adopted on read and old all or exact names are never rebased as new author confirmation',async()=>{
+  const {rebaseBridgeChoices,bridgeMissing}=await import('@/components/skill-studio/authoring-v3/bridge-model');const {draft,scopeBridge}=await import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+  const proposed=scopeBridge();assert.equal(rebaseBridgeChoices(proposed,draft()).target.mode,null);
+  for(const mode of ['all','exact_names'] as const){const data=completeBridge();data.confirmation!.target.mode=mode;data.confirmation!.target.exact_names=['旧名'];data.confirmation_current=false;const value=rebaseBridgeChoices(data,draft());assert.equal(value.target.mode,null);assert.deepEqual(value.target.exact_names,[]);assert.equal(bridgeMissing(data,value).some(e=>e.section==='target'),true);}
+});
+test('C2 changes and proposal identity changes reopen the range while unchanged anchored scope can survive unrelated edits',async()=>{
+  const {rebaseBridgeChoices}=await import('@/components/skill-studio/authoring-v3/bridge-model');const {draft,clone}=await import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+  const data=completeBridge(),form=draft();data.confirmation_current=false;data.suggestions.checkpoint_id='checkpoint-two';
+  const old={checkpoint_id:'checkpoint-one',source_revision:7,created_at:'2026-11-09',valid:false,core_rules:[{key:'C2' as const,core_answer:{key:'C2' as const,advanced_question_ids:[],range:'作者范围',unit:'每条记录',note:''}}]};const current=clone(old);current.checkpoint_id='checkpoint-two';current.valid=true;form.authoring_checkpoints=[old,current];form.authoring_checkpoint=current;
+  assert.equal(rebaseBridgeChoices(data,form).target.mode,'author_scope');
+  current.core_rules[0].core_answer.range='作者修改范围';assert.equal(rebaseBridgeChoices(data,form).target.mode,null);
+  current.core_rules[0].core_answer.range='作者范围';data.target_scope_proposal!.proposal_hash='c'.repeat(64);assert.equal(rebaseBridgeChoices(data,form).target.mode,null);
 });

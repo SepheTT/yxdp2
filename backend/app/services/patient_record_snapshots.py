@@ -313,6 +313,17 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
             fail('bridge_source_descriptor_changed', '来源目录已变化，需要重新核准逐条记录范围。草稿已保留。', 503)
         groups[data_type] = dict(groups[matches[0]['name_field']], id=data_type,
             label=label, data_types=[data_type])
+    for source_id, metadata in value.get('source_target_metadata', {}).items():
+        if (source_id not in groups or set(metadata) - {'target_supported', 'target_fields'}
+                or 'target_supported' in metadata and not isinstance(metadata['target_supported'], bool)):
+            fail('bridge_source_descriptor_changed', '来源目录已变化，需要重新核准逐条记录范围。草稿已保留。', 503)
+        for field, spec in metadata.get('target_fields', {}).items():
+            known = spec.get('known_values')
+            if (not field or set(spec) != {'label', 'known_values'} or not spec['label']
+                    or not isinstance(known, list) or not known or any(not isinstance(v, str) or not v for v in known)
+                    or len(known) != len(set(known))):
+                fail('bridge_source_descriptor_changed', '来源字段已变化，需要重新核准范围。草稿已保留。', 503)
+        groups[source_id].update(deepcopy(metadata))
     return dict(version=value['version'], source_kind=value['source_kind'], sources=list(groups.values()),
         description_sha256=value['description_sha256'], directory_types_versions=value['directory_types_versions'],
         entries=entries, unknown_type_policy=value['unknown_type_policy'],
@@ -325,6 +336,19 @@ def classification_date_bindings():
     """Explicit adapter roles, frozen once; replay never reads the live asset."""
     raw = (Path(__file__).resolve().parents[1] / 'assets' / 'record_material_capabilities.json').read_bytes()
     return dict(asset_hash=hashlib.sha256(raw).hexdigest(), date_bindings=json.loads(raw)['date_bindings'])
+
+
+def source_field_projection(data_types):
+    """Freeze only explicit source-description bindings used by this run."""
+    value = json.loads((Path(__file__).resolve().parents[1] / 'assets' / 'record_source_description.json').read_text())
+    bindings = {key:deepcopy(fields) for key, fields in value.get('source_field_projection', {}).items()
+        if key in data_types}
+    if not bindings:
+        return None
+    from app.services.packet_source_fields import SCHEMA, validate_projection
+    projection = dict(schema_version=SCHEMA, description_sha256=value['description_sha256'], bindings=bindings)
+    validate_projection(projection)
+    return projection
 
 
 
@@ -830,7 +854,7 @@ def detail_original(conn, version, detail_id):
             'status':'transcribed' if units else 'empty'}
 
 
-def enumerate_source_rows(snapshot, directory, declaration):
+def enumerate_source_rows(snapshot, directory, declaration, *, source_field_projection=None):
     """A1 source enumeration, narrowed to exact filters and individual HIS rows.
 
     Unknown selected rows remain objects. Association never merges the denominator.
@@ -854,7 +878,9 @@ def enumerate_source_rows(snapshot, directory, declaration):
         tally = counts.setdefault(typ, dict(total=0, included=0, excluded=0, unknown=0))
         tally['total'] += 1
         raw = detail.get('data_json')
-        verified = detail.get('decode_status') == 'decoded_object' and isinstance(raw, dict)
+        decoded_object = detail.get('decode_status') == 'decoded_object' and isinstance(raw, dict)
+        verified = decoded_object
+        envelope_conflicts = set()
         raw = deepcopy(raw) if isinstance(raw, dict) else {}
         # Envelope fields are verified originals too, kept distinct from data_json.
         fields = dict(raw)
@@ -862,6 +888,7 @@ def enumerate_source_rows(snapshot, directory, declaration):
             if key not in fields:
                 fields[key] = value
             elif fields[key] != value:
+                envelope_conflicts.add(key)
                 verified = False
         row_id = 'rs_' + digest([identity, did])[:32]
         sources = [dict(page_no=None, unit_id=u['unit_id'], char_start=0, char_end=len(u['full_text']),
@@ -869,6 +896,11 @@ def enumerate_source_rows(snapshot, directory, declaration):
             detail_id=did, source_date=detail.get('visit_date'), citation_eligible=False) for u in units.get(did, [])]
         row = dict(row_id=row_id, detail_id=did, data_type=typ, source_order=detail['source_order'],
             raw_fields=fields, sources=sources, verified=verified and bool(sources))
+        if source_field_projection is not None:
+            from app.services.packet_source_fields import project_row
+            projected = project_row(detail, snapshot['payload'].raw['data'][detail['source_order']], source_field_projection)
+            if projected is not None:
+                row['source_fields'] = projected
         all_rows.append(row)
         selection = selections.get(typ)
         decision = dict(detail_id=did, row_id=row_id, data_type=typ, status='excluded', reason='source_type_not_selected')
@@ -878,6 +910,16 @@ def enumerate_source_rows(snapshot, directory, declaration):
             continue
         state, _, missing, mismatched = selected_fields(fields, selection)
         name = fields.get(selection.get('name_field'))
+        selected_field_names = set(selection.get('field_value_sets') or {})
+        # Decoded selector fields can prove exclusion despite an unused date
+        # conflict. Source identity and selected-field conflicts remain unknown.
+        if (decoded_object and not (envelope_conflicts & ({'data_type', 'data_source'} | selected_field_names))
+                and state == 'excluded' and not missing and mismatched
+                and not selection.get('exact_names')
+                and set(mismatched) <= selected_field_names):
+            decision.update(reason='exact_value_not_selected', fields=mismatched)
+            tally['excluded'] += 1
+            continue
         issues = ([] if row['verified'] else ['source_fields_or_original_unverified'])
         if selection.get('name_field') and (not isinstance(name, str) or not name.strip()):
             issues.append('source_name_missing')
@@ -900,7 +942,7 @@ def enumerate_source_rows(snapshot, directory, declaration):
         counts=counts, decisions=decisions, rows_before_merge=len(objects), objects_after_merge=len(objects))
 
 
-def bound_source_rows(conn, context, declaration, *, inspected_scope=False):
+def bound_source_rows(conn, context, declaration, *, inspected_scope=False, source_field_projection=None):
     from app.services.patient_record_run_context import revalidate
     _, version, _ = revalidate(conn, context)
     if version.get('source_kind') != 'mda_medcase':
@@ -913,4 +955,4 @@ def bound_source_rows(conn, context, declaration, *, inspected_scope=False):
             or any(not d['document_id'].startswith(context['structure_id'] + ':') for d in directory['items'])
             or any(u['source']['locator']['manifest_sha256'] != context['manifest_ref'] for u in snapshot['units'])):
         raise ValueError('record_source_rows_identity_changed')
-    return enumerate_source_rows(snapshot, directory, declaration), snapshot
+    return enumerate_source_rows(snapshot, directory, declaration, source_field_projection=source_field_projection), snapshot
