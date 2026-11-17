@@ -127,7 +127,6 @@ services:
       QDRANT_URL: http://qdrant:6333
       STORAGE_ROOT: /data/storage
       SANDBOX_HOST_STORAGE_ROOT: ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}
-      NANOBOT_CONFIG_DIR: /app/nanobot_config
       FEATURE_MCP: "true"
       FEATURE_SKILL_MARKET: "true"
       FEATURE_CHAT: "true"
@@ -166,7 +165,6 @@ services:
     volumes:
       - ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./infra/nanobot/config:/app/nanobot_config
     restart: unless-stopped
 
   scheduled-worker:
@@ -260,7 +258,6 @@ services:
       QDRANT_URL: http://qdrant:6333
       STORAGE_ROOT: /data/storage
       SANDBOX_HOST_STORAGE_ROOT: ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}
-      NANOBOT_CONFIG_DIR: /app/nanobot_config
       FEATURE_MCP: "true"
       FEATURE_SKILL_MARKET: "true"
       FEATURE_CHAT: "true"
@@ -280,7 +277,6 @@ services:
       - ./scripts:/app/scripts:ro
       - ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./infra/nanobot/config:/app/nanobot_config
     restart: unless-stopped
 
   nsjail-verify:
@@ -468,57 +464,6 @@ services:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
       NEXT_PUBLIC_FEATURE_ARTIFACT_PLATE: "true"
       API_INTERNAL_URL: http://backend:8000/api/v1
-    restart: unless-stopped
-
-  hmac-proxy:
-    image: yxdp2-hmac-proxy:latest
-    build:
-      context: ./infra/hmac-proxy
-      dockerfile: Dockerfile
-    container_name: yxdp2-hmac-proxy
-    depends_on:
-      backend:
-        condition: service_healthy
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2); sys.exit(0)",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    ports:
-      - "9000:9000"
-    environment:
-      MCP_UPSTREAM_URL: http://backend:8000/mcp
-      MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
-      IM_PLATFORM: nanobot
-      IM_USER_ID: gateway
-      PROXY_PORT: "9000"
-    restart: unless-stopped
-
-  nanobot:
-    build:
-      context: ./infra/nanobot
-      dockerfile: Dockerfile
-    container_name: yxdp2-nanobot
-    depends_on:
-      hmac-proxy:
-        condition: service_healthy
-    env_file:
-      - ./infra/nanobot/config/.env
-    volumes:
-      - ./infra/nanobot/config:/app/config:ro
-    healthcheck:
-      test: ["CMD", "python3", "/healthcheck.py"]
-      interval: 60s
-      timeout: 15s
-      retries: 3
-      start_period: 30s
     restart: unless-stopped
 
 volumes:

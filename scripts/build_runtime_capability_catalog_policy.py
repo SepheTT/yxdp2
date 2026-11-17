@@ -23,6 +23,7 @@ PENDING_KEEP = {('runtime_declarations', 'adapter:default_chat_agent'), ('guardr
 # Code removed after the frozen inventory (user-confirmed 2026-10-16 retirement of legacy pages).
 # Their frozen decisions stay as history; tests require each one to be absent from code.
 REMOVED_CODE_KEYS = frozenset({
+    ('frontend_navigation', 'platform.nanobot'),  # User-authorized retirement, 2026-11-17.
     ('repo_packages', 'chart_qc_0514_v1'),
     ('repo_packages', 'chart_qc_0516_v1'),
     ('repo_packages', 'chart_qc_0519_v1'),
@@ -314,6 +315,9 @@ def compile_policy(snapshot: bytes):
             if verdict is None:
                 raise ValueError('unconfirmed pending key: ' + repr(key))
             pending_counts[verdict] += 1
+        retired_nanobot = (source, item) == ('frontend_navigation', 'platform.nanobot')
+        if retired_nanobot:
+            verdict = 'retire'
         ref, scope = canonical_identity(source, item)
         if verdict == 'merge':
             ref, scope = (canonical_identity(source, item) if source == 'source_contract_profiles'
@@ -332,9 +336,11 @@ def compile_policy(snapshot: bytes):
             decisions.append(dict(source_key=source_key(source, item, environment, revision if source in DYNAMIC else None),
                 verdict={'keep': 'canonical', 'merge': 'merged', 'retire': 'excluded'}[verdict],
                 canonical_ref=ref if verdict != 'retire' else None,
-                excluded_reason=('confirmed_retirement; discovery_only; implementation_retained' if (source, item) in PENDING_RETIRE
+                excluded_reason=('user-confirmed-2026-11-17; nanobot retired; implementation removed' if retired_nanobot else
+                                 'confirmed_retirement; discovery_only; implementation_retained' if (source, item) in PENDING_RETIRE
                                  else row['reason']) if verdict == 'retire' else None,
-                binding_scope=scope, decision_ref=('tasks/platform-capability/organize-per-section-plan.md; user-authorized-A-C-2026-10-08' if source=='workflow_v2' and item in {'document_prepare','document_merge'} else
+                binding_scope=scope, decision_ref=('user-authorized-nanobot-retirement-2026-11-17' if retired_nanobot else
+                          'tasks/platform-capability/organize-per-section-plan.md; user-authorized-A-C-2026-10-08' if source=='workflow_v2' and item in {'document_prepare','document_merge'} else
                           'tasks/platform-capability/prompts/user-table-review-route.report.md; user-authorized-2026-10-07' if (source,item)==('input_value_types','input:file') else DECISION_REF)))
     # Current additions to the frozen 828-row denominator (plan sections 2/8).
     for source, items in (

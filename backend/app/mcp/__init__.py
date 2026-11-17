@@ -1,1 +1,1 @@
-# MCP integration package for nanobot <-> yxdp2
+# Authenticated MCP integration for external clients.

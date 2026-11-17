@@ -36,7 +36,6 @@ dependencies = [
   # The current MCP server integration uses the 1.x FastMCP import surface.
   # Keep dependency resolution from silently upgrading to the incompatible 2.x API.
   "mcp[cli]>=1.0.0,<2.0.0",
-  "docker>=7.0.0",
   "PyJWT>=2.8.0",
   "bcrypt>=4.0.0",
   "APScheduler>=3.10.0,<4",
