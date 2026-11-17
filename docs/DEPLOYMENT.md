@@ -76,7 +76,7 @@ post-deploy-check.sh  smoke-test.sh  validate-bundles.sh  sync-bundles.sh
 prepare-reranker-offline-assets.sh  install-reranker-offline-assets.sh
 ```
 
-同时打入：`RELEASE.json`、`images.tar`（全部镜像，含已预取的 BGE reranker 模型）、`docker-compose.prod.yml`、`infra/nginx/`、`infra/nanobot/config/`、`.env.production.template`。
+同时打入：`RELEASE.json`、`images.tar`（全部镜像，含已预取的 BGE reranker 模型）、`docker-compose.prod.yml`、`infra/nginx/`、`.env.production.template`。
 
 如需了解 reranker 离线模型、`FlagEmbedding` 依赖和无网源码安装路径，见
 `docs/RERANKER_OFFLINE_DEPLOYMENT.md`。
@@ -222,7 +222,7 @@ deploy.sh 内部执行顺序：
 
 首次部署成功后，backend 启动会自动 bootstrap：创建默认管理员（用户名/密码取自 env）+ 创建默认 skills。
 
-> **重要：按部署脚本选择服务。** `docker-compose.prod.yml` 定义 17 个服务。Agent Runtime 使用独立 profile；scheduler / sandbox-build-worker / hmac-proxy / nanobot 等仍由脚本按 feature flag 控制。不要用不带服务名的 `docker compose up -d` 代替部署脚本。
+> **重要：按部署脚本选择服务。** `docker-compose.prod.yml` 定义 15 个服务。Agent Runtime 使用独立 profile；scheduler / sandbox-build-worker 等仍由脚本按 feature flag 控制。不要用不带服务名的 `docker compose up -d` 代替部署脚本。
 
 ### 2.6 部署后验收
 
@@ -267,7 +267,7 @@ deploy.sh **`update` 子命令的实际执行顺序**：
 6. **`backup.sh`** — 升级前自动备份（产物路径写入 `.deploy/last_backup_path.txt`）
 7. `copy_current_to_previous` — 记录上一版本到 `.deploy/previous_release.json`（含 backup_dir）
 8. `extract_package` — 解新 tarball
-9. `install_files`（first_install=false）— 覆盖 compose / scripts / nginx / nanobot 配置；**不会覆盖你的 `.env.production`**
+9. `install_files`（first_install=false）— 覆盖 compose / scripts / nginx 配置；**不会覆盖你的 `.env.production`**
 10. `load_env` + `load_image_tag_from_release` — 重新加载（取新 image_tag）
 11. `load_images` — 加载并校验新镜像（覆盖当前配置会启动的全部服务）
 12. `stop_application_layer` + `stop_optional_services_if_disabled`
@@ -586,7 +586,7 @@ SANDBOX_HOST_STORAGE_ROOT=            # 留空 → 自动取 STORAGE_HOST_PATH
 | `FEATURE_CHAT` | false | 启用聊天页面 |
 | `FEATURE_CHAT_ARTIFACTS` | true | Chat 文档/PDF/Word 产物渲染 |
 | `FEATURE_SKILL_STUDIO` | false | 启用需 `MCP_HMAC_SECRET` |
-| `FEATURE_MCP` | false | 启用需 `MCP_HMAC_SECRET` + 渠道凭证；拉起 hmac-proxy + nanobot |
+| `FEATURE_MCP` | false | 启用后端 `/mcp` 接口，需非空 `MCP_HMAC_SECRET`；不启动额外容器 |
 | `FEATURE_SCHEDULER` | false | 启用会拉起 `scheduler` / `scheduled-worker` 容器 |
 | `FEATURE_PRODUCT_REGISTRY_V1` | true | 关闭让 `/api/v1/skill-platform` 降级到 v0 |
 | `CHART_QC_RULE_GATE_V2` | false | Chart QC 新规则引擎；按 skill 开 |
@@ -594,15 +594,13 @@ SANDBOX_HOST_STORAGE_ROOT=            # 留空 → 自动取 STORAGE_HOST_PATH
 
 更改 feature flag 后需要 `deploy.sh update` 或手动 `docker compose ... up -d` 让对应可选容器起来。
 
-### 7.5 MCP / Nanobot（仅 `FEATURE_MCP=true` 时）
+### 7.5 MCP（仅 `FEATURE_MCP=true` 时）
 
 ```
 MCP_HMAC_SECRET=<random>
-TELEGRAM_BOT_TOKEN=
-FEISHU_APP_ID=
-DINGTALK_APP_KEY=
-# ...
 ```
+
+MCP 是后端独立接口，客户端须遵循既有 HMAC 鉴权和身份绑定要求。Nanobot 及其专属签名代理已于 2026-11-17 退场，发布包不再构建或配置这两个服务。代码退场不代表两机已有容器已停止或删除；部署时需核对遗留容器，删除已有数据仍须单独确认。
 
 ---
 
@@ -859,8 +857,6 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 | 可选 | `scheduler` | `medai-scheduler:${IMAGE_TAG}` | `FEATURE_SCHEDULER=true` |
 | 可选 | `scheduled-worker` | `medai-scheduled-worker:${IMAGE_TAG}` | `FEATURE_SCHEDULER=true` |
 | 可选 | `sandbox-build-worker` | `medai-sandbox-build-worker:${IMAGE_TAG}` | `ENABLE_SANDBOX_BUILD_WORKER=true` |
-| 可选 | `hmac-proxy` | `medai-hmac-proxy:${IMAGE_TAG}` | `FEATURE_MCP=true` |
-| 可选 | `nanobot` | `medai-nanobot:${IMAGE_TAG}` | `FEATURE_MCP=true` |
 | 网关 | `nginx` | `nginx:1.27-alpine` | 必需 |
 
 除 Agent Runtime 的 profile 外，可选服务由部署脚本选择性启停。文档 worker 复用 backend 镜像别名，不需要第二套解析或索引服务。

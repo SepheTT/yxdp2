@@ -43,7 +43,6 @@ assert.deepEqual([...managementRoutes].sort(), [
   "/departments",
   "/external-apis",
   "/external-tenants",
-  "/nanobot-config",
   "/platform-config/api-readiness",
   "/platform-config/branding",
   "/platform-config/external-connections",

@@ -40,8 +40,6 @@ BUILD_BACKEND=false
 BUILD_WORKER=false
 BUILD_FRONTEND=false
 BUILD_OCR=false
-BUILD_HMAC=false
-BUILD_NANOBOT=false
 BUILD_AGENT_RUNTIME=false
 RESTART_ALL=false
 RESTART_NGINX=false
@@ -407,8 +405,6 @@ service_enabled() {
       return 1 ;;
     scheduler|scheduled-worker)
       env_true "${FEATURE_SCHEDULER:-false}" ;;
-    hmac-proxy|nanobot)
-      env_true "${FEATURE_MCP:-false}" ;;
     sandbox-build-worker)
       env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}" ;;
     *)
@@ -450,8 +446,6 @@ add_all_application_services() {
   service_enabled scheduler && add_restart_service scheduler
   service_enabled scheduled-worker && add_restart_service scheduled-worker
   service_enabled sandbox-build-worker && add_restart_service sandbox-build-worker
-  service_enabled hmac-proxy && add_restart_service hmac-proxy
-  service_enabled nanobot && add_restart_service nanobot
   add_restart_service nginx
 }
 
@@ -466,8 +460,6 @@ derive_work_from_scope() {
       BUILD_WORKER=true
       BUILD_FRONTEND=true
       BUILD_OCR=true
-      [[ -f "$SOURCE_DIR/infra/hmac-proxy/Dockerfile" ]] && BUILD_HMAC=true
-      [[ -f "$SOURCE_DIR/infra/nanobot/Dockerfile" ]] && BUILD_NANOBOT=true
       RESTART_ALL=true
       add_all_application_services
       return 0 ;;
@@ -487,12 +479,8 @@ derive_work_from_scope() {
       add_backend_restart_set
       return 0 ;;
     infra)
-      BUILD_HMAC=true
-      BUILD_NANOBOT=true
       BUILD_AGENT_RUNTIME=true
       RESTART_NGINX=true
-      service_enabled hmac-proxy && add_restart_service hmac-proxy
-      service_enabled nanobot && add_restart_service nanobot
       add_restart_service nginx
       return 0 ;;
     none)
@@ -536,12 +524,6 @@ derive_work_from_scope() {
         BUILD_OCR=true
         add_restart_service ocr-adapter
         add_backend_restart_set ;;
-      infra/hmac-proxy/*)
-        BUILD_HMAC=true
-        service_enabled hmac-proxy && add_restart_service hmac-proxy ;;
-      infra/nanobot/*)
-        BUILD_NANOBOT=true
-        service_enabled nanobot && add_restart_service nanobot ;;
       infra/nginx/*)
         RESTART_NGINX=true
         add_restart_service nginx ;;
@@ -661,19 +643,6 @@ build_ocr() {
   tag_latest medai-ocr-adapter
 }
 
-build_optional_infra() {
-  if [[ "$BUILD_HMAC" == "true" && -f "$SOURCE_DIR/infra/hmac-proxy/Dockerfile" ]]; then
-    log "building medai-hmac-proxy:$SHA_SHORT"
-    docker build -t "medai-hmac-proxy:$SHA_SHORT" -f "$SOURCE_DIR/infra/hmac-proxy/Dockerfile" "$SOURCE_DIR/infra/hmac-proxy"
-    tag_latest medai-hmac-proxy
-  fi
-  if [[ "$BUILD_NANOBOT" == "true" && -f "$SOURCE_DIR/infra/nanobot/Dockerfile" ]]; then
-    log "building medai-nanobot:$SHA_SHORT"
-    docker build -t "medai-nanobot:$SHA_SHORT" -f "$SOURCE_DIR/infra/nanobot/Dockerfile" "$SOURCE_DIR/infra/nanobot"
-    tag_latest medai-nanobot
-  fi
-}
-
 build_agent_runtime() {
   [[ "$BUILD_AGENT_RUNTIME" == "true" ]] || return 0
   log "building and validating medai-agent-runtime:$SHA_SHORT without network"
@@ -741,18 +710,6 @@ ensure_target_image_tags() {
   if service_enabled agent-runtime; then
     ensure_image_tag medai-agent-runtime "" required "$previous_tag"
   fi
-
-  if service_enabled hmac-proxy; then
-    ensure_image_tag medai-hmac-proxy "" required "$previous_tag"
-  else
-    ensure_image_tag medai-hmac-proxy "" optional "$previous_tag"
-  fi
-
-  if service_enabled nanobot; then
-    ensure_image_tag medai-nanobot "" required "$previous_tag"
-  else
-    ensure_image_tag medai-nanobot "" optional "$previous_tag"
-  fi
 }
 
 copy_deploy_files() {
@@ -803,8 +760,6 @@ release = {
             "medai-backend",
             "medai-frontend",
             "medai-ocr-adapter",
-            "medai-hmac-proxy",
-            "medai-nanobot",
         ],
         "retagged": {
             "medai-worker": "medai-backend",
@@ -893,11 +848,11 @@ wait_for_service() {
   while (( SECONDS - started_at < timeout )); do
     state="$(service_state "$service")"
     case "$service:$state" in
-      postgres:healthy|redis:healthy|qdrant:healthy|ocr-adapter:healthy|backend:healthy|hmac-proxy:healthy)
+      postgres:healthy|redis:healthy|qdrant:healthy|ocr-adapter:healthy|backend:healthy)
         return 0 ;;
       *:running|*:healthy)
         case "$service" in
-          postgres|redis|qdrant|ocr-adapter|backend|hmac-proxy) ;;
+          postgres|redis|qdrant|ocr-adapter|backend) ;;
           *) return 0 ;;
         esac ;;
     esac
@@ -1005,7 +960,7 @@ restart_services() {
   wait_for_service qdrant 180
 
   local service
-  for service in ocr-adapter backend agent-runtime worker document-distillation-worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker frontend hmac-proxy nanobot nginx; do
+  for service in ocr-adapter backend agent-runtime worker document-distillation-worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker frontend nginx; do
     local should=false
     local candidate
     for candidate in "${RESTART_SERVICES[@]}"; do
@@ -1045,7 +1000,7 @@ run_checks() {
 
 print_plan() {
   log "plan:"
-  log "  build skill-runtime=$BUILD_SKILL_RUNTIME backend=$BUILD_BACKEND worker=$BUILD_WORKER frontend=$BUILD_FRONTEND ocr=$BUILD_OCR hmac=$BUILD_HMAC nanobot=$BUILD_NANOBOT agent-runtime=$BUILD_AGENT_RUNTIME"
+  log "  build skill-runtime=$BUILD_SKILL_RUNTIME backend=$BUILD_BACKEND worker=$BUILD_WORKER frontend=$BUILD_FRONTEND ocr=$BUILD_OCR agent-runtime=$BUILD_AGENT_RUNTIME"
   log "  data migrate-db=$RUN_MIGRATIONS seed-package=${SEED_PACKAGE_PATH:-<none>} seed-force=$SEED_FORCE sync-bundles=${SYNC_BUNDLES_PATH:-<none>} reindex-kb=$RUN_REINDEX_KB reindex-all=$REINDEX_KB_ALL"
   if ((${#RESTART_SERVICES[@]} > 0)); then
     log "  restart services=${RESTART_SERVICES[*]}"
@@ -1063,8 +1018,6 @@ no_work_needed() {
   [[ "$BUILD_WORKER" == "false" ]] || return 1
   [[ "$BUILD_FRONTEND" == "false" ]] || return 1
   [[ "$BUILD_OCR" == "false" ]] || return 1
-  [[ "$BUILD_HMAC" == "false" ]] || return 1
-  [[ "$BUILD_NANOBOT" == "false" ]] || return 1
   [[ "$BUILD_AGENT_RUNTIME" == "false" ]] || return 1
   ((${#RESTART_SERVICES[@]} == 0))
 }
@@ -1089,7 +1042,6 @@ main() {
   build_backend_and_worker
   build_frontend
   build_ocr
-  build_optional_infra
   build_agent_runtime
   ensure_target_image_tags
 

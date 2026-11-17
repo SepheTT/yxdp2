@@ -408,7 +408,7 @@ rm -f "$COMPOSE_PS_RAW"
 # HTTP path, the HTTP equivalent is /healthz, so we deliberately rely on the
 # compose TCP healthcheck instead of curling it / backend + ocr-adapter HTTP
 # self-probes). Services WITHOUT a healthcheck only need state=running.
-# scheduler / scheduled-worker / sandbox-build-worker / hmac-proxy / nanobot
+# scheduler / scheduled-worker / sandbox-build-worker
 # are not gated item-by-item; their raw states are in compose_services.
 svc_check "svc_postgres" "postgres" "health"
 svc_check "svc_redis" "redis" "health"

@@ -6,7 +6,6 @@ COMPOSE_FILE="$ROOT_DIR/docker-compose.prod.yml"
 RERANKER_MODEL_COMPOSE_FILE="$ROOT_DIR/docker-compose.reranker-local.yml"
 ENV_FILE="$ROOT_DIR/.env.production"
 BASE_URL="${POST_DEPLOY_BASE_URL:-http://127.0.0.1}"
-PROXY_URL="${POST_DEPLOY_PROXY_URL:-http://127.0.0.1:9000}"
 
 log() {
   printf '[post-deploy-check] %s\n' "$*"
@@ -66,9 +65,6 @@ service_enabled() {
     scheduler|scheduled-worker)
       env_true "${FEATURE_SCHEDULER:-false}"
       ;;
-    hmac-proxy|nanobot)
-      env_true "${FEATURE_MCP:-false}"
-      ;;
     sandbox-build-worker)
       env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"
       ;;
@@ -82,9 +78,6 @@ expected_services() {
   local services=(postgres redis qdrant ocr-adapter backend frontend worker document-distillation-worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
-  fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
   fi
   if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
     services+=(sandbox-build-worker)
@@ -109,10 +102,10 @@ assert_service_ready() {
   state="$(service_state "$service")"
   log "服务 $service => $state"
   case "$service" in
-    postgres|redis|qdrant|ocr-adapter|backend|hmac-proxy)
+    postgres|redis|qdrant|ocr-adapter|backend)
       [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
       ;;
-    frontend|worker|document-distillation-worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
+    frontend|worker|document-distillation-worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nginx)
       [[ "$state" == "running" || "$state" == "healthy" ]] || die "服务 $service 未运行，实际为 $state"
       ;;
     *)
@@ -341,17 +334,6 @@ PY
   fi
 }
 
-check_optional_modules() {
-  if env_true "${FEATURE_MCP:-false}"; then
-    log "检查 MCP 代理健康状态"
-    if compose ps -q hmac-proxy >/dev/null 2>&1; then
-      compose exec -T hmac-proxy python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2)); assert d.get('status') == 'ok', d"
-    else
-      curl -fsS "$PROXY_URL/health" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('status') == 'ok', d"
-    fi
-  fi
-}
-
 check_reranker_ready() {
   if ! env_true "${RERANKER_ENABLED:-true}"; then
     log "BGE reranker 已禁用，跳过模型加载校验"
@@ -410,7 +392,6 @@ main() {
   check_current_user "$token"
   check_seeded_skills "$token"
   check_frontend
-  check_optional_modules
   check_reranker_ready
   check_host_reranker_model_mount
   check_external_runs_not_stuck_accepted

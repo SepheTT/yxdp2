@@ -55,12 +55,12 @@ class TestUploadFileTool(unittest.TestCase):
             mock_pool.return_value = MagicMock(putconn=MagicMock())
             mock_resolve_identity.return_value = McpIdentity(
                 binding_id="b1",
-                im_platform="nanobot",
+                im_platform="feishu",
                 im_user_id="gateway",
                 platform_user_id="uploader-1",
                 role="member",
                 display_name="Uploader",
-                im_subject="nanobot:gateway",
+                im_subject="feishu:gateway",
             )
 
             fake_mcp = _FakeMCP()
@@ -68,7 +68,7 @@ class TestUploadFileTool(unittest.TestCase):
             upload_file = fake_mcp.tools["upload_file"]
 
             token = mcp_meta_var.set({
-                "im_platform": "nanobot",
+                "im_platform": "feishu",
                 "im_user_id": "gateway",
                 "source_skill": "general-task",
                 "tool_name": "upload_file",
@@ -123,12 +123,12 @@ class TestUploadFileTool(unittest.TestCase):
             mock_pool.return_value = MagicMock(putconn=MagicMock())
             mock_resolve_identity.return_value = McpIdentity(
                 binding_id="b1",
-                im_platform="nanobot",
+                im_platform="feishu",
                 im_user_id="gateway",
                 platform_user_id="uploader-1",
                 role="member",
                 display_name="Uploader",
-                im_subject="nanobot:gateway",
+                im_subject="feishu:gateway",
             )
 
             fake_mcp = _FakeMCP()
@@ -136,7 +136,7 @@ class TestUploadFileTool(unittest.TestCase):
             upload_file = fake_mcp.tools["upload_file"]
 
             token = mcp_meta_var.set({
-                "im_platform": "nanobot",
+                "im_platform": "feishu",
                 "im_user_id": "gateway",
                 "source_skill": "general-task",
                 "tool_name": "upload_file",

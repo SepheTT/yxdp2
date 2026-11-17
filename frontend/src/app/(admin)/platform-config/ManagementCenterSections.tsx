@@ -10,7 +10,6 @@ import {
   Download,
   FileSearch,
   KeyRound,
-  MessagesSquare,
   Network,
   Plug,
   Settings,
@@ -41,7 +40,6 @@ const ENTRY_ICONS: Record<string, LucideIcon> = {
   "platform.external_connections": Plug,
   "platform.external_apis": Share2,
   "platform.external_tenants": KeyRound,
-  "platform.nanobot": MessagesSquare,
   "operations.audits": FileSearch,
   "operations.runtime_diagnostics": Stethoscope,
   "operations.api_readiness": Activity,
@@ -66,7 +64,6 @@ const REGISTRY_GROUPS: { id: string; title: string; entryIds: string[] }[] = [
       "platform.external_connections",
       "platform.external_apis",
       "platform.external_tenants",
-      "platform.nanobot",
     ],
   },
   {

@@ -10,7 +10,7 @@ function lines(file: string, pattern: RegExp): string[] {
     .filter(line => !/\b[A-Z_]*(?:KEY|TOKEN|SECRET|PASSWORD|DSN)\b|:\/\/[^ /]+:[^ /]+@/.test(line))
     .filter(line => pattern.test(line));
 }
-for (const name of ["external-apis", "external-tenants", "kb", "nanobot-config"]) {
+for (const name of ["external-apis", "external-tenants", "kb"]) {
   test(`B14 ${name} management breadcrumbs return to management center`, () => {
     const matches = lines(`app/(admin)/${name}/page.tsx`, /label: "管理"/);
     assert.ok(matches.length > 0);
