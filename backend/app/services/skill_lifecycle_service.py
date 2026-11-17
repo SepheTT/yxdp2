@@ -302,6 +302,9 @@ def restore_skill(conn: Any, skill_id: str, *, commit: bool = True, previous_sta
         raise ValueError("skill not found")
     if skill.get("status") != "archived":
         raise ValueError("only archived skills can be restored")
+    # Mirrors ck_skills_execution_profile: only an explicit retired profile is barred.
+    if skill.get("execution_profile") not in (None, "general_flexible"):
+        raise ValueError("这项技能属于已停用的旧执行方式，不能恢复为可用；如需查看历史仍可在已归档中打开")
     if previous_state is not None:
         # A content activation journal captures exactly the rows archive_skill changes.
         # The deployment owner validates its provenance before calling this branch.
