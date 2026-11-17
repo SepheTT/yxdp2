@@ -270,7 +270,7 @@ class GeneralInstallPGTests(unittest.TestCase):
         self.assertEqual(json.loads(version['skill_config_json']), packet)
         service._check_general_target(self.conn, item, refs)
 
-    def packet_reference_fixture(self):
+    def packet_reference_fixture(self, originals=None):
         """Real export codec/snapshot, synthetic source, target-only PG writes."""
         from tests.support.packet_v2 import version as packet_version
         from tests.unit.test_content_release_general_export import GeneralExportTests, snapshot
@@ -281,7 +281,7 @@ class GeneralInstallPGTests(unittest.TestCase):
         self.payload = self.make_payload(deep=True, version_updates={
             **{k: v[k] for k in ('input_schema', 'output_schema', 'skill_config', 'logic_notes')},
             'authoring_meta': dict(evidence_required=True)})
-        self.originals = ['合成用药：按原始标准检查。', '合成收费：保留全部依据。', '合成检验：逐字核对范围。']
+        self.originals = originals or ['合成用药：按原始标准检查。', '合成收费：保留全部依据。', '合成检验：逐字核对范围。']
         self.knowledge(data=('\n'.join(self.originals)+'\n'+self.target).encode(), title='合成跨环境资料')
         source_doc = self.payload['dependencies'][0]['source_refs']['doc_id']
         self.source_scope = scopes.freeze(dict(file_id='source-file', file_hash='a'*64,
@@ -303,15 +303,20 @@ class GeneralInstallPGTests(unittest.TestCase):
         self.bundle = {'SKILL.md': b'---\nname: fixture\nexecution_profile: general_flexible\nruntime_mode: deep_agent\n---\n\nOriginal content.'}
         snapshot(helper.root, helper.skill, helper.version, self.bundle)
         knowledge = [ContentAssetPayload(manifest=a, files=f) for a,f,_ in self.documents]
-        exported = exporter._portable_general_skill(None, helper.selection, knowledge=knowledge,
-            bindings=self.payload['bindings'], exported_at='fixture')
+        originals = {self.source_scope['scope_hash']:{r['chunk_id']:text
+            for r,text in zip(self.source_scope['ranges'], self.originals)}}
+        # This fixture has no source DB: only the source exact-read owner is
+        # stubbed. Target installation, relocation and evidence reads are real.
+        with patch.object(exporter, '_packet_reference_texts', return_value=originals):
+            exported = exporter._portable_general_skill(None, helper.selection, knowledge=knowledge,
+                bindings=self.payload['bindings'], exported_at='fixture')
         self.payload = json.loads(exported.files[exported.manifest['payload_prefix']+'/asset.json'])
         # Existing archive fixture builds/signs the exported exact payload and dependencies.
         dep = self.upload(); self.assertEqual(self.preflight(dep)['status'], 'preflight_passed')
         installed = self.install(dep); self.assertEqual(installed['status'], 'indexing', installed)
         return dep, installed
 
-    def activate_packet_projection(self, installed, texts=None):
+    def activate_packet_projection(self, installed, texts=None, pages=None):
         """Canonical target projection with all local IDs distinct from the source."""
         knowledge = next(i for i in installed['items'] if i['family']=='uploaded_knowledge')['target_refs']
         did, fid = knowledge['kb_doc_id'], knowledge['file_id']
@@ -333,13 +338,14 @@ class GeneralInstallPGTests(unittest.TestCase):
         self.conn.execute('UPDATE content_deployment_items SET target_refs_json=%s WHERE import_id=%s AND family=\'uploaded_knowledge\'',
             (dumps_json(knowledge), installed['deployment_id']))
         for i,text in enumerate(texts if texts is not None else self.originals):
+            page = pages[i] if pages is not None else i+1
             unit,chunk = [uuid.uuid4().hex for _ in range(2)]
             ref = dumps_json(dict(unit_kind='block',block_id=unit))
             self.conn.execute('''INSERT INTO document_blocks(document_block_id,parse_run_id,block_id,page_no,
-                order_index,block_kind,text_hash,block_hash) VALUES(%s,%s,%s,%s,%s,'paragraph','synthetic','synthetic')''', (unit,parse,unit,i+1,i))
+                order_index,block_kind,text_hash,block_hash) VALUES(%s,%s,%s,%s,%s,'paragraph','synthetic','synthetic')''', (unit,parse,unit,page,i))
             self.conn.execute('''INSERT INTO kb_chunks(kb_chunk_id,doc_id,chunk_order,page_no,paragraph_id,chunk_text,
                 evidence_text,created_at,parse_run_id,projection_id,source_unit_id,source_ref_json,retrieval_tier)
-                VALUES(%s,%s,%s,%s,%s,%s,%s,'test',%s,%s,%s,%s,'canonical')''', (chunk,did,i,i+1,unit,text,text,parse,projection,unit,ref))
+                VALUES(%s,%s,%s,%s,%s,%s,%s,'test',%s,%s,%s,%s,'canonical')''', (chunk,did,i,page,unit,text,text,parse,projection,unit,ref))
         self.conn.commit()
 
     def reconcile_packet(self, dep, installed):
@@ -420,15 +426,64 @@ class GeneralInstallPGTests(unittest.TestCase):
         row=fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],))
         next_payload=deepcopy(self.payload);next_payload['version']=_general_configuration(self.payload['skill'],row)[1]
         next_payload['dependencies'][0]['source_refs']={'doc_id':doc}
+        from app.services.content_release_service import _packet_reference_texts
+        next_payload['reference_texts'] = _packet_reference_texts(self.conn, next_payload['version'])
         self.assertEqual(general_skill_content_hash(next_payload),item['content_hash'])
         again=self.reconcile_packet(dep,installed)
         again_refs=next(i for i in again['items'] if i['family']=='general_skill')['target_refs']
         self.assertFalse(again_refs['packet_references_pending'])
         self.assertEqual(again_refs['skill_version_id'],refs['skill_version_id'])
 
+    def test_packet_marker_relocation_retains_import_identity_and_reexport_uses_target_bytes(self):
+        from app.services.content_release_service import _packet_reference_texts, _general_configuration
+        source = [r'合成用药：$12 \text{mg}^{a}$ 或 $24 \text{mg}^{b}$',
+                  r'合成收费：\mathrm{Q}_{2}≥3元。', r'合成检验：\mathbf{R}\leqslant 4。']
+        target = [r'合成用药：$12 \text{mg}^{a} \text{或} 24 \text{mg}^{b}$',
+                  r'合成收费：Q_2\geqslant 3元。', '合成检验：R≤4。']
+        dep,installed = self.packet_reference_fixture(source)
+        self.activate_packet_projection(installed, target)
+        result = self.reconcile_packet(dep, installed)
+        self.assertEqual(result['status'], 'validation_required', result)
+        item = next(i for i in result['items'] if i['family']=='general_skill')
+        refs = item['target_refs']
+        service._check_general_target(self.conn, item, refs)
+        row = fetch_one(self.conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (refs['skill_version_id'],))
+        config = _general_configuration(self.payload['skill'], row)[1]
+        witness = _packet_reference_texts(self.conn, config)
+        self.assertEqual(list(next(iter(witness.values())).values()), target)
+        exported = deepcopy(self.payload); exported['version'] = config
+        doc = next(iter(refs['document_map'].values()))
+        exported['dependencies'][0]['source_refs'] = {'doc_id':doc}
+        exported['reference_texts'] = witness
+        self.assertNotEqual(general_skill_content_hash(exported), item['content_hash'])
+        # Persisted target edits cannot be hidden by reverse projection.
+        scope = config['output_schema']['result_contract']['checks'][0]['references'][0]['confirmed_scope']
+        scope['title'] = '未经授权的范围变化'
+        self.conn.execute('UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s',
+            (dumps_json(config['output_schema']), refs['skill_version_id']))
+        with self.assertRaisesRegex(ContentReleaseError, 'reference_target_drift'):
+            service._check_general_target(self.conn, item, refs)
+        self.conn.rollback()
+        # Even if identity metadata was left unchanged, raw byte drift fails.
+        target_scope = next(iter(refs['packet_reference_targets'].values()))
+        cid = target_scope['ranges'][0]['chunk_id']
+        self.conn.execute("UPDATE kb_chunks SET evidence_text=replace(evidence_text,'12','13') WHERE kb_chunk_id=%s", (cid,))
+        with self.assertRaisesRegex(ContentReleaseError, 'current_text_invalid'):
+            service._check_general_target(self.conn, item, refs)
+
+    def test_packet_missing_saved_target_mapping_is_rejected(self):
+        dep,installed = self.packet_reference_fixture()
+        self.activate_packet_projection(installed)
+        result = self.reconcile_packet(dep, installed)
+        item = next(i for i in result['items'] if i['family']=='general_skill')
+        refs = deepcopy(item['target_refs']); refs.pop('packet_reference_targets')
+        with self.assertRaisesRegex(ContentReleaseError, 'reference_target_drift'):
+            service._check_general_target(self.conn, item, refs)
+
     def test_packet_reference_ambiguous_text_fails_during_install(self):
         dep,installed=self.packet_reference_fixture()
-        self.activate_packet_projection(installed,[*self.originals[:2],'插入的另一段',self.originals[2],self.originals[2]])
+        # Both duplicates must be in the source page's allowed ±1 window.
+        self.activate_packet_projection(installed,[*self.originals[:2],'插入的另一段',self.originals[2],self.originals[2]], pages=[1,2,3,4,4])
         result=self.reconcile_packet(dep,installed)
         self.assertEqual(result['status'],'install_failed',result)
         self.assertEqual(result['error_code'],'general_skill_reference_range_ambiguous')
