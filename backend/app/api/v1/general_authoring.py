@@ -206,6 +206,13 @@ def batch_flow_options_endpoint(conn=Depends(get_db), current_user: CurrentUser 
     return ok(options(conn, user_id=current_user.user_id, is_admin=current_user.role == 'admin'))
 
 
+@router.post('/forms/light-draft-from-text')
+def draft_light_from_text_endpoint(payload: DraftFormFromTextRequest, conn=Depends(get_db),
+                                   current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_light import draft_from_text
+    return _form_call(draft_from_text, conn, current_user, text=payload.text)
+
+
 @router.get('/forms/bridge-availability')
 def bridge_availability_endpoint(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
     # Same read-only approval owner as Bridge; never expose runtime defaults,

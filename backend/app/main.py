@@ -576,9 +576,3 @@ if settings.feature_skill_studio:
         )
     from app.api.v1.general_authoring import router as general_authoring_router
     app.include_router(general_authoring_router, prefix=settings.api_prefix)
-
-if settings.feature_mcp:
-    from app.api.v1.nanobot_admin import router as nanobot_router
-    from app.api.v1.nanobot_config import router as nanobot_config_router
-    app.include_router(nanobot_router, prefix=settings.api_prefix)
-    app.include_router(nanobot_config_router, prefix=settings.api_prefix)

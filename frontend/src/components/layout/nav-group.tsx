@@ -269,7 +269,6 @@ const MANAGEMENT_GROUP_ROUTES = [
   '/admin-settings',
   '/external-apis',
   '/external-tenants',
-  '/nanobot-config',
   '/audits',
   '/sandbox-settings',
 ]
@@ -308,7 +307,7 @@ export function checkIsActive(pathname: string, query: string, item: NavItem, ma
     case 'management_knowledge':
       return ['/kb', '/rule-assets', '/kb-submissions', '/document-distillation'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
     case 'management_platform':
-      return ['/admin-settings', '/branding', '/external-apis', '/external-tenants', '/nanobot'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
+      return ['/admin-settings', '/branding', '/external-apis', '/external-tenants'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
     case 'management_operations':
       return ['/audits', '/offline-delivery', '/api-readiness', '/runtime-diagnostics'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
   }

@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import logging
 import os
-import uuid
 from pathlib import Path
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, utc_now_iso
+from app.core.database import fetch_one
 
 logger = logging.getLogger(__name__)
 
@@ -72,28 +71,7 @@ def _seed_initial_admin(conn, settings) -> None:
 
 
 def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
-    """Initialize the administrator and gateway identity; never install skills."""
-    now = utc_now_iso()
+    """Initialize the administrator; never install skills."""
     user_count = fetch_one(conn, "SELECT COUNT(*) AS cnt FROM users", ())
     if user_count and user_count["cnt"] == 0:
         _seed_initial_admin(conn, get_settings())
-
-    # ── Nanobot gateway identity binding ──
-    # UPSERT: insert or fix stale/inactive record. Role = 'member' (was 'reviewer').
-    execute(
-        conn,
-        """
-        INSERT INTO im_user_bindings(
-            binding_id, im_platform, im_user_id, platform_user_id,
-            role, display_name, is_active, created_at, updated_at
-        ) VALUES (%s, 'nanobot', 'gateway', 'nanobot-gateway',
-                  'member', 'Nanobot Gateway', true, %s, %s)
-        ON CONFLICT (im_platform, im_user_id) DO UPDATE SET
-            role = 'member',
-            is_active = true,
-            platform_user_id = EXCLUDED.platform_user_id,
-            display_name = EXCLUDED.display_name,
-            updated_at = EXCLUDED.updated_at
-        """,
-        (str(uuid.uuid4()), now, now),
-    )

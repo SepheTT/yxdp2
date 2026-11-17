@@ -76,9 +76,6 @@ buildable_services() {
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
-  fi
   if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
     services+=(sandbox-build-worker)
   fi
@@ -93,9 +90,6 @@ runtime_services() {
   done < <(record_worker_services)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
-  fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
   fi
   if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
     services+=(sandbox-build-worker)
@@ -116,8 +110,6 @@ image_ref_for_service() {
     scheduler) printf 'medai-scheduler:%s\n' "$tag" ;;
     scheduled-worker) printf 'medai-scheduled-worker:%s\n' "$tag" ;;
     sandbox-build-worker) printf 'medai-sandbox-build-worker:%s\n' "$tag" ;;
-    hmac-proxy) printf 'medai-hmac-proxy:%s\n' "$tag" ;;
-    nanobot) printf 'medai-nanobot:%s\n' "$tag" ;;
     *) die "未知服务镜像映射: $service" ;;
   esac
 }

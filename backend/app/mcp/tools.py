@@ -333,7 +333,7 @@ def register_tools(mcp: FastMCP) -> None:
         if not get_settings().skill_runs_create_accept:
             raise McpToolError("error", "SERVICE_UNAVAILABLE", "技能运行入口正在维护中")
 
-        # Also extract skill_name from options (nanobot may pass it there)
+        # Also accept skill_name from the client options
         if not skill_id and not skill_name and options:
             opts = options if isinstance(options, dict) else {}
             if isinstance(options, str):
@@ -375,9 +375,8 @@ def register_tools(mcp: FastMCP) -> None:
             # all gates (profile, published, installed, version, runtime_status)
             # and returns immediately with status="queued" + run_id.
             #
-            # The MCP client (nanobot) uses get_general_task_status to poll for
+            # MCP clients use get_general_task_status to poll for
             # completion. We do NOT block here because:
-            # - HMAC proxy enforces a 30s request timeout
             # - Blocking sleep() stalls the FastMCP event loop
             # - Holding a pool connection for the full run starves other traffic
             return create_general_task(

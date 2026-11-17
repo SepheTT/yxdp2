@@ -1247,31 +1247,6 @@
       "backendPolicyRef": "authenticated_admin"
     },
     {
-      "id": "platform.nanobot",
-      "label": "IM 助手",
-      "description": "配置 IM 助手和消息通道",
-      "route": "/nanobot-config",
-      "sourceFile": "src/app/(admin)/nanobot-config/page.tsx",
-      "ownerDomain": "platform",
-      "audience": [
-        "admin"
-      ],
-      "accessProfiles": [
-        "standard"
-      ],
-      "searchableKeywords": [
-        "IM助手",
-        "消息通道",
-        "Nanobot"
-      ],
-      "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
-      "managementGroup": "platform",
-      "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
-      "backendPolicyRef": "authenticated_admin"
-    },
-    {
       "id": "operations.audits",
       "label": "运行审计",
       "description": "查看运行审计日志和追溯记录",

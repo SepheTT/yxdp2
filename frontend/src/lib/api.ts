@@ -4237,6 +4237,15 @@ export type AuthoringFormTextDraft = {
 export function draftAuthoringFormFromText(text: string): Promise<AuthoringFormTextDraft> {
   return requestJson('/general-authoring/forms/draft-from-text', { method: 'POST', body: JSON.stringify({ text }) });
 }
+/** Editable suggestions only; persisted and confirmed through the existing questionnaire actions. */
+export type AuthoringLightDraft = {
+  original_text: string; name: string; answers: import('@/lib/authoring-light').CoreAnswer[];
+  sources: Partial<Record<import('@/lib/authoring-light').CoreKey,string>>;
+  missing: Record<import('@/lib/authoring-light').CoreKey,{field:string;message:string}[]>; fallback: boolean;
+};
+export function draftAuthoringLightFromText(text:string):Promise<AuthoringLightDraft> {
+  return requestJson('/general-authoring/forms/light-draft-from-text',{method:'POST',body:JSON.stringify({text})});
+}
 // The creation assistant (backend authoring_assist_service): advice on the saved form, never a write.
 export type ReviewWritten = { status: string; quote: string; verified: boolean };
 /** A change the author can take as shown: the platform checked that `find` occurs exactly once in that section. */
@@ -7236,49 +7245,6 @@ export async function listDocumentAccessAudits(
   query?: DocumentAccessAuditQuery
 ): Promise<{ items: DocumentAccessAuditItem[]; total: number; page: number; page_size: number }> {
   return requestJson(withQuery("/audits/document-access", query ?? {}));
-}
-
-// --- Nanobot Config ---
-
-export type NanobotConfig = {
-  agent_md: string;
-  mcp_servers_yaml: string;
-  env_vars: Record<string, string>;
-};
-
-export type NanobotStatus = {
-  container_name: string;
-  status: string;
-  running: boolean;
-  started_at: string | null;
-};
-
-export async function getNanobotConfig(): Promise<NanobotConfig> {
-  return requestJson<NanobotConfig>("/nanobot/config");
-}
-
-export async function getNanobotStatus(): Promise<NanobotStatus> {
-  return requestJson<NanobotStatus>("/nanobot/status");
-}
-
-export async function updateNanobotEnv(key: string, value: string) {
-  return requestJson("/nanobot/config/env", {
-    method: "PUT",
-    body: JSON.stringify({ key, value }),
-  });
-}
-
-export async function updateNanobotAgent(content: string) {
-  return requestJson("/nanobot/config/agent", {
-    method: "PUT",
-    body: JSON.stringify({ content }),
-  });
-}
-
-export async function reloadNanobotConfig() {
-  return requestJson("/nanobot/config/reload", {
-    method: "POST",
-  });
 }
 
 // ─── Feature Flags ───────────────────────────────────────────────────

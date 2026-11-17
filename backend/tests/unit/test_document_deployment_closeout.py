@@ -260,7 +260,7 @@ verify_agent_runtime_topology() { :; }
                 for key, default in BACKEND_DEFAULTS.items():
                     self.assertEqual(overrides.get(key, default), worker["environment"][key])
                     self.assertEqual(worker["environment"][key], services["backend"]["environment"][key])
-                self.assertEqual(17, len(services))
+                self.assertEqual(15, len(services))
 
 
 if __name__ == "__main__":

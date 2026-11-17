@@ -34,7 +34,7 @@ class DockerCliArchitecturePackagingTests(unittest.TestCase):
         # docker save then cannot produce the single-architecture offline tar.
         # Six business/sandbox images, the pinned Agent Runtime Node base, and
         # the platform-leaf materializer used for each infrastructure image.
-        self.assertEqual(build.count("--provenance=false"), 8)
+        self.assertEqual(build.count("--provenance=false"), 6)
 
     def test_offline_build_selects_one_target_platform_for_every_saved_image(self) -> None:
         build = _read("scripts/build.sh")
@@ -44,7 +44,7 @@ class DockerCliArchitecturePackagingTests(unittest.TestCase):
         )
         # The eight build/materialization sites plus the platform forwarded to
         # the Agent Runtime offline validation/image builder.
-        self.assertEqual(build.count('--platform "$OFFLINE_IMAGE_PLATFORM"'), 9)
+        self.assertEqual(build.count('--platform "$OFFLINE_IMAGE_PLATFORM"'), 7)
         self.assertIn(
             'docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "$img" -f - "$context"',
             build,

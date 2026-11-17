@@ -91,9 +91,6 @@ application_layer_services() {
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
-  fi
   if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
     services+=(sandbox-build-worker)
   fi
@@ -108,9 +105,6 @@ runtime_services() {
   done < <(record_worker_services)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
-  fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
   fi
   if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
     services+=(sandbox-build-worker)

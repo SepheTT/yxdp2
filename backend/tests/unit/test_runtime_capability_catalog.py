@@ -192,6 +192,10 @@ class PolicyTests(unittest.TestCase):
         policy = CatalogPolicy.model_validate(compiled)
         self.assertEqual(policy.baseline_counts, {'keep':310, 'merge':115, 'retire':371, 'needs_user_decision':32})
         self.assertEqual(policy.confirmed_pending_counts, {'keep':2, 'merge':23, 'retire':7})
+        retired = next(d for d in policy.decisions if d.source_key.item_id == 'platform.nanobot')
+        self.assertEqual(retired.verdict, 'excluded')
+        self.assertIsNone(retired.canonical_ref)
+        self.assertNotIn('source.frontend_navigation/platform.nanobot', policy.targets)
         with self.assertRaisesRegex(ValueError, 'SHA256'):
             compiler.compile_policy(snapshot + b'\n')
 

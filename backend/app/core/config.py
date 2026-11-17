@@ -297,8 +297,6 @@ class Settings:
     feature_mcp: bool
     mcp_hmac_secret: str
     mcp_timestamp_tolerance_sec: int
-    nanobot_container_name: str
-    nanobot_config_dir: str
     im_report_strict_mode: bool
     # Skill Studio
     feature_skill_studio: bool
@@ -979,8 +977,6 @@ def _get_settings_cached() -> Settings:
         feature_mcp=os.getenv("FEATURE_MCP", "false").lower() in {"1", "true", "yes", "on"},
         mcp_hmac_secret=os.getenv("MCP_HMAC_SECRET", ""),
         mcp_timestamp_tolerance_sec=int(os.getenv("MCP_TIMESTAMP_TOLERANCE_SEC", "300")),
-        nanobot_container_name=os.getenv("NANOBOT_CONTAINER_NAME", "yxdp2-nanobot").strip(),
-        nanobot_config_dir=os.getenv("NANOBOT_CONFIG_DIR", "").strip(),
         im_report_strict_mode=os.getenv("IM_REPORT_STRICT_MODE", "true").lower() in {"1", "true", "yes", "on"},
         feature_chat=os.getenv("FEATURE_CHAT", "false").lower() in {"1", "true", "yes", "on"},
         feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "true").lower() in {"1", "true", "yes", "on"},

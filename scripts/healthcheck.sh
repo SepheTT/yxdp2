@@ -181,9 +181,6 @@ expected_services() {
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
-  fi
   if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
     services+=(sandbox-build-worker)
   fi
@@ -206,7 +203,7 @@ assert_service_ready() {
   local state
   state="$(service_state "$service")"
   case "$service" in
-    postgres|redis|qdrant|ocr-adapter|backend|agent-runtime|hmac-proxy)
+    postgres|redis|qdrant|ocr-adapter|backend|agent-runtime)
       if [[ "$state" == "healthy" ]]; then
         pass "$service => $state"
       else
