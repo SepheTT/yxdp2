@@ -54,7 +54,7 @@ class HeadersContextQuery(unittest.TestCase):
   reader=BoundRecordReader(None,SimpleNamespace(run_id='r',user_id='actor',encounter_context={}))
   context=dict(general_run_id='r',encounter_id='e',version_id='v',parse_run_id='p',document_id='d',directory=dict(document_structure=dict(status='complete'),items=[]))
   source=dict(source_ref='ref',start=0,end=32)
-  with patch.object(reader,'authorize',return_value=(context,{},{})),patch.object(reader,'selection',return_value=[(1,'u')]),patch.object(reader,'page',return_value=dict(units=[unit],page=dict(quality_grade='good'))),patch('app.services.patient_record_run_context.new_qa_context',return_value=({'qa_run_id':'q'},None,None)),patch('app.services.patient_record_run_context.revalidate'),patch('app.services.patient_record_qa_evidence.register',return_value=source),patch('app.services.patient_record_qa_evidence.mark_returned'):
+  with patch.object(reader,'authorize',return_value=(context,{},{})),patch.object(reader,'selection',return_value=[(1,'u')]),patch.object(reader,'page',return_value=dict(units=[unit],page=dict(quality_grade='good'))),patch('app.services.patient_record_run_context.new_qa_context',return_value=({'qa_run_id':'q','general_run_id':'r','user_id':'actor'},None,None)),patch('app.services.patient_record_run_context.revalidate'),patch('app.services.patient_record_qa_evidence.register',return_value=source),patch('app.services.patient_record_qa_evidence.mark_returned'):
    full=reader.read(dict(representation='table_text',max_chars=100))
    self.assertEqual(full['items'][0]['table_header'],'Column A Column B')
    part=reader.read(dict(representation='table_text',max_chars=5))

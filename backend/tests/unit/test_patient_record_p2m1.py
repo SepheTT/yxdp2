@@ -325,11 +325,13 @@ class PublicToolGateTests(unittest.TestCase):
 
 class AdditionalSourceTests(unittest.TestCase):
     def test_only_returned_sources_are_activated(self):
-        source={'source_ref':'s','tool_call_id':'c','returned':False}
-        excluded={'source_ref':'old','tool_call_id':'other','returned':False}
+        source={'source_ref':'s','tool_call_id':'c','qa_run_id':'r','returned_to':'a','returned':False}
+        excluded={'source_ref':'old','tool_call_id':'other','qa_run_id':'r','returned_to':'a','returned':False}
         with patch.object(evidence,'execute') as db:
-            evidence.mark_returned(None,{'qa_run_id':'r'},'c',{'items':[{'source':source},excluded]})
-            self.assertEqual(db.call_args.args[2],('r',['s']))
+            evidence.mark_returned(None,{'qa_run_id':'r','user_id':'a'},'c',{'items':[{'source':source},excluded]})
+            self.assertEqual(db.call_args.args[2],('r','s','c','a'))
+            self.assertIn("payload_json::jsonb->>'tool_call_id'=%s",db.call_args.args[1])
+            self.assertIn("payload_json::jsonb->>'returned_to'=%s",db.call_args.args[1])
         self.assertTrue(source['returned']);self.assertFalse(excluded['returned'])
 
     def test_table_header_is_exact_not_inferred(self):

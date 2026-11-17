@@ -321,7 +321,11 @@ class RecordSkillInputTests(unittest.TestCase):
             if 'INSERT' in sql:
                 self.sources[params[0]] = json.loads(params[2])
             else:
-                for ref in params[1]: self.sources[ref]['returned'] = True
+                qa_id,refs,call_id,user_id=params
+                for ref in [refs] if isinstance(refs,str) else refs:
+                    row=self.sources.get(ref)
+                    if row and row['qa_run_id']==qa_id and row['tool_call_id']==call_id and row['returned_to']==user_id:
+                        row['returned']=True
         with patch.object(gate.contexts,'new_qa_context',return_value=(self.context,{},dict(parse_run_id='p'))), \
                 patch.object(gate.contexts,'revalidate'), patch.object(gate.evidence,'execute',side_effect=write), \
                 patch.object(old.access,'page_content',return_value=page):

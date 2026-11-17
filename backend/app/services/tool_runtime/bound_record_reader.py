@@ -25,7 +25,8 @@ def enabled(version):
 class BoundRecordReader:
     def __init__(self, conn, run_ctx, registry=None):
         self.conn, self.run_id, self.user_id = conn, run_ctx.run_id, run_ctx.user_id
-        self.snapshot = deepcopy(run_ctx.encounter_context)
+        from app.services.patient_record_bound_snapshot import frozen_context
+        self.snapshot = frozen_context(run_ctx.encounter_context)
         self.cursors = {}
         self.registry = registry
 
@@ -213,8 +214,9 @@ class BoundRecordReader:
             index, offset = (index+1, 0) if end == len(text) else (index, end)
         # All selected reads and live authorization succeed before any receipt
         # is registered. Use the existing domain receipt owner until step 2.
-        self.authorize()
-        qa, _, _ = contexts.new_qa_context(self.conn, self.run_id)
+        qa, _, _ = contexts.new_qa_context(self.conn, self.run_id, expected_context=self.snapshot)
+        if qa['general_run_id'] != self.run_id or qa['user_id'] != self.user_id:
+            raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
         call_id = str(uuid.uuid4())
         items, results = [], []
         for group in group_native_lines(pending, max_chars=12000):

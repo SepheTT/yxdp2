@@ -294,12 +294,14 @@ def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
         raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
     # Directory and generation remain frozen, including a historical superseded batch.
     if qa_run_id:
-        row=fetch_one(conn,'SELECT context_json FROM patient_record_qa_runs WHERE qa_run_id=%s AND general_run_id=%s',
-                      (qa_run_id,run_id))
-        if not row:raise HTTPException(404,'PATIENT_RECORD_RUN_NOT_FOUND')
-        qa=json.loads(row['context_json'])
-        if qa.get('qa_run_id')!=qa_run_id or any(qa.get(k)!=context.get(k) for k in SNAPSHOT_KEYS):
-            raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
+        qa = session.qa_context(conn, run_id, qa_run_id) if session is not None else None
+        if qa is None:
+            row=fetch_one(conn,'SELECT context_json FROM patient_record_qa_runs WHERE qa_run_id=%s AND general_run_id=%s',
+                          (qa_run_id,run_id))
+            if not row:raise HTTPException(404,'PATIENT_RECORD_RUN_NOT_FOUND')
+            qa=json.loads(row['context_json'])
+            if qa.get('qa_run_id')!=qa_run_id or any(qa.get(k)!=context.get(k) for k in SNAPSHOT_KEYS):
+                raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
         context=qa
     facts.validate_frozen(conn,context)
     if session is not None:
@@ -307,11 +309,23 @@ def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
     return context,version,run
 
 
-def new_qa_context(conn, run_id):
-    context,version,run=start_run_context(conn,run_id,lock=True)
+def new_qa_context(conn, run_id, *, expected_context=None):
+    if expected_context is not None:
+        if expected_context.get('general_run_id') != run_id:
+            raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
+        context,version,run=revalidate(conn,expected_context,lock=True)
+    else:
+        context,version,run=start_run_context(conn,run_id,lock=True)
+    from app.services.patient_record_bound_snapshot import active
+    session = active()
+    cached = session.qa_context(conn, run_id) if session is not None else None
+    if cached is not None:
+        return cached,version,run
     context={**context,'qa_run_id':str(uuid.uuid4())}
     execute(conn,'''INSERT INTO patient_record_qa_runs(qa_run_id,general_run_id,context_json,created_at)
         VALUES(%s,%s,%s,%s)''',(context['qa_run_id'],run_id,json.dumps(context,ensure_ascii=False),utc_now_iso()))
+    if session is not None:
+        context = session.remember_qa(conn, context)
     return context,version,run
 
 
