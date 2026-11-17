@@ -15,6 +15,40 @@ from app.services.patient_record_runtime_source import SnapshotSession
 _SESSION = ContextVar('bound_snapshot_read_session', default=None)
 
 
+def _immutable_error(*args, **kwargs):
+    raise TypeError('bound_snapshot_context_immutable')
+
+
+class _FrozenDict(dict):
+    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = __ior__ = _immutable_error
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+class _FrozenList(list):
+    __setitem__ = __delitem__ = append = extend = insert = pop = remove = clear = reverse = sort = __iadd__ = __imul__ = _immutable_error
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+def _immutable(value):
+    if isinstance(value, (_FrozenDict, _FrozenList)):
+        return value
+    if isinstance(value, dict):
+        return _FrozenDict({key:_immutable(child) for key,child in value.items()})
+    if isinstance(value, list):
+        return _FrozenList(_immutable(child) for child in value)
+    return value
+
+
+def frozen_context(context):
+    """Only this execution's fully compared, private immutable context is shared."""
+    session = active()
+    return session.private_context(context) if session is not None else deepcopy(context)
+
+
 def active():
     from app.services.patient_record_runtime_source import _FULL_VALIDATION
     if _FULL_VALIDATION.get():
@@ -40,9 +74,52 @@ def reading_session(context):
 class BoundSnapshotSession(SnapshotSession):
     def __init__(self, context):
         super().__init__(dict(patient_record_context=context, hash=None))
+        self.context = _immutable(self.context)
         self.units = self.owners = self.details = None
         self.unit_revisions = {}
         self.binding_row = self.binding_stamp = None
+        self.qa_rows = {}
+        self.qa_invalid = False
+
+    def owns_context(self, context):
+        return context is self.context or any(context is row['context'] for row in self.qa_rows.values())
+
+    def private_context(self, context):
+        if self.closed or self.qa_invalid:
+            raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+        if self.owns_context(context):
+            return context
+        if context.get('qa_run_id') or any(context.get(k) != v for k,v in self.context.items()):
+            raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+        return self.context
+
+    def qa_context(self, conn, run_id, qa_run_id=None):
+        """The row must still exist after commit/rollback; memory grants nothing."""
+        if self.closed or self.qa_invalid or run_id != self.context['general_run_id']:
+            raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+        cached = self.qa_rows.get(conn)
+        if cached is None or qa_run_id is not None and cached['context']['qa_run_id'] != qa_run_id:
+            return None
+        stamp = fetch_one(conn, '''SELECT qa_run_id,general_run_id,xmin::text AS row_revision
+            FROM patient_record_qa_runs WHERE qa_run_id=%s AND general_run_id=%s''',
+            (cached['context']['qa_run_id'], run_id))
+        if stamp != cached['stamp']:
+            self.qa_invalid = True
+            raise ValueError('PATIENT_RECORD_QA_CONTEXT_CHANGED')
+        return cached['context']
+
+    def remember_qa(self, conn, context):
+        import json
+        row = fetch_one(conn, '''SELECT qa_run_id,general_run_id,context_json,xmin::text AS row_revision
+            FROM patient_record_qa_runs WHERE qa_run_id=%s AND general_run_id=%s''',
+            (context['qa_run_id'], context['general_run_id']))
+        if not row or json.loads(row['context_json']) != context:
+            self.qa_invalid = True
+            raise ValueError('PATIENT_RECORD_QA_CONTEXT_CHANGED')
+        private = _immutable(context)
+        self.qa_rows[conn] = dict(context=private, stamp={key:row[key]
+            for key in ('qa_run_id','general_run_id','row_revision')})
+        return private
 
     def binding(self, conn, run_id):
         if run_id != self.context['general_run_id']:
@@ -57,7 +134,7 @@ class BoundSnapshotSession(SnapshotSession):
             current = json.loads(row['context_json'])
             if any(current.get(k) != v for k,v in self.context.items() if k != 'qa_run_id'):
                 raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
-            self.binding_row = dict(row, validated_context=current)
+            self.binding_row = dict(row, validated_context=self.context)
             self.binding_stamp = stamp
         elif stamp != self.binding_stamp:
             raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
@@ -117,8 +194,8 @@ class BoundSnapshotSession(SnapshotSession):
 
     def check_bound(self, conn, context, version):
         self.ensure(conn, version)
-        if (context.get('general_run_id') != self.context['general_run_id']
-                or any(context.get(k) != self.context.get(k) for k in self.context)
+        if (self.qa_invalid or context.get('general_run_id') != self.context['general_run_id']
+                or not self.owns_context(context) and any(context.get(k) != self.context.get(k) for k in self.context)
                 or self._stamp(conn, version) != self.baseline):
             raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
 

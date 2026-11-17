@@ -77,7 +77,8 @@ class BoundDocumentInput(RecordSkillInput):
 
     def __init__(self, *, conn, run_id, context, version, tool_set, registry, loop_budget,
                  prompt, user_input, cancelled=lambda:False):
-        self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
+        from app.services.patient_record_bound_snapshot import frozen_context
+        self.conn, self.run_id, self.context = conn, run_id, frozen_context(context)
         self.version, self.tool_set, self.loop_budget = version, tool_set, loop_budget
         self.cancelled, self.steps = cancelled, []
         if (context.get('directory') or {}).get('limit_hits'):
