@@ -790,7 +790,7 @@ def timeout_child_state(item, child):
 def _project_item(item, child, report, *, record_label=None):
     """One deterministic projection; missing reports have unknown counts."""
     result = {key: item[key] for key in ('item_index', 'encounter_id', 'version_id', 'child_run_id')}
-    result.update(execution_status=item['status'], status='not_run', record_label=record_label,
+    result.update(execution_status=(child or {}).get('status') or item['status'], status='not_run', record_label=record_label,
                   report_url=None, issue_count=None, blocked_issue_count=None, not_checked_count=None, not_applicable_count=None, checked_ok_count=None,
                   class_confirmation_count=None, issues=[], summary_notes=[], analysis_completion=None, ledger_status=None, expected_complete=None,
                   record_evidence_status=None, basis_status=None, clinical_review_status=None,

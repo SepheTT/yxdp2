@@ -29,8 +29,10 @@ let previewDetail: any = null;
 let batch:any;
 let rows:BatchResultView;
 let author:AuthorResultView;
+let reportState:any={status:'not_supported',can_generate:false};
 const api=require('@/lib/api');
 mock('@/lib/api',{...api,
+ getBatchReport:async()=>({parent_run_id:'batch',...reportState}),
  getLabelLibraryLabel:async(id:string)=>{labelReads.push(id);return {label_id:id,package_version:'pkg-v1',
   sections:[{section:'用法用量',text:'合成原文，说明书完整后文',items:[]}]};},
  getUnifiedSkillRunDetail:async()=>{if(detailFailure)throw detailFailure;return detail;},
@@ -71,7 +73,7 @@ function run():SkillRunDetail{return {run_id:'r',runner_scope:'general',status:'
  capability_version_label:'package-technical',operator_display_name:'合成运行人',object_display_name:'合成病历 · 住院号 SYN-1',material_encounter_id:'e1',material_record_version_id:'rv1',
  started_at:'2026-10-27T01:00:00Z',duration_ms:130000,events:[],analysis_result:{output:'旧结果正文'},result_view:author};}
 function event(seq:number,type:string,tool='patient_record_read_original',id?:string):SkillRunProgressEvent{return {seq,event_type:type,status:type==='tool_call_started'?'running':type==='tool_call_failed'?'failed':'success',category:'tool',group:'tool_activity',title:'工具事件',tool,tool_call_id:id,duration_ms:type==='tool_call_started'?null:1500};}
-afterEach(()=>{cleanup();downloads.length=0;exportsCalled.length=0;retries.length=0;labelReads.length=0;filters.length=0;progress=[];cancelCount=0;detailFailure=null;previewDetail=null;});
+afterEach(()=>{reportState={status:'not_supported',can_generate:false};cleanup();downloads.length=0;exportsCalled.length=0;retries.length=0;labelReads.length=0;filters.length=0;progress=[];cancelCount=0;detailFailure=null;previewDetail=null;});
 
 test('病历准备中断后即使子记录都已排队仍可在原批次继续准备',async()=>{
  rows=batchRows();batch={owner_user_id:'owner',status:'failed',preparation_status:'pending',can_continue:true,
@@ -454,4 +456,38 @@ for(const Component of [BatchCheckSummary,UserTableReviewSummary])test(`${Compon
  batch={...batch,can_continue:true,items:[...batch.items,{item_index:1,execution_status:'failed',retry_available:true,row_indices:[3]}]};
  fireEvent.click(screen.getByRole('button',{name:'刷新结果'}));await screen.findByRole('button',{name:'补跑未完成的（1）'});
  assert.ok(screen.getByText(/另有 1 份资料太多/));page.unmount();
+});
+
+// Verification-machine reproduction, with synthetic labels and no network/model calls.
+for (const kind of ['record', 'table'] as const) test(`${kind} ended batch shows seven unfinished objects and points to the existing retry`, async () => {
+ author=result(); rows={...batchRows(),total:10,filtered:10,counts:{problem:1,manual:2,not_finished:7,clear:0,running:0},
+  completion_counts:{total:10,completed:3,manual:2,incomplete:7,processing:0,coverage_unknown:0,label:'合成完成度'},
+  rows:Array.from({length:10},(_,i)=>({item_index:i,label:`合成资料 ${i+1}`,child_run_id:null,
+   state:i<3?'done':'not_checked',bucket:i===0?'problem':i<3?'manual':'not_finished',display:i<3?'检查已结束':i<9?'已取消':'运行失败',view:null}))};
+ batch={kind:kind==='record'?'encounter_batch_summary_v1':'user_table_review/v1',owner_user_id:'owner',status:'success',
+  unfinished:false,can_continue:true,counts:{total:10},completion_counts:rows.completion_counts,
+  items:rows.rows.map((row,i)=>({...row,status:i<3?'success':'not_completed',execution_status:i<3?'success':i<9?'cancelled':'failed',
+   retry_available:i>=3,row_indices:[i+2],issues:[]}))};
+ reportState={status:'failed',can_generate:true,failure_code:'batch_report_children_running',reason:'还有检查正在结束，请稍后重新生成汇总报告。'};
+ detail={...run(),run_id:'batch',result_view:null,analysis_result:kind==='record'?{batch_check_summary:batch}:{table_review_summary:{kind:batch.kind}}};
+ render(<SkillRunDetailPage runId="batch"/>); await screen.findByText('合成资料 1');
+ await waitFor(()=>assert.ok(within(screen.getByTestId('run-result-header')).getByText('部分完成 · 7 份未完成')));
+ assert.equal(within(screen.getByTestId('run-result-header')).queryByText('已完成'),null);
+ const card=screen.getByRole('region',{name:'汇总报告'});
+ assert.match(card.textContent||'',/有 7 份未完成（已取消 6 份、失败 1 份）/);
+ assert.match(card.textContent||'',/点击“补跑未完成的”/);
+ assert.doesNotMatch(card.textContent||'',/还有检查正在结束|仍有.*检查在运行/);
+ assert.equal((screen.getByRole('button',{name:'补跑未完成的（7）'}) as HTMLButtonElement).disabled,false);
+ if(process.env.BATCHCOPY_SNAPSHOT_DIR){
+  const fs=require('node:fs'),path=require('node:path');
+  fs.mkdirSync(process.env.BATCHCOPY_SNAPSHOT_DIR,{recursive:true});
+  fs.writeFileSync(path.join(process.env.BATCHCOPY_SNAPSHOT_DIR,`${kind}-partial.html`),document.body.innerHTML);
+ }
+ // Refreshing the existing summary updates the badge too, even when the parent was already terminal.
+ batch={...batch,completion_counts:{...rows.completion_counts,completed:10,incomplete:0},can_continue:false,
+  items:batch.items.map((item:any)=>({...item,status:'success',execution_status:'success',retry_available:false}))};
+ fireEvent.click(screen.getByRole('button',{name:'刷新结果'}));
+ await waitFor(()=>assert.ok(within(screen.getByTestId('run-result-header')).getByText('已完成')));
+ assert.equal(within(screen.getByTestId('run-result-header')).queryByText('部分完成 · 7 份未完成'),null);
+ await waitFor(()=>assert.match(screen.getByRole('region',{name:'汇总报告'}).textContent||'',/检查已结束，可重新生成汇总报告/));
 });

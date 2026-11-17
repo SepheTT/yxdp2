@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { isCancellableSkillRunStatus, isTerminalSkillRunStatus } from './skillRunStatus';
 import { BatchReportCard } from "./BatchReportCard";
+import type { BatchCompletionSummary } from './batchCompletionCopy';
 import { Button } from '@/components/ui/button';
 import { getTableReviewSummary, getTableReviewItem, downloadTableReview, downloadResultView, cancelSkillRun, rerunFailedTableGroups } from '@/lib/api';
 import { BatchResultTable } from '@/components/result-view/BatchResultTable';
@@ -20,13 +21,14 @@ export function tableReviewDownloadName(date = new Date()) {
   const pad = (n: number) => String(n).padStart(2,'0');
   return `明细总表-${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}.xlsx`;
 }
-export function UserTableReviewSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange }: { onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
+export function UserTableReviewSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange, onSummaryChange }: { onSummaryChange?: (summary: BatchCompletionSummary | null) => void; onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
   const { user } = useAuth();
   const [stopPhase,setStopPhase]=useState<'idle' | 'requesting' | 'waiting'>('idle');
   const stopRequest = useRef<string | null>(null);
   const stopInFlight = useRef(false);
   const [actionError,setActionError]=useState('');
   const [summary,setSummary]=useState<Summary | null>(null);
+  useEffect(() => { onSummaryChange?.(summary); }, [summary, onSummaryChange]);
   const [updatedAt,setUpdatedAt]=useState<Date | null>(null);
   const [refreshes,setRefreshes]=useState(0);
   const [error,setError]=useState('');
@@ -100,7 +102,7 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
       {failedGroups>0&&<Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>补跑未完成的（{failedGroups}）</Button>}
     </div>
     {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
-    {summary ? <BatchReportCard runId={runId} runStatus={status} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : download} /> : null}
+    {summary ? <BatchReportCard runId={runId} runStatus={status} batchSummary={summary} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : download} /> : null}
     {error || actionError ? <p role="alert">{actionError || error}</p> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {stopPhase === 'waiting' ? <p role="status">已请求停止，正在等待审核结束；结果会自动刷新。</p> : null}
