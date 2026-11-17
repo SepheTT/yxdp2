@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
 import { SourcePanel, sourceLabel } from "./SourcePanel";
+import { AuthorResultBody, authorBodyWordHtml } from "./AuthorResultBody";
 import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 export { SourcePanel } from "./SourcePanel";
 
@@ -78,6 +79,20 @@ type Editing = { path: string; value: string | string[]; reason: string } | null
 
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
+function writingSummary(view: AuthorResultView): string {
+  const integer = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  const raw = view.kind === "sections" ? (view.result_completion as unknown as { record_writing?: unknown })?.record_writing : null;
+  if (!raw || typeof raw !== "object") return "";
+  const w = raw as { subheading_count?: unknown; segments?: unknown };
+  if (!integer(w.subheading_count) || !w.segments || typeof w.segments !== "object" || Array.isArray(w.segments)) return "";
+  const s = w.segments as Record<string, unknown>;
+  const counts = ["source_checked", "verified", "flagged", "unreviewed", "blocked"].map(k => s[k]);
+  if (!counts.slice(2).every(integer) || !counts.slice(0, 2).some(integer) || !counts.filter(n => n !== undefined).every(integer)) return "";
+  const total = counts.reduce<number>((sum, n) => sum + (integer(n) ? n : 0), 0);
+  const manual = counts.slice(2).reduce<number>((sum, n) => sum + (n as number), 0);
+  return `正文 ${total} 句，其中 ${manual} 句待核；小标题 ${w.subheading_count} 处`;
+}
+
 /** A written result as a Word document: what is shown, edits included, sources listed under each section. */
 export function sectionsWordHtml(view: AuthorResultView): string {
   const parts: string[] = [];
@@ -99,6 +114,8 @@ export function sectionsWordHtml(view: AuthorResultView): string {
     return parts.join('\n');
   }
   const attention = resultAttention(view);
+  const summary = writingSummary(view);
+  if (summary) parts.push(`<p>${escapeHtml(summary)}</p>`);
 
   if (view.conclusion) parts.push(`<p><b>${escapeHtml(view.conclusion.label)}：</b>${escapeHtml(view.conclusion.display)}</p>`);
   if (view.conclusion?.edit && view.conclusion.value !== view.conclusion.display) {
@@ -107,7 +124,7 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   for (const section of view.sections) {
     if (!section.text.trim()) continue;
     parts.push(`<h2>${escapeHtml(section.title)}${section.unverified ? " · 待人工判断" : ""}</h2>`,
-      `<p>${escapeHtml(section.text).replace(/\n/g, "<br>")}</p>`);
+      authorBodyWordHtml(section.text, view.refs));
     const cited = section.sources.map(id => view.refs[id]).filter(Boolean).map(source => {
       // A record fact is a restatement; the record's own words come through its linked excerpts, as in the source panel.
       if (source.source_kind === "record_fact") {
@@ -161,6 +178,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   }
 
   const attention = resultAttention(view, warnings);
+  const summary = writingSummary(view);
   const stateBadge = view.state === "done" ? null
     : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
   const attentionPanel = attention.length ? <section aria-label={view.kind === "sections" ? "需人工核实" : "需要你看一下的"} className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm leading-7">
@@ -173,6 +191,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
     <div className="min-w-0 flex-[3_1_560px] space-y-5">
       <RuntimeLimitNotice value={view.result_completion?.runtime_limits} />
+      {summary ? <p className="text-sm text-muted-foreground">{summary}</p> : null}
 
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
       {view.conclusion ? <div className="group space-y-2">
@@ -212,8 +231,9 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
           <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{section.title}</h3>{section.unverified ? <Badge variant="warning">待人工判断</Badge> : null}<SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
             {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: section.text, reason: "" })}>改这一段</button> : null}</div>
-          {editing?.path === path ? editor(path) : <p className="whitespace-pre-wrap break-words text-[15px] leading-8"><RefText text={section.text} refs={view.refs} selected={selected} onSelect={setSelected} />
-</p>}
+          {editing?.path === path ? editor(path) : <div className="prose prose-sm max-w-none break-words text-[15px] leading-8 dark:prose-invert [&_p]:whitespace-pre-wrap [&_pre]:overflow-x-auto">
+            <AuthorResultBody text={section.text} refs={view.refs} selected={selected} onSelect={setSelected} />
+          </div>}
           <EditNote mark={section.edit} />
         </section>;
       })}

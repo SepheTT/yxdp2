@@ -246,6 +246,7 @@ def record_writing_parts(report, version=None):
         saved_writing_support_valid, writing_support_contract_present,
         saved_writing_source_audit, writing_source_audit_present, _support_text,
     )
+    from app.services.patient_record_sourceqa_enhanced import writing_heading
     writing = report.get('record_writing') or {}
     support_contract = writing_support_contract_present(writing)
     source_audit = writing_source_audit_present(writing)
@@ -300,9 +301,25 @@ def record_writing_parts(report, version=None):
             problems.append('本节正文位置尚未核实')
         if row.get('title') != title:
             problems.append('章节标题尚未对齐')
-        claims = []
-        for segment in selected:
+        claims, headings = [], []
+        for index, segment in enumerate(selected):
             if segment.get('kind') == 'structure':
+                if segment.get('text', '').strip():
+                    headings.append(segment['segment_id'])
+                continue
+            heading = (not segment.get('evidence_refs') and not segment.get('missing_check_ids')
+                and writing_heading(segment.get('text', '')) and any(
+                    s.get('kind') != 'structure' and s.get('text', '').strip()
+                    and not writing_heading(s.get('text', '')) for s in selected[index+1:]))
+            if heading and segment.get('kind') != 'heading':
+                diagnostics = segment.get('diagnostics') or []
+                heading = bool(diagnostics and all(d.get('code') == 'citation_missing' for d in diagnostics))
+                if heading and source_audit:
+                    audit = saved_writing_source_audit(writing, segment)
+                    heading = audit['completed'] and bool(audit['diagnostics']) and all(
+                        d.get('code') == 'citation_missing' for d in audit['diagnostics'])
+            if heading:
+                headings.append(segment['segment_id'])
                 continue
             if source_audit:
                 audit = saved_writing_source_audit(writing, segment)
@@ -370,7 +387,7 @@ def record_writing_parts(report, version=None):
         complete = (row.get('completed') is True and row.get('status') == 'completed' and not problems
             and (row.get('audit_completed') is True and row.get('review_completed') is False
                 and all(s['audit_completed'] for s in claims) if source_audit else row.get('review_completed') is True))
-        parts.append(dict(key=key, title=title, segments=selected, claims=claims, mapping_valid=mapped,
+        parts.append(dict(key=key, title=title, segments=selected, claims=claims, heading_ids=headings, mapping_valid=mapped,
             completed=complete, problems=list(dict.fromkeys(problems))))
     expected_keys = {d.get('key') for d in definitions}
     if any(s.get('key') not in expected_keys for s in records):
@@ -426,6 +443,9 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
         issue_count=None, pending=pending, manual=manual, stop_reasons=[stop_label(c) for c in stops],
         can_claim_clear=False, record_writing=dict(reading={**reading, 'completed': reading_complete},
             sections=dict(expected=len(parts), completed=sum(p['completed'] for p in parts)),
+            heading_count=sum(len(p['heading_ids']) for p in parts),
+            subheading_count=sum(len([s for s in p['segments'] if s['segment_id'] in p['heading_ids']
+                and s.get('kind') != 'structure']) for p in parts),
             segments={key: sum(s['projection_status'] == key for s in claims)
                 for key in (('source_checked', 'verified', 'flagged', 'unreviewed', 'blocked') if source_audit
                     else ('verified', 'flagged', 'unreviewed', 'blocked'))},

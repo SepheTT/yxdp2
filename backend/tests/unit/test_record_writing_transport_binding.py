@@ -179,7 +179,7 @@ class WritingTransportBindingTests(unittest.TestCase):
                 self.assertIn('甲项已执行。', view['sections']['context'])
                 self.assertIn('乙项未执行。', view['sections']['context'])
                 self.assertIn('丙项待安排。', view['sections']['context'])
-                self.assertEqual(view['sections']['context'].count('（本句尚未核实）'), 1)
+                self.assertEqual(view['sections']['context'].count('（待核：'), 1)
 
     def test_wrong_duplicate_out_of_range_and_out_of_order_ids_remain_fatal(self):
         faults = ('foreign', 'duplicate', 'out_of_order', 'extra_id',
@@ -401,7 +401,7 @@ class WritingTransportBindingTests(unittest.TestCase):
                 self.assertEqual(projected_claims(bad, e.version)[0]['projection_status'], 'unreviewed')
                 view = author.project_record_writing(e.version, bad)
                 self.assertIn('甲项已执行。', view['sections']['context'])
-                self.assertIn('（本句尚未核实）', view['sections']['context'])
+                self.assertIn('（待核：', view['sections']['context'])
                 self.assertEqual(bad, before)
 
     def test_partial_transport_markers_cannot_enter_the_legacy_reader(self):
