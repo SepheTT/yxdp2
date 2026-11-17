@@ -623,9 +623,17 @@ class BatchLedgerPG(unittest.TestCase):
 
     def test_failed_admission_is_rechecked_but_cannot_bind_newer_content_on_resume(self):
         resources = [self.raw()['record'], dict(zip(('encounter_id', 'version_id'), self.readable()))]
-        with self.connection() as conn:
-            conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, resources[1]['encounter_id']))
-        self.freeze(resources=resources)
+        original = launch.create_child
+        def revoke_after_preflight(conn, *args, **kwargs):
+            if kwargs['inputs']['record']['version_id'] == resources[1]['version_id']:
+                # Submission was readable; revocation races the real child
+                # launch, which must retain its independent live ACL check.
+                with self.connection() as revoked:
+                    revoked.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s',
+                        (self.other, resources[1]['encounter_id']))
+            return original(conn, *args, **kwargs)
+        with patch.object(launch, 'create_child', side_effect=revoke_after_preflight):
+            self.freeze(resources=resources)
         self.assertIsNone(self.rows()[1]['child_run_id'])
         with patch.object(tasks, '_execute_deep_agent', side_effect=self.saved_report) as model:
             batch.execute_iteration(self.ctx)

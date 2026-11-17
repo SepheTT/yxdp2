@@ -1007,7 +1007,15 @@ def _run_batch(
                 break
             now = time.monotonic()
             for future in list(pending):
-                if now <= deadlines[future]:
+                pending_node = pending[future]
+                # The encounter controller follows the child's persisted
+                # whole-record clock. Its node must follow the same parent
+                # deadline when object enumeration completes that freeze.
+                dynamic_batch = (getattr(state.ctx, 'encounter_batch_active', False)
+                    and pending_node == 'check_records'
+                    and graph.node_map[pending_node].get('type') == 'iteration')
+                deadline = state.ctx.deadline if dynamic_batch else deadlines[future]
+                if now <= deadline:
                     continue
                 node_id = pending.pop(future)
                 future.cancel()

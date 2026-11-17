@@ -117,7 +117,7 @@ def latest_encounter_runs(conn, encounter_ids, *, skill_id, user_id, include_rep
         JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
         WHERE {condition} AND gr.skill_id=%s
         ORDER BY family.root,gr.created_at DESC,gr.run_id DESC"""
-    projection = f"""SELECT latest.root,gr.run_id,gr.status,gr.created_at,gr.ended_at,
+    projection = f"""SELECT latest.root,gr.run_id,gr.status,gr.created_at,gr.ended_at,gr.cancel_requested_at,
           gr.skill_id,gr.skill_version_id,sv.version_label,gr.output_object_json,gr.options_json,
           gr.skill_version_snapshot_json,({RUN_CONCLUSION_SQL}) AS conclusion
         FROM latest JOIN general_runs gr ON gr.run_id=latest.run_id
