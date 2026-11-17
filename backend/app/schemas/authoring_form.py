@@ -358,9 +358,26 @@ class PrepareAuthoringFormRequest(BaseModel):
 class BridgeTarget(BaseModel):
     model_config = {'extra': 'forbid'}
     source_id: FileId | None = None
-    mode: Literal['exact_names', 'all'] | None = None
+    mode: Literal['exact_names', 'all', 'author_scope'] | None = None
     exact_names: list[Annotated[str, Field(strict=True, min_length=1, max_length=1000)]] = Field(default_factory=list, max_length=1000)
     sample_version_ids: list[UUID] = Field(default_factory=list, max_length=20)
+    scope_proposal_hash: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if value.get('scope_proposal_hash') is None:
+            value.pop('scope_proposal_hash', None)
+        return value
+
+    @model_validator(mode='after')
+    def author_scope(self):
+        if self.mode == 'author_scope':
+            if not self.source_id or not self.scope_proposal_hash or self.exact_names:
+                raise ValueError('bridge_target_scope_invalid')
+        elif self.scope_proposal_hash is not None:
+            raise ValueError('bridge_target_scope_invalid')
+        return self
 
 
 class BridgeColumn(BaseModel):
@@ -478,6 +495,10 @@ class SuggestBridgeMaterialsRequest(BaseModel):
     expected_bridge_revision: int = Field(ge=0)
     request_id: UUID
     confirmation: BridgeConfirmation
+
+
+class SuggestBridgeTargetsRequest(SuggestBridgeReferencesRequest):
+    pass
 
 
 class PreviewBridgeRequest(BaseModel):
