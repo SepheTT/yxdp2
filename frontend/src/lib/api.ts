@@ -7238,49 +7238,6 @@ export async function listDocumentAccessAudits(
   return requestJson(withQuery("/audits/document-access", query ?? {}));
 }
 
-// --- Nanobot Config ---
-
-export type NanobotConfig = {
-  agent_md: string;
-  mcp_servers_yaml: string;
-  env_vars: Record<string, string>;
-};
-
-export type NanobotStatus = {
-  container_name: string;
-  status: string;
-  running: boolean;
-  started_at: string | null;
-};
-
-export async function getNanobotConfig(): Promise<NanobotConfig> {
-  return requestJson<NanobotConfig>("/nanobot/config");
-}
-
-export async function getNanobotStatus(): Promise<NanobotStatus> {
-  return requestJson<NanobotStatus>("/nanobot/status");
-}
-
-export async function updateNanobotEnv(key: string, value: string) {
-  return requestJson("/nanobot/config/env", {
-    method: "PUT",
-    body: JSON.stringify({ key, value }),
-  });
-}
-
-export async function updateNanobotAgent(content: string) {
-  return requestJson("/nanobot/config/agent", {
-    method: "PUT",
-    body: JSON.stringify({ content }),
-  });
-}
-
-export async function reloadNanobotConfig() {
-  return requestJson("/nanobot/config/reload", {
-    method: "POST",
-  });
-}
-
 // ─── Feature Flags ───────────────────────────────────────────────────
 
 export type FeatureFlags = {

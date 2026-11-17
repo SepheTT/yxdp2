@@ -112,7 +112,6 @@ export const ADMIN_ITEMS = [
   capabilityItem('platform.branding', Settings),
   capabilityItem('platform.settings', Settings),
   capabilityItem('operations.audits', Shield),
-  capabilityItem('platform.nanobot', Bot),
 ]
 
 export function getVisibleAdminItems(_flags: { productRegistryEnabled?: boolean }) {

@@ -162,20 +162,6 @@ build_images() {
     --build-arg "NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED=${NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED:-false}" \
     -f "$ROOT_DIR/frontend/Dockerfile" "$ROOT_DIR/frontend"
 
-  if [[ -f "$ROOT_DIR/infra/hmac-proxy/Dockerfile" ]]; then
-    log "构建 medai-hmac-proxy:$tag ..."
-    docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-hmac-proxy:$tag" -f "$ROOT_DIR/infra/hmac-proxy/Dockerfile" "$ROOT_DIR/infra/hmac-proxy"
-  else
-    die "infra/hmac-proxy/Dockerfile 不存在；中间机仓库不完整，先 git pull 再重试"
-  fi
-
-  if [[ -f "$ROOT_DIR/infra/nanobot/Dockerfile" ]]; then
-    log "构建 medai-nanobot:$tag ..."
-    docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-nanobot:$tag" -f "$ROOT_DIR/infra/nanobot/Dockerfile" "$ROOT_DIR/infra/nanobot"
-  else
-    die "infra/nanobot/Dockerfile 不存在；中间机仓库不完整，先 git pull 再重试"
-  fi
-
   if [[ -f "$ROOT_DIR/ocr-adapter/Dockerfile" ]]; then
     log "构建 medai-ocr-adapter:$tag ..."
     docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-ocr-adapter:$tag" -f "$ROOT_DIR/ocr-adapter/Dockerfile" "$ROOT_DIR/ocr-adapter"
@@ -210,13 +196,6 @@ build_images() {
     medai-kb-worker medai-scheduler medai-external-worker medai-scheduled-worker medai-sandbox-build-worker; do
     docker tag "$img:$tag" "$img:latest"
   done
-
-  if docker image inspect "medai-hmac-proxy:$tag" >/dev/null 2>&1; then
-    docker tag "medai-hmac-proxy:$tag" "medai-hmac-proxy:latest"
-  fi
-  if docker image inspect "medai-nanobot:$tag" >/dev/null 2>&1; then
-    docker tag "medai-nanobot:$tag" "medai-nanobot:latest"
-  fi
 
   log "全部业务镜像构建完成"
 }
@@ -275,8 +254,7 @@ save_images() {
   for img in \
     medai-backend medai-worker medai-frontend \
     medai-ocr-adapter medai-agent-runtime \
-    medai-kb-worker medai-scheduler medai-external-worker medai-scheduled-worker medai-sandbox-build-worker \
-    medai-hmac-proxy medai-nanobot; do
+    medai-kb-worker medai-scheduler medai-external-worker medai-scheduled-worker medai-sandbox-build-worker; do
     docker image inspect "$img:$tag" >/dev/null 2>&1 \
       || die "缺少必需镜像: $img:$tag（build_images 应该已构建，可能 docker build 失败被忽略）"
     all_images+=("$img:$tag" "$img:latest")
@@ -314,8 +292,6 @@ generate_image_size_report() {
     "medai-external-worker:$tag"
     "medai-scheduled-worker:$tag"
     "medai-sandbox-build-worker:$tag"
-    "medai-hmac-proxy:$tag"
-    "medai-nanobot:$tag"
     "${INFRA_IMAGES[@]}"
     "skill-runtime:latest"
   )
@@ -382,14 +358,7 @@ PY
 # ---------------------------------------------------------------------------
 generate_release_json() {
   local output="$1"
-  local tag="$SHA_SHORT"
-
-  local has_hmac="false"
-  local has_nanobot="false"
-  docker image inspect "medai-hmac-proxy:$tag" >/dev/null 2>&1 && has_hmac="true"
-  docker image inspect "medai-nanobot:$tag" >/dev/null 2>&1 && has_nanobot="true"
-
-  python3 - "$output" "$SHA_FULL" "$SHA_SHORT" "$BRANCH" "$TIMESTAMP" "$has_hmac" "$has_nanobot" "$RERANKER_MODEL_REPO" "$RERANKER_MODEL_LOCAL_PATH" <<'PY'
+  python3 - "$output" "$SHA_FULL" "$SHA_SHORT" "$BRANCH" "$TIMESTAMP" "$RERANKER_MODEL_REPO" "$RERANKER_MODEL_LOCAL_PATH" <<'PY'
 import json
 import sys
 from datetime import datetime, timezone
@@ -399,17 +368,11 @@ sha_full = sys.argv[2]
 sha_short = sys.argv[3]
 branch = sys.argv[4]
 timestamp = sys.argv[5]
-has_hmac = sys.argv[6] == "true"
-has_nanobot = sys.argv[7] == "true"
-reranker_model_repo = sys.argv[8]
-reranker_model_path = sys.argv[9]
+reranker_model_repo = sys.argv[6]
+reranker_model_path = sys.argv[7]
 
 built = ["medai-backend", "medai-frontend", "medai-ocr-adapter"]
 built.append("medai-agent-runtime")
-if has_hmac:
-    built.append("medai-hmac-proxy")
-if has_nanobot:
-    built.append("medai-nanobot")
 
 retagged = {
     "medai-worker": "medai-backend",
@@ -534,12 +497,6 @@ assemble_package() {
   if [[ -d "$ROOT_DIR/infra/nginx" ]]; then
     mkdir -p "$pkg_dir/infra/nginx"
     cp -r "$ROOT_DIR/infra/nginx/." "$pkg_dir/infra/nginx/"
-  fi
-
-  # infra/nanobot/config/
-  if [[ -d "$ROOT_DIR/infra/nanobot/config" ]]; then
-    mkdir -p "$pkg_dir/infra/nanobot/config"
-    cp -r "$ROOT_DIR/infra/nanobot/config/." "$pkg_dir/infra/nanobot/config/"
   fi
 
   # 打包

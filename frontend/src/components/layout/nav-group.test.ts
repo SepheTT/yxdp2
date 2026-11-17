@@ -69,7 +69,6 @@ const ownership: Record<string, string> = {
   "/admin-settings": "management",
   "/external-apis": "management",
   "/external-tenants": "management",
-  "/nanobot-config": "management",
   "/audits": "management",
   "/sandbox-settings": "management",
 };

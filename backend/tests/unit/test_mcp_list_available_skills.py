@@ -243,14 +243,14 @@ class TestWrapperIntegration(unittest.TestCase):
         from app.mcp.identity import McpIdentity
 
         mock_resolve.return_value = McpIdentity(
-            binding_id="b1", im_platform="nanobot", im_user_id="gateway",
+            binding_id="b1", im_platform="feishu", im_user_id="gateway",
             platform_user_id="p1", role="member", display_name="Test",
-            im_subject="nanobot:gateway",
+            im_subject="feishu:gateway",
         )
         mock_conn.return_value = MagicMock()
 
         mcp_meta_var.set({
-            "im_platform": "nanobot", "im_user_id": "gateway",
+            "im_platform": "feishu", "im_user_id": "gateway",
             "source_skill": "general-task", "tool_name": "list_available_skills",
         })
 

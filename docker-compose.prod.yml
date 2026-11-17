@@ -140,8 +140,6 @@ x-backend-env: &backend-env
   FEATURE_MCP: ${FEATURE_MCP:-false}
   MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
   MCP_TIMESTAMP_TOLERANCE_SEC: ${MCP_TIMESTAMP_TOLERANCE_SEC:-300}
-  NANOBOT_CONTAINER_NAME: ${NANOBOT_CONTAINER_NAME:-medai-nanobot}
-  NANOBOT_CONFIG_DIR: /etc/nanobot_config
   IM_REPORT_STRICT_MODE: ${IM_REPORT_STRICT_MODE:-true}
   FEATURE_CHAT: ${FEATURE_CHAT:-false}
   FEATURE_CHAT_ARTIFACTS: ${FEATURE_CHAT_ARTIFACTS:-true}
@@ -348,7 +346,6 @@ services:
       # workers before the canonical roots were explicit.
       - storage_data:/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./infra/nanobot/config:/etc/nanobot_config:ro
     healthcheck:
       test:
         [
@@ -575,65 +572,6 @@ services:
       - storage_data:/data/storage
       - storage_data:/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
-
-  hmac-proxy:
-    image: medai-hmac-proxy:${IMAGE_TAG:-latest}
-    pull_policy: never
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-    environment:
-      MCP_UPSTREAM_URL: http://backend:8000/mcp
-      MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
-      IM_PLATFORM: nanobot
-      IM_USER_ID: gateway
-      PROXY_PORT: "9000"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2); sys.exit(0)",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
-  nanobot:
-    image: medai-nanobot:${IMAGE_TAG:-latest}
-    pull_policy: never
-    restart: unless-stopped
-    depends_on:
-      hmac-proxy:
-        condition: service_healthy
-    environment:
-      LLM_API_BASE: ${LLM_API_BASE:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-Qwen3.6-27B}
-      MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
-      NANOBOT_MCP_URL: http://hmac-proxy:9000/
-      NANOBOT_LOG_LEVEL: ${NANOBOT_LOG_LEVEL:-INFO}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_ALLOW_FROM: ${TELEGRAM_ALLOW_FROM:-}
-      TELEGRAM_PROXY: ${TELEGRAM_PROXY:-}
-      TELEGRAM_REPLY_TO_MESSAGE: ${TELEGRAM_REPLY_TO_MESSAGE:-false}
-      FEISHU_APP_ID: ${FEISHU_APP_ID:-}
-      FEISHU_APP_SECRET: ${FEISHU_APP_SECRET:-}
-      FEISHU_VERIFICATION_TOKEN: ${FEISHU_VERIFICATION_TOKEN:-}
-      DINGTALK_APP_KEY: ${DINGTALK_APP_KEY:-}
-      DINGTALK_APP_SECRET: ${DINGTALK_APP_SECRET:-}
-      NANOBOT_COMPAT_CONFIG_DIR: /app/config
-    volumes:
-      - ./infra/nanobot/config:/app/config:ro
-    healthcheck:
-      test: ["CMD", "python3", "/healthcheck.py"]
-      interval: 60s
-      timeout: 15s
-      retries: 3
-      start_period: 30s
 
   nginx:
     image: nginx:1.27-alpine
