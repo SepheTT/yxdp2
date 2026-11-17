@@ -79,7 +79,7 @@ function RecordPage({ version, page, parse, units }: {version: string; page: num
       url = value;
       if (active) setImage(value); else URL.revokeObjectURL(value);
     }).catch(() => { if (active) setImageError('原页读取失败，以下保留已保存的摘录。'); });
-    void getPatientRecordPageContent(version, page, parse).then(value => { if (active) setContent(value); })
+    void getPatientRecordPageContent(version, page, parse, 'all').then(value => { if (active) setContent(value); })
       .catch(() => { if (active) setContentError('定位信息读取失败，以下保留原页和摘录。'); });
     return () => { active = false; if (url) URL.revokeObjectURL(url); };
   }, [version, page, parse]);

@@ -202,9 +202,9 @@ class BoundRecordReader:
             rep = representation
             if rep == 'table_text' and unit.get('unit_type') != 'table':
                 raise ValueError('PATIENT_RECORD_REPRESENTATION_INVALID')
-            text = search.physical_text(unit, rep)
-            if unit.get('unit_type') == 'table' and not text:
-                rep = 'table_text'
+            if rep == 'full_text':
+                rep, text = search.default_physical_text(unit)
+            else:
                 text = search.physical_text(unit, rep)
             document = session.owners[uid]['document_id'] if session is not None else owners.get(uid)
             end = min(len(text), offset + budget)

@@ -1,7 +1,7 @@
 """Frozen physical source ranges; acquisition, transport and processing stay separate.
 
-Text is obtained only through the authorized reader. Database reads here return
-technical metadata, never original text; this module owns no model or budget loop.
+Text is obtained through the existing page reader to fingerprint PDF tables.
+The manifest retains only metadata; this module owns no model or budget loop.
 """
 from copy import deepcopy
 import hashlib
@@ -105,7 +105,7 @@ def build_manifest(conn, context):
     importer-supplied ``complete`` flag cannot prove that the source is complete.
     """
     version, run = _source(conn, context)
-    units = fetch_all(conn, '''SELECT unit_id,page_no,order_index,
+    units = fetch_all(conn, '''SELECT unit_id,page_no,order_index,unit_type,
         char_length(coalesce(full_text,'')) AS chars,md5(coalesce(full_text,'')) AS content_version,
         source_json::jsonb->'locator' AS locator,
         content_json::jsonb->>'data_type' AS data_type,content_json::jsonb->>'data_source' AS data_source,
@@ -151,6 +151,25 @@ def build_manifest(conn, context):
             declared, present = set(range(1, expected_pages+1)), {p['page_no'] for p in pages}
             if not expected_pages or declared != present or len(pages) != len(present):
                 gaps.append(dict(code='parse_page_list_mismatch', missing_pages=sorted(declared-present), unexpected_pages=sorted(present-declared)))
+            from app.services.patient_record_access import page_content
+            from app.services.patient_record_search import default_physical_text
+            table_pages = sorted({u['page_no'] for u in entries if u.get('unit_type') == 'table'} & declared & present)
+            for number in table_pages:
+                content = page_content(conn, version, run, number, view='all')
+                physical = {u['unit_id']:u for u in content['units']}
+                if len(physical) != len(content['units']):
+                    raise ValueError(MISMATCH)
+                for entry in entries:
+                    if entry['page_no'] != number or entry.get('unit_type') != 'table':
+                        continue
+                    unit = physical.get(entry['unit_id'])
+                    if not unit or unit.get('page_no') != number or unit.get('unit_type') != 'table':
+                        raise ValueError(MISMATCH)
+                    representation, text = default_physical_text(unit)
+                    if entry['chars'] and not text:
+                        gaps.append(dict(code='table_original_unavailable',page_no=number,unit_id=entry['unit_id']))
+                    entry.update(representation=representation, chars=len(text),
+                        content_version=hashlib.md5(text.encode()).hexdigest())
             for page in pages:
                 if page['status'] not in SUCCESS:
                     gaps.append(dict(code='parse_page_unavailable', page_no=page['page_no'], status=page['status']))

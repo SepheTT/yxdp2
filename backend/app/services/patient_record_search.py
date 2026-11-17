@@ -99,6 +99,15 @@ def physical_text(unit, representation):
             pass
     return original
 
+
+def default_physical_text(unit):
+    """The ordinary reader's default representation and exact physical text."""
+    text = physical_text(unit, 'full_text')
+    if unit.get('unit_type') == 'table' and not text:
+        return 'table_text', physical_text(unit, 'table_text')
+    return 'full_text', text
+
+
 def search_representation(unit, query, *, physical=False):
     original = physical_text(unit,'full_text') if physical else unit.get('full_text') or ''
     if unit.get('unit_type') != 'table':

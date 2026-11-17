@@ -70,6 +70,97 @@ class RecordFullReadTests(unittest.TestCase):
             self.assertNotRegex(query, r'(?:select|,)\s*full_text\s*(?:,|from)')
         self.assertNotIn(self.texts['first'], json.dumps(manifest, ensure_ascii=False))
 
+    def pdf_tables(self):
+        from app.services import patient_record_access as access
+        rows = [['对象','值'],['用药甲','5mg']]
+        html = '<table><tr><td>项目</td><td>结果</td></tr><tr><td>检验乙</td><td>5</td></tr></table>'
+        raw = [dict(unit_id=uid,page_no=i+1,order_index=i,unit_type='text',full_text=text)
+            for i,(uid,text) in enumerate(self.texts.items())]
+        raw.extend([
+            dict(unit_id='json-table',page_no=1,order_index=4,unit_type='table',
+                full_text=json.dumps(dict(rows=rows)),table_ref=dict(raw_structure=dict(rows=rows))),
+            dict(unit_id='html-table',page_no=1,order_index=5,unit_type='table',
+                full_text=html,table_ref=dict(raw_structure=dict(html=html))),
+            dict(unit_id='plain-table',page_no=1,order_index=6,unit_type='table',
+                full_text='收费丙 20元',table_ref=dict(raw_structure=dict(rows=[['其他代表']]))),
+            dict(unit_id='empty-table',page_no=1,order_index=7,unit_type='table',
+                full_text='',table_ref=dict(raw_structure=dict(rows=[])))])
+        for unit in raw[3:]:
+            text=unit['full_text']
+            self.units.append(dict(unit_id=unit['unit_id'],page_no=unit['page_no'],
+                order_index=unit['order_index'],unit_type=unit['unit_type'],chars=len(text),
+                content_version=hashlib.md5(text.encode()).hexdigest(),locator=None,navigation_only=False))
+        def page(conn,version,run,number,**kwargs):
+            self.assertEqual(kwargs,dict(view='all'))
+            return dict(page=dict(status='success'),units=deepcopy([u for u in raw if u['page_no']==number]))
+        owner=self.enterContext(patch.object(access,'page_content',side_effect=page))
+        return raw,owner
+
+    def test_pdf_table_manifest_matches_default_reader_text_and_keeps_every_unit(self):
+        raw,owner=self.pdf_tables()
+        expected=dict(self.texts, **{'json-table':'对象 值\n用药甲 5mg',
+            'html-table':'项目 结果\n检验乙 5','plain-table':'收费丙 20元','empty-table':''})
+        manifest=self.manifest()
+        self.assertEqual(manifest['total_chars'],sum(map(len,expected.values())))
+        self.assertEqual({u['unit_id'] for u in manifest['units']},set(expected))
+        self.assertEqual(manifest['empty_unit_ids'],['empty-table'])
+        for unit in manifest['units']:
+            text=expected[unit['unit_id']]
+            self.assertEqual((unit['chars'],unit['content_version']),
+                (len(text),hashlib.md5(text.encode()).hexdigest()))
+        originals=[dict(text=text,source=dict(version_id='version',parse_run_id='parse',unit_id=uid,
+            page_no=next(u['page_no'] for u in raw if u['unit_id']==uid),start=0,end=len(text)))
+            for uid,text in expected.items() if text]
+        reading.verify_originals(manifest,originals)
+        self.assertEqual([call.args[3] for call in owner.call_args_list],[1])
+        self.assertNotIn('用药甲',json.dumps(manifest,ensure_ascii=False))
+        self.assertFalse(reading.Coverage(manifest).summary()['source_read_complete'])
+
+    def test_pdf_table_page_read_failure_or_missing_unit_cannot_shrink_denominator(self):
+        from fastapi import HTTPException
+        raw,owner=self.pdf_tables()
+        owner.side_effect=HTTPException(409,'PAGE_ARTIFACT_MISSING_OR_CORRUPT')
+        with self.assertRaisesRegex(HTTPException,'PAGE_ARTIFACT_MISSING_OR_CORRUPT'):
+            self.manifest()
+        owner.side_effect=lambda *a,**kw:dict(page=dict(status='success'),units=raw[:3])
+        with self.assertRaisesRegex(ValueError,reading.MISMATCH):
+            self.manifest()
+
+    def test_pdf_empty_full_text_table_uses_rows_including_unicode_tail_after_500(self):
+        raw,_=self.pdf_tables()
+        table=next(u for u in raw if u['unit_id']=='json-table')
+        rows=[['项目', '值']]+[[f'对象{i}',f'{i}💊检验收费'] for i in range(620)]
+        text='\n'.join(' '.join(row) for row in rows)
+        table.update(full_text='',table_ref=dict(raw_structure=dict(rows=rows)))
+        stored=next(u for u in self.units if u['unit_id']==table['unit_id'])
+        stored.update(chars=0,content_version=hashlib.md5(b'').hexdigest())
+        manifest=self.manifest()
+        entry=next(u for u in manifest['units'] if u['unit_id']==table['unit_id'])
+        self.assertEqual((entry['representation'],entry['chars'],entry['content_version']),
+            ('table_text',len(text),hashlib.md5(text.encode()).hexdigest()))
+        self.assertNotIn('json-table',manifest['empty_unit_ids'])
+        original=dict(text=text,source=dict(version_id='version',parse_run_id='parse',
+            unit_id='json-table',page_no=1,start=0,end=len(text)))
+        reading.verify_originals(manifest,[original],allow_incomplete=True)
+        changed=deepcopy(original);changed['text']=text[:-1]+'错'
+        with self.assertRaisesRegex(ValueError,reading.MISMATCH):
+            reading.verify_originals(manifest,[changed],allow_incomplete=True)
+        with self.assertRaisesRegex(ValueError,'interval_missing'):
+            reading.verify_originals(dict(manifest,units=[entry]),[dict(text=text[:-1],
+                source=dict(original['source'],end=len(text)-1))])
+
+    def test_nonempty_stored_table_without_physical_text_remains_an_explicit_gap(self):
+        raw,_=self.pdf_tables()
+        table=next(u for u in raw if u['unit_id']=='json-table')
+        structure=dict(row_count=1)
+        table.update(full_text=json.dumps(structure),table_ref=dict(raw_structure=structure))
+        stored=next(u for u in self.units if u['unit_id']==table['unit_id'])
+        stored.update(chars=len(table['full_text']),content_version=hashlib.md5(table['full_text'].encode()).hexdigest())
+        manifest=self.manifest()
+        self.assertIn(dict(code='table_original_unavailable',page_no=1,unit_id='json-table'),manifest['gaps'])
+        self.assertIn('json-table',{u['unit_id'] for u in manifest['units']})
+        self.assertFalse(reading.Coverage(manifest).summary()['source_read_complete'])
+
     def test_declared_pdf_tail_page_missing_cannot_be_complete(self):
         self.pages.pop()
         manifest = self.manifest()
