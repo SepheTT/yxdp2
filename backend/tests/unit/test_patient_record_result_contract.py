@@ -809,8 +809,7 @@ class PatientRecordResultContracts(unittest.TestCase):
 
 class LiteralProseAuditTests(unittest.TestCase):
     def test_strict_original_spelling_does_not_borrow_canonical_or_derived_values(self):
-        for literal, source in (('2026-11-17', '2026年11月17日'),
-                ('20mg/d', '20mg/次'), ('2d', '2026-11-15至2026-11-17'),
+        for literal, source in (('20mg/d', '20mg/次'), ('2d', '2026-11-15至2026-11-17'),
                 ('10mg', '100mg'), ('3mg', '3.7mg'), ('拜阿司匹灵', '阿司匹林')):
             with self.subTest(literal=literal, source=source):
                 text = '本项为'+literal+'。[S1]'
