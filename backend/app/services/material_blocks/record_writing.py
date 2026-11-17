@@ -1101,7 +1101,7 @@ class RecordWriting:
             if 'section_title' in segment:
                 current = by_title[segment['section_title']]
                 headings.append((current, segment['start']))
-            segment.update(section_key=current, status='structure' if segment['kind'] == 'structure'
+            segment.update(section_key=current, status='structure' if segment['kind'] in ('structure', 'heading')
                 else 'unreviewed', diagnostics=[], review_receipt=None)
             if segment['kind'] == 'claim' and re.match(r'^\s*#{1,6}\s+', segment['text']):
                 self.diagnostics.append(dict(code='writing_heading_unexpected', message='存在作者未声明的标题。'))
@@ -1421,7 +1421,7 @@ class RecordWriting:
         """Resolve delivered source owners, then execute the deterministic V1 audit."""
         self.review = dict(status='not_requested', batches=[])
         for segment in self.segments:
-            if segment['kind'] == 'structure':
+            if segment['kind'] in ('structure', 'heading'):
                 continue
             self.check()
             for alias in dict.fromkeys(segment['evidence_refs']):
@@ -1455,7 +1455,7 @@ class RecordWriting:
         from app.services import document_source_limited_explanation_service as shared
         pending = []
         for segment in self.segments:
-            if segment['kind'] == 'structure':
+            if segment['kind'] in ('structure', 'heading'):
                 continue
             refs = [*segment['evidence_refs'], *segment['missing_check_ids']]
             if any(not SOURCE_ALIAS.fullmatch(t) for t in CITATION_TOKEN.findall(segment['text'])):

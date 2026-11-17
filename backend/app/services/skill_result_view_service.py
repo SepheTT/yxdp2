@@ -249,6 +249,8 @@ class ResultViewError(ValueError):
 def author_view(author_result, edits=(), *, editable=False) -> dict:
     """The author-shaped result exactly as people see and export it."""
     view = effective(author_result, list(edits))
+    from app.services.author_result_service import saved_record_writing_presentation
+    view = saved_record_writing_presentation(view)
     shape = AuthorShape.model_validate(view['shape'])
     state = view.get('state') or 'manual_required'
     conclusion = None

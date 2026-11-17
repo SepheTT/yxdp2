@@ -262,7 +262,7 @@ class RecordWritingExitTests(unittest.TestCase):
                 patch('app.services.object_access_policy.check_object_read_access', return_value=None):
             return views.run_view(saved.conn, RUN_ID, user_id='synthetic-owner', role='admin')
 
-    def word_html(self, view):
+    def word_html(self, view, *, expected_fragments):
         frontend = Path(__file__).resolve().parents[3] / 'frontend'
         deps = Path(os.environ.get('FRONTEND_TEST_NODE_MODULES') or frontend / 'node_modules')
         self.assertTrue((deps / '.bin/tsx').exists(), 'set FRONTEND_TEST_NODE_MODULES to the existing frontend dependencies')
@@ -273,7 +273,8 @@ class RecordWritingExitTests(unittest.TestCase):
         self.assertEqual(rendered.returncode, 0, rendered.stderr)
         for section in view['sections']:
             self.assertIn('<h2>' + escape(section['title']) + '</h2>', rendered.stdout)
-            self.assertIn(escape(section['text']).replace('\n', '<br>'), rendered.stdout)
+        for fragment in expected_fragments:
+            self.assertIn(escape(fragment), rendered.stdout)
         for ref in view['refs'].values():
             if ref.get('quote'):
                 self.assertIn(escape(ref['quote']), rendered.stdout)
@@ -289,10 +290,11 @@ class RecordWritingExitTests(unittest.TestCase):
         set_text(obj, 2, blocked)
         partial_prose(obj, index=2, blocked=True)
         saved = self.stream('failed', object_override=obj)
-        rendered = self.word_html(self.saved_view(saved))
+        rendered = self.word_html(self.saved_view(saved), expected_fragments=(
+            '活动仍处于筹备阶段，开放时间待确认。', '票务款项尚未结算，建议先核对订单。'))
         self.assertIn('未完成', rendered)
-        self.assertIn('细节待核：订单日期尚未核实', rendered)
-        self.assertIn('本句尚未核实', rendered)
+        self.assertIn('待核：订单日期尚未核实', rendered)
+        self.assertIn('待核：', rendered)
         self.assertIn('出处未实际送达', rendered)
         self.assertIn('未作为有效正文展示', rendered)
         self.assertNotIn('硬拦后只能留审计', rendered)
@@ -304,7 +306,9 @@ class RecordWritingExitTests(unittest.TestCase):
                 saved = self.stream(state, object_override=proof_report())
                 arranged = json.loads(saved.row['author_result_json'])
                 view = self.saved_view(saved)
-                rendered = self.word_html(view)
+                rendered = self.word_html(view, expected_fragments=(
+                    '活动仍处于筹备阶段，开放时间待确认。', '票务款项尚未结算，建议先核对订单。',
+                    '本次范围核查未见交接日期记载。'))
                 self.assertIn('[S5]', arranged['record_writing']['prose'])
                 self.assertNotIn('S5', arranged['record_writing']['sources'])
                 self.assertEqual(arranged['sources']['handoff'], [])
@@ -319,7 +323,7 @@ class RecordWritingExitTests(unittest.TestCase):
                     # an earlier checked proof cannot hide that loss of scope.
                     self.assertIn('未见交接日期记载', rendered)
                     self.assertIn('[S5]', rendered)
-                    self.assertIn('本句尚未核实', rendered)
+                    self.assertIn('待核：', rendered)
                     self.assertEqual(view['result_completion']['state'], 'incomplete')
 
     def test_unknown_mixed_marker_cannot_gain_credit_from_saved_view_or_word(self):
@@ -329,11 +333,13 @@ class RecordWritingExitTests(unittest.TestCase):
         saved = self.stream('failed', object_override=obj)
         arranged = json.loads(saved.row['author_result_json'])
         view = self.saved_view(saved)
-        rendered = self.word_html(view)
+        rendered = self.word_html(view, expected_fragments=(
+            '活动仍处于筹备阶段，开放时间待确认。', '票务款项尚未结算，建议先核对订单。',
+            '混写未知标记的句子不得授信。'))
         self.assertIn(text, arranged['record_writing']['prose'])
         self.assertIn('混写未知标记的句子', rendered)
         self.assertIn('[X1]', rendered)
-        self.assertIn('本句尚未核实', rendered)
+        self.assertIn('待核：', rendered)
         self.assertEqual(len(arranged['sources']['handoff']), 1)
         self.assertEqual(view['result_completion']['record_writing']['segments']['unreviewed'], 1)
 
@@ -348,15 +354,16 @@ class RecordWritingExitTests(unittest.TestCase):
         saved = self.stream('failed', object_override=obj, expected_first_text=texts[0].strip())
         arranged = json.loads(saved.row['author_result_json'])
         view = self.saved_view(saved)
-        rendered = self.word_html(view)
+        rendered = self.word_html(view, expected_fragments=(
+            '用药安排尚待确认。', '收费记录仍待核对。', '检验结果尚待确认。'))
         self.assertEqual(arranged['record_writing']['prose'], before['prose'])
         self.assertEqual(arranged['record_writing']['prose_hash'], before['prose_hash'])
         self.assertEqual(arranged['record_writing']['segments'], before['segments'])
         for text, section in zip(texts, view['sections']):
             self.assertIn(text.strip(), section['text'])
             self.assertIn(text.strip(), rendered)
-            self.assertIn('（本句尚未核实）', section['text'])
-        self.assertEqual(rendered.count('（本句尚未核实）'), 3)
+            self.assertIn('（待核：', section['text'])
+        self.assertEqual(rendered.count('（待核：'), 3)
         self.assertEqual(view['refs'], {})
         self.assertEqual(view['result_completion']['record_writing']['segments'],
             dict(verified=0, flagged=0, unreviewed=3, blocked=0))

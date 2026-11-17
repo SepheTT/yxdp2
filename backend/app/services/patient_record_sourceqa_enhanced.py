@@ -28,6 +28,57 @@ def normalize_review_completeness(raw, *, role):
     return normalizations
 
 
+def writing_heading(text):
+    """Recognise only a short standalone label, never a formatted assertion.
+
+    Formatting alone is insufficient. Dates, quantities, refs, sentence
+    punctuation and ordinary assertion/negation words keep the line a claim.
+    This is language/structure handling, with no record or clinical rules.
+    """
+    line = str(text or '').strip()
+    if not line or '\n' in line or '\r' in line:
+        return False
+    marked = bool(re.match(r'^(?:#{1,6}\s+|[-+*]\s+|\d+[.)、]\s*)', line))
+    line = re.sub(r'^#{1,6}\s+', '', line)
+    line = re.sub(r'^[-+*]\s+', '', line)
+    line = re.sub(r'^\d+[.)、]\s*', '', line)
+    colon = line.endswith(('：', ':'))
+    line = line.rstrip('：:').strip()
+    emphasized = bool(re.fullmatch(r'\*\*[^*]+\*\*|__[^_]+__', line))
+    if emphasized:
+        line = line[2:-2].strip()
+        line = re.sub(r'^\d+[.)、]\s*', '', line)
+        line = line.rstrip('：:').strip()
+    if not (marked or emphasized or colon):
+        return False
+    label = re.fullmatch(r'([^（）()]+)(?:（([^（）()]+)）|\(([^（）()]+)\))?', line)
+    if not label:
+        return False
+    stem = label[1].strip()
+    qualifier = label[2] if label[2] is not None else label[3]
+    if not 2 <= len(stem) <= 32 or qualifier is not None and len(qualifier) > 96:
+        return False
+    words = r'[\u3400-\u9fffA-Za-z ·—–\-]+'
+    if (not re.fullmatch(words, stem) or qualifier is not None
+            and any(not re.fullmatch(words, item.strip()) for item in qualifier.split('、'))):
+        return False
+    if re.search(r'[\d\[\]【】*#_。！？!?；;，,：:=<>%/\\\n\r]', line):
+        return False
+    if re.search(r'(?<![A-Za-z])(?:mg|kg|g|ug|μg|ml|l|iu|mmol|mol|cm|mm|m)(?![A-Za-z])|'
+            r'毫克|微克|千克|毫升|厘米|毫米', line, re.I):
+        return False
+    for assertion in re.finditer(r'(?:没有|未|无|不|否|已|尚|曾|将|(?<![反响效])应|需|必须|可以|可能|建议|'
+            r'错误|正确|异常|正常|失败|成功|违规|合理|严重|轻微|超标|不足|过多|增加|减少|下降|上升|降低|升高|'
+            r'等于|属于|导致|引起|为|是|有|存在|发生|完成|确认)', line):
+        # A leading adjective may name a monitoring/recording activity across
+        # domains. Only this one character is exempt, never the rest of a line.
+        if (assertion[0] == '不' and assertion.start() == 0 and stem.startswith('不良')
+                and re.search(r'(?:监测|记录|管理|检查)$', stem)):
+            continue
+        return False
+    return True
+
+
 def writing_segments(body, titles=()):
     """Lossless sentence/item partition with explicit, never inherited refs.
 
@@ -40,20 +91,34 @@ def writing_segments(body, titles=()):
     boundary = re.compile(r'(?:[。！？!?]|(?<!\d)\.(?=\s|$|\[))[”’"\)）]*'
         r'(?:[ \t]*\[[^\]\r\n]*\])*')
 
-    def append(start, end, *, title=None):
+    def append(start, end, *, title=None, heading=False):
         text = body[start:end]
         refs = list(dict.fromkeys(citation.findall(text)))
         structure = title is not None or not text.strip()
         result.append(dict(segment_id='segment-'+str(len(result)+1), start=start,
-            end=end, text=text, kind='structure' if structure else 'claim',
+            end=end, text=text, kind='structure' if structure else 'heading' if heading else 'claim',
             evidence_refs=refs, missing_check_ids=[],
             **(dict(section_title=title) if title is not None else {})))
 
-    for line in body.splitlines(keepends=True):
+    lines = body.splitlines(keepends=True)
+    for line_index, line in enumerate(lines):
         title = next((t for t in titles if re.fullmatch(
             r'(?:#{1,6}\s+)?'+re.escape(t), line.strip())), None)
-        if title is not None or not line.strip():
-            append(cursor, cursor+len(line), title=title)
+        heading = writing_heading(line)
+        if heading:
+            # A dangling label has no body to introduce; keep uncertainty as a
+            # claim. Consecutive labels may introduce the same following body.
+            heading = False
+            for row in lines[line_index+1:]:
+                if not row.strip():
+                    continue
+                if any(re.fullmatch(r'(?:#{1,6}\s+)?'+re.escape(t), row.strip()) for t in titles):
+                    break
+                if not writing_heading(row):
+                    heading = True
+                    break
+        if title is not None or not line.strip() or heading:
+            append(cursor, cursor+len(line), title=title, heading=heading)
         else:
             start = 0
             for match in boundary.finditer(line):

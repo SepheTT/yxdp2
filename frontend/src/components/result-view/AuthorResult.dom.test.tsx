@@ -1,5 +1,7 @@
 /** The author-shaped result as people see and correct it; the edit endpoint is faked, nothing else. */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
@@ -128,8 +130,8 @@ test("a report keeps prose and tables intact and collects manual reasons after i
   report.attention = [{text: '申诉理由：未能找到对应的已核实原文，请人工核对。', sources: ['unverified'], group: 'manual'}];
   const box = render(<AuthorResult runId="run-1" view={report} />);
   const footer = box.getByRole("region", { name: "需人工核实" });
-  const body = box.getByText(report.sections[0].text, { exact: true, normalizer: (s: string) => s });
-  assert.equal(body.textContent, report.sections[0].text);
+  const body = box.getByRole("table");
+  assert.equal(within(body).getByRole("cell", { name: "有效性" }).textContent, "有效性");
   assert.ok(body.closest("section")!.querySelector("h3")!.parentElement!.textContent!.includes("待人工判断"));
   assert.ok(box.getByText("最后一段原文").compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.ok(footer.textContent!.includes("申诉理由：未能找到对应的已核实原文，请人工核对。"));
@@ -137,6 +139,131 @@ test("a report keeps prose and tables intact and collects manual reasons after i
   const html = sectionsWordHtml(report);
   assert.ok(html.indexOf("需人工核实") > html.indexOf("最后一段原文"));
   assert.ok(html.includes("申诉理由 · 待人工判断"));
+  assert.match(html, /<table>[\s\S]*<td>有效性<\/td>[\s\S]*<\/table>/);
+});
+
+test("written Markdown keeps emphasis, ordered and nested lists on the page and in Word", () => {
+  const report = written();
+  report.sections[0].text = "**患者基本情况**\n\n1. **抗感染治疗监护**\n   * **疗效监测**：观察*症状*。\n   * 复查检验。\n2. 其他建议。\n\n范围 1~3、5~8，$8.5 \\times 3$。";
+  const box = render(<AuthorResult runId="run-1" view={report} />);
+  const section: HTMLElement = screen.getByText("申诉理由").closest("section")!;
+  assert.deepEqual(Array.from(section.querySelectorAll("strong")).map(n => n.textContent),
+    ["患者基本情况", "抗感染治疗监护", "疗效监测"]);
+  assert.equal(section.querySelector("ol > li > ul > li > strong")?.textContent, "疗效监测");
+  assert.equal(section.querySelector("em")?.textContent, "症状");
+  assert.equal(section.querySelectorAll("ol > li").length, 2);
+  assert.ok(section.textContent!.includes("范围 1~3、5~8，8.5 × 3。"));
+  assert.equal(section.querySelector("del"), null);
+  assert.equal(section.querySelector("p > div, p > ul, p > ol"), null);
+  const { sectionsWordHtml } = require("./AuthorResult");
+  const word = new JSDOM(sectionsWordHtml(report)).window.document;
+  for (const selector of ["strong", "em", "ol > li", "ol > li > ul > li"]) {
+    assert.deepEqual(Array.from(word.querySelectorAll(selector)).map(n => n.textContent),
+      Array.from(section.querySelectorAll(selector)).map(n => n.textContent));
+  }
+  assert.equal(word.querySelector("del, button"), null);
+  assert.ok(word.body.textContent!.includes("范围 1~3、5~8，8.5 × 3。"));
+  assert.equal(box.container.textContent!.includes("**"), false);
+});
+
+test("Markdown citations keep emphasis intact, source controls clickable and near ids plain", () => {
+  const report = written();
+  report.sections[0].sources = [];
+  report.sections[0].text = "**已行检查【出处：R1】。**\n\n* 参考B1、F1；R1x、AR1、R1234、X9保持原文。\n* 未知【出处：R9】。";
+  report.refs = { R1: { source_kind: "record", page_no: 1, quote: "已行胃镜" },
+    B1: { source_kind: "reference", document_name: "检查指南.pdf", page_no: 6, quote: "宜行检查" },
+    F1: { source_kind: "record_fact", quote: "已行检查" } };
+  const box = render(<AuthorResult runId="r" view={report} />);
+  const section = screen.getByText("申诉理由").closest("section")!;
+  assert.equal(section.querySelector("strong > button")?.textContent, "病历");
+  const record = within(section).getByRole("button", { name: "病历原文 · 第1页" });
+  fireEvent.click(record);
+  assert.equal(within(section).getByRole("button", { name: "病历原文 · 第1页" }).getAttribute("aria-pressed"), "true");
+  assert.ok(within(screen.getByRole("complementary", { name: "出处" })).getByText("已行胃镜"));
+  fireEvent.click(within(section).getByRole("button", { name: "检查指南.pdf 第6页" }));
+  assert.ok(within(screen.getByRole("complementary", { name: "出处" })).getByText("宜行检查"));
+  assert.equal(section.querySelectorAll("button[aria-pressed]").length, 3);
+  assert.match(section.textContent!, /R1x、AR1、R1234、X9保持原文/);
+  assert.ok(section.textContent!.includes("（出处未核实）"));
+  assert.equal(section.textContent!.includes("【出处：R1】"), false);
+  assert.equal(section.textContent!.includes("R9"), false);
+  const { sectionsWordHtml } = require("./AuthorResult");
+  const html = sectionsWordHtml(report);
+  assert.match(html, /<strong>已行检查<span[^>]*>（病历原文 · 第1页）<\/span>。<\/strong>/);
+  assert.equal(new JSDOM(html).window.document.querySelector("button"), null);
+  assert.equal(box.container.querySelectorAll("strong").length, 1);
+});
+
+test("Markdown leaves citations inside links, code and raw HTML inert on page and Word", () => {
+  const report = written();
+  report.sections[0].sources = [];
+  report.sections[0].text = '[R1](https://example.test/R1)；`B1`\n\n```text\nR1 **保留星号**\n```\n\n<script>R1</script>\n<img src=x onerror="alert(1)">';
+  report.refs = { R1: { source_kind: "record", quote: "原文" }, B1: { source_kind: "reference", quote: "资料" } };
+  render(<AuthorResult runId="r" view={report} />);
+  const section = screen.getByText("申诉理由").closest("section")!;
+  assert.equal(section.querySelectorAll("button[aria-pressed]").length, 0);
+  assert.equal(within(section).getByRole("link", { name: "R1" }).getAttribute("href"), "https://example.test/R1");
+  assert.equal(section.querySelector("pre code")?.textContent, "R1 **保留星号**\n");
+  assert.equal(section.querySelector("script, img"), null);
+  assert.ok(section.textContent!.includes('<script>R1</script>'));
+  const { sectionsWordHtml } = require("./AuthorResult");
+  const word = new JSDOM(sectionsWordHtml(report)).window.document;
+  assert.equal(word.querySelector("script, img, button"), null);
+  assert.equal(word.querySelector("pre code")?.textContent, "R1 **保留星号**\n");
+  assert.ok(word.body.textContent!.includes('<script>R1</script>'));
+});
+
+test("edited written text uses the same Markdown and sources when exported", () => {
+  const report = written();
+  report.sections[0].text = "**人工修订**\n\n* 复查检验【出处：S1】。";
+  report.sections[0].edit = { original: "旧段落", at: "2026-11-17T10:00:00Z", reason: "核对后修改" };
+  render(<AuthorResult runId="r" view={report} />);
+  const section = screen.getByText("申诉理由").closest("section")!;
+  assert.equal(section.querySelector("strong")?.textContent, "人工修订");
+  assert.ok(section.textContent!.includes("复查检验"));
+  const { sectionsWordHtml } = require("./AuthorResult");
+  const html = sectionsWordHtml(report);
+  assert.match(html, /<strong>人工修订<\/strong>/);
+  assert.match(html, /<li>复查检验<span[^>]*>（诊疗规范.pdf 第7页）<\/span>。<\/li>/);
+  assert.ok(html.includes("出处：诊疗规范.pdf 第7页：胃镜检查适用于……"));
+  assert.equal(html.includes("旧段落"), false);
+});
+
+test("Word export works in an independent process without global React", () => {
+  const report = written();
+  report.sections[0].text = "**独立导出**\n\n* 正文【出处：S1】。";
+  const source = `
+    if (typeof globalThis.React !== "undefined") throw new Error("unexpected global React");
+    const {sectionsWordHtml} = require("./src/components/result-view/AuthorResult.tsx");
+    process.stdout.write(sectionsWordHtml(JSON.parse(require("node:fs").readFileSync(0, "utf8"))));
+    if (typeof globalThis.React !== "undefined") throw new Error("global React was installed");`;
+  const child = spawnSync(process.execPath, ["--import", "tsx", "-e", source], {
+    cwd: resolve(__dirname, "../../.."), input: JSON.stringify(report), encoding: "utf8", timeout: 30000,
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.match(child.stdout, /<strong>独立导出<\/strong>/);
+  assert.match(child.stdout, /<li>正文<span>（诊疗规范.pdf 第7页）<\/span>。<\/li>/);
+  assert.ok(child.stdout.includes("出处：诊疗规范.pdf 第7页：胃镜检查适用于……"));
+});
+
+test("writing counts appear once on page and Word and exclude headings from sentence totals", () => {
+  const report = written();
+  report.sections[0].text = "**纯小标题**\n\n正文。";
+  report.result_completion = { record_writing: { heading_count: 9, subheading_count: 3,
+    segments: { source_checked: 2, verified: 1, flagged: 1, unreviewed: 4, blocked: 1, heading: 99 } } };
+  const summary = "正文 9 句，其中 6 句待核；小标题 3 处";
+  const { sectionsWordHtml } = require("./AuthorResult");
+  render(<AuthorResult runId="r" view={report} />);
+  assert.equal(screen.getAllByText(summary).length, 1);
+  assert.equal((sectionsWordHtml(report).match(/正文 9 句，其中 6 句待核；小标题 3 处/g) || []).length, 1);
+  for (const result of [written(), { ...report, kind: "row" },
+    { ...report, result_completion: { record_writing: { subheading_count: -1, segments: report.result_completion.record_writing.segments } } },
+    { ...report, result_completion: { record_writing: { subheading_count: 3, segments: { unreviewed: "4" } } } }]) {
+    cleanup();
+    render(<AuthorResult runId="r" view={result} />);
+    assert.equal(screen.queryByText(/正文 \d+ 句，其中/), null);
+    assert.equal(/正文 \d+ 句，其中/.test(sectionsWordHtml(result)), false);
+  }
 });
 
 test("source chips number distinct originals and hide empty blocks while edit controls remain focusable", () => {
