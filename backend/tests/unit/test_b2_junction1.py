@@ -49,7 +49,7 @@ class JunctionInputs(unittest.TestCase):
         self.assertEqual(projected['item_name']['data_types'], ['LAB_ITEM'])
         self.assertEqual(projected['treatment_name']['data_types'], ['TREATMENT', 'V_TREATMENT'])
         self.assertEqual(projected['CASE_INFO']['data_types'], ['CASE_INFO'])
-        self.assertEqual(len(current['sources']), 6)
+        self.assertEqual(len(current['sources']), 7)
         self.assertFalse(projected['treatment_name']['target_supported'])
         self.assertEqual(projected['TREATMENT']['data_types'], ['TREATMENT'])
         self.assertTrue(projected['TREATMENT']['target_supported'])
@@ -124,7 +124,7 @@ class JunctionInputs(unittest.TestCase):
         self.assertEqual(set(value['narrative_scope']['document_types']),free)
         self.assertFalse(free & other)
         self.assertEqual(len(value['narrative_scope']['verified_free_text_data_types']),15)
-        self.assertEqual({s['name_field'] for s in value['sources'] if s['target_supported']},{'drug_name','treatment_name','item_name'})
+        self.assertEqual({s['name_field'] for s in value['sources'] if s['target_supported']},{'drug_name','treatment_name','item_name','order_text'})
         self.assertTrue(any(not s['target_supported'] and s['name_field'] is None for s in value['sources']))
         with patch.dict(sources.SOURCE_TYPES,{'COURSE_RECORD':'changed'}),self.assertRaises(AuthoringFormError):
             sources.authoring_bridge_sources(None,user_id='author',is_admin=False)

@@ -108,7 +108,7 @@ class BoundDocumentInput(RecordSkillInput):
             from app.services.patient_record_snapshots import bound_source_rows
             from app.services.skill_reference_scope_service import meta
             inspected = bool((meta(version).get('form_source') or {}).get('runtime_bridge'))
-            self.source_enumeration, self.source_snapshot = bound_source_rows(conn, self.context, contract['source_rows'],
+            self.source_enumeration, self.source_snapshot = bound_source_rows(conn, self.context, version['_packet_snapshot']['source_rows'],
                 inspected_scope=inspected, source_field_projection=version['_packet_snapshot'].get('source_field_projection'))
             self.steps.append(dict(step='record_source_rows_enumeration', **{k:deepcopy(v)
                 for k,v in self.source_enumeration.items() if k not in ('objects', 'all_rows')}))

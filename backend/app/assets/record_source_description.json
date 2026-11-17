@@ -1,6 +1,6 @@
 {
   "schema_version": "record-source-description/v1",
-  "version": "his-inspected-20261116-objext-step1",
+  "version": "record-sources-20261117-pdfrows",
   "source_kind": "mda_medcase",
   "directory_types_versions": [
     "mda-source-types/v3"
@@ -326,5 +326,157 @@
       }
     }
   },
-  "description_sha256": "03cf2ba1a9774ed2acfa125a22eff007f4c6d06af0151d6303efdebef3e13a09"
+  "pdf_source": {
+    "id": "pdf_order_rows",
+    "label": "上传病历中的医嘱表",
+    "unit_label": "医嘱表原行",
+    "name_field": "order_text",
+    "data_types": [
+      "PDF_TABLE_ROW"
+    ],
+    "source_kind": "pdf",
+    "row_unit": "one_physical_table_row",
+    "pdf_tables": [
+      {
+        "version": "observed-header/1",
+        "document_types": [
+          "医嘱单（长期）"
+        ],
+        "header_labels": [
+          "起始",
+          "停止",
+          "执行",
+          "医生",
+          "医师",
+          "护士",
+          "签名",
+          "医师签名",
+          "护士签名",
+          "执行者签名",
+          "日期",
+          "时间",
+          "执行时间",
+          "医嘱内容",
+          "长期医嘱",
+          "临时医嘱"
+        ],
+        "field_bindings": {
+          "order_text": [
+            [
+              "医嘱内容"
+            ],
+            [
+              "起始",
+              "医嘱内容"
+            ],
+            [
+              "长期医嘱"
+            ],
+            [
+              "临时医嘱"
+            ]
+          ],
+          "start_date": [
+            [
+              "起始",
+              "日期"
+            ],
+            [
+              "日期"
+            ]
+          ],
+          "start_clock": [
+            [
+              "起始",
+              "时间"
+            ],
+            [
+              "时间"
+            ]
+          ],
+          "stop_date": [
+            [
+              "停止",
+              "日期"
+            ]
+          ],
+          "stop_clock": [
+            [
+              "停止",
+              "时间"
+            ]
+          ]
+        }
+      },
+      {
+        "version": "observed-header/1",
+        "document_types": [
+          "医嘱单（临时）"
+        ],
+        "header_labels": [
+          "起始",
+          "停止",
+          "执行",
+          "医生",
+          "医师",
+          "护士",
+          "签名",
+          "医师签名",
+          "护士签名",
+          "执行者签名",
+          "日期",
+          "时间",
+          "执行时间",
+          "医嘱内容",
+          "长期医嘱",
+          "临时医嘱"
+        ],
+        "field_bindings": {
+          "order_text": [
+            [
+              "医嘱内容"
+            ],
+            [
+              "起始",
+              "医嘱内容"
+            ],
+            [
+              "长期医嘱"
+            ],
+            [
+              "临时医嘱"
+            ]
+          ],
+          "start_date": [
+            [
+              "起始",
+              "日期"
+            ],
+            [
+              "日期"
+            ]
+          ],
+          "start_clock": [
+            [
+              "起始",
+              "时间"
+            ],
+            [
+              "时间"
+            ]
+          ],
+          "recorded_execution_time": [
+            [
+              "执行",
+              "时间"
+            ],
+            [
+              "执行时间"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  "description_sha256": "a2752a604e0b8987e22940a3ed9fff67c87f2f5d16fd87b38d7f4dd66133e0f8"
 }

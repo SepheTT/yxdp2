@@ -308,7 +308,9 @@ def freeze(contract, objects, *, complete, generation, context, version_id):
         check_ids=[c['check_id'] for c in contract['checks']], object_generation=deepcopy(generation),
         objects=[dict(object_id=k, **{n:deepcopy(v.get(n)) for n in ('name', 'source_role', 'sources')},
             **({n:deepcopy(v.get(n)) for n in ('members', 'raw_fields', 'source_status', 'issues')}
-               if contract['object_collection']=='record_source_rows' else {}))
+               if contract['object_collection']=='record_source_rows' else {}),
+            **({n:deepcopy(v.get(n)) for n in ('field_sources', 'verification')}
+               if any(m.get('data_type')=='PDF_TABLE_ROW' for m in v.get('members', [])) else {}))
                  for k,v in objects.items()], checks=deepcopy(contract['checks']),
         **({'table_ref':deepcopy(context['table_ref'])} if contract['object_collection'] == 'table_objects' else
            {'encounter_ref':{k:context[k] for k in ('encounter_id', 'version_id')}}),

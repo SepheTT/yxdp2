@@ -55,14 +55,39 @@ class RowSelection(ContentModel):
         return self
 
 
+class PdfTableMapping(ContentModel):
+    version: str = Field(min_length=1)
+    document_types: list[str] = Field(min_length=1)
+    field_bindings: dict[str, list[list[str]]]
+    header_labels: list[str] = Field(default_factory=list)
+
+    @model_validator(mode='after')
+    def mapping(self):
+        from app.services.patient_record_pdf_source_rows import validate_mappings
+        validate_mappings([self.model_dump()])
+        if len(self.document_types) != len(set(self.document_types)):
+            raise ValueError('pdf_table_mapping_invalid')
+        return self
+
+
 class SourceRows(ContentModel):
     selections: list[RowSelection] = Field(min_length=1)
+    pdf_tables: list[PdfTableMapping] | None = None
 
     @model_validator(mode='after')
     def unique(self):
         types = [t for s in self.selections for t in s.data_types]
         if len(types) != len(set(types)):
             raise ValueError('packet_source_types_duplicate')
+        if self.pdf_tables is not None:
+            from app.services.patient_record_pdf_source_rows import validate_mappings
+            validate_mappings([m.model_dump() for m in self.pdf_tables])
+        if 'PDF_TABLE_ROW' in types:
+            if not self.pdf_tables:
+                raise ValueError('pdf_table_mapping_required')
+            pdf = next(s for s in self.selections if 'PDF_TABLE_ROW' in s.data_types)
+            if any(v.known_values is None for v in [*pdf.field_value_sets.values(), *([pdf.exact_names] if pdf.exact_names else [])]):
+                raise ValueError('pdf_open_vocabulary_required')
         return self
 
 
@@ -245,6 +270,8 @@ class FactPreparation(ContentModel):
             refs = [*s.field_value_sets.values(), *([s.exact_names_ref] if s.exact_names_ref else [])]
             if any(r not in self.value_sets for r in refs) or s.exact_names_ref and not s.name_field:
                 raise ValueError('packet_source_set_binding_invalid')
+            if 'PDF_TABLE_ROW' in s.data_types and any(self.value_sets[r].known_values is None for r in refs):
+                raise ValueError('pdf_open_vocabulary_required')
         previous = {}
         for c in self.calculations:
             if c.id in previous or c.source_set_ref not in sets or c.window_ref and c.window_ref not in self.parameters:
@@ -339,7 +366,7 @@ def iso_date(value):
         return None
 
 
-def prepare_sets(rows, spec, *, complete):
+def prepare_sets(rows, spec, *, complete, available_data_types=None):
     result = {}
     for s in spec['source_sets']:
         members, excluded, identities = [], [], {}
@@ -367,7 +394,12 @@ def prepare_sets(rows, spec, *, complete):
                     continue
             identities[identity] = member
             members.append(member)
-        result[s['id']] = dict(spec=deepcopy(s), members=members, excluded=excluded, complete=complete)
+        unavailable = (sorted(set(s['data_types']) - set(available_data_types))
+            if available_data_types is not None else [])
+        result[s['id']] = dict(spec=deepcopy(s), members=members, excluded=excluded,
+            complete=complete and not unavailable)
+        if unavailable:
+            result[s['id']]['unavailable_data_types'] = unavailable
     return result
 
 
