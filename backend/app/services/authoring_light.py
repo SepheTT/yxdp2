@@ -1,7 +1,7 @@
 """B1 light authoring and source-bound drafting. Does not create or execute a skill."""
 from copy import deepcopy
 from uuid import uuid4
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app.schemas.authoring_light import (Core1, Core2, Core3, Core4, Core5, Core6,
                                         Core7, Core8, Core9, Core10, CoreAnswer)
@@ -77,11 +77,33 @@ class _LightDraft(BaseModel):
     name: str = Field(default='', max_length=40)
     suggestions: list[_CoreSuggestion] = Field(default_factory=list, max_length=10)
 
+    @field_validator('suggestions', mode='before')
+    @classmethod
+    def valid_suggestion_rows(cls, value):
+        if not isinstance(value, list) or len(value) > 10:
+            raise ValueError('light_suggestions_invalid')
+        valid = []
+        for row in value:
+            try:
+                valid.append(_CoreSuggestion.model_validate(row))
+            except ValidationError:
+                # Reject the whole malformed row; never repair its key/source
+                # or discard independent, strictly valid questions with it.
+                continue
+        if value and not valid:
+            raise ValueError('light_suggestions_invalid')
+        return valid
+
 
 _DRAFT_INSTRUCTION = '''你是创建助手，只把作者原话整理为十项候选，不创建、不执行、不确认。
 回答必须符合 response_json_schema。各题最多一项；没有提到的题可以不返回。
 name取原话中的一段短句（40字以内）。所有自由文本字段逐字摘录原话，不改写、不补字；
 quote保留该题完整的原话句段，包括否定、条件和范围，禁止截掉“不”“只有”等改变意思。
+C1列作者明确要分别核对的独立问题，检查对象和范围放C2。原话要求“核对A，以及B”时，
+把两个问题分别列为方面，不要只填对象名；“以及”只是一个问题里的并列对象时不拆。
+每个方面的label优先逐字摘录完整问题片段，保留各自的条件、否定和范围；并在evidence的
+aspects.0.label、aspects.1.label等逐个提供该方面的原话，必须包含在本题quote中。
+若label用了概括名称，系统会用这段逐方面原话显示；没有逐方面原话不能补造常见检查项目。
 每个非空mode、overview、kind、ref、parts及true的separate、关联选择，都必须在evidence逐字段
 提供完整原话依据，路径如mode、standards.0.mode、common.mode、diffs.0.handling.mode。
 找不到明确原话依据就留空，不能用“通常”“一般”替作者决定。技术id用a1、l1等并保持内部一致。
@@ -92,6 +114,8 @@ C4使用什么事实记录与如何处理概括说明是两件事，没说的字
 但未说明的起止时间、足够条件必须留空。C10的输出栏目不等于结论用词，不得自造“正常/异常”。
 C5=all、C6=exclude、C7=no、C8=independent分别是明确的“不另设单次办法/排除范围外与计划/
 不判断时间/不合并汇总”约定；不能因原话没提就选它们。C9缺信息的办法未说就留空。
+“所有/全部/每一条”表示检查范围，不能据此填写一次性记录的处理方式；
+C5=all需要作者明确说明单次记录不另设办法。
 所有候选仍须作者核对，原话存在不代表已经证明语义正确。'''
 
 
@@ -146,6 +170,13 @@ def draft_from_text(conn, *, text, user_id, llm_client=None):
         if key in seen or not quote.strip() or quote not in text:
             continue
         seen.add(key)
+        if key == 'C1':
+            for i, aspect in enumerate(a['aspects']):
+                original = suggestion['evidence'].get(f'aspects.{i}.label', '')
+                if aspect['label'] and aspect['label'] not in text and original.strip() and original in quote:
+                    # Use the witnessed question itself, never the model's
+                    # paraphrase or a topic-wide quote as an inferred aspect.
+                    aspect['label'] = original
         a = clean(a, suggestion['evidence'])
         # External references require the later explicit reference picker.
         if key == 'C3':
