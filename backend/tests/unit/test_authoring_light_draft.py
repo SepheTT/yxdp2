@@ -1,0 +1,168 @@
+"""One authoring call, source-bound suggestions; never confirmations or writes."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+import unittest
+from unittest.mock import MagicMock, patch
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from app.api.deps import get_current_user, get_db
+from app.api.v1.general_authoring import router
+from app.schemas.auth import CurrentUser
+
+from app.services import authoring_light as light
+from app.services import general_authoring_session_service as sessions
+from app.services.authoring_form_service import AuthoringFormError
+
+RAW = '检查住院病历里所有抗菌药物医嘱，核对每一条的用药疗程是否超过7天，超过的列出来并写明原因和病历出处。'
+
+
+def output():
+    return dict(name='检查住院病历里所有抗菌药物医嘱', suggestions=[
+        dict(answer=dict(key='C1', aspects=[dict(id='a1', label='用药疗程')]), quote='用药疗程'),
+        dict(answer=dict(key='C2', range='住院病历里所有抗菌药物医嘱', unit='每一条'), quote='核对每一条'),
+        dict(answer=dict(key='C3', standards=[dict(aspect_id='a1', mode='own', method='用药疗程是否超过7天')]), quote='用药疗程是否超过7天', evidence={'standards.0.mode':'用药疗程是否超过7天'}),
+        dict(answer=dict(key='C7', mode='yes'), quote='用药疗程是否超过7天', evidence={'mode':'用药疗程是否超过7天'}),
+    ])
+
+
+class LightDraftTests(unittest.TestCase):
+    def draft(self, reply=None, raw=RAW):
+        client = MagicMock()
+        def respond(**kwargs):
+            if isinstance(reply, Exception):
+                raise reply
+            return kwargs['output_model'].model_validate(deepcopy(reply or output())).model_dump(), {}
+        client.call_structured_exact.side_effect = respond
+        with patch.object(sessions, '_assert_route_stable', return_value='exact-authoring-route'):
+            result = light.draft_from_text(None, text=raw, user_id='synthetic-author', llm_client=client)
+        return result, client
+
+    def test_exact_example_prefills_supported_parts_and_keeps_gaps_blank(self):
+        result, client = self.draft()
+        answers = {a['key']: a for a in result['answers']}
+        self.assertEqual(answers['C1']['aspects'][0]['label'], '用药疗程')
+        self.assertEqual(answers['C3']['standards'][0]['method'], '用药疗程是否超过7天')
+        self.assertEqual(answers['C5'], light.DEFAULTS['C5'])
+        self.assertEqual(answers['C9']['common']['mode'], '')
+        self.assertTrue(result['missing']['C7'])
+        self.assertFalse(result['missing']['C2'])
+        self.assertEqual(set(answers), set(light.ORDER))
+        self.assertNotIn('confirmations', result)
+        client.call_structured_exact.assert_called_once()
+        call = client.call_structured_exact.call_args.kwargs
+        self.assertEqual(call['task_name'], sessions.GENERAL_AUTHORING_TASK)
+        self.assertEqual(call['resolved'], 'exact-authoring-route')
+        self.assertEqual(call['max_attempts'], 1)
+
+    def test_invented_standard_is_removed_and_unmentioned_policy_stays_empty(self):
+        reply = output()
+        reply['suggestions'][2]['answer']['standards'][0]['method'] = '按医院规定不得超过14天'
+        reply['suggestions'].append(dict(answer=dict(key='C5', mode='all'), quote='作者没有说过这句话'))
+        result, _ = self.draft(reply)
+        answers = {a['key']: a for a in result['answers']}
+        self.assertEqual(answers['C3']['standards'][0]['method'], '')
+        self.assertTrue(result['missing']['C3'])
+        self.assertEqual(answers['C5']['mode'], '')
+
+    def test_no_basis_or_material_binding_is_guessed(self):
+        reply = dict(name='不存在的名称', suggestions=[dict(answer=dict(key='C1', aspects=[dict(id='a1', label='检查用药')]), quote='检查用药')])
+        result, _ = self.draft(reply, raw='检查用药')
+        self.assertEqual(next(a for a in result['answers'] if a['key']=='C3'), light.DEFAULTS['C3'])
+        self.assertIn('standards', [x['field'] for x in result['missing']['C3']])
+        self.assertIn(result['name'], '检查用药')
+        reply = output()
+        reply['suggestions'][2]['answer']['standards'][0].update(mode='reference', file_ids=['invented-file'])
+        result, _ = self.draft(reply)
+        standard = next(a for a in result['answers'] if a['key']=='C3')['standards'][0]
+        self.assertEqual(standard['file_ids'], [])
+        self.assertEqual(standard['mode'], '')
+
+    def test_model_failure_keeps_original_once_without_fallback_business_answers(self):
+        result, client = self.draft(RuntimeError('synthetic provider failure'))
+        self.assertTrue(result['fallback'])
+        self.assertEqual(result['original_text'], RAW)
+        self.assertEqual(result['answers'], [light.DEFAULTS[k] for k in light.ORDER])
+        client.call_structured_exact.assert_called_once()
+
+    def test_each_choice_needs_its_own_evidence_not_just_a_question_quote(self):
+        reply = output()
+        reply['suggestions'].extend([
+            dict(answer=dict(key='C5', mode='all'), quote=RAW),
+            dict(answer=dict(key='C6', mode='exclude', separate=True), quote=RAW),
+            dict(answer=dict(key='C8', mode='independent'), quote=RAW),
+            dict(answer=dict(key='C9', common=dict(mode='continue', condition='每一条')), quote=RAW),
+        ])
+        result, _ = self.draft(reply)
+        answers = {a['key']: a for a in result['answers']}
+        for key in ('C5', 'C6', 'C8'):
+            self.assertEqual(answers[key]['mode'], '')
+        self.assertFalse(answers['C6']['separate'])
+        self.assertEqual(answers['C9']['common']['mode'], '')
+        self.assertEqual(answers['C3']['standards'][0]['aspect_id'], answers['C1']['aspects'][0]['id'])
+
+    def test_provider_may_echo_a_consistent_key_but_cannot_change_it(self):
+        reply = output()
+        for item in reply['suggestions']:
+            item['key'] = item['answer']['key']
+        result, _ = self.draft(reply)
+        self.assertFalse(result['fallback'])
+        reply['suggestions'][0]['key'] = 'C2'
+        result, _ = self.draft(reply)
+        self.assertTrue(result['fallback'])
+
+    def test_same_source_filter_handles_medication_charges_and_lab_records(self):
+        # Synthetic author-supplied criteria, never platform recommendations.
+        for scope, aspect, criterion in (
+            ('用药医嘱', '疗程', '疗程是否超过7天'),
+            ('收费记录', '金额', '金额是否超过100元'),
+            ('检验记录', '当天次数', '当天次数是否超过2次'),
+        ):
+            with self.subTest(scope=scope):
+                raw = f'逐条核对{scope}的{criterion}，只列超过的记录和原文。'
+                reply = dict(name=scope, suggestions=[
+                    dict(answer=dict(key='C1', aspects=[dict(id='a1', label=aspect)]), quote=raw),
+                    dict(answer=dict(key='C2', range=scope, unit='逐条'), quote=raw),
+                    dict(answer=dict(key='C3', standards=[dict(aspect_id='a1', mode='own', method=criterion)]),
+                         quote=raw, evidence={'standards.0.mode': raw}),
+                ])
+                result, _ = self.draft(reply, raw=raw)
+                answers = {a['key']: a for a in result['answers']}
+                self.assertEqual(answers['C3']['standards'][0]['method'], criterion)
+                self.assertEqual(answers['C3']['standards'][0]['aspect_id'], answers['C1']['aspects'][0]['id'])
+                self.assertEqual(answers['C5']['mode'], '')
+                self.assertEqual(answers['C9']['common']['mode'], '')
+
+    def test_stateless_member_endpoint_uses_the_suggestion_service(self):
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_db] = lambda: None
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id='author', role='member', display_name='合成作者', auth_method='debug')
+        with patch.object(light, 'draft_from_text', return_value={'original_text': RAW}) as draft:
+            response = TestClient(app).post('/general-authoring/forms/light-draft-from-text', json={'text': RAW})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['data']['original_text'], RAW)
+        draft.assert_called_once_with(None, user_id='author', text=RAW)
+
+    def test_real_client_recognizes_only_the_dedicated_light_output(self):
+        from app.llm.client import LLMClient
+        from app.services.llm_registry_service import ResolvedProvider
+        resolved = ResolvedProvider(provider_id='p', provider_name='synthetic', api_base='http://unused', api_key='synthetic',
+            api_base_fingerprint='fp', model_id='m', model_alias='m', model_name='synthetic', capability='chat',
+            task_name=sessions.GENERAL_AUTHORING_TASK, config_version=1)
+        client = LLMClient()
+        with patch.object(client, '_remote_response', return_value=(output(), [], {})) as remote:
+            client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, context={'instruction':light._DRAFT_INSTRUCTION},
+                output_model=light._LightDraft, resolved=resolved, max_attempts=1)
+        self.assertEqual(remote.call_args.kwargs['structured_tool_name_override'], 'submit_light_questions_v1')
+        self.assertIn('十项', remote.call_args.kwargs['task_prompt'])
+        self.assertEqual(remote.call_args.kwargs['max_attempts'], 1)
+
+    def test_empty_or_invalid_text_never_calls_model(self):
+        for text in ['', '  ', '\x00', '\ud800']:
+            with self.subTest(text=repr(text)), self.assertRaises(AuthoringFormError), patch.object(sessions, '_assert_route_stable') as route:
+                light.draft_from_text(None, text=text, user_id='synthetic-author')
+            route.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
