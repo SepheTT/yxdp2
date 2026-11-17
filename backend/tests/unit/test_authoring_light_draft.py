@@ -14,6 +14,7 @@ from app.services import general_authoring_session_service as sessions
 from app.services.authoring_form_service import AuthoringFormError
 
 RAW = '检查住院病历里所有抗菌药物医嘱，核对每一条的用药疗程是否超过7天，超过的列出来并写明原因和病历出处。'
+PARALLEL_RAW = '检查住院病历中所有糖皮质激素医嘱，核对每一条是否写明了用药目的，以及疗程超过14天时病程里有没有说明理由，有问题的列出来并写明病历出处。'
 
 
 def output():
@@ -64,6 +65,103 @@ class LightDraftTests(unittest.TestCase):
         self.assertTrue(result['missing']['C3'])
         self.assertEqual(answers['C5']['mode'], '')
 
+    def test_parallel_aspect_summaries_keep_their_own_source_and_basis_links(self):
+        # The observed historical raw response is unavailable. Reproduce the
+        # proven sanitizer loss with non-verbatim model summaries, not ideal labels.
+        fragments = ['是否写明了用药目的', '疗程超过14天时病程里有没有说明理由']
+        reply = dict(name='糖皮质激素医嘱检查', suggestions=[
+            dict(answer=dict(key='C1', aspects=[
+                dict(id='purpose', label='用药目的是否写明'),
+                dict(id='duration', label='长疗程理由说明')]), quote=PARALLEL_RAW,
+                evidence={f'aspects.{i}.label': v for i, v in enumerate(fragments)}),
+            dict(answer=dict(key='C3', standards=[
+                dict(aspect_id='purpose', method=fragments[0]),
+                dict(aspect_id='duration', method=fragments[1])]), quote=PARALLEL_RAW),
+        ])
+        result, _ = self.draft(reply, raw=PARALLEL_RAW)
+        answers = {a['key']: a for a in result['answers']}
+        self.assertEqual([a['label'] for a in answers['C1']['aspects']], fragments)
+        self.assertEqual([s['aspect_id'] for s in answers['C3']['standards']],
+                         [a['id'] for a in answers['C1']['aspects']])
+        self.assertFalse(result['missing']['C1'])
+        for key in ('C5', 'C6', 'C8', 'C9'):
+            self.assertEqual(answers[key], light.DEFAULTS[key])
+
+    def test_aspect_recovery_requires_its_own_quote_inside_the_accepted_source(self):
+        for evidence in ({}, {'aspects.0.label': ''},
+                         {'aspects.0.label': '不存在的方面'},
+                         {'aspects.0.label': '疗程超过14天时病程里有没有说明理由'}):
+            with self.subTest(evidence=evidence):
+                reply = dict(suggestions=[dict(answer=dict(key='C1', aspects=[
+                    dict(id='a1', label='模型概括的名称')]),
+                    quote='是否写明了用药目的', evidence=evidence)])
+                result, _ = self.draft(reply, raw=PARALLEL_RAW)
+                self.assertEqual(result['answers'][0]['aspects'], [])
+                self.assertTrue(result['missing']['C1'])
+
+    def test_malformed_other_question_does_not_discard_valid_parallel_aspects(self):
+        # Shape captured in the real authoring response: C1 is complete, while
+        # C2 echoes key outside answer and omits quote. Never guess those fields.
+        fragments = ['是否写明了用药目的', '疗程超过14天时病程里有没有说明理由']
+        reply = dict(suggestions=[
+            dict(answer=dict(key='C1', aspects=[dict(id=f'a{i}', label=v) for i, v in enumerate(fragments)]),
+                 quote=PARALLEL_RAW, evidence={f'aspects.{i}.label': v for i, v in enumerate(fragments)}),
+            dict(key='C2', answer=dict(range='住院病历', unit='每一条')),
+        ])
+        result, client = self.draft(reply, raw=PARALLEL_RAW)
+        self.assertFalse(result['fallback'])
+        self.assertEqual([a['label'] for a in result['answers'][0]['aspects']], fragments)
+        self.assertEqual(next(a for a in result['answers'] if a['key']=='C2'), light.DEFAULTS['C2'])
+        self.assertNotIn('C2', result['sources'])
+        client.call_structured_exact.assert_called_once()
+
+    def test_all_malformed_suggestions_still_offer_manual_recovery(self):
+        reply = dict(suggestions=[dict(key='C2', answer=dict(range='住院病历'))])
+        result, client = self.draft(reply, raw=PARALLEL_RAW)
+        self.assertTrue(result['fallback'])
+        self.assertEqual(result['answers'], [light.DEFAULTS[k] for k in light.ORDER])
+        client.call_structured_exact.assert_called_once()
+
+    def test_partial_format_recovery_does_not_bypass_top_level_limits(self):
+        for changes in (dict(suggestions=[output()['suggestions'][0]] * 11),
+                        dict(name='名' * 41), dict(unexpected='not allowed')):
+            with self.subTest(changes=list(changes)):
+                reply = {**output(), **changes}
+                result, _ = self.draft(reply)
+                self.assertTrue(result['fallback'])
+                self.assertEqual(result['answers'], [light.DEFAULTS[k] for k in light.ORDER])
+
+    def test_aspect_source_recovery_keeps_negation_and_conditions_verbatim(self):
+        fragment = '仅当不是复查时，不得重复登记'
+        raw = f'核对检验记录：{fragment}，列出问题。'
+        reply = dict(suggestions=[dict(answer=dict(key='C1', aspects=[
+            dict(id='a1', label='重复登记核对')]), quote=raw,
+            evidence={'aspects.0.label': fragment})])
+        result, _ = self.draft(reply, raw=raw)
+        self.assertEqual(result['answers'][0]['aspects'][0]['label'], fragment)
+
+    def test_aspect_recovery_does_not_split_a_conjunction_or_add_an_aspect(self):
+        fragment = '是否同时写明项目以及金额'
+        raw = '核对收费记录' + fragment
+        reply = dict(suggestions=[dict(answer=dict(key='C1', aspects=[
+            dict(id='a1', label='项目与金额记载')]), quote=raw,
+            evidence={'aspects.0.label': fragment})])
+        result, _ = self.draft(reply, raw=raw)
+        self.assertEqual([a['label'] for a in result['answers'][0]['aspects']], [fragment])
+
+    def test_parallel_aspect_recovery_is_shared_by_charges_and_lab_records(self):
+        for scope, fragments in (
+            ('收费记录', ['是否重复收费', '金额超过100元时是否写明原因']),
+            ('检验记录', ['是否写明采样时间', '当天重复检查时有没有说明理由']),
+        ):
+            with self.subTest(scope=scope):
+                raw = f'核对{scope}{fragments[0]}，以及{fragments[1]}。'
+                reply = dict(suggestions=[dict(answer=dict(key='C1', aspects=[
+                    dict(id='a1', label='第一方面的概括'), dict(id='a2', label='第二方面的概括')]),
+                    quote=raw, evidence={f'aspects.{i}.label': v for i, v in enumerate(fragments)})])
+                result, _ = self.draft(reply, raw=raw)
+                self.assertEqual([a['label'] for a in result['answers'][0]['aspects']], fragments)
+
     def test_no_basis_or_material_binding_is_guessed(self):
         reply = dict(name='不存在的名称', suggestions=[dict(answer=dict(key='C1', aspects=[dict(id='a1', label='检查用药')]), quote='检查用药')])
         result, _ = self.draft(reply, raw='检查用药')
@@ -108,7 +206,10 @@ class LightDraftTests(unittest.TestCase):
         self.assertFalse(result['fallback'])
         reply['suggestions'][0]['key'] = 'C2'
         result, _ = self.draft(reply)
-        self.assertTrue(result['fallback'])
+        self.assertFalse(result['fallback'])
+        self.assertEqual(result['answers'][0], light.DEFAULTS['C1'])
+        self.assertNotIn('C1', result['sources'])
+        self.assertIn('C2', result['sources'])
 
     def test_same_source_filter_handles_medication_charges_and_lab_records(self):
         # Synthetic author-supplied criteria, never platform recommendations.
@@ -156,6 +257,16 @@ class LightDraftTests(unittest.TestCase):
         self.assertEqual(remote.call_args.kwargs['structured_tool_name_override'], 'submit_light_questions_v1')
         self.assertIn('十项', remote.call_args.kwargs['task_prompt'])
         self.assertEqual(remote.call_args.kwargs['max_attempts'], 1)
+        # The real client validates the complete provider output before the
+        # service sees it. A malformed sibling must not erase the valid C1.
+        partial = output()
+        partial['suggestions'].append(dict(key='C2', answer=dict(range='住院病历')))
+        with patch.object(client, '_remote_response', return_value=(partial, [], {})):
+            parsed, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK,
+                context={'instruction': light._DRAFT_INSTRUCTION}, output_model=light._LightDraft,
+                resolved=resolved, max_attempts=1)
+        self.assertEqual(len(parsed['suggestions']), len(output()['suggestions']))
+        self.assertEqual(parsed['suggestions'][0]['answer']['key'], 'C1')
 
     def test_empty_or_invalid_text_never_calls_model(self):
         for text in ['', '  ', '\x00', '\ud800']:
