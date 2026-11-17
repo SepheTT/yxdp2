@@ -2761,16 +2761,14 @@ def run_skill_sync(
     except _RecordedRunError:
         raise
     except Exception as exc:
+        # Any runtime SQL error can abort this transaction. Release its locks
+        # before submission_input and the terminal writer issue further SQL.
+        conn.rollback()
         if isinstance(exc, GeneralRunCancelled) or (isinstance(exc, ValueError) and str(exc) == 'CANCELLED'):
-            conn.rollback()
             mark_run_terminal(run_id, 'cancelled', 'user_stop')
             from app.services.batch_report_service import ensure_batch_report
             ensure_batch_report(run_id)
             return {'run_id': run_id, 'status': 'cancelled', 'output': '', 'artifacts': [], 'warnings': []}
-        if frozen_record_object_run_id:
-            # SQL preparation errors abort this child's transaction. Roll back
-            # before submission_input or the terminal writer issues any SQL.
-            conn.rollback()
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         quota_error = find_quota_error(exc)
         if quota_error is not None: exc = quota_error
