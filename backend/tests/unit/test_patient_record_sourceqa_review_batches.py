@@ -6,7 +6,9 @@ import time
 import unittest
 from unittest.mock import AsyncMock, patch
 from app.services import document_source_limited_explanation_service as review
-from app.services.patient_record_sourceqa_enhanced import Enhanced
+from app.services.patient_record_sourceqa_enhanced import (
+    Enhanced, _candidate_from_answer_body, normalize_review_completeness,
+    writing_segments, writing_review_messages)
 from app.services.source_qa_contract import VERSION
 from app.services.source_qa_model_view import VERSION_V1 as MODEL_VIEW  # records stay on v1
 
@@ -38,7 +40,132 @@ def supported(payload):
             for s in payload['candidate']['segments']])
 
 
+class WritingHelpers(unittest.TestCase):
+    def test_completion_derivation_is_shared_idempotent_and_does_not_repair_illegal_support(self):
+        mapping = dict(direct='complete', partial='partial', none='not_answered', unknown='unknown')
+        for support, completeness in mapping.items():
+            with self.subTest(support=support):
+                raw = dict(answer_support=support, task_completeness='redundant_mismatch',
+                    segment_reviews=[dict(verdict='partial')])
+                expected = copy.deepcopy(raw)
+                expected['task_completeness'] = completeness
+                self.assertEqual(normalize_review_completeness(raw, role='semantic_review'),
+                    [dict(role='semantic_review', task_completeness=['redundant_mismatch', completeness])])
+                self.assertEqual(raw, expected)
+                self.assertEqual(normalize_review_completeness(raw, role='semantic_review'), [])
+        for support in ('invented', None, [], {}):
+            raw = dict(answer_support=support, task_completeness='unchanged')
+            before = copy.deepcopy(raw)
+            self.assertEqual(normalize_review_completeness(raw, role='semantic_review'), [])
+            self.assertEqual(raw, before)
+
+    def test_single_s_parser_keeps_unknown_suffix_with_the_claim_and_never_inherits(self):
+        for marker in ('Q1','X2','S0','Sother',''):
+            body='原文改写。[S1]['+marker+']下一句无引用。'
+            rows=writing_segments(body)
+            self.assertEqual(rows[0]['text'],'原文改写。[S1]['+marker+']')
+            self.assertEqual(rows[0]['evidence_refs'],['S1'])
+            self.assertEqual(rows[0]['missing_check_ids'],[])
+            self.assertEqual(rows[1]['evidence_refs'],[])
+            self.assertEqual(''.join(r['text'] for r in rows),body)
+            with self.assertRaisesRegex(ValueError,'unknown_citation'):
+                writing_review_messages('核对',rows[:1],{'S1':dict(source_kind='record',text='原文')})
+
+    def test_s_proof_is_explicit_host_role_and_default_sourceqa_is_unchanged(self):
+        rows=writing_segments('目标日期尚未见记载。[S2]')
+        self.assertEqual(rows[0]['evidence_refs'],['S2'])
+        self.assertEqual(rows[0]['missing_check_ids'],[])  # Parsing does not grant a proof role.
+        rows[0].update(evidence_refs=[],missing_check_ids=['S2'])
+        proof=dict(source_kind='proof',text='完整范围回执数据')
+        _,_,evidence,messages=writing_review_messages('核支持关系',rows,{'S2':proof})
+        self.assertEqual(evidence[0]['citation'],'S2')
+        self.assertEqual(evidence[0]['source_kind'],'proof')
+        self.assertNotIn('[Q',messages[0]['content'])
+        self.assertEqual(json.loads(messages[1]['content'])['candidate']['segments'][0]['evidence_unit_refs'],['S2'])
+        default=_candidate_from_answer_body('已有[S1]\n\n无引用尾段')
+        self.assertEqual(default['segments'][-1]['evidence_unit_refs'],['S1'])
+
+    def test_opt_in_local_binding_preserves_every_character_without_tail_inheritance(self):
+        body = '## 任意标题\n\n无引用前句。原文改写。[S1]无引用尾句。\n- 多分句，条件与建议；均属同条。[S2][S3]\n'
+        rows = writing_segments(body, ['任意标题'])
+        self.assertEqual(''.join(r['text'] for r in rows), body)
+        cursor = 0
+        for r in rows:
+            self.assertEqual((r['start'],r['end']),(cursor,cursor+len(r['text'])))
+            self.assertEqual(body[r['start']:r['end']],r['text']); cursor=r['end']
+        claims = [r for r in rows if r['kind']=='claim']
+        self.assertEqual([r['evidence_refs'] for r in claims],[[],['S1'],[],['S2','S3']])
+        self.assertEqual(rows[0]['section_title'],'任意标题')
+        # Existing SourceQA callers retain their established default behaviour.
+        default = _candidate_from_answer_body('已有[S1]\n\n无引用尾段')
+        self.assertEqual(default['segments'][-1]['evidence_unit_refs'],['S1'])
+        self.assertIn('无引用尾段',default['segments'][-1]['text'])
+
+    def test_factual_headings_no_refs_and_oversized_items_are_not_hidden_or_hard_split(self):
+        body = '# 有事实的标题[S2]\n'+'字'*1400+'[S1]\n只有核查候选。[S3]'
+        rows = writing_segments(body, ['作者标题'])
+        self.assertEqual(rows[0]['kind'],'claim')
+        self.assertEqual(rows[1]['text'],'字'*1400+'[S1]\n')
+        self.assertEqual(rows[-1]['missing_check_ids'],[])
+        self.assertEqual(rows[-1]['evidence_refs'],['S3'])
+        self.assertEqual(''.join(r['text'] for r in rows),body)
+
+    def test_pure_request_uses_shared_candidate_exact_full_evidence_and_local_ids(self):
+        rows = [r for r in writing_segments('甲。[S1]\n乙。[S2]') if r['kind']=='claim']
+        rows[0]['segment_id']='segment-28'; rows[1]['segment_id']='segment-30'
+        sources={'S1':dict(source_kind='record',text='完整'+('原'*2000),source_ref='real-1'),
+            'S2':dict(source_kind='reference',text='另一完整出处',source_ref='real-2')}
+        frozen=copy.deepcopy((rows,sources))
+        candidate, evidence_hash, evidence, messages=writing_review_messages('核支持关系',rows,sources)
+        self.assertEqual([s['segment_id'] for s in candidate['segments']],['segment-1','segment-2'])
+        p=json.loads(messages[1]['content'])
+        self.assertEqual(p['candidate'],candidate); self.assertEqual(p['evidence_hash'],evidence_hash)
+        self.assertEqual(evidence[0]['text'],sources['S1']['text'])
+        self.assertEqual((rows,sources),frozen)
+        raw=dict(supported(p),candidate_hash=candidate['candidate_hash'],evidence_hash=evidence_hash)
+        checked=review._validated_review(candidate,raw,workset_refs=set(sources),answer_support_boundary=True)
+        self.assertEqual(checked['source_integrity'],'host_revalidated')
+        for broken in ([dict(text='无引用',evidence_refs=[],missing_check_ids=[])],
+            [dict(text='超出'+('字'*1300),evidence_refs=['S1'],missing_check_ids=[])]):
+            with self.assertRaises(ValueError):writing_review_messages('核对',broken,sources)
+
+    def test_writing_requests_sourceqa_four_values_with_optional_explanations(self):
+        rows=writing_segments('已有状态。[S1]')
+        _,_,_,messages=writing_review_messages('核对',rows,{'S1':dict(source_kind='record',text='已有状态。')})
+        system=messages[0]['content']
+        self.assertIn('verdict:supported/unsupported/conflict/unknown',system)
+        self.assertIn('可选issues数组沿用SourceQA说明格式：{segment_id,reason,missing_evidence}',system)
+        self.assertIn('可选diagnostics数组',system)
+        self.assertIn('不得为填说明猜分类、改变verdict或补造字段',system)
+        self.assertNotIn('object_mismatch须',system)
+
+
 class Batches(unittest.IsolatedAsyncioTestCase):
+    async def test_default_sourceqa_keeps_review_and_normalization_receipt_shapes(self):
+        for completeness in ('complete', 'partial'):
+            with self.subTest(completeness=completeness):
+                e, answer, sources = fixture(count=1)
+                prepared = e._review_messages(_candidate_from_answer_body(answer['body']), sources, 'semantic_review')
+                candidate, evidence_hash, workset, messages = prepared
+                raw = supported(json.loads(messages[1]['content']))
+                raw.update(candidate_hash='model-echo', evidence_hash='model-echo', task_completeness=completeness)
+                before = copy.deepcopy(raw)
+                expected = dict(raw, candidate_hash=candidate['candidate_hash'], evidence_hash=evidence_hash,
+                    task_completeness='complete')
+                checked = review._validated_review(candidate, expected,
+                    workset_refs=set(workset), answer_support_boundary=True)
+                with patch.object(e, 'call', new=AsyncMock(return_value=raw)), \
+                        patch.object(e, 'record_materials', return_value=None):
+                    self.assertTrue(await e._assess_candidate(prepared, time.monotonic()+30, 'semantic_review'))
+                self.assertEqual(e.receipt['reviews'], [checked])
+                self.assertEqual(e.receipt['review_issues'], [[]])
+                if completeness == 'partial':
+                    self.assertEqual(e.receipt['verdict_normalizations'],
+                        [dict(role='semantic_review', task_completeness=['partial', 'complete'])])
+                else:
+                    self.assertNotIn('verdict_normalizations', e.receipt)
+                self.assertEqual(raw, before)
+
     async def test_long_answer_all_segments_and_bound_calculations_reviewed(self):
         e, answer, sources = fixture()
         calls = []

@@ -98,6 +98,7 @@ class ToolLoopBudget:
         self.reserve_seconds = min(self.max_seconds, _positive(
             getattr(settings, "skill_tool_loop_finalize_reserve_seconds", None), 120))
         self.finalizing = False
+        self._host_direct_close_input = False
         self.ordinary_text_policy = False
         self.final_output_tokens = int(_positive(getattr(settings, "skill_tool_loop_final_output_tokens", None), 8192))
         self.max_output = None
@@ -242,6 +243,10 @@ class ToolLoopBudget:
             return record('input_cap', payload=payload)
         return None
 
+    def use_host_direct_close_input_reserve(self):
+        """Select zero input reserve when the host returns without a model close."""
+        self._host_direct_close_input = True
+
     def _closing_reserve(self, size=None, growth=None):
         """Room left for the closing call after this round.
 
@@ -249,9 +254,10 @@ class ToolLoopBudget:
         S is the only generic bound on the next complete closing request;
         finalization compacts anything larger. Nested model calls use the same
         reserve at transport admission, so cannot spend it behind the loop.
+        An explicitly selected host-only direct return needs no closing input.
         The optional arguments remain for table progress consumers.
         """
-        return self.max_input
+        return 0 if self._host_direct_close_input else self.max_input
 
     def _closing_input_target(self):
         """A rewritten close cannot assume a cache hit, including on retry."""

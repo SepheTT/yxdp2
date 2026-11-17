@@ -1293,11 +1293,17 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
                 (str(started), digest(loads_json(parent['inputs_json'], {})), run_id))
             conn.commit()
         probe = dict(parent_coverage_hash=snapshot['snapshot_hash'], version_snapshot_hash=frozen['snapshot_hash'])
+        checked_stop_reason = None
         def check():
-            authority(conn, host, probe)
-            check_stop(conn, run_id)
-            if parent_budget.remaining() <= 0:
-                raise ToolLoopBudgetExceeded('time_cap')
+            nonlocal checked_stop_reason
+            try:
+                authority(conn, host, probe)
+                check_stop(conn, run_id)
+                if parent_budget.remaining() <= 0:
+                    raise ToolLoopBudgetExceeded('time_cap')
+            except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
+                checked_stop_reason = 'cancelled' if isinstance(exc, InterruptedError) else exc.reason
+                raise
         freeze_packet_pool(conn, run_id, frozen['runtime_config'])
         qualified, findings, gaps = {}, {}, {}
         stopped = options.get('_packet_v2_stop_reason')
@@ -1452,9 +1458,12 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
                 check_stop(conn, run_id)
             return True
         def cancel(task, timed_out):
+            # The triggering check may have failed inside a SQL transaction.
+            # Its original reason must survive the dispatcher's cancel(False).
+            conn.rollback()
             current = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id,))
             reason = loads_json(current['options_json'], {}).get('_packet_v2_stop_reason')
-            store.cancel_packets(conn, run_id, reason=reason or ('time_cap' if timed_out else 'cancelled'))
+            store.cancel_packets(conn, run_id, reason=reason or checked_stop_reason or ('time_cap' if timed_out else 'cancelled'))
             conn.commit()
         try:
             if stopped:
@@ -1473,7 +1482,9 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
                         label='正在逐项检查', payload=dict(expected_pairs=len(expected)+len(host_pairs))))
         except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
             conn.rollback()
-            stopped = 'cancelled' if isinstance(exc, InterruptedError) else exc.reason
+            current = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id,))
+            stopped = (loads_json(current['options_json'], {}).get('_packet_v2_stop_reason')
+                or checked_stop_reason or ('cancelled' if isinstance(exc, InterruptedError) else exc.reason))
             store.cancel_packets(conn, run_id, reason=stopped)
             conn.commit()
         for row in store.packet_items(conn, run_id):

@@ -533,11 +533,13 @@ def freeze_packet_run_options(version, run_id, options, *, conn=None):
 def _load_saved_run_options(row, *, run_id, version_id, runtime_options=None):
     """Restore frozen state from storage, retaining transient launch/resume options."""
     from copy import deepcopy
+    from app.services.material_blocks.record_writing import OPTIONAL_MISSING_CHECK_OPTION, SEMANTIC_REVIEW_OPTION
     # Continuations add workflow inputs/resume flags only to their internal
     # dispatch payload. Frozen run state must still come exclusively from DB.
     options = deepcopy(runtime_options) if isinstance(runtime_options, dict) else {}
     for key in ('_packet_execution', '_object_scope', '_table_object_binding',
-                '_runtime_input_pool', '_workflow_runtime_limits', '_resume_attempts'):
+                '_runtime_input_pool', '_workflow_runtime_limits', '_resume_attempts',
+                OPTIONAL_MISSING_CHECK_OPTION, SEMANTIC_REVIEW_OPTION):
         options.pop(key, None)
     options.update(deepcopy(loads_json((row or {}).get('options_json'), {}) or {}))
     packet = options.get('_packet_execution')
@@ -1313,6 +1315,8 @@ def _create_general_task_internal(
             if _u:
                 _dept_id = _u.get("department") or None
 
+        from app.services.material_blocks.record_writing import freeze_run_options as freeze_writing_options
+        freeze_writing_options(version, task_options)
         freeze_packet_run_options(version, run_id, task_options, conn=conn)
         version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=task_options.get('_packet_execution'))
         version_snapshot["_runtime_limits_enabled"] = True
@@ -1761,6 +1765,10 @@ def _author_result_json(version: dict, result: dict, *, run_id: str, record_obje
     output_object are never touched; record per-object children are parts of
     one record and only their parent is arranged.
     """
+    if result.get('record_writing_active') is True:
+        from app.services.author_result_service import project_record_writing
+        arranged = project_record_writing(version, result.get('output_object') or {})
+        return dumps_json(arranged) if arranged is not None else None
     from app.services.packet_v2_contract import enabled as packet_v2_enabled
     if ((result.get('output_object') or {}).get('execution_mode') == 'per_check_packet/v2'
             and (packet_v2_enabled(version) or (version.get('packet_execution') or {}).get('mode') == 'per_check_packet/v2')):
@@ -2100,6 +2108,7 @@ def run_skill_sync(
                 options_override.pop(key,None)
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
         existing = fetch_one(conn, "SELECT run_id, options_json, inputs_json, skill_version_snapshot_json FROM general_runs WHERE run_id = %s", (run_id,))
+        saved_options = None
         if existing:
             saved_options = _load_saved_run_options(existing,
                 run_id=run_id, version_id=version.get('skill_version_id'))
@@ -2108,6 +2117,8 @@ def run_skill_sync(
                     options_override[key] = saved_options[key]
         else:
             freeze_packet_run_options(version, run_id, options_override, conn=conn)
+        from app.services.material_blocks.record_writing import freeze_run_options as freeze_writing_options
+        freeze_writing_options(version, options_override, saved_options=saved_options)
         options_json = dumps_json(options_override) if options_override else None
 
         version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=(options_override or {}).get('_packet_execution'))
@@ -2509,7 +2520,7 @@ def run_skill_sync(
         # Arranged before the cancel check below, so a stop during the model call still wins.
         author_json = (_author_result_json(version, result, run_id=run_id, record_object_child=bool(frozen_record_object_run_id),
                                            limits=run_limits)
-                       if _runtime_result_terminal_status(result) == 'success' else None)
+                       if result.get('record_writing_active') is True or _runtime_result_terminal_status(result) == 'success' else None)
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         ended_at = utc_now_iso()
 
@@ -2569,14 +2580,14 @@ def run_skill_sync(
             ]
             if structured_result_active:
                 _failed_params.append(dumps_json(result.get("output_object")))
-            _failed_params.append(run_id)
+            _failed_params.extend([author_json, run_id])
             won = fetch_one(
                 conn,
                 f"""UPDATE general_runs
                    SET status = 'failed', output = %s, error_text = %s, ended_at = %s,
                        duration_ms = %s, output_artifacts_json = %s,
                        warnings_json = %s, workflow_trace_json = %s, trace_json = %s,
-                       trace_version = %s, error_stage = %s, agent_trace_json = %s{_report_set}
+                       trace_version = %s, error_stage = %s, agent_trace_json = %s{_report_set}, author_result_json = %s
                    WHERE run_id = %s AND status = 'running'
                    RETURNING run_id""",
                 tuple(_failed_params),
@@ -2627,7 +2638,7 @@ def run_skill_sync(
             ]
             if structured_result_active:
                 _cancel_params.append(dumps_json(result.get("output_object")))
-            _cancel_params.append(run_id)
+            _cancel_params.extend([author_json, run_id])
             won = fetch_one(
                 conn,
                 f"""UPDATE general_runs
@@ -2635,7 +2646,7 @@ def run_skill_sync(
                        ended_at = %s, duration_ms = %s, agent_trace_json = %s,
                        output_artifacts_json = %s, sandbox_session_id = %s,
                        warnings_json = %s, workflow_trace_json = %s,
-                       trace_json = %s, trace_version = %s{_ecl_set}
+                       trace_json = %s, trace_version = %s{_ecl_set}, author_result_json = %s
                    WHERE run_id = %s AND status = 'running'
                    RETURNING run_id""",
                 tuple(_cancel_params),
@@ -2761,16 +2772,14 @@ def run_skill_sync(
     except _RecordedRunError:
         raise
     except Exception as exc:
+        # Any runtime SQL error can abort this transaction. Release its locks
+        # before submission_input and the terminal writer issue further SQL.
+        conn.rollback()
         if isinstance(exc, GeneralRunCancelled) or (isinstance(exc, ValueError) and str(exc) == 'CANCELLED'):
-            conn.rollback()
             mark_run_terminal(run_id, 'cancelled', 'user_stop')
             from app.services.batch_report_service import ensure_batch_report
             ensure_batch_report(run_id)
             return {'run_id': run_id, 'status': 'cancelled', 'output': '', 'artifacts': [], 'warnings': []}
-        if frozen_record_object_run_id:
-            # SQL preparation errors abort this child's transaction. Roll back
-            # before submission_input or the terminal writer issues any SQL.
-            conn.rollback()
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         quota_error = find_quota_error(exc)
         if quota_error is not None: exc = quota_error
@@ -6317,7 +6326,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 _validate_general_authoring_result_contract(version, result)
             # Arranged before the cancel check below, so a stop during the model call still wins.
             author_json = (_author_result_json(version, result, run_id=run_id)
-                           if _runtime_result_terminal_status(result) == 'success' else None)
+                           if result.get('record_writing_active') is True or _runtime_result_terminal_status(result) == 'success' else None)
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()
 
@@ -6372,7 +6381,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             ]
             if structured_result_active:
                 _term_params.append(dumps_json(result.get("output_object")))
-            _term_params.append(author_json if final_status == "success" else None)
+            _term_params.append(author_json if final_status == "success" or result.get("record_writing_active") is True else None)
             _term_params.append(run_id)
             won = fetch_one(
                 conn,

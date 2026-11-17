@@ -536,6 +536,100 @@ def _mark_organize_continued(result):
             entry.update(effect='continued', unfinished=[])
 
 
+def project_record_writing(version, report) -> dict | None:
+    """Project only the host's checked writing report, without another model call.
+
+    The runtime/persistence owner must call this only for its own writing branch;
+    organize additionally requires the out-of-band record_writing_active flag.
+    Model-authored report metadata is never an entry point to this function.
+    """
+    from app.services.material_blocks.record_writing import enabled, writing_source_audit_present, SEMANTIC_REVIEW_NOTICE
+    from app.services.check_result_completion import derive, record_writing_parts
+    shape = version_shape(version)
+    if not enabled(version) or shape is None or shape.kind != 'sections' or not isinstance(report.get('record_writing'), dict):
+        return None
+    writing, refs, aliases = report['record_writing'], _Refs(), {}
+    source_audit = writing_source_audit_present(writing)
+
+    def source_ref(alias):
+        if alias not in aliases:
+            entry = writing['sources'][alias]
+            raw, kind = entry['source'], entry['source_kind']
+            source = dict(_basis_source(raw), source_kind=kind,
+                quote=str(raw.get('quote') or raw.get('excerpt') or raw.get('value') or ''))
+            source.pop('quote_delivery', None)
+            aliases[alias] = refs.add('R' if kind == 'record' else 'B',
+                (kind, json.dumps(source, sort_keys=True, ensure_ascii=False)), source)
+        return aliases[alias]
+
+    _, _, parts, _ = record_writing_parts(report, version)
+    sections, sources = {}, {}
+    for part in parts:
+        fragments, cited = [], []
+        claims = {s['segment_id']: s for s in part['claims']}
+        if part['mapping_valid']:
+            for segment in part['segments']:
+                text = segment['text']
+                if segment.get('kind') == 'structure':
+                    if not text.strip():
+                        fragments.append(text)
+                    continue  # Frozen headings are already rendered by the author's shape.
+                claim = claims[segment['segment_id']]
+                status = claim['projection_status']
+                if status == 'blocked':
+                    reason = next((d['message'] for d in claim.get('diagnostics') or []
+                        if d.get('code') == 'source_invalid' and d.get('reason') and d.get('message')),
+                        '该句出处已被系统拒绝，但这份旧记录未保存具体原因')
+                    fragments.append('（' + reason.rstrip('。') + '，未作为有效正文展示。）')
+                    continue  # The original stays only in record_writing's audit, never Word/body.
+                def marker(match):
+                    alias = match[1]
+                    if alias in claim.get('missing_check_ids', []):
+                        # Unchecked proofs keep their literal marker, never a quote link.
+                        return '' if claim['missing_proof_valid'] else match[0]
+                    entry = writing.get('sources', {}).get(alias) or {}
+                    if (source_audit and alias not in claim.get('valid_source_refs', [])
+                            or alias not in claim.get('evidence_refs', [])
+                            or alias in writing.get('missing_checks', {})
+                            or entry.get('source_kind') not in ('record', 'reference')
+                            or not isinstance(entry.get('source'), dict)
+                            or not entry['source'].get('source_ref')):
+                        return match[0]
+                    ident = source_ref(alias)
+                    cited.append(ident)
+                    return f'【出处：{ident}】'
+                rendered = re.sub(r'\[(S[1-9][0-9]*)\]', marker, text)
+                mark = ''
+                if status == 'flagged':
+                    detail = '；'.join(d['message'] for d in claim.get('diagnostics') or []
+                        if d.get('code') in ('detail_unverified', 'support_unestablished') and d.get('message'))
+                    mark = '（本句尚未核实）（细节待核：' + detail + '）'
+                elif status == 'unreviewed':
+                    mark = '（本句尚未核实）'
+                    if source_audit:
+                        detail = '；'.join(d['message'] for d in claim.get('diagnostics') or [] if d.get('message'))
+                        if detail:
+                            mark += '（' + detail.rstrip('。') + '）'
+                fragments.append(rendered.rstrip() + mark + rendered[len(rendered.rstrip()):])
+        else:
+            fragments.append('本节正文位置尚未核实，未作为有效正文展示。')
+        if not part['completed']:
+            fragments.append('\n本节尚未完成：' + ('；'.join(part['problems']) or '仍有内容待核') + '。')
+        sections[part['key']] = ''.join(fragments).strip()
+        sources[part['key']] = list(dict.fromkeys(cited))
+    completion = derive(report, version=version)
+    incomplete = completion['state'] != 'complete'
+    reasons = ['本次写作未完成，已生成正文保留；未核实的句子已就地标注。'] if incomplete else []
+    notes = [report['platform_rule_change']] if report.get('platform_rule_change') else []
+    if source_audit:
+        notes.append(SEMANTIC_REVIEW_NOTICE if writing.get('semantic_review') is False
+            else '本次语义复核状态未能确认；出处检查保存信息不完整。')
+    return dict(_base(shape), state='not_checked' if incomplete else 'done', reasons=reasons, notes=notes,
+        conclusion=PENDING if shape.conclusion else None, values={}, sections=sections, sources=sources,
+        unverified=[], refs=refs.sources, organized=True, record_writing=report['record_writing'],
+        result_completion=completion)
+
+
 def organize(version, result, *, call_model) -> dict | None:
     """The author result of one finished run, or None when the version has no shape.
 
@@ -544,6 +638,19 @@ def organize(version, result, *, call_model) -> dict | None:
     shape = version_shape(version)
     if shape is None:
         return None
+    report = result.get('output_object') or {}
+    if isinstance(report, dict) and isinstance(report.get('record_writing'), dict):
+        if result.get('record_writing_active') is True:
+            projected = project_record_writing(version, report)
+            if projected is not None:
+                from app.services.check_result_completion import derive
+                completion = derive(report, status=result.get('status'), trace=result.get('trace'), version=version)
+                projected['result_completion'] = completion
+                if completion['state'] != 'complete':
+                    projected.update(state='not_checked', reasons=[
+                        '本次写作未完成，已生成正文保留；未核实的句子已就地标注。'])
+                return projected
+        return not_organized(shape, 'not_checked', '本次写作缺少可核对的宿主结果，请查看已保存记录')
     if str(result.get('status') or 'success') != 'success':
         return not_organized(shape, 'not_checked', '这次运行没有完成')
     from app.services.decision_rules_lifecycle import declaration

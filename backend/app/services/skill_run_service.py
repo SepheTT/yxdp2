@@ -831,6 +831,8 @@ async def stream_skill_run(
             workflow_inputs = coerce_workflow_v2_start_inputs(compiled_definition, workflow_inputs)
         options_payload["_workflow_inputs"] = workflow_inputs
     from app.services.general_task_service import freeze_packet_run_options
+    from app.services.material_blocks.record_writing import freeze_run_options as freeze_writing_options
+    freeze_writing_options(version, options_payload)
     freeze_packet_run_options(version, run_id, options_payload, conn=conn)
     if '_packet_execution' in options_payload:
         runtime_payload['_packet_execution'] = options_payload['_packet_execution']
@@ -1256,7 +1258,11 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
             from app.services.common_result_exit_service import verify_submission
             report = result.get('output_object')
             coverage = report.get('material_coverage') if isinstance(report, dict) else None
-            if ((result.get('output_object') or {}).get('execution_mode') == 'per_check_packet/v2'
+            if (result.get('record_writing_active') is True and isinstance(report, dict)
+                    and isinstance(report.get('record_writing'), dict)
+                    and verify_submission(result, run_id=run_id, version_id=version.get('skill_version_id'))):
+                result = {**result, 'status': 'cancelled'}
+            elif ((result.get('output_object') or {}).get('execution_mode') == 'per_check_packet/v2'
                     and verify_submission(result, run_id=run_id)):
                 result = {**result, 'status': 'cancelled'}
             elif (result.get('status') == 'cancelled'
@@ -1281,7 +1287,7 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
         from app.services.general_task_service import _author_result_json, _runtime_result_terminal_status
         # Arranged before the row lock: the arrangement is a model call.
         author_json = (_author_result_json(version, result, run_id=run_id)
-                       if _runtime_result_terminal_status(result) == "success" else None)
+                       if result.get("record_writing_active") is True or _runtime_result_terminal_status(result) == "success" else None)
         if conn is None:
             _update_run_success(run_id, result, runtime_mode=runtime_mode, author_result_json=author_json)
         else:
@@ -1401,7 +1407,7 @@ def _update_run_success(
                 ]
                 if report_active:
                     params.append(json.dumps(result.get("output_object"), ensure_ascii=False))
-                params.append(author_result_json if final_status == "success" else None)
+                params.append(author_result_json if final_status == "success" or result.get("record_writing_active") is True else None)
                 params.append(run_id)
                 execute(
                     conn,
