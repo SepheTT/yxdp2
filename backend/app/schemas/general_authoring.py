@@ -10,6 +10,7 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, RootModel
 
 from app.schemas.decision_declaration import DecisionRulesDeclaration
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape
+from app.schemas.authoring_writing import CreationIntent, WritingRequirements
 from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
 from app.services.per_check_packet_contract import PacketCheckFields, PacketExecution, LocalRule, ObjectScope, CHECK_FIELDS
 from app.services.check_runner.contract import CheckDeclaration as RunnerCheckDeclaration, ScopeDeclaration, CheckRunnerMarker
@@ -359,6 +360,9 @@ class SkillDraftSpec(BaseModel):
     bundle_files: list[BundleFile] = Field(default_factory=list, max_length=32)
     template: dict[str, Any] | None = None
     material_plan: dict[str, Any] | None = None
+    creation_intent: CreationIntent | None = None
+    record_reading_contract: Literal['skill_loop_v1', 'bound_document_v1', 'bound_document_items_v1', 'bound_document_items_per_object_v1'] | None = None
+    writing_section_requirements: WritingRequirements | None = None
     object_scope: ObjectScope | None = None
     packet_execution: dict[str, Any] | None = None
     packet_runtime: dict[str, Any] | None = None
@@ -375,7 +379,7 @@ class SkillDraftSpec(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('packet_execution', 'packet_runtime', 'answer_contract', 'judgement_policy', 'background_selection', 'shared_instructions', 'local_rules', 'object_scope', 'check_runner'):
+        for key in ('packet_execution', 'packet_runtime', 'answer_contract', 'judgement_policy', 'background_selection', 'shared_instructions', 'local_rules', 'object_scope', 'check_runner', 'creation_intent', 'record_reading_contract', 'writing_section_requirements'):
             if value.get(key) is None:
                 value.pop(key, None)
         return value
@@ -460,6 +464,10 @@ class SkillDraftSpec(BaseModel):
         self.template = config.get('template')
         self.material_plan = config.get('material_plan')
         packet_config = {}
+        for key in ('creation_intent', 'record_reading_contract', 'writing_section_requirements'):
+            value = getattr(self, key)
+            if value is not None:
+                packet_config[key] = value.model_dump() if isinstance(value, BaseModel) else value
         if self.output_schema.result_contract.kind == 'table_review_report' and self.output_schema.result_contract.schema_version == 'check_items/v1':
             from app.services.check_items_contract import TABLE_MARKER
             packet_config['table_review_contract'] = TABLE_MARKER

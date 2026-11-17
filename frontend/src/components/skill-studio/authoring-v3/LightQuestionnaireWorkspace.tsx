@@ -40,7 +40,7 @@ function ReferencePicker({open,selected,onClose,onConfirm}: {open:boolean;select
   </DialogContent></Dialog>;
 }
 
-export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=false}: {state:State;returnTo:string;onLoad:(id:string)=>void;recordOnly?:boolean}) {
+export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=false,onReviseRequirement}: {state:State;returnTo:string;onLoad:(id:string)=>void;recordOnly?:boolean;onReviseRequirement?:()=>Promise<void>}) {
   const initial=state.form as AbilityAuthoringFormInput;
   const [page,setPage]=useState(state.draft?.authoring_checkpoint?4:state.draft&&initial.name.trim()&&initial.name!=='未命名能力'&&initial.authoring_questions?.original_requirement.trim()&&state.draft.questionnaire?.light_material?2:1),[current,setCurrent]=useState<CoreKey>('C1');
   const [name,setName]=useState(suggestedName(initial,recordOnly)),[requirement,setRequirement]=useState(initial.authoring_questions?.original_requirement||''),[material,setMaterial]=useState(state.draft?.questionnaire?.light_material||(recordOnly?'record':'')),[selected,setSelected]=useState(initial.basis_file_ids);
@@ -158,6 +158,7 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
   }
   async function act(fn:()=>Promise<void>){if(operation.current||state.conflict||state.loadFailedId)return;operation.current=true;setWorking(true);try{await fn();}finally{operation.current=false;if(alive.current)setWorking(false);}}
   async function saveDraft(){await act(async()=>{const d=await flush();if(!d)return;await registrationSave.current();await tableSave.current();await outputSave.current();if(alive.current)setFeedback('草稿已保存；未确认的内容仍需逐题确认。');});}
+  async function reviseRequirement(){await act(async()=>{const seq=serial.current,d=await flush();if(!d||!alive.current||seq!==serial.current)return;await registrationSave.current();await tableSave.current();await outputSave.current();if(alive.current&&seq===serial.current)await onReviseRequirement?.();});}
   function checkIntro(){const errors=[];if(!name.trim()||name==='未命名能力')errors.push('name');if(!requirement.trim())errors.push('requirement');if(!material)errors.push('material');setAttempted(errors);if(errors.length){focus('light-intro-'+errors[0]);return false;}return true;}
   async function confirmCurrent(){await act(async()=>{const seq=serial.current,result=await flush();if(!result||seq!==serial.current)return;const row=result.questionnaire?.core_questions?.find(r=>r.key===current);if(!row)return;
     if(row.errors.length){setFieldErrors(row.errors);return;}const saved=await state.confirmQuestion(row);if(!saved||!alive.current||seq!==serial.current)return;
@@ -205,7 +206,7 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
 
   return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'创建能力'}]}/><style>{lightAuthoringStyles}</style><a className="bl-skip" href="#light-filling">跳到填写区域</a>
     <main ref={mainRef} className="b1-light" id="light-filling"><div className="bl-page-head"><div><h1 id="light-page-title" tabIndex={-1}>{page===1?'先说说，你想检查什么':page===2?'核对与补充':page===3?'系统会这样理解你的要求':page===5?'看结果样子':'创建完成'}</h1>
-      <p>{page===1?'一句话写清需求，再选需要参考的资料。':page===2?'把主要做法说清楚，就可以保存完整草稿。':page===3?'下面逐条列出你确认的检查要求，保存前再看一遍。':page===5?'下面是样式示例，还没有开始检查。':'主要要求已经保存，你可以随时回来修改。'}</p></div><div className="bl-row"><Button variant="ghost" asChild><a href={returnTo}>返回</a></Button><Button variant="outline" disabled={locked} onClick={()=>setResume(true)}>继续填写</Button></div></div>
+      <p>{page===1?'一句话写清需求，再选需要参考的资料。':page===2?'把主要做法说清楚，就可以保存完整草稿。':page===3?'下面逐条列出你确认的检查要求，保存前再看一遍。':page===5?'下面是样式示例，还没有开始检查。':'主要要求已经保存，你可以随时回来修改。'}</p></div><div className="bl-row">{onReviseRequirement&&<Button variant="ghost" disabled={locked} onClick={()=>void reviseRequirement()}>修改我的要求</Button>}<Button variant="ghost" asChild><a href={returnTo}>返回</a></Button><Button variant="outline" disabled={locked} onClick={()=>setResume(true)}>继续填写</Button></div></div>
       <StepNav step={page===1?1:page===5?3:2} states={{1:draft?'done':'todo',2:confirmed===10?'done':'todo',3:page===5||!!draft?.authoring_checkpoint?'done':'todo',4:'todo'}} notes={{}} onOpen={target=>{if(target===3)setPage(5);else openPage(target===4?4:target);}} />
       <div role="status" aria-live="polite" className="sr-only">{saveState}</div>{feedback&&<div className="bl-toast" role="status">{feedback}</div>}
       {!!q?.upgrade_notices?.length&&<div className="bl-callout bl-warning" role="status">{q.upgrade_notices.map(text=><p key={text}>{text}</p>)}</div>}

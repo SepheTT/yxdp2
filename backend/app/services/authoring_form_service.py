@@ -112,7 +112,7 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
             original_requirement=form.authoring_questions.original_requirement).model_dump()
         form = parse_form(data)
     if isinstance(form, AuthoringFormInput):
-        form = form.model_copy(update={'decision_confirmation': None, 'decision_chapter_reviews': {}})
+        form = form.model_copy(update={'decision_confirmation': None, 'decision_chapter_reviews': {}, 'author_shape_confirmation': None})
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     row = fetch_one(conn, '''INSERT INTO authoring_form_drafts
         (form_draft_id,owner_user_id,create_request_id,schema_version,form_json)
@@ -326,7 +326,7 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20, is_adm
 
 def update_form(conn, *, form_draft_id: str, expected_revision: int, form: AuthoringForm,
                 user_id: str, is_admin: bool = False, preview_run_id: str | None = None, _decision_confirmation=None,
-                _chapter_reviews=None, request_id=None, questionnaire_edits=None) -> dict:
+                _chapter_reviews=None, request_id=None, questionnaire_edits=None, _shape_confirmation=None) -> dict:
     current = _owned(conn, form_draft_id, user_id, for_update=True)
     if current['state'] == 'archived':
         raise AuthoringFormError('form_archived', 409)
@@ -343,9 +343,15 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
     if preview_run_id is not None:
         return _attach_preview(conn, current, form=form, run_id=preview_run_id, user_id=user_id, expected_revision=expected_revision,is_admin=is_admin)
     if isinstance(form, AuthoringFormInput):
+        # model_copy callers may have changed chapters: recompute the writing
+        # output before comparing hashes or accepting an internal confirmation.
+        form = AuthoringFormInput.model_validate(form.model_dump())
         from app.services.decision_rules_lifecycle import questions_hash
         from app.services.decision_rules import rules_hash
         old = parse_form(current['form_json'])
+        from app.services.authoring_writing import retained_shape_confirmation
+        form = form.model_copy(update={'author_shape_confirmation': _shape_confirmation or retained_shape_confirmation(
+            old if isinstance(old, AuthoringFormInput) else None, form)})
         same = (isinstance(old, AuthoringFormInput)
             and (rules_hash(old.decision) if old.decision else None) == (rules_hash(form.decision) if form.decision else None)
             and questions_hash(old.questions) == questions_hash(form.questions))

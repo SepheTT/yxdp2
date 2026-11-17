@@ -3892,6 +3892,8 @@ export type AuthoringEntry = {
   suggestion?: (Omit<AuthoringFormTextDraft, 'sections' | 'batch_plan'> & {batch_plan?: BatchFlowSuggestion | null}) | null;
 };
 export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
+  creation_intent?: {kind: 'checking' | 'writing' | 'clarify'};
+  writing_section_requirements?: Record<string, string>;
   authoring_questions?: { schema_version: 'authoring_questions/v1' | 'authoring_questions/v2' | 'authoring_questions/v3'; original_requirement: string };
   decision?: DecisionRules | null;
   questions?: DecisionQuestion[];
@@ -4227,6 +4229,8 @@ export function reopenAuthoringForm(payload: { skill_id: string; version_id: str
 }
 /** "Describe first" suggestion: the author's own words split into sections; no form is written. */
 export type AuthoringFormTextDraft = {
+  task_intent?: {kind: 'checking' | 'writing' | 'clarify'; source_quotes: string[]; clarification_question: string};
+  writing_sections?: {title: string; requirement: string; source_quotes: string[]}[];
   batch_plan?: BatchFlowSuggestion;
   processing: "material" | "table" | "encounter" | "document"; multi_step: boolean; name: string;
   sections: Record<"purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes", string>;

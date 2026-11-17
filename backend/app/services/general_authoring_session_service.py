@@ -35,6 +35,7 @@ from app.schemas.general_authoring import (
     GeneralAuthoringModelDraft,
 )
 from app.services.authoring_bundle_asset_service import restore_bundle, asset_summary
+from app.services.authoring_writing import WRITING_FIELDS, writing_entry_block_code
 from app.services.general_authoring_agent_service import (
     AUTHORING_REPLY_RULES,
     AuthoringReply,
@@ -205,7 +206,7 @@ def normalize_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
         }
         # Keep declaration order: it is the host's material retention priority.
         from app.services.per_check_packet_contract import CONTENT_FIELDS
-        for key in dict.fromkeys(("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", *CONTENT_FIELDS)):
+        for key in dict.fromkeys(("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", *CONTENT_FIELDS, *WRITING_FIELDS)):
             if spec.get(key) is not None:
                 normalized["skill_spec"][key] = deepcopy(spec[key])
     workflow = snapshot.get("workflow_spec")
@@ -294,7 +295,7 @@ def build_diff(previous: dict[str, Any] | None, current: dict[str, Any] | None) 
 
     before_spec = before.get("skill_spec") or {}
     after_spec = after.get("skill_spec") or {}
-    for key in ("runtime_mode", "prompt_template", "system_prompt", "execution_protocol", "evidence_required", "tool_runtime_tools", "template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format"):
+    for key in ("runtime_mode", "prompt_template", "system_prompt", "execution_protocol", "evidence_required", "tool_runtime_tools", "template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", *WRITING_FIELDS):
         if before_spec.get(key) != after_spec.get(key):
             entries.append({
                 "kind": "field",
@@ -491,6 +492,9 @@ def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: boo
     from app.services.patient_record_result_contract import normalize_result_contract
 
     spec = candidate.get("skill_spec")
+    blocked = writing_entry_block_code(spec) if isinstance(spec, dict) else None
+    if blocked:
+        return [blocked]
     if isinstance(spec, dict) and isinstance(spec.get("output_schema"), dict):
         normalize_result_contract(spec.get("input_schema"), spec["output_schema"])
     blocking: list[str] = []
@@ -547,7 +551,7 @@ def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: boo
             # saved/reopened declarations must not acquire different defaults.
             candidate['skill_spec'] = validated.skill_spec.model_dump(by_alias=True)
         from app.services.per_check_packet_contract import CONTENT_FIELDS
-        for key in dict.fromkeys(('template', 'material_plan', 'evidence_requirements', 'conclusion_terms', 'conclusion_format', *CONTENT_FIELDS)):
+        for key in dict.fromkeys(('template', 'material_plan', 'evidence_requirements', 'conclusion_terms', 'conclusion_format', *CONTENT_FIELDS, *WRITING_FIELDS)):
             value = validated.skill_spec.model_dump().get(key)
             if value is not None and (key in candidate['skill_spec'] or bool(value)):
                 candidate['skill_spec'][key] = deepcopy(value)
@@ -1031,7 +1035,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
         spec["tool_runtime_tools"] = (load_tool_runtime_tools(row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])
         baseline_config = loads_json(row.get("skill_config_json"), {}) or {}
         from app.services.per_check_packet_contract import CONTENT_FIELDS
-        for key in dict.fromkeys(("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", "check_runner", *CONTENT_FIELDS)):
+        for key in dict.fromkeys(("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", "check_runner", *CONTENT_FIELDS, *WRITING_FIELDS)):
             if key in baseline_config:
                 spec[key] = deepcopy(baseline_config[key])
         spec["external_operations"] = candidate_external_operations(

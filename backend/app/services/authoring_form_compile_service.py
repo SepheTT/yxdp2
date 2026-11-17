@@ -32,6 +32,11 @@ NO_BASIS_NOTICE = '没有提供依据资料，回答只能依靠模型自身知�
 # File formats a material upload cannot be (see MATERIAL_FILE_TYPES); plain "表格" also names tables inside a PDF.
 TABLE_FILE_WORDS = re.compile(r'xlsx|xls|csv|excel|电子表格', re.I)
 RULES = {
+    'form_writing_runtime_not_ready': ('成文要求已保留；整份病历写作的核对能力尚未接通，暂时不能生成技能或试跑。', 'authoring_writing.require_writing_entry_closed'),
+    'writing_intent_required': ('请先说清并核对要完成的工作，再生成技能。', 'authoring_writing.writing_form_issue'),
+    'writing_one_bound_record_required': ('这次成文需要每次选择一份住院病历；其他材料或组合任务请先说明要写的内容。', 'authoring_writing.writing_form_issue'),
+    'writing_sections_shape_required': ('请填写要写的章节；每节会保留出处，全部章节都显示。', 'authoring_writing.writing_form_issue'),
+    'writing_section_requirements_invalid': ('请为每一节填写要写哪些内容；删除章节时同时删除对应要求。', 'authoring_writing.writing_form_issue'),
     'form_operation_unavailable': ('所选取数接口已不可用或不是可用的只读操作，请在“资料从哪来”中重新选择，或联系管理员检查外部系统连接。', 'skill_brief.options_from_catalog'),
     'form_catalog_unavailable': ('暂时无法核对，请稍后重试。', 'runtime_capability_catalog_service.build_runtime_capability_catalog'),
     'form_email_unavailable': ('平台当前没有可用的邮件发送操作；请改成结果下载后人工发送，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
@@ -274,8 +279,10 @@ def preserved_form_checks(conn, form, base, *, user_id, is_admin):
     candidate = None
     try:
         candidate = preserved_candidate(conn, form, base, user_id=user_id, is_admin=is_admin)
-    except sessions.AuthoringError:
-        errors.append(issue('form_preserved_unavailable', ['body']))
+    except sessions.AuthoringError as exc:
+        from app.services.authoring_writing import NOT_READY
+        code = NOT_READY if exc.detail == NOT_READY else 'form_preserved_unavailable'
+        errors.append(issue(code, ['body']))
     if candidate and candidate['skill_spec']['runtime_mode'] != 'deep_agent' and form.assets:
         errors.append(issue('form_preserved_assets_unsupported', ['assets']))
     return errors, None if errors else candidate
@@ -450,6 +457,14 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     form = AuthoringFormInput.model_validate(row['form_json'])
+    from app.services.authoring_writing import writing_entry_block_code, writing_form_issue, NOT_READY
+    blocked = writing_entry_block_code(form.model_dump())
+    if blocked:
+        # No valid candidate/session is manufactured until the actual writing
+        # validator and full-bound reading contract have been integrated.
+        code = writing_form_issue(form) or blocked
+        return dict(source_revision=expected_revision, checks=[], issues=[issue(code,
+            ['author_shape', 'writing_section_requirements'] if code != NOT_READY else ['creation_intent'])], candidate=None)
     forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     try:
         catalog = sessions._brief_catalog(conn, user_id=user_id, is_admin=is_admin)
@@ -638,7 +653,14 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     row = forms._owned(conn, form_draft_id, user_id)
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
+    from app.services.authoring_writing import writing_entry_block_code
+    blocked = writing_entry_block_code(row['form_json'])
+    if blocked:
+        raise forms.AuthoringFormError(blocked, 409)
     g = _generation(row, expected_revision)
+    blocked = writing_entry_block_code(((g or {}).get('candidate') or {}).get('skill_spec') or {})
+    if blocked:
+        raise forms.AuthoringFormError(blocked, 409)
     if not g or not g.get('prepared_hash'):
         raise forms.AuthoringFormError('form_prepare_required', 409)
     if g['prepared_hash'] != prepared_hash or g['checks_review_hash'] != checks_review_hash:

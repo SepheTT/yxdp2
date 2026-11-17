@@ -26,6 +26,14 @@ def assemble_body(form: AuthoringFormInput) -> str:
     # Workflow forms share this assembler but have no questionnaire field.
     if getattr(form, 'authoring_questions', None) is not None:
         raise ValueError('questionnaire_runtime_not_open')
+    from app.services.authoring_writing import is_writing_form
+    if is_writing_form(form):
+        # The author supplies all business rules in the section requirements.
+        # Do not add the checking questionnaire or template judgement prompts.
+        titles = (('purpose', '用途'), ('input', '材料与内容范围'), ('output', '章节与逐节要求'),
+                  ('basis', '参考资料使用要求'), ('notes', '信息缺失时的表达与其他要求'))
+        return '# ' + form.name + ''.join('\n\n## ' + title + '\n' + getattr(form, key)
+            for key, title in titles if getattr(form, key).strip())
     return render_confirmed_draft(form.name, {key: getattr(form, key) for key, _ in SECTIONS})
 
 
@@ -106,6 +114,8 @@ def document_columns(form: AuthoringFormInput) -> list[str]:
 def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list, inherited_bundle=False) -> dict:
     if getattr(form, 'authoring_questions', None) is not None:
         raise ValueError('questionnaire_runtime_not_open')
+    from app.services.authoring_writing import require_writing_entry_closed
+    require_writing_entry_closed(form.model_dump())
     from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
