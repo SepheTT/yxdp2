@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 from app.services import author_result_service as author
 from app.services import general_task_service as tasks
 from app.services.check_result_completion import for_saved_run, record_writing_parts
-from app.services.material_blocks import record_writing as writing
+from app.services.material_blocks import record_writing as writing, full_read
 from app.services.tool_loop_budget import ToolLoopBudget
 from tests.unit.test_record_writing import (
     detailed_fake_model, engine, original, prose, record_resolver, version,
@@ -25,6 +25,8 @@ from tests.unit.test_record_writing_projection import (
 
 
 OPTION = 'record_writing_optional_missing_check'
+MODE = 'record_writing_generation_mode'
+SEMANTIC = 'record_writing_semantic_review'
 NOTICE = '本次初版未请求可选查缺证明'
 
 
@@ -61,8 +63,8 @@ class FrozenWritingOptionsTests(unittest.TestCase):
                 output_object=deepcopy(args[2]), output='', audit=dict(rejections=[]), warnings=[])):
             return json.loads(writing.encoded(host.validate()))
 
-    def test_new_launch_freezes_strict_boolean_and_default_true(self):
-        for incoming, expected in (({}, True), ({OPTION: True}, True), ({OPTION: False}, False)):
+    def test_new_launch_freezes_strict_boolean_and_default_false(self):
+        for incoming, expected in (({}, False), ({OPTION: True}, True), ({OPTION: False}, False)):
             with self.subTest(incoming=incoming):
                 options = deepcopy(incoming)
                 writing.freeze_run_options(version(), options)
@@ -70,6 +72,8 @@ class FrozenWritingOptionsTests(unittest.TestCase):
                 inputs = tasks.build_inputs_snapshot(input_text='合成写作', options=options)
                 self.assertIs(inputs['options'][OPTION], expected)
                 self.assertEqual(json.loads(tasks.dumps_json(options)), inputs['options'])
+                self.assertEqual(options[MODE], 'sections')
+                self.assertIs(options[SEMANTIC], False)
         options = {OPTION: False, 'other': 'kept'}
         writing.freeze_run_options({}, options)
         self.assertEqual(options, {OPTION: False, 'other': 'kept'})
@@ -80,7 +84,8 @@ class FrozenWritingOptionsTests(unittest.TestCase):
             with self.subTest(saved=saved, memory=memory):
                 options = {OPTION: memory, '_resume': True}
                 writing.freeze_run_options(version(), options, saved_options=saved)
-                self.assertIs(options[OPTION], expected)
+                self.assertIs(options.get(OPTION, True), expected)
+                self.assertEqual(OPTION in options, OPTION in saved)
                 self.assertTrue(options['_resume'])
                 self.assertEqual(saved, {} if not saved else {OPTION: expected})
 
@@ -95,6 +100,32 @@ class FrozenWritingOptionsTests(unittest.TestCase):
                 if OPTION not in saved:
                     self.assertNotIn(OPTION, restored)
 
+    def test_generation_mode_is_new_default_only_and_saved_absence_stays_absent(self):
+        for incoming, expected in (({}, 'sections'), ({MODE: 'whole'}, 'whole'),
+                ({MODE: 'sections'}, 'sections')):
+            with self.subTest(incoming=incoming):
+                options = deepcopy(incoming)
+                writing.freeze_run_options(version(), options)
+                self.assertEqual(options[MODE], expected)
+        for saved, transient, expected in (({}, 'sections', 'whole'),
+                ({MODE: 'whole'}, 'sections', 'whole'),
+                ({MODE: 'sections'}, 'whole', 'sections')):
+            with self.subTest(saved=saved):
+                options = tasks._load_saved_run_options(dict(options_json=writing.encoded(saved)),
+                    run_id='run', version_id='v', runtime_options={MODE: transient, '_resume': True})
+                self.assertEqual(options.get(MODE, 'whole'), expected)
+                writing.freeze_run_options(version(), options, saved_options=saved)
+                self.assertEqual(options.get(MODE, 'whole'), expected)
+                self.assertEqual(MODE in options, MODE in saved)
+                self.assertTrue(options['_resume'])
+                self.assertEqual(saved, {} if not saved else {MODE: expected})
+        for invalid in (None, False, 0, 'section', '', [], {}):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(ValueError, 'writing_generation_mode_invalid'):
+                    writing.freeze_run_options(version(), {MODE: invalid})
+                with self.assertRaisesRegex(ValueError, 'writing_generation_mode_invalid'):
+                    writing.freeze_run_options(version(), {}, saved_options={MODE: invalid})
+
     def test_runtime_uses_saved_effective_value_once_and_never_memory_override(self):
         for saved, memory, expected in (({OPTION: False}, True, False),
                 ({OPTION: True}, False, True), ({}, False, True), (None, False, True)):
@@ -105,6 +136,26 @@ class FrozenWritingOptionsTests(unittest.TestCase):
                 # the single already-read saved choice.
                 host.run_ctx.runtime_options[OPTION] = not expected
                 self.assertIs(host.optional_missing_check, expected)
+
+    def test_new_frozen_defaults_reach_runtime_and_packing_trace(self):
+        options = {}
+        writing.freeze_run_options(version(), options)
+        host = self.host(options)
+        self.assertEqual(host.generation_mode, 'sections')
+        self.assertIs(host.semantic_review, False)
+        self.assertIs(host.optional_missing_check, False)
+        materials = deepcopy(host.originals)
+        host.originals = []
+        host.batches = []
+        host.coverage = full_read.Coverage(host.manifest)
+        host.reader.read.return_value = dict(items=materials, complete=True)
+        host.prepare()
+        packing = next(step for step in host.steps if step['step'] == 'record_writing_packing')
+        self.assertEqual(packing['generation_mode'], 'sections')
+        self.assertEqual(packing['sections'], len(host.shape.sections))
+        self.assertEqual(packing['minimum_calls'], len(host.shape.sections))
+        self.assertEqual(len(packing['generation_inputs_estimated']), len(host.shape.sections))
+        self.assertEqual(host.budget.attempts, 0)
 
     def test_invalid_option_types_fail_in_launch_and_saved_runtime(self):
         for invalid in (None, 0, 1, 'false', 'true', [], {}):

@@ -462,14 +462,23 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
     if has_encounter_input(version):
         snapshot["encounter_trial_content_hash"] = version_fingerprint(version)
         snapshot["encounter_published_at_launch"] = bool(int(version.get("is_published") or 0))
-        raw_config = version.get("skill_config_json")
-        config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
+        from app.services.material_blocks.skill_input import config as material_config
+        config = material_config(version)
         snapshot["_material_plan_snapshot"] = {
             "plan": config.get("material_plan"),
             "template": config.get("template"),
             "record_reading_contract": config.get("record_reading_contract"),
             "input_schema": version.get("input_schema") or loads_json(version.get("input_schema_json"), {}),
         }
+        from app.services.material_blocks.record_writing import has_declaration as writing_present
+        if writing_present(version):
+            for key in ('creation_intent', 'writing_section_requirements'):
+                if key in config:
+                    snapshot['_material_plan_snapshot'][key] = deepcopy(config[key])
+            meta = version.get('authoring_meta') or loads_json(version.get('authoring_meta_json'), {}) or {}
+            snapshot['_material_plan_snapshot'].update(
+                output_schema=deepcopy(version.get('output_schema') or loads_json(version.get('output_schema_json'), {})),
+                evidence_required=version.get('evidence_required', meta.get('evidence_required')) is True)
         if (config.get('packet_execution') or {}).get('mode') == 'per_check_packet/v2':
             snapshot['_material_plan_snapshot'].update(
                 output_schema=version.get('output_schema') or loads_json(version.get('output_schema_json'), {}),
@@ -533,13 +542,15 @@ def freeze_packet_run_options(version, run_id, options, *, conn=None):
 def _load_saved_run_options(row, *, run_id, version_id, runtime_options=None):
     """Restore frozen state from storage, retaining transient launch/resume options."""
     from copy import deepcopy
-    from app.services.material_blocks.record_writing import OPTIONAL_MISSING_CHECK_OPTION, SEMANTIC_REVIEW_OPTION
+    from app.services.material_blocks.record_writing import (
+        GENERATION_MODE_OPTION, OPTIONAL_MISSING_CHECK_OPTION, SEMANTIC_REVIEW_OPTION,
+    )
     # Continuations add workflow inputs/resume flags only to their internal
     # dispatch payload. Frozen run state must still come exclusively from DB.
     options = deepcopy(runtime_options) if isinstance(runtime_options, dict) else {}
     for key in ('_packet_execution', '_object_scope', '_table_object_binding',
                 '_runtime_input_pool', '_workflow_runtime_limits', '_resume_attempts',
-                OPTIONAL_MISSING_CHECK_OPTION, SEMANTIC_REVIEW_OPTION):
+                GENERATION_MODE_OPTION, OPTIONAL_MISSING_CHECK_OPTION, SEMANTIC_REVIEW_OPTION):
         options.pop(key, None)
     options.update(deepcopy(loads_json((row or {}).get('options_json'), {}) or {}))
     packet = options.get('_packet_execution')

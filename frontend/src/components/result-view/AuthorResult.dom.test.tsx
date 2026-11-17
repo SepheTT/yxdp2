@@ -63,6 +63,19 @@ test("a text source names its document and page and shows the excerpt it was che
   assert.ok(within(screen.getByRole("complementary", { name: "出处" })).getByText("胃镜检查适用于……"));
 });
 
+test("a chapter with many sources keeps its title, every source and the last source preview", () => {
+  const result = written();
+  const ids = Array.from({length: 60}, (_, index) => `R${index + 1}`);
+  result.sections[0] = {...result.sections[0], title: '材料整理经过', sources: ids};
+  result.refs = Object.fromEntries(ids.map((id, index) => [id, {source_kind:'record', quote:`第${index + 1}条合成原文`} ]));
+  render(<AuthorResult runId="run-1" view={result} />);
+  assert.ok(screen.getByRole('heading', {name:'材料整理经过'}));
+  const sources = screen.getAllByRole('button', {name:'病历原文'});
+  assert.equal(sources.length, 60);
+  fireEvent.click(sources[59]);
+  assert.ok(within(screen.getByRole('complementary', {name:'出处'})).getByText('第60条合成原文'));
+});
+
 test("a written result exports as a Word document of what is shown", async () => {
   render(<AuthorResult runId="run-1" view={written()} />);
   fireEvent.click(screen.getByRole("button", { name: "导出 Word" }));

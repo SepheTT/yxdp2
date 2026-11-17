@@ -748,6 +748,8 @@ def _draft_external_operations(draft: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def _apply_default_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
+    from app.services.authoring_writing import require_writing_declaration
+    require_writing_declaration(draft.get('skill_spec') or {})
     from app.services.skill_service import create_skill_version
 
     spec = dict(draft.get("skill_spec") or {})
@@ -805,8 +807,10 @@ def _draft_skill_config(draft):
     spec = draft.get("skill_spec") or {}
     from app.services.material_blocks.templates import normalize_material_config
     from app.services.per_check_packet_contract import CONTENT_FIELDS
+    from app.services.authoring_writing import WRITING_FIELDS
     config = {k:spec[k] for k in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format") if spec.get(k)}
     config.update({k:spec[k] for k in CONTENT_FIELDS if k in spec})
+    config.update({k:spec[k] for k in WRITING_FIELDS if k in spec})
     contract = (spec.get('output_schema') or {}).get('result_contract') or {}
     # The marker follows its contract; a revision that removed the contract leaves no stale marker.
     if contract.get('schema_version') == 'check_runner/v1' or contract.get('kind') == 'check_runner_report':
@@ -819,8 +823,14 @@ def _draft_skill_config(draft):
         config['table_review_contract' if contract['kind']=='table_review_report' else 'record_reading_contract'] = (
             TABLE_MARKER if contract['kind']=='table_review_report' else PER_OBJECT_MARKER if spec.get('object_scope') else MARKER)
     config["external_operations"] = _draft_external_operations(draft)
-    return normalize_material_config(config, _input_schema(spec.get("input_schema")),
+    normalized = normalize_material_config(config, _input_schema(spec.get("input_schema")),
         runtime_mode=spec.get("runtime_mode"), execution_protocol=spec.get("execution_protocol") or "")
+    from app.services.material_blocks.record_writing import declaration as writing_declaration
+    if writing_declaration(dict(spec, skill_config=normalized), complete=True) is not None:
+        # Match the existing version writer before freezing the package manifest.
+        from app.services.skill_config_service import normalize_skill_config
+        normalized = normalize_skill_config('general', normalized, strict=True)
+    return normalized
 
 
 def _normalized_draft_tools(spec):
@@ -835,6 +845,8 @@ def _normalized_draft_tools(spec):
 
 
 def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
+    from app.services.authoring_writing import require_writing_declaration
+    require_writing_declaration(draft.get('skill_spec') or {})
     if (draft.get('form_source') or {}).get('runtime_bridge'):
         # v2 declarations reference frozen bundle originals. Stage the package
         # before calling the same version writer used by revisions, so its
@@ -1294,7 +1306,8 @@ def _deep_agent_package_uploads(draft, *, declarations=None):
     declarations and writes its prompt (original frontmatter + edited body) as is.
     """
     from app.services.local_skill_package_service import LocalPackageUpload
-    from app.services.authoring_bundle_asset_service import compose_bundle, restore_bundle, restore_operations
+    from app.services.authoring_bundle_asset_service import compose_bundle, restore_bundle, restore_operations, empty_bundle
+    from app.services.authoring_writing import has_writing_data
     import yaml
     spec = dict(draft.get('skill_spec') or {})
     text_files = [dict(f) for f in spec.get('bundle_files') or []]
@@ -1312,10 +1325,12 @@ def _deep_agent_package_uploads(draft, *, declarations=None):
         from app.services.authoring_form_assembler import serialize_form_skill_md
         skill_md = serialize_form_skill_md(draft['display_name'], spec['system_prompt'])
     composed = None
-    if draft.get('bundle_asset_state'):
-        frozen = restore_bundle(draft['bundle_asset_state'])
+    if draft.get('bundle_asset_state') or has_writing_data(spec):
+        frozen = (restore_bundle(draft['bundle_asset_state']) if draft.get('bundle_asset_state')
+            else empty_bundle(str(draft.get('draft_id') or 'writing')))
         composed = compose_bundle(frozen, skill_md=skill_md.encode('utf-8'),
-            text_files={f['path']: f['content'] for f in text_files}, operations=restore_operations(draft['bundle_asset_state']),
+            text_files={f['path']: f['content'] for f in text_files},
+            operations=restore_operations(draft['bundle_asset_state']) if draft.get('bundle_asset_state') else (),
             declarations=declarations if preserved else dict(execution_protocol=header['execution_protocol'], agent_policy=_new_deep_agent_policy(spec),
                 input_schema=_input_schema(spec.get('input_schema') or {}), output_schema=_output_schema(spec),
                 tool_runtime_tools=spec.get('tool_runtime_tools') or [], skill_config=_draft_skill_config(draft),
@@ -1368,6 +1383,8 @@ def _revise_deep_agent_skill(
     user_id: str,
     is_admin: bool,
 ) -> dict[str, str]:
+    from app.services.authoring_writing import require_writing_declaration
+    require_writing_declaration(draft.get('skill_spec') or {})
     from app.services.skill_service import _run_deep_agent_preflight, create_skill_version
 
     spec = dict(draft.get("skill_spec") or {})
@@ -1476,6 +1493,8 @@ def _revise_preserved_skill(
     policy, tools, schemas, config and contracts are the baseline's own bytes.
     Bindings are skill-level and never written by a revise.
     """
+    from app.services.authoring_writing import require_writing_declaration
+    require_writing_declaration(draft.get('skill_spec') or {})
     from pathlib import Path
     from app.core.database import utc_now_iso
     from app.core.database_pg import skill_versions
@@ -1487,6 +1506,8 @@ def _revise_preserved_skill(
                          (skill_id, str(base["version_id"])))
     if not original:
         raise ValueError("base_version_conflict")
+    from app.services.material_blocks.record_writing import declaration as writing_declaration
+    writing_declaration(original, complete=True)
     deep = original.get("runtime_mode") == "deep_agent"
     spec = draft.get("skill_spec") or {}
     prompt = str(spec.get("system_prompt" if deep else "prompt_template") or "")

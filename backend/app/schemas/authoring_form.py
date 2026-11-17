@@ -9,6 +9,7 @@ from app.schemas.workflow_cards import WorkflowCards, Key
 from app.schemas.decision import Decision
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape, ShapeConfirmation
 from app.schemas.authoring_questions import QuestionnaireMarker, QuestionnaireState, QuestionnaireEdit
+from app.schemas.authoring_writing import CreationIntent, TaskIntentSuggestion, WritingSectionSuggestion, WritingRequirements, projected_writing_output
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
 FormState = Literal['editing', 'generated', 'applied', 'published', 'archived']
@@ -164,6 +165,8 @@ class AuthoringFormInput(CommonFormInput):
     decision_confirmation: DecisionConfirmation | None = None
     decision_chapter_reviews: dict[str, str] = Field(default_factory=dict, max_length=256)
     authoring_questions: QuestionnaireState | None = None
+    creation_intent: CreationIntent | None = None
+    writing_section_requirements: WritingRequirements | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -178,6 +181,38 @@ class AuthoringFormInput(CommonFormInput):
 
     @model_validator(mode='after')
     def validate_body(self):
+        if self.creation_intent is not None and self.creation_intent.kind == 'writing':
+            # A describe suggestion can place prose requirements in any of the
+            # seven columns. Writing has one editable home for extra wording;
+            # move these bytes before clearing the checking-only columns.
+            additions = [value for value in (self.checks, self.steps) if value.strip()]
+            if additions:
+                self.notes = '\n\n'.join(([self.notes] if self.notes else []) + additions)
+            self.checks = self.steps = ''
+            self.output = projected_writing_output(self.author_shape, self.writing_section_requirements)
+            if len(self.notes) > 262144 or len(self.output) > 262144:
+                raise ValueError('form_text_too_large')
+            # Derived text must pass the same validation on the very first save
+            # as it will after a reload, including total bytes and raw sources.
+            self.validate_saved_input()
+        for value in (self.writing_section_requirements or {}).values():
+            if '\x00' in value:
+                raise ValueError('form_text_invalid_character')
+            try:
+                value.encode('utf-8')
+            except UnicodeEncodeError as exc:
+                raise ValueError('form_text_invalid_utf8') from exc
+        if self.writing_section_requirements is not None:
+            try:
+                prose_size = sum(len(getattr(self, key).encode('utf-8')) for key in ('name', 'purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes'))
+                if self.authoring_entry is not None:
+                    import json
+                    prose_size += len(json.dumps(self.authoring_entry.model_dump(), ensure_ascii=False).encode('utf-8'))
+                requirements_size = sum(len(value.encode('utf-8')) for value in self.writing_section_requirements.values())
+            except UnicodeEncodeError as exc:
+                raise ValueError('form_text_invalid_utf8') from exc
+            if len(self.output) > 262144 or prose_size + requirements_size > 1048576:
+                raise ValueError('form_text_too_large')
         if len({q.id for q in self.questions}) != len(self.questions):
             raise ValueError('规则问题编号不能重复')
         if self.body is not None:
@@ -200,7 +235,7 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('show_normal_items', None)
         if not self.focus_scope_label:
             data.pop('focus_scope_label', None)
-        for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions'):
+        for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions', 'creation_intent', 'writing_section_requirements'):
             if getattr(self, key) is None:
                 data.pop(key, None)
         if self.authoring_entry is None:
@@ -244,6 +279,17 @@ class EntrySuggestion(BaseModel):
     empty_sections: list[Literal['purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes']] = Field(default_factory=list, max_length=7)
     fallback: bool = False
     fallback_reason: Literal['quote_unlocated', 'model_failed'] | None = None
+    task_intent: TaskIntentSuggestion | None = None
+    writing_sections: list[WritingSectionSuggestion] = Field(default_factory=list, max_length=20)
+
+    @model_serializer(mode='wrap')
+    def omit_absent_writing_suggestions(self, handler):
+        data = handler(self)
+        if self.task_intent is None:
+            data.pop('task_intent', None)
+        if not self.writing_sections:
+            data.pop('writing_sections', None)
+        return data
 
 
 class AuthoringEntry(BaseModel):
@@ -590,3 +636,5 @@ class FormDescribeOutput(BaseModel):
     name: str
     sections: FormDescribeSections = Field(default_factory=FormDescribeSections)
     batch_plan: BatchFlowSuggestion | None = None
+    task_intent: TaskIntentSuggestion | None = None
+    writing_sections: list[WritingSectionSuggestion] = Field(default_factory=list, max_length=20)

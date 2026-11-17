@@ -32,6 +32,11 @@ NO_BASIS_NOTICE = '没有提供依据资料，回答只能依靠模型自身知�
 # File formats a material upload cannot be (see MATERIAL_FILE_TYPES); plain "表格" also names tables inside a PDF.
 TABLE_FILE_WORDS = re.compile(r'xlsx|xls|csv|excel|电子表格', re.I)
 RULES = {
+    'record_writing_declaration_invalid': ('成文要求与所用病历设置不一致，请重新核对章节和材料要求。', 'material_blocks.record_writing.declaration'),
+    'writing_intent_required': ('请先说清并核对要完成的工作，再生成技能。', 'authoring_writing.writing_form_issue'),
+    'writing_one_bound_record_required': ('这次成文需要每次选择一份住院病历；其他材料或组合任务请先说明要写的内容。', 'authoring_writing.writing_form_issue'),
+    'writing_sections_shape_required': ('请填写要写的章节；每节会保留出处，全部章节都显示。', 'authoring_writing.writing_form_issue'),
+    'writing_section_requirements_invalid': ('请为每一节填写要写哪些内容；删除章节时同时删除对应要求。', 'authoring_writing.writing_form_issue'),
     'form_operation_unavailable': ('所选取数接口已不可用或不是可用的只读操作，请在“资料从哪来”中重新选择，或联系管理员检查外部系统连接。', 'skill_brief.options_from_catalog'),
     'form_catalog_unavailable': ('暂时无法核对，请稍后重试。', 'runtime_capability_catalog_service.build_runtime_capability_catalog'),
     'form_email_unavailable': ('平台当前没有可用的邮件发送操作；请改成结果下载后人工发送，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
@@ -274,8 +279,9 @@ def preserved_form_checks(conn, form, base, *, user_id, is_admin):
     candidate = None
     try:
         candidate = preserved_candidate(conn, form, base, user_id=user_id, is_admin=is_admin)
-    except sessions.AuthoringError:
-        errors.append(issue('form_preserved_unavailable', ['body']))
+    except sessions.AuthoringError as exc:
+        code = exc.detail if exc.detail in RULES and str(exc.detail).startswith(('writing_', 'record_writing_')) else 'form_preserved_unavailable'
+        errors.append(issue(code, ['body']))
     if candidate and candidate['skill_spec']['runtime_mode'] != 'deep_agent' and form.assets:
         errors.append(issue('form_preserved_assets_unsupported', ['assets']))
     return errors, None if errors else candidate
@@ -382,7 +388,9 @@ def shape_gate_errors(form, *, revising: bool) -> list:
 def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None):
     """Shared current owner predicates; no AI analysis or persistent writes."""
     errors = list(asset_errors)
-    missing = [k for k in ('purpose', 'input', 'output') if not getattr(form, k).strip()]
+    from app.services.authoring_writing import is_writing_form
+    required = ('purpose', 'output') if is_writing_form(form) else ('purpose', 'input', 'output')
+    missing = [k for k in required if not getattr(form, k).strip()]
     if not form.name.strip() or form.name == '未命名能力':
         missing.append('name')
     if missing:
@@ -450,6 +458,11 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     form = AuthoringFormInput.model_validate(row['form_json'])
+    from app.services.authoring_writing import writing_form_issue
+    code = writing_form_issue(form)
+    if code:
+        return dict(source_revision=expected_revision, checks=[], issues=[issue(code,
+            ['author_shape', 'writing_section_requirements'] if code != 'writing_intent_required' else ['creation_intent'])], candidate=None)
     forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     try:
         catalog = sessions._brief_catalog(conn, user_id=user_id, is_admin=is_admin)
@@ -638,7 +651,14 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     row = forms._owned(conn, form_draft_id, user_id)
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
+    from app.services.authoring_writing import writing_entry_block_code, writing_form_issue
+    blocked = writing_form_issue(AuthoringFormInput.model_validate(row['form_json']))
+    if blocked:
+        raise forms.AuthoringFormError(blocked, 409)
     g = _generation(row, expected_revision)
+    blocked = writing_entry_block_code(((g or {}).get('candidate') or {}).get('skill_spec') or {})
+    if blocked:
+        raise forms.AuthoringFormError(blocked, 409)
     if not g or not g.get('prepared_hash'):
         raise forms.AuthoringFormError('form_prepare_required', 409)
     if g['prepared_hash'] != prepared_hash or g['checks_review_hash'] != checks_review_hash:

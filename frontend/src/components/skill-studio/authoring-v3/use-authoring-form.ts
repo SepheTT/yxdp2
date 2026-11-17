@@ -145,6 +145,13 @@ export function formError(error: unknown) {
       questionnaire_family_invalid: "只能确认当前主题表中的问题，请重新保存本表候选。",
       questionnaire_impact_cases_required: "请分别填写六类缺口的影响，或明确声明哪些缺口共用同一说明，不能用一种缺口替其他种作答。",
       form_describe_text_empty: "请先用几句话说说你要做什么，再点“帮我整理成表单”。",
+      form_writing_runtime_not_ready: "要求已保存，生成与试跑暂未开放。",
+      form_writing_sections_required: "请先填写章节和每节内容要求，再确认结果样子。",
+      form_writing_requirements_invalid: "章节与内容要求尚未对应，请回②补充后再确认。",
+      writing_intent_required: "请先核对这次想完成的工作，再确认成文要求。",
+      writing_one_bound_record_required: "这次成文需要每次选择一份住院病历；其他材料或组合任务请先说明要写的内容。",
+      writing_sections_shape_required: "请填写要写的章节；每节会保留出处，全部章节都显示。",
+      writing_section_requirements_invalid: "请为每一节填写要写哪些内容；删除章节时同时删除对应要求。",
       form_describe_text_too_large: "这段描述太长，没法一次整理。请先写主要要求再整理，或直接填表。原文仍保留在本页。",
       form_text_invalid_character: "描述里有无法保存的特殊字符，请删除后重试。原文仍保留在本页。",
       route_unavailable: "生成所需的模型当前不可用，请联系管理员检查模型配置后重试。",
@@ -216,6 +223,7 @@ export function useAuthoringForm() {
   const requestId = useRef<string>();
   const reopenRequestId = useRef<string>();
   const recordRequest = useRef<{source: string; requestId: string}>();
+  const descriptionRequest = useRef<{source: string; requestId: string}>();
   const epoch = useRef(0);
   const initialized = useRef(false);
   const mounted = useRef(true);
@@ -342,6 +350,54 @@ export function useAuthoringForm() {
       window.history.replaceState(window.history.state, '', url);
       return true;
     } catch (err) { if (mounted.current && sourceEpoch === epoch.current) failed(err); return false; }
+    finally { operation.current = false; if (mounted.current) setBusy(false); }
+  }
+
+  // A question form cannot be changed into a prose form with PUT. Keep the old
+  // draft recoverable and open the same describe screen on a new ordinary draft.
+  async function startDescriptionForm() {
+    if (conflict || loadFailedId) return false;
+    const sourceEpoch = epoch.current;
+    if ((operation.current || !saved.current || !same(current.current, saved.current.form)) && !await save()) return false;
+    if (!mounted.current || sourceEpoch !== epoch.current) return false;
+    const source = current.current;
+    // Reopening the writer's original edits this draft; only question forms
+    // need a new ordinary draft. Keep its chapter table and edited fields.
+    if (isAbility(source) && source.creation_intent?.kind === 'writing') return true;
+    const original = source.authoring_entry?.original_text || (isAbility(source) ? source.authoring_questions?.original_requirement : '') || source.purpose;
+    const next: AbilityAuthoringFormInput = {...emptyForm, name: source.name, assets: source.assets, basis_file_ids: source.basis_file_ids,
+      purpose: original, authoring_entry: {original_text: original, route: null}};
+    const sourceKey = JSON.stringify([saved.current?.form_draft_id, next]);
+    if (descriptionRequest.current?.source !== sourceKey) descriptionRequest.current = {source: sourceKey, requestId: crypto.randomUUID()};
+    operation.current = true; setBusy(true); setError(null);
+    try {
+      const created = await createAuthoringForm({form: next, create_request_id: descriptionRequest.current.requestId});
+      if (!mounted.current || sourceEpoch !== epoch.current) return false;
+      receiveSaved(created); requestId.current = undefined;
+      const url = new URL(window.location.href); url.searchParams.set('draft_id', created.form_draft_id);
+      window.history.replaceState(window.history.state, '', url);
+      return true;
+    } catch (err) { if (mounted.current && sourceEpoch === epoch.current) failed(err); return false; }
+    finally { operation.current = false; if (mounted.current) setBusy(false); }
+  }
+
+  async function confirmWritingShape(shape: AuthorShapeValue) {
+    if (operation.current || conflict || loadFailedId || !isAbility(current.current) || current.current.creation_intent?.kind !== 'writing') return;
+    const sourceEpoch = epoch.current;
+    operation.current = true; setBusy(true); setError(null);
+    try {
+      const next = await saveSnapshot(current.current);
+      if (!mounted.current || sourceEpoch !== epoch.current) return;
+      const confirmed = await confirmAuthoringShape(next.form_draft_id, next.revision, shape);
+      if (!mounted.current) return;
+      saved.current = confirmed; setDraft(confirmed);
+      if (sourceEpoch === epoch.current) { receiveSaved(confirmed); return confirmed; }
+      // A late confirmation belongs to the saved snapshot, never to newer edits.
+      if (isAbility(current.current)) {
+        const {author_shape_confirmation: _stale, ...local} = current.current;
+        current.current = local; setForm(local);
+      }
+    } catch (err) { failed(err); }
     finally { operation.current = false; if (mounted.current) setBusy(false); }
   }
 
@@ -504,7 +560,7 @@ export function useAuthoringForm() {
   useAuthoringLeaveGuard(dirty);
 
   return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
-    editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, startRecordForm,
+    editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, startRecordForm, startDescriptionForm, confirmWritingShape,
     getEditEpoch: () => epoch.current };
 }
 

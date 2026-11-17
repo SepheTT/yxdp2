@@ -131,11 +131,14 @@ class FormCompilePGTests(unittest.TestCase):
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (result['skill_id'],)).fetchone()['n'], 1)
 
     def test_confirmed_shape_is_carried_through_prepare_and_generate(self):
-        from app.schemas.author_shape import AuthorShape, ShapeConfirmation, output_hash, shape_hash
+        from app.schemas.author_shape import AuthorShape
+        from app.services.authoring_assist_service import confirm_form_shape
         shape = AuthorShape.model_validate(dict(kind='row', conclusion=dict(label='结论', options=['合理', '不合理']),
                                                 fields=[dict(key='f1', label='存在问题', type='cited_text')]))
-        draft = self.create(author_shape=shape, author_shape_confirmation=ShapeConfirmation(
-            shape_hash=shape_hash(shape), output_hash=output_hash(' 输出；\r\n ')))
+        draft = self.create(author_shape=shape)
+        with self.connection() as conn:
+            draft = confirm_form_shape(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+                shape=shape.model_dump(), user_id=self.user, is_admin=True)
         with patch.object(compile, 'shape_gate_errors', REAL_SHAPE_GATE):
             prepared = self.prepare(draft)
             self.assertFalse(prepared['issues'], prepared)

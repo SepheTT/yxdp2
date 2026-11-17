@@ -26,6 +26,14 @@ def assemble_body(form: AuthoringFormInput) -> str:
     # Workflow forms share this assembler but have no questionnaire field.
     if getattr(form, 'authoring_questions', None) is not None:
         raise ValueError('questionnaire_runtime_not_open')
+    from app.services.authoring_writing import is_writing_form
+    if is_writing_form(form):
+        # The author supplies all business rules in the section requirements.
+        # Do not add the checking questionnaire or template judgement prompts.
+        titles = (('purpose', '用途'), ('input', '材料与内容范围'), ('output', '章节与逐节要求'),
+                  ('basis', '参考资料使用要求'), ('notes', '信息缺失时的表达与其他要求'))
+        return '# ' + form.name + ''.join('\n\n## ' + title + '\n' + getattr(form, key)
+            for key, title in titles if getattr(form, key).strip())
     return render_confirmed_draft(form.name, {key: getattr(form, key) for key, _ in SECTIONS})
 
 
@@ -106,12 +114,25 @@ def document_columns(form: AuthoringFormInput) -> list[str]:
 def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list, inherited_bundle=False) -> dict:
     if getattr(form, 'authoring_questions', None) is not None:
         raise ValueError('questionnaire_runtime_not_open')
+    from app.services.authoring_writing import require_writing_form, is_writing_form, writing_declarations
+    require_writing_form(form)
     from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
     from app.services.decision_rules_lifecycle import require_confirmed, compile_rules
     require_confirmed(form)
     shape = form_shape(form)
+    if is_writing_form(form):
+        spec = writing_declarations(form)
+        spec['bundle_files'] = deepcopy(bundle_files)
+        spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
+        candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
+            resources=deepcopy(resources), environment_requirements=[], open_questions=[])
+        compile_rules(form, spec)
+        blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
+        if blocking:
+            raise ValueError('candidate_invalid: ' + '; '.join(blocking))
+        return candidate
     if form.processing == 'document':
         from app.services.skill_brief import document_section_candidate
         candidate = document_section_candidate(assemble_body(form), resources=resources)

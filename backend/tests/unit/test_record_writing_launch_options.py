@@ -20,6 +20,9 @@ from tests.unit.test_record_writing import version as writing_version
 
 
 OPTION = 'record_writing_optional_missing_check'
+MODE = 'record_writing_generation_mode'
+SEMANTIC = 'record_writing_semantic_review'
+DEFAULTS = {MODE: 'sections', OPTION: False, SEMANTIC: False}
 RUN_ID = 'synthetic-writing-options-launch'
 
 
@@ -29,21 +32,23 @@ class DispatchReached(BaseException):
 
 def launch_version():
     # Persistence-only fixture: no source execution or record parsing is needed
-    # to test the writing version's saved options. The writing declaration and
-    # author shape remain real; the bundle gate uses this synthetic asset path.
+    # to test the writing version's saved options. The complete writing
+    # declaration remains real; record binding itself is an isolated boundary.
     version = writing_version()
     version.update(skill_id='synthetic-writing-skill', skill_version_id='synthetic-writing-version',
         runtime_mode='deep_agent', runtime_status='ready', is_published=1,
-        bundle_root_path='/synthetic-unread-writing-bundle', input_schema=dict(fields=[]))
+        bundle_root_path='/synthetic-unread-writing-bundle')
     return version
 
 
 class WritingLaunchOptionsTests(unittest.TestCase):
-    def boundaries(self, stack, *, saved_options=None):
+    def boundaries(self, stack, *, saved_options=None, existing=True):
         conn = MagicMock()
         version = launch_version()
         skill = dict(skill_id=version['skill_id'], skill_name='合成写作',
             execution_profile='general_flexible', status='published', archived_at=None)
+        stack.enter_context(patch('app.services.patient_record_publish_service.version_fingerprint',
+            return_value='synthetic-unread-bundle-hash'))
         saved = dict(run_id=RUN_ID, options_json=json.dumps(saved_options or {}),
             inputs_json=json.dumps(dict(input_text='合成输入')),
             skill_version_snapshot_json=json.dumps(tasks.build_skill_version_snapshot(version)))
@@ -51,7 +56,7 @@ class WritingLaunchOptionsTests(unittest.TestCase):
         def fetch(_conn, sql, params=()):
             normalized = ' '.join(sql.split())
             if 'FROM general_runs' in normalized:
-                return deepcopy(saved)
+                return deepcopy(saved) if existing else None
             if 'FROM skills' in normalized:
                 return deepcopy(skill)
             if 'FROM skill_data_tables' in normalized:
@@ -76,6 +81,7 @@ class WritingLaunchOptionsTests(unittest.TestCase):
         stack.enter_context(patch.object(tasks, 'run_heartbeat_sync', return_value=nullcontext()))
         stack.enter_context(patch.object(tasks.uuid, 'uuid4', return_value=RUN_ID))
         stack.enter_context(patch('app.services.general_agent_runtime_service.resolve_bound_files', return_value=[]))
+        stack.enter_context(patch('app.services.patient_record_skill_input.parse_input', return_value=({}, None)))
         stack.enter_context(patch('app.services.skill_reference_scope_service.freeze', return_value=([], [])))
         stack.enter_context(patch('app.services.runtime_limits.freeze_version', return_value=dict(
             S=111616, O=16384, C=360000, T=900)))
@@ -114,8 +120,60 @@ class WritingLaunchOptionsTests(unittest.TestCase):
         self.assertIs(inputs['options'][OPTION], expected)
         self.assertEqual(inputs['options'], options)
 
+    def launch(self, stack, entry, conn, skill, version, options):
+        if entry == 'queued':
+            stack.enter_context(patch.object(tasks._EXECUTOR, 'submit'))
+            tasks.create_general_task(conn, dict(skill_id=skill['skill_id'],
+                input_text='合成输入', options=deepcopy(options)), user_id='system', is_admin=True)
+        elif entry == 'stream':
+            _, generator = asyncio.run(streams.stream_skill_run(conn, skill, version,
+                user_id='system', is_admin=True, inputs=dict(input='合成输入'),
+                runtime_options=deepcopy(options)))
+            asyncio.run(generator.aclose())
+        else:
+            stack.enter_context(patch.object(tasks, '_execute_deep_agent', side_effect=DispatchReached))
+            with self.assertRaises(DispatchReached):
+                tasks.run_skill_sync(conn, skill_id=skill['skill_id'], version=version,
+                    input_text='合成输入', lifecycle_enforcement='active_published',
+                    run_purpose='production_review', user_id='system', is_admin=True,
+                    options_override=deepcopy(options))
+
+    def test_three_launch_owners_keep_explicit_modes_and_booleans_and_reject_invalid_before_write(self):
+        overrides = {MODE: 'whole', OPTION: True, SEMANTIC: True}
+        for entry in ('queued', 'stream', 'sync'):
+            with self.subTest(entry=entry), ExitStack() as stack:
+                conn, version, skill, writes, no_model = self.boundaries(stack, existing=False)
+                self.launch(stack, entry, conn, skill, version, overrides)
+                options, inputs = self.inserted_options(writes)
+                self.assertEqual({k: options[k] for k in DEFAULTS}, overrides)
+                self.assertEqual(inputs['options'], options)
+                no_model.assert_not_called()
+            for invalid, error in (({MODE: 'other'}, 'writing_generation_mode_invalid'),
+                    ({MODE: None}, 'writing_generation_mode_invalid'),
+                    ({OPTION: 'false'}, 'writing_optional_missing_check_invalid'),
+                    ({OPTION: 0}, 'writing_optional_missing_check_invalid'),
+                    ({SEMANTIC: 'false'}, 'writing_semantic_review_invalid'),
+                    ({SEMANTIC: 0}, 'writing_semantic_review_invalid')):
+                with self.subTest(entry=entry, invalid=invalid), ExitStack() as stack:
+                    conn, version, skill, writes, no_model = self.boundaries(stack, existing=False)
+                    with self.assertRaisesRegex(ValueError, error):
+                        self.launch(stack, entry, conn, skill, version, invalid)
+                    self.assertEqual(writes, [])
+                    no_model.assert_not_called()
+
+    def test_three_non_writing_launch_owners_do_not_inject_writing_options(self):
+        for entry in ('queued', 'stream', 'sync'):
+            with self.subTest(entry=entry), ExitStack() as stack:
+                conn, version, skill, writes, no_model = self.boundaries(stack, existing=False)
+                version['skill_config'] = {}
+                self.launch(stack, entry, conn, skill, version, {})
+                options, inputs = self.inserted_options(writes)
+                self.assertTrue(set(DEFAULTS).isdisjoint(options))
+                self.assertEqual(inputs['options'], options)
+                no_model.assert_not_called()
+
     def test_queued_launch_persists_false_true_and_explicit_default_in_both_snapshots(self):
-        for incoming, expected in (({OPTION: False}, False), ({OPTION: True}, True), ({}, True)):
+        for incoming, expected in (({OPTION: False}, False), ({OPTION: True}, True), ({}, False)):
             with self.subTest(incoming=incoming), ExitStack() as stack:
                 conn, version, skill, writes, no_model = self.boundaries(stack)
                 executor = stack.enter_context(patch.object(tasks._EXECUTOR, 'submit'))
@@ -123,19 +181,26 @@ class WritingLaunchOptionsTests(unittest.TestCase):
                     input_text='合成输入', options=deepcopy(incoming)), user_id='system', is_admin=True)
                 self.assertEqual(result['run_id'], RUN_ID)
                 self.assert_choice(*self.inserted_options(writes), expected)
+                self.assertEqual(self.inserted_options(writes)[0][MODE], 'sections')
+                self.assertIs(self.inserted_options(writes)[0][SEMANTIC], False)
                 executor.assert_called_once()
                 self.assertIs(executor.call_args.args[0], tasks._run_task)
                 no_model.assert_not_called()
 
     def test_stream_launch_persists_false_true_and_explicit_default_before_generator_runs(self):
-        for incoming, expected in (({OPTION: False}, False), ({OPTION: True}, True), ({}, True)):
-            with self.subTest(incoming=incoming), ExitStack() as stack:
+        cases = [(purpose, incoming, expected) for purpose in ('production_review', 'studio_eval')
+            for incoming, expected in (({OPTION: False}, False), ({OPTION: True}, True), ({}, False))]
+        for purpose, incoming, expected in cases:
+            with self.subTest(purpose=purpose, incoming=incoming), ExitStack() as stack:
                 conn, version, skill, writes, no_model = self.boundaries(stack)
                 run_id, generator = asyncio.run(streams.stream_skill_run(conn, skill, version,
                     user_id='system', is_admin=True, inputs=dict(input='合成输入'),
-                    runtime_options=deepcopy(incoming)))
+                    runtime_options=deepcopy(incoming), run_purpose=purpose,
+                    lifecycle_enforcement='allow_non_active' if purpose == 'studio_eval' else 'active_published'))
                 self.assertEqual(run_id, RUN_ID)
                 self.assert_choice(*self.inserted_options(writes), expected)
+                self.assertEqual(self.inserted_options(writes)[0][MODE], 'sections')
+                self.assertIs(self.inserted_options(writes)[0][SEMANTIC], False)
                 # Closing an unstarted generator does not execute its body.
                 asyncio.run(generator.aclose())
                 no_model.assert_not_called()
@@ -151,9 +216,54 @@ class WritingLaunchOptionsTests(unittest.TestCase):
                         input_text='合成输入', lifecycle_enforcement='active_published',
                         run_purpose='production_review', user_id='system', is_admin=True,
                         run_id_override=RUN_ID, options_override={OPTION: memory})
-                self.assert_choice(*self.updated_options(writes), expected)
+                options, inputs = self.updated_options(writes)
+                self.assertIs(options.get(OPTION, True), expected)
+                self.assertEqual(OPTION in options, OPTION in saved)
+                self.assertEqual(inputs['options'], options)
                 execute.assert_called_once()
-                self.assertIs(execute.call_args.kwargs['runtime_options'][OPTION], expected)
+                self.assertIs(execute.call_args.kwargs['runtime_options'].get(OPTION, True), expected)
+                no_model.assert_not_called()
+
+    def test_workflow_internal_child_and_sync_new_run_persist_all_three_defaults(self):
+        for entry in ('workflow_internal', 'sync_new'):
+            with self.subTest(entry=entry), ExitStack() as stack:
+                conn, version, skill, writes, no_model = self.boundaries(stack, existing=False)
+                if entry == 'workflow_internal':
+                    executor = stack.enter_context(patch.object(tasks._EXECUTOR, 'submit'))
+                    result = tasks._create_general_task_internal(conn,
+                        dict(skill_id=skill['skill_id'], input_text='合成输入'),
+                        user_id='system', is_admin=True, parent_run_id='synthetic-parent',
+                        defer_execution=True)
+                    self.assertEqual(result['run_id'], RUN_ID)
+                    executor.assert_not_called()
+                else:
+                    dispatch = stack.enter_context(patch.object(tasks, '_execute_deep_agent', side_effect=DispatchReached))
+                    with self.assertRaises(DispatchReached):
+                        tasks.run_skill_sync(conn, skill_id=skill['skill_id'], version=version,
+                            input_text='合成输入', lifecycle_enforcement='active_published',
+                            run_purpose='production_review', user_id='system', is_admin=True)
+                    dispatch.assert_called_once()
+                    self.assertEqual({k: dispatch.call_args.kwargs['runtime_options'][k] for k in DEFAULTS}, DEFAULTS)
+                options, inputs = self.inserted_options(writes)
+                self.assertEqual({k: options[k] for k in DEFAULTS}, DEFAULTS)
+                self.assertEqual(inputs['options'], options)
+                no_model.assert_not_called()
+
+    def test_sync_existing_run_keeps_saved_values_and_missing_keys_before_update_and_dispatch(self):
+        overrides = {MODE: 'whole', OPTION: True, SEMANTIC: True}
+        for saved in ({}, DEFAULTS, overrides, {MODE: 'whole'}, {SEMANTIC: True}):
+            with self.subTest(saved=saved), ExitStack() as stack:
+                conn, version, skill, writes, no_model = self.boundaries(stack, saved_options=saved)
+                dispatch = stack.enter_context(patch.object(tasks, '_execute_deep_agent', side_effect=DispatchReached))
+                with self.assertRaises(DispatchReached):
+                    tasks.run_skill_sync(conn, skill_id=skill['skill_id'], version=version,
+                        input_text='合成输入', lifecycle_enforcement='active_published',
+                        run_purpose='production_review', user_id='system', is_admin=True,
+                        run_id_override=RUN_ID, options_override=deepcopy(overrides))
+                options, inputs = self.updated_options(writes)
+                self.assertEqual({k: options[k] for k in DEFAULTS if k in options}, saved)
+                self.assertEqual(inputs['options'], options)
+                self.assertEqual(dispatch.call_args.kwargs['runtime_options'], options)
                 no_model.assert_not_called()
 
 

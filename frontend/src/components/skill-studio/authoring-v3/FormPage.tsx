@@ -26,7 +26,7 @@ import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { TrialPanel } from "./TrialPanel";
 import { TrialCompare } from "./TrialCompare";
 import { SectionFields } from "./SectionFields";
-import { assetName, materialCopy, processingOptions, sections } from "./form-content";
+import { assetName, materialCopy, processingOptions, sections, emptyForm } from "./form-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { normalizeStudioReturnHref, workflowChildFormHref, workflowParentFormHref, workflowCardEditingHref } from "@/lib/skill-studio-navigation";
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
@@ -54,17 +54,19 @@ import { CreationPlanCard } from "./CreationPlanCard";
 import { entrySuggestion } from "./authoring-entry-model";
 import { AuthoringResultPreview } from "./AuthoringResultPreview";
 import { getAuthoringBridgeAvailability } from "@/lib/api";
+import {WritingRequirementsWorkspace, writingKey, writingShape} from './WritingRequirementsWorkspace';
 
-// A conservative creation-only choice using the author's words. The describe
-// result identifies the input; neither "record" nor "report" identifies the job.
-function recordCreationIntent(result: Pick<AuthoringFormTextDraft, 'processing'> & Partial<Pick<AuthoringFormTextDraft, 'fallback' | 'batch_plan'>>, text: string) {
-  const writing = /(?:写|撰写|生成|整理)[^，。；\n]{0,16}(?:药历|成文|正文)|按[^，。；\n]{0,8}(?:章节|节|部分)[^，。；\n]{0,8}(?:写|整理)|整理成(?:一篇|文章)/.test(text);
-  const negatedWriting = /(?:不|别|无需|不要|不必)[^，。；\n]{0,8}(?:写|撰写|生成|整理)/.test(text);
-  if (writing && !negatedWriting && (result.processing === 'encounter' || /病历|药历/.test(text))) return 'writing';
-  if (result.fallback && /病历|药历/.test(text) && !result.batch_plan) return 'clarify';
-  if (result.processing !== 'encounter' || result.batch_plan) return null;
-  if (result.fallback || negatedWriting || /(?:不|别|无需|不要|不必)[^，。；\n]{0,8}(?:检查|核对|审查|点评|核查|审核)/.test(text)) return 'clarify';
-  return /(?:检查|核对|审查|点评|核查|审核)(?!报告|结果|结论|摘要)|逐[项条个]看/.test(text) ? 'checking' : 'clarify';
+// Input kind and intended job are separate. Only a located, structured describe
+// suggestion can select writing; unknown/failed suggestions ask about content.
+function recordCreationIntent(result: AuthoringFormTextDraft, text: string) {
+  const intent=result.task_intent;
+  if(intent?.kind==='clarify')return 'clarify';
+  if(result.fallback&&(result.processing==='encounter'||intent?.kind==='writing'))return 'clarify';
+  if (result.batch_plan) return null;
+  if(result.processing!=='encounter'&&intent?.kind!=='writing')return null;
+  if(result.fallback||!intent||!intent.source_quotes.length||intent.source_quotes.some(q=>!q.trim()||!text.includes(q)))return 'clarify';
+  if(intent.kind==='writing'&&result.processing!=='encounter')return 'clarify';
+  return intent.kind;
 }
 
 export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; versionId: string } }) {
@@ -76,7 +78,7 @@ function FormEntryPage() {
   const state = useAuthoringForm();
   const [returnTo, setReturnTo] = useState("/skill-studio");
   const [recordEntry, setRecordEntry] = useState(false);
-  const [recordChoice, setRecordChoice] = useState<{text: string; kind: 'clarify' | 'writing' | 'unavailable'} | null>(null);
+  const [recordChoice, setRecordChoice] = useState<{text: string; kind: 'clarify' | 'unavailable'; question?: string} | null>(null);
   const entryTransition = useRef(false);
   const entryAlive = useRef(true);
   useEffect(() => { entryAlive.current = true; return () => { entryAlive.current = false; }; }, []);
@@ -136,6 +138,7 @@ function FormEntryPage() {
   const formRef = useRef(form); formRef.current = form;
   const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy;
   const workflow = form.mode === "workflow";
+  const writing = !workflow && form.creation_intent?.kind === "writing";
   // A skill the form did not build (e.g. imported): one prose box, its runtime settings are kept.
   const preserved = workflow ? undefined : state.draft?.preserved_runtime;
   const body = "body" in form ? form.body || "" : "";
@@ -147,7 +150,7 @@ function FormEntryPage() {
   const pendingOriginal = !!entry && entry.route === null && !entry.suggestion
     && !state.draft?.generation && !state.draft?.last_applied_generation && !preserved
     && !('authoring_questions' in form && form.authoring_questions);
-  const showDescribe = !loading && (describing || !!entry && (step === 1 || !entry.suggestion && entry.route === null));
+  const showDescribe = !loading && (describing || form.mode!=='workflow'&&form.creation_intent?.kind==='clarify' || !!entry && (step === 1 || !entry.suggestion && entry.route === null));
   const workflowChild = typeof window !== 'undefined' && new URL(window.location.href).searchParams.has('workflow_context');
   const newCreation = !workflowChild && (newEntrySession.current || pendingOriginal);
   describeOpen.current = showDescribe;
@@ -183,15 +186,27 @@ function FormEntryPage() {
   async function fillFromText(result: AuthoringFormTextDraft, text: string) {
     if (!describeOpen.current || formRef.current.authoring_entry?.original_text !== text) return;
     const current = formRef.current;
-    const recordIntent = !workflow && newCreation ? recordCreationIntent(result, text) : null;
+    const recordIntent = !workflow && (newCreation || current.mode!=='workflow'&&!!current.creation_intent) ? recordCreationIntent(result, text) : null;
     if (recordIntent) {
-      // Keep this a pending original rather than persisting the legacy encounter
-      // route. This also makes a writing/clarification draft safe to reopen.
-      state.change({...current, ...(current.name === '未命名能力' && result.name ? {name: result.name} : {}),
-        authoring_entry: {original_text: text, route: null}});
+      if(recordIntent==='writing'){
+        const used=new Set<string>();
+        const parts=(result.writing_sections||[]).filter(s=>s.title.trim()&&!used.has(s.title.trim())&&s.source_quotes.length&&s.source_quotes.every(q=>q.trim()&&text.includes(q))&&!!used.add(s.title.trim()))
+          .map(s=>({key:writingKey(),title:s.title,requirement:s.requirement}));
+        state.change({...emptyForm,...result.sections,processing:'encounter',
+          name:current.name.trim()&&current.name!=='未命名能力'?current.name:result.name||'未命名能力',assets:current.assets,basis_file_ids:current.basis_file_ids,
+          creation_intent:{kind:'writing'},writing_section_requirements:Object.fromEntries(parts.map(p=>[p.key,p.requirement])),
+          ...(parts.length?{author_shape:writingShape(parts)}:{}),
+          authoring_entry:{original_text:text,route:'encounter',suggestion:entrySuggestion(result)}});
+        if(await state.save()){setRecordChoice(null);setDescribing(false);setStep(2);}
+        return;
+      }
+      // A checking entry creates a separate question draft; clarification stays
+      // persisted beside the untouched original, including after refresh.
+      state.change({...current as AbilityAuthoringFormInput, ...(current.name === '未命名能力' && result.name ? {name: result.name} : {}),
+        creation_intent:{kind:recordIntent},authoring_entry: {original_text: text, route: null,suggestion:entrySuggestion(result)}});
       if (!await state.save() || !entryAlive.current || formRef.current.authoring_entry?.original_text !== text) return;
       if (recordIntent === 'checking') await openRecordEntry(text);
-      else setRecordChoice({text, kind: recordIntent});
+      else {setRecordChoice({text,kind:'clarify',question:result.task_intent?.clarification_question});setDescribing(true);}
       return;
     }
     setRecordChoice(null);
@@ -235,14 +250,15 @@ function FormEntryPage() {
   function chooseProcessing(processing: AbilityAuthoringFormInput['processing']) {
     if (processing === 'encounter' && newCreation && !workflow) {
       const text = formRef.current.authoring_entry?.original_text || formRef.current.purpose;
-      const intent = text.trim() ? recordCreationIntent({processing: 'encounter'}, text) : 'checking';
-      if (intent && intent !== 'checking') { void holdRecordOriginal(text, intent); return; }
+      const suggestion=formRef.current.authoring_entry?.suggestion;
+      const intent = text.trim() ? suggestion?.task_intent?.kind || 'clarify' : 'checking';
+      if(intent!=='checking'){void holdRecordOriginal(text,'clarify');return;}
       void openRecordEntry(); return;
     }
     update({processing});
   }
-  async function holdRecordOriginal(text: string, kind: 'writing' | 'clarify' | 'unavailable') {
-    state.change({...formRef.current, authoring_entry: {original_text: text, route: null}});
+  async function holdRecordOriginal(text: string, kind: 'clarify' | 'unavailable') {
+    state.change({...formRef.current, ...(kind==='clarify'?{creation_intent:{kind:'clarify' as const}}:{}),authoring_entry: {original_text: text, route: null}});
     setDescribing(true); setRecordChoice({text, kind});
     await state.save();
   }
@@ -389,11 +405,12 @@ function FormEntryPage() {
   }
   /** Check and generate in one go from the current text; the version a trial runs on, or null with the reason on screen. */
   async function generateTrialVersion(): Promise<string | null> {
+    if (writing && (!shapeConfirmed || dirty)) return null;
     if (decisionMissing) { setStep(3);setShapeTab('rules');return null; }
     setNeedRecheck(false);
     const fresh = prepared && !dirty && prepared.source_revision === state.draft?.revision ? prepared : await state.prepare();
     if (!fresh || fresh.issues.length) return null;
-    if (fresh.checks_status !== "empty" && assist.understanding?.hash !== fresh.checks_review_hash) { setNeedRecheck(true); return null; }
+    if (!writing && fresh.checks_status !== "empty" && assist.understanding?.hash !== fresh.checks_review_hash) { setNeedRecheck(true); return null; }
     const result = await state.generate({ prepared: fresh, reviewed: true });
     if (!result) return null;
     return (abilityProcessing === "document" ? result.document_batch_entry || result : result).version_id;
@@ -520,15 +537,16 @@ function FormEntryPage() {
           }} /> : <DirectoryPreview form={form} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />;
   const issuesCard = !!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
             {prepared.issues.map((issue, index) => <p key={index} className="break-words">{"message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>;
-  const trialBlock = !workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
+  const renderTrialBlock = (localStale = false) => !workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{!writing && trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
         revision={state.draft?.revision || 0} onNotesChange={notes => update({ notes })} stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={async id => { setPublishedVersion(id); if (returning.childContext) await returning.finish("complete", id); }} /> : <TrialCompare formDraftId={state.draft?.form_draft_id} revision={state.draft?.revision} key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
-        stale={state.generationStale || dirty || pending.length > 0 || uploading}
-        regenerate={ability ? { ready: true, blocked: busy || disabled, run: generateTrialVersion } : { ready: readyToGenerate, blocked: draftStepBlocked, run: runDraftStep }}
+        stale={state.generationStale || dirty || pending.length > 0 || uploading || localStale}
+        regenerate={ability ? { ready: true, blocked: busy || disabled || writing && (!shapeConfirmed || dirty || localStale || uploading || pending.length > 0), run: generateTrialVersion } : { ready: readyToGenerate, blocked: draftStepBlocked, run: runDraftStep }}
         onTrialStarted={ability ? trial => addTrial.current?.(trial) : undefined}
-        checklist={[shapeConfirmed ? "✓ 结果样子已确认" : "! 结果样子还没确认", form.basis_file_ids.length ? `✓ 依据资料已选 ${form.basis_file_ids.length} 份` : "! 没选依据资料：结果里引不到资料原文",
+        checklist={[shapeConfirmed ? "✓ 结果样子已确认" : "! 结果样子还没确认", writing ? "✓ 本次病历事实保留原文出处" : form.basis_file_ids.length ? `✓ 依据资料已选 ${form.basis_file_ids.length} 份` : "! 没选依据资料：结果里引不到资料原文",
           ...skippedItems.map(item => `! 第 ${item.no} 条建议你选了先不管：${item.skip || item.text}`),
-          ...(ability ? trialChecklist(assist, trialVersionId) : [])]} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined}
+          ...(ability && !writing ? trialChecklist(assist, trialVersionId) : [])]} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined}
           onPublishedChange={value => setPublishedVersion(value ? state.generated!.version_id : null)} />}</div>;
+  const trialBlock = renderTrialBlock();
   const childReturn = <>{returning.childContext && <Card><CardContent className="space-y-3 pt-6"><p className="text-sm">为原流程创建能力。生成后仍是未发布稿；发布成功后回填原来的那一步。</p>
         <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || !returning.parent} onClick={() => void returning.finish("cancel")}>取消新建并返回流程</Button>
           {state.generated && <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || dirty || !returning.parent} onClick={() => void returning.finish("complete", state.generated!.version_id)}>已发布，返回流程</Button>}
@@ -544,26 +562,22 @@ function FormEntryPage() {
     改动还没保存上，原因见页面顶部。<Button size="sm" variant="outline" disabled={disabled} onClick={() => void state.save()}>重新保存</Button></p>;
   const planCard = entry && <CreationPlanCard entry={entry} saved={!dirty && !!state.draft} onEdit={() => setStep(1)} />;
   function describeCard(onContinue?: () => void) {
+    const clarification=recordChoice || (!workflow&&form.creation_intent?.kind==='clarify'&&entry?{text:entry.original_text,kind:'clarify' as const,question:entry.suggestion?.task_intent?.clarification_question}:null);
     return <><DescribeFirst text={formRef.current.authoring_entry?.original_text || ''}
       onText={text => { setRecordChoice(null); state.change({...formRef.current, authoring_entry: {original_text: text, route: null}}); }}
       disabled={disabled} materials={materialsCard()} saveStatus={busy ? '正在保存…' : dirty ? state.error ? '还没保存成功，请重试' : '有更改未保存，离开前请先保存' : state.draft ? '草稿已保存' : '填写后会自动保存'}
       onFill={async (result, text) => { await fillFromText(result, text); onContinue?.(); }}
       onSave={async () => !!await state.save()} onResume={() => setResumeOpen(true)}
       onSkip={text => {
-        if (!workflow && newCreation && recordChoice?.text === text) return;
-        if (!workflow && newCreation && /病历|药历/.test(text)) {
-          const intent = recordCreationIntent({processing: 'encounter'}, text);
-          if (intent) { if (intent === 'checking') void openRecordEntry(text); else void holdRecordOriginal(text, intent); return; }
+        if (!workflow && newCreation && text.trim()&&!formRef.current.authoring_entry?.suggestion) {
+          void holdRecordOriginal(text,'clarify');return;
         }
         if(text.trim())state.change({...formRef.current,purpose:text,authoring_entry:{original_text:text,route:formRef.current.mode==='workflow'?'workflow':'material'}});
         setDescribing(false); setStep(text.trim() || workflow ? 2 : 1); onContinue?.();
       }}
-      skipDisabled={!!recordChoice && recordChoice.text === (formRef.current.authoring_entry?.original_text || '')}
-      guidance={recordChoice && (recordChoice.text === (formRef.current.authoring_entry?.original_text || '')) ? <div className="space-y-3 rounded-md border p-4 text-sm">
-        {recordChoice.kind === 'clarify' ? <><p>是逐项检查并给结论，还是按章节整理成文？</p><div className="flex flex-wrap gap-2">
-          <Button disabled={busy || disabled} onClick={() => void openRecordEntry(recordChoice.text)}>逐项检查并给结论</Button>
-          <Button variant="outline" disabled={busy || disabled} onClick={() => setRecordChoice({text: recordChoice.text, kind: 'writing'})}>按章节整理成文</Button>
-        </div></> : recordChoice.kind === 'writing' ? <><p>病历写作即将开放</p><p className="text-muted-foreground">{dirty || !state.draft ? '你的原话仍在本页，请先保存草稿。' : '你的原话已保留在草稿中，开放后可以继续。'}现在也可以修改描述。</p></>
+      skipDisabled={!!clarification && clarification.text === (formRef.current.authoring_entry?.original_text || '')}
+      guidance={clarification && (clarification.text === (formRef.current.authoring_entry?.original_text || '')) ? <div className="space-y-3 rounded-md border p-4 text-sm">
+        {clarification.kind==='clarify'?<p>{clarification.question||'请说说这份结果要写哪些内容，或给一小段你想要的样子。'}</p>
           : <p role="alert">病历逐项检查暂时无法创建，原话已保留，请稍后重试。</p>}
       </div> : undefined} />
       {workflow && state.error && <p role="alert">{state.error}</p>}{uploadError && <p role="alert">{uploadError}</p>}</>;
@@ -579,6 +593,11 @@ function FormEntryPage() {
       if (!available) { await holdRecordOriginal(original, 'unavailable'); return; }
       if (await state.startRecordForm()) {setRecordEntry(true);setRecordChoice(null);setDescribing(false);}
     } finally { entryTransition.current = false; }
+  }
+  async function reviseRequirement(){
+    if(await state.startDescriptionForm()){
+      newEntrySession.current=true;setRecordChoice(null);setDescribing(true);setStep(1);
+    }
   }
   const commonPortals = <>
     <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100} excludeFileIds={new Set(form.basis_file_ids)} onClose={() => setPickerOpen(false)}
@@ -606,12 +625,17 @@ function FormEntryPage() {
     {state.error ? <div role="alert"><p>{state.error}</p><Button variant="outline" onClick={()=>void state.load(state.loadFailedId||new URL(window.location.href).searchParams.get('draft_id')||'version')}>重新加载填写内容</Button></div>
       : <p role="status">正在加载保存的填写内容…</p>}
   </Main></>;
-  if (!workflow && form.authoring_questions?.schema_version === 'authoring_questions/v3') return <>
+  if(!workflow&&form.creation_intent?.kind==='writing'&&!showDescribe)return <>
+    <WritingRequirementsWorkspace key={state.draft?.form_draft_id||'new-writing'} state={state} returnTo={returnTo} names={names}
+      materials={materialsCard()} trial={renderTrialBlock} published={publishedVersion===state.generated?.version_id} generationBlocked={disabled||uploading||pending.length>0} onGenerate={generateTrialVersion} onSelectReferences={()=>setPickerOpen(true)} onReviseRequirement={reviseRequirement}/>{commonPortals}
+  </>;
+  if (!workflow && form.authoring_questions?.schema_version === 'authoring_questions/v3'&&!showDescribe) return <>
     <LightQuestionnaireWorkspace state={state} returnTo={returnTo} recordOnly={recordEntry || form.processing === 'encounter'}
+      onReviseRequirement={reviseRequirement}
       onLoad={id => {newEntrySession.current=false;setRecordEntry(false);setDescribing(false);void state.load(id);}} />
     {commonPortals}
   </>;
-  if (!workflow && form.authoring_questions) return <>
+  if (!workflow && form.authoring_questions&&!showDescribe) return <>
     <QuestionnaireWorkspace key={state.draft?.form_draft_id || 'new-questionnaire'} state={state} names={names}
       name={nameCard} processing={processingCard} basis={basisField} returnTo={returnTo} onLoad={id=>{newEntrySession.current=false;setDescribing(false);void state.load(id);}}/>
     <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100}

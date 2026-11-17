@@ -63,7 +63,8 @@ class WritingDeterministicTests(unittest.TestCase):
             restored = tasks._load_saved_run_options(dict(options_json=writing.encoded(saved)),
                 run_id='run', version_id='v', runtime_options={OPTION:transient})
             writing.freeze_run_options(version(), restored, saved_options=saved)
-            self.assertIs(restored[OPTION], expected)
+            self.assertIs(restored.get(OPTION, True), expected)
+            self.assertEqual(OPTION in restored, OPTION in saved)
 
     def test_runtime_reads_one_frozen_choice_legacy_absent_remains_true(self):
         seed = host()

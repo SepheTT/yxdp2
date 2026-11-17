@@ -49,8 +49,8 @@ def _saved_run_options(conn, run_id):
     return options
 
 
-def _generation_mode(options):
-    mode = options.get(GENERATION_MODE_OPTION, 'whole')
+def _generation_mode(options, *, default='whole'):
+    mode = options.get(GENERATION_MODE_OPTION, default)
     if mode not in ('whole', 'sections'):
         raise ValueError('writing_generation_mode_invalid')
     return mode
@@ -60,8 +60,8 @@ def generation_mode(conn, run_id):
     return _generation_mode(_saved_run_options(conn, run_id))
 
 
-def _optional_missing_check(options):
-    value = options.get(OPTIONAL_MISSING_CHECK_OPTION, True)
+def _optional_missing_check(options, *, default=True):
+    value = options.get(OPTIONAL_MISSING_CHECK_OPTION, default)
     if type(value) is not bool:
         raise ValueError('writing_optional_missing_check_invalid')
     return value
@@ -75,32 +75,102 @@ def _semantic_review(options, *, default=True):
 
 
 def enabled(version):
-    return (config(version).get('creation_intent') or {}).get('kind') == 'writing'
+    cfg = config(version)
+    intent = cfg.get('creation_intent') if isinstance(cfg, dict) else None
+    return isinstance(intent, dict) and intent.get('kind') == 'writing'
+
+
+def has_declaration(version):
+    """Partial writing markers must not fall through to the checking runtime."""
+    cfg = config(version)
+    if not isinstance(cfg, dict):
+        raise ValueError('record_writing_declaration_invalid')
+    plan = cfg.get('material_plan') or {}
+    scope = plan.get('reading_scope') if isinstance(plan, dict) else None
+    return (enabled(version) or cfg.get('writing_section_requirements') is not None
+        or isinstance(scope, dict) and scope.get('mode') == MODE)
 
 
 def freeze_run_options(version, options, *, saved_options=None):
-    """Freeze this writing choice; retries cannot replace a saved default."""
-    if enabled(version):
-        options[OPTIONAL_MISSING_CHECK_OPTION] = _optional_missing_check(
-            saved_options if saved_options is not None else options)
-        if saved_options is not None:
-            options[SEMANTIC_REVIEW_OPTION] = _semantic_review(saved_options)
-        else:
-            source = options if SEMANTIC_REVIEW_OPTION in options else config(version)
-            options[SEMANTIC_REVIEW_OPTION] = _semantic_review(source, default=False)
+    """Freeze new writing defaults; restore old choices without filling gaps."""
+    if saved_options is not None:
+        if enabled(version):
+            readers = {GENERATION_MODE_OPTION: _generation_mode,
+                OPTIONAL_MISSING_CHECK_OPTION: _optional_missing_check,
+                SEMANTIC_REVIEW_OPTION: _semantic_review}
+            frozen = {key: read(saved_options) for key, read in readers.items() if key in saved_options}
+            for key in readers:
+                options.pop(key, None)
+            options.update(frozen)
+        return
+    if declaration(version, complete=True) is None:
+        return
+    source = options if SEMANTIC_REVIEW_OPTION in options else config(version)
+    options.update({
+        GENERATION_MODE_OPTION: _generation_mode(options, default='sections'),
+        OPTIONAL_MISSING_CHECK_OPTION: _optional_missing_check(options, default=False),
+        SEMANTIC_REVIEW_OPTION: _semantic_review(source, default=False),
+    })
 
 
-def declaration(version):
-    if not enabled(version):
+def declaration(version, *, complete=False):
+    """Strict for new authoring/runs; historical reads retain their old contract."""
+    if not (has_declaration(version) if complete else enabled(version)):
         return None
     from app.services.author_result_service import version_shape
-    shape = version_shape(version)
     cfg = config(version)
-    if (cfg.get('record_reading_contract') != 'bound_document_v1'
-            or ((cfg.get('material_plan') or {}).get('reading_scope') or {}).get('mode') != MODE
-            or shape is None or shape.kind != 'sections'):
+    plan = cfg.get('material_plan')
+    scope = plan.get('reading_scope') if isinstance(plan, dict) else None
+    if (not enabled(version) or cfg.get('record_reading_contract') != 'bound_document_v1'
+            or not isinstance(scope, dict) or scope.get('mode') != MODE):
         raise ValueError('record_writing_declaration_invalid')
+    try:
+        shape = version_shape(version)
+    except (ValueError, TypeError) as exc:
+        raise ValueError('writing_sections_shape_required') from exc
+    if shape is None or shape.kind != 'sections':
+        raise ValueError('writing_sections_shape_required')
+    if complete:
+        from app.core.database import loads_json
+        from app.services.patient_record_result_contract import REPORT_CONTRACT_KIND
+        output = version.get('output_schema') or version.get('output_schema_json') or {}
+        output = loads_json(output, {}) if isinstance(output, str) else output
+        result_contract = output.get('result_contract') if isinstance(output, dict) else None
+        meta = version.get('authoring_meta') or version.get('authoring_meta_json') or {}
+        meta = loads_json(meta, {}) if isinstance(meta, str) else meta
+        meta = meta if isinstance(meta, dict) else {}
+        if (plan.get('reading_scope') != {'mode': MODE} or plan.get('ledger_mode') != 'not_applicable'
+                or version.get('runtime_mode') != 'deep_agent'
+                or version.get('execution_protocol') != 'tool_runtime_v1'
+                or version.get('evidence_required', meta.get('evidence_required')) is not True
+                or not isinstance(result_contract, dict) or result_contract.get('kind') != REPORT_CONTRACT_KIND
+                or result_contract.get('schema_version') == 'check_items/v1'
+                or any(cfg.get(key) is not None or version.get(key) is not None
+                    for key in ('check_runner', 'object_scope', 'packet_execution'))):
+            raise ValueError('record_writing_declaration_invalid')
+        if shape.show != 'all' or shape.conclusion is not None or any(not s.cited for s in shape.sections):
+            raise ValueError('writing_sections_shape_required')
+        section_requirements(version, shape=shape)
+        from app.services.material_blocks.contracts import validate_plan
+        schema = version.get('input_schema') or version.get('input_schema_json') or {}
+        schema = loads_json(schema, {}) if isinstance(schema, str) else schema
+        if not isinstance(schema, dict):
+            raise ValueError('record_writing_declaration_invalid')
+        validate_plan(plan, schema, runtime_mode=version['runtime_mode'],
+            execution_protocol=version['execution_protocol'])
     return shape
+
+
+def section_requirements(version, *, shape=None):
+    """Author content is checked by the same owner before save and generation."""
+    if shape is None:
+        shape = declaration(version)
+    requirements = config(version).get('writing_section_requirements')
+    if (shape is None or not isinstance(requirements, dict)
+            or set(requirements) != {s.key for s in shape.sections}
+            or not all(isinstance(v, str) and v.strip() for v in requirements.values())):
+        raise ValueError('writing_section_requirements_invalid')
+    return deepcopy(requirements)
 
 
 def encoded(value):
@@ -799,12 +869,7 @@ class RecordWriting:
                 pending_review['receipt']['host_transport_binding']['sent_binding_hash'] = _review_binding_hash(body)
 
     def requirements(self):
-        requirements = config(self.version).get('writing_section_requirements')
-        if (not isinstance(requirements, dict)
-                or set(requirements) != {s.key for s in self.shape.sections}
-                or not all(isinstance(v, str) and v.strip() for v in requirements.values())):
-            raise ValueError('writing_section_requirements_invalid')
-        return deepcopy(requirements)
+        return section_requirements(self.version, shape=self.shape)
 
     def generation_batch(self, section=None):
         if section is None:

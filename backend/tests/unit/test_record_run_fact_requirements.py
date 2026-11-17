@@ -51,6 +51,50 @@ class FactRequirements(unittest.TestCase):
             with self.subTest(kind=type(frozen).__name__):
                 self.assertTrue(self.required(frozen))
 
+    def writing_version(self):
+        from tests.unit.test_record_writing import version
+        return version()
+
+    def test_complete_writing_reads_originals_without_classification(self):
+        from app.services.general_task_service import build_skill_version_snapshot
+        version = self.writing_version()
+        self.assertFalse(contexts.version_requires_facts(version))
+        frozen = build_skill_version_snapshot(version)
+        self.assertFalse(self.required(frozen))
+        with patch.object(contexts.facts, 'facts_enabled', return_value=False):
+            self.assertIsNone(contexts.version_prerequisite(version))
+            write = self.bind_stack(frozen)
+            self.assertIsNone(contexts.bind_run(None, 'run', 'encounter', 'version')['generation_id'])
+            write.assert_called_once()
+
+    def test_writing_requirements_come_only_from_frozen_declaration(self):
+        from app.services.general_task_service import build_skill_version_snapshot
+        version = self.writing_version()
+        frozen = build_skill_version_snapshot(version)
+        material = frozen['_material_plan_snapshot']
+        for key in ('creation_intent', 'writing_section_requirements', 'output_schema', 'evidence_required'):
+            self.assertIn(key, material)
+        version['skill_config']['writing_section_requirements'].clear()
+        self.assertTrue(contexts.version_requires_facts(version))
+        self.assertFalse(self.required(frozen))
+        # Existing weak snapshots are not upgraded from today's live version.
+        for key in ('creation_intent', 'writing_section_requirements', 'output_schema', 'evidence_required'):
+            partial = copy.deepcopy(frozen)
+            partial['_material_plan_snapshot'].pop(key)
+            self.assertTrue(self.required(partial), key)
+
+    def test_partial_writing_and_other_bound_documents_still_require_facts(self):
+        version = self.writing_version()
+        for key in ('creation_intent', 'record_reading_contract', 'writing_section_requirements'):
+            partial = copy.deepcopy(version)
+            partial['skill_config'].pop(key)
+            self.assertTrue(contexts.version_requires_facts(partial), key)
+        ordinary = copy.deepcopy(version)
+        ordinary['skill_config'].pop('creation_intent')
+        ordinary['skill_config'].pop('writing_section_requirements')
+        ordinary['skill_config']['material_plan'].pop('reading_scope')
+        self.assertTrue(contexts.version_requires_facts(ordinary))
+
     def bind_stack(self, frozen, *, directory=None, kind='mda_medcase', generation=None):
         stack=ExitStack();self.addCleanup(stack.close)
         stack.enter_context(patch.object(contexts,'host_user',return_value=SimpleNamespace(user_id='user')))

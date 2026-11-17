@@ -45,10 +45,10 @@ _PROCESSING_OPTIONS = [
     dict(key='material', title='一份材料', hint='读一份 PDF、Word 或文本文件，或一段文字，按要求整理结果；不能读 Excel/CSV 表格。'),
     dict(key='document', title='按文档逐段整理', hint='整理依据资料中绑定的文档，自动切段、逐段整理，再按输出栏目汇总导出。'),
     dict(key='table', title='表格逐行或分组', hint='上传 Excel/CSV 表格，逐行检查，或把同一编号等多行合在一起检查，再汇总。'),
-    dict(key='encounter', title='一次住院病历', hint='围绕一次住院的病历，逐项检查并整理报告。'),
+    dict(key='encounter', title='一次住院病历', hint='围绕一次住院的病历，按作者要求检查或组织成文。'),
 ]
 _INSTRUCTION = (
-    '把用户用大白话写的工作描述分到表单七栏，只做分配，不改写、不补写、不总结。'
+    '把用户用大白话写的工作描述分到表单七栏：sections 只做原文分配，不改写、不补写、不总结；writing_sections 单独提供待确认建议。'
     '另外识别批量流程：用户要求对一批病历每份、表格每行或每组按一个已有或待创建的技能处理，再汇总时，'
     '必须填写 batch_plan：object_kind=table或encounter，grouping=row（每行）、group（同号多行）或unspecified，'
     'child_query=用户指定的单份技能名或单份工作的原话，summary_requirement=汇总要求原话。没有说具体汇总要求可写“汇总每份结论、问题和出处，需人工和没查成单列，提供Word和Excel”。'
@@ -65,6 +65,16 @@ _INSTRUCTION = (
     'name：用用户原话里的说法起一个不超过20字的名称，不加原文没有的内容。'
     '检查类默认只详列问题、需人工和没查成，正常项只计数；这是平台规矩，不要求用户补写。'
     '用户说列出所有项或包括正常的仍只分到输出栏，不设置展示勾选；表单会另行提示用户。'
+    '同时填写task_intent：kind=checking（逐项检查、核对并给问题或结论）、writing（按要求组织连贯正文、章节或摘要）或clarify（任务或来源不清、矛盾、当前单份任务不能覆盖）。'
+    'processing只表示处理什么材料，不能用病历输入推断任务一定是检查。task_intent.source_quotes必须逐字复制证明真实任务的完整原话；不能拿被否定的任务名、示例名称或引用标题当作者任务。'
+    '检查结果报告不等于写文章；“不要写药历，只检查问题”是checking；正文中分析问题或给建议仍可以是writing。不要按药历等关键词判定。'
+    '本批写作仅支持每次绑定一份住院病历；表格写文章、跨病历成文、先检查再另写一篇等复合需求填clarify，不能静默删掉一部分。'
+    'writing_sections给待作者采用的章节候选，每项必须有非空title、非空requirement及source_quotes，不能省略标题或把几节要求合成无标题的一项；作者明确章名和逐节要求时严格逐字保留，不擅自增加章节或业务规则。'
+    '作者未明确章节时，根据其原话表达的任务，在同一次回答中提出合适的章表和逐节内容要求，供作者核对修改；建议章名不必出现在原话中。'
+    '建议只组织作者要完成的内容，不添加未要求的临床判断、结论、治疗建议或业务标准，不套用固定章表。'
+    '每项source_quotes从原文逐字复制能说明这项建议依据的任务要求，不伪称建议标题和要求是原话摘录；不要把建议写入sections。'
+    '章名与要求都只是助手建议，待作者确认，绝不代表作者已确认；不是writing时writing_sections为空。'
+    '需要澄清时clarification_question只问一条关于想写的内容、材料或结果样子的普通话问题，不要求作者选择技术路径。'
 )
 
 
@@ -201,9 +211,34 @@ def _result(output: dict | None, sections: dict, *, fallback_reason: str | None 
             tail = original_text[max(child[0][1], summary[0][1]):].strip(' \t\r\n，,。.;；！!？?')
             if tail:
                 plan['unsupported_reason'] = f'还有要求未安排进这三步：“{tail}”。当前流程只能逐项检查再汇总，不能直接按这份需求生成'
+    intent, writing_sections = _intent_suggestion(output, original_text, failed=fallback_reason is not None)
     return dict(processing=output['processing'], multi_step=bool(output.get('multi_step')), name=name,
                 sections=sections, empty_sections=[k for k in SECTION_KEYS if not sections[k].strip()],
-                fallback=fallback_reason is not None, fallback_reason=fallback_reason, **({'batch_plan': plan} if plan else {}))
+                fallback=fallback_reason is not None, fallback_reason=fallback_reason, task_intent=intent,
+                writing_sections=writing_sections, **({'batch_plan': plan} if plan else {}))
+
+
+def _intent_suggestion(output: dict, raw: str, *, failed: bool) -> tuple[dict, list]:
+    """Require source evidence without guessing task semantics from a word list."""
+    intent = deepcopy(output.get('task_intent') or {})
+    quotes = intent.get('source_quotes') or []
+    grounded = bool(quotes) and all(_occurrences(raw, quote) for quote in quotes)
+    supported_writing = (output.get('processing') == 'encounter' and not output.get('multi_step')
+                         and not output.get('batch_plan'))
+    if failed or not grounded or intent.get('kind') not in ('checking', 'writing', 'clarify') or (intent.get('kind') == 'writing' and not supported_writing):
+        return dict(kind='clarify', source_quotes=[],
+            clarification_question='请说说这份结果要写哪些内容，或给一小段你想要的样子。'), []
+    if intent['kind'] == 'clarify':
+        # One host-owned content question avoids returning a multi-question questionnaire.
+        intent['clarification_question'] = '请说说这份结果要写哪些内容，或给一小段你想要的样子。'
+        return intent, []
+    intent['clarification_question'] = ''
+    if intent['kind'] != 'writing':
+        return intent, []
+    candidates = [deepcopy(section) for section in output.get('writing_sections') or []
+        if section.get('source_quotes') and all(_occurrences(raw, quote) for quote in section['source_quotes'])]
+    # A section proposal has no stable key until the author adopts it.
+    return intent, candidates
 
 
 def _fallback(text: str, output: dict | None, reason: str) -> dict:
