@@ -50,6 +50,11 @@ def prepare_rerun(conn, scope, row, *, user_id, role):
     general_input = deepcopy(inputs.get('general_input') or options.get('_workflow_inputs') or {})
     table = inputs.get('_table_review')
     batch = inputs.get('_batch_check')
+    if batch:
+        from app.services.batch_check_service import preparation_ready, SOURCE_UPDATED_REASON
+        if not preparation_ready(batch):
+            raise ValueError(SOURCE_UPDATED_REASON if batch.get('preparation_state') == 'source_updated'
+                             else '这批病历还在准备，请在原批次继续，避免重复创建。')
     if table or batch:
         marker = table or batch
         general_input = deepcopy(marker['inputs'])

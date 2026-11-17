@@ -11,7 +11,7 @@ const rows = Array.from({length:350},(_,i)=>({encounter_id:`e${i}`,uploaded_by:'
 const calls:Array<{name:string;args:any[]}>=[];const pushes:string[]=[];
 let config:any;
 let recordAvailability:object|null=null;
-let actor='member';let startFailure=false;let refreshUpdated=false;
+let actor='member';let startFailure=false;let refreshUpdated=false;let batchFailure=false;
 let deferred: ((v:any)=>void)|null=null;
 const base={skill_id:'s',skill_name:'合成技能',skill_scope:'general',description:'合成的一句话说明',selected_version_id:'sv',selected_version_label:'package-20261024042033',selected_version_number:3,selected_version_published:true,can_run:true,skill_config_json:{},output_schema_json:{},input_schema:{fields:[{key:'record',label:'病历',type:'encounter',required:true}]}};
 const realApi=require('@/lib/api');
@@ -28,9 +28,9 @@ mock('@/lib/api',{...realApi,
    return {items,total:filtered.length,selectable_count:selectable.length,returned_count:items.length,location_options:['合成医院','合成来源'],organizing_count:1};},
  getPatientRecordEncounter:async(id:string)=>rows.find(row=>row.encounter_id===id),
  listPatientRecordEncounterVersions:async(id:string)=>({items:[{version_id:`v${id.slice(1)}`,status:'active',processing:{classification:{run_ready:true}}}]}),
- refreshPatientRecordBeforeRun:async(version_id:string)=>({status:refreshUpdated?'updated':'not_needed',version_id,new_version_id:'updated'}),
+ refreshPatientRecordBeforeRun:async(version_id:string)=>{calls.push({name:'refresh',args:[version_id]});return {status:refreshUpdated?'updated':'not_needed',version_id,new_version_id:'updated'};},
  createUnifiedSkillRun:async(...args:any[])=>{calls.push({name:'single',args});if(startFailure)throw Error('合成运行错误');return {run_id:'one'};},
- createBatchCheck:async(...args:any[])=>{calls.push({name:'batch',args});return {run_id:'many'};},
+ createBatchCheck:async(...args:any[])=>{calls.push({name:'batch',args});if(batchFailure)throw Error('合成网关超时');return {run_id:'many'};},
  uploadCaseFiles:async(...args:any[])=>{calls.push({name:'upload',args});return ['uploaded-file'];},
  uploadFiles:async()=>['table-file'],
  inspectTableReview:async(...args:any[])=>{calls.push({name:'inspect',args});return {sheets:['Sheet1'],columns:[{column:'A',label:'内容'}],fields:{内容:'内容'},mapping:{sheet:'Sheet1',header_rows:[1],data_start_row:2,column_mapping:{内容:'A'},mapping_version:'user-table-coordinates/v1'}};},
@@ -43,9 +43,9 @@ mock('@/components/layout/header',{Header:()=>null});mock('@/components/layout/m
 const {render,fireEvent,screen,waitFor,cleanup,act}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {UnifiedSkillRunPage}=require('./UnifiedSkillRunPage');const {RecordPicker,RecordSelectionSummary}=require('./RecordPicker');
 const {readRunPreselection}=require('./run-preselection');
-async function openRun(extra:object={}){config={...base};const view=render(<UnifiedSkillRunPage skillId="s" versionId="sv" {...extra}/>);await waitFor(()=>assert.ok(screen.getByText('合成的一句话说明')));return view;}
+async function openRun(extra:object={}, initial:object=base){config={...initial};const view=render(<UnifiedSkillRunPage skillId="s" versionId="sv" {...extra}/>);await waitFor(()=>assert.ok(screen.getByText('合成的一句话说明')));return view;}
 afterEach(()=>reset());
-function reset(){cleanup();calls.length=0;pushes.length=0;sessionStorage.clear();actor='member';refreshUpdated=false;startFailure=false;recordAvailability=null;}
+function reset(){cleanup();calls.length=0;pushes.length=0;sessionStorage.clear();actor='member';refreshUpdated=false;startFailure=false;batchFailure=false;recordAvailability=null;}
 
 test('selected fixed record prerequisites still block shared launch and preserve alternative-version handoff',async()=>{
  recordAvailability={can_run:false,block_reason:'PATIENT_RECORD_FACTS_PAUSED',block_message:'所选病历的事实暂不可用',alternative_versions:[{version_id:'alternative',label:'可用版本'}]};
@@ -168,6 +168,31 @@ test('single and 3-record handoffs keep versions, submit once and navigate; refr
  refreshUpdated=true;await openRun({fixedEncounter:{encounter_id:'e0',version_id:'v0'}});await waitFor(()=>assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,false));
  fireEvent.click(screen.getByRole('button',{name:'开始运行'}));await waitFor(()=>assert.match(document.body.textContent||'',/院内数据有更新/));
  assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,true);assert.equal(calls.filter(c=>c.name==='single').length,0);reset();
+});
+
+test('batch queues without frontend HIS refresh and retains retry key until success or content change', async()=>{
+ sessionStorage.setItem('batch-check-selection:retry',JSON.stringify([0,2].map(i=>({encounter_id:`e${i}`,version_id:`v${i}`}))));
+ await openRun({batchSelectionKey:'retry'}, {...base,input_schema:{fields:[...base.input_schema.fields,{key:'focus',label:'关注范围',type:'text'}]}});
+ const button=()=>screen.getByTestId('create-run-button') as HTMLButtonElement;
+ await waitFor(()=>assert.equal(button().disabled,false));
+ batchFailure=true;fireEvent.click(button());
+ await waitFor(()=>assert.match(screen.getByRole('alert').textContent||'',/合成网关超时/));
+ const first=calls.filter(c=>c.name==='batch')[0].args[0];
+ assert.match(first.client_request_id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+ assert.equal(calls.filter(c=>c.name==='refresh').length,0);
+ fireEvent.click(button());await waitFor(()=>assert.equal(calls.filter(c=>c.name==='batch').length,2));
+ await waitFor(()=>assert.equal(button().disabled,false));
+ assert.equal(calls.filter(c=>c.name==='batch')[1].args[0].client_request_id,first.client_request_id);
+ fireEvent.change(screen.getByLabelText('关注范围'),{target:{value:'修改后的范围'}});
+ fireEvent.click(button());await waitFor(()=>assert.equal(calls.filter(c=>c.name==='batch').length,3));
+ await waitFor(()=>assert.equal(button().disabled,false));
+ const changed=calls.filter(c=>c.name==='batch')[2].args[0];assert.notEqual(changed.client_request_id,first.client_request_id);
+ batchFailure=false;fireEvent.click(button());await waitFor(()=>assert.deepEqual(pushes,['/skill-runs/many']));
+ assert.equal(calls.filter(c=>c.name==='batch')[3].args[0].client_request_id,changed.client_request_id);
+ await waitFor(()=>assert.equal(button().disabled,false));fireEvent.click(button());
+ await waitFor(()=>assert.equal(calls.filter(c=>c.name==='batch').length,5));
+ assert.notEqual(calls.filter(c=>c.name==='batch')[4].args[0].client_request_id,changed.client_request_id);
+ assert.equal(calls.filter(c=>c.name==='refresh').length,0);
 });
 
 test('text, field file and workflow own inputs use the existing run API and navigate',async()=>{
