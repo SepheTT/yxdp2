@@ -39,6 +39,9 @@ class SourceDescriptionStep0(unittest.TestCase):
         caps = sources.authoring_bridge_sources(None, user_id=None, is_admin=False)
         projected = {s['id']: s for s in caps['sources']}
         self.assertFalse(projected['CASE_INFO']['target_supported'])
+        raw_entries = projected.pop('raw_explicit_entries')
+        self.assertTrue(raw_entries['target_supported'])
+        self.assertFalse(raw_entries['background_supported'])
         self.assertEqual(len(projected), 6)
         self.assertNotIn('DIAGNOSIS_INFO', projected)
         self.assertNotIn('ULTRASOUND_REPORT', projected)

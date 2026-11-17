@@ -324,6 +324,14 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
                     or len(known) != len(set(known))):
                 fail('bridge_source_descriptor_changed', '来源字段已变化，需要重新核准范围。草稿已保留。', 503)
         groups[source_id].update(deepcopy(metadata))
+    for source in value.get('raw_entry_sources', []):
+        from app.services.record_source_raw_entries import validate_projection
+        validate_projection(source['raw_projection'])
+        if (source['id'] in groups or source.get('background_supported') is not False
+                or not set(source['data_types']) <= {entry['data_type'] for entry in entries}):
+            fail('bridge_source_descriptor_changed', '来源目录已变化，需要重新核准逐条记录范围。', 503)
+        groups[source['id']] = dict(deepcopy(source), object_unit='source_row', name_field='entry_text',
+            target_supported=True, description_version=value['version'])
     return dict(version=value['version'], source_kind=value['source_kind'], sources=list(groups.values()),
         description_sha256=value['description_sha256'], directory_types_versions=value['directory_types_versions'],
         entries=entries, unknown_type_policy=value['unknown_type_policy'],
@@ -872,6 +880,8 @@ def enumerate_source_rows(snapshot, directory, declaration, *, source_field_proj
         units.setdefault(u['source']['locator']['detail_id'], []).append(u)
     selections = {t:s for s in spec['selections'] for t in s['data_types']}
     objects, decisions, all_rows, counts = {}, [], [], {}
+    raw_enabled = any(s.get('raw_projection') for s in spec['selections'])
+    target_rows, raw_coverage = [], []
     ordered = sorted(snapshot['payload'].data, key=lambda d:(not bool(d.get('visit_date')), d.get('visit_date') or '', d['source_order']))
     for detail in ordered:
         typ, did = detail['data_type'], detail['id']
@@ -896,6 +906,11 @@ def enumerate_source_rows(snapshot, directory, declaration, *, source_field_proj
             detail_id=did, source_date=detail.get('visit_date'), citation_eligible=False) for u in units.get(did, [])]
         row = dict(row_id=row_id, detail_id=did, data_type=typ, source_order=detail['source_order'],
             raw_fields=fields, sources=sources, verified=verified and bool(sources))
+        if raw_enabled:
+            # Raw entry time has no verified cross-detail owner in this source.
+            row['recorded_time_raw'] = None
+            for source in sources:
+                source.update(recorded_time_raw=None, source_date=None)
         if source_field_projection is not None:
             from app.services.packet_source_fields import project_row
             projected = project_row(detail, snapshot['payload'].raw['data'][detail['source_order']], source_field_projection)
@@ -903,6 +918,41 @@ def enumerate_source_rows(snapshot, directory, declaration, *, source_field_proj
                 row['source_fields'] = projected
         all_rows.append(row)
         selection = selections.get(typ)
+        if selection and selection.get('raw_projection'):
+            from app.services.record_source_raw_entries import project_detail
+            projected = project_detail(snapshot, directory, detail, row, selection['raw_projection'])
+            if not projected['coverage']:
+                declared=any(typ in selector['data_types'] and (not selector.get('data_sources') or detail.get('data_source') in selector.get('data_sources'))
+                    for selector in selection['raw_projection']['selectors'])
+                chars=sum(loc['char_end']-loc['char_start'] for loc in row['sources'])
+                projected['coverage']=[dict(detail_id=did,reason='no_explicit_scope' if declared else 'raw_source_not_declared',
+                    scope_chars=0 if declared else chars,covered_chars=0,unexplained_chars=0 if declared else chars,
+                    source_fragments=deepcopy(row['sources']),segments=[] if declared else
+                        [dict(state='uncovered_scope',reason='raw_source_not_declared',start=0,end=chars)])]
+            target_rows.extend(deepcopy(projected['rows']))
+            raw_coverage.extend(deepcopy(projected['coverage']))
+            tally['total'] += len(projected['rows'])-1
+            for child in projected['rows']:
+                cid, child_fields = child['row_id'], deepcopy(child['raw_fields'])
+                state, _, missing, mismatched = selected_fields(child_fields, selection)
+                issues = ([] if child.get('verified') else ['source_fields_or_original_unverified'])
+                if child['projection_state'] == 'unresolved_block':
+                    issues.append('raw_entry_boundary_unknown')
+                if missing:
+                    issues.append('source_field_unknown')
+                if state == 'excluded' and not issues:
+                    tally['excluded'] += 1
+                    decisions.append(dict(detail_id=did,row_id=cid,data_type=typ,status='excluded',
+                        reason='exact_value_not_selected',fields=mismatched))
+                    continue
+                state = 'unknown' if issues else 'included'
+                tally[state] += 1
+                decisions.append(dict(detail_id=did,row_id=cid,data_type=typ,status=state,
+                    reason=issues[0] if issues else 'exact_selection',object_id=cid))
+                objects[cid] = dict(entry_id=cid,name=child_fields['entry_text'],source_role='source_row',
+                    source_status=state,members=[deepcopy(child)],raw_fields=child_fields,
+                    sources=deepcopy(child['sources']),field_sources={'entry_text':deepcopy(child['sources'])},issues=issues)
+            continue
         decision = dict(detail_id=did, row_id=row_id, data_type=typ, status='excluded', reason='source_type_not_selected')
         decisions.append(decision)
         if selection is None:
@@ -938,8 +988,11 @@ def enumerate_source_rows(snapshot, directory, declaration, *, source_field_proj
             sources=sources, field_sources=field_sources, issues=issues)
         obj.update({k:deepcopy(v) for k, v in fields.items() if k not in obj})
         objects[row_id] = obj
-    return dict(objects=objects, all_rows=all_rows, complete=True, identity=dict(kind='source_only', **identity),
+    result = dict(objects=objects, all_rows=all_rows, complete=not any(c.get('reason')=='raw_source_not_declared' for c in raw_coverage), identity=dict(kind='source_only', **identity),
         counts=counts, decisions=decisions, rows_before_merge=len(objects), objects_after_merge=len(objects))
+    if raw_enabled:
+        result.update(target_rows=target_rows,raw_projection_coverage=raw_coverage)
+    return result
 
 
 def bound_source_rows(conn, context, declaration, *, inspected_scope=False, source_field_projection=None):

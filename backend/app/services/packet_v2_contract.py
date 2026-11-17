@@ -270,6 +270,12 @@ def validate(version, contract):
             if (not set(declared['check_ids']) <= checks
                     or not {r['doc_id'] for r in declared['guideline_locators']} <= references):
                 raise ValueError('classification_check_or_guideline_binding_invalid')
+            if declared.get('purpose')=='target' and (
+                    declared['target_binding']['source_rows_hash'] != digest(contract['source_rows'])
+                    or declared['source_set_refs'] != ['target:'+sid for sid in declared['target_binding']['source_ids']]
+                    or {t for ts in declared['target_binding']['source_data_types'].values() for t in ts}
+                        != {t for s in contract['source_rows']['selections'] for t in s['data_types']}):
+                raise ValueError('classification_target_source_binding_invalid')
             if declared['source_lookup']['tool_name'] not in tools.get('enabled_tools', []):
                 raise ValueError('classification_source_tool_dependency_required')
     if any(not set(c['rule_refs']) <= rules or not set(c['reference_refs']) <= references for c in policy['checks'].values()):

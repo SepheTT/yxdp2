@@ -6,13 +6,14 @@ from app.services.check_items_contract import ItemIdentityError
 VERSION = 'required-source-rows/v1'
 
 
-def select(snapshot, sets, *, selection=None):
+def select(snapshot, sets, *, selection=None, parent_rows=None):
     # Source sets declare confirmed existing material, not optional candidates.
     # Association fields are for computations/shape proofs, never a substitute
     # for a whole-category background declaration. Their operands/witnesses are
     # members of these same sets, so this union retains all dependencies too.
     background = {}
     rows = {}
+    parent_rows = parent_rows or {}
     selected = None
     if selection is not None:
         from app.services.packet_material_selection import validate_result
@@ -34,6 +35,13 @@ def select(snapshot, sets, *, selection=None):
             rid = member['row_id']
             rows[rid] = deepcopy(member['sources'])
             reasons.setdefault(rid, []).append('object_original')
+            parent_id = member.get('parent_row_id')
+            if parent_id:
+                parent = parent_rows.get(parent_id)
+                if parent is None or parent['detail_id'] != member['detail_id']:
+                    raise ItemIdentityError('raw_parent_context_missing')
+                rows[parent_id] = deepcopy(parent['sources'])
+                reasons.setdefault(parent_id, []).append('raw_parent_context')
         if selection is not None:
             for rid, bindings in selection['protected_by_object'][obj['object_id']].items():
                 if rid not in rows:

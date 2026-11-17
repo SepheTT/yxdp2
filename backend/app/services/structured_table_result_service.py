@@ -766,11 +766,17 @@ class TableRowAccumulator:
             self.item_snapshot['object_generation'] = dict(record_input.source_enumeration['identity'],
                 structure_id=record_input.context['structure_id'])
             self.item_snapshot['source_enumeration'] = {k:deepcopy(v) for k,v in record_input.source_enumeration.items()
-                if k not in ('objects', 'all_rows')}
+                if k not in ('objects', 'all_rows', 'target_rows')}
             frozen = record_input.version['_packet_snapshot']
+            if any(d.get('purpose')=='target' for d in frozen['fact_preparation'].get('classifications') or []):
+                self.item_snapshot['target_source_rows'] = deepcopy(frozen['source_rows'])
             from app.services.packet_v2_contract import bound_content
             self.item_snapshot['packet_v2'] = bound_content(frozen)
             self.item_snapshot['snapshot_hash'] = digest({k:v for k,v in self.item_snapshot.items() if k != 'snapshot_hash'})
+            if ('target_source_rows' in self.item_snapshot and not getattr(record_input,'target_scope_read_only',False)
+                    and record_input.conn is not None):
+                from app.services.packet_target_runtime import freeze_scope
+                freeze_scope(record_input.conn,self,record_input.version,self.item_snapshot)
         self.item_revalidate = lambda: revalidate(record_input.conn, record_input.context)
 
     def item_correction_rows(self):

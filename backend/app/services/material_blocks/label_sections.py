@@ -208,102 +208,39 @@ class LabelReader:
         return [h for h, doc in zip(hits, identities) if doc in allowed]
 
     def card_fragments(self, doc, sections=None):
-        from app.services.label_library import section_aliases
-        wanted = PRIORITY if sections is None else {alias for name in sections for alias in section_aliases(name)}
-        wanted = set(wanted)
-        for aliases in (DOSE, PEDIATRIC):
-            if wanted & aliases:
-                wanted.update(aliases)
         from app.services.material_blocks import label_catalog as cards
-        from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, fetch_evidence
-        from app.services.document_retrieval_projection_service import chunk_text_hash
-        from app.services.document_identity_extractor import load_document, snapshot, digest, live_sections
-        from app.services.document_file_identity_service import projection_matches, confirmation_revision_matches
-        # Share card/file locks across run readers and FK references. Preserve
-        # the read/receipt consistency against edits, replacement or activation
-        # without making concurrent child checks wait for another host run.
-        live = load_document(self.conn, doc['doc_id'], lock='share')
-        if (cards.qualifies(live, self.conn) or digest(live['identity_card_json']) != doc['card_hash']
-                or not confirmation_revision_matches(self.conn, doc['doc_id'], doc['card_revision'], live['identity_card_revision'])
-                or not cards.same_file_pin(self.conn, doc, live)):
-            raise ValueError('label_source_changed')
-        with cards._host_read(self.run_id, self.actor):
-            scope = resolve_retrieval_scope(self.conn, AuthorizationContext(kind='skill_run', actor_user_id=self.actor,
-                persisted_run_id=self.run_id), RequestedScope(requested_doc_ids=(doc['doc_id'],)))
-        identity = next((i for i in scope.canonical_scopes if i.doc_id == doc['doc_id']), None)
-        if identity is None:
-            raise ValueError('label_access_denied')
-        source = snapshot(live)
-        if identity.active_parse_run_id != source['parse_run_id'] or identity.active_projection_id != source['projection_id']:
-            raise ValueError('label_source_changed')
-        results, reasons = [], []
-        # Confirmation follows file bytes; quote anchors follow the live slice.
-        # Cache only locators, keyed by the entire live projection and card hash.
-        key = (doc['doc_id'], doc['card_hash'], digest(source))
-        if key not in self._section_locations:
-            self._section_locations[key] = (live['identity_card_json'].get('sections', [])
-                if projection_matches(live['identity_card_json'].get('source_snapshot'), live)
-                else live_sections(self.conn, live))
-        sections = sorted(self._section_locations[key], key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
-        for section in sections:
-            name = section['section_name']
-            if name not in wanted:
+        from app.services.material_blocks.confirmed_label_windows import read
+        from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope
+        def scope_now():
+            with cards._host_read(self.run_id, self.actor):
+                return resolve_retrieval_scope(self.conn, AuthorizationContext(kind='skill_run',actor_user_id=self.actor,
+                    persisted_run_id=self.run_id), RequestedScope(requested_doc_ids=(doc['doc_id'],)))
+        windows,reasons = read(self.conn,doc,sections,scope_now,section_locations=self._section_locations)
+        results=[]
+        failed_sections=set()
+        for window in windows:
+            physical=window['physical'];start=physical['start'];excerpt=window['text'];name=physical['section_name']
+            receipt=self.registry.mint(document_id=doc['doc_id'],document_name=window['document_name'],
+                chunk_id=physical['chunk_id'],page_no=physical['page_no'],exact_evidence_scope=physical['exact_evidence_scope'],
+                excerpt=excerpt if self.registry.windowed_delivery else window['chunk_text'],
+                delivery_window=(start,physical['end']) if self.registry.windowed_delivery else None,
+                runtime_owner='tool_runtime',origin_run_id=self.run_id,usage='citation',channel='confirmed_label',
+                evidence_text_hash=window['evidence_text_hash'])
+            if (' '.join(excerpt.split()) not in (receipt.excerpt or '')
+                    and not (self.registry.windowed_delivery and excerpt==receipt.excerpt)):
+                reasons.append('label_fragment_uncitable')
+                failed_sections.add(name)
+                for prior in results:
+                    if prior['section_name']==name:prior['section_complete']=False
                 continue
-            if section['state'] != 'ready' or not section.get('fragments'):
-                reasons.extend(section.get('reason_codes') or ['label_section_' + section['state']])
-                continue
-            anchors = section['fragments']
-            opened = fetch_evidence(self.conn, exact_chunk_ids=[a['chunk_id'] for a in anchors], exact_evidence_scope=identity)
-            by_id = {h['kb_chunk_id']: {**h, 'text': h.get('evidence_text', h.get('text'))} for h in opened}
-            pending, previous = [], -1
-            for anchor in anchors:
-                hit = by_id.get(anchor['chunk_id'])
-                if not hit:
-                    reasons.append('label_projection_incomplete'); break
-                ref = hit.get('source_ref') or {}
-                ref = json.loads(ref) if isinstance(ref, str) else ref
-                base = ref.get('char_start')
-                order = hit.get('chunk_order')
-                if type(order) is not int or order <= previous:
-                    reasons.append('label_order_unreliable'); break
-                previous = order
-                if (anchor['doc_id'] != doc['doc_id'] or anchor['parse_run_id'] != source['parse_run_id']
-                        or anchor['projection_id'] != source['projection_id'] or anchor['source_unit_id'] != hit.get('source_unit_id')
-                        or anchor['page_no'] != hit.get('page_no') or anchor['evidence_text_hash'] != chunk_text_hash(hit['text'])
-                        or type(base) is not int or not base <= anchor['char_start'] < anchor['char_end'] <= base + len(hit['text'])):
-                    reasons.append('label_anchor_invalid'); break
-                pending.append((hit, hit['text'][anchor['char_start']-base:anchor['char_end']-base], anchor['char_start']-base))
-            else:
-                # Refresh ACL after fetch as well; no receipt survives revoked access.
-                with cards._host_read(self.run_id, self.actor):
-                    refreshed = resolve_retrieval_scope(self.conn, AuthorizationContext(kind='skill_run', actor_user_id=self.actor,
-                        persisted_run_id=self.run_id), RequestedScope(requested_doc_ids=(doc['doc_id'],)))
-                if identity not in refreshed.canonical_scopes:
-                    raise ValueError('label_access_denied')
-                section_citable = True
-                for hit, excerpt, start in pending:
-                    receipt = self.registry.mint(document_id=doc['doc_id'], document_name=scope.authoritative_doc_title(doc['doc_id']),
-                        chunk_id=hit['kb_chunk_id'], page_no=hit['page_no'], exact_evidence_scope=asdict(identity),
-                        excerpt=excerpt if self.registry.windowed_delivery else hit['text'],
-                        delivery_window=(start,start+len(excerpt)) if self.registry.windowed_delivery else None,
-                        runtime_owner='tool_runtime', origin_run_id=self.run_id, usage='citation', channel='confirmed_label',
-                        evidence_text_hash=hit.get('evidence_text_hash'))
-                    if (' '.join(excerpt.split()) not in (receipt.excerpt or '')
-                            and not (self.registry.windowed_delivery and excerpt == receipt.excerpt)):
-                        reasons.append('label_fragment_uncitable')
-                        section_citable = False
-                        for previous_hit in results:
-                            if previous_hit['section_name'] == name:
-                                previous_hit['section_complete'] = False
-                        continue
-                    results.append(dict(source_ref=receipt.source_ref, doc_id=doc['doc_id'], doc_title=scope.authoritative_doc_title(doc['doc_id']),
-                        page_no=hit['page_no'], section_name=name, section_complete=section_citable, content=excerpt,
-                        card_revision=doc['card_revision'], source_version=doc['source_version']))
-                    if self.registry.windowed_delivery:
-                        results[-1].update(delivered_start=start,delivered_end=start+len(excerpt))
-                continue
-            # Invalid ordering/anchors invalidate the whole section, not just its tail.
-        return results, reasons
+            results.append(dict(source_ref=receipt.source_ref,doc_id=doc['doc_id'],doc_title=window['document_name'],
+                page_no=physical['page_no'],section_name=name,section_complete=name not in failed_sections,content=excerpt,
+                card_revision=doc['card_revision'],source_version=doc['source_version']))
+            if self.registry.windowed_delivery:
+                results[-1].update(delivered_start=start,delivered_end=physical['end'])
+            if getattr(self,'include_physical',False):
+                results[-1]['physical_source']=physical
+        return results,reasons
 
 
 def form_description(text):

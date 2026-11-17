@@ -399,20 +399,20 @@ def report(snapshot, qualified, findings, missing_reasons=None, metadata=None):
     items, floor, missing = [], [], []
     objects = {o['object_id']:o for o in snapshot['objects']}
     checks = {c['check_id']:c for c in snapshot['checks']}
-    for oid in snapshot['object_ids']:
-        for cid in snapshot['check_ids']:
-            key = oid, cid
-            if key in qualified:
-                item, record = deepcopy(qualified[key]), deepcopy(findings[key])
-            else:
-                item, record = missing_item(snapshot, key, missing_reasons.get(key, 'result_not_submitted'))
-                missing.append(dict(object_id=oid, check_id=cid))
-            item.update(object_name=objects[oid].get('name') or oid, object_source_role=objects[oid].get('source_role'),
-                check_label=checks[cid]['label'], completion_state='done' if item['adoption_status'] == 'adopted' else 'not_checked')
-            if warnings_by_check:
-                item['preparation_warnings'] = deepcopy(warnings_by_check.get(cid,[]))
-            items.append(item)
-            floor.append(record)
+    from app.services.packet_target_selection import active_pairs
+    for oid,cid in active_pairs(snapshot,(coverage or {}).get('target_selection')):
+        key = oid, cid
+        if key in qualified:
+            item, record = deepcopy(qualified[key]), deepcopy(findings[key])
+        else:
+            item, record = missing_item(snapshot, key, missing_reasons.get(key, 'result_not_submitted'))
+            missing.append(dict(object_id=oid, check_id=cid))
+        item.update(object_name=objects[oid].get('name') or oid, object_source_role=objects[oid].get('source_role'),
+            check_label=checks[cid]['label'], completion_state='done' if item['adoption_status'] == 'adopted' else 'not_checked')
+        if warnings_by_check:
+            item['preparation_warnings'] = deepcopy(warnings_by_check.get(cid,[]))
+        items.append(item)
+        floor.append(record)
     completed = sum(i['adoption_status'] == 'adopted' for i in items)
     host = sum(i['origin'] == 'host_scope' for i in items)
     model = sum(i['origin'] == 'model' and i['adoption_status'] == 'adopted' for i in items)
@@ -451,7 +451,7 @@ def validate_saved(saved, snapshot=None):
     preparation = saved.get('preparation_coverage') or {}
     if saved.get('classification_result') is not None:
         from app.services.packet_classification_preparation import validate_result
-        validate_result(saved['classification_result'], declarations=coverage['packet_v2']['fact_preparation']['classifications'])
+        validate_result(saved['classification_result'], declarations=[d for d in coverage['packet_v2']['fact_preparation']['classifications'] if d.get('purpose')!='target'])
     if preparation.get('background_selection'):
         from app.services.packet_material_selection import delivery_summary
         delivery = preparation.get('background_delivery') or {}
@@ -460,7 +460,8 @@ def validate_saved(saved, snapshot=None):
             raise ValueError('background_saved_delivery_invalid')
     if snapshot is not None and snapshot != coverage:
         raise ValueError('packet_saved_snapshot_mismatch')
-    expected = [(o, c) for o in coverage['object_ids'] for c in coverage['check_ids']]
+    from app.services.packet_target_selection import active_pairs
+    expected = active_pairs(coverage,preparation.get('target_selection'))
     if [(i['object_id'], i['check_id']) for i in saved['items']] != expected:
         raise ValueError('packet_saved_pairs_invalid')
     for item in saved['items']:

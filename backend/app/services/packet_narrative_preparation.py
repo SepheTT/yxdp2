@@ -76,14 +76,17 @@ def coalesce(sources):
     result = []
     for key, group in sorted(grouped.items(),key=lambda item:tuple(str(item[1][0]['source'].get(k) or '') for k in SOURCE_KEYS)):
         current = None
+        current_time_explicit = False
         for material in sorted(group, key=lambda m:(m['source']['start'],m['source']['end'])):
             source, text = material['source'], material['text']
             if current is None or source['start'] > current['end']:
                 if current:
                     result.append(current)
                 current = dict(source_identity=source_identity(source), start=source['start'], end=source['end'], text=text,
-                    recorded_time=source.get('source_date'), column_ids=list(material['column_ids']),
-                    check_ids=list(material['check_ids']),atomic=bool(source.get('table_rows')) or source.get('representation')=='table_text')
+                    recorded_time=source['recorded_time_raw'] if 'recorded_time_raw' in source else source.get('source_date'),
+                    column_ids=list(material['column_ids']), check_ids=list(material['check_ids']),
+                    atomic=bool(source.get('table_rows')) or source.get('representation')=='table_text')
+                current_time_explicit = 'recorded_time_raw' in source
             else:
                 overlap = min(current['end'],source['end'])-source['start']
                 if current['text'][source['start']-current['start']:source['start']-current['start']+overlap] != text[:overlap]:
@@ -91,6 +94,10 @@ def coalesce(sources):
                 current['text'] += text[overlap:]
                 current['end'] = max(current['end'],source['end'])
                 current['atomic'] = current['atomic'] or bool(source.get('table_rows'))
+                if 'recorded_time_raw' in source:
+                    if not current_time_explicit or source['recorded_time_raw'] is None:
+                        current['recorded_time'] = deepcopy(source['recorded_time_raw'])
+                    current_time_explicit = True
                 for field in ('column_ids','check_ids'):
                     current[field] = sorted(set(current[field]) | set(material[field]))
         if current:

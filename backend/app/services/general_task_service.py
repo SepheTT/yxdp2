@@ -2865,6 +2865,7 @@ def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = Fals
         """
         SELECT srv.*,
                gr.output,
+               gr.process_cleared_at,
                gr.error_stage,
                gr.output_artifacts_json,
                gr.warnings_json,
@@ -2898,7 +2899,8 @@ def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = Fals
     if not row:
         return None
 
-    from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice
+    from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice, project_target_terminal_read
+    row=project_target_terminal_read(conn,row)
     schedule_terminal_packet_recovery(run_id, row=row)
 
     artifacts = []

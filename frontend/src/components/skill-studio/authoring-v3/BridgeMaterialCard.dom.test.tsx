@@ -89,3 +89,16 @@ test('an empty optional card never organizes automatically and retains the direc
   assert.ok(screen.getByText(/没有这类要求时可以直接生成/));assert.equal(suggestions,0);
   assert.equal(screen.queryByRole('button',{name:'移除本次类别建议'}),null);
 });
+
+
+test('target-purpose category keeps shared source originals and shows its explicit scope use',()=>{
+  const data=materialBridge(),items=data.material_proposal!.items;items[0].purpose='target';
+  const span={key:'C2.range',text_hash:'4'.repeat(64),quote:'作者明确要求的合成类别范围。'};items.forEach(item=>item.author_spans=[{...span}]);
+  const view=bridgeMaterialView(data,data.confirmation!)!;render(<BridgeMaterialCard {...props({...view})}/>);
+  const target=screen.getByRole('heading',{name:items[0].class_name}).closest('article')!;
+  const background=screen.getByRole('heading',{name:items[1].class_name}).closest('article')!;
+  assert.ok(target.textContent?.includes('用于检查范围'));assert.equal(background.textContent?.includes('用于检查范围'),false);
+  assert.equal(screen.getAllByText('共同出处原句').length,2);assert.ok(target.textContent?.includes('检查记录'));assert.ok(background.textContent?.includes('参考记录'));
+  assert.ok(screen.getByText('类别用于你确认的检查范围或参考记录；每条记录的检查结论仍按你写的要求判断。拿不准的记录会保留。'));assert.equal(Boolean(screen.queryByText(/类别只帮助识别参考记录/)),false);
+  cleanup();delete items[0].purpose;render(<BridgeMaterialCard {...props({...bridgeMaterialView(data,data.confirmation!)!})}/>);assert.ok(screen.getByText('类别只帮助识别参考记录；每条记录的检查结论仍按你写的要求判断。不能确定的内容保留无法确定及原因。'));
+});

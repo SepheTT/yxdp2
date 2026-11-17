@@ -1,0 +1,114 @@
+"""Draft-owned target preparation; published versions retain only immutable locators."""
+from copy import deepcopy
+import json
+from pydantic import BaseModel
+
+from app.services.check_items_contract import digest, ItemIdentityError
+from app.services import packet_target_selection as ledger
+
+
+class ClassificationOutput(BaseModel):
+    items: list[dict]
+
+
+def scope_snapshot(enumeration, source_rows, checks, declaration):
+    return dict(objects=deepcopy(enumeration['objects']),object_ids=list(enumeration['objects']),
+        check_ids=[c['check_id'] for c in checks],identity=deepcopy(enumeration['identity']),
+        target_source_rows=deepcopy(source_rows),packet_v2=dict(fact_preparation=dict(classifications=[declaration])))
+
+
+def compiled_scope(checkpoint, capabilities, confirmation, proposal, materials, reference_scopes):
+    from app.services.authoring_runtime_bridge import compile_bridge
+    compiled = compile_bridge(checkpoint,confirmation,capabilities,name='检查范围样例',
+        target_suggestion=proposal,material_items=materials,reference_scopes=reference_scopes)
+    spec = compiled['candidate']['skill_spec']
+    declared = [d for d in spec['material_plan']['fact_preparation'].get('classifications') or [] if d.get('purpose')=='target']
+    if len(declared)!=1:
+        raise ItemIdentityError('target_class_authority_required')
+    return declared[0],spec['output_schema']['result_contract']
+
+
+def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materials, reference_scopes,
+        enumeration, *, user_id, llm_client=None):
+    from app.services import authoring_target_classification_sources as source_owner
+    from app.services import packet_classification_preparation as classes
+    from app.services.packet_v2_contract import freeze_route, extract_profile
+    from app.services.authoring_assist_service import _call
+    declaration,contract = compiled_scope(checkpoint,capabilities,confirmation,proposal,materials,reference_scopes)
+    snapshot = scope_snapshot(enumeration,contract['source_rows'],contract['checks'],declaration)
+    rows = [member for obj in snapshot['objects'].values() for member in obj['members']]
+    identities = source_owner.read(conn,user_id,rows,declaration)
+    sources = {window['source_id']:ledger.stable_window_key(window) for identity in identities for window in identity['sources']}
+    key = digest(dict(form_draft_id=str(row['form_draft_id']),actor=str(user_id),
+        candidate_manifest_hash=ledger.candidate_manifest(snapshot),declaration_hash=digest(declaration),source_manifest_hash=digest(dict(windows=sources,authorities={i['identity_id']:i['source_authority_hash'] for i in identities if 'source_authority_hash' in i}))))
+    state = (row.get('generation_json') or {}).get('runtime_bridge') or {}
+    existing = (state.get('target_scope_receipts') or {}).get(key)
+    if existing is not None:
+        ledger.validate_receipt(snapshot,existing['receipt'])
+        return existing
+    route = freeze_route(conn,capabilities['packet_runtime'])
+    frozen = dict(runtime_config=deepcopy(capabilities['packet_runtime']),capacity_contract=route['capacity_contract'],
+        classification_request_contract=classes.REQUEST_CONTRACT,skill_version_id=str(row['form_draft_id']),content_hash=digest(declaration))
+    frozen['extract_profile']=extract_profile(frozen)
+    # This is a pure matrix correlation key owned by the draft, never a general run.
+    plan = classes.plan(frozen,identities,[declaration],run_id=key)
+    results=[]
+    for segment in plan['segments']:
+        output,error = _call(conn,ClassificationOutput,dict(instruction=segment['request']['messages'][0]['content'],
+            request=json.loads(segment['request']['messages'][1]['content']),response_json_schema=ClassificationOutput.model_json_schema()),
+            user_id=user_id,purpose='target_scope_classification',llm_client=llm_client,format_attempts=1,max_attempts=1)
+        response = (dict(finish_reason='stop',tool_calls=[],content=json.dumps(output.model_dump() if hasattr(output,'model_dump') else output,ensure_ascii=False))
+            if error is None else None)
+        results.append(classes.process(segment,response))
+    result = classes.finalize(plan,results)
+    receipt = ledger.build_receipt(snapshot,declaration,result)
+    value = dict(scope_key=key,form_draft_id=str(row['form_draft_id']),actor=str(user_id),
+        source_version_id=enumeration['identity']['version_id'],receipt=receipt,receipt_hash=receipt['receipt_hash'])
+    value['hash']=digest(value)
+    return value
+
+
+def validate(conn, value, enumeration, declaration, contract, *, user_id):
+    from app.services import authoring_target_classification_sources as source_owner
+    if value.get('hash')!=digest({k:v for k,v in value.items() if k!='hash'}):
+        raise ItemIdentityError('target_scope_receipt_invalid')
+    snapshot = scope_snapshot(enumeration,contract['source_rows'],contract['checks'],declaration)
+    ledger.validate_receipt(snapshot,value['receipt'])
+    identities = source_owner.read(conn,user_id,[m for o in snapshot['objects'].values() for m in o['members']],declaration)
+    actual = {ledger.stable_window_key(w) for i in identities for w in i['sources']}
+    authorities={i['identity_id']:i['source_authority_hash'] for i in identities if 'source_authority_hash' in i}
+    if actual!=set(value['receipt']['source_keys'].values()) or authorities!=value['receipt']['source_authorities']:
+        raise ItemIdentityError('target_scope_source_changed')
+    return value
+
+
+def load_generation_receipt(conn, version, context, snapshot):
+    """A version marker is checked against its exact applied immutable generation."""
+    from app.core.database import fetch_one, loads_json
+    from app.services.skill_reference_scope_service import meta, _exact_bridge_generation
+    source = meta(version).get('form_source') or {}
+    marker = source.get('runtime_bridge') or {}
+    references = marker.get('target_scope_receipts') or []
+    if not references:
+        return None
+    row = fetch_one(conn,'SELECT form_draft_id,owner_user_id,generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',
+        (source.get('form_draft_id'),))
+    if not row:
+        raise ItemIdentityError('target_scope_generation_missing')
+    row=dict(row,generation_json=loads_json(row['generation_json'],{}))
+    generation = _exact_bridge_generation(row,source)
+    applied = generation.get('apply_result') or {}
+    if (applied.get('skill_id'),applied.get('version_id'))!=(version['skill_id'],version['skill_version_id']):
+        raise ItemIdentityError('target_scope_generation_version_changed')
+    saved = generation.get('target_scope_receipts') or {}
+    for ref in references:
+        value = saved.get(ref['scope_key'])
+        if (value is None or value.get('hash')!=digest({k:v for k,v in value.items() if k!='hash'})
+                or value.get('form_draft_id')!=str(row['form_draft_id']) or value.get('actor')!=str(row['owner_user_id']) or value.get('scope_key')!=ref['scope_key']
+                or value.get('hash')!=ref['hash'] or value.get('receipt_hash')!=ref['receipt_hash']
+                or value.get('receipt_hash')!=value.get('receipt',{}).get('receipt_hash')):
+            raise ItemIdentityError('target_scope_generation_receipt_changed')
+        if value['source_version_id']==context['version_id']:
+            ledger.validate_receipt(snapshot,value['receipt'])
+            return value['receipt']
+    return None

@@ -1,6 +1,6 @@
 {
   "schema_version": "record-source-description/v1",
-  "version": "his-inspected-20261116-objext-step1",
+  "version": "his-inspected-20261117-objext-step2",
   "source_kind": "mda_medcase",
   "directory_types_versions": [
     "mda-source-types/v3"
@@ -326,5 +326,307 @@
       }
     }
   },
-  "description_sha256": "03cf2ba1a9774ed2acfa125a22eff007f4c6d06af0151d6303efdebef3e13a09"
+  "raw_entry_sources": [
+    {
+      "id": "raw_explicit_entries",
+      "label": "明确诊断记载",
+      "data_types": [
+        "AUXILIARY_EXAMINATION",
+        "BASIC_INFO",
+        "CASE_INFO",
+        "CHIEF_COMPLAINT",
+        "COURSE_INFO",
+        "DIAGNOSIS_INFO",
+        "DISCHARGE_INFO",
+        "FAMILY_HISTORY",
+        "LAB_ITEM",
+        "MARITAL_OBSTETRIC_HISTORY",
+        "MEDICATION",
+        "PAST_MEDICAL_HISTORY",
+        "PERSONAL_HISTORY",
+        "PHYSICAL_EXAMINATION",
+        "PRELIMINARY_DIAGNOSIS",
+        "PRESENT_ILLNESS_HISTORY",
+        "TREATMENT",
+        "TREATMENT_PLAN",
+        "ULTRASOUND_REPORT",
+        "V_MEDICATION",
+        "V_TREATMENT"
+      ],
+      "name_field": "entry_text",
+      "object_unit": "source_row",
+      "unit_label": "明确诊断记载",
+      "target_supported": true,
+      "background_supported": false,
+      "row_unit": "one_explicit_raw_entry",
+      "description_version": "his-explicit-raw-entries-20261117/v2",
+      "raw_projection": {
+        "schema_version": "raw-entry-projection/v1",
+        "split_version": "explicit-source-boundaries/v2",
+        "description_sha256": "1b00620d367a25951db47b624856d627efdba22be18a40812c8b951622fa2ca2",
+        "selectors": [
+          {
+            "data_types": [
+              "CASE_INFO"
+            ],
+            "data_sources": [
+              "CASE_INFO",
+              "SUMMARY"
+            ],
+            "fields": [
+              "diagnosis",
+              "clinical_diagnosis"
+            ],
+            "typed_body": false,
+            "headings": [],
+            "code_only_is_structure": true
+          },
+          {
+            "data_types": [
+              "CASE_INFO"
+            ],
+            "data_sources": [
+              "SUMMARY"
+            ],
+            "fields": [
+              "summary"
+            ],
+            "typed_body": false,
+            "headings": [],
+            "exclude_reason": "SUMMARY仅纳入结构诊断字段，summary正文不在明确诊断记载范围"
+          },
+          {
+            "data_types": [
+              "DIAGNOSIS_INFO",
+              "PRELIMINARY_DIAGNOSIS"
+            ],
+            "data_sources": [
+              "ADMISSION_RECORD"
+            ],
+            "fields": [
+              "content"
+            ],
+            "typed_body": true,
+            "headings": [
+              "初步诊断"
+            ],
+            "code_only_is_structure": true,
+            "line_per_entry": true,
+            "stop_headings": [
+              "诊断依据"
+            ]
+          },
+          {
+            "fields": [],
+            "typed_body": false,
+            "code_only_is_structure": true,
+            "stop_headings": [
+              "诊断依据"
+            ],
+            "page_continuation": {
+              "page_marker": "hash_zh_page",
+              "markdown_headers": true,
+              "field_labels": [
+                "姓名"
+              ]
+            },
+            "data_types": [
+              "BASIC_INFO"
+            ],
+            "data_sources": [
+              "CASE_COVER"
+            ],
+            "headings": [
+              "门（急）诊诊断",
+              "门(急)诊诊断",
+              "门（急)诊诊断",
+              "门(急）诊诊断",
+              "初步诊断",
+              "入院诊断",
+              "出院诊断",
+              "主要诊断",
+              "其他诊断",
+              "门诊诊断",
+              "诊断",
+              "病理诊断",
+              "出院诊断 疾病编码 病情 入院 出院诊 断 疾病编码 入病照惰",
+              "病理诊断 - 疾病编码"
+            ],
+            "literal_starts": [
+              {
+                "literal": "其他诊断：",
+                "position": "inline"
+              }
+            ],
+            "line_per_entry": true,
+            "attribute_columns": [
+              {
+                "field": "admission_status_raw",
+                "literal_values": [
+                  "有",
+                  "1"
+                ]
+              },
+              {
+                "field": "icd_code_raw",
+                "code_only": true
+              }
+            ]
+          },
+          {
+            "data_types": [
+              "BASIC_INFO"
+            ],
+            "data_sources": [
+              "CASE_COVER"
+            ],
+            "fields": [],
+            "typed_body": false,
+            "headings": [
+              "损伤、中毒的外部原因",
+              "入院病情"
+            ],
+            "exclude_reason": "首页明确结构说明区段，不是诊断条目"
+          },
+          {
+            "fields": [],
+            "typed_body": false,
+            "code_only_is_structure": true,
+            "stop_headings": [
+              "诊断依据"
+            ],
+            "page_continuation": {
+              "page_marker": "hash_zh_page",
+              "markdown_headers": true,
+              "field_labels": [
+                "姓名"
+              ]
+            },
+            "data_types": [
+              "AUXILIARY_EXAMINATION",
+              "BASIC_INFO",
+              "CHIEF_COMPLAINT",
+              "COURSE_INFO",
+              "DISCHARGE_INFO",
+              "FAMILY_HISTORY",
+              "LAB_ITEM",
+              "MARITAL_OBSTETRIC_HISTORY",
+              "MEDICATION",
+              "PAST_MEDICAL_HISTORY",
+              "PERSONAL_HISTORY",
+              "PHYSICAL_EXAMINATION",
+              "PRESENT_ILLNESS_HISTORY",
+              "TREATMENT",
+              "TREATMENT_PLAN",
+              "ULTRASOUND_REPORT",
+              "V_MEDICATION",
+              "V_TREATMENT"
+            ],
+            "data_sources": [
+              "ADMISSION_RECORD",
+              "COURSE_RECORD",
+              "DISCHARGE_RECORD",
+              "LABORATORY_REPORT",
+              "LONGTERM_ORDER",
+              "TEMPORARY_ORDER",
+              "ULTRASOUND_REPORT"
+            ],
+            "headings": [
+              "门（急）诊诊断",
+              "门(急)诊诊断",
+              "门（急)诊诊断",
+              "门(急）诊诊断",
+              "初步诊断",
+              "入院诊断",
+              "出院诊断",
+              "主要诊断",
+              "其他诊断",
+              "门诊诊断",
+              "诊断"
+            ]
+          },
+          {
+            "fields": [],
+            "typed_body": false,
+            "code_only_is_structure": true,
+            "stop_headings": [
+              "诊断依据"
+            ],
+            "page_continuation": {
+              "page_marker": "hash_zh_page",
+              "markdown_headers": true,
+              "field_labels": [
+                "姓名"
+              ]
+            },
+            "data_types": [
+              "COURSE_INFO"
+            ],
+            "data_sources": [
+              "COURSE_RECORD"
+            ],
+            "headings": [],
+            "literal_starts": [
+              {
+                "literal": "术前诊断为“",
+                "position": "inline"
+              },
+              {
+                "literal": "患者目前诊断明确：",
+                "position": "inline"
+              },
+              {
+                "literal": "术前诊断：",
+                "position": "line_start"
+              }
+            ]
+          },
+          {
+            "data_types": [
+              "PRESENT_ILLNESS_HISTORY",
+              "AUXILIARY_EXAMINATION"
+            ],
+            "data_sources": [
+              "ADMISSION_RECORD"
+            ],
+            "fields": [],
+            "typed_body": false,
+            "headings": [],
+            "literal_starts": [
+              {
+                "literal": "，诊断：",
+                "position": "inline"
+              }
+            ],
+            "stop_headings": [
+              "诊断依据"
+            ],
+            "retain_unknown": true
+          },
+          {
+            "data_types": [
+              "DISCHARGE_INFO"
+            ],
+            "data_sources": [
+              "DISCHARGE_RECORD"
+            ],
+            "fields": [],
+            "typed_body": false,
+            "headings": [],
+            "code_only_is_structure": true,
+            "literal_starts": [
+              {
+                "literal": "入院诊断：",
+                "position": "inline_only"
+              }
+            ],
+            "stop_headings": [
+              "(急)血液分析（紫管）"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "description_sha256": "4f5267695da1d542481d1dc1c22765c47ee178d8cb6cc65929aefd8d56616702"
 }

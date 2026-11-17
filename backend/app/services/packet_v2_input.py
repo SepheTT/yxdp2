@@ -59,6 +59,10 @@ def read_source_rows(host, rows, authority, *, source_projection=None):
                     raise ItemIdentityError('packet_source_window_missing')
                 materials.append(dict(kind='source_row', text=item['text'][lo-source['start']:hi-source['start']],
                     source=dict(deepcopy(window['source']), start=lo, end=hi), object_ids=[row['row_id']], check_ids=[]))
+                if 'recorded_time_raw' in row:
+                    # Change only the material copy; retain the reader receipt.
+                    value = deepcopy(row['recorded_time_raw'])
+                    materials[-1]['source'].update(recorded_time_raw=value, source_date=value)
                 if 'source_fields' in row:
                     materials[-1]['source_fields'] = deepcopy(row['source_fields'])
                 if source_projection is not None:
@@ -78,11 +82,13 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
     record_input = host.item_input
     spec = frozen['fact_preparation']
     rows = record_input.source_enumeration['all_rows']
+    target_rows = record_input.source_enumeration.get('target_rows', [])
+    read_rows_by_id = {r['row_id']:r for r in [*rows,*target_rows]}
     from app.services.packet_source_fields import validate_projection, validate_source_row
     source_projection = frozen.get('source_field_projection')
     if source_projection is not None:
         validate_projection(source_projection)
-    for row in rows:
+    for row in read_rows_by_id.values():
         validate_source_row(row, source_projection)
     sets = source_sets if source_sets is not None else prepare_sets(rows, spec, complete=record_input.source_enumeration['complete'])
     from app.services.packet_material_selection import active
@@ -93,10 +99,11 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
     elif selection_result is not None:
         raise ItemIdentityError('background_selection_not_enabled')
     from app.services.packet_v2_required_sources import select
-    required_sources = select(snapshot, sets, selection=selection_result)
+    from app.services.record_source_raw_entries import parent_rows
+    required_sources = select(snapshot, sets, selection=selection_result, parent_rows=parent_rows(snapshot, rows))
     wanted = set(required_sources['rows'])
     read_options = {'source_projection':source_projection} if source_projection is not None else {}
-    materials, gaps = read_source_rows(record_input, [r for r in rows if r['row_id'] in wanted], authority, **read_options)
+    materials, gaps = read_source_rows(record_input, [r for rid,r in read_rows_by_id.items() if rid in wanted], authority, **read_options)
     scope, calculations, host_pairs = {}, {}, {}
     for obj in snapshot['objects']:
         authority()
@@ -133,6 +140,7 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
     column_coverage = []
     narrative_sources = []
     narrative_index = {}
+    raw_time = 'raw_projection_coverage' in record_input.source_enumeration
     for column in columns:
         selector = deepcopy(column['selector'])
         if column.get('reading_scope','entire_input') == 'entire_input' or selector['record_source'].get('mode') == 'entire_input':
@@ -155,6 +163,9 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
             material = dict(kind='narrative', text=original['text'], source=dict(deepcopy(window['source']),
                 start=source['start'], end=source['end']),
                 object_ids=[], check_ids=deepcopy(column['check_ids']), column_ids=[column['id']])
+            if raw_time:
+                value = deepcopy(source['recorded_time_raw']) if 'recorded_time_raw' in source else None
+                material['source'].update(recorded_time_raw=value, source_date=value)
             narrative_index[identity] = material
             narrative_sources.append(material)
     from app.services.per_check_packet_retrieval import prepare_v2_references
@@ -229,15 +240,15 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         result['selection_ref'] = deepcopy(selection_ref)
     if source_projection is not None:
         material_rows = {oid for material in unique if material['kind'] == 'source_row' for oid in material['object_ids']}
-        result['source_field_rows'] = {row['row_id']:deepcopy(row['source_fields']) for row in rows
+        result['source_field_rows'] = {row['row_id']:deepcopy(row['source_fields']) for row in read_rows_by_id.values()
             if row['row_id'] in material_rows and 'source_fields' in row}
     return result
 
 
-def stopped_selection(frozen, snapshot, sets, result, reference, reason):
+def stopped_selection(frozen, snapshot, sets, result, reference, reason, *, parent_rows=None):
     """A parent stop cannot authorize source reads or another preparation call."""
     from app.services.packet_v2_required_sources import select
-    required = select(snapshot,sets,selection=result)
+    required = select(snapshot,sets,selection=result,parent_rows=parent_rows)
     gaps = [dict(code=reason)]
     for binding in required['by_object'].values():
         binding.update(read_source_rows=[],missing_source_rows=deepcopy(binding['row_ids']),complete=False)
@@ -551,7 +562,7 @@ def _classification_project(binding, mapping, target_pairs):
         frozen = snapshot.get('packet_v2') or {}
         if (snapshot['run_id'] != binding['run_id'] or snapshot['skill_version_id'] != frozen.get('skill_version_id')
                 or frozen.get('classification_projection') != projection
-                or frozen.get('fact_preparation', {}).get('classifications') != binding['declarations']
+                or [d for d in frozen.get('fact_preparation', {}).get('classifications') or [] if d.get('purpose')!='target'] != binding['declarations']
                 or binding['check_ids'] != list(dict.fromkeys(cid for _, cid in target_pairs))):
             raise ItemIdentityError('classification_projection_binding_invalid')
         targets = _classification_target_rows(snapshot, mapping, list(dict.fromkeys(oid for oid, _ in target_pairs)))
@@ -564,6 +575,12 @@ def _classification_project(binding, mapping, target_pairs):
 
 
 def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=None, repairs=None):
+    if pairs and preparation.get('target_delivery_pending'):
+        raise ItemIdentityError('target_selection_delivery_pending')
+    from app.services.packet_target_selection import active_pairs
+    active = active_pairs(snapshot, preparation.get('target_selection'))
+    if not set(map(tuple,pairs)) <= set(active):
+        raise ItemIdentityError('target_selection_pair_excluded')
     object_ids = list(dict.fromkeys(o for o, _ in pairs))
     check_ids = list(dict.fromkeys(c for _, c in pairs))
     from app.services.packet_v2_background import ENCODING, ENCODINGS
@@ -703,8 +720,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     classification_result = preparation.get('classification_result')
     if classification_result is not None:
         from app.services import packet_classification_preparation as classes
-        classes.validate_result(classification_result, run_id=frozen['run_id'], declarations=frozen['fact_preparation']['classifications'])
-        class_binding = dict(run_id=frozen['run_id'], declarations=deepcopy(frozen['fact_preparation']['classifications']),
+        classes.validate_result(classification_result, run_id=frozen['run_id'], declarations=[d for d in frozen['fact_preparation']['classifications'] if d.get('purpose')!='target'])
+        class_binding = dict(run_id=frozen['run_id'], declarations=deepcopy([d for d in frozen['fact_preparation']['classifications'] if d.get('purpose')!='target']),
             result=deepcopy(classification_result), check_ids=check_ids)
         if class_projection is not None:
             class_binding.update(projection=deepcopy(class_projection), target_snapshot=deepcopy(snapshot),
@@ -821,6 +838,11 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         manifest['classification_binding'] = class_binding
     if source_projection is not None:
         manifest['source_field_projection'] = deepcopy(source_projection)
+    if preparation.get('target_selection') is not None:
+        receipt = preparation['target_selection']
+        manifest['target_selection_binding'] = dict(receipt_hash=receipt['receipt_hash'],
+            candidate_manifest_hash=receipt['candidate_manifest_hash'], source_manifest_hash=receipt['source_manifest_hash'],
+            active_pairs_hash=digest(active))
     manifest['manifest_hash'] = digest(manifest)
     identity = dict(parent_run=frozen['run_id'], frozen_skill_hash=frozen['content_hash'],
         record_version=deepcopy(snapshot['encounter_ref']), page_target_pairs_hash=digest(pairs),
@@ -864,6 +886,8 @@ def _tokenizer(sha256, content):
 
 
 def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None):
+    from app.services.packet_target_selection import active_pairs
+    active = set(active_pairs(snapshot,preparation.get('target_selection')))
     excluded = preparation['host_pairs']
     result, current, blocked = [], [], []
     input_gaps = {}
@@ -876,14 +900,14 @@ def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None):
         return upper <= min(frozen['capacity_contract']['input_budget'], input_cap), req, upper
     for oid in snapshot['object_ids']:
         for cid in snapshot['check_ids']:
-            if (oid, cid) in input_gaps and (oid,cid) not in excluded:
+            if (oid,cid) in active and (oid, cid) in input_gaps and (oid,cid) not in excluded:
                 reasons = input_gaps[oid,cid]['gaps']
                 code = ('packet_reference_scope_reconfirmation_required' if any(
                     g.get('code') == 'packet_reference_scope_reconfirmation_required' for g in reasons)
                     else 'material_preparation_incomplete')
                 blocked.append(dict(object_id=oid, check_id=cid, code=code,
                     gaps=deepcopy(input_gaps[oid, cid]['gaps'])))
-        group = [(oid, cid) for cid in snapshot['check_ids'] if (oid, cid) not in excluded and (oid, cid) not in input_gaps]
+        group = [(oid, cid) for cid in snapshot['check_ids'] if (oid,cid) in active and (oid, cid) not in excluded and (oid, cid) not in input_gaps]
         if not group:
             continue
         if len(group) > MAX_PAIRS or not fits(group)[0]:

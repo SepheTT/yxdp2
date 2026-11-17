@@ -15,6 +15,12 @@ VERSION = 'authoring-target-scope/v1'
 RULES_PATH = 'references/authoring-rules.md'
 
 
+class TargetClassOutput(BaseModel):
+    model_config = {'extra':'forbid', 'strict':True}
+    class_name: str = Field(min_length=1, max_length=300)
+    author_quote: str = Field(min_length=1, max_length=20000)
+
+
 class TargetScopeOutput(BaseModel):
     model_config = {'extra': 'forbid', 'strict': True}
     status: Literal['suggested', 'unsupported']
@@ -24,6 +30,7 @@ class TargetScopeOutput(BaseModel):
     unsupported_conditions: list[str] = Field(default_factory=list, max_length=30)
     nonmatching_policy: Literal['retain_unrecognized', 'exclude_nonmatching']
     nonmatching_author_quote: str | None = Field(min_length=1, max_length=20000)
+    target_class: TargetClassOutput | None = None
 
 
 def vocabulary(capabilities):
@@ -54,6 +61,17 @@ def proposal(checkpoint, capabilities, output):
     elif quote is not None:
         raise ValueError('target_scope_nonmatching_policy_invalid')
     source = next((s for s in vocabulary(capabilities) if s['id'] == out['source_id']), None)
+    target_class = out.get('target_class')
+    if target_class is None:
+        out.pop('target_class', None)
+    else:
+        from app.services.authoring_material_preparation import capability_catalog
+        material_source = capability_catalog(capabilities)['sources'].get(out['source_id']) or {}
+        if (out['status']!='suggested' or out['field_values'] or exclude_nonmatching
+                or target_class['author_quote'] not in out['author_quote']
+                or target_class['class_name'] not in target_class['author_quote']
+                or not material_source.get('source_lookup')):
+            raise ValueError('target_scope_class_binding_invalid')
     if out['status'] == 'unsupported':
         if not out['unsupported_conditions'] or out['source_id'] is not None or out['field_values']:
             raise ValueError('target_scope_unsupported_invalid')
@@ -68,6 +86,8 @@ def proposal(checkpoint, capabilities, output):
                 raise ValueError('target_scope_field_value_invalid')
         labels = [source['fields'][f]['label'] + '为' + '、'.join(v) for f, v in out['field_values'].items()]
         description = source['label'] + ('；' + '；'.join(labels) if labels else '，逐条检查') + '；拿不准的记录保留。'
+        if target_class:
+            description += '按已确认资料核实“'+target_class['class_name']+'”类别；不能确认的保留检查。'
         if exclude_nonmatching:
             description += '其他已写明类别不检查；未写明或原文不能核实的保留核对。'
     if not exclude_nonmatching:
@@ -123,20 +143,29 @@ def declaration(checkpoint, capabilities, target, saved):
     loc = dict(path=RULES_PATH, start=len(header), end=len(header) + len(text),
         text_hash=hashlib.sha256(text.encode()).hexdigest())
     selection = dict(data_types=deepcopy(source['data_types']), name_field=source['name_field'], source_locator=loc)
+    if source.get('raw_projection'):
+        selection['raw_projection'] = deepcopy(source['raw_projection'])
     if value['field_values']:
         selection['field_value_sets'] = {field: dict(values=deepcopy(values),
             known_values=None if exclude_nonmatching else deepcopy(source['target_fields'][field]['known_values']), aliases={},
             confirmed=True, source_locator=deepcopy(loc)) for field, values in value['field_values'].items()}
-    return dict(prefix=header + text + '\n\n', selection=selection, declaration_hash=digest(selection))
+    result = dict(prefix=header + text + '\n\n', selection=selection, declaration_hash=digest(selection))
+    if value.get('target_class'):
+        result['target_class'] = deepcopy(value['target_class'])
+    return result
 
 
 def make_suggestion(conn, checkpoint, capabilities, *, user_id, llm_client=None):
     from app.services.authoring_runtime_bridge import core_answers
     from app.services.authoring_assist_service import _call
+    from app.services.authoring_material_preparation import capability_catalog
     answers = core_answers(checkpoint)
     context = dict(instruction=(
         '只把作者C2对象范围映射到允许来源和已有字段正值；一个技能只能有一个共同范围。'
         'source_id仅能选allowed_sources中的id，field_values仅能选其fields的known_values；不按记录名称猜类别。'
+        '若作者明确按资料类别选择检查对象，可仅对classification_sources中的来源提交target_class，'
+        'class_name逐字摘录作者类别名，author_quote逐字摘录C2范围原句，field_values必须为空；'
+        'target_class只声明目标用途，必须另经作者确认资料类别和样例核实，不能按名称猜成员。'
         'author_quote必须从C2.range或C2.unit逐字摘录范围依据。没有字段限制时field_values为空。'
         '每次必须显式提交nonmatching_policy和nonmatching_author_quote，不能省略任一字段。'
         '字段选择可编译、field_values恰好一个字段，且作者明确表示其他类别不检查时，必须使用exclude_nonmatching并逐字引用排除边界；'
@@ -144,12 +173,14 @@ def make_suggestion(conn, checkpoint, capabilities, *, user_id, llm_client=None)
         'nonmatching_author_quote必须逐字摘录该明确排除边界，并包含在author_quote内；不得从只选某类推断排除其他类别。'
         '这只排除原文可核实且已写明的其他字段值，未写明或原文不能核实的记录仍保留核对。'
         '不支持的范围、无字段或多个字段均不能用exclude_nonmatching；默认策略不得附排除边界原话。'
-        '不同方面需要不同对象范围、按名称筛选、数值条件、时间先后或对象间关系决定对象范围、没有允许来源或字段时，'
+        '不同方面需要不同对象范围、按名称筛选、数值条件、时间先后或对象间关系决定对象范围、没有允许来源，或既无可选字段也无已允许类别能力时，'
         '必须status=unsupported、source_id=null、field_values={}，在unsupported_conditions逐条保留不能编译的条件；禁止退回全部。'
         'C5/C6是必要上下文，不能把需要后续判断的条件暗中当对象选择。'
         '不得输出词表、别名、confirmed、定位器或运行参数。'),
         C2=answers['C2'], context={k: answers[k] for k in ('C1', 'C5', 'C6')},
-        allowed_sources=vocabulary(capabilities), response_json_schema=TargetScopeOutput.model_json_schema())
+        allowed_sources=vocabulary(capabilities),
+        classification_sources=list(capability_catalog(capabilities)['sources']),
+        response_json_schema=TargetScopeOutput.model_json_schema())
     out, error = _call(conn, TargetScopeOutput, context, user_id=user_id, purpose='target_scope',
         llm_client=llm_client, format_attempts=1, max_attempts=1)
     if error is not None:

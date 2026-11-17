@@ -60,7 +60,7 @@ def active(frozen):
     return (frozen.get('background_selection') or {}).get('mode') == 'author_relevant'
 
 
-def hard_dependencies(snapshot, sets, spec):
+def hard_dependencies(snapshot, sets, spec, *, parent_rows=None):
     """Per-object originals, full calculation sets and association closure.
 
     Only a consumer's unresolved proof can require a whole set. A background
@@ -74,6 +74,13 @@ def hard_dependencies(snapshot, sets, spec):
     for obj in snapshot['objects']:
         own = {m['row_id']:deepcopy(m) for m in obj['members']}
         reasons = {rid:['object_original'] for rid in own}
+        for member in obj['members']:
+            parent_id = member.get('parent_row_id')
+            if parent_id:
+                parent = (parent_rows or {}).get(parent_id)
+                if parent is None or parent['detail_id'] != member['detail_id']:
+                    raise ItemIdentityError('raw_parent_context_missing')
+                reasons[parent_id] = ['raw_parent_context']
         changed = True
         while changed:
             changed = False
@@ -130,12 +137,12 @@ def candidates(sets, refs):
     return result
 
 
-def plan(frozen, snapshot, sets):
+def plan(frozen, snapshot, sets, *, parent_rows=None):
     from app.services.packet_v2_contract import selection_snapshot
     declaration = frozen['background_selection']
     stage = selection_snapshot(frozen)
     rows = candidates(sets, declaration['candidate_source_set_refs'])
-    protected = hard_dependencies(snapshot, sets, frozen['fact_preparation'])
+    protected = hard_dependencies(snapshot, sets, frozen['fact_preparation'], parent_rows=parent_rows)
     # All original attributes (including time/association fields) are preserved;
     # no host business inference or clipping creates permission to exclude.
     objects = [dict(object_id=o['object_id'], name=o.get('name'),

@@ -97,14 +97,17 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
     source_id = source_id or (targets[0]['id'] if len(targets) == 1 else None)
     # Only explicit, already confirmed category bindings can broaden the first
     # same-category suggestion. C4 prose is shown to the author, never classified.
-    if not set(required_source_ids) <= {s['id'] for s in sources}:
+    if not set(required_source_ids) <= {s['id'] for s in sources if s.get('background_supported', True)}:
         fail('bridge_source_changed', '已确认的参考记录类别已经变化，请重新核对。')
-    background = list(dict.fromkeys([source_id, *required_source_ids])) if source_id else None
+    supported = source_id and next(s for s in sources if s['id']==source_id).get('background_supported', True)
+    background = (list(dict.fromkeys([source_id, *required_source_ids])) if supported
+        else (list(required_source_ids) or None) if source_id else None)
     confirmation = BridgeConfirmation(checkpoint_id=checkpoint['checkpoint_id'], capabilities_hash=capabilities_hash(capabilities),
         target=dict(source_id=source_id), background_source_ids=background, columns=columns).model_dump(mode='json')
     return dict(confirmation=confirmation, aspects=aspects, labels=a['C10']['labels'],
         reference_questions=ambiguous, object_requirement=a['C2'], records_requirement=a['C4'],
-        sources=[{**{k: s[k] for k in ('id', 'label', 'unit_label')}, 'target_supported':s.get('target_supported', True)} for s in sources],
+        sources=[{**{k: s[k] for k in ('id', 'label', 'unit_label')}, 'target_supported':s.get('target_supported', True),
+            **({'background_supported':False} if s.get('background_supported') is False else {})} for s in sources],
         narrative_scope=deepcopy(capabilities.get('narrative_scope')), categories=CATEGORY_LABELS)
 
 
@@ -119,8 +122,10 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
         fail('bridge_source_changed', '所选记录类别已经变化，请重新选择。')
     if c['target']['mode'] == 'author_scope':
         from app.services.authoring_target_scope import resolve
-        resolve(checkpoint, capabilities, c['target'], target_suggestion)
-    if (not set(c['background_source_ids'] or []) <= set(sources)
+        resolved=resolve(checkpoint, capabilities, c['target'], target_suggestion)
+        if c['target'].get('scope_receipt_refs') is not None and not resolved.get('target_class'):
+            fail('bridge_target_receipt_unexpected','当前检查范围不使用类别样例，请重新查看。',422)
+    if (not set(c['background_source_ids'] or []) <= {sid for sid,s in sources.items() if s.get('background_supported', True)}
             or not set(c['label_categories']) <= labels
             or any(not set(x['aspect_ids']) <= aspects or not x['purpose'].strip() for x in c['columns'] or [])):
         fail('bridge_confirmation_invalid', '检查方面或所选内容已经变化，请重新核对。', 422)
@@ -171,6 +176,9 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
         from app.services.authoring_target_scope import declaration
         scoped = declaration(checkpoint, capabilities, c['target'], target_suggestion)
         body = scoped['prefix'] + body
+    target_class = (scoped or {}).get('target_class')
+    if target_class and (not material_items or sum(i.get('purpose')=='target' for i in material_items)!=1):
+        fail('bridge_material_confirmation_required', '请先确认检查对象类别的资料和样例。')
     body += '\n\n## 这一版的确认\n每条' + target['unit_label'] + '分别判断；同名多条记录分别检查。\n'
     rules = []
 
@@ -220,8 +228,14 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
             else '只检查已选择的精确名称：'+json.dumps(c['target']['exact_names'], ensure_ascii=False)+'；不自动扩展同义名称。')
         loc = segment('检查对象', selection_text)
         selection = dict(data_types=deepcopy(target['data_types']), name_field=target['name_field'], source_locator=loc)
+        if target.get('raw_projection'):
+            selection['raw_projection'] = deepcopy(target['raw_projection'])
         if c['target']['mode'] == 'exact_names':
             selection.update(name_field=target['name_field'], exact_names=dict(values=c['target']['exact_names'], aliases={}, confirmed=True, source_locator=loc))
+    source_rows = dict(selections=[selection])
+    if target_class:
+        from app.services.packet_fact_preparation import Classification, SourceRows
+        source_rows = SourceRows.model_validate(source_rows).model_dump()
     background = []
     for sid in c['background_source_ids']:
         source = sources[sid]
@@ -302,10 +316,19 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
         if {i['id'] for i in material_items} != set(c['material_selection']['selected_ids']):
             fail('bridge_material_confirmation_required', '材料准备建议与已选内容不一致，请重新查看。')
         prepared_materials = compile_items(material_items, source_sets={sid:stable_id('background',sid) for sid in c['background_source_ids']},
-            check_ids=ids,segment=segment)
+            check_ids=ids,segment=segment, target_binding=(dict(author_quote=target_class['author_quote'],
+                source_rows_hash=digest(source_rows),source_ids=[target['id']],
+                source_data_types={target['id']:deepcopy(target['data_types'])}) if target_class else None))
+        if target_class:
+            prepared_materials['classifications'] = [Classification.model_validate(value).model_dump()
+                if value.get('purpose')=='target' else value for value in prepared_materials['classifications']]
     # Rules added for later aspects are per-aspect, so earlier bindings remain exact.
-    key = digest(dict(checkpoint=effective_checkpoint_hash(checkpoint), confirmation=effective_confirmation(c,checkpoint), compiler=VERSION, contract=CONTRACT,
-        capabilities=capabilities_hash(capabilities)))
+    key_body = dict(checkpoint=effective_checkpoint_hash(checkpoint), confirmation=effective_confirmation(c,checkpoint), compiler=VERSION, contract=CONTRACT,
+        capabilities=capabilities_hash(capabilities))
+    target_receipt_refs = c['target'].get('scope_receipt_refs') if target_class else None
+    if target_receipt_refs is not None:
+        key_body['target_scope_receipts']=deepcopy(target_receipt_refs)
+    key = digest(key_body)
     policy = dict(schema_version='judgement_policy/v1', policy_id='b1-'+key, policy_version='1',
         authoring_checkpoint_ref=dict(id=checkpoint['checkpoint_id'], hash=effective_checkpoint_hash(checkpoint),
             source_description_ref=dict(version=capabilities['version'],hash=capabilities_hash(capabilities)),
@@ -316,7 +339,7 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
         environment_requirements=[], skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=body,
         input_schema=dict(fields=[dict(key='encounter', label='病历', type='encounter', required=True)]),
         output_schema=dict(fields=[], result_contract=dict(kind='patient_record_report', description='每条记录的每个方面分别判断；正常只计数，问题、需人工和未完成逐项列出。', required_keys=[],
-            schema_version='check_items/v1', object_collection='record_source_rows', source_rows=dict(selections=[selection]), checks=checks)),
+            schema_version='check_items/v1', object_collection='record_source_rows', source_rows=source_rows, checks=checks)),
         evidence_required=True, tool_runtime_tools=[], bundle_files=[dict(path=RULES_PATH, content=body)],
         material_plan=dict(schema_version='material_plan_v1', blocks=[dict(key='original',block='record.original_pages',version=1,params={})],
             ledger_mode='not_applicable', fact_preparation=dict(schema_version='fact_preparation/v1', value_sets={}, parameters={}, source_sets=background, columns=columns, calculations=[])),
@@ -399,6 +422,8 @@ def read_sample(conn, *, version_id, source, user_id, is_admin, names=None, sele
         fail('bridge_runtime_unavailable', '逐条来源接口尚未接入，草稿已保留。', 503)
     loc = dict(path='logic_notes', start=0, end=1, text_hash=hashlib.sha256(b'x').hexdigest())
     selection = deepcopy(selection) if selection is not None else dict(data_types=source['data_types'], name_field=source['name_field'], source_locator=loc)
+    if source.get('raw_projection') and 'raw_projection' not in selection:
+        selection['raw_projection'] = deepcopy(source['raw_projection'])
     if names is not None:
         selection['exact_names'] = dict(values=names, aliases={}, confirmed=True, source_locator=loc)
     rows = enum(snapshot, directory, dict(selections=[selection]))
@@ -417,7 +442,7 @@ def sample_metadata(conn, version_id, user_id):
 
 def sample_names(result, source):
     """Only literal, verified names from this source can establish provenance."""
-    return {name for row in result['all_rows'] if row['data_type'] in source['data_types']
+    return {name for row in result.get('target_rows', result['all_rows']) if row['data_type'] in source['data_types']
         and row.get('verified') and isinstance(name := row['raw_fields'].get(source['name_field']), str) and name.strip()}
 
 
@@ -437,12 +462,22 @@ def selection_receipt(result, source, declaration):
 
 
 def validate_samples(conn, confirmation, capabilities, *, user_id, is_admin, prior=None, observed=None,
-        checkpoint=None, target_suggestion=None):
+        checkpoint=None, target_suggestion=None, state=None):
     target = confirmation['target']
     if not target['source_id'] or target['mode']=='all':
         return []
     source = source_map(capabilities)[target['source_id']]
     declaration = scope_declaration(checkpoint, confirmation, capabilities, target_suggestion)
+    targeting = bool((target_suggestion or {}).get('target_class'))
+    target_contract = None
+    if targeting:
+        if state is None:
+            fail('bridge_preview_sample_required','请先查看类别范围样例，再保存这一版。',422)
+        from app.services import authoring_target_scope_receipts as scope_owner
+        materials = _resolve_materials(conn,checkpoint,capabilities,confirmation,state,user_id=user_id)
+        references = _resolve_reference_scope(conn,checkpoint,confirmation,user_id=user_id,
+            suggestion=state.get('reference_suggestion'))
+        target_contract = scope_owner.compiled_scope(checkpoint,capabilities,confirmation,target_suggestion,materials,references)
     receipts, names = [], set()
     for vid in target['sample_version_ids']:
         result = observed.get(vid) if observed is not None else None
@@ -454,6 +489,16 @@ def validate_samples(conn, confirmation, capabilities, *, user_id, is_admin, pri
         receipts.append(dict(version_id=vid, identity=result['identity'], **({'sample':result['sample']} if result.get('sample') else {})))
         if declaration:
             receipts[-1]['selection'] = selection_receipt(result, source, declaration)
+        if targeting:
+            ref = (target.get('scope_receipt_refs') or {}).get(str(vid))
+            value = (state.get('target_scope_receipts') or {}).get((ref or {}).get('scope_key'))
+            if not value or any(value.get(k)!=ref.get(k) for k in ('scope_key','hash','receipt_hash')):
+                fail('bridge_preview_sample_required','请先查看并确认这份类别范围样例。',422)
+            try:
+                scope_owner.validate(conn,value,result,*target_contract,user_id=user_id)
+            except ValueError:
+                fail('bridge_sample_changed','对象或资料已变化，请重新查看类别范围样例。')
+            receipts[-1]['target_scope_receipt']=deepcopy(ref)
         names.update(sample_names(result, source))
     if target['mode']=='exact_names' and not set(target['exact_names']) <= names:
         fail('bridge_name_not_in_sample', '只能选择当前有权查看的样例中实际出现的名称，请重新核对。', 422)
@@ -552,7 +597,8 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
         if target_proposal['status'] == 'suggested':
             result['confirmation']['target'].update(source_id=target_proposal['source_id'], mode='author_scope',
                 scope_proposal_hash=target_proposal['proposal_hash'])
-            if result['confirmation']['background_source_ids'] is None:
+            if (result['confirmation']['background_source_ids'] is None
+                    and source_map(caps)[target_proposal['source_id']].get('background_supported', True)):
                 result['confirmation']['background_source_ids'] = [target_proposal['source_id']]
     from app.services import authoring_reference_scope as reference_owner
     proposal = None
@@ -569,7 +615,7 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     from app.services import authoring_material_preparation as material_owner
     material_confirmation = previous if previous and state.get('checkpoint_hash')==effective_checkpoint_hash(checkpoint) else result['confirmation']
     try:
-        material_catalog = material_owner.catalog(checkpoint,caps,material_confirmation,proposal)
+        material_catalog = material_owner.catalog(checkpoint,caps,material_confirmation,proposal,target_proposal=target_proposal)
         result['material_proposal'] = material_owner.public(state.get('material_suggestion'),material_catalog)
     except ValueError:
         result['material_proposal'] = dict(status='outdated',proposal_hash=(state.get('material_suggestion') or {}).get('hash',digest({})),items=[],gaps=[])
@@ -586,7 +632,7 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
             _resolve_reference_scope(conn, checkpoint, state['confirmation'], user_id=user_id, proposal=proposal)
             _resolve_materials(conn,checkpoint,caps,state['confirmation'],state,user_id=user_id,reference_proposal=proposal)
             validate_samples(conn,state['confirmation'],caps,user_id=user_id,is_admin=is_admin,prior=state.get('samples'),observed=observed,
-                checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'))
+                checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state)
         except Exception as exc:
             from fastapi import HTTPException
             from app.services.authoring_form_service import AuthoringFormError
@@ -635,7 +681,7 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
     if previous:
         validate_confirmation(checkpoint, payload['confirmation'], caps, target_suggestion=state.get('target_suggestion'))
         validate_samples(conn, payload['confirmation'], caps, user_id=user_id, is_admin=is_admin,
-            checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),
+            checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state,
             prior=state.get('samples') if payload['confirmation']['target']['mode']=='author_scope' else None)
         if previous['payload_hash'] != payload_hash:
             fail('bridge_request_conflict', '这次保存的内容与原请求不同，请重新查看。')
@@ -646,7 +692,7 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
     if c['target']['mode'] not in (None, 'author_scope'):
         fail('bridge_target_scope_required', '请先理解检查范围，再采用与你要求一致的范围。', 422)
     samples = validate_samples(conn, c, caps, user_id=user_id, is_admin=is_admin,
-        checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'))
+        checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state)
     # An ordinary save cannot adopt changed source material. Retain anchors even
     # through incomplete saves and sample replacement, without reading removed
     # versions. A genuinely new version can be selected instead.
@@ -784,7 +830,7 @@ def _material_catalog(conn, checkpoint, caps, confirmation, state, *, user_id, r
     from app.services import authoring_material_preparation as owner, authoring_reference_scope as refs
     if reference_proposal is None and confirmation.get('reference_scope') is not None:
         reference_proposal=refs.with_suggestion(refs.propose(conn,checkpoint,user_id=user_id),state.get('reference_suggestion'))
-    return owner.catalog(checkpoint,caps,confirmation,reference_proposal)
+    return owner.catalog(checkpoint,caps,confirmation,reference_proposal,target_proposal=state.get('target_suggestion'))
 
 
 def _resolve_materials(conn, checkpoint, caps, confirmation, state, *, user_id, reference_proposal=None):
@@ -866,7 +912,7 @@ def candidates(conn, *, form_draft_id, source_id, version_id, user_id, is_admin=
         fail('bridge_source_changed', '请先选择当前支持的记录类别。', 422)
     rows = read_sample(conn, version_id=version_id, source=source, user_id=user_id, is_admin=is_admin)
     values, unknown = {}, 0
-    for r in rows['all_rows']:
+    for r in rows.get('target_rows', rows['all_rows']):
         if r['data_type'] not in source['data_types']:
             continue
         name = r['raw_fields'].get(source['name_field'])
@@ -880,12 +926,12 @@ def candidates(conn, *, form_draft_id, source_id, version_id, user_id, is_admin=
         items=items[(page-1)*page_size:page*page_size], total=len(items), page=page,page_size=page_size,unknown_rows=unknown)
 
 
-def preview(conn, *, form_draft_id, payload, user_id, is_admin=False):
+def preview(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client=None):
     row, checkpoint, caps = _owned_context(conn, form_draft_id, user_id=user_id, is_admin=is_admin, expected_revision=payload['expected_revision'])
     state = _state(row)
     c = validate_confirmation(checkpoint, payload['confirmation'], caps, target_suggestion=state.get('target_suggestion'))
-    _resolve_reference_scope(conn,checkpoint,c,user_id=user_id,suggestion=state.get('reference_suggestion'))
-    _resolve_materials(conn,checkpoint,caps,c,state,user_id=user_id)
+    reference_scopes = _resolve_reference_scope(conn,checkpoint,c,user_id=user_id,suggestion=state.get('reference_suggestion'))
+    material_items = _resolve_materials(conn,checkpoint,caps,c,state,user_id=user_id)
     if not c['target']['source_id'] or not c['target']['mode']:
         fail('bridge_target_required', '请先选择检查哪些记录。', 422)
     if c['target']['mode']=='exact_names' and not c['target']['exact_names']:
@@ -900,33 +946,68 @@ def preview(conn, *, form_draft_id, payload, user_id, is_admin=False):
     result=read_sample(conn,version_id=vid,source=source,user_id=user_id,is_admin=is_admin,
         names=c['target']['exact_names'] if c['target']['mode']=='exact_names' else None,
         **({'selection':declaration['selection']} if declaration else {}))
-    validate_samples(conn,c,caps,user_id=user_id,is_admin=is_admin,observed={vid:result},
-        checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'))
+    target_scope_ref = None
+    if (state.get('target_suggestion') or {}).get('target_class'):
+        from app.services import authoring_target_scope_receipts as scope_owner
+        prepared = scope_owner.prepare(conn,row,checkpoint,caps,c,state['target_suggestion'],material_items,reference_scopes,
+            result,user_id=user_id,llm_client=llm_client)
+        current = read_sample(conn,version_id=vid,source=source,user_id=user_id,is_admin=is_admin,selection=declaration['selection'])
+        target_declaration,target_contract = scope_owner.compiled_scope(checkpoint,caps,c,state['target_suggestion'],material_items,reference_scopes)
+        scope_owner.validate(conn,prepared,current,target_declaration,target_contract,user_id=user_id)
+        state=deepcopy(state)
+        values=state.setdefault('target_scope_receipts',{})
+        existing=values.get(prepared['scope_key'])
+        if existing is not None and existing!=prepared:
+            fail('bridge_sample_changed','这份范围样例已变化，请重新查看。')
+        values[prepared['scope_key']]=prepared
+        state['revision']+=1
+        _persist_material_state(conn,row,state,form_draft_id=form_draft_id,user_id=user_id)
+        target_scope_ref=dict(version_id=str(vid),**{k:prepared[k] for k in ('scope_key','hash','receipt_hash')})
+        decisions={d['object_id']:d for d in prepared['receipt']['decisions']}
+        result=deepcopy(result)
+        for decision in result['decisions']:
+            if decision.get('object_id') in decisions:
+                choice=decisions[decision['object_id']]
+                decision.update(status=choice['state'],reason='target_class_'+choice['state'])
+        result['objects']={oid:obj for oid,obj in result['objects'].items() if decisions[oid]['state']!='excluded'}
+    else:
+        validate_samples(conn,c,caps,user_id=user_id,is_admin=is_admin,observed={vid:result},
+            checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'))
     background_types={t for sid in c['background_source_ids'] or [] for t in source_map(caps)[sid]['data_types']}
     from app.services.packet_v2_required_sources import select
-    required = select(dict(objects=[dict(obj, object_id=oid) for oid,obj in result['objects'].items()]),
-        {'confirmed-background':dict(members=[r for r in result['all_rows'] if r['data_type'] in background_types])})
+    object_snapshot = dict(objects=[dict(obj, object_id=oid) for oid,obj in result['objects'].items()])
+    from app.services.record_source_raw_entries import parent_rows
+    required = select(object_snapshot,
+        {'confirmed-background':dict(members=[r for r in result['all_rows'] if r['data_type'] in background_types])},
+        parent_rows=parent_rows(object_snapshot, result['all_rows']))
     targets={member['row_id'] for obj in result['objects'].values() for member in obj['members']}
     count=len(result['objects']); checks=len(core_answers(checkpoint)['C1']['aspects'])
     decisions=[d for d in result['decisions'] if d['data_type'] in source['data_types']]
     counts={s:sum(d['status']==s for d in decisions) for s in ('included','excluded','unknown')}
-    rows={r['row_id']:r for r in result['all_rows']}
+    rows={r['row_id']:r for r in [*result['all_rows'],*result.get('target_rows', [])]}
     selection_samples=[]
     reasons=dict(exact_selection='属于这次检查范围',exact_value_not_selected='来源字段明确属于范围外',
         source_field_unknown='范围所需字段缺失或出现新值，保留检查',source_name_missing='记录名称缺失，保留检查',
-        source_fields_or_original_unverified='记录字段或原文暂不能核实，保留检查')
+        source_fields_or_original_unverified='记录字段或原文暂不能核实，保留检查',
+        target_class_included='资料出处核实属于作者声明的类别，纳入检查',
+        target_class_excluded='资料出处核实不属于作者声明的类别，排除本次检查',
+        target_class_unknown='类别尚不能确定，保留检查',
+        raw_entry_boundary_unknown='原始条目的边界尚不能确定，保留检查')
     for status in ('included','excluded','unknown'):
         for d in [d for d in decisions if d['status']==status][:3]:
             r=rows[d['row_id']]
             selection_samples.append(dict(object_id=d['row_id'],name=r['raw_fields'].get(source['name_field']) or '未识别来源条目',
                 status=status,reason=reasons.get(d['reason'],'范围暂不能确定，保留检查'),
                 fields=deepcopy(r['raw_fields']),sources=deepcopy(r['sources'])))
-    return dict(source_revision=row['revision'], identity=result['identity'], object_count=count, check_count=checks, item_count=count*checks,
+    response = dict(source_revision=row['revision'], identity=result['identity'], object_count=count, check_count=checks, item_count=count*checks,
         sample=deepcopy(result.get('sample')),objects=[dict(object_id=oid,name=obj['name'],sources=deepcopy(obj['sources']),issues=deepcopy(obj.get('issues',[])),
             background_count=len(set(required['by_object'][oid]['row_ids'])-{m['row_id'] for m in obj['members']})) for oid,obj in result['objects'].items()],
         background_count=len(set(required['rows'])-targets),
         candidate_count=len(decisions),included_count=counts['included'],excluded_count=counts['excluded'],
         unknown_count=counts['unknown'],selection_samples=selection_samples)
+    if target_scope_ref is not None:
+        response.update(scope_receipt_ref=target_scope_ref,bridge_revision=state['revision'])
+    return response
 
 
 def _validate_references(conn, row, checkpoint, *, user_id, is_admin):
@@ -965,7 +1046,7 @@ def prepare_bridge(conn, *, form_draft_id, expected_revision, user_id, is_admin=
         fail('bridge_confirmation_required', '请先保存这一版的选择，再生成。')
     c = validate_confirmation(checkpoint,state['confirmation'],caps,complete=True,target_suggestion=state.get('target_suggestion'))
     samples=validate_samples(conn,c,caps,user_id=user_id,is_admin=is_admin,prior=state.get('samples'),
-        checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'))
+        checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state)
     resources=_validate_references(conn,row,checkpoint,user_id=user_id,is_admin=is_admin)
     reference_scopes = _resolve_reference_scope(conn, checkpoint, c, user_id=user_id,
         suggestion=state.get('reference_suggestion'),complete=True)
@@ -1037,6 +1118,9 @@ def prepare_bridge(conn, *, form_draft_id, expected_revision, user_id, is_admin=
         g['reference_suggestion']=deepcopy(state['reference_suggestion'])
     if c['target']['mode'] == 'author_scope':
         g['target_suggestion']=deepcopy(state['target_suggestion'])
+    if (state.get('target_suggestion') or {}).get('target_class'):
+        refs = [sample['target_scope_receipt'] for sample in samples]
+        g['target_scope_receipts'] = {ref['scope_key']:deepcopy(state['target_scope_receipts'][ref['scope_key']]) for ref in refs}
     if base:
         from app.services.skill_reference_scope_service import build_candidate
         g['reference_basis']=build_candidate(conn,skill_id=base['skill_id'],file_ids=[r['file_id'] for r in checkpoint.get('reference_bindings',[])],
@@ -1044,7 +1128,10 @@ def prepare_bridge(conn, *, form_draft_id, expected_revision, user_id, is_admin=
             base=(row.get('generation_json') or {}).get('reference_baseline'),user_id=user_id,is_admin=is_admin)
     bundle_state,summary,external=compile_owner.freeze_form_assets(conn,form,g,candidate,previous=previous,user_id=user_id,is_admin=is_admin)
     g.update(bundle_asset_state=bundle_state,bundle_assets=summary,external_assets=external)
-    g['prepared_hash']=digest(dict(key=key,candidate=candidate,catalog=g['catalog_revision'],bundle=summary,reference_basis=g.get('reference_basis')))
+    prepared = dict(key=key,candidate=candidate,catalog=g['catalog_revision'],bundle=summary,reference_basis=g.get('reference_basis'))
+    if g.get('target_scope_receipts'):
+        prepared['target_scope_receipts']={k:v['hash'] for k,v in g['target_scope_receipts'].items()}
+    g['prepared_hash']=digest(prepared)
     compile_owner._persist(conn,form_draft_id=form_draft_id,user_id=user_id,generation=g,state='generated')
     return {**compile_owner.project_generation(g),'generation_key':key,'runtime_bridge':dict(checkpoint_id=checkpoint['checkpoint_id'],confirmation_hash=state['confirmation_hash'])}
 
@@ -1067,7 +1154,7 @@ def validate_bridge_source(conn, source, user_id, *, is_admin=False, candidate=N
     validate_confirmation(checkpoint,g['confirmation'],caps,complete=True,target_suggestion=g.get('target_suggestion'))
     _resolve_materials(conn,checkpoint,caps,g['confirmation'],state,user_id=user_id)
     validate_samples(conn,g['confirmation'],caps,user_id=user_id,is_admin=is_admin,prior=g['samples'],
-        checkpoint=checkpoint,target_suggestion=g.get('target_suggestion'))
+        checkpoint=checkpoint,target_suggestion=g.get('target_suggestion'),state=state)
     _resolve_reference_scope(conn, checkpoint, g['confirmation'], user_id=user_id,
         suggestion=_state(row).get('reference_suggestion'),complete=True)
     _validate_references(conn,row,checkpoint,user_id=user_id,is_admin=is_admin)
@@ -1090,7 +1177,7 @@ def generate_bridge(conn, *, form_draft_id, expected_revision, prepared_hash, ch
     validate_confirmation(checkpoint,g['confirmation'],caps,complete=True,target_suggestion=g.get('target_suggestion'))
     _resolve_materials(conn,checkpoint,caps,g['confirmation'],state,user_id=user_id)
     validate_samples(conn,g['confirmation'],caps,user_id=user_id,is_admin=is_admin,prior=g['samples'],
-        checkpoint=checkpoint,target_suggestion=g.get('target_suggestion'))
+        checkpoint=checkpoint,target_suggestion=g.get('target_suggestion'),state=state)
     resources=_validate_references(conn,row,checkpoint,user_id=user_id,is_admin=is_admin)
     existing=owner._result(conn,g,user_id=user_id,is_admin=is_admin)
     if existing:
@@ -1107,6 +1194,9 @@ def generate_bridge(conn, *, form_draft_id, expected_revision, prepared_hash, ch
         candidate_hash=form_candidate_hash(g['candidate']),checks_source='deterministic',checks_review_hash=checks_review_hash,external_assets=[],
         prepared_asset_digest=g['bundle_assets']['prepared_asset_digest'],confirmed=True,processing='encounter',
         runtime_bridge=dict(schema_version=VERSION,generation_key=g['generation_key'],checkpoint_id=g['checkpoint_id'],checkpoint_hash=g['checkpoint_hash']))
+    if g.get('target_scope_receipts'):
+        source['runtime_bridge']['target_scope_receipts']=[dict(scope_key=k,**{field:v[field] for field in ('hash','receipt_hash')})
+            for k,v in sorted(g['target_scope_receipts'].items())]
     g.update(started=True,failed=False,bridge_source=source)
     owner._persist(conn,form_draft_id=form_draft_id,user_id=user_id,generation=g)
     try:

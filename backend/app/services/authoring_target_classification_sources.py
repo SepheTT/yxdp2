@@ -1,0 +1,89 @@
+"""Authoring source windows use user-chat ACLs and confirmed identity owners."""
+from copy import deepcopy
+import json
+
+from app.services.check_items_contract import digest
+
+
+def _window(text, physical, *, provider='hospital', package=None):
+    provenance = dict(provider=provider, section_name=physical['section_name'], physical_source=deepcopy(physical))
+    if package is not None:
+        provenance['package'] = package
+    value = dict(text=text,source=deepcopy(physical),material_kind='reference',complete=True,provenance=provenance)
+    from app.services.packet_target_selection import stable_window_key
+    value['source_id'] = stable_window_key(value)
+    return value
+
+
+def read(conn, actor, rows, declaration, *, check=lambda:None):
+    from app.services.material_blocks import label_catalog as cards
+    from app.services.material_blocks.confirmed_label_windows import read as read_card
+    from app.services.packet_classification_sources import inventory, lookup_product, authority_hash
+    from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope
+    from app.services.tool_runtime import reference_data_tools as tools
+    from app.services.label_library import section_aliases
+    from app.services.material_blocks.transaction import bounded_lock_wait
+    frozen = dict(fact_preparation=dict(classifications=[declaration],source_sets=[],value_sets={}))
+    identities = inventory(frozen,rows,{r['row_id'] for r in rows},complete=True,purpose='target')
+    documents = cards.inventory(conn,actor)
+    preferences = cards.setting(conn,'drug_label_preferences_v1')
+    transition = cards.setting(conn,'drug_label_transition_v1')
+    incomplete = cards.incomplete_identities(conn,actor)
+    for identity in identities:
+        check()
+        if identity['gap_codes']:
+            continue
+        lookup = identity['source_lookup']
+        if lookup['tool_name']!='read_drug_label':
+            raise ValueError('classification_source_adapter_unavailable')
+        product = lookup_product(identity['rows'][0]['raw_fields'],lookup)
+        choice = cards.catalog_choice(product,documents,preferences,transition.get('hospital_id'),
+            cards.identities_complete(incomplete,product))
+        choice.pop('selected',None)
+        if 'label_unconfirmed' in choice['reason_codes']:
+            choice['candidates']=[]
+        identity['source_authority_hash']=authority_hash(choice)
+        blocked = {'needs_product_confirmation','label_unconfirmed','label_catalog_identity_incomplete'}
+        if blocked.intersection(choice['reason_codes']):
+            identity['gap_codes'] = list(choice['reason_codes']);continue
+        selected = choice['candidates']
+        if choice.get('selection_reason') and len(selected)==1:
+            doc = next(d for d in documents if d['doc_id']==selected[0]['doc_id'])
+            def scope_now():
+                check()
+                return resolve_retrieval_scope(conn,AuthorizationContext(kind='user_chat',actor_user_id=actor),
+                    RequestedScope(requested_doc_ids=(doc['doc_id'],)))
+            with bounded_lock_wait(conn):
+                windows,reasons = read_card(conn,doc,lookup['sections'],scope_now)
+            identity['sources'].extend(_window(w['text'],w['physical']) for w in windows)
+            identity['gap_codes'].extend(reasons)
+            remaining = [s for s in lookup['sections'] if not any(
+                w['provenance']['section_name'] in section_aliases(s) for w in identity['sources'])]
+            if remaining:
+                from app.services.packet_classification_reader import read_windows
+                more,receipt = read_windows(conn,doc,remaining,scope_now)
+                identity['sources'].extend(_window(w['text'],w['physical']) for w in more)
+                identity['gap_codes'].extend(code for section in receipt['sections']
+                    if section['state'] not in ('ready','missing') for code in section['reason_codes'])
+        missing = [s for s in lookup['sections'] if not any(
+            w['provenance']['section_name'] in section_aliases(s) for w in identity['sources'])]
+        if missing:
+            package,reasons = tools.label_package()
+            if package is not None:
+                pin = dict(package_version=package.version,sqlite_sha256=package.sqlite_sha256,
+                    manifest_hash=digest(json.loads(package._cache_key[1])))
+                found = package.find(product,missing)
+                reasons = found['reason_codes']
+                for hit in found['results']:
+                    check()
+                    if len(hit['text'])>tools.MAX_SECTION_CHARS:
+                        identity['gap_codes'].append('source_window_incomplete');continue
+                    label = hit['locator']['label_id']
+                    physical = dict(document_id=f'label:{package.version}:{label}',chunk_id=f"{label}#{hit['section']}",
+                        page_no=None,start=0,end=len(hit['text']),section_name=hit['section'],**pin)
+                    identity['sources'].append(_window(hit['text'],physical,provider='package',package=pin))
+            identity['gap_codes'].extend(reasons)
+        if not identity['sources']:
+            identity['gap_codes'].append('source_retrieval_no_hit')
+        identity['gap_codes'] = list(dict.fromkeys(identity['gap_codes']))
+    return identities

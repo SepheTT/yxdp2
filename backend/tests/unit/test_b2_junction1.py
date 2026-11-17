@@ -39,6 +39,10 @@ class JunctionInputs(unittest.TestCase):
         asset['source_labels'].pop('MEDICATION')
         previous = self.descriptor(asset)
         projected = {s['id']: s for s in current['sources']}
+        raw_entries=projected.pop('raw_explicit_entries')
+        self.assertTrue(raw_entries['target_supported'])
+        self.assertFalse(raw_entries['background_supported'])
+        self.assertEqual(raw_entries['name_field'],'entry_text')
         self.assertEqual([s for s in current['sources'] if s['id'] != 'MEDICATION'], previous['sources'])
         self.assertEqual({k: v for k, v in current.items() if k != 'sources'},
                          {k: v for k, v in previous.items() if k != 'sources'})
@@ -49,7 +53,7 @@ class JunctionInputs(unittest.TestCase):
         self.assertEqual(projected['item_name']['data_types'], ['LAB_ITEM'])
         self.assertEqual(projected['treatment_name']['data_types'], ['TREATMENT', 'V_TREATMENT'])
         self.assertEqual(projected['CASE_INFO']['data_types'], ['CASE_INFO'])
-        self.assertEqual(len(current['sources']), 6)
+        self.assertEqual(len(projected), 6)
         self.assertFalse(projected['treatment_name']['target_supported'])
         self.assertEqual(projected['TREATMENT']['data_types'], ['TREATMENT'])
         self.assertTrue(projected['TREATMENT']['target_supported'])
@@ -124,8 +128,13 @@ class JunctionInputs(unittest.TestCase):
         self.assertEqual(set(value['narrative_scope']['document_types']),free)
         self.assertFalse(free & other)
         self.assertEqual(len(value['narrative_scope']['verified_free_text_data_types']),15)
-        self.assertEqual({s['name_field'] for s in value['sources'] if s['target_supported']},{'drug_name','treatment_name','item_name'})
-        self.assertTrue(any(not s['target_supported'] and s['name_field'] is None for s in value['sources']))
+        projected={s['id']:s for s in value['sources']}
+        raw_entries=projected.pop('raw_explicit_entries')
+        self.assertTrue(raw_entries['target_supported'])
+        self.assertFalse(raw_entries['background_supported'])
+        self.assertEqual(raw_entries['name_field'],'entry_text')
+        self.assertEqual({s['name_field'] for s in projected.values() if s['target_supported']},{'drug_name','treatment_name','item_name'})
+        self.assertTrue(any(not s['target_supported'] and s['name_field'] is None for s in projected.values()))
         with patch.dict(sources.SOURCE_TYPES,{'COURSE_RECORD':'changed'}),self.assertRaises(AuthoringFormError):
             sources.authoring_bridge_sources(None,user_id='author',is_admin=False)
 
