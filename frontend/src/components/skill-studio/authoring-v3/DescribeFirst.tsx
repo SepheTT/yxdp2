@@ -13,12 +13,14 @@ const EXAMPLES = [
 ] as const;
 
 /** Input lives in the form, including before the first suggestion succeeds. */
-export function DescribeFirst({ text, onText, onFill, onSkip, onSave, onResume, disabled, materials, saveStatus }: {
+export function DescribeFirst({ text, onText, onFill, onSkip, onSave, onResume, disabled, materials, saveStatus, guidance, skipDisabled }: {
   text: string; onText: (text: string) => void;
   onFill: (draft: AuthoringFormTextDraft, text: string) => Promise<void> | void;
   onSkip: (text: string) => void;
   onSave: () => Promise<boolean>; onResume: () => void;
   disabled: boolean; materials: React.ReactNode; saveStatus: React.ReactNode;
+  guidance?: React.ReactNode;
+  skipDisabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(false);
   const [example, setExample] = useState<string | null>(null);
@@ -50,11 +52,12 @@ export function DescribeFirst({ text, onText, onFill, onSkip, onSave, onResume, 
     {materials}
     <div role="status" className="text-sm text-muted-foreground">{saveStatus}</div>
     {error && <p role="alert" className="text-sm text-danger-fg">这次没整理好，你写的内容还在。可以重试，或按提示继续补充。</p>}
+    {guidance}
     <div className="flex flex-wrap gap-2">
       <Button disabled={busy || disabled || !text.trim()} onClick={() => void organize()}>{busy ? "正在整理…" : "帮我整理"}</Button>
       <Button variant="outline" disabled={busy || disabled} onClick={() => void onSave()}>保存，稍后继续</Button>
       <Button variant="ghost" disabled={busy || disabled} onClick={onResume}>继续上次的创建</Button>
-      <Button variant="outline" disabled={disabled || busy} onClick={() => onSkip(text)}>自己填写</Button>
+      <Button variant="outline" disabled={disabled || busy || skipDisabled} onClick={() => onSkip(text)}>自己填写</Button>
     </div>
   </CardContent></Card>;
 }
