@@ -45,7 +45,7 @@ def prepare_rerun(conn, scope, row, *, user_id, role):
     # These belong to one execution, not the caller's input. Creation freezes
     # fresh packet/limits/ledger identities through the existing runtime.
     for key in ('_packet_execution', '_object_scope', '_packet_parent_started_at', '_packet_run_input_hash',
-                '_runtime_input_pool', '_workflow_runtime_limits'):
+                '_runtime_input_pool', '_workflow_runtime_limits', '_cancel_source'):
         options.pop(key, None)
     general_input = deepcopy(inputs.get('general_input') or options.get('_workflow_inputs') or {})
     table = inputs.get('_table_review')

@@ -75,7 +75,7 @@ def project_saved(conn, detail, *, user_id, role):
     from app.services.runtime_limit_visibility import safe_for_saved_run
     ids = list({p['child_run_id'] for p in parts if p.get('child_run_id')})
     rows = fetch_all(conn, '''SELECT run_id,parent_run_id,run_purpose,status,output_object_json,
-        trace_json,agent_trace_json,skill_version_snapshot_json,options_json
+        trace_json,agent_trace_json,skill_version_snapshot_json,options_json,cancel_requested_at
         FROM general_runs WHERE parent_run_id=%s AND run_id=ANY(%s)''', (detail['run_id'], ids)) if ids else []
     children = {r['run_id']: r for r in rows}
     for part in parts:

@@ -9,6 +9,7 @@ export type BatchIssue = {
 };
 export type BatchItem = BatchResource & {
   retry_available?: boolean; retry_block_reason?: string | null; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null;
+  stop_requested?: boolean;
   result_completion?: import("@/lib/check-result-completion").CheckCompletionValue;
   item_index: number; child_run_id: string | null; record_label: string | null;
   execution_status: string; status: 'success' | 'not_applicable' | 'partial' | 'not_completed' | 'failed' | 'not_run';
@@ -26,6 +27,7 @@ export type BatchSummary = {
   decision_projection?: import('@/components/decision-rules/types').DecisionProjection;
   owner_user_id?: string;
   kind: 'encounter_batch_summary_v1'; run_id: string; status: string; unfinished: boolean;
+  execution_status?: string; safe_reason?: string;
   can_continue?: boolean;
   preparation_status?: 'pending' | 'ready' | 'source_updated';
   completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts;

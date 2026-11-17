@@ -465,7 +465,11 @@ class BatchSubmitAdmissionPG(unittest.TestCase):
     def test_same_key_is_scoped_to_actor_and_replay_does_not_prepare(self):
         key = str(uuid.uuid4())
         owner = self.new_batch(key=key)
-        other = self.new_batch(key=key, user=self.other)
+        # Actor idempotency is independent of record ACL: each actor selects
+        # its own readable fixture rather than relying on denied admission.
+        with patch.object(self, 'owner', self.other):
+            resources = [dict(zip(('encounter_id', 'version_id'), self.readable()))]
+        other = self.new_batch(key=key, user=self.other, resources=resources)
         self.assertNotEqual(owner['run_id'], other['run_id'])
         with patch.object(batch, 'freeze_batch_if_eligible', side_effect=AssertionError('replay cannot prepare again')):
             self.assertEqual(self.new_batch(key=key)['run_id'], owner['run_id'])

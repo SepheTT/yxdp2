@@ -133,6 +133,20 @@ test('batch badges require complete coverage; manual conclusions do not mean an 
  assert.equal(batchCompletionStatus('success',{...endedSummary(),items:[{execution_status:'cancel_requested'}]}).label,'仍有 1 份检查在运行');
  assert.equal(batchCompletionStatus('success',{status:'running',...endedSummary()}).label,'运行中');
 });
+test('a never-started batch shows its actual execution without rewriting parent status',()=>{
+ const {batchCompletionStatus,batchReportCompletionMessage}=require('./batchCompletionCopy');
+ const summary={status:'success',execution_status:'not_run',safe_reason:'本批病历均未开始检查，请查看逐份原因后重新提交。'};
+ assert.equal(batchCompletionStatus('success',summary).label,'未开始检查');
+ assert.equal(batchReportCompletionMessage(summary),summary.safe_reason);
+ assert.equal(summary.status,'success');
+});
+test('a closed parent with a stopped queued item does not imply a running check',()=>{
+ const {batchCompletionStatus,batchReportCompletionMessage}=require('./batchCompletionCopy');
+ const summary={status:'success',items:[{execution_status:'queued',started_at:null,stop_requested:true}]};
+ assert.equal(batchCompletionStatus('success',summary).label,'未完成 · 1 份未完成');
+ assert.doesNotMatch(batchReportCompletionMessage(summary),/仍有.*运行/);
+ assert.equal(batchCompletionStatus('success',{status:'success',items:[{execution_status:'running',started_at:'saved-start',stop_requested:true}]}).label,'仍有 1 份检查在运行');
+});
 test('a restarted parent without child counts does not claim that checks ended',async()=>{
  state={status:'failed',can_generate:false,failure_code:'batch_report_children_running'};
  render(<BatchReportCard runId="r" runStatus="running" batchSummary={{status:'running',items:[]}}/>);

@@ -169,6 +169,7 @@ class ChildTimeoutPG(unittest.TestCase):
         with self.connection() as holder, self.connection() as control:
             holder.execute('SELECT run_id FROM general_runs WHERE run_id=%s FOR UPDATE', (slow_id,))
             with patch.object(transaction, 'LOCK_WAIT_MS', 30), \
+                    patch.object(batch, 'child_wait_budget', return_value=.25), \
                     patch.object(batch, 'CANCEL_GRACE_SECONDS', .02), \
                     patch.object(tasks, '_execute_deep_agent', side_effect=self.completed) as model:
                 result = batch.execute_iteration(self.ctx, control_conn=control)
@@ -277,6 +278,7 @@ class ChildTimeoutPG(unittest.TestCase):
         with self.connection() as conn:
             conn.execute("UPDATE general_runs SET status='running' WHERE run_id=%s", (child_id,))
         with patch.object(batch, 'CANCEL_GRACE_SECONDS', .02), \
+                patch.object(batch, 'child_wait_budget', return_value=.02), \
                 patch.object(batch, 'request_child_cancel', side_effect=OperationalError('synthetic connection failure')):
             with self.assertRaises(OperationalError):
                 batch.execute_iteration(self.ctx)
@@ -298,6 +300,7 @@ class ChildTimeoutPG(unittest.TestCase):
                     raise AssertionError('timeout cancellation was not delivered')
             return self.completed(run_id)
         with patch.object(tasks, '_execute_deep_agent', side_effect=model), \
+                patch.object(batch, 'child_wait_budget', return_value=.15), \
                 patch.object(batch, 'CANCEL_GRACE_SECONDS', .05):
             batch.execute_iteration(self.ctx)
         with self.connection() as conn:

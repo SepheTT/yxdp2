@@ -317,7 +317,7 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
         raise ResultViewError('access_denied', 403)
     run = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, created_at, ended_at,
         author_result_json,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json,
-        input_files_json,output_artifacts_json,output_file_id FROM general_runs WHERE run_id=%s''', (run_id,))
+        input_files_json,output_artifacts_json,output_file_id,cancel_requested_at FROM general_runs WHERE run_id=%s''', (run_id,))
     if not run:
         raise ResultViewError('result_not_found', 404)
     header = dict(run_id=run['run_id'], skill_id=run['skill_id'], skill_version_id=run['skill_version_id'],
@@ -378,15 +378,20 @@ def _legacy_summary(item, child) -> tuple[str | None, str]:
 
 
 def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dict:
+    known_stop_reason = None
     if readable and item.get('profile') == 'encounter_batch_v1':
-        from app.services.batch_check_service import timeout_child_state
+        from app.services.batch_check_service import timeout_child_state, child_stop_reason, batch_child_trace
         item = {**item, **timeout_child_state(item, child)}
+        if ((child or {}).get('cancel_requested_at')
+                and batch_child_trace(item, child).get('_cancel_source') in ('user', 'time_budget')):
+            known_stop_reason = child_stop_reason(item, child)
+            item['safe_reason'] = known_stop_reason
     # A closed batch cannot continue its queued objects. Interpret stale active
     # receipts as unfinished in this read-only projection; keep saved state intact.
     execution_status = (child or {}).get('status') or item.get('status')
     closed_active = parent_status in TERMINAL and execution_status in RUNNING
     if closed_active:
-        item = {**item, 'status': 'stopped', 'safe_reason': '本批次已结束，这一份尚未完成'}
+        item = {**item, 'status': 'stopped', 'safe_reason': known_stop_reason or '本批次已结束，这一份尚未完成'}
         child = {**child, 'status': 'stopped'} if child else None
     row = _row_without_limits(item, child, edits, label=label, readable=readable, parent_status=parent_status)
     if readable and child:
@@ -447,8 +452,12 @@ def _decorate_row_completion(row, item, child, report, *, readable=True, parent_
         report = nested.get('check_items_report') or nested.get('check_runner_report') or report or {}
     if is_check_result(report) or item['profile'] in BATCH_PROFILES:
         version = loads_json((child or {}).get('skill_version_snapshot_json'), {})
+        trace = completion_trace(child or {})
+        if item['profile'] == 'encounter_batch_v1':
+            from app.services.batch_check_service import batch_child_trace
+            trace = batch_child_trace(item, child)
         c = derive(report, status=(child or {}).get('status') or item.get('status'), version=version, error_target=row,
-            trace=completion_trace(child or {}),
+            trace=trace,
             reason='病历不可查看' if not readable else None if report else attention_text(item.get('safe_reason')))
         if readable and item['profile'] == 'user_table_review/v1':
             from app.services.runtime_limit_visibility import safe_table_item_completion as table_item_completion
@@ -552,7 +561,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
         (parent_run_id, list(BATCH_PROFILES)))
     ids = [i['child_id'] for i in items if i['child_id']]
-    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, input_files_json, output_artifacts_json, output_file_id, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, options_json, error_text, started_at, ended_at, duration_ms,
+    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, input_files_json, output_artifacts_json, output_file_id, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, options_json, error_text, started_at, ended_at, duration_ms, cancel_requested_at,
         options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
         options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN

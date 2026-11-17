@@ -182,6 +182,11 @@ class SourceRequirement(unittest.TestCase):
             stack.enter_context(patch.object(batch, 'child_wait_budget', return_value=10))
             stack.enter_context(patch.object(batch, 'batch_concurrency', return_value=1))
             stack.enter_context(patch.object(batch.launch, 'eligible_child', return_value=self.SKILL))
+            stack.enter_context(patch.object(contexts, 'fetch_one', return_value=dict(user_id='u',role='member',is_active=True)))
+            stack.enter_context(patch.object(contexts.access, 'encounter', side_effect=lambda conn, identity, user: dict(encounter_id=identity)))
+            stack.enter_context(patch.object(contexts.access, 'version', side_effect=lambda conn, identity, user:
+                dict(encounter_id={'his-v3':'e1','pdf-1':'e2'}[identity],status='active')))
+            stack.enter_context(patch.object(contexts.versions, 'resolve', side_effect=lambda conn, identity: identity))
             requirement = stack.enter_context(patch.object(contexts, 'source_requirement', return_value=block))
             create = stack.enter_context(patch.object(batch.launch, 'create_child'))
             insert = stack.enter_context(patch.object(batch.store, 'insert'))

@@ -51,6 +51,11 @@ def saved_trace(row):
     agent = _object(row.get('agent_trace_json'))
     if agent and not trace.get('agent_trace') and not trace.get('steps'):
         trace = {**trace, 'agent_trace': agent}
+    options = _object(row.get('options')) or _object(row.get('options_json'))
+    if row.get('cancel_requested_at') and options.get('_cancel_source'):
+        trace = {**trace, '_cancel_source': options['_cancel_source']}
+    if row.get('status') in ('failed', 'cancelled') and row.get('cancel_requested_at'):
+        trace = {**trace, '_cancelled': True}
     return trace
 
 
@@ -91,6 +96,10 @@ def _stops(report, trace):
     reasons += [agent.get('stop_reason')]
     reasons += [s.get('stop_reason') or s.get('reason') for s in steps
         if s.get('step') in ('findings_complete_submit', 'tool_loop_stop') or s.get('tool') == 'tool_loop_finalize']
+    if trace.get('_cancelled') or trace.get('cancelled'):
+        reasons.append('cancelled')
+    cancellation = {'user': 'user_cancelled', 'time_budget': 'system_time_budget'}.get(trace.get('_cancel_source'), 'cancelled')
+    reasons = [cancellation if r == 'cancelled' else r for r in reasons]
     return list(dict.fromkeys(r for r in reasons if r))
 
 
@@ -226,6 +235,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     # Explicit finish and an unchanged-findings closeout both end normally;
     # neither proves coverage, which only a saved denominator can.
     stops = _stops(report, trace)
+    if status == 'cancelled' and not stops:
+        stops = [_stops({}, {**(trace or {}), '_cancelled': True})[0]]
     schema = report.get('schema_version')
     after_all_submitted = budget_stop_after_full_table_ledger(report, stops)
     for code in stops:

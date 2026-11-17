@@ -405,7 +405,9 @@ class BatchLedgerPG(unittest.TestCase):
                 release.wait(5)
             return self.saved_report(*args, **kwargs)
         try:
-            with patch.object(tasks, '_execute_deep_agent', side_effect=slow), patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02):
+            with patch.object(tasks, '_execute_deep_agent', side_effect=slow), \
+                    patch.object(batch, 'child_wait_budget', return_value=.15), \
+                    patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02):
                 batch.execute_iteration(self.ctx)
                 self.assertEqual([r['status'] for r in self.rows()], ['pending', 'success'])
                 with self.connection() as conn:
@@ -586,6 +588,7 @@ class BatchLedgerPG(unittest.TestCase):
             conn.execute("UPDATE general_runs SET status='running',last_heartbeat_at=%s WHERE run_id=%s",
                          (datetime.now(timezone.utc) - timedelta(hours=3), rows[0]['child_run_id']))
         with patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02), \
+                patch.object(batch, 'child_wait_budget', return_value=.15), \
                 patch.object(tasks, '_execute_deep_agent', side_effect=self.saved_report) as executor:
             batch.execute_iteration(self.ctx)
             self.assertEqual(executor.call_count, 1)
@@ -623,9 +626,17 @@ class BatchLedgerPG(unittest.TestCase):
 
     def test_failed_admission_is_rechecked_but_cannot_bind_newer_content_on_resume(self):
         resources = [self.raw()['record'], dict(zip(('encounter_id', 'version_id'), self.readable()))]
-        with self.connection() as conn:
-            conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, resources[1]['encounter_id']))
-        self.freeze(resources=resources)
+        original = launch.create_child
+        def revoke_after_preflight(conn, *args, **kwargs):
+            if kwargs['inputs']['record']['version_id'] == resources[1]['version_id']:
+                # Submission was readable; revocation races the real child
+                # launch, which must retain its independent live ACL check.
+                with self.connection() as revoked:
+                    revoked.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s',
+                        (self.other, resources[1]['encounter_id']))
+            return original(conn, *args, **kwargs)
+        with patch.object(launch, 'create_child', side_effect=revoke_after_preflight):
+            self.freeze(resources=resources)
         self.assertIsNone(self.rows()[1]['child_run_id'])
         with patch.object(tasks, '_execute_deep_agent', side_effect=self.saved_report) as model:
             batch.execute_iteration(self.ctx)
