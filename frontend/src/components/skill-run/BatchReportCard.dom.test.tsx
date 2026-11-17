@@ -94,3 +94,56 @@ test('standalone detail export keeps failure feedback without restoring the unav
   assert.equal(screen.queryByRole('region',{name:'汇总报告'}),null);
   assert.equal((screen.getByRole('button', { name: '导出全部明细 Excel' }) as HTMLButtonElement).disabled,false);
 });
+
+const completion_counts={total:10,completed:3,manual:2,incomplete:7,processing:0,coverage_unknown:0,label:'合成完成度'};
+function endedSummary(){return {completion_counts,items:Array.from({length:10},(_,i)=>({execution_status:i<3?'success':i<9?'cancelled':'failed'}))};}
+for(const canContinue of [true,false]) test(`stale children-running reason uses current terminal states; retry permission ${canContinue}`,async()=>{
+ state={status:'failed',can_generate:true,failure_code:'batch_report_children_running',reason:'还有检查正在结束，请稍后重新生成汇总报告。'};
+ render(<BatchReportCard runId="r" runStatus="success" canContinue={canContinue} batchSummary={endedSummary()}/>);
+ const alert=await screen.findByRole('alert');
+ assert.match(alert.textContent||'',/有 7 份未完成（已取消 6 份、失败 1 份）/);
+ assert.equal(alert.textContent?.includes('点击“补跑未完成的”'),canContinue);
+ assert.doesNotMatch(alert.textContent||'',/还有检查正在结束/);
+});
+test('actual queued/running/cancel-requested children still wait instead of advertising retry',async()=>{
+ state={status:'failed',can_generate:true,failure_code:'batch_report_children_running',reason:'还有检查正在结束，请稍后重新生成汇总报告。'};
+ render(<BatchReportCard runId="r" runStatus="success" canContinue batchSummary={{
+  completion_counts:{...completion_counts,incomplete:4,processing:3},
+  items:[{execution_status:'queued'},{execution_status:'running'},{execution_status:'cancel_requested'}]}}/>);
+ const alert=await screen.findByRole('alert');
+ assert.equal(alert.textContent,'仍有 3 份检查在运行，结束后可重新生成汇总报告。');
+ assert.doesNotMatch(alert.textContent||'',/补跑未完成的/);
+});
+test('settled children without unfinished work replace a stale wait with regeneration advice',async()=>{
+ state={status:'failed',can_generate:true,failure_code:'batch_report_children_running',reason:'还有检查正在结束，请稍后重新生成汇总报告。'};
+ render(<BatchReportCard runId="r" runStatus="success" batchSummary={{
+  completion_counts:{...completion_counts,completed:10,incomplete:0},items:[{execution_status:'success'}]}}/>);
+ assert.equal((await screen.findByRole('alert')).textContent,'检查已结束，可重新生成汇总报告。');
+});
+test('batch badges require complete coverage; manual conclusions do not mean an unfinished execution',()=>{
+ const {batchCompletionStatus}=require('./batchCompletionCopy');
+ assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:10,incomplete:0}}).label,'已完成');
+ assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:0,incomplete:10}}).label,'未完成 · 10 份未完成');
+ assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:9,incomplete:0,coverage_unknown:1}}).label,'完成情况待核对');
+ assert.equal(batchCompletionStatus('success').label,'完成情况待核对');
+ assert.equal(batchCompletionStatus('cancelled').label,'已取消');
+ assert.equal(batchCompletionStatus('failed').label,'失败');
+ assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,processing:1,incomplete:6}}).label,'仍有 1 份检查在运行');
+ // Execution truth wins over a parent-derived completion projection when cancellation is still settling.
+ assert.equal(batchCompletionStatus('success',{...endedSummary(),items:[{execution_status:'cancel_requested'}]}).label,'仍有 1 份检查在运行');
+ assert.equal(batchCompletionStatus('success',{status:'running',...endedSummary()}).label,'运行中');
+});
+test('a restarted parent without child counts does not claim that checks ended',async()=>{
+ state={status:'failed',can_generate:false,failure_code:'batch_report_children_running'};
+ render(<BatchReportCard runId="r" runStatus="running" batchSummary={{status:'running',items:[]}}/>);
+ assert.equal((await screen.findByRole('alert')).textContent,'逐项检查进行中，结束后可重新生成汇总报告。');
+});
+test('a cancelled parent with never-started objects does not tell the user to keep waiting',async()=>{
+ const {batchCompletionStatus}=require('./batchCompletionCopy');
+ const summary={status:'cancelled',completion_counts:{...completion_counts,total:2,completed:0,incomplete:0,processing:2},
+  items:[{execution_status:'pending'},{execution_status:'pending'}]};
+ state={status:'failed',can_generate:true,failure_code:'batch_report_children_running'};
+ render(<BatchReportCard runId="r" runStatus="cancelled" canContinue batchSummary={summary}/>);
+ assert.match((await screen.findByRole('alert')).textContent||'',/有 2 份未完成/);
+ assert.equal(batchCompletionStatus('cancelled',summary).label,'未完成 · 2 份未完成');
+});

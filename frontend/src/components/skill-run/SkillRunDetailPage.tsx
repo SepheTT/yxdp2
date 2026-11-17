@@ -9,6 +9,7 @@ import { batchResultKind, runAgainHref, prepareRunAgain, exportRunExcel } from "
 import { pairProcessCalls, runDuration } from "./runProcess";
 import {serviceInterrupted} from "@/lib/run-interruption";
 import { RunControls } from "./RunControls";
+import { batchCompletionStatus, type BatchCompletionSummary } from './batchCompletionCopy';
 import { normalizeRunReturnHref } from "@/lib/skill-studio-navigation";
 
 import { useCallback, useEffect, useState } from "react";
@@ -51,6 +52,8 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   const [now, setNow] = useState(Date.now());
   const [batchOverview, setBatchOverview] = useState<import("react").ReactNode>(null);
   const [batchReady, setBatchReady] = useState(false);
+  const [batchSummary, setBatchSummary] = useState<{runId: string; value: BatchCompletionSummary | null} | null>(null);
+  const updateBatchSummary = useCallback((value: BatchCompletionSummary | null) => setBatchSummary({runId, value}), [runId]);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [detail, setDetail] = useState<SkillRunDetail | null>(null);
@@ -142,7 +145,8 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
 
   const batchKind = batchResultKind(detail);
   const active = !isTerminalSkillRunStatus(detail.status);
-  const status = getSkillRunStatusMeta(detail.status);
+  const status = batchKind ? batchCompletionStatus(detail.status, batchSummary?.runId === runId ? batchSummary.value : null)
+    : getSkillRunStatusMeta(detail.status);
   const calls = pairProcessCalls(events, detail.status);
   const current = [...calls].reverse().find(c => c.state === 'active');
   const start = detail.started_at || detail.created_at;
@@ -163,7 +167,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     <RunDetailHeader />
     <Main><div className="mx-auto max-w-[1240px]">
       <RunWorkbenchShell overview={batchOverview} title={detail.capability_name || '运行结果'}
-        statusLabel={detail.status === 'success' && !batchKind ? checkCompletionLabel(detail.result_completion) : detail.status === 'success' ? '已完成' : status.label}
+        statusLabel={detail.status === 'success' && !batchKind ? checkCompletionLabel(detail.result_completion) : status.label}
         statusBadge={detail.status === 'success' && !batchKind && !detail.result_completion?.can_claim_clear ? 'warning' : status.badge}
         objectLabel={detail.object_display_name} versionLabel={!batchKind && detail.capability_version_number ? `第 ${detail.capability_version_number} 版` : null}
         startedLabel={batchKind ? '本轮开始' : '开始时间'}
@@ -179,7 +183,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
           }}>用这份材料再跑一次</Link></Button> : null}
           <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} stopOnly={!interrupted} preparationRetry="hide" />
         </>}
-        workspace={<><RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} preparationRetry="only" /><RunResultRenderer detail={detail} headerExports onBatchReadyChange={setBatchReady} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
+        workspace={<><RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} preparationRetry="only" /><RunResultRenderer detail={detail} headerExports onBatchReadyChange={setBatchReady} onBatchSummaryChange={updateBatchSummary} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
         records={<RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed} eventCount={eventCount} technicalAccess={technicalAccess} batchParent={!!batchKind} />}
       />
     </div></Main>

@@ -9,16 +9,18 @@ import { ReportNotes } from "./ReportNotes";
 import Link from 'next/link';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { BatchReportCard } from "./BatchReportCard";
+import type { BatchCompletionSummary } from './batchCompletionCopy';
 import { Button } from '@/components/ui/button';
 import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck, downloadResultView } from '@/lib/api';
 import { BatchResultTable } from '@/components/result-view/BatchResultTable';
 import { downloadBlob } from '@/lib/artifact-export';
 import { type BatchItem, type BatchSummary, batchStatusLabel, verificationLabel } from './batch-check-types';
 
-export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange }: { onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
+export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange, onSummaryChange }: { onSummaryChange?: (summary: BatchCompletionSummary | null) => void; onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
   const { user } = useAuth();
   const request = useRef(0);
   const [summary, setSummary] = useState<BatchSummary | null>(null);
+  useEffect(() => { onSummaryChange?.(summary); }, [summary, onSummaryChange]);
   const [display, setDisplay] = useState<string | null>(null);
   const [decisionFilter, setDecisionFilter] = useState<DecisionBatchFilter>({display:'',problem:'',offset:0});
   useEffect(() => {setDecisionFilter({display:'',problem:'',offset:0});}, [runId]);
@@ -64,7 +66,7 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
       {retryCount>0&&<Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>补跑未完成的（{retryCount}）</Button>}
       </div>
     {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
-    {summary ? <BatchReportCard runId={runId} runStatus={status} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
+    {summary ? <BatchReportCard runId={runId} runStatus={status} batchSummary={summary} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}
