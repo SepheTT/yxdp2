@@ -18,6 +18,11 @@ aspect_ids 只选原句明确所属的方面；全局段只允许其文字点名
 这份来源目录只表示本次可用于补充类别判定资料的范围，不表示平台全部读取能力。普通背景记录的读入已由原流程处理，不由本次类别整理判断。gaps 仅用于作者类别定义或适用含义尚未明确的部分，并用 author_quote 引用相应作者原句；不能据这份有限目录声称平台无法读取普通记录或没有资料。无类别要求的方面不生成类别或缺口。没有可编译类别时 items=[]，没有这类语义缺口时 gaps=[]。
 只使用本次提供的原文、方面、来源和资料条目；技术绑定由宿主保留，不推断或补写业务口径。'''
 
+TARGET_INSTRUCTION = ('按原背景类别要求整理；target_scope另给出了作者已经确认的共同检查对象类别。'
+    '该类别必须恰好一项purpose=target，definition_quote引用其C2完整作者原句，class_name和source_ids逐字等于target_scope。'
+    '目标类别可以用于全部共同检查方面，无须作者在C2重复方面名称；guideline_ids仍须来自已确认原文条目。'
+    '普通背景类别不填写purpose，不得因为有背景类别就获得目标排除权。')
+
 
 def text_hash(value):
     return hashlib.sha256(value.encode()).hexdigest()
@@ -58,14 +63,19 @@ def author_segments(checkpoint):
 
 
 def selection_context(confirmation):
-    return {k:deepcopy(confirmation.get(k)) for k in ('target','background_source_ids','reference_scope')}
+    value = {k:deepcopy(confirmation.get(k)) for k in ('target','background_source_ids','reference_scope')}
+    if value.get('target'):
+        value['target'].pop('scope_receipt_refs',None)
+    return value
 
 
-def catalog(checkpoint, capabilities, confirmation, reference_proposal=None):
+def catalog(checkpoint, capabilities, confirmation, reference_proposal=None, *, target_proposal=None):
     from app.services.authoring_runtime_bridge import effective_checkpoint_hash, capabilities_hash, core_answers
     technical = capability_catalog(capabilities)
     selected = confirmation.get('background_source_ids') or []
-    technical['sources'] = {sid:v for sid,v in technical['sources'].items() if sid in selected}
+    target = target_proposal if target_proposal and target_proposal.get('target_class') else None
+    available = [*selected, *([target['source_id']] if target else [])]
+    technical['sources'] = {sid:v for sid,v in technical['sources'].items() if sid in available}
     entries = []
     choices = confirmation.get('reference_scope')
     if choices is not None and reference_proposal is not None:
@@ -86,8 +96,12 @@ def catalog(checkpoint, capabilities, confirmation, reference_proposal=None):
         capabilities_hash=capabilities_hash(capabilities), technical_capabilities=technical,
         selection_context=selection_context(confirmation), author_segments=author_segments(checkpoint),
         guidelines=entries, aspects=core_answers(checkpoint)['C1']['aspects'],
-        source_descriptions=[dict(id=s['id'],label=s['label']) for s in capabilities['sources'] if s['id'] in selected],
+        source_descriptions=[dict(id=s['id'],label=s['label']) for s in capabilities['sources'] if s['id'] in available],
         instruction_hash=text_hash(INSTRUCTION))
+    if target:
+        body['selection_context']['target'].pop('sample_version_ids',None)
+        body['target_scope'] = {k:deepcopy(target[k]) for k in ('source_id','proposal_hash','target_class')}
+        body['instruction_hash']=text_hash(INSTRUCTION+TARGET_INSTRUCTION)
     return dict(body, catalog_hash=digest(body))
 
 
@@ -108,7 +122,7 @@ ISSUE_MESSAGES = {
     'quote': '引用的作者原句无法逐字唯一对应，请重新整理。',
     'content': '类别建议内容不完整或包含不支持的内容，请按原要求重新整理。',
 }
-SAFE_FIELDS = {'items','gaps','kind','definition_quote','author_quote','key','quote',
+SAFE_FIELDS = {'items','gaps','kind','definition_quote','author_quote','key','quote','purpose',
     'aspect_ids','source_ids','guideline_ids','class_name','message','content'}
 
 
@@ -143,6 +157,8 @@ def _schema_issues(error):
 def _source_options(catalogue):
     sources=catalogue['technical_capabilities']['sources']
     selected=set(catalogue['selection_context']['background_source_ids'] or [])
+    if catalogue.get('target_scope'):
+        selected.add(catalogue['target_scope']['source_id'])
     return [dict(id=value['id'],label=value['label']) for value in catalogue['source_descriptions']
         if value['id'] in selected and value['id'] in sources and sources[value['id']].get('source_lookup')]
 
@@ -168,10 +184,19 @@ def validate_output(catalogue, output, *, issues=None):
             known=any(s['key']==raw['definition_quote']['key'] for s in catalogue['author_segments'])
             mark(['definition_quote','quote' if known else 'key'],'author_quote_invalid' if known else 'author_key_invalid')
         aids=raw['aspect_ids'];ids=raw['source_ids'];gids=raw['guideline_ids'];name=raw['class_name']
-        if not set(aids)<=set(labels) or span is not None and not set(aids)<=set(span['aspect_ids']):
+        target = catalogue.get('target_scope') if raw.get('purpose')=='target' else None
+        target_valid = bool(target and ids==[target['source_id']] and name==target['target_class']['class_name']
+            and raw['definition_quote']['quote']==target['target_class']['author_quote']
+            and span is not None and span['key'] in ('C2.range','C2.unit'))
+        allowed_aspects = set(labels) if target_valid else set(span['aspect_ids']) if span is not None else set()
+        if not set(aids)<=set(labels) or span is not None and not set(aids)<=allowed_aspects:
             mark(['aspect_ids'],'aspect_binding_invalid')
+        if raw.get('purpose')=='target' and not target_valid:
+            mark(['purpose'],'target_binding_invalid')
         if name not in raw['definition_quote']['quote']:mark(['class_name'],'class_not_in_quote')
         valid_sources=set(ids)<=allowed_sources
+        if raw.get('purpose')!='target' and not set(ids)<=set(catalogue['selection_context']['background_source_ids'] or []):
+            valid_sources=False
         if not valid_sources:mark(['source_ids'],'source_not_available')
         if any(g not in references or not set(aids)&set(references[g]['aspect_ids']) for g in gids) or not set(aids)<=set(a for g in gids if g in references for a in references[g]['aspect_ids']):
             mark(['guideline_ids'],'guideline_not_confirmed')
@@ -188,6 +213,8 @@ def validate_output(catalogue, output, *, issues=None):
             guidelines=[dict(id=g,**{k:references[g][k] for k in ('document_name','title','pages')}) for g in gids],
             binding=dict(identity_fields=sources[ids[0]]['identity_fields'],source_lookup=sources[ids[0]]['source_lookup'],
                 guideline_locators=[dict(doc_id=references[g]['document_id'],confirmed_scope=references[g]['scope']) for g in gids]))
+        if raw.get('purpose')=='target':
+            item['purpose']='target'
         item['id']=digest(item)
         if item['id'] in {i['id'] for i in items}:
             if issues is None:raise ValueError('material_suggestion_duplicate')
@@ -249,6 +276,8 @@ def make_suggestions(conn, catalogue, runtime, *, user_id, llm_client=None):
         aspects=[{k:deepcopy(v[k]) for k in ('id','label')} for v in catalogue['aspects']],
         source_descriptions=_source_options(catalogue),
         guidelines=[{k:deepcopy(v[k]) for k in ('id','text','aspect_ids','title','pages')} for v in catalogue['guidelines']])
+    if catalogue.get('target_scope'):
+        base.update(target_scope=deepcopy(catalogue['target_scope']),instruction=INSTRUCTION+TARGET_INSTRUCTION)
     context=deepcopy(base);requests=[];client=llm_client or LLMClient()
     for attempt in range(2):
         if upper(dict(context=context,schema=MaterialSuggestionOutput.model_json_schema()))>cap-1024:
@@ -284,16 +313,24 @@ def make_suggestions(conn, catalogue, runtime, *, user_id, llm_client=None):
             instruction=INSTRUCTION+'\n上次结果未通过完整性或原文绑定核对。output_issues 是宿主列出的问题；请修正并返回完整结果。previous_items 仅保留已核对的作者语义，不代替本轮来源和资料选择。不要删除作者已要求的类别来避开问题。')
 
 
-def compile_items(items, *, source_sets, check_ids, segment):
+def compile_items(items, *, source_sets, check_ids, segment, target_binding=None):
     """Only already host-validated, author-selected items reach this compiler."""
     classifications, tools = [], []
     for item in items:
         loc=segment('已确认的材料准备原要求', item['definition'])
         bound=[check_ids[a] for a in item['aspect_ids']]
         binding=item['binding']
+        targeting = item.get('purpose')=='target'
+        if targeting:
+            bound=list(check_ids.values())
+        if targeting and (not target_binding or item['source_ids']!=target_binding['source_ids']
+                or item['definition']!=target_binding['author_quote']):
+            raise ValueError('material_target_binding_invalid')
         classifications.append(dict(id='classification_'+item['id'][:24],class_name=item['class_name'],definition=item['definition'],
-            source_set_refs=[source_sets[s] for s in item['source_ids']],identity_fields=deepcopy(binding['identity_fields']),
+            source_set_refs=['target:'+s for s in item['source_ids']] if targeting else [source_sets[s] for s in item['source_ids']],identity_fields=deepcopy(binding['identity_fields']),
             check_ids=bound,confirmed=True,source_locator=loc,guideline_locators=deepcopy(binding['guideline_locators']),
             source_lookup=deepcopy(binding['source_lookup'])))
+        if targeting:
+            classifications[-1].update(purpose='target',target_binding=deepcopy(target_binding))
         tools.append(binding['source_lookup']['tool_name'])
     return dict(classifications=classifications, tools=list(dict.fromkeys(tools)))

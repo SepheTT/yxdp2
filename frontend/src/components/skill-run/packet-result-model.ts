@@ -105,6 +105,14 @@ export function buildPacketResultModel(report: CheckItemsReportValue): PacketRes
   const counts: Record<PacketCategory, number> = {issue: 0, manual_required: 0, not_checked: 0, no_concern: 0, not_applicable: 0};
   const dates = objectDates(report);
   const displayLabels = objectDisplayLabels(report, dates);
+  const itemObjectCount = new Set(report.items.map(i => i.object_id)).size;
+  const targetSelection = report.preparation_coverage?.target_selection, targetCounts = targetSelection?.counts;
+  const validTargetCounts = targetCounts && (['candidate','included','excluded','unknown'] as const)
+    .every(key => Number.isSafeInteger(targetCounts[key]) && targetCounts[key] >= 0)
+    && targetCounts.candidate === targetCounts.included + targetCounts.excluded + targetCounts.unknown;
+  const objectCount = targetSelection !== undefined
+    ? validTargetCounts ? targetCounts.included + targetCounts.unknown : itemObjectCount
+    : report.coverage_snapshot?.object_ids?.length ?? itemObjectCount;
   const groups = new Map<string, {group: PacketGroup; ids: Set<string>; dates: Set<string>; rows: Map<string, PacketRow>}>();
   const checkOrder = new Map((report.coverage_snapshot?.check_ids || []).map((id, index) => [id, index]));
   for (const item of report.items) {
@@ -152,7 +160,7 @@ export function buildPacketResultModel(report: CheckItemsReportValue): PacketRes
   result.sort((a, b) => priority[a.rows[0].category] - priority[b.rows[0].category]);
   counts.not_checked = report.completion.uncompleted_pairs ?? counts.not_checked;
   return {counts, total: Object.values(counts).reduce((sum, n) => sum + n, 0), pending: counts.issue + counts.manual_required,
-    objectCount: report.coverage_snapshot?.object_ids?.length ?? new Set(report.items.map(i => i.object_id)).size,
+    objectCount,
     checkCount: report.coverage_snapshot?.check_ids?.length ?? new Set(report.items.map(i => i.check_id)).size, groups: result};
 }
 

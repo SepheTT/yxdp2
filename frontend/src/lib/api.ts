@@ -4028,7 +4028,7 @@ export type BridgeMaterialSelection = {proposal_hash: string; selected_ids: stri
 export type BridgeMaterialAuthorSpan = {key: string; quote: string; text_hash: string};
 export type BridgeMaterialGuideline = {id: string; document_name: string; title: string; pages: number[]};
 export type BridgeMaterialItem = {
-  id: string; kind: 'classification'; title: string; definition: string;
+  id: string; kind: 'classification'; title: string; definition: string; purpose?: 'target';
   author_spans: BridgeMaterialAuthorSpan[]; aspect_ids: string[]; aspect_labels: string[];
   source_ids: string[]; source_labels: string[]; guidelines: BridgeMaterialGuideline[];
   class_name?: string;
@@ -4043,9 +4043,10 @@ export type BridgeTargetScopeProposal = {
   proposal_hash: string; status: 'suggested' | 'unsupported'; source_id: string | null;
   description: string; author_quote: string; unsupported_conditions: string[];
 };
+export type BridgeScopeReceiptRef = {scope_key:string;hash:string;receipt_hash:string};
 export type BridgeConfirmation = {
   checkpoint_id: string; capabilities_hash: string;
-  target: {source_id: string | null; mode: 'author_scope' | 'exact_names' | 'all' | null; exact_names: string[]; sample_version_ids: string[]; scope_proposal_hash?: string};
+  target: {source_id: string | null; mode: 'author_scope' | 'exact_names' | 'all' | null; exact_names: string[]; sample_version_ids: string[]; scope_proposal_hash?: string; scope_receipt_refs?: Record<string,BridgeScopeReceiptRef>};
   background_source_ids: string[] | null; columns: BridgeColumn[] | null;
   background_mode?: 'all' | 'author_relevant';
   label_categories: Record<string, BridgeCategory>; reference_roles: BridgeReferenceRole[]; object_unit: 'source_row' | null;
@@ -4069,7 +4070,7 @@ export type AuthoringBridge = {
   aspects: {id: string; label: string}[]; labels: {id: string; word: string; meaning: string}[];
   reference_questions: {aspect_id: string; aspect_label: string; file_id: string; name: string; authored_usage: string}[];
   object_requirement: {range: string; unit: string; note: string}; records_requirement: {facts: string; limit: string};
-  sources: {id: string; label: string; unit_label: string; target_supported: boolean}[];
+  sources: {id: string; label: string; unit_label: string; target_supported: boolean; background_supported?: boolean}[];
   narrative_scope: {document_types: string[]} | null;
   categories: Record<BridgeCategory, string>; generation: BridgeGeneration | null; generations: BridgeGeneration[];
   samples: BridgeSample[]; selected_name_samples: Readonly<Record<string, readonly string[]>>;
@@ -4088,6 +4089,7 @@ export type BridgeCandidates = {
   sample: BridgeSample | null;
 };
 export type BridgePreview = {
+  scope_receipt_ref?: BridgeScopeReceiptRef & {version_id:string}; bridge_revision?: number;
   source_revision: number; identity: unknown; object_count: number; check_count: number; item_count: number;
   background_count: number; unknown_count: number; candidate_count: number; included_count: number; excluded_count: number;
   selection_samples: {object_id: string; name: string; status: 'included' | 'excluded' | 'unknown'; reason: string; fields: Record<string,unknown>; sources: BridgePreview['objects'][number]['sources']}[];

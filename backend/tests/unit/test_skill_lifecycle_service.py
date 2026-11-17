@@ -87,7 +87,7 @@ class SkillLifecycleImpactTests(unittest.TestCase):
     def test_restore_skill_clears_replacement_marker(self, mock_execute, mock_fetch_one, _mock_now):
         conn = MagicMock()
         mock_fetch_one.side_effect = [
-            {"skill_id": "old-skill", "status": "archived", "replaced_by_skill_id": "new-skill"},
+            {"skill_id": "old-skill", "status": "archived", "execution_profile": "general_flexible", "replaced_by_skill_id": "new-skill"},
             {"skill_version_id": "version-1"},
             {"skill_id": "old-skill", "status": "published", "replaced_by_skill_id": None},
         ]
@@ -105,7 +105,7 @@ class SkillLifecycleImpactTests(unittest.TestCase):
     def test_restore_skill_requires_published_version(self, mock_execute, mock_fetch_one):
         conn = MagicMock()
         mock_fetch_one.side_effect = [
-            {"skill_id": "old-skill", "status": "archived"},
+            {"skill_id": "old-skill", "status": "archived", "execution_profile": "general_flexible"},
             None,
         ]
 

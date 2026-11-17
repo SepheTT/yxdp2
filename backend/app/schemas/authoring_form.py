@@ -401,6 +401,13 @@ class PrepareAuthoringFormRequest(BaseModel):
     no_concern_requires_tools: dict[str, list[Literal['check_drug_interactions', 'read_drug_label']]] | None = None
 
 
+class BridgeTargetReceiptRef(BaseModel):
+    model_config = {'extra':'forbid'}
+    scope_key: str = Field(pattern=r'^[0-9a-f]{64}$')
+    hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    receipt_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
 class BridgeTarget(BaseModel):
     model_config = {'extra': 'forbid'}
     source_id: FileId | None = None
@@ -408,16 +415,22 @@ class BridgeTarget(BaseModel):
     exact_names: list[Annotated[str, Field(strict=True, min_length=1, max_length=1000)]] = Field(default_factory=list, max_length=1000)
     sample_version_ids: list[UUID] = Field(default_factory=list, max_length=20)
     scope_proposal_hash: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
+    scope_receipt_refs: dict[UUID,BridgeTargetReceiptRef] | None = None
 
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
         if value.get('scope_proposal_hash') is None:
             value.pop('scope_proposal_hash', None)
+        if value.get('scope_receipt_refs') is None:
+            value.pop('scope_receipt_refs', None)
         return value
 
     @model_validator(mode='after')
     def author_scope(self):
+        if self.scope_receipt_refs is not None and (self.mode!='author_scope'
+                or not set(self.scope_receipt_refs)<=set(self.sample_version_ids)):
+            raise ValueError('bridge_target_scope_receipt_invalid')
         if self.mode == 'author_scope':
             if not self.source_id or not self.scope_proposal_hash or self.exact_names:
                 raise ValueError('bridge_target_scope_invalid')

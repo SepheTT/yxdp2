@@ -18,7 +18,7 @@ class DraftSkillArchive(unittest.TestCase):
         self.assertIn('archived_from_status',sql)
         self.assertIn('lifecycle_history_json',sql)
         self.assertNotIn('DELETE',str(write.call_args_list))
-        with patch.object(lifecycle,'fetch_one',side_effect=[dict(skill_id='s',status='archived',archived_from_status='draft'),None,dict(skill_id='s',status='draft')]), \
+        with patch.object(lifecycle,'fetch_one',side_effect=[dict(skill_id='s',status='archived',execution_profile='general_flexible',archived_from_status='draft'),None,dict(skill_id='s',status='draft')]), \
              patch.object(lifecycle,'execute') as write:
             restored=lifecycle.restore_skill(conn,'s')
         self.assertEqual(restored['status'],'draft')

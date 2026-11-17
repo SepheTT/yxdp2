@@ -174,3 +174,21 @@ test('object handles keep their existing replacement and empty prose stays empty
   assert.equal(displayProse(`同${handleA}，见E0029。`,it,v,objectHandleLabels(v)),'同合成记录甲（05-21），见其他材料。');
   assert.equal(displayProse('',it,v,new Map()),'');
 });
+
+
+test('target active counts use frozen included plus unknown and preserve zero active objects',()=>{
+  const v=value([item(1,'issue'),item(3,'not_checked')]);v.coverage_snapshot!.object_ids=['o1','o2','o3','o4','o5'];
+  v.preparation_coverage={target_selection:{counts:{candidate:5,included:1,excluded:3,unknown:1}}};
+  assert.equal(buildPacketResultModel(v).objectCount,2);
+  v.items=[];v.preparation_coverage.target_selection!.counts={candidate:5,included:0,excluded:5,unknown:0};
+  assert.equal(buildPacketResultModel(v).objectCount,0);
+});
+test('target active counts reject malformed or nonconserving ledgers without using all candidate ids',()=>{
+  const v=value([item(1,'issue'),{...item(1,'manual_required'),check_id:'check-b'}]);v.coverage_snapshot!.object_ids=['o1','o2','o3'];
+  const base={candidate:3,included:1,excluded:1,unknown:1};
+  for(const counts of [undefined,{...base,candidate:'3'},{...base,included:-1},{...base,unknown:0.5},{...base,excluded:Infinity},{...base,candidate:NaN},{...base,candidate:4}]){
+    v.preparation_coverage={target_selection:{counts}} as CheckItemsReportValue['preparation_coverage'];assert.equal(buildPacketResultModel(v).objectCount,1);
+  }
+  v.preparation_coverage=undefined;assert.equal(buildPacketResultModel(v).objectCount,3);
+  delete v.coverage_snapshot!.object_ids;assert.equal(buildPacketResultModel(v).objectCount,1);
+});

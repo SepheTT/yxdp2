@@ -71,8 +71,8 @@ def locate(chunks, live, requested, *, document_ir):
     return located, breaks
 
 
-def read(reader, doc, requested):
-    """Recheck the selected frozen card and exact skill_run scope under locks."""
+def read_windows(conn, doc, requested, scope_now):
+    """Read exact confirmed source bytes under a caller-owned existing ACL scope."""
     from app.core.database import fetch_one, loads_json
     from app.services.material_blocks import label_catalog as cards
     from app.services.material_blocks.transaction import bounded_lock_wait
@@ -82,20 +82,14 @@ def read(reader, doc, requested):
     from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
     from app.services.document_retrieval_projection_service import rebuild_v3_evidence_text, chunk_text_hash
     from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children
-    conn, run_id, actor, registry = reader.conn, reader.run_id, reader.actor, reader.registry
     with bounded_lock_wait(conn):
         # The normal selection is mandatory, and the fresh scope still has to
         # declare the capability; a stale selected doc_id is not authority.
-        cards.load_tool_scope(conn, run_id, actor)
         live = load_document(conn, doc['doc_id'], lock='share')
         if (cards.qualifies(live, conn) or digest(live['identity_card_json']) != doc['card_hash']
                 or not confirmation_revision_matches(conn, doc['doc_id'], doc['card_revision'], live['identity_card_revision'])
                 or not cards.same_file_pin(conn, doc, live)):
             raise ValueError('label_source_changed')
-        def scope_now():
-            with cards._host_read(run_id, actor):
-                return resolve_retrieval_scope(conn, AuthorizationContext(kind='skill_run', actor_user_id=actor,
-                    persisted_run_id=run_id), RequestedScope(requested_doc_ids=(doc['doc_id'],)))
         scope = scope_now()
         exact = next((i for i in scope.canonical_scopes if i.doc_id == doc['doc_id']), None)
         source = snapshot(live)
@@ -148,16 +142,41 @@ def read(reader, doc, requested):
             if exact not in scope_now().canonical_scopes:
                 raise ValueError('label_access_denied')
             for hit, excerpt, start in pending:
-                receipt = registry.mint(document_id=doc['doc_id'], document_name=scope.authoritative_doc_title(doc['doc_id']),
-                    chunk_id=hit['kb_chunk_id'], page_no=hit['page_no'], exact_evidence_scope=asdict(exact), excerpt=excerpt,
-                    delivery_window=(start, start+len(excerpt)), runtime_owner='tool_runtime', origin_run_id=run_id,
-                    usage='citation', channel='confirmed_label', evidence_text_hash=hit['evidence_text_hash'])
-                if receipt.excerpt != excerpt:
-                    raise ValueError('label_fragment_uncitable')
-                results.append(dict(source_ref=receipt.source_ref, section_name=section['section_name'],
-                    section_complete=True, content=excerpt, provider='hospital', doc_id=doc['doc_id']))
+                physical=dict(document_id=doc['doc_id'],chunk_id=hit['kb_chunk_id'],unit_id=hit.get('source_unit_id'),
+                    page_no=hit['page_no'],start=start,end=start+len(excerpt),section_name=section['section_name'],
+                    parse_run_id=source['parse_run_id'],projection_id=source['projection_id'],
+                    card_hash=doc['card_hash'],card_revision=doc['card_revision'],source_version=doc['source_version'],
+                    source_snapshot=deepcopy(source),exact_evidence_scope=asdict(exact))
+                results.append(dict(text=excerpt,physical=physical,document_name=scope.authoritative_doc_title(doc['doc_id']),
+                    evidence_text_hash=hit['evidence_text_hash']))
         receipt = dict(reader_policy=POLICY, source_snapshot=source, card_hash=doc['card_hash'], card_revision=doc['card_revision'],
             ir_hash=view['document_ir']['ir_hash'], projection_hash=projection['projection_hash'], breaks=breaks,
-            sections=sections, windows=[dict(source_ref=h['source_ref'], section_name=h['section_name'], text_hash=digest(h['content'])) for h in results])
-        receipt['reader_hash'] = digest(receipt)
+            sections=sections)
         return results, receipt
+
+
+def read(reader, doc, requested):
+    """The ordinary run owner mints only its own freshly authorized windows."""
+    from app.services.material_blocks import label_catalog as cards
+    from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope
+    conn,run_id,actor,registry=reader.conn,reader.run_id,reader.actor,reader.registry
+    cards.load_tool_scope(conn,run_id,actor)
+    def scope_now():
+        with cards._host_read(run_id,actor):
+            return resolve_retrieval_scope(conn,AuthorizationContext(kind='skill_run',actor_user_id=actor,
+                persisted_run_id=run_id),RequestedScope(requested_doc_ids=(doc['doc_id'],)))
+    windows,receipt=read_windows(conn,doc,requested,scope_now)
+    results=[]
+    for window in windows:
+        physical=window['physical'];excerpt=window['text'];start=physical['start']
+        minted=registry.mint(document_id=doc['doc_id'],document_name=window['document_name'],
+            chunk_id=physical['chunk_id'],page_no=physical['page_no'],exact_evidence_scope=physical['exact_evidence_scope'],
+            excerpt=excerpt,delivery_window=(start,physical['end']),runtime_owner='tool_runtime',origin_run_id=run_id,
+            usage='citation',channel='confirmed_label',evidence_text_hash=window['evidence_text_hash'])
+        if minted.excerpt!=excerpt:raise ValueError('label_fragment_uncitable')
+        results.append(dict(source_ref=minted.source_ref,section_name=physical['section_name'],section_complete=True,
+            content=excerpt,provider='hospital',doc_id=doc['doc_id']))
+        if getattr(reader,'include_physical',False):results[-1]['physical_source']=physical
+    receipt['windows']=[dict(source_ref=h['source_ref'],section_name=h['section_name'],text_hash=digest(h['content'])) for h in results]
+    receipt['reader_hash']=digest(receipt)
+    return results,receipt

@@ -45,6 +45,7 @@ class RowSelection(ContentModel):
     exact_names: ValueSet | None = None
     field_value_sets: dict[str, ValueSet] = Field(default_factory=dict)
     source_locator: RuleLocator
+    raw_projection: dict | None = None
 
     @model_validator(mode='after')
     def selection(self):
@@ -52,6 +53,12 @@ class RowSelection(ContentModel):
                 or any(not t.strip() for t in self.data_types)
                 or self.exact_names is not None and not self.name_field):
             raise ValueError('packet_source_selection_invalid')
+        if self.raw_projection is not None:
+            from app.services.record_source_raw_entries import validate_projection
+            validate_projection(self.raw_projection)
+            if self.name_field != 'entry_text' or not set(self.data_types) <= {
+                    t for s in self.raw_projection['selectors'] for t in s['data_types']}:
+                raise ValueError('packet_raw_projection_binding_invalid')
         return self
 
 
@@ -229,6 +236,13 @@ class ClassificationSourceLookup(ContentModel):
         return self
 
 
+class TargetClassBinding(ContentModel):
+    author_quote: str = Field(min_length=1)
+    source_rows_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    source_ids: list[str] = Field(min_length=1)
+    source_data_types: dict[str,list[str]]
+
+
 class Classification(ContentModel):
     id: str = Field(min_length=1)
     class_name: str = Field(min_length=1)
@@ -240,6 +254,8 @@ class Classification(ContentModel):
     source_locator: RuleLocator
     guideline_locators: list[ReferenceSelector] = Field(min_length=1)
     source_lookup: ClassificationSourceLookup
+    purpose: Literal['target'] | None = None
+    target_binding: TargetClassBinding | None = None
 
     @model_validator(mode='after')
     def declaration(self):
@@ -247,6 +263,14 @@ class Classification(ContentModel):
                 or any(len(values) != len(set(values)) or any(not v.strip() for v in values)
                     for values in (self.source_set_refs,self.identity_fields,self.check_ids))):
             raise ValueError('classification_declaration_invalid')
+        if ((self.purpose=='target') != (self.target_binding is not None)
+                or self.target_binding and (self.target_binding.author_quote not in self.definition
+                    or any(not value.strip() for value in self.target_binding.source_ids)
+                    or len(set(self.target_binding.source_ids)) != len(self.target_binding.source_ids)
+                    or set(self.target_binding.source_ids)!=set(self.target_binding.source_data_types)
+                    or any(not types or any(not t.strip() for t in types) or len(types)!=len(set(types)) for types in self.target_binding.source_data_types.values())
+                    or len([t for types in self.target_binding.source_data_types.values() for t in types]) != len({t for types in self.target_binding.source_data_types.values() for t in types}))):
+            raise ValueError('classification_target_binding_invalid')
         return self
 
 
@@ -312,7 +336,8 @@ class FactPreparation(ContentModel):
             raise ValueError('packet_scope_binding_invalid')
         if self.classifications is not None:
             if (not self.classifications or len({c.id for c in self.classifications}) != len(self.classifications)
-                    or any(not set(c.source_set_refs) <= sets for c in self.classifications)):
+                    or sum(c.purpose=='target' for c in self.classifications)>1
+                    or any(not set(c.source_set_refs) <= sets for c in self.classifications if c.purpose!='target')):
                 raise ValueError('classification_binding_invalid')
         if self.columns:
             for c in self.columns:

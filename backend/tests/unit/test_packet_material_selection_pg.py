@@ -113,7 +113,9 @@ class SelectionRuntimePG(unittest.TestCase):
         f,s,sets=selection_fixture(70)
         f.update(run_id=run_id,skill_version_id=self.version_id)
         context=dict(user_id=self.owner,encounter_id=self.eid,version_id=self.vid)
-        host=SimpleNamespace(run_id=run_id,item_input=SimpleNamespace(context=context))
+        rows={r['row_id']:r for source_set in sets.values() for r in source_set['members']}
+        host=SimpleNamespace(run_id=run_id,item_input=SimpleNamespace(context=context,
+            source_enumeration=dict(all_rows=deepcopy(list(rows.values())),complete=True)))
         def stub(messages,tools,**kwargs):
             b=ACTIVE_TOOL_LOOP_BUDGET.get()
             b.reserve_attempt(b.payload(messages,tools,kwargs));b.input_sent(messages)

@@ -1,0 +1,133 @@
+"""Author-approved target classes reuse one semantic ledger across deliveries."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+import unittest
+
+from app.services import packet_classification_preparation as classes
+from app.services.packet_fact_preparation import Classification
+from app.services.check_items_contract import digest
+from tests.support import packet_v2 as sample
+
+
+def declared(domain='MEDICATION', *, target=True):
+    value = dict(id='target-class', class_name='PPI', definition='检查所有PPI医嘱',
+        source_set_refs=['target-source'], identity_fields=['name'], check_ids=['c1'], confirmed=True,
+        source_locator=sample.LOC, guideline_locators=[dict(doc_id='guide')],
+        source_lookup=dict(tool_name='read_drug_label', field_bindings=dict(name='name'), sections=['成份']))
+    if target:
+        value.update(purpose='target', target_binding=dict(author_quote='检查所有PPI医嘱',
+            source_rows_hash=digest(dict(selections=[dict(data_types=[domain],name_field='name',source_locator=sample.LOC)])),
+            source_ids=[domain],source_data_types={domain:[domain]}))
+    return value
+
+
+def fixture(domain='MEDICATION', *, states=('member','non_member','unknown')):
+    rows = [sample.row(n, name='对象'+str(n)) for n in range(1,len(states)+1)]
+    for row in rows:
+        row['data_type'] = domain
+    snapshot = sample.snapshot(rows, sample.version(1))
+    snapshot['target_source_rows'] = dict(selections=[dict(data_types=[domain],name_field='name',source_locator=sample.LOC)])
+    declaration = declared(domain)
+    snapshot['packet_v2']['fact_preparation']['classifications'] = [declaration]
+    snapshot['snapshot_hash'] = digest({k:v for k,v in snapshot.items() if k!='snapshot_hash'})
+    identities = []
+    for n,row in enumerate(rows,1):
+        window = dict(source_id='window'+str(n),text='原始资料明确说明对象类别归属。',material_kind='reference',complete=True,
+            source=dict(document_id='label'+str(n),chunk_id='chunk'+str(n),parse_run_id='parse',
+                projection_id='projection',source_ref='preview-ref'+str(n),start=0,end=18))
+        identities.append(dict(identity_id='identity'+str(n), identity=dict(name=row['raw_fields']['name']),
+            rows=[dict(row_id=row['row_id'],raw_fields=deepcopy(row['raw_fields']),context_fields=['name'])], sources=[window]))
+    plan = classes.plan(sample.frozen(sample.version(1)),identities,[declaration],run_id='authoring-scope')
+    results = []
+    for segment in plan['segments']:
+        import json
+        items = []
+        for iid,cid in segment['expected_cells']:
+            index = int(iid.replace('identity',''))-1
+            items.append(dict(identity_id=iid,class_id=cid,state=states[index],reason='合成类别出处',
+                basis=[] if states[index]=='unknown' else [dict(source_id='window'+str(index+1),quote='明确说明对象类别归属')]))
+        results.append(classes.process(segment,dict(finish_reason='stop',content=json.dumps(dict(items=items)),tool_calls=[])))
+    result = classes.finalize(plan, results)
+    return snapshot, declaration, result
+
+
+class TargetSelection(unittest.TestCase):
+    def test_explicit_target_declaration_is_accepted_and_background_dump_is_unchanged(self):
+        parsed = Classification.model_validate(declared()).model_dump()
+        self.assertEqual(parsed['purpose'], 'target')
+        self.assertEqual(parsed['target_binding']['author_quote'], '检查所有PPI医嘱')
+        old = Classification.model_validate(declared(target=False)).model_dump()
+        self.assertNotIn('purpose', old)
+        self.assertNotIn('target_binding', old)
+
+    def test_three_domains_keep_member_unknown_and_freeze_original_denominator(self):
+        from app.services import packet_target_selection as target
+        for domain in ('MEDICATION','CHARGE','LABORATORY'):
+            snapshot, declaration, result = fixture(domain)
+            receipt = target.build_receipt(snapshot, declaration, result)
+            self.assertEqual(receipt['counts'], dict(candidate=3,included=1,excluded=1,unknown=1))
+            self.assertEqual(target.active_pairs(snapshot, receipt), [('o1','c1'),('o3','c1')])
+            self.assertEqual(snapshot['object_ids'], ['o1','o2','o3'])
+            self.assertEqual([d['state'] for d in receipt['decisions']], ['included','excluded','unknown'])
+            self.assertEqual(receipt['classification_result'], result)
+
+    def test_background_class_has_no_target_authority(self):
+        from app.services import packet_target_selection as target
+        snapshot, declaration, result = fixture()
+        declaration.pop('purpose');declaration.pop('target_binding')
+        with self.assertRaises(ValueError):
+            target.build_receipt(snapshot, declaration, result)
+
+    def test_candidate_and_source_drift_is_rejected_and_run_identity_is_neutral(self):
+        from app.services import packet_target_selection as target
+        snapshot, declaration, result = fixture()
+        receipt = target.build_receipt(snapshot,declaration,result)
+        rerun = deepcopy(snapshot)
+        rerun['run_id'] = 'different-run'
+        self.assertEqual(target.candidate_manifest(snapshot),target.candidate_manifest(rerun))
+        self.assertEqual(target.active_pairs(rerun,receipt), [('o1','c1'),('o3','c1')])
+        rerun['objects'][0]['members'][0]['raw_fields']['name'] = 'changed'
+        with self.assertRaises(ValueError):target.active_pairs(rerun,receipt)
+        changed = deepcopy(receipt)
+        changed['decisions'][1]['state'] = 'included'
+        with self.assertRaises(ValueError):target.active_pairs(snapshot,changed)
+
+    def test_target_source_mapping_cannot_duplicate_or_expand_selected_types(self):
+        bad=declared();bad['target_binding']['source_ids'].append('other')
+        bad['target_binding']['source_data_types']['other']=['MEDICATION']
+        with self.assertRaises(ValueError):Classification.model_validate(bad)
+        from app.services import packet_target_selection as target
+        snapshot,declaration,result=fixture()
+        changed=deepcopy(snapshot);changed['target_source_rows']['selections'][0]['data_types']=['UNSELECTED']
+        with self.assertRaises(ValueError):target.build_receipt(changed,declaration,result)
+
+    def test_new_record_pending_stop_retains_every_candidate_without_a_classifier(self):
+        from app.services import packet_target_runtime as owner,packet_target_selection as target
+        snapshot,declaration,result=fixture()
+        f=sample.frozen();f['fact_preparation']['classifications']=[declaration]
+        value=dict(state='pending',candidate_snapshot_hash=snapshot['snapshot_hash']);value['hash']=digest(value)
+        prepared=owner.terminal_preparation(snapshot,f,value,run_id='stopped-run',reason='cancelled')
+        self.assertEqual(prepared['target_selection']['counts'],dict(candidate=3,included=0,excluded=0,unknown=3))
+        self.assertEqual(target.active_pairs(snapshot,prepared['target_selection']),[('o1','c1'),('o2','c1'),('o3','c1')])
+        self.assertEqual(value['state'],'pending');self.assertNotIn('receipt',value)
+
+    def test_packet_pages_report_and_saved_validation_share_active_pairs(self):
+        from app.services import packet_target_selection as target
+        from app.services import packet_v2_input as inputs, packet_layered_evidence as layered
+        snapshot,declaration,result = fixture()
+        receipt = target.build_receipt(snapshot,declaration,result)
+        prep = sample.preparation([sample.row(n) for n in range(1,4)])
+        prep['target_selection'] = receipt
+        prep['coverage']['target_selection'] = receipt
+        f = sample.frozen(sample.version(1))
+        page_plan = inputs.pages(f,snapshot,prep,input_cap=100000)
+        self.assertEqual([tuple(pair) for page in page_plan['pages'] for pair in page['target_pairs']],
+            [('o1','c1'),('o3','c1')])
+        report,_ = layered.report(snapshot,{}, {},metadata=dict(preparation_coverage=prep['coverage']))
+        self.assertEqual(report['completion']['expected_pairs'],2)
+        self.assertEqual(report['coverage_snapshot']['object_ids'],['o1','o2','o3'])
+        self.assertEqual(report['completion']['automatic_pairs'],0)
+        layered.validate_saved(report)
+
+
+if __name__ == '__main__':unittest.main()

@@ -19,14 +19,16 @@ def normalize(fields, lookup):
     return product_input(lookup_product(fields, lookup))
 
 
-def inventory(frozen, rows, row_ids, *, complete):
+def inventory(frozen, rows, row_ids, *, complete, purpose='background'):
     from app.services.packet_fact_preparation import prepare_sets
-    declarations = frozen['fact_preparation'].get('classifications') or []
+    declarations = [d for d in frozen['fact_preparation'].get('classifications') or []
+        if (d.get('purpose')=='target') == (purpose=='target')]
     sets = prepare_sets(rows, frozen['fact_preparation'], complete=complete)
     grouped = {}
     for declared in declarations:
         lookup = declared['source_lookup']
-        eligible = {r['row_id'] for key in declared['source_set_refs'] for r in sets[key]['members']}
+        eligible = (set(row_ids) if purpose=='target' else
+            {r['row_id'] for key in declared['source_set_refs'] for r in sets[key]['members']})
         for row in rows:
             if row['row_id'] not in eligible or row['row_id'] not in row_ids:
                 continue
@@ -37,6 +39,8 @@ def inventory(frozen, rows, row_ids, *, complete):
                 unresolved_row=row['row_id'] if missing else None))
             value = grouped.setdefault(key, dict(identity_id=key, identity=identity, rows=[], sources=[], gap_codes=[],
                 class_ids=[], source_lookup=deepcopy(lookup)))
+            if purpose=='target':
+                value['purpose']='target'
             if (value['source_lookup']['field_bindings'] != lookup['field_bindings']
                     or set(value['source_lookup']['sections']) != set(lookup['sections'])):
                 raise ItemIdentityError('classification_source_lookup_conflict')
@@ -60,6 +64,13 @@ def _window(text, source, *, kind='reference', complete=True, provenance=None):
         source=deepcopy(source), complete=complete, material_kind=kind, provenance=deepcopy(provenance or {}))
 
 
+
+def authority_hash(choice):
+    # Selection semantics are stable across authoring/user-chat and run-local delivery.
+    return digest({k:deepcopy(v) for k,v in choice.items()
+        if k not in ('selected','transition','preferences_revision')})
+
+
 def read(host, identity, preparation, check):
     """Use the version-declared capability and its real run/actor scope, not a guessed selector."""
     from app.services.material_blocks.label_sections import LabelReader
@@ -72,6 +83,8 @@ def read(host, identity, preparation, check):
     row_ids = {r['row_id'] for r in identity['rows']}
     originals = [_window(m['text'], m['source'], kind='source_row') for m in preparation['materials']
         if m['kind'] == 'source_row' and row_ids.intersection(m['object_ids'])]
+    if identity.get('purpose')=='target':
+        originals=[]
     result['sources'] = list({w['source_id']: w for w in originals}.values())
     if identity['gap_codes']:
         return result
@@ -79,10 +92,14 @@ def read(host, identity, preparation, check):
     record = host.item_input
     try:
         reader = LabelReader(record.conn, host.run_id, record.context['user_id'], record.registry, checkpoint=check)
+        if identity.get('purpose')=='target':
+            reader.include_physical=True
         found = reader.read_product(product, lookup['sections'])
     except (ValueError, OSError) as exc:
         result['gap_codes'] = ['source_read_failed', type(exc).__name__]
         return result
+    if identity.get('purpose')=='target':
+        result['source_authority_hash']=authority_hash(found.get('selection') or {})
     reasons = found.get('reason_codes', [])
     blocked = {'needs_product_confirmation', 'label_access_denied', 'label_source_changed',
         'label_catalog_scope_unavailable', 'label_medication_not_frozen', 'label_unconfirmed',
@@ -138,8 +155,13 @@ def read(host, identity, preparation, check):
         source = dict(deepcopy(window['source']), start=window['start'], end=window['end'])
         provenance = dict(provider=hit.get('provider', 'hospital'), section_name=hit['section_name'],
             match_level=hit.get('match_level'), selection=deepcopy(found.get('selection', {})))
+        if identity.get('purpose')=='target' and hit.get('physical_source'):
+            provenance['physical_source']=deepcopy(hit['physical_source'])
         if hit.get('provider') == 'package':
             provenance['package'] = package_pin
+            if identity.get('purpose')=='target':
+                provenance['physical_source'] = dict(document_id=source['document_id'],chunk_id=source['chunk_id'],
+                    page_no=None,start=source['start'],end=source['end'],section_name=hit['section_name'],**package_pin)
         result['sources'].append(_window(hit['content'], source, provenance=provenance))
     result['sources'] = list({w['source_id']: w for w in result['sources']}.values())
     if not any(w['material_kind'] == 'reference' for w in result['sources']):
