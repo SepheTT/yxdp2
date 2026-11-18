@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from functools import lru_cache
 from fastapi import HTTPException
+from app.core.measurement_units import LITERAL_UNIT_SPELLINGS, UNIT_SYNONYMS
 from app.services.patient_record_runtime_source import location_text
 from app.services import patient_record_qa_evidence as evidence
 from app.services import patient_record_run_context as contexts
@@ -337,24 +338,6 @@ def _basis_ref(registry, run_id, claim):
     return receipt.to_public(), None
 
 
-# Reviewable spelling equivalences only; calendar arithmetic is explicit below.
-UNIT_SYNONYMS = {
-    'mg': ('mg', '毫克'), 'g': ('g', '克'), 'kg': ('kg', '千克', '公斤'),
-    'ug': ('ug', 'μg', 'µg', 'mcg', '微克'), 'ng': ('ng', '纳克'),
-    'l': ('l', '升'), 'ml': ('ml', '毫升'), 'dl': ('dl', '分升'),
-    'ul': ('ul', 'μl', 'µl', '微升'),
-    'mmol': ('mmol', '毫摩尔'), 'umol': ('umol', 'μmol', 'µmol', '微摩尔'),
-    'mol': ('mol', '摩尔'), 'meq': ('meq', '毫当量'), 'iu': ('iu', '国际单位'), 'u': ('u', '单位'),
-    'h': ('h', 'hr', 'hrs', '小时'), 'min': ('min', '分钟'),
-    's': ('s', 'sec', '秒'), 'd': ('d', 'day', 'days', '天', '日'),
-    'week': ('week', 'weeks', '周'), 'month': ('month', 'months', '个月'),
-    '%': ('%', '％'), 'mmhg': ('mmhg', '毫米汞柱'), 'kpa': ('kpa', '千帕'),
-    '℃': ('℃', '°c', '摄氏度'), 'bpm': ('bpm', '次/分', '次/分钟'),
-    'cm': ('cm', '厘米'), 'mm': ('mm', '毫米'), 'm': ('m', '米'),
-    '片': ('片',), '粒': ('粒',), '支': ('支',), '滴': ('滴',), '次': ('次',),
-}
-
-
 def _compact(text, *, keep_space=False):
     """Normalised characters and their offsets in the original Python string."""
     chars, positions = [], []
@@ -570,9 +553,6 @@ _QUANTITY_RANGE = re.compile(r'(?<![a-z0-9.])' + _LITERAL_NUMBER
 _SUPERSCRIPTS = frozenset('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻')
 # Here 分 is a score followed by the verb 升, not the volume unit 分升.
 _SCORE_INCREASE = re.compile(_LITERAL_NUMBER + r'\s*分升(?:至|到)\s*' + _LITERAL_NUMBER + r'\s*分(?!升)')
-_SAFE_UNIT_CASES = frozenset(('L', 'mL', 'dL', 'uL', 'μL', 'mmHg', 'kPa', 'IU', 'U', '°C'))
-_LITERAL_UNIT_SPELLINGS = _SAFE_UNIT_CASES | frozenset(unicodedata.normalize('NFKC', x)
-    for aliases in UNIT_SYNONYMS.values() for x in aliases)
 
 
 def _literal_scan(text):
@@ -657,7 +637,7 @@ def _literal_mentions(text, matcher, names, *, writing_spelling=False):
                 # SI case can change the dimension: mM is not mm and M is not m.
                 a, b = match.span('units')
                 raw_units = unicodedata.normalize('NFKC', text[offsets[a]:offsets[b-1]+1])
-                safe_case = all(u in _LITERAL_UNIT_SPELLINGS
+                safe_case = all(u in LITERAL_UNIT_SPELLINGS
                     for u in re.split(r'\s*/\s*', raw_units.strip().lstrip('/').strip()))
                 key = ('quantity', value) if safe_case else ('quantity_raw', re.sub(r'\s+', '',
                     unicodedata.normalize('NFKC', text[start:end])))

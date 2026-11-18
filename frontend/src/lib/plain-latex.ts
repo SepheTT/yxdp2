@@ -18,6 +18,7 @@ const SUBSCRIPT: Record<string, string> = {
   "+": "₊", "-": "₋",
 };
 const WRAPPERS = /\\(?:mathrm|text|mathbf|textbf|mathit|operatorname|rm)\s*\{([^{}]*)\}/g;
+const SYMBOLIC_SUBSCRIPT = /\$([A-Za-z][A-Za-z0-9]{0,7}_(?:\{(?:[A-Za-z0-9~ ]|\\sim){1,24}\}|[A-Za-z0-9~]{1,16})(?:\/[A-Za-z][A-Za-z0-9]{0,7})?)\$/g;
 
 function script(body: string, table: Record<string, string>, marker: string): string {
   const value = body.trim();
@@ -39,9 +40,12 @@ function convert(text: string): string {
 
 export function plainLatex(text: string): string {
   if (!text || (!text.includes("\\") && !text.includes("^") && !text.includes("_{") && !text.includes("$"))) return text;
+  // Unwrap explicit subscripts first so an earlier price does not consume the
+  // opening dollar of a formula when the general pattern pairs delimiters.
+  const symbols = text.replace(SYMBOLIC_SUBSCRIPT, (_match, body: string) => convert(body));
   // $...$ spans that hold a command or are a bare formula are math, not
   // currency ("$5 和 $6" keeps its dollars).
-  const unwrapped = text.replace(/\$([^$\n]{1,300}?)\$/g, (match, body: string) =>
+  const unwrapped = symbols.replace(/\$([^$\n]{1,300}?)\$/g, (match, body: string) =>
     /\\[A-Za-z%]/.test(body) || (/^[\d\s.,+\-*/=()%^_{}×÷·]+$/.test(body) && /\d/.test(body)
       && /[\^_%=×÷*+]/.test(body) && !/^\s*[+\-*/=×÷·]|[+\-*/=×÷·]\s*$/.test(body))
       ? convert(body) : match);
