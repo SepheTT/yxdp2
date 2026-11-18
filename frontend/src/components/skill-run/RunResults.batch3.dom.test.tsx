@@ -73,6 +73,15 @@ function run():SkillRunDetail{return {run_id:'r',runner_scope:'general',status:'
  capability_version_label:'package-technical',operator_display_name:'合成运行人',object_display_name:'合成病历 · 住院号 SYN-1',material_encounter_id:'e1',material_record_version_id:'rv1',
  started_at:'2026-10-27T01:00:00Z',duration_ms:130000,events:[],analysis_result:{output:'旧结果正文'},result_view:author};}
 function event(seq:number,type:string,tool='patient_record_read_original',id?:string):SkillRunProgressEvent{return {seq,event_type:type,status:type==='tool_call_started'?'running':type==='tool_call_failed'?'failed':'success',category:'tool',group:'tool_activity',title:'工具事件',tool,tool_call_id:id,duration_ms:type==='tool_call_started'?null:1500};}
+
+test('unavailable input notice leaves saved output visible',()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer');
+ render(<RunResultRenderer detail={{run_id:'saved',runner_scope:'general',status:'success',events:[],
+   analysis_result:{output:'已保存的运行结论'},warnings:['原始表格文件已不可用']} as SkillRunDetail}/>);
+ assert.ok(screen.getByText('已保存的运行结论'));
+ assert.ok(screen.getByText('原始表格文件已不可用'));
+ assert.ok(!screen.queryByText('你没有权限执行此操作。'));
+});
 afterEach(()=>{reportState={status:'not_supported',can_generate:false};cleanup();downloads.length=0;exportsCalled.length=0;retries.length=0;labelReads.length=0;filters.length=0;progress=[];cancelCount=0;detailFailure=null;previewDetail=null;});
 
 test('病历准备中断后即使子记录都已排队仍可在原批次继续准备',async()=>{

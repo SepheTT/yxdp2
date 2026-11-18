@@ -1,4 +1,4 @@
-"""Reading a table batch checks the workbook bytes its objects were frozen from, never re-parses the workbook."""
+"""Executing a table batch checks the workbook bytes its objects were frozen from, never re-parses the workbook."""
 from tests.support import test_env  # noqa: F401
 
 import hashlib
@@ -67,7 +67,7 @@ class TableReadAccessTests(unittest.TestCase):
                 mock.patch('app.services.table_review_entry_service.file_path', return_value=self.file), \
                 mock.patch('app.services.general_workflow_v2_service.DbDependencyResolver', return_value=resolver), \
                 mock.patch('app.services.user_table_review.read_material', side_effect=AssertionError('workbook re-parsed')):
-            return service.read_access(conn, self.run_id, 'u1'), resolver
+            return service.execution_access(conn, self.run_id, 'u1'), resolver
 
     def test_an_unchanged_workbook_is_readable_and_its_own_rules_are_not_kb_documents(self):
         self.add_item(0, source_refs=[dict(document_id='kb-doc'), dict(document_id=f'skill_rule:{VERSION}')])

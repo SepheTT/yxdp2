@@ -29,7 +29,7 @@ def public_projection(value):
     return value
 
 
-def readable_file(conn, file_id, user, *, lock=False):
+def readable_file(conn, file_id, user, *, lock=False, verify_content=True):
     from app.services.library_file_service import _visibility_where
     sql, params = _visibility_where(conn, user_id=user.user_id, is_admin=user.role == 'admin')
     row = fetch_one(conn, f'''SELECT f.* FROM files f WHERE f.file_id=%s AND {sql}
@@ -46,6 +46,8 @@ def readable_file(conn, file_id, user, *, lock=False):
         if selected['status'] != 'active': raise ValueError('SUPPLEMENT_FILE_EXPIRED')
     if row.get('lifecycle_status') != 'active':
         raise ValueError('SUPPLEMENT_FILE_EXPIRED')
+    if not verify_content:
+        return dict(row), None
     try:
         path = require_local_path(row)
         if file_hash(path) != row['file_sha256']:
@@ -314,7 +316,7 @@ def check_report_access(conn, run_id, user_id):
     if not files: return None
     user = load_user(conn,user_id)
     try:
-        for file_id in files: readable_file(conn,file_id,user)
+        for file_id in files: readable_file(conn,file_id,user,verify_content=False)
     except (HTTPException,ValueError,OSError):
         return 'SUPPLEMENT_REPORT_ACCESS_DENIED: 您无权读取这份报告引用的补充资料，请联系资料上传人。'
     return None

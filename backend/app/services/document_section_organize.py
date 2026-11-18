@@ -892,7 +892,65 @@ def assert_published_child(conn, graph):
     if not row or not row['is_published']: raise ValueError('document_section_child_publish_required')
 
 
+def _saved_source_files(conn, run_id):
+    from app.services import workflow_v2_iteration_store as store
+    frozen = [loads_json(r['frozen_input_json'], {}) for r in store.items(conn, run_id)]
+    ids = set()
+    for item in frozen:
+        identity = item.get('identity') if isinstance(item, dict) else None
+        exact = identity.get('exact') if isinstance(identity, dict) else None
+        if not isinstance(exact, dict) or not isinstance(exact.get('doc_id'), str) or not exact['doc_id']:
+            raise ValueError('document_section_saved_source_missing')
+        ids.add(exact['doc_id'])
+    if not ids or any(not isinstance(doc_id, str) or not doc_id for doc_id in ids):
+        raise ValueError('document_section_saved_source_missing')
+    # Existence is checked without an ACL filter: permission denial must never look like deletion.
+    return [fetch_one(conn, '''SELECT d.doc_id AS saved_doc_id, f.* FROM kb_documents d
+        LEFT JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=%s''', (doc_id,)) for doc_id in ids]
+
+
 def read_access(conn, run_id, user_id):
+    if conn is None: return False, None
+    from app.services.patient_record_run_context import load_user
+    from app.services.object_access_policy import check_object_read_access
+    from app.services.library_access_service import _build_kb_tier_visibility, _lookup_user_department
+    from app.core.private_file_sources import PRIVATE_SOURCE_CHANNELS
+    row = fetch_one(conn, 'SELECT user_id,inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+    if not loads_json((row or {}).get('inputs_json'), {}).get('_document_sections'): return False, None
+    actor = load_user(conn, user_id)
+    if row['user_id'] != user_id and actor.role != 'admin': return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
+    doc_acl, doc_params = _build_kb_tier_visibility(user_id=user_id, is_admin=actor.role == 'admin',
+        department=None if actor.role == 'admin' else _lookup_user_department(conn, user_id), table_alias='d')
+    try:
+        for source in _saved_source_files(conn, run_id):
+            if not source:
+                continue  # A deleted document does not delete the owner's saved output.
+            if not fetch_one(conn, f'SELECT d.doc_id FROM kb_documents d WHERE d.doc_id=%s AND {doc_acl}',
+                    (source['saved_doc_id'], *doc_params)):
+                return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
+            if not source.get('file_id'):
+                continue  # A missing backing file is distinct from a revoked document ACL.
+            if (source.get('lifecycle_status') != 'active' or source.get('source_channel') in PRIVATE_SOURCE_CHANNELS
+                    or check_object_read_access(conn, table_name='files', id_column='file_id', id_value=source['file_id'],
+                        user_id=user_id, role=actor.role)):
+                return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
+    except (ValueError, TypeError, KeyError):
+        return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
+    return True, None
+
+
+def original_material_notice(conn, run_id):
+    from app.core.storage import require_local_path
+    try:
+        for source in _saved_source_files(conn, run_id):
+            if not source or not source.get('file_id') or not require_local_path(source).is_file():
+                return '原始文档已不可用，当前显示已保存的结果。'
+    except (ValueError, OSError):
+        return '原始文档已不可用，当前显示已保存的结果。'
+    return None
+
+
+def execution_access(conn, run_id, user_id):
     if conn is None: return False,None
     from app.services.patient_record_run_context import load_user
     row=fetch_one(conn,'SELECT user_id,skill_id,inputs_json FROM general_runs WHERE run_id=%s',(run_id,))
@@ -921,7 +979,7 @@ def continue_sections(conn, run_id, *, user_id):
     from fastapi import HTTPException
     from app.services import workflow_v2_iteration_store as store, general_task_service as tasks
     tasks._ensure_skill_runs_create_accept()
-    active,error=read_access(conn,run_id,user_id)
+    active,error=execution_access(conn,run_id,user_id)
     if not active or error: raise HTTPException(403,error or 'DOCUMENT_SECTIONS_REQUIRED')
     conn.commit()
     with store.executor_lock(conn,run_id) as acquired:

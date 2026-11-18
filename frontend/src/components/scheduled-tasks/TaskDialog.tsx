@@ -188,7 +188,7 @@ export function TaskDialog({
     setCronPreviewRuns([]); setCronError("");
     if (triggerType !== "cron") return;
     if (!cronExpression.trim()) {
-      setCronError("Cron 表达式不能为空，请填写后重试。");
+      setCronError("重复规则不能为空，请填写后重试。");
       return;
     }
     const t = setTimeout(() => {
@@ -196,8 +196,8 @@ export function TaskDialog({
         if (!cancelled) setCronPreviewRuns(r.next_runs);
       }).catch((cause) => {
         if (!cancelled) setCronError(cause instanceof ApiRequestError && cause.status === 422
-          ? "Cron 表达式无效，请检查后重试。"
-          : "加载 Cron 预览失败，可能是权限已变化或网络异常，请重试。");
+          ? "重复规则无效，请检查后重试。"
+          : "加载执行时间预览失败，可能是权限已变化或网络异常，请重试。");
       });
     }, 500);
     return () => { cancelled = true; clearTimeout(t); };
@@ -293,7 +293,7 @@ export function TaskDialog({
               </div>
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="cron" id="cron" />
-                <Label htmlFor="cron" className="font-normal">Cron</Label>
+                <Label htmlFor="cron" className="font-normal">按规则重复（高级）</Label>
               </div>
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="interval" id="interval" />
@@ -309,6 +309,7 @@ export function TaskDialog({
 
             {triggerType === "cron" && (
               <div className="mt-3 space-y-2">
+                <p className="text-xs text-muted-foreground">例如：每天早上 8 点执行，或仅在工作日的指定时间执行。</p>
                 <div className="flex gap-2">
                   <Select value={cronPreset} onValueChange={setCronPreset}>
                     <SelectTrigger className="w-[100px] h-9"><SelectValue /></SelectTrigger>
@@ -323,9 +324,10 @@ export function TaskDialog({
                   )}
                 </div>
                 {cronPreset === "自定义" && (
-                  <Input value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} placeholder="0 8 * * *" className="h-9" />
+                  <div className="space-y-1"><Input aria-label="自定义重复规则" value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} placeholder="0 8 * * *" className="h-9" />
+                    <p className="text-xs text-muted-foreground">按“分 时 日 月 星期”填写，例如 0 8 * * 1-5 表示每周一至周五早上 8 点执行。</p></div>
                 )}
-                {cronError ? <div role="alert" className="text-sm text-danger-fg">{cronError}<Button size="sm" variant="outline" onClick={() => setCronRetry((value) => value + 1)}>重试 Cron 预览</Button></div> : null}
+                {cronError ? <div role="alert" className="text-sm text-danger-fg">{cronError}<Button size="sm" variant="outline" onClick={() => setCronRetry((value) => value + 1)}>重试执行时间预览</Button></div> : null}
                 {cronPreviewRuns.length > 0 && (
                   <p className="text-xs text-muted-foreground">
                     接下来：{cronPreviewRuns.map((r) => new Date(r).toLocaleString("zh-CN")).join("、")}

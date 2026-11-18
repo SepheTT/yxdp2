@@ -818,8 +818,8 @@ def table_host_input(conn, run_id, user_input, binding=None):
     child = fetch_one(conn, 'SELECT parent_run_id,user_id FROM general_runs WHERE run_id=%s', (run_id,))
     if not child or child['parent_run_id'] != binding['parent_run_id']:
         raise ItemIdentityError('check_items_table_parent_invalid')
-    from app.services.table_review_service import read_access
-    _, error = read_access(conn, binding['parent_run_id'], child['user_id'])
+    from app.services.table_review_service import execution_access
+    _, error = execution_access(conn, binding['parent_run_id'], child['user_id'])
     if error:
         raise ItemIdentityError('check_items_table_access_invalid')
     row = fetch_one(conn, """SELECT * FROM workflow_v2_iteration_items

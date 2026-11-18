@@ -12,8 +12,8 @@ const ReviewContext = createContext<Context | null>(null);
 
 /** Select the review wrapper; individual reports retain their own item visibility policy. */
 export function hasReviewableReport(report: unknown): boolean {
-  const value = report as {schema_version?: string; encounter_ref?: unknown; issues?: unknown} | null | undefined;
-  return !!value && (['check_items/v1','check_runner/v1'].includes(value.schema_version || '')
+  const value = report as {schema_version?: string; encounter_ref?: unknown; issues?: unknown; record_writing?: unknown} | null | undefined;
+  return !!value && !value.record_writing && (['check_items/v1','check_runner/v1'].includes(value.schema_version || '')
     || !!value.encounter_ref && !!value.issues);
 }
 
@@ -29,9 +29,9 @@ function ReviewSession({runId,itemIndex,children,reportHash,fallback}: {runId: s
   const [exporting,setExporting] = useState(false);
   const load = useCallback(async () => {
     try { const next = await getItemReviews(runId,itemIndex);
-      if (next.total && (!reportHash || next.report_hash !== reportHash)) {setValue(null);setError('结果已更新，请刷新整个结果页后再复核。');return;}
-      setValue(next); setError(''); }
-    catch { setError('复核状态读取失败，请刷新后重试。'); }
+      if (next.total && (!reportHash || next.report_hash !== reportHash)) {setValue(null);setError('结果已更新，请刷新整个结果页后再复核。');return false;}
+      setValue(next); setError(''); return true; }
+    catch { setError('复核状态读取失败，请重试读取。'); return false; }
   },[runId,itemIndex,reportHash]);
   useEffect(() => { void load(); },[load]);
   const prefix = itemIndex === undefined ? '' : `table/${itemIndex}/`;
@@ -42,8 +42,12 @@ function ReviewSession({runId,itemIndex,children,reportHash,fallback}: {runId: s
       setValue(next);
       window.dispatchEvent(new CustomEvent('result-item-review-changed',{detail:{runId}}));
     } catch (e) {
-      throw new Error(e instanceof ApiRequestError && e.status === 409
-        ? '结果或处理记录已更新，请先刷新复核状态，再确认后保存。' : '处理记录未保存，请核对权限后重试。');
+      if (e instanceof ApiRequestError && e.status === 409) {
+        if (await load()) setError('处理记录已更新，本次修改未保存。请核对最新复核状态后再保存。');
+        else setError(previous => `本次修改未保存。${previous}`);
+        return;
+      }
+      throw new Error('处理记录未保存，请核对权限后重试。');
     }
   }
   async function exportRows() {
@@ -53,18 +57,29 @@ function ReviewSession({runId,itemIndex,children,reportHash,fallback}: {runId: s
     finally { setExporting(false); }
   }
   return <ReviewContext.Provider value={{value,prefix,save}}>
-    <section aria-label="复核进度" className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-faint bg-secondary/50 px-4 py-3 text-sm">
+    {!!value?.total && <section aria-label="复核进度" className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-faint bg-secondary/50 px-4 py-3 text-sm">
       {value ? <><span>待处理 {value.pending_count} 条 / 共 {value.total} 条</span>
         {!value.editable && value.total > 0 && <span className="text-muted-foreground">当前账号只能查看复核记录。</span>}</> : <span>正在读取复核状态…</span>}
-      <Button size="sm" variant="outline" onClick={() => void load()}>刷新复核状态</Button>
       {!!value?.total && <Button size="sm" variant="outline" disabled={exporting} onClick={() => void exportRows()}>导出含复核状态的 Excel</Button>}
-      {error && <p role="alert" className="w-full text-danger-fg">{error}</p>}
-    </section>
+    </section>}
+    {error && <p role="alert" className="mb-4 text-sm text-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>重试读取</Button></p>}
     {children}
     {fallback && !!value?.total && <section className="mt-4 space-y-3" aria-label="逐条复核"><h2 className="font-semibold">逐条复核</h2>
       {value.items.map(item => <div key={item.item_key} className="rounded-md border border-faint p-3"><h3>{item.title}</h3><p>{item.conclusion}</p><ReviewEditor key={`${item.item_hash}:${item.revision}`} item={item} context={{value,prefix,save}} /></div>)}
     </section>}
   </ReviewContext.Provider>;
+}
+
+/** A list row can contain several original items; never label the entire row from its first item. */
+export function ItemReviewStatusBadge({paths}: {paths: string[]}) {
+  const context = useContext(ReviewContext);
+  const items = context?.value?.items.filter(item => paths.some(path => item.item_key === context.prefix + path)) || [];
+  if (!items.length) return null;
+  const statuses = Object.entries(reviewStatusLabels).flatMap(([status,label]) => {
+    const count = items.filter(item => item.status === status).length;
+    return count ? [`${label}${items.length > 1 ? ` ${count}` : ''}`] : [];
+  });
+  return <span aria-label={`复核状态：${statuses.join(' · ')}`} className="basis-full pl-4 text-left text-xs text-muted-foreground">{statuses.join(' · ')}</span>;
 }
 
 /** The path is the original array index, before grouping, sorting, or display filtering. */
