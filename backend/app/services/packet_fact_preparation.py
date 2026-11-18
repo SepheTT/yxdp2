@@ -59,6 +59,9 @@ class RowSelection(ContentModel):
             if self.name_field != 'entry_text' or not set(self.data_types) <= {
                     t for s in self.raw_projection['selectors'] for t in s['data_types']}:
                 raise ValueError('packet_raw_projection_binding_invalid')
+        if 'PDF_TEXT_ENTRY' in self.data_types:
+            from app.services.patient_record_pdf_text_entries import declared_document_types
+            declared_document_types(dict(selections=[self.model_dump()]))
         return self
 
 

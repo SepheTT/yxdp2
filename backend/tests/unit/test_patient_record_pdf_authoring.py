@@ -205,6 +205,34 @@ class PdfAuthoringTests(unittest.TestCase):
         self.assertEqual(len(result['selection_samples']), 3)
         self.assertTrue(all(s['name'] in ['合成甲40mg','未知原格😀'] for s in result['selection_samples']))
 
+    def test_pdf_text_declaration_uses_declared_loader_without_inventing_table_mappings(self):
+        cp, caps, c = fixture('author_scope')
+        source = deepcopy(next(s for s in snapshots.authoring_bridge_sources(None, user_id='u', is_admin=False)['sources']
+            if s['id'] == 'pdf_diagnosis_entries'))
+        caps['sources'].append(source)
+        c.update(capabilities_hash=bridge.capabilities_hash(caps), background_source_ids=[])
+        quote = bridge.core_answers(cp)['C2']['range']
+        proposal = scope.proposal(cp, caps, dict(status='suggested', source_id=source['id'], field_values={},
+            author_quote=quote, unsupported_conditions=[], nonmatching_policy='retain_unrecognized', nonmatching_author_quote=None))
+        c['target'].update(source_id=source['id'], scope_proposal_hash=proposal['proposal_hash'])
+        declaration = bridge.compile_bridge(cp, c, caps, name='合成文字来源', target_suggestion=proposal)[
+            'candidate']['skill_spec']['output_schema']['result_contract']['source_rows']
+        self.assertNotIn('pdf_tables', declaration)
+        self.assertEqual(declaration['selections'][0]['raw_projection'], source['raw_projection'])
+        expected = deepcopy(declaration)
+        expected['selections'][0]['field_value_sets'] = {}
+        self.assertEqual(SourceRows.model_validate(declaration).model_dump(), expected)
+        with readers() as io, patch.object(pdf, 'load_declared_material', return_value=material()) as load, \
+                patch.object(pdf, 'enumerate_declared_source_rows', return_value=dict(complete=True, coverage_gaps=[],
+                    identity={'synthetic': True}, objects={}, decisions=[])) as enum:
+            result = bridge.read_sample(None, version_id=io['version']['version_id'], source=source,
+                user_id='u', is_admin=False, selection=declaration['selections'][0])
+            self.assertEqual(load.call_args.args[2], declaration)
+            self.assertEqual(enum.call_args.args[1], declaration)
+            io['load'].assert_not_called()
+            io['his'].assert_not_called()
+            self.assertEqual(result['identity'], {'synthetic': True})
+
     def test_his_compiler_remains_closed_and_has_no_pdf_mapping(self):
         cp = checkpoint('medication')
         caps = FIX['capabilities']()
