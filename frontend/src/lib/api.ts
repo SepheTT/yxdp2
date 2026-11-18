@@ -9552,7 +9552,9 @@ export type ScheduledTask = {
   task_id: string;
   user_id: string;
   task_name: string;
-  trigger_type: "cron" | "interval";
+  trigger_type: "cron" | "interval" | "run_at";
+  run_at?: string | null;
+  completed_at?: string | null;
   cron_expression: string | null;
   interval_seconds: number | null;
   timezone: string;
@@ -9603,7 +9605,8 @@ export type CreateScheduledTaskReq = {
   /** Exact published version the 「创建定时任务」 handoff pre-selected. */
   skill_version_id?: string | null;
   input_text?: string;
-  trigger_type: "cron" | "interval";
+  trigger_type: "cron" | "interval" | "run_at";
+  run_at?: string;
   cron_expression?: string;
   interval_seconds?: number;
   network_enabled?: boolean;

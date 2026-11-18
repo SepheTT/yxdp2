@@ -182,22 +182,53 @@ class HeartbeatReaperTests(unittest.TestCase):
     def test_real_sql_old_null_stale_fresh_and_terminal(self):
         with psycopg.connect(os.environ['TEST_PG_DSN'], row_factory=dict_row) as conn:
             conn.execute('CREATE TEMP TABLE general_runs (run_id text,status text,scheduled_task_id text,started_at text,created_at text,inputs_json text,last_heartbeat_at timestamptz,cancel_requested_at timestamptz,error_text text,error_stage text,ended_at text,parent_run_id text,user_id text,options_json text, output text, output_object_json text, trace_json text, agent_trace_json text, skill_version_snapshot_json text, completion_state text, limit_codes text[], completion_summary_json text)')
-            conn.execute('CREATE TEMP TABLE scheduled_tasks (task_id text,current_run_id text,lease_acquired_at text,last_run_id text,last_run_status text,last_run_at text,total_runs int,total_failures int,updated_at text)')
+            # Match the scheduling fields used by the production reaper. The
+            # temporary table shadows the migrated table, so it needs these too.
+            conn.execute('''CREATE TEMP TABLE scheduled_tasks (
+                task_id text, trigger_type text NOT NULL DEFAULT 'cron', run_at text,
+                completed_at text, is_active boolean NOT NULL DEFAULT TRUE,
+                next_run_at text, current_run_id text, lease_acquired_at text,
+                last_run_id text, last_run_status text, last_run_at text,
+                total_runs int DEFAULT 0, total_failures int DEFAULT 0, updated_at text)''')
             now = datetime.now(timezone.utc); old = (now-timedelta(hours=4)).isoformat()
+            next_run = (now+timedelta(hours=1)).isoformat()
+            task_ids = {'null': 'task', 'once': 'once-task', 'fresh': 'fresh-task', 'terminal': 'terminal-task'}
             for rid, status, heartbeat in [('null', 'running', None), ('stale', 'running', now-timedelta(minutes=11)),
-                                            ('fresh', 'running', now), ('terminal', 'success', None), ('queued', 'queued', None)]:
+                                            ('fresh', 'running', now), ('terminal', 'success', None), ('queued', 'queued', None),
+                                            ('once', 'running', now-timedelta(minutes=11))]:
                 conn.execute('INSERT INTO general_runs(run_id,status,started_at,created_at,inputs_json,last_heartbeat_at,scheduled_task_id) VALUES (%s,%s,%s,%s,%s,%s,%s)',
-                             (rid,status,old,old,'{}',heartbeat,'task' if rid == 'null' else None))
-            conn.execute("INSERT INTO scheduled_tasks(task_id,current_run_id,total_runs,total_failures) VALUES ('task','null',0,0)")
+                             (rid,status,old,old,'{}',heartbeat,task_ids.get(rid)))
+            for task_id, rid, trigger in [('task', 'null', 'cron'), ('once-task', 'once', 'run_at'),
+                                           ('fresh-task', 'fresh', 'run_at'), ('terminal-task', 'terminal', 'run_at'),
+                                           ('unrelated-task', 'stale', 'cron')]:
+                conn.execute('''INSERT INTO scheduled_tasks(task_id,current_run_id,trigger_type,run_at,next_run_at)
+                    VALUES (%s,%s,%s,%s,%s)''', (task_id,rid,trigger,next_run if trigger == 'run_at' else None,next_run))
+            before = {r['task_id']: r for r in conn.execute('SELECT * FROM scheduled_tasks')}
             with patch.object(general, 'append_general_run_event'), patch.object(general, 'get_settings', return_value=SimpleNamespace(general_run_stale_heartbeat_seconds=600)):
-                self.assertEqual(general.janitor_cleanup_stale_general_runs(conn), 3)
+                self.assertEqual(general.janitor_cleanup_stale_general_runs(conn), 4)
                 self.assertEqual(general.janitor_cleanup_stale_general_runs(conn), 0)
             rows = {r['run_id']: r for r in conn.execute('SELECT * FROM general_runs')}
             self.assertEqual(rows['fresh']['status'], 'running')
             self.assertEqual(rows['terminal']['status'], 'success')
             self.assertEqual(rows['null']['error_stage'], '服务重启或进程中断，运行已终止，可重新运行')
             self.assertIn('可重新运行', rows['null']['error_text'])
-            self.assertIsNone(conn.execute('SELECT current_run_id FROM scheduled_tasks').fetchone()['current_run_id'])
+            for rid in ('null', 'stale', 'queued', 'once'):
+                self.assertEqual(rows[rid]['status'], 'failed')
+            tasks = {r['task_id']: r for r in conn.execute('SELECT * FROM scheduled_tasks')}
+            for task_id, rid in [('task', 'null'), ('once-task', 'once')]:
+                self.assertIsNone(tasks[task_id]['current_run_id'])
+                self.assertEqual(tasks[task_id]['last_run_id'], rid)
+                self.assertEqual(tasks[task_id]['last_run_status'], 'failed')
+                self.assertEqual(tasks[task_id]['total_runs'], 1)
+                self.assertEqual(tasks[task_id]['total_failures'], 1)
+            self.assertTrue(tasks['task']['is_active'])
+            self.assertEqual(tasks['task']['next_run_at'], next_run)
+            self.assertIsNone(tasks['task']['completed_at'])
+            self.assertFalse(tasks['once-task']['is_active'])
+            self.assertIsNone(tasks['once-task']['next_run_at'])
+            self.assertIsNotNone(tasks['once-task']['completed_at'])
+            for task_id in ('fresh-task', 'terminal-task', 'unrelated-task'):
+                self.assertEqual(tasks[task_id], before[task_id])
 
     def test_durable_cancel_control_writes_heartbeat_only_for_live_run(self):
         for status, requested in [('running', None), ('running', 'now'), ('cancelled', 'now')]:
