@@ -200,6 +200,15 @@ let identityView: Record<string, unknown> = {
 };
 const identityPosts: Record<string, unknown>[] = [];
 let detailFetches = 0;
+let qualityScenario = false;
+let qualityReviewed = false;
+let qualityDetailFetches = 0;
+let releaseOldQualityDetail: (() => void) | null = null;
+function qualitySummary() {
+  return { state: qualityReviewed ? "reviewed_with_limits" : "needs_attention", fingerprint: "a".repeat(64),
+    can_mark_reviewed: !qualityReviewed, reviewed_at: qualityReviewed ? "2026-11-18" : null,
+    issues: [{code:"table_structure",title:"表格行列待核对",description:"请对照原件核对",action:"content",reviewable:true}] };
+}
 
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown, init?: RequestInit) => {
@@ -242,9 +251,21 @@ Object.defineProperty(globalThis, "fetch", {
       }
       return ok(identityView);
     }
+    if (url.endsWith('/library/files/file-1/quality-review')) {
+      qualityReviewed = true;
+      return ok(qualitySummary());
+    }
     const detail = url.match(/\/library\/files\/(file-\d+)(\?|$)/);
     if (detail) {
       if (detail[1] === "file-1") detailFetches += 1;
+      if (qualityScenario && detail[1] === 'file-1') {
+        qualityDetailFetches += 1;
+        const captured = { ...libraryFile, original_name: qualityReviewed ? 'after-review.pdf' : 'before-review.pdf', document_quality: qualitySummary() };
+        if (qualityDetailFetches === 2) {
+          await new Promise<void>(resolve => { releaseOldQualityDetail = resolve; });
+        }
+        return ok(captured);
+      }
       return ok(
         detail[1] === "file-1"
           ? libraryFile
@@ -584,6 +605,22 @@ async function run() {
     assert.ok(view.getByLabelText("关闭详情"), "saving the identity must keep the detail open");
     assert.ok(view.getByTestId("document-identity-drawer"), "and keep the admin on the same drawer");
     cleanup();
+  }
+
+  // An old same-file hydration response must not overwrite a newer saved review.
+  {
+    qualityScenario = true; qualityReviewed = false; qualityDetailFetches = 0;
+    const view = await mount(UNLINKED);
+    await waitFor(() => assert.ok(releaseOldQualityDetail));
+    fireEvent.click(view.getByRole('button', {name:'标记已核对'}));
+    fireEvent.click(view.getByRole('button', {name:'确认已核对'}));
+    await waitFor(() => assert.match(view.getByTestId('library-document-quality').textContent || '', /已核对，仍有限制/));
+    await waitFor(() => assert.ok(view.getByTitle('after-review.pdf')));
+    await act(async () => { releaseOldQualityDetail!(); await Promise.resolve(); });
+    assert.match(view.getByTestId('library-document-quality').textContent || '', /已核对，仍有限制/);
+    assert.equal(view.queryByRole('button', {name:'标记已核对'}), null);
+    assert.ok(view.getByTitle('after-review.pdf'), 'late hydration cannot overwrite newer same-file details');
+    cleanup(); qualityScenario = false;
   }
 
   console.log("Library document-knowledge entry DOM test: passed");
