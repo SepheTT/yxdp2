@@ -14,6 +14,7 @@ import signal
 import sys
 import threading
 import uuid
+from datetime import datetime, timezone
 from typing import Optional
 
 logging.basicConfig(
@@ -115,11 +116,22 @@ def _register_job(scheduler, task: dict) -> None:
     """Register a single task as an APScheduler job."""
     from apscheduler.triggers.cron import CronTrigger
     from apscheduler.triggers.interval import IntervalTrigger
+    from apscheduler.triggers.date import DateTrigger
 
     job_id = f"scheduled_{task['task_id']}"
     task_id = task["task_id"]
+    kwargs = {"task_id": task_id}
 
-    if task["trigger_type"] == "cron" and task.get("cron_expression"):
+    if task['trigger_type'] == 'run_at' and task.get('run_at'):
+        if task.get('current_run_id') or task.get('completed_at'):
+            return  # The DB lease/terminal state survives DateTrigger removal and restart.
+        instant = datetime.fromisoformat(task['run_at'])
+        if (datetime.now(timezone.utc) - instant).total_seconds() > 1:
+            _mark_once_missed(task_id, task['run_at'])
+            return
+        trigger = DateTrigger(run_date=instant)
+        kwargs['scheduled_run_at'] = task['run_at']
+    elif task["trigger_type"] == "cron" and task.get("cron_expression"):
         trigger = CronTrigger.from_crontab(
             task["cron_expression"],
             timezone=task.get("timezone", "Asia/Shanghai"),
@@ -135,18 +147,18 @@ def _register_job(scheduler, task: dict) -> None:
         trigger=trigger,
         id=job_id,
         replace_existing=True,
-        kwargs={"task_id": task_id},
+        kwargs=kwargs,
     )
 
     _config_versions[task_id] = task.get("config_updated_at", "")
 
     # Write next_run_at back to DB
     job = scheduler.get_job(job_id)
-    if job and job.next_run_time:
+    if job and getattr(job, 'next_run_time', None):
         _update_next_run_at(task_id, job.next_run_time.isoformat())
 
 
-def _on_trigger(task_id: str) -> None:
+def _on_trigger(task_id: str, scheduled_run_at: Optional[str] = None) -> None:
     """Called by APScheduler when a job fires. Acquires lease then enqueues to arq."""
     logger.info("Triggering scheduled task %s", task_id)
     try:
@@ -158,7 +170,7 @@ def _on_trigger(task_id: str) -> None:
         )
         run_id = str(uuid.uuid4())
         with get_conn() as conn:
-            if not _try_acquire_lease(conn, task_id, run_id):
+            if not _try_acquire_lease(conn, task_id, run_id, scheduled_run_at=scheduled_run_at, scheduled=True):
                 logger.info("Task %s: lease not acquired (overlap skip)", task_id)
                 return
         try:
@@ -290,16 +302,35 @@ def _listen_crud_events(scheduler) -> None:
 
 def _setup_job_listener(scheduler) -> None:
     """Register APScheduler event listener to update next_run_at after execution."""
-    from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_ERROR
+    from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_ERROR, EVENT_JOB_MISSED
 
     def _on_job_done(event):
+        if not event.job_id.startswith('scheduled_'):
+            return
+        task_id = event.job_id.removeprefix('scheduled_')
+        if event.code == EVENT_JOB_MISSED:
+            # Date jobs have already been removed when this listener is called.
+            _mark_once_missed(task_id, event.scheduled_run_time.astimezone(timezone.utc).isoformat())
         job = scheduler.get_job(event.job_id)
-        if job and job.id.startswith("scheduled_"):
-            task_id = job.id.removeprefix("scheduled_")
-            next_time = job.next_run_time
+        if job:
+            next_time = getattr(job, 'next_run_time', None)
             _update_next_run_at(task_id, next_time.isoformat() if next_time else None)
 
-    scheduler.add_listener(_on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
+    scheduler.add_listener(_on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR | EVENT_JOB_MISSED)
+
+
+def _mark_once_missed(task_id: str, run_at: str) -> None:
+    """Keep the existing no-catch-up policy; never mark a newer plan missed."""
+    from app.core.database import execute, get_conn, utc_now_iso
+    with get_conn() as conn:
+        now = utc_now_iso()
+        execute(conn, """UPDATE scheduled_tasks
+            SET is_active = FALSE, completed_at = %s, next_run_at = NULL,
+                last_skip_at = %s, last_skip_reason = 'missed_schedule', updated_at = %s
+            WHERE task_id = %s AND trigger_type = 'run_at' AND run_at = %s
+              AND is_active = TRUE AND completed_at IS NULL AND current_run_id IS NULL""",
+            (now, now, now, task_id, run_at))
+        conn.commit()
 
 
 def _update_next_run_at(task_id: str, next_run_at: Optional[str]) -> None:

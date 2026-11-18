@@ -72,11 +72,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
+import { oneShotEndLabel, shanghaiDateTime } from '@/components/scheduled-tasks/one-shot';
 import { toast } from "sonner";
 
-type TaskDisplayStatus = "active" | "paused" | "executing" | "error";
+type TaskDisplayStatus = "active" | "paused" | "executing" | "error" | "completed";
 
 function deriveDisplayStatus(task: ScheduledTask): TaskDisplayStatus {
+  if (task.completed_at) return 'completed';
   if (!task.is_active) return "paused";
   if (task.current_run_id) return "executing";
   if (task.config_error_reason) return "error";
@@ -95,6 +97,7 @@ const STATUS_META: Record<
   paused: { variant: "secondary", label: "已暂停", description: "任务被手动停用" },
   executing: { variant: "info", label: "本次执行中", description: "当前有一次任务实例正在运行" },
   error: { variant: "danger", label: "配置异常", description: "能力版本或运行条件异常" },
+  completed: { variant: 'secondary', label: '已完成', description: '一次性计划已结束，不会再次调度' },
 };
 
 const RUN_BADGE: Record<string, "success" | "danger" | "info"> = {
@@ -110,6 +113,7 @@ const RUN_LABEL: Record<string, string> = {
 };
 
 function cronToHuman(task: ScheduledTask): string {
+  if (task.trigger_type === 'run_at') return `只执行一次 · ${shanghaiDateTime(task.run_at)}`;
   if (task.trigger_type === "interval" && task.interval_seconds) {
     const mins = task.interval_seconds / 60;
     if (mins >= 60) return `每 ${Math.round(mins / 60)} 小时`;
@@ -275,7 +279,7 @@ export default function ScheduledTasksPage() {
         acc[status] += 1;
         return acc;
       },
-      { active: 0, paused: 0, executing: 0, error: 0 } as Record<TaskDisplayStatus, number>,
+      { active: 0, paused: 0, executing: 0, error: 0, completed: 0 } as Record<TaskDisplayStatus, number>,
     );
   }, [items]);
 
@@ -473,6 +477,7 @@ export default function ScheduledTasksPage() {
                   <SelectItem value="active">已启用</SelectItem>
                   <SelectItem value="executing">本次执行中</SelectItem>
                   <SelectItem value="paused">已暂停</SelectItem>
+                  <SelectItem value="completed">已结束（一次性）</SelectItem>
                   <SelectItem value="error">配置异常</SelectItem>
                 </SelectContent>
               </Select>
@@ -567,10 +572,10 @@ export default function ScheduledTasksPage() {
                           <TableCell>
                             <div className="space-y-2">
                               <Badge variant={statusMeta.variant}>
-                                {task.config_error_reason === "skill_archived" ? "能力已下线" : statusMeta.label}
+                                {oneShotEndLabel(task) || (task.config_error_reason === "skill_archived" ? "能力已下线" : statusMeta.label)}
                               </Badge>
                               <p className="text-badge leading-relaxed text-muted-foreground">
-                                {task.config_error_reason === "skill_archived" ? "关联的能力已被管理员下线" : statusMeta.description}
+                                {task.completed_at ? statusMeta.description : task.config_error_reason === "skill_archived" ? "关联的能力已被管理员下线" : task.trigger_type === 'run_at' && displayStatus === 'active' ? '将在指定时间执行一次' : statusMeta.description}
                               </p>
                             </div>
                           </TableCell>
@@ -588,7 +593,7 @@ export default function ScheduledTasksPage() {
                             <div className="space-y-2">
                               <div className="text-caption font-medium text-foreground">{cronToHuman(task)}</div>
                               <div className="text-badge text-muted-foreground">
-                                {task.trigger_type === "cron"
+                                {task.trigger_type === 'run_at' ? '北京时间；执行结束后自动完成' : task.trigger_type === "cron"
                                   ? task.cron_expression || "—"
                                   : `固定间隔 ${task.interval_seconds || 0} 秒`}
                               </div>
@@ -597,12 +602,12 @@ export default function ScheduledTasksPage() {
                           <TableCell>
                             <div className="space-y-2">
                               <div className="text-caption font-medium text-foreground">
-                                {displayStatus === "paused" || displayStatus === "error"
+                                {task.completed_at ? '不再执行' : displayStatus === "paused" || displayStatus === "error"
                                   ? "暂停或等待修复"
                                   : relativeTime(task.next_run_at)}
                               </div>
                               <div className="text-badge text-muted-foreground">
-                                {displayStatus === "paused" || displayStatus === "error"
+                                {task.completed_at ? shanghaiDateTime(task.completed_at) : displayStatus === "paused" || displayStatus === "error"
                                   ? "恢复或修复后重新计算时间"
                                   : formatDateTime(task.next_run_at)}
                               </div>
@@ -629,6 +634,7 @@ export default function ScheduledTasksPage() {
                             <div className="flex justify-center pt-1">
                               <Switch
                                 checked={task.is_active}
+                                disabled={Boolean(task.completed_at)}
                                 onCheckedChange={() => void handleToggleActive(task)}
                               />
                             </div>
@@ -642,12 +648,12 @@ export default function ScheduledTasksPage() {
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
                                 <DropdownMenuItem
-                                  disabled={displayStatus === "executing" || displayStatus === "paused" || displayStatus === "error"}
+                                  disabled={displayStatus === 'completed' || displayStatus === "executing" || displayStatus === "paused" || displayStatus === "error"}
                                   onClick={() => void handleTrigger(task)}
                                 >
                                   手动触发
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => { setEditingTask(task); setDialogOpen(true); }}>
+                                <DropdownMenuItem disabled={Boolean(task.completed_at) || (task.trigger_type === 'run_at' && Boolean(task.current_run_id))} onClick={() => { setEditingTask(task); setDialogOpen(true); }}>
                                   编辑
                                 </DropdownMenuItem>
                                 <DropdownMenuItem

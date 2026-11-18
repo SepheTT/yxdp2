@@ -3997,6 +3997,8 @@ scheduled_tasks = Table(
     Column("trigger_type", String, nullable=False, server_default="cron"),
     Column("cron_expression", String),
     Column("interval_seconds", Integer),
+    Column("run_at", String),
+    Column("completed_at", String),
     Column("timezone", String, nullable=False, server_default="Asia/Shanghai"),
     # Execution target
     Column("skill_id", String, nullable=False),
@@ -7517,6 +7519,8 @@ def init_pg_tables() -> None:
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR DEFAULT 'default'",
             "ALTER TABLE scheduled_tasks ADD COLUMN IF NOT EXISTS last_skip_at VARCHAR",
             "ALTER TABLE scheduled_tasks ADD COLUMN IF NOT EXISTS last_skip_reason VARCHAR",
+            "ALTER TABLE scheduled_tasks ADD COLUMN IF NOT EXISTS run_at VARCHAR",
+            "ALTER TABLE scheduled_tasks ADD COLUMN IF NOT EXISTS completed_at VARCHAR",
         ]:
             conn.execute(text(col_sql))
 

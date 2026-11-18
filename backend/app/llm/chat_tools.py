@@ -132,8 +132,8 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
         "function": {
             "name": "create_scheduled_task",
             "description": (
-                "创建定时任务，让指定技能按 cron 表达式或固定间隔自动执行。"
-                "用户说'每天早上8点执行xxx'或'每隔1小时运行yyy'时使用此工具。"
+                "创建定时任务，让指定技能在指定时刻只执行一次，或按 cron 表达式或固定间隔自动执行。"
+                "用户说'明天8点只运行一次'、'每天早上8点执行xxx'或'每隔1小时运行yyy'时使用此工具。"
             ),
             "parameters": {
                 "type": "object",
@@ -153,8 +153,8 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
                     },
                     "trigger_type": {
                         "type": "string",
-                        "enum": ["cron", "interval"],
-                        "description": "调度类型：cron（定时表达式）或 interval（固定间隔）",
+                        "enum": ["cron", "interval", "run_at"],
+                        "description": "调度类型：run_at（指定时刻只执行一次）、cron（定时表达式）或 interval（固定间隔）",
                         "default": "cron",
                     },
                     "cron_expression": {
@@ -164,6 +164,10 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
                     "interval_seconds": {
                         "type": "integer",
                         "description": "执行间隔秒数（trigger_type=interval 时必填），最小300秒",
+                    },
+                    "run_at": {
+                        "type": "string",
+                        "description": "指定执行时间（trigger_type=run_at 必填），须为含时区的 ISO 8601 未来时间，如 2027-01-01T08:00:00+08:00；执行结束不循环，错过不补跑",
                     },
                 },
                 "required": ["task_name", "skill_name"],
@@ -768,7 +772,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
 
 
 def execute_create_scheduled_task(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
-    """Create a scheduled task that runs a skill on a cron/interval schedule."""
+    """Create a one-shot or periodic scheduled task."""
     task_name = args.get("task_name", "").strip()
     skill_name = args.get("skill_name", "").strip()
     input_text = args.get("input_text", "").strip()
@@ -831,6 +835,7 @@ def execute_create_scheduled_task(args: Dict[str, Any], *, context: Optional[Dic
                 trigger_type=trigger_type,
                 cron_expression=cron_expression,
                 interval_seconds=int(interval_seconds) if interval_seconds else None,
+                run_at=args.get('run_at'),
                 input_text=input_text,
             )
 
@@ -842,6 +847,7 @@ def execute_create_scheduled_task(args: Dict[str, Any], *, context: Optional[Dic
             "trigger_type": trigger_type,
             "cron_expression": cron_expression,
             "interval_seconds": interval_seconds,
+            "run_at": task.get('run_at'),
             "message": f"定时任务 [{task_name}] 已创建，将使用技能 [{skill_row['skill_name']}] 按计划执行",
         }, ensure_ascii=False)
 

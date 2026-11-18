@@ -31,6 +31,7 @@ import {
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { Loader2 } from "lucide-react";
+import { oneShotInputValue, oneShotInstant } from './one-shot';
 
 const CRON_PRESETS: { label: string; template: string }[] = [
   { label: "每天", template: "{MM} {HH} * * *" },
@@ -72,7 +73,8 @@ export function TaskDialog({
   const [skillId, setSkillId] = useState("");
   const [skillVersionId, setSkillVersionId] = useState<string | null>(null);
   const [inputText, setInputText] = useState("");
-  const [triggerType, setTriggerType] = useState<"cron" | "interval">("cron");
+  const [triggerType, setTriggerType] = useState<ScheduledTask['trigger_type']>("cron");
+  const [runAt, setRunAt] = useState('');
   const [cronPreset, setCronPreset] = useState("每天");
   const [cronTime, setCronTime] = useState("08:00");
   const [cronExpression, setCronExpression] = useState("0 8 * * *");
@@ -121,7 +123,8 @@ export function TaskDialog({
         setSkillId(task.skill_id);
         setSkillVersionId(task.skill_version_id ?? null);
         setInputText(task.input_text || "");
-        setTriggerType(task.trigger_type as "cron" | "interval");
+        setTriggerType(task.trigger_type);
+        setRunAt(oneShotInputValue(task.run_at));
         setCronExpression(task.cron_expression || "0 8 * * *");
         const secs = task.interval_seconds || 3600;
         setIntervalSeconds(secs);
@@ -144,6 +147,7 @@ export function TaskDialog({
         setSkillVersionId(presetSkillId ? presetSkillVersionId ?? null : null);
         setInputText("");
         setTriggerType("cron");
+        setRunAt('');
         setCronPreset("每天");
         setCronTime("08:00");
         setCronExpression("0 8 * * *");
@@ -203,6 +207,8 @@ export function TaskDialog({
     setError("");
     if (!taskName.trim()) { setError("请输入任务名称"); return; }
     if (!skillId) { setError("请选择能力"); return; }
+    const instant = triggerType === 'run_at' ? oneShotInstant(runAt) : undefined;
+    if (triggerType === 'run_at' && !instant) { setError('请选择晚于当前时间的执行日期和时间'); return; }
 
     setLoading(true);
     try {
@@ -214,6 +220,7 @@ export function TaskDialog({
         skill_version_id: skillVersionId ?? undefined,
         input_text: inputText,
         trigger_type: triggerType,
+        run_at: instant,
         cron_expression: triggerType === "cron" ? cronExpression : undefined,
         interval_seconds: triggerType === "interval" ? intervalSeconds : undefined,
         network_enabled: networkEnabled,
@@ -279,7 +286,11 @@ export function TaskDialog({
           {/* Schedule Config */}
           <div className="border-t border-faint pt-4">
             <Label className="text-caption font-semibold">调度配置</Label>
-            <RadioGroup value={triggerType} onValueChange={(v) => setTriggerType(v as "cron" | "interval")} className="flex gap-4 mt-2">
+            <RadioGroup value={triggerType} onValueChange={(v) => setTriggerType(v as ScheduledTask['trigger_type'])} className="flex gap-4 mt-2">
+              <div className="flex items-center gap-1.5">
+                <RadioGroupItem value="run_at" id="run_at" />
+                <Label htmlFor="run_at" className="font-normal">只执行一次</Label>
+              </div>
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="cron" id="cron" />
                 <Label htmlFor="cron" className="font-normal">Cron</Label>
@@ -289,6 +300,12 @@ export function TaskDialog({
                 <Label htmlFor="interval" className="font-normal">固定间隔</Label>
               </div>
             </RadioGroup>
+
+            {triggerType === 'run_at' && <div className="mt-3 space-y-2">
+              <Label htmlFor="task-run-at">执行日期和时间（北京时间）</Label>
+              <Input id="task-run-at" type="datetime-local" value={runAt} onChange={e => setRunAt(e.target.value)} />
+              <p className="text-xs text-muted-foreground">执行结束后自动完成，不会循环。错过指定时间不补跑，会显示“已错过，未执行”。手动执行会使用这唯一一次。</p>
+            </div>}
 
             {triggerType === "cron" && (
               <div className="mt-3 space-y-2">
