@@ -330,6 +330,11 @@ class Coverage:
         if stage == 'acquired':
             self._acquired_parts = list(set(self._acquired_parts + parts))
 
+    def receipt_ranges(self, originals):
+        """Physical coordinates for a request, using the same manifest as coverage."""
+        return [dict(unit_id=uid, start=start, end=end)
+            for uid, start, end, _ in _parts(self.manifest, originals)]
+
     def summary(self):
         result = dict(mode=MODE, manifest=deepcopy(self.manifest), manifest_complete=self.manifest['manifest_complete'],
             total_chars=self.manifest['total_chars'], pending_acquisition=[], pending_read=[], pending_assessment=[])

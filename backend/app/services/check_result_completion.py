@@ -244,12 +244,15 @@ def record_writing_parts(report, version=None):
     """Read the host's prose and review receipts, never a model's completion claim."""
     from app.services.material_blocks.record_writing import (
         saved_writing_support_valid, writing_support_contract_present,
-        saved_writing_source_audit, writing_source_audit_present, _support_text,
+        saved_writing_source_audit, writing_source_audit_present, _support_hash, _support_text,
+        windowed_writing_present, writing_generation_part,
     )
     from app.services.patient_record_sourceqa_enhanced import writing_heading
     writing = report.get('record_writing') or {}
     support_contract = writing_support_contract_present(writing)
     source_audit = writing_source_audit_present(writing)
+    windowed = windowed_writing_present(writing)
+    manifest_hash = _support_hash(writing.get('audit_manifest')) if source_audit else None
     reading = writing.get('reading') or {}
     total = reading.get('total_chars')
     reading_complete = (reading.get('source_read_complete') is True
@@ -257,6 +260,8 @@ def record_writing_parts(report, version=None):
         and all(type(reading.get(k)) is int and reading[k] == total
             for k in ('acquired_chars', 'delivered_chars', 'processed_chars'))
         and not any(reading.get(k) for k in ('pending_acquisition', 'pending_read', 'pending_assessment', 'gaps')))
+    if windowed:
+        reading_complete = reading_complete and _writing_window_coverage(writing, reading)
     schema = _object((version or {}).get('output_schema')) or _object((version or {}).get('output_schema_json'))
     shape = (version or {}).get('author_shape')
     if not isinstance(shape, dict):
@@ -315,14 +320,14 @@ def record_writing_parts(report, version=None):
                 diagnostics = segment.get('diagnostics') or []
                 heading = bool(diagnostics and all(d.get('code') == 'citation_missing' for d in diagnostics))
                 if heading and source_audit:
-                    audit = saved_writing_source_audit(writing, segment)
+                    audit = saved_writing_source_audit(writing, segment, manifest_hash=manifest_hash)
                     heading = audit['completed'] and bool(audit['diagnostics']) and all(
                         d.get('code') == 'citation_missing' for d in audit['diagnostics'])
             if heading:
                 headings.append(segment['segment_id'])
                 continue
             if source_audit:
-                audit = saved_writing_source_audit(writing, segment)
+                audit = saved_writing_source_audit(writing, segment, manifest_hash=manifest_hash)
                 disposition = ('blocked' if audit['result'] == 'blocked' else
                     'source_checked' if audit['completed'] and audit['result'] == 'source_available' else 'unreviewed')
                 if not audit['completed']:
@@ -336,6 +341,23 @@ def record_writing_parts(report, version=None):
             receipt = segment.get('review_receipt') or {}
             valid_receipt = (receipt.get('protocol_validated') is True
                 and all(receipt.get(k) for k in ('candidate_hash', 'evidence_hash', 'review_hash')))
+            scope_refs = None
+            if windowed:
+                try:
+                    part = writing_generation_part(writing, segment)
+                    scope_refs = set(part['input_refs'])
+                    outside = set(segment['evidence_refs'] + segment['missing_check_ids']) - scope_refs
+                    valid_receipt = valid_receipt and not outside
+                except (KeyError, TypeError, ValueError):
+                    valid_receipt = False
+                    scope_refs, outside = set(), set()
+                if outside:
+                    claims.append(dict(segment, projection_status='blocked', reviewed=False,
+                        diagnostics=[dict(code='source_invalid', reason='writing_source_not_in_generation_input',
+                            message='本句出处未送达本次成文。')], valid_source_refs=[],
+                        missing_proof_valid=False, citation_bindings_valid=False))
+                    problems.append('有句子未通过出处或对象核对，未作为有效正文展示')
+                    continue
             if support_contract:
                 valid_receipt = bool(valid_receipt and saved_writing_support_valid(writing, segment))
             diagnostics = [d for d in segment.get('diagnostics') or [] if isinstance(d, dict)]
@@ -379,11 +401,21 @@ def record_writing_parts(report, version=None):
                 disposition = 'unreviewed'
                 problems.append('有句子尚未完成支持关系核对')
             claims.append(dict(segment, projection_status=disposition, reviewed=bool(reviewed),
-                missing_proof_valid=missing_proof_valid, citation_bindings_valid=bool(bindings)))
+                missing_proof_valid=missing_proof_valid, citation_bindings_valid=bool(bindings),
+                valid_source_refs=[a for a in aliases if scope_refs is None or a in scope_refs]))
         if not claims or not any(s.get('text', '').strip() for s in claims):
             problems.append('本节尚未形成实质正文')
         if source_audit and claims and not any(_support_text(s.get('text', '')) for s in claims):
             problems.append('本节尚未形成实质正文')
+        if windowed:
+            plan = (writing.get('section_plans') or {}).get(key) or {}
+            expected = plan.get('expected')
+            generated = sum(p.get('section_key') == key and p.get('status') == 'generated'
+                for p in writing.get('generation_parts') or [] if isinstance(p, dict))
+            if not generated:
+                problems.append('本节未生成')
+            elif type(expected) is not int or expected <= 0 or generated != expected:
+                problems.append('本节未写完')
         complete = (row.get('completed') is True and row.get('status') == 'completed' and not problems
             and (row.get('audit_completed') is True and row.get('review_completed') is False
                 and all(s['audit_completed'] for s in claims) if source_audit else row.get('review_completed') is True))
@@ -397,15 +429,68 @@ def record_writing_parts(report, version=None):
     return reading, reading_complete, parts, mapping_gaps
 
 
+def _writing_window_coverage(writing, reading):
+    from collections import defaultdict
+    from app.services.material_blocks.full_read import union
+    from app.services.material_blocks.record_writing import WINDOWED_WRITING_VERSION, _support_hash
+
+    if writing.get('windowed_writing_version') != WINDOWED_WRITING_VERSION:
+        return False
+    scanned = defaultdict(list)
+    try:
+        for index, window in enumerate(writing['draft_windows'], 1):
+            if window['index'] != index:
+                return False
+            if window['status'] != 'processed':
+                continue
+            if (window['sent'] is not True or window['sent_body_hash'] != window['body_hash']
+                    or not window['request_hashes'] or not window['response_hash']
+                    or not isinstance(window['drafts'], dict)
+                    or window['drafts_hash'] != _support_hash(window['drafts'])):
+                return False
+            for interval in window['ranges']:
+                scanned[interval['unit_id']].append([interval['start'], interval['end']])
+        expected = {u['unit_id']:[[0, u['chars']]] for u in reading['manifest']['units'] if u['chars']}
+        return {unit:union(ranges) for unit, ranges in scanned.items()} == expected
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def writing_reading_notice(reading):
+    from app.services.material_blocks.full_read import union
+
+    total, delivered, processed = (reading.get(k) for k in ('total_chars', 'delivered_chars', 'processed_chars'))
+    if (reading.get('manifest_complete') is not True or not all(type(v) is int for v in (total, delivered, processed))
+            or not 0 <= processed <= delivered <= total):
+        return '原文阅读范围尚未核实。'
+    detail = f'原文共 {total} 字，已整理 {processed} 字，已送达但尚未整理 {delivered - processed} 字，未读 {total - delivered} 字。'
+    units = (reading.get('manifest') or {}).get('units') or []
+    by_page = bool(units) and all(type(u.get('page_no')) is int for u in units)
+    positions = {u['unit_id']:u['page_no'] if by_page else i for i,u in enumerate(units, 1)}
+    unit_label = '页' if by_page else '段原文'
+    for key, label in (('pending_read', '未读范围'), ('pending_assessment', '已送达待整理范围')):
+        ranges = union((n,n+1) for interval in reading.get(key) or []
+            if (n := positions.get(interval.get('unit_id'))) is not None)
+        if ranges:
+            listed = '、'.join(f'第 {a} {unit_label}' if b == a+1 else f'第 {a} 至 {b-1} {unit_label}'
+                for a,b in ranges)
+            detail += f'{label}涉及{listed}。'
+    return detail
+
+
 def _record_writing_completion(report, *, status=None, trace=None, reason=None, version=None):
-    from app.services.material_blocks.record_writing import writing_source_audit_present
+    from app.services.material_blocks.record_writing import writing_source_audit_present, windowed_writing_present
     reading, reading_complete, parts, mapping_gaps = record_writing_parts(report, version)
-    source_audit = writing_source_audit_present(report.get('record_writing') or {})
+    writing = report.get('record_writing') or {}
+    source_audit = writing_source_audit_present(writing)
     pending, manual = [], []
     if not reading_complete:
-        total, delivered, processed = (reading.get(k) for k in ('total_chars', 'delivered_chars', 'processed_chars'))
-        detail = ('原文总范围尚未确认' if reading.get('manifest_complete') is not True else
-            f'原文共 {total} 字，实际送达 {delivered} 字，已有效处理 {processed} 字；尚有未读、待处理或无法读取的范围')
+        if windowed_writing_present(writing):
+            detail = writing_reading_notice(reading)
+        else:
+            total, delivered, processed = (reading.get(k) for k in ('total_chars', 'delivered_chars', 'processed_chars'))
+            detail = ('原文总范围尚未确认' if reading.get('manifest_complete') is not True else
+                f'原文共 {total} 字，实际送达 {delivered} 字，已有效处理 {processed} 字；尚有未读、待处理或无法读取的范围')
         pending.append(_pending('原文阅读', detail))
     if not parts:
         pending.append(_pending('正文整理', '未取得作者确认的章节结果'))
@@ -426,7 +511,6 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
         manual.append(_pending('资料“' + resource['display_name'] + '”', resource['reason'], manual=True))
     stops = [c for c in _stops(report, trace) if c != 'findings_complete']
     pending.extend(_pending('本次写作', stop_label(c)) for c in stops)
-    writing = report.get('record_writing') or {}
     if not source_audit and (writing.get('review') or {}).get('status') != 'completed':
         pending.append(_pending('正文复核', '本次正文的支持关系核对尚未完成'))
     if writing.get('completed') is False or writing.get('status') in ('partial', 'incomplete'):
