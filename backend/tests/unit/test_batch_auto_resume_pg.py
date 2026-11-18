@@ -302,7 +302,7 @@ class TableResumePG(unittest.TestCase):
             conn.execute("UPDATE general_runs SET created_at=%s,started_at=%s,last_heartbeat_at=%s WHERE run_id=%s",
                          (_ago(30).isoformat(), _ago(1).isoformat(), datetime.now(timezone.utc), self.run_id))
         self.ctx.user_table_definition = self.graph()
-        self.enterContext(patch('app.services.table_review_service.read_access', return_value=(True, None)))
+        self.enterContext(patch('app.services.table_review_service.execution_access', return_value=(True, None)))
         self.submit = self.enterContext(patch.object(tasks, '_EXECUTOR'))
 
     def items(self):
@@ -495,7 +495,7 @@ class TableResumePG(unittest.TestCase):
         self.assertEqual((live.exception.status_code, live.exception.detail), (409, 'TABLE_REVIEW_STILL_RUNNING'))
         with self.connection() as conn:
             conn.execute("UPDATE general_runs SET status='failed' WHERE run_id=%s", (self.run_id,))
-        with patch('app.services.table_review_service.read_access', return_value=(True, 'TABLE_REVIEW_ACCESS_DENIED')), \
+        with patch('app.services.table_review_service.execution_access', return_value=(True, 'TABLE_REVIEW_ACCESS_DENIED')), \
                 self.connection() as conn, self.assertRaises(HTTPException) as changed:
             table.rerun_failed(conn, self.run_id, user_id=self.user)
         self.assertEqual(changed.exception.status_code, 403)

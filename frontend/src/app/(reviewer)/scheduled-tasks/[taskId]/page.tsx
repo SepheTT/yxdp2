@@ -1,4 +1,5 @@
 "use client";
+import { oneShotEndLabel, shanghaiDateTime } from '@/components/scheduled-tasks/one-shot';
 import Link from "next/link";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
@@ -64,6 +65,7 @@ const CONFIG_ERROR_COPY: Record<string, { badge: string; alert: string }> = {
 };
 
 const SKIP_REASON_COPY: Record<string, { title: string; alert: string }> = {
+  missed_schedule: { title: '已错过，未执行', alert: '错过了指定执行时间，沿用不补跑规则；本次未执行，不会再次调度。' },
   maintenance_window: {
     title: "维护窗口内已跳过一次执行",
     alert: "该任务在技能运行入口维护期被安全跳过，系统已自动释放 lease，不会记为失败。",
@@ -106,6 +108,7 @@ function formatDateTime(iso: string | null): string {
 }
 
 function formatSchedule(task: ScheduledTaskDetail): string {
+  if (task.trigger_type === 'run_at') return `只执行一次 · ${shanghaiDateTime(task.run_at)}（北京时间）`;
   if (task.trigger_type === "cron") {
     return task.cron_expression || "—";
   }
@@ -331,7 +334,7 @@ export default function ScheduledTaskDetailPage() {
   const successRate = task.total_runs > 0
     ? `${Math.max(0, Math.round(((task.total_runs - task.total_failures) / task.total_runs) * 100))}%`
     : "—";
-  const currentRunLabel = task.current_run_id ? "本次执行中" : task.is_active ? "已启用" : "已暂停";
+  const currentRunLabel = oneShotEndLabel(task) || (task.current_run_id ? "本次执行中" : task.is_active ? "已启用" : "已暂停");
 
   return (
     <>
@@ -374,19 +377,19 @@ export default function ScheduledTaskDetailPage() {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
+                <Button variant="outline" size="sm" disabled={Boolean(task.completed_at) || (task.trigger_type === 'run_at' && Boolean(task.current_run_id))} onClick={() => setDialogOpen(true)}>
                   编辑任务
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => void handleTrigger()}
-                  disabled={!!task.current_run_id || !task.is_active || !!task.config_error_reason}
+                  disabled={!!task.completed_at || !!task.current_run_id || !task.is_active || !!task.config_error_reason}
                 >
                   <PlayCircle className="mr-2 h-4 w-4" />
                   手动执行
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => void handleToggle()}>
+                <Button variant="outline" size="sm" disabled={Boolean(task.completed_at)} onClick={() => void handleToggle()}>
                   {task.is_active ? (
                     <PauseCircle className="mr-2 h-4 w-4" />
                   ) : (
@@ -404,8 +407,8 @@ export default function ScheduledTaskDetailPage() {
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <StatCard
                 label="下次执行"
-                value={task.next_run_at ? relativeTime(task.next_run_at) : "待定"}
-                hint={task.next_run_at ? formatDateTime(task.next_run_at) : "暂停或等待修复后重新计算"}
+                value={task.completed_at ? '不再执行' : task.next_run_at ? relativeTime(task.next_run_at) : "待定"}
+                hint={task.completed_at ? currentRunLabel : task.next_run_at ? formatDateTime(task.next_run_at) : "暂停或等待修复后重新计算"}
               />
               <StatCard
                 label="成功率"
@@ -612,10 +615,10 @@ export default function ScheduledTaskDetailPage() {
                 <div className="rounded-2xl border border-border bg-secondary px-4 py-4">
                   <div className="text-xs font-medium text-muted-foreground">运行可见性</div>
                   <div className="mt-2 font-medium text-foreground">
-                    {task.is_active ? "任务已启用" : "任务当前暂停"}
+                    {oneShotEndLabel(task) || (task.is_active ? "任务已启用" : "任务当前暂停")}
                   </div>
                   <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    {task.current_run_id
+                    {task.completed_at ? '一次性计划已结束，不会再次调度；再次执行请新建任务。' : task.current_run_id
                       ? "有实例正在运行，新的手动触发会被暂时禁用。"
                       : task.is_active
                         ? "调度器会按既定规则自动触发。"

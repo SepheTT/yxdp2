@@ -232,7 +232,8 @@ class SectionPG(unittest.TestCase):
                 active,error=org.read_access(conn,run,self.user);self.assertTrue(active);self.assertIsNone(error)
                 conn.execute('UPDATE kb_documents SET active_retrieval_projection_id=NULL WHERE doc_id=%s',(did,));conn.commit()
                 with self.assertRaises(org.SectionIdentityError): call({})
-                self.assertEqual(org.read_access(conn,run,self.user)[1],'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE')
+                self.assertIsNone(org.read_access(conn,run,self.user)[1])
+                self.assertEqual(org.execution_access(conn,run,self.user)[1],'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE')
                 conn.execute('UPDATE kb_documents SET active_retrieval_projection_id=%s WHERE doc_id=%s',(objects[0]['identity']['exact']['active_projection_id'],did));conn.commit()
             self.assertEqual(result['status'],'success',result)
             table=result['output_object']

@@ -50,6 +50,15 @@ def cited_sources(conn, run_id):
         WHERE i.parent_run_id=%s''', (run_id,))
 
 def read_access(conn, run_id, user_id):
+    """Saved results use run ACL; original bytes are only required to execute."""
+    return _access(conn, run_id, user_id, verify_material=False)
+
+
+def execution_access(conn, run_id, user_id):
+    return _access(conn, run_id, user_id, verify_material=True)
+
+
+def _access(conn, run_id, user_id, *, verify_material):
     from app.services.general_workflow_v2_service import DependencyUnavailable
     row, marker = marker_for(conn, run_id, ACCESS_COLUMNS)
     if not marker:
@@ -59,15 +68,14 @@ def read_access(conn, run_id, user_id):
         authorize(conn, run_id, user_id, columns=ACCESS_COLUMNS)
         from app.services.patient_record_run_context import load_user
         actor = load_user(conn, user_id)
-        stage = 'material'
-        # The objects were frozen from these exact bytes. Re-deriving the whole table on every read
-        # was slow, and would lock old results out whenever the table reading code changed.
-        from app.services.table_review_entry_service import file_path
-        path = Path(file_path(conn, marker['inputs']['file'], user_id, actor.role == 'admin'))
-        current = {hashlib.sha256(path.read_bytes()).hexdigest()}
-        objects = frozen_file_hashes(conn, run_id)
-        if not objects or any(hashes != current for hashes in objects):
-            raise ValueError('table_changed')
+        if verify_material:
+            stage = 'material'
+            from app.services.table_review_entry_service import file_path
+            path = Path(file_path(conn, marker['inputs']['file'], user_id, actor.role == 'admin'))
+            current = {hashlib.sha256(path.read_bytes()).hexdigest()}
+            objects = frozen_file_hashes(conn, run_id)
+            if not objects or any(hashes != current for hashes in objects):
+                raise ValueError('table_changed')
         stage = 'sources'
         from app.services.general_workflow_v2_service import DbDependencyResolver
         resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=actor.role == 'admin')
@@ -79,12 +87,28 @@ def read_access(conn, run_id, user_id):
                 raise ValueError('cited_source_invalid')
             if source['document_id'] != f"skill_rule:{source['skill_version_id']}":
                 resolver._readable_document(source['document_id'])
-    except (HTTPException, ValueError, NodeFailure, DependencyUnavailable) as exc:
+    except (HTTPException, ValueError, OSError, NodeFailure, DependencyUnavailable) as exc:
         # The caller only sees a generic denial; keep the real cause diagnosable.
         logger.warning('table review access denied: run=%s stage=%s error=%s:%s', run_id, stage,
                        type(exc).__name__, str(getattr(exc, 'detail', None) or getattr(exc, 'code', None) or exc)[:200])
         return True, 'TABLE_REVIEW_ACCESS_DENIED'
     return True, None
+
+
+def original_material_notice(conn, marker):
+    """Call only after run authorization. Do not resolve an admin's file visibility as existence."""
+    from app.core.storage import require_local_path
+    from app.core.private_file_sources import PRIVATE_SOURCE_CHANNELS
+    row = fetch_one(conn, 'SELECT * FROM files WHERE file_id=%s', (marker.get('inputs', {}).get('file'),))
+    try:
+        if not row or row.get('lifecycle_status') != 'active' or row.get('source_channel') in PRIVATE_SOURCE_CHANNELS:
+            raise ValueError('original_unavailable')
+        path = require_local_path(row)
+        if not path.is_file() or (row.get('file_sha256') and hashlib.sha256(path.read_bytes()).hexdigest() != row['file_sha256']):
+            raise ValueError('original_unavailable')
+    except (ValueError, OSError):
+        return '原始表格文件已不可用'
+    return None
 
 def continue_table(conn, run_id, *, user_id, janitor_claimed=False):
     _, marker = authorize(conn,run_id,user_id)
@@ -125,10 +149,19 @@ def summary_view(full):
 
 
 def summary_item(conn, run_id, item_index, *, user_id):
+    # Bind the displayed item and the review controls to the same saved report.
+    if conn is not None:
+        authorize(conn, run_id, user_id)
+        saved = fetch_one(conn, '''SELECT result_json FROM workflow_v2_iteration_items
+            WHERE parent_run_id=%s AND item_index=%s AND profile='user_table_review/v1' FOR SHARE''', (run_id, item_index))
     found = next((i for i in summary(conn, run_id, user_id=user_id)['items'] if i['item_index'] == item_index), None)
     if found is None:
         raise HTTPException(404, '对象不存在。')
-    return found
+    if conn is None:
+        return found
+    from app.services.result_item_review_service import table_report
+    from app.services.author_result_edits import result_hash
+    return {**found, 'item_review_report_hash': result_hash(table_report(loads_json((saved or {}).get('result_json'), {})))}
 
 def cancel_table(conn, run_id, *, user_id):
     row, _ = authorize(conn, run_id, user_id)

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.core.config import get_settings
@@ -78,6 +79,24 @@ def _merge_task_version_pin(
 # ─── CRUD ──────────────────────────────────────────────────────────
 
 
+def validate_run_at(value: Optional[str]) -> str:
+    """Store an unambiguous instant; the UI submits its local time with offset."""
+    try:
+        instant = datetime.fromisoformat((value or '').replace('Z', '+00:00'))
+        if instant.tzinfo is None or instant.utcoffset() is None:
+            raise ValueError()
+    except (TypeError, ValueError, AttributeError):
+        raise ValueError('请选择有效的执行日期和时间（须包含时区）') from None
+    if instant <= datetime.now(timezone.utc):
+        raise ValueError('执行时间必须晚于当前时间')
+    return instant.astimezone(timezone.utc).isoformat()
+
+
+def _require_unfinished_once(task: dict) -> None:
+    if task.get('trigger_type') == 'run_at' and task.get('completed_at'):
+        raise ValueError('一次性任务已结束；再次执行请新建任务')
+
+
 def create_scheduled_task(
     conn: Any,
     user_id: str,
@@ -87,6 +106,7 @@ def create_scheduled_task(
     trigger_type: str = "cron",
     cron_expression: Optional[str] = None,
     interval_seconds: Optional[int] = None,
+    run_at: Optional[str] = None,
     input_text: str = "",
     input_config_json: Optional[str] = None,
     skill_version_id: Optional[str] = None,
@@ -117,6 +137,8 @@ def create_scheduled_task(
             raise ValueError("cron 模式必须提供 cron_expression")
         # Validate cron expression
         _validate_cron(cron_expression)
+    elif trigger_type == 'run_at':
+        run_at = validate_run_at(run_at)
     else:
         raise ValueError(f"不支持的调度类型: {trigger_type}")
 
@@ -139,7 +161,7 @@ def create_scheduled_task(
         conn,
         """INSERT INTO scheduled_tasks(
             task_id, user_id, task_name,
-            trigger_type, cron_expression, interval_seconds, timezone,
+            trigger_type, cron_expression, interval_seconds, run_at, next_run_at, timezone,
             skill_id, input_text, input_config_json,
             network_enabled, timeout_seconds,
             overlap_policy, max_retries, retry_delay_seconds,
@@ -148,7 +170,7 @@ def create_scheduled_task(
             config_updated_at, created_at, updated_at
         ) VALUES (
             %s, %s, %s,
-            %s, %s, %s, 'Asia/Shanghai',
+            %s, %s, %s, %s, %s, 'Asia/Shanghai',
             %s, %s, %s,
             %s, %s,
             %s, %s, %s,
@@ -158,7 +180,8 @@ def create_scheduled_task(
         )""",
         (
             task_id, user_id, task_name,
-            trigger_type, cron_expression, interval_seconds,
+            trigger_type, cron_expression, interval_seconds, run_at if trigger_type == 'run_at' else None,
+            run_at if trigger_type == 'run_at' else None,
             skill_id, input_text, input_config_json,
             network_enabled, timeout_seconds,
             overlap_policy, max_retries, retry_delay_seconds,
@@ -179,11 +202,14 @@ def update_scheduled_task(
     **fields: Any,
 ) -> dict:
     """Update a scheduled task. Only config fields update config_updated_at."""
-    task = _require_owner(conn, task_id, user_id)
+    task = _require_owner(conn, task_id, user_id, for_update=True)
+    _require_unfinished_once(task)
+    if task.get('current_run_id') and 'run_at' in (task.get('trigger_type'), fields.get('trigger_type')):
+        raise ValueError('一次性任务正在执行或等待重试，请结束后新建任务')
 
     config_fields = {
         "task_name", "skill_id", "trigger_type", "cron_expression",
-        "interval_seconds", "input_text", "input_config_json",
+        "interval_seconds", "run_at", "input_text", "input_config_json",
         "network_enabled", "timeout_seconds", "overlap_policy",
         "max_retries", "retry_delay_seconds", "notify_on",
     }
@@ -207,6 +233,19 @@ def update_scheduled_task(
             raise ValueError("固定间隔模式必须提供 interval_seconds")
         if effective_interval < settings.scheduler_min_interval_seconds:
             raise ValueError(f"最小执行间隔 {settings.scheduler_min_interval_seconds} 秒")
+    elif effective_trigger == 'run_at':
+        if 'run_at' in updates or task.get('trigger_type') != 'run_at':
+            updates['run_at'] = validate_run_at(updates.get('run_at', task.get('run_at')))
+            updates['next_run_at'] = updates['run_at'] if task.get('is_active') else None
+            updates['last_skip_at'] = None
+            updates['last_skip_reason'] = None
+    else:
+        raise ValueError(f'不支持的调度类型: {effective_trigger}')
+
+    if effective_trigger != task.get('trigger_type'):
+        updates['next_run_at'] = updates.get('run_at') if effective_trigger == 'run_at' and task.get('is_active') else None
+        if effective_trigger != 'run_at':
+            updates['run_at'] = None
 
     if "skill_id" in updates:
         # Changing the Skill drops any version pin that belonged to the old one:
@@ -260,7 +299,8 @@ def pause_task(conn: Any, task_id: str, user_id: str) -> dict:
 
 
 def resume_task(conn: Any, task_id: str, user_id: str) -> dict:
-    _require_owner(conn, task_id, user_id)
+    task = _require_owner(conn, task_id, user_id, for_update=True)
+    _require_unfinished_once(task)
     now = utc_now_iso()
     execute(
         conn,
@@ -275,6 +315,7 @@ def resume_task(conn: Any, task_id: str, user_id: str) -> dict:
 def trigger_task(conn: Any, task_id: str, user_id: str) -> dict:
     """Manually trigger a scheduled task. Returns {status, run_id?}."""
     task = _require_owner(conn, task_id, user_id)
+    _require_unfinished_once(task)
 
     run_id = str(uuid.uuid4())
     if not _try_acquire_lease(conn, task_id, run_id):
@@ -369,7 +410,9 @@ def list_scheduled_tasks(
     elif status == "executing":
         where.append("current_run_id IS NOT NULL")
     elif status == "paused":
-        where.append("is_active = FALSE")
+        where.append("is_active = FALSE AND completed_at IS NULL")
+    elif status == 'completed':
+        where.append('completed_at IS NOT NULL')
     elif status == "error":
         # config_error is computed — fetch all active tasks, filter in Python, then paginate
         where.append("is_active = TRUE AND current_run_id IS NULL")
@@ -508,16 +551,24 @@ def preview_cron(cron_expression: str) -> dict:
 # ─── Lease management ──────────────────────────────────────────────
 
 
-def _try_acquire_lease(conn: Any, task_id: str, new_run_id: str) -> bool:
+def _try_acquire_lease(conn: Any, task_id: str, new_run_id: str, *, scheduled_run_at: Optional[str] = None, scheduled: bool = False) -> bool:
     """Acquire execution lease. Check + write in same transaction."""
     row = fetch_one(
         conn,
-        """SELECT task_id, overlap_policy, current_run_id
+        """SELECT task_id, overlap_policy, current_run_id, trigger_type, is_active, completed_at, run_at
            FROM scheduled_tasks WHERE task_id = %s FOR UPDATE""",
         (task_id,),
     )
     if not row:
         return False
+
+    if scheduled_run_at is not None and (row.get('trigger_type') != 'run_at' or scheduled_run_at != row.get('run_at')):
+        return False
+    if row.get('trigger_type') == 'run_at':
+        if scheduled and scheduled_run_at is None:
+            return False  # A stale periodic callback cannot consume a new one-shot plan.
+        if not row.get('is_active', True) or row.get('completed_at') or row.get('current_run_id'):
+            return False
 
     if row["overlap_policy"] == "skip" and row.get("current_run_id"):
         # current_run_id is the authoritative lease signal.
@@ -546,9 +597,12 @@ def release_lease(conn: Any, task_id: str, run_id: str, status: str) -> None:
                last_run_id = %s, last_run_status = %s, last_run_at = %s,
                total_runs = total_runs + 1,
                total_failures = total_failures + %s,
+               completed_at = CASE WHEN trigger_type = 'run_at' THEN %s ELSE completed_at END,
+               is_active = CASE WHEN trigger_type = 'run_at' THEN FALSE ELSE is_active END,
+               next_run_at = CASE WHEN trigger_type = 'run_at' THEN NULL ELSE next_run_at END,
                updated_at = %s
-           WHERE task_id = %s""",
-        (run_id, status, now, failed_incr, now, task_id),
+           WHERE task_id = %s AND (trigger_type != 'run_at' OR current_run_id = %s)""",
+        (run_id, status, now, failed_incr, now, now, task_id, run_id),
     )
     conn.commit()
 
@@ -595,10 +649,10 @@ def _check_task_config(conn: Any, task: dict) -> Optional[str]:
 # ─── Helpers ────────────────────────────────────────────────────────
 
 
-def _require_owner(conn: Any, task_id: str, user_id: str) -> dict:
+def _require_owner(conn: Any, task_id: str, user_id: str, *, for_update: bool = False) -> dict:
     row = fetch_one(
         conn,
-        "SELECT * FROM scheduled_tasks WHERE task_id = %s",
+        "SELECT * FROM scheduled_tasks WHERE task_id = %s" + (' FOR UPDATE' if for_update else ''),
         (task_id,),
     )
     if not row:

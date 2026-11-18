@@ -15,7 +15,7 @@ class AccessDenialLogging(TestCase):
                 patch('app.services.patient_record_run_context.load_user', return_value=SimpleNamespace(role='member')), \
                 patch('app.services.table_review_entry_service.file_path', side_effect=ValueError('file_unreadable')), \
                 self.assertLogs(t.logger, 'WARNING') as logs:
-            self.assertEqual(t.read_access(object(), 'run-1', 'u'), (True, 'TABLE_REVIEW_ACCESS_DENIED'))
+            self.assertEqual(t.execution_access(object(), 'run-1', 'u'), (True, 'TABLE_REVIEW_ACCESS_DENIED'))
         self.assertIn('stage=material', logs.output[0])
         self.assertIn('ValueError:file_unreadable', logs.output[0])
 

@@ -41,7 +41,7 @@ mock('@/lib/api',{...realApi,
  listSkillRuns:async(q:any,signal?:AbortSignal)=>{listQueries.push(q);
  if(listFailure)throw new Error('HTTP 504');
  if(listHang)return new Promise((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new Error('aborted'))));
- return {items:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['超常处方','合理']};},
+ return {items:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['category:issue','category:manual','category:clear','category:incomplete','category:batch','category:other']};},
  downloadSkillRunsExport:async(q:any)=>{exportQueries.push(q);if(exportStatus!==200)throw Object.assign(new Error('导出失败'),{status:exportStatus});return Object.assign(new Blob(['xlsx']),{downloadFilename:'合成能力甲.xlsx'});},
  getFeatureFlagsResult:async()=>({flags:{scheduler:enabled},statusUnknown:unknown})});
 const {SkillRunsBoardPage}=require('./SkillRunsBoardPage');
@@ -76,18 +76,18 @@ void(async()=>{
   const skillSelect=selects.find((el)=>el.textContent?.includes('全部能力'))!;
   const conclusionSelect=selects.find((el)=>el.textContent?.includes('全部结论'))!;
   const completionSelect=selects.find((el)=>el.textContent?.includes('成功但未完成'))!;
-  assert.deepEqual(Array.from(conclusionSelect.options).map((o)=>o.textContent),['全部结论','超常处方','合理']);
-  fireEvent.change(conclusionSelect,{target:{value:'超常处方'}});
+  assert.deepEqual(Array.from(conclusionSelect.options).map((o)=>o.textContent),['全部结论','有问题','需人工','未见问题','未完成','批量','其他结论']);
+  fireEvent.change(conclusionSelect,{target:{value:'category:issue'}});
   fireEvent.change(skillSelect,{target:{value:'skill-a'}});
   assert.equal(conclusionSelect.value,'__all__','choosing a skill resets the conclusion choice');
-  fireEvent.change(conclusionSelect,{target:{value:'合理'}});
+  fireEvent.change(conclusionSelect,{target:{value:'category:clear'}});
   fireEvent.change(completionSelect,{target:{value:'success_incomplete'}});
   fireEvent.click(view.getByRole('checkbox'));
   fireEvent.change(document.querySelector('input[type=date]')!,{target:{value:'2026-10-01'}});
   fireEvent.click(view.getByRole('button',{name:/查询/}));
   await waitFor(()=>assert.equal(exportButton().disabled,false));
   const applied=listQueries.at(-1);
-  assert.equal(applied.skill_id,'skill-a');assert.equal(applied.conclusion,'合理');assert.equal(applied.edited,true);assert.equal(applied.date_from,'2026-10-01');
+  assert.equal(applied.skill_id,'skill-a');assert.equal(applied.conclusion,'category:clear');assert.equal(applied.edited,true);assert.equal(applied.date_from,'2026-10-01');
   assert.equal(applied.completion,'success_incomplete');
   assert.equal('review_type' in applied,false);
   fireEvent.click(exportButton());

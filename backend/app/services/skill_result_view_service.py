@@ -135,17 +135,29 @@ def attention_messages(view):
         if source not in item['sources']:
             item['sources'].append(source)
     c = view.get('result_completion') or {}
+    writing = c.get('record_writing')
     label, scope = c.get('label'), c.get('scope_note')
     if scope == '此技能无逐项清单，覆盖范围由技能自述':
         scope = None
-    if scope or c.get('state') not in ('complete', 'processing'):
+    if writing and c.get('state') == 'incomplete':
+        reading, sections = writing['reading'], writing['sections']
+        if not reading['completed']:
+            add('病历原文尚未读完。', 'pending', 'coverage')
+        if missing := sections['expected'] - sections['completed']:
+            add(f'有 {missing} 节正文尚未写完。', 'pending', 'coverage')
+        if writing['segments'].get('unreviewed'):
+            add('有些句子的出处尚未核对完。', 'pending', 'coverage')
+    elif not writing and (scope or c.get('state') not in ('complete', 'processing')):
         add(scope or label, 'coverage', 'coverage', [v for v in (label, scope) if v])
     limits = c.get('runtime_limits') or {}
     if limits.get('message') and any(hit.get('effect') not in ('continued', 'complete_before_stop') for hit in limits.get('hits') or []):
         add(limits['message'], 'runtime_limits', 'coverage')
+    from app.services.runtime_limits import stop_label
     for reason in c.get('stop_reasons') or []:
+        if writing and reason == stop_label(None):
+            continue  # The run banner carries the error, and the coverage summary shows what is missing.
         add('停止原因：' + reason, 'coverage', 'coverage')
-    for category in ('pending', 'manual'):
+    for category in (('manual',) if writing else ('pending', 'manual')):
         for item in c.get(category) or []:
             text = f"{item['label']}：{item['reason']}"
             step = item.get('next_step')
@@ -164,7 +176,7 @@ def attention_messages(view):
         if gaps and note == gaps[0] and generic in notes and '已查出的问题仍保留' not in text:
             text += '；已查出的问题仍保留。'
         add(text, 'notes', 'coverage' if coverage else 'manual', [note] + ([generic] if gaps and note == gaps[0] and generic in notes else []))
-    if view.get('state') != 'done':
+    if not writing and view.get('state') != 'done':
         for reason in view.get('reasons') or []:
             add(reason, 'reasons')
     for i, warning in enumerate(view.get('warning_messages') or []):
@@ -275,7 +287,7 @@ def author_view(author_result, edits=(), *, editable=False) -> dict:
     writing = isinstance(view.get('record_writing'), dict)
     return with_attention(dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
                 state_label=('未完成' if writing and state == 'not_checked' else STATE_LABEL.get(state, '')),
-                **({k: view[k] for k in ('record_writing', 'result_completion') if k in view} if writing else {}),
+                **({k: view[k] for k in ('record_writing', 'result_completion', 'writing_metrics') if k in view} if writing else {}),
                 reasons=list(view.get('reasons') or []),
                 notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=[dict(s, text=(view.get('sections') or {}).get(s['key'], s['text']),
                     edit=view['edits'].get('sections.' + s['key'])) for s in view.get('supplementary_sections') or []],
@@ -595,7 +607,15 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
     parent_row = fetch_one(conn, 'SELECT status,inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) or {}
     parent_status = parent_row.get('status')
     decision_batch = bool(((loads_json(parent_row.get('inputs_json'), {}) or {}).get('_batch_check') or {}).get('decision_rules'))
-    frozen = _frozen_child_versions(conn, parent_run_id) if children else {}
+    has_records = bool(items and items[0]['profile'] == 'encounter_batch_v1')
+    frozen = _frozen_child_versions(conn, parent_run_id) if children or has_records else {}
+    record_version = frozen.get('encounter_batch_v1') if has_records and not decision_batch else None
+    writing_batch = False
+    if record_version:
+        from app.services.material_blocks.record_writing import enabled
+        version = fetch_one(conn, 'SELECT skill_config_json FROM skill_versions WHERE skill_version_id=%s',
+                            (record_version,))
+        writing_batch = enabled(version or {})
     for item in items:
         child = children.get(item['child_id'])
         if child and not _child_matches(item, child, bound.get(child['run_id']), parent_run_id, frozen.get(item['profile'])):
@@ -621,11 +641,19 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
             row['decision_batch'] = True
             if not row.get('decision') and row.get('state') != 'running':
                 row.update(display='未完成', state='not_checked', reviewed=False)
-        rows.append(project_batch_row(row))
+        rows.append(row)
+    # A readable saved result can identify an older batch whose version was removed.
+    writing_batch = writing_batch or (has_records and not decision_batch and any(
+        (row.get('view') or {}).get('writing_metrics') is not None for row in rows))
+    for row in rows:
+        project_batch_row(row, writing_batch=writing_batch)
+    from app.services.result_item_review_service import batch_counts
+    batch_counts(conn, parent_run_id, rows, items, children)
     return rows, shape
 
 
 BUCKET_LABELS = dict(problem='有问题', manual='需人工', running='运行中', not_finished='未完成', clear='正常')
+WRITING_BUCKET_LABELS = dict(clear='已完成', running='进行中', not_finished='未完成')
 
 
 def row_bucket(row):
@@ -633,6 +661,11 @@ def row_bucket(row):
     c, view, decision = row.get('result_completion') or {}, row.get('view') or {}, row.get('decision') or {}
     if row.get('state') == 'running' or c.get('state') == 'processing':
         return 'running'
+    if row.get('result_kind') == 'writing':
+        complete = c.get('state') == 'complete' and bool(c.get('record_writing'))
+        if not c and view.get('writing_metrics') is not None:
+            complete = view.get('state') == 'done'
+        return 'clear' if complete and row.get('execution_status') == 'success' else 'not_finished'
     if row.get('is_check_result'):
         if c.get('issue_count', 0):
             return 'problem'
@@ -714,21 +747,31 @@ def row_summary(row):
     return (problem if problem and problem != conclusion else '')[:60]
 
 
-def project_batch_row(row):
+def project_batch_row(row, *, writing_batch=False):
+    metrics = (row.get('view') or {}).get('writing_metrics')
+    writing_batch = writing_batch or metrics is not None
+    if writing_batch:
+        row['result_kind'] = 'writing'
     row['bucket'] = row_bucket(row)
+    if writing_batch:
+        row['display'] = WRITING_BUCKET_LABELS[row['bucket']]
+        row['summary'] = f"共 {metrics['section_count']} 节、{metrics['character_count']} 字" if metrics and metrics['section_count'] else ''
+        return row
     if row.get('is_check_result') or row['bucket'] == 'running':
         row['display'] = BUCKET_LABELS[row['bucket']]
     row['summary'] = row_summary(row)
     return row
 
 
-def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None, problem=None) -> dict:
+def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None, problem=None, only_pending=False) -> dict:
     rows, shape = batch_rows(conn, parent_run_id, user_id=user_id, role=role)
     counts = dict.fromkeys(BUCKET_LABELS, 0)
     for row in rows:
         counts[row['bucket']] += 1
     from app.services.decision_result_presentation import picked as filter_rows
     picked = filter_rows(rows, display, problem)
+    if only_pending:
+        picked = [r for r in picked if (r.get('review_pending_count') or 0) > 0]
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))
     from app.services.runtime_limit_visibility import safe_batch_counts as batch_counts
     diagnostic = {}
@@ -742,6 +785,7 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
     from app.services.decision_result_presentation import batch_rules
     rules = batch_rules(conn, parent_run_id, rows) if decision else None
     return dict(**diagnostic, schema=VIEW_SCHEMA, source='batch', run_id=parent_run_id, total=len(rows), counts=counts,
+                **({'result_kind': 'writing'} if any(r.get('result_kind') == 'writing' for r in rows) else {}),
                 **({'decision_projection': batch_projection(rows, rules=rules), 'decision_rules_unavailable': rules is None} if decision else {}),
                 completion_counts=completion_counts,
                 filtered=len(picked), offset=offset, rows=picked[offset:offset + limit], shape=shape,
@@ -825,8 +869,10 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False):
     parts = [(f.key, f.label) for f in shape.fields] or [(s.key, s.title) for s in shape.sections]
     header = ['对象'] + ([shape.conclusion.label] if shape.conclusion else ['状态']) + [label for _, label in parts]
     with_completion = any(r.get('result_completion') or (r.get('view') or {}).get('result_completion') for r in rows)
+    writing = any(r.get('result_kind') == 'writing' for r in rows)
     attributes = list(dict.fromkeys(key for row in rows for key in row.get('object_attributes', {})))
-    append_row(sheet, header + ['需人工核实' if shape.kind == 'sections' else '说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []) + (['结果分类'] if with_bucket else []) + attributes)
+    completion_header = '写作完成情况' if writing else '检查完成情况'
+    append_row(sheet, header + ['需人工核实' if shape.kind == 'sections' else '说明', '出处', '人工修改'] + ([completion_header] if with_completion else []) + (['结果分类'] if with_bucket else []) + attributes)
     for row in rows:
         view = row.get('view')
         attribute_values = [_cell(row.get('object_attributes', {}).get(key)) for key in attributes]
@@ -834,7 +880,8 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False):
         c = row.get('result_completion') or (view or {}).get('result_completion')
         completion_text = explanation(c) if c else ''
         # Use the page's exclusive buckets; a review limit can coexist with a found problem.
-        bucket_cells = [BUCKET_LABELS[row_bucket(row)]] if with_bucket else []
+        bucket_labels = WRITING_BUCKET_LABELS if row.get('result_kind') == 'writing' else BUCKET_LABELS
+        bucket_cells = [bucket_labels[row_bucket(row)]] if with_bucket else []
         if not view:
             append_row(sheet, [row['label'], row['display']] + [''] * len(parts) + ['；'.join(row.get('reasons') or []), '', '']
                 + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)

@@ -184,7 +184,12 @@ def preview(conn, *, file_id, mapping, user_id, generic=True, tool_definitions=N
     material=read_material(conn,{'file':file_id,'mapping':json.dumps(mapping)},user_id,tool_definitions=tool_definitions)
     stats=material['structure_preview']
     from app.schemas.skill_runs import BATCH_OBJECT_MAX
-    return {'counts':stats,'ready':1<=stats['objects']<=BATCH_OBJECT_MAX,'material_hash':table.digest(material),
+    # ready is structural readiness only. No current skill owner persists an
+    # authoritative required-column declaration; do not infer one from a prompt.
+    return {'counts':stats,'ready':1<=stats['objects']<=BATCH_OBJECT_MAX,
+        'column_requirements_status':'not_declared',
+        'input_completeness_notice':'本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。',
+        'material_hash':table.digest(material),
         'samples':[{'rows':o['row_indices'],'fields':{'分组键':o['group_key'] or ''},'gaps':o['gaps'],'medications':[], 'object_rows':o['rows']} for o in material['objects']]}
 
 

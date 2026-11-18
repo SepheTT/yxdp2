@@ -699,9 +699,12 @@ def _fail_stale_run(conn: Any, row: dict, *, now: str, stale_params: tuple, hear
                    last_run_at = %s,
                    total_runs = total_runs + 1,
                    total_failures = total_failures + 1,
+                   completed_at = CASE WHEN trigger_type = 'run_at' THEN %s ELSE completed_at END,
+                   is_active = CASE WHEN trigger_type = 'run_at' THEN FALSE ELSE is_active END,
+                   next_run_at = CASE WHEN trigger_type = 'run_at' THEN NULL ELSE next_run_at END,
                    updated_at = %s
                WHERE task_id = %s AND current_run_id = %s""",
-            (run_id, now, now, scheduled_task_id, run_id),
+            (run_id, now, now, now, scheduled_task_id, run_id),
         )
     append_general_run_event(
         conn,

@@ -153,5 +153,9 @@ test('表格必须确认 material_hash；目标是固定的 table_batch_entry', 
   const c = config([], { table_batch_entry: { skill_id: 'table-wrapper', skill_version_id: 'wrapper-v1' } });
   const d = draft(c, { files: [stored()], preparedTable: { fileId: 'existing', mapping: { sheet: 'Sheet1' } as never, materialHash: 'hash' } });
   assert.equal(validateSkillMaterials(c, { ...d, preparedTable: null }).ready, false);
+  const status = materialStatus(validateSkillMaterials(c, d));
+  assert.match(status, /表格结构已核对/);
+  assert.match(status, /未声明必要列/);
+  assert.doesNotMatch(status, /必填已齐|准备好/);
   assert.deepEqual(await prepareSkillLaunch(c, d, dependencies), { kind: 'table', requestedSkill: { skill_id: 'skill', skill_version_id: 'pinned-v1' }, payload: { skill_id: 'table-wrapper', skill_version_id: 'wrapper-v1', file_id: 'existing', mapping: { sheet: 'Sheet1' }, material_hash: 'hash' } });
 });
