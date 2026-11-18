@@ -103,6 +103,28 @@ class BoundSnapshotPG(SnapshotPGBase):
         registry = HostReceiptRegistry(request_id=run_id,run_id=run_id)
         return BoundRecordReader(conn,SimpleNamespace(run_id=run_id,user_id=self.owner,encounter_context=context),registry),registry
 
+    def test_cold_context_validates_once_per_call_and_still_rejects_original_drift(self):
+        _,version,eid = self.record('合成原文😀；否定和更正保留。')
+        run_id,context = self.bound(version,eid,source_only=True)
+        with self.connection() as conn, patch.object(snapshots,'load_snapshot',wraps=snapshots.load_snapshot) as full:
+            for invocation in range(2):
+                with self.subTest(invocation=invocation):
+                    before = full.call_count
+                    restored,_,_ = contexts.start_run_context(conn,run_id)
+                    self.assertEqual(restored,context)
+                    self.assertEqual(full.call_count-before,1)
+            row = conn.execute('SELECT stored_path FROM files WHERE file_id=%s',(version['file_id'],)).fetchone()
+            original_path = Path(row['stored_path'])
+            original = original_path.read_bytes()
+            try:
+                original_path.write_bytes(original+b' ')
+                with patch.object(evidence,'register') as mint:
+                    with self.assertRaises(HTTPException):
+                        contexts.start_run_context(conn,run_id)
+                    mint.assert_not_called()
+            finally:
+                original_path.write_bytes(original)
+
     def test_full_validation_once_and_unicode_continuations_keep_receipt_semantics(self):
         _,version,eid = self.record('合成😀；否定与更正。'*40)
         run_id,context = self.bound(version,eid,source_only=True)

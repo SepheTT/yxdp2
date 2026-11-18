@@ -221,20 +221,23 @@ def snapshot_directory_proof(conn, version):
     return snapshot_material(conn, version)[1]
 
 
-def source_context(conn, version):
+def source_context(conn, version, *, _readable_projection=None):
     if version.get('source_kind') != 'mda_medcase': return {}
     session = active_session()
     if session is not None and session.source is not None:
         if version['version_id'] != session.context['version_id']:
             raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
         return deepcopy(session.source)
-    snap, _ = snapshot_material(conn, version)
+    if _readable_projection is None:
+        snap, _ = snapshot_material(conn, version)
+        _readable_projection = dict(manifest_ref=snap['units'][0]['source']['locator']['manifest_sha256'],
+            expected_detail_count=len(snap['payload'].data))
     from app.services.patient_record_processing import bound_run
     run = bound_run(conn, version)
     paths = json.loads(run['artifact_paths_json'])
     meta = metadata(version)
     result = dict(source_kind='mda_medcase', source_manifest=paths['manifest']['sha256'],
-        manifest_ref=snap['units'][0]['source']['locator']['manifest_sha256'],expected_detail_count=len(snap['payload'].data),
+        manifest_ref=_readable_projection['manifest_ref'],expected_detail_count=_readable_projection['expected_detail_count'],
         source_metadata=dict(read_at=meta['source'].get('source_read_completed_at'),imported_at=meta.get('imported_at'),
             processing_mode=meta.get('processing_mode'),business_as_of=meta['source'].get('business_as_of'),
             as_of_basis=meta['source'].get('as_of_basis'),completeness=meta['source'].get('completeness'),
@@ -245,7 +248,8 @@ def source_context(conn, version):
     return result
 
 
-def require_readable(conn, version, run):
+def require_readable(conn, version, run, *, source_projection=False):
+    readable_projection = None
     if version.get('source_kind') == 'mda_medcase':
         try:
             from app.services.patient_record_bound_snapshot import active
@@ -253,7 +257,10 @@ def require_readable(conn, version, run):
             if session is not None:
                 session.ensure(conn, version)
             else:
-                snapshot_material(conn, version)
+                snap, _ = snapshot_material(conn, version)
+                if source_projection:
+                    readable_projection = dict(manifest_ref=snap['units'][0]['source']['locator']['manifest_sha256'],
+                        expected_detail_count=len(snap['payload'].data))
         except (ValueError,OSError,KeyError,TypeError) as exc:
             raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE') from exc
     else:
@@ -261,6 +268,7 @@ def require_readable(conn, version, run):
         if not any(p['status'] in processing.SUCCESS and p.get('artifact_path')
                    for p in processing.page_rows(conn,run['parse_run_id'])):
             raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE')
+    return readable_projection
 
 
 def replay_url(locator):

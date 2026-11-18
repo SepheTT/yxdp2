@@ -41,6 +41,11 @@ def host_user(conn, run_id):
 
 
 def authorized_version(conn, encounter_id, version_id, user, *, lock=False):
+    version,run,_ = _authorized_version(conn, encounter_id, version_id, user, lock=lock)
+    return version,run
+
+
+def _authorized_version(conn, encounter_id, version_id, user, *, lock=False, source_projection=False):
     encounter=access.encounter(conn,encounter_id,user)
     # Binding, material reads and report gates only read the version. Keep it
     # frozen until the caller ends its transaction, without excluding peers.
@@ -51,8 +56,8 @@ def authorized_version(conn, encounter_id, version_id, user, *, lock=False):
     try:run=processing.bound_run(conn,version)
     except ValueError as exc:raise HTTPException(409,str(exc)) from exc
     from app.services.patient_record_runtime_source import require_readable
-    require_readable(conn,version,run)
-    return version,run
+    readable_projection = require_readable(conn,version,run,source_projection=source_projection)
+    return version,run,readable_projection
 
 
 def facts_required(conn, run_id):
@@ -290,7 +295,8 @@ def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
     if any(context.get(k)!=v for k,v in (('general_run_id',run_id),('user_id',user.user_id),
             ('encounter_id',bound['encounter_id']),('version_id',bound['version_id']))):
         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
-    version,run=authorized_version(conn,bound['encounter_id'],bound['version_id'],user,lock=lock)
+    version,run,readable_projection=_authorized_version(conn,bound['encounter_id'],bound['version_id'],user,
+        lock=lock,source_projection=True)
     if context.get('object_collection') == 'record_source_rows':
         structure = fetch_one(conn, """SELECT structure_id FROM patient_record_structures
             WHERE structure_id=%s AND version_id=%s AND parse_run_id=%s AND status='complete'""",
@@ -300,7 +306,7 @@ def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
     live=dict(document_id=version['document_id'],file_id=version['file_id'],file_sha256=version['file_sha256'],
               parse_run_id=run['parse_run_id'],version_revision=version['revision'],page_manifest=chat.page_manifest(conn,run))
     from app.services.patient_record_runtime_source import source_context
-    live.update(source_context(conn,version))
+    live.update(source_context(conn,version,_readable_projection=readable_projection))
     if any(context.get(k)!=v for k,v in live.items()):
         raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
     # Directory and generation remain frozen, including a historical superseded batch.

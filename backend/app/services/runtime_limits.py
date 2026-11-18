@@ -386,9 +386,9 @@ def freeze_packet_record_time_budget(conn, run_id, *, objects):
     frozen = snapshot.get('_runtime_limits')
     if not isinstance(frozen, dict) or not frozen.get('packet_v2') or frozen.get('route') != 'record':
         return frozen
-    if frozen.get('T_source') == 'record_object_formula' or (loads_json(row['options_json'], {}) or {}).get('_packet_parent_started_at'):
-        # Recovery never extends a completed freeze, including historical runs
-        # which already began execution under their original one-object cap.
+    if frozen.get('T_source') == 'record_object_formula':
+        # A clock anchor is not a finalized object denominator. Recovery still
+        # never changes a completed freeze or restarts its original clock.
         return frozen
     derived = derive_budget({k:frozen[k] for k in ('S','O','capacity_source')},
         route=frozen['route'], checks=frozen['checks'], objects=objects, concurrency=frozen['concurrency'])
@@ -398,6 +398,19 @@ def freeze_packet_record_time_budget(conn, run_id, *, objects):
     execute(conn, 'UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
         (dumps_json(snapshot), run_id))
     return frozen
+
+
+def packet_record_time_pending(frozen):
+    """Only the real object denominator finalizes this record's formula."""
+    return (isinstance(frozen, dict) and frozen.get('packet_v2')
+            and frozen.get('route') == 'record' and frozen.get('T_source') != 'record_object_formula')
+
+
+def execution_seconds(frozen, *, whole_run):
+    """Execution allowance only; pending must never enlarge a parent marker."""
+    if packet_record_time_pending(frozen):
+        return 432600 - 600  # Existing absolute formula ceiling; no new policy.
+    return frozen['T'] - 600 if whole_run else frozen['item_seconds']
 
 
 def apply_budget(loop, frozen, *, objects=None):
@@ -417,7 +430,7 @@ def apply_budget(loop, frozen, *, objects=None):
             # object degrades only itself instead of starving the objects after it.
             loop.max_total_input = -(-budget['C'] // budget['object_count'])
     whole_run = objects is not None or bool(budget.get('packet_v2'))
-    loop.max_seconds = budget['T'] - 600 if whole_run else budget['item_seconds']
+    loop.max_seconds = execution_seconds(budget, whole_run=whole_run)
     if frozen.get('parent_deadline_at'):
         from datetime import datetime, timezone
         deadline = datetime.fromisoformat(frozen['parent_deadline_at'].replace('Z','+00:00'))
@@ -433,7 +446,7 @@ def apply_budget(loop, frozen, *, objects=None):
             dict(key='object_count', value=budget.get('object_count'), source='frozen',
                 basis='ceil(C/object_count)' if objects is None and budget.get('object_count', 1) > 1 else None)]),
         T=dict(source='frozen', origin='platform_default', constraints=[
-            dict(key='T-600' if whole_run else 'item_seconds', value=budget['T']-600 if whole_run else budget['item_seconds'],
+            dict(key='pending_record_object_count' if packet_record_time_pending(budget) else 'T-600' if whole_run else 'item_seconds', value=execution_seconds(budget, whole_run=whole_run),
                 source='frozen'), dict(key='parent_deadline_at', value=frozen.get('parent_deadline_at'), source='frozen')]))
     if loop.max_output:
         loop.final_output_tokens = min(loop.final_output_tokens, loop.max_output)
