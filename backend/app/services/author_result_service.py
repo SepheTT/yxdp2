@@ -653,10 +653,13 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None):
                     mark = '（待核：' + _writing_check_reason(claim if source_audit or status == 'flagged' else {}) + '）'
                 fragments.append(rendered.rstrip() + mark + rendered[len(rendered.rstrip()):])
         if not part['completed']:
+            failure = '（' + part['generation_failure'] + '）' if part['generation_failure'] else ''
             if body_length:
-                fragments.append('\n\n本节未写完')
+                fragments.append('\n\n本节未写完' + failure)
             elif not has_blocked_claim:
-                fragments = ['本节未生成']
+                fragments = ['本节未生成' + failure]
+            elif failure:
+                fragments.append('\n\n本节未生成' + failure)
         sections[part['key']] = ''.join(fragments).strip()
         sources[part['key']] = list(dict.fromkeys(cited))
         if body_lengths is not None:
@@ -671,9 +674,14 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None):
     if source_audit:
         notes.append(SEMANTIC_REVIEW_NOTICE if writing.get('semantic_review') is False
             else '本次语义复核状态未能确认；出处检查保存信息不完整。')
+    projected_writing = writing
+    if any(isinstance(part, dict) and 'response_attempts' in part for part in writing.get('generation_parts') or []):
+        projected_writing = dict(writing, generation_parts=[
+            {k:v for k,v in part.items() if k != 'response_attempts'} if isinstance(part, dict) else part
+            for part in writing['generation_parts']])
     return dict(_base(shape), state='not_checked' if incomplete else 'done', reasons=reasons, notes=notes,
         conclusion=PENDING if shape.conclusion else None, values={}, sections=sections, sources=sources,
-        unverified=[], refs=refs.sources, organized=True, record_writing=report['record_writing'],
+        unverified=[], refs=refs.sources, organized=True, record_writing=projected_writing,
         result_completion=completion)
 
 

@@ -1,7 +1,7 @@
 """Terminal packet readback uses durable signed answers, never a model or DB write."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 import json
@@ -131,6 +131,53 @@ class TerminalReadbackTests(unittest.TestCase):
 
     def project(self):
         return packets.project_terminal_v2_result(self.conn, self.parent)
+
+    def test_shape_retry_uses_same_pairs_and_replays_both_signed_responses(self):
+        from app.services import packet_v2_transport
+        from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudget
+
+        seed = self.ledger[0]
+        resource = loads_json(seed['frozen_input_json'], {})
+        answer_rows = json.loads(loads_json(seed['attempts_json'], [])[-1]['packet_responses'][0]['response']['content'])['items']
+        for replies, complete in (([{'response': {'items': answer_rows}}], True),
+                ([{'answers': answer_rows}, answer_rows], True),
+                ([{'answers': answer_rows}, {'answers': answer_rows}], False)):
+            with self.subTest(attempts=len(replies), complete=complete):
+                ledger_item = dict(seed, status='running', attempts_json='[]', result_json=None)
+                history, sent = [], []
+                def model(messages, tools, **kwargs):
+                    ACTIVE_TOOL_LOOP_BUDGET.get().input_sent(messages)
+                    sent.append(deepcopy(messages))
+                    return dict(content=json.dumps(replies[len(sent)-1]), finish_reason='stop')
+
+                def save_attempt(conn, item, response, *, round_index, checkpoint):
+                    history.append(dict(round=round_index, response=response, checkpoint=checkpoint))
+                    ledger_item['attempts_json'] = dumps_json([dict(packet_responses=history)])
+
+                def finish(conn, item, *, result, error_code):
+                    ledger_item.update(status='success', result_json=dumps_json(result), error_code=error_code)
+
+                conn = SimpleNamespace(commit=lambda:None, rollback=lambda:None)
+                with ExitStack() as stack:
+                    stack.enter_context(patch.object(packets, 'get_conn', return_value=nullcontext(conn)))
+                    stack.enter_context(patch.object(packets, 'authority'))
+                    stack.enter_context(patch.object(packet_v2_transport, 'check_stop'))
+                    stack.enter_context(patch.object(packets.store, 'claim_packet', return_value=ledger_item))
+                    stack.enter_context(patch.object(packets.store, 'packet_row', return_value=ledger_item))
+                    stack.enter_context(patch.object(packets.store, 'begin_packet_call', side_effect=range(len(replies))))
+                    stack.enter_context(patch.object(packets.store, 'save_packet_attempt', side_effect=save_attempt))
+                    stack.enter_context(patch.object(packets.store, 'save_packet_progress', return_value=ledger_item))
+                    stack.enter_context(patch.object(packets.store, 'finish_packet', side_effect=finish))
+                    packets._execute_v2_page(ledger_item, self.host, self.s, ToolLoopBudget(SimpleNamespace()),
+                        model, {})
+                    restored, _ = packets._adopt_v2(conn, self.host, self.s, ledger_item)
+                self.assertEqual(len(sent), len(replies))
+                self.assertEqual([json.loads(r['response']['content']) for r in history], replies)
+                if len(sent) == 2:
+                    self.assertEqual(sent[0][1], sent[1][1])
+                    self.assertIn('上次的检查答复结构不正确', sent[1][0]['content'])
+                self.assertEqual(ledger_item['error_code'], None if complete else 'packet_answer_shape_invalid')
+                self.assertEqual(set(restored), {tuple(p) for p in resource['target_pairs']} if complete else set())
 
     def test_failed_and_cancelled_recover_sealed_and_response_only_answers_without_writes(self):
         for status in ('failed', 'cancelled'):

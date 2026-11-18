@@ -301,13 +301,16 @@ class PacketV2PG(unittest.TestCase):
         self.assertEqual(report['completion']['clinical_manual_pairs'],0)
         self.assertEqual(len(json.loads(ledger[0]['attempts_json'])[-1]['packet_responses']),2)
 
-    def test_illegal_json_still_has_no_followup(self):
+    def test_illegal_json_reasks_once_then_keeps_gap_on_resume(self):
         self.set_rows(2)
         self.mode='invalid'
         _,report,ledger=self.exercise(resume=True)
-        self.assertEqual(len(self.requests),1)
+        self.assertEqual(len(self.requests),2)
+        self.assertEqual(self.requests[0],self.requests[1])
         self.assertEqual(report['completion']['uncompleted_pairs'],6)
         self.assertEqual(ledger[0]['error_code'],'packet_invalid_json')
+        history = json.loads(ledger[0]['attempts_json'])[-1]['packet_responses']
+        self.assertEqual([r['response']['content'] for r in history], ['{"items":['] * 2)
 
     def test_truncated_page_reasks_all_targets_for_three_source_domains_and_rebuilds(self):
         domains=[('LONGTERM_ORDER','MEDICATION','drug_name',dict(drug_name='甲',dose='1 mg',route='口服'),'合成药品原行 剂量1 mg','length'),
