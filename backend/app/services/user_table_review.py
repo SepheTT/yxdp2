@@ -900,7 +900,7 @@ def rerun_failed(conn, run_id, *, user_id):
 
 
 def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False):
-    from app.services.table_review_service import authorize, read_access
+    from app.services.table_review_service import authorize, execution_access
     from app.services import workflow_v2_iteration_store as store, general_task_service as tasks
     tasks._ensure_skill_runs_create_accept()
     row, marker = authorize(conn, run_id, user_id)
@@ -919,7 +919,7 @@ def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False)
             raise HTTPException(409, 'TABLE_REVIEW_STILL_RUNNING')
         if not free or (live and not janitor_claimed):
             return {'run_id': run_id, 'status': row['status'], 'executor_active': True}
-        _, error = read_access(conn, run_id, user_id)
+        _, error = execution_access(conn, run_id, user_id)
         if error: raise HTTPException(403, error)
         rows = store.items(conn, run_id)
         failed = [r for r in rows if r['status'] == 'failed' and not table_retry_block_reason(r)]

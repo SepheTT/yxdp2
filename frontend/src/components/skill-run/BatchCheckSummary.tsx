@@ -3,13 +3,13 @@ import { DecisionBatchResults, type DecisionBatchFilter } from "@/components/dec
 import { isTerminalSkillRunStatus } from "./skillRunStatus";
 import {CheckCompletion} from "./CheckCompletion";
 import {resultVisibility} from "@/lib/result-visibility";
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReportSources } from "./ReportSources";
 import { ReportNotes } from "./ReportNotes";
 import Link from 'next/link';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { BatchReportCard } from "./BatchReportCard";
-import type { BatchCompletionSummary } from './batchCompletionCopy';
+import type { BatchCompletionSummary, BatchWritingCounts } from './batchCompletionCopy';
 import { Button } from '@/components/ui/button';
 import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck, downloadResultView } from '@/lib/api';
 import { BatchResultTable } from '@/components/result-view/BatchResultTable';
@@ -20,7 +20,10 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
   const { user } = useAuth();
   const request = useRef(0);
   const [summary, setSummary] = useState<BatchSummary | null>(null);
-  useEffect(() => { onSummaryChange?.(summary); }, [summary, onSummaryChange]);
+  const [writingCounts, setWritingCounts] = useState<BatchWritingCounts | null>(null);
+  const displaySummary = useMemo(() => summary && writingCounts ? { ...summary, writing_counts: writingCounts } : summary,
+    [summary, writingCounts]);
+  useEffect(() => { onSummaryChange?.(displaySummary); }, [displaySummary, onSummaryChange]);
   const [display, setDisplay] = useState<string | null>(null);
   const [decisionFilter, setDecisionFilter] = useState<DecisionBatchFilter>({display:'',problem:'',offset:0});
   useEffect(() => {setDecisionFilter({display:'',problem:'',offset:0});}, [runId]);
@@ -70,12 +73,14 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
     {sourceUpdated&&<p className="text-sm text-muted-foreground">{summary?.items.find(i=>i.retry_block_reason)?.retry_block_reason || '院内数据有更新，请在病历中心确认新版本后重新创建批次。'}</p>}
     {summary?.execution_status === 'not_run' && summary.safe_reason ? <p className="text-sm text-muted-foreground">{summary.safe_reason}</p> : null}
     {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
-    {summary ? <BatchReportCard runId={runId} runStatus={status} batchSummary={summary} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
+    {displaySummary ? <BatchReportCard runId={runId} runStatus={status}
+      batchSummary={displaySummary}
+      canContinue={canExecute && displaySummary.can_continue === true} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}
     {summary ? <>
-      <>{summary.decision_projection ? <DecisionBatchResults runId={runId} canReview={canExecute} refreshKey={summary} filter={decisionFilter} onFilterChange={setDecisionFilter} /> : <BatchResultTable runId={runId} onOverviewChange={onOverviewChange} initialDisplay={display} onDisplayChange={setDisplay} refreshKey={summary}
+      <>{summary.decision_projection ? <DecisionBatchResults runId={runId} canReview={canExecute} refreshKey={summary} filter={decisionFilter} onFilterChange={setDecisionFilter} /> : <BatchResultTable runId={runId} onOverviewChange={onOverviewChange} onWritingCountsChange={setWritingCounts} initialDisplay={display} onDisplayChange={setDisplay} refreshKey={summary}
         legacyDetail={row => { const item = summary.items.find(i => i.item_index === row.item_index);
           return item ? <RecordItemReport item={item} /> : <p role="status">这一份还没有结果。</p>; }} />}</>
     </> : null}

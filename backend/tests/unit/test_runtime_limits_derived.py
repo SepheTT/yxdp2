@@ -206,17 +206,29 @@ class RuntimeLimitsTests(unittest.TestCase):
                 self.assertLessEqual(frozen['T'],432600)
                 self.assertEqual(frozen['C'],base['C'])
 
-    def test_packet_time_freeze_leaves_non_v2_and_started_historical_runs_unchanged(self):
+    def test_packet_time_freeze_leaves_non_v2_and_formal_runs_unchanged(self):
         from app.services.runtime_limits import freeze_packet_record_time_budget
         base = derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),route='record',checks=[])
         for packet, options in ((False,{}),(True,dict(_packet_parent_started_at='2026-01-01T00:00:00+00:00'))):
-            frozen = {**base,**(dict(packet_v2=True) if packet else {})}
+            frozen = {**base,**(dict(packet_v2=True,T_source='record_object_formula') if packet else {})}
             row = dict(skill_version_snapshot_json=json.dumps(dict(_runtime_limits=frozen)),options_json=json.dumps(options))
             with patch('app.core.database.fetch_one',return_value=row), \
                  patch('app.services.runtime_limits.execute') as save, \
                  patch('app.services.runtime_limits.derive_budget',side_effect=AssertionError('unexpected rescale')):
                 self.assertEqual(freeze_packet_record_time_budget(None,'run',objects=25),frozen)
             save.assert_not_called()
+        # An anchored v2 run without a formal denominator must finish freezing.
+        frozen={**base,'packet_v2':True}
+        options=dict(_packet_parent_started_at='2026-01-01T00:00:00+00:00')
+        row=dict(skill_version_snapshot_json=json.dumps(dict(_runtime_limits=frozen)),options_json=json.dumps(options))
+        with patch('app.core.database.fetch_one',return_value=row), \
+             patch('app.services.runtime_limits.execute') as save:
+            completed=freeze_packet_record_time_budget(None,'run',objects=25)
+        self.assertEqual((completed['object_count'],completed['T'],completed['T_source']),
+            (25,23100,'record_object_formula'))
+        self.assertEqual(completed['C'],base['C'])
+        self.assertEqual(json.loads(row['options_json']),options)
+        save.assert_called_once()
         loop = ToolLoopBudget(SimpleNamespace(),clock=lambda:0)
         apply_budget(loop,base)
         self.assertEqual(loop.max_seconds,900)

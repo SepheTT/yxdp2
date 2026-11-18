@@ -61,7 +61,7 @@ test('centre disables unreadied default version and enables published version se
   await waitFor(()=>assert.equal((screen.getByRole('checkbox',{name:'选择病历 合成病历'}) as HTMLInputElement).disabled,false));
   fireEvent.click(screen.getByRole('checkbox',{name:'选择病历 合成病历'}));
   await waitFor(()=>assert.ok(screen.getByRole('option',{name:'通用检查 · 第 1 版'})));
-  fireEvent.change(screen.getByLabelText('批量检查能力'),{target:{value:'s'}});
+  fireEvent.change(screen.getByLabelText('选择已发布的能力'),{target:{value:'s'}});
   assert.equal((screen.getByRole('button',{name:'批量检查'}) as HTMLButtonElement).disabled,false);
   cleanup();
 });

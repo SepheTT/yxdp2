@@ -136,7 +136,7 @@ export function sectionsWordHtml(view: AuthorResultView): string {
     if (cited.length) parts.push(`<p style="font-size:12px;color:#555">出处：${cited.map(escapeHtml).join("；")}</p>`);
   }
 
-  if (attention.length) parts.push(`<h2>需人工核实</h2>${attentionGroups(attention).map(g => `<h3>${escapeHtml(g.title)}</h3><ul>${g.items.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul>`).join("")}`);
+  if (attention.length) parts.push(`<h2>需人工核实</h2>${attentionGroups(attention, !!view.writing_metrics).map(g => `<h3>${escapeHtml(g.title)}</h3><ul>${g.items.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul>`).join("")}`);
   return parts.join("\n");
 }
 
@@ -179,11 +179,12 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
 
   const attention = resultAttention(view, warnings);
   const summary = writingSummary(view);
+  const attentionBeforeBody = view.kind === "row" || !!view.writing_metrics && view.state === "not_checked";
   const stateBadge = view.state === "done" ? null
     : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
   const attentionPanel = attention.length ? <section aria-label={view.kind === "sections" ? "需人工核实" : "需要你看一下的"} className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm leading-7">
         <h2 className="font-semibold">{view.kind === "sections" ? "需人工核实" : "需要你看一下的"}</h2>
-        {attentionGroups(attention).map(group => <div key={group.title} className="mt-2">
+        {attentionGroups(attention, !!view.writing_metrics).map(group => <div key={group.title} className="mt-2">
           <h3 className="font-medium">{group.title}</h3><ul className="list-disc pl-5">{group.items.map((item, i) => <li key={i} data-sources={item.sources.join(',')}>{item.text}</li>)}</ul>
         </div>)}
         {view.attention_technical?.length ? <details className="mt-3 border-t border-warning-border pt-2 text-xs"><summary className="cursor-pointer">技术详情</summary><pre className="whitespace-pre-wrap break-all">{view.attention_technical.join('\n')}</pre></details> : null}
@@ -207,7 +208,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         {editor("conclusion", [...view.conclusion.options, PENDING])}
         <EditNote mark={view.conclusion.edit} />
       </div> : stateBadge}
-      {view.kind === "row" ? attentionPanel : null}
+      {attentionBeforeBody ? attentionPanel : null}
       {view.fields.map(field => {
         const path = `values.${field.key}`;
         const value = Array.isArray(field.value) ? field.value : field.value ? [field.value] : [];
@@ -237,7 +238,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
           <EditNote mark={section.edit} />
         </section>;
       })}
-      {view.kind === "sections" ? attentionPanel : null}
+      {!attentionBeforeBody ? attentionPanel : null}
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {edited ? <p className="text-xs text-muted-foreground">有人工修改；导出和计数都用改后的内容。</p> : null}
