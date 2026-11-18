@@ -290,7 +290,7 @@ class ReportedRunShapeContracts(unittest.TestCase):
 
 
 class FrozenResultReadContracts(unittest.TestCase):
-    def test_read_uses_frozen_bytes_and_live_canonical_identity_instead_of_new_split_notes(self):
+    def test_execution_uses_frozen_bytes_and_live_canonical_identity_instead_of_new_split_notes(self):
         frozen = org.split_units([dict(kb_chunk_id='c', source_unit_id='u', page_no=1, text='原文',
             section_path_json=[], gaps=[])], dict(exact=dict(doc_id='doc', active_projection_id='projection'), document_ir_hash='ir', unmapped_units=['footer']))
         current = deepcopy(frozen)
@@ -303,9 +303,9 @@ class FrozenResultReadContracts(unittest.TestCase):
              patch('app.services.patient_record_run_context.load_user', return_value=SimpleNamespace(role='reviewer')), \
              patch.object(org, 'freeze_document', return_value=current), \
              patch.object(store, 'items', return_value=[dict(frozen_input_json=o) for o in frozen]):
-            self.assertEqual(org.read_access(object(), 'run', 'user'), (True, None))
+            self.assertEqual(org.execution_access(object(), 'run', 'user'), (True, None))
             current[0]['identity']['exact']['active_projection_id'] = 'other'
-            self.assertEqual(org.read_access(object(), 'run', 'user')[1], 'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE')
+            self.assertEqual(org.execution_access(object(), 'run', 'user')[1], 'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE')
             current[0]['identity']['exact']['active_projection_id'] = 'projection'
             frozen[0]['primary'][0]['end'] += 1
-            self.assertEqual(org.read_access(object(), 'run', 'user')[1], 'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE')
+            self.assertEqual(org.execution_access(object(), 'run', 'user')[1], 'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE')

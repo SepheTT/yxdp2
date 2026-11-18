@@ -23,6 +23,9 @@ const { TaskDialog } = require('./TaskDialog');
 
 void (async () => {
   const view = render(<TaskDialog open task={null} presetSkillId="synthetic" onOpenChange={() => {}} onSuccess={() => {}} />);
+  fireEvent.click(view.getByRole('radio', { name: '按规则重复（高级）' }));
+  assert.ok(view.getByText(/例如：每天早上 8 点执行/));
+  assert.doesNotMatch(view.container.textContent || '', /Cron/);
   await waitFor(() => assert.equal((view.getByRole('button', { name: '创建定时任务' }) as HTMLButtonElement).disabled, false));
   fireEvent.change(view.getByPlaceholderText('如：每日药品价格采集'), { target: { value: '合成一次性任务' } });
   fireEvent.click(view.getByRole('radio', { name: '只执行一次' }));

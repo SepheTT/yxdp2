@@ -89,6 +89,10 @@ const OUTCOME_META: Record<
 };
 
 const ALL_VALUE = "__all__";
+const CONCLUSION_LABELS: Record<string, string> = {
+  'category:issue': '有问题', 'category:manual': '需人工', 'category:clear': '未见问题',
+  'category:incomplete': '未完成', 'category:batch': '批量', 'category:other': '其他结论',
+};
 const COMPLETION_OPTIONS = [['complete','已完成'],['incomplete','未完成'],
   ['coverage_unknown','覆盖范围待核对'],['processing','处理中'],['success_incomplete','成功但未完成']];
 const LIMIT_OPTIONS = [['input_cap','单次输入容量'],['cumulative_input_cap','累计输入额度'],
@@ -599,7 +603,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                     <SelectItem value={ALL_VALUE}>全部结论</SelectItem>
                     {conclusionChoices.map((conclusion) => (
                       <SelectItem key={conclusion} value={conclusion}>
-                        {conclusion}
+                        {CONCLUSION_LABELS[conclusion] || conclusion}
                       </SelectItem>
                     ))}
                   </SelectContent>
