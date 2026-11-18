@@ -49,6 +49,15 @@ def version_fingerprint(version):
     return hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def _packet_source_identity_matches(coverage, context):
+    return (context.get('object_collection') == 'record_source_rows'
+        and context.get('source_kind') == 'mda_medcase'
+        and coverage['object_generation'] == dict(kind='source_only',
+            version_id=context['version_id'], parse_run_id=context['parse_run_id'],
+            snapshot_sha256=context['file_sha256'], manifest_sha256=context['manifest_ref'],
+            structure_id=context['structure_id']))
+
+
 def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                         (skill_id, version_id))
@@ -79,11 +88,43 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
         AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL
         AND request_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1''', (run_id, SKILL_RUN_TASK, expected_model, expected_model, run_id))
     from app.services.record_per_object_fanout import enabled as per_object_enabled, real_trial_audits
-    from app.services.per_check_packet_service import is_parent as packet_parent, real_trial_audits as packet_trial_audits
-    if '_packet_execution' in loads_json(run.get('options_json'),{}):
-        audit=packet_trial_audits(conn,run)
+    from app.services.per_check_packet_service import real_trial_audits as packet_trial_audits
+    from app.services.per_check_packet_contract import INTERNAL_KEY, SOURCE_ENUMERATION_SUMMARY
+    from app.services.patient_record_run_context import start_run_context
+
+    def require_active_record():
+        try:
+            return start_run_context(conn, run_id, lock=lock)[0]
+        except Exception as exc:
+            raise ValueError('encounter_trial_active_record_required') from exc
+
+    context = record_rejection = None
+
+    def verify_record_before_page_read(report):
+        nonlocal context, record_rejection
+        # The page codec checks its own QA authorization. First preserve this
+        # gate's diagnostic for an invalid run owner or frozen record.
+        try:
+            context = require_active_record()
+            if (report.get('encounter_ref') != {k: context[k] for k in ('encounter_id', 'version_id')}
+                    or not _packet_source_identity_matches(report['coverage_snapshot'], context)):
+                raise ValueError('encounter_trial_report_gate_required')
+        except ValueError as exc:
+            record_rejection = exc
+            return False
+        return True
+
+    options = loads_json(run.get('options_json'), {})
+    if INTERNAL_KEY in options:
+        frozen = options[INTERNAL_KEY]
+        if isinstance(frozen, dict) and frozen.get('coverage_projection') == SOURCE_ENUMERATION_SUMMARY:
+            audit = packet_trial_audits(conn, run, before_material_read=verify_record_before_page_read)
+        else:
+            audit = packet_trial_audits(conn, run)
     elif per_object_enabled(version):
-        audit = real_trial_audits(conn,run)
+        audit = real_trial_audits(conn, run)
+    if record_rejection is not None:
+        raise record_rejection
     if not audit:
         raise ValueError('encounter_trial_real_model_required')
     from app.core.forbidden_models import ForbiddenModelError, assert_model_allowed
@@ -92,11 +133,8 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
             assert_model_allowed(audit.get('model_name'), where='encounter_trial_real_model')
         except ForbiddenModelError as exc:
             raise ValueError('encounter_trial_real_model') from exc
-    from app.services.patient_record_run_context import start_run_context
-    try:
-        context, _, _ = start_run_context(conn, run_id, lock=lock)
-    except Exception as exc:
-        raise ValueError('encounter_trial_active_record_required') from exc
+    if context is None:
+        context = require_active_record()
     report = loads_json(run.get('output_object_json'), None)
     if isinstance(report, dict) and report.get('analysis_completion') == 'not_completed':
         raise ValueError('encounter_trial_analysis_not_completed')
@@ -166,12 +204,7 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
         if report.get('execution_mode') == PACKET_V2:
             # v2 enumerates original source rows, not classified fact generations.
             # Match the exact identity frozen by TableRowAccumulator.bind_items.
-            generation_matches = (context.get('object_collection') == 'record_source_rows'
-                and context.get('source_kind') == 'mda_medcase'
-                and coverage['object_generation'] == dict(kind='source_only',
-                    version_id=context['version_id'], parse_run_id=context['parse_run_id'],
-                    snapshot_sha256=context['file_sha256'], manifest_sha256=context['manifest_ref'],
-                    structure_id=context['structure_id']))
+            generation_matches = _packet_source_identity_matches(coverage, context)
         if (coverage['checks']!=contract['checks'] or coverage['skill_version_id']!=version_id or coverage['run_id']!=run_id
                 or not generation_matches
                 or report['evidence_floor']!=stored_trace.get('evidence_floor')):

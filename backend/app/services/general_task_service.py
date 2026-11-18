@@ -536,7 +536,7 @@ def freeze_packet_run_options(version, run_id, options, *, conn=None):
     from app.services.per_check_packet_retrieval import freeze_references
     options[INTERNAL_KEY] = freeze_packet_version(version, run_id=run_id,
         references=freeze_references(conn, (options.get('kb_scope') or {}).get('doc_ids', [])),
-        field_catalog=catalog, content_hash=version_fingerprint(version), route_identity=route)
+        field_catalog=catalog, content_hash=version_fingerprint(version), route_identity=route, compact_coverage=True)
 
 
 def _load_saved_run_options(row, *, run_id, version_id, runtime_options=None):

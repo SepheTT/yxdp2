@@ -4,12 +4,33 @@ Shared JSON is TEXT: JSONB would reorder keys and change the request wire.
 Legacy inline rows remain readable until each installation migrates its history.
 """
 from copy import deepcopy
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 
 from app.core.database import dumps_json, loads_json, fetch_one
 
 FIELDS = ('frozen', 'preparation', 'windows')
 REF = '$packet_storage_ref_v1'
+_SHARED_READS = ContextVar('packet_shared_reads', default=None)
+
+
+@contextmanager
+def shared_reads(cache=None):
+    """Bound a decoded owner to a single execution or recovery."""
+    cache = {} if cache is None else cache
+    token = _SHARED_READS.set(cache)
+    try:
+        yield cache
+    finally:
+        _SHARED_READS.reset(token)
+
+
+def remember_published_shared(run_id, raw, payload, *, frozen, preparation, windows):
+    cache = _SHARED_READS.get()
+    if cache is not None and ('physical_windows' in payload or payload['preparation'] is not preparation):
+        cache[run_id] = (raw, frozen, {**payload,
+            'frozen':frozen, 'preparation':preparation, 'windows':windows})
 
 
 def _key_order(value):
@@ -32,15 +53,32 @@ def _ordered(value, layout):
     return [_ordered(v, order) for v, order in zip(value, layout['list'])]
 
 
-def shared_payload(frozen, preparation, windows):
+def shared_payload(frozen, preparation, windows, *, conn=None, check=None):
     # Frozen values already live in options._packet_execution. Save only their
     # original recursive key order here, avoiding a second full frozen copy.
-    return dict(frozen_key_order=_key_order(frozen), frozen_wire_hash=wire_hash(frozen),
+    payload = dict(frozen_key_order=_key_order(frozen), frozen_wire_hash=wire_hash(frozen),
         preparation=preparation, windows=windows)
+    if conn is not None:
+        from app.services.per_check_packet_contract import SOURCE_ENUMERATION_SUMMARY
+        from app.services.packet_required_storage import pack_required_sources
+        from app.services.packet_source_storage import pack_windows, map_materials
+        if frozen.get('coverage_projection') == SOURCE_ENUMERATION_SUMMARY:
+            required = preparation.get('required_sources')
+            compact = pack_required_sources(required)
+            if compact is not required:
+                payload['preparation'] = dict(preparation, required_sources=compact)
+            packed = pack_windows(conn, windows, check=check)
+            if packed:
+                payload.update(physical_windows=packed, windows=dict(windows, windows=None),
+                    preparation=map_materials(payload['preparation'], windows['windows'], packing=True))
+    return payload
 
 
-def evidence_payload(windows):
-    return dict(storage='packet_evidence/v1', windows=windows, hash=wire_hash(windows))
+def evidence_payload(windows, *, physical_windows=None):
+    value = dict(storage='packet_evidence/v1', windows=windows, hash=wire_hash(windows))
+    if physical_windows is not None:
+        value.update(physical_windows=physical_windows, windows=dict(windows, windows=None))
+    return value
 
 
 def wire_hash(value):
@@ -64,12 +102,32 @@ def restore_resource(resource, shared):
 
 
 def load_shared(conn, run_id):
-    row = fetch_one(conn, 'SELECT packet_shared_json,options_json FROM general_runs WHERE run_id=%s', (run_id,))
-    return expand_shared(row or {})
+    row = fetch_one(conn, 'SELECT run_id,packet_shared_json,options_json FROM general_runs WHERE run_id=%s', (run_id,))
+    return expand_shared(row or {}, conn=conn)
 
 
-def expand_shared(row):
-    shared = loads_json(row.get('packet_shared_json'), None)
+def expand_shared(row, *, conn=None):
+    raw, run_id = row.get('packet_shared_json'), row.get('run_id')
+    cache = _SHARED_READS.get()
+    entry = cache.get(run_id) if cache is not None else None
+    if entry is not None and entry[0] == raw and entry[1] == loads_json(row.get('options_json'), {}).get('_packet_execution'):
+        return entry[2]
+    shared = loads_json(raw, None)
+    physical = shared.get('physical_windows') if shared else None
+    compact_required = False
+    if physical is not None:
+        from app.services.packet_source_storage import restore_windows, map_materials
+        windows = restore_windows(conn, shared['windows'], physical, run_id=run_id)
+        shared['windows'] = windows
+        if 'preparation' in shared:
+            shared['preparation'] = map_materials(shared['preparation'], windows['windows'], packing=False)
+    if shared and 'preparation' in shared and 'required_sources' in shared['preparation']:
+        from app.services.packet_required_storage import restore_required_sources
+        required = shared['preparation']['required_sources']
+        restored = restore_required_sources(required)
+        compact_required = restored is not required
+        if compact_required:
+            shared['preparation']['required_sources'] = restored
     if shared and shared.get('storage') == 'packet_evidence/v1' and shared['hash'] != wire_hash(shared['windows']):
         raise ValueError('packet_shared_evidence_drift')
     if shared and 'frozen_key_order' in shared:
@@ -77,13 +135,15 @@ def expand_shared(row):
         if wire_hash(frozen) != shared['frozen_wire_hash']:
             raise ValueError('packet_shared_frozen_drift')
         shared = {**shared, 'frozen': frozen}
+    if (physical is not None or compact_required) and cache is not None:
+        cache[run_id] = (raw, loads_json(row.get('options_json'), {}).get('_packet_execution'), shared)
     return shared
 
 
-def load_preparation(conn, run_id, cached):
+def load_preparation(conn, run_id, cached, *, shared=None):
     if not cached or cached.get('storage') != 'packet_shared/v1':
         return cached
-    shared = load_shared(conn, run_id)
+    shared = shared or load_shared(conn, run_id)
     if not shared:
         raise ValueError('packet_shared_input_missing')
     return {k: v for k, v in cached.items() if k != 'storage'} | {

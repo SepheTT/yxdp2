@@ -193,6 +193,16 @@ def _receipt_seal_secret() -> bytes:
     return secret.encode("utf-8")
 
 
+def validate_delivery_snapshot(payload, run_id):
+    body = {k:v for k,v in payload.items() if k != 'seal'}
+    raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',',':')).encode()
+    expected = hmac.new(_receipt_seal_secret(), b'document-delivery/v1:' + raw, hashlib.sha256).hexdigest()
+    if (body.get('schema_version') != 'document_delivery/v1' or body.get('run_id') != run_id
+            or not hmac.compare_digest(str(payload.get('seal') or ''), expected)):
+        raise ValueError('host_delivery_restore_invalid')
+    return body
+
+
 def _persisted_exact_scope(source: Mapping[str, Any]) -> dict[str, Any] | None:
     """Canonicalize only the typed scope fields persisted in the receipt."""
     tier = source.get("retrieval_tier")
@@ -731,12 +741,7 @@ class HostReceiptRegistry:
 
     @_registry_synchronized
     def restore_delivery_windows(self, payload):
-        body = {k:v for k,v in payload.items() if k != 'seal'}
-        raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',',':')).encode()
-        expected = hmac.new(_receipt_seal_secret(), b'document-delivery/v1:' + raw, hashlib.sha256).hexdigest()
-        if (body.get('schema_version') != 'document_delivery/v1' or body.get('run_id') != self.run_id
-                or not hmac.compare_digest(str(payload.get('seal') or ''), expected)):
-            raise ValueError('host_delivery_restore_invalid')
+        body = validate_delivery_snapshot(payload, self.run_id)
         from copy import deepcopy
         self.delivery_windows.update({w['source_ref']:deepcopy(w) for w in body['windows']})
 

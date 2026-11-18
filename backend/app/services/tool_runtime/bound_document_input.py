@@ -105,13 +105,15 @@ class BoundDocumentInput(RecordSkillInput):
         self.source_rows = bool(contract and contract['object_collection'] == 'record_source_rows')
         record_limits = None
         if self.source_rows:
-            if not self.packet or version['_packet_snapshot']['mode'] != 'per_check_packet/v2':
+            frozen = version.get('_packet_snapshot')
+            if frozen is None or frozen['mode'] != 'per_check_packet/v2':
                 raise ValueError('record_source_rows_requires_packet_v2')
+            from app.services.packet_v2_input import source_enumeration_coverage
             from app.services.patient_record_snapshots import bound_source_rows
             from app.services.skill_reference_scope_service import meta
             inspected = bool((meta(version).get('form_source') or {}).get('runtime_bridge'))
-            self.source_enumeration, self.source_snapshot = bound_source_rows(conn, self.context, version['_packet_snapshot']['source_rows'],
-                inspected_scope=inspected, source_field_projection=version['_packet_snapshot'].get('source_field_projection'))
+            self.source_enumeration, self.source_snapshot = bound_source_rows(conn, self.context, frozen['source_rows'],
+                inspected_scope=inspected, source_field_projection=frozen.get('source_field_projection'))
             if (loop_budget.frozen_limits is not None and loop_budget.frozen_limits.get('packet_v2')
                     and loop_budget.frozen_limits.get('route') == 'record' and conn is not None and self.object_scope is None):
                 from app.services.runtime_limits import freeze_packet_record_time_budget, apply_budget
@@ -119,8 +121,8 @@ class BoundDocumentInput(RecordSkillInput):
                     objects=len(self.source_enumeration['objects']))
                 apply_budget(loop_budget, record_limits, objects=len(self.source_enumeration['objects']))
                 conn.commit()  # Publish the exact denominator before post-enumeration CPU work.
-            self.steps.append(dict(step='record_source_rows_enumeration', **{k:deepcopy(v)
-                for k,v in self.source_enumeration.items() if k not in ('objects', 'all_rows', 'target_rows')}))
+            self.steps.append(dict(step='record_source_rows_enumeration',
+                **source_enumeration_coverage(self.source_enumeration, frozen)))
         from app.services.material_blocks.contracts import validate_plan
         from app.core.database import loads_json
         self.plan = validate_plan(config(version).get('material_plan') or default_plan(),

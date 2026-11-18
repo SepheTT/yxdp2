@@ -65,14 +65,16 @@ def row(n, name='甲', day='2026-01-01', kind='x', *, verified=True):
         sources=[dict(unit_id=f'u{n}', page_no=1, char_start=0, char_end=4)])
 
 
-def frozen(version_value=None, *, modern=False, projected=False, host_segment=False, reason_first=False):
+def frozen(version_value=None, *, modern=False, projected=False, host_segment=False, reason_first=False,
+           compact_coverage=False):
     from app.services.packet_v2_capacity import freeze_capacity
     v = version_value or version()
     capacity=deepcopy(CAPACITY)
     tokenizer=v['skill_config']['packet_runtime'].get('tokenizer')
     if tokenizer:capacity['packet_v2']['tokenizer_sha256']=tokenizer['sha256']
     route = dict(**ROUTE,capacity_contract=freeze_capacity(SimpleNamespace(model_capacity=capacity),v['skill_config']['packet_runtime']))
-    result = freeze_packet_version(v, run_id='synthetic-run', content_hash='synthetic-content', route_identity=route)
+    result = freeze_packet_version(v, run_id='synthetic-run', content_hash='synthetic-content', route_identity=route,
+        compact_coverage=compact_coverage)
     if not reason_first:
         # Historical requests must keep their exact label-first system bytes.
         result.pop('reason_before_label')

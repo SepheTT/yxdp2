@@ -1,4 +1,5 @@
 """Source preparation and pure whole-object paging for the existing packet owner."""
+from collections import Counter
 from copy import deepcopy
 import hashlib
 import json
@@ -7,8 +8,40 @@ import re
 
 from app.services.check_items_contract import digest, ItemIdentityError
 from app.services.packet_fact_preparation import prepare_sets, event_shape, calculate
+from app.services.per_check_packet_contract import SOURCE_ENUMERATION_SUMMARY
 
 MAX_PAIRS = 11
+
+
+def _summarize_decisions(decisions):
+    """Commit to the complete ordered array without materializing its JSON."""
+    encode = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(',', ':'), default=str).encode
+    ordered = hashlib.sha256(b'[')
+    reasons, statuses = Counter(), Counter()
+    for index, decision in enumerate(decisions):
+        if index:
+            ordered.update(b',')
+        ordered.update(encode(decision).encode())
+        reasons[decision['reason']] += 1
+        if 'status' in decision:
+            statuses[decision['status']] += 1
+    ordered.update(b']')
+    summary = dict(count=len(decisions), ordered_sha256=ordered.hexdigest(), reason_counts=dict(reasons))
+    if statuses:
+        summary['status_counts'] = dict(statuses)
+    return summary
+
+
+def source_enumeration_coverage(enumeration, frozen):
+    """Project record enumeration into its frozen coverage and trace view."""
+    omitted = {'objects', 'all_rows', 'target_rows'}
+    compact = frozen.get('coverage_projection') == SOURCE_ENUMERATION_SUMMARY
+    if compact:
+        omitted.add('decisions')
+    coverage = {key: deepcopy(value) for key, value in enumeration.items() if key not in omitted}
+    if compact:
+        coverage['decisions_summary'] = _summarize_decisions(enumeration['decisions'])
+    return coverage
 
 
 def _required_unit_cache(host, rows, authority):
@@ -287,13 +320,19 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
             parameter_id=parameter_id, source_locator=parameter['source_locator'], check_ids=list(dict.fromkeys(checks)), object_ids=[]))
     # Dedup only identical physical spans/text/roles; never merge discontinuous originals.
     unique = deduplicate_materials(materials)
-    source_set_coverage = {key:dict(enumeration_complete=value['complete'],
-        members=[dict(row_id=m['row_id'], selected=m['selected'], verified=m['verified'],
-            unknown_fields=m['unknown_fields'], missing_identity_fields=m['missing_identity_fields']) for m in value['members']],
-        excluded=deepcopy(value['excluded'])) for key, value in sets.items()}
+    compact = frozen.get('coverage_projection') == SOURCE_ENUMERATION_SUMMARY
+    source_set_coverage = {}
     for key, value in sets.items():
+        set_coverage = dict(enumeration_complete=value['complete'], members=[
+            dict(row_id=m['row_id'], selected=m['selected'], verified=m['verified'],
+                unknown_fields=m['unknown_fields'], missing_identity_fields=m['missing_identity_fields']) for m in value['members']])
+        if compact:
+            set_coverage['excluded_summary'] = _summarize_decisions(value['excluded'])
+        else:
+            set_coverage['excluded'] = deepcopy(value['excluded'])
         if value.get('unavailable_data_types'):
-            source_set_coverage[key]['unavailable_data_types'] = deepcopy(value['unavailable_data_types'])
+            set_coverage['unavailable_data_types'] = deepcopy(value['unavailable_data_types'])
+        source_set_coverage[key] = set_coverage
     read_rows = {oid for m in unique for oid in m['object_ids'] if m['kind'] == 'source_row'}
     # A partial row is not a completed read. Shared reader failures affect every
     # required member, including rows with a different association/detail ID.
@@ -833,7 +872,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if coverage.get('source_sets'):
         model_coverage['source_sets'] = {key:dict(enumeration_complete=value['enumeration_complete'],
             members=len(value['members']), unknown=sum(m['selected'] == 'unknown' or not m['verified'] for m in value['members']),
-            excluded=len(value['excluded'])) for key,value in coverage['source_sets'].items()}
+            excluded=value['excluded_summary']['count'] if 'excluded_summary' in value else len(value['excluded']))
+            for key,value in coverage['source_sets'].items()}
         for key, value in coverage['source_sets'].items():
             if value.get('unavailable_data_types'):
                 model_coverage['source_sets'][key]['unavailable_data_types'] = deepcopy(value['unavailable_data_types'])

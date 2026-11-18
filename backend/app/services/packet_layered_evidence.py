@@ -454,8 +454,10 @@ def validate_saved(saved, snapshot=None):
         validate_result(saved['classification_result'], declarations=[d for d in coverage['packet_v2']['fact_preparation']['classifications'] if d.get('purpose')!='target'])
     if preparation.get('background_selection'):
         from app.services.packet_material_selection import delivery_summary
+        from app.services.packet_required_storage import restore_required_sources
         delivery = preparation.get('background_delivery') or {}
-        if delivery_summary(preparation['background_selection'],coverage,preparation['background_required_sources'],
+        required = restore_required_sources(preparation['background_required_sources'])
+        if delivery_summary(preparation['background_selection'],coverage,required,
                 delivery.get('delivered_by_object',{})) != delivery:
             raise ValueError('background_saved_delivery_invalid')
     if snapshot is not None and snapshot != coverage:

@@ -608,7 +608,7 @@ def continue_parent(conn, run_id, *, user_id):
     return dict(run_id=run_id,status='queued',executor_active=False)
 
 
-def real_trial_audits(conn, parent):
+def real_trial_audits(conn, parent, *, before_material_read=None):
     """Each assessed pair needs its own successful real parent transport audit."""
     from app.services.packet_v2_contract import MODE as V2
     report = loads_json(parent.get('output_object_json'), {})
@@ -617,7 +617,7 @@ def real_trial_audits(conn, parent):
     if ((isinstance(report, dict) and report.get('execution_mode') == V2)
             or (isinstance(frozen, dict) and frozen.get('mode') == V2)):
         try:
-            return _real_trial_audits_v2(conn, parent)
+            return _real_trial_audits_v2(conn, parent, before_material_read=before_material_read)
         except (ValueError, KeyError, TypeError, IndexError, AttributeError):
             return False
     from app.services.patient_record_models import SKILL_RUN_TASK
@@ -651,7 +651,7 @@ def real_trial_audits(conn, parent):
     return bool(report['items'])
 
 
-def _real_trial_audits_v2(conn, parent):
+def _real_trial_audits_v2(conn, parent, *, before_material_read=None):
     """Bind adopted answers to sealed v2 pages and their frozen-route audits.
 
     The publish owner separately verifies the current version fingerprint,
@@ -674,6 +674,8 @@ def _real_trial_audits_v2(conn, parent):
         return False
     route = frozen['route_identity']
     if not route['model_name'].strip() or route['model_name'] != frozen['runtime_config']['model']:
+        return False
+    if before_material_read is not None and not before_material_read(report):
         return False
     adopted = {(r['object_id'], r['check_id']): r for r in report['items'] if r['origin'] == 'model'}
     proven = set()
@@ -1124,9 +1126,13 @@ def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stop
     report_coverage = deepcopy(preparation['coverage'])
     if report_coverage.get('background_selection'):
         from app.services.packet_material_selection import delivery_summary
+        from app.services.packet_required_storage import pack_required_sources
         report_coverage['background_delivery'] = delivery_summary(report_coverage['background_selection'], snapshot,
             preparation['required_sources'], background_deliveries)
-        report_coverage['background_required_sources'] = deepcopy(preparation['required_sources'])
+        required = preparation['required_sources']
+        if 'decisions_summary' in snapshot.get('source_enumeration', {}):
+            required = pack_required_sources(required)
+        report_coverage['background_required_sources'] = deepcopy(required)
     report, floor = build_check_items_report(snapshot, qualified, findings, gaps,
         dict(stop_reason=stopped, preparation_coverage=report_coverage))
     report['execution_mode'] = 'per_check_packet/v2'
@@ -1214,7 +1220,8 @@ def project_terminal_v2_result(conn, row):
             delivery=SimpleNamespace(expected=enumeration['objects'], expected_complete=enumeration['complete']),
             source_rows=True, source_enumeration=enumeration, target_scope_read_only=True, version=dict(_packet_snapshot=frozen)), row['skill_version_id'])
         snapshot = host.item_snapshot
-        from app.services.packet_storage import load_preparation
+        from app.services.packet_storage import load_preparation, shared_reads
+        read_scope.enter_context(shared_reads())
         from app.services import packet_target_runtime as target_owner
         if target_owner.ledger.target_declaration(frozen) and not options.get('_packet_v2_plan'):
             if store.packet_items(conn,row['run_id']):
@@ -1331,6 +1338,13 @@ def project_terminal_v2_result(conn, row):
 
 
 def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progress):
+    from app.services.packet_storage import shared_reads
+    with shared_reads() as reads:
+        return _run_v2_owned(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+            original_input=original_input, progress=progress, shared_cache=reads)
+
+
+def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, progress, shared_cache):
     """Version branch of run(), using the existing ledger and item dispatcher."""
     from app.core.database import dumps_json
     from app.services.packet_v2_input import prepare
@@ -1403,9 +1417,11 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
             return _seal_v2_result(host, version, snapshot, report, floor, original_input, reason,
                 cancel_requested=bool(current['cancel_requested_at']))
 
-        from app.services.packet_storage import load_preparation, load_shared, shared_payload
-        cached = load_preparation(conn, run_id, options.get('_packet_v2_preparation'))
+        from app.services.packet_storage import (
+            load_preparation, load_shared, remember_published_shared, shared_payload, shared_reads,
+        )
         shared = load_shared(conn, run_id)
+        cached = load_preparation(conn, run_id, options.get('_packet_v2_preparation'), shared=shared)
         if shared:
             if digest(shared['frozen']) != digest(frozen):
                 raise ItemIdentityError('packet_v2_shared_frozen_drift')
@@ -1481,10 +1497,22 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
             cached = dict(coverage_hash=snapshot['snapshot_hash'], preparation=preparation,
                 windows=host.item_input.registry.export_delivery_windows())
             cached['hash'] = digest(cached)
+            try:
+                payload = shared_payload(frozen, preparation, cached['windows'], conn=conn,
+                    check=check if interruptible_plan else None)
+                if interruptible_plan:
+                    check()
+            except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
+                if not interruptible_plan:
+                    raise
+                return finish_unplanned(preparation, _v2_planning_stop(conn, run_id, exc))
+            raw_shared = dumps_json(payload)
             execute(conn, "UPDATE general_runs SET packet_shared_json=%s, options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_preparation',%s::jsonb))::text WHERE run_id=%s",
-                (dumps_json(shared_payload(frozen, preparation, cached['windows'])),
+                (raw_shared,
                  dumps_json(dict(coverage_hash=cached['coverage_hash'], hash=cached['hash'], storage='packet_shared/v1')), run_id))
             conn.commit()
+            remember_published_shared(run_id, raw_shared, payload, frozen=frozen, preparation=preparation,
+                windows=cached['windows'])
         host_pairs = {(p['object_id'], p['check_id']):p['proof'] for p in preparation['host_pairs']}
         for key, proof in host_pairs.items():
             qualified[key], findings[key] = host_item(snapshot, key, proof)
@@ -1567,8 +1595,11 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
             for key in map(tuple, loads_json(item['frozen_input_json'], {})['target_pairs']):
                 if key not in saved:
                     gaps[key] = item.get('error_code') or 'missing_or_duplicate_after_followup'
+        def execute_page(item):
+            with shared_reads(shared_cache):
+                return _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs)
         def start(item, pool):
-            return ItemTask(item['item_key'], item, future=pool.submit(_execute_v2_page, item, host, snapshot, parent_budget, call_model, kwargs))
+            return ItemTask(item['item_key'], item, future=pool.submit(execute_page, item))
         def observe(task, stopping=False):
             if not task.future.done():
                 return False

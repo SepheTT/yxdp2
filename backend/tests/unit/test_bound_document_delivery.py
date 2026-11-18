@@ -225,6 +225,63 @@ class BoundInputTests(unittest.TestCase):
             registry=self.registry,tool_set=tool_set,loop_budget=budget,prompt='核对',user_input='合成')
         return input_adapter
 
+    def test_packet_enumeration_trace_and_snapshot_commit_to_all_decisions(self):
+        from app.services.check_items_contract import declaration as item_declaration, digest, validate_snapshot
+        from app.services.per_check_packet_contract import validate_packet_snapshot
+        from app.services.structured_table_result_service import TableRowAccumulator
+        from tests.support.packet_v2 import frozen, version
+
+        skill = version()
+        options = frozen(skill, compact_coverage=True)
+        self.assertEqual(options.get('coverage_projection'), 'source_enumeration_summary/v1')
+        legacy = {k: deepcopy(v) for k, v in options.items()
+            if k not in ('coverage_projection', 'packet_spec_hash', 'snapshot_hash')}
+        legacy['packet_spec_hash'] = digest({k: v for k, v in legacy.items() if k != 'run_id'})
+        legacy['snapshot_hash'] = digest(legacy)
+        self.assertNotEqual(legacy['packet_spec_hash'], options['packet_spec_hash'])
+        for snapshot in (legacy, options):
+            validate_packet_snapshot(snapshot, run_id=snapshot['run_id'], version_id=snapshot['skill_version_id'])
+        with self.assertRaisesRegex(ValueError, 'packet_snapshot_identity_invalid'):
+            validate_packet_snapshot(dict(options, coverage_projection='changed'), run_id=options['run_id'],
+                version_id=options['skill_version_id'])
+        unknown = dict(legacy, coverage_projection='unsupported/v1')
+        unknown['packet_spec_hash'] = digest({k: v for k, v in unknown.items()
+            if k not in ('run_id', 'packet_spec_hash', 'snapshot_hash')})
+        unknown['snapshot_hash'] = digest({k: v for k, v in unknown.items() if k != 'snapshot_hash'})
+        with self.assertRaisesRegex(ValueError, 'packet_coverage_projection_invalid'):
+            validate_packet_snapshot(unknown, run_id=options['run_id'], version_id=options['skill_version_id'])
+
+        decisions = [dict(row_id='original', status='unknown', reason='source_field_unknown'),
+            dict(row_id='other', status='excluded', reason='source_type_not_selected'),
+            dict(row_id='filtered', status='excluded', reason='exact_value_not_selected', fields=['名称'])]
+        counts = dict(SYNTHETIC=dict(total=3, included=0, excluded=2, unknown=1))
+        enumeration = dict(objects={'original': dict(entry_id='original', name='合成项', sources=[], source_status='unknown')},
+            all_rows=[], complete=True, identity=dict(kind='source_only'), decisions=decisions, counts=counts)
+        projections = []
+        self.context['structure_id'] = 'synthetic-structure'
+        for snapshot in (legacy, options):
+            with patch('app.services.patient_record_snapshots.bound_source_rows', return_value=(enumeration, {})):
+                reader = BoundDocumentInput(conn=None, run_id='run', context=self.context,
+                    version=dict(skill, _packet_snapshot=snapshot), registry=self.registry,
+                    tool_set=RuntimeToolSet(schemas=[], executors={}), loop_budget=ToolLoopBudget(SimpleNamespace()),
+                    prompt='核对', user_input='合成')
+            acc = TableRowAccumulator(run_id='run', item_contract=item_declaration(skill))
+            acc.bind_items(reader, snapshot['skill_version_id'])
+            validate_snapshot(acc.item_snapshot)
+            coverage = acc.item_snapshot['source_enumeration']
+            trace, = [s for s in reader.steps if s.get('step') == 'record_source_rows_enumeration']
+            self.assertEqual({k: v for k, v in trace.items() if k != 'step'}, coverage)
+            self.assertEqual(coverage['counts'], counts)
+            self.assertEqual(reader.source_enumeration['decisions'], decisions)
+            self.assertEqual(acc.item_snapshot['object_ids'], ['original'])
+            projections.append(coverage)
+
+        self.assertEqual(projections[0]['decisions'], decisions)
+        self.assertNotIn('decisions', projections[1])
+        self.assertEqual(projections[1]['decisions_summary'], dict(count=3, ordered_sha256=digest(decisions),
+            reason_counts=dict(source_field_unknown=1, source_type_not_selected=1, exact_value_not_selected=1),
+            status_counts=dict(unknown=1, excluded=2)))
+
     def test_new_budget_delivers_all_61_plus_medications(self):
         from app.services.runtime_limits import derive_budget
         frozen=derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),route='record',checks=[])

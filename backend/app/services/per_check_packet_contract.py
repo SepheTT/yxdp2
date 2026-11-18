@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, model_serializer, model_validator
 
 MODE = 'per_check_packet/v1'
 INTERNAL_KEY = '_packet_execution'
+SOURCE_ENUMERATION_SUMMARY = 'source_enumeration_summary/v1'
 CHECK_FIELDS = ('local_instructions', 'focus_fields', 'references', 'local_rule_ids',
                 'aspects', 'input_scope', 'basis_policy')
 # Authorable declarations only. output_contract / answer_scope_policy are host
@@ -412,7 +413,8 @@ def reject_external_packet_options(options):
             reject_external_packet_options(value)
 
 
-def freeze_packet_version(version, *, run_id, references=(), field_catalog=None, content_hash, route_identity=None):
+def freeze_packet_version(version, *, run_id, references=(), field_catalog=None, content_hash, route_identity=None,
+                          compact_coverage=False):
     """The host supplies ACL-checked identities/catalog and the existing fingerprint."""
     if not packet_enabled(version):
         return None
@@ -451,6 +453,8 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         snapshot['input_projection'] = INPUT_PROJECTION
         snapshot['citation_role_policy'] = CITATION_ROLE_POLICY
         snapshot['output_parse_policy'] = OUTPUT_PARSE_POLICY
+        if compact_coverage:
+            snapshot['coverage_projection'] = SOURCE_ENUMERATION_SUMMARY
         snapshot['reason_before_label'] = True
         from app.services.packet_narrative_preparation import REQUEST_CONTRACT
         snapshot['narrative_request_contract'] = REQUEST_CONTRACT
@@ -489,6 +493,9 @@ def validate_packet_snapshot(snapshot, *, run_id, version_id):
         raise ValueError('packet_snapshot_identity_invalid')
     if snapshot.get('mode') == 'per_check_packet/v2' and not snapshot.get('capacity_contract'):
         raise ValueError('packet_capacity_snapshot_required')
+    if ('coverage_projection' in snapshot and (snapshot.get('mode') != 'per_check_packet/v2'
+            or snapshot['coverage_projection'] != SOURCE_ENUMERATION_SUMMARY)):
+        raise ValueError('packet_coverage_projection_invalid')
     if 'source_field_projection' in snapshot:
         from app.services.packet_source_fields import validate_projection
         validate_projection(snapshot['source_field_projection'])
