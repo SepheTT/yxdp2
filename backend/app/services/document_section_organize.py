@@ -892,9 +892,12 @@ def assert_published_child(conn, graph):
     if not row or not row['is_published']: raise ValueError('document_section_child_publish_required')
 
 
-def _saved_source_files(conn, run_id):
+def _frozen_sections(conn, run_id):
     from app.services import workflow_v2_iteration_store as store
-    frozen = [loads_json(r['frozen_input_json'], {}) for r in store.items(conn, run_id)]
+    return [loads_json(row['frozen_input_json'], {}) for row in store.items(conn, run_id)]
+
+
+def _saved_source_files(conn, frozen):
     ids = set()
     for item in frozen:
         identity = item.get('identity') if isinstance(item, dict) else None
@@ -902,7 +905,7 @@ def _saved_source_files(conn, run_id):
         if not isinstance(exact, dict) or not isinstance(exact.get('doc_id'), str) or not exact['doc_id']:
             raise ValueError('document_section_saved_source_missing')
         ids.add(exact['doc_id'])
-    if not ids or any(not isinstance(doc_id, str) or not doc_id for doc_id in ids):
+    if not ids:
         raise ValueError('document_section_saved_source_missing')
     # Existence is checked without an ACL filter: permission denial must never look like deletion.
     return [fetch_one(conn, '''SELECT d.doc_id AS saved_doc_id, f.* FROM kb_documents d
@@ -916,13 +919,18 @@ def read_access(conn, run_id, user_id):
     from app.services.library_access_service import _build_kb_tier_visibility, _lookup_user_department
     from app.core.private_file_sources import PRIVATE_SOURCE_CHANNELS
     row = fetch_one(conn, 'SELECT user_id,inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
-    if not loads_json((row or {}).get('inputs_json'), {}).get('_document_sections'): return False, None
+    marker = loads_json((row or {}).get('inputs_json'), {}).get('_document_sections')
+    if not marker: return False, None
     actor = load_user(conn, user_id)
     if row['user_id'] != user_id and actor.role != 'admin': return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
-    doc_acl, doc_params = _build_kb_tier_visibility(user_id=user_id, is_admin=actor.role == 'admin',
-        department=None if actor.role == 'admin' else _lookup_user_department(conn, user_id), table_alias='d')
     try:
-        for source in _saved_source_files(conn, run_id):
+        frozen = _frozen_sections(conn, run_id)
+        # Verify the frozen source IDs before using them to authorize saved output.
+        if not isinstance(marker, dict) or not frozen or digest(frozen) != marker.get('material_hash'):
+            return True, 'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE'
+        doc_acl, doc_params = _build_kb_tier_visibility(user_id=user_id, is_admin=actor.role == 'admin',
+            department=None if actor.role == 'admin' else _lookup_user_department(conn, user_id), table_alias='d')
+        for source in _saved_source_files(conn, frozen):
             if not source:
                 continue  # A deleted document does not delete the owner's saved output.
             if not fetch_one(conn, f'SELECT d.doc_id FROM kb_documents d WHERE d.doc_id=%s AND {doc_acl}',
@@ -942,7 +950,7 @@ def read_access(conn, run_id, user_id):
 def original_material_notice(conn, run_id):
     from app.core.storage import require_local_path
     try:
-        for source in _saved_source_files(conn, run_id):
+        for source in _saved_source_files(conn, _frozen_sections(conn, run_id)):
             if not source or not source.get('file_id') or not require_local_path(source).is_file():
                 return '原始文档已不可用，当前显示已保存的结果。'
     except (ValueError, OSError):
@@ -960,11 +968,9 @@ def execution_access(conn, run_id, user_id):
     if row['user_id']!=user_id and actor.role!='admin': return True,'DOCUMENT_SECTION_ACCESS_DENIED'
     try:
         objects=freeze_document(conn,run_id=run_id,user_id=user_id,skill_id=row['skill_id'],is_admin=actor.role=='admin')
-        from app.services import workflow_v2_iteration_store as store
-        frozen=[loads_json(r['frozen_input_json'],{}) for r in store.items(conn,run_id)]
-        # Read existing results against their own frozen bytes, not today's split
-        # annotations. Canonical identity includes IR, projection and annotation
-        # hashes; live freeze above still enforces current bindings and ACL.
+        frozen = _frozen_sections(conn, run_id)
+        # Resuming requires both the stored bytes and today's canonical identity.
+        # The live freeze enforces current bindings and ACL.
         def sources(items):
             return {digest({k:v for k,v in item['identity'].items() if k!='unmapped_units'}) for item in items}
         if (not frozen or digest(frozen)!=marker['material_hash'] or sources(frozen)!=sources(objects)):

@@ -102,16 +102,23 @@ class SupplementReportAccess(TestCase):
 
 
 class SavedDocumentAccess(TestCase):
-    def context(self, source=None):
+    def frozen_section(self):
+        return {'identity': {'exact': {'doc_id': 'doc', 'active_projection_id': 'original'}}, 'primary': [{'end': 2}]}
+
+    def run_row(self, frozen):
+        marker = {'material_hash': document.digest([frozen])}
+        return {'user_id': 'owner', 'skill_id': 'skill', 'inputs_json': {'_document_sections': marker}}
+
+    def context(self, source=None, *, frozen=None):
         stack = ExitStack()
-        marker = {'material_hash': 'old'}
-        row = {'user_id': 'owner', 'skill_id': 'skill', 'inputs_json': {'_document_sections': marker}}
+        if frozen is None:
+            frozen = self.frozen_section()
+        row = self.run_row(frozen)
         stack.enter_context(mock.patch.object(document, 'fetch_one', side_effect=[row, source, {'allowed': True}]))
         stack.enter_context(mock.patch('app.services.patient_record_run_context.load_user',
             return_value=SimpleNamespace(user_id='owner', role='member')))
         stack.enter_context(mock.patch('app.services.library_access_service._lookup_user_department', return_value=None))
-        stack.enter_context(mock.patch('app.services.workflow_v2_iteration_store.items', return_value=[
-            {'frozen_input_json': {'identity': {'exact': {'doc_id': 'doc'}}}}]))
+        stack.enter_context(mock.patch('app.services.workflow_v2_iteration_store.items', return_value=[{'frozen_input_json': frozen}]))
         stack.enter_context(mock.patch.object(document, 'freeze_document', side_effect=ValueError('source_unavailable')))
         return stack
 
@@ -129,19 +136,18 @@ class SavedDocumentAccess(TestCase):
 
     def test_revoked_document_tier_denies_even_if_backing_file_is_still_readable(self):
         source = {'saved_doc_id': 'doc', 'file_id': 'f', 'lifecycle_status': 'active', 'source_channel': 'legacy'}
-        row = {'user_id': 'owner', 'inputs_json': {'_document_sections': {'material_hash': 'old'}}}
+        row = self.run_row(self.frozen_section())
         with self.context(source), mock.patch.object(document, 'fetch_one', side_effect=[row, source, None]), \
                 mock.patch('app.services.object_access_policy.check_object_read_access', return_value=None):
             self.assertEqual(document.read_access(object(), 'run', 'owner'), (True, 'DOCUMENT_SECTION_ACCESS_DENIED'))
 
     def test_missing_frozen_source_id_is_not_treated_as_deleted(self):
-        with self.context(), mock.patch('app.services.workflow_v2_iteration_store.items',
-                return_value=[{'frozen_input_json': {'identity': None}}]):
+        with self.context(frozen={'identity': None}):
             self.assertEqual(document.read_access(object(), 'run', 'owner'), (True, 'DOCUMENT_SECTION_ACCESS_DENIED'))
 
     def test_department_document_uses_live_reader_department(self):
         source = {'saved_doc_id': 'doc', 'file_id': 'f', 'lifecycle_status': 'active', 'source_channel': 'legacy'}
-        row = {'user_id': 'owner', 'inputs_json': {'_document_sections': {'material_hash': 'old'}}}
+        row = self.run_row(self.frozen_section())
         with sqlite3.connect(':memory:') as db:
             db.execute('CREATE TABLE kb_documents(doc_id TEXT,kb_tier TEXT,department_id TEXT,owner_user_id TEXT,visibility_scope TEXT)')
             db.execute("INSERT INTO kb_documents VALUES ('doc','department','same-dept','other','user')")
@@ -156,3 +162,23 @@ class SavedDocumentAccess(TestCase):
                         mock.patch('app.services.library_access_service._lookup_user_department', return_value=department), \
                         mock.patch('app.services.object_access_policy.check_object_read_access', return_value=None):
                     self.assertEqual(document.read_access(object(), 'run', 'owner'), (True, expected))
+
+    def test_saved_result_read_visits_current_acl_without_refreezing(self):
+        source = {'saved_doc_id': 'doc', 'file_id': 'f', 'lifecycle_status': 'active', 'source_channel': 'legacy'}
+        conn = object()
+        with self.context(source), \
+                mock.patch.object(document, 'freeze_document') as freeze, \
+                mock.patch('app.services.object_access_policy.check_object_read_access', return_value=None) as file_access:
+            self.assertEqual(document.read_access(conn, 'run', 'owner'), (True, None))
+        freeze.assert_not_called()
+        file_access.assert_called_once_with(conn, table_name='files', id_column='file_id', id_value='f', user_id='owner', role='member')
+
+    def test_changed_frozen_content_or_source_is_rejected_before_lookup(self):
+        for field, changed in [('primary', [{'end': 3}]), ('identity', {'exact': {'doc_id': 'other'}})]:
+            with self.subTest(field=field):
+                frozen = self.frozen_section()
+                with self.context(frozen=frozen):
+                    frozen[field] = changed
+                    self.assertEqual(document.read_access(object(), 'run', 'owner'),
+                        (True, 'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE'))
+                    document.fetch_one.assert_called_once()

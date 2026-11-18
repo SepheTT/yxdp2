@@ -33,11 +33,11 @@ test("B10 normal empty list explains no selectable capability", async () => {
   await waitFor(() => assert.ok(v.getByText(/暂无可选能力/)));
   assert.equal(v.queryByText(/加载能力列表失败/), null);
 });
-for (const [status, message] of [[422, "Cron 表达式无效"], [503, "加载 Cron 预览失败"], [403, "加载 Cron 预览失败"]] as const) {
+for (const [status, message] of [[422, "重复规则无效"], [503, "加载执行时间预览失败"], [403, "加载执行时间预览失败"]] as const) {
   test(`B10 cron ${status} is explained, retry recovers`, async () => {
     cronStatus = status; const v = mount();
     await waitFor(() => assert.ok(v.getByText(new RegExp(message))), { timeout: 2000 });
-    cronStatus = 0; fireEvent.click(v.getByRole("button", { name: "重试 Cron 预览" }));
+    cronStatus = 0; fireEvent.click(v.getByRole("button", { name: "重试执行时间预览" }));
     await waitFor(() => assert.ok(v.getByText(/接下来：/)), { timeout: 2000 });
     assert.equal(v.queryByText(new RegExp(message)), null);
   });
