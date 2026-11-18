@@ -242,6 +242,8 @@ def plan_suggestions(proposal, requirements, *, request_upper, input_cap):
 
 
 def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client=None):
+    import httpx
+    from pydantic import ValidationError
     from app.llm.client import LLMClient
     from app.schemas.authoring_assist import ReferenceSuggestionOutput
     from app.services.authoring_runtime_bridge import core_answers
@@ -284,83 +286,117 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
     combined={a:dict(aspect_id=a,suggested=[],possible=[]) for a in labels}
     receipts=[]
     def review_page(page, index, phase):
-        receipt={}
+        nonlocal combined
+        expected=[r['id'] for r in page['candidates']]
+        receipt=dict(page_index=index,phase=phase,status='pending',request_admitted=False,
+            candidate_count=len(expected),expected_ids=expected,expected_count=len(expected),
+            reviewed_ids=[],reviewed_count=0,missing_ids=list(expected),missing_count=len(expected))
+        stage='model_call'
         def admit(payload):
             used=upper(payload)
             reserve=int(payload['max_tokens'])
             if reserve>OUTPUT_RESERVE or used>cap or used+reserve>WINDOW:
                 raise RequestCapacityBlocked('final_admission')
-            receipt.update(input_upper_tokens=used,output_reserve_tokens=reserve,
-                payload_hash=digest(payload),candidate_count=len(page['candidates']))
-        output,meta=client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,resolved=resolved,
-            context=page,output_model=ReferenceSuggestionOutput,temperature=runtime['temperature'],top_p=runtime['top_p'],
-            max_attempts=1,
-            source_context=dict(source_kind='sandbox',source_id=f'general_authoring:reference_scope_{proposal["catalog_hash"][:20]}_{index}_{phase}',user_id=user_id),
-            request_admission=admit)
-        output=ReferenceSuggestionOutput.model_validate(output).model_dump()
-        expected=[r['id'] for r in page['candidates']]
-        candidates_by_id={r['id']:r for r in page['candidates']}
-        counts=Counter(output['reviewed_ids'])
-        reviewed={rid for rid in expected if counts[rid]}
-        missing=[rid for rid in expected if rid not in reviewed]
-        receipt.update(expected_ids=expected,reviewed_ids=[rid for rid in expected if rid in reviewed],
-            missing_ids=missing,duplicate_ids=[rid for rid in expected if counts[rid]>1],
-            expected_count=len(expected),reviewed_count=len(reviewed),missing_count=len(missing),
-            duplicate_count=sum(count-1 for count in counts.values()),
-            foreign_count=sum(count for rid,count in counts.items() if rid not in candidates_by_id),
-            foreign_ids=[rid for rid in counts if rid not in candidates_by_id and re.fullmatch(r'R[0-9]{5}',rid)],
-            suggestion_foreign_count=0,suggestion_duplicate_count=0,
-            suggestion_conflict_count=0,suggestion_unreviewed_count=0)
-        if len(output['aspects'])!=len(labels) or {a['aspect_id'] for a in output['aspects']}!=set(labels):
-            raise ValueError('reference_scope_aspect_coverage_invalid')
-        for aspect in output['aspects']:
-            allowed_files=next(r['file_ids'] for r in requirements if r['aspect_id']==aspect['aspect_id'])
-            rows_by_key={}
-            for key in ('suggested','possible'):
-                unique={}
-                for row in aspect[key]:
-                    rid=row['id'];candidate=candidates_by_id.get(rid)
-                    if candidate is None:
-                        receipt['suggestion_foreign_count']+=1
-                        continue
-                    if candidate['file_id'] not in allowed_files:
-                        raise ValueError('reference_scope_suggestion_member_invalid')
-                    if rid in unique:
-                        receipt['suggestion_duplicate_count']+=1
-                        continue
-                    unique[rid]=row
-                rows_by_key[key]=unique
-            conflicts=rows_by_key['suggested'].keys() & rows_by_key['possible'].keys()
-            receipt['suggestion_conflict_count']+=len(conflicts)
-            for key in ('suggested','possible'):
-                for rid,row in rows_by_key[key].items():
-                    # A conflicting possible keeps its own first reason/dependency.
-                    if key=='suggested' and rid in conflicts:
-                        continue
-                    if rid not in reviewed:
-                        receipt['suggestion_unreviewed_count']+=1
-                        continue
-                    combined[aspect['aspect_id']][key].append(dict(row,id=ids[rid]))
-        saved_receipt=dict(receipt,page_index=index,phase=phase,prompt_hash=meta.get('prompt_hash'))
-        receipts.append(saved_receipt)
-        return missing,saved_receipt
+            receipt.update(input_upper_tokens=used,output_reserve_tokens=reserve,payload_hash=digest(payload))
+            if not receipt['request_admitted']:
+                receipt['request_admitted']=True
+                receipts.append(receipt)
+        try:
+            output,meta=client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,resolved=resolved,
+                context=page,output_model=ReferenceSuggestionOutput,temperature=runtime['temperature'],top_p=runtime['top_p'],
+                max_attempts=1,
+                source_context=dict(source_kind='sandbox',source_id=f'general_authoring:reference_scope_{proposal["catalog_hash"][:20]}_{index}_{phase}',user_id=user_id),
+                request_admission=admit)
+            stage='schema_validation'
+            output=ReferenceSuggestionOutput.model_validate(output).model_dump()
+            candidates_by_id={r['id']:r for r in page['candidates']}
+            counts=Counter(output['reviewed_ids'])
+            reviewed={rid for rid in expected if counts[rid]}
+            missing=[rid for rid in expected if rid not in reviewed]
+            diagnostics=dict(reviewed_ids=[rid for rid in expected if rid in reviewed],
+                missing_ids=missing,duplicate_ids=[rid for rid in expected if counts[rid]>1],
+                reviewed_count=len(reviewed),missing_count=len(missing),
+                duplicate_count=sum(count-1 for count in counts.values()),
+                foreign_count=sum(count for rid,count in counts.items() if rid not in candidates_by_id),
+                foreign_ids=[rid for rid in counts if rid not in candidates_by_id and re.fullmatch(r'R[0-9]{5}',rid)],
+                suggestion_foreign_count=0,suggestion_duplicate_count=0,
+                suggestion_conflict_count=0,suggestion_unreviewed_count=0)
+            stage='aspect_validation'
+            if len(output['aspects'])!=len(labels) or {a['aspect_id'] for a in output['aspects']}!=set(labels):
+                raise ValueError('reference_scope_aspect_coverage_invalid')
+            staged={a:dict(suggested=[],possible=[]) for a in labels}
+            stage='membership_validation'
+            for aspect in output['aspects']:
+                allowed_files=next(r['file_ids'] for r in requirements if r['aspect_id']==aspect['aspect_id'])
+                rows_by_key={}
+                for key in ('suggested','possible'):
+                    unique={}
+                    for row in aspect[key]:
+                        rid=row['id'];candidate=candidates_by_id.get(rid)
+                        if candidate is None:
+                            diagnostics['suggestion_foreign_count']+=1
+                            continue
+                        if candidate['file_id'] not in allowed_files:
+                            raise ValueError('reference_scope_suggestion_member_invalid')
+                        if rid in unique:
+                            diagnostics['suggestion_duplicate_count']+=1
+                            continue
+                        unique[rid]=row
+                    rows_by_key[key]=unique
+                conflicts=rows_by_key['suggested'].keys() & rows_by_key['possible'].keys()
+                diagnostics['suggestion_conflict_count']+=len(conflicts)
+                for key in ('suggested','possible'):
+                    for rid,row in rows_by_key[key].items():
+                        # A conflicting possible keeps its own first reason/dependency.
+                        if key=='suggested' and rid in conflicts:
+                            continue
+                        if rid not in reviewed:
+                            diagnostics['suggestion_unreviewed_count']+=1
+                            continue
+                        staged[aspect['aspect_id']][key].append(dict(row,id=ids[rid]))
+            # No aspect is published until the whole attempt is valid.
+            merged={aid:dict(aspect,**{key:[*aspect[key],*staged[aid][key]]
+                for key in ('suggested','possible')}) for aid,aspect in combined.items()}
+            receipt.update(diagnostics,status='completed',prompt_hash=meta.get('prompt_hash'))
+            combined=merged
+            return missing,receipt
+        except Exception as exc:
+            if isinstance(exc,RequestCapacityBlocked):kind='capacity'
+            elif isinstance(exc,(ValidationError,json.JSONDecodeError)):kind='validation'
+            elif isinstance(exc,httpx.HTTPError):kind='transport'
+            elif stage=='aspect_validation':kind='aspect'
+            elif stage=='membership_validation':kind='membership'
+            else:kind='other'
+            receipt.update(status='failed',failure_kind=kind,
+                failure_stage=exc.stage if isinstance(exc,RequestCapacityBlocked) else stage)
+            raise
     unreviewed=set()
     for index,page in enumerate(pages):
         missing,receipt=review_page(page,index,'initial')
         if missing:
             missing_ids=set(missing)
             retry_page=dict(page,candidates=[r for r in page['candidates'] if r['id'] in missing_ids])
+            retry_stage='preflight'
             try:
                 if request_upper(retry_page)>cap:
                     raise RequestCapacityBlocked('preflight')
+                retry_stage='model_call'
                 missing,_=review_page(retry_page,index,'missing_retry')
                 receipt['missing_retry_status']='completed'
-            except RequestCapacityBlocked as exc:
-                # Both guards run before transport. Keep reviewed work and expose
-                # missing originals for the author rather than widening capacity.
-                receipt['missing_retry_status']='capacity_blocked'
-                receipt['missing_retry_stage']=exc.stage
+            except Exception as exc:
+                # The optional retry never discards valid original-page work.
+                # A failed attempt contributes none of its reported review IDs.
+                if isinstance(exc,RequestCapacityBlocked):
+                    receipt['missing_retry_status']='capacity_blocked'
+                    retry_stage=exc.stage
+                else:
+                    receipt['missing_retry_status']='failed'
+                    if receipts[-1].get('phase')=='missing_retry' and receipts[-1]['page_index']==index:
+                        retry_stage=receipts[-1]['failure_stage']
+                receipt['missing_retry_stage']=retry_stage
         unreviewed.update(ids[rid] for rid in missing)
+    # This counts admitted attempts, including failed ones. Provider audit owns
+    # actual transport and token accounting.
     result=dict(schema_version=ALGORITHM,catalog_hash=proposal['catalog_hash'],aspects=list(combined.values()),
         unreviewed_ids=[e['id'] for e in proposal['entries'] if e['id'] in unreviewed],
         pages=receipts,route=dict(model_name=resolved.model_name,model_id=resolved.model_id,

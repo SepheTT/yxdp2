@@ -181,7 +181,7 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     }catch(reason){if(alive.current){setError(bridgeError(reason));if(bridgeRequiresRefresh(reason))setStale(true);}}finally{lock.current=false;if(alive.current)setOperation(null);}
   }
   async function suggestReferences(){
-    if(lock.current||locked||!data||!value)return;lock.current=true;setOperation('suggesting');setError('');
+    if(lock.current||locked||!data||!value)return;lock.current=true;setOperation('suggesting');setError('');setNotice('');
     try{
       if(savePromise.current)await savePromise.current;
       const source=host.current!;
@@ -189,7 +189,12 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
       if(!alive.current)return;host.current=next;setData(next);saveRequest.current=null;
       if(!next.reference_scope_proposal)throw new Error('suggestion_missing');
       setNotice('参考范围建议已保存。请对照原文采用建议或逐项勾选；未审阅的内容请你决定。');
-    }catch(reason){if(alive.current){setError(bridgeError(reason));if(bridgeRequiresRefresh(reason))setStale(true);}}finally{lock.current=false;if(alive.current)setOperation(null);}
+    }catch(reason){if(alive.current){
+      const requiresRefresh=bridgeRequiresRefresh(reason);
+      if(requiresRefresh||reason instanceof ApiRequestError&&reason.status===403)setError(bridgeError(reason));
+      else setNotice('助手这次没能给出建议，请按需勾选');
+      if(requiresRefresh)setStale(true);
+    }}finally{lock.current=false;if(alive.current)setOperation(null);}
   }
   async function suggestMaterials(){
     if(lock.current||locked||!data||!value)return;lock.current=true;setOperation('organizing');setError('');

@@ -224,6 +224,62 @@ function unreviewedReferenceBridge(){
   Object.assign(p.aspects![0],{unreviewed_ids:['e'.repeat(64)]});
   return data;
 }
+test('unsuggested references expose every eligible original by aspect and document, search without losing choices and generate from manual choices',async()=>{
+  const data=semanticReferenceBridge(false),p=data.reference_scope_proposal!;
+  p.aspect_files!['aspect-a'].push('file-site');
+  p.entries.push({id:'d'.repeat(64),file_id:'file-site',document_id:'doc-site',document_name:'场地说明',title:'2.1 特殊场地条件',pages:[4],text:'潮湿场地安装时，同时核对外壳防护条件。'});
+  p.unreviewed_ids=['d'.repeat(64)];
+  await mount('generate',data);
+  assert.ok(screen.getByText('助手尚未给出建议。你可以按方面和资料逐项勾选，也可以请助手建议。'));
+  assert.equal(calls.some(c=>c.name==='suggest'),false);
+  assert.equal(screen.queryByRole('button',{name:'查看并采用新的范围建议'}),null);
+  let a=screen.getByRole('region',{name:'方面甲的参考范围'}),b=screen.getByRole('region',{name:'方面乙的参考范围'});
+  assert.ok(within(a).getByRole('heading',{name:'《设备手册》'}));
+  assert.ok(within(a).getByRole('heading',{name:'《场地说明》'}));
+  assert.equal(within(b).queryByRole('checkbox',{name:'2.1 特殊场地条件（第4页）'}),null);
+  assert.equal(screen.getAllByRole('checkbox').some(input=>(input as HTMLInputElement).checked),false);
+  const search=screen.getByRole('searchbox',{name:'查找资料内容'});
+  fireEvent.change(search,{target:{value:'潮湿'}});await settle();
+  fireEvent.click(within(a).getByRole('checkbox',{name:'2.1 特殊场地条件（第4页）'}));await settle();
+  fireEvent.change(search,{target:{value:''}});await settle();
+  assert.equal((within(a).getByRole('checkbox',{name:'2.1 特殊场地条件（第4页）'}) as HTMLInputElement).checked,true);
+  fireEvent.click(within(a).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}));
+  fireEvent.click(within(b).getByRole('checkbox',{name:'1.2 维护周期（第3页）'}));await settle();
+  await click('保存，稍后继续');
+  const expected={proposal_hash:p.proposal_hash,selected_ids:['b'.repeat(64),'c'.repeat(64),'d'.repeat(64)],by_aspect:{'aspect-a':['b'.repeat(64),'d'.repeat(64)],'aspect-b':['c'.repeat(64)]}};
+  assert.deepEqual(stored.confirmation!.reference_scope,expected);
+  cleanup();await mount('generate',stored);a=screen.getByRole('region',{name:'方面甲的参考范围'});b=screen.getByRole('region',{name:'方面乙的参考范围'});
+  assert.equal((within(a).getByRole('checkbox',{name:'2.1 特殊场地条件（第4页）'}) as HTMLInputElement).checked,true);
+  assert.equal((within(b).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement).checked,false);
+  await fill();await click('确认并生成第 1 版');
+  assert.deepEqual(calls.filter(c=>c.name==='save').at(-1)!.payload.confirmation.reference_scope,expected);
+  assert.equal(calls.filter(c=>c.name==='generate').length,1);
+  assert.equal(calls.some(c=>c.name==='suggest'),false);
+});
+test('unsuggested reference validation asks for manual choices and outdated catalog never reuses old choices',async()=>{
+  const {bridgeMissing}=require('./bridge-model') as typeof import('./bridge-model');
+  const data=semanticReferenceBridge(false);
+  assert.deepEqual(bridgeMissing(data,data.suggestions).filter(issue=>issue.section==='refscope'),[{section:'refscope',message:'请勾选需要参考的原文内容，也可以请助手建议。'}]);
+  data.reference_scope_proposal!.status='outdated';data.confirmation=clone(data.suggestions);data.confirmation_current=false;
+  data.confirmation.reference_scope={proposal_hash:'9'.repeat(64),selected_ids:['b'.repeat(64)],by_aspect:{'aspect-a':['b'.repeat(64)],'aspect-b':['b'.repeat(64)]}};
+  await mount('generate',data);
+  const a=screen.getByRole('region',{name:'方面甲的参考范围'});
+  assert.equal(screen.getAllByRole('checkbox').some(input=>(input as HTMLInputElement).checked),false);
+  assert.equal(calls.some(c=>c.name==='save'),false);
+  fireEvent.click(within(a).getByRole('checkbox',{name:'1.2 维护周期（第3页）'}));await settle();await click('保存，稍后继续');
+  assert.equal(stored.confirmation!.reference_scope!.proposal_hash,data.reference_scope_proposal!.proposal_hash);
+  assert.deepEqual(stored.confirmation!.reference_scope!.by_aspect,{'aspect-a':['c'.repeat(64)],'aspect-b':[]});
+});
+test('searching suggested references includes candidates outside the visible suggestions without adopting them',async()=>{
+  const data=semanticReferenceBridge();
+  data.reference_scope_proposal!.entries.push({id:'d'.repeat(64),file_id:'file-handbook',document_id:'doc-handbook',document_name:'设备手册',title:'1.3 运输包装',pages:[4],text:'包装回收原文。'});
+  delete data.suggestions.reference_scope;await mount('generate',data);
+  const a=screen.getByRole('region',{name:'方面甲的参考范围'});
+  assert.equal(within(a).queryByRole('checkbox',{name:'1.3 运输包装（第4页）'}),null);
+  fireEvent.change(screen.getByRole('searchbox',{name:'查找资料内容'}),{target:{value:'包装'}});await settle();
+  assert.equal((within(a).getByRole('checkbox',{name:'1.3 运输包装（第4页）'}) as HTMLInputElement).checked,false);
+  assert.equal(calls.some(c=>c.name==='save'),false);
+});
 test('unreviewed references are visible before adoption, stay distinct from reviewed content and respect each aspect files',async()=>{
   await mount('generate',unreviewedReferenceBridge());
   const a=screen.getByRole('region',{name:'方面甲的参考范围'}),b=screen.getByRole('region',{name:'方面乙的参考范围'});
@@ -323,7 +379,11 @@ test('failed creation suggestion retains other choices and retries only on expli
   await mount('generate',semanticReferenceBridge(false));await fill();suggestionFailure=Error('synthetic suggestion failure');
   await click('建议参考范围');assert.equal(calls.filter(c=>c.name==='suggest').length,1);
   assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));
-  assert.equal(screen.queryByRole('region',{name:'方面甲的参考范围'}),null);
+  assert.ok(screen.getByText('助手这次没能给出建议，请按需勾选'));
+  assert.ok(screen.getByRole('button',{name:'确认并生成第 1 版'}));
+  for(const label of ['方面甲','方面乙'])fireEvent.click(within(screen.getByRole('region',{name:`${label}的参考范围`})).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}));
+  await settle();await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope!.by_aspect,{'aspect-a':['b'.repeat(64)],'aspect-b':['b'.repeat(64)]});
   suggestionFailure=null;await click('建议参考范围');assert.equal(calls.filter(c=>c.name==='suggest').length,2);
   assert.ok(screen.getByRole('region',{name:'方面甲的参考范围'}));
 });
