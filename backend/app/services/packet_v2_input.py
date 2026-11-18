@@ -10,9 +10,65 @@ from app.services.packet_fact_preparation import prepare_sets, event_shape, calc
 MAX_PAIRS = 11
 
 
+def _required_unit_cache(host, rows, authority):
+    """Prefetch only the host's already-required MDA units through normal tools."""
+    if getattr(host, 'context', {}).get('source_kind') != 'mda_medcase':
+        return {}
+    from app.services.packet_v2_required_sources import row_locations
+    from app.services.tool_runtime.bound_record_reader import required_unit_window
+    locations, seen = [], set()
+    for row in rows:
+        for location in row_locations(row):
+            key = (location['unit_id'], location.get('representation','full_text'), location.get('page_no'))
+            if key not in seen:
+                seen.add(key)
+                locations.append(key)
+    cache, start = {}, 0
+    while start < len(locations):
+        end = start+1
+        while end < len(locations) and locations[end][1:] == locations[start][1:]:
+            end += 1
+        selected = tuple(locations[start:end])
+        allowed = {uid:(rep,page) for uid,rep,page in selected}
+        collected, completed, tokens = {}, 0, set()
+        uid,rep,page = selected[0]
+        args = dict(source_kind='record',unit_id=uid,page_no=page,representation=rep,max_chars=12000)
+        with required_unit_window(host,selected,authority) as window:
+            while True:
+                authority()
+                response = host.dispatch('read_skill_kb_section',args).payload
+                host.returned('read_skill_kb_section',response,args)
+                if response.get('ok') is False:
+                    # A correctable unit failure must not suppress later valid
+                    # required units. Unfinished entries use the old singleton
+                    # path below after this private scope has closed.
+                    break
+                for item in response.get('items',[]):
+                    source = item['source']
+                    expected = allowed.get(source.get('unit_id'))
+                    if (expected is None or source.get('representation') not in (
+                            (expected[0],'table_text') if expected[0] == 'full_text' else (expected[0],))
+                            or source.get('page_no') != expected[1]):
+                        raise ItemIdentityError('packet_source_unit_mismatch')
+                    collected.setdefault(source['unit_id'],[]).append(deepcopy(item))
+                for index in range(completed,window.index):
+                    unit,representation,_ = selected[index]
+                    cache[unit,representation] = (collected.pop(unit,[]),[])
+                completed = window.index
+                token = response.get('continuation')
+                if not token:
+                    break
+                if token in tokens:
+                    raise ItemIdentityError('packet_source_continuation_stalled')
+                tokens.add(token)
+                args = dict(source_kind='record',continuation=token,max_chars=12000)
+        start = end
+    return cache
+
+
 def read_source_rows(host, rows, authority, *, source_projection=None):
     """Read all continuations using the bound reader, retaining exact spans."""
-    materials, gaps, cache = [], [], {}
+    materials, gaps, cache = [], [], _required_unit_cache(host,rows,authority)
     from app.services.packet_v2_required_sources import row_locations
     for row in rows:
         if not row['sources']:
