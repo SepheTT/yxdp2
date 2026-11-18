@@ -30,11 +30,12 @@ class LibraryQualityPgTests(unittest.TestCase):
 
     def file(self, warnings=(), owner=None):
         fid, did = uuid.uuid4().hex, uuid.uuid4().hex
-        self.conn.execute('''INSERT INTO files(file_id,original_name,stored_path,file_sha256,
+        self.conn.execute('''INSERT INTO files(file_id,original_name,stored_path,storage_key,file_sha256,
             file_size_bytes,source_channel,created_at,owner_user_id,visibility_scope,
             storage_backend,storage_status,lifecycle_status)
-            VALUES(%s,%s,'/tmp/synthetic-quality',%s,20,'library_upload',
-                   'test',%s,'user','local','available','active')''', (fid, self.user + '.pdf', fid, owner or self.user))
+            VALUES(%s,%s,'/tmp/synthetic-quality',%s,%s,20,'library_upload',
+                   'test',%s,'user','local','available','active')''',
+            (fid, self.user + '.pdf', f'docquality-test/{fid}.pdf', fid, owner or self.user))
         self.conn.execute("INSERT INTO documents(document_id,owner_kind,created_at) VALUES(%s,'knowledge','test')", (did,))
         self.conn.execute('''INSERT INTO kb_documents(doc_id,doc_title,doc_type,source_file_id,
             source_channel,upload_status,parse_status,index_status,is_searchable,created_at,ingest_warning_codes_json)
