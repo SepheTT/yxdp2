@@ -585,7 +585,8 @@ def _writing_body_length(text):
     return len(re.sub(r'\s+|\[(?:S[1-9][0-9]*|C[0-9]+)\]|【出处：[^】]+】', '', text))
 
 
-def _record_writing_projection(shape, report, version, *, body_lengths=None, run_id=None, version_id=None):
+def _record_writing_projection(shape, report, version, *, body_lengths=None, run_id=None, version_id=None,
+                               read_writing_excerpt=None):
     """One display projection for execution and frozen saved author results."""
     from app.services.material_blocks.record_writing import (
         SEMANTIC_REVIEW_NOTICE, windowed_writing_present, writing_source_audit_present,
@@ -607,7 +608,8 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 (kind, json.dumps(source, sort_keys=True, ensure_ascii=False)), source)
         return aliases[alias]
 
-    writing_parts = record_writing_parts(report, version, run_id=run_id, version_id=version_id)
+    writing_parts = record_writing_parts(report, version, run_id=run_id, version_id=version_id,
+        read_writing_excerpt=read_writing_excerpt)
     _, _, parts, _ = writing_parts
     sections, sources = {}, {}
     for part in parts:
@@ -693,7 +695,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
         result_completion=completion)
 
 
-def saved_record_writing_presentation(view, *, run_id=None, version_id=None):
+def saved_record_writing_presentation(view, *, run_id=None, version_id=None, read_writing_excerpt=None):
     """Refresh display after effective() has bound edits to the saved result.
 
     The frozen shape and writing receipts are the only inputs. No version
@@ -710,7 +712,8 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None):
         return view
     body_lengths = {}
     projected = _record_writing_projection(shape, dict(record_writing=writing),
-        dict(author_shape=view['shape']), body_lengths=body_lengths, run_id=run_id, version_id=version_id)
+        dict(author_shape=view['shape']), body_lengths=body_lengths, run_id=run_id, version_id=version_id,
+        read_writing_excerpt=read_writing_excerpt)
     edited = {s.key for s in shape.sections if 'sections.' + s.key in view.get('edits', {})}
     reading = projected['result_completion']['record_writing']['reading']
     invalid_checkpoint = writing_checkpoint_present(writing) and reading.get('range_encoding') != CHECKPOINT_VERSION

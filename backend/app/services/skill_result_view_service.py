@@ -275,11 +275,12 @@ class ResultViewError(ValueError):
         self.code, self.status = code, status
 
 
-def author_view(author_result, edits=(), *, editable=False, run_id=None, version_id=None) -> dict:
+def author_view(author_result, edits=(), *, editable=False, run_id=None, version_id=None, read_writing_excerpt=None) -> dict:
     """The author-shaped result exactly as people see and export it."""
     view = effective(author_result, list(edits))
     from app.services.author_result_service import saved_record_writing_presentation
-    view = saved_record_writing_presentation(view, run_id=run_id, version_id=version_id)
+    view = saved_record_writing_presentation(view, run_id=run_id, version_id=version_id,
+        read_writing_excerpt=read_writing_excerpt)
     shape = AuthorShape.model_validate(view['shape'])
     state = view.get('state') or 'manual_required'
     conclusion = None

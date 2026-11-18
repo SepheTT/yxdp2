@@ -114,10 +114,11 @@ def _safe_completion(name, *args, fallback=None, error_target=None, **kwargs):
         error_code='completion_projection_failed')
 
 
-def safe_for_saved_run(row, *, error_target=None):
+def safe_for_saved_run(row, *, error_target=None, read_writing_excerpt=None):
     target = error_target if error_target is not None else row
     return _safe_completion('for_saved_run', row,
-        fallback=safe_saved_completion(row, error_target=target), error_target=target)
+        fallback=safe_saved_completion(row, error_target=target), error_target=target,
+        **({'read_writing_excerpt': read_writing_excerpt} if read_writing_excerpt else {}))
 
 
 def safe_derive(report=None, *, error_target=None, fallback=None, **kwargs):
