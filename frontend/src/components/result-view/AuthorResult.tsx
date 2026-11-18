@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
-import { SourcePanel, sourceLabel } from "./SourcePanel";
+import { SourceGroupPanel, SourcePanel, sourceLabel } from "./SourcePanel";
 import { AuthorResultBody, authorBodyWordHtml } from "./AuthorResultBody";
 import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 export { SourcePanel } from "./SourcePanel";
@@ -93,7 +93,7 @@ function writingSummary(view: AuthorResultView): string {
   return `正文 ${total} 句，其中 ${manual} 句待核；小标题 ${w.subheading_count} 处`;
 }
 
-/** A written result as a Word document: what is shown, edits included, sources listed under each section. */
+/** The Word body uses the same citations as the page, with writing excerpts in a linked appendix. */
 export function sectionsWordHtml(view: AuthorResultView): string {
   const parts: string[] = [];
   if (view.decision) {
@@ -115,6 +115,14 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   }
   const attention = resultAttention(view);
   const summary = writingSummary(view);
+  const writing = !!view.writing_metrics;
+  const groups = new Map<string, {anchor: string; ids: string[]}>();
+  const wordAnchor = (ids: string[]) => {
+    const key = ids.join(",");
+    const anchor = groups.get(key)?.anchor || `writing-source-${groups.size + 1}`;
+    groups.set(key, { anchor, ids });
+    return "#" + anchor;
+  };
   if (summary) parts.push(`<p>${escapeHtml(summary)}</p>`);
 
   if (view.conclusion) parts.push(`<p><b>${escapeHtml(view.conclusion.label)}：</b>${escapeHtml(view.conclusion.display)}</p>`);
@@ -124,7 +132,8 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   for (const section of view.sections) {
     if (!section.text.trim()) continue;
     parts.push(`<h2>${escapeHtml(section.title)}${section.unverified ? " · 待人工判断" : ""}</h2>`,
-      authorBodyWordHtml(section.text, view.refs));
+      authorBodyWordHtml(section.text, view.refs, writing ? wordAnchor : undefined));
+    if (writing) continue;
     const cited = section.sources.map(id => view.refs[id]).filter(Boolean).map(source => {
       // A record fact is a restatement; the record's own words come through its linked excerpts, as in the source panel.
       if (source.source_kind === "record_fact") {
@@ -137,11 +146,24 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   }
 
   if (attention.length) parts.push(`<h2>需人工核实</h2>${attentionGroups(attention, !!view.writing_metrics).map(g => `<h3>${escapeHtml(g.title)}</h3><ul>${g.items.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul>`).join("")}`);
+  if (groups.size) {
+    parts.push("<h2>出处</h2>");
+    for (const [index, {anchor, ids}] of [...groups.values()].entries()) {
+      parts.push(`<h3 id="${anchor}"><a name="${anchor}"></a>出处组 ${index + 1}（${ids.length} 处原文）</h3><ol>`);
+      for (const id of ids) {
+        const source = view.refs[id];
+        const original = (source.refs || []).map(ref => view.refs[ref]?.quote).filter(Boolean);
+        parts.push(`<li>${escapeHtml(sourceLabel(source, id, view.refs))}：${escapeHtml([source.quote || source.excerpt, ...original].filter(Boolean).join(" / "))}</li>`);
+      }
+      parts.push("</ol>");
+    }
+  }
   return parts.join("\n");
 }
 
 export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [] }: { warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean }) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [group, setGroup] = useState<string[]>([]);
   const [editing, setEditing] = useState<Editing>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -179,6 +201,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
 
   const attention = resultAttention(view, warnings);
   const summary = writingSummary(view);
+  const writing = !!view.writing_metrics;
   const attentionBeforeBody = view.kind === "row" || !!view.writing_metrics && view.state === "not_checked";
   const stateBadge = view.state === "done" ? null
     : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
@@ -190,7 +213,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         {view.attention_technical?.length ? <details className="mt-3 border-t border-warning-border pt-2 text-xs"><summary className="cursor-pointer">技术详情</summary><pre className="whitespace-pre-wrap break-all">{view.attention_technical.join('\n')}</pre></details> : null}
       </section> : null;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
-    <div className="min-w-0 flex-[3_1_560px] space-y-5">
+    <div className={`min-w-0 space-y-5 ${writing ? "flex-[3_1_460px]" : "flex-[3_1_560px]"}`}>
       <RuntimeLimitNotice value={view.result_completion?.runtime_limits} />
       {summary ? <p className="text-sm text-muted-foreground">{summary}</p> : null}
 
@@ -229,11 +252,14 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         const path = `sections.${section.key}`;
         if (!section.text.trim() && editing?.path !== path) return null;
         return <section key={section.key} className="group space-y-1">
-          <div className="flex flex-wrap items-center gap-2"><h3 className="max-w-full shrink-0 break-words text-base font-semibold">{section.title}</h3>{section.unverified ? <Badge variant="warning">待人工判断</Badge> : null}<SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
+          <div className="flex flex-wrap items-center gap-2"><h3 className="max-w-full shrink-0 break-words text-base font-semibold">{section.title}</h3>{section.unverified ? <Badge variant="warning">待人工判断</Badge> : null}
+            {!writing && <SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} />}
             {view.editable && editing?.path !== path ? <button type="button" className="shrink-0 text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: section.text, reason: "" })}>改这一段</button> : null}</div>
           {editing?.path === path ? editor(path) : <div className="prose prose-sm max-w-none break-words text-[15px] leading-8 dark:prose-invert [&_p]:whitespace-pre-wrap [&_pre]:overflow-x-auto">
-            <AuthorResultBody text={section.text} refs={view.refs} selected={selected} onSelect={setSelected} />
+            <AuthorResultBody text={section.text} refs={view.refs} writing={writing}
+              selected={writing ? group.join(",") : selected}
+              onSelect={ids => writing ? setGroup(ids) : setSelected(ids[0])} />
           </div>}
           <EditNote mark={section.edit} />
         </section>;
@@ -245,8 +271,10 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => downloadBlob(
         new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc")}>导出 Word</Button> : null}
     </div>
-    <aside className="sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 flex-[2_1_420px] self-start overflow-y-auto rounded-md border border-faint p-4" aria-label="出处">
-      <SourcePanel id={selected} source={selected ? view.refs[selected] : undefined} refs={view.refs} runId={runId} />
+    <aside key={writing ? group.join(",") : undefined}
+      className={`sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 self-start overflow-y-auto rounded-md border border-faint p-4 ${writing ? "flex-[1_1_280px]" : "flex-[2_1_420px]"}`} aria-label="出处">
+      {writing && group.length > 1 ? <SourceGroupPanel ids={group} refs={view.refs} runId={runId} />
+        : <SourcePanel id={writing ? group[0] || null : selected} source={view.refs[writing ? group[0] : selected || ""]} refs={view.refs} runId={runId} />}
     </aside>
   </div>;
 }

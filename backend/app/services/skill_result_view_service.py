@@ -206,6 +206,7 @@ SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_c
                    'encounter_ref_filled_by_host', 'gaps_filled_by_host', 'wrapped_output_unwrapped',
                    'report_think_wrapper_removed', 'report_json_wrapper_removed', 'report_json_syntax_repaired'}
 FILE_NOTICE = 'tool_runtime_file_operations_unavailable'
+NO_KNOWLEDGE_DOCS = 'tool_runtime_search_skill_kb_no_readable_docs'
 
 
 def silent_warning(warning, warnings):
@@ -234,13 +235,22 @@ def _stop_reached(warning):
     return STOP_LABELS.get(code.group(1)) if code else None
 
 
-def with_run_warnings(view, warnings, *, admin=False, uses_files=None):
+def run_without_knowledge_scope(run):
+    options = loads_json((run or {}).get('options_json'), {}) or {}
+    snapshot = loads_json((run or {}).get('skill_version_snapshot_json'), {}) or {}
+    scope = options.get('kb_scope') if isinstance(options, dict) else None
+    return (isinstance(scope, dict) and scope.get('doc_ids') == [] and scope.get('collection_ids') == []
+        and isinstance(snapshot, dict) and '_unavailable_references' in snapshot and not snapshot['_unavailable_references'])
+
+
+def with_run_warnings(view, warnings, *, admin=False, uses_files=None, empty_knowledge_scope=False):
     warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
     existing = attention_messages(view)
     explained = any({'pending', 'notes'} & set(m['sources']) for m in existing)
     said = ' '.join(m['text'] for m in existing)
     shown = [w for w in warnings if not silent_warning(w, warnings)
              and not (w in REPORT_LEVEL_WORDS and explained) and not (w == FILE_NOTICE and uses_files is False)
+             and not (w == NO_KNOWLEDGE_DOCS and view.get('writing_metrics') is not None and empty_knowledge_scope)
              and not (_stop_reached(w) and _stop_reached(w) in said)]
     translated = [REPORT_LEVEL_WORDS.get(w) or (f'停止原因：{label}' if (label := _stop_reached(w)) else attention_text(w))
                   for w in shown]
@@ -350,7 +360,7 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
             loads_json(run.get('output_object_json'), {}), completion=for_saved_run(run))
         from app.services.decision_result_presentation import review_fingerprint
         return dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin',
-            uses_files=run_uses_files(run)), header=header,
+            uses_files=run_uses_files(run), empty_knowledge_scope=run_without_knowledge_scope(run)), header=header,
             **({'review_hash': review_fingerprint(run, view['revision'])} if view.get('decision') else {}))
     output_object = loads_json(run.get('output_object_json'), {})
     decision = output_object.get('decision') if isinstance(output_object, dict) else None
@@ -514,7 +524,7 @@ def _raw_row(item, child, edits, *, label, readable=True) -> dict:
     author_result = loads_json((child or {}).get('author_result_json'), None) if readable else None
     if isinstance(author_result, dict) and author_result.get('shape'):
         view = with_run_warnings(author_view(author_result, edits), loads_json((child or {}).get('warnings_json'), []),
-                                 uses_files=run_uses_files(child))
+                                 uses_files=run_uses_files(child), empty_knowledge_scope=run_without_knowledge_scope(child))
         conclusion = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')
         if view['state'] != 'done':
             conclusion = view['state_label'] or PENDING

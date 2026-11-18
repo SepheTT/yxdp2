@@ -76,6 +76,38 @@ test("a chapter with many sources keeps its title, every source and the last sou
   assert.ok(within(screen.getByRole('complementary', {name:'出处'})).getByText('第60条合成原文'));
 });
 
+test("writing puts one group after each sentence and shows every original in the panel and Word appendix", async () => {
+  const result = written();
+  const ids = Array.from({length: 48}, (_, index) => `R${1000 + index}`);
+  result.writing_metrics = {section_count: 1};
+  result.sections[0] = {...result.sections[0], sources: ids,
+    text: `第一句含编号R1000。【出处：${ids.join("、")}】第二句。【出处：${ids[0]}】（待核：未找到原文中的数量）`};
+  result.refs = Object.fromEntries(ids.map((id, index) => [id, {
+    source_kind: "record", quote: `合成摘录 ${index + 1}`,
+  }]));
+  render(<AuthorResult runId="r" view={result} />);
+  const heading = screen.getByRole("heading", {name: "申诉理由"});
+  assert.equal(heading.parentElement!.querySelectorAll("button[aria-pressed]").length, 0);
+  const section: HTMLElement = heading.closest("section")!;
+  assert.deepEqual(Array.from(section.querySelectorAll("button[aria-pressed]")).map(n => n.textContent), ["病历·48", "病历"]);
+  fireEvent.click(within(section).getByRole("button", {name: "查看本句 48 处原文"}));
+  const panel = within(screen.getByRole("complementary", {name: "出处"}));
+  assert.equal(panel.getAllByRole("listitem").length, 48);
+  assert.ok(panel.getByText("合成摘录 48"));
+  fireEvent.click(panel.getAllByRole("button", {name: "查看完整原文"})[47]);
+  assert.equal(panel.getByRole("button", {name: "收起完整原文"}).getAttribute("aria-expanded"), "true");
+  assert.ok(within(section).getByText(/未找到原文中的数量/));
+  fireEvent.click(screen.getByRole("button", {name: "导出 Word"}));
+  const word = new JSDOM(await downloads[0].blob.text()).window.document;
+  const link = word.querySelector<HTMLAnchorElement>("p a")!;
+  assert.equal(link.textContent, "（病历·48）");
+  const destination = word.querySelector(link.hash)!;
+  assert.equal(destination.nextElementSibling!.querySelectorAll("li").length, 48);
+  assert.match(destination.nextElementSibling!.lastElementChild!.textContent!, /合成摘录 48/);
+  assert.ok(!word.querySelector("p")?.textContent?.includes("合成摘录"));
+  assert.match(word.body.textContent!, /未找到原文中的数量/);
+});
+
 test("a written result exports as a Word document of what is shown", async () => {
   render(<AuthorResult runId="run-1" view={written()} />);
   fireEvent.click(screen.getByRole("button", { name: "导出 Word" }));

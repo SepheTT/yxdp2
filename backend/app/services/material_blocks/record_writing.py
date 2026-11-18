@@ -361,14 +361,15 @@ def windowed_writing_present(writing):
         or any('input_refs' in p for p in (writing.get('generation_parts') or []) if isinstance(p, dict)))
 
 
-def writing_source_audit_decision(writing, segment, *, literal_equivalences=True, manifest_hash=None):
+def writing_source_audit_decision(writing, segment, *, literal_equivalences=True,
+                                  spelling_version=None, manifest_hash=None):
     """Pure V1 decision shared by execution and saved-result readback.
 
     Source-owner receipts establish identity and actual delivery only. The
     existing literal owner checks spellings against this sentence's own refs;
     no lexical rule here grants semantic support or proves an absence.
     """
-    from app.services.patient_record_result_contract import literal_prose_audit
+    from app.services.patient_record_result_contract import WRITING_LITERAL_VERSION, literal_prose_audit
     if (writing.get('semantic_review') is not False
             or writing.get('deterministic_audit_version') != DETERMINISTIC_AUDIT_VERSION
             or writing.get('review') != dict(status='not_requested', batches=[])
@@ -395,7 +396,8 @@ def writing_source_audit_decision(writing, segment, *, literal_equivalences=True
     evidence = [dict(citation=alias, source_ref=receipts[alias]['canonical']['source']['source_ref'],
         text=receipts[alias]['canonical']['source']['excerpt'], source=receipts[alias]['canonical']['source'])
         for alias in available]
-    literal = literal_prose_audit(text, evidence, equivalences=literal_equivalences)
+    literal = literal_prose_audit(text, evidence, equivalences=literal_equivalences,
+        spelling_version=spelling_version or WRITING_LITERAL_VERSION)
     result, diagnostics = 'source_available', []
     blocked = next(((alias,r) for alias,r in receipts.items() if r['result']=='blocked'), None)
     if blocked is None and part is not None:
@@ -442,25 +444,29 @@ def writing_source_audit_decision(writing, segment, *, literal_equivalences=True
         diagnostics=diagnostics, binding=binding, literal_audit=literal, valid_source_refs=available)
 
 
-def saved_writing_source_audit(writing, segment, *, manifest_hash=None):
+def saved_writing_source_audit(writing, segment, *, manifest_hash=None, recheck_spelling=False):
     """Recompute every binding/literal outcome; persisted statuses grant no trust."""
     decision = None
     try:
-        from app.services.patient_record_result_contract import LITERAL_EQUIVALENCE_VERSION
+        from app.services.patient_record_result_contract import LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_VERSION
         literal = segment.get('literal_audit')
         # Only an absent marker selects the historical algorithm. Unknown or
         # malformed versions never gain credit, but still recompute hard blocks.
         legacy = isinstance(literal, dict) and 'equivalence_version' not in literal
+        spelling = literal.get('equivalence_version') if isinstance(literal, dict) else None
+        known = spelling in (LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_VERSION)
         decision = writing_source_audit_decision(writing, segment, literal_equivalences=not legacy,
-            manifest_hash=manifest_hash)
-        if not legacy and (not isinstance(literal, dict)
-                or literal.get('equivalence_version') != LITERAL_EQUIVALENCE_VERSION):
+            spelling_version=spelling if known else None, manifest_hash=manifest_hash)
+        if not legacy and not known:
             raise ValueError('writing_literal_audit_version_invalid')
         expected_status = {'source_available':'source_checked','needs_check':'unreviewed','blocked':'blocked'}[decision['result']]
         if (segment.get('deterministic_audit') != decision or segment.get('status') != expected_status
                 or segment.get('literal_audit') != decision['literal_audit']
                 or segment.get('diagnostics') != decision['diagnostics']):
             raise ValueError('writing_source_audit_receipt_invalid')
+        if (recheck_spelling and spelling == LITERAL_EQUIVALENCE_VERSION
+                and any(d['code'] == 'literal_unmatched' for d in decision['diagnostics'])):
+            return writing_source_audit_decision(writing, segment, manifest_hash=manifest_hash)
         return decision
     except (KeyError, ValueError, TypeError, AttributeError):
         # Losing a claim receipt cannot release text whose intact source-owner

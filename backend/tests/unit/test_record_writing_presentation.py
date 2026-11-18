@@ -11,7 +11,9 @@ from app.services.author_result_edits import result_hash
 from app.services.check_result_completion import derive, record_writing_parts
 from app.services.material_blocks import record_writing as writing
 from app.services.patient_record_sourceqa_enhanced import writing_segments
-from app.services.skill_result_view_service import author_view, project_batch_row
+from app.services.skill_result_view_service import (
+    NO_KNOWLEDGE_DOCS, author_view, project_batch_row, run_without_knowledge_scope, with_run_warnings,
+)
 from tests.unit.test_record_writing import record_resolver
 from tests.unit.test_record_writing_deterministic import body, generated, host, result
 
@@ -99,6 +101,43 @@ class WritingPresentationTests(unittest.TestCase):
     def test_dangling_short_label_does_not_infer_body_or_cross_author_section(self):
         rows = writing_segments('## 第一节\n**用药记录**\n## 第二节\n甲项已执行。[S1]', ['第一节', '第二节'])
         self.assertEqual(rows[1]['kind'], 'claim')
+
+    def test_numbered_and_colon_dated_labels_and_plain_activity_heading(self):
+        labels = ('**一、 项目筹备（2026-04-22至2026-04-29）：施工准备、材料验收**',
+            '**二、 项目准备（2026-04-30至2026-05-07）**', '施工当日（2026-05-08）：', '不良反应观察')
+        prose = '\n'.join(labels) + '\n事项已完成。[S1]'
+        self.assertEqual([s['kind'] for s in writing_segments(prose)], ['heading'] * len(labels) + ['claim'])
+        for statement in ('二、 项目已完成（2026-05-08）', '检验结果（2026-13-08）：',
+                '化验结果（2026-05-08）[C362]', '药品用量增加观察',
+                '**一、 项目筹备（2026-04-22至2026-04-29）：进度已确认、材料验收**'):
+            self.assertEqual(writing_segments(statement + '\n事项已完成。[S1]')[0]['kind'], 'claim')
+
+    def test_unknown_model_id_is_replaced_by_local_reason_and_valid_original_stays(self):
+        e = host()
+        generated(e, body(e, '甲项已执行。[S1][S1][C362]'))
+        with record_resolver(e):
+            e.audit_prose()
+        projected = author.project_record_writing(e.version, result(e)['output_object'])
+        self.assertEqual(projected['sections']['context'],
+            '甲项已执行。【出处：R1】（待核：这句的出处标记无法识别）')
+        self.assertIn('[C362]', projected['record_writing']['prose'])
+
+    def test_only_confirmed_writing_without_a_knowledge_scope_omits_the_warning(self):
+        version, report = saved_report()
+        view = author_view(author.project_record_writing(version, report))
+        scope = dict(options_json=json.dumps(dict(kb_scope=dict(doc_ids=[], collection_ids=[]))),
+            skill_version_snapshot_json=json.dumps(dict(_unavailable_references=[])))
+        self.assertTrue(run_without_knowledge_scope(scope))
+        self.assertFalse(run_without_knowledge_scope({}))
+        self.assertFalse(run_without_knowledge_scope(dict(scope, skill_version_snapshot_json=
+            json.dumps(dict(_unavailable_references=[dict(doc_id='removed')])))))
+        clean = with_run_warnings(view, [NO_KNOWLEDGE_DOCS], admin=True, empty_knowledge_scope=True)
+        self.assertNotIn(NO_KNOWLEDGE_DOCS, clean['warning_originals'])
+        self.assertIn(NO_KNOWLEDGE_DOCS, clean['attention_technical'])
+        self.assertIn(NO_KNOWLEDGE_DOCS, with_run_warnings(view, [NO_KNOWLEDGE_DOCS])['warning_originals'])
+        view.pop('writing_metrics')
+        self.assertIn(NO_KNOWLEDGE_DOCS, with_run_warnings(view, [NO_KNOWLEDGE_DOCS],
+            empty_knowledge_scope=True)['warning_originals'])
 
     def test_old_heading_with_nonmissing_diagnostic_or_bad_receipt_stays_claim(self):
         version, report = saved_report()
