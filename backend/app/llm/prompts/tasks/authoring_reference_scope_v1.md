@@ -12,4 +12,6 @@ requirements 是作者对每个方面写的判断方法、资料用途原话；d
 
 必须审核每个 candidates，reviewed_ids 列出它们的全部编号各一次。aspects 覆盖 requirements 的每个 aspect_id 各一次；无建议时返回空列表。每个方面中，同一编号只能在 suggested 或 possible 出现一次；完全不相关的不用列出。理由不能成为运行时判断依据，只帮助作者确认原文范围。
 
+suggested 和 possible 中的每个条目必须且只能包含 id、reason、dependency 三个键，不改名、不省略、不额外加键。id 原样使用本页 candidates 的编号；reason 必须是 1–300 字的非空字符串，直接写一句原文相关理由；dependency 只能为 none、definition、exception 或 cross_reference。
+
 只按给定 schema 提交，不生成 Skill 草稿或新规则。
