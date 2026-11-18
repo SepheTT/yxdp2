@@ -578,14 +578,23 @@ class TargetScopeClientTests(unittest.TestCase):
         self.assertIn('JSON null',instruction)
         self.assertEqual(context['C2'],bridge.core_answers(cp)['C2'])
 
-    def test_extra_fields_spliced_quotes_and_inconsistent_policy_remain_rejected_without_retry(self):
+    def test_extra_fields_do_not_change_authority_and_invalid_bindings_still_fail_without_retry(self):
         from tests.unit.test_authoring_review_format_retry_r2 import ReviewHTTPAttemptTests
         for domain in ('medication','charge','laboratory'):
             cp,caps,c,p=inputs(domain)
             answer=next(row for row in cp['core_rules'] if row['key']=='C2')['effective_answer']
             answer['unit']='合成逐条记录单位。'
             output=model_output(p)
-            cases=[(dict(output,reason='模型额外说明'),'target_scope_suggestion_failed'),
+            with self.subTest(domain=domain,code='extra_ignored'):
+                client,requests,audit=ReviewHTTPAttemptTests.client(self,dict(output,reason='模型额外说明'))
+                with self.assertLogs('app.llm.client','WARNING') as captured:
+                    actual=scope.make_suggestion(object(),cp,caps,user_id='u',llm_client=client)
+                self.assertEqual(actual,scope.proposal(cp,caps,output))
+                self.assertEqual(len(requests),1)
+                self.assertEqual(audit.call_count,1)
+                self.assertIn('extra_fields_discarded',' '.join(captured.output))
+                self.assertNotIn('模型额外说明',' '.join(captured.output))
+            cases=[(dict(output,source_id='foreign',reason='模型额外说明'),'target_scope_source_invalid'),
                    (dict(output,author_quote=answer['unit']+answer['range']),'target_scope_quote_invalid'),
                    (dict(output,nonmatching_author_quote=answer['range']),'target_scope_nonmatching_policy_invalid'),
                    (dict(output,status='unsupported',source_id=None,field_values={},unsupported_conditions=['合成缺口'],

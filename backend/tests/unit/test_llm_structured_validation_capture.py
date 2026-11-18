@@ -25,8 +25,7 @@ class StructuredValidationCaptureTests(unittest.TestCase):
         self.client = LLMClient.__new__(LLMClient)
         self.client.settings = _settings()
         self.client._http = MagicMock()
-        self.raw = dict(reviewed_ids='["R00001"]', aspects=json.dumps([
-            dict(aspect_id='a', suggested=[dict(id='R00001', reason='原文', dependency='invalid')], possible=[])]))
+        self.raw = dict(reviewed_ids='["R00001"]', aspects='[]')
         self.body = dict(id='provider-response', choices=[dict(finish_reason='stop', message=dict(
             content='', tool_calls=[dict(id='tool', type='function', function=dict(
                 name='submit_reference_scope_v1', arguments=json.dumps(self.raw, ensure_ascii=False)))]))],
@@ -57,7 +56,7 @@ class StructuredValidationCaptureTests(unittest.TestCase):
             self.assertEqual(failure['raw_before_container_coercion'], original)
             self.assertIsInstance(failure['raw_before_container_coercion']['aspects'], str)
             self.assertEqual(failure['errors'], json.loads(raised.exception.json(include_url=False)))
-            self.assertEqual(failure['errors'][0]['loc'], ['aspects', 0, 'suggested', 0, 'dependency'])
+            self.assertEqual(failure['errors'][0]['loc'], ['aspects'])
             self.assertIn('input', failure['errors'][0])
             self.assertIn('ctx', failure['errors'][0])
             self.assertEqual(failure['output_model'], 'ReferenceSuggestionOutput')

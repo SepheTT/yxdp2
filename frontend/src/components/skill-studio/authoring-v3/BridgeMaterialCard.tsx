@@ -14,11 +14,12 @@ export type BridgeMaterialGap = {id:string;message:string;originals:BridgeMateri
 export type BridgeMaterialCardProps = {
   status:'not_suggested'|'suggested'|'outdated'|'unavailable';
   entries:BridgeMaterialEntry[];originals:BridgeMaterialOriginal[];gaps:BridgeMaterialGap[];
-  selectedIds:string[];hasChoice:boolean;disabled:boolean;suggesting:boolean;error?:string;
+  selectedIds:string[];hasChoice:boolean;disabled:boolean;suggesting:boolean;error?:string;suggestionError?:string;required?:boolean;
+  onManual?:()=>void;
   onSuggest?:()=>Promise<void>;onUse:(use:boolean)=>void;onRemove:(id:string)=>void;onClear:()=>void;onEdit:(key?:CoreKey)=>void;
 };
 
-export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,hasChoice,disabled,suggesting,error,onSuggest,onUse,onRemove,onClear,onEdit}:BridgeMaterialCardProps) {
+export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,hasChoice,disabled,suggesting,error,suggestionError,required=false,onManual,onSuggest,onUse,onRemove,onClear,onEdit}:BridgeMaterialCardProps) {
   const stale=status==='outdated',ready=status==='suggested',selected=new Set(selectedIds);
   const visible=hasChoice?entries.filter(e=>selected.has(e.id)):entries;
   const categoryCount=visible.filter(e=>e.kind==='classification').length;
@@ -48,7 +49,16 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
       {originals.length>0&&<details className="bl-help"><summary>你写的原要求 · 展开核对</summary><div className="b2-material-originals">{originals.map(editOriginal)}</div></details>}
       {stale&&<p role="alert" className="bl-callout bl-warning">原要求、资料或记录范围已更新，旧建议已失效。请重新整理，或移除本次建议后沿用原要求。旧版本保持原样。</p>}
       {status==='unavailable'&&<p role="alert" className="bl-callout bl-warning">暂时无法整理这些要求。草稿已保留，请核对原文和资料后重试。</p>}
-      <div className="bl-between b2-material-actions"><p className="bl-help-text">{ready?'建议已保存，刷新、保存和生成都会沿用。':'只在点击整理时提出建议；没有这类要求时可以直接生成。'}</p><Button variant="outline" disabled={disabled||suggesting||!onSuggest} onClick={()=>void onSuggest?.()}>{suggesting?'正在整理类别建议…':ready||stale?'重新整理类别建议':'整理类别建议'}</Button></div>
+      {suggestionError&&<p role="alert" className="bl-callout bl-warning">{suggestionError}</p>}
+      <div className="bl-between b2-material-actions">
+        <p className="bl-help-text">{ready?'已整理的类别会保留，待你核对采用。':required
+          ?'请整理或手动填写用于检查范围的类别。'
+          :'可以请助手建议，也可以按原要求手动填写。没有这类要求时可以直接生成。'}</p>
+        <div className="bl-row bl-wrap">
+          <Button variant="outline" disabled={disabled||suggesting||!onSuggest} onClick={()=>void onSuggest?.()}>{suggesting?'正在整理类别建议…':ready||stale?'重新整理类别建议':'整理类别建议'}</Button>
+          {onManual&&<Button variant="outline" disabled={disabled} onClick={onManual}>手动填写类别</Button>}
+        </div>
+      </div>
       {ready&&entries.length>0&&<fieldset className="bl-choices" disabled={disabled}><legend>这一版是否使用这些建议？</legend><div className="bl-choice-grid">
         <label className="bl-choice"><input type="radio" name="bridge-material-use" checked={hasChoice&&selectedIds.length>0} onChange={()=>onUse(true)}/><span>本版使用下列建议<small>可移除个别建议，页底一并确认</small></span></label>
         <label className="bl-choice"><input type="radio" name="bridge-material-use" checked={hasChoice&&selectedIds.length===0} onChange={()=>onUse(false)}/><span>本次不使用，沿用原要求<small>不新增类别</small></span></label>

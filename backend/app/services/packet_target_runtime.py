@@ -149,7 +149,7 @@ def freeze_scope(conn, host, version, snapshot, *, receipt=None):
         ledger.validate_receipt(snapshot,receipt)
         value['receipt']=deepcopy(receipt)
     value['hash']=digest(value)
-    execute(conn,"UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object(%s,%s::jsonb,'_packet_run_input_hash',%s::text))::text WHERE run_id=%s",
+    execute(conn,"UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object(%s::text,%s::jsonb,'_packet_run_input_hash',%s::text))::text WHERE run_id=%s",
         (RUN_SCOPE_KEY,dumps_json(value),input_hash,host.run_id))
     conn.commit()
     return value

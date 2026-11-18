@@ -88,6 +88,33 @@ class MaterialCorrectionTests(unittest.TestCase):
         for value in ('private-document-uuid','private-field-or-tool','private-key'):self.assertNotIn(value,encoded)
         self.assertEqual(self.contexts[1]['previous_items'][0]['class_name'],'合成甲类')
 
+    def test_valid_sibling_survives_wrong_guideline_without_second_request(self):
+        raw=deepcopy(self.raw)
+        raw['items'].append(dict(raw['items'][0],guideline_ids=['not-delivered']))
+        with self.assertLogs(owner.__name__,'WARNING') as logs:
+            result=self.run_owner([raw])
+        self.assertEqual(result['model_calls'],1)
+        self.assertEqual(len(result['items']),1)
+        self.assertEqual(len(result['gaps']),1)
+        self.assertNotIn('not-delivered',' '.join(logs.output))
+        self.assertIn('guideline_not_confirmed',' '.join(logs.output))
+
+    def test_valid_background_survives_failed_target_correction_as_manual_gap(self):
+        quote='核对合成目标类别'
+        self.catalog['target_scope']=dict(source_id='orders',
+            target_class=dict(class_name='合成目标类别',author_quote=quote))
+        self.catalog['author_segments'].append(dict(key='C2.range',text=quote,aspect_ids=[]))
+        for correction in (self.raw,httpx.ConnectError('synthetic-private-transport-error')):
+            self.client.reset_mock();self.contexts.clear()
+            with self.subTest(result=type(correction).__name__):
+                result=self.run_owner([self.raw,correction])
+                self.assertEqual(result['model_calls'],2)
+                self.assertEqual(len(result['items']),1)
+                self.assertIsNone(result['items'][0].get('purpose'))
+                self.assertIn('请手动填写',result['gaps'][0]['message'])
+                self.assertEqual(result['gaps'][0]['author_spans'][0]['quote'],quote)
+                self.assertNotIn('synthetic-private-transport-error',json.dumps(result))
+
     def test_second_response_new_failure_type_still_stops_at_two(self):
         first=deepcopy(self.raw);first['items'][0].pop('class_name')
         second=deepcopy(self.raw);second['items'][0]['guideline_ids']=['bad-document-id']

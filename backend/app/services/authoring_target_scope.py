@@ -5,6 +5,7 @@ No record data, business classifier, expression language or runtime selection st
 from copy import deepcopy
 import hashlib
 import json
+import logging
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -186,4 +187,13 @@ def make_suggestion(conn, checkpoint, capabilities, *, user_id, llm_client=None)
         llm_client=llm_client, format_attempts=1, max_attempts=1)
     if error is not None:
         raise ValueError('target_scope_suggestion_failed') from error
-    return proposal(checkpoint, capabilities, out)
+    try:
+        return proposal(checkpoint, capabilities, out)
+    except ValueError as exc:
+        allowed_codes = {'target_scope_quote_invalid', 'target_scope_nonmatching_policy_invalid',
+            'target_scope_class_binding_invalid', 'target_scope_unsupported_invalid',
+            'target_scope_source_invalid', 'target_scope_field_value_invalid'}
+        code = exc.args[0] if exc.args and isinstance(exc.args[0], str) else None
+        logging.getLogger(__name__).warning('target_scope_binding_rejected reason=%s',
+            code if code in allowed_codes else 'target_scope_output_invalid')
+        raise

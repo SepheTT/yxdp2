@@ -1,6 +1,7 @@
 """Draft-owned target preparation; published versions retain only immutable locators."""
 from copy import deepcopy
 import json
+import logging
 from pydantic import BaseModel
 
 from app.services.check_items_contract import digest, ItemIdentityError
@@ -8,6 +9,7 @@ from app.services import packet_target_selection as ledger
 
 
 class ClassificationOutput(BaseModel):
+    model_config = {'extra':'forbid'}
     items: list[dict]
 
 
@@ -32,8 +34,11 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
         enumeration, *, user_id, llm_client=None):
     from app.services import authoring_target_classification_sources as source_owner
     from app.services import packet_classification_preparation as classes
-    from app.services.packet_v2_contract import freeze_route, extract_profile
+    from app.services.packet_v2_contract import freeze_route, freeze_tokenizer, extract_profile
     from app.services.authoring_assist_service import _call
+    from app.services.authoring_reference_scope import token_upper_counter
+    from app.services.patient_record_identity import _authorize_transmission
+    from app.services.patient_record_processing import processing_policy
     declaration,contract = compiled_scope(checkpoint,capabilities,confirmation,proposal,materials,reference_scopes)
     snapshot = scope_snapshot(enumeration,contract['source_rows'],contract['checks'],declaration)
     rows = [member for obj in snapshot['objects'].values() for member in obj['members']]
@@ -49,17 +54,44 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
     route = freeze_route(conn,capabilities['packet_runtime'])
     frozen = dict(runtime_config=deepcopy(capabilities['packet_runtime']),capacity_contract=route['capacity_contract'],
         classification_request_contract=classes.REQUEST_CONTRACT,skill_version_id=str(row['form_draft_id']),content_hash=digest(declaration))
+    frozen['tokenizer_artifact']=freeze_tokenizer({},frozen['runtime_config'])
     frozen['extract_profile']=extract_profile(frozen)
+    capacity = frozen['extract_profile']['capacity_contract']
+    upper = token_upper_counter(frozen['tokenizer_artifact'])
+
+    def admit(resolved, payload):
+        _authorize_transmission(processing_policy(conn), 'model', resolved.api_base)
+        limits = resolved.model_capacity or {}
+        input_upper = upper(payload)
+        output_reserve = int(payload['max_tokens'])
+        input_limit = min(capacity['input_budget'], int(limits.get('effective_input_tokens') or capacity['input_budget']))
+        window = capacity['input_budget'] + capacity['output_reserve_tokens']
+        if (input_upper > input_limit or input_upper + output_reserve > window
+                or output_reserve > int(limits.get('output_tokens') or window)):
+            raise ValueError('target_scope_sample_capacity_blocked')
+
     # This is a pure matrix correlation key owned by the draft, never a general run.
     plan = classes.plan(frozen,identities,[declaration],run_id=key)
     results=[]
     for segment in plan['segments']:
-        output,error = _call(conn,ClassificationOutput,dict(instruction=segment['request']['messages'][0]['content'],
+        instruction = segment['request']['messages'][0]['content'].replace('。不调用工具。','。')
+        output,error = _call(conn,ClassificationOutput,dict(instruction=instruction,
             request=json.loads(segment['request']['messages'][1]['content']),response_json_schema=ClassificationOutput.model_json_schema()),
-            user_id=user_id,purpose='target_scope_classification',llm_client=llm_client,format_attempts=1,max_attempts=1)
+            user_id=user_id,purpose='target_scope_classification',llm_client=llm_client,format_attempts=1,max_attempts=1,
+            request_admission=admit)
         response = (dict(finish_reason='stop',tool_calls=[],content=json.dumps(output.model_dump() if hasattr(output,'model_dump') else output,ensure_ascii=False))
             if error is None else None)
-        results.append(classes.process(segment,response))
+        checked = classes.process(segment, response)
+        if checked['code'] or checked['rejected']:
+            # Only fixed ledger issue codes are logged. No patient content,
+            # identity values or model-supplied quotes cross this boundary.
+            codes = {item['code'] for item in checked['rejected']}
+            if checked['code']:
+                codes.add(checked['code'])
+            logging.getLogger(__name__).warning(
+                'target_scope_sample_binding_rejected reasons=%s rejected_count=%d',
+                sorted(codes),len(checked['rejected']))
+        results.append(checked)
     result = classes.finalize(plan,results)
     receipt = ledger.build_receipt(snapshot,declaration,result)
     value = dict(scope_key=key,form_draft_id=str(row['form_draft_id']),actor=str(user_id),

@@ -10,12 +10,28 @@ export function bridgeRecoveryNotice(detail:{status:string;output?:unknown;outpu
   return detail.warnings?.find(w=>w==='正在保存已完成的部分结果，请稍后刷新。'||w==='部分结果尚未保存，请联系管理员处理。')||null;
 }
 export function bridgeBackgroundSources(data:AuthoringBridge) {return data.sources.filter(source=>source.background_supported!==false);}
+function bridgeUsesTargetCategory(data: AuthoringBridge,value: BridgeConfirmation) {
+  const scope=data.target_scope_proposal;
+  return !!scope?.target_class&&value.target.mode==='author_scope'&&value.target.scope_proposal_hash===scope.proposal_hash;
+}
+export function bridgeTargetCategoryPending(data: AuthoringBridge,value: BridgeConfirmation) {
+  if(!bridgeUsesTargetCategory(data,value))return false;
+  const choice=value.material_selection,material=data.material_proposal;
+  return !choice||material?.status!=='suggested'||material.proposal_hash!==choice.proposal_hash
+    ||!material.items.some(item=>item.purpose==='target'&&choice.selected_ids.includes(item.id));
+}
+export function bridgeTargetSamplePending(data: AuthoringBridge,value: BridgeConfirmation) {
+  return bridgeUsesTargetCategory(data,value)&&value.target.sample_version_ids.some(id=>!value.target.scope_receipt_refs?.[id]);
+}
 export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{section:BridgeSection;message:string}[] {
   const errors:{section:BridgeSection;message:string}[]=[];
   if(value.material_selection?.selected_ids.length){
     const proposal=data.material_proposal;
     if(!proposal||proposal.status!=='suggested'||proposal.proposal_hash!==value.material_selection.proposal_hash)errors.push({section:'material',message:'原要求、资料或记录范围已更新，请重新整理类别建议，或移除本次建议。'});
     else if(value.material_selection.selected_ids.some(id=>!proposal.items.some(item=>item.id===id)))errors.push({section:'material',message:'已选建议无法完整读回，请重新整理或移除本次建议。'});
+  }
+  if(bridgeTargetCategoryPending(data,value)&&!errors.some(issue=>issue.section==='material')){
+    errors.push({section:'material',message:'请确认用于检查范围的类别，并为它选择资料原文。'});
   }
   if(data.reference_scope_proposal?.status&&data.reference_scope_proposal.status!=='suggested'&&!value.reference_scope)errors.push({section:'refscope',message:'请勾选需要参考的原文内容，也可以请助手建议。'});
   if(value.reference_scope){
@@ -24,10 +40,11 @@ export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{se
     else if(value.reference_scope.by_aspect?Object.entries(proposal.aspect_files||{}).some(([aid,files])=>files.some(fid=>!proposal.entries.some(e=>e.file_id===fid&&value.reference_scope!.by_aspect?.[aid]?.includes(e.id)))):proposal.entries.some(e=>!proposal.entries.some(row=>row.file_id===e.file_id&&value.reference_scope!.selected_ids.includes(row.id))))errors.push({section:'refscope',message:'每个方面使用的资料请至少选择一处内容。'});
   }
   const scope=data.target_scope_proposal;
-  if(scope?.status==='unsupported')errors.push({section:'target',message:'暂时无法按这段要求选择记录，请修改检查范围后重新理解。'});
-  else if(value.target.mode!=='author_scope'||!value.target.source_id||!value.target.scope_proposal_hash)errors.push({section:'target',message:'请先理解检查范围，再采用与你要求一致的范围。'});
+  if(scope?.status==='unsupported')errors.push({section:'target',message:'请手动选择与你的原话一致的范围，或修改检查范围。'});
+  else if(value.target.mode!=='author_scope'||!value.target.source_id||!value.target.scope_proposal_hash)errors.push({section:'target',message:data.target_manual_options?.length?'请采用与你要求一致的检查范围，也可以按原话手动选择。':'请先理解检查范围，再采用与你要求一致的范围。'});
   else if(!scope||scope.proposal_hash!==value.target.scope_proposal_hash||scope.source_id!==value.target.source_id)errors.push({section:'target',message:'检查范围或材料已变化，请重新理解并采用范围。'});
   else if(!value.target.sample_version_ids.length)errors.push({section:'target',message:'请选择一份真实样例，看看会检查哪些记录。'});
+  else if(bridgeTargetSamplePending(data,value)&&!bridgeTargetCategoryPending(data,value))errors.push({section:'target',message:'请打开样例，看看这次会检查哪些记录。'});
   if(value.background_source_ids===null||value.background_source_ids.some(id=>!bridgeBackgroundSources(data).some(source=>source.id===id)))errors.push({section:'background',message:'请选择记录类别，或明确选择“不额外参考其他记录”。'});
   if(value.columns===null)errors.push({section:'columns',message:'请核对病程栏目；也可以删除全部栏目。'});
   const missing=data.labels.filter(l=>!value.label_categories[l.id]);
@@ -119,8 +136,8 @@ export function bridgeError(error:unknown) {
           &&Array.isArray(item.field)&&item.field.length>0&&item.field.length<=6&&item.field.every(part=>typeof part==='string'?fields.has(part):Number.isInteger(part)&&Number(part)>=0&&Number(part)<1000)
           &&typeof item.reason_code==='string'&&/^(schema_[a-z_]+|author_key_invalid|author_quote_invalid|aspect_binding_invalid|class_not_in_quote|source_not_available|guideline_not_confirmed|source_binding_mismatch|duplicate_item)$/.test(item.reason_code)
           &&typeof item.message==='string'&&messages.has(item.message);
-      }))return issues.map(value=>`${value.item===null?'整理结果':`第 ${value.item} 项`}：${value.message}`).join('；');
-      return '这次未能完整整理类别，草稿和原选择已保留。请稍后重新整理。';
+      }))return '助手这次没能给出建议。请按原要求手动填写类别。'+issues.map(value=>`${value.item===null?'整理结果':`第 ${value.item} 项`}：${value.message}`).join('；');
+      return '助手这次没能给出建议。请按原要求手动填写类别。';
     }
     const blocking=(error.raw_detail as {blocking?:unknown}|null)?.blocking;
     if(Array.isArray(blocking)&&blocking.includes('material_block_unavailable:record.original_pages'))return '这类检查需要的病历读取能力还没有对普通成员开放，请联系管理员。草稿和选择已保留。';
@@ -136,7 +153,7 @@ export function bridgeError(error:unknown) {
       bridge_target_scope_required:'请先理解检查范围，再采用与你要求一致的范围。',
       bridge_target_scope_changed:'检查范围或材料已变化，请重新理解并采用范围。',
       bridge_target_scope_unsupported:'暂时无法按这段要求选择记录，请修改检查范围后重新理解。',
-      bridge_target_suggestion_failed:'这次没能理解检查范围，草稿和选择已保留。可以稍后重试。',
+      bridge_target_suggestion_failed:'助手这次没能给出建议。请按原话手动选择检查范围。',
       bridge_reference_scope_changed:'参考资料或判断方法已更新，请查看原文后重新确认参考范围。',
       bridge_reference_scope_required:'每份使用的资料请至少选择一处内容。',
       bridge_reference_suggestion_failed:'助手这次没能给出建议，请按需勾选',

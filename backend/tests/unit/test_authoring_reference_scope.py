@@ -130,15 +130,28 @@ class SemanticSuggestionTests(unittest.TestCase):
         merged=owner.with_suggestion(self.proposal,result)
         self.assertEqual(owner.default_choices(merged)['selected_ids'],[self.proposal['entries'][0]['id']])
 
-    def test_strict_aspect_coverage_and_known_wrong_file_are_rejected(self):
+    def test_strict_aspect_coverage_is_rejected(self):
         def wrong_aspect(o):o['aspects'][1]['aspect_id']='foreign';return o
         def missing_aspect(o):o['aspects'].pop();return o
         def duplicate_aspect(o):o['aspects'][1]['aspect_id']='aspect:0';return o
         for mutate in (wrong_aspect,missing_aspect,duplicate_aspect):
             with self.subTest(mutate=mutate.__name__),self.assertRaisesRegex(ValueError,'reference_scope_'):
                 self.run_suggestion(mutate)
-        self.proposal['entries'][0]['file_id']='unbound'
-        with self.assertRaisesRegex(ValueError,'member_invalid'):self.run_suggestion()
+
+    def test_wrong_file_after_a_good_initial_row_does_not_discard_the_initial_page(self):
+        self.proposal['entries'][1]['file_id']='unbound'
+        def repeat_wrong_file(page):
+            result=self.blank_output(page)
+            result['aspects'][0]['possible']=[dict(id=result['reviewed_ids'][0],
+                reason='未经绑定的资料',dependency='none')]
+            return result
+        result=self.run_sequence([self.output,repeat_wrong_file])
+        self.assertEqual(result['unreviewed_ids'],[self.proposal['entries'][1]['id']])
+        self.assertEqual(result['aspects'][0]['possible'],[])
+        self.assertEqual([row['id'] for row in result['aspects'][0]['suggested']],
+            [self.proposal['entries'][0]['id']])
+        self.assertEqual(result['pages'][0]['missing_retry_status'],'failed')
+        self.assertNotIn('未经绑定的资料',json.dumps(result,ensure_ascii=False))
 
     def test_suggestion_id_noise_and_cross_list_conflict_keep_original_possible(self):
         item=lambda rid,reason:dict(id=rid,reason=reason,dependency='none')
@@ -334,21 +347,22 @@ class SemanticSuggestionTests(unittest.TestCase):
         def cancelled(page):raise ControlExit()
         with self.assertRaises(ControlExit):self.run_sequence([self.incomplete_output,cancelled])
 
-    def test_failed_retry_does_not_leak_earlier_aspects_into_initial_results(self):
+    def test_retry_drops_only_wrong_file_item_and_retains_valid_sibling(self):
         self.proposal['entries'][-1]['file_id']='unbound'
         def invalid_later_aspect(page):
             output=self.blank_output(page)
             for index,row in enumerate(page['candidates']):
-                output['aspects'][index]['suggested']=[dict(id=row['id'],reason='不得泄漏的补问结果',dependency='none')]
+                output['aspects'][index]['suggested']=[dict(id=row['id'],reason=['合法补问','不得泄漏的补问结果'][index],dependency='none')]
             return output
         result=self.run_sequence([lambda p:self.incomplete_output(p,2),invalid_later_aspect])
-        self.assertEqual(result['unreviewed_ids'],[e['id'] for e in self.proposal['entries'][-2:]])
-        self.assertEqual(result['aspects'][0]['suggested'],[dict(id=self.proposal['entries'][0]['id'],
-            reason='首批合格建议',dependency='none')])
+        self.assertEqual(result['unreviewed_ids'],[self.proposal['entries'][-1]['id']])
+        self.assertEqual(result['aspects'][0]['suggested'],[
+            dict(id=self.proposal['entries'][0]['id'],reason='首批合格建议',dependency='none'),
+            dict(id=self.proposal['entries'][-2]['id'],reason='合法补问',dependency='none')])
         self.assertEqual(result['aspects'][1]['suggested'],[])
         self.assertNotIn('不得泄漏',json.dumps(result,ensure_ascii=False))
         self.assertEqual(result['model_calls'],2)
-        self.assertEqual(result['pages'][1]['missing_count'],2)
+        self.assertEqual(result['pages'][1]['missing_count'],1)
 
     def test_sent_failed_retry_counts_admitted_attempts_with_real_exact_client(self):
         from dataclasses import replace
@@ -368,7 +382,7 @@ class SemanticSuggestionTests(unittest.TestCase):
                     elif failure=='transport':raise httpx.ReadError('SENSITIVE_RETRY_TRANSPORT')
                     else:
                         output=self.blank_output(page)
-                        output['aspects'][0]['suggested']=[dict(reason='仍缺编号',dependency='none')]
+                        output['aspects'][0]['suggested']='整体推荐列表格式错误'
                     response=MagicMock(status_code=200)
                     response.json.return_value=dict(choices=[dict(message=dict(content='',tool_calls=[dict(type='function',
                         function=dict(name='submit_reference_scope_v1',arguments=json.dumps(output)))]))],usage={})
