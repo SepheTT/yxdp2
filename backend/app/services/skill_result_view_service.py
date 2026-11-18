@@ -37,6 +37,13 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None):
     c = completion or derive(report, status=status, trace=trace, error_target=view)
     if c is None:
         return view
+    if c['state'] == 'complete' and isinstance(report.get('record_writing'), dict):
+        from app.services.material_blocks.record_writing import CHECKPOINT_VERSION, writing_checkpoint_present
+        author_completion = view.get('result_completion') or {}
+        author_reading = (author_completion.get('record_writing') or {}).get('reading') or {}
+        if (writing_checkpoint_present(report['record_writing']) and author_completion.get('state') == 'incomplete'
+                and author_reading.get('range_encoding') != CHECKPOINT_VERSION):
+            c = author_completion
     view = {**view, 'result_completion': c}
     if isinstance(report.get('record_writing'), dict):
         view.update(record_writing=c.get('record_writing') or report['record_writing'],
@@ -268,11 +275,11 @@ class ResultViewError(ValueError):
         self.code, self.status = code, status
 
 
-def author_view(author_result, edits=(), *, editable=False) -> dict:
+def author_view(author_result, edits=(), *, editable=False, run_id=None, version_id=None) -> dict:
     """The author-shaped result exactly as people see and export it."""
     view = effective(author_result, list(edits))
     from app.services.author_result_service import saved_record_writing_presentation
-    view = saved_record_writing_presentation(view)
+    view = saved_record_writing_presentation(view, run_id=run_id, version_id=version_id)
     shape = AuthorShape.model_validate(view['shape'])
     state = view.get('state') or 'manual_required'
     conclusion = None
@@ -356,7 +363,8 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
     author_result = loads_json(run.get('author_result_json'), None)
     if isinstance(author_result, dict) and author_result.get('shape'):
         editable = role == 'admin' or run['user_id'] == user_id
-        view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable),
+        view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable,
+            run_id=run_id, version_id=run['skill_version_id']),
             loads_json(run.get('output_object_json'), {}), completion=for_saved_run(run))
         from app.services.decision_result_presentation import review_fingerprint
         return dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin',
@@ -488,7 +496,7 @@ def _decorate_row_completion(row, item, child, report, *, readable=True, parent_
             from app.services.batch_check_service import batch_child_trace
             trace = batch_child_trace(item, child)
         c = derive(report, status=(child or {}).get('status') or item.get('status'), version=version, error_target=row,
-            trace=trace,
+            trace=trace, run_id=(child or {}).get('run_id'), version_id=(child or {}).get('skill_version_id'),
             reason='病历不可查看' if not readable else None if report else attention_text(item.get('safe_reason')))
         if readable and item['profile'] == 'user_table_review/v1':
             from app.services.runtime_limit_visibility import safe_table_item_completion as table_item_completion
@@ -523,7 +531,8 @@ def _raw_row(item, child, edits, *, label, readable=True) -> dict:
     row.update({key: (child or {}).get(key) if readable else None for key in ('started_at', 'ended_at', 'duration_ms')})
     author_result = loads_json((child or {}).get('author_result_json'), None) if readable else None
     if isinstance(author_result, dict) and author_result.get('shape'):
-        view = with_run_warnings(author_view(author_result, edits), loads_json((child or {}).get('warnings_json'), []),
+        view = with_run_warnings(author_view(author_result, edits, run_id=child.get('run_id') or item.get('child_id'),
+            version_id=child.get('skill_version_id')), loads_json(child.get('warnings_json'), []),
                                  uses_files=run_uses_files(child), empty_knowledge_scope=run_without_knowledge_scope(child))
         conclusion = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')
         if view['state'] != 'done':
@@ -931,7 +940,8 @@ def author_runs_workbook(runs, edits) -> bytes:
             if 'hidden_reasons' in run:
                 rows.append(dict(label=row_label, display='不可查看', reasons=run['hidden_reasons'], view=None))
                 continue
-            view = completion_view(author_view(loads_json(run['author_result_json'], {}), edits.get(run['run_id'], [])),
+            view = completion_view(author_view(loads_json(run['author_result_json'], {}), edits.get(run['run_id'], []),
+                run_id=run['run_id'], version_id=run.get('skill_version_id')),
                 loads_json(run.get('output_object_json'), {}), status=run.get('status'), trace=completion_trace(run),
                 completion=run.get('result_completion') or for_saved_run(run))
             display = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')

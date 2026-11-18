@@ -218,9 +218,12 @@ class NarrativePG(unittest.TestCase):
         validate_saved(json.loads(json.dumps(report)))
 
     def test_boundary_stops_before_between_and_after_segments_seal_partial_results(self):
+        from app.services.general_run_lifecycle_service import request_cancel_intent
+
         original=runtime.prepare
         for boundary in ('before','between','after'):
-            for reason in ('cancelled','time_cap'):
+            reasons = ('cancelled','time_cap','time_budget') if boundary == 'after' else ('cancelled','time_cap')
+            for reason in reasons:
                 with self.subTest(boundary=boundary,reason=reason):
                     self.set_rows(5);self.extract_calls=[];self.requests=[]
                     fired=[];key=[]
@@ -232,15 +235,25 @@ class NarrativePG(unittest.TestCase):
                             target=0 if boundary=='before' else 1 if boundary=='between' else len(rows)
                             if rows and not fired and complete==target and not any(r['status']=='running' for r in rows):
                                 fired.append(1);key.append(rows[0]['iteration_node_id'][8:])
-                                if reason=='cancelled':raise InterruptedError('cancelled')
-                                raise ToolLoopBudgetExceeded('time_cap')
+                                if reason == 'time_budget':
+                                    with self.connection() as stop_conn:
+                                        request_cancel_intent(stop_conn, host.run_id, source='time_budget')
+                                elif reason=='cancelled':
+                                    raise InterruptedError('cancelled')
+                                else:
+                                    raise ToolLoopBudgetExceeded('time_cap')
                             check()
                         return original(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,boundary_check)
                     with patch.object(runtime,'prepare',side_effect=wrapped):
-                        parent,report,_=self.exercise()
+                        parent,report,ledger=self.exercise()
                     self.assertEqual(fired,[1])
-                    self.assertEqual(report['completion']['stop_reason'],reason)
-                    self.assertEqual(parent['status'],'cancelled' if reason=='cancelled' else 'success')
+                    self.assertEqual(report['completion']['stop_reason'],'time_cap' if reason=='time_budget' else reason)
+                    self.assertEqual(parent['status'],'cancelled' if reason in ('cancelled','time_budget') else 'success')
+                    if reason == 'time_budget':
+                        self.assertEqual(json.loads(parent['options_json'])['_cancel_source'], 'time_budget')
+                        self.assertEqual(ledger, [])
+                        self.assertEqual(self.requests, [])
+                        self.assertTrue(report['preparation_ref']['segment_refs'])
                     with self.connection() as conn:rows=store.narrative_items(conn,key[0])
                     self.assertGreater(len(rows),1)
                     completed=0 if boundary=='before' else 1 if boundary=='between' else len(rows)

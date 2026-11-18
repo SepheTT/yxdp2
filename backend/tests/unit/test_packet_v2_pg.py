@@ -474,6 +474,88 @@ class PacketV2PG(unittest.TestCase):
         self.assertEqual(len(json.loads(ledger[0]['result_json'])['submission']['output_object']['items']),1)
         self.assertEqual(parent['status'],'cancelled')
 
+    def test_cancel_during_new_packet_planning_seals_unchecked_without_freezing_pages(self):
+        from app.services import packet_v2_input as inputs
+        from app.services.general_run_lifecycle_service import request_cancel_intent
+
+        request_materials = inputs._request_materials
+        cancelled = []
+
+        def stop_during_projection(frozen, materials):
+            if not cancelled:
+                with self.connection() as conn:
+                    request_cancel_intent(conn, frozen['run_id'], source='time_budget')
+                cancelled.append(True)
+            return request_materials(frozen, materials)
+
+        with patch.object(inputs, '_request_materials', side_effect=stop_during_projection):
+            parent, report, ledger = self.exercise()
+        self.assertEqual(cancelled, [True])
+        self.assertEqual(self.requests, [])
+        self.assertEqual(report['completion']['uncompleted_pairs'], 15)
+        self.assertEqual(report['completion']['model_pairs'], 0)
+        self.assertEqual(report['completion']['stop_reason'], 'time_cap')
+        self.assertEqual(parent['status'], 'cancelled')
+        self.assertIsNotNone(parent['cancel_requested_at'])
+        options = json.loads(parent['options_json'])
+        self.assertEqual(options['_cancel_source'], 'time_budget')
+        self.assertFalse('_packet_v2_plan' in options)
+        self.assertEqual(ledger, [])
+
+    def test_cancel_during_new_planning_keeps_known_capacity_blocks(self):
+        from app.services.general_run_lifecycle_service import request_cancel_intent
+
+        blocked = []
+
+        def stop_after_classification(conn, host, frozen, snapshot, prepared, *_args, **_kwargs):
+            blocked.append(dict(object_id=snapshot['object_ids'][0], check_id=snapshot['check_ids'][0],
+                code='packet_single_object_capacity_blocked'))
+            with self.connection() as stop_conn:
+                request_cancel_intent(stop_conn, host.run_id, source='time_budget')
+            return {**prepared, 'classification_blocked_pairs':blocked}
+
+        with patch.object(packets, '_prepare_v2_classifications', side_effect=stop_after_classification):
+            parent, report, ledger = self.exercise()
+        self.assertEqual(parent['status'], 'cancelled')
+        self.assertEqual(ledger, [])
+        self.assertEqual(report['blocked_pairs'], blocked)
+        first = report['items'][0]
+        self.assertEqual(first['execution_errors'], ['packet_single_object_capacity_blocked'])
+        self.assertEqual(report['completion']['uncompleted_pairs'], 15)
+
+    def test_cancel_during_new_planning_cannot_deliver_a_changed_version(self):
+        from app.services import packet_v2_input as inputs
+        from app.services.general_run_lifecycle_service import request_cancel_intent
+
+        request_materials = inputs._request_materials
+        stopped = []
+
+        def revoke_version_during_projection(frozen, materials):
+            if not stopped:
+                with self.connection() as conn:
+                    conn.execute('UPDATE skill_versions SET logic_notes=%s WHERE skill_version_id=%s',
+                        ('已变更的合成声明', frozen['skill_version_id']))
+                    request_cancel_intent(conn, frozen['run_id'], source='user')
+                stopped.append(True)
+            return request_materials(frozen, materials)
+
+        with patch.object(inputs, '_request_materials', side_effect=revoke_version_during_projection), \
+                patch.object(tasks, '_call_llm_with_tools', side_effect=self.model), \
+                patch.object(packets, '_seal_v2_result', wraps=packets._seal_v2_result) as sealed, \
+                self.assertLogs('app.services.skill_run_service', level='ERROR') as errors:
+            response = self.preview(self.version_id)
+        sealed.assert_not_called()
+        self.assertTrue(any('packet_version_content_drift' in entry for entry in errors.output))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(stopped, [True])
+        self.assertEqual(self.requests, [])
+        rid = response.headers['X-Run-Id']
+        with self.connection() as conn:
+            run = conn.execute('SELECT output_object_json, error_text FROM general_runs WHERE run_id=%s',
+                (rid,)).fetchone()
+        self.assertEqual(run['error_text'], 'user_stop')
+        self.assertIsNone(run['output_object_json'])
+
     def test_failed_followup_keeps_first_and_resume_does_not_replay(self):
         self.set_rows(2);self.mode='fail_follow'
         _,report,_=self.exercise(resume=True)

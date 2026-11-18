@@ -1126,7 +1126,8 @@ def get_skill_run_detail(
         )
         from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
         normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
-                                                editable=role == 'admin' or author.get('user_id') == user_id),
+            editable=role == 'admin' or author.get('user_id') == user_id,
+            run_id=run_id, version_id=detail.get('skill_version_id')),
             detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized))
         normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'), admin=role == 'admin',
             uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
@@ -1142,6 +1143,10 @@ def get_skill_run_detail(
     from app.services.workflow_result_completion import project_saved
     display = {**normalized, 'inputs': detail.get('inputs')}
     c = project_saved(conn, display, user_id=user_id, role=role) or c
+    if c and c.get('record_writing') and isinstance(report, dict):
+        from app.services.material_blocks.record_writing import writing_checkpoint_present
+        if writing_checkpoint_present(report.get('record_writing') or {}):
+            c = (normalized.get('result_view') or {}).get('result_completion') or c
     # project_saved decorates a presentation trace, never the saved report.
     if c and c.get('parts'):
         normalized['workflow_trace'] = display['workflow_trace']

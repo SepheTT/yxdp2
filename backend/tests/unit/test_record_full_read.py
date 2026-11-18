@@ -233,6 +233,29 @@ class RecordFullReadTests(unittest.TestCase):
         self.assertEqual(summary['processed_chars'], summary['total_chars'])
         self.assertEqual(summary['delivered_percent'], 100)
 
+    def test_coverage_observation_verifies_only_touched_units_atomically(self):
+        class Untouched(dict):
+            reads = 0
+
+            def __getitem__(self, key):
+                type(self).reads += 1
+                return super().__getitem__(key)
+
+        manifest = self.manifest()
+        manifest['units'][-1] = Untouched(manifest['units'][-1])
+        coverage = reading.Coverage(manifest)
+        first, tail = self.original(), self.original('tail')
+        coverage.observe([first])
+        Untouched.reads = 0
+        forged = deepcopy(first)
+        forged['text'] = '错' + forged['text'][1:]
+        with self.assertRaisesRegex(ValueError, reading.MISMATCH):
+            coverage.observe([tail, forged])
+        coverage.observe([first], stage='delivered')
+        coverage.observe([first], stage='processed')
+        self.assertEqual(Untouched.reads, 0)
+        self.assertEqual(coverage.summary()['acquired_chars'], len(first['text']))
+
     def test_ranges_hashes_and_cross_source_identity_are_verified(self):
         manifest, original = self.manifest(), self.original()
         reading.verify_originals(manifest, [original], allow_incomplete=True)

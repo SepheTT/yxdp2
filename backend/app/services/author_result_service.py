@@ -96,7 +96,8 @@ def _basis_source(basis) -> dict:
             'column_name', 'unit_id', 'chunk_id', 'locator', 'location', 'version_id', 'parse_run_id',
             'start', 'end', 'locators', 'original_locations', 'physical_spans', 'coordinates', 'representation',
             'cell_ref', 'fields', 'rows', 'table_ref', 'item_index', 'parent_run_id',
-            'rule_id', 'skill_version_id', 'source_locator', 'original_page_url')
+            'rule_id', 'skill_version_id', 'source_locator', 'original_page_url',
+            'checkpoint_locator_only', 'excerpt_sha256')
     source = {k: basis.get(k) for k in keep if basis.get(k) not in (None, '', [], {})}
     original = str(basis.get('quote') or basis.get('excerpt') or basis.get('value') or '')
     source['quote'] = original[:600]
@@ -584,14 +585,15 @@ def _writing_body_length(text):
     return len(re.sub(r'\s+|\[(?:S[1-9][0-9]*|C[0-9]+)\]|【出处：[^】]+】', '', text))
 
 
-def _record_writing_projection(shape, report, version, *, body_lengths=None):
+def _record_writing_projection(shape, report, version, *, body_lengths=None, run_id=None, version_id=None):
     """One display projection for execution and frozen saved author results."""
     from app.services.material_blocks.record_writing import (
         SEMANTIC_REVIEW_NOTICE, windowed_writing_present, writing_source_audit_present,
+        writing_checkpoint_present, writing_without_response_attempts,
     )
-    from app.services.check_result_completion import derive, record_writing_parts, writing_reading_notice
+    from app.services.check_result_completion import _record_writing_completion, record_writing_parts, writing_reading_notice
     writing, refs, aliases = report['record_writing'], _Refs(), {}
-    source_audit = writing_source_audit_present(writing)
+    source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     windowed = windowed_writing_present(writing)
 
     def source_ref(alias):
@@ -605,7 +607,8 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None):
                 (kind, json.dumps(source, sort_keys=True, ensure_ascii=False)), source)
         return aliases[alias]
 
-    _, _, parts, _ = record_writing_parts(report, version)
+    writing_parts = record_writing_parts(report, version, run_id=run_id, version_id=version_id)
+    _, _, parts, _ = writing_parts
     sections, sources = {}, {}
     for part in parts:
         fragments, cited, body_length = [], [], 0
@@ -673,7 +676,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None):
         sources[part['key']] = list(dict.fromkeys(cited))
         if body_lengths is not None:
             body_lengths[part['key']] = body_length
-    completion = derive(report, version=version)
+    completion = _record_writing_completion(report, version=version, writing_parts=writing_parts)
     incomplete = completion['state'] != 'complete'
     reasons = ['本次写作未完成，已生成正文保留；未核实的句子已就地标注。'] if incomplete else []
     notes = [report['platform_rule_change']] if report.get('platform_rule_change') else []
@@ -683,33 +686,35 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None):
     if source_audit:
         notes.append(SEMANTIC_REVIEW_NOTICE if writing.get('semantic_review') is False
             else '本次语义复核状态未能确认；出处检查保存信息不完整。')
-    projected_writing = writing
-    if any(isinstance(part, dict) and 'response_attempts' in part for part in writing.get('generation_parts') or []):
-        projected_writing = dict(writing, generation_parts=[
-            {k:v for k,v in part.items() if k != 'response_attempts'} if isinstance(part, dict) else part
-            for part in writing['generation_parts']])
+    projected_writing = writing_without_response_attempts(writing)
     return dict(_base(shape), state='not_checked' if incomplete else 'done', reasons=reasons, notes=notes,
         conclusion=PENDING if shape.conclusion else None, values={}, sections=sections, sources=sources,
         unverified=[], refs=refs.sources, organized=True, record_writing=projected_writing,
         result_completion=completion)
 
 
-def saved_record_writing_presentation(view):
+def saved_record_writing_presentation(view, *, run_id=None, version_id=None):
     """Refresh display after effective() has bound edits to the saved result.
 
     The frozen shape and writing receipts are the only inputs. No version
     policy is invented and no saved prose, receipt, hash or edit is rewritten.
     """
-    if not isinstance(view.get('record_writing'), dict) or not view.get('shape'):
+    from app.services.material_blocks.record_writing import (
+        CHECKPOINT_VERSION, SEMANTIC_REVIEW_NOTICE, writing_checkpoint_present,
+    )
+    writing = view.get('record_writing')
+    if not isinstance(writing, dict) or not view.get('shape'):
         return view
     shape = AuthorShape.model_validate(view['shape'])
     if shape.kind != 'sections':
         return view
     body_lengths = {}
-    projected = _record_writing_projection(shape, dict(record_writing=view['record_writing']),
-        dict(author_shape=view['shape']), body_lengths=body_lengths)
+    projected = _record_writing_projection(shape, dict(record_writing=writing),
+        dict(author_shape=view['shape']), body_lengths=body_lengths, run_id=run_id, version_id=version_id)
     edited = {s.key for s in shape.sections if 'sections.' + s.key in view.get('edits', {})}
-    refs = dict(view.get('refs') or {}) if edited else {}
+    reading = projected['result_completion']['record_writing']['reading']
+    invalid_checkpoint = writing_checkpoint_present(writing) and reading.get('range_encoding') != CHECKPOINT_VERSION
+    refs = dict(view.get('refs') or {}) if edited and not invalid_checkpoint else {}
     remap = {}
     for ident, source in projected['refs'].items():
         same = next((key for key, value in refs.items() if value == source), None)
@@ -724,12 +729,13 @@ def saved_record_writing_presentation(view):
     sections, sources = dict(view.get('sections') or {}), dict(view.get('sources') or {})
     for key, text in projected['sections'].items():
         if key in edited:
+            if invalid_checkpoint:
+                sources[key] = []
             body_lengths[key] = _writing_body_length(sections.get(key) or '')
             continue
         sections[key] = re.sub(r'【出处：([^】]+)】',
             lambda match: '【出处：' + '、'.join(remap.get(ref, ref) for ref in match[1].split('、')) + '】', text)
         sources[key] = [remap.get(ref, ref) for ref in projected['sources'].get(key, [])]
-    from app.services.material_blocks.record_writing import SEMANTIC_REVIEW_NOTICE
     notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE]
     notes = list(dict.fromkeys([*notes, *projected['notes']]))
     counts = projected['result_completion']['record_writing']['segments']

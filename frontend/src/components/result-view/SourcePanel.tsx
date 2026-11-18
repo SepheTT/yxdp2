@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getPatientRecordPageContent, patientRecordPageImage, getPatientRecordSnapshotDetail,
+import { getPatientRecordPageContent, patientRecordPageImage, getPatientRecordSnapshotDetail, getPatientRecordUnitExcerpt,
   getTableReviewItem, getSupplementSource, getSkillRunKnowledgeSourceMeta, getSkillRunKnowledgeSourceDownloadUrl,
   getLabelLibraryLabel,
   userHeaders, type ResultSource, type PatientRecordPageContent } from "@/lib/api";
@@ -142,6 +142,29 @@ function SnapshotRecord({loc, source}: {loc: Location; source: ResultSource}) {
   </div>;
 }
 
+function SnapshotUnitExcerpt({source}: {source: ResultSource}) {
+  const [text, setText] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const {version_id: version, parse_run_id: parse, unit_id: unit, start, end, excerpt_sha256: hash} = source;
+  useEffect(() => {
+    let active = true;
+    setText(null); setFailed(false);
+    if (!version || !parse || !unit || !hash || typeof start !== 'number' || typeof end !== 'number') {
+      setFailed(true);
+      return;
+    }
+    void getPatientRecordUnitExcerpt(version, unit, parse, start, end, hash)
+      .then(value => {if (active) setText(value.text);})
+      .catch(() => {if (active) setFailed(true);});
+    return () => {active = false;};
+  }, [version, parse, unit, start, end, hash]);
+  return <div className="space-y-2"><h4 className="text-sm font-medium">HIS 原文</h4>
+    {text !== null ? <div className="whitespace-pre-wrap break-words text-sm leading-7">
+      <mark className="bg-yellow-200 text-foreground">{text}</mark></div> : null}
+    {failed ? <p role="status">这段原文暂时无法读取或核对。</p> : null}
+  </div>;
+}
+
 function TableRecord({source, runId}: {source: ResultSource; runId?: string}) {
   const [fetchedRows, setRows] = useState<{row: number; fields: Record<string, unknown>}[]>([]);
   const rows = source.rows || (source.fields ? [{row: Number(source.row), fields: source.fields}] : fetchedRows);
@@ -229,6 +252,8 @@ function SourceOriginal({source, runId}: {source: ResultSource; runId?: string})
   if (source.source_kind === 'table_object' || source.fields || source.rows) return <TableRecord source={source} runId={runId} />;
   if (source.document_id?.startsWith('label:')) return <LabelOriginal source={source} />;
   const snapshots = locs.filter(loc => loc.kind === 'snapshot_detail');
+  if (source.checkpoint_locator_only && source.representation === 'full_text' &&
+      source.locator?.kind === 'snapshot_detail') return <SnapshotUnitExcerpt source={source} />;
   if (snapshots.length) return <>{snapshots.map((loc, i) => <SnapshotRecord key={i} loc={loc} source={source} />)}</>;
   const pages = new Map<string, {version: string; page: number; parse?: string; units: string[]}>();
   for (const loc of locs) {
@@ -264,9 +289,12 @@ export function SourceGroupPanel({ids, refs, runId}: {ids: string[]; refs: Recor
         if (!source) return null;
         return <li key={id} className="space-y-2 border-t border-faint pt-2">
           <h4 className="text-sm font-medium">{index + 1}. {sourceLabel(source, id, refs)}</h4>
-          {open === id ? <SourcePanel id={id} source={source} refs={refs} runId={runId} /> : <Excerpt source={source} />}
+          {open === id ? <SourcePanel id={id} source={source} refs={refs} runId={runId} />
+            : source.checkpoint_locator_only ? null : <Excerpt source={source} />}
           <button type="button" className="text-sm text-primary underline" aria-expanded={open === id}
-            onClick={() => setOpen(open === id ? null : id)}>{open === id ? "收起完整原文" : "查看完整原文"}</button>
+            onClick={() => setOpen(open === id ? null : id)}>{source.checkpoint_locator_only
+              ? (open === id ? "收起原文" : "查看原文")
+              : (open === id ? "收起完整原文" : "查看完整原文")}</button>
         </li>;
       })}
     </ol>

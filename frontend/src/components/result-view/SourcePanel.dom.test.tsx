@@ -19,6 +19,7 @@ require.cache[apiId] = {id: apiId, filename: apiId, loaded: true, exports: {...a
   patientRecordPageImage: async (...args: unknown[]) => {reads.push(['image', ...args]); if (imageFailure) throw Error('read failed'); return 'blob:record-page';},
   getPatientRecordPageContent: async (...args: unknown[]) => {reads.push(['page', ...args]); if (pageFailure) throw Error('read failed'); return pageContentsByView?.[String(args[3] || 'reading')] || pageContent;},
   getPatientRecordSnapshotDetail: async (...args: unknown[]) => {reads.push(['his', ...args]); if (detailFailure) throw Error('denied'); return {data_content: detailText};},
+  getPatientRecordUnitExcerpt: async (...args: unknown[]) => {reads.push(['his-unit', ...args]); if (detailFailure) throw Error('denied'); return {text: '目标片段'};},
   getTableReviewItem: async (...args: unknown[]) => {reads.push(['table', ...args]); return {rows: [{row: 3, fields: {'药品': '合成药', '剂量': '5mg'}}]};},
   getSupplementSource: async (...args: unknown[]) => {reads.push(['supplement', ...args]); return {excerpt: '前文目标片段后文'};},
   getSkillRunKnowledgeSourceMeta: async (...args: unknown[]) => {reads.push(['kb', ...args]); return {preview_supported: 'pdf'};},
@@ -125,6 +126,22 @@ test('HIS unit offsets add the detail offset and source failures retain the quot
   panel(source({locator: {kind: 'snapshot_detail', detail_id: 'd1'}}));
   await screen.findByText('原记录读取失败，以下保留已保存的摘录。');
   assert.equal(screen.getByText('目标片段').tagName, 'MARK');
+});
+
+test('compact HIS citation requests just its frozen unit-relative slice and does not fall back', async () => {
+  const value = source({page_no: undefined, quote: undefined, start: 1, end: 5, representation: 'full_text',
+    checkpoint_locator_only: true, excerpt_sha256: 'b'.repeat(64),
+    locator: {kind: 'snapshot_detail', version_id: 'v1', detail_id: 'd1', detail_start: 200}});
+  panel(value);
+  await waitFor(() => assert.equal(reads.length, 1));
+  assert.deepEqual(reads, [['his-unit', 'v1', 'u1', 'frozen-parse', 1, 5, 'b'.repeat(64)]]);
+  await screen.findByText('目标片段');
+  assert.equal(screen.getByText('目标片段').tagName, 'MARK');
+  cleanup(); detailFailure = true;
+  panel(value);
+  await screen.findByRole('status');
+  assert.equal(reads.some(r => r[0] === 'his'), false);
+  assert.equal(screen.queryByText('目标片段'), null);
 });
 
 test('table shows every column and only the identified cell is yellow when values repeat', () => {

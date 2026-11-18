@@ -166,8 +166,9 @@ def mark_returned(conn,context,tool_call_id,result):
     refs=list(dict.fromkeys(refs))
     if refs:
         predicate='source_ref=%s' if len(refs)==1 else 'source_ref=ANY(%s)'
+        # Check the non-null QA owner without scanning its earlier receipts.
         execute(conn,f"""UPDATE patient_record_returned_sources SET payload_json=
             (payload_json::jsonb || '{{"returned":true}}'::jsonb)::text
-            WHERE qa_run_id=%s AND {predicate} AND payload_json::jsonb->>'tool_call_id'=%s
+            WHERE qa_run_id IS NOT DISTINCT FROM %s AND {predicate} AND payload_json::jsonb->>'tool_call_id'=%s
               AND payload_json::jsonb->>'returned_to'=%s""",
             (context['qa_run_id'],refs[0] if len(refs)==1 else refs,tool_call_id,context['user_id']))

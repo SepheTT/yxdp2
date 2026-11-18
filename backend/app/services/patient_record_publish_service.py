@@ -108,6 +108,7 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
     contract=declaration(version)
     from app.services.material_blocks.record_writing import (
         has_declaration as writing_present, declaration as writing_declaration, writing_source_audit_present,
+        writing_checkpoint_present, writing_checkpoint_valid,
     )
     if writing_present(version):
         from app.services.common_result_exit_service import verify_submission
@@ -132,13 +133,15 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
             raise ValueError('encounter_trial_report_gate_required')
         source_audit = writing_source_audit_present(writing)
         reading = writing.get('reading') or {}
-        manifest = (writing.get('audit_manifest') if source_audit
+        compact = writing_checkpoint_present(writing)
+        manifest = (writing.get('audit_manifest') if source_audit and not compact
             else reading.get('manifest') if isinstance(reading, dict) else None)
         identity = {k: context.get(k) for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id',
             'document_id', 'file_id', 'file_sha256', 'version_revision', 'source_kind', 'source_manifest', 'manifest_ref')}
         identity['source_kind'] = context.get('source_kind') or 'pdf'
         if (not isinstance(manifest, dict) or manifest.get('identity') != identity
-                or source_audit and writing.get('audit_run_id') != run_id):
+                or source_audit and writing.get('audit_run_id') != run_id
+                or compact and not writing_checkpoint_valid(writing, run_id=run_id, version_id=version_id)):
             raise ValueError('encounter_trial_report_gate_required')
         try:
             complete = derive(report, status=run['status'], trace=stored_trace, version=version)['state'] == 'complete'

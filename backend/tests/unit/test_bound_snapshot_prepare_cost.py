@@ -75,23 +75,39 @@ class BoundSessionQACost(SnapshotPGBase):
             self.assertIsNotNone(evidence.lookup(conn,qa,source['source_ref']))
 
     def test_multiple_full_and_compact_refs_keep_call_scope_and_first_appearance(self):
+        import json
+
         _,version,eid = self.record('合成原文😀。')
         run_id,context = self.bound(version,eid,source_only=True)
         with self.connection() as conn,bound.reading_session(context):
             qa,_,_ = contexts.new_qa_context(conn,run_id)
             args = dict(unit_id=context['directory']['items'][0]['unit_ids'][0],page_no=None,
                 representation='full_text',start=0,end=2,text='合成原文😀。',quality='snapshot_original',citation_eligible=True)
-            sources = [evidence.register(conn,qa,call,**args) for call in ('call','call','other-call')]
+            first,second,other_call = [evidence.register(conn,qa,call,**args)
+                for call in ('call','call','other-call')]
+            other_qa = {**qa, 'qa_run_id': qa['qa_run_id']+'-other'}
+            conn.execute('''INSERT INTO patient_record_qa_runs
+                (qa_run_id,general_run_id,context_json,created_at) VALUES (%s,%s,%s,%s)''',
+                (other_qa['qa_run_id'],run_id,json.dumps(other_qa),'2026-01-01T00:00:00Z'))
+            other_owner = evidence.register(conn,other_qa,'call',**args)
+            other_actor = evidence.register(conn,qa,'call',**args)
+            conn.execute('UPDATE patient_record_returned_sources SET payload_json=%s WHERE source_ref=%s',
+                (json.dumps({**other_actor,'returned_to':'other-synthetic-user'}),other_actor['source_ref']))
+            denied = [other_call['source_ref'], other_owner['source_ref'], other_actor['source_ref']]
+            unknown = 'nonexistent-synthetic-source-ref'
             response = dict(qa_run_id=qa['qa_run_id'],general_run_id=run_id,tool_call_id='call',
-                results=[dict(source_ref=sources[1]['source_ref'])],items=[dict(source=sources[0]),
-                    dict(source_ref=sources[1]['source_ref']),dict(source=dict(sources[2],tool_call_id='call'))])
+                results=[dict(source_ref=second['source_ref'])],
+                items=[dict(source=first), dict(source_ref=second['source_ref']),
+                    *[dict(source_ref=ref) for ref in [*denied,unknown]]])
             with patch.object(evidence,'execute',wraps=evidence.execute) as writes:
                 evidence.mark_returned(conn,qa,'call',response)
             self.assertEqual(writes.call_count,1)
-            self.assertEqual(writes.call_args.args[2][1],[s['source_ref'] for s in (sources[1],sources[0],sources[2])])
-            self.assertIsNotNone(evidence.lookup(conn,qa,sources[0]['source_ref']))
-            self.assertIsNotNone(evidence.lookup(conn,qa,sources[1]['source_ref']))
-            self.assertIsNone(evidence.lookup(conn,qa,sources[2]['source_ref']))
+            refs = [second['source_ref'],first['source_ref'],*denied,unknown]
+            self.assertEqual(writes.call_args.args[2][1],refs)
+            saved = conn.execute("""SELECT source_ref,payload_json::jsonb->'returned' AS returned
+                FROM patient_record_returned_sources WHERE source_ref=ANY(%s)""",(refs,)).fetchall()
+            self.assertEqual({row['source_ref']:row['returned'] for row in saved},
+                {first['source_ref']:True,second['source_ref']:True,**dict.fromkeys(denied,False)})
 
     def test_adjacent_pre_registration_authorization_is_one_fresh_gate(self):
         _,version,eid = self.record('合成原文😀。')

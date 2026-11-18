@@ -4372,6 +4372,9 @@ def run_tool_runtime_agent(
                 from app.services.runtime_limits import freeze_pool
                 loop_budget.use_host_direct_close_input_reserve()
                 freeze_pool(host_conn, run_id, loop_budget.frozen_limits)
+                # Acquisition can span many reader calls before the first
+                # result write. Release the run row for heartbeat and stop.
+                host_conn.commit()
                 writing = RecordWriting(conn=host_conn, run_ctx=run_tool_context,
                     version=version_meta, tool_set=runtime_tool_set,
                     registry=dispatch_ctx.knowledge_receipt_registry, budget=loop_budget,
