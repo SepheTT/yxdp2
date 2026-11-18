@@ -3,6 +3,7 @@ from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 from dataclasses import asdict
 import hashlib
+import httpx
 import json
 from pathlib import Path
 import tempfile
@@ -79,6 +80,32 @@ class SemanticSuggestionTests(unittest.TestCase):
              patch.object(owner,'token_upper_counter',return_value=upper):
             return owner.make_suggestions(None,{},self.proposal,self.runtime,user_id='actor',llm_client=self.client)
 
+    def run_sequence(self,outputs,*,upper=lambda _:10000):
+        self.client=MagicMock();self.attempt_contexts=[];self.attempt_kwargs=[]
+        remaining=iter(outputs)
+        def call(**kwargs):
+            kwargs['request_admission'](dict(model='synthetic-approved',max_tokens=8000,
+                messages=[dict(role='user',content=json.dumps(kwargs['context']))]))
+            self.attempt_contexts.append(deepcopy(kwargs['context']))
+            self.attempt_kwargs.append(kwargs)
+            return next(remaining)(kwargs['context']),dict(prompt_hash='prompt')
+        self.client.call_structured_exact.side_effect=call
+        with patch.object(bridge,'core_answers',return_value=self.answers), \
+             patch('app.services.llm_registry_service.resolve_provider_for_model_name',return_value=self.resolved), \
+             patch.object(owner,'token_upper_counter',return_value=upper):
+            return owner.make_suggestions(None,{},self.proposal,self.runtime,user_id='actor',llm_client=self.client)
+
+    def blank_output(self,page):
+        return dict(reviewed_ids=[r['id'] for r in page['candidates']],aspects=[
+            dict(aspect_id=a['id'],suggested=[],possible=[]) for a in self.answers['C1']['aspects']])
+
+    def incomplete_output(self,page,missing_count=1):
+        output=self.blank_output(page)
+        output['reviewed_ids']=output['reviewed_ids'][:-missing_count]
+        if output['reviewed_ids']:
+            output['aspects'][0]['suggested']=[dict(id=output['reviewed_ids'][0],reason='首批合格建议',dependency='none')]
+        return output
+
     def test_pagination_covers_every_whole_candidate_once_and_refuses_oversize(self):
         upper=lambda value:100+1000*len(value['candidates'])
         pages,ids=owner.plan_suggestions(self.proposal,[],request_upper=upper,input_cap=3124)
@@ -103,16 +130,290 @@ class SemanticSuggestionTests(unittest.TestCase):
         merged=owner.with_suggestion(self.proposal,result)
         self.assertEqual(owner.default_choices(merged)['selected_ids'],[self.proposal['entries'][0]['id']])
 
-    def test_bad_coverage_unknown_member_duplicate_and_wrong_file_are_rejected(self):
-        def missing(o):o['reviewed_ids'].pop();return o
+    def test_strict_aspect_coverage_and_known_wrong_file_are_rejected(self):
         def wrong_aspect(o):o['aspects'][1]['aspect_id']='foreign';return o
-        def unknown(o):o['aspects'][0]['suggested'][0]['id']='foreign';return o
-        def duplicate(o):o['aspects'][0]['possible']=deepcopy(o['aspects'][0]['suggested']);return o
-        for mutate in (missing,wrong_aspect,unknown,duplicate):
+        def missing_aspect(o):o['aspects'].pop();return o
+        def duplicate_aspect(o):o['aspects'][1]['aspect_id']='aspect:0';return o
+        for mutate in (wrong_aspect,missing_aspect,duplicate_aspect):
             with self.subTest(mutate=mutate.__name__),self.assertRaisesRegex(ValueError,'reference_scope_'):
                 self.run_suggestion(mutate)
         self.proposal['entries'][0]['file_id']='unbound'
         with self.assertRaisesRegex(ValueError,'member_invalid'):self.run_suggestion()
+
+    def test_suggestion_id_noise_and_cross_list_conflict_keep_original_possible(self):
+        item=lambda rid,reason:dict(id=rid,reason=reason,dependency='none')
+        def noisy(page):
+            output=self.blank_output(page)
+            first,second=output['reviewed_ids'][:2]
+            missing=output['reviewed_ids'].pop()
+            output['reviewed_ids'].extend([first,'R99999'])
+            output['aspects'][0]['suggested']=[item(first,'首个建议'),item(first,'重复建议'),
+                item(second,'保留的合法建议'),item('R99999','外来编号'),item(missing,'未审阅的旧建议')]
+            output['aspects'][0]['possible']=[item(first,'原可能条目'),item(first,'重复可能条目')]
+            return output
+        def complete(page):
+            output=self.blank_output(page)
+            output['aspects'][0]['suggested']=[item(output['reviewed_ids'][0],'补问实际建议')]
+            return output
+        result=self.run_sequence([noisy,complete])
+        aspect=result['aspects'][0]
+        self.assertEqual(aspect['possible'],[item(self.proposal['entries'][0]['id'],'原可能条目')])
+        self.assertEqual(aspect['suggested'],[item(self.proposal['entries'][1]['id'],'保留的合法建议'),
+            item(self.proposal['entries'][-1]['id'],'补问实际建议')])
+        receipt=result['pages'][0]
+        self.assertEqual(receipt['suggestion_foreign_count'],1)
+        self.assertEqual(receipt['suggestion_duplicate_count'],2)
+        self.assertEqual(receipt['suggestion_conflict_count'],1)
+        self.assertEqual(receipt['suggestion_unreviewed_count'],1)
+
+    def test_known_wrong_file_stays_rejected_even_if_not_declared_reviewed(self):
+        self.proposal['entries'][0]['file_id']='unbound'
+        def incomplete(page):
+            output=self.blank_output(page)
+            row=output['reviewed_ids'].pop(0)
+            output['aspects'][0]['suggested']=[dict(id=row,reason='原文不属于绑定资料',dependency='none')]
+            return output
+        with self.assertRaisesRegex(ValueError,'member_invalid'):
+            self.run_sequence([incomplete])
+
+    def test_reviewed_ids_drop_foreign_and_duplicate_noise_with_safe_diagnostics(self):
+        def noisy(page):
+            output=self.blank_output(page)
+            output['reviewed_ids'].extend(['R00001','R99999','unexpected private text'])
+            return output
+        result=self.run_sequence([noisy])
+        receipt=result['pages'][0]
+        expected=[r['id'] for r in self.attempt_contexts[0]['candidates']]
+        self.assertEqual(receipt['expected_ids'],expected)
+        self.assertEqual(receipt['reviewed_ids'],expected)
+        self.assertEqual(receipt['missing_ids'],[])
+        self.assertEqual(receipt['duplicate_ids'],['R00001'])
+        self.assertEqual(receipt['foreign_count'],2)
+        self.assertNotIn('unexpected private text',json.dumps(result))
+        self.assertEqual(result['unreviewed_ids'],[])
+        self.assertEqual(result['model_calls'],1)
+
+    def test_missing_reviewed_ids_retry_only_the_original_subset_once(self):
+        def incomplete(page):
+            output=self.blank_output(page)
+            missing=output['reviewed_ids'].pop()
+            output['aspects'][0]['suggested']=[dict(id=missing,reason='未声明审阅的旧建议',dependency='none')]
+            return output
+        def complete(page):
+            output=self.blank_output(page)
+            output['aspects'][0]['suggested']=[dict(id=output['reviewed_ids'][0],reason='补问后已审阅的建议',dependency='none')]
+            directory_only=page['directory'][0]['id']
+            output['reviewed_ids'].append(directory_only)
+            output['aspects'][0]['suggested'].append(dict(id=directory_only,reason='只在目录中的外来建议',dependency='none'))
+            return output
+        result=self.run_sequence([incomplete,complete])
+        initial,retry=self.attempt_contexts
+        self.assertEqual(retry['candidates'],[initial['candidates'][-1]])
+        self.assertEqual(retry['directory'],initial['directory'])
+        self.assertEqual(retry['requirements'],initial['requirements'])
+        self.assertEqual([p['phase'] for p in result['pages']],['initial','missing_retry'])
+        self.assertEqual([p['page_index'] for p in result['pages']],[0,0])
+        self.assertEqual(result['pages'][1]['foreign_count'],1)
+        self.assertEqual(result['pages'][1]['suggestion_foreign_count'],1)
+        self.assertEqual(result['model_calls'],2)
+        self.assertEqual(result['unreviewed_ids'],[])
+        self.assertTrue(all(k['max_attempts']==1 for k in self.attempt_kwargs))
+        self.assertEqual(result['aspects'][0]['suggested'],[dict(id=self.proposal['entries'][-1]['id'],
+            reason='补问后已审阅的建议',dependency='none')])
+
+    def test_persistent_missing_ids_remain_unreviewed_without_default_selection(self):
+        missing=self.proposal['entries'][0]['id']
+        self.proposal['aspect_files']={'aspect:0':['f'],'aspect:1':['another-file']}
+        def incomplete(page):
+            output=self.blank_output(page)
+            row=page['candidates'][0]['id']
+            output['reviewed_ids'].remove(row)
+            output['aspects'][0]['suggested']=[dict(id=row,reason='未审阅不能成为默认建议',dependency='none')]
+            return output
+        result=self.run_sequence([incomplete,incomplete])
+        self.assertEqual(result['model_calls'],2)
+        self.assertEqual(result['unreviewed_ids'],[missing])
+        self.assertEqual(result['aspects'][0]['suggested'],[])
+        self.assertEqual(result['aspects'][0]['possible'],[])
+        merged=owner.with_suggestion(self.proposal,result)
+        self.assertEqual(merged['unreviewed_ids'],[missing])
+        self.assertEqual(merged['aspects'][0]['unreviewed_ids'],[missing])
+        self.assertEqual(merged['aspects'][1]['unreviewed_ids'],[])
+        self.assertEqual(owner.public(merged)['aspects'][0]['unreviewed_ids'],[missing])
+        self.assertEqual(owner.default_choices(merged)['selected_ids'],[])
+        self.assertEqual(owner.default_choices(merged)['by_aspect'],{'aspect:0':[],'aspect:1':[]})
+        defensive=deepcopy(merged);defensive['selected_ids']=[missing]
+        defensive['aspects'][0]['suggested']=[dict(id=missing,reason='不能自动选未审阅',dependency='none')]
+        self.assertEqual(owner.default_choices(defensive)['selected_ids'],[])
+        self.assertEqual(owner.default_choices(defensive)['by_aspect']['aspect:0'],[])
+        contradictory=deepcopy(result)
+        for key in ('suggested','possible'):
+            contradictory['aspects'][0][key]=[dict(id=missing,reason='未审阅不应混入推荐',dependency='none')]
+        contradictory['hash']=owner.digest({k:v for k,v in contradictory.items() if k!='hash'})
+        defensive_merged=owner.with_suggestion(self.proposal,contradictory)
+        self.assertEqual(defensive_merged['selected_ids'],[])
+        self.assertEqual(defensive_merged['aspects'][0]['suggested'],[])
+        self.assertEqual(defensive_merged['aspects'][0]['possible'],[])
+        edited=owner.default_choices(merged)
+        edited['selected_ids']=[missing];edited['by_aspect']['aspect:0']=[missing]
+        self.assertIn('f',owner.resolve_choices(merged,edited,required_files=['f'],aspect_id='aspect:0'))
+
+    def test_missing_retry_must_pass_exact_preflight_and_final_admission(self):
+        def incomplete(page):
+            output=self.blank_output(page);output['reviewed_ids'].pop();return output
+        def oversized_retry(payload):
+            if len(self.attempt_contexts)==1:return 57000
+            return 10000
+        result=self.run_sequence([incomplete,self.blank_output],upper=oversized_retry)
+        self.assertEqual(len(self.attempt_contexts),1)
+        self.assertEqual(result['model_calls'],1)
+        self.assertEqual(result['unreviewed_ids'],[self.proposal['entries'][-1]['id']])
+        self.assertEqual(result['pages'][0]['missing_retry_status'],'capacity_blocked')
+        self.assertEqual(result['pages'][0]['missing_retry_stage'],'preflight')
+        # Simulate a changed final envelope after a successful retry sizing probe.
+        retry_probes=0
+        def growing_retry(payload):
+            nonlocal retry_probes
+            if len(self.attempt_contexts)==1:
+                retry_probes+=1
+                return 10000 if retry_probes==1 else 57000
+            return 10000
+        result=self.run_sequence([incomplete,self.blank_output],upper=growing_retry)
+        self.assertEqual(retry_probes,2)
+        self.assertEqual(len(self.attempt_contexts),1)
+        self.assertEqual(result['model_calls'],1)
+        self.assertEqual(result['unreviewed_ids'],[self.proposal['entries'][-1]['id']])
+        self.assertEqual(result['pages'][0]['missing_retry_status'],'capacity_blocked')
+        self.assertEqual(result['pages'][0]['missing_retry_stage'],'final_admission')
+
+    def test_initial_page_keeps_noncapacity_failures_strict(self):
+        from pydantic import ValidationError
+        def invalid_schema(page):
+            output=self.blank_output(page)
+            output['aspects'][0]['suggested']=[dict(reason='理由不能代替缺失编号',dependency='none')]
+            return output
+        def invalid_aspect(page):
+            output=self.blank_output(page);output['aspects'][1]['aspect_id']='foreign';return output
+        with self.assertRaises(ValidationError):
+            self.run_sequence([invalid_schema])
+        with self.assertRaisesRegex(ValueError,'aspect_coverage'):
+            self.run_sequence([invalid_aspect])
+        def failed_measurement(payload):
+            raise ValueError('reference_scope_request_measurement_missing')
+        with self.assertRaisesRegex(ValueError,'request_measurement_missing'):
+            self.run_sequence([self.blank_output],upper=failed_measurement)
+
+    def test_any_failed_missing_retry_preserves_initial_and_all_original_missing(self):
+        def invalid_schema(page):
+            output=self.blank_output(page)
+            output['aspects'][0]['suggested']=[dict(reason='缺编号仍为结构错误',dependency='none')]
+            return output
+        def invalid_aspect(page):
+            output=self.blank_output(page);output['aspects'][1]['aspect_id']='foreign';return output
+        def failed_transport(page):
+            raise httpx.ReadError('SENSITIVE_RETRY_RESPONSE')
+        def failed_measurement(payload):
+            if len(self.attempt_contexts)==1:raise ValueError('SENSITIVE_RETRY_MEASUREMENT')
+            return 10000
+        for callback,upper,calls in ((invalid_schema,lambda _:10000,2),
+                (invalid_aspect,lambda _:10000,2),(failed_transport,lambda _:10000,2),
+                (self.blank_output,failed_measurement,1)):
+            with self.subTest(callback=callback.__name__):
+                result=self.run_sequence([self.incomplete_output,callback],upper=upper)
+                self.assertEqual(result['model_calls'],calls)
+                self.assertEqual(result['unreviewed_ids'],[self.proposal['entries'][-1]['id']])
+                self.assertEqual(result['aspects'][0]['suggested'],[dict(id=self.proposal['entries'][0]['id'],
+                    reason='首批合格建议',dependency='none')])
+                self.assertEqual(result['pages'][0]['missing_retry_status'],'failed')
+                self.assertNotIn('SENSITIVE_RETRY',json.dumps(result))
+                if calls==2:
+                    self.assertEqual(result['pages'][1]['status'],'failed')
+                    self.assertTrue(result['pages'][1]['request_admitted'])
+                    self.assertEqual(result['pages'][1]['reviewed_ids'],[])
+        class ControlExit(BaseException):pass
+        def cancelled(page):raise ControlExit()
+        with self.assertRaises(ControlExit):self.run_sequence([self.incomplete_output,cancelled])
+
+    def test_failed_retry_does_not_leak_earlier_aspects_into_initial_results(self):
+        self.proposal['entries'][-1]['file_id']='unbound'
+        def invalid_later_aspect(page):
+            output=self.blank_output(page)
+            for index,row in enumerate(page['candidates']):
+                output['aspects'][index]['suggested']=[dict(id=row['id'],reason='不得泄漏的补问结果',dependency='none')]
+            return output
+        result=self.run_sequence([lambda p:self.incomplete_output(p,2),invalid_later_aspect])
+        self.assertEqual(result['unreviewed_ids'],[e['id'] for e in self.proposal['entries'][-2:]])
+        self.assertEqual(result['aspects'][0]['suggested'],[dict(id=self.proposal['entries'][0]['id'],
+            reason='首批合格建议',dependency='none')])
+        self.assertEqual(result['aspects'][1]['suggested'],[])
+        self.assertNotIn('不得泄漏',json.dumps(result,ensure_ascii=False))
+        self.assertEqual(result['model_calls'],2)
+        self.assertEqual(result['pages'][1]['missing_count'],2)
+
+    def test_sent_failed_retry_counts_admitted_attempts_with_real_exact_client(self):
+        from dataclasses import replace
+        from app.llm.client import LLMClient
+        from tests.unit.test_llm_client_determinism import _settings
+        from tests.unit.test_llm_client_visual_exact import _resolved
+        task='general_capability_authoring_v1'
+        resolved=replace(_resolved(capability='chat',task_name=task),model_name='qwen3.6-35b-a3b')
+        for failure in ('schema','transport'):
+            with self.subTest(failure=failure):
+                client=LLMClient.__new__(LLMClient);client.settings=_settings();client._http=MagicMock()
+                sent=[]
+                def post(*args,**kwargs):
+                    sent.append(deepcopy(kwargs['json']))
+                    page=json.loads(kwargs['json']['messages'][1]['content'])['context']
+                    if len(sent)==1:output=self.incomplete_output(page)
+                    elif failure=='transport':raise httpx.ReadError('SENSITIVE_RETRY_TRANSPORT')
+                    else:
+                        output=self.blank_output(page)
+                        output['aspects'][0]['suggested']=[dict(reason='仍缺编号',dependency='none')]
+                    response=MagicMock(status_code=200)
+                    response.json.return_value=dict(choices=[dict(message=dict(content='',tool_calls=[dict(type='function',
+                        function=dict(name='submit_reference_scope_v1',arguments=json.dumps(output)))]))],usage={})
+                    return response
+                client._http.post.side_effect=post
+                with patch.object(bridge,'core_answers',return_value=self.answers), \
+                     patch('app.services.llm_registry_service.resolve_provider_for_model_name',return_value=resolved), \
+                     patch.object(owner,'token_upper_counter',return_value=lambda _:1000), \
+                     patch.object(client,'_record_attempt_audit'), \
+                     patch('app.llm.client.get_effective_qwen36_thinking_mode',return_value=('disabled','test')):
+                    result=owner.make_suggestions(None,{},self.proposal,self.runtime,user_id='actor',llm_client=client)
+                self.assertEqual(len(sent),2)
+                self.assertEqual(result['model_calls'],2)
+                self.assertEqual(result['pages'][1]['status'],'failed')
+                self.assertTrue(result['pages'][1]['request_admitted'])
+                self.assertEqual(result['unreviewed_ids'],[self.proposal['entries'][-1]['id']])
+
+    def test_failed_missing_retry_does_not_block_later_original_pages(self):
+        def upper(payload):
+            page=json.loads(payload['messages'][0]['content'])
+            return 10000+20000*len(page['candidates'])
+        def failed_transport(page):raise httpx.ReadError('synthetic retry failure')
+        original_pages=(len(self.proposal['entries'])+1)//2
+        result=self.run_sequence([self.incomplete_output,failed_transport,
+            *[self.blank_output for _ in range(original_pages-1)]],upper=upper)
+        self.assertEqual(result['model_calls'],original_pages+1)
+        self.assertEqual(result['unreviewed_ids'],[self.proposal['entries'][1]['id']])
+        self.assertEqual([r['id'] for p,k in zip(self.attempt_contexts,self.attempt_kwargs)
+            if 'initial' in k['source_context']['source_id'] for r in p['candidates']],
+            [f'R{i+1:05d}' for i in range(len(self.proposal['entries']))])
+        self.assertEqual(result['pages'][1]['status'],'failed')
+        self.assertTrue(all(p['status']=='completed' for p in result['pages'][2:]))
+
+    def test_missing_review_recovery_is_independent_of_authoring_subject(self):
+        def incomplete(page):
+            output=self.blank_output(page);output['reviewed_ids'].pop();return output
+        for subject in ('用药','医保收费','检查检验'):
+            with self.subTest(subject=subject):
+                self.answers['C1']['aspects'][0]['label']=subject
+                self.answers['C3']['standards'][0]['method']=f'作者对{subject}写下的核对要求'
+                result=self.run_sequence([incomplete,self.blank_output])
+                self.assertEqual(result['unreviewed_ids'],[])
+                self.assertEqual(result['model_calls'],2)
+                self.assertTrue(all(p['requirements'][0]['method']==self.answers['C3']['standards'][0]['method']
+                    for p in self.attempt_contexts))
 
     def test_final_payload_capacity_blocks_before_model_submission(self):
         # Even a stale/incorrect plan must not bypass the final guard.
@@ -191,7 +492,7 @@ class SemanticSuggestionTests(unittest.TestCase):
         limits=schema['properties']['reason']
         self.assertIn(f"{limits['minLength']}–{limits['maxLength']}",prompt)
 
-    def test_missing_possible_reason_and_synthetic_extra_still_fail_strict_schema(self):
+    def test_missing_id_and_invalid_dependency_still_fail_strict_schema(self):
         from pydantic import ValidationError
         from app.schemas.authoring_assist import ReferenceSuggestionOutput
         item=lambda number:dict(id=f'R{number:05d}',reason='合成原文相关理由。',dependency='none')
@@ -200,15 +501,16 @@ class SemanticSuggestionTests(unittest.TestCase):
         valid['aspects'][4]['possible']=[item(1),item(2)]
         self.assertEqual(ReferenceSuggestionOutput.model_validate(valid).model_dump(),valid)
         invalid=deepcopy(valid)
-        del invalid['aspects'][4]['possible'][1]['reason']
+        del invalid['aspects'][4]['possible'][1]['id']
+        invalid['aspects'][4]['possible'][1]['dependency']='synthetic_invalid_dependency'
         # This name is deliberately synthetic; the real extra key is unknown.
         invalid['aspects'][4]['possible'][1]['synthetic_unrecognized_key']='synthetic'
         with self.assertRaises(ValidationError) as caught:
             ReferenceSuggestionOutput.model_validate(invalid)
         errors={(tuple(e['loc']),e['type']) for e in caught.exception.errors()}
         self.assertEqual(errors,{
-            (('aspects',4,'possible',1,'reason'),'missing'),
-            (('aspects',4,'possible',1,'synthetic_unrecognized_key'),'extra_forbidden')})
+            (('aspects',4,'possible',1,'id'),'missing'),
+            (('aspects',4,'possible',1,'dependency'),'literal_error')})
 
     def test_exact_wrapper_admits_final_payload_and_keeps_generic_prompt(self):
         from dataclasses import replace
@@ -416,7 +718,11 @@ class ReferenceScopeTests(unittest.TestCase):
         proposal=proposal_fixture();result=dict(catalog_hash=proposal['catalog_hash'],aspects=deepcopy(proposal['aspects']))
         result['aspects'][0]['possible']=[dict(id=proposal['entries'][1]['id'],reason='可能有关',dependency='exception')]
         result['hash']=owner.digest(result)
+        saved=deepcopy(result)
         merged=owner.with_suggestion(proposal,result);choices=owner.default_choices(merged)
+        self.assertEqual(result,saved)
+        self.assertEqual(merged['proposal_hash'],saved['hash'])
+        self.assertEqual(merged['unreviewed_ids'],[])
         self.assertEqual(choices['selected_ids'],[proposal['entries'][0]['id']])
         self.assertEqual(choices['by_aspect']['aspect:1'],[])
         self.assertNotIn(proposal['entries'][1]['id'],choices['selected_ids'])
@@ -543,6 +849,42 @@ class ReferenceScopeTests(unittest.TestCase):
             owner.resolve_choices({**proposal,'proposal_hash':'e'*64},c['reference_scope'],required_files=['f'])
         with self.assertRaisesRegex(ValueError,'selection_required'):
             owner.resolve_choices(proposal,dict(proposal_hash=proposal['proposal_hash'],selected_ids=[]),required_files=['f'])
+
+    def test_manual_catalog_choices_compile_and_read_back_without_suggestions(self):
+        from tests.unit.test_authoring_runtime_bridge import checkpoint,confirmation,FIX
+        from app.schemas.authoring_form import BridgeConfirmation
+        from app.services.authoring_form_service import AuthoringFormError
+        cp=checkpoint('medication');c=confirmation(cp);caps=FIX['capabilities']()
+        cp['reference_bindings']=[dict(file_id='f',document_id='d',name='设备手册')]
+        for standard in cp['core_rules'][2]['effective_answer']['standards']:
+            standard.update(mode='reference',file_ids=['f'])
+        proposal=proposal_fixture();proposal.update(status='not_suggested',selected_ids=[])
+        proposal.pop('aspects')
+        ids=[e['id'] for e in proposal['entries'][:2]]
+        c['reference_scope']=dict(proposal_hash=proposal['proposal_hash'],selected_ids=ids,
+            by_aspect={'aspect:0':[ids[0]],'aspect:1':[ids[1]]})
+        parsed=BridgeConfirmation.model_validate(c).model_dump(mode='json')
+        scopes=bridge._resolve_reference_scope(None,cp,parsed,user_id='actor',proposal=proposal,complete=True)
+        compiled=bridge.compile_bridge(cp,parsed,caps,name='手动核对范围',reference_scopes=scopes)
+        checks=compiled['candidate']['skill_spec']['output_schema']['result_contract']['checks']
+        readback=json.loads(json.dumps(checks))
+        self.assertEqual(len(checks),2)
+        for index,check in enumerate(readback):
+            selector=ReferenceSelector.model_validate(check['references'][0]).model_dump()
+            self.assertEqual(selector['confirmed_scope'],scopes[f'aspect:{index}']['f'])
+            self.assertEqual(selector['confirmed_scope']['ranges'],proposal['entries'][index]['scope']['ranges'])
+        negative=[]
+        wrong_hash=deepcopy(parsed);wrong_hash['reference_scope']['proposal_hash']='e'*64
+        negative.append((wrong_hash,proposal,'bridge_reference_scope_changed'))
+        wrong_file=deepcopy(proposal);wrong_file['entries'][1]['file_id']='other-file'
+        negative.append((parsed,wrong_file,'bridge_reference_scope_changed'))
+        empty_aspect=deepcopy(parsed);empty_aspect['reference_scope']['by_aspect']['aspect:1']=[]
+        empty_aspect['reference_scope']['selected_ids']=[ids[0]]
+        negative.append((empty_aspect,proposal,'bridge_reference_scope_required'))
+        for value,catalog,code in negative:
+            with self.subTest(code=code),self.assertRaises(AuthoringFormError) as caught:
+                bridge._resolve_reference_scope(None,cp,value,user_id='actor',proposal=catalog,complete=True)
+            self.assertEqual(caught.exception.code,code)
 
     def test_manifest_and_repair_preserve_only_confirmed_material_bytes(self):
         from tests.support.packet_v2 import frozen,snapshot,row,preparation

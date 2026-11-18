@@ -4021,7 +4021,8 @@ export type BridgeReferenceSuggestion = {id: string; reason: string; dependency:
 export type BridgeReferenceProposal = BridgeReferenceScope & {
   algorithm: string;
   status?: 'not_suggested'|'outdated'|'suggested';
-  aspects?: {aspect_id: string; file_ids?: string[]; suggested: BridgeReferenceSuggestion[]; possible: BridgeReferenceSuggestion[]}[];
+  unreviewed_ids?: string[];
+  aspects?: {aspect_id: string; file_ids?: string[]; suggested: BridgeReferenceSuggestion[]; possible: BridgeReferenceSuggestion[]; unreviewed_ids?: string[]}[];
   aspect_files?: Record<string,string[]>;
   entries: {id: string; file_id: string; document_id: string; document_name: string; title: string; pages: number[]; text: string}[];
 };
