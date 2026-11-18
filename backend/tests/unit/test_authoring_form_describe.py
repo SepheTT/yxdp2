@@ -2,6 +2,7 @@
 from tests.support import test_env  # noqa: F401
 from collections import Counter
 from copy import deepcopy
+import json
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
@@ -296,8 +297,68 @@ class DescribeTests(unittest.TestCase):
             result, contexts = self.run_describe(RAW, [reply(processing='table', name='表格核对', purpose=['不存在的话']),
                                                        RuntimeError('boom')])
         self.assertEqual(len(contexts), 2)
-        self.assertEqual((result['fallback_reason'], result['processing'], result['name']), ('model_failed', 'table', '表格核对'))
-        self.assertEqual(result['sections']['purpose'], RAW)
+        self.assertEqual((result['fallback_reason'], result['processing'], result['name']), (None, 'table', '表格核对'))
+        self.assertFalse(result['fallback'])
+        self.assertEqual(result['sections']['notes'], RAW)
+
+    def test_correction_failure_preserves_first_placed_sections_and_grounded_intent(self):
+        cases = [
+            ('检查材料，逐项核对。另有备注。', 'material', 'checking', '检查材料，逐项核对。'),
+            ('根据住院病历写说明。另有备注。', 'encounter', 'writing', '根据住院病历写说明。'),
+            ('这份表格逐行核对费用。另有备注。', 'table', 'checking', '这份表格逐行核对费用。'),
+        ]
+        for raw, processing, kind, quote in cases:
+            first = reply(processing=processing, purpose=[quote], checks=['不在原话中的片段'])
+            first.update(task_intent=dict(kind=kind, source_quotes=[quote]), writing_sections=[])
+            if kind == 'writing':
+                first['writing_sections'] = [dict(title='正文', requirement='按已记载内容组织说明', source_quotes=[quote])]
+            invalid = deepcopy(first)
+            invalid['processing'] = 'invalid'
+            for failure in (json.JSONDecodeError('synthetic', 'secret', 0), invalid, RuntimeError('secret')):
+                with self.subTest(processing=processing, failure=type(failure).__name__), \
+                        self.assertLogs(describe.logger, 'WARNING') as logs:
+                    result, contexts = self.run_describe(raw, [first, failure])
+                expected, _ = describe.place_sections(raw, first['sections'])
+                self.assertEqual(result['sections'], expected)
+                self.assertEqual(result['writing_sections'], first['writing_sections'])
+                self.assertEqual(result['task_intent']['kind'], kind)
+                self.assertFalse(result['fallback'])
+                self.assertEqual(len(contexts), 2)
+                self.assertIn('correction_not_applied', '\n'.join(logs.output))
+                self.assertIn('source_id=general_authoring:form_describe_', '\n'.join(logs.output))
+                self.assertNotIn('secret', '\n'.join(logs.output))
+
+    def test_correction_failure_still_filters_ungrounded_intent_and_chapters(self):
+        first = reply(processing='encounter', purpose=['不存在的片段'])
+        first.update(task_intent=dict(kind='writing', source_quotes=['不存在的依据']),
+            writing_sections=[dict(title='正文', requirement='整理内容', source_quotes=['不存在的依据'])])
+        with self.assertLogs(describe.logger, 'WARNING'):
+            result, _ = self.run_describe(RAW, [first, RuntimeError('synthetic')])
+        self.assertFalse(result['fallback'])
+        self.assertEqual(result['sections']['notes'], RAW)
+        self.assertEqual(result['task_intent']['kind'], 'clarify')
+        self.assertEqual(result['writing_sections'], [])
+
+    def test_overlapping_first_writing_suggestion_keeps_all_four_chapters_on_correction_failure(self):
+        # Overlap shape observed in baseline-capture.json; correction failures are synthetic.
+        raw = '根据住院病历写一份药历，包括基本信息、用药经过、药学监护要点和出院用药指导'
+        first = reply(processing='encounter', name='住院病历药历撰写',
+            purpose=['根据住院病历写一份药历'], input=['根据住院病历'],
+            output=['写一份药历，包括基本信息、用药经过、药学监护要点和出院用药指导'])
+        first.update(task_intent=dict(kind='writing', source_quotes=['根据住院病历写一份药历']),
+            writing_sections=[dict(title=title, requirement='按原文整理' + title, source_quotes=[title])
+                for title in ('基本信息', '用药经过', '药学监护要点', '出院用药指导')])
+        invalid = deepcopy(first)
+        invalid['writing_sections'][0].pop('title')
+        for failure in (json.JSONDecodeError('synthetic', '', 0), invalid):
+            with self.subTest(failure=type(failure).__name__), self.assertLogs(describe.logger, 'WARNING'):
+                result, contexts = self.run_describe(raw, [first, failure])
+            self.assertEqual(len(contexts), 2)
+            self.assertEqual(result['writing_sections'], first['writing_sections'])
+            self.assertEqual(result['task_intent']['kind'], 'writing')
+            self.assertFalse(result['fallback'])
+            self.assertEqual(Counter(''.join(result['sections'].values())), Counter(raw))
+            self.assertEqual(result['sections'], describe.place_sections(raw, first['sections'])[0])
 
     def test_input_limits_fail_before_any_model_call(self):
         model = MagicMock()

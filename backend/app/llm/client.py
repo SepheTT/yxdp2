@@ -881,32 +881,44 @@ class LLMClient:
             seed=seed,
         )
         # This route owns its transport instead of registry_runtime's wrapper.
-        # Keep a per-call observation only when explicitly requested; never put
-        # credentials/headers into it or change the existing HTTP audit.
-        capture_receipt = {} if os.environ.get("LLM_EVALUATION_CAPTURE_DIR", "").strip() else None
-        raw, tool_calls, reasoning_details = self._remote_response(
-            task_name=task_name,
-            context=context,
-            output_model=output_model,
-            response_json_schema=response_json_schema,
-            system_prompt=system_prompt,
-            task_prompt=task_prompt,
-            template_prompt=template_prompt,
-            allowed_tools=[],
-            resolved=resolved,
-            source_context=source_context or infer_source_context(context),
-            generation_controls=controls,
-            force_audit=True,
-            structured_tool_name_override=structured_tool_name,
-            request_admission=request_admission,
-            max_attempts=max_attempts,
-            json_array_output=json_array_output,
-            **({"evaluation_capture_receipt": capture_receipt} if capture_receipt is not None else {}),
-        )
+        # Describe needs an in-memory observation even when file capture is off.
+        # This does not enable the opt-in file writer or change the HTTP audit.
+        file_capture = bool(os.environ.get("LLM_EVALUATION_CAPTURE_DIR", "").strip())
+        describe_diagnostics = structured_tool_name == "submit_form_sections_v1"
+        capture_receipt = {} if file_capture or describe_diagnostics else None
+        raw = None
         try:
+            raw, tool_calls, reasoning_details = self._remote_response(
+                task_name=task_name,
+                context=context,
+                output_model=output_model,
+                response_json_schema=response_json_schema,
+                system_prompt=system_prompt,
+                task_prompt=task_prompt,
+                template_prompt=template_prompt,
+                allowed_tools=[],
+                resolved=resolved,
+                source_context=source_context or infer_source_context(context),
+                generation_controls=controls,
+                force_audit=True,
+                structured_tool_name_override=structured_tool_name,
+                request_admission=request_admission,
+                max_attempts=max_attempts,
+                json_array_output=json_array_output,
+                **({"evaluation_capture_receipt": capture_receipt} if capture_receipt is not None else {}),
+            )
             parsed = output_model.model_validate(_decode_stringified_containers(raw, output_model)).model_dump(by_alias=True)
-        except ValidationError as exc:
-            if capture_receipt is not None:
+        except (json.JSONDecodeError, ValidationError) as exc:
+            if describe_diagnostics:
+                try:
+                    from app.llm.form_describe_diagnostics import describe_failure_log
+                    diagnostic = describe_failure_log(capture_receipt or {}, source_context or infer_source_context(context), exc)
+                    logging.getLogger(__name__).warning("form_describe_structured_failure %s",
+                        json.dumps(diagnostic, ensure_ascii=True, separators=(',', ':')))
+                except Exception:
+                    # Diagnostic projection/logging must never replace the failure.
+                    pass
+            if file_capture and isinstance(exc, ValidationError):
                 try:
                     # Local import avoids the registry_runtime -> client import cycle.
                     from app.llm.registry_runtime import _write_evaluation_capture

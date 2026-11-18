@@ -269,6 +269,12 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
             output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
                 output_model=FormDescribeOutput, source_context=source, context=deepcopy(context))
         except Exception as exc:
+            if attempt and output is not None:
+                # Correction is optional: the first schema-valid suggestion and
+                # its host-placed spans still stand, including uncovered notes.
+                logger.warning('form_describe_correction_not_applied source_id=%s exception_type=%s reason_code=correction_not_applied',
+                    source['source_id'], type(exc).__name__)
+                return _result(output, sections, original_text=text)
             reason = 'form_describe_output_invalid' if isinstance(exc, ValidationError) else 'form_describe_failed'
             # Exception text and tracebacks may contain model output or the author's text.
             logger.warning('form_describe_failed exception_type=%s cause_type=%s reason_code=%s',
