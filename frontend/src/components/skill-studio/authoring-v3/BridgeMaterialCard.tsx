@@ -1,12 +1,18 @@
 "use client";
 import {Button} from '@/components/ui/button';
 import type {CoreKey} from '@/lib/authoring-light';
+import type {BridgeMaterialDefinitionBasis} from '@/lib/api';
+
+export const bridgeMaterialBasisLabels:Record<BridgeMaterialDefinitionBasis,string>={
+  drug_label:'按药品说明书分类核实',author_definition:'按原话定义识别',
+};
 
 /** Display values projected from the server proposal; never infer author rules here. */
 export type BridgeMaterialOriginal = {text:string;label:string;editKey?:CoreKey;shared?:boolean};
 export type BridgeMaterialReference = {title:string;location:string;text:string};
 export type BridgeMaterialEntry = {
   id:string;kind:'classification';title:string;definition:string;purpose?:'target';
+  definitionBasis?:BridgeMaterialDefinitionBasis;
   aspects:string[];sources:string[];
   originals:BridgeMaterialOriginal[];references:BridgeMaterialReference[];
 };
@@ -15,11 +21,12 @@ export type BridgeMaterialCardProps = {
   status:'not_suggested'|'suggested'|'outdated'|'unavailable';
   entries:BridgeMaterialEntry[];originals:BridgeMaterialOriginal[];gaps:BridgeMaterialGap[];
   selectedIds:string[];hasChoice:boolean;disabled:boolean;suggesting:boolean;error?:string;suggestionError?:string;required?:boolean;
+  drugLabelTarget?:boolean;
   onManual?:()=>void;
   onSuggest?:()=>Promise<void>;onUse:(use:boolean)=>void;onRemove:(id:string)=>void;onClear:()=>void;onEdit:(key?:CoreKey)=>void;
 };
 
-export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,hasChoice,disabled,suggesting,error,suggestionError,required=false,onManual,onSuggest,onUse,onRemove,onClear,onEdit}:BridgeMaterialCardProps) {
+export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,hasChoice,disabled,suggesting,error,suggestionError,required=false,drugLabelTarget=false,onManual,onSuggest,onUse,onRemove,onClear,onEdit}:BridgeMaterialCardProps) {
   const stale=status==='outdated',ready=status==='suggested',selected=new Set(selectedIds);
   const visible=hasChoice?entries.filter(e=>selected.has(e.id)):entries;
   const categoryCount=visible.filter(e=>e.kind==='classification').length;
@@ -31,6 +38,7 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
   function row(entry:BridgeMaterialEntry){return <article key={entry.id} className="bl-subcard b2-material-item">
     <div className="bl-between"><h3>{entry.title}</h3>{hasChoice&&<Button variant="ghost" disabled={disabled||stale} aria-label={`移除${entry.title}`} onClick={()=>onRemove(entry.id)}>移除</Button>}</div>
     {entry.purpose==='target'&&<p className="bl-help-text">用于检查范围</p>}
+    {entry.definitionBasis&&<p className="bl-help-text">{bridgeMaterialBasisLabels[entry.definitionBasis]}</p>}
     {entry.originals.some(original=>original.shared)&&<p className="bl-help-text">共同出处原句</p>}
     {entry.definition&&<p className="whitespace-pre-wrap break-words">{entry.definition}</p>}
     <dl className="b2-material-details">
@@ -71,7 +79,8 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
 
       </div>}
       {(hasChoice||stale||gaps.length>0)&&<Button variant="ghost" disabled={disabled} onClick={onClear}>移除本次类别建议</Button>}
-      <p className="bl-help-text b2-material-note">{entries.some(entry=>entry.purpose==='target')?'类别用于你确认的检查范围或参考记录；每条记录的检查结论仍按你写的要求判断。拿不准的记录会保留。':'类别只帮助识别参考记录；每条记录的检查结论仍按你写的要求判断。不能确定的内容保留无法确定及原因。'}</p>
+      {drugLabelTarget&&<p className="bl-help-text b2-material-note">类别会按说明书分类核实，核不实的保留检查。</p>}
+      {!drugLabelTarget&&<p className="bl-help-text b2-material-note">{entries.some(entry=>entry.purpose==='target')?'类别用于你确认的检查范围或参考记录；每条记录的检查结论仍按你写的要求判断。拿不准的记录会保留。':'类别只帮助识别参考记录；每条记录的检查结论仍按你写的要求判断。不能确定的内容保留无法确定及原因。'}</p>}
       {error&&<p role="alert" id="bridge-material-error" className="b2-required">{error}</p>}
     </div>
   </section>;

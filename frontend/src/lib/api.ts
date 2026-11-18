@@ -4029,12 +4029,13 @@ export type BridgeReferenceProposal = BridgeReferenceScope & {
 export type BridgeMaterialSelection = {proposal_hash: string; selected_ids: string[]};
 export type BridgeMaterialAuthorSpan = {key: string; quote: string; text_hash: string};
 export type BridgeMaterialGuideline = {id: string; document_name: string; title: string; pages: number[]};
+export type BridgeMaterialDefinitionBasis = 'drug_label' | 'author_definition';
 export type BridgeMaterialItem = {
   id: string; kind: 'classification'; title: string; definition: string; purpose?: 'target';
   author_spans: BridgeMaterialAuthorSpan[]; aspect_ids: string[]; aspect_labels: string[];
   source_ids: string[]; source_labels: string[]; guidelines: BridgeMaterialGuideline[];
   class_name?: string;
-
+  definition_basis?: BridgeMaterialDefinitionBasis;
 };
 export type BridgeMaterialGap = {id: string; message: string; author_spans: BridgeMaterialAuthorSpan[]};
 export type BridgeMaterialProposal = {
@@ -4049,6 +4050,7 @@ export type BridgeManualMaterialItem = {
   source_ids: string[];
   guideline_ids: string[];
   purpose?: 'target';
+  definition_basis?: BridgeMaterialDefinitionBasis;
 };
 export type BridgeManualTargetScope = {
   source_id: string;
@@ -4101,6 +4103,7 @@ export type AuthoringBridge = {
   material_proposal?: BridgeMaterialProposal;
   material_manual_segments?: {key: string; text: string; aspect_ids: string[]}[];
   material_manual_source_ids?: string[];
+  material_has_reference_bindings?: boolean;
 };
 export type SaveAuthoringBridgeRequest = {
   expected_revision: number; expected_bridge_revision: number; request_id: string; confirmation: BridgeConfirmation;

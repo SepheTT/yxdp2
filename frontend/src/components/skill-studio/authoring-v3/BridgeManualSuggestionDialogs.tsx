@@ -5,8 +5,9 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from '@/components/ui/dialog';
-import type {AuthoringBridge,BridgeConfirmation,BridgeManualMaterialItem,BridgeManualTargetScope} from '@/lib/api';
-import {bridgeTargetQuoteLines} from './bridge-model';
+import type {AuthoringBridge,BridgeConfirmation,BridgeManualMaterialItem,BridgeManualTargetScope,BridgeMaterialDefinitionBasis} from '@/lib/api';
+import {bridgeMaterialBasisLabels} from './BridgeMaterialCard';
+import {bridgeCanUseDrugLabel,bridgeTargetQuoteLines} from './bridge-model';
 
 function updatedSelection(values: string[], id: string, checked: boolean) {
   return checked ? [...values, id] : values.filter(value => value !== id);
@@ -29,6 +30,7 @@ export function BridgeManualTargetDialog({data,disabled,onClose,onSubmit}: Manua
   const [error,setError] = useState('');
   const options = data.target_manual_options ?? [];
   const source = options.find(option => option.id === sourceId);
+  const drugLabel = bridgeCanUseDrugLabel(data,sourceId);
   const authorLines = bridgeTargetQuoteLines(data.object_requirement);
   const fieldValues = Object.fromEntries(Object.entries(values).filter(([,selected]) => selected.length > 0));
   const hasFields = Object.keys(fieldValues).length > 0;
@@ -39,7 +41,8 @@ export function BridgeManualTargetDialog({data,disabled,onClose,onSubmit}: Manua
       return;
     }
     if (category && (!source.classification_supported || hasFields || !className.trim() || !quote.includes(className.trim()))) {
-      setError('请填写原话中已写明的类别名称。按资料核实类别时，请清除上方所选条件。');
+      setError(drugLabel?'请填写原话中已写明的类别名称。按说明书分类核实时，请清除上方所选条件。'
+        :'请填写原话中已写明的类别名称。按资料核实类别时，请清除上方所选条件。');
       return;
     }
     if (!hasFields && !category && !allConfirmed) {
@@ -80,7 +83,7 @@ export function BridgeManualTargetDialog({data,disabled,onClose,onSubmit}: Manua
           <input type="checkbox" disabled={disabled || hasFields} checked={category} onChange={event => {
             setCategory(event.target.checked);
             setAllConfirmed(false);
-          }} />按资料核实原话中写明的类别
+          }} />{drugLabel?'按说明书分类核实原话中写明的类别':'按资料核实原话中写明的类别'}
         </label>}
         {source && category && <label className="bl-field"><span>原话里的类别名称</span><Input disabled={disabled} value={className} maxLength={300} onChange={event => setClassName(event.target.value)} /></label>}
         {source && !hasFields && !category && <label className="bl-check">
@@ -94,23 +97,41 @@ export function BridgeManualTargetDialog({data,disabled,onClose,onSubmit}: Manua
 }
 
 export function BridgeManualMaterialDialog({data,value,disabled,onClose,onSubmit}: ManualDialogProps<BridgeManualMaterialItem> & {value:BridgeConfirmation}) {
-  const [className,setClassName] = useState('');
-  const [authorKey,setAuthorKey] = useState('');
-  const [quote,setQuote] = useState('');
-  const [aspects,setAspects] = useState<string[]>([]);
-  const [sources,setSources] = useState<string[]>([]);
-  const [guidelines,setGuidelines] = useState<string[]>([]);
-  const [purpose,setPurpose] = useState(false);
-  const [error,setError] = useState('');
   const target = data.target_scope_proposal;
-  const targetClass = target?.target_class && target.proposal_hash === value.target.scope_proposal_hash ? target.target_class : undefined;
-  const segments = (data.material_manual_segments ?? []).filter(segment => purpose
-    ? ['C2.range','C2.unit','C2.note'].includes(segment.key) && !!targetClass && segment.text.includes(targetClass.author_quote)
-    : segment.aspect_ids.length > 0);
+  const withoutReferences = data.material_has_reference_bindings === false;
+  const adoptedTarget = target?.status === 'suggested' && value.target.mode === 'author_scope'
+    && target.proposal_hash === value.target.scope_proposal_hash && target.source_id === value.target.source_id ? target : undefined;
+  const drugLabelTarget = bridgeCanUseDrugLabel(data,adoptedTarget?.source_id);
+  const targetClass = (withoutReferences ? drugLabelTarget : !!adoptedTarget) ? adoptedTarget?.target_class : undefined;
+  const targetSegments = (data.material_manual_segments ?? []).filter(segment => targetClass
+    && ['C2.range','C2.unit','C2.note'].includes(segment.key) && segment.text.includes(targetClass.author_quote));
+  const targetQuote = targetClass?.author_quote ?? '';
+  const targetSegment = targetSegments.find(segment => segment.text === targetQuote)
+    ?? targetSegments.find(segment => segment.text.indexOf(targetQuote) === segment.text.lastIndexOf(targetQuote));
+  const targetName = targetClass?.class_name ?? '';
+  const targetSources = adoptedTarget?.source_id ? [adoptedTarget.source_id] : [];
+  const allAspects = data.aspects.map(aspect => aspect.id);
+  const startWithTarget = drugLabelTarget && !!targetClass;
+  const [className,setClassName] = useState(startWithTarget ? targetName : '');
+  const [authorKey,setAuthorKey] = useState(startWithTarget ? targetSegment?.key ?? '' : '');
+  const [quote,setQuote] = useState(startWithTarget ? targetQuote : '');
+  const [aspects,setAspects] = useState<string[]>(startWithTarget ? allAspects : []);
+  const [sources,setSources] = useState<string[]>(startWithTarget ? targetSources : []);
+  const [guidelines,setGuidelines] = useState<string[]>([]);
+  const [purpose,setPurpose] = useState(startWithTarget);
+  const [referenceBasis,setReferenceBasis] = useState<BridgeMaterialDefinitionBasis>('author_definition');
+  const [error,setError] = useState('');
+  const basis = purpose ? 'drug_label' : referenceBasis;
+  const segments = purpose ? targetSegments : (data.material_manual_segments ?? []).filter(segment => segment.aspect_ids.length > 0);
   const segment = segments.find(option => option.key === authorKey);
   const aspectOptions = data.aspects.filter(aspect => purpose || segment?.aspect_ids.includes(aspect.id));
-  const sourceOptions = data.sources.filter(source => data.material_manual_source_ids?.includes(source.id)
-    && (purpose ? source.id === target?.source_id : value.background_source_ids?.includes(source.id)));
+  const selectedSourceOptions = data.sources.filter(source => source.id === adoptedTarget?.source_id || value.background_source_ids?.includes(source.id));
+  const backgroundSources = data.sources.filter(source => value.background_source_ids?.includes(source.id));
+  const drugLabelBackgroundSources = backgroundSources.filter(source => bridgeCanUseDrugLabel(data,source.id));
+  const lookupSources = (purpose ? selectedSourceOptions.filter(source => source.id === adoptedTarget?.source_id) : backgroundSources)
+    .filter(source => data.material_manual_source_ids?.includes(source.id));
+  const sourceOptions = !withoutReferences || purpose ? lookupSources
+    : basis === 'drug_label' ? drugLabelBackgroundSources : selectedSourceOptions;
   const referenceProposal = data.reference_scope_proposal;
   const referenceChoice = value.reference_scope;
   const entries = referenceChoice && referenceProposal?.proposal_hash === referenceChoice.proposal_hash
@@ -123,18 +144,18 @@ export function BridgeManualMaterialDialog({data,value,disabled,onClose,onSubmit
   const selectedGuidelines = guidelineOptions.filter(entry => guidelines.includes(entry.id));
   function choosePurpose(next: boolean) {
     setPurpose(next);
-    setClassName(next ? targetClass?.class_name ?? '' : '');
-    setAuthorKey('');
-    setQuote('');
-    setAspects([]);
-    setSources(next && target?.source_id ? [target.source_id] : []);
+    setClassName(next ? targetName : '');
+    setAuthorKey(next && withoutReferences ? targetSegment?.key ?? '' : '');
+    setQuote(next && withoutReferences ? targetQuote : '');
+    setAspects(next && withoutReferences ? allAspects : []);
+    setSources(next ? targetSources : []);
     setGuidelines([]);
     setError('');
   }
   function selectSegment(key: string) {
     setAuthorKey(key);
-    setQuote(purpose ? targetClass?.author_quote ?? '' : segments.find(option => option.key === key)?.text ?? '');
-    setAspects([]);
+    setQuote(purpose ? targetQuote : segments.find(option => option.key === key)?.text ?? '');
+    setAspects(purpose && withoutReferences ? allAspects : []);
     setGuidelines([]);
   }
   async function submit() {
@@ -144,14 +165,24 @@ export function BridgeManualMaterialDialog({data,value,disabled,onClose,onSubmit
       setError('类别名称要出现在原句中。请逐字引用一段能唯一找到的原句。');
       return;
     }
-    if (!aspects.length || !sources.length || sources.some(id => !sourceOptions.some(source => source.id === id))
-        || aspects.some(id => !selectedGuidelines.some(entry => matchesAspect(entry,id)))) {
+    const validSources = sources.length > 0 && sources.every(id => sourceOptions.some(source => source.id === id));
+    if (withoutReferences) {
+      if (!aspects.length) {
+        setError('请选择使用此类别的检查方面。');
+        return;
+      }
+      if (!validSources) {
+        setError(basis === 'drug_label'?'请选择可以按说明书核实类别的记录。':'请选择使用此类别的记录。');
+        return;
+      }
+    } else if (!aspects.length || !validSources || aspects.some(id => !selectedGuidelines.some(entry => matchesAspect(entry,id)))) {
       setError('请选择使用此类别的检查方面、记录，以及每个方面的资料原文。');
       return;
     }
     const message = await onSubmit({
       kind:'classification',class_name:name,definition_quote:{key:segment.key,quote},
-      aspect_ids:aspects,source_ids:sources,guideline_ids:selectedGuidelines.map(entry => entry.id),
+      aspect_ids:aspects,source_ids:sources,guideline_ids:withoutReferences ? [] : selectedGuidelines.map(entry => entry.id),
+      ...(withoutReferences ? {definition_basis:basis} : {}),
       ...(purpose ? {purpose:'target'} : {}),
     });
     if (message) setError(message);
@@ -159,11 +190,22 @@ export function BridgeManualMaterialDialog({data,value,disabled,onClose,onSubmit
   }
   return <Dialog open onOpenChange={open => {if (!open && !disabled) onClose();}}>
     <DialogContent className="b1-light b2-dialog">
-      <DialogHeader><DialogTitle>手动填写类别</DialogTitle><DialogDescription>引用你已经写下的类别定义，再勾选它用于哪些检查、记录和资料。</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>手动填写类别</DialogTitle><DialogDescription>{withoutReferences
+        ?'引用你已经写下的要求，核对类别的识别方式、检查方面和记录。'
+        :'引用你已经写下的类别定义，再勾选它用于哪些检查、记录和资料。'}</DialogDescription></DialogHeader>
       <div className="b2-dialog-scroll bl-stack">
         {targetClass && <label className="bl-check">
           <input type="checkbox" disabled={disabled} checked={purpose} onChange={event => choosePurpose(event.target.checked)} />用“{targetClass.class_name}”确定检查哪些记录
         </label>}
+        {withoutReferences && purpose && <p className="bl-help-text">按药品说明书分类核实，核不实的记录保留检查。</p>}
+        {withoutReferences && !purpose && drugLabelBackgroundSources.length > 0 && <fieldset disabled={disabled} className="bl-choices">
+          <legend>怎样识别这个类别</legend>
+          {(['author_definition','drug_label'] as const).map(option => <label className="bl-check" key={option}>
+            <input type="radio" name="bridge-material-basis" checked={basis === option} onChange={() => {
+              setReferenceBasis(option);setSources([]);setError('');
+            }} />{bridgeMaterialBasisLabels[option]}
+          </label>)}
+        </fieldset>}
         <label className="bl-field"><span>类别名称</span><Input disabled={disabled} readOnly={purpose} value={className} maxLength={300} onChange={event => setClassName(event.target.value)} /></label>
         <label className="bl-field"><span>类别原话来自哪里</span>
           <select disabled={disabled} value={authorKey} onChange={event => selectSegment(event.target.value)}>
@@ -173,7 +215,7 @@ export function BridgeManualMaterialDialog({data,value,disabled,onClose,onSubmit
         </label>
         {segments.length === 0 && <p className="bl-help-text">这里没有可引用的类别定义。请返回原要求，写清类别定义和适用的检查方面。</p>}
         {segment && <label className="bl-field"><span>类别定义原句</span><Textarea disabled={disabled} readOnly={purpose} value={quote} maxLength={16000} onChange={event => setQuote(event.target.value)} /></label>}
-        {segment && <fieldset disabled={disabled} className="bl-choices"><legend>用于哪些检查方面</legend>
+        {segment && <fieldset disabled={disabled || purpose && withoutReferences} className="bl-choices"><legend>用于哪些检查方面</legend>
           {aspectOptions.map(aspect => <label className="bl-check" key={aspect.id}>
             <input type="checkbox" checked={aspects.includes(aspect.id)} onChange={event => {setAspects(updatedSelection(aspects,aspect.id,event.target.checked));setGuidelines([]);}} />{aspect.label}
           </label>)}
@@ -182,9 +224,11 @@ export function BridgeManualMaterialDialog({data,value,disabled,onClose,onSubmit
           {sourceOptions.map(source => <label className="bl-check" key={source.id}>
             <input type="checkbox" checked={sources.includes(source.id)} onChange={event => setSources(updatedSelection(sources,source.id,event.target.checked))} />{source.label}
           </label>)}
-          {sourceOptions.length === 0 && <p className="bl-help-text">请返回本页的参考记录，选择可用于识别类别的记录。</p>}
+          {sourceOptions.length === 0 && <p className="bl-help-text">{withoutReferences && basis === 'author_definition'
+            ?'请先采用检查范围，或在参考记录中选择此类别用到的记录。'
+            :'请返回本页的参考记录，选择可用于识别类别的记录。'}</p>}
         </fieldset>
-        {aspects.length > 0 && <fieldset disabled={disabled} className="bl-choices"><legend>使用哪些资料原文</legend>
+        {!withoutReferences && aspects.length > 0 && <fieldset disabled={disabled} className="bl-choices"><legend>使用哪些资料原文</legend>
           {guidelineOptions.map(entry => <label className="bl-check" key={entry.id}>
             <input type="checkbox" checked={guidelines.includes(entry.id)} onChange={event => setGuidelines(updatedSelection(guidelines,entry.id,event.target.checked))} />
             《{entry.document_name}》 · {entry.title} · 第 {entry.pages.join('、')} 页

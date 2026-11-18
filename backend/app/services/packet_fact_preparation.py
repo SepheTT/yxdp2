@@ -255,10 +255,11 @@ class Classification(ContentModel):
     check_ids: list[str] = Field(min_length=1)
     confirmed: Literal[True]
     source_locator: RuleLocator
-    guideline_locators: list[ReferenceSelector] = Field(min_length=1)
+    guideline_locators: list[ReferenceSelector]
     source_lookup: ClassificationSourceLookup
     purpose: Literal['target'] | None = None
     target_binding: TargetClassBinding | None = None
+    definition_basis: Literal['drug_label'] | None = None
 
     @model_validator(mode='after')
     def declaration(self):
@@ -266,6 +267,9 @@ class Classification(ContentModel):
                 or any(len(values) != len(set(values)) or any(not v.strip() for v in values)
                     for values in (self.source_set_refs,self.identity_fields,self.check_ids))):
             raise ValueError('classification_declaration_invalid')
+        if (self.definition_basis is None and not self.guideline_locators
+                or self.definition_basis=='drug_label' and (self.guideline_locators or self.source_lookup.tool_name!='read_drug_label')):
+            raise ValueError('classification_definition_basis_invalid')
         if ((self.purpose=='target') != (self.target_binding is not None)
                 or self.target_binding and (self.target_binding.author_quote not in self.definition
                     or any(not value.strip() for value in self.target_binding.source_ids)

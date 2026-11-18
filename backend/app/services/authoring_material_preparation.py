@@ -109,7 +109,14 @@ def catalog(checkpoint, capabilities, confirmation, reference_proposal=None, *, 
         body['selection_context']['target'].pop('sample_version_ids',None)
         body['target_scope'] = {k:deepcopy(target[k]) for k in ('source_id','proposal_hash','target_class')}
         body['instruction_hash']=text_hash(INSTRUCTION+TARGET_INSTRUCTION)
-    return dict(body, catalog_hash=digest(body))
+    # These projections are already pinned by the checkpoint, capabilities and
+    # selection context. Keep the historical catalogue and request hashes.
+    author_sources = {*selected}
+    if choice.get('mode') and choice.get('source_id'):
+        author_sources.add(choice['source_id'])
+    return dict(body, catalog_hash=digest(body),
+        has_reference_bindings=bool(checkpoint.get('reference_bindings')),
+        author_definition_sources={s['id']:s['label'] for s in capabilities['sources'] if s['id'] in author_sources})
 
 
 def quote(catalogue, value):
@@ -124,6 +131,7 @@ ISSUE_MESSAGES = {
     'class_name': '类别名称未与引用的作者原句正确对应，请重新整理。',
     'source_ids': '参考记录未从本次可选范围中完整选择，请重新整理。',
     'guideline_ids': '资料出处未从已确认的原文条目中完整选择，请重新整理。',
+    'definition_basis': '有参考资料时，请选择已确认的资料原文。仅在没有参考资料时可单独使用药品说明书或作者定义。',
     'aspect_ids': '适用检查方面未与作者原句正确对应，请重新整理。',
     'key': '作者原文的位置未正确对应，请重新整理。',
     'quote': '引用的作者原句无法逐字唯一对应，请重新整理。',
@@ -131,7 +139,7 @@ ISSUE_MESSAGES = {
     'content': '类别建议内容不完整或包含不支持的内容，请按原要求重新整理。',
 }
 SAFE_FIELDS = {'items','gaps','kind','definition_quote','author_quote','key','quote','purpose',
-    'aspect_ids','source_ids','guideline_ids','class_name','message','content'}
+    'aspect_ids','source_ids','guideline_ids','definition_basis','class_name','message','content'}
 
 
 class MaterialSuggestionInvalid(ValueError):
@@ -175,12 +183,15 @@ def _source_options(catalogue):
         if value['id'] in selected and value['id'] in sources and sources[value['id']].get('source_lookup')]
 
 
-def validate_output(catalogue, output, *, issues=None):
+def validate_output(catalogue, output, *, issues=None, manual=False):
     """Keep strict bindings; the local correction collects all candidate faults."""
-    from app.schemas.authoring_assist import MaterialSuggestionOutput
-    output=MaterialSuggestionOutput.model_validate(output).model_dump(mode='json')
+    from app.schemas.authoring_assist import ManualMaterialOutput, MaterialSuggestionOutput
+    schema=ManualMaterialOutput if manual else MaterialSuggestionOutput
+    output=schema.model_validate(output).model_dump(mode='json')
     sources=catalogue['technical_capabilities']['sources']
     allowed_sources={value['id'] for value in _source_options(catalogue)}
+    source_labels={s['id']:s['label'] for s in catalogue['source_descriptions']}
+    author_sources=catalogue.get('author_definition_sources',{})
     labels={a['id']:a['label'] for a in catalogue['aspects']}
     references={e['id']:e for e in catalogue['guidelines']}
     items,gaps=[],[]
@@ -196,23 +207,38 @@ def validate_output(catalogue, output, *, issues=None):
             known=any(s['key']==raw['definition_quote']['key'] for s in catalogue['author_segments'])
             mark(['definition_quote','quote' if known else 'key'],'author_quote_invalid' if known else 'author_key_invalid')
         aids=raw['aspect_ids'];ids=raw['source_ids'];gids=raw['guideline_ids'];name=raw['class_name']
-        target = catalogue.get('target_scope') if raw.get('purpose')=='target' else None
+        basis=raw.get('definition_basis')
+        targeting=raw.get('purpose')=='target'
+        target=catalogue.get('target_scope') if targeting else None
         target_valid = bool(target and ids==[target['source_id']] and name==target['target_class']['class_name']
             and raw['definition_quote']['quote']==target['target_class']['author_quote']
             and span is not None and span['key'] in QUOTE_SEGMENT_KEYS)
         allowed_aspects = set(labels) if target_valid else set(span['aspect_ids']) if span is not None else set()
-        if not set(aids)<=set(labels) or span is not None and not set(aids)<=allowed_aspects:
+        if (not set(aids)<=set(labels) or span is not None and not set(aids)<=allowed_aspects
+                or basis=='drug_label' and targeting and set(aids)!=set(labels)):
             mark(['aspect_ids'],'aspect_binding_invalid')
-        if raw.get('purpose')=='target' and not target_valid:
+        if targeting and (not target_valid or basis=='author_definition'):
             mark(['purpose'],'target_binding_invalid')
         if name not in raw['definition_quote']['quote']:mark(['class_name'],'class_not_in_quote')
-        valid_sources=set(ids)<=allowed_sources
-        if raw.get('purpose')!='target' and not set(ids)<=set(catalogue['selection_context']['background_source_ids'] or []):
-            valid_sources=False
+        item_source_labels=author_sources if basis=='author_definition' else source_labels
+        if basis=='author_definition':
+            valid_sources=set(ids)<=author_sources.keys()
+        else:
+            valid_sources=set(ids)<=allowed_sources
+            if not targeting and not set(ids)<=set(catalogue['selection_context']['background_source_ids'] or []):
+                valid_sources=False
+            if basis=='drug_label' and valid_sources:
+                valid_sources=all(sources[sid]['source_lookup']['tool_name']=='read_drug_label' for sid in ids)
         if not valid_sources:mark(['source_ids'],'source_not_available')
-        if any(g not in references or not set(aids)&set(references[g]['aspect_ids']) for g in gids) or not set(aids)<=set(a for g in gids if g in references for a in references[g]['aspect_ids']):
+        if basis is not None:
+            if catalogue.get('has_reference_bindings',True):
+                mark(['definition_basis'],'definition_basis_not_available')
+            if gids:
+                mark(['guideline_ids'],'guideline_basis_conflict')
+        elif any(g not in references or not set(aids)&set(references[g]['aspect_ids']) for g in gids) or not set(aids)<=set(a for g in gids if g in references for a in references[g]['aspect_ids']):
             mark(['guideline_ids'],'guideline_not_confirmed')
-        if valid_sources and (len({digest(sources[x]['source_lookup']) for x in ids})!=1 or len({digest(sources[x]['identity_fields']) for x in ids})!=1):
+        if basis!='author_definition' and valid_sources and (
+                len({digest(sources[x]['source_lookup']) for x in ids})!=1 or len({digest(sources[x]['identity_fields']) for x in ids})!=1):
             mark(['source_ids'],'source_binding_mismatch')
         if errors:
             if issues is not None:
@@ -224,11 +250,14 @@ def validate_output(catalogue, output, *, issues=None):
             continue
         item=dict(kind=raw['kind'],title=name,class_name=name,definition=original['quote'],author_spans=[original],
             aspect_ids=aids,aspect_labels=[labels[a] for a in aids],source_ids=ids,
-            source_labels=[next(s['label'] for s in catalogue['source_descriptions'] if s['id']==sid) for sid in ids],
-            guidelines=[dict(id=g,**{k:references[g][k] for k in ('document_name','title','pages')}) for g in gids],
-            binding=dict(identity_fields=sources[ids[0]]['identity_fields'],source_lookup=sources[ids[0]]['source_lookup'],
-                guideline_locators=[dict(doc_id=references[g]['document_id'],confirmed_scope=references[g]['scope']) for g in gids]))
-        if raw.get('purpose')=='target':
+            source_labels=[item_source_labels[sid] for sid in ids],
+            guidelines=[dict(id=g,**{k:references[g][k] for k in ('document_name','title','pages')}) for g in gids])
+        if basis is not None:
+            item['definition_basis']=basis
+        if basis!='author_definition':
+            item['binding']=dict(identity_fields=sources[ids[0]]['identity_fields'],source_lookup=sources[ids[0]]['source_lookup'],
+                guideline_locators=[dict(doc_id=references[g]['document_id'],confirmed_scope=references[g]['scope']) for g in gids])
+        if targeting:
             item['purpose']='target'
         item['id']=digest(item)
         if item['id'] in {i['id'] for i in items}:
@@ -275,6 +304,38 @@ def resolve(saved, current, selection):
     if len(set(ids))!=len(ids) or not set(ids)<={i['id'] for i in saved['items']}:
         raise ValueError('material_selection_invalid')
     return [deepcopy(i) for i in saved['items'] if i['id'] in ids]
+
+
+def needs_drug_label_target(catalogue, items):
+    target=catalogue.get('target_scope')
+    if catalogue['has_reference_bindings'] or not target or any(i.get('purpose')=='target' for i in items):
+        return False
+    source=catalogue['technical_capabilities']['sources'].get(target['source_id'], {})
+    return (source.get('source_lookup') or {}).get('tool_name')=='read_drug_label'
+
+
+def suggest_drug_label_target(catalogue, existing):
+    target=catalogue['target_scope']
+    target_class=target['target_class']
+    author_text=target_class['author_quote']
+    anchors=[span for span in catalogue['author_segments'] if span['key'] in QUOTE_SEGMENT_KEYS
+        and span['text'].count(author_text)==1]
+    # Prefer the full matching field to one which merely repeats it in prose.
+    anchor=next((span for span in anchors if span['text']==author_text),anchors[0] if anchors else None)
+    if anchor is None:
+        raise MaterialSuggestionInvalid([_issue('items',None,['definition_quote','quote'],'author_quote_invalid')],0)
+    raw=dict(kind='classification',purpose='target',class_name=target_class['class_name'],
+        definition_basis='drug_label',definition_quote=dict(key=anchor['key'],quote=author_text),
+        aspect_ids=[a['id'] for a in catalogue['aspects']],source_ids=[target['source_id']],guideline_ids=[])
+    issues=[]
+    validated=validate_output(catalogue,dict(items=[raw],gaps=[]),issues=issues,manual=True)
+    if issues or len(validated['items'])!=1:
+        raise MaterialSuggestionInvalid(issues,0)
+    result=dict(schema_version=ALGORITHM,catalog_hash=catalogue['catalog_hash'],
+        items=[*deepcopy(existing['items'] if existing else []),*validated['items']],
+        gaps=deepcopy(existing['gaps'] if existing else []),model_calls=0)
+    result['hash']=digest(result)
+    return result
 
 
 def make_suggestions(conn, catalogue, runtime, *, user_id, llm_client=None):
@@ -394,6 +455,8 @@ def compile_items(items, *, source_sets, check_ids, segment, target_binding=None
     """Only already host-validated, author-selected items reach this compiler."""
     classifications, tools = [], []
     for item in items:
+        if item.get('definition_basis')=='author_definition':
+            continue
         loc=segment('已确认的材料准备原要求', item['definition'])
         bound=[check_ids[a] for a in item['aspect_ids']]
         binding=item['binding']
@@ -407,6 +470,8 @@ def compile_items(items, *, source_sets, check_ids, segment, target_binding=None
             source_set_refs=['target:'+s for s in item['source_ids']] if targeting else [source_sets[s] for s in item['source_ids']],identity_fields=deepcopy(binding['identity_fields']),
             check_ids=bound,confirmed=True,source_locator=loc,guideline_locators=deepcopy(binding['guideline_locators']),
             source_lookup=deepcopy(binding['source_lookup'])))
+        if item.get('definition_basis')=='drug_label':
+            classifications[-1]['definition_basis']='drug_label'
         if targeting:
             classifications[-1].update(purpose='target',target_binding=deepcopy(target_binding))
         tools.append(binding['source_lookup']['tool_name'])

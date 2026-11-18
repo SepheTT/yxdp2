@@ -116,6 +116,24 @@ class MaterialItemSuggestion(Tolerant):
         return values
 
 
+class ManualMaterialItem(MaterialItemSuggestion):
+    guideline_ids: list[str] = Field(max_length=100)
+    definition_basis: Literal['drug_label', 'author_definition'] | None = None
+
+    @model_validator(mode='after')
+    def legacy_guideline_required(self):
+        if self.definition_basis is None and not self.guideline_ids:
+            raise ValueError('material_guideline_required')
+        return self
+
+    @model_serializer(mode='wrap')
+    def serialize_basis(self, handler):
+        value = handler(self)
+        if self.definition_basis is None:
+            value.pop('definition_basis', None)
+        return value
+
+
 class MaterialGapSuggestion(Tolerant):
     model_config = {'extra':'forbid'}
     message: str = Field(min_length=1, max_length=1000, description='仅说明作者类别定义或适用含义尚未明确的部分，不补写业务口径，不据本次有限目录推断平台无法读取普通背景记录。')
@@ -126,6 +144,10 @@ class MaterialSuggestionOutput(Tolerant):
     model_config = {'extra':'forbid'}
     items: list[MaterialItemSuggestion] = Field(max_length=200)
     gaps: list[MaterialGapSuggestion] = Field(max_length=200)
+
+
+class ManualMaterialOutput(MaterialSuggestionOutput):
+    items: list[ManualMaterialItem] = Field(max_length=200)
 
 
 class ReviewJob(Tolerant):
