@@ -218,6 +218,7 @@ def list_library_files(
     storage_status: Optional[str] = None,
     document_knowledge: Optional[str] = None,
     identity_state: Optional[str] = None,
+    quality_state: Optional[str] = None,
     hide_system_kb: bool = False,
     reference_documents_only: bool = False,
     authoring_bindable_only: bool = False,
@@ -301,6 +302,19 @@ def list_library_files(
             where_clauses.append(f"f.file_id NOT IN ({','.join(['%s'] * len(known_ids))})")
             params.extend(known_ids)
 
+    from app.services.library_document_quality_service import quality_summaries
+    quality_map = None
+    if quality_state:
+        if quality_state not in {'needs_attention', 'reviewed_with_limits', 'clear'}:
+            raise ValueError('INVALID_QUALITY_STATE_FILTER')
+        # Resolve over this caller's readable filtered candidates, before COUNT
+        # and LIMIT. A client-side pass over one page loses both total and tasks.
+        candidates = fetch_all(conn, 'SELECT f.file_id FROM files f LEFT JOIN kb_documents kd '
+            'ON kd.source_file_id=f.file_id WHERE ' + ' AND '.join(where_clauses), tuple(params))
+        quality_map = quality_summaries(conn, [row['file_id'] for row in candidates])
+        matching = [file_id for file_id, summary in quality_map.items() if summary['state'] == quality_state]
+        where_clauses.append('f.file_id=ANY(%s)')
+        params.append(matching)
     where_sql = " AND ".join(where_clauses)
 
     # Count query
@@ -358,6 +372,10 @@ def list_library_files(
 
     _attach_legacy_authoring_attachment_fields(conn, rows, knowledge_map)
     items = [_serialize_library_file_row(row, include_probe=False) for row in rows]
+    if quality_map is None:
+        quality_map = quality_summaries(conn, [item['file_id'] for item in items])
+    for item in items:
+        item['document_quality'] = quality_map.get(item['file_id'])
     _attach_document_knowledge_summary(items, knowledge_map)
     _attach_document_source_qa_summary(
         conn,

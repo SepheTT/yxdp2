@@ -24,9 +24,10 @@ class CreateTaskRequest(BaseModel):
     #: so an unreachable or unpublished version is refused at creation time.
     skill_version_id: Optional[str] = None
     input_text: str = ""
-    trigger_type: str = Field("cron", pattern=r"^(cron|interval)$")
+    trigger_type: str = Field("cron", pattern=r"^(cron|interval|run_at)$")
     cron_expression: Optional[str] = None
     interval_seconds: Optional[int] = None
+    run_at: Optional[str] = None
     network_enabled: bool = False
     timeout_seconds: int = Field(600, ge=1, le=3600)
     overlap_policy: str = Field("skip", pattern=r"^(skip|allow)$")
@@ -39,9 +40,10 @@ class UpdateTaskRequest(BaseModel):
     task_name: Optional[str] = Field(None, min_length=1, max_length=100)
     skill_id: Optional[str] = None
     input_text: Optional[str] = None
-    trigger_type: Optional[str] = Field(None, pattern=r"^(cron|interval)$")
+    trigger_type: Optional[str] = Field(None, pattern=r"^(cron|interval|run_at)$")
     cron_expression: Optional[str] = None
     interval_seconds: Optional[int] = None
+    run_at: Optional[str] = None
     network_enabled: Optional[bool] = None
     timeout_seconds: Optional[int] = Field(None, ge=1, le=3600)
     max_retries: Optional[int] = Field(None, ge=0, le=5)
@@ -77,6 +79,7 @@ def api_create_task(
                 trigger_type=req.trigger_type,
                 cron_expression=req.cron_expression,
                 interval_seconds=req.interval_seconds,
+                run_at=req.run_at,
                 input_text=req.input_text,
                 network_enabled=req.network_enabled,
                 timeout_seconds=req.timeout_seconds,

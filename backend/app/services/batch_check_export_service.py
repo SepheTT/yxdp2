@@ -94,4 +94,9 @@ def export_batch(conn, run_id, *, user_id):
         from app.services.patient_record_run_context import load_user
         rows, _ = batch_rows(conn, run_id, user_id=user_id, role=load_user(conn, user_id).role)
         return decision_xlsx(rows, rules=batch_rules(conn, run_id, rows, required=True))
-    return workbook_bytes(projection)
+    from app.services.skill_result_view_service import batch_rows
+    from app.services.patient_record_run_context import load_user
+    from app.services.result_item_review_service import with_export_reviews
+    role = load_user(conn, user_id).role
+    rows, _ = batch_rows(conn, run_id, user_id=user_id, role=role)
+    return with_export_reviews(workbook_bytes(projection), conn, run_id, user_id=user_id, role=role, rows=rows)

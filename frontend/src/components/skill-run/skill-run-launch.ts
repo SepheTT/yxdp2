@@ -23,7 +23,7 @@ export type SkillMaterialDraft = {
   preparing?: boolean; preparationError?: string; refreshResults?: PatientRecordRefresh[];
   batchReadiness?: { ready: boolean; reason?: string };
 };
-export type MaterialValidation = { missing: string[]; errors: string[]; ready: boolean };
+export type MaterialValidation = { missing: string[]; errors: string[]; ready: boolean; tableStructureOnly?: boolean };
 export type PreparedLaunch = (
   | { kind: 'general'; payload: SkillRunCreatePayload }
   | { kind: 'record_batch'; payload: BatchCheckCreatePayload }
@@ -135,10 +135,12 @@ export function validateSkillMaterials(config: SkillRunConfigV2, draft: SkillMat
     if (contract?.max_file_size_mb && (file.sizeBytes ?? file.localFile?.size ?? 0) > contract.max_file_size_mb * 1024 * 1024) errors.push(`${file.name}不能超过 ${contract.max_file_size_mb} MB`);
   }
   if (config.launch_contract?.max_files_per_run && files.length > config.launch_contract.max_files_per_run) errors.push(`最多上传 ${config.launch_contract.max_files_per_run} 个文件`);
-  return { missing: [...new Set(missing)], errors: [...new Set(errors)], ready: !missing.length && !errors.length };
+  return { missing: [...new Set(missing)], errors: [...new Set(errors)], ready: !missing.length && !errors.length,
+    ...(table ? { tableStructureOnly: true } : {}) };
 }
 export function materialStatus(validation: MaterialValidation, count = 0) {
-  return validation.ready ? `✓ 必填已齐${count > 1 ? ` · ${count} 份病历将逐份检查` : ''}`
+  return validation.ready && validation.tableStructureOnly ? '表格结构已核对；本技能未声明必要列，尚未核对所需信息是否齐全。'
+    : validation.ready ? `✓ 必填已齐${count > 1 ? ` · ${count} 份病历将逐份检查` : ''}`
     : [validation.missing.length ? `还缺：${validation.missing.join('、')}` : '', ...validation.errors].filter(Boolean).join('；');
 }
 export class MaterialPreparationError extends Error {

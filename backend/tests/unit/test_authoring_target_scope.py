@@ -561,6 +561,45 @@ class TargetScopeClientTests(unittest.TestCase):
             self.assertTrue({'nonmatching_policy','nonmatching_author_quote'} <= set(schema['required']))
         self.assertEqual(audit.call_count,1)
 
+    def test_outbound_instruction_states_exact_root_and_contiguous_single_field_quote(self):
+        from tests.unit.test_authoring_review_format_retry_r2 import ReviewHTTPAttemptTests
+        import json
+        cp,caps,c,p=inputs()
+        client,requests,audit=ReviewHTTPAttemptTests.client(self,model_output(p))
+        scope.make_suggestion(object(),cp,caps,user_id='u',llm_client=client)
+        context=json.loads(json.loads(requests[0].content)['messages'][1]['content'])['context']
+        instruction=context['instruction']
+        self.assertIn('根对象',instruction)
+        self.assertIn('额外字段',instruction)
+        for field in scope.TargetScopeOutput.model_fields:
+            self.assertIn(field,instruction)
+        self.assertIn('C2.range或C2.unit单个字段中的一段连续原文',instruction)
+        self.assertIn('不得拼接',instruction)
+        self.assertIn('JSON null',instruction)
+        self.assertEqual(context['C2'],bridge.core_answers(cp)['C2'])
+
+    def test_extra_fields_spliced_quotes_and_inconsistent_policy_remain_rejected_without_retry(self):
+        from tests.unit.test_authoring_review_format_retry_r2 import ReviewHTTPAttemptTests
+        for domain in ('medication','charge','laboratory'):
+            cp,caps,c,p=inputs(domain)
+            answer=next(row for row in cp['core_rules'] if row['key']=='C2')['effective_answer']
+            answer['unit']='合成逐条记录单位。'
+            output=model_output(p)
+            cases=[(dict(output,reason='模型额外说明'),'target_scope_suggestion_failed'),
+                   (dict(output,author_quote=answer['unit']+answer['range']),'target_scope_quote_invalid'),
+                   (dict(output,nonmatching_author_quote=answer['range']),'target_scope_nonmatching_policy_invalid'),
+                   (dict(output,status='unsupported',source_id=None,field_values={},unsupported_conditions=['合成缺口'],
+                         author_quote=answer['unit']+answer['range']),'target_scope_quote_invalid')]
+            for reply,code in cases:
+                client,requests,audit=ReviewHTTPAttemptTests.client(self,reply)
+                with self.subTest(domain=domain,code=code), \
+                        patch('app.services.authoring_assist_service.logger.warning'), \
+                        patch('app.llm.client.logging.getLogger'), \
+                        self.assertRaisesRegex(ValueError,code):
+                    scope.make_suggestion(object(),cp,caps,user_id='u',llm_client=client)
+                self.assertEqual(len(requests),1)
+                self.assertEqual(audit.call_count,1)
+
     def test_real_client_missing_policy_or_quote_fails_without_another_request(self):
         from tests.unit.test_authoring_review_format_retry_r2 import ReviewHTTPAttemptTests
         for missing in (('nonmatching_policy',),('nonmatching_author_quote',),

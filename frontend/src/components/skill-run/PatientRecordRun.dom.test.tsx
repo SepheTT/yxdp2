@@ -326,13 +326,13 @@ async function run() {
   skillAvailable = true;
   const batch = render(React.createElement(BatchRecordLaunch, {resources:[{encounter_id:'e1',version_id:'v1'}]}));
   await waitFor(() => assert.ok(screen.getByRole('option', {name:'用药点评 · 第 3 版'})));
-  fireEvent.change(screen.getByLabelText('批量检查能力'), {target:{value:'skill_1'}});
+  fireEvent.change(screen.getByLabelText('选择已发布的能力'), {target:{value:'skill_1'}});
   assert.equal((screen.getByRole('button', {name:'批量检查'}) as HTMLButtonElement).disabled, false);
   skillAvailable = false;
   batch.rerender(React.createElement(BatchRecordLaunch, {resources:[{encounter_id:'e2',version_id:'v2'}]}));
   await waitFor(() => assert.ok(screen.getByText(/分类信息已暂停整理/)));
   assert.equal((screen.getByRole('button', {name:'批量检查'}) as HTMLButtonElement).disabled, true);
-  assert.equal((screen.getByLabelText('批量检查能力') as HTMLSelectElement).value, '');
+  assert.equal((screen.getByLabelText('选择已发布的能力') as HTMLSelectElement).value, '');
   cleanup();
   runConfig = {...base, can_run:false,block_message:"分类信息已暂停整理，请改用只读原文的版本。",
     alternative_versions:[{version_id:"original-v2",label:"只读原文版"}]};

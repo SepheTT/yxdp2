@@ -49,6 +49,7 @@ import {
   LibraryPageSupplementPanel,
 } from "./text-supplement/LibrarySupplements";
 import { DocumentParsedContentDrawer } from "@/components/library/DocumentParsedContentDrawer";
+import { LibraryDocumentQuality } from "./LibraryDocumentQuality";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { DocumentIdentityDrawer } from "@/components/library/DocumentIdentityDrawer";
 import { DocumentVersionDrawer } from "@/components/library/DocumentVersionDrawer";
@@ -1132,6 +1133,13 @@ export default function FileDetailPanel({
       </div>
 
       {/* ── 3. 需要注意：只在有事时出现 ─────────────────────────────── */}
+      <LibraryDocumentQuality key={file.file_id} fileId={file.file_id} summary={file.document_quality}
+        canWrite={isAdmin || canWriteFile} canOpenIdentity={isAdmin} canReprocess={supportsReprocess && canWriteFile}
+        onChanged={onFileUpdated} onAction={action => {
+          if (action === "identity") setIdentityOpen(true);
+          else if (action === "reprocess") { if (supportsReprocess) void handleReprocess(); }
+          else setParsedContentOpen(true);
+        }} />
       <TextSupplementAttention file={file} onChanged={onFileUpdated}>
         {attention.length > 0 ? <ul className="space-y-1.5 text-xs leading-5 text-warning-fg">
           {attention.map(item=><li key={item.key}>{item.node}</li>)}
@@ -1394,6 +1402,7 @@ export default function FileDetailPanel({
       <DocumentParsedContentDrawer
         open={parsedContentOpen}
         onOpenChange={setParsedContentOpen}
+        onChanged={onFileUpdated}
         file={file}
         onAskDocument={canAskDocument ? () => onAskDocument?.(file.file_id) : undefined}
         askDocumentBusy={askDocumentBusy}

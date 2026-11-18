@@ -119,14 +119,103 @@ def remaining_parent_budget(conn, run_id, budget):
     return remaining_budget(budget, (row or {}).get('started_at'))
 
 
-def frozen_children_wait_budget(conn, run_id, baseline):
-    """Only persisted, bound child budgets can enlarge the host's wait."""
+def frozen_children_wait_budget(conn, run_id, baseline, *, formal_only=False):
+    """Raw bound limits validate recovery; formal_only gates new growth."""
     rows = fetch_all(conn, '''SELECT r.skill_version_snapshot_json::jsonb->'_runtime_limits' AS limits
         FROM workflow_v2_iteration_items i JOIN general_runs r ON r.run_id=i.child_run_id
         WHERE i.parent_run_id=%s AND i.profile='encounter_batch_v1' ''', (run_id,))
+    from app.services.runtime_limits import packet_record_time_pending
     return max([baseline, *(child_wait_budget({'_runtime_limits': row['limits']})
-        for row in rows if isinstance(row.get('limits'), dict))])
+        for row in rows if isinstance(row.get('limits'), dict)
+        and (not formal_only or not packet_record_time_pending(row['limits'])))])
 
+
+def _child_execution_seconds(snapshot):
+    from app.services.runtime_limits import execution_seconds, packet_record_time_pending
+    frozen = snapshot.get('_runtime_limits')
+    seconds = (execution_seconds(frozen, whole_run=True) if packet_record_time_pending(frozen)
+               else max(0, child_wait_budget(snapshot) - CANCEL_GRACE_SECONDS))
+    if (isinstance(seconds, bool) or not isinstance(seconds, (int, float))
+            or not math.isfinite(seconds) or not 0 <= seconds <= 432000):
+        raise ValueError('workflow_batch_child_budget_invalid')
+    return seconds
+
+
+def _sync_child_task_clock(task, row):
+    from app.services.workflow_item_dispatch import remaining_budget
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {})
+    seconds = _child_execution_seconds(snapshot)
+    task.timeout_seconds = math.inf if row['status'] == 'queued' else seconds
+    if row['status'] == 'running' and row.get('started_at'):
+        wait = seconds + CANCEL_GRACE_SECONDS
+        task.started_at = time.monotonic() - (wait - remaining_budget(wait, row['started_at']))
+    return snapshot
+
+
+def refresh_parent_child_budget(conn, parent_run_id):
+    """Re-read the parent under its row lock; only formal children can grow it."""
+    from app.services.material_blocks.transaction import bounded_lock_wait
+    from app.services.runtime_limits import parent_seconds
+    from app.services.workflow_item_dispatch import remaining_budget
+    from app.services.general_workflow_v2_executors import RunCancelled
+    with bounded_lock_wait(conn):
+        parent = fetch_one(conn, '''SELECT inputs_json,started_at,skill_version_snapshot_json,status,cancel_requested_at
+            FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE''', (parent_run_id,))
+        if not parent:
+            raise NodeFailure('workflow_batch_parent_missing', '批次运行记录缺失')
+        if parent.get('cancel_requested_at') or parent['status'] in ('cancel_requested', 'cancelled'):
+            raise RunCancelled()
+        saved = loads_json(parent['inputs_json'], {})
+        current = saved.get('_batch_check')
+        if not current or current.get('kind') != 'encounter_batch_v1':
+            raise NodeFailure('workflow_batch_marker_missing', '批次执行依据缺失')
+        baseline = current.get('child_wait_seconds', CHILD_SECONDS + CANCEL_GRACE_SECONDS)
+        seconds = frozen_children_wait_budget(conn, parent_run_id, baseline, formal_only=True)
+        grew = seconds > baseline
+        if grew:
+            current.update(child_wait_seconds=seconds, child_wait_source='frozen_child_runtime_limits',
+                budget_seconds=batch_budget(len(current['inputs']['encounters']), child_seconds=seconds,
+                    concurrency=current.get('concurrency', batch_concurrency())))
+            execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(saved),parent_run_id))
+    conn.commit()
+    left = remaining_budget(current['budget_seconds'], parent['started_at'])
+    return dict(marker=current, grew=grew, remaining_seconds=parent_seconds(left,
+        loads_json(parent['skill_version_snapshot_json'], {})))
+
+
+def _request_timed_child_cancel(conn, ctx, child_id):
+    """A returned row means verified not-expired; None always means no veto.
+
+    Cancellation and object freeze serialize on the same run row. A lock
+    timeout is unconfirmed and cannot grant a fresh execution allowance.
+    """
+    from app.services.material_blocks.transaction import bounded_lock_wait
+    from app.services.runtime_limits import parent_seconds
+    from app.services.workflow_item_dispatch import remaining_budget
+    from app.services.general_run_lifecycle_service import request_cancel_intent
+    veto = None
+    try:
+        with bounded_lock_wait(conn):
+            row = fetch_one(conn, '''SELECT run_id,status,cancel_requested_at,started_at,skill_version_snapshot_json
+                FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE''', (child_id,))
+            user_stop = bool(ctx.cancel_probe and ctx.cancel_probe())
+            # ctx.deadline may still be derived from an older child estimate.
+            # Only the fresh child's hard inherited deadline may veto here;
+            # after releasing this row, sync refreshes the parent's formula.
+            if row and not user_stop and not row.get('cancel_requested_at'):
+                snapshot = loads_json(row.get('skill_version_snapshot_json'), {})
+                seconds = _child_execution_seconds(snapshot)
+                live = (row['status'] == 'queued' or row['status'] == 'running' and row.get('started_at')
+                    and remaining_budget(seconds, row['started_at']) > 0)
+                if live and parent_seconds(seconds, snapshot) > 0:
+                    veto = row
+            if veto is None:
+                request_cancel_intent(conn, child_id, source='user' if user_stop else 'time_budget')
+    except LockNotAvailable:
+        logger.warning('Batch child cancellation write unconfirmed: run row is locked')
+        return None
+    conn.commit()
+    return veto
 
 def require_readable_selection(conn, resources, actor):
     """Cheap admission ACL/binding checks, before a parent or material read."""
@@ -227,6 +316,9 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                     or previous > observed
                     or (previous != child_seconds and existing.get('child_wait_source') != 'frozen_child_runtime_limits')):
                 raise ValueError('workflow_batch_freeze_drift')
+            # Historical raw limits validate an existing marker; only a
+            # formal denominator can grant a new increase, never the pending cap.
+            observed = max(previous, frozen_children_wait_budget(conn, run_id, child_seconds, formal_only=True))
             if observed > previous:
                 existing.update(child_wait_seconds=observed, child_wait_source='frozen_child_runtime_limits',
                     budget_seconds=batch_budget(len(resources), child_seconds=observed, concurrency=concurrency))
@@ -623,31 +715,16 @@ def execute_iteration(ctx, *, control_conn=None):
                 return launch.execute_child(child_conn, identity)
 
         def sync_budget(task, row):
-            snapshot = loads_json(row.get('skill_version_snapshot_json'), {})
-            seconds = child_wait_budget(snapshot)
-            # Queued time belongs to the finite parent budget, not an item
-            # execution clock. A resumed running child keeps its real start.
-            task.timeout_seconds = math.inf if row['status'] == 'queued' else max(0, seconds - CANCEL_GRACE_SECONDS)
-            if row['status'] == 'running' and row.get('started_at'):
-                from app.services.workflow_item_dispatch import remaining_budget
-                task.started_at = time.monotonic() - (seconds - remaining_budget(seconds, row['started_at']))
-            if not snapshot.get('_runtime_limits') or seconds <= marker.get('child_wait_seconds', child_seconds):
+            from app.services.runtime_limits import packet_record_time_pending
+            snapshot = _sync_child_task_clock(task, row)
+            frozen = snapshot.get('_runtime_limits')
+            if not frozen or packet_record_time_pending(frozen):
                 return
-            from app.services.material_blocks.transaction import bounded_lock_wait
-            from app.services.runtime_limits import parent_seconds
-            with bounded_lock_wait(conn):
-                parent = fetch_one(conn, '''SELECT inputs_json,started_at,skill_version_snapshot_json
-                    FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE''', (ctx.parent_run_id,))
-                saved = loads_json(parent['inputs_json'], {})
-                current = saved['_batch_check']
-                current.update(child_wait_seconds=seconds, child_wait_source='frozen_child_runtime_limits',
-                    budget_seconds=batch_budget(len(current['inputs']['encounters']), child_seconds=seconds, concurrency=limit))
-                execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(saved), ctx.parent_run_id))
-            conn.commit()
-            marker.update(current)
-            from app.services.workflow_item_dispatch import remaining_budget
-            left = remaining_budget(current['budget_seconds'], parent['started_at'])
-            ctx.deadline = time.monotonic() + parent_seconds(left, loads_json(parent['skill_version_snapshot_json'], {}))
+            if child_wait_budget(snapshot) <= marker.get('child_wait_seconds', child_seconds):
+                return
+            updated = refresh_parent_child_budget(conn, ctx.parent_run_id)
+            marker.update(updated['marker'])
+            ctx.deadline = time.monotonic() + updated['remaining_seconds']
 
         def observe(task, stopping=False):
             identity = task.key
@@ -709,10 +786,16 @@ def execute_iteration(ctx, *, control_conn=None):
 
         def cancel(task, timed_out):
             conn.rollback()
-            source = ('time_budget' if timed_out else 'user' if ctx.cancel_probe and ctx.cancel_probe()
-                      else 'time_budget' if ctx.deadline and time.monotonic() >= ctx.deadline else 'unknown')
-            if not request_child_cancel(conn, task.key, source=source):
-                logger.warning('Batch child cancellation write unconfirmed: run row is locked')
+            if timed_out:
+                fresh = _request_timed_child_cancel(conn, ctx, task.key)
+                if fresh is not None:
+                    sync_budget(task, fresh)
+                    return False  # Only a locked fresh not-expired observation vetoes.
+            else:
+                source = ('user' if ctx.cancel_probe and ctx.cancel_probe()
+                          else 'time_budget' if ctx.deadline and time.monotonic() >= ctx.deadline else 'unknown')
+                if not request_child_cancel(conn, task.key, source=source):
+                    logger.warning('Batch child cancellation write unconfirmed: run row is locked')
             if timed_out:
                 task.data = store.update(conn, task.data, status='pending', error_code=CHILD_TIMEOUT_CODE)
 

@@ -50,6 +50,7 @@ import { getFileAvailabilityLabel } from "@/components/library/storage-status";
 import { resolveAvailabilityState } from "@/lib/document-availability";
 import { UNFILED_FOLDER_ID, systemSourceLabel } from "@/lib/library-file-navigation";
 import BatchFileActions from "./BatchFileActions";
+import { qualityStateLabel } from "./LibraryDocumentQuality";
 import { useLibrarySearch, useLatestLibraryRequest } from "@/hooks/use-library-search";
 
 type FileTableProps = {
@@ -308,6 +309,7 @@ export default function FileTable({
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
   const [identityFilter, setIdentityFilter] = useState<LibraryFileQuery["identity_state"]>(undefined);
+  const [qualityFilter, setQualityFilter] = useState<LibraryFileQuery["quality_state"]>(undefined);
   const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
   // 文档知识 filter. Server-side on purpose: "具备文档知识" means chat can
   // actually resolve the document, which no client-side pass over the current
@@ -323,7 +325,7 @@ export default function FileTable({
   const [fileLoadToken, setFileLoadToken] = useState(0);
   const beginFileRequest = useLatestLibraryRequest([page, pageSize, category, folderId, scope,
     searchText.trim(), searchPending, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter,
-    identityFilter, documentKnowledgeFilter, refreshKey]);
+    identityFilter, qualityFilter, documentKnowledgeFilter, refreshKey]);
 
   useEffect(() => {
     setChecked(new Map()); setTypeEditorOpen(false); setBatchResult(null); setBatchError("");
@@ -367,6 +369,7 @@ export default function FileTable({
         query.index_status = indexFilter;
       }
       if (identityFilter) query.identity_state = identityFilter;
+      if (qualityFilter) query.quality_state = qualityFilter;
       if (docTypeFilter) {
         query.doc_type = docTypeFilter;
       }
@@ -387,7 +390,7 @@ export default function FileTable({
         if (!background) setFileLoadToken((token) => token + 1);
       }
     }
-  }, [page, pageSize, category, folderId, scope, searchQuery, searchPending, beginFileRequest, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, documentKnowledgeFilter, refreshKey]);
+  }, [page, pageSize, category, folderId, scope, searchQuery, searchPending, beginFileRequest, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, qualityFilter, documentKnowledgeFilter, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
@@ -416,7 +419,7 @@ export default function FileTable({
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, documentKnowledgeFilter]);
+  }, [category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, qualityFilter, documentKnowledgeFilter]);
 
   // The document ids on *this* page, sorted so the key is stable across renders.
   // Deliberately not derived from the selected file: selecting a row must never
@@ -508,16 +511,21 @@ export default function FileTable({
     setLifecycleFilter(DEFAULT_LIFECYCLE);
     setStorageStatusFilter(DEFAULT_STORAGE);
     setIdentityFilter(undefined);
+    setQualityFilter(undefined);
     setDocumentKnowledgeFilter(undefined);
   }
   function clearAllFilters() {
     resetMoreFilters();
     setDocTypeFilter(undefined);
     setIndexFilter(undefined);
+    setQualityFilter(undefined);
   }
   // Every non-default filter (search text excluded) is visible and removable, so
   // a narrowed list never silently looks like the whole directory.
   const filterChips: Array<{ key: string; label: string; clear: () => void }> = [];
+  if (qualityFilter) {
+    filterChips.push({ key: "quality", label: qualityStateLabel(qualityFilter), clear: () => setQualityFilter(undefined) });
+  }
   if (docTypeFilter) {
     filterChips.push({ key: "doc-type", label: `资料类型：${documentTypeLabel(docTypeFilter)}`, clear: () => setDocTypeFilter(undefined) });
   }
@@ -626,6 +634,11 @@ export default function FileTable({
             ))}
           </SelectContent>
         </Select>
+        <Button variant={qualityFilter === "needs_attention" ? "default" : "outline"} size="sm" className="h-8 whitespace-nowrap"
+          aria-pressed={qualityFilter === "needs_attention"} data-testid="library-quality-filter"
+          onClick={() => { setPage(1); setQualityFilter(qualityFilter === "needs_attention" ? undefined : "needs_attention"); }}>
+          待处理质量问题
+        </Button>
         <Popover open={moreFiltersOpen} onOpenChange={setMoreFiltersOpen}>
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="h-8" data-testid="library-more-filters">
@@ -637,6 +650,11 @@ export default function FileTable({
             onOpenAutoFocus={(event) => event.preventDefault()}>
             <FilterPills title="文件状态" options={LIFECYCLE_OPTIONS} value={lifecycleFilter} onChange={setLifecycleFilter} />
             <FilterPills title="原文件" options={STORAGE_OPTIONS} value={storageStatusFilter} onChange={setStorageStatusFilter} />
+            <FilterPills title="质量核对" options={[
+              { value: ALL, label: "全部" }, { value: "needs_attention", label: "待处理" },
+              { value: "reviewed_with_limits", label: "已核对，仍有限制" },
+              { value: "clear", label: "未发现已有问题" },
+            ]} value={qualityFilter ?? ALL} onChange={v => { setPage(1); setQualityFilter(v === ALL ? undefined : v as LibraryFileQuery["quality_state"]); }} />
             <FilterPills
               title="文档身份"
               options={IDENTITY_OPTIONS}
@@ -715,6 +733,7 @@ export default function FileTable({
                   <TableHead className="w-[92px]">类型</TableHead>
                   {isSystemKb ? <TableHead className="w-[112px] whitespace-nowrap">来源</TableHead> : null}
                   <TableHead className="w-[176px] whitespace-nowrap">能否问答</TableHead>
+                  <TableHead className="w-[200px] whitespace-nowrap">质量核对</TableHead>
                   <TableHead className="w-[104px] whitespace-nowrap">上传时间</TableHead>
                 </TableRow>
               </TableHeader>
@@ -782,6 +801,16 @@ export default function FileTable({
                         cell={cell}
                         hasDocument={Boolean(documentId)}
                       />
+                    </TableCell>
+                    <TableCell data-testid="library-file-quality" className="text-xs">
+                      {file.document_quality ? <div className="space-y-1">
+                        <span className={file.document_quality.state === "needs_attention" ? "text-warning-fg" : "text-muted-foreground"}>
+                          {qualityStateLabel(file.document_quality.state)}
+                        </span>
+                        {file.document_quality.issues.length > 0 && <p className="text-muted-foreground">
+                          {file.document_quality.issues.map(issue => issue.title).join("；")}
+                        </p>}
+                      </div> : <span className="text-muted-foreground">暂未取得核对状态</span>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{formatDate(file.created_at)}</TableCell>
                   </TableRow>

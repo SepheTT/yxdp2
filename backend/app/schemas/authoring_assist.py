@@ -6,6 +6,7 @@ Both are suggestions only. Quotes, targets, reserved options and the confirmed s
 from __future__ import annotations
 
 import json
+import logging
 
 from pydantic import BaseModel, Field, PrivateAttr, ValidationError, field_validator, model_serializer, model_validator
 from typing import Literal
@@ -47,6 +48,29 @@ class ReferenceSuggestionItem(Tolerant):
     id: str = Field(min_length=1, max_length=40)
     reason: str = Field(min_length=1, max_length=300)
     dependency: Literal['none','definition','exception','cross_reference']
+
+    @model_validator(mode='before')
+    @classmethod
+    def _decode(cls, data):
+        data=_unstring(data) if isinstance(data,(dict,str)) else data
+        if not isinstance(data,dict):
+            return data
+        fields=('id','reason','dependency')
+        clean={key:data[key] for key in fields if key in data}
+        if 'reason' in data:
+            reason_source='existing'
+        elif 'notes' in data:
+            reason_source='notes'
+            clean['reason']=data['notes']
+        else:
+            reason_source='placeholder'
+            clean['reason']='助手未说明理由'
+        extra_count=sum(key not in fields for key in data)
+        if extra_count or reason_source!='existing':
+            logging.getLogger(__name__).warning(
+                'reference_suggestion_item_normalized extra_count=%d reason_source=%s',extra_count,reason_source,
+                extra={'extra_count':extra_count,'reason_source':reason_source})
+        return clean
 
 
 class ReferenceSuggestionAspect(Tolerant):

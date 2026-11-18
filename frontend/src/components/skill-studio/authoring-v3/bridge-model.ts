@@ -17,7 +17,7 @@ export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{se
     if(!proposal||proposal.status!=='suggested'||proposal.proposal_hash!==value.material_selection.proposal_hash)errors.push({section:'material',message:'原要求、资料或记录范围已更新，请重新整理类别建议，或移除本次建议。'});
     else if(value.material_selection.selected_ids.some(id=>!proposal.items.some(item=>item.id===id)))errors.push({section:'material',message:'已选建议无法完整读回，请重新整理或移除本次建议。'});
   }
-  if(data.reference_scope_proposal?.status&&data.reference_scope_proposal.status!=='suggested'&&!value.reference_scope)errors.push({section:'refscope',message:'请先建议参考范围，再查看原文确认。'});
+  if(data.reference_scope_proposal?.status&&data.reference_scope_proposal.status!=='suggested'&&!value.reference_scope)errors.push({section:'refscope',message:'请勾选需要参考的原文内容，也可以请助手建议。'});
   if(value.reference_scope){
     const proposal=data.reference_scope_proposal;
     if(!proposal||proposal.proposal_hash!==value.reference_scope.proposal_hash)errors.push({section:'refscope',message:'资料或判断方法已更新，请查看原文后重新确认参考范围。'});
@@ -139,7 +139,7 @@ export function bridgeError(error:unknown) {
       bridge_target_suggestion_failed:'这次没能理解检查范围，草稿和选择已保留。可以稍后重试。',
       bridge_reference_scope_changed:'参考资料或判断方法已更新，请查看原文后重新确认参考范围。',
       bridge_reference_scope_required:'每份使用的资料请至少选择一处内容。',
-      bridge_reference_suggestion_failed:'这次没能完成参考范围建议，草稿和选择已保留。可以稍后重试。',
+      bridge_reference_suggestion_failed:'助手这次没能给出建议，请按需勾选',
       bridge_sample_changed:'选用的样例已经变化，请重新查看后再生成。你的选择已保留。',
       bridge_revision_conflict:'这些选择已在其他页面修改，请重新查看。本页选择仍保留。',
       form_revision_conflict:'草稿已在其他页面修改，请重新查看。本页选择仍保留。',
@@ -183,6 +183,7 @@ export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api
   delete next.target.scope_proposal_hash;delete next.target.scope_receipt_refs;next.object_unit=null;
   // A new proposal is not permission to remap a saved range. Keep its anchor
   // until the author explicitly reviews and adopts the new originals.
+  delete next.reference_scope;
   if(previous?.reference_scope)next.reference_scope=structuredClone(previous.reference_scope);
   if(previous?.material_selection?.selected_ids.length)next.material_selection=structuredClone(previous.material_selection);
   if(!previous)return next;

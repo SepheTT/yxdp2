@@ -21,6 +21,7 @@ from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.general_run_event_service import list_general_run_events, summarize_general_run_events
 from app.services.general_task_service import create_general_task, get_general_task
 from app.services.object_access_policy import check_object_read_access
+from app.services.run_conclusion_filters import CATEGORIES as CONCLUSION_CATEGORIES, category_sql
 from app.services.launch_input_validator import (
     LaunchInputValidationError,
     validate_launch_input_files,
@@ -604,6 +605,8 @@ RUN_CONCLUSION_SQL = '''CASE
     THEN NULLIF(gr.output_object_json::json->>'overall_verdict', '')
   ELSE NULL END'''
 
+RUN_CONCLUSION_CATEGORY_SQL = category_sql(RUN_CONCLUSION_SQL)
+
 
 def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_version_id=None, status=None,
                     date_from=None, date_to=None, keyword=None, conclusion=None, edited=False,
@@ -658,8 +661,9 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
         pattern = f"%{keyword}%"
         params.extend([pattern]*4 + child_record_params + [pattern]*3)
     if conclusion:
-        clauses.append(f"({RUN_CONCLUSION_SQL}) = %s")
-        params.append(conclusion)
+        expression = RUN_CONCLUSION_CATEGORY_SQL if conclusion in CONCLUSION_CATEGORIES else RUN_CONCLUSION_SQL
+        clauses.append(f"({expression}) = %s")
+        params.append(CONCLUSION_CATEGORIES.get(conclusion, conclusion))
     if edited:
         clauses.append("EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id"
                        " WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id)")
@@ -731,8 +735,9 @@ def list_skill_runs(
                        + base + every + " ORDER BY skill_name", tuple(every_params))
     scoped, scoped_params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword)
-    conclusions = [r['c'] for r in fetch_all(conn, f"SELECT DISTINCT ({RUN_CONCLUSION_SQL}) AS c " + base + scoped
-                                              + " ORDER BY c", tuple(scoped_params)) if r['c']]
+    present = {r['c'] for r in fetch_all(conn, f"SELECT DISTINCT ({RUN_CONCLUSION_CATEGORY_SQL}) AS c " + base + scoped
+        + f" AND ({RUN_CONCLUSION_SQL}) IS NOT NULL AND ({RUN_CONCLUSION_SQL}) <> ''", tuple(scoped_params))}
+    conclusions = [key for key, label in CONCLUSION_CATEGORIES.items() if label in present]
     return dict(items=rows,total=int((total or {}).get('total') or 0),page=page,page_size=page_size,
                 skills=skills, conclusions=conclusions)
 
@@ -1064,7 +1069,14 @@ def get_skill_run_detail(
     skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
     normalized = _normalize_general_run_detail(detail, skill_meta)
     normalized.update(_run_display_metadata(conn, run_id, detail))
+    if (detail.get('inputs') or {}).get('_document_sections'):
+        from app.services.document_section_organize import original_material_notice
+        if notice := original_material_notice(conn, run_id):
+            normalized['warnings'] = [*(normalized.get('warnings') or []), notice]
     report = normalized.get('analysis_result', {}).get('output_object')
+    if isinstance(report, dict):
+        from app.services.author_result_edits import result_hash
+        normalized['item_review_report_hash'] = result_hash(report)
     if isinstance(report,dict) and report.get('schema_version') == 'check_items/v1':
         from app.services.common_result_exit_service import verify_submission
         from app.services.check_items_contract import validate_saved
@@ -1093,6 +1105,9 @@ def get_skill_run_detail(
         from app.services.batch_check_service import summary
         normalized['analysis_result'] = {'batch_check_summary': summary(conn, run_id, user_id=user_id)}
     if table_marker := (detail.get('inputs') or {}).get('_table_review'):
+        from app.services.table_review_service import original_material_notice
+        if notice := original_material_notice(conn, table_marker):
+            normalized['warnings'] = [*(normalized.get('warnings') or []), notice]
         # The page reads only the kind here (access was checked above); the list and reports
         # come from the table-review endpoints, so the whole batch is not read twice.
         normalized['analysis_result'] = {'table_review_summary': {

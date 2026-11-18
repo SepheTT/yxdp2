@@ -881,11 +881,12 @@ class LLMClient:
             seed=seed,
         )
         # This route owns its transport instead of registry_runtime's wrapper.
-        # Describe needs an in-memory observation even when file capture is off.
+        # Selected authoring steps need an in-memory observation even when file capture is off.
         # This does not enable the opt-in file writer or change the HTTP audit.
         file_capture = bool(os.environ.get("LLM_EVALUATION_CAPTURE_DIR", "").strip())
         describe_diagnostics = structured_tool_name == "submit_form_sections_v1"
-        capture_receipt = {} if file_capture or describe_diagnostics else None
+        target_diagnostics = structured_tool_name == "submit_target_scope_v1"
+        capture_receipt = {} if file_capture or describe_diagnostics or target_diagnostics else None
         raw = None
         try:
             raw, tool_calls, reasoning_details = self._remote_response(
@@ -909,11 +910,13 @@ class LLMClient:
             )
             parsed = output_model.model_validate(_decode_stringified_containers(raw, output_model)).model_dump(by_alias=True)
         except (json.JSONDecodeError, ValidationError) as exc:
-            if describe_diagnostics:
+            if describe_diagnostics or target_diagnostics:
                 try:
-                    from app.llm.form_describe_diagnostics import describe_failure_log
-                    diagnostic = describe_failure_log(capture_receipt or {}, source_context or infer_source_context(context), exc)
-                    logging.getLogger(__name__).warning("form_describe_structured_failure %s",
+                    from app.llm.form_describe_diagnostics import describe_failure_log, target_scope_failure_log
+                    project = target_scope_failure_log if target_diagnostics else describe_failure_log
+                    diagnostic = project(capture_receipt or {}, source_context or infer_source_context(context), exc)
+                    event = "target_scope_structured_failure" if target_diagnostics else "form_describe_structured_failure"
+                    logging.getLogger(__name__).warning("%s %s", event,
                         json.dumps(diagnostic, ensure_ascii=True, separators=(',', ':')))
                 except Exception:
                     # Diagnostic projection/logging must never replace the failure.

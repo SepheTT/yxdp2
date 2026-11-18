@@ -77,6 +77,7 @@ export default function LibraryPage() {
   // Name of the selected directory node, reported by FolderTree.
   const [folderLabel, setFolderLabel] = useState("");
   const [selectedFile, setSelectedFileState] = useState<LibraryFile | null>(null);
+  const selectedDetailRequest = useRef(0);
   const [selectedDocumentProjection, setSelectedDocumentProjection] = useState<LibraryDocumentProjection | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -111,6 +112,7 @@ export default function LibraryPage() {
    * is refreshed, which does not change the selected id.
    */
   const selectFile = useCallback((next: LibraryFile | null) => {
+    selectedDetailRequest.current += 1;
     selectedFileIdRef.current = next?.file_id ?? null;
     setSelectedFileState(next);
     setSelectedDocumentProjection(null);
@@ -267,10 +269,11 @@ export default function LibraryPage() {
   useEffect(() => {
     const fileId = selectedFile?.file_id;
     if (!fileId) return;
+    const request = ++selectedDetailRequest.current;
     let cancelled = false;
     void getLibraryFile(fileId, { includeTextSupplementSummary: true })
       .then((detail) => {
-        if (cancelled) return;
+        if (cancelled || selectedDetailRequest.current !== request) return;
         // Same file, fuller record: the selected id does not change.
         setSelectedFileState((current) => (current?.file_id === fileId ? detail : current));
       })
@@ -456,12 +459,13 @@ export default function LibraryPage() {
    * file's detail, keeping it selected. Only a delete closes the detail.
    */
   const handleSelectedFileUpdated = useCallback(() => {
+    const request = ++selectedDetailRequest.current;
     setRefreshKey((k) => k + 1);
     const fileId = selectedFileIdRef.current;
     if (!fileId) return;
     void getLibraryFile(fileId, { includeTextSupplementSummary: true })
       .then((detail) => {
-        if (selectedFileIdRef.current !== fileId) return;
+        if (selectedFileIdRef.current !== fileId || selectedDetailRequest.current !== request) return;
         setSelectedFileState((current) => (current?.file_id === fileId ? detail : current));
       })
       .catch(() => {

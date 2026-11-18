@@ -60,6 +60,12 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
             logger.warning("Scheduled task %s not found, skipping", task_id)
             return
 
+        if task.get('trigger_type') == 'run_at' and (
+            task.get('completed_at') or (attempt > 0 and task.get('current_run_id') != run_id)
+        ):
+            logger.info('One-shot task %s already ended or retry lease changed, skipping', task_id)
+            return
+
         # Step 2: Acquire lease (only on first attempt, and only if not already held)
         # Manual triggers (/run) acquire lease before enqueue, so run_id is already set
         # and current_run_id already points to it — skip re-acquisition.
@@ -77,6 +83,13 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
         # Check active AFTER lease acquisition (manual trigger acquires lease
         # before enqueue; task may be paused between enqueue and execution)
         if not task.get("is_active"):
+            if task.get('trigger_type') == 'run_at' and attempt > 0:
+                # This one-shot already ran and failed. Dropping only its lease
+                # would let the original future date create a second execution.
+                logger.info('One-shot task %s paused; ending its failed retry chain', task_id)
+                _update_run_failed(conn, run_id, '任务已暂停，后续重试已停止', commit=False)
+                release_lease(conn, task_id, run_id, 'failed')
+                return
             logger.info("Task %s is paused, clearing lease without recording failure", task_id)
             # Clear lease only — don't increment total_runs/total_failures
             execute(conn,
@@ -123,10 +136,13 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
                         lease_acquired_at = NULL,
                         last_skip_at = %s,
                         last_skip_reason = %s,
+                        completed_at = CASE WHEN trigger_type = 'run_at' THEN %s ELSE completed_at END,
+                        is_active = CASE WHEN trigger_type = 'run_at' THEN FALSE ELSE is_active END,
+                        next_run_at = CASE WHEN trigger_type = 'run_at' THEN NULL ELSE next_run_at END,
                         updated_at = %s
-                    WHERE task_id = %s
+                    WHERE task_id = %s AND current_run_id = %s
                     """,
-                    (skipped_at, "maintenance_window", skipped_at, task_id),
+                    (skipped_at, "maintenance_window", skipped_at, skipped_at, task_id, run_id),
                 )
                 conn.commit()
             return
@@ -285,7 +301,7 @@ def _update_run_retry(conn, run_id: str, attempt: int, error: str) -> None:
     conn.commit()
 
 
-def _update_run_failed(conn, run_id: str, error: str) -> None:
+def _update_run_failed(conn, run_id: str, error: str, *, commit: bool = True) -> None:
     now = utc_now_iso()
     execute(
         conn,
@@ -297,11 +313,13 @@ def _update_run_failed(conn, run_id: str, error: str) -> None:
            WHERE run_id = %s""",
         (error[:500], now, run_id),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 async def _enqueue_retry(task_id: str, run_id: str, attempt: int, delay_seconds: int) -> None:
     from arq import create_pool
+    from arq.connections import RedisSettings
     settings = get_settings()
     redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
     await redis.enqueue_job(
