@@ -228,6 +228,7 @@ class QuestionnaireState(QuestionnaireMarker):
     supplements: dict[Topic, Text] = Field(default_factory=dict, max_length=8)
     supplement_confirmations: list[dict] = Field(default_factory=list, max_length=20000)
     light_material: Literal['', 'record', 'report', 'prescription', 'other'] = ''
+    record_core_defaults: bool = False
 
 
 class ConfirmQuestionRequest(Strict):

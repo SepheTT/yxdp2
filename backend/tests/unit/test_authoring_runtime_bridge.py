@@ -17,10 +17,15 @@ from tests.support.authoring_bridge import answers, capabilities
 FIX = dict(answers=answers, capabilities=capabilities)
 
 
-def checkpoint(domain):
+def checkpoint(domain, *, record_defaults=False):
     s=state()
-    for answer in FIX['answers'](domain).values():light.save_core(s,answer)
-    for key in light.ORDER:confirm(s,key)
+    s['record_core_defaults']=record_defaults
+    authored=light.REQUIRED if record_defaults else light.ORDER
+    answers=FIX['answers'](domain)
+    for key in authored:
+        light.save_core(s,answers[key])
+    for key in authored:
+        confirm(s,key)
     p=project(s)
     return dict(checkpoint_id=str(uuid4()),valid=True,authoring_profile=light.PROFILE,metadata_hash='metadata',
         body=p['sections'],body_text=render_confirmed_draft(domain,p['sections']),
@@ -44,6 +49,28 @@ def runtime_reference():
 
 
 class BridgeCompilerTests(unittest.TestCase):
+    def test_three_core_confirmations_compile_with_existing_packet_definition(self):
+        from app.services.general_authoring_service import _draft_skill_config
+        from app.services.per_check_packet_contract import validate_packet_declaration
+        for domain, source in (('medication', 'orders'), ('laboratory', 'results')):
+            with self.subTest(domain=domain):
+                cp=checkpoint(domain,record_defaults=True)
+                caps=FIX['capabilities']()
+                c=bridge.propose(cp,caps,source_id=source)['confirmation']
+                self.assertEqual(c['label_categories'],light.GENERAL_RESULT_CATEGORIES)
+                c['target'].update(mode='all')
+                c['object_unit']='source_row'
+                candidate=bridge.compile_bridge(cp,c,caps,name=domain)['candidate']
+                spec=candidate['skill_spec']
+                contract=validate_packet_declaration(dict(runtime_mode=spec['runtime_mode'],
+                    execution_protocol=spec['execution_protocol'],input_schema=spec['input_schema'],
+                    output_schema=spec['output_schema'],logic_notes=spec['system_prompt'],bundle_files=spec['bundle_files'],
+                    skill_config=_draft_skill_config(candidate),evidence_required=True))
+                self.assertEqual(contract['object_collection'],'record_source_rows')
+                self.assertEqual(spec['answer_contract']['label_aliases']['需人工核对'],'manual_required')
+                self.assertIn('只在已确认的标准需要时判断先后或持续时间',spec['system_prompt'])
+                self.assertIn('证据不足或有矛盾而无法判断时',spec['system_prompt'])
+
     def test_new_proposal_defaults_to_full_background_with_legacy_confirmation_identity(self):
         cp=checkpoint('medication');caps=FIX['capabilities']()
         proposed=bridge.propose(cp,caps,source_id='orders')['confirmation']

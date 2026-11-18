@@ -52,7 +52,7 @@ from app.services.general_workflow_v2_service import (
 )
 from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
-    BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest,
+    BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest, DraftLightFromTextRequest,
     SaveBridgeRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
@@ -207,10 +207,11 @@ def batch_flow_options_endpoint(conn=Depends(get_db), current_user: CurrentUser 
 
 
 @router.post('/forms/light-draft-from-text')
-def draft_light_from_text_endpoint(payload: DraftFormFromTextRequest, conn=Depends(get_db),
+def draft_light_from_text_endpoint(payload: DraftLightFromTextRequest, conn=Depends(get_db),
                                    current_user: CurrentUser = Depends(require_role('member'))):
     from app.services.authoring_light import draft_from_text
-    return _form_call(draft_from_text, conn, current_user, text=payload.text)
+    return _form_call(draft_from_text, conn, current_user, text=payload.text,
+                      suggest_standard_sources=payload.suggest_standard_sources)
 
 
 @router.get('/forms/bridge-availability')
