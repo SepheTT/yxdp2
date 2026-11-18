@@ -133,6 +133,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     </> : null}
     {preview ? <>
       {<p>审核对象 {preview.counts.objects} 个 · 数据 {preview.counts.rows} 行 · 空分组键 {preview.counts.missing_group_keys} 个</p>}
+      {!trial && <p role="note" className="text-sm text-warning-fg">{preview.input_completeness_notice || '本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。'}</p>}
       {!preview.ready ? <p role="alert">{trial ? "请核对数据行和列对应后重新预览。" : `须为1至${BATCH_OBJECT_MAX}个审核对象且无结构阻断，请重新预览。`}</p> : null}
       {preview.samples.map((p,n)=><details key={n} className="rounded-md border p-3"><summary>{n+1}. 分组 {p.fields["分组键"] || "逐行"} · 原行 {p.rows.join(",")}</summary>
         {(p.object_rows || []).map(row => <table key={row.row} aria-label={`原行 ${row.row}`} className="mt-3 w-full text-sm"><caption className="text-left">原行 {row.row}</caption><tbody>

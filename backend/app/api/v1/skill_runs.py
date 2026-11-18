@@ -6,7 +6,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, require_role
 from app.api.v1.general_tasks import _resolve_knowledge_source
@@ -265,25 +265,27 @@ def get_result_view_endpoint(run_id: str, conn=Depends(get_db),
 
 
 @router.get("/{run_id}/result-view/items")
-def get_result_view_items_endpoint(run_id: str, offset: int = 0, limit: int = 50, display: Optional[str] = None, problem: Optional[str] = None,
+def get_result_view_items_endpoint(run_id: str, offset: int = 0, limit: int = 50, display: Optional[str] = None, problem: Optional[str] = None, only_pending: bool = False,
     conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.skill_result_view_service import ResultViewError, batch_view
     try:
         view = batch_view(conn, run_id, user_id=current_user.user_id, role=current_user.role,
-                          offset=offset, limit=limit, display=display, problem=problem)
+                          offset=offset, limit=limit, display=display, problem=problem, only_pending=only_pending)
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     return JSONResponse(ok(view), headers={'Cache-Control': 'private, no-store'})
 
 
 @router.get("/{run_id}/result-view/export")
-def export_result_view_endpoint(run_id: str, display: Optional[str] = None, problem: Optional[str] = None, conn=Depends(get_db),
+def export_result_view_endpoint(run_id: str, display: Optional[str] = None, problem: Optional[str] = None, only_pending: bool = False, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     """One row per object; rule results and author-shaped results retain their own columns."""
     from app.services.batch_export_presentation import register_export
     from app.services.skill_result_view_service import ResultViewError, author_rows_xlsx, batch_rows, run_view
     from app.core.database import fetch_one, loads_json
     saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+    inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
+    is_batch = '_batch_check' in inputs or '_table_review' in inputs
     if (loads_json((saved or {}).get('inputs_json'), {}) or {}).get('_batch_check'):
         from app.services.batch_check_service import authorized_parent, require_preparation_ready
         _, marker = authorized_parent(conn, run_id, current_user.user_id, lock=False)
@@ -302,8 +304,6 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
                 d = view['decision']
                 rows = [dict(label=run_id[:8], display=d['conclusion']['label'], decision=d,
                     effective_conclusion=d['conclusion'], reasons=d['conclusion'].get('reasons') or [], view=None)]
-        if not shape and not any(r.get('decision') or r.get('decision_batch') for r in rows):
-            raise ResultViewError('result_not_exportable', 409)
         from app.services.decision_result_presentation import picked
         decision_export = any(r.get('decision') or r.get('decision_batch') for r in rows)
         from app.services.decision_result_presentation import effective_conclusion
@@ -314,10 +314,19 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
         export_rules = (next((r['decision']['rules'] for r in rows if r.get('decision')), None)
             or batch_rules(conn, run_id, rows, required=True)) if decision_export else None
         rows = picked(rows, display, problem)
+        if only_pending:
+            rows = [r for r in rows if (r.get('review_pending_count') or 0) > 0]
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     from app.services.decision_result_presentation import decision_xlsx
-    data = decision_xlsx(rows, rules=export_rules) if decision_export else author_rows_xlsx(shape, rows)
+    from app.services.result_item_review_service import result_workbook, with_export_reviews
+    try:
+        data = (decision_xlsx(rows, rules=export_rules) if decision_export else author_rows_xlsx(shape, rows)
+                if shape else result_workbook(conn, run_id, rows=rows, user_id=current_user.user_id, role=current_user.role))
+        data = with_export_reviews(data, conn, run_id, user_id=current_user.user_id, role=current_user.role,
+                                  rows=rows if is_batch else None)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     path = register_export(conn, run_id, data, user_id=current_user.user_id, role=current_user.role)
     return FileResponse(path, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('明细总表.xlsx')})
@@ -375,6 +384,42 @@ def edit_result_view_endpoint(run_id: str, body: ResultEditRequest, conn=Depends
         conn.rollback()
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     return JSONResponse(ok(view), headers={'Cache-Control': 'private, no-store'})
+
+
+class ItemReviewRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    item_key: str = Field(min_length=1, max_length=200)
+    item_hash: str = Field(min_length=64, max_length=64)
+    status: Literal['pending', 'confirmed', 'dismissed', 'resolved']
+    note: str = Field(default='', max_length=500)
+    expected_revision: int = Field(ge=0)
+    item_index: Optional[int] = Field(default=None, ge=0)
+
+
+@router.get('/{run_id}/item-reviews')
+def get_item_reviews(run_id: str, item_index: Optional[int] = Query(default=None, ge=0), conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('viewer'))):
+    from app.services.result_item_review_service import read
+    from app.services.skill_result_view_service import ResultViewError
+    try:
+        value = read(conn, run_id, user_id=current_user.user_id, role=current_user.role, item_index=item_index)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    return JSONResponse(ok(value), headers={'Cache-Control':'private, no-store'})
+
+
+@router.patch('/{run_id}/item-reviews')
+def patch_item_reviews(run_id: str, body: ItemReviewRequest, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.result_item_review_service import save
+    from app.services.skill_result_view_service import ResultViewError
+    try:
+        value = save(conn, run_id, user_id=current_user.user_id, role=current_user.role, **body.model_dump())
+        conn.commit()
+    except ResultViewError as exc:
+        conn.rollback()
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    return JSONResponse(ok(value), headers={'Cache-Control':'private, no-store'})
 
 
 @router.get("/{run_id}/events")
@@ -733,7 +778,14 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     from app.services.table_review_service import summary
     from app.services.batch_export_presentation import register_export
     projection = summary(conn, run_id, user_id=current_user.user_id)
-    path = register_export(conn, run_id, workbook_bytes(projection),
+    data = workbook_bytes(projection)
+    if conn is not None:
+        from app.services.result_item_review_service import with_export_reviews
+        from app.services.skill_result_view_service import batch_rows
+        rows, _ = batch_rows(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+        data = with_export_reviews(data, conn, run_id,
+            user_id=current_user.user_id, role=current_user.role, rows=rows if projection.get('kind') == 'user_table_review/v1' else None)
+    path = register_export(conn, run_id, data,
                             user_id=current_user.user_id, role=current_user.role)
     filename = 'ppi-review.xlsx'
     if projection.get('kind') == 'user_table_review/v1':

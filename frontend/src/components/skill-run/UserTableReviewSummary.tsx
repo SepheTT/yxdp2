@@ -1,4 +1,5 @@
 "use client";
+import {ItemReviewControl,ItemReviewProvider} from "@/components/result-view/ItemReviews";
 import { resultVisibility, resultVisibilityNotice, type ResultDisplay } from "@/lib/result-visibility";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
@@ -15,7 +16,7 @@ import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerRep
 import { CheckRunnerSummary, type CheckRunnerSummaryValue } from './CheckRunnerSummary';
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
-type Item = { retry_available?: boolean; retry_block_reason?: string | null; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
+type Item = { item_review_report_hash?: string; retry_available?: boolean; retry_block_reason?: string | null; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
 type Summary = { can_continue?: boolean; completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
 export function tableReviewDownloadName(date = new Date()) {
   const pad = (n: number) => String(n).padStart(2,'0');
@@ -110,7 +111,7 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
     {summary?.check_runner_summary && <details><summary className="cursor-pointer text-sm text-muted-foreground">检查明细汇总</summary><CheckRunnerSummary summary={summary.check_runner_summary}/></details>}
     {summary && !active && summary.completion ? <details><summary className="cursor-pointer text-sm text-muted-foreground">逐项检查情况</summary><p className="text-sm">{summary.completion.notice}</p></details> : null}
     {/* The table reads its rows at once, alongside the summary; later summary refreshes reload it. */}
-    {summary && <BatchResultTable runId={runId} onOverviewChange={onOverviewChange} refreshKey={refreshes > 1 ? refreshes : 0}
+    {summary && <BatchResultTable runId={runId} legacyDetailAvailable onOverviewChange={onOverviewChange} refreshKey={refreshes > 1 ? refreshes : 0}
       legacyDetail={row => { const item = summary?.items.find(i => i.item_index === row.item_index);
         return item ? <TableObjectReport runId={runId} item={item} active={active} /> : <p role="status">{summary ? "这一份还没有结果。" : "正在读取…"}</p>; }} />}
   </section>;
@@ -121,7 +122,7 @@ function TableObjectReport({ runId, item, active }: { runId: string; item: Item;
   const [loaded, setLoaded] = useState<{ key: string; value: Item } | null>(null);
   const [failed, setFailed] = useState(false);
   // Refetch when the object changes state (e.g. finishes while open); a list that already carries the report needs no fetch.
-  const key = `${item.execution_status || item.status}:${item.attempt ?? 0}`;
+  const key = `${runId}:${item.item_index}:${item.execution_status || item.status}:${item.attempt ?? 0}`;
   const full = item.result ? item : loaded?.key === key ? loaded.value : null;
   useEffect(() => {
     if (full) return;
@@ -136,7 +137,9 @@ function TableObjectReport({ runId, item, active }: { runId: string; item: Item;
   return <div className="space-y-3">
     <p className="text-sm text-muted-foreground">原表第 {item.row_indices.join('、')} 行</p>
     {failed ? <p role="alert">读取该对象结果失败，请关闭后重试。</p> : !i ? <p role="status">正在读取…</p> : <>
+      <ItemReviewProvider runId={runId} itemIndex={item.item_index} reportHash={i.item_review_report_hash}>
       {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} showDiagnostics={false} inProgress={active} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
+      </ItemReviewProvider>
       <details><summary>技术详情（排查用）</summary>
         {i.child_run ? <p>子运行：<a className="underline" href={`/skill-runs/${i.child_run.run_id}`}>{i.child_run.run_id}</a> · 版本 {i.child_run.skill_version_id}</p> : null}
         {i.error_code ? <p>技术失败：{i.error_code}</p> : null}
@@ -150,7 +153,7 @@ function GenericCheckFindings({findings, display}: {findings: Finding[]; display
   const {shown, counts} = resultVisibility(findings, display);
   const notice = resultVisibilityNotice(counts, findings.length);
   return <>{notice && <p role="status">{notice}</p>}<p>未见问题 {counts.no_concern || 0} 项 · 不适用/范围外 {(counts.not_applicable || 0) + (counts.out_of_scope || 0)} 项</p>{shown.map((f,n)=><article key={n} className="space-y-2 border-t py-3">
-    <p>{String(f.check_label || "")} · {f.verdict} · <MarkedText text={f.reason} /></p>
+    <p>{String(f.check_label || "")} · {f.verdict} · <MarkedText text={f.reason} /></p><ItemReviewControl path={`findings/${findings.indexOf(f)}`}/>
     {Object.entries(f).filter(([k])=>!['check_label','basis_text','basis','reason','verdict','gap_reasons','review_reasons','rejected_citations','child_run_id','source','requirement','derived_from','floor_verdict','require','reason_classification'].includes(k)).map(([k,v])=><p key={k}>{k}：{typeof v === 'string' ? <MarkedText text={v} /> : ''}</p>)}
     <details><summary>查看出处</summary>{f.basis_text ? <blockquote>{String(f.basis_text)}</blockquote> : null}<FindingEvidence finding={f} /></details>
   </article>)}</>;
