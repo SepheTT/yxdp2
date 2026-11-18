@@ -580,7 +580,11 @@ def _writing_check_reason(claim):
     return '；'.join(dict.fromkeys(reasons)) or '这句还没有核对完'
 
 
-def _record_writing_projection(shape, report, version):
+def _writing_body_length(text):
+    return len(re.sub(r'\s+|\[S[1-9][0-9]*\]|【出处：[^】]+】', '', text))
+
+
+def _record_writing_projection(shape, report, version, *, body_lengths=None):
     """One display projection for execution and frozen saved author results."""
     from app.services.material_blocks.record_writing import writing_source_audit_present, SEMANTIC_REVIEW_NOTICE
     from app.services.check_result_completion import derive, record_writing_parts
@@ -601,7 +605,8 @@ def _record_writing_projection(shape, report, version):
     _, _, parts, _ = record_writing_parts(report, version)
     sections, sources = {}, {}
     for part in parts:
-        fragments, cited = [], []
+        fragments, cited, body_length = [], [], 0
+        has_blocked_claim = False
         claims = {s['segment_id']: s for s in part['claims']}
         if part['mapping_valid']:
             for segment in part['segments']:
@@ -616,11 +621,13 @@ def _record_writing_projection(shape, report, version):
                 claim = claims[segment['segment_id']]
                 status = claim['projection_status']
                 if status == 'blocked':
+                    has_blocked_claim = True
                     reason = next((d['message'] for d in claim.get('diagnostics') or []
                         if d.get('code') == 'source_invalid' and d.get('reason') and d.get('message')),
                         '该句出处已被系统拒绝，但这份旧记录未保存具体原因')
                     fragments.append('（' + reason.rstrip('。') + '，未作为有效正文展示。）')
                     continue  # The original stays only in record_writing's audit, never Word/body.
+                body_length += _writing_body_length(text)
                 def marker(match):
                     alias = match[1]
                     if alias in claim.get('missing_check_ids', []):
@@ -642,12 +649,15 @@ def _record_writing_projection(shape, report, version):
                 if status in ('flagged', 'unreviewed'):
                     mark = '（待核：' + _writing_check_reason(claim if source_audit or status == 'flagged' else {}) + '）'
                 fragments.append(rendered.rstrip() + mark + rendered[len(rendered.rstrip()):])
-        else:
-            fragments.append('本节正文位置尚未核实，未作为有效正文展示。')
         if not part['completed']:
-            fragments.append('\n本节尚未完成：' + ('；'.join(part['problems']) or '仍有内容待核') + '。')
+            if body_length:
+                fragments.append('\n\n本节未写完')
+            elif not has_blocked_claim:
+                fragments = ['本节未生成']
         sections[part['key']] = ''.join(fragments).strip()
         sources[part['key']] = list(dict.fromkeys(cited))
+        if body_lengths is not None:
+            body_lengths[part['key']] = body_length
     completion = derive(report, version=version)
     incomplete = completion['state'] != 'complete'
     reasons = ['本次写作未完成，已生成正文保留；未核实的句子已就地标注。'] if incomplete else []
@@ -672,8 +682,9 @@ def saved_record_writing_presentation(view):
     shape = AuthorShape.model_validate(view['shape'])
     if shape.kind != 'sections':
         return view
+    body_lengths = {}
     projected = _record_writing_projection(shape, dict(record_writing=view['record_writing']),
-        dict(author_shape=view['shape']))
+        dict(author_shape=view['shape']), body_lengths=body_lengths)
     edited = {s.key for s in shape.sections if 'sections.' + s.key in view.get('edits', {})}
     refs = dict(view.get('refs') or {}) if edited else {}
     remap = {}
@@ -690,6 +701,7 @@ def saved_record_writing_presentation(view):
     sections, sources = dict(view.get('sections') or {}), dict(view.get('sources') or {})
     for key, text in projected['sections'].items():
         if key in edited:
+            body_lengths[key] = _writing_body_length(sections.get(key) or '')
             continue
         sections[key] = re.sub(r'【出处：([^】]+)】',
             lambda match: '【出处：' + remap.get(match[1], match[1]) + '】', text)
@@ -697,8 +709,13 @@ def saved_record_writing_presentation(view):
     from app.services.material_blocks.record_writing import SEMANTIC_REVIEW_NOTICE
     notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE]
     notes = list(dict.fromkeys([*notes, *projected['notes']]))
+    counts = projected['result_completion']['record_writing']['segments']
+    metrics = dict(section_count=sum(n > 0 for n in body_lengths.values()),
+        character_count=sum(body_lengths.values()),
+        source_count=len({ref for key in body_lengths for ref in sources.get(key, []) if ref in refs}),
+        pending_sentence_count=sum(counts[key] for key in ('flagged', 'unreviewed', 'blocked')))
     return {**view, **{key: projected[key] for key in ('state', 'reasons', 'result_completion')},
-        'sections': sections, 'sources': sources, 'refs': refs, 'notes': notes}
+        'sections': sections, 'sources': sources, 'refs': refs, 'notes': notes, 'writing_metrics': metrics}
 
 
 def organize(version, result, *, call_model) -> dict | None:

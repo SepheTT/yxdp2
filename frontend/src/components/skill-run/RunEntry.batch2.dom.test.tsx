@@ -294,6 +294,23 @@ test('run header and both record dropdowns use the server ordinal, never the tec
  assert.doesNotMatch(document.body.textContent||'',/package-20261024042033/);
 });
 
+test('record run step uses the pinned writing intent, while checking keeps its own title', async () => {
+  await openRun();
+  assert.ok(screen.getByText('选择要检查的病历'));
+  cleanup();
+  await openRun({}, {...base, skill_config_json: {creation_intent: {kind: 'writing'}}});
+  assert.ok(screen.getByText('选择要整理的病历'));
+  assert.equal(screen.queryByText('选择要检查的病历'), null);
+});
+
+test('record batch capability picker has a neutral visible and accessible label', async () => {
+  const {BatchRecordLaunch} = require('../patient-records/BatchRecordLaunch');
+  render(<BatchRecordLaunch resources={[]} />);
+  await screen.findByRole('option', {name: '合成技能 · 第 3 版'});
+  assert.ok(screen.getByRole('combobox', {name: '选择已发布的能力'}));
+  assert.ok(screen.getByRole('option', {name: '选择已发布的能力'}));
+});
+
 test('description is plain text, clamps to three lines and expands only when overflowing',async()=>{
  const {RunDescription}=require('./RunDescription');
  const originalScroll=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'scrollHeight');

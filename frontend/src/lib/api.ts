@@ -11770,6 +11770,7 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null };
 export type AuthorResultView = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
+  writing_metrics?: { section_count: number; character_count: number; source_count: number; pending_sentence_count: number };
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
   conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;
   fields: ResultFieldView[]; sections: ResultSectionView[]; refs: Record<string, ResultSource>; revision: number;
@@ -11786,6 +11787,7 @@ export type BatchResultRow = { review_scope?: 'run' | 'table_item'; review_pendi
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
 export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+  result_kind?: 'writing';
   counts: Record<string, number>; filtered: number; offset: number; rows: BatchResultRow[];
   shape: AuthorShapeValue | null; unfinished: boolean };
 export type ResultEditRequest = { path: string; value: string | string[]; reason?: string | null;

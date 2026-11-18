@@ -106,7 +106,7 @@ describe('批量检查业务接线', () => {
   it('blocked readiness never submits; patient-center handoff preserves the same fixed list', async () => {
     const mounted = render(React.createElement(BatchRecordLaunch, { resources: [resource('e0'), resource('e1')] }));
     await screen.findByText('检查 · v1');
-    fireEvent.change(screen.getByLabelText('批量检查能力'), { target: { value: 's' } });
+    fireEvent.change(screen.getByLabelText('选择已发布的能力'), { target: { value: 's' } });
     fireEvent.click(screen.getByText('批量检查'));
     const route = mocks.push.mock.calls[0][0];
     const key = new URL(route, 'http://local').searchParams.get('batch_selection');
