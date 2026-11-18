@@ -23,7 +23,7 @@ from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_P
     name_citation_violations, annotate_name_violations, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
     SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, RELEVANCE_VERSIONS, admit_objects, lookup_capacity,
-    retrieval_query, query_key)
+    retrieval_query, query_key, CROSS_DOCUMENT_READ_POLICY)
 
 from app.services.source_qa_failure import failure_notice
 from app.services.source_qa_progress import append_event, events_for_state, source_summary
@@ -60,7 +60,8 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
     from app.services.label_qa_source_service import freeze_source
     return freeze(question=question, actor=actor, session_id=session["session_id"],
         context=context, history=history, scope=scope,
-        package_source=freeze_source(actor_user_id=actor, scope=scope, context=context))
+        package_source=freeze_source(actor_user_id=actor, scope=scope, context=context),
+        cross_document_read=True)
 
 
 def load_turn(turn_id):
@@ -287,7 +288,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
         previously_read = [u for u in previously_read if u.get('source_type') != 'label_package']
     try:
         units, trace = _retrieve(frozen, query, phase, deadline, check_execution,
-                                previously_read, progress,
+                                previously_read, progress, supplement=supplement,
                                 whole_read_max_bytes=(max(frozen["max_read_bytes"],
                                     frozen.get("whole_document_max_bytes") or 0) - reserve_bytes)
                                     if _whole_target_set(frozen) else None)
@@ -457,7 +458,7 @@ def _read_whole_targets(conn, *, frozen, documents, candidates, meta, auth, budg
 
 
 def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None,
-              *, whole_read_max_bytes=None):
+              *, whole_read_max_bytes=None, supplement=False):
     from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
     from app.services.document_retrieval_gateway import AuthorizationContext
@@ -560,7 +561,9 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             admitted = admit_objects(candidates, documents,
                 rank_documents=frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES,
                 ranking_basis=meta.get("ranking_basis") if frozen.get("retrieval_policy") in RELEVANCE_VERSIONS else None,
-                selection_audit=meta.get("selection_audit"))
+                selection_audit=meta.get("selection_audit"),
+                cross_document_read=(frozen.get("cross_document_read_policy") == CROSS_DOCUMENT_READ_POLICY
+                    and not supplement and not targets and not requirement.get("source_references")))
         if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES:
             first_rank = {}
             for index, candidate in enumerate(admitted):

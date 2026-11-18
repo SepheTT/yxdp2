@@ -1,5 +1,6 @@
 """Complete source-QA ranking must survive bounded object admission."""
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.services import source_qa_retrieval_policy as policy
@@ -112,6 +113,57 @@ class AdmissionRelevanceTests(unittest.TestCase):
         got = policy.admit_objects(candidates, documents,
             ranking_basis='complete_cross_encoder_common_reserves_relevance', selection_audit=audit)
         self.assertNotIn('4', [c['candidate_id'] for c in got])
+
+    def test_last_slot_can_read_qualified_structure_from_another_document(self):
+        candidates = [item(str(i), .5, doc='first' if i < 6 else 'second') for i in range(9)]
+        for candidate, score in zip(candidates, (.989, .982, .975, .971, .966, .955, .924, .677, .665)):
+            candidate['_rerank_score'] = score
+        documents = [{'source_document_id': doc} for doc in ('first', 'second')]
+        audit = {'raw_ranking': [{'candidate_id': c['candidate_id']} for c in candidates],
+                 'reserves': [{'candidate_id': '5', 'reason': 'query_dimension'},
+                              {'candidate_id': '8', 'reason': 'structural_query_signal'},
+                              {'candidate_id': '7', 'reason': 'structural_query_signal'}],
+                 'gateway_final_ids': ['5', '8', '7', '6', '1']}
+
+        def picked(audit, *, enabled=True, candidates=candidates):
+            return [c['candidate_id'] for c in policy.admit_objects(candidates, documents,
+                ranking_basis='complete_cross_encoder_common_reserves_relevance',
+                selection_audit=audit, cross_document_read=enabled)]
+
+        self.assertEqual(picked(audit), ['0', '1', '2', '5', '8'])
+        self.assertEqual(picked(audit, enabled=False), ['0', '1', '2', '5', '3'])
+        self.assertEqual(picked({**audit, 'gateway_named_source': True}), ['0', '1', '2', '5', '3'])
+        self.assertEqual(picked({**audit, 'reserves': audit['reserves'][:1]}), ['0', '1', '2', '5', '3'])
+        self.assertEqual(picked({**audit, 'gateway_final_ids': ['3', '8', '7', '6', '1']}), ['0', '1', '2', '5', '3'])
+        second_doc_in_top_three = [*candidates[:2], {**candidates[2], 'doc_id': 'second'}, *candidates[3:]]
+        self.assertEqual(picked(audit, candidates=second_doc_in_top_three), ['0', '1', '2', '5', '3'])
+
+    def test_gateway_retains_named_source_signal_outside_final_candidates(self):
+        pool, ranked = scored_pool()
+        def named_candidate(query, view, limit, *, selection_audit, **kwargs):
+            selection_audit['reserves'] = [{'candidate_id': '15', 'reason': 'named_source'}]
+            selection_audit['final_ids'] = ['15']
+            return [view[15]]
+        with patch('app.services.document_retrieval_gateway.rank_validated_candidates', named_candidate):
+            audit = {}
+            policy.select_ranking(pool, ranked, limit=12, query='某资料的器材借用条件',
+                common_reserves=True, audit=audit, qualified_reserves=True, policy_version=policy.VERSION)
+        self.assertNotIn('15', audit['final_ids'])
+        self.assertEqual(audit['reserves'], [])
+        self.assertTrue(audit['gateway_named_source'])
+
+    def test_cross_document_read_requires_new_opt_in_and_qualified_ranking(self):
+        request = dict(question='器材借用条件', actor='u', session_id='s', context={}, history=[], scope={})
+        with patch('app.core.config.get_settings', return_value=SimpleNamespace(reranker_reuse_probe_enabled=True)):
+            old = freeze(**request)
+            new = freeze(**request, cross_document_read=True)
+        self.assertNotIn('cross_document_read_policy', old)
+        self.assertEqual(new['cross_document_read_policy'], policy.CROSS_DOCUMENT_READ_POLICY)
+        validate_frozen(old)
+        validate_frozen(new)
+        invalid = {k: v for k, v in new.items() if k not in ('hash', 'ranking_execution')}
+        with self.assertRaisesRegex(ValueError, 'source_qa_cross_document_read_policy_invalid'):
+            validate_frozen({**invalid, 'hash': digest(invalid)})
 
 
 if __name__ == '__main__':
