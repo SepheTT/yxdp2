@@ -12,16 +12,18 @@ for (const [key, value] of Object.entries({ window: dom.window, self: dom.window
   requestAnimationFrame: (cb: FrameRequestCallback) => dom.window.setTimeout(() => cb(0), 0),
   cancelAnimationFrame: (id: number) => dom.window.clearTimeout(id), getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
   IS_REACT_ACT_ENVIRONMENT: true, React })) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-const calls: { display: string | null; offset: number; finish: () => void }[] = [];
+const calls: { display: string | null; offset: number; only_pending?: boolean; finish: () => void }[] = [];
 let responseOverride: any = null;
+let responseForQuery: ((query: any) => any) | null = null;
+let childReads = 0;
 const exportsCalled: any[] = [];
 const realApi = require("@/lib/api");
 const resolved = require.resolve("@/lib/api");
 require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports: { ...realApi,
-  getUnifiedSkillRunDetail: () => new Promise(() => {}),
+  getUnifiedSkillRunDetail: () => {childReads++;return new Promise(() => {});},
   downloadResultView: async (_id: string, query: any) => { exportsCalled.push(query); return new Blob(['xlsx']); },
-  getResultViewItems: (_runId: string, { display, offset }: { display: string | null; offset: number }) => new Promise(resolve => {
-    calls.push({ display, offset, finish: () => resolve(responseOverride ? {...responseOverride, rows: responseOverride.rows.filter((r:any) => !display || r.bucket === display), filtered: display ? responseOverride.counts[display] : responseOverride.total} : view(display)) });
+  getResultViewItems: (_runId: string, { display, offset, only_pending }: { display: string | null; offset: number; only_pending?: boolean }) => new Promise(resolve => {
+    calls.push({ display, offset, only_pending, finish: () => resolve(responseForQuery ? responseForQuery({display,offset,only_pending}) : responseOverride ? {...responseOverride, rows: responseOverride.rows.filter((r:any) => !display || r.bucket === display), filtered: display ? responseOverride.counts[display] : responseOverride.total} : view(display)) });
   }),
 } } as never;
 const exportPath = require.resolve('@/lib/artifact-export');
@@ -34,7 +36,7 @@ function view(display: string | null): any {
     filtered: 1, offset: 0, rows: [{ item_index: 0, label: display ? "筛选后" : "第 1 行", state: "running", display: "运行中", view: null }],
     shape: null, unfinished: true };
 }
-afterEach(() => { cleanup(); calls.length = 0; responseOverride = null; exportsCalled.length = 0; });
+afterEach(() => { cleanup(); calls.length = 0; responseOverride = null; responseForQuery = null; childReads = 0; exportsCalled.length = 0; });
 
 test("polls during a slow read wait for it instead of discarding it", async () => {
   const table = (refreshKey: number) => <BatchResultTable runId="run-1" refreshKey={refreshKey} legacyDetail={() => null} />;
@@ -144,4 +146,32 @@ test('drawer position uses the loaded page offset and filtered total',async()=>{
   fireEvent.click(screen.getByText('第51条记录'));const drawer=screen.getByRole('dialog');
   assert.ok(within(drawer).getByText('第 51 / 52 份'));assert.equal(within(drawer).getByRole('button',{name:'‹ 上一份'}).disabled,true);
   fireEvent.click(within(drawer).getByRole('button',{name:'下一份 ›'}));assert.ok(within(drawer).getByText('第 52 / 52 份'));assert.equal(within(drawer).getByRole('button',{name:'下一份 ›'}).disabled,true);
+});
+
+
+test('an old table report with a text child opens its iteration findings', async()=>{
+  responseOverride={schema:'result_view/v1',source:'batch',run_id:'b',total:1,counts:{problem:1},offset:0,unfinished:false,shape:null,
+    rows:[{item_index:0,label:'旧表格对象',bucket:'problem',state:'legacy',display:'有问题',view:null,child_run_id:'text-child',review_scope:'table_item',review_pending_count:2}]};
+  render(<BatchResultTable runId="b" legacyDetailAvailable legacyDetail={()=><p>原表格问题和复核入口</p>}/>);
+  await act(async()=>calls.at(-1)!.finish());fireEvent.click(screen.getByText('旧表格对象'));
+  assert.ok(screen.getByText('原表格问题和复核入口'));assert.equal(childReads,0);
+});
+
+test('handling the last row on page two returns to the remaining fifty pending records',async()=>{
+  let remaining=51;
+  responseForQuery=({offset,only_pending})=>({schema:'result_view/v1',source:'batch',run_id:'b',total:51,counts:{problem:51},
+    filtered:remaining,offset,unfinished:false,shape:null,rows:Array.from({length:Math.max(0,Math.min(50,remaining-offset))},(_,i)=>({
+      item_index:offset+i,label:`待复核对象${offset+i+1}`,bucket:'problem',state:'done',display:'有问题',view:null,child_run_id:null,review_pending_count:1}))});
+  render(<BatchResultTable runId="b" legacyDetail={()=>null}/>);await act(async()=>calls.at(-1)!.finish());
+  fireEvent.click(screen.getByRole('checkbox',{name:'只看未处理'}));await act(async()=>calls.at(-1)!.finish());
+  assert.equal(calls.at(-1)!.only_pending,true);
+  fireEvent.click(screen.getByRole('button',{name:'下一页'}));await act(async()=>calls.at(-1)!.finish());
+  assert.ok(screen.getByText('待复核对象51'));remaining=50;
+  await act(async()=>{window.dispatchEvent(new CustomEvent('result-item-review-changed'));});
+  await act(async()=>calls.at(-1)!.finish());
+  assert.equal(calls.at(-1)!.offset,0);await act(async()=>calls.at(-1)!.finish());
+  assert.ok(screen.getByText('待复核对象1'));
+  assert.equal(screen.queryByText('没有待处理的已出结果。检查未完成的项目仍可在全部结果中查看。'),null);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));
+  assert.deepEqual(exportsCalled.at(-1),{display:null,only_pending:true});
 });

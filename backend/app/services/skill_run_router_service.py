@@ -1065,6 +1065,9 @@ def get_skill_run_detail(
     normalized = _normalize_general_run_detail(detail, skill_meta)
     normalized.update(_run_display_metadata(conn, run_id, detail))
     report = normalized.get('analysis_result', {}).get('output_object')
+    if isinstance(report, dict):
+        from app.services.author_result_edits import result_hash
+        normalized['item_review_report_hash'] = result_hash(report)
     if isinstance(report,dict) and report.get('schema_version') == 'check_items/v1':
         from app.services.common_result_exit_service import verify_submission
         from app.services.check_items_contract import validate_saved
