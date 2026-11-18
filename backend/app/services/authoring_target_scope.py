@@ -166,17 +166,18 @@ def make_suggestion(conn, checkpoint, capabilities, *, user_id, llm_client=None)
         '若作者明确按资料类别选择检查对象，可仅对classification_sources中的来源提交target_class，'
         'class_name逐字摘录作者类别名，author_quote逐字摘录C2范围原句，field_values必须为空；'
         'target_class只声明目标用途，必须另经作者确认资料类别和样例核实，不能按名称猜成员。'
-        'author_quote必须从C2.range或C2.unit逐字摘录范围依据。没有字段限制时field_values为空。'
+        'author_quote必须取C2.range或C2.unit单个字段中的一段连续原文；不得拼接两栏、概括改写或补词，unsupported时也一样。没有字段限制时field_values为空。'
         '每次必须显式提交nonmatching_policy和nonmatching_author_quote，不能省略任一字段。'
         '字段选择可编译、field_values恰好一个字段，且作者明确表示其他类别不检查时，必须使用exclude_nonmatching并逐字引用排除边界；'
-        '其他情况必须使用retain_unrecognized、nonmatching_author_quote=null。'
+        '其他情况必须使用retain_unrecognized、nonmatching_author_quote=JSON null，不得填写字符串。'
         'nonmatching_author_quote必须逐字摘录该明确排除边界，并包含在author_quote内；不得从只选某类推断排除其他类别。'
         '这只排除原文可核实且已写明的其他字段值，未写明或原文不能核实的记录仍保留核对。'
         '不支持的范围、无字段或多个字段均不能用exclude_nonmatching；默认策略不得附排除边界原话。'
         '不同方面需要不同对象范围、按名称筛选、数值条件、时间先后或对象间关系决定对象范围、没有允许来源，或既无可选字段也无已允许类别能力时，'
         '必须status=unsupported、source_id=null、field_values={}，在unsupported_conditions逐条保留不能编译的条件；禁止退回全部。'
         'C5/C6是必要上下文，不能把需要后续判断的条件暗中当对象选择。'
-        '不得输出词表、别名、confirmed、定位器或运行参数。'),
+        '提交根对象只允许这八个字段：status、source_id、field_values、author_quote、unsupported_conditions、nonmatching_policy、nonmatching_author_quote、target_class；'
+        '不得增加额外字段、解释字段或包裹外层，也不得输出词表、别名、confirmed、定位器或运行参数。'),
         C2=answers['C2'], context={k: answers[k] for k in ('C1', 'C5', 'C6')},
         allowed_sources=vocabulary(capabilities),
         classification_sources=list(capability_catalog(capabilities)['sources']),

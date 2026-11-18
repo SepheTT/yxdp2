@@ -214,6 +214,83 @@ function semanticReferenceBridge(ready=true){
   }else{p.selected_ids=[];delete data.suggestions.reference_scope;}
   return data;
 }
+function unreviewedReferenceBridge(){
+  const data=semanticReferenceBridge(),p=data.reference_scope_proposal!;
+  p.entries.push(
+    {id:'d'.repeat(64),file_id:'file-handbook',document_id:'doc-handbook',document_name:'设备手册',title:'1.3 特殊场地条件',pages:[4],text:'潮湿场地安装时，同时核对外壳防护条件。'},
+    {id:'e'.repeat(64),file_id:'file-handbook',document_id:'doc-handbook',document_name:'设备手册',title:'1.4 补充说明',pages:[5],text:'补充说明保留完整原文。'},
+    {id:'f'.repeat(64),file_id:'file-other',document_id:'doc-other',document_name:'其他资料',title:'不属于本方面的资料',pages:[1],text:'其他资料原文。'});
+  Object.assign(p,{unreviewed_ids:['d'.repeat(64),'f'.repeat(64)]});
+  Object.assign(p.aspects![0],{unreviewed_ids:['e'.repeat(64)]});
+  return data;
+}
+test('unreviewed references are visible before adoption, stay distinct from reviewed content and respect each aspect files',async()=>{
+  await mount('generate',unreviewedReferenceBridge());
+  const a=screen.getByRole('region',{name:'方面甲的参考范围'}),b=screen.getByRole('region',{name:'方面乙的参考范围'});
+  const pending=within(a).getByText('未审阅（2 处）').closest('details')!;
+  assert.equal(pending.open,true);assert.ok(within(pending).getByText(/助手尚未审阅这些内容/));
+  assert.equal(within(a).queryByRole('checkbox',{name:'不属于本方面的资料（第1页）'}),null);
+  assert.ok(within(b).getByText('未审阅（1 处）'));
+  assert.equal(screen.getAllByRole('checkbox').some(input=>(input as HTMLInputElement).checked),false);
+  assert.ok(within(pending).getByText('潮湿场地安装时，同时核对外壳防护条件。'));
+  await click('添加其他内容');
+  const reviewed=within(b).getByRole('checkbox',{name:'1.2 维护周期（第3页）'});
+  assert.equal(reviewed.closest('details')?.querySelector('summary')?.textContent?.startsWith('未审阅'),undefined);
+  assert.equal(screen.queryByRole('checkbox',{name:'不属于本方面的资料（第1页）'}),null);
+});
+test('manual unreviewed reference selection starts empty, persists exact choices and stays labelled after refresh',async()=>{
+  await mount('generate',unreviewedReferenceBridge());
+  let a=screen.getByRole('region',{name:'方面甲的参考范围'});
+  fireEvent.click(within(a).getByRole('checkbox',{name:'1.3 特殊场地条件（第4页）'}));await settle();
+  assert.equal((within(a).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement).checked,false);
+  await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope!.selected_ids,['d'.repeat(64)]);
+  assert.deepEqual(stored.confirmation!.reference_scope!.by_aspect,{'aspect-a':['d'.repeat(64)],'aspect-b':[]});
+  cleanup();await mount('generate',stored);a=screen.getByRole('region',{name:'方面甲的参考范围'});
+  const pending=within(a).getByText('未审阅（2 处）').closest('details')!;
+  assert.equal((within(pending).getByRole('checkbox',{name:'1.3 特殊场地条件（第4页）'}) as HTMLInputElement).checked,true);
+  fireEvent.click(within(pending).getByRole('checkbox',{name:'1.3 特殊场地条件（第4页）'}));await settle();
+  await click('保存，稍后继续');assert.deepEqual(stored.confirmation!.reference_scope!.selected_ids,[]);
+});
+test('adopting reference suggestions never selects unreviewed candidates',async()=>{
+  const data=unreviewedReferenceBridge(),p=data.reference_scope_proposal!;
+  p.selected_ids.push('d'.repeat(64));p.aspects![0].suggested.push({id:'d'.repeat(64),reason:'旧建议残留',dependency:'none'});
+  await mount('generate',data);await click('查看并采用新的范围建议');
+  const a=screen.getByRole('region',{name:'方面甲的参考范围'});
+  assert.equal((within(a).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement).checked,true);
+  assert.equal((within(a).getByRole('checkbox',{name:'1.3 特殊场地条件（第4页）'}) as HTMLInputElement).checked,false);
+  await click('保存，稍后继续');assert.deepEqual(stored.confirmation!.reference_scope!.selected_ids,['b'.repeat(64)]);
+});
+test('stale unreviewed reference proposals stay visible and manual selection replaces only the explicitly chosen range',async()=>{
+  const data=unreviewedReferenceBridge();data.confirmation=clone(data.suggestions);data.confirmation_current=false;
+  data.confirmation!.reference_scope!.proposal_hash='9'.repeat(64);
+  await mount('generate',data);
+  const a=screen.getByRole('region',{name:'方面甲的参考范围'});
+  assert.ok(within(a).getByText('未审阅（2 处）'));assert.ok(screen.getByRole('button',{name:'查看并采用新的范围建议'}));
+  assert.equal((within(a).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement).checked,false);
+  assert.ok(screen.getByText('大约参考 0 处内容（表格和图示保留完整）。'));
+  assert.equal(stored.confirmation!.reference_scope!.proposal_hash,'9'.repeat(64));assert.equal(calls.some(c=>c.name==='save'),false);
+  fireEvent.click(within(a).getByRole('checkbox',{name:'1.3 特殊场地条件（第4页）'}));await settle();await click('保存，稍后继续');
+  assert.equal(stored.confirmation!.reference_scope!.proposal_hash,data.reference_scope_proposal!.proposal_hash);
+  assert.deepEqual(stored.confirmation!.reference_scope!.selected_ids,['d'.repeat(64)]);
+  assert.deepEqual(stored.confirmation!.reference_scope!.by_aspect,{'aspect-a':['d'.repeat(64)],'aspect-b':[]});
+});
+test('new reference suggestions and refresh preserve no adoption until the author explicitly chooses',async()=>{
+  await mount('generate',semanticReferenceBridge(false));await click('建议参考范围');await settle(850);
+  assert.ok(screen.getByRole('button',{name:'查看并采用新的范围建议'}));
+  assert.equal(screen.getAllByRole('checkbox').some(input=>(input as HTMLInputElement).checked),false);
+  assert.equal(calls.some(c=>c.name==='save'),false);assert.equal(stored.confirmation?.reference_scope,undefined);
+  cleanup();await mount('generate',stored);
+  assert.ok(screen.getByRole('button',{name:'查看并采用新的范围建议'}));
+  assert.equal(screen.getAllByRole('checkbox').some(input=>(input as HTMLInputElement).checked),false);
+  await click('查看并采用新的范围建议');await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope!.by_aspect,{'aspect-a':['b'.repeat(64)],'aspect-b':['b'.repeat(64)]});
+  cleanup();await mount('generate',stored);
+  assert.equal(screen.queryByRole('button',{name:'查看并采用新的范围建议'}),null);
+  const a=screen.getByRole('region',{name:'方面甲的参考范围'});
+  assert.equal((within(a).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement).checked,true);
+  assert.equal(calls.filter(c=>c.name==='suggest').length,1);
+});
 test('semantic suggestions group by aspect, leave possible items collapsed and unchecked, and preserve independent choices',async()=>{
   controlled(semanticReferenceBridge());
   const a=screen.getByRole('region',{name:'方面甲的参考范围'}),b=screen.getByRole('region',{name:'方面乙的参考范围'});
@@ -233,6 +310,7 @@ test('creation suggestion requires one explicit action and saved result survives
   const button=screen.getByRole('button',{name:'建议参考范围'});fireEvent.click(button);fireEvent.click(button);await settle();
   assert.equal(calls.filter(c=>c.name==='suggest').length,1);assert.equal((screen.getByRole('button',{name:'正在建议参考范围…'}) as HTMLButtonElement).disabled,true);
   await act(async()=>{release();});await settle();
+  await click('查看并采用新的范围建议');
   const a=screen.getByRole('region',{name:'方面甲的参考范围'});
   fireEvent.click(within(a).getByText('可能相关（1 处）'));await settle();
   fireEvent.click(within(a).getByRole('checkbox',{name:'1.2 维护周期（第3页）'}));await settle();
@@ -267,8 +345,8 @@ test('reference scope supports adding and removing original groups and searching
   assert.equal((within(card).getByRole('checkbox',{name:'1.2 维护周期（第3页）'}) as HTMLInputElement).checked,true);
   assert.equal((within(card).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement).checked,false);
 });
-test('reference scope saves server choices, restores on refresh and sends the changed selection to generation',async()=>{
-  await mount('generate',referenceScopeBridge());await click('添加其他内容');
+test('reference scope saves explicitly adopted choices, restores on refresh and sends the changed selection to generation',async()=>{
+  await mount('generate',referenceScopeBridge());await click('查看并采用新的范围建议');await click('添加其他内容');
   fireEvent.click(screen.getByRole('checkbox',{name:'1.2 维护周期（第3页）'}));await settle();
   await click('保存，稍后继续');assert.deepEqual(stored.confirmation!.reference_scope!.selected_ids,['b'.repeat(64),'c'.repeat(64)]);
   cleanup();await mount('generate',stored);
@@ -281,7 +359,8 @@ test('updated reference proposal requires reviewing new originals and never rema
   const data=referenceScopeBridge();data.confirmation=clone(data.suggestions);data.confirmation_current=false;
   data.reference_scope_proposal!.proposal_hash='d'.repeat(64);
   await mount('generate',data);assert.ok(screen.getByText(/资料或判断方法已更新，请重新查看原文并确认范围/));
-  assert.equal(screen.queryByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}),null);
+  assert.equal((screen.getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement).checked,false);
+  assert.equal(stored.confirmation!.reference_scope!.proposal_hash,'a'.repeat(64));
   await click('查看并采用新的范围建议');assert.equal((screen.getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement).checked,true);
 });
 test('saved version displays its own frozen titles and pages even after the draft has a new proposal',async()=>{

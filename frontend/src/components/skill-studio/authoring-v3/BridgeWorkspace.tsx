@@ -187,9 +187,8 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
       const source=host.current!;
       const next=await suggestAuthoringBridgeReferences(draft.form_draft_id,{expected_revision:source.source_revision,expected_bridge_revision:source.bridge_revision,request_id:crypto.randomUUID()});
       if(!alive.current)return;host.current=next;setData(next);saveRequest.current=null;
-      const choice=next.suggestions.reference_scope;
-      if(!choice)throw new Error('suggestion_missing');
-      change({...local.current!,reference_scope:structuredClone(choice)});setNotice('参考范围建议已保存。请按方面展开原文核对；可能相关的内容由你决定是否勾选。');
+      if(!next.reference_scope_proposal)throw new Error('suggestion_missing');
+      setNotice('参考范围建议已保存。请对照原文采用建议或逐项勾选；未审阅的内容请你决定。');
     }catch(reason){if(alive.current){setError(bridgeError(reason));if(bridgeRequiresRefresh(reason))setStale(true);}}finally{lock.current=false;if(alive.current)setOperation(null);}
   }
   async function suggestMaterials(){

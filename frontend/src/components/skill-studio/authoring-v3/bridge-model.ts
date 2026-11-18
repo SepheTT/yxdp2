@@ -183,6 +183,7 @@ export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api
   delete next.target.scope_proposal_hash;delete next.target.scope_receipt_refs;next.object_unit=null;
   // A new proposal is not permission to remap a saved range. Keep its anchor
   // until the author explicitly reviews and adopts the new originals.
+  delete next.reference_scope;
   if(previous?.reference_scope)next.reference_scope=structuredClone(previous.reference_scope);
   if(previous?.material_selection?.selected_ids.length)next.material_selection=structuredClone(previous.material_selection);
   if(!previous)return next;
