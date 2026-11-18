@@ -132,6 +132,13 @@ async function main() {
   await waitFor(() => assert.equal(view.getByTestId("library-filter-chip-identity").textContent, "身份：待复核"));
   fireEvent.click(view.getByRole("button", { name: "恢复默认" }));
   await waitFor(() => assert.equal(view.queryByTestId("library-filter-chips"), null));
+  fireEvent.click(view.getByRole("button", { name: "完成" }));
+  fireEvent.click(view.getByTestId("library-quality-filter"));
+  await waitFor(() => assert.match(lastList(), /quality_state=needs_attention/));
+  assert.equal(view.getByTestId("library-quality-filter").getAttribute("aria-pressed"), "true");
+  assert.equal(view.getByTestId("library-filter-chip-quality").textContent, "待处理质量问题");
+  fireEvent.click(view.getByRole("button", { name: "移除筛选 待处理质量问题" }));
+  await waitFor(() => assert.doesNotMatch(lastList(), /quality_state=/));
   cleanup();
 
   console.log("FileTable filters DOM test: passed");

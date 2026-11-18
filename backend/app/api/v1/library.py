@@ -909,6 +909,7 @@ def list_files(
     doc_type: Optional[str] = Query(default=None),
     document_knowledge: Optional[str] = Query(default=None),
     identity_state: Optional[str] = Query(default=None),
+    quality_state: Optional[str] = Query(default=None),
     include_subfolders: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -937,13 +938,14 @@ def list_files(
             doc_type=doc_type,
             document_knowledge=document_knowledge,
             identity_state=identity_state,
+            quality_state=quality_state,
             hide_system_kb=not _system_kb_enabled(),
             page=page,
             page_size=page_size,
         )
     except ValueError as e:
         msg = str(e)
-        if msg in {"INVALID_STORAGE_STATUS_FILTER", "INVALID_DOCUMENT_KNOWLEDGE_FILTER", "INVALID_IDENTITY_STATE_FILTER"}:
+        if msg in {"INVALID_STORAGE_STATUS_FILTER", "INVALID_DOCUMENT_KNOWLEDGE_FILTER", "INVALID_IDENTITY_STATE_FILTER", "INVALID_QUALITY_STATE_FILTER"}:
             raise HTTPException(status_code=400, detail=msg)
         raise
     return ok(result)
@@ -1627,6 +1629,8 @@ def get_file(
     row = refresh_storage_status_for_rows(conn, [row])[0]
     _attach_latest_ingest_request_fields(conn, [row])
     item = _serialize_library_file_row(row, include_probe=False)
+    from app.services.library_document_quality_service import quality_summaries
+    item['document_quality'] = quality_summaries(conn, [file_id]).get(file_id)
     if include_text_supplement_summary is True and row.get("doc_id"):
         from app.services import text_supplement_service as supplement_service
         from app.schemas.auth import CurrentUser
@@ -1685,6 +1689,35 @@ def get_file(
         is_admin=is_admin,
     )
     return ok(item)
+
+
+class QualityReviewRequest(BaseModel):
+    fingerprint: str = Field(min_length=64, max_length=64, pattern=r'^[0-9a-f]{64}$')
+
+
+@router.post('/files/{file_id}/quality-review')
+def review_file_quality(file_id: str, body: QualityReviewRequest, conn=Depends(get_db),
+                        current_user: CurrentUser=Depends(get_current_user)):
+    from app.services.library_file_service import _check_write_permission
+    from app.services.library_document_quality_service import mark_reviewed
+    if current_user.role not in {'member', 'admin'}:
+        raise HTTPException(403, 'PERMISSION_DENIED')
+    try:
+        with conn.transaction():
+            conn.execute('SELECT file_id FROM files WHERE file_id=%s FOR UPDATE', (file_id,))
+            row = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id,
+                                    is_admin=current_user.role == 'admin')
+            _check_write_permission(row, user_id=current_user.user_id, is_admin=current_user.role == 'admin')
+            _ensure_system_kb_file_write_enabled(conn, file_id)
+            if row.get('lifecycle_status') == 'deleted':
+                raise ValueError('FILE_NOT_FOUND')
+            result = mark_reviewed(conn, file_id=file_id, actor=current_user.user_id, fingerprint=body.fingerprint)
+        conn.commit()
+        return ok(result)
+    except ValueError as exc:
+        code = str(exc)
+        status = 403 if code == 'PERMISSION_DENIED' else 404 if code == 'FILE_NOT_FOUND' else 409
+        raise HTTPException(status, code)
 
 
 @router.get("/files/{file_id}/download")

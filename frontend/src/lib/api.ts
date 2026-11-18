@@ -8118,6 +8118,7 @@ export type DocumentAvailabilityState =
 export const INDEX_STATUS_INGEST_DEFERRED = "ingest_deferred";
 
 export type LibraryFile = {
+  document_quality?: LibraryDocumentQuality | null;
   parse_progress?: DocumentParseProgress | null;
   file_id: string;
   original_name: string;
@@ -8175,6 +8176,20 @@ export type LibraryFile = {
   storage_missing_detected_at?: string | null;
   stored_file_exists?: boolean | null;
   stored_file_error?: string | null;
+};
+
+export type LibraryDocumentQuality = {
+  state: "needs_attention" | "reviewed_with_limits" | "clear" | "not_applicable";
+  issues: Array<{
+    code: string;
+    title: string;
+    description: string;
+    action: "identity" | "content" | "supplement" | "reprocess";
+    reviewable: boolean;
+  }>;
+  fingerprint: string;
+  can_mark_reviewed: boolean;
+  reviewed_at: string | null;
 };
 
 export type LibraryFileListResponse = {
@@ -8513,6 +8528,7 @@ export type LibraryFileQuery = {
   index_status?: string;
   doc_type?: string;
   identity_state?: "awaiting_review" | "confirmed" | "needs_review";
+  quality_state?: "needs_attention" | "reviewed_with_limits" | "clear";
   /** 文档知识: `available` means chat can actually resolve the document. */
   document_knowledge?: DocumentKnowledgeFilter;
   page?: number;
@@ -8731,12 +8747,21 @@ export async function listLibraryFiles(
       index_status: query?.index_status,
       doc_type: query?.doc_type,
       identity_state: query?.identity_state,
+      quality_state: query?.quality_state,
       document_knowledge: query?.document_knowledge,
       page: query?.page,
       page_size: query?.page_size,
     }),
     { headers: libraryHeaders() }
   );
+}
+
+export async function markLibraryQualityReviewed(fileId: string, fingerprint: string): Promise<LibraryDocumentQuality> {
+  return requestJson<LibraryDocumentQuality>(`/library/files/${encodeURIComponent(fileId)}/quality-review`, {
+    method: "POST",
+    headers: libraryHeaders(),
+    body: JSON.stringify({ fingerprint }),
+  });
 }
 
 /** List library files for chat reference picker (uses user auth, not admin). */
