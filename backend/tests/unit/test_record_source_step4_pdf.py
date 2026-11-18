@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from pydantic import ValidationError
+
 from app.services import patient_record_pdf_source_rows as pdf
 from app.services import packet_v2_input as inputs
 from app.services import packet_v2_required_sources as required
@@ -44,6 +46,16 @@ def catalog_declaration():
 
 
 class NativePdfTextObjects(unittest.TestCase):
+    def test_missing_selection_is_not_a_pdf_opt_in(self):
+        for absent in (None, {}, {'pdf_tables': None}, {'selections': []}):
+            with self.subTest(declaration=absent):
+                self.assertFalse(pdf.supported(absent))
+                with self.assertRaises(ValidationError):
+                    SourceRows.model_validate(absent)
+        for invalid in ({'selections': None}, {'selections': [{'data_types': ['PDF_TEXT_ENTRY']}]}):
+            with self.subTest(declaration=invalid), self.assertRaises(ValidationError):
+                pdf.supported(invalid)
+
     def test_old_declaration_adds_no_new_bytes_and_pdf_text_is_explicit(self):
         old = dict(selections=[dict(data_types=['SYNTHETIC'],source_locator=sample.LOC)])
         self.assertEqual(SourceRows.model_validate(old).model_dump(),dict(selections=[dict(

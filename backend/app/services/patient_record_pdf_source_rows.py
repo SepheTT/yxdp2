@@ -20,6 +20,10 @@ SOURCE_TYPE = 'PDF_TABLE_ROW'
 
 def supported(declaration):
     """The same explicit opt-in for launch, bind, preview and execution."""
+    # Prerequisite checks probe older scopes that have no source selection.
+    if declaration is None or (isinstance(declaration, dict)
+            and declaration.get('selections', []) == []):
+        return False
     from app.services.packet_fact_preparation import SourceRows
     spec = SourceRows.model_validate(declaration).model_dump()
     from app.services.patient_record_pdf_text_entries import declared_document_types
