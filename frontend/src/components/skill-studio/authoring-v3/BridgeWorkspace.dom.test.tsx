@@ -22,8 +22,38 @@ let targetWait:Promise<void>|null=null,targetFailure:unknown=null,targetUnsuppor
 let delayedSaveReply:AuthoringBridge|null=null,previewWait:Promise<void>|null=null;
 mock('@/lib/api',{...api,
   getAuthoringBridge:async(_id:string,sourceId?:string)=>{calls.push({name:'get',payload:sourceId});const result=clone(stored);if(sourceId)result.suggestions.target.source_id=sourceId;return result;},
-  saveAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'save',payload:clone(payload)});const reply=delayedSaveReply?clone(delayedSaveReply):null;if(saveWait)await saveWait;if(saveFailure)throw saveFailure;if(reply)return reply;stored={...stored,confirmation:clone(payload.confirmation),confirmation_current:true,bridge_revision:stored.bridge_revision+1};return clone(stored);},
-  suggestAuthoringBridgeTarget:async(_id:string,payload:any)=>{calls.push({name:'target-suggest',payload:clone(payload)});if(targetWait)await targetWait;if(targetFailure&&!payload.manual_scope)throw targetFailure;const next=scopeBridge();if(targetUnsupported)next.target_scope_proposal={...next.target_scope_proposal!,status:'unsupported',source_id:null,description:'这段要求包含多个不同的检查范围。',unsupported_conditions:['请让一个技能使用一个共同范围；不同范围可拆成工作流步骤。']};stored={...stored,bridge_revision:stored.bridge_revision+1,target_scope_proposal:next.target_scope_proposal,suggestions:{...stored.suggestions,target:clone(next.suggestions.target),object_unit:'source_row'}};return clone(stored);},
+  saveAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'save',payload:clone(payload)});const reply=delayedSaveReply?clone(delayedSaveReply):null;if(saveWait)await saveWait;if(saveFailure)throw saveFailure;if(reply)return reply;stored={...stored,confirmation:clone(payload.confirmation),confirmation_current:true,bridge_revision:stored.bridge_revision+1};if(Object.prototype.hasOwnProperty.call(payload,'source_id')){stored.target_source_preference=payload.source_id;delete stored.target_scope_proposal;stored.samples=[];stored.selected_name_samples={};}return clone(stored);},
+  suggestAuthoringBridgeTarget:async(_id:string,payload:any)=>{
+    calls.push({name:'target-suggest',payload:clone(payload)});
+    if(targetWait)await targetWait;
+    if(targetFailure&&!payload.manual_scope)throw targetFailure;
+    const next=scopeBridge();
+    const sourceId=payload.manual_scope?.source_id??payload.source_id;
+    if(sourceId){
+      const source=stored.sources.find(source=>source.id===sourceId)!;
+      next.target_scope_proposal={...next.target_scope_proposal!,source_id:source.id,description:source.label+'，逐条检查；拿不准的记录保留。'};
+      next.suggestions.target.source_id=source.id;
+    }
+    if(payload.manual_scope){
+      const changed=[stored.target_source_preference,stored.confirmation?.target.source_id,stored.target_scope_proposal?.source_id]
+        .some(id=>id!=null&&id!==sourceId);
+      stored.target_source_preference=sourceId;
+      if(changed){
+        stored.confirmation_current=false;
+        if(stored.confirmation){
+          stored.confirmation.target={source_id:sourceId,mode:null,exact_names:[],sample_version_ids:[]};
+          delete stored.confirmation.material_selection;
+        }
+        delete stored.material_proposal;
+        stored.samples=[];
+        stored.selected_name_samples={};
+      }
+    }else if(targetUnsupported){
+      next.target_scope_proposal={...next.target_scope_proposal!,status:'unsupported',source_id:null,description:'这段要求包含多个不同的检查范围。',unsupported_conditions:['请让一个技能使用一个共同范围；不同范围可拆成工作流步骤。']};
+    }
+    stored={...stored,bridge_revision:stored.bridge_revision+1,target_scope_proposal:next.target_scope_proposal,suggestions:{...stored.suggestions,target:clone(next.suggestions.target),object_unit:'source_row'}};
+    return clone(stored);
+  },
   suggestAuthoringBridgeReferences:async(_id:string,payload:any)=>{calls.push({name:'suggest',payload:clone(payload)});if(suggestionWait)await suggestionWait;if(suggestionFailure)throw suggestionFailure;const next=semanticReferenceBridge();stored={...stored,bridge_revision:stored.bridge_revision+1,reference_scope_proposal:next.reference_scope_proposal,suggestions:{...stored.suggestions,reference_scope:clone(next.suggestions.reference_scope)}};return clone(stored);},
   suggestAuthoringBridgeMaterials:async(_id:string,payload:any)=>{calls.push({name:'material-suggest',payload:clone(payload)});if(materialWait)await materialWait;if(materialFailure&&!payload.manual_item)throw materialFailure;const next=materialResult||materialBridge();stored={...stored,bridge_revision:stored.bridge_revision+1,material_proposal:clone(next.material_proposal)};return clone(stored);},
   listAuthoringBridgeCandidates:async(_id:string,query:any):Promise<BridgeCandidates>=>{calls.push({name:'candidates',payload:query});const names=Array.from({length:24},(_,i)=>({name:`名称${String(i+1).padStart(2,'0')}`,count:i%3+1})).filter(n=>n.name.includes(query.search||''));return {source_revision:7,source_id:query.source_id,version_id:query.version_id,identity:{},sample:null,total:names.length,page:query.page,page_size:20,unknown_rows:0,items:names.slice((query.page-1)*20,query.page*20)};},
@@ -1025,4 +1055,84 @@ test('scope receipt rebase resets a changed target and only target-class materia
 test('scope receipt ordinary preview retains the legacy response and saved target shape',async()=>{
   await mount('generate',completeBridge());await click('用这个样例看看会查哪些记录');fireEvent.click(within(screen.getByRole('dialog',{name:'这个样例会检查哪些记录'})).getByText('关闭',{selector:'button'}));await settle();await click('保存，稍后继续');
   assert.equal(stored.confirmation!.target.scope_receipt_refs,undefined);assert.equal(calls.filter(call=>call.name==='preview').length,1);assert.equal(stored.bridge_revision,0);
+});
+
+function multipleTargetSources(){
+  const data=completeBridge();
+  data.sources.push({id:'raw_surgery_entries',label:'首页手术相关记载（条目边界待核）',unit_label:'每条手术相关记载',target_supported:true,background_supported:false},
+    {id:'pdf_diagnosis_entries',label:'上传病历中的诊断记载',unit_label:'每条诊断记载',target_supported:true,background_supported:false});
+  return data;
+}
+test('dynamic source preference persists before understanding, clears old consent and freezes the returned source only after adoption',async()=>{
+  await mount('generate',multipleTargetSources());
+  const select=screen.getByRole('combobox',{name:'要检查哪类记录（可自动理解）'});
+  assert.ok(within(select).getByRole('option',{name:'首页手术相关记载（条目边界待核）'}));
+  assert.ok(within(select).getByRole('option',{name:'上传病历中的诊断记载'}));
+  assert.equal(within(select).queryByRole('option',{name:'类别乙'}),null);
+  assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));
+  fireEvent.change(select,{target:{value:'raw_surgery_entries'}});await settle();
+  const save=calls.find(call=>call.name==='save')!.payload;
+  assert.equal(save.source_id,'raw_surgery_entries');assert.equal(save.confirmation.target.source_id,'raw_surgery_entries');
+  assert.equal(save.confirmation.target.mode,null);assert.deepEqual(save.confirmation.target.sample_version_ids,[]);
+  assert.equal(save.confirmation.target.scope_proposal_hash,undefined);assert.equal(save.confirmation.target.scope_receipt_refs,undefined);
+  assert.equal(screen.queryByRole('button',{name:'已采用这个范围'}),null);assert.ok(screen.getByText('还没有选择样例'));
+  assert.equal((screen.getByRole('button',{name:'用这个样例看看会查哪些记录'}) as HTMLButtonElement).disabled,true);
+  cleanup();await mount('generate',stored);
+  assert.equal((screen.getByRole('combobox',{name:'要检查哪类记录（可自动理解）'}) as HTMLSelectElement).value,'raw_surgery_entries');
+  assert.equal(screen.queryByRole('button',{name:'已采用这个范围'}),null);
+  await click('理解检查范围');assert.equal(calls.filter(call=>call.name==='target-suggest').at(-1)!.payload.source_id,'raw_surgery_entries');
+  await click('采用这个范围');await click('保存，稍后继续');
+  assert.equal(stored.confirmation!.target.source_id,'raw_surgery_entries');assert.equal(stored.confirmation!.target.mode,'author_scope');
+  assert.equal(stored.confirmation!.target.scope_proposal_hash,stored.target_scope_proposal!.proposal_hash);
+  assert.equal(calls.some(call=>['candidates','prepare','generate','preview'].includes(call.name)),false);
+});
+test('manual scope can switch a preferred source without carrying its sample or losing other edits',async()=>{
+  const data=targetReceiptBridge();
+  const sourceId='raw_surgery_entries';
+  data.target_source_preference='source-a';
+  data.sources.push({id:sourceId,label:'首页手术相关记载',unit_label:'每条手术相关记载',target_supported:true,background_supported:false});
+  data.target_manual_options=[{id:sourceId,label:'首页手术相关记载',fields:{},classification_supported:false}];
+  data.confirmation!.target.scope_receipt_refs={'record-a':receiptRef};
+  await mount('generate',data);
+  await click('更换样例');await click('使用样例甲');
+  assert.equal(new URL(window.location.href).searchParams.get('bridge_record'),'record-a');
+  fireEvent.click(within(screen.getByRole('group',{name:'“需处理”'})).getByRole('radio',{name:'需人工'}));
+  await click('手动选择检查范围');
+  const dialog=screen.getByRole('dialog',{name:'手动选择检查范围'});
+  fireEvent.change(within(dialog).getByRole('combobox',{name:'记录类别'}),{target:{value:sourceId}});
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'检查这类记录中的每一条'}));
+  await click('保存检查范围');
+  const request=calls.filter(call=>call.name==='target-suggest').at(-1)!.payload;
+  assert.equal(request.manual_scope.source_id,sourceId);
+  assert.equal(Object.prototype.hasOwnProperty.call(request,'source_id'),false);
+  assert.equal((screen.getByRole('combobox',{name:'要检查哪类记录（可自动理解）'}) as HTMLSelectElement).value,sourceId);
+  assert.equal(new URL(window.location.href).searchParams.has('bridge_record'),false);
+  assert.ok(screen.getByText('还没有选择样例'));
+  assert.equal(screen.queryByRole('button',{name:'已采用这个范围'}),null);
+  await click('采用这个范围');await click('保存，稍后继续');
+  assert.equal(stored.confirmation!.target.source_id,sourceId);
+  assert.equal(stored.confirmation!.target.mode,'author_scope');
+  assert.deepEqual(stored.confirmation!.target.sample_version_ids,[]);
+  assert.equal(stored.confirmation!.target.scope_receipt_refs,undefined);
+  assert.equal(stored.confirmation!.material_selection,undefined);
+  assert.equal(stored.confirmation!.label_categories['label-b'],'manual_required');
+});
+test('PDF preference retry keeps its payload and automatic understanding omits the optional source',async()=>{
+  await mount('generate',multipleTargetSources());
+  fireEvent.change(screen.getByRole('combobox',{name:'要检查哪类记录（可自动理解）'}),{target:{value:'pdf_diagnosis_entries'}});await settle();
+  targetFailure=Error('synthetic suggestion failure');await click('理解检查范围');targetFailure=null;await click('理解检查范围');
+  const requests=calls.filter(call=>call.name==='target-suggest');assert.equal(requests.length,2);
+  assert.deepEqual(requests[0].payload,requests[1].payload);assert.equal(requests[0].payload.source_id,'pdf_diagnosis_entries');
+  await click('采用这个范围');
+  fireEvent.change(screen.getByRole('combobox',{name:'要检查哪类记录（可自动理解）'}),{target:{value:''}});await settle();
+  assert.equal(stored.target_source_preference,null);assert.equal(stored.confirmation!.target.mode,null);
+  await click('理解检查范围');assert.equal(Object.prototype.hasOwnProperty.call(calls.filter(call=>call.name==='target-suggest').at(-1)!.payload,'source_id'),false);
+  assert.notEqual(requests[0].payload.request_id,calls.filter(call=>call.name==='target-suggest').at(-1)!.payload.request_id);
+});
+test('failed preference save retains the previous adopted source instead of showing an unsaved new scope',async()=>{
+  await mount('generate',multipleTargetSources());saveFailure=Error('synthetic save failure');
+  fireEvent.change(screen.getByRole('combobox',{name:'要检查哪类记录（可自动理解）'}),{target:{value:'pdf_diagnosis_entries'}});await settle();
+  assert.equal((screen.getByRole('combobox',{name:'要检查哪类记录（可自动理解）'}) as HTMLSelectElement).value,'');
+  assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));assert.equal(stored.confirmation!.target.source_id,'source-a');
+  assert.equal(calls.some(call=>call.name==='target-suggest'),false);
 });

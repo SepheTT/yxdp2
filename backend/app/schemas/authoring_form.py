@@ -540,6 +540,16 @@ class SaveBridgeRequest(BaseModel):
     expected_bridge_revision: int = Field(ge=0, strict=True)
     request_id: UUID
     confirmation: BridgeConfirmation
+    # Explicit preference changes use the existing save action; absent means
+    # an ordinary confirmation save and preserves the historical payload.
+    source_id: FileId | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if 'source_id' not in self.model_fields_set:
+            value.pop('source_id', None)
+        return value
 
 
 class SuggestBridgeReferencesRequest(BaseModel):
@@ -574,6 +584,15 @@ class BridgeManualTargetScope(BaseModel):
 
 class SuggestBridgeTargetsRequest(SuggestBridgeReferencesRequest):
     manual_scope: BridgeManualTargetScope | None = None
+    source_id: FileId | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        for field in ('source_id', 'manual_scope'):
+            if value.get(field) is None:
+                value.pop(field, None)
+        return value
 
 
 class PreviewBridgeRequest(BaseModel):
@@ -632,6 +651,10 @@ class DraftFormFromTextRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     # Hard transport cap only; the service returns a readable code above the per-section size.
     text: str = Field(strict=True, max_length=1048576)
+
+
+class DraftLightFromTextRequest(DraftFormFromTextRequest):
+    suggest_standard_sources: bool = False
 
 
 class FormDescribeSections(BaseModel):

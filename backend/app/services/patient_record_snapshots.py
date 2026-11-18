@@ -338,6 +338,14 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
         validate_mappings(pdf['pdf_tables'])
         groups[pdf['id']] = dict(pdf, target_supported=True, object_unit='source_row',
             description_version=value['version'])
+    for pdf in value.get('pdf_text_sources', []):
+        from app.services.patient_record_pdf_text_entries import declared_document_types
+        declared_document_types(dict(selections=[dict(data_types=pdf['data_types'],
+            raw_projection=pdf['raw_projection'])]))
+        if pdf['id'] in groups or pdf.get('source_kind') != 'pdf' or pdf.get('background_supported') is not False:
+            fail('bridge_source_descriptor_changed', '来源目录已变化，需要重新核准逐条记录范围。', 503)
+        groups[pdf['id']] = dict(deepcopy(pdf), target_supported=True, object_unit='source_row',
+            description_version=value['version'])
     return dict(version=value['version'], source_kind=value['source_kind'], sources=list(groups.values()),
         description_sha256=value['description_sha256'], directory_types_versions=value['directory_types_versions'],
         entries=entries, unknown_type_policy=value['unknown_type_policy'],
@@ -1005,12 +1013,12 @@ def bound_source_rows(conn, context, declaration, *, inspected_scope=False, sour
     from app.services.patient_record_run_context import revalidate
     _, version, _ = revalidate(conn, context)
     if version.get('source_kind') == 'pdf':
-        from app.services.patient_record_pdf_source_rows import load_material, enumerate_declared_source_rows
+        from app.services.patient_record_pdf_source_rows import load_declared_material, enumerate_declared_source_rows, supported
         from app.services.packet_fact_preparation import SourceRows
         spec = SourceRows.model_validate(declaration).model_dump()
-        if not spec.get('pdf_tables'):
+        if not supported(spec):
             raise ValueError('record_source_rows_requires_snapshot')
-        snapshot = load_material(conn, version, spec['pdf_tables'])
+        snapshot = load_declared_material(conn, version, spec)
         if (snapshot['parse_run_id'] != context['parse_run_id']
                 or snapshot['structure_id'] != context['structure_id']):
             raise ValueError('record_source_rows_identity_changed')

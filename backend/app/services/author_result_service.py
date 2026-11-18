@@ -586,10 +586,13 @@ def _writing_body_length(text):
 
 def _record_writing_projection(shape, report, version, *, body_lengths=None):
     """One display projection for execution and frozen saved author results."""
-    from app.services.material_blocks.record_writing import writing_source_audit_present, SEMANTIC_REVIEW_NOTICE
-    from app.services.check_result_completion import derive, record_writing_parts
+    from app.services.material_blocks.record_writing import (
+        SEMANTIC_REVIEW_NOTICE, windowed_writing_present, writing_source_audit_present,
+    )
+    from app.services.check_result_completion import derive, record_writing_parts, writing_reading_notice
     writing, refs, aliases = report['record_writing'], _Refs(), {}
     source_audit = writing_source_audit_present(writing)
+    windowed = windowed_writing_present(writing)
 
     def source_ref(alias):
         if alias not in aliases:
@@ -634,7 +637,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None):
                         # Unchecked proofs keep their literal marker, never a quote link.
                         return '' if claim['missing_proof_valid'] else match[0]
                     entry = writing.get('sources', {}).get(alias) or {}
-                    if (source_audit and alias not in claim.get('valid_source_refs', [])
+                    if ((source_audit or windowed) and alias not in claim.get('valid_source_refs', [])
                             or alias not in claim.get('evidence_refs', [])
                             or alias in writing.get('missing_checks', {})
                             or entry.get('source_kind') not in ('record', 'reference')
@@ -662,6 +665,9 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None):
     incomplete = completion['state'] != 'complete'
     reasons = ['本次写作未完成，已生成正文保留；未核实的句子已就地标注。'] if incomplete else []
     notes = [report['platform_rule_change']] if report.get('platform_rule_change') else []
+    reading = completion['record_writing']['reading']
+    if windowed and not reading['completed']:
+        notes.append('原文阅读：' + writing_reading_notice(reading))
     if source_audit:
         notes.append(SEMANTIC_REVIEW_NOTICE if writing.get('semantic_review') is False
             else '本次语义复核状态未能确认；出处检查保存信息不完整。')

@@ -102,8 +102,12 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
     supported = source_id and next(s for s in sources if s['id']==source_id).get('background_supported', True)
     background = (list(dict.fromkeys([source_id, *required_source_ids])) if supported
         else (list(required_source_ids) or None) if source_id else None)
+    from app.services.authoring_light import GENERAL_RESULT_CATEGORIES
+    result_rule = next(r for r in checkpoint['core_rules'] if r['key'] == 'C10')
+    label_categories = GENERAL_RESULT_CATEGORIES if result_rule.get('confirmed_by') == 'system' else {}
     confirmation = BridgeConfirmation(checkpoint_id=checkpoint['checkpoint_id'], capabilities_hash=capabilities_hash(capabilities),
-        target=dict(source_id=source_id), background_source_ids=background, columns=columns).model_dump(mode='json')
+        target=dict(source_id=source_id), background_source_ids=background, columns=columns,
+        label_categories=label_categories).model_dump(mode='json')
     return dict(confirmation=confirmation, aspects=aspects, labels=a['C10']['labels'],
         reference_questions=ambiguous, object_requirement=a['C2'], records_requirement=a['C4'],
         sources=[{**{k: s[k] for k in ('id', 'label', 'unit_label')}, 'target_supported':s.get('target_supported', True),
@@ -246,7 +250,7 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
             for mapping in source.get('pdf_tables') or []:
                 if mapping not in pdf_tables:
                     pdf_tables.append(deepcopy(mapping))
-            if not source.get('pdf_tables'):
+            if not source.get('pdf_tables') and not source.get('raw_projection'):
                 fail('bridge_source_unavailable', '这类表格的列含义尚未核准，草稿和选择已保留。', 503)
     if pdf_tables:
         from app.services.patient_record_pdf_source_rows import validate_mappings
@@ -442,17 +446,19 @@ def read_sample(conn, *, version_id, source, user_id, is_admin, names=None, sele
             selection['exact_names']['known_values'] = deepcopy(names)
     if kind == 'pdf':
         from app.services import patient_record_pdf_source_rows as pdf
-        declaration = dict(selections=[selection], pdf_tables=deepcopy(source.get('pdf_tables')))
+        declaration = dict(selections=[selection])
+        if source.get('pdf_tables'):
+            declaration['pdf_tables'] = deepcopy(source['pdf_tables'])
         try:
             if not pdf.supported(declaration):
                 raise ValueError('pdf_table_mapping_required')
-            material = pdf.load_material(conn, version, declaration['pdf_tables'])
+            material = pdf.load_declared_material(conn, version, declaration)
             rows = pdf.enumerate_declared_source_rows(material, declaration)
         except ValueError as exc:
-            fail('bridge_source_unavailable', '这份上传病历的目录或表格尚不能完整读取，请核对材料后重试。',
+            fail('bridge_source_unavailable', '这份上传病历的内容尚不能完整读取，请核对材料后重试。',
                 source_error=str(exc))
         if not rows['complete']:
-            fail('bridge_source_incomplete', '这份上传病历的表格尚未完整读取，暂时不能确认检查范围。',
+            fail('bridge_source_incomplete', '这份上传病历的内容尚未完整读取，暂时不能确认检查范围。',
                 coverage_gaps=deepcopy(rows['coverage_gaps']))
         if names is not None and not set(names) <= sample_names(rows, source):
             fail('bridge_name_not_in_sample', '只能选择当前有权查看的样例中实际出现的名称，请重新核对。', 422)
@@ -559,6 +565,20 @@ def _state(row):
     return (row.get('generation_json') or {}).get('runtime_bridge') or dict(revision=0, receipts={})
 
 
+def _change_target_source(state, source_id):
+    """A source preference never carries consent or evidence from another scope."""
+    state['target_source_preference'] = source_id
+    for key in ('target_suggestion', 'confirmation_hash', 'last_author_scope_samples',
+            'target_scope_receipts', 'material_suggestion'):
+        state.pop(key, None)
+    state['samples'] = []
+    if state.get('confirmation'):
+        confirmation = deepcopy(state['confirmation'])
+        confirmation['target'] = dict(source_id=source_id, mode=None, exact_names=[], sample_version_ids=[])
+        confirmation.pop('material_selection', None)
+        state['confirmation'] = confirmation
+
+
 def project_bridge(row, checkpoint=None, *, conn=None, user_id=None, is_admin=False):
     """Projection carries choices and anchors, never cached patient source rows."""
     state = _state(row)
@@ -621,7 +641,9 @@ def project_bridge(row, checkpoint=None, *, conn=None, user_id=None, is_admin=Fa
 
 def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     row, checkpoint, caps = _owned_context(conn, form_draft_id, user_id=user_id, is_admin=is_admin)
-    selected=source_id or (_state(row).get('confirmation') or {}).get('target', {}).get('source_id')
+    state = _state(row)
+    preference = source_id if source_id is not None else state.get('target_source_preference')
+    selected=preference or (state.get('confirmation') or {}).get('target', {}).get('source_id')
     if selected not in {s['id'] for s in source_map(caps).values() if s.get('target_supported',True)}:
         selected=None
     state = _state(row)
@@ -632,6 +654,9 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     result = propose(checkpoint, caps, source_id=selected, required_source_ids=required)
     from app.services import authoring_target_scope as target_owner
     target_proposal = target_owner.current(state.get('target_suggestion'), checkpoint, caps)
+    if target_proposal and preference is not None and target_proposal['source_id'] != preference:
+        if target_proposal['status'] != 'unsupported' or state.get('target_source_preference') != preference:
+            target_proposal = None
     if target_proposal:
         result['target_scope_proposal'] = target_owner.public(target_proposal)
         if target_proposal['status'] == 'suggested':
@@ -718,6 +743,8 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
             entry['current']=False
     # A saved confirmation is distinct from suggestions; neither implies consent.
     result['suggestions'] = suggestions
+    if 'target_source_preference' in state:
+        result['target_source_preference'] = state['target_source_preference']
     return result
 
 
@@ -745,6 +772,16 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
     c = validate_confirmation(checkpoint, payload['confirmation'], caps, target_suggestion=state.get('target_suggestion'))
     if c['target']['mode'] not in (None, 'author_scope'):
         fail('bridge_target_scope_required', '请先理解检查范围，再采用与你要求一致的范围。', 422)
+    old_source = (state.get('confirmation') or {}).get('target', {}).get('source_id')
+    source_changed = bool(state.get('confirmation')) and c['target']['mode'] is None and old_source != c['target']['source_id']
+    if 'source_id' in payload:
+        preference = payload['source_id']
+        if (c['target']['mode'] is not None or c['target']['source_id'] != preference
+                or c['target']['sample_version_ids'] or c.get('material_selection') is not None):
+            fail('bridge_confirmation_invalid', '更换记录类别后，请重新理解范围并选择样例。', 422)
+        source_changed = True
+    if source_changed:
+        _change_target_source(state, c['target']['source_id'])
     samples = validate_samples(conn, c, caps, user_id=user_id, is_admin=is_admin,
         checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state)
     # An ordinary save cannot adopt changed source material. Retain anchors even
@@ -789,8 +826,9 @@ def suggest_bridge_targets(conn, *, form_draft_id, payload, user_id, is_admin=Fa
         expected_revision=payload['expected_revision'])
     state = deepcopy(_state(row))
     manual = payload.get('manual_scope')
-    if manual is None:
-        payload = {key: value for key, value in payload.items() if key != 'manual_scope'}
+    source_id = payload.get('source_id')
+    payload = {key: value for key, value in payload.items()
+        if value is not None or key not in ('source_id', 'manual_scope')}
     request_id = str(payload['request_id'])
     request_hash = digest(dict(action='target_suggestion', payload=payload, binding=owner.binding(checkpoint, caps)))
     prior = state.get('target_receipts', {}).get(request_id)
@@ -798,9 +836,24 @@ def suggest_bridge_targets(conn, *, form_draft_id, payload, user_id, is_admin=Fa
     if prior and prior_request_hash != request_hash:
         fail('bridge_request_conflict', '这次理解范围的内容与原请求不同，请重新查看。')
     current = owner.current(state.get('target_suggestion'), checkpoint, caps)
-    if isinstance(prior, dict) and (not current or current['proposal_hash'] != prior['result_hash']):
-        fail('bridge_target_scope_changed', '检查范围已在其他操作中更新，请重新查看。')
-    if current and (prior or manual is None):
+    if isinstance(prior, dict):
+        if not current or current['proposal_hash'] != prior['result_hash']:
+            fail('bridge_target_scope_changed', '检查范围已在其他操作中更新，请重新查看。')
+        return get_bridge(conn, form_draft_id=form_draft_id, user_id=user_id, is_admin=is_admin)
+    if source_id is not None and source_id not in {s['id'] for s in owner.vocabulary(caps)}:
+        fail('bridge_source_changed', '请先选择当前支持的记录类别。', 422)
+    if manual is not None and source_id is not None and manual['source_id'] != source_id:
+        fail('bridge_manual_target_invalid', '请选择同一种记录类别，并核对检查范围原话。', 422)
+    matches = current and (source_id is None or current['source_id'] == source_id)
+    replay_unsupported = (current and prior and current['status'] == 'unsupported'
+        and state.get('target_source_preference') == source_id)
+    if manual is None and (matches or replay_unsupported):
+        if source_id is not None and not prior:
+            state.setdefault('target_receipts', {})[request_id] = request_hash
+            data = deepcopy(row.get('generation_json') or {})
+            data['runtime_bridge'] = state
+            fetch_one(conn, '''UPDATE authoring_form_drafts SET generation_json=%s,updated_at=now()
+                WHERE form_draft_id=%s AND owner_user_id=%s RETURNING *''', (Jsonb(data), form_draft_id, user_id))
         return get_bridge(conn, form_draft_id=form_draft_id, user_id=user_id, is_admin=is_admin)
     if state['revision'] != payload['expected_bridge_revision']:
         fail('bridge_revision_conflict', '这些选择已在其他页面修改，请重新查看。')
@@ -810,11 +863,21 @@ def suggest_bridge_targets(conn, *, form_draft_id, payload, user_id, is_admin=Fa
                 nonmatching_policy='retain_unrecognized', nonmatching_author_quote=None))
         except ValueError:
             fail('bridge_manual_target_invalid', '请选择已有记录类别和条件，并引用检查范围中的原话。', 422)
+        source_id = suggestion['source_id']
+        confirmed_source = ((state.get('confirmation') or {}).get('target') or {}).get('source_id')
+        existing_sources = {state.get('target_source_preference'), confirmed_source, (current or {}).get('source_id')}
+        if existing_sources - {None, source_id}:
+            _change_target_source(state, source_id)
+        else:
+            state['target_source_preference'] = source_id
     else:
         try:
-            suggestion = owner.make_suggestion(conn, checkpoint, caps, user_id=user_id, llm_client=llm_client)
+            suggestion = owner.make_suggestion(conn, checkpoint, caps, user_id=user_id, llm_client=llm_client,
+                **({'source_id':source_id} if source_id is not None else {}))
         except ValueError:
             fail('bridge_target_suggestion_failed', '助手这次没能给出建议，请手动选择检查范围。', 422)
+        if source_id is not None and source_id != state.get('target_source_preference'):
+            _change_target_source(state, source_id)
     state.update(revision=state['revision'] + 1, target_suggestion=suggestion)
     state.setdefault('target_receipts', {})[request_id] = (
         dict(request_hash=request_hash, result_hash=suggestion['proposal_hash']) if manual is not None else request_hash

@@ -169,6 +169,24 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     }catch(reason){if(alive.current){setError(bridgeError(reason));if(bridgeRequiresRefresh(reason))setStale(true);}throw reason;}
     finally{lock.current=false;if(alive.current)setOperation(null);}
   }
+  async function chooseTargetSource(sourceId:string|null){
+    if(lock.current||locked||!host.current||!local.current)return;
+    lock.current=true;setOperation('saving');setError('');setNotice('');
+    try{
+      if(savePromise.current)await savePromise.current;
+      if(!alive.current||!host.current||!local.current)return;
+      const source=host.current,choice=structuredClone(local.current);
+      choice.target={source_id:sourceId,mode:null,exact_names:[],sample_version_ids:[]};
+      delete choice.material_selection;
+      const payload:SaveAuthoringBridgeRequest={expected_revision:source.source_revision,expected_bridge_revision:source.bridge_revision,
+        request_id:crypto.randomUUID(),source_id:sourceId,confirmation:choice};
+      const promise=saveAuthoringBridge(draft.form_draft_id,payload);savePromise.current=promise;
+      const next=await promise;if(!alive.current)return;
+      receive(next);chooseRecord(null);targetRequest.current=null;saveRequest.current=null;
+      setNotice('记录类别已更新，请重新理解并采用范围，再选择对应样例。');
+    }catch(reason){if(alive.current){setError(bridgeError(reason));if(bridgeRequiresRefresh(reason))setStale(true);}}
+    finally{savePromise.current=null;lock.current=false;if(alive.current)setOperation(null);}
+  }
   function preserveSuggestionError(reason:unknown,message:string) {
     const refresh=bridgeRequiresRefresh(reason);
     if(refresh||reason instanceof ApiRequestError&&[401,403].includes(reason.status)){
@@ -184,12 +202,24 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     try{
       if(savePromise.current)await savePromise.current;
       const source=host.current!;
-      const input={expected_revision:source.source_revision,expected_bridge_revision:source.bridge_revision,...(manualScope?{manual_scope:manualScope}:{})};
+      const preference=source.target_source_preference;
+      const input={expected_revision:source.source_revision,expected_bridge_revision:source.bridge_revision,
+        ...(manualScope?{manual_scope:manualScope}:preference?{source_id:preference}:{})};
       const signature=lightSignature(input);
       if(targetRequest.current?.signature!==signature)targetRequest.current={signature,payload:{...input,request_id:crypto.randomUUID()}};
       const next=await suggestAuthoringBridgeTarget(draft.form_draft_id,targetRequest.current.payload);
       if(!alive.current)return null;
       receive(next,false);targetRequest.current=null;saveRequest.current=null;
+      const current=local.current;
+      if(manualScope&&current&&[
+        current.target.source_id,preference,source.confirmation?.target.source_id,source.target_scope_proposal?.source_id,
+      ].some(id=>id!=null&&id!==manualScope.source_id)){
+        const reset={...current,target:{source_id:manualScope.source_id,mode:null,exact_names:[],sample_version_ids:[]}};
+        delete reset.material_selection;
+        local.current=reset;setValue(reset);
+        if(next.confirmation)savedSignature.current=lightSignature(next.confirmation);
+        materialRequest.current=null;setMaterialSuggestionError('');chooseRecord(null);
+      }
       if(next.target_scope_proposal?.status==='suggested'){
         setNotice(manualScope?'已保存你选的检查范围。请核对并采用，再看真实样例。':'已理解检查范围。请核对原话和范围，采用后再看真实样例。');
       }else{
@@ -332,14 +362,14 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
 
   const titleText=!data?error?'暂时无法读取保存状态':'正在读取保存状态…':step==='draft'?selected?'完整草稿，已有生成版本':'草稿已完成，尚未生成版本':step==='generate'?currentSame?`当前内容已生成为第 ${latestNumber} 版`:!numberingReady?'正在读取版本信息':`生成第 ${nextNumber} 版`:step==='version'?versionHeading:step==='trial'?`试跑第 ${versionNumber} 版`:step==='result'?`第 ${versionNumber} 版 · 本次试跑结果`:published||savedVersion?.is_published?`第 ${versionNumber} 版已发布`:'发布前核对';
   return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'创建能力'}]}/><style>{lightAuthoringStyles+bridgeStyles}</style><a className="bl-skip" href="#bridge-main">跳到主要内容</a><main ref={main} id="bridge-main" className="b1-light b2-bridge">
-    <div className="bl-page-head"><div><h1 ref={title} tabIndex={-1}>{titleText}</h1>{!(step==='result'&&packetResult)&&<p>{!data?'正在核对草稿与已保存版本。':step==='draft'?'10 件主要要求已确认。下一步把这些要求变成可以试跑的版本。':step==='generate'?currentSame?'内容未变，可以直接查看已保存版本。':'主要要求已经保存。核对下面的修改后，可以生成新版本。':step==='trial'?'选择一份病历，看看这一版会给出什么结果。':step==='result'?'结果需人工复核':step==='publish'?'核对这一版的试跑、材料与出处，再发布给当前使用范围内的人。':isPublished?'这一版已发布。修改要求后，需要另生成新版本。':hasTrial?'这一版已试跑，可以查看结果或去发布。':'这一版内容已经保存。选择一份病历，看看实际会给出什么结果。'}</p>}</div><Button variant="ghost" disabled={locked||runtimeActive} asChild={!locked&&!runtimeActive}>{locked||runtimeActive?'返回':<a href={returnTo}>返回</a>}</Button></div>
+    <div className="bl-page-head"><div><h1 ref={title} tabIndex={-1}>{titleText}</h1>{!(step==='result'&&packetResult)&&<p>{!data?'正在核对草稿与已保存版本。':step==='draft'?(draft.questionnaire?.record_core_defaults?'3 件主要要求已确认。下一步生成一个可试跑的版本。':'10 件主要要求已确认。下一步把这些要求变成可以试跑的版本。'):step==='generate'?currentSame?'内容未变，可以直接查看已保存版本。':'主要要求已经保存。核对下面的修改后，可以生成新版本。':step==='trial'?'选择一份病历，看看这一版会给出什么结果。':step==='result'?'结果需人工复核':step==='publish'?'核对这一版的试跑、材料与出处，再发布给当前使用范围内的人。':isPublished?'这一版已发布。修改要求后，需要另生成新版本。':hasTrial?'这一版已试跑，可以查看结果或去发布。':'这一版内容已经保存。选择一份病历，看看实际会给出什么结果。'}</p>}</div><Button variant="ghost" disabled={locked||runtimeActive} asChild={!locked&&!runtimeActive}>{locked||runtimeActive?'返回':<a href={returnTo}>返回</a>}</Button></div>
     <StepNav step={4} states={{1:'done',2:'done',3:'done',4:isPublished?'done':'todo'}} notes={{}} onOpen={target=>{if(target!==4&&!locked&&!runtimeActive)void (async()=>{if(dirty&&!await manualSave())return;onNavigate?onNavigate(target):onEdit();})();}} />
     <Button variant="outline" disabled={locked||runtimeActive} onClick={()=>go('generate')}>修改生成选择</Button>
     {error&&<div role="alert" className="bl-callout bl-error bl-notice"><p>{error}</p>{stale&&<p>请重新查看保存内容，再核对需要修改的选择。</p>}<Button variant="outline" disabled={locked||loading} onClick={()=>void read()}>重新查看</Button></div>}
     {versionError&&<div role="alert" className="bl-callout bl-error"><p>{versionError}</p><Button variant="outline" onClick={()=>setVersionRetry(n=>n+1)}>重新读取版本</Button></div>}
     {notice&&<p role="status" className="bl-callout bl-notice">{notice}</p>}
     {step==='draft'&&<section className="bl-card bl-success"><div className="bl-success-icon"><Check size={28}/></div><h2>主要要求已经保存</h2><dl><dt>草稿名称</dt><dd>{draft.form.name}</dd><dt>检查方面</dt><dd>{draft.questionnaire?.core_questions?.find(q=>q.key==='C1')?.readback}</dd><dt>检查单位</dt><dd>{data?.object_requirement.unit||draft.questionnaire?.core_questions?.find(q=>q.key==='C2')?.readback}</dd><dt>完成情况</dt><dd>10 件主要要求已确认</dd></dl><p className="bl-muted">未补充的细节按已选标准和通常的判断方法处理，结果中会说明。</p><div className="bl-row mt-6"><Button variant="outline" onClick={()=>setViewContent('draft')}>查看已保存内容</Button><Button variant="outline" onClick={()=>void edit()}>继续修改</Button></div><div className="bl-divider"/><h3>再确认一次，就能试跑</h3><p className="bl-muted">下一步只需确认检查对象、参考材料和结果用词，就能试跑。</p></section>}
-    {step==='generate'&&(loading&&!value?<p role="status">正在读取保存内容…</p>:data&&value?<BridgeGeneratePanel draftId={draft.form_draft_id} data={data} value={value} disabled={locked||stale} attempted={attempted} onChange={change} onPreview={previewSample} onSuggestTarget={async()=>{await suggestTarget();}} onManualTarget={suggestTarget} targetSuggesting={operation==='target-suggesting'} onEditTarget={()=>void edit('C2')} onEditWords={()=>void edit('C10')} onSample={chooseRecord} onSuggest={suggestReferences} suggesting={operation==='suggesting'} onSuggestMaterials={async()=>{await suggestMaterials();}} onManualMaterial={suggestMaterials} materialSuggestionError={materialSuggestionError} suggestingMaterials={operation==='organizing'} onEditRequirement={key=>void edit(key)} statusText={generateState} alreadyGenerated={currentSame}/>:<div className="bl-empty"><h2>暂时无法读取生成所需的内容</h2><p>草稿已保留，请稍后重新查看。</p><Button variant="outline" disabled={loading} onClick={()=>void read()}>重新查看</Button></div>)}
+    {step==='generate'&&(loading&&!value?<p role="status">正在读取保存内容…</p>:data&&value?<BridgeGeneratePanel draftId={draft.form_draft_id} data={data} value={value} disabled={locked||stale} attempted={attempted} onChange={change} onPreview={previewSample} onSuggestTarget={async()=>{await suggestTarget();}} onSourcePreferenceChange={chooseTargetSource} onManualTarget={suggestTarget} targetSuggesting={operation==='target-suggesting'} onEditTarget={()=>void edit('C2')} onEditWords={()=>void edit('C10')} onSample={chooseRecord} onSuggest={suggestReferences} suggesting={operation==='suggesting'} onSuggestMaterials={async()=>{await suggestMaterials();}} onManualMaterial={suggestMaterials} materialSuggestionError={materialSuggestionError} suggestingMaterials={operation==='organizing'} onEditRequirement={key=>void edit(key)} statusText={generateState} alreadyGenerated={currentSame}/>:<div className="bl-empty"><h2>暂时无法读取生成所需的内容</h2><p>草稿已保留，请稍后重新查看。</p><Button variant="outline" disabled={loading} onClick={()=>void read()}>重新查看</Button></div>)}
     {step==='version'&&selected&&<div className="b2-generate-grid"><section className="bl-card"><div className="bl-card-body"><div className="b2-version-heading"><span className="b2-version-icon"><FileCheck2 size={22}/></span><div><h2>{versionHeading}</h2><p className="bl-help-text">{savedVersion?`生成于 ${new Date(selected.created_at||activeGeneration?.created_at||savedVersion.created_at).toLocaleString('zh-CN')}`:'正在读取已保存版本…'} · {versionState}{savedVersion&&!isPublished?' · 尚未发布':''}</p></div></div>
       {data&&selectedConfirmation&&<dl className="b2-version-summary"><dt>检查对象</dt><dd>{activeGeneration?.summary.target_label} · {bridgeTargetSummary(selectedConfirmation,activeGeneration?.summary||{})}</dd><dt>检查方面</dt><dd>{selectedChecks?.map(c=>c.label).join('、')||'正在读取已保存的检查方面…'}</dd><dt>参考背景</dt><dd>{activeGeneration?.summary.background_labels.length?selectedConfirmation.background_mode==='author_relevant'?`按你的要求挑相关的：${activeGeneration.summary.background_labels.filter(Boolean).join('、')}。`:`同一病历的全部${activeGeneration.summary.background_labels.filter(Boolean).join('、')}作为参考背景。`:'不额外参考其他记录。'}</dd><dt>病程栏目</dt><dd>{selectedConfirmation.columns?.length?selectedConfirmation.columns.map(c=>c.title).join('、'):'本版不整理病程'}</dd><dt>结果用词</dt><dd>{Object.entries(activeGeneration?.summary.labels||{}).map(([word,code])=>`${word} → ${bridgeCategoryLabels[code]}`).join('；')}</dd><dt>资料用法</dt><dd>{selectedConfirmation.reference_roles.length?`作为判断标准 ${selectedConfirmation.reference_roles.filter(r=>r.role==='standard').length} 处；作为补充说明 ${selectedConfirmation.reference_roles.filter(r=>r.role==='supplement').length} 处`:'沿用已确认的要求'}</dd></dl>}
       {activeGeneration?.summary.reference_clauses&&<details className="bl-callout mt-6"><summary>本版参考资料范围（{activeGeneration.summary.reference_clauses.length} 处）</summary>{activeGeneration.summary.reference_clauses.map((clause,i)=><p key={i}>《{clause.document_name}》 · {clause.title} · 第 {clause.pages.join('、')} 页</p>)}</details>}

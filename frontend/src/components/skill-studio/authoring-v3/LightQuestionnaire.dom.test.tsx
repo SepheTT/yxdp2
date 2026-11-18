@@ -79,7 +79,17 @@ const {LightCoreEditor}=require('./LightCoreEditor') as typeof import('./LightCo
 const {render,screen,fireEvent,act,cleanup,within}=require('@testing-library/react') as typeof import('@testing-library/react');
 async function settle(){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';await act(async()=>{await new Promise(r=>setTimeout(r,30));});}
 function Harness({recordOnly=false}:{recordOnly?:boolean}){const state=useAuthoringForm();loadForTest=state.load;if(new URL(window.location.href).searchParams.has('draft_id')&&!state.draft)return <p>正在加载</p>;return <LightQuestionnaireWorkspace state={state} recordOnly={recordOnly} returnTo="/skill-studio" onLoad={id=>void state.load(id)}/>;}
-async function mountRecord(){stored=clone(snapshots.empty);stored.form.name='';(stored.form as AbilityAuthoringFormInput).authoring_questions!.original_requirement=original;stored.questionnaire!.light_material='record';window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness recordOnly/>);await settle();}
+async function mountRecord(simplified=false){stored=clone(snapshots.empty);stored.form.name='';(stored.form as AbilityAuthoringFormInput).authoring_questions!.original_requirement=original;stored.questionnaire!.light_material='record';
+  if(simplified){
+    stored.questionnaire!.record_core_defaults=true;
+    for(const row of stored.questionnaire!.core_questions!.slice(3)){
+      row.status='confirmed_author';
+      row.using_general_default=true;
+      row.default_readback='适用当前任务的通用做法';
+      row.confirmation={adopted_text:row.default_readback};
+    }
+  }
+  window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness recordOnly/>);await settle();}
 async function mount(which:string='populated'){stored=clone(snapshots[which]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();}
 async function fresh(){window.history.replaceState(null,'','/skill-studio/create');render(<Harness/>);await settle();}
 async function click(name:string|RegExp){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';fireEvent.click(screen.getByRole('button',{name}));await settle();}
@@ -88,6 +98,24 @@ function change(label:string,value:string){fireEvent.change(screen.getByLabelTex
 function currentQuestion(){return document.getElementById('light-question-title')!.textContent;}
 function progress(){return Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));}
 afterEach(()=>{cleanup();calls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;useFrozenConfirmations=true;suggestionGate=null;suggestionFailure=false;suggestionReplies.clear();});
+
+test('new record workflow only confirms three requirements and offers defaults under advanced',async()=>{
+  useFrozenConfirmations=false;
+  await mountRecord(true);
+  await click('下一步：核对与补充');
+  assert.equal(screen.getByRole('progressbar').getAttribute('aria-valuemax'),'3');
+  assert.equal(progress(),0);
+  assert.equal(screen.queryByRole('button',{name:/^一次性记录，/}),null);
+  await click('修改时间与先后');
+  assert.ok(screen.getByText('通用做法',{selector:'strong'}));
+  await go('C1');
+  for(let i=0;i<3;i++)await click('确认这一题');
+  assert.equal(calls.filter(c=>c.name==='confirm').length,3);
+  assert.ok(screen.getByRole('heading',{name:'已确认的 3 件事和进阶做法'}));
+  await click('完成并保存');
+  assert.ok(screen.getByRole('heading',{name:'看结果样子',level:1}));
+  assert.equal(calls.filter(c=>c.name==='complete').length,1);
+});
 
 test('record entry suggests a name and automatically fills source-bound candidates without confirming',async()=>{
   await mountRecord();await click('下一步：核对与补充');

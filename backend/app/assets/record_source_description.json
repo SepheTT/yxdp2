@@ -1,6 +1,6 @@
 {
   "schema_version": "record-source-description/v1",
-  "version": "record-sources-20261118-pdfrows-objext-step3",
+  "version": "record-sources-20261118-pdfrows-objext-step4",
   "source_kind": "mda_medcase",
   "directory_types_versions": [
     "mda-source-types/v3"
@@ -739,6 +739,58 @@
         ],
         "description_sha256": "c59241774947963afd5a3699f3d42f22d0ab4f6f1781ddf4f302c083da9f1b16"
       }
+    },
+    {
+      "id": "raw_surgery_entries",
+      "label": "首页手术相关记载（条目边界待核）",
+      "data_types": [
+        "BASIC_INFO"
+      ],
+      "name_field": "entry_text",
+      "object_unit": "source_row",
+      "unit_label": "手术相关原始记载",
+      "target_supported": true,
+      "background_supported": false,
+      "row_unit": "one_explicit_raw_entry",
+      "description_version": "his-surgery-related-entries-20261118/v1",
+      "raw_projection": {
+        "schema_version": "raw-entry-projection/v1",
+        "split_version": "explicit-source-boundaries/v2",
+        "selectors": [
+          {
+            "data_types": [
+              "BASIC_INFO"
+            ],
+            "data_sources": [
+              "CASE_COVER"
+            ],
+            "fields": [],
+            "typed_body": false,
+            "headings": [],
+            "literal_starts": [
+              {
+                "literal": "手术及操作名称",
+                "position": "inline_only"
+              }
+            ],
+            "scope_whole_body": true,
+            "retain_unknown": true
+          },
+          {
+            "data_types": [
+              "BASIC_INFO"
+            ],
+            "data_sources": [
+              "ADMISSION_RECORD"
+            ],
+            "fields": [],
+            "typed_body": true,
+            "headings": [],
+            "exclude_reason": "本来源声明仅覆盖首页手术相关记载，入院基本信息不在该范围"
+          }
+        ],
+        "description_sha256": "288f8caceba4cf470b5f98322c26bb265c7102b6d0c273b4f82b05502b83c1e4"
+      }
     }
   ],
   "pdf_source": {
@@ -893,5 +945,105 @@
       }
     ]
   },
-  "description_sha256": "616e7776892089327d49da6f4ab9be270421c6c8418af030dc25e609a902b363"
+  "description_sha256": "5b5c96fad308ce0e5b64150aa6cbf421b4141057fdf40b0817099855cb826fb9",
+  "pdf_text_sources": [
+    {
+      "id": "pdf_diagnosis_entries",
+      "label": "上传病历中的诊断记载",
+      "unit_label": "诊断原始记载或待核文书范围",
+      "name_field": "entry_text",
+      "data_types": [
+        "PDF_TEXT_ENTRY"
+      ],
+      "source_kind": "pdf",
+      "row_unit": "one_explicit_raw_entry",
+      "background_supported": false,
+      "raw_projection": {
+        "schema_version": "raw-entry-projection/v1",
+        "split_version": "explicit-source-boundaries/v2",
+        "selectors": [
+          {
+            "data_types": [
+              "PDF_TEXT_ENTRY"
+            ],
+            "data_sources": [
+              "病案首页"
+            ],
+            "fields": [],
+            "typed_body": false,
+            "nested_numbered_entries": true,
+            "headings": [
+              "主要诊断",
+              "其他诊断",
+              "病理诊断"
+            ],
+            "literal_starts": [
+              {
+                "literal": "门诊诊断",
+                "position": "line_start"
+              },
+              {
+                "literal": "门（急）诊诊断",
+                "position": "line_start"
+              }
+            ],
+            "table_headers": [
+              [
+                "出院诊断"
+              ]
+            ],
+            "table_header_labels": [
+              "疾病编码",
+              "入院病情"
+            ]
+          },
+          {
+            "data_types": [
+              "PDF_TEXT_ENTRY"
+            ],
+            "data_sources": [
+              "出院记录"
+            ],
+            "fields": [],
+            "typed_body": false,
+            "join_adjacent_text_units": true,
+            "nested_numbered_entries": true,
+            "headings": [
+              "入院诊断",
+              "出院诊断"
+            ],
+            "stop_headings": [
+              "诊疗经过",
+              "出院情况",
+              "出院医嘱",
+              "出院指导",
+              "医师签名"
+            ]
+          },
+          {
+            "data_types": [
+              "PDF_TEXT_ENTRY"
+            ],
+            "data_sources": [
+              "入院记录"
+            ],
+            "fields": [],
+            "typed_body": false,
+            "join_adjacent_text_units": true,
+            "nested_numbered_entries": true,
+            "headings": [
+              "初步诊断"
+            ],
+            "stop_headings": [
+              "诊断依据",
+              "鉴别诊断",
+              "诊疗计划",
+              "医师签名"
+            ]
+          }
+        ],
+        "description_sha256": "a0e50fd356409820b09fd923833ac320c37110bc459951f833950b692a7d69a9"
+      }
+    }
+  ]
 }

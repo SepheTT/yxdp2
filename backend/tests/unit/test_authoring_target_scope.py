@@ -279,7 +279,7 @@ class TargetScope(unittest.TestCase):
         # This fixture predates raw and PDF advertisement. Keep every field of
         # the six historical sources so unrelated identity drift still fails.
         historical_caps['sources']=[s for s in historical_caps['sources']
-            if s['id'] not in {'raw_explicit_entries','pdf_order_rows'}]
+            if s['id'] not in {'raw_explicit_entries','pdf_order_rows','raw_surgery_entries','pdf_diagnosis_entries'}]
         self.assertEqual({s['id'] for s in historical_caps['sources']},
             {'drug_name','MEDICATION','treatment_name','TREATMENT','item_name','CASE_INFO'})
         self.assertEqual(len(historical_caps['sources']),6)
