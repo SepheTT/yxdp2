@@ -6,6 +6,7 @@ from copy import deepcopy
 import hashlib
 import json
 import logging
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -14,6 +15,9 @@ from app.services.skill_brief import digest
 
 VERSION = 'authoring-target-scope/v1'
 RULES_PATH = 'references/authoring-rules.md'
+QUOTE_FIELDS = ('range', 'unit', 'note')
+QUOTE_SEGMENT_KEYS = tuple('C2.' + field for field in QUOTE_FIELDS)
+_BARE_UNIT = re.compile(r'(?:逐|每(?:一)?)[条项行笔个份]')
 
 
 class TargetClassOutput(BaseModel):
@@ -45,13 +49,22 @@ def binding(checkpoint, capabilities):
         capabilities_hash=capabilities_hash(capabilities), vocabulary_hash=digest(vocabulary(capabilities)))
 
 
+def quote_sources(requirement):
+    scope = requirement.get('range', '').strip()
+    note = requirement.get('note', '')
+    if scope == requirement.get('unit', '').strip() and _BARE_UNIT.fullmatch(scope) and note.strip():
+        # Older drafts could store the object in the note and duplicate the unit.
+        return (note,)
+    return tuple(requirement.get(field, '') for field in QUOTE_FIELDS)
+
+
 def proposal(checkpoint, capabilities, output):
     """Validate model advice; the model cannot supply a vocabulary or locator."""
     from app.services.authoring_runtime_bridge import core_answers
     out = TargetScopeOutput.model_validate(output).model_dump()
     c2 = core_answers(checkpoint)['C2']
     if not out['author_quote'].strip() or not any(out['author_quote'] in text
-            for text in (c2.get('range', ''), c2.get('unit', ''))):
+            for text in quote_sources(c2)):
         raise ValueError('target_scope_quote_invalid')
     exclude_nonmatching = out['nonmatching_policy'] == 'exclude_nonmatching'
     quote = out['nonmatching_author_quote']
@@ -172,10 +185,12 @@ def make_suggestion(conn, checkpoint, capabilities, *, user_id, llm_client=None,
     context = dict(instruction=(
         '只把作者C2对象范围映射到允许来源和已有字段正值；一个技能只能有一个共同范围。'
         'source_id仅能选allowed_sources中的id，field_values仅能选其fields的known_values；不按记录名称猜类别。'
-        '若作者明确按资料类别选择检查对象，可仅对classification_sources中的来源提交target_class，'
+        '完整阅读C2.range、C2.unit和C2.note；若范围和单位都只重复判断单位，且备注非空，必须引用备注。'
+        '检查对象名称中明确限定的类别也属于范围。如类别不能映射到已允许字段，且来源在classification_sources中，必须提交target_class；'
         'class_name逐字摘录作者类别名，author_quote逐字摘录C2范围原句，field_values必须为空；'
         'target_class只声明目标用途，必须另经作者确认资料类别和样例核实，不能按名称猜成员。'
-        'author_quote必须取C2.range或C2.unit单个字段中的一段连续原文；不得拼接两栏、概括改写或补词，unsupported时也一样。没有字段限制时field_values为空。'
+        'author_quote必须取C2.range、C2.unit、C2.note单个字段中的一段连续原文，优先引用含对象和限制条件的一栏；'
+        '不得拼接两栏、概括改写或补词，unsupported时也一样。没有字段限制时field_values为空。'
         '每次必须显式提交nonmatching_policy和nonmatching_author_quote，不能省略任一字段。'
         '字段选择可编译、field_values恰好一个字段，且作者明确表示其他类别不检查时，必须使用exclude_nonmatching并逐字引用排除边界；'
         '其他情况必须使用retain_unrecognized、nonmatching_author_quote=JSON null，不得填写字符串。'

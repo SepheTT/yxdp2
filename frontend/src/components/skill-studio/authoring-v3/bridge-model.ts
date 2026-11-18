@@ -10,6 +10,9 @@ export function bridgeRecoveryNotice(detail:{status:string;output?:unknown;outpu
   return detail.warnings?.find(w=>w==='正在保存已完成的部分结果，请稍后刷新。'||w==='部分结果尚未保存，请联系管理员处理。')||null;
 }
 export function bridgeBackgroundSources(data:AuthoringBridge) {return data.sources.filter(source=>source.background_supported!==false);}
+export function bridgeTargetQuoteLines({range,unit,note}:AuthoringBridge['object_requirement']) {
+  return [...new Set([range,unit,note].filter(line=>line?.trim()))];
+}
 function bridgeUsesTargetCategory(data: AuthoringBridge,value: BridgeConfirmation) {
   const scope=data.target_scope_proposal;
   return !!scope?.target_class&&value.target.mode==='author_scope'&&value.target.scope_proposal_hash===scope.proposal_hash;

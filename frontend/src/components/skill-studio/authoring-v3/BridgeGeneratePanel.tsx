@@ -10,7 +10,7 @@ import {previewAuthoringBridge,type AuthoringBridge,type BridgeConfirmation,type
 import {citationLocationLabel,citationTargets,citationHref} from '@/lib/patient-record-location';
 import {documentTypeLabel} from '@/lib/document-types';
 import type {CoreKey} from '@/lib/authoring-light';
-import {bridgeBackground,bridgeBackgroundSources,bridgeCategoryLabels,bridgeError,bridgeMaterialView,bridgeTargetCategoryPending,bridgeTargetSummary,bridgeMissing,bridgeSections,focusBridgeSection,type BridgeSection} from './bridge-model';
+import {bridgeBackground,bridgeBackgroundSources,bridgeCategoryLabels,bridgeError,bridgeMaterialView,bridgeTargetCategoryPending,bridgeTargetQuoteLines,bridgeTargetSummary,bridgeMissing,bridgeSections,focusBridgeSection,type BridgeSection} from './bridge-model';
 import {BridgeReferenceScopeCard} from './BridgeReferenceScopeCard';
 import {BridgeMaterialCard} from './BridgeMaterialCard';
 import {BridgeManualMaterialDialog,BridgeManualTargetDialog} from './BridgeManualSuggestionDialogs';
@@ -78,7 +78,7 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
     <div className="b2-generate-grid"><div className="bl-stack">
       <section id="bridge-target" tabIndex={-1} className="bl-card" aria-label="检查哪些记录" aria-invalid={errors('target').length>0} aria-describedby={errors('target').length?'bridge-target-error':undefined}>
         {sectionHeader('target','写清共同的检查范围，系统会按已有记录信息选择对象。')}<div className="bl-card-body">
-          <h3>你写的要求</h3><blockquote className="b2-source-quote">{data.object_requirement.range}<br/>{data.object_requirement.unit}{data.object_requirement.note&&<><br/>{data.object_requirement.note}</>}</blockquote>
+          <h3>你写的要求</h3><blockquote className="b2-source-quote whitespace-pre-wrap">{bridgeTargetQuoteLines(data.object_requirement).join('\n')}</blockquote>
           <label className="bl-field mt-4"><span>要检查哪类记录（可自动理解）</span><select value={data.target_source_preference||''} disabled={disabled||!onSourcePreferenceChange} onChange={event=>void onSourcePreferenceChange?.(event.target.value||null)}><option value="">根据上面的文字自动理解</option>{data.sources.filter(source=>source.target_supported).map(source=><option key={source.id} value={source.id}>{source.label}</option>)}</select></label>
           <p className="bl-help-text">可以先选记录类别，再理解上面的检查范围。更换类别后，需要重新理解、采用并核对样例。</p>
           <div className="bl-row bl-wrap mt-4"><Button variant="outline" disabled={disabled||targetSuggesting} onClick={()=>void onSuggestTarget()}>{targetSuggesting?'正在理解检查范围…':'理解检查范围'}</Button>

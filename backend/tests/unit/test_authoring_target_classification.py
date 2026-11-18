@@ -10,21 +10,29 @@ from tests.unit.test_authoring_material_preparation import fixture
 
 
 class AuthoringTargetClassification(unittest.TestCase):
-    def fixture(self):
+    def fixture(self, *, note=False):
         cp,caps,c,refs,raw,_,_ = fixture()
         answer = next(r for r in cp['core_rules'] if r['key']=='C2')['effective_answer']
-        answer['range'] = '检查所有PPI医嘱'
+        quote = '检查所有PPI医嘱'
+        answer['range'] = quote
+        if note:
+            answer.update(range='每一条', unit='每一条', note=quote)
         proposal = scope.proposal(cp,caps,dict(status='suggested',source_id='orders',field_values={},
-            author_quote=answer['range'],unsupported_conditions=[],nonmatching_policy='retain_unrecognized',
-            nonmatching_author_quote=None,target_class=dict(class_name='PPI',author_quote=answer['range'])))
+            author_quote=quote,unsupported_conditions=[],nonmatching_policy='retain_unrecognized',
+            nonmatching_author_quote=None,target_class=dict(class_name='PPI',author_quote=quote)))
         c['target'].update(mode='author_scope',scope_proposal_hash=proposal['proposal_hash'],sample_version_ids=[str(uuid4())])
         c['background_source_ids'] = []
         item = raw['items'][0]
-        item.update(purpose='target',class_name='PPI',definition_quote=dict(key='C2.range',quote=answer['range']))
+        item.update(purpose='target',class_name='PPI',definition_quote=dict(key='C2.note' if note else 'C2.range',quote=quote))
         return cp,caps,c,refs,raw,proposal
 
     def test_c2_explicit_target_class_and_nonbackground_source_can_be_confirmed(self):
-        cp,caps,c,refs,raw,proposal = self.fixture()
+        for note in (False, True):
+            with self.subTest(note=note):
+                self.assert_target_class_compiles(note=note)
+
+    def assert_target_class_compiles(self, *, note):
+        cp,caps,c,refs,raw,proposal = self.fixture(note=note)
         catalogue = materials.catalog(cp,caps,c,refs,target_proposal=proposal)
         validated = materials.validate_output(catalogue,raw)
         self.assertEqual(validated['gaps'], [])

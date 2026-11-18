@@ -8,8 +8,10 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_current_user, get_db
 from app.api.v1.general_authoring import router
 from app.schemas.auth import CurrentUser
+from app.schemas.authoring_questions import QuestionnaireState
 
 from app.services import authoring_light as light
+from app.services import authoring_questions as questions
 from app.services import general_authoring_session_service as sessions
 from app.services.authoring_form_service import AuthoringFormError
 
@@ -54,6 +56,48 @@ class LightDraftTests(unittest.TestCase):
         self.assertIn(fragments[2], result['sources']['C3'])
         legacy, _ = self.draft(reply, raw=raw)
         self.assertEqual(legacy['answers'][2]['standards'], [])
+
+    def test_record_prefill_keeps_object_intro_out_of_the_verbatim_aspect(self):
+        cases = (
+            ('住院病历里的抗菌药物医嘱', '每一条', '是否写明了用药目的', '使用超过7天时病程里有没有说明理由'),
+            ('门诊收费明细', '每一项', '是否同时写明项目以及金额', '重复收费时有没有说明理由'),
+            ('检验报告里的复查记录', '每一份', '是否有复查备注', '超过时限时有没有说明理由'),
+        )
+        for scope_text, unit, question, subsequent in cases:
+            with self.subTest(scope=scope_text):
+                first = f'检查{scope_text}，核对{unit}{question}'
+                raw = f'{first}，{subsequent}，有问题的列出来。'
+                reply = dict(suggestions=[
+                    dict(answer=dict(key='C1', aspects=[dict(id='a1', label=first), dict(id='a2', label=subsequent)]), quote=raw),
+                    dict(answer=dict(key='C2', range=unit, unit=unit, note=scope_text), quote=first),
+                ])
+                result, _ = self.draft(reply, raw=raw, suggest_standard_sources=True)
+                answers = {answer['key']: answer for answer in result['answers']}
+                self.assertEqual([aspect['label'] for aspect in answers['C1']['aspects']], [question, subsequent])
+                self.assertEqual(result['sources']['C1'], raw)
+                if '病历' in scope_text:
+                    self.assertEqual([(s['mode'], s['method']) for s in answers['C3']['standards']],
+                        [('input', question), ('input', subsequent)])
+                    self.assertEqual(result['sources']['C3'], first + '\n' + subsequent)
+                    saved = QuestionnaireState(schema_version='authoring_questions/v3', original_requirement=raw,
+                        record_core_defaults=True).model_dump()
+                    for key in ('C1', 'C2', 'C3'):
+                        light.save_core(saved, answers[key])
+                    projected = questions.projection('942db424-4f7f-41aa-8da7-ad3a45c040c3', saved, source_contexts={'_light_files': {}})
+                    standard = next(row for row in projected['core_questions'] if row['key'] == 'C3')
+                    self.assertEqual(standard['suggested_basis_source'], result['sources']['C3'])
+
+    def test_shared_scope_does_not_supply_a_standard_for_a_threshold_or_override_a_leaflet(self):
+        scope_text = '住院病历里的用药医嘱'
+        for question, expected in (('是否超过7天', []), ('是否超过说明书上限', [('reference', '是否超过说明书上限')])):
+            raw = f'检查{scope_text}，核对每一条{question}'
+            reply = dict(suggestions=[
+                dict(answer=dict(key='C1', aspects=[dict(id='a1', label=question)]), quote=raw),
+                dict(answer=dict(key='C2', range=scope_text, unit='每一条'), quote=raw),
+            ])
+            with self.subTest(question=question):
+                result, _ = self.draft(reply, raw=raw, suggest_standard_sources=True)
+                self.assertEqual([(s['mode'], s['method']) for s in result['answers'][2]['standards']], expected)
 
     def test_exact_example_prefills_supported_parts_and_keeps_gaps_blank(self):
         result, client = self.draft()
