@@ -279,7 +279,7 @@ class ChildTimeoutPG(unittest.TestCase):
             conn.execute("UPDATE general_runs SET status='running' WHERE run_id=%s", (child_id,))
         with patch.object(batch, 'CANCEL_GRACE_SECONDS', .02), \
                 patch.object(batch, 'child_wait_budget', return_value=.02), \
-                patch.object(batch, 'request_child_cancel', side_effect=OperationalError('synthetic connection failure')):
+                patch('app.services.general_run_lifecycle_service.request_cancel_intent', side_effect=OperationalError('synthetic connection failure')):
             with self.assertRaises(OperationalError):
                 batch.execute_iteration(self.ctx)
         self.assertEqual(self.rows()[0]['status'], 'running')

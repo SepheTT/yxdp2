@@ -103,6 +103,7 @@ class BoundDocumentInput(RecordSkillInput):
         from app.services.check_items_contract import declaration
         contract = declaration(version)
         self.source_rows = bool(contract and contract['object_collection'] == 'record_source_rows')
+        record_limits = None
         if self.source_rows:
             if not self.packet or version['_packet_snapshot']['mode'] != 'per_check_packet/v2':
                 raise ValueError('record_source_rows_requires_packet_v2')
@@ -111,6 +112,13 @@ class BoundDocumentInput(RecordSkillInput):
             inspected = bool((meta(version).get('form_source') or {}).get('runtime_bridge'))
             self.source_enumeration, self.source_snapshot = bound_source_rows(conn, self.context, version['_packet_snapshot']['source_rows'],
                 inspected_scope=inspected, source_field_projection=version['_packet_snapshot'].get('source_field_projection'))
+            if (loop_budget.frozen_limits is not None and loop_budget.frozen_limits.get('packet_v2')
+                    and loop_budget.frozen_limits.get('route') == 'record' and conn is not None and self.object_scope is None):
+                from app.services.runtime_limits import freeze_packet_record_time_budget, apply_budget
+                record_limits = freeze_packet_record_time_budget(conn, run_id,
+                    objects=len(self.source_enumeration['objects']))
+                apply_budget(loop_budget, record_limits, objects=len(self.source_enumeration['objects']))
+                conn.commit()  # Publish the exact denominator before post-enumeration CPU work.
             self.steps.append(dict(step='record_source_rows_enumeration', **{k:deepcopy(v)
                 for k,v in self.source_enumeration.items() if k not in ('objects', 'all_rows', 'target_rows')}))
         from app.services.material_blocks.contracts import validate_plan
@@ -206,11 +214,12 @@ class BoundDocumentInput(RecordSkillInput):
                 cursor = payload['next_cursor']
         if loop_budget.frozen_limits is not None:
             from app.services.runtime_limits import apply_budget, freeze_pool
-            limits = version['_runtime_limits']
-            if limits.get('packet_v2') and conn is not None and self.object_scope is None:
-                from app.services.runtime_limits import freeze_packet_record_time_budget
-                limits = freeze_packet_record_time_budget(conn, run_id, objects=len(self.delivery.expected))
-            apply_budget(loop_budget, limits, objects=1 if self.object_scope is not None else len(self.delivery.expected))
+            if record_limits is None:
+                limits = version['_runtime_limits']
+                if limits.get('packet_v2') and conn is not None and self.object_scope is None:
+                    from app.services.runtime_limits import freeze_packet_record_time_budget
+                    limits = freeze_packet_record_time_budget(conn, run_id, objects=len(self.delivery.expected))
+                apply_budget(loop_budget, limits, objects=1 if self.object_scope is not None else len(self.delivery.expected))
             if conn is not None and self.object_scope is None:
                 freeze_pool(conn,run_id,loop_budget.frozen_limits)
                 conn.commit()

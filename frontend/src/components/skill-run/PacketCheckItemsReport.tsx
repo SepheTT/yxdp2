@@ -45,7 +45,7 @@ export function PacketCheckItemsReport({report, inProgress = false}: {report: Ch
       {!inProgress && <><div className="pr-empty-check" aria-hidden="true">✓</div><h3>这份记录没有需要处理的项目</h3></>}
       <p>共检查 {model.total} 项：未见问题 {model.counts.no_concern} · 不涉及 {model.counts.not_applicable}</p><p>正常项只计数量，不逐条列出。</p>
     </section> : <div className="pr-columns">
-      <PendingList groups={groups} selectedKey={selectedKey} filter={filter} filterLabel={filterLabel} onClear={() => setFilter(null)} onSelect={setSelection}/>
+      <PendingList groups={groups} report={report} selectedKey={selectedKey} filter={filter} filterLabel={filterLabel} onClear={() => setFilter(null)} onSelect={setSelection}/>
       {selected ? <ItemDetail key={selected.row.key} group={selected.group} row={selected.row} report={report} index={index} total={rows.length} onStep={step}/>
         : <div className="pr-empty"><h3>这一类暂时没有结果</h3><p>可以切换其他类别查看；正常项只在上方计数。</p></div>}
     </div>}
@@ -75,7 +75,7 @@ const packetReportStyles = `
 .pr-columns{display:grid;grid-template-columns:minmax(0,min(400px,36%)) minmax(0,1fr);gap:0;align-items:start;border:1px solid #D3E0EE;border-radius:10px;background:#fff}
 .pr-list{background:#F4F8FE;border-radius:10px 0 0 10px;padding-bottom:12px}.pr-list-heading{padding:14px 20px;border-bottom:1px solid #D3E0EE;color:#5A6B82;font-size:13px}.pr-filter-chip{display:flex;align-items:center;gap:6px;color:#1B5FE0}.pr-filter-chip button{width:24px;height:24px}
 .pr-group{padding:16px 0 8px}.pr-group+.pr-group{border-top:1px solid #D3E0EE}.pr-group-heading{display:flex;align-items:baseline;gap:10px;padding:0 20px}.pr-group-heading h3{flex:1}.pr-group-heading>span{flex-shrink:0;font-size:12px;color:#5A6B82}.pr-group-date{padding:0 20px;margin:2px 0 10px;color:#5A6B82;font-size:12px}
-.pr-row{display:flex;align-items:center;text-align:left;gap:8px;width:100%;padding:12px 18px;border-left:3px solid transparent;background:transparent;cursor:pointer}.pr-row:hover{background:#EAF1FE}.pr-row[aria-pressed=true]{border-left-color:#1B5FE0;background:#EAF1FE}.pr-row-aspect{flex:1;font-weight:600}.pr-row-count{font-size:12px;color:#5A6B82}
+.pr-row{display:flex;flex-wrap:wrap;align-items:center;text-align:left;gap:8px;width:100%;padding:12px 18px;border-left:3px solid transparent;background:transparent;cursor:pointer}.pr-row:hover{background:#EAF1FE}.pr-row[aria-pressed=true]{border-left-color:#1B5FE0;background:#EAF1FE}.pr-row-aspect{flex:1;font-weight:600}.pr-row-count{font-size:12px;color:#5A6B82}
 .pr-badge{display:inline-block;border-radius:5px;padding:2px 7px;font-size:12px;line-height:1.6;font-weight:500;background:#FFF7E8;color:#B45309}.pr-badge[data-category=issue]{background:#FEF2F2;color:#B91C1C}.pr-badge[data-category=not_checked]{background:#F3F4F6;color:#B45309}.pr-rest{padding:10px 20px 0;color:#5A6B82;font-size:12px}
 .pr-detail{position:sticky;top:0;align-self:start;max-height:calc(100dvh - 8rem);overflow-y:auto;padding:24px 28px;border-left:1px solid #D3E0EE;border-radius:0 10px 10px 0;background:#fff;scrollbar-gutter:stable}
 .pr-detail-title{display:flex;align-items:center;gap:10px;margin:4px 0 16px}.pr-detail-title h2{flex:1}.pr-detail-title .pr-badge{font-size:13px}.pr-record-switch{padding:12px 16px;background:#F4F8FE;border:1px solid #D3E0EE;border-radius:8px;font-size:13px;margin:16px 0}.pr-record-switch>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.pr-record-switch button[aria-pressed=true]{color:#1B5FE0;border-color:#1B5FE0;background:#EAF1FE}

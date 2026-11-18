@@ -451,7 +451,8 @@ class FrozenW1SupportDetailTests(unittest.TestCase):
         prose(e, '活动背景\n' + frozen['text'])
         own = {r: deepcopy(self.saved['sources'][r]) for r in frozen['evidence_refs']}
         e.sources = deepcopy(own)
-        def source(alias):
+        def source(alias, *, input_refs=None):
+            self.assertIsNone(input_refs)
             canonical = own[alias]['source']
             return dict(source_kind=own[alias]['source_kind'], source_ref=canonical['source_ref'],
                 text=canonical['excerpt'], source=deepcopy(canonical))

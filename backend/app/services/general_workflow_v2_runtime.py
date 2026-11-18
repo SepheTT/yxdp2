@@ -334,6 +334,13 @@ def _make_cancel_probe(state: _RunState) -> Callable[[], bool]:
 def _make_budget_check(state: _RunState) -> Callable[[], None]:
     def check() -> None:
         if state.ctx.deadline and time.monotonic() > state.ctx.deadline:
+            if getattr(state.ctx, 'encounter_batch_active', False):
+                from app.services.batch_check_service import refresh_parent_child_budget
+                with state.ctx.conn_factory() as probe:
+                    updated = refresh_parent_child_budget(probe, state.run_id)
+                if updated['remaining_seconds'] > 0:
+                    state.ctx.deadline = time.monotonic() + updated['remaining_seconds']
+                    return
             raise NodeFailure(CODE_BUDGET_EXCEEDED, "运行超过批次时间预算" if getattr(state, 'batch_check_active', False)
                               else "运行超过 600 秒预算")
 

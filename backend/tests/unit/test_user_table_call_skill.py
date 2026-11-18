@@ -350,7 +350,7 @@ class CallSkillPG(TestCase):
         self.assertEqual([i['status'] for i in result['output_object']['reports']],['failed','success'])
         self.fail_first=False
         with self.connection() as conn: conn.execute("UPDATE general_runs SET status='success' WHERE run_id=%s",(self.run_id,))
-        with self.connection() as conn, patch('app.services.table_review_service.read_access',return_value=(True,None)),patch('app.services.general_task_service._EXECUTOR.submit') as submit:
+        with self.connection() as conn, patch('app.services.table_review_service.execution_access',return_value=(True,None)),patch('app.services.general_task_service._EXECUTOR.submit') as submit:
             self.assertEqual(table.continue_table(conn,self.run_id,user_id=self.user)['status'],'queued')
             options=submit.call_args.args[2]['options']; self.assertTrue(options['_user_table_resume'])
         self.ctx.user_table_definition=self.graph(); self.ctx.manifest={'skills':{'judge':{'skill_id':self.sid,'skill_version_id':self.sid,'runtime_mode':'default'}}}
