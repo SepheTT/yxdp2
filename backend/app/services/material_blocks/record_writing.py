@@ -334,15 +334,49 @@ def writing_checkpoint_valid(writing, *, run_id=None, version_id=None):
         return False
 
 
-def checkpoint_writing_source_audit(segment, *, valid):
+def checkpoint_writing_source_audit(segment, *, valid, read_excerpt=None):
     decision = segment.get('deterministic_audit') or {}
     if valid and isinstance(decision, dict) and decision.get('completed') is True:
-        return decision
+        return _recheck_checkpoint_time(decision, read_excerpt) if read_excerpt else decision
     if not valid or segment.get('status') == 'blocked' or isinstance(decision, dict) and decision.get('result') == 'blocked':
         return dict(completed=False, result='blocked', valid_source_refs=[], diagnostics=[dict(
             code='source_invalid', reason='writing_checkpoint_invalid', message='本句出处核对回执不完整')])
     return dict(completed=False, result='needs_check', valid_source_refs=[], diagnostics=[dict(
         code='source_audit_incomplete', message='本句出处检查未完成或保存的核对信息不一致，尚未核实。')])
+
+
+def _recheck_checkpoint_time(decision, read_excerpt):
+    from app.services.patient_record_result_contract import WRITING_LITERAL_V2, WRITING_LITERAL_VERSION, literal_prose_audit
+
+    literal = decision.get('literal_audit') or {}
+    if (literal.get('equivalence_version') != WRITING_LITERAL_V2 or decision.get('result') != 'needs_check'
+            or not any(d['code'] == 'literal_unmatched' for d in decision['diagnostics'])):
+        return decision
+    times = [m for m in literal['unmatched'] if m['type'] == 'time']
+    if not times:
+        return decision
+    hashes = {unit['citation']: unit['text_hash'] for unit in literal['evidence_units']}
+    units = []
+    for alias in decision['valid_source_refs']:
+        text = read_excerpt(alias)
+        if text and hashes.get(alias) == 'sha256:' + hashlib.sha256(text.encode()).hexdigest():
+            units.append(dict(citation=alias, text=text))
+    matches = {}
+    for mention in times:
+        checked = literal_prose_audit(mention['text'], units, spelling_version=WRITING_LITERAL_VERSION)['mentions']
+        if len(checked) == 1 and checked[0]['type'] == 'time' and checked[0]['matched_refs']:
+            matches[mention['start'], mention['end']] = checked[0]['matched_refs']
+    if not matches:
+        return decision
+    mentions = [{**m, 'matched_refs': matches.get((m['start'], m['end']), m['matched_refs'])} for m in literal['mentions']]
+    unmatched = [m for m in mentions if not m['matched_refs']]
+    diagnostics = [d for d in decision['diagnostics'] if d['code'] != 'literal_unmatched']
+    if unmatched:
+        diagnostics.insert(0, dict(code='literal_unmatched', message=_literal_unmatched_message(unmatched)))
+    return {**decision, 'result': 'needs_check' if diagnostics else 'source_available',
+        'reason_code': diagnostics[0]['code'] if diagnostics else 'source_available', 'diagnostics': diagnostics,
+        'literal_audit': {**literal, 'mentions': mentions, 'unmatched': unmatched,
+            'status': 'literal_missing' if unmatched else 'no_literal_miss'}}
 
 
 def _checkpoint_source(entry):
@@ -446,6 +480,10 @@ def windowed_writing_present(writing):
         or any('input_refs' in p for p in (writing.get('generation_parts') or []) if isinstance(p, dict)))
 
 
+def _literal_unmatched_message(mentions):
+    return '本句字面内容未在所引原文中逐字找到：' + '、'.join(dict.fromkeys(m['text'] for m in mentions)) + '。'
+
+
 def writing_source_audit_decision(writing, segment, *, literal_equivalences=True,
                                   spelling_version=None, manifest_hash=None):
     """Pure V1 decision shared by execution and saved-result readback.
@@ -510,8 +548,7 @@ def writing_source_audit_decision(writing, segment, *, literal_equivalences=True
     else:
         if literal['unmatched']:
             result = 'needs_check'
-            diagnostics.append(dict(code='literal_unmatched', message='本句字面内容未在所引原文中逐字找到：'
-                +'、'.join(dict.fromkeys(m['text'] for m in literal['unmatched']))+'。'))
+            diagnostics.append(dict(code='literal_unmatched', message=_literal_unmatched_message(literal['unmatched'])))
         if missing:
             result = 'needs_check'
             diagnostics.append(dict(code='absence_unverified', message='尚未核实该项；本次仅核对出处，未确认原文是否记载该项。'))
@@ -533,13 +570,15 @@ def saved_writing_source_audit(writing, segment, *, manifest_hash=None, recheck_
     """Recompute every binding/literal outcome; persisted statuses grant no trust."""
     decision = None
     try:
-        from app.services.patient_record_result_contract import LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_VERSION
+        from app.services.patient_record_result_contract import (
+            LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_V2, WRITING_LITERAL_VERSION,
+        )
         literal = segment.get('literal_audit')
         # Only an absent marker selects the historical algorithm. Unknown or
         # malformed versions never gain credit, but still recompute hard blocks.
         legacy = isinstance(literal, dict) and 'equivalence_version' not in literal
         spelling = literal.get('equivalence_version') if isinstance(literal, dict) else None
-        known = spelling in (LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_VERSION)
+        known = spelling in (LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_V2, WRITING_LITERAL_VERSION)
         decision = writing_source_audit_decision(writing, segment, literal_equivalences=not legacy,
             spelling_version=spelling if known else None, manifest_hash=manifest_hash)
         if not legacy and not known:
@@ -549,7 +588,7 @@ def saved_writing_source_audit(writing, segment, *, manifest_hash=None, recheck_
                 or segment.get('literal_audit') != decision['literal_audit']
                 or segment.get('diagnostics') != decision['diagnostics']):
             raise ValueError('writing_source_audit_receipt_invalid')
-        if (recheck_spelling and spelling == LITERAL_EQUIVALENCE_VERSION
+        if (recheck_spelling and spelling in (LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_V2)
                 and any(d['code'] == 'literal_unmatched' for d in decision['diagnostics'])):
             return writing_source_audit_decision(writing, segment, manifest_hash=manifest_hash)
         return decision

@@ -118,6 +118,8 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
   const [publishWarnings, setPublishWarnings] = useState<string[]>([]);
   useEffect(() => { onPublishedChange?.(published); }, [published]); // eslint-disable-line react-hooks/exhaustive-deps
   const [approval, setApproval] = useState<import('@/lib/api').EncounterTrialReadiness | null>(null);
+  const approvalForTrial = approval?.run_id === detail?.run_id ? approval : null;
+  const reviewId = 'authoring-trial-review';
   const [batchEntry, setBatchEntry] = useState<import('@/lib/api').RecordBatchEntry | null>(null);
   const [batchMessage, setBatchMessage] = useState<string | null>(null);
   const obsolete = stale || inputStale || form.processing === "document" && !documentEntry;
@@ -266,7 +268,9 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
       </section>}
       {published && <PublishHandoff skillId={version.skill_id} versionId={version.version_id} processing={form.processing || "material"} />}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
-        {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onLabel={setEncounterLabel} onChange={value => changeInput(() => setEncounter(value))} />}
+        {form.processing === "encounter" && !stale && <EncounterSelector skillId={version.skill_id}
+          disabled={disabled || active || publishing} onLabel={setEncounterLabel}
+          onChange={value => changeInput(() => setEncounter(value))} />}
         <label className="block space-y-2 text-sm">{form.processing === "encounter" ? `${focusLabel}（选填）` : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
           <Textarea ref={inputText} rows={form.processing === "encounter" ? 4 : undefined} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
         {form.processing === "table" && <p className="text-sm text-muted-foreground">这里只试跑一个对象：粘贴表格中的一行，或同一编号的几行。整张 Excel/CSV 请发布后用自动生成的“·表格批量”入口运行。</p>}
@@ -304,7 +308,13 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
           {active ? <Button variant="outline" disabled={!detail?.run_id && !trackedRunId} onClick={() => {
             const runId = detail?.run_id || trackedRunId;
             if (runId) void cancelSavedVersionPreview(runId).then(() => getSavedVersionPreview(runId)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
-          }}>停止试跑</Button> : valid ? <><PublishControls adminReviewed={approval?.approved} requiresAdmin={form.processing === "encounter"} version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approval?.approved}
+          }}>停止试跑</Button> : valid ? <><PublishControls adminReviewed={approvalForTrial?.approved} requiresAdmin={form.processing === "encounter"} version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approvalForTrial?.approved}
+              blockedHelp={form.processing === "encounter" && !approvalForTrial?.approved ? <>
+                <span className="text-sm text-muted-foreground">{approvalForTrial?.trial_valid && approvalForTrial.can_approve
+                  ? '请先核对病历事实与出处并批准。'
+                  : approvalForTrial?.trial_valid ? '发布前需由管理员核对并批准。' : '请查看试跑核对状态。'}</span>
+                <Button asChild variant="link" size="sm" className="px-0"><a href={`#${reviewId}`}>前往试跑核对</a></Button>
+              </> : undefined}
               formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
               onPublished={async (id, entry, message, warnings) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublishWarnings(warnings || []); setPublished(true); await onPublished?.(id); }} />
             <Button variant="outline" disabled={linking} onClick={() => void startTrial()}>重新试跑</Button></>
@@ -320,7 +330,7 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
           {form.decision ? <p>试跑结果在下方“这一轮试跑”中逐项核对。</p> : detail ? <RunResultRenderer markdownOutput detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
             : <p role="status" className="text-sm text-muted-foreground">{active ? "正在试跑，结果会从保存的运行记录读取…" : "试跑后在这里查看结果、来源与生成文件。"}</p>}
           <p className="text-xs text-muted-foreground">发布后在对话结果面板可下载 Markdown（.md）、Word（.doc）或 PDF；这里显示试跑正文和实际生成的文件。</p>
-          {form.processing === "encounter" && <EncounterTrialReview skillId={version.skill_id} versionId={version.version_id}
+          {form.processing === "encounter" && <EncounterTrialReview id={reviewId} skillId={version.skill_id} versionId={version.version_id}
             runId={detail?.run_id} revision={detail?.status} disabled={obsolete || active || disabled || publishing || !trialCanPublish(detail, version)} onChange={setApproval} />}
           {detail && serviceInterrupted(detail.status,detail.error_text) && <p role="status">{interruptionMessage}；用下方“这一轮试跑”中的原输入入口重跑。</p>}
           {reconcilingRunId && <p role="status">连接已断开，正在核对后台试跑结果，请勿重复运行。</p>}
