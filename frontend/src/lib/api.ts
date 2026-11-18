@@ -1213,6 +1213,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  item_review_report_hash?: string;
   capability_name?: string | null;
   capability_skill_id?: string | null;
   capability_version_id?: string | null;
@@ -8118,6 +8119,7 @@ export type DocumentAvailabilityState =
 export const INDEX_STATUS_INGEST_DEFERRED = "ingest_deferred";
 
 export type LibraryFile = {
+  document_quality?: LibraryDocumentQuality | null;
   parse_progress?: DocumentParseProgress | null;
   file_id: string;
   original_name: string;
@@ -8175,6 +8177,20 @@ export type LibraryFile = {
   storage_missing_detected_at?: string | null;
   stored_file_exists?: boolean | null;
   stored_file_error?: string | null;
+};
+
+export type LibraryDocumentQuality = {
+  state: "needs_attention" | "reviewed_with_limits" | "clear" | "not_applicable";
+  issues: Array<{
+    code: string;
+    title: string;
+    description: string;
+    action: "identity" | "content" | "supplement" | "reprocess";
+    reviewable: boolean;
+  }>;
+  fingerprint: string;
+  can_mark_reviewed: boolean;
+  reviewed_at: string | null;
 };
 
 export type LibraryFileListResponse = {
@@ -8513,6 +8529,7 @@ export type LibraryFileQuery = {
   index_status?: string;
   doc_type?: string;
   identity_state?: "awaiting_review" | "confirmed" | "needs_review";
+  quality_state?: "needs_attention" | "reviewed_with_limits" | "clear";
   /** 文档知识: `available` means chat can actually resolve the document. */
   document_knowledge?: DocumentKnowledgeFilter;
   page?: number;
@@ -8731,12 +8748,21 @@ export async function listLibraryFiles(
       index_status: query?.index_status,
       doc_type: query?.doc_type,
       identity_state: query?.identity_state,
+      quality_state: query?.quality_state,
       document_knowledge: query?.document_knowledge,
       page: query?.page,
       page_size: query?.page_size,
     }),
     { headers: libraryHeaders() }
   );
+}
+
+export async function markLibraryQualityReviewed(fileId: string, fingerprint: string): Promise<LibraryDocumentQuality> {
+  return requestJson<LibraryDocumentQuality>(`/library/files/${encodeURIComponent(fileId)}/quality-review`, {
+    method: "POST",
+    headers: libraryHeaders(),
+    body: JSON.stringify({ fingerprint }),
+  });
 }
 
 /** List library files for chat reference picker (uses user auth, not admin). */
@@ -9552,7 +9578,9 @@ export type ScheduledTask = {
   task_id: string;
   user_id: string;
   task_name: string;
-  trigger_type: "cron" | "interval";
+  trigger_type: "cron" | "interval" | "run_at";
+  run_at?: string | null;
+  completed_at?: string | null;
   cron_expression: string | null;
   interval_seconds: number | null;
   timezone: string;
@@ -9603,7 +9631,8 @@ export type CreateScheduledTaskReq = {
   /** Exact published version the 「创建定时任务」 handoff pre-selected. */
   skill_version_id?: string | null;
   input_text?: string;
-  trigger_type: "cron" | "interval";
+  trigger_type: "cron" | "interval" | "run_at";
+  run_at?: string;
   cron_expression?: string;
   interval_seconds?: number;
   network_enabled?: boolean;
@@ -11753,7 +11782,7 @@ export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: 
   fields: { key: string; label: string; type: string; options: string[]; multi: boolean }[];
   sections: { key: string; title: string; cited: boolean }[]; show: string };
 export type BatchResultBucket = 'problem' | 'manual' | 'running' | 'not_finished' | 'clear';
-export type BatchResultRow = { bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+export type BatchResultRow = { review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
 export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
@@ -11764,12 +11793,13 @@ export type ResultEditRequest = { path: string; value: string | string[]; reason
 export function getResultView(runId: string) {
   return requestJson<ResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view`, { cache: 'no-store' });
 }
-export function getResultViewItems(runId: string, query: { offset?: number; limit?: number; display?: string | null; problem?: string | null } = {}) {
+export function getResultViewItems(runId: string, query: { offset?: number; limit?: number; display?: string | null; problem?: string | null; only_pending?: boolean } = {}) {
   const params = new URLSearchParams();
   if (query.offset) params.set('offset', String(query.offset));
   if (query.limit) params.set('limit', String(query.limit));
   if (query.display) params.set('display', query.display);
   if (query.problem) params.set('problem', query.problem);
+  if (query.only_pending) params.set('only_pending', 'true');
   const suffix = params.toString() ? `?${params}` : '';
   return requestJson<BatchResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view/items${suffix}`, { cache: 'no-store' });
 }
@@ -11777,8 +11807,8 @@ export function editResultView(runId: string, body: ResultEditRequest) {
   return requestJson<AuthorResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view/edits`,
     { method: 'PATCH', body: JSON.stringify(body) });
 }
-export async function downloadResultView(runId: string, query: {display?: string | null; problem?: string | null} = {}): Promise<Blob & { downloadFilename?: string }> {
-  const response = await fetch(withQuery(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/result-view/export`, query), { headers: userHeaders(), cache: 'no-store' });
+export async function downloadResultView(runId: string, query: {display?: string | null; problem?: string | null; only_pending?: boolean} = {}): Promise<Blob & { downloadFilename?: string }> {
+  const response = await fetch(withQuery(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/result-view/export`, {...query, only_pending:query.only_pending ? "true" : undefined}), { headers: userHeaders(), cache: 'no-store' });
   if (!response.ok) throw new Error('结果导出失败');
   const blob = await response.blob();
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') || '')?.[1];
@@ -12537,4 +12567,16 @@ export function getRunProcessRetentionSettings(): Promise<RunProcessRetentionSet
 }
 export function updateRunProcessRetentionSettings(value: RunProcessRetentionSettings): Promise<RunProcessRetentionSettings> {
   return requestJson('/settings/run-process-retention', {method: 'PUT', body: JSON.stringify(value)});
+}
+
+export type ItemReviewStatus = 'pending' | 'confirmed' | 'dismissed' | 'resolved';
+export type ItemReviewHistory = {status: ItemReviewStatus; note: string; user_label: string; updated_at: string; current_result: boolean};
+export type ItemReview = {item_key: string; item_hash: string; title: string; conclusion: string; reason: string;
+  status: ItemReviewStatus; note: string; revision: number; user_label: string | null; updated_at: string | null; history: ItemReviewHistory[]};
+export type ItemReviewsValue = {report_hash: string | null; editable: boolean; total: number; pending_count: number; items: ItemReview[]};
+export function getItemReviews(runId: string, itemIndex?: number) {
+  return requestJson<ItemReviewsValue>(withQuery(`/skill-runs/${encodeURIComponent(runId)}/item-reviews`, {item_index:itemIndex}), {cache:'no-store'});
+}
+export function saveItemReview(runId: string, body: {item_key:string; item_hash:string; status:ItemReviewStatus; note:string; expected_revision:number; item_index?:number}) {
+  return requestJson<ItemReviewsValue>(`/skill-runs/${encodeURIComponent(runId)}/item-reviews`, {method:'PATCH',body:JSON.stringify(body)});
 }

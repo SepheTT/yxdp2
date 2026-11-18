@@ -1,4 +1,5 @@
 "use client";
+import {ItemReviewControl} from '@/components/result-view/ItemReviews';
 import {CheckCompletion} from "./CheckCompletion";
 import {resultObjectLabel} from '@/lib/result-reader-labels';
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
@@ -139,7 +140,7 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
         <p>{table ? '表格对象引文' : '病历对象引文'}：{basisLabel(item.basis_status.object_original)} · 规范资料引文：{basisLabel(item.basis_status.reference_original)}{local && <> · {skillRules ? '技能规则引文' : '本院规则引文'}：{basisLabel(item.basis_status.local_rule_original || 'not_required')}</>}</p>
         {item.gap_reasons.length>0 && <p>缺口：{pendingReason(item)}</p>}
         {item.rejected_citations?.map((r,i)=><p key={i}>出处需核对：{unfinishedExplanation({...item,gap_reasons:[r.code]}).title}</p>)}
-        {itemSources(item)}
+        {itemSources(item)}<ItemReviewControl path={`items/${report.items.indexOf(item)}`} />
       </article>)}
       <UnfinishedCheckItems items={visibleItems.filter(i=>completionState(i)==='not_checked')} renderSources={item=>item.basis.length?itemSources(item):null}/>
     </section>

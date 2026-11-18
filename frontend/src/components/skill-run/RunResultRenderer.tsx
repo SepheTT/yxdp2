@@ -39,11 +39,21 @@ import {SourcePanel} from '@/components/result-view/SourcePanel';
 import {KnowledgeSourcePreviewDialog} from '@/components/knowledge-sources/KnowledgeSourcePreviewDialog';
 import {answerSourceSelections, knowledgeSourceForRef} from '@/lib/knowledge-grounding';
 
+import {ItemReviewProvider, hasReviewableReport} from '@/components/result-view/ItemReviews';
+
+export function RunResultRenderer(props: Parameters<typeof RunResultContent>[0]) {
+  const analysis = getSkillRunAnalysisResult(props.detail);
+  const enabled = hasReviewableReport(analysis.output_object);
+  return <ItemReviewProvider runId={props.detail.run_id} enabled={enabled} reportHash={props.detail.item_review_report_hash} fallback={!!props.detail.result_view}>
+    <RunResultContent {...props}/>
+  </ItemReviewProvider>;
+}
+
 function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
-export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
+function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const [rawOpen, setRawOpen] = useState(false);
   const [selectedSource, setSelectedSource] = useState<{runId: string; ref: string} | null>(null);
   const sourceRunId = sourceOwner?.runtime === 'skill_run' ? sourceOwner.runId : detail.run_id;

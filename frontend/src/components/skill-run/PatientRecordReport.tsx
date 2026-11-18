@@ -1,4 +1,5 @@
 "use client";
+import {ItemReviewControl} from "@/components/result-view/ItemReviews";
 import {CheckCompletion} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
@@ -182,6 +183,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
         {issue.basis_refs.map((ref) => ref.channel === "supplement_reference" ? <div key={ref.source_ref}>
           <SupplementSourceControl source={ref} /><p>依据：{ref.excerpt}</p>
         </div> : <p key={ref.source_ref}>依据：{ref.document_name}（第 {ref.page_no} 页） · {ref.excerpt}</p>)}</details>
+        <ItemReviewControl path={`issues/${report.issues.indexOf(issue)}`}/>
       </article>)}
     </section>;
     })}
@@ -203,7 +205,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
                 <td title={row.entry_id}>{row.name}</td>
                 <td>{row.source_role === 'order' ? '医嘱' : '出院带药'}</td>
                 <td>{group === 'issue' ? <a className="text-primary underline" href={`#patient-record-issue-${row.verdict.slice(6)}`}>见问题 {row.verdict.slice(6)}</a> : label}</td>
-                <td className="whitespace-pre-wrap">{row.reason}<LedgerSources report={report} row={row} /></td>
+                <td className="whitespace-pre-wrap">{row.reason}<LedgerSources report={report} row={row} /><ItemReviewControl path={`ledger/${(report.ledger || []).indexOf(row)}`}/></td>
               </tr>)}</tbody>
             </table></div>;
         })}

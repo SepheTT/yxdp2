@@ -63,6 +63,7 @@ import {
 } from "./text-supplement/LibrarySupplements";
 
 type Props = {
+  onChanged?: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   file: LibraryFile;
@@ -70,19 +71,20 @@ type Props = {
   askDocumentBusy?: boolean;
 };
 
-export function DocumentParsedContentDrawer({ open, onOpenChange, file, onAskDocument, askDocumentBusy = false }: Props) {
+export function DocumentParsedContentDrawer({ open, onOpenChange, file, onAskDocument, askDocumentBusy = false, onChanged }: Props) {
   const [supplementRevision, setSupplementRevision] = useState(0);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="!w-full !max-w-5xl overflow-hidden">
         {open ? (
-          <LibrarySupplements file={file} onChanged={() => setSupplementRevision(v => v+1)}>
+          <LibrarySupplements file={file} onChanged={() => { setSupplementRevision(v => v+1); onChanged?.(); }}>
             <DocumentParsedContentDrawerInner
               key={file.file_id}
               supplementRevision={supplementRevision}
               file={file}
               onAskDocument={onAskDocument}
               askDocumentBusy={askDocumentBusy}
+              onChanged={onChanged}
             />
           </LibrarySupplements>
         ) : null}
@@ -91,7 +93,9 @@ export function DocumentParsedContentDrawer({ open, onOpenChange, file, onAskDoc
   );
 }
 
-function DocumentParsedContentDrawerInner({ file, onAskDocument, askDocumentBusy, supplementRevision }: { file: LibraryFile; onAskDocument?: () => void; askDocumentBusy: boolean; supplementRevision: number }) {
+function DocumentParsedContentDrawerInner({ file, onAskDocument, askDocumentBusy, supplementRevision, onChanged }: { file: LibraryFile; onAskDocument?: () => void; askDocumentBusy: boolean; supplementRevision: number; onChanged?: () => void }) {
+  const parentChanged = useRef(onChanged);
+  parentChanged.current = onChanged;
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<"structure" | "raw">("structure");
   const [loading, setLoading] = useState(true);
@@ -169,6 +173,7 @@ function DocumentParsedContentDrawerInner({ file, onAskDocument, askDocumentBusy
   };
 
   const refreshAfterRepair = useCallback(async () => {
+    parentChanged.current?.();
     requestId.current += 1;
     setPage(null);
     setStructure(null);

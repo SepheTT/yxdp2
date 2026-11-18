@@ -1,3 +1,4 @@
+import {ItemReviewControl} from '@/components/result-view/ItemReviews';
 import {useMemo, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {MarkedText} from '@/components/result-view/MarkedText';
@@ -78,6 +79,7 @@ export function ItemDetail({group, row, report, index, total, onStep}: {
     </section>}
     {globalWarnings.map((w, i) => <Warning key={i} code={w.code}/>)}
     {!unfinished && usesGeneralPolicy(item) && <p className="pr-policy">判断标准：通用标准（未设定本院“{item.check_label}”的标准）</p>}
+    <ItemReviewControl path={`items/${report.items.indexOf(item)}`} />
     <div className="pr-detail-nav"><Button type="button" variant="outline" size="sm" disabled={index <= 0} onClick={() => onStep(-1)}>↑ 上一条</Button>
       <Button type="button" variant="outline" size="sm" disabled={index >= total - 1} onClick={() => onStep(1)}>下一条 ↓</Button><span>第 {index + 1} / {total} 条</span></div>
   </article>;
