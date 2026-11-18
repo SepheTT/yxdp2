@@ -240,7 +240,7 @@ function CapabilityCard({
         ) : null}
       </div>
 
-      <p className="mt-2 min-h-10 line-clamp-2 text-sm leading-5 text-muted-foreground">{descriptionPlainText(item.display.description) || "暂无说明"}</p>
+      <p className="mt-2 min-h-10 line-clamp-2 text-sm leading-5 text-muted-foreground">{descriptionPlainText(item.display.description).replace(/[，,、；;：:]+$/u, "").trimEnd() || "暂无说明"}</p>
 
       <div className="mt-2.5 flex flex-1 flex-col items-stretch gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground" title={metadataLabel}>

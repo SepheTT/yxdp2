@@ -314,7 +314,8 @@ def record_writing_parts(report, version=None):
                 if segment.get('text', '').strip():
                     headings.append(segment['segment_id'])
                 continue
-            heading = (not segment.get('evidence_refs') and not segment.get('missing_check_ids')
+            at_line_start = mapped and (segment['start'] == 0 or prose[segment['start'] - 1] in '\n\r')
+            heading = (at_line_start and not segment.get('evidence_refs') and not segment.get('missing_check_ids')
                 and writing_heading(segment.get('text', '')) and any(
                     s.get('kind') != 'structure' and s.get('text', '').strip()
                     and not writing_heading(s.get('text', '')) for s in selected[index+1:]))
@@ -329,7 +330,7 @@ def record_writing_parts(report, version=None):
                 headings.append(segment['segment_id'])
                 continue
             if source_audit:
-                audit = saved_writing_source_audit(writing, segment, manifest_hash=manifest_hash)
+                audit = saved_writing_source_audit(writing, segment, manifest_hash=manifest_hash, recheck_spelling=True)
                 disposition = ('blocked' if audit['result'] == 'blocked' else
                     'source_checked' if audit['completed'] and audit['result'] == 'source_available' else 'unreviewed')
                 if not audit['completed']:
@@ -337,6 +338,7 @@ def record_writing_parts(report, version=None):
                 claims.append(dict(segment, projection_status=disposition, reviewed=False,
                     audit_completed=audit['completed'], audit_result=audit['result'],
                     diagnostics=audit['diagnostics'], valid_source_refs=audit['valid_source_refs'],
+                    literal_audit=audit.get('literal_audit') or segment.get('literal_audit'),
                     missing_proof_valid=False, citation_bindings_valid=bool(audit['valid_source_refs'])))
                 continue
             disposition = segment.get('status')

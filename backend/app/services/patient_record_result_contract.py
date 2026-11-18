@@ -550,6 +550,7 @@ def _mentions(text, matcher, names, *, placeholders=False, short_drugs=()):
 
 
 LITERAL_EQUIVALENCE_VERSION = 'literal-spelling/v1'
+WRITING_LITERAL_VERSION = 'literal-spelling/v2'
 _LITERAL_NUMBER = r'[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
 _LITERAL_QUANTITY = re.compile(r'(?<![a-z0-9.,^×*])(?P<number>' + _LITERAL_NUMBER + r')'
     r'(?:(?:\s*[×x*]\s*|\s+)10\s*\^\s*(?P<power>[+-]?[0-9]+)|[eE](?P<exponent>[+-]?[0-9]+))?'
@@ -557,6 +558,15 @@ _LITERAL_QUANTITY = re.compile(r'(?<![a-z0-9.,^×*])(?P<number>' + _LITERAL_NUMB
     r'(?![a-z0-9/])')
 _LITERAL_FREQUENCY = re.compile(r'(?<![a-z0-9])(?:q\s*|每\s*)(?P<number>[0-9]+(?:\.[0-9]+)?)'
     r'\s*(?P<unit>hrs|hr|h|小时)(?![a-z0-9])')
+_DAILY_COUNT = re.compile(r'(?<![0-9.×^+\-〇零一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟])'
+    r'(?P<number>[0-9]+|一)\s*次\s*/\s*(?:天|日)(?!期|历|\s*/)')
+_RELATIVE_MONTHS = re.compile(r'(?<![0-9./+\-])(?P<number>[0-9]+)\s*个?月(?=之后|后)')
+_CALENDAR_MONTH_PREFIX = re.compile(r'(?:[0-9]{4}\s*年|第)\s*$')
+_ATTACHED_TIMESTAMP = re.compile(
+    r'(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})((?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?)(?![0-9:])')
+_QUANTITY_RANGE = re.compile(r'(?<![a-z0-9.])' + _LITERAL_NUMBER
+    + r'\s*(?P<unit>' + _UNIT_PATTERN + r')\s*(?P<separator>[-–—])(?=\s*'
+    + _LITERAL_NUMBER + r'\s*(?P=unit)(?![a-z0-9/]))')
 _SUPERSCRIPTS = frozenset('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻')
 # Here 分 is a score followed by the verb 升, not the volume unit 分升.
 _SCORE_INCREASE = re.compile(_LITERAL_NUMBER + r'\s*分升(?:至|到)\s*' + _LITERAL_NUMBER + r'\s*分(?!升)')
@@ -584,19 +594,46 @@ def _literal_number(value):
     return '0' if Decimal(number) == 0 else number.lstrip('+')
 
 
-def _literal_mentions(text, matcher, names):
+def _literal_spelling(text):
+    return re.sub(r'\s+', '', unicodedata.normalize('NFKC', text))
+
+
+def _writing_spelling_scan(text):
+    scanned, offsets = _literal_scan(text)
+    separators = {offsets[m.start('separator')] for m in _QUANTITY_RANGE.finditer(scanned)}
+    separators.update(m.start('separator') for m in re.finditer(r'(?m)^[ \t]*(?P<separator>-)[ \t]+', text))
+    return ''.join(' ' if i in separators else c for i, c in enumerate(text)) if separators else text
+
+
+def _literal_mentions(text, matcher, names, *, writing_spelling=False):
     original = _mentions(text, matcher, names)
+    scanned, offsets = _literal_scan(text)
+    if writing_spelling:
+        for stamp in _ATTACHED_TIMESTAMP.finditer(scanned):
+            try:
+                stamp_date = date.fromisoformat(stamp[1]).isoformat()
+            except ValueError:
+                continue
+            start, end = offsets[stamp.start()], offsets[stamp.end()-1]+1
+            original = [m for m in original if not (m['start'] < end and m['end'] > start)]
+            original.extend(dict(type=kind, normalised=value, start=offsets[stamp.start(group)],
+                end=offsets[stamp.end(group)-1]+1) for group, kind, value in ((1, 'date', stamp_date), (2, 'time', stamp[2])))
     mentions = [m for m in original if m['type'] != 'quantity']
     for mention in mentions:
         raw = text[mention['start']:mention['end']]
         # Drug aliases and isolated grade numerals are not spelling equivalences.
         value = mention['normalised'] if mention['type'] == 'date' else _compact(raw)[0]
         mention['_key'] = (mention['type'], value)
-    scanned, offsets = _literal_scan(text)
     scores = [(m.start(), m.end()) for m in _SCORE_INCREASE.finditer(scanned)]
-    for kind, pattern in (('frequency', _LITERAL_FREQUENCY), ('quantity', _LITERAL_QUANTITY)):
+    patterns = [('frequency', _LITERAL_FREQUENCY), ('quantity', _LITERAL_QUANTITY)]
+    if writing_spelling:
+        patterns = [('daily', _DAILY_COUNT), ('relative_months', _RELATIVE_MONTHS), *patterns]
+    for kind, pattern in patterns:
         for match in pattern.finditer(scanned):
+            kind_out = kind
             start, end = offsets[match.start()], offsets[match.end()-1]+1
+            if kind == 'relative_months' and _CALENDAR_MONTH_PREFIX.search(scanned[:match.start()]):
+                continue
             if any(start < m['end'] and end > m['start'] for m in mentions):
                 continue
             if any(m['type'] == 'quantity' and start < m['end'] and end > m['start']
@@ -604,9 +641,14 @@ def _literal_mentions(text, matcher, names):
                 continue  # A shorter parse must not discard the old unit's tail.
             if kind == 'quantity' and any(a <= match.start() < b for a, b in scores):
                 continue
-            number = _literal_number(match['number'])
+            number = _literal_number('1' if match['number'] == '一' else match['number'])
             if kind == 'frequency':
                 value, key = 'q'+number+'h', ('frequency', number, 'h')
+            elif kind == 'daily':
+                kind_out, value, key = 'frequency', number+'次/天', ('frequency', number, 'per_day')
+            elif kind == 'relative_months':
+                kind_out, value = 'quantity', number+'month'
+                key = ('quantity', value)
             else:
                 exponent = match['power'] or match['exponent']
                 units = _compact(match['units'])[0]
@@ -619,7 +661,7 @@ def _literal_mentions(text, matcher, names):
                     for u in re.split(r'\s*/\s*', raw_units.strip().lstrip('/').strip()))
                 key = ('quantity', value) if safe_case else ('quantity_raw', re.sub(r'\s+', '',
                     unicodedata.normalize('NFKC', text[start:end])))
-            mentions.append(dict(type=kind, normalised=value, start=start, end=end, _key=key))
+            mentions.append(dict(type=kind_out, normalised=value, start=start, end=end, _key=key))
     # Unrecognised syntax must retain the old literal backstop, not disappear
     # merely because the equivalence grammar is deliberately narrower.
     for mention in original:
@@ -632,7 +674,7 @@ def _literal_mentions(text, matcher, names):
     return sorted(mentions, key=lambda m: (m['start'], m['end']))
 
 
-def literal_prose_audit(text, units, *, equivalences=True):
+def literal_prose_audit(text, units, *, equivalences=True, spelling_version=LITERAL_EQUIVALENCE_VERSION):
     """Check detected original spellings against each supplied unit separately.
 
     This is a literal backstop, not a semantic support verdict. Existing mention
@@ -649,22 +691,36 @@ def literal_prose_audit(text, units, *, equivalences=True):
         return match.group() if _DATE.match(match.string, start) else ' ' * len(match.group())
     scanned = re.sub(r'(?m)^[ \t]*(?:[0-9]+\.(?=[ \t])|[0-9]+[、)]|[（(][0-9]+[)）])[ \t]*',
         display_mask, scanned)
+    writing_spelling = equivalences and spelling_version == WRITING_LITERAL_VERSION
     matcher, names = _drug_matcher([])
-    source_keys = [{m['_key'] for m in _literal_mentions(unit['text'], matcher, names)}
-        for unit in units] if equivalences else []
+    if writing_spelling:
+        scanned = _writing_spelling_scan(scanned)
+    parsed = []
+    if equivalences:
+        for unit in units:
+            source = _writing_spelling_scan(unit['text']) if writing_spelling else unit['text']
+            detected = _literal_mentions(source, matcher, names, writing_spelling=writing_spelling)
+            keys = {m['_key'] for m in detected}
+            if writing_spelling:
+                keys.update(('quantity_spelling', _literal_spelling(source[m['start']:m['end']]))
+                    for m in detected if m['type'] == 'quantity')
+            parsed.append(keys)
     mentions = []
-    for mention in (_literal_mentions(scanned, matcher, names) if equivalences else _mentions(scanned, matcher, names)):
+    for mention in (_literal_mentions(scanned, matcher, names, writing_spelling=writing_spelling)
+            if equivalences else _mentions(scanned, matcher, names)):
         literal = text[mention['start']:mention['end']]
         if equivalences:
             key = mention.pop('_key')
             legacy = mention.pop('_legacy', False)
-            matched = [unit['citation'] for unit, keys in zip(units, source_keys) if key is not None and key in keys
-                or (legacy or mention['type'] == 'drug') and _literal_field(literal, unit['text'])]
+            spelling = ('quantity_spelling', _literal_spelling(literal))
+            matched = [unit['citation'] for unit, keys in zip(units, parsed) if key is not None and key in keys
+                or writing_spelling and mention['type'] == 'quantity' and spelling in keys
+                or (legacy and not writing_spelling or mention['type'] == 'drug') and _literal_field(literal, unit['text'])]
         else:
             matched = [unit['citation'] for unit in units if _literal_field(literal, unit['text'])]
         mentions.append({**mention, 'text': literal, 'matched_refs': matched})
     unmatched = [mention for mention in mentions if not mention['matched_refs']]
-    return dict(**({'equivalence_version': LITERAL_EQUIVALENCE_VERSION} if equivalences else {}),
+    return dict(**({'equivalence_version': spelling_version} if equivalences else {}),
         scope='detected_literal_mentions_only', offset_scope='input_text',
         status='literal_missing' if unmatched else 'no_literal_miss',
         evidence_units=[dict(citation=unit['citation'], source_ref=unit.get('source_ref'),

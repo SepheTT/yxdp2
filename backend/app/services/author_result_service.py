@@ -581,7 +581,7 @@ def _writing_check_reason(claim):
 
 
 def _writing_body_length(text):
-    return len(re.sub(r'\s+|\[S[1-9][0-9]*\]|【出处：[^】]+】', '', text))
+    return len(re.sub(r'\s+|\[(?:S[1-9][0-9]*|C[0-9]+)\]|【出处：[^】]+】', '', text))
 
 
 def _record_writing_projection(shape, report, version, *, body_lengths=None):
@@ -631,6 +631,8 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None):
                     fragments.append('（' + reason.rstrip('。') + '，未作为有效正文展示。）')
                     continue  # The original stays only in record_writing's audit, never Word/body.
                 body_length += _writing_body_length(text)
+                sentence_refs = []
+
                 def marker(match):
                     alias = match[1]
                     if alias in claim.get('missing_check_ids', []):
@@ -645,13 +647,20 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None):
                             or not entry['source'].get('source_ref')):
                         return match[0]
                     ident = source_ref(alias)
-                    cited.append(ident)
-                    return f'【出处：{ident}】'
+                    sentence_refs.append(ident)
+                    return ''
                 rendered = re.sub(r'\[(S[1-9][0-9]*)\]', marker, text)
+                # C-style citation ids are foreign to writing. Keep the
+                # diagnostic in prose and the raw id in the frozen audit.
+                rendered = re.sub(r'\[C[0-9]+\]', '', rendered)
+                cited.extend(sentence_refs)
+                group = '【出处：' + '、'.join(dict.fromkeys(sentence_refs)) + '】' if sentence_refs else ''
                 mark = ''
                 if status in ('flagged', 'unreviewed'):
                     mark = '（待核：' + _writing_check_reason(claim if source_audit or status == 'flagged' else {}) + '）'
-                fragments.append(rendered.rstrip() + mark + rendered[len(rendered.rstrip()):])
+                # Preserve original whitespace, even when a citation was the
+                # last thing on a Markdown line or at a sentence boundary.
+                fragments.append(rendered.rstrip() + group + mark + text[len(text.rstrip()):])
         if not part['completed']:
             failure = '（' + part['generation_failure'] + '）' if part['generation_failure'] else ''
             if body_length:
@@ -718,7 +727,7 @@ def saved_record_writing_presentation(view):
             body_lengths[key] = _writing_body_length(sections.get(key) or '')
             continue
         sections[key] = re.sub(r'【出处：([^】]+)】',
-            lambda match: '【出处：' + remap.get(match[1], match[1]) + '】', text)
+            lambda match: '【出处：' + '、'.join(remap.get(ref, ref) for ref in match[1].split('、')) + '】', text)
         sources[key] = [remap.get(ref, ref) for ref in projected['sources'].get(key, [])]
     from app.services.material_blocks.record_writing import SEMANTIC_REVIEW_NOTICE
     notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE]

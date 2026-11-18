@@ -1121,14 +1121,15 @@ def get_skill_run_detail(
     author_result = loads_json(author.get('author_result_json'), None)
     if isinstance(author_result, dict) and author_result.get('shape'):
         from app.services.author_result_edits import run_edits
-        from app.services.skill_result_view_service import author_view
-        from app.services.skill_result_view_service import completion_view, with_run_warnings, run_uses_files
+        from app.services.skill_result_view_service import (
+            author_view, completion_view, run_uses_files, run_without_knowledge_scope, with_run_warnings,
+        )
         from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
         normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
                                                 editable=role == 'admin' or author.get('user_id') == user_id),
             detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized))
         normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'), admin=role == 'admin',
-            uses_files=run_uses_files(author))
+            uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
     from app.services.skill_result_view_service import result_view_source
     normalized['result_view_source'] = result_view_source({**detail, **author}, author_result, conn)
     from app.services.patient_record_run_access import bound_run_version_status

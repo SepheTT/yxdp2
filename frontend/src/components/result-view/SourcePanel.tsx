@@ -253,3 +253,22 @@ export function SourcePanel({id, source, refs, runId}: {id: string | null; sourc
     {(linked.length ? linked : [source]).map((item, index) => <SourceOriginal key={`${id}:${index}`} source={item} runId={runId} />)}
   </div>;
 }
+
+export function SourceGroupPanel({ids, refs, runId}: {ids: string[]; refs: Record<string, ResultSource>; runId?: string}) {
+  const [open, setOpen] = useState<string | null>(null);
+  return <div className="space-y-3">
+    <h3 className="text-sm font-semibold">本句引用 {ids.length} 处原文</h3>
+    <ol className="space-y-4">
+      {ids.map((id, index) => {
+        const source = refs[id];
+        if (!source) return null;
+        return <li key={id} className="space-y-2 border-t border-faint pt-2">
+          <h4 className="text-sm font-medium">{index + 1}. {sourceLabel(source, id, refs)}</h4>
+          {open === id ? <SourcePanel id={id} source={source} refs={refs} runId={runId} /> : <Excerpt source={source} />}
+          <button type="button" className="text-sm text-primary underline" aria-expanded={open === id}
+            onClick={() => setOpen(open === id ? null : id)}>{open === id ? "收起完整原文" : "查看完整原文"}</button>
+        </li>;
+      })}
+    </ol>
+  </div>;
+}

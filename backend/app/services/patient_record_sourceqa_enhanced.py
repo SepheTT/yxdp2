@@ -1,6 +1,7 @@
 """Patient-only enhanced adapter; shared validators, no registry route mutation."""
 import asyncio
 from copy import deepcopy
+from datetime import date
 import json
 import re
 import time
@@ -13,6 +14,9 @@ from app.services.source_qa_service import validate_source_qa_target
 CONFIG_SOURCE = '病历单次调用显式 disabled（不读取全局设置）'
 ANSWERABILITY_MODE_SOURCE = '沿用主系统配置（2026-09-28 核实）'
 _CITATION = re.compile(r'\[(S[1-9][0-9]*)\]')
+_HEADING_NUMBER = re.compile(r'^(?:\d+[.)、]|[一二三四五六七八九十]+、)\s*')
+_HEADING_DATE = re.compile(r'(\d{4}-\d{2}-\d{2})(?:\s*(?:至|到|[–—])\s*(\d{4}-\d{2}-\d{2}))?')
+_HEADING_ACTIVITY = re.compile(r'(?:观察|监测|评估|记录|管理|检查|准备|概况|经过|情况|要点)$')
 
 
 def normalize_review_completeness(raw, *, role):
@@ -31,36 +35,51 @@ def normalize_review_completeness(raw, *, role):
 def writing_heading(text):
     """Recognise only a short standalone label, never a formatted assertion.
 
-    Formatting alone is insufficient. Dates, quantities, refs, sentence
-    punctuation and ordinary assertion/negation words keep the line a claim.
+    Formatting alone is insufficient. Dates are allowed only as a parenthetic
+    heading qualifier. Quantities, refs and assertions keep the line a claim.
     This is language/structure handling, with no record or clinical rules.
     """
     line = str(text or '').strip()
     if not line or '\n' in line or '\r' in line:
         return False
-    marked = bool(re.match(r'^(?:#{1,6}\s+|[-+*]\s+|\d+[.)、]\s*)', line))
-    line = re.sub(r'^#{1,6}\s+', '', line)
-    line = re.sub(r'^[-+*]\s+', '', line)
-    line = re.sub(r'^\d+[.)、]\s*', '', line)
+    line, markdown = re.subn(r'^#{1,6}\s+', '', line)
+    line, bullet = re.subn(r'^[-+*]\s+', '', line)
+    line, numbered = _HEADING_NUMBER.subn('', line)
     colon = line.endswith(('：', ':'))
     line = line.rstrip('：:').strip()
     emphasized = bool(re.fullmatch(r'\*\*[^*]+\*\*|__[^_]+__', line))
     if emphasized:
         line = line[2:-2].strip()
-        line = re.sub(r'^\d+[.)、]\s*', '', line)
+        line, inner_numbered = _HEADING_NUMBER.subn('', line)
+        numbered = numbered or inner_numbered
+        colon = colon or line.endswith(('：', ':'))
         line = line.rstrip('：:').strip()
-    if not (marked or emphasized or colon):
-        return False
-    label = re.fullmatch(r'([^（）()]+)(?:（([^（）()]+)）|\(([^（）()]+)\))?', line)
+    label = re.fullmatch(r'([^（）():：]+)(?:（([^（）()]+)）|\(([^（）()]+)\))?(?:[：:]\s*(.+))?', line)
     if not label:
         return False
     stem = label[1].strip()
     qualifier = label[2] if label[2] is not None else label[3]
+    topics = label[4].split('、') if label[4] else []
+    marked = markdown or bullet or numbered or emphasized or colon
+    if not marked and (qualifier is not None or len(stem) > 16 or not _HEADING_ACTIVITY.search(stem)):
+        return False
     if not 2 <= len(stem) <= 32 or qualifier is not None and len(qualifier) > 96:
         return False
+    dates = _HEADING_DATE.fullmatch(qualifier.strip()) if qualifier else None
+    if topics and not (numbered and emphasized and dates and len(topics) >= 2
+            and all(2 <= len(item.strip()) <= 20 for item in topics)):
+        return False
+    if (numbered or colon or markdown) and dates:
+        try:
+            for value in filter(None, dates.groups()):
+                date.fromisoformat(value)
+        except ValueError:
+            return False
+        qualifier = None
+    details = (qualifier.split('、') if qualifier is not None else []) + topics
+    line = ' '.join([stem, *details])
     words = r'[\u3400-\u9fffA-Za-z ·—–\-]+'
-    if (not re.fullmatch(words, stem) or qualifier is not None
-            and any(not re.fullmatch(words, item.strip()) for item in qualifier.split('、'))):
+    if not all(re.fullmatch(words, item.strip()) for item in [stem, *details]):
         return False
     if re.search(r'[\d\[\]【】*#_。！？!?；;，,：:=<>%/\\\n\r]', line):
         return False
@@ -73,7 +92,7 @@ def writing_heading(text):
         # A leading adjective may name a monitoring/recording activity across
         # domains. Only this one character is exempt, never the rest of a line.
         if (assertion[0] == '不' and assertion.start() == 0 and stem.startswith('不良')
-                and re.search(r'(?:监测|记录|管理|检查)$', stem)):
+                and re.search(r'(?:监测|记录|管理|检查|观察)$', stem)):
             continue
         return False
     return True

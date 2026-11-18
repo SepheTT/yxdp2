@@ -288,7 +288,7 @@ async function run() {
       ability_kind: workflow ? "workflow" : "skill",
       presentation: agentDetail ? "agent" : "skill",
       updated_at: "2026-08-12T00:00:00Z",
-      display: { name, description: `# **${name}** 的能力说明`, category: "general_productivity", tags: [] },
+      display: { name, description: `# **${name}** 的能力说明，`, category: "general_productivity", tags: [] },
       relations: { created_by_me: true, installed: false, system: false, shared: false },
       install: { install_id: null, installed_at: null },
       availability: { can_browse: true, can_launch: canLaunch, reason: canLaunch ? null : "draft_not_published", can_auto_select: false, auto_select_reason: null },

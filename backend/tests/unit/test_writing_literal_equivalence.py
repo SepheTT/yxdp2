@@ -102,6 +102,50 @@ class LiteralEquivalenceTests(unittest.TestCase):
                 self.assertEqual(decision['reason_code'], 'literal_unmatched')
                 self.assertEqual(s, old)
 
+    def test_writing_spelling_recognises_explicit_layout_and_preserves_signs_and_dimensions(self):
+        exact = (
+            ('- 0.9%', '体积0.9%'), ('- 5%', '体积5%'), ('4IU-6IU', '4IU 至 6IU'),
+            ('11:28', '2026-04-2211:28'), ('16次/分', 'R16次/分;'),
+            ('1次/天', '一次/天'), ('3个月后', '3月后复查'),
+        )
+        different = (
+            ('-6IU', '4IU-6IU'), ('4IU--6IU', '4IU 至 6IU'), ('- -5%', '5%'),
+            ('11:28', '2026-04-22111:28'), ('16次/分', 'R116次/分;'),
+            ('1次/天', '一次/周'), ('1次/天', '11次/天'), ('1次/天', '十一次/天'),
+            ('5mg/次', '5mg/片，口服一片/次'),
+            ('3个月后', '2026年 3月后复查'), ('3个月后', '第3月后复查'), ('1mM', 'R1mm'),
+        )
+        for cases, expected in ((exact, 'no_literal_miss'), (different, 'literal_missing')):
+            for candidate, source in cases:
+                with self.subTest(candidate=candidate, source=source):
+                    audit = gate.literal_prose_audit(candidate + '。[S1]', [dict(citation='S1', text=source)],
+                        spelling_version=gate.WRITING_LITERAL_VERSION)
+                    self.assertTrue(audit['mentions'])
+                    self.assertEqual(audit['status'], expected)
+                    for mention in audit['mentions']:
+                        self.assertEqual(candidate[mention['start']:mention['end']], mention['text'])
+
+    def test_reprojection_requires_an_intact_v1_audit_and_keeps_unmatched_details(self):
+        original = gate.literal_prose_audit
+
+        def v1(text, units, **kwargs):
+            return original(text, units, spelling_version=gate.LITERAL_EQUIVALENCE_VERSION)
+
+        with patch.object(gate, 'literal_prose_audit', side_effect=v1):
+            _, saved = audited('R16次/分；5mg/片。', '16次/分，5mg/次。[S1]')
+        state = saved['output_object']['record_writing']
+        segment = next(s for s in state['segments'] if s['kind'] == 'claim')
+        before = deepcopy(state)
+        old = writing.saved_writing_source_audit(state, segment)
+        new = writing.saved_writing_source_audit(state, segment, recheck_spelling=True)
+        self.assertEqual([m['text'] for m in old['literal_audit']['unmatched']], ['16次/分', '5mg/次'])
+        self.assertEqual([m['text'] for m in new['literal_audit']['unmatched']], ['5mg/次'])
+        self.assertEqual(new['binding'], old['binding'])
+        self.assertEqual(state, before)
+        tampered = deepcopy(segment)
+        tampered['deterministic_audit']['binding']['prose_hash'] = 'changed'
+        self.assertFalse(writing.saved_writing_source_audit(state, tampered, recheck_spelling=True)['completed'])
+
     def test_unknown_version_has_no_credit_and_cannot_unhide_a_hard_block(self):
         _, result = audited()
         state = result['output_object']['record_writing']
