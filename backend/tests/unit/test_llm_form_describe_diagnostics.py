@@ -194,7 +194,7 @@ class FormDescribeDiagnosticsTests(unittest.TestCase):
         self.assertNotIn('location-value', log)
         self.assertEqual(payload['errors'][0]['loc'], ['task_intent', '<field>'])
 
-    def test_success_and_other_authoring_output_do_not_log_new_diagnostics(self):
+    def test_describe_success_is_quiet_and_reference_failure_has_its_own_event(self):
         with patch('app.llm.client.logging.getLogger') as logger:
             self.arguments(json.dumps(dict(processing='encounter', multi_step=False, name='合成', sections={})))
             output, _ = self.call()
@@ -202,7 +202,8 @@ class FormDescribeDiagnosticsTests(unittest.TestCase):
             self.arguments('{"reviewed_ids":"invalid"}', name='submit_reference_scope_v1')
             with self.assertRaises(ValidationError):
                 self.call(ReferenceSuggestionOutput)
-            logger.return_value.warning.assert_not_called()
+            self.assertEqual(logger.return_value.warning.call_count, 1)
+            self.assertEqual(logger.return_value.warning.call_args.args[1], 'reference_suggestion_structured_failure')
 
     def test_diagnostic_failure_does_not_replace_original_schema_error(self):
         self.arguments('{"processing":"bad"}')

@@ -13,6 +13,21 @@ _FIELDS = frozenset(('processing multi_step name sections purpose input checks s
     'source_quotes clarification_question writing_sections title requirement').split())
 _TARGET_FIELDS = frozenset(('status source_id field_values author_quote unsupported_conditions '
     'nonmatching_policy nonmatching_author_quote target_class class_name').split())
+_BRIDGE_FIELDS = _TARGET_FIELDS | frozenset((
+    'reviewed_ids aspects aspect_id suggested possible id reason notes dependency '
+    'items gaps kind definition_quote key quote aspect_ids source_ids guideline_ids purpose message '
+    'identity_id class_id state basis').split())
+
+
+def _validation_errors(exc: ValidationError, fields) -> tuple[int, list[dict]]:
+    errors = exc.errors(include_url=False, include_input=False, include_context=False)
+    return len(errors), [dict(type=error['type'],
+        loc=[part if isinstance(part, int) or part in fields else '<field>' for part in error['loc']])
+        for error in errors[:20]]
+
+
+def bridge_validation_errors(exc: ValidationError) -> list[dict]:
+    return _validation_errors(exc, _BRIDGE_FIELDS)[1]
 
 
 def _structure_only(raw: str) -> str:
@@ -58,7 +73,15 @@ def target_scope_failure_log(receipt: dict, source: dict, exc: Exception) -> dic
     return _failure_log(receipt, source, exc, tool_name='submit_target_scope_v1', fields=_TARGET_FIELDS)
 
 
-def _failure_log(receipt: dict, source: dict, exc: Exception, *, tool_name: str, fields: frozenset) -> dict:
+def bridge_suggestion_log(receipt: dict, source: dict, *, tool_name: str,
+                          exc: Exception | None = None, changes: list[dict] | None = None) -> dict:
+    value = _failure_log(receipt, source, exc, tool_name=tool_name, fields=_BRIDGE_FIELDS)
+    if changes:
+        value.update(change_count=len(changes), changes=changes[:20])
+    return value
+
+
+def _failure_log(receipt: dict, source: dict, exc: Exception | None, *, tool_name: str, fields: frozenset) -> dict:
     """Build a safe log value; caller ensures failure here cannot mask exc."""
     raw, raw_source = _raw_arguments(receipt, tool_name)
     source_id = str(source.get('source_id') or 'unknown')
@@ -67,9 +90,10 @@ def _failure_log(receipt: dict, source: dict, exc: Exception, *, tool_name: str,
     if not re.fullmatch(r'[A-Za-z0-9_:.-]{1,256}', source_id):
         source_id = 'sha256:' + hashlib.sha256(source_id.encode('utf-8', errors='replace')).hexdigest()
     value = dict(logical_call_id=receipt.get('logical_call_id', 'unavailable'),
-        source_id=source_id,
-        exception_type=type(exc).__name__, raw_source=raw_source,
+        source_id=source_id, raw_source=raw_source,
         raw_length=len(raw), raw_sha256=hashlib.sha256(raw.encode('utf-8', errors='replace')).hexdigest())
+    if exc is not None:
+        value['exception_type'] = type(exc).__name__
     try:
         fragment = json.dumps(_project(json.loads(raw), fields), ensure_ascii=False, separators=(',', ':'))
         value['fragment_kind'] = 'redacted_structure'
@@ -79,8 +103,6 @@ def _failure_log(receipt: dict, source: dict, exc: Exception, *, tool_name: str,
             json_error=dict(pos=parse_error.pos, line=parse_error.lineno, column=parse_error.colno))
     value.update(safe_fragment=fragment[:_LIMIT], truncated=len(fragment) > _LIMIT)
     if isinstance(exc, ValidationError):
-        errors = exc.errors(include_url=False, include_input=False, include_context=False)
-        value.update(error_count=len(errors), errors=[dict(type=error['type'],
-            loc=[part if isinstance(part, int) or part in fields else '<field>' for part in error['loc']])
-            for error in errors[:20]])
+        count, errors = _validation_errors(exc, fields)
+        value.update(error_count=count, errors=errors)
     return value

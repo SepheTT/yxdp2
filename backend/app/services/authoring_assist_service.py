@@ -138,7 +138,7 @@ def _norm(value) -> str:
 
 
 def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, error_formatter=None, format_attempts=2,
-          retry_exceptions=None, max_attempts=None, accept_parsed_json=False):
+          retry_exceptions=None, max_attempts=None, accept_parsed_json=False, request_admission=None):
     """Bounded tries on the exact route; subsequent tries see compact format feedback."""
     resolved = sessions._assert_route_stable(conn, {})
     client = llm_client or LLMClient()
@@ -148,6 +148,8 @@ def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, err
         try:
             output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
                 output_model=output_model, context=deepcopy(context), source_context=source,
+                **({'request_admission': lambda payload: request_admission(resolved, payload)}
+                   if request_admission is not None else {}),
                 **({'max_attempts': max_attempts} if max_attempts is not None else {}))
             return output, None
         except Exception as exc:  # the author's text stays as written; the caller shows "没检查成"

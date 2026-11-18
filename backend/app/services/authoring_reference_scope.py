@@ -6,6 +6,7 @@ owns semantic dependencies; table/figure and split-unit closure is structural.
 """
 from collections import Counter
 from copy import deepcopy
+import logging
 from dataclasses import replace
 import hashlib
 import json
@@ -311,11 +312,7 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
             output=ReferenceSuggestionOutput.model_validate(output).model_dump()
             candidates_by_id={r['id']:r for r in page['candidates']}
             counts=Counter(output['reviewed_ids'])
-            reviewed={rid for rid in expected if counts[rid]}
-            missing=[rid for rid in expected if rid not in reviewed]
-            diagnostics=dict(reviewed_ids=[rid for rid in expected if rid in reviewed],
-                missing_ids=missing,duplicate_ids=[rid for rid in expected if counts[rid]>1],
-                reviewed_count=len(reviewed),missing_count=len(missing),
+            diagnostics=dict(duplicate_ids=[rid for rid in expected if counts[rid]>1],
                 duplicate_count=sum(count-1 for count in counts.values()),
                 foreign_count=sum(count for rid,count in counts.items() if rid not in candidates_by_id),
                 foreign_ids=[rid for rid in counts if rid not in candidates_by_id and re.fullmatch(r'R[0-9]{5}',rid)],
@@ -325,6 +322,7 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
             if len(output['aspects'])!=len(labels) or {a['aspect_id'] for a in output['aspects']}!=set(labels):
                 raise ValueError('reference_scope_aspect_coverage_invalid')
             staged={a:dict(suggested=[],possible=[]) for a in labels}
+            wrong_files=set()
             stage='membership_validation'
             for aspect in output['aspects']:
                 allowed_files=next(r['file_ids'] for r in requirements if r['aspect_id']==aspect['aspect_id'])
@@ -337,7 +335,8 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
                             diagnostics['suggestion_foreign_count']+=1
                             continue
                         if candidate['file_id'] not in allowed_files:
-                            raise ValueError('reference_scope_suggestion_member_invalid')
+                            wrong_files.add(rid)
+                            continue
                         if rid in unique:
                             diagnostics['suggestion_duplicate_count']+=1
                             continue
@@ -350,10 +349,32 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
                         # A conflicting possible keeps its own first reason/dependency.
                         if key=='suggested' and rid in conflicts:
                             continue
-                        if rid not in reviewed:
-                            diagnostics['suggestion_unreviewed_count']+=1
-                            continue
-                        staged[aspect['aspect_id']][key].append(dict(row,id=ids[rid]))
+                        staged[aspect['aspect_id']][key].append(row)
+            surviving={row['id'] for aspect in staged.values() for rows in aspect.values() for row in rows}
+            if wrong_files and not surviving:
+                raise ValueError('reference_scope_suggestion_member_invalid')
+            if wrong_files:
+                logging.getLogger(__name__).warning(
+                    'reference_suggestion_items_rejected page=%d phase=%s reason=wrong_file candidate_count=%d',
+                    index,phase,len(wrong_files))
+            dropped=(set(meta.get('bridge_suggestion_dropped_reference_ids', ())) & set(expected)) | wrong_files
+            unknown_drop=bool(meta.get('bridge_suggestion_unattributed_reference_drop'))
+            # An unusable row cannot establish review. Keep independently
+            # validated advice for the same candidate where available.
+            reviewed={rid for rid in expected if counts[rid]} - (dropped - surviving)
+            if unknown_drop:
+                reviewed &= surviving
+            if dropped or unknown_drop:
+                receipt.update(invalid_suggestion_id_count=len(dropped),
+                    unattributed_invalid_suggestion=unknown_drop)
+            missing=[rid for rid in expected if rid not in reviewed]
+            diagnostics.update(reviewed_ids=[rid for rid in expected if rid in reviewed],
+                missing_ids=missing,reviewed_count=len(reviewed),missing_count=len(missing))
+            for aspect in staged.values():
+                for key, rows in aspect.items():
+                    kept=[dict(row,id=ids[row['id']]) for row in rows if row['id'] in reviewed]
+                    diagnostics['suggestion_unreviewed_count']+=len(rows)-len(kept)
+                    aspect[key]=kept
             # No aspect is published until the whole attempt is valid.
             merged={aid:dict(aspect,**{key:[*aspect[key],*staged[aid][key]]
                 for key in ('suggested','possible')}) for aid,aspect in combined.items()}
@@ -369,6 +390,10 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
             else:kind='other'
             receipt.update(status='failed',failure_kind=kind,
                 failure_stage=exc.stage if isinstance(exc,RequestCapacityBlocked) else stage)
+            if kind in ('aspect','membership'):
+                logging.getLogger(__name__).warning(
+                    'reference_suggestion_binding_rejected page=%d phase=%s kind=%s',
+                    index,phase,kind)
             raise
     unreviewed=set()
     for index,page in enumerate(pages):

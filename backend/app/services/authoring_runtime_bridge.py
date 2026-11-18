@@ -514,7 +514,7 @@ def validate_samples(conn, confirmation, capabilities, *, user_id, is_admin, pri
         return []
     source = source_map(capabilities)[target['source_id']]
     declaration = scope_declaration(checkpoint, confirmation, capabilities, target_suggestion)
-    targeting = bool((target_suggestion or {}).get('target_class'))
+    targeting = bool(declaration and declaration.get('target_class'))
     target_contract = None
     if targeting:
         if state is None:
@@ -678,6 +678,20 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
             if proposal.get('status') == 'suggested':
                 result['confirmation']['reference_scope'] = reference_owner.default_choices(proposal)
     from app.services import authoring_material_preparation as material_owner
+    classification_sources = material_owner.capability_catalog(caps)['sources']
+    result['target_manual_options'] = [
+        dict(source, classification_supported=bool(classification_sources.get(source['id'], {}).get('source_lookup')))
+        for source in target_owner.vocabulary(caps)
+    ]
+    if target_proposal and target_proposal.get('target_class'):
+        result['target_scope_proposal']['target_class'] = deepcopy(target_proposal['target_class'])
+    result['material_manual_segments'] = [
+        {key: span[key] for key in ('key', 'text', 'aspect_ids')}
+        for span in material_owner.author_segments(checkpoint)
+    ]
+    result['material_manual_source_ids'] = [
+        sid for sid, source in classification_sources.items() if source.get('source_lookup')
+    ]
     material_confirmation = previous if previous and state.get('checkpoint_hash')==effective_checkpoint_hash(checkpoint) else result['confirmation']
     try:
         material_catalog = material_owner.catalog(checkpoint,caps,material_confirmation,proposal,target_proposal=target_proposal)
@@ -804,26 +818,36 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
 
 
 def suggest_bridge_targets(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client=None):
-    """Only this explicit action calls the creation assistant, once per binding."""
+    """Seal an assistant suggestion or an explicitly entered author scope."""
     from app.services import authoring_target_scope as owner
     from app.core.database import fetch_one
     from psycopg.types.json import Jsonb
     row, checkpoint, caps = _owned_context(conn, form_draft_id, user_id=user_id, is_admin=is_admin,
         expected_revision=payload['expected_revision'])
     state = deepcopy(_state(row))
+    manual = payload.get('manual_scope')
+    source_id = payload.get('source_id')
+    payload = {key: value for key, value in payload.items()
+        if value is not None or key not in ('source_id', 'manual_scope')}
     request_id = str(payload['request_id'])
     request_hash = digest(dict(action='target_suggestion', payload=payload, binding=owner.binding(checkpoint, caps)))
     prior = state.get('target_receipts', {}).get(request_id)
-    if prior and prior != request_hash:
+    prior_request_hash = prior['request_hash'] if isinstance(prior, dict) else prior
+    if prior and prior_request_hash != request_hash:
         fail('bridge_request_conflict', '这次理解范围的内容与原请求不同，请重新查看。')
-    source_id = payload.get('source_id')
+    current = owner.current(state.get('target_suggestion'), checkpoint, caps)
+    if isinstance(prior, dict):
+        if not current or current['proposal_hash'] != prior['result_hash']:
+            fail('bridge_target_scope_changed', '检查范围已在其他操作中更新，请重新查看。')
+        return get_bridge(conn, form_draft_id=form_draft_id, user_id=user_id, is_admin=is_admin)
     if source_id is not None and source_id not in {s['id'] for s in owner.vocabulary(caps)}:
         fail('bridge_source_changed', '请先选择当前支持的记录类别。', 422)
-    cached = owner.current(state.get('target_suggestion'), checkpoint, caps)
-    matches = cached and (source_id is None or cached['source_id'] == source_id)
-    replay_unsupported = (cached and prior and cached['status'] == 'unsupported'
+    if manual is not None and source_id is not None and manual['source_id'] != source_id:
+        fail('bridge_manual_target_invalid', '请选择同一种记录类别，并核对检查范围原话。', 422)
+    matches = current and (source_id is None or current['source_id'] == source_id)
+    replay_unsupported = (current and prior and current['status'] == 'unsupported'
         and state.get('target_source_preference') == source_id)
-    if matches or replay_unsupported:
+    if manual is None and (matches or replay_unsupported):
         if source_id is not None and not prior:
             state.setdefault('target_receipts', {})[request_id] = request_hash
             data = deepcopy(row.get('generation_json') or {})
@@ -833,15 +857,31 @@ def suggest_bridge_targets(conn, *, form_draft_id, payload, user_id, is_admin=Fa
         return get_bridge(conn, form_draft_id=form_draft_id, user_id=user_id, is_admin=is_admin)
     if state['revision'] != payload['expected_bridge_revision']:
         fail('bridge_revision_conflict', '这些选择已在其他页面修改，请重新查看。')
-    try:
-        suggestion = owner.make_suggestion(conn, checkpoint, caps, user_id=user_id, llm_client=llm_client,
-            **({'source_id':source_id} if source_id is not None else {}))
-    except ValueError:
-        fail('bridge_target_suggestion_failed', '这次没有理解成检查范围，草稿已保留，请重新尝试。', 422)
-    if source_id is not None and source_id != state.get('target_source_preference'):
-        _change_target_source(state, source_id)
+    if manual is not None:
+        try:
+            suggestion = owner.proposal(checkpoint, caps, dict(manual, status='suggested',
+                nonmatching_policy='retain_unrecognized', nonmatching_author_quote=None))
+        except ValueError:
+            fail('bridge_manual_target_invalid', '请选择已有记录类别和条件，并引用检查范围中的原话。', 422)
+        source_id = suggestion['source_id']
+        confirmed_source = ((state.get('confirmation') or {}).get('target') or {}).get('source_id')
+        existing_sources = {state.get('target_source_preference'), confirmed_source, (current or {}).get('source_id')}
+        if existing_sources - {None, source_id}:
+            _change_target_source(state, source_id)
+        else:
+            state['target_source_preference'] = source_id
+    else:
+        try:
+            suggestion = owner.make_suggestion(conn, checkpoint, caps, user_id=user_id, llm_client=llm_client,
+                **({'source_id':source_id} if source_id is not None else {}))
+        except ValueError:
+            fail('bridge_target_suggestion_failed', '助手这次没能给出建议，请手动选择检查范围。', 422)
+        if source_id is not None and source_id != state.get('target_source_preference'):
+            _change_target_source(state, source_id)
     state.update(revision=state['revision'] + 1, target_suggestion=suggestion)
-    state.setdefault('target_receipts', {})[request_id] = request_hash
+    state.setdefault('target_receipts', {})[request_id] = (
+        dict(request_hash=request_hash, result_hash=suggestion['proposal_hash']) if manual is not None else request_hash
+    )
     data = deepcopy(row.get('generation_json') or {})
     data['runtime_bridge'] = state
     fetch_one(conn, '''UPDATE authoring_form_drafts SET generation_json=%s,updated_at=now()
@@ -960,15 +1000,20 @@ def suggest_bridge_materials(conn, *, form_draft_id, payload, user_id, is_admin=
     state=deepcopy(_state(row))
     c=validate_confirmation(checkpoint,payload['confirmation'],caps,target_suggestion=state.get('target_suggestion'))
     _resolve_reference_scope(conn,checkpoint,c,user_id=user_id,suggestion=state.get('reference_suggestion'))
+    manual=payload.get('manual_item')
+    if manual is None:
+        payload={key:value for key,value in payload.items() if key!='manual_item'}
     request_id=str(payload['request_id']); payload_hash=digest(payload)
     current=_material_catalog(conn,checkpoint,caps,c,state,user_id=user_id)
     previous=state.get('material_requests',{}).get(request_id)
     if previous and previous['payload_hash']!=payload_hash:
         fail('bridge_request_conflict','这次整理的内容与原请求不同，请重新查看。')
     projected=owner.public(state.get('material_suggestion'),current)
-    if previous or projected['status']=='suggested':
+    if previous or (manual is None and projected['status']=='suggested'):
         if projected['status']!='suggested':
             fail('bridge_material_suggestion_changed','要求或材料已变化，请重新整理。')
+        if previous and manual is not None and previous['result_hash']!=projected['proposal_hash']:
+            fail('bridge_material_suggestion_changed','类别已在其他操作中更新，请重新查看。')
         if not previous:
             state.setdefault('material_requests',{})[request_id]=dict(payload_hash=payload_hash,result_hash=state['material_suggestion']['hash'])
             _persist_material_state(conn,row,state,form_draft_id=form_draft_id,user_id=user_id)
@@ -977,15 +1022,28 @@ def suggest_bridge_materials(conn, *, form_draft_id, payload, user_id, is_admin=
         return response
     if state['revision']!=payload['expected_bridge_revision']:
         fail('bridge_revision_conflict','这些选择已在其他页面修改，请重新查看。')
-    if not caps.get('packet_runtime'):
-        fail('bridge_runtime_profile_unavailable','暂时没有已核准的运行配置，草稿和选择已保留。',503)
-    try:
-        result=owner.make_suggestions(conn,current,caps['packet_runtime'],user_id=user_id,llm_client=llm_client)
-    except owner.MaterialSuggestionInvalid as exc:
-        fail('bridge_material_suggestion_failed','这次未能完整整理类别，草稿和原选择已保留。请按下列问题重新整理。',502,
-            issues=exc.issues,model_calls_used=exc.model_calls_used)
-    except Exception:
-        fail('bridge_material_suggestion_failed','这次未能完成整理，草稿和原选择已保留。',502)
+    if manual is not None:
+        issues=[]
+        validated=owner.validate_output(current,dict(items=[manual],gaps=[]),issues=issues)
+        if issues or len(validated['items'])!=1:
+            fail('bridge_manual_material_invalid','请核对类别原话、检查方面、记录和资料出处。',422,issues=issues)
+        item=validated['items'][0]
+        existing=state.get('material_suggestion') if projected['status']=='suggested' else None
+        items=[value for value in (existing or {}).get('items',[]) if value['id']!=item['id']
+            and not (item.get('purpose')=='target' and value.get('purpose')=='target')]
+        result=dict(schema_version=owner.ALGORITHM,catalog_hash=current['catalog_hash'],
+            items=[*items,item],gaps=deepcopy((existing or {}).get('gaps',[])),model_calls=0)
+        result['hash']=digest(result)
+    else:
+        if not caps.get('packet_runtime'):
+            fail('bridge_runtime_profile_unavailable','暂时没有已核准的运行配置，草稿和选择已保留。',503)
+        try:
+            result=owner.make_suggestions(conn,current,caps['packet_runtime'],user_id=user_id,llm_client=llm_client)
+        except owner.MaterialSuggestionInvalid as exc:
+            fail('bridge_material_suggestion_failed','助手这次没能给出建议，请核对后手动填写。',502,
+                issues=exc.issues,model_calls_used=exc.model_calls_used)
+        except Exception:
+            fail('bridge_material_suggestion_failed','助手这次没能给出建议，请按需手动填写。',502)
     fresh=_material_catalog(conn,checkpoint,caps,c,state,user_id=user_id)
     if fresh['catalog_hash']!=current['catalog_hash']:
         fail('bridge_material_suggestion_changed','材料已变化，请重新查看后整理。')
@@ -1040,7 +1098,7 @@ def preview(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client
         names=c['target']['exact_names'] if c['target']['mode']=='exact_names' else None,
         **({'selection':declaration['selection']} if declaration else {}))
     target_scope_ref = None
-    if (state.get('target_suggestion') or {}).get('target_class'):
+    if declaration and declaration.get('target_class'):
         from app.services import authoring_target_scope_receipts as scope_owner
         prepared = scope_owner.prepare(conn,row,checkpoint,caps,c,state['target_suggestion'],material_items,reference_scopes,
             result,user_id=user_id,llm_client=llm_client)
@@ -1100,6 +1158,10 @@ def preview(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client
         unknown_count=counts['unknown'],selection_samples=selection_samples)
     if target_scope_ref is not None:
         response.update(scope_receipt_ref=target_scope_ref,bridge_revision=state['revision'])
+        segments = prepared['receipt']['classification_result']['segments']
+        if segments and all(segment['status'] != 'completed'
+                or len(segment['repairable_cells']) == len(segment['cells']) for segment in segments):
+            response['sample_suggestion_failed'] = True
     return response
 
 

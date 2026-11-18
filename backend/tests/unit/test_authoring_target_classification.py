@@ -53,6 +53,14 @@ class AuthoringTargetClassification(unittest.TestCase):
             bridge.compile_bridge(cp,c,caps,name='合成',target_suggestion=proposal,material_items=validated['items'],
                 reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}})
 
+    def test_saved_suggestion_cannot_supply_material_target_before_author_adoption(self):
+        cp,caps,c,refs,raw,proposal = self.fixture()
+        for target in (dict(c['target'], mode=None), dict(c['target'], scope_proposal_hash='0'*64)):
+            with self.subTest(target=target):
+                catalogue = materials.catalog(cp,caps,dict(c,target=target),refs,target_proposal=proposal)
+                self.assertNotIn('target_scope', catalogue)
+                self.assertEqual(materials.validate_output(catalogue,raw)['items'], [])
+
 
     def canonical_fixture(self, *, omit_lookup_defaults=False):
         cp,caps,c,refs,raw,proposal = self.fixture()

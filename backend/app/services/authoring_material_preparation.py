@@ -5,6 +5,7 @@ locators, check IDs, tools, filters, or business text absent from the author.
 """
 from copy import deepcopy
 import hashlib
+import logging
 
 from pydantic import ValidationError
 
@@ -20,7 +21,8 @@ aspect_ids 只选原句明确所属的方面；全局段只允许其文字点名
 
 TARGET_INSTRUCTION = ('按原背景类别要求整理；target_scope另给出了作者已经确认的共同检查对象类别。'
     '该类别必须恰好一项purpose=target，definition_quote引用其C2完整作者原句，class_name和source_ids逐字等于target_scope。'
-    '目标类别可以用于全部共同检查方面，无须作者在C2重复方面名称；guideline_ids仍须来自已确认原文条目。'
+    '目标类别用于共同检查范围，无须作者在C2重复方面名称。此处aspect_ids只选至少一条已确认原文实际绑定的方面，'
+    'guideline_ids逐字选择覆盖这些方面的原文条目；不要为了共同范围加入资料未绑定的方面。'
     '普通背景类别不填写purpose，不得因为有背景类别就获得目标排除权。')
 
 
@@ -73,7 +75,11 @@ def catalog(checkpoint, capabilities, confirmation, reference_proposal=None, *, 
     from app.services.authoring_runtime_bridge import effective_checkpoint_hash, capabilities_hash, core_answers
     technical = capability_catalog(capabilities)
     selected = confirmation.get('background_source_ids') or []
-    target = target_proposal if target_proposal and target_proposal.get('target_class') else None
+    choice = confirmation.get('target') or {}
+    adopted = (target_proposal and target_proposal.get('target_class') and choice.get('mode')=='author_scope'
+        and choice.get('source_id')==target_proposal['source_id']
+        and choice.get('scope_proposal_hash')==target_proposal['proposal_hash'])
+    target = target_proposal if adopted else None
     available = [*selected, *([target['source_id']] if target else [])]
     technical['sources'] = {sid:v for sid,v in technical['sources'].items() if sid in available}
     entries = []
@@ -120,6 +126,7 @@ ISSUE_MESSAGES = {
     'aspect_ids': '适用检查方面未与作者原句正确对应，请重新整理。',
     'key': '作者原文的位置未正确对应，请重新整理。',
     'quote': '引用的作者原句无法逐字唯一对应，请重新整理。',
+    'purpose': '当前检查范围需要确认一个有原文出处的类别，请手动填写或重新整理。',
     'content': '类别建议内容不完整或包含不支持的内容，请按原要求重新整理。',
 }
 SAFE_FIELDS = {'items','gaps','kind','definition_quote','author_quote','key','quote','purpose',
@@ -142,8 +149,12 @@ def _issue(section, index, field, code):
 
 
 def _schema_issues(error):
+    return _wire_issues(error.errors(include_url=False,include_context=False,include_input=False))
+
+
+def _wire_issues(errors):
     result=[]
-    for value in error.errors(include_url=False,include_context=False,include_input=False):
+    for value in errors:
         loc=value['loc']
         section=loc[0] if loc and loc[0] in ('items','gaps') else None
         index=loc[1] if section and len(loc)>1 and type(loc[1]) is int and 0<=loc[1]<200 else None
@@ -203,7 +214,10 @@ def validate_output(catalogue, output, *, issues=None):
         if valid_sources and (len({digest(sources[x]['source_lookup']) for x in ids})!=1 or len({digest(sources[x]['identity_fields']) for x in ids})!=1):
             mark(['source_ids'],'source_binding_mismatch')
         if errors:
-            if issues is not None:issues.extend(errors)
+            if issues is not None:
+                issues.extend(errors)
+                if original is not None:
+                    gap(errors[0]['message'],[original])
             elif original is None:raise ValueError('material_author_quote_invalid')
             else:gap(errors[0]['message'],[original])
             continue
@@ -279,8 +293,41 @@ def make_suggestions(conn, catalogue, runtime, *, user_id, llm_client=None):
     if catalogue.get('target_scope'):
         base.update(target_scope=deepcopy(catalogue['target_scope']),instruction=INSTRUCTION+TARGET_INSTRUCTION)
     context=deepcopy(base);requests=[];client=llm_client or LLMClient()
+    retained = dict(items=[], gaps=[])
+    retained_request = None
+    previous_issues = []
+    source_id = 'general_authoring:materials_'+catalogue['catalog_hash'][:20]
+
+    def combine(first, second):
+        return {key:list({item['id']:item for item in (*first[key], *second[key])}.values())
+                for key in ('items','gaps')}
+
+    def seal(validated, request):
+        admitted = [receipt for receipt in requests if receipt.get('payload_hash')]
+        result = dict(schema_version=ALGORITHM,catalog_hash=catalogue['catalog_hash'],**validated,
+            request=deepcopy(request),requests=deepcopy(admitted),prompt_hash=request.get('prompt_hash'),
+            model_calls=len(admitted),
+            route=dict(model_name=resolved.model_name,model_id=resolved.model_id,
+                provider_id=resolved.provider_id,config_version=resolved.config_version))
+        result['hash']=digest(result)
+        return result
+
+    def partial_target_result():
+        if not retained['items'] or not catalogue.get('target_scope'):
+            return None
+        author_text = catalogue['target_scope']['target_class']['author_quote']
+        author_spans = [dict(key=span['key'],quote=author_text,text_hash=text_hash(author_text))
+            for span in catalogue['author_segments']
+            if span['key'] in ('C2.range','C2.unit') and span['text'].count(author_text)==1]
+        gap = dict(message=ISSUE_MESSAGES['purpose'],author_spans=author_spans)
+        gap = dict(id=digest(gap),**gap)
+        return seal(combine(retained,dict(items=[],gaps=[gap])), retained_request)
+
     for attempt in range(2):
         if upper(dict(context=context,schema=MaterialSuggestionOutput.model_json_schema()))>cap-1024:
+            partial = partial_target_result()
+            if partial is not None:
+                return partial
             raise ValueError('material_suggestion_capacity_blocked')
         receipt={}
         def admit(payload):
@@ -292,25 +339,54 @@ def make_suggestions(conn, catalogue, runtime, *, user_id, llm_client=None):
         try:
             output,meta=client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK,resolved=resolved,
                 context=deepcopy(context),output_model=MaterialSuggestionOutput,temperature=runtime['temperature'],top_p=runtime['top_p'],
-                source_context=dict(source_kind='sandbox',source_id='general_authoring:materials_'+catalogue['catalog_hash'][:20],user_id=user_id),
+                source_context=dict(source_kind='sandbox',source_id=source_id,user_id=user_id),
                 request_admission=admit,max_attempts=1)
         except ValidationError as exc:
+            if attempt==1:
+                partial = partial_target_result()
+                if partial is not None:
+                    return partial
             if getattr(exc,'evaluation_capture_status',None)=='failed':raise
             issues=_schema_issues(exc);previous=[]
             if attempt==1:raise MaterialSuggestionInvalid(issues,attempt+1) from exc
+        except Exception as exc:
+            partial = partial_target_result()
+            if partial is not None:
+                logging.getLogger(__name__).warning(
+                    'material_suggestion_correction_failed source_id=%s exception_type=%s',
+                    source_id,type(exc).__name__)
+                return partial
+            raise
         else:
             receipt['prompt_hash']=meta.get('prompt_hash')
-            issues=[];validated=validate_output(catalogue,output,issues=issues)
-            if not issues:
-                result=dict(schema_version=ALGORITHM,catalog_hash=catalogue['catalog_hash'],**validated,
-                    request=deepcopy(receipt),requests=deepcopy(requests),prompt_hash=meta.get('prompt_hash'),model_calls=attempt+1,
-                    route=dict(model_name=resolved.model_name,model_id=resolved.model_id,provider_id=resolved.provider_id,config_version=resolved.config_version))
-                result['hash']=digest(result);return result
-            if attempt==1:raise MaterialSuggestionInvalid(issues,attempt+1)
+            issues=_wire_issues(meta.get('bridge_suggestion_material_errors', []))
+            validated=validate_output(catalogue,output,issues=issues)
+            target_count=sum(item.get('purpose')=='target' for item in validated['items'])
+            target_missing=bool(catalogue.get('target_scope') and target_count!=1)
+            if target_missing:
+                issues.append(_issue('items',None,['purpose'],'target_binding_required'))
+            if issues:
+                logging.getLogger(__name__).warning(
+                    'material_suggestion_items_rejected source_id=%s issue_count=%d issues=%s',
+                    source_id,len(issues),[{k:issue[k] for k in ('field','reason_code')} for issue in issues[:20]])
+            empty_or_gaps_only = not issues and (
+                attempt == 0 or validated['gaps'] or retained['items'])
+            if not target_missing and (validated['items'] or empty_or_gaps_only):
+                return seal(combine(retained,validated),receipt)
+            background_items = [item for item in validated['items'] if item.get('purpose')!='target']
+            retained = combine(retained,dict(items=background_items,gaps=validated['gaps']))
+            if background_items:
+                retained_request = receipt
+            if attempt==1:
+                partial = partial_target_result()
+                if partial is not None:
+                    return partial
+                raise MaterialSuggestionInvalid(issues or previous_issues,attempt+1)
             previous=_previous_items(catalogue,output)
         context=deepcopy(base)
+        previous_issues=issues
         context.update(output_issues=issues,previous_items=previous,
-            instruction=INSTRUCTION+'\n上次结果未通过完整性或原文绑定核对。output_issues 是宿主列出的问题；请修正并返回完整结果。previous_items 仅保留已核对的作者语义，不代替本轮来源和资料选择。不要删除作者已要求的类别来避开问题。')
+            instruction=base['instruction']+'\n上次结果未通过完整性或原文绑定核对。output_issues 是宿主列出的问题；请修正并返回完整结果。previous_items 仅保留已核对的作者语义，不代替本轮来源和资料选择。不要删除作者已要求的类别来避开问题。')
 
 
 def compile_items(items, *, source_sets, check_ids, segment, target_binding=None):

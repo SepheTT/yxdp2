@@ -23,9 +23,39 @@ let delayedSaveReply:AuthoringBridge|null=null,previewWait:Promise<void>|null=nu
 mock('@/lib/api',{...api,
   getAuthoringBridge:async(_id:string,sourceId?:string)=>{calls.push({name:'get',payload:sourceId});const result=clone(stored);if(sourceId)result.suggestions.target.source_id=sourceId;return result;},
   saveAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'save',payload:clone(payload)});const reply=delayedSaveReply?clone(delayedSaveReply):null;if(saveWait)await saveWait;if(saveFailure)throw saveFailure;if(reply)return reply;stored={...stored,confirmation:clone(payload.confirmation),confirmation_current:true,bridge_revision:stored.bridge_revision+1};if(Object.prototype.hasOwnProperty.call(payload,'source_id')){stored.target_source_preference=payload.source_id;delete stored.target_scope_proposal;stored.samples=[];stored.selected_name_samples={};}return clone(stored);},
-  suggestAuthoringBridgeTarget:async(_id:string,payload:any)=>{calls.push({name:'target-suggest',payload:clone(payload)});if(targetWait)await targetWait;if(targetFailure)throw targetFailure;const next=scopeBridge();if(payload.source_id){const source=stored.sources.find(source=>source.id===payload.source_id)!;next.target_scope_proposal={...next.target_scope_proposal!,source_id:source.id,description:source.label+'，逐条检查；拿不准的记录保留。'};next.suggestions.target.source_id=source.id;}if(targetUnsupported)next.target_scope_proposal={...next.target_scope_proposal!,status:'unsupported',source_id:null,description:'这段要求包含多个不同的检查范围。',unsupported_conditions:['请让一个技能使用一个共同范围；不同范围可拆成工作流步骤。']};stored={...stored,bridge_revision:stored.bridge_revision+1,target_scope_proposal:next.target_scope_proposal,suggestions:{...stored.suggestions,target:clone(next.suggestions.target),object_unit:'source_row'}};return clone(stored);},
+  suggestAuthoringBridgeTarget:async(_id:string,payload:any)=>{
+    calls.push({name:'target-suggest',payload:clone(payload)});
+    if(targetWait)await targetWait;
+    if(targetFailure&&!payload.manual_scope)throw targetFailure;
+    const next=scopeBridge();
+    const sourceId=payload.manual_scope?.source_id??payload.source_id;
+    if(sourceId){
+      const source=stored.sources.find(source=>source.id===sourceId)!;
+      next.target_scope_proposal={...next.target_scope_proposal!,source_id:source.id,description:source.label+'，逐条检查；拿不准的记录保留。'};
+      next.suggestions.target.source_id=source.id;
+    }
+    if(payload.manual_scope){
+      const changed=[stored.target_source_preference,stored.confirmation?.target.source_id,stored.target_scope_proposal?.source_id]
+        .some(id=>id!=null&&id!==sourceId);
+      stored.target_source_preference=sourceId;
+      if(changed){
+        stored.confirmation_current=false;
+        if(stored.confirmation){
+          stored.confirmation.target={source_id:sourceId,mode:null,exact_names:[],sample_version_ids:[]};
+          delete stored.confirmation.material_selection;
+        }
+        delete stored.material_proposal;
+        stored.samples=[];
+        stored.selected_name_samples={};
+      }
+    }else if(targetUnsupported){
+      next.target_scope_proposal={...next.target_scope_proposal!,status:'unsupported',source_id:null,description:'这段要求包含多个不同的检查范围。',unsupported_conditions:['请让一个技能使用一个共同范围；不同范围可拆成工作流步骤。']};
+    }
+    stored={...stored,bridge_revision:stored.bridge_revision+1,target_scope_proposal:next.target_scope_proposal,suggestions:{...stored.suggestions,target:clone(next.suggestions.target),object_unit:'source_row'}};
+    return clone(stored);
+  },
   suggestAuthoringBridgeReferences:async(_id:string,payload:any)=>{calls.push({name:'suggest',payload:clone(payload)});if(suggestionWait)await suggestionWait;if(suggestionFailure)throw suggestionFailure;const next=semanticReferenceBridge();stored={...stored,bridge_revision:stored.bridge_revision+1,reference_scope_proposal:next.reference_scope_proposal,suggestions:{...stored.suggestions,reference_scope:clone(next.suggestions.reference_scope)}};return clone(stored);},
-  suggestAuthoringBridgeMaterials:async(_id:string,payload:any)=>{calls.push({name:'material-suggest',payload:clone(payload)});if(materialWait)await materialWait;if(materialFailure)throw materialFailure;const next=materialResult||materialBridge();stored={...stored,bridge_revision:stored.bridge_revision+1,material_proposal:clone(next.material_proposal)};return clone(stored);},
+  suggestAuthoringBridgeMaterials:async(_id:string,payload:any)=>{calls.push({name:'material-suggest',payload:clone(payload)});if(materialWait)await materialWait;if(materialFailure&&!payload.manual_item)throw materialFailure;const next=materialResult||materialBridge();stored={...stored,bridge_revision:stored.bridge_revision+1,material_proposal:clone(next.material_proposal)};return clone(stored);},
   listAuthoringBridgeCandidates:async(_id:string,query:any):Promise<BridgeCandidates>=>{calls.push({name:'candidates',payload:query});const names=Array.from({length:24},(_,i)=>({name:`名称${String(i+1).padStart(2,'0')}`,count:i%3+1})).filter(n=>n.name.includes(query.search||''));return {source_revision:7,source_id:query.source_id,version_id:query.version_id,identity:{},sample:null,total:names.length,page:query.page,page_size:20,unknown_rows:0,items:names.slice((query.page-1)*20,query.page*20)};},
   previewAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'preview',payload:clone(payload)});const result:BridgePreview=previewResult?clone(previewResult):{source_revision:7,identity:{},object_count:4,check_count:2,item_count:8,background_count:6,unknown_count:0,candidate_count:4,included_count:4,excluded_count:0,selection_samples:[],objects:[],sample:null};if(previewWait)await previewWait;if(result.bridge_revision!==undefined)stored={...stored,bridge_revision:result.bridge_revision};return result;},
   prepareAuthoringForm:async(_id:string,payload:any)=>{calls.push({name:'prepare',payload});if(prepareFailure)throw prepareFailure;return {source_revision:7,prepared_hash:'prepared',checks_review_hash:'reviewed',checks:[],issues:[],checks_status:'deterministic'};},
@@ -54,6 +84,106 @@ async function adopt(){if(screen.queryByRole('button',{name:'已采用这个范�
 async function fill(){await adopt();if(screen.queryByText('还没有选择样例')){await click('选择样例');await click('使用样例甲');}for(const [word,category] of [['符合','正常'],['需处理','有问题'],['待核','需人工']]){const group=screen.getByRole('group',{name:`“${word}”`});fireEvent.click(within(group).getByRole('radio',{name:category}));}await settle();}
 function controlled(data=bridge()){function Harness(){const [value,setValue]=React.useState(clone(data.suggestions));return <BridgeGeneratePanel draftId="draft-synthetic" data={data} value={value} disabled={false} attempted={false} onChange={setValue} onSuggestTarget={async()=>{}} onEditTarget={()=>{}} onEditWords={()=>{}} onSample={()=>{}}/>;}return render(<Harness/>);}
 afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;prepareFailure=null;saveWait=null;delayedSaveReply=null;generateWait=null;suggestionWait=null;suggestionFailure=null;targetWait=null;targetFailure=null;targetUnsupported=false;materialWait=null;materialFailure=null;materialResult=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;previewWait=null;trialMode='success';});
+test('manual fallback saves exact target choices after suggestion fails and still requires adoption',async()=>{
+  const data:AuthoringBridge={...bridge(),target_manual_options:[
+    {id:'source-a',label:'费用记录',classification_supported:false,fields:{state:{label:'结算状态',known_values:['已结算','待结算']}}},
+  ]};
+  data.object_requirement.range='逐条核对已经结算的费用记录。';
+  targetFailure=new api.ApiRequestError(422,'failed','bridge_target_suggestion_failed');
+  await mount('generate',data);
+  await click('理解检查范围');
+  assert.ok(screen.getByText(/助手这次没能给出建议/));
+  await click('手动选择检查范围');
+  const dialog=screen.getByRole('dialog',{name:'手动选择检查范围'});
+  fireEvent.change(within(dialog).getByRole('combobox',{name:'记录类别'}),{target:{value:'source-a'}});
+  await click('保存检查范围');
+  assert.equal(calls.filter(c=>c.name==='target-suggest').length,1);
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'已结算'}));await click('保存检查范围');
+  assert.deepEqual(calls.filter(c=>c.name==='target-suggest').at(-1)!.payload.manual_scope,{
+    source_id:'source-a',author_quote:data.object_requirement.range,field_values:{state:['已结算']},
+  });
+  assert.equal(stored.confirmation,null);
+  await click('采用这个范围');await click('选择样例');await click('使用样例甲');
+  await click('保存，稍后继续');
+  assert.equal(stored.confirmation!.target.mode,'author_scope');
+  assert.deepEqual(stored.confirmation!.target.sample_version_ids,['record-a']);
+});
+test('manual fallback binds a material category only to author text and confirmed references',async()=>{
+  const data:AuthoringBridge={
+    ...materialBridge('not_suggested'),
+    material_manual_segments:[{key:'C3.aspect-a.method',text:'类别甲是费用合同中允许追加的费用。',aspect_ids:['aspect-a']}],
+    material_manual_source_ids:['source-a'],
+  };
+  data.reference_scope_proposal!.aspect_files={'aspect-a':['reference-file']};
+  data.reference_scope_proposal!.entries.push({...data.reference_scope_proposal!.entries[0],id:'unselected',title:'尚未确认的出处'});
+  materialFailure=new api.ApiRequestError(502,'failed','bridge_material_suggestion_failed');
+  await mount('generate',data);
+  await click('整理类别建议');
+  assert.ok(screen.getByText(/助手这次没能给出建议/));
+  assert.equal(screen.queryByRole('button',{name:'重试生成'}),null);
+  await click('手动填写类别');
+  const dialog=screen.getByRole('dialog',{name:'手动填写类别'});
+  fireEvent.change(within(dialog).getByRole('textbox',{name:'类别名称'}),{target:{value:'类别甲'}});
+  fireEvent.change(within(dialog).getByRole('combobox',{name:'类别原话来自哪里'}),{target:{value:'C3.aspect-a.method'}});
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'方面甲'}));
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'类别甲'}));
+  assert.equal(within(dialog).queryByRole('checkbox',{name:'方面乙'}),null);
+  assert.equal(within(dialog).queryByRole('checkbox',{name:/尚未确认的出处/}),null);
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:/原始定义/}));await click('保存类别内容');
+  assert.deepEqual(calls.filter(c=>c.name==='material-suggest').at(-1)!.payload.manual_item,{
+    kind:'classification',class_name:'类别甲',definition_quote:{key:'C3.aspect-a.method',quote:'类别甲是费用合同中允许追加的费用。'},
+    aspect_ids:['aspect-a'],source_ids:['source-a'],guideline_ids:['reference-entry'],
+  });
+  assert.equal(stored.confirmation!.material_selection,undefined);
+  assert.equal((screen.getByRole('radio',{name:/本版使用下列建议/}) as HTMLInputElement).checked,false);
+});
+test('manual fallback keeps an adopted category pending until material and sample are ready',async()=>{
+  const data=materialBridge('not_suggested');
+  const quote='核对类别甲范围内的费用。';
+  data.object_requirement.range=quote;
+  data.target_scope_proposal!.target_class={class_name:'类别甲',author_quote:quote};
+  data.target_scope_proposal!.author_quote=quote;
+  data.material_manual_segments=[{key:'C2.range',text:quote,aspect_ids:[]}];
+  data.material_manual_source_ids=['source-a'];
+  data.reference_scope_proposal!.aspect_files={'aspect-a':['reference-file'],'aspect-b':[]};
+  data.confirmation!.reference_scope!.by_aspect={'aspect-a':['reference-entry'],'aspect-b':[]};
+  data.suggestions.reference_scope=clone(data.confirmation!.reference_scope);
+  await mount('generate',data);
+  await click('更换样例');await click('使用样例乙');await settle(840);
+  assert.equal(calls.some(c=>c.name==='save'),false);
+  assert.ok(screen.getByText('请先核对用于检查范围的类别和出处，再查看样例。'));
+  await click('手动填写类别');
+  const dialog=screen.getByRole('dialog',{name:'手动填写类别'});
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'用“类别甲”确定检查哪些记录'}));
+  fireEvent.change(within(dialog).getByRole('combobox',{name:'类别原话来自哪里'}),{target:{value:'C2.range'}});
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'方面甲'}));
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:/原始定义/}));
+  await click('保存类别内容');
+  assert.deepEqual(calls.filter(c=>c.name==='material-suggest').at(-1)!.payload.manual_item,{
+    kind:'classification',class_name:'类别甲',definition_quote:{key:'C2.range',quote},
+    aspect_ids:['aspect-a'],source_ids:['source-a'],guideline_ids:['reference-entry'],purpose:'target',
+  });
+  assert.equal(calls.some(c=>c.name==='generate'),false);
+  await click('修改检查范围原话');
+  assert.deepEqual(edited,['C2']);
+  assert.equal(calls.some(c=>c.name==='save'),false);
+});
+test('sample advice failure retains unresolved rows and offers a different sample without reasking',async()=>{
+  const data=completeBridge();
+  const preview:BridgePreview={
+    source_revision:7,identity:{},sample:data.samples[0],object_count:2,check_count:2,item_count:4,background_count:0,
+    unknown_count:2,candidate_count:2,included_count:0,excluded_count:0,objects:[],selection_samples:[],sample_suggestion_failed:true,
+  };
+  previewResult=preview;
+  await mount('generate',data);
+  await click('用这个样例看看会查哪些记录');
+  const dialog=screen.getByRole('dialog',{name:'这个样例会检查哪些记录'});
+  assert.ok(within(dialog).getByText(/助手这次没能给出建议/));
+  assert.ok(within(dialog).getByText(/将检查 2 条，其中未确定 2 条/));
+  fireEvent.click(within(dialog).getByRole('button',{name:'更换样例'}));await settle();
+  assert.ok(screen.getByRole('button',{name:'使用样例乙'}));
+  assert.equal(calls.filter(c=>c.name==='preview').length,1);
+});
 test('material suggestions follow background, expose actual scope and do not adopt or call a model on reading',async()=>{
   await mount('generate',materialBridge());const card=screen.getByRole('region',{name:'要识别的类别'});
   assert.ok(screen.getByRole('region',{name:'还要参考哪些记录'}).compareDocumentPosition(card)&Node.DOCUMENT_POSITION_FOLLOWING);
@@ -955,6 +1085,37 @@ test('dynamic source preference persists before understanding, clears old consen
   assert.equal(stored.confirmation!.target.source_id,'raw_surgery_entries');assert.equal(stored.confirmation!.target.mode,'author_scope');
   assert.equal(stored.confirmation!.target.scope_proposal_hash,stored.target_scope_proposal!.proposal_hash);
   assert.equal(calls.some(call=>['candidates','prepare','generate','preview'].includes(call.name)),false);
+});
+test('manual scope can switch a preferred source without carrying its sample or losing other edits',async()=>{
+  const data=targetReceiptBridge();
+  const sourceId='raw_surgery_entries';
+  data.target_source_preference='source-a';
+  data.sources.push({id:sourceId,label:'首页手术相关记载',unit_label:'每条手术相关记载',target_supported:true,background_supported:false});
+  data.target_manual_options=[{id:sourceId,label:'首页手术相关记载',fields:{},classification_supported:false}];
+  data.confirmation!.target.scope_receipt_refs={'record-a':receiptRef};
+  await mount('generate',data);
+  await click('更换样例');await click('使用样例甲');
+  assert.equal(new URL(window.location.href).searchParams.get('bridge_record'),'record-a');
+  fireEvent.click(within(screen.getByRole('group',{name:'“需处理”'})).getByRole('radio',{name:'需人工'}));
+  await click('手动选择检查范围');
+  const dialog=screen.getByRole('dialog',{name:'手动选择检查范围'});
+  fireEvent.change(within(dialog).getByRole('combobox',{name:'记录类别'}),{target:{value:sourceId}});
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'检查这类记录中的每一条'}));
+  await click('保存检查范围');
+  const request=calls.filter(call=>call.name==='target-suggest').at(-1)!.payload;
+  assert.equal(request.manual_scope.source_id,sourceId);
+  assert.equal(Object.prototype.hasOwnProperty.call(request,'source_id'),false);
+  assert.equal((screen.getByRole('combobox',{name:'要检查哪类记录（可自动理解）'}) as HTMLSelectElement).value,sourceId);
+  assert.equal(new URL(window.location.href).searchParams.has('bridge_record'),false);
+  assert.ok(screen.getByText('还没有选择样例'));
+  assert.equal(screen.queryByRole('button',{name:'已采用这个范围'}),null);
+  await click('采用这个范围');await click('保存，稍后继续');
+  assert.equal(stored.confirmation!.target.source_id,sourceId);
+  assert.equal(stored.confirmation!.target.mode,'author_scope');
+  assert.deepEqual(stored.confirmation!.target.sample_version_ids,[]);
+  assert.equal(stored.confirmation!.target.scope_receipt_refs,undefined);
+  assert.equal(stored.confirmation!.material_selection,undefined);
+  assert.equal(stored.confirmation!.label_categories['label-b'],'manual_required');
 });
 test('PDF preference retry keeps its payload and automatic understanding omits the optional source',async()=>{
   await mount('generate',multipleTargetSources());

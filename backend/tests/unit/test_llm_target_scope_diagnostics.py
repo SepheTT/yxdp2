@@ -53,7 +53,7 @@ class TargetScopeDiagnosticsTests(unittest.TestCase):
 
     def test_nested_free_text_unknown_keys_and_validation_locations_are_redacted(self):
         raw = json.dumps(dict(status='bad', source_id=None, field_values={
-            'https://host.invalid/dynamic-secret': 'nested-credential-secret'},
+            'https://host.invalid/dynamic-secret': {'value':'nested-credential-secret'}},
             author_quote='Bearer author-secret', unsupported_conditions=['condition-secret'],
             nonmatching_policy='retain_unrecognized', nonmatching_author_quote=None,
             target_class=dict(class_name='class-secret', author_quote='quote-secret'),
