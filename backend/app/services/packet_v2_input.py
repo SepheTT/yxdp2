@@ -674,7 +674,8 @@ def _classification_project(binding, mapping, target_pairs):
 
 
 def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=None, repairs=None,
-            answer_shape_error=None):
+            answer_shape_error=None, check=None):
+    checkpoint = check
     if pairs and preparation.get('target_delivery_pending'):
         raise ItemIdentityError('target_selection_delivery_pending')
     from app.services.packet_target_selection import active_pairs
@@ -712,20 +713,32 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             raise ItemIdentityError('packet_source_field_projection_invalid')
     if source_projection is not None and 'source_field_rows' not in preparation:
         raise ItemIdentityError('packet_source_field_row_mismatch')
+    if checkpoint is not None:
+        checkpoint()
     validate_materials(source_projection, materials, snapshot, preparation.get('source_field_rows'))
-    background_ids = {rid for m in materials if m['kind'] == 'source_row'
-        and (required is None or set(m['object_ids']).intersection(required['rows']))
-        and not set(object_ids).intersection(m['object_ids']) for rid in m['object_ids']}
+    objects = set(object_ids)
+    required_rows = required['rows'] if required is not None else None
+    background_ids = set()
+    for index, material in enumerate(materials):
+        if checkpoint is not None and index % 256 == 0:
+            checkpoint()
+        if (material['kind'] == 'source_row'
+                and (required_rows is None or any(rid in required_rows for rid in material['object_ids']))
+                and not objects.intersection(material['object_ids'])):
+            background_ids.update(material['object_ids'])
     if class_projection is not None and preparation.get('classification_result') is not None:
         materials = _classification_page_materials(materials, preparation['classification_result'], background_ids, check_ids)
-    for material in materials:
+    for index, material in enumerate(materials):
+        if checkpoint is not None and index % 256 == 0:
+            checkpoint()
         if material.get('classification_source_id') and not background_ids.intersection(material.get('classification_row_ids', [])):
             if class_projection is None:
                 continue
             from app.services.packet_classification_sources import materials as class_materials
             if material in class_materials(preparation['classification_result']):
                 continue
-        if material['kind'] == 'source_row' and required is not None and not set(material['object_ids']).intersection(required['rows']):
+        if (material['kind'] == 'source_row' and required_rows is not None
+                and not any(rid in required_rows for rid in material['object_ids'])):
             continue
         if material['kind'] != 'source_row' and material['check_ids'] and not set(check_ids).intersection(material['check_ids']):
             continue
@@ -746,7 +759,9 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             public['object_ids'] = material['object_ids']
         selected.append(public)
         mapping[ref] = dict(deepcopy(material), wire_kind=kind, text_hash=digest(material['text']))
-    for public in selected:
+    for index, public in enumerate(selected):
+        if checkpoint is not None and index % 256 == 0:
+            checkpoint()
         material = mapping[public['ref']]
         _bind_relation_targets(public, mapping)
         if projection and material['kind'] == 'narrative':
@@ -897,6 +912,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         return [dict(role='system', content=system+(instructions(encoding) if isinstance(candidate['background_do_not_answer'], dict) else '')),
             dict(role='user', content=dumps(candidate))]
     messages = render(body)
+    if checkpoint is not None:
+        checkpoint()
     count = count_request(frozen, messages)
     encoded = False
     if encoding and body['background_do_not_answer'] and not plain_fits(frozen, count):
@@ -910,6 +927,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         if encoding == ENCODING:
             forms.append((True, True))
         for templates, group_values in forms:
+            if checkpoint is not None:
+                checkpoint()
             candidate = dict(body, background_do_not_answer=encode(original_background,
                 templates=templates, encoding=encoding, group_values=group_values))
             candidate_messages = render(candidate)
@@ -920,6 +939,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
                 break
         if encoded:
             body = json.loads(messages[1]['content'])
+    if checkpoint is not None:
+        checkpoint()
     content, spans = serialize_spans(body)
     if content != messages[1]['content']:
         raise ItemIdentityError('packet_manifest_serialization_invalid')
@@ -932,7 +953,9 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         # message groups targets before backgrounds. Preserve replay hashes.
         paths_by_ref = {public['ref']:paths for public,paths in delivered_publics}
         delivered_publics = [(public,paths_by_ref[public['ref']]) for public in selected]
-    for public, paths in delivered_publics:
+    for index, (public, paths) in enumerate(delivered_publics):
+        if checkpoint is not None and index % 256 == 0:
+            checkpoint()
         if projection and public['kind'] in ('rule', 'local_rule'):
             original, paths = _author_original(public['ref'], author_publics)
             if original != mapping[public['ref']]['text']:
@@ -985,6 +1008,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         capacity_receipt=count)
     if repairs is not None:
         result['repair_requests'] = deepcopy(repairs)
+    if checkpoint is not None:
+        checkpoint()
     return result
 
 
@@ -1015,7 +1040,7 @@ def _tokenizer(sha256, content):
     return Tokenizer.from_str(content)
 
 
-def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None):
+def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None, check=None):
     from app.services.packet_target_selection import active_pairs
     active = set(active_pairs(snapshot,preparation.get('target_selection')))
     excluded = preparation['host_pairs']
@@ -1025,10 +1050,12 @@ def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None):
         key = gap['object_id'],gap['check_id']
         input_gaps.setdefault(key,dict(object_id=key[0],check_id=key[1],gaps=[]))['gaps'].extend(deepcopy(gap['gaps']))
     def fits(pairs):
-        req = request(frozen, snapshot, preparation, pairs)
+        req = request(frozen, snapshot, preparation, pairs, **({'check':check} if check is not None else {}))
         upper = (math.ceil(1.02 * token_counter(req['messages'])) + 2048) if token_counter else req['capacity_receipt']['input_upper_tokens']
         return upper <= min(frozen['capacity_contract']['input_budget'], input_cap), req, upper
     for oid in snapshot['object_ids']:
+        if check is not None:
+            check()
         for cid in snapshot['check_ids']:
             if (oid,cid) in active and (oid, cid) in input_gaps and (oid,cid) not in excluded:
                 reasons = input_gaps[oid,cid]['gaps']

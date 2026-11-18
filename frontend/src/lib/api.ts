@@ -11789,6 +11789,7 @@ export type ResultSource = { source_kind?: string; source_ref?: string; document
   file_id?: string; page_no?: number | string; row?: number | string; column_name?: string; unit_id?: string;
   chunk_id?: string; quote?: string; excerpt?: string; refs?: string[]; fact_id?: string; locator?: Record<string, unknown>;
   version_id?: string; parse_run_id?: string; start?: number; end?: number; source_role?: string; representation?: string;
+  checkpoint_locator_only?: boolean; excerpt_sha256?: string;
   locators?: Record<string, unknown>[]; original_locations?: Record<string, unknown>[]; physical_spans?: Record<string, unknown>[];
   location?: Record<string, unknown>; coordinates?: Record<string, unknown>; cell_ref?: string | {row: number; column: string};
   fields?: Record<string, unknown>; rows?: {row: number; fields: Record<string, unknown>}[];
@@ -11984,6 +11985,10 @@ export function getPatientRecordSnapshotDetail(id: string, detailId: string, par
 }
 export function getPatientRecordUnitContent(id: string, unitId: string) {
   return requestJson<SnapshotReading>(patientRecordPath(`versions/${recordId(id)}/units/${recordId(unitId)}/content`));
+}
+export function getPatientRecordUnitExcerpt(id: string, unitId: string, parseRunId: string, start: number, end: number, sha256: string) {
+  return requestJson<{text: string}>(withQuery(patientRecordPath(`versions/${recordId(id)}/units/${recordId(unitId)}/content`),
+    {parse_run_id: parseRunId, excerpt_start: start, excerpt_end: end, excerpt_sha256: sha256}));
 }
 
 export type WorkflowCardsSidecar = {

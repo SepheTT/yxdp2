@@ -140,7 +140,7 @@ class DocumentDelivery:
                     text=text, source=dict(source, source_role=role,
                         source_kind='supplement' if ref.startswith('sup_') else 'record'))
 
-    def returned(self, name, payload, args=None):
+    def returned(self, name, payload, args=None, *, cache_response=True):
         self.search_mentions.returned(name, payload, args)
         self.prepared(payload)
         citation_windows = []
@@ -153,9 +153,11 @@ class DocumentDelivery:
                 if ref not in seen:
                     seen.add(ref)
                     citation_windows.append(ref)
-        self.pending[self.digest(payload)] = (name, deepcopy(payload))
+        digest = self.digest(payload)
+        if cache_response:
+            self.pending[digest] = (name, deepcopy(payload))
         self.steps.append(dict(step='document_delivery_returned', tool=name,
-            payload_hash=self.digest(payload), citation_windows=citation_windows))
+            payload_hash=digest, citation_windows=citation_windows))
 
     def input_sent(self, messages):
         for message in messages:

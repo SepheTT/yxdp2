@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from types import SimpleNamespace
 import json
 import re
+import time
 
 from fastapi import HTTPException
 from app.core.database import get_conn, fetch_one, loads_json, utc_now_iso
@@ -15,6 +16,7 @@ from app.services.check_items_contract import COLUMNS, CODES, ItemIdentityError,
 from app.services.per_check_packet_contract import INTERNAL_KEY, validate_packet_snapshot, require_packet_executor
 from app.services.per_check_packet_input import PacketInput, subset, staged_registry
 from app.services.packet_capacity import CONCURRENCY, PacketBudget, transport_slot
+from app.services.packet_v2_transport import PacketRunStopped
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 from app.services.tool_runtime.document_delivery import DocumentDelivery
 from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
@@ -744,9 +746,19 @@ def _classification_background(plan):
         if material.get('wire_kind') == 'background_row' for rid in material['object_ids']}
 
 
-def _v2_pages(frozen, snapshot, preparation, *, input_cap):
+def _v2_pages(frozen, snapshot, preparation, *, input_cap, check=None):
     from app.services.packet_v2_input import pages, request
-    planned = pages(frozen, snapshot, preparation, input_cap=input_cap)
+    next_check = 0.0
+
+    def poll():
+        nonlocal next_check
+        if time.monotonic() >= next_check:
+            check()
+            next_check = time.monotonic() + 0.25
+
+    # The planner checks between bounded chunks, not on every source row.
+    options = {'check':poll} if check is not None else {}
+    planned = pages(frozen, snapshot, preparation, input_cap=input_cap, **options)
     pinned = {tuple((p['object_id'], p['check_id'])): p for p in preparation.get('classification_blocked_pairs', [])}
     if not pinned:
         return planned
@@ -755,12 +767,28 @@ def _v2_pages(frozen, snapshot, preparation, *, input_cap):
     for page in planned['pages']:
         pairs = [p for p in page['target_pairs'] if tuple(p) not in pinned]
         if pairs:
-            req = request(frozen, snapshot, preparation, pairs)
+            req = request(frozen, snapshot, preparation, pairs, **options)
             result.append(dict(target_pairs=pairs, request=req, input_upper=req['capacity_receipt']['input_upper_tokens']))
     return dict(pages=result, blocked_pairs=list(blocked.values()))
 
 
-def _prepare_v2_classifications(conn, host, frozen, snapshot, preparation, budget, call_model, kwargs, check):
+def _v2_stop_reason(options, reason):
+    if options.get('_packet_v2_stop_reason'):
+        return options['_packet_v2_stop_reason']
+    if reason == 'cancelled' and options.get('_cancel_source') == 'time_budget':
+        return 'time_cap'
+    return reason
+
+
+def _v2_planning_stop(conn, run_id, exc):
+    conn.rollback()
+    row = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id,))
+    return _v2_stop_reason(loads_json(row['options_json'], {}),
+        'cancelled' if isinstance(exc, InterruptedError) else exc.reason)
+
+
+def _prepare_v2_classifications(conn, host, frozen, snapshot, preparation, budget, call_model, kwargs, check,
+        *, on_planning_stop=None):
     from app.services import packet_classification_sources as sources
     from app.services.packet_narrative_runtime import prepare_classifications
     from app.services.packet_v2_progress import mark_stage
@@ -770,8 +798,17 @@ def _prepare_v2_classifications(conn, host, frozen, snapshot, preparation, budge
     covered = {r['row_id'] for i in prepared.get('classification_result', {}).get('identities', []) for r in i['rows']}
     entered = False
     while True:
-        check()
-        planned = _v2_pages(frozen, snapshot, prepared, input_cap=budget.max_input)
+        try:
+            check()
+            planned = _v2_pages(frozen, snapshot, prepared, input_cap=budget.max_input,
+                check=check if on_planning_stop is not None else None)
+            if on_planning_stop is not None:
+                check()
+        except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
+            if on_planning_stop is None:
+                raise
+            on_planning_stop(_v2_planning_stop(conn, host.run_id, exc))
+            return prepared
         pinned = {(p['object_id'], p['check_id']): p for p in prepared.get('classification_blocked_pairs', [])}
         pinned.update({(p['object_id'], p['check_id']): p for p in planned['blocked_pairs']})
         prepared['classification_blocked_pairs'] = list(pinned.values())
@@ -1122,6 +1159,17 @@ def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stop
     return report, floor
 
 
+def _seal_v2_result(host, version, snapshot, report, floor, original_input, stopped, *, cancel_requested=False):
+    result = dict(output=render(report), output_object=report, trace=dict(evidence_floor=floor,
+        check_items_snapshot=snapshot, patient_record_report=dict(step='check_items_contract', status='success')),
+        status='cancelled' if cancel_requested or stopped == 'cancelled' else 'success',
+        warnings=[], patient_record_report_active=True,
+        evidence_floor_active=True, verification_status='needs_manual' if floor['needs_manual'] else 'verified')
+    from app.services.common_result_exit_service import seal_submission
+    seal_submission(result, run_id=host.run_id, version=version, original_input=original_input)
+    return result
+
+
 def project_terminal_v2_result(conn, row):
     """Read-only recovery when interruption lost only the parent's aggregation.
 
@@ -1285,10 +1333,10 @@ def project_terminal_v2_result(conn, row):
 def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progress):
     """Version branch of run(), using the existing ledger and item dispatcher."""
     from app.core.database import dumps_json
-    from app.services.packet_v2_input import prepare, pages
+    from app.services.packet_v2_input import prepare
     from app.services.packet_layered_evidence import host_item
     from app.services.runtime_limits import freeze_packet_pool
-    from app.services.packet_v2_transport import PacketRunStopped, check_stop
+    from app.services.packet_v2_transport import check_stop
     conn, run_id, snapshot = host.item_input.conn, host.run_id, host.item_snapshot
     with store.executor_lock(conn, run_id) as free:
         if not free:
@@ -1331,6 +1379,30 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
         qualified, findings, gaps = {}, {}, {}
         stopped = options.get('_packet_v2_stop_reason')
         rows = store.packet_items(conn, run_id)
+        # A resumed plan must still prove every existing ledger identity.
+        interruptible_plan = not rows and '_packet_v2_plan' not in options
+
+        def finish_unplanned(prepared, reason):
+            # No packet was admitted. Retain the completed preparation and
+            # host proofs, and spell out each active pair that was not checked.
+            current = authority(conn, host, probe, allow_terminal=True)
+            if prepared.get('target_selection') is not None:
+                from app.services.packet_target_runtime import validate_cached
+                validate_cached(host, snapshot, prepared)
+            reason = _v2_stop_reason(loads_json(current['options_json'], {}), reason)
+            host_pairs = prepared['host_pairs']
+            if isinstance(host_pairs, list):
+                host_pairs = {(p['object_id'], p['check_id']):p['proof'] for p in host_pairs}
+            kept, kept_findings = {}, {}
+            for key, proof in host_pairs.items():
+                kept[key], kept_findings[key] = host_item(snapshot, key, proof)
+            blocked = prepared.get('classification_blocked_pairs', [])
+            not_checked = {(p['object_id'],p['check_id']):p['code'] for p in blocked}
+            report, floor = _v2_report(snapshot, prepared, [], kept, kept_findings, not_checked,
+                stopped=reason, blocked=blocked, background_deliveries={})
+            return _seal_v2_result(host, version, snapshot, report, floor, original_input, reason,
+                cancel_requested=bool(current['cancel_requested_at']))
+
         from app.services.packet_storage import load_preparation, load_shared, shared_payload
         cached = load_preparation(conn, run_id, options.get('_packet_v2_preparation'))
         shared = load_shared(conn, run_id)
@@ -1391,8 +1463,20 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
                     preparation=target_owner.prepare(conn,host,version,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
                     stopped=stopped or preparation.get('target_classification_ref',{}).get('stop_reason')
             if not stopped:
-                preparation = _prepare_v2_classifications(conn, host, frozen, snapshot, preparation, parent_budget, call_model, kwargs, check)
+                def record_planning_stop(reason):
+                    nonlocal stopped
+                    stopped = reason
+                preparation = _prepare_v2_classifications(conn, host, frozen, snapshot, preparation,
+                    parent_budget, call_model, kwargs, check,
+                    on_planning_stop=record_planning_stop if interruptible_plan else None)
                 stopped = stopped or (preparation.get('classification_ref') or {}).get('stop_reason')
+            if interruptible_plan:
+                if stopped:
+                    return finish_unplanned(preparation, stopped)
+                try:
+                    check()
+                except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
+                    return finish_unplanned(preparation, _v2_planning_stop(conn, run_id, exc))
             preparation['host_pairs'] = [dict(object_id=k[0], check_id=k[1], proof=p) for k, p in preparation['host_pairs'].items()]
             cached = dict(coverage_hash=snapshot['snapshot_hash'], preparation=preparation,
                 windows=host.item_input.registry.export_delivery_windows())
@@ -1415,21 +1499,33 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
                 raise ItemIdentityError('packet_v2_plan_preparation_drift')
             preparation = first['preparation']
         page_input = dict(preparation, host_pairs=host_pairs)
-        plan = _v2_pages(frozen, snapshot, page_input, input_cap=parent_budget.max_input)
-        resources = []
-        for index, page in enumerate(plan['pages']):
-            identity = dict(run_id=run_id, version_id=frozen['skill_version_id'], page_index=index,
-                packet_spec_hash=frozen['packet_spec_hash'], target_pairs_hash=digest(page['target_pairs']),
-                object_generation=snapshot['object_generation'])
-            resource = dict(identity=identity, item_key=digest(identity), target_pairs=page['target_pairs'],
-                request=page['request'], frozen=frozen, preparation=preparation, windows=cached['windows'],
-                parent_coverage_hash=snapshot['snapshot_hash'], version_snapshot_hash=frozen['snapshot_hash'])
-            resource['packet_hash'] = digest(resource)
-            resources.append(resource)
-        identity = dict(preparation_hash=cached['hash'],coverage_hash=snapshot['snapshot_hash'],
-            version_snapshot_hash=frozen['snapshot_hash'],input_cap=parent_budget.max_input,
-            page_hashes=[r['packet_hash'] for r in resources],blocked_hash=digest(plan['blocked_pairs']))
-        identity['plan_hash'] = digest(identity)
+        if interruptible_plan and stopped:
+            return finish_unplanned(preparation, stopped)
+        try:
+            plan = _v2_pages(frozen, snapshot, page_input, input_cap=parent_budget.max_input,
+                check=check if interruptible_plan else None)
+            resources = []
+            for index, page in enumerate(plan['pages']):
+                if interruptible_plan:
+                    check()
+                identity = dict(run_id=run_id, version_id=frozen['skill_version_id'], page_index=index,
+                    packet_spec_hash=frozen['packet_spec_hash'], target_pairs_hash=digest(page['target_pairs']),
+                    object_generation=snapshot['object_generation'])
+                resource = dict(identity=identity, item_key=digest(identity), target_pairs=page['target_pairs'],
+                    request=page['request'], frozen=frozen, preparation=preparation, windows=cached['windows'],
+                    parent_coverage_hash=snapshot['snapshot_hash'], version_snapshot_hash=frozen['snapshot_hash'])
+                resource['packet_hash'] = digest(resource)
+                resources.append(resource)
+            identity = dict(preparation_hash=cached['hash'],coverage_hash=snapshot['snapshot_hash'],
+                version_snapshot_hash=frozen['snapshot_hash'],input_cap=parent_budget.max_input,
+                page_hashes=[r['packet_hash'] for r in resources],blocked_hash=digest(plan['blocked_pairs']))
+            identity['plan_hash'] = digest(identity)
+            if interruptible_plan:
+                check()
+        except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
+            if not interruptible_plan:
+                raise
+            return finish_unplanned(preparation, _v2_planning_stop(conn, run_id, exc))
         live = fetch_one(conn,'SELECT options_json FROM general_runs WHERE run_id=%s',(run_id,))
         plan_options = loads_json(live['options_json'],{})
         saved_plan = plan_options.get('_packet_v2_plan')
@@ -1517,10 +1613,4 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
         ledger = store.packet_items(conn, run_id)
         report, floor = _v2_report(snapshot, preparation, ledger, qualified, findings, gaps,
             stopped=stopped, blocked=blocked, background_deliveries=background_deliveries, classification_deliveries=classification_deliveries)
-        result = dict(output=render(report), output_object=report, trace=dict(evidence_floor=floor,
-            check_items_snapshot=snapshot, patient_record_report=dict(step='check_items_contract', status='success')),
-            status='cancelled' if stopped == 'cancelled' else 'success', warnings=[], patient_record_report_active=True,
-            evidence_floor_active=True, verification_status='needs_manual' if floor['needs_manual'] else 'verified')
-        from app.services.common_result_exit_service import seal_submission
-        seal_submission(result, run_id=run_id, version=version, original_input=original_input)
-        return result
+        return _seal_v2_result(host, version, snapshot, report, floor, original_input, stopped)

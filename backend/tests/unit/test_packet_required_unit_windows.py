@@ -15,7 +15,7 @@ from app.services import patient_record_qa_evidence as evidence
 from app.services.tool_runtime import bound_record_reader as readers
 from app.services.tool_runtime.bound_document_input import BoundDocumentInput
 from app.services.check_items_contract import ItemIdentityError
-from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services import patient_record_bound_snapshot as bound
 from tests.support.his_snapshot import SnapshotPGBase
@@ -271,6 +271,39 @@ class RequiredUnitWindowsPG(SnapshotPGBase):
                 self.assertIsNotNone(reader.registry.resolve_window(source['source_ref'],start=source['start'],end=source['end'])[0])
             self.assertLess(len(calls),len(required))
             self.assertEqual(reader.cursors,{})
+
+    def test_writing_reuses_bounded_windows_and_keeps_exact_physical_scope(self):
+        from app.services.material_blocks import record_writing
+        from tests.unit.test_record_writing import version as writing_version
+
+        raw = self.seed(empty=True)
+        with self.connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.executemany('''INSERT INTO mda_medcase_data
+                    (id,mcid,data_source,data_type,data_content,data_json,visit_date)
+                    VALUES (%s,%s,'LONGTERM_ORDER','MEDICATION',%s,'{}'::jsonb,'2026-01-01')''',
+                    [(f'writing-window-fixture-{i}',raw,f'合成原文 {i}。😀') for i in range(132)])
+        record = self.freeze(self.read(raw))
+        run_id, context = self.bound(record, self.confirm(record['version_id']), source_only=True)
+        with self.connection() as conn, bound.reading_session(context) as session:
+            registry = HostReceiptRegistry(request_id=run_id,run_id=run_id)
+            host = record_writing.RecordWriting(conn=conn,run_ctx=SimpleNamespace(
+                run_id=run_id,user_id=self.owner,encounter_context=context),version=writing_version(),
+                tool_set=SimpleNamespace(schemas=[],executors={}),registry=registry,
+                budget=ToolLoopBudget(SimpleNamespace()),prompt='合成原文',user_input='',
+                call_model=lambda **_: self.fail('not a model test'),kwargs={},
+                cancelled=lambda:False,max_steps=30)
+            with patch.object(host.reader,'read',wraps=host.reader.read) as read, patch.object(host,'save'):
+                host.prepare()
+            expected = [(u['unit_id'],0,u['chars'],session.units[u['unit_id']]['full_text'])
+                for u in host.manifest['units'] if u['chars']]
+            actual = [(o['source']['unit_id'],o['source']['start'],o['source']['end'],o['text']) for o in host.originals]
+            self.assertGreater(len(expected),128)
+            self.assertEqual(actual, expected)
+            self.assertEqual(host.coverage.summary()['acquired_chars'],host.manifest['total_chars'])
+            self.assertTrue(all(w['returned'] and not w['actually_sent'] for w in registry.delivery_windows.values()))
+            self.assertLess(read.call_count, len(expected))
+            self.assertEqual(host.reader.cursors,{})
 
     def test_real_stop_during_register_keeps_previous_commit_and_new_receipt_staged(self):
         _,version,eid = self.record('合成😀；保留原文。'*4000)

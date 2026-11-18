@@ -1094,9 +1094,16 @@ def snapshot_detail(version_id: str, detail_id: str, parse_run_id: str | None = 
 
 @router.get('/versions/{version_id}/units/{unit_id}/content')
 def unit_content(version_id: str, unit_id: str, parse_run_id: str | None = None,
-                 user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
-    from app.services.patient_record_access import unit_content as read_unit
+                 user: CurrentUser = Depends(_reader), conn=Depends(get_db), *,
+                 excerpt_start: int | None = None, excerpt_end: int | None = None,
+                 excerpt_sha256: str | None = None):
+    from app.services.patient_record_access import snapshot_unit_excerpt, unit_content as read_unit
     version,run=_parse_binding(conn,version_id,user,parse_run_id)
+    if any(value is not None for value in (excerpt_start, excerpt_end, excerpt_sha256)):
+        if not parse_run_id:
+            raise HTTPException(422, 'PATIENT_RECORD_EXCERPT_PARSE_REQUIRED')
+        return ok(snapshot_unit_excerpt(conn, version, run, unit_id,
+            start=excerpt_start, end=excerpt_end, sha256=excerpt_sha256))
     return ok(read_unit(conn,version,run,unit_id))
 
 

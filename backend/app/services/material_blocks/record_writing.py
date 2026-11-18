@@ -5,6 +5,7 @@ The host binds each claim to its delivered sources. Business rules remain in
 the frozen skill.
 """
 from copy import deepcopy
+from functools import cached_property
 import json
 import hashlib
 import re
@@ -31,6 +32,7 @@ GENERATION_MODE_OPTION = 'record_writing_generation_mode'
 OPTIONAL_MISSING_CHECK_OPTION = 'record_writing_optional_missing_check'
 SEMANTIC_REVIEW_OPTION = 'record_writing_semantic_review'
 DETERMINISTIC_AUDIT_VERSION = 'writing-source-audit/v1'
+CHECKPOINT_VERSION = 'record-writing-checkpoint/v1'
 SEMANTIC_REVIEW_NOTICE = '本次未做语义复核。出处链接用于查看原文。'
 OPTIONAL_MISSING_CHECK_NOTICE = '本次初版未请求可选查缺证明'
 CITATION_TOKEN = re.compile(r'\[([^\]\r\n]*)\]')
@@ -282,7 +284,8 @@ def _writing_source_block_reason(alias, error, claims):
 
 
 _SOURCE_AUDIT_MARKERS = frozenset({'deterministic_audit_version', 'deterministic_audit',
-    'audit_manifest', 'audit_manifest_hash', 'audit_run_id', 'source_audit_receipts', 'audit_completed'})
+    'audit_manifest', 'audit_manifest_hash', 'audit_run_id', 'source_audit_receipts', 'audit_completed',
+    'checkpoint_version', 'checkpoint_seal'})
 
 
 def writing_source_audit_present(value):
@@ -291,6 +294,88 @@ def writing_source_audit_present(value):
         return (value.get('semantic_review') is False or bool(set(value) & _SOURCE_AUDIT_MARKERS)
             or any(writing_source_audit_present(v) for v in value.values()))
     return isinstance(value, list) and any(writing_source_audit_present(v) for v in value)
+
+
+def writing_checkpoint_present(writing):
+    reading = writing.get('reading')
+    return ('checkpoint_version' in writing or 'checkpoint_seal' in writing
+        or isinstance(reading, dict) and 'range_encoding' in reading)
+
+
+def writing_without_response_attempts(writing):
+    parts = writing.get('generation_parts')
+    if isinstance(parts, list) and any(isinstance(p, dict) and 'response_attempts' in p for p in parts):
+        return dict(writing, generation_parts=[{k:v for k,v in p.items() if k != 'response_attempts'}
+            if isinstance(p, dict) else p for p in parts])
+    return writing
+
+
+def _checkpoint_result(writing):
+    body = {k:v for k,v in writing_without_response_attempts(writing).items() if k != 'checkpoint_seal'}
+    return dict(output_object=body, trace=dict(result_submission=writing.get('checkpoint_seal')))
+
+
+def writing_checkpoint_valid(writing, *, run_id=None, version_id=None):
+    from app.services.common_result_exit_service import verify_submission
+
+    try:
+        reading = writing['reading']
+        manifest = reading['manifest']
+        audit_run = writing['audit_run_id']
+        return bool(writing['checkpoint_version'] == reading['range_encoding'] == CHECKPOINT_VERSION
+            and writing['deterministic_audit_version'] == DETERMINISTIC_AUDIT_VERSION
+            and writing['semantic_review'] is False and writing['optional_missing_check'] is False
+            and audit_run and audit_run == manifest['identity']['general_run_id']
+            and (run_id is None or audit_run == run_id)
+            and writing['manifest_id'] == manifest['manifest_id'] and manifest['manifest_hash']
+            and verify_submission(_checkpoint_result(writing), run_id=audit_run, version_id=version_id,
+                original_input=CHECKPOINT_VERSION, check_input=True))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+def checkpoint_writing_source_audit(segment, *, valid):
+    decision = segment.get('deterministic_audit') or {}
+    if valid and isinstance(decision, dict) and decision.get('completed') is True:
+        return decision
+    if not valid or segment.get('status') == 'blocked' or isinstance(decision, dict) and decision.get('result') == 'blocked':
+        return dict(completed=False, result='blocked', valid_source_refs=[], diagnostics=[dict(
+            code='source_invalid', reason='writing_checkpoint_invalid', message='本句出处核对回执不完整')])
+    return dict(completed=False, result='needs_check', valid_source_refs=[], diagnostics=[dict(
+        code='source_audit_incomplete', message='本句出处检查未完成或保存的核对信息不一致，尚未核实。')])
+
+
+def _checkpoint_source(entry):
+    from app.services.author_result_service import _basis_source
+
+    source = entry['source']
+    if entry['source_kind'] != 'record':
+        projected = dict(_basis_source(source), quote=source['excerpt'])
+        projected.pop('quote_delivery', None)
+        return dict(source_kind='reference', source=projected)
+    fields = ('source_ref', 'document_name', 'document_id', 'upload_document_id', 'file_id',
+        'version_id', 'parse_run_id', 'encounter_id', 'page_no', 'unit_id', 'start', 'end',
+        'original_page_url', 'representation', 'receipt_content_hash')
+    projected = {key:source[key] for key in fields if source.get(key) is not None}
+    projected.update(checkpoint_locator_only=True,
+        excerpt_sha256=hashlib.sha256(source['excerpt'].encode('utf-8')).hexdigest())
+    # The existing replay endpoint takes a snapshot detail ID and the UI uses its absolute offsets.
+    locator_fields = ('kind', 'detail_id', 'unit_id', 'version_id', 'parse_run_id',
+        'detail_start', 'detail_end', 'snapshot_sha256', 'manifest_sha256', 'unit_start', 'unit_end',
+        'chunk_start', 'chunk_end')
+    if source.get('locator'):
+        projected['locator'] = {k:source['locator'][k] for k in locator_fields if k in source['locator']}
+    if source.get('locators'):
+        projected['locators'] = [{k:loc[k] for k in locator_fields if k in loc} for loc in source['locators']]
+    if source.get('physical_spans'):
+        span_fields = ('unit_id', 'page_no', 'start', 'end', 'chunk_start', 'chunk_end', 'representation')
+        projected['physical_spans'] = [{k:span[k] for k in span_fields if k in span}
+            for span in source['physical_spans']]
+    if source.get('original_locations'):
+        projected['original_locations'] = [dict(start=loc['start'], end=loc['end'],
+            locator={k:loc['locator'][k] for k in ('kind', 'detail_id', 'unit_id', 'version_id', 'parse_run_id')})
+            for loc in source['original_locations']]
+    return dict(source_kind='record', source=projected)
 
 
 def _source_audit_receipt(writing, alias):
@@ -915,7 +1000,7 @@ class RecordWriting:
         self.delivery = DocumentDelivery(registry, budget, self.steps)
         self.delivery.ledger_mode = 'not_applicable'
         self.reader = BoundRecordReader(conn, run_ctx, registry)
-        self.coverage = full_read.Coverage(full_read.build_manifest(conn, self.context))
+        self.coverage = full_read.Coverage(full_read.build_manifest(conn, self.context), copy_manifest=False)
         self.manifest = self.coverage.manifest
         self.batches, self.fact_keys = [], {}
         self.prepared_rows, self.prepared_keys, self.fact_serial = [], {}, 0
@@ -936,11 +1021,18 @@ class RecordWriting:
             self.input_sent(messages)
         budget.input_observer = observed
 
-    def check(self, *, saving=False):
+    @property
+    def compact_checkpoint(self):
+        return not self.semantic_review and not self.optional_missing_check
+
+    def check_control(self, *, saving=False):
         if self.cancelled():
             raise ToolLoopBudgetExceeded('cancelled')
         if self.budget.remaining() <= (0 if saving else self.budget.reserve_seconds):
             raise ToolLoopBudgetExceeded('time_cap')
+
+    def check(self, *, saving=False):
+        self.check_control(saving=saving)
         self.reader.authorize()
 
     def input_sent(self, messages):
@@ -1075,25 +1167,42 @@ class RecordWriting:
             raise ToolLoopBudgetExceeded('output_truncated')
         return response
 
+    def acquire_originals(self, args):
+        while True:
+            self.check()
+            payload = self.reader.read({**args, 'max_chars': 12000})
+            self.delivery.returned('read_skill_kb_section', payload, args, cache_response=not self.compact_checkpoint)
+            self.originals.extend(deepcopy(payload['items']))
+            self.coverage.observe(payload['items'], stage='acquired')
+            if payload['complete']:
+                return
+            args = dict(continuation=payload['continuation'])
+
     def prepare(self):
         """Read the frozen full physical scope through the existing authorized reader."""
-        from app.services.material_blocks.full_read import verify_originals, physical_parts
+        from app.services.material_blocks.full_read import verify_originals
+        from app.services.patient_record_bound_snapshot import active
+        from app.services.tool_runtime.bound_record_reader import required_unit_window
         units = self.manifest['units']
         if not self.manifest['manifest_complete'] or self.manifest['gaps']:
             raise ValueError('writing_source_manifest_incomplete')
-        requests = ([dict(unit_id=u['unit_id']) for u in units if u['chars']]
-            if self.context.get('source_kind') == 'mda_medcase' else
-            [dict(page_no=number) for number in sorted({u['page_no'] for u in units})])
-        for args in requests:
-            while True:
-                self.check()
-                payload = self.reader.read({**args, 'max_chars': 12000})
-                self.delivery.returned('read_skill_kb_section', payload, args)
-                self.originals.extend(deepcopy(payload['items']))
-                self.coverage.observe(payload['items'], stage='acquired')
-                if payload['complete']:
-                    break
-                args = dict(continuation=payload['continuation'])
+        if self.context.get('source_kind') == 'mda_medcase':
+            unit_ids = [unit['unit_id'] for unit in units if unit['chars']]
+            if active() is not None:
+                # Bound both the reader's authority checks and its in-memory selection,
+                # even when the original units are individually very short.
+                units_per_window = 128
+                for start in range(0, len(unit_ids), units_per_window):
+                    locations = [(uid, 'full_text', None) for uid in unit_ids[start:start+units_per_window]]
+                    with required_unit_window(self.reader, locations, self.check):
+                        self.acquire_originals(dict(unit_id=locations[0][0]))
+            else:
+                for uid in unit_ids:
+                    self.acquire_originals(dict(unit_id=uid))
+        else:
+            for number in sorted({unit['page_no'] for unit in units}):
+                self.acquire_originals(dict(page_no=number))
+        self.check_control()
         verify_originals(self.manifest, self.originals)
         self.prepare_rows()
         navigation = {u['unit_id'] for u in units if u.get('navigation_only')}
@@ -1116,7 +1225,7 @@ class RecordWriting:
                 if s.key in requirements else dict(key=s.key, title=s.title) for s in self.shape.sections]
             target = min(DRAFT_INPUT_TARGET, int(self.budget.max_input * 0.85))
             self.draft_batches = self.pack(list(full['mapping']), lambda refs: self.subset(full, refs),
-                lambda batch: self.request_size(self.draft_messages(batch)), target)
+                lambda batch: self.request_size(self.draft_messages(batch)), target, bounded_growth=True)
         inputs = ([self.request_size(self.draft_messages(batch)) for batch in self.draft_batches]
             if self.draft_batches else direct_inputs)
         minimum_calls = len(self.draft_batches) + (len(self.shape.sections) if self.draft_batches
@@ -1141,14 +1250,30 @@ class RecordWriting:
         self.save()
         return self.draft_batches or self.batches
 
-    def pack(self, items, make_batch, size, target):
+    def pack(self, items, make_batch, size, target, *, bounded_growth=False):
         """Fill requests in order, measuring the complete prompt for each candidate."""
         packed, start = [], 0
         while start < len(items):
+            if bounded_growth:
+                self.check_control()
             low, high = start + 1, len(items)
             best = make_batch(items[start:low])
-            if size(best) > self.budget.max_input:
+            first_size = size(best)
+            if first_size > self.budget.max_input:
                 raise ToolLoopBudgetExceeded('input_cap')
+            if bounded_growth:
+                # Draft prompts grow with each added original. Find a nearby
+                # bound before binary search to avoid encoding the unread tail
+                # again for each draft batch.
+                if first_size > target:
+                    high = low
+                while low < high:
+                    end = min(high, start + 2 * (low - start))
+                    candidate = make_batch(items[start:end])
+                    if size(candidate) > target:
+                        high = end - 1
+                        break
+                    low, best = end, candidate
             while low < high:
                 mid = (low + high + 1) // 2
                 candidate = make_batch(items[start:mid])
@@ -1174,6 +1299,9 @@ class RecordWriting:
 
     def prepare_rows(self):
         from app.services.material_blocks.full_read import physical_parts
+        # These facts only duplicate the original delivered rows in deterministic writing reports.
+        if self.compact_checkpoint:
+            return
         units = {unit['unit_id']:unit for unit in self.manifest['units']}
         for original in self.originals:
             parts = list(physical_parts(original))
@@ -1344,7 +1472,7 @@ class RecordWriting:
         from app.services.tool_call_protocol import validate_tool_call_response
 
         window = dict(index=len(self.draft_windows)+1, retry_of=retry_of,
-            ranges=self.coverage.receipt_ranges(batch['originals']),
+            ranges=self.coverage.receipt_ranges(batch['originals'], flattened=self.compact_checkpoint),
             status='pending', sent=False, request_hashes=[],
             body_hash=hashlib.sha256(encoded(batch['body']).encode()).hexdigest())
         self.draft_windows.append(window)
@@ -1893,11 +2021,15 @@ class RecordWriting:
             self.pending_review = None
             self.refresh_sections()
 
+    @cached_property
+    def audit_manifest_hash(self):
+        return _support_hash(self.manifest)
+
     def source_audit_state(self):
         """Host-only frozen inputs for the pure execution/readback decision."""
         return dict(semantic_review=False, deterministic_audit_version=DETERMINISTIC_AUDIT_VERSION,
             audit_run_id=self.run_ctx.run_id, audit_manifest=self.manifest,
-            audit_manifest_hash=_support_hash(self.manifest), manifest_id=self.manifest['manifest_id'],
+            audit_manifest_hash=self.audit_manifest_hash, manifest_id=self.manifest['manifest_id'],
             prose=self.prose, prose_hash=hashlib.sha256(self.prose.encode()).hexdigest(),
             source_claims=self.source_claims, sources=self.sources, source_audit_receipts=self.source_audit_receipts,
             missing_checks={key:dict(deepcopy(value), sent=key in self.sent_checks,
@@ -2082,14 +2214,35 @@ class RecordWriting:
         return bool(expected) and expected == sum(p['section_key'] == key and p['status'] == 'generated'
             for p in self.generation_parts)
 
+    def seal_checkpoint(self, writing):
+        from app.services.common_result_exit_service import seal_submission
+
+        refs = {alias for segment in self.segments for alias in segment['evidence_refs']}
+        draft_refs = {alias for window in self.draft_windows for rows in window.get('drafts', {}).values()
+            for row in rows for alias in row['refs']}
+        writing.update(checkpoint_version=CHECKPOINT_VERSION, audit_run_id=self.run_ctx.run_id,
+            deterministic_audit_version=DETERMINISTIC_AUDIT_VERSION,
+            source_claims={ref:deepcopy(self.source_claims[ref]) for ref in sorted(refs | draft_refs)
+                if ref in self.source_claims})
+        writing['reading']['range_encoding'] = CHECKPOINT_VERSION
+        writing['reading']['manifest']['manifest_hash'] = self.audit_manifest_hash
+        for segment in writing['segments']:
+            decision = segment.get('deterministic_audit')
+            if decision:
+                decision.pop('binding', None)
+        receipt = seal_submission(_checkpoint_result(writing), run_id=self.run_ctx.run_id,
+            version=self.version, original_input=CHECKPOINT_VERSION)['trace']['result_submission']
+        writing['checkpoint_seal'] = receipt
+
     def validate(self):
         from app.services.material_blocks.transaction import validate_report
         draft = dict(encounter_ref={k:self.context[k] for k in ('encounter_id', 'version_id')},
-            facts=self.facts, issues=self.issues, notes=[], gaps=[], ledger=[])
+            facts=[] if self.compact_checkpoint else self.facts, issues=self.issues, notes=[], gaps=[], ledger=[])
         result = validate_report(self.conn, self.run_ctx.run_id, draft,
             self.registry, model_delivery=self.delivery)
         report = result['output_object']
-        reading = self.coverage.summary()
+        compact = self.compact_checkpoint
+        reading = self.coverage.compact_summary() if compact else self.coverage.summary()
         reading['completed'] = reading['source_read_complete']
         self.refresh_sections()
         complete = (reading['source_read_complete'] and len(self.sections) == len(self.shape.sections)
@@ -2098,6 +2251,8 @@ class RecordWriting:
         partial = (not self.stop_reason and not result['audit']['rejections']
             and any(s['completed'] for s in self.sections)
             and any(part.get('error') == SECTION_SHAPE_ERROR for part in self.generation_parts))
+        sources = ({ref:_checkpoint_source(self.sources[ref]) for ref in sorted({a for s in self.segments
+            for a in s['evidence_refs']}) if ref in self.sources} if compact else deepcopy(self.sources))
         report['record_writing'] = dict(schema_version=PROSE_SCHEMA,
             semantic_review=self.semantic_review, prose=self.prose,
             prose_hash=hashlib.sha256(self.prose.encode()).hexdigest(),
@@ -2106,7 +2261,7 @@ class RecordWriting:
             optional_missing_check_notice=None if self.optional_missing_check else OPTIONAL_MISSING_CHECK_NOTICE,
             section_requirements_hash=hashlib.sha256(encoded(
                 config(self.version).get('writing_section_requirements')).encode()).hexdigest(),
-            segments=deepcopy(self.segments), sources=deepcopy(self.sources),
+            segments=deepcopy(self.segments), sources=sources,
             review=deepcopy(self.review), diagnostics=deepcopy(self.diagnostics),
             missing_checks={key:dict(deepcopy(value), sent=key in self.sent_checks,
                 body_hash=hashlib.sha256(encoded(value['body']).encode()).hexdigest())
@@ -2115,7 +2270,9 @@ class RecordWriting:
             manifest_id=self.manifest['manifest_id'], rejected_count=len(self.rejected),
             status='completed' if complete else 'partial', stop_reason=self.stop_reason)
         report['record_writing'].update(deepcopy(self.windowed_state()))
-        if self.semantic_review:
+        if compact:
+            self.seal_checkpoint(report['record_writing'])
+        elif self.semantic_review:
             report['record_writing'].update(support_contract_version=SUPPORT_CONTRACT_VERSION,
                 review_binding_version=REVIEW_BINDING_VERSION)
         else:

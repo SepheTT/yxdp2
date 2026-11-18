@@ -238,3 +238,24 @@ class SnapshotReadingPGTests(SnapshotPGBase):
         r=self.client().get(base+'/snapshot/details/'+quote(did,safe=''))
         self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()['data']['detail_id'],did)
         self.assertEqual(self.client().get(base+'/snapshot/details/'+quote('../../not-an-asset',safe='')).status_code,404)
+
+    def test_cited_unit_slice_matches_frozen_hash_without_loading_the_snapshot(self):
+        import hashlib
+
+        version = self.freeze(self.read(self.seed(body='前😀目标片段后')))
+        with self.connection() as conn:
+            row = conn.execute('SELECT unit_id FROM document_content_units WHERE parse_run_id=%s',
+                (version['parse_run_id'],)).fetchone()
+        path = '/api/v1/patient-records/versions/{}/units/{}/content'.format(version['version_id'], row['unit_id'])
+        params = dict(parse_run_id=version['parse_run_id'], excerpt_start=2, excerpt_end=6,
+            excerpt_sha256=hashlib.sha256('目标片段'.encode()).hexdigest())
+        client = self.client()
+        with patch.object(s, 'load_snapshot', side_effect=AssertionError('whole snapshot read')):
+            reply = client.get(path, params=params)
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual(reply.json()['data']['text'], '目标片段')
+            self.assertEqual(client.get(path, params={**params, 'excerpt_sha256': '0'*64}).status_code, 409)
+            self.assertEqual(client.get(path, params={**params, 'excerpt_end': 99}).status_code, 409)
+            self.assertEqual(client.get(path, params={**params, 'parse_run_id': 'other-parse'}).status_code, 404)
+            self.assertEqual(client.get(path, params={k:v for k,v in params.items() if k != 'excerpt_sha256'}).status_code, 422)
+            self.assertEqual(self.client(self.other).get(path, params=params).status_code, 404)

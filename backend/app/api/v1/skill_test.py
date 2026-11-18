@@ -376,7 +376,8 @@ def _project_saved_version_preview(
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import author_view, completion_view
         payload['result_view'] = completion_view(
-            author_view(author_result, run_edits(conn, run_id), editable=True),
+            author_view(author_result, run_edits(conn, run_id), editable=True,
+                run_id=run_id, version_id=row.get('skill_version_id')),
             payload.get('output_object'), completion=completion)
     snapshot = _loads('skill_version_snapshot_json', {}) or {}
     if isinstance(snapshot, dict):

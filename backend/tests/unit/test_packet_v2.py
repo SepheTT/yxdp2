@@ -18,6 +18,29 @@ from app.services.knowledge_source_projection_service import HostReceiptRegistry
 
 
 class FactsTests(unittest.TestCase):
+    def test_packet_material_membership_does_not_rescan_required_rows(self):
+        from app.services import packet_v2_required_sources as required
+
+        class TrackedRows(dict):
+            traversals = 0
+
+            def __iter__(self):
+                self.traversals += 1
+                return super().__iter__()
+
+        rows = [row(1), row(2)]
+        options = frozen(modern=True)
+        prepared = preparation(rows)
+        original_scope = required.page_scope(prepared['required_sources'], ['o1'])
+        original = inputs.request(options, snapshot(rows), prepared, [('o1', 'c1')])
+        tracked = TrackedRows(original_scope['rows'])
+        with patch.object(required, 'page_scope', return_value=dict(original_scope, rows=tracked)):
+            projected = inputs.request(options, snapshot(rows), prepared, [('o1', 'c1')])
+        self.assertEqual(projected, original)
+        # One traversal is needed by the final delivery proof. A traversal
+        # for each original would multiply work by the entire page scope.
+        self.assertLessEqual(tracked.traversals, 1)
+
     def test_only_explicit_v2_and_frozen_copy(self):
         v = version()
         f = frozen(v)

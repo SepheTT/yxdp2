@@ -331,6 +331,8 @@ class PacketStopPersistencePG(unittest.TestCase):
         self.exercise_parent_stop('cancelled')
 
     def exercise_parent_stop(self, reason, *, abort=True, latched=None):
+        from app.services.general_run_lifecycle_service import request_cancel_intent
+
         self.seed()
         frozen = dict(mode='per_check_packet/v2', checks=[], object_collection='synthetic',
             snapshot_hash='version-hash', packet_spec_hash='spec', skill_version_id='version',
@@ -341,6 +343,7 @@ class PacketStopPersistencePG(unittest.TestCase):
         cached = dict(coverage_hash='coverage', preparation=preparation, windows={})
         cached['hash'] = packets.digest(cached)
         options = {packets.INTERNAL_KEY:frozen}
+        now = [0.0]
         item_reads = 0
         real_items = store.packet_items
         def items(conn, run_id):
@@ -348,6 +351,12 @@ class PacketStopPersistencePG(unittest.TestCase):
             item_reads += 1
             return [] if item_reads == 1 else real_items(conn, run_id)
         def dispatch(pending, **callbacks):
+            self.assertEqual([row['item_key'] for row in pending], ['page'])
+            if reason == 'cancelled':
+                request_cancel_intent(conn, 'run', source='user')
+                conn.commit()
+            else:
+                now[0] += 2
             try:
                 callbacks['check']()
             except (ToolLoopBudgetExceeded, InterruptedError) as stop:
@@ -362,11 +371,12 @@ class PacketStopPersistencePG(unittest.TestCase):
                 callbacks['cancel'](None, False)  # actual dispatcher passes False for a parent budget
                 raise stop
             self.fail('expected parent stop')
-        def authority(*args, **kwargs):
-            if reason == 'cancelled':
+        def authority(live_conn, _host, _probe, *, allow_terminal=False):
+            current = live_conn.execute("SELECT options_json,cancel_requested_at FROM general_runs WHERE run_id='run'").fetchone()
+            if current['cancel_requested_at'] and not allow_terminal:
                 raise InterruptedError('cancelled')
-        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_seconds=1))
-        budget.started = budget.clock() - 2
+            return current
+        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_seconds=1), clock=lambda:now[0])
         with self.connection() as conn, ExitStack() as stack:
             conn.execute("UPDATE general_runs SET options_json=%s WHERE run_id='run'", (dumps_json(options),))
             conn.execute("UPDATE workflow_v2_iteration_items SET status='pending',frozen_input_json=%s,result_json=%s WHERE parent_run_id='run'",
@@ -391,14 +401,16 @@ class PacketStopPersistencePG(unittest.TestCase):
                 stack.enter_context(patch(target, return_value=value))
             stack.enter_context(patch.object(store, 'packet_items', side_effect=items))
             stack.enter_context(patch.object(packets, 'authority', side_effect=authority))
-            stack.enter_context(patch.object(packets, 'dispatch_items', side_effect=dispatch))
+            dispatcher = stack.enter_context(patch.object(packets, 'dispatch_items', side_effect=dispatch))
             report = stack.enter_context(patch.object(packets, '_v2_report', return_value=({}, dict(needs_manual=[]))))
             packets._run_v2(host, dict(skill_version_id='version'), budget=budget,
                 call_model=lambda *a, **kw:self.fail('model must not run'), kwargs={}, original_input={}, progress=lambda **kw:None)
+            dispatcher.assert_called_once()
             expected = latched or reason
             self.assertEqual(report.call_args.kwargs['stopped'], expected)
-            saved = conn.execute("SELECT status,error_code FROM workflow_v2_iteration_items").fetchone()
-            self.assertEqual(saved, dict(status='failed', error_code=expected))
+            saved = conn.execute("SELECT status,error_code,result_json FROM workflow_v2_iteration_items").fetchone()
+            self.assertEqual((saved['status'],saved['error_code']), ('failed',expected))
+            self.assertEqual(loads_json(saved['result_json'], {})['submission'], self.sealed['submission'])
 
 
 if __name__ == '__main__':

@@ -4,6 +4,7 @@ Text is obtained through the existing page reader to fingerprint PDF tables.
 The manifest retains only metadata; this module owns no model or budget loop.
 """
 from copy import deepcopy
+from functools import cached_property
 import hashlib
 import json
 from pathlib import Path
@@ -250,8 +251,9 @@ def physical_parts(original):
         raise ValueError(MISMATCH)
 
 
-def _parts(manifest, originals):
-    by_id, identity = {u['unit_id']:u for u in manifest['units']}, manifest['identity']
+def _parts(manifest, originals, *, units=None):
+    by_id = {u['unit_id']:u for u in manifest['units']} if units is None else units
+    identity = manifest['identity']
     parts = []
     for original in originals:
         source = original['source']
@@ -277,26 +279,35 @@ def _parts(manifest, originals):
     return parts
 
 
-def _verify_parts(manifest, parts, allow_incomplete):
+def _parts_by_unit(parts):
     by_id = {}
     for uid,start,end,text in parts:
         by_id.setdefault(uid, []).append((start,end,text))
+    return by_id
+
+
+def _verify_unit(unit, parts, allow_incomplete):
+    cursor, block_start, assembled, missing = 0, 0, '', False
+    for start,end,text in sorted(parts):
+        if start > cursor:
+            missing = True
+            block_start, assembled, cursor = start, '', start
+        overlap = min(end,cursor)-start
+        if overlap > 0 and text[:overlap] != assembled[start-block_start:start-block_start+overlap]:
+            raise ValueError(MISMATCH)
+        assembled += text[max(0,cursor-start):]
+        cursor = max(cursor,end)
+    if not missing and cursor == unit['chars']:
+        if hashlib.md5(assembled.encode()).hexdigest() != unit['content_version']:
+            raise ValueError(MISMATCH)
+    elif not allow_incomplete:
+        raise ValueError('full_read_source_interval_missing')
+
+
+def _verify_parts(manifest, parts, allow_incomplete):
+    by_id = _parts_by_unit(parts)
     for unit in manifest['units']:
-        cursor, block_start, assembled, missing = 0, 0, '', False
-        for start,end,text in sorted(by_id.get(unit['unit_id'], [])):
-            if start > cursor:
-                missing = True
-                block_start, assembled, cursor = start, '', start
-            overlap = min(end,cursor)-start
-            if overlap > 0 and text[:overlap] != assembled[start-block_start:start-block_start+overlap]:
-                raise ValueError(MISMATCH)
-            assembled += text[max(0,cursor-start):]
-            cursor = max(cursor,end)
-        if not missing and cursor == unit['chars']:
-            if hashlib.md5(assembled.encode()).hexdigest() != unit['content_version']:
-                raise ValueError(MISMATCH)
-        elif not allow_incomplete:
-            raise ValueError('full_read_source_interval_missing')
+        _verify_unit(unit, by_id.get(unit['unit_id'], ()), allow_incomplete)
 
 
 def verify_originals(manifest, originals, *, allow_incomplete=False):
@@ -310,16 +321,28 @@ class Coverage:
     A valid extraction response allows ``processed``; neither a tool return nor
     an empty fact list proves that a business field was absent from the record.
     """
-    def __init__(self, manifest):
-        self.manifest = deepcopy(manifest)
+    def __init__(self, manifest, *, copy_manifest=True):
+        self.manifest = deepcopy(manifest) if copy_manifest else manifest
         self.acquired, self.delivered, self.processed = {}, {}, {}
-        self._acquired_parts = []
+        self._units = {u['unit_id']:u for u in self.manifest['units']}
+        if len(self._units) != len(self.manifest['units']):
+            raise ValueError(MISMATCH)
+        # Empty units have no observation of their own, but their hashes still
+        # participate in the original completeness proof.
+        for unit in self._units.values():
+            if not unit['chars']:
+                _verify_unit(unit, (), allow_incomplete=True)
+        self._acquired_parts = {}
 
     def observe(self, originals, stage='acquired'):
         if stage not in ('acquired','delivered','processed'):
             raise ValueError('full_read_stage_invalid')
-        parts = _parts(self.manifest, originals)
-        _verify_parts(self.manifest, self._acquired_parts + parts, True)
+        parts = _parts(self.manifest, originals, units=self._units)
+        verified = {}
+        for uid, new in _parts_by_unit(parts).items():
+            received = set(new).union(self._acquired_parts.get(uid, ()))
+            _verify_unit(self._units[uid], received, allow_incomplete=True)
+            verified[uid] = received
         prerequisite = self.acquired if stage == 'delivered' else self.delivered if stage == 'processed' else None
         if prerequisite is not None and any(any(max(start,a) < min(end,b)
                 for a,b in subtract(end, prerequisite.get(uid, []))) for uid,start,end,_ in parts):
@@ -328,12 +351,57 @@ class Coverage:
         for uid,start,end,_ in parts:
             ledger[uid] = union([*ledger.get(uid, []), [start,end]])
         if stage == 'acquired':
-            self._acquired_parts = list(set(self._acquired_parts + parts))
+            self._acquired_parts.update(verified)
 
-    def receipt_ranges(self, originals):
+    @cached_property
+    def _offsets(self):
+        offsets, offset = {}, 0
+        for unit in self.manifest['units']:
+            offsets[unit['unit_id']] = offset
+            offset += unit['chars']
+        return offsets
+
+    def receipt_ranges(self, originals, *, flattened=False):
         """Physical coordinates for a request, using the same manifest as coverage."""
+        parts = _parts(self.manifest, originals, units=self._units)
+        if flattened:
+            return union((self._offsets[uid] + start, self._offsets[uid] + end)
+                for uid, start, end, _ in parts)
         return [dict(unit_id=uid, start=start, end=end)
-            for uid, start, end, _ in _parts(self.manifest, originals)]
+            for uid, start, end, _ in parts]
+
+    def compact_summary(self):
+        """Merge intervals in frozen physical order. Pending positions are display-only."""
+        manifest = self.manifest
+        total = manifest['total_chars']
+        known = manifest['manifest_complete'] and not manifest['gaps']
+        units = manifest['units']
+        reading = dict(mode=MODE, manifest_complete=manifest['manifest_complete'], total_chars=total)
+        for stage in ('acquired', 'delivered', 'processed'):
+            ranges = union((self._offsets[uid] + start, self._offsets[uid] + end)
+                for uid, spans in getattr(self, stage).items() for start, end in spans)
+            reading[stage] = ranges
+            reading[stage + '_chars'] = sum(end - start for start, end in ranges)
+
+        by_page = bool(units) and all(type(u.get('page_no')) is int for u in units)
+        pending_read, pending_assessment = [], []
+        for index, unit in enumerate(units, 1):
+            uid = unit['unit_id']
+            delivered, processed = self.delivered.get(uid, ()), self.processed.get(uid, ())
+            position = unit['page_no'] if by_page else index
+            delivered_chars = sum(end - start for start, end in delivered)
+            processed_chars = sum(end - start for start, end in processed)
+            if delivered_chars < unit['chars']:
+                pending_read.append((position, position + 1))
+            if processed_chars < delivered_chars:
+                pending_assessment.append((position, position + 1))
+        reading.update(manifest={k: manifest[k] for k in ('manifest_id', 'identity')},
+            manifest_gaps=sorted({gap['code'] for gap in manifest['gaps']}),
+            pending_read=union(pending_read), pending_assessment=union(pending_assessment),
+            pending_position_kind='page' if by_page else 'unit',
+            source_read_complete=bool(known and total and reading['processed_chars'] == total),
+            delivered_percent=100 * reading['delivered_chars'] / total if manifest['manifest_complete'] and total else None)
+        return reading
 
     def summary(self):
         result = dict(mode=MODE, manifest=deepcopy(self.manifest), manifest_complete=self.manifest['manifest_complete'],

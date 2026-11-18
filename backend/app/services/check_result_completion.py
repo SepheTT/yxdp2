@@ -74,7 +74,8 @@ def for_saved_run(row):
         c = compose(parts, status=row.get('status'))
     if (is_check_result(report) or options.get('_table_object_binding') or snapshot.get('_unavailable_references')
             or contract.get('kind') in ('patient_record_report', 'check_items_report', 'check_runner_report')):
-        c = derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot)
+        c = derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot,
+            run_id=row.get('run_id'), version_id=row.get('skill_version_id'))
     from app.services.runtime_limit_visibility import build_visibility
     visibility = build_visibility(report=report, status=row.get('status'), trace=saved_trace(row),
         frozen=snapshot.get('_runtime_limits'), completion=c, run_id=row.get('run_id'), version=snapshot,
@@ -240,28 +241,42 @@ def _writing_missing_proof(writing, check_id):
         == hashlib.sha256(encoded(body).encode('utf-8')).hexdigest())
 
 
-def record_writing_parts(report, version=None):
+def record_writing_parts(report, version=None, *, run_id=None, version_id=None):
     """Read the host's prose and review receipts, never a model's completion claim."""
     from app.services.material_blocks.record_writing import (
         saved_writing_support_valid, writing_support_contract_present,
         saved_writing_source_audit, writing_source_audit_present, _support_hash, _support_text,
+        checkpoint_writing_source_audit, writing_checkpoint_present, writing_checkpoint_valid,
         windowed_writing_present, writing_generation_part, SECTION_SHAPE_ERROR, SECTION_SHAPE_MESSAGE,
     )
     from app.services.patient_record_sourceqa_enhanced import writing_heading
     writing = report.get('record_writing') or {}
     support_contract = writing_support_contract_present(writing)
-    source_audit = writing_source_audit_present(writing)
+    compact = writing_checkpoint_present(writing)
+    source_audit = compact or writing_source_audit_present(writing)
     windowed = windowed_writing_present(writing)
-    manifest_hash = _support_hash(writing.get('audit_manifest')) if source_audit else None
+    compact_valid = compact and writing_checkpoint_valid(writing, run_id=run_id,
+        version_id=version_id or (version or {}).get('skill_version_id'))
+    manifest_hash = _support_hash(writing.get('audit_manifest')) if source_audit and not compact else None
     reading = writing.get('reading') or {}
+    if compact and not compact_valid:
+        reading = dict(manifest_complete=False)
+    if compact:
+        def source_decision(segment, **_):
+            return checkpoint_writing_source_audit(segment, valid=compact_valid)
+    else:
+        def source_decision(segment, *, recheck_spelling=False):
+            return saved_writing_source_audit(writing, segment, manifest_hash=manifest_hash,
+                recheck_spelling=recheck_spelling)
     total = reading.get('total_chars')
     reading_complete = (reading.get('source_read_complete') is True
         and reading.get('manifest_complete') is True and type(total) is int and total >= 0
         and all(type(reading.get(k)) is int and reading[k] == total
             for k in ('acquired_chars', 'delivered_chars', 'processed_chars'))
-        and not any(reading.get(k) for k in ('pending_acquisition', 'pending_read', 'pending_assessment', 'gaps')))
+        and not any(reading.get(k) for k in ('pending_acquisition', 'pending_read', 'pending_assessment',
+            'gaps', 'manifest_gaps')))
     if windowed:
-        reading_complete = reading_complete and _writing_window_coverage(writing, reading)
+        reading_complete = reading_complete and _writing_window_coverage(writing, reading, compact=compact)
     schema = _object((version or {}).get('output_schema')) or _object((version or {}).get('output_schema_json'))
     shape = (version or {}).get('author_shape')
     if not isinstance(shape, dict):
@@ -315,7 +330,8 @@ def record_writing_parts(report, version=None):
                     headings.append(segment['segment_id'])
                 continue
             at_line_start = mapped and (segment['start'] == 0 or prose[segment['start'] - 1] in '\n\r')
-            heading = (at_line_start and not segment.get('evidence_refs') and not segment.get('missing_check_ids')
+            heading = ((not compact or compact_valid) and at_line_start
+                and not segment.get('evidence_refs') and not segment.get('missing_check_ids')
                 and writing_heading(segment.get('text', '')) and any(
                     s.get('kind') != 'structure' and s.get('text', '').strip()
                     and not writing_heading(s.get('text', '')) for s in selected[index+1:]))
@@ -323,14 +339,14 @@ def record_writing_parts(report, version=None):
                 diagnostics = segment.get('diagnostics') or []
                 heading = bool(diagnostics and all(d.get('code') == 'citation_missing' for d in diagnostics))
                 if heading and source_audit:
-                    audit = saved_writing_source_audit(writing, segment, manifest_hash=manifest_hash)
+                    audit = source_decision(segment)
                     heading = audit['completed'] and bool(audit['diagnostics']) and all(
                         d.get('code') == 'citation_missing' for d in audit['diagnostics'])
             if heading:
                 headings.append(segment['segment_id'])
                 continue
             if source_audit:
-                audit = saved_writing_source_audit(writing, segment, manifest_hash=manifest_hash, recheck_spelling=True)
+                audit = source_decision(segment, recheck_spelling=True)
                 disposition = ('blocked' if audit['result'] == 'blocked' else
                     'source_checked' if audit['completed'] and audit['result'] == 'source_available' else 'unreviewed')
                 if not audit['completed']:
@@ -436,7 +452,7 @@ def record_writing_parts(report, version=None):
     return reading, reading_complete, parts, mapping_gaps
 
 
-def _writing_window_coverage(writing, reading):
+def _writing_window_coverage(writing, reading, *, compact=False):
     from collections import defaultdict
     from app.services.material_blocks.full_read import union
     from app.services.material_blocks.record_writing import WINDOWED_WRITING_VERSION, _support_hash
@@ -444,6 +460,7 @@ def _writing_window_coverage(writing, reading):
     if writing.get('windowed_writing_version') != WINDOWED_WRITING_VERSION:
         return False
     scanned = defaultdict(list)
+    flattened = []
     try:
         for index, window in enumerate(writing['draft_windows'], 1):
             if window['index'] != index:
@@ -455,8 +472,16 @@ def _writing_window_coverage(writing, reading):
                     or not isinstance(window['drafts'], dict)
                     or window['drafts_hash'] != _support_hash(window['drafts'])):
                 return False
-            for interval in window['ranges']:
-                scanned[interval['unit_id']].append([interval['start'], interval['end']])
+            if compact:
+                for start, end in window['ranges']:
+                    if type(start) is not int or type(end) is not int or not 0 <= start < end <= reading['total_chars']:
+                        return False
+                    flattened.append((start, end))
+            else:
+                for interval in window['ranges']:
+                    scanned[interval['unit_id']].append([interval['start'], interval['end']])
+        if compact:
+            return union(flattened) == [[0, reading['total_chars']]]
         expected = {u['unit_id']:[[0, u['chars']]] for u in reading['manifest']['units'] if u['chars']}
         return {unit:union(ranges) for unit, ranges in scanned.items()} == expected
     except (KeyError, TypeError, ValueError):
@@ -465,18 +490,24 @@ def _writing_window_coverage(writing, reading):
 
 def writing_reading_notice(reading):
     from app.services.material_blocks.full_read import union
+    from app.services.material_blocks.record_writing import CHECKPOINT_VERSION
 
     total, delivered, processed = (reading.get(k) for k in ('total_chars', 'delivered_chars', 'processed_chars'))
     if (reading.get('manifest_complete') is not True or not all(type(v) is int for v in (total, delivered, processed))
             or not 0 <= processed <= delivered <= total):
         return '原文阅读范围尚未核实。'
     detail = f'原文共 {total} 字，已整理 {processed} 字，已送达但尚未整理 {delivered - processed} 字，未读 {total - delivered} 字。'
-    units = (reading.get('manifest') or {}).get('units') or []
-    by_page = bool(units) and all(type(u.get('page_no')) is int for u in units)
-    positions = {u['unit_id']:u['page_no'] if by_page else i for i,u in enumerate(units, 1)}
+    compact = reading.get('range_encoding') == CHECKPOINT_VERSION
+    if compact:
+        by_page = reading.get('pending_position_kind') == 'page'
+    else:
+        units = (reading.get('manifest') or {}).get('units') or []
+        by_page = bool(units) and all(type(u.get('page_no')) is int for u in units)
+        positions = {u['unit_id']:u['page_no'] if by_page else i for i,u in enumerate(units, 1)}
     unit_label = '页' if by_page else '段原文'
     for key, label in (('pending_read', '未读范围'), ('pending_assessment', '已送达待整理范围')):
-        ranges = union((n,n+1) for interval in reading.get(key) or []
+        intervals = reading.get(key) or []
+        ranges = intervals if compact else union((n,n+1) for interval in intervals
             if (n := positions.get(interval.get('unit_id'))) is not None)
         if ranges:
             listed = '、'.join(f'第 {a} {unit_label}' if b == a+1 else f'第 {a} 至 {b-1} {unit_label}'
@@ -485,11 +516,15 @@ def writing_reading_notice(reading):
     return detail
 
 
-def _record_writing_completion(report, *, status=None, trace=None, reason=None, version=None):
-    from app.services.material_blocks.record_writing import writing_source_audit_present, windowed_writing_present
-    reading, reading_complete, parts, mapping_gaps = record_writing_parts(report, version)
+def _record_writing_completion(report, *, status=None, trace=None, reason=None, version=None,
+                               run_id=None, version_id=None, writing_parts=None):
+    from app.services.material_blocks.record_writing import (
+        writing_checkpoint_present, writing_source_audit_present, windowed_writing_present,
+    )
+    reading, reading_complete, parts, mapping_gaps = (writing_parts or
+        record_writing_parts(report, version, run_id=run_id, version_id=version_id))
     writing = report.get('record_writing') or {}
-    source_audit = writing_source_audit_present(writing)
+    source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     pending, manual = [], []
     if not reading_complete:
         if windowed_writing_present(writing):
@@ -543,7 +578,7 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
             judgements=dict(total=None, automatic=None, manual=None, automatic_rate=None)))
 
 
-def derive(report=None, *, status=None, trace=None, reason=None, version=None):
+def derive(report=None, *, status=None, trace=None, reason=None, version=None, run_id=None, version_id=None):
     """Return a display contract, not a new persisted lifecycle state.
 
     Missing information stays unknown. Caller must perform ACL, identity, seal
@@ -551,7 +586,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     """
     report = report or {}
     if isinstance(report.get('record_writing'), dict):
-        return _record_writing_completion(report, status=status, trace=trace, reason=reason, version=version)
+        return _record_writing_completion(report, status=status, trace=trace, reason=reason, version=version,
+            run_id=run_id, version_id=version_id)
     question = question_report(report, version)
     pending, manual = [], []
     unfinished_reasons = []

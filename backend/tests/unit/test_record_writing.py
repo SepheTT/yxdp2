@@ -148,6 +148,134 @@ def prose(e, body):
 
 
 class RecordWritingTests(unittest.TestCase):
+    def test_large_writing_checkpoint_keeps_counts_without_copying_record(self):
+        from app.services.check_result_completion import record_writing_parts, writing_reading_notice
+
+        sentinel = '合成原文片段不应进入检查点'
+        materials = [original(sentinel, f'unit-{i}', f'receipt-{i}') for i in range(6400)]
+        e = engine(materials)
+        e.semantic_review = e.optional_missing_check = False
+        for unit in e.manifest['units']:
+            unit.update(locator=dict(snapshot_id='s' * 64, manifest_sha256='m' * 64,
+                detail_id='det-' + unit['unit_id'], snapshot_sha256='d' * 64,
+                detail_start=0, detail_end=len(sentinel)),
+                document_ids=['doc-' + 'x' * 100], classification='classified')
+        e.draft_batches = [e.batches[0]]
+        e.conn = Mock()
+        e.save = writing.RecordWriting.save.__get__(e)
+
+        def report_owner(conn, run_id, draft, registry, **kwargs):
+            return dict(output_object=deepcopy(draft), output='', audit=dict(rejections=[]), warnings=[])
+
+        with patch('app.services.material_blocks.transaction.validate_report', side_effect=report_owner), \
+                patch.object(writing, 'execute') as execute:
+            e.save()
+        encoded_checkpoint, _, encoded_author, _ = execute.call_args.args[2]
+        encoded_checkpoint, encoded_author = encoded_checkpoint.encode(), encoded_author.encode()
+        self.assertLessEqual(len(encoded_checkpoint), 5_000_000)
+        self.assertLessEqual(len(encoded_checkpoint) + len(encoded_author), 5_000_000)
+        self.assertNotIn(sentinel.encode(), encoded_checkpoint + encoded_author)
+        e.conn.commit.assert_called_once()
+        reading, complete, _, _ = record_writing_parts(json.loads(encoded_checkpoint), e.version)
+        self.assertFalse(complete)
+        self.assertEqual([reading[k] for k in ('total_chars', 'acquired_chars', 'delivered_chars', 'processed_chars')],
+            [len(sentinel) * len(materials), len(sentinel) * len(materials), 0, 0])
+        self.assertIn(f'未读 {reading["total_chars"]} 字', writing_reading_notice(reading))
+
+    def test_compact_writing_replays_sealed_locators_without_releasing_invalid_sentences(self):
+        from app.services import author_result_service as author
+        from app.services.check_result_completion import for_saved_run
+        from app.services.skill_result_view_service import author_view, completion_view
+
+        sentinel = '合成原文保留在源端，不复制到写作报告。'
+        o = original(sentinel)
+        o['source'].update(representation='full_text', original_locations=[dict(start=10,
+            end=10+len(sentinel), locator=dict(kind='snapshot_detail', detail_id='detail-1',
+                unit_id='u', version_id='v', parse_run_id='p'))])
+        e = engine([o])
+        e.version['skill_version_id'] = 'skill-v1'
+        e.semantic_review = e.optional_missing_check = False
+        e.manifest['units'][0].update(representation='structured_row', row_complete=True)
+        e.prepare_rows()
+        external = '已选资料原文。' * 120
+        source = dict(source_ref='kb-receipt', source_role='reference', origin_run_id='run',
+            runtime_owner='tool_runtime', channel='search_skill_kb')
+        e.registry.prepare_window('kb-receipt', start=0, end=len(external), text=external, source=source)
+        payload = dict(results=[dict(source_ref='kb-receipt', text=external)])
+        payload['writing_sources'] = e._tool_aliases(payload)
+        e.delivery.returned('search_skill_kb', payload)
+        e.budget.input_sent([dict(role='tool', content=writing.encoded(payload))])
+        draft = '\n'.join('## '+s.title+'\n**场地小标题**\n合法正文。[S1]\n资料结论。[S2]\n错误出处正文。[S99]'
+            for s in e.shape.sections)
+        prose(e, draft)
+        e.coverage.observe(e.originals, 'processed')
+        e.generation_parts = [dict(response_attempts=[dict(raw_response=draft)])]
+        with record_resolver(e):
+            e.audit_prose()
+
+        def report_owner(conn, run_id, draft, registry, **kwargs):
+            return dict(output_object=deepcopy(draft), output='', audit=dict(rejections=[]), warnings=[])
+
+        with patch('app.services.material_blocks.transaction.validate_report', side_effect=report_owner):
+            report = e.validate()['output_object']
+        self.assertNotIn(sentinel, writing.encoded(report))
+        self.assertFalse(report['facts'])
+        self.assertEqual(report['record_writing']['source_claims']['S1']['source_ref'], 'receipt')
+        self.assertEqual(len(report['record_writing']['source_claims']), 2)
+        saved_author = author.project_record_writing(e.version, json.loads(writing.encoded(report)))
+        self.assertNotIn('response_attempts', saved_author['record_writing']['generation_parts'][0])
+        self.assertEqual(saved_author['result_completion']['state'], 'complete')
+        self.assertEqual(author_view(saved_author)['state'], 'done')
+        citation = saved_author['refs'][saved_author['sources']['context'][0]]
+        self.assertTrue(citation['checkpoint_locator_only'])
+        self.assertEqual(citation['excerpt_sha256'], hashlib.sha256(sentinel.encode()).hexdigest())
+        self.assertEqual(citation['original_locations'], o['source']['original_locations'])
+        self.assertEqual(saved_author['refs'][saved_author['sources']['context'][1]]['quote'], external)
+        self.assertIn('场地小标题', saved_author['sections']['context'])
+        self.assertNotIn('错误出处正文', saved_author['sections']['context'])
+        for wrong_identity in (dict(run_id='different-run', version_id='skill-v1'),
+                               dict(run_id='run', version_id='different-version')):
+            displayed = author_view(saved_author, **wrong_identity)
+            self.assertFalse(displayed['refs'])
+            section = next(s for s in displayed['sections'] if s['key'] == 'context')
+            self.assertEqual(section['title'], '活动背景')
+            self.assertNotIn('合法正文', section['text'])
+            self.assertNotIn('场地小标题', section['text'])
+            attached = completion_view(displayed, report, completion=saved_author['result_completion'])
+            self.assertEqual(attached['result_completion']['state'], 'incomplete')
+        saved = dict(status='success', run_id='different-run', skill_version_id='skill-v1',
+            output_object_json=writing.encoded(report), skill_version_snapshot=e.version)
+        self.assertEqual(for_saved_run(saved)['state'], 'incomplete')
+        self.assertEqual(for_saved_run(dict(saved, run_id='run'))['state'], 'complete')
+
+        for defect in ('missing_marker', 'unknown_marker', 'source', 'coverage', 'seal'):
+            with self.subTest(defect=defect):
+                broken = deepcopy(report)
+                checkpoint = broken['record_writing']
+                if defect == 'missing_marker':
+                    checkpoint.pop('checkpoint_version')
+                elif defect == 'unknown_marker':
+                    checkpoint['reading']['range_encoding'] = 'unknown'
+                elif defect == 'source':
+                    checkpoint['sources']['S1']['source']['unit_id'] = 'another-unit'
+                elif defect == 'coverage':
+                    checkpoint['reading']['processed_chars'] -= 1
+                else:
+                    checkpoint.pop('checkpoint_seal')
+                projected = author.project_record_writing(e.version, broken)
+                self.assertEqual(projected['result_completion']['state'], 'incomplete')
+                self.assertEqual(projected['sources']['context'], [])
+                self.assertNotIn('合法正文', projected['sections']['context'])
+                self.assertNotIn('错误出处正文', projected['sections']['context'])
+        edited = deepcopy(saved_author)
+        edited['record_writing'].pop('checkpoint_seal')
+        edited['edits'] = {'sections.context': {}}
+        edited['sections']['context'] = '人工整理的正文。【出处：R1】'
+        displayed = author.saved_record_writing_presentation(edited)
+        self.assertEqual(displayed['sections']['context'], edited['sections']['context'])
+        self.assertEqual(displayed['sources']['context'], [])
+        self.assertFalse(displayed['refs'])
+
     def test_section_shape_repair_continues_after_one_reask(self):
         e = engine([original('合成原文。')])
         e.generation_mode, e.section_requirements = 'sections', e.requirements()
@@ -236,6 +364,38 @@ class RecordWritingTests(unittest.TestCase):
         self.assertIn('已送达待整理范围涉及第 1 页', writing_reading_notice(reading))
         self.assertTrue(e.prose)
         self.assertTrue(all(s['completed'] for s in e.sections))
+
+    def test_draft_packing_checks_only_nearby_candidates_and_keeps_exact_windows(self):
+        materials = [original('合成原文甲😀，包含换行。\n' * 10, str(i), 'r'+str(i)) for i in range(512)]
+        e = engine(materials)
+        e.semantic_review = e.optional_missing_check = False
+        e.generation_mode, e.section_requirements = 'sections', e.requirements()
+        e.context['source_kind'] = 'mda_medcase'
+        e.reader.read.side_effect = [dict(items=[item], complete=True) for item in materials]
+        e.originals = []
+        e.budget.max_input = 4500
+        probes = []
+        subset = e.subset
+
+        def observed(full, refs):
+            probes.append(len(refs))
+            return subset(full, refs)
+
+        e.subset = observed
+        e.prepare()
+        full = e.batches[0]
+        refs = list(full['mapping'])
+        target = min(writing.DRAFT_INPUT_TARGET, int(e.budget.max_input * .85))
+        packed = [list(batch['mapping']) for batch in e.draft_batches]
+        self.assertEqual([key for window in packed for key in window], refs)
+        self.assertLessEqual(max(probes), 2 * max(map(len, packed)) + 2)
+        position = 0
+        for batch, window in zip(e.draft_batches, packed):
+            self.assertEqual(batch, subset(full, window))
+            self.assertLessEqual(e.request_size(e.draft_messages(batch)), target)
+            position += len(window)
+            if position < len(refs):
+                self.assertGreater(e.request_size(e.draft_messages(subset(full, window+[refs[position]]))), target)
 
     def test_windowed_sections_bind_only_their_own_sent_sources_and_keep_audited_prefix(self):
         from app.services import author_result_service as author

@@ -3,7 +3,9 @@
 The HTTP API retains its presentation/pagination; tools reuse these primitives.
 """
 from __future__ import annotations
+import hashlib
 import json
+import re
 import unicodedata
 from pathlib import Path
 from fastapi import HTTPException
@@ -245,6 +247,37 @@ def scan_search(conn, version, run, rows, keywords, *, include_other_text=False,
                         'page_handwriting_signal'):
                 duplicate[key]=match[key]
     return {'items':coalesced,'match_count':hit_count,'unsearched_pages':unsearched}
+
+
+def snapshot_unit_excerpt(conn, version, run, unit_id, *, start, end, sha256):
+    """Fetch the exact, previously checked range of one frozen HIS unit."""
+    if (start is None or end is None or not isinstance(sha256, str)
+            or not re.fullmatch(r'[0-9a-f]{64}', sha256)
+            or not 0 <= start < end <= 2_147_483_647 or end - start > 12_000):
+        raise HTTPException(422, 'PATIENT_RECORD_EXCERPT_RANGE_INVALID')
+    if version.get('source_kind') != 'mda_medcase':
+        raise HTTPException(422, 'PATIENT_RECORD_SOURCE_UNSUPPORTED')
+    if run['parse_status'] != 'success':
+        raise HTTPException(409, 'PATIENT_RECORD_EXCERPT_CHANGED')
+    row = fetch_one(conn, """SELECT substr(full_text, %s, %s) AS text,
+               source_json::jsonb->'locator' AS locator
+        FROM document_content_units WHERE parse_run_id=%s AND unit_id=%s""",
+        (start + 1, end - start, run['parse_run_id'], unit_id))
+    if row is None:
+        raise HTTPException(404, 'UNIT_NOT_FOUND')
+    locator, text = row['locator'], row['text']
+    try:
+        manifest = json.loads(run.get('artifact_paths_json') or '{}')['manifest']['sha256']
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(409, 'PATIENT_RECORD_EXCERPT_CHANGED') from None
+    if (not isinstance(locator, dict) or locator.get('kind') != 'snapshot_detail'
+            or locator.get('version_id') != version['version_id']
+            or locator.get('parse_run_id') != run['parse_run_id']
+            or locator.get('snapshot_sha256') != version['file_sha256']
+            or not manifest or locator.get('manifest_sha256') != manifest
+            or text is None or len(text) != end - start or hashlib.sha256(text.encode()).hexdigest() != sha256):
+        raise HTTPException(409, 'PATIENT_RECORD_EXCERPT_CHANGED')
+    return dict(text=text, unit_id=unit_id, start=start, end=end)
 
 
 def unit_content(conn, version, run, unit_id):
