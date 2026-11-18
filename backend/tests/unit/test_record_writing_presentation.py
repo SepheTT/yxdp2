@@ -11,7 +11,7 @@ from app.services.author_result_edits import result_hash
 from app.services.check_result_completion import derive, record_writing_parts
 from app.services.material_blocks import record_writing as writing
 from app.services.patient_record_sourceqa_enhanced import writing_segments
-from app.services.skill_result_view_service import author_view
+from app.services.skill_result_view_service import author_view, project_batch_row
 from tests.unit.test_record_writing import record_resolver
 from tests.unit.test_record_writing_deterministic import body, generated, host, result
 
@@ -29,6 +29,28 @@ def saved_report():
 
 
 class WritingPresentationTests(unittest.TestCase):
+    def test_batch_summary_uses_written_body_counts_even_when_sentences_need_review(self):
+        version, report = saved_report()
+        projected = author.project_record_writing(version, report)
+        view = author_view(projected)
+        row = project_batch_row(dict(state='done', display='完成', execution_status='success',
+            view=view, result_completion=view['result_completion']))
+        self.assertEqual(row['bucket'], 'clear')
+        self.assertEqual(row['display'], '已完成')
+        self.assertEqual(row['summary'], '共 3 节、63 字')
+        self.assertEqual(view['writing_metrics'], dict(section_count=3, character_count=63,
+            source_count=1, pending_sentence_count=3))
+
+    def test_missing_sections_have_one_placeholder_and_one_summary_at_the_top(self):
+        version, report = saved_report()
+        report['record_writing'].update(prose='', prose_hash='', segments=[], sections=[],
+            completed=False, status='partial', stop_reason='writing_full_source_too_large')
+        view = author_view(author.project_record_writing(version, report))
+        self.assertEqual([s['text'] for s in view['sections']], ['本节未生成'] * 3)
+        self.assertEqual([i['text'] for i in view['attention'] if i['group'] == 'coverage'],
+            ['有 3 节正文尚未写完。'])
+        self.assertEqual(view['writing_metrics']['character_count'], 0)
+
     def test_neutral_headings_partition_losslessly_across_three_objects(self):
         labels = ['**患者基本情况**', '**1. 抗感染治疗监护**', '* **疗效监测**：',
             '**用药记录**', '1. **收费明细**', '### 检验项目', '备注：',

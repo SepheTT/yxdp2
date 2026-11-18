@@ -1,12 +1,15 @@
 import type { CheckCompletionCounts, CheckCompletionValue } from '@/lib/check-result-completion';
 import { getSkillRunStatusMeta, isTerminalSkillRunStatus } from './skillRunStatus';
 
+export type BatchWritingCounts = { completed: number; running: number; unfinished: number };
+
 // Both existing batch summaries expose these persisted completion/execution facts.
 export type BatchCompletionSummary = {
   status?: string;
   execution_status?: string;
   safe_reason?: string;
   completion_counts?: CheckCompletionCounts;
+  writing_counts?: BatchWritingCounts;
   items?: { status?: string; execution_status?: string; started_at?: string | null; stop_requested?: boolean; result_completion?: CheckCompletionValue }[];
 };
 
@@ -34,6 +37,15 @@ function completionFacts(summary?: BatchCompletionSummary | null) {
 
 export function batchCompletionStatus(runStatus: string, summary?: BatchCompletionSummary | null) {
   const status = getSkillRunStatusMeta(summary?.status || runStatus);
+  if (summary?.writing_counts) {
+    const {completed, running, unfinished} = summary.writing_counts;
+    if (running || !isTerminalSkillRunStatus(summary.status || runStatus))
+      return { ...status, badge: 'info' as const, label: '进行中' };
+    if (unfinished) return { ...status, badge: 'warning' as const,
+      label: `${completed ? '部分完成' : '未完成'} · ${unfinished} 份未完成` };
+    if (completed) return { ...status, badge: 'success' as const, label: '已完成' };
+    return { ...status, badge: 'warning' as const, label: '未完成' };
+  }
   if (!isTerminalSkillRunStatus(summary?.status || runStatus)) return status;
   if (summary?.execution_status === 'not_run')
     return { ...status, badge: 'warning' as const, label: '未开始检查' };
@@ -49,6 +61,15 @@ export function batchCompletionStatus(runStatus: string, summary?: BatchCompleti
 }
 
 export function batchReportCompletionMessage(summary: BatchCompletionSummary, canContinue?: boolean) {
+  if (summary.writing_counts) {
+    const {running, unfinished} = summary.writing_counts;
+    if (running || summary.status && !isTerminalSkillRunStatus(summary.status))
+      return '正在逐份整理，结束后可生成汇总报告。';
+    if (unfinished) return `有 ${unfinished} 份未完成。` + (canContinue
+      ? '可点击“补跑未完成的”，完成后重新生成汇总报告。'
+      : '请查看逐份结果中的未完成原因。');
+    return '整理已结束，可重新生成汇总报告。';
+  }
   if (summary.execution_status === 'not_run') return summary.safe_reason || '本批病历均未开始检查，请查看逐份原因后重新提交。';
   const { running, incomplete, cancelled, failed } = completionFacts(summary);
   if (running) return `仍有 ${running} 份检查在运行，结束后可重新生成汇总报告。`;

@@ -17,7 +17,7 @@ export function BatchRecordLaunch({ resources, disabled = false, unavailableReas
     setChecking(true); setSkills([]); setSkillId(''); setError('');
     void listSkills({ status: 'published', encounter_input: true, include_run_summary: true, record_version_ids: resources.map(r => r.version_id) }).then((items) => {
       if (live) setSkills(items.filter((s) => Boolean(s.runnable_version_id)));
-    }).catch(() => { if (live) setError('无法读取已发布的检查能力。'); })
+    }).catch(() => { if (live) setError('无法读取已发布的能力。'); })
       .finally(() => { if (live) setChecking(false); });
     return () => { live = false; };
   }, [resources.map(r => r.version_id).join("|")]);
@@ -32,8 +32,8 @@ export function BatchRecordLaunch({ resources, disabled = false, unavailableReas
   }
   return <div className="space-y-2 rounded-md border border-border p-3">
     <div className="flex flex-wrap items-center gap-3"><span className="text-sm">已选 {resources.length} / {BATCH_OBJECT_MAX} 份</span>
-      <select aria-label="批量检查能力" value={skillId} onChange={(e) => setSkillId(e.target.value)} className="h-10 rounded-md border border-border bg-background px-3">
-        <option value="">选择已发布的检查能力</option>
+      <select aria-label="选择已发布的能力" value={skillId} onChange={(e) => setSkillId(e.target.value)} className="h-10 rounded-md border border-border bg-background px-3">
+        <option value="">选择已发布的能力</option>
         {skills.map((s) => <option key={s.skill_id} value={s.skill_id} disabled={s.run_available === false}>{s.skill_name}{s.run_available === false ? "（暂不可用）" : ""} · {s.runnable_version_number ? `第 ${s.runnable_version_number} 版` : "已发布"}</option>)}
       </select><Button disabled={disabled || checking || !skillId || skills.find(s => s.skill_id === skillId)?.run_available === false || !resources.length || resources.length > BATCH_OBJECT_MAX} onClick={launch}>批量检查</Button></div>
     {disabled ? <p role="status">{unavailableReason || patientRecordNotReadyReason()}</p> : null}
