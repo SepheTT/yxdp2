@@ -10,7 +10,7 @@ import {previewAuthoringBridge,type AuthoringBridge,type BridgeConfirmation,type
 import {citationLocationLabel,citationTargets,citationHref} from '@/lib/patient-record-location';
 import {documentTypeLabel} from '@/lib/document-types';
 import type {CoreKey} from '@/lib/authoring-light';
-import {bridgeBackground,bridgeBackgroundSources,bridgeCategoryLabels,bridgeError,bridgeMaterialView,bridgeTargetCategoryPending,bridgeTargetQuoteLines,bridgeTargetSummary,bridgeMissing,bridgeSections,focusBridgeSection,type BridgeSection} from './bridge-model';
+import {bridgeBackground,bridgeBackgroundSources,bridgeCanUseDrugLabel,bridgeCategoryLabels,bridgeError,bridgeMaterialView,bridgeTargetCategoryPending,bridgeTargetQuoteLines,bridgeTargetSummary,bridgeMissing,bridgeSections,focusBridgeSection,type BridgeSection} from './bridge-model';
 import {BridgeReferenceScopeCard} from './BridgeReferenceScopeCard';
 import {BridgeMaterialCard} from './BridgeMaterialCard';
 import {BridgeManualMaterialDialog,BridgeManualTargetDialog} from './BridgeManualSuggestionDialogs';
@@ -35,6 +35,8 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
   const [feedback,setFeedback]=useState('');const previewLock=useRef(false);
   const proposal=data.target_scope_proposal,scopeReady=proposal?.status==='suggested'&&!!proposal.source_id;
   const adopted=scopeReady&&value.target.mode==='author_scope'&&value.target.scope_proposal_hash===proposal.proposal_hash&&value.target.source_id===proposal.source_id;
+  const drugLabelTarget=!!scopeReady&&!!proposal.target_class&&bridgeCanUseDrugLabel(data,proposal.source_id);
+  const scopeDescription=drugLabelTarget?proposal.description.replace('按已确认资料核实','按说明书分类核实'):proposal?.description;
   const source=data.sources.find(s=>s.id===(proposal?.source_id||value.target.source_id)),missing=bridgeMissing(data,value);
   const legacy=data.confirmation?.target.mode==='all'||data.confirmation?.target.mode==='exact_names'?data.confirmation:null;
   const material=bridgeMaterialView(data,value),backgroundSources=bridgeBackgroundSources(data);
@@ -87,17 +89,17 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
           </div>
           {!proposal&&<p className="bl-help-text mt-4">{data.target_manual_options?.length?'可以请助手建议，也可以按原话手动选择。':'先理解你写的范围，再核对系统将选择哪些记录。'}</p>}
           {legacy&&!adopted&&<div className="bl-callout mt-4"><p>旧版检查范围：{bridgeTargetSummary(legacy,{})}</p><p>旧版本和已有结果保持原样。生成新版本前，请重新理解并采用范围。</p>{legacy.target.mode==='exact_names'&&<details><summary>查看旧版名称及样例</summary>{legacy.target.exact_names.map(name=><p key={name}>{name} · {legacyNameOrigin(data,name)}</p>)}</details>}</div>}
-          {proposal&&<div className={`bl-callout mt-4 ${scopeReady?'':'bl-warning'}`} role={scopeReady?'status':'alert'}><h3>检查范围</h3><p>{proposal.description}</p><p className="bl-help-text">对应你的原话：{proposal.author_quote}</p>{scopeReady?<><p className="bl-help-text">不确定是否符合范围的记录会保留，继续按你的要求检查。</p><Button variant="outline" disabled={disabled||adopted} className="mt-3" onClick={adoptScope}>{adopted?'已采用这个范围':'采用这个范围'}</Button></>:<>{proposal.unsupported_conditions.length>0&&<ul>{proposal.unsupported_conditions.map((condition,i)=><li key={i}>{condition}</li>)}</ul>}</>}</div>}
+          {proposal&&<div className={`bl-callout mt-4 ${scopeReady?'':'bl-warning'}`} role={scopeReady?'status':'alert'}><h3>检查范围</h3><p>{scopeDescription}</p><p className="bl-help-text">对应你的原话：{proposal.author_quote}</p>{scopeReady?<><p className="bl-help-text">不确定是否符合范围的记录会保留，继续按你的要求检查。</p><Button variant="outline" disabled={disabled||adopted} className="mt-3" onClick={adoptScope}>{adopted?'已采用这个范围':'采用这个范围'}</Button></>:<>{proposal.unsupported_conditions.length>0&&<ul>{proposal.unsupported_conditions.map((condition,i)=><li key={i}>{condition}</li>)}</ul>}</>}</div>}
           <div className="bl-reference mt-4"><div><strong>参考样例</strong><p>{sample?.label||'还没有选择样例'}</p></div><Button variant="outline" disabled={disabled} onClick={()=>setPicker(true)}>{sample?'更换样例':'选择样例'}</Button></div>
           {sampleError&&<p role="alert" className="b2-required">{sampleError}</p>}
           {adopted&&source&&<p className="bl-help-text mt-4">结果单位：{source.unit_label}分别判断。<br/>同名的多条记录也会分别检查；参考背景不会多算成检查对象。</p>}
-          {targetCategoryPending&&<div className="bl-callout mt-4"><p>请先核对用于检查范围的类别和出处，再查看样例。</p><Button variant="ghost" onClick={()=>focusBridgeSection('material')}>去核对类别</Button></div>}
+          {targetCategoryPending&&<div className="bl-callout mt-4"><p>{drugLabelTarget?'请先核对并采用用于检查范围的类别，再查看样例。':'请先核对用于检查范围的类别和出处，再查看样例。'}</p><Button variant="ghost" onClick={()=>focusBridgeSection('material')}>去核对类别</Button></div>}
           {sectionError('target')}<Button variant="outline" disabled={disabled||previewBusy||!adopted||targetCategoryPending} className="mt-4" onClick={()=>void showPreview()}>用这个样例看看会查哪些记录</Button>
         </div>
       </section>
       {sections.includes('refscope')&&<BridgeReferenceScopeCard data={data} value={value} disabled={disabled} onChange={onChange} onSuggest={onSuggest} suggesting={suggesting}/>}
       <section id="bridge-background" tabIndex={-1} className="bl-card" aria-label="还要参考哪些记录">{sectionHeader('background','这些记录帮助判断，不会多算成检查对象。')}<div className="bl-card-body"><div className="bl-between"><strong>{bridgeBackground(data,value)}</strong><Button variant="outline" disabled={disabled} onClick={()=>{const ids=(value.background_source_ids??data.confirmation?.background_source_ids)?.filter(id=>backgroundSources.some(source=>source.id===id))??null;setBackground(ids);setNoBackground(ids?.length===0);setBackgroundError('');setBackgroundOpen(true);}}>{value.background_source_ids===null?'确认参考记录':'修改'}</Button></div><p className="bl-help-text mt-4">首次建议参考同类的全部记录。请对照你写的材料要求增减类别，也可以选择不额外参考其他记录。</p><blockquote className="b2-source-quote whitespace-pre-wrap">你写的材料要求：{data.records_requirement.facts}{data.records_requirement.limit&&<>{'\n'}{data.records_requirement.limit}</>}</blockquote><p className="bl-help-text">参考背景保留所选类别的全程记录，不随检查范围缩窄。</p>{sectionError('background')}</div></section>
-      {material&&<BridgeMaterialCard {...material} disabled={disabled} suggesting={suggestingMaterials} onSuggest={onSuggestMaterials} error={errors('material')[0]?.message} suggestionError={materialSuggestionError} required={targetCategoryPending} onEdit={key=>onEditRequirement?.(key)}
+      {material&&<BridgeMaterialCard {...material} disabled={disabled} suggesting={suggestingMaterials} onSuggest={onSuggestMaterials} error={errors('material')[0]?.message} suggestionError={materialSuggestionError} required={targetCategoryPending} drugLabelTarget={drugLabelTarget&&!!adopted} onEdit={key=>onEditRequirement?.(key)}
         onManual={data.material_manual_segments&&onManualMaterial?()=>setManualDialog('material'):undefined}
         onUse={use=>{if(data.material_proposal)onChange({...value,material_selection:{proposal_hash:data.material_proposal.proposal_hash,selected_ids:use?data.material_proposal.items.map(item=>item.id):[]}});}}
         onRemove={id=>{if(value.material_selection)onChange({...value,material_selection:{...value.material_selection,selected_ids:value.material_selection.selected_ids.filter(selected=>selected!==id)}});}}

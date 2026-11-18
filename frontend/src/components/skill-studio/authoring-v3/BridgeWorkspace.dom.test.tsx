@@ -83,7 +83,127 @@ async function click(name:string|RegExp){fireEvent.click(screen.getByRole('butto
 async function adopt(){if(screen.queryByRole('button',{name:'已采用这个范围'}))return;if(!screen.queryByRole('button',{name:'采用这个范围'}))await click('理解检查范围');await click('采用这个范围');}
 async function fill(){await adopt();if(screen.queryByText('还没有选择样例')){await click('选择样例');await click('使用样例甲');}for(const [word,category] of [['符合','正常'],['需处理','有问题'],['待核','需人工']]){const group=screen.getByRole('group',{name:`“${word}”`});fireEvent.click(within(group).getByRole('radio',{name:category}));}await settle();}
 function controlled(data=bridge()){function Harness(){const [value,setValue]=React.useState(clone(data.suggestions));return <BridgeGeneratePanel draftId="draft-synthetic" data={data} value={value} disabled={false} attempted={false} onChange={setValue} onSuggestTarget={async()=>{}} onEditTarget={()=>{}} onEditWords={()=>{}} onSample={()=>{}}/>;}return render(<Harness/>);}
+const drugClassQuote='逐条检查抗菌药物医嘱。';
+function drugClassBridge(hasReferences=false):AuthoringBridge {
+  const data=materialBridge('not_suggested');
+  data.material_has_reference_bindings=hasReferences;
+  data.sources[0].label='用药医嘱';
+  data.target_scope_proposal!.target_class={class_name:'抗菌药物',author_quote:drugClassQuote};
+  data.target_scope_proposal!.author_quote=drugClassQuote;
+  data.target_scope_proposal!.description='逐条检查用药医嘱。按已确认资料核实“抗菌药物”类别；不能确认的保留检查。';
+  data.object_requirement.note=drugClassQuote;
+  data.material_manual_segments=[{key:'C2.note',text:drugClassQuote,aspect_ids:[]},{key:'C3.aspect-a.method',text:'核对抗菌药物疗程。',aspect_ids:['aspect-a']}];
+  data.material_manual_source_ids=['source-a'];
+  if(!hasReferences){
+    delete data.reference_scope_proposal;
+    delete data.confirmation!.reference_scope;
+    delete data.suggestions.reference_scope;
+    data.confirmation!.background_source_ids=[];
+  }
+  return data;
+}
+function drugClassResult(data:AuthoringBridge):AuthoringBridge {
+  const next=clone(data);
+  next.material_proposal={...next.material_proposal!,status:'suggested',items:[{
+    id:'material-drug-target',kind:'classification',class_name:'抗菌药物',title:'抗菌药物',purpose:'target',
+    definition:drugClassQuote,definition_basis:'drug_label',
+    author_spans:[{key:'C2.note',quote:drugClassQuote,text_hash:'d'.repeat(64)}],
+    aspect_ids:['aspect-a','aspect-b'],aspect_labels:['方面甲','方面乙'],source_ids:['source-a'],source_labels:['用药医嘱'],guidelines:[],
+  }]};
+  return next;
+}
 afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;prepareFailure=null;saveWait=null;delayedSaveReply=null;generateWait=null;suggestionWait=null;suggestionFailure=null;targetWait=null;targetFailure=null;targetUnsupported=false;materialWait=null;materialFailure=null;materialResult=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;previewWait=null;trialMode='success';});
+test('zero-guide drug target requests automatic suggestions and still needs adoption and a sample check',async()=>{
+  const data=drugClassBridge();
+  materialResult=drugClassResult(data);
+  await mount('generate',data);
+  const target=screen.getByRole('region',{name:'检查哪些记录'});
+  const card=screen.getByRole('region',{name:'要识别的类别'});
+  assert.match(target.textContent!,/按说明书分类核实“抗菌药物”/);
+  assert.doesNotMatch(target.textContent!,/按已确认资料核实/);
+  assert.ok(within(card).getByText('类别会按说明书分类核实，核不实的保留检查。'));
+  await click('确认并生成第 1 版');
+  assert.ok(within(card).getByText('请核对并采用用于检查范围的类别。'));
+  assert.equal(calls.some(call=>call.name==='prepare'),false);
+  await click('整理类别建议');
+  const {payload}=calls.find(call=>call.name==='material-suggest')!;
+  assert.equal(payload.manual_item,undefined);
+  assert.equal(payload.confirmation.reference_scope,undefined);
+  assert.equal(payload.confirmation.target.scope_proposal_hash,data.target_scope_proposal!.proposal_hash);
+  const item=within(card).getByRole('heading',{name:'抗菌药物'}).closest('article')!;
+  assert.ok(within(item).getByText('按药品说明书分类核实'));
+  const use=within(card).getByRole('radio',{name:/本版使用下列建议/}) as HTMLInputElement;
+  assert.equal(use.checked,false);
+  assert.equal((within(target).getByRole('button',{name:'用这个样例看看会查哪些记录'}) as HTMLButtonElement).disabled,true);
+  fireEvent.click(use);await settle();
+  assert.equal((within(target).getByRole('button',{name:'用这个样例看看会查哪些记录'}) as HTMLButtonElement).disabled,false);
+  await click('确认并生成第 1 版');
+  assert.ok(within(target).getByText('请打开样例，看看这次会检查哪些记录。'));
+  assert.equal(calls.some(call=>call.name==='prepare'),false);
+});
+test('zero-guide drug target preselects its original quote and source in the existing manual dialog',async()=>{
+  const data=drugClassBridge();
+  materialResult=drugClassResult(data);
+  await mount('generate',data);
+  await click('手动填写类别');
+  const dialog=within(screen.getByRole('dialog',{name:'手动填写类别'}));
+  assert.equal((dialog.getByRole('textbox',{name:'类别名称'}) as HTMLInputElement).value,'抗菌药物');
+  assert.equal((dialog.getByRole('textbox',{name:'类别定义原句'}) as HTMLTextAreaElement).value,drugClassQuote);
+  assert.equal((dialog.getByRole('checkbox',{name:'用药医嘱'}) as HTMLInputElement).checked,true);
+  assert.equal(dialog.queryByRole('group',{name:'使用哪些资料原文'}),null);
+  await click('保存类别内容');
+  assert.deepEqual(calls.find(call=>call.name==='material-suggest')!.payload.manual_item,{
+    kind:'classification',class_name:'抗菌药物',definition_quote:{key:'C2.note',quote:drugClassQuote},
+    aspect_ids:['aspect-a','aspect-b'],source_ids:['source-a'],guideline_ids:[],purpose:'target',definition_basis:'drug_label',
+  });
+  assert.equal((screen.getByRole('radio',{name:/本版使用下列建议/}) as HTMLInputElement).checked,false);
+});
+for (const [sourceLabel,className,quote] of [
+  ['收费明细','可追加费用','可追加费用指出院当天已结算的费用。'],
+  ['检验结果','加急检验','加急检验指已注明加急的检验项目。'],
+]){
+  test(`zero-guide ${sourceLabel} uses the author definition for the adopted target source`,async()=>{
+    const data=drugClassBridge();
+    delete data.target_scope_proposal!.target_class;
+    data.target_scope_proposal!.description=`逐条检查${sourceLabel}。`;
+    data.sources[0].label=sourceLabel;
+    data.material_manual_source_ids=[];
+    data.material_manual_segments=[{key:'C3.aspect-a.method',text:quote,aspect_ids:['aspect-a']}];
+    await mount('generate',data);
+    await click('手动填写类别');
+    const dialog=within(screen.getByRole('dialog',{name:'手动填写类别'}));
+    fireEvent.change(dialog.getByRole('textbox',{name:'类别名称'}),{target:{value:className}});
+    fireEvent.change(dialog.getByRole('combobox',{name:'类别原话来自哪里'}),{target:{value:'C3.aspect-a.method'}});
+    fireEvent.click(dialog.getByRole('checkbox',{name:'方面甲'}));
+    fireEvent.click(dialog.getByRole('checkbox',{name:sourceLabel}));
+    assert.equal(dialog.queryByRole('checkbox',{name:'类别乙'}),null);
+    assert.equal(dialog.queryByRole('group',{name:'使用哪些资料原文'}),null);
+    assert.equal(dialog.queryByRole('radio',{name:'按药品说明书分类核实'}),null);
+    await click('保存类别内容');
+    assert.deepEqual(calls.find(call=>call.name==='material-suggest')!.payload.manual_item,{
+      kind:'classification',class_name:className,definition_quote:{key:'C3.aspect-a.method',quote},
+      aspect_ids:['aspect-a'],source_ids:['source-a'],guideline_ids:[],definition_basis:'author_definition',
+    });
+  });
+}
+test('zero-guide drug reference class can use the drug label or the author definition',async()=>{
+  const data=drugClassBridge();
+  data.confirmation!.background_source_ids=['source-a'];
+  await mount('generate',data);
+  await click('手动填写类别');
+  const dialog=within(screen.getByRole('dialog',{name:'手动填写类别'}));
+  fireEvent.click(dialog.getByRole('checkbox',{name:'用“抗菌药物”确定检查哪些记录'}));
+  fireEvent.change(dialog.getByRole('textbox',{name:'类别名称'}),{target:{value:'抗菌药物'}});
+  fireEvent.change(dialog.getByRole('combobox',{name:'类别原话来自哪里'}),{target:{value:'C3.aspect-a.method'}});
+  fireEvent.click(dialog.getByRole('checkbox',{name:'方面甲'}));
+  fireEvent.click(dialog.getByRole('radio',{name:'按药品说明书分类核实'}));
+  fireEvent.click(dialog.getByRole('checkbox',{name:'用药医嘱'}));
+  await click('保存类别内容');
+  assert.deepEqual(calls.find(call=>call.name==='material-suggest')!.payload.manual_item,{
+    kind:'classification',class_name:'抗菌药物',definition_quote:{key:'C3.aspect-a.method',quote:'核对抗菌药物疗程。'},
+    aspect_ids:['aspect-a'],source_ids:['source-a'],guideline_ids:[],definition_basis:'drug_label',
+  });
+});
 test('target author quote shows each distinct line once',async()=>{
   const data=bridge();
   data.object_requirement={...data.object_requirement,range:'每一条',unit:'每一条',note:'住院病历里的抗菌药物医嘱'};
@@ -136,6 +256,9 @@ test('manual fallback binds a material category only to author text and confirme
   fireEvent.click(within(dialog).getByRole('checkbox',{name:'类别甲'}));
   assert.equal(within(dialog).queryByRole('checkbox',{name:'方面乙'}),null);
   assert.equal(within(dialog).queryByRole('checkbox',{name:/尚未确认的出处/}),null);
+  await click('保存类别内容');
+  assert.ok(within(dialog).getByText('请选择使用此类别的检查方面、记录，以及每个方面的资料原文。'));
+  assert.equal(calls.filter(c=>c.name==='material-suggest').length,1);
   fireEvent.click(within(dialog).getByRole('checkbox',{name:/原始定义/}));await click('保存类别内容');
   assert.deepEqual(calls.filter(c=>c.name==='material-suggest').at(-1)!.payload.manual_item,{
     kind:'classification',class_name:'类别甲',definition_quote:{key:'C3.aspect-a.method',quote:'类别甲是费用合同中允许追加的费用。'},
@@ -143,6 +266,26 @@ test('manual fallback binds a material category only to author text and confirme
   });
   assert.equal(stored.confirmation!.material_selection,undefined);
   assert.equal((screen.getByRole('radio',{name:/本版使用下列建议/}) as HTMLInputElement).checked,false);
+});
+test('a bound guide that cannot be displayed still requires confirmed material quotes',async()=>{
+  const data=drugClassBridge(true);
+  delete data.reference_scope_proposal;
+  delete data.confirmation!.reference_scope;
+  delete data.suggestions.reference_scope;
+  data.reference_scope_unavailable=true;
+  await mount('generate',data);
+  assert.match(screen.getByRole('region',{name:'检查哪些记录'}).textContent!,/按已确认资料核实/);
+  await click('确认并生成第 1 版');
+  assert.ok(screen.getByText('请确认用于检查范围的类别，并为它选择资料原文。'));
+  await click('手动填写类别');
+  const dialog=within(screen.getByRole('dialog',{name:'手动填写类别'}));
+  fireEvent.click(dialog.getByRole('checkbox',{name:'用“抗菌药物”确定检查哪些记录'}));
+  fireEvent.change(dialog.getByRole('combobox',{name:'类别原话来自哪里'}),{target:{value:'C2.note'}});
+  fireEvent.click(dialog.getByRole('checkbox',{name:'方面甲'}));
+  assert.ok(dialog.getByRole('group',{name:'使用哪些资料原文'}));
+  await click('保存类别内容');
+  assert.equal(calls.some(call=>call.name==='material-suggest'),false);
+  assert.ok(dialog.getByText('请选择使用此类别的检查方面、记录，以及每个方面的资料原文。'));
 });
 test('manual fallback keeps an adopted category pending until material and sample are ready',async()=>{
   const data=materialBridge('not_suggested');

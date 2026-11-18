@@ -13,6 +13,22 @@ test('material errors preserve every host item beyond 240 characters without dis
   const rejected=bridgeError(new ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{issues:invalid,model_calls_used:2}));
   assert.equal(/private-document|原始病历/.test(rejected),false);
 });
+test('manual zero-guide errors identify the affected field without asking for guide pages',()=>{
+  const detail={message:'请核对类别原话、检查方面、记录和资料出处。',issues:[{
+    item:1,field:['items',0,'source_ids'],reason_code:'source_binding_mismatch',message:'参考记录未从本次可选范围中完整选择，请重新整理。',
+  }]};
+  const error=new ApiRequestError(422,'failed','bridge_manual_material_invalid',undefined,detail);
+  assert.equal(bridgeError(error,'drug_label'),'所选记录的说明书核实方式不同，请只选一种记录类别。');
+  assert.equal(bridgeError(error),detail.message);
+});
+test('deterministic material suggestion failure can explain an unmatched author quote',()=>{
+  const error=new ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{model_calls_used:0,issues:[{
+    item:null,field:['quote'],reason_code:'author_quote_invalid',message:'引用的作者原句无法逐字唯一对应，请重新整理。',
+  }]});
+  const text=bridgeError(error);
+  assert.match(text,/引用的作者原句无法逐字唯一对应/);
+  assert.doesNotMatch(text,/助手|author_quote_invalid/);
+});
 test('F5 typed client uses real scoped bridge routes and preserves unfilled author choices without runtime fields',async()=>{const value=bridge(),payload:SaveAuthoringBridgeRequest={expected_revision:7,expected_bridge_revision:0,request_id:'request-one',confirmation:value.suggestions};await transport({success:true,data:value},200,async calls=>{assert.deepEqual(await getAuthoringBridge('a/b','source & one'),value);assert.match(calls[0].url,/forms\/a%2Fb\/bridge\?source_id=source\+%26\+one$/);await saveAuthoringBridge('a/b',payload);assert.equal(calls[1].init.method,'PUT');assert.deepEqual(JSON.parse(String(calls[1].init.body)),payload);assert.deepEqual(Object.keys(payload.confirmation).sort(),['background_source_ids','capabilities_hash','checkpoint_id','columns','label_categories','object_unit','reference_roles','target'].sort());});});
 test('material suggestions use the explicit scoped action with current pending choices and no implicit adoption',async()=>{
   const data=materialBridge(),payload={expected_revision:7,expected_bridge_revision:0,request_id:'material-request',confirmation:data.confirmation!};

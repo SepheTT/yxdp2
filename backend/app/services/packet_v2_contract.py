@@ -270,6 +270,8 @@ def validate(version, contract):
             if (not set(declared['check_ids']) <= checks
                     or not {r['doc_id'] for r in declared['guideline_locators']} <= references):
                 raise ValueError('classification_check_or_guideline_binding_invalid')
+            if declared.get('definition_basis')=='drug_label' and references:
+                raise ValueError('classification_definition_basis_invalid')
             if declared.get('purpose')=='target' and (
                     declared['target_binding']['source_rows_hash'] != digest(contract['source_rows'])
                     or declared['source_set_refs'] != ['target:'+sid for sid in declared['target_binding']['source_ids']]

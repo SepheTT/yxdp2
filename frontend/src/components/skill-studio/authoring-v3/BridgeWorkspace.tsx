@@ -264,7 +264,7 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
       setNotice(manualItem?'已保存你填写的类别。请展开原文核对，选择本版是否使用。':'类别建议已保存。请展开原文核对，选择本版是否使用，再在页底一并确认。');
       return null;
     }catch(reason){
-      const message=bridgeError(reason);
+      const message=bridgeError(reason,manualItem?.definition_basis);
       if(alive.current&&!preserveSuggestionError(reason,message)&&!manualItem){
         setMaterialSuggestionError(reason instanceof ApiRequestError&&reason.error_code==='bridge_material_suggestion_failed'
           ?message:'助手这次没能给出建议。请按原要求手动填写类别。');

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_vali
 from app.schemas.workflow_cards import WorkflowCards, Key
 from app.schemas.decision import Decision
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape, ShapeConfirmation
-from app.schemas.authoring_assist import MaterialItemSuggestion
+from app.schemas.authoring_assist import ManualMaterialItem
 from app.schemas.authoring_questions import QuestionnaireMarker, QuestionnaireState, QuestionnaireEdit
 from app.schemas.authoring_writing import CreationIntent, TaskIntentSuggestion, WritingSectionSuggestion, WritingRequirements, projected_writing_output
 
@@ -565,7 +565,7 @@ class SuggestBridgeMaterialsRequest(BaseModel):
     expected_bridge_revision: int = Field(ge=0)
     request_id: UUID
     confirmation: BridgeConfirmation
-    manual_item: MaterialItemSuggestion | None = None
+    manual_item: ManualMaterialItem | None = None
 
 
 class BridgeManualTargetClass(BaseModel):

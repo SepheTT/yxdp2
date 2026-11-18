@@ -2,6 +2,7 @@
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from app.services import authoring_runtime_bridge as bridge, authoring_target_scope as scope
@@ -25,6 +26,101 @@ class AuthoringTargetClassification(unittest.TestCase):
         item = raw['items'][0]
         item.update(purpose='target',class_name='PPI',definition_quote=dict(key='C2.note' if note else 'C2.range',quote=quote))
         return cp,caps,c,refs,raw,proposal
+
+    def without_guidelines(self):
+        cp,caps,c,_,raw,proposal = self.fixture(note=True)
+        cp['reference_bindings'] = []
+        standard = next(r for r in cp['core_rules'] if r['key']=='C3')['effective_answer']['standards'][0]
+        standard.update(mode='manual', file_ids=[])
+        c.pop('reference_scope')
+        proposal = scope.proposal(cp,caps,dict(status='suggested',source_id='orders',field_values={},
+            author_quote=proposal['author_quote'],unsupported_conditions=[],nonmatching_policy='retain_unrecognized',
+            nonmatching_author_quote=None,target_class=proposal['target_class']))
+        c['target']['scope_proposal_hash'] = proposal['proposal_hash']
+        raw['items'][0].update(definition_basis='drug_label', guideline_ids=[], aspect_ids=['aspect:0','aspect:1'])
+        return cp,caps,c,raw,proposal
+
+    def test_no_guideline_target_suggestion_extends_manual_cache_without_model_and_needs_adoption(self):
+        cp,caps,c,raw,proposal = self.without_guidelines()
+        catalogue = materials.catalog(cp,caps,c,target_proposal=proposal)
+        prior = dict(raw['items'][0],class_name='合成甲类',definition_basis='author_definition',
+            definition_quote=dict(key='C3.aspect:0.method',quote=bridge.core_answers(cp)['C3']['standards'][0]['method']),
+            aspect_ids=['aspect:0'])
+        prior.pop('purpose')
+        request = dict(expected_revision=3, expected_bridge_revision=0, request_id=str(uuid4()),
+            confirmation=c, manual_item=prior)
+        state = dict(revision=0,receipts={},target_suggestion=proposal)
+        row = dict(revision=3,generation_json=dict(runtime_bridge=state))
+
+        def persist(_conn, _row, new_state, **_kwargs):
+            row['generation_json']['runtime_bridge'] = new_state
+
+        with patch.object(bridge,'_owned_context',return_value=(row,cp,caps)), \
+             patch.object(bridge,'_persist_material_state',side_effect=persist), \
+             patch.object(materials,'make_suggestions',side_effect=AssertionError('no model')):
+            shown = bridge.get_bridge(None,form_draft_id='draft',user_id='author')
+            self.assertIs(shown['material_has_reference_bindings'], False)
+            initial = bridge.suggest_bridge_materials(None,form_draft_id='draft',payload=request,user_id='author')
+            prior_item = initial['material_proposal']['items'][0]
+            request = dict(expected_revision=3,expected_bridge_revision=1, request_id=str(uuid4()),confirmation=c)
+            suggested = bridge.suggest_bridge_materials(None,form_draft_id='draft',payload=request,user_id='author')
+            repeated = bridge.suggest_bridge_materials(None,form_draft_id='draft',payload=request,user_id='author')
+        self.assertEqual(suggested['material_proposal'], repeated['material_proposal'])
+        stored = row['generation_json']['runtime_bridge']['material_suggestion']
+        self.assertEqual(stored['model_calls'], 0)
+        self.assertEqual(suggested['material_proposal']['items'][0], prior_item)
+        item = suggested['material_proposal']['items'][1]
+        self.assertEqual(item['definition_basis'], 'drug_label')
+        self.assertEqual(item['guidelines'], [])
+        self.assertEqual(item['aspect_ids'], ['aspect:0','aspect:1'])
+        self.assertEqual(item['author_spans'][0]['key'], 'C2.note')
+        self.assertEqual(item['definition'], proposal['target_class']['author_quote'])
+        self.assertNotIn('confirmation', row['generation_json']['runtime_bridge'])
+        with self.assertRaisesRegex(ValueError, 'bridge_material_confirmation_required'):
+            bridge.compile_bridge(cp,c,caps,name='未确认',target_suggestion=proposal)
+        c['material_selection'] = dict(proposal_hash=stored['hash'],selected_ids=[item['id']])
+        items = materials.resolve(stored,catalogue,c['material_selection'])
+        spec = bridge.compile_bridge(cp,c,caps,name='合成药品类别',target_suggestion=proposal,
+            material_items=items)['candidate']['skill_spec']
+        declared = spec['material_plan']['fact_preparation']['classifications'][0]
+        self.assertEqual(declared['definition_basis'], 'drug_label')
+        self.assertEqual(declared['guideline_locators'], [])
+        self.assertEqual(spec['tool_runtime_tools'], ['read_drug_label'])
+
+        from app.services import authoring_target_scope_receipts as receipts
+        from app.services import packet_classification_preparation as classes, packet_target_selection as ledger
+        from app.services.packet_fact_preparation import Classification
+        from tests.support import packet_v2 as samples
+        contract = spec['output_schema']['result_contract']
+        row = samples.row(1,name='合成对象')
+        row['data_type'] = contract['source_rows']['selections'][0]['data_types'][0]
+        enumeration = dict(identity=dict(kind='source_only',version_id='synthetic-version'),
+            objects={'o1':dict(name='合成对象',source_role='source_row',source_status='included',
+                members=[row],raw_fields=deepcopy(row['raw_fields']),sources=deepcopy(row['sources']),issues=[])})
+        snapshot = receipts.scope_snapshot(enumeration,contract['source_rows'],contract['checks'],declared)
+        result = classes.finalize(classes.plan(samples.frozen(),[],[declared],run_id='synthetic-preview'),[])
+        receipt = ledger.build_receipt(snapshot,declared,result)
+        snapshot['packet_v2']['fact_preparation']['classifications'] = [Classification.model_validate(declared).model_dump()]
+        self.assertEqual(ledger.validate_receipt(snapshot,receipt),receipt)
+        self.assertEqual(receipt['counts'],dict(candidate=1,included=0,excluded=0,unknown=1))
+
+    def test_no_guideline_manual_target_cannot_change_source_quote_aspects_or_method(self):
+        cp,caps,c,raw,proposal = self.without_guidelines()
+        catalogue = materials.catalog(cp,caps,c,target_proposal=proposal)
+        self.assertEqual(len(materials.validate_output(catalogue,raw,manual=True)['items']),1)
+        for changed_field,value in (
+            ('source_ids',['forged']), ('aspect_ids',['aspect:0']),
+            ('definition_quote',dict(key='C3.aspect:0.method',quote=proposal['author_quote'])),
+            ('guideline_ids',['forged']), ('definition_basis','author_definition'),
+        ):
+            with self.subTest(changed_field=changed_field):
+                issues = []
+                changed = dict(raw['items'][0],**{changed_field:value})
+                self.assertFalse(materials.validate_output(catalogue,dict(items=[changed],gaps=[]),
+                    manual=True,issues=issues)['items'])
+                self.assertTrue(issues)
+        catalogue = materials.catalog(cp,caps,dict(c,target=dict(c['target'],mode='all')),target_proposal=proposal)
+        self.assertFalse(materials.validate_output(catalogue,raw,manual=True)['items'])
 
     def test_c2_explicit_target_class_and_nonbackground_source_can_be_confirmed(self):
         for note in (False, True):
@@ -128,8 +224,14 @@ class AuthoringTargetClassification(unittest.TestCase):
 
 class TargetScopeOwnerLifecycle(unittest.TestCase):
     fixture=AuthoringTargetClassification.fixture
+    without_guidelines=AuthoringTargetClassification.without_guidelines
     """Production owners; synthetic authorized I/O and a deterministic model seam."""
     def test_preview_save_generation_runtime_and_stopped_read_share_semantics(self):
+        for has_guidelines in (True, False):
+            with self.subTest(has_guidelines=has_guidelines):
+                self.assert_target_scope_lifecycle(has_guidelines=has_guidelines)
+
+    def assert_target_scope_lifecycle(self, *, has_guidelines):
         from contextlib import ExitStack
         import json
         from types import SimpleNamespace
@@ -144,7 +246,11 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
         from app.services.check_items_contract import freeze,digest
         from app.services.general_authoring_service import _draft_skill_config
         from tests.support import packet_v2 as sample
-        cp,caps,c,refs,raw,proposal=self.fixture()
+        if has_guidelines:
+            cp,caps,c,refs,raw,proposal=self.fixture()
+        else:
+            cp,caps,c,raw,proposal=self.without_guidelines()
+            refs=None
         source=bridge.source_map(caps)[c['target']['source_id']]
         name=source['name_field'];typ=source['data_types'][0]
         caps['material_preparation']['sources'][source['id']].update(identity_fields=[name],
@@ -158,9 +264,12 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
         catalogue=materials.catalog(cp,caps,c,refs,target_proposal=proposal)
         added=deepcopy(c);added['target']['sample_version_ids'].append(str(uuid4()))
         self.assertEqual(catalogue['catalog_hash'],materials.catalog(cp,caps,added,refs,target_proposal=proposal)['catalog_hash'])
-        saved=dict(schema_version=materials.ALGORITHM,catalog_hash=catalogue['catalog_hash'],
-            **materials.validate_output(catalogue,raw),model_calls=0)
-        saved['hash']=digest(saved)
+        if has_guidelines:
+            saved=dict(schema_version=materials.ALGORITHM,catalog_hash=catalogue['catalog_hash'],
+                **materials.validate_output(catalogue,raw),model_calls=0)
+            saved['hash']=digest(saved)
+        else:
+            saved=materials.suggest_drug_label_target(catalogue,None)
         c['material_selection']=dict(proposal_hash=saved['hash'],selected_ids=[i['id'] for i in saved['items']])
         vid=c['target']['sample_version_ids'][0]
         rows=[sample.row(n,name='合成'+str(n)) for n in range(1,4)]
@@ -175,7 +284,7 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             decisions=[dict(row_id=r['row_id'],object_id=r['row_id'],data_type=typ,status='included',reason='exact_selection') for r in rows])
         row=dict(form_draft_id='form',owner_user_id='u',revision=7,form_json=dict(name='合成'),generation_json=dict(
             runtime_bridge=dict(revision=0,receipts={},target_suggestion=proposal,material_suggestion=saved)))
-        reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}}
+        reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}} if has_guidelines else None
         docs=[dict(doc_id='label'+str(n),card=dict(product=dict(generic_name='合成'+str(n),
             dosage_form='片',specifications=['1mg'],manufacturer='合成厂家')),reason=None,
             card_hash='card'+str(n),card_revision='revision',source_version='source',source_snapshot={}) for n in (1,2)]

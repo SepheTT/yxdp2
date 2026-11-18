@@ -163,8 +163,14 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
 def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_scopes=None, material_items=None, target_suggestion=None):
     """Pure compiler. Runtime validation remains with the actual runtime owner."""
     c = validate_confirmation(checkpoint, confirmation, capabilities, complete=True, target_suggestion=target_suggestion)
-    if c.get('material_selection') is not None and material_items is None:
-        fail('bridge_material_confirmation_required', '请重新查看并确认材料准备建议。')
+    material_selection = c.get('material_selection')
+    if material_selection is not None:
+        if material_items is None:
+            fail('bridge_material_confirmation_required', '请重新查看并确认材料准备建议。')
+        if {i['id'] for i in material_items} != set(material_selection['selected_ids']):
+            fail('bridge_material_confirmation_required', '材料准备建议与已选内容不一致，请重新查看。')
+    else:
+        material_items = None
     a = core_answers(checkpoint)
     aspects = a['C1']['aspects']
     ids = {x['id']: stable_id('check', x['id']) for x in aspects}
@@ -294,6 +300,10 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
         alias[label['word']] = code
         segment('结果词归类', label['word']+'：'+label['meaning']+'；显示为'+CATEGORY_LABELS[code]+'。')
     checks, policies, combinations = [], {}, {}
+    for item in material_items or ():
+        if item.get('definition_basis')=='author_definition':
+            title = '已确认的类别定义，仅用于' + '、'.join(item['source_labels']) + '的' + '、'.join(item['aspect_labels'])
+            rule('material.'+item['id'], title, item['definition'], [ids[a] for a in item['aspect_ids']])
     for aspect in aspects:
         aid, cid = aspect['id'], ids[aspect['id']]
         standard = next(s for s in a['C3']['standards'] if s['aspect_id']==aid)
@@ -333,10 +343,8 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
         if a['C5']['mode']=='partial' and aid not in a['C5']['aspect_ids'] or a['C6']['mode'] in ('exclude','background','conditional','partial'):
             combinations[cid]['excluded'] = ['not_applicable']
     prepared_materials = None
-    if c.get('material_selection') is not None:
+    if material_selection is not None:
         from app.services.authoring_material_preparation import compile_items
-        if {i['id'] for i in material_items} != set(c['material_selection']['selected_ids']):
-            fail('bridge_material_confirmation_required', '材料准备建议与已选内容不一致，请重新查看。')
         prepared_materials = compile_items(material_items, source_sets={sid:stable_id('background',sid) for sid in c['background_source_ids']},
             check_ids=ids,segment=segment, target_binding=(dict(author_quote=target_class['author_quote'],
                 source_rows_hash=digest(source_rows),source_ids=[target['id']],
@@ -692,6 +700,7 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     result['material_manual_source_ids'] = [
         sid for sid, source in classification_sources.items() if source.get('source_lookup')
     ]
+    result['material_has_reference_bindings'] = bool(checkpoint.get('reference_bindings'))
     material_confirmation = previous if previous and state.get('checkpoint_hash')==effective_checkpoint_hash(checkpoint) else result['confirmation']
     try:
         material_catalog = material_owner.catalog(checkpoint,caps,material_confirmation,proposal,target_proposal=target_proposal)
@@ -1009,7 +1018,9 @@ def suggest_bridge_materials(conn, *, form_draft_id, payload, user_id, is_admin=
     if previous and previous['payload_hash']!=payload_hash:
         fail('bridge_request_conflict','这次整理的内容与原请求不同，请重新查看。')
     projected=owner.public(state.get('material_suggestion'),current)
-    if previous or (manual is None and projected['status']=='suggested'):
+    existing=state.get('material_suggestion') if projected['status']=='suggested' else None
+    add_drug_label_target = manual is None and owner.needs_drug_label_target(current, (existing or {}).get('items', []))
+    if previous or (manual is None and existing and not add_drug_label_target):
         if projected['status']!='suggested':
             fail('bridge_material_suggestion_changed','要求或材料已变化，请重新整理。')
         if previous and manual is not None and previous['result_hash']!=projected['proposal_hash']:
@@ -1024,11 +1035,10 @@ def suggest_bridge_materials(conn, *, form_draft_id, payload, user_id, is_admin=
         fail('bridge_revision_conflict','这些选择已在其他页面修改，请重新查看。')
     if manual is not None:
         issues=[]
-        validated=owner.validate_output(current,dict(items=[manual],gaps=[]),issues=issues)
+        validated=owner.validate_output(current,dict(items=[manual],gaps=[]),issues=issues,manual=True)
         if issues or len(validated['items'])!=1:
             fail('bridge_manual_material_invalid','请核对类别原话、检查方面、记录和资料出处。',422,issues=issues)
         item=validated['items'][0]
-        existing=state.get('material_suggestion') if projected['status']=='suggested' else None
         items=[value for value in (existing or {}).get('items',[]) if value['id']!=item['id']
             and not (item.get('purpose')=='target' and value.get('purpose')=='target')]
         result=dict(schema_version=owner.ALGORITHM,catalog_hash=current['catalog_hash'],
@@ -1038,7 +1048,10 @@ def suggest_bridge_materials(conn, *, form_draft_id, payload, user_id, is_admin=
         if not caps.get('packet_runtime'):
             fail('bridge_runtime_profile_unavailable','暂时没有已核准的运行配置，草稿和选择已保留。',503)
         try:
-            result=owner.make_suggestions(conn,current,caps['packet_runtime'],user_id=user_id,llm_client=llm_client)
+            if add_drug_label_target:
+                result=owner.suggest_drug_label_target(current,existing)
+            else:
+                result=owner.make_suggestions(conn,current,caps['packet_runtime'],user_id=user_id,llm_client=llm_client)
         except owner.MaterialSuggestionInvalid as exc:
             fail('bridge_material_suggestion_failed','助手这次没能给出建议，请核对后手动填写。',502,
                 issues=exc.issues,model_calls_used=exc.model_calls_used)

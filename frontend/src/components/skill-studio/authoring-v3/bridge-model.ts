@@ -1,5 +1,5 @@
 import {coreCopy,lightSignature,type CoreKey} from '@/lib/authoring-light';
-import {ApiRequestError,type AuthoringBridge,type BridgeConfirmation,type AuthoringFormApplyResult,type BridgeMaterialAuthorSpan,type BridgeMaterialItem} from '@/lib/api';
+import {ApiRequestError,type AuthoringBridge,type BridgeConfirmation,type AuthoringFormApplyResult,type BridgeMaterialAuthorSpan,type BridgeMaterialDefinitionBasis,type BridgeMaterialItem} from '@/lib/api';
 import type {BridgeMaterialCardProps,BridgeMaterialOriginal} from './BridgeMaterialCard';
 export type BridgeStep='draft'|'generate'|'version'|'trial'|'result'|'publish';
 export type BridgeSection='target'|'background'|'material'|'columns'|'labels'|'references'|'refscope';
@@ -12,6 +12,9 @@ export function bridgeRecoveryNotice(detail:{status:string;output?:unknown;outpu
 export function bridgeBackgroundSources(data:AuthoringBridge) {return data.sources.filter(source=>source.background_supported!==false);}
 export function bridgeTargetQuoteLines({range,unit,note}:AuthoringBridge['object_requirement']) {
   return [...new Set([range,unit,note].filter(line=>line?.trim()))];
+}
+export function bridgeCanUseDrugLabel(data:AuthoringBridge,sourceId:string|null|undefined) {
+  return data.material_has_reference_bindings===false&&!!sourceId&&!!data.material_manual_source_ids?.includes(sourceId);
 }
 function bridgeUsesTargetCategory(data: AuthoringBridge,value: BridgeConfirmation) {
   const scope=data.target_scope_proposal;
@@ -34,7 +37,8 @@ export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{se
     else if(value.material_selection.selected_ids.some(id=>!proposal.items.some(item=>item.id===id)))errors.push({section:'material',message:'已选建议无法完整读回，请重新整理或移除本次建议。'});
   }
   if(bridgeTargetCategoryPending(data,value)&&!errors.some(issue=>issue.section==='material')){
-    errors.push({section:'material',message:'请确认用于检查范围的类别，并为它选择资料原文。'});
+    errors.push({section:'material',message:data.material_has_reference_bindings===false
+      ?'请核对并采用用于检查范围的类别。':'请确认用于检查范围的类别，并为它选择资料原文。'});
   }
   if(data.reference_scope_proposal?.status&&data.reference_scope_proposal.status!=='suggested'&&!value.reference_scope)errors.push({section:'refscope',message:'请勾选需要参考的原文内容，也可以请助手建议。'});
   if(value.reference_scope){
@@ -108,16 +112,31 @@ export function bridgeMaterialView(data:AuthoringBridge,value:BridgeConfirmation
   return {status:stale?'outdated':proposal?.status||'not_suggested',hasChoice:currentChoice,
     selectedIds:currentChoice?choice!.selected_ids:[],originals:[...unique.values()].map(bridgeMaterialOriginal),
     gaps:(proposal?.gaps||[]).map(gap=>({id:gap.id,message:gap.message,originals:gap.author_spans.map(bridgeMaterialOriginal)})),
-    entries:(proposal?.items||[]).map(item=>({id:item.id,kind:item.kind,...(item.purpose?{purpose:item.purpose}:{}),title:item.class_name||item.title,definition:item.definition,
+    entries:(proposal?.items||[]).map(item=>({id:item.id,kind:item.kind,...(item.purpose?{purpose:item.purpose}:{}),title:item.class_name||item.title,definition:item.definition,definitionBasis:item.definition_basis,
       sources:item.source_labels,aspects:item.aspect_ids.flatMap(id=>{const aspect=data.aspects.find(a=>a.id===id);return aspect?[aspect.label]:[];}),
       originals:item.author_spans.map(span=>({...bridgeMaterialOriginal(span),...((sharedCounts.get(spanKey(span))||0)>1?{shared:true}:{})})),references:item.guidelines.map(guideline=>({title:guideline.document_name,location:`${guideline.title}${guideline.pages.length?` · 第 ${guideline.pages.join('、')} 页`:''}`,text:data.reference_scope_proposal?.entries.find(entry=>entry.id===guideline.id)?.text||''})),
     }))};
 }
-export function bridgeError(error:unknown) {
+export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitionBasis) {
   if(error instanceof ApiRequestError){
     if(error.status===410)return '生成准备已过期，请重新查看后生成。你的选择已保留。';
     if(error.status===403)return '你目前没有执行这项操作的权限。草稿和选择已保留，请重新核对所选材料。';
     const code=error.error_code||error.detail||error.message;
+    if(code==='bridge_manual_material_invalid'&&materialBasis){
+      const issues=(error.raw_detail as {issues?:{reason_code?:string}[]}|null)?.issues;
+      const messages=new Map([
+        ['class_not_in_quote','类别名称要出现在引用的原句中。'],
+        ['author_key_invalid','请重新选择类别原话来自哪里。'],
+        ['author_quote_invalid','请逐字引用一段能唯一找到的原句。'],
+        ['aspect_binding_invalid','请核对类别适用的检查方面。'],
+        ['source_not_available',materialBasis==='drug_label'?'请选择可以按说明书核实类别的记录。':'请从已采用的检查范围或参考记录中选择。'],
+        ['source_binding_mismatch','所选记录的说明书核实方式不同，请只选一种记录类别。'],
+        ['target_binding_invalid','检查范围已变化，请核对用于检查范围的类别。'],
+        ['definition_basis_not_available','参考资料已变化，请重新查看本页后确认。'],
+      ]);
+      const message=Array.isArray(issues)?issues.map(issue=>messages.get(issue?.reason_code??'')).find(Boolean):undefined;
+      return message??'请核对类别原话、检查方面、记录和识别方式。';
+    }
     if(code==='bridge_material_suggestion_failed'){
       const detail=error.raw_detail as {issues?:unknown;model_calls_used?:unknown}|null;
       const messages=new Set([
@@ -131,7 +150,8 @@ export function bridgeError(error:unknown) {
       ]);
       const fields=new Set(['items','gaps','kind','definition_quote','author_quote','key','quote','aspect_ids','source_ids','guideline_ids','class_name','message','content']);
       const issues=detail?.issues;
-      if((detail?.model_calls_used===1||detail?.model_calls_used===2)&&Array.isArray(issues)&&issues.length>0&&issues.length<=2000&&issues.every(value=>{
+      const prefix=detail?.model_calls_used===0?'这次没能整理类别。请按原要求手动填写类别。':'助手这次没能给出建议。请按原要求手动填写类别。';
+      if((detail?.model_calls_used===0||detail?.model_calls_used===1||detail?.model_calls_used===2)&&Array.isArray(issues)&&issues.length>0&&issues.length<=2000&&issues.every(value=>{
         if(!value||typeof value!=='object'||Array.isArray(value))return false;
         const item=value as Record<string,unknown>;
         return Object.keys(item).sort().join(',')==='field,item,message,reason_code'
@@ -139,8 +159,8 @@ export function bridgeError(error:unknown) {
           &&Array.isArray(item.field)&&item.field.length>0&&item.field.length<=6&&item.field.every(part=>typeof part==='string'?fields.has(part):Number.isInteger(part)&&Number(part)>=0&&Number(part)<1000)
           &&typeof item.reason_code==='string'&&/^(schema_[a-z_]+|author_key_invalid|author_quote_invalid|aspect_binding_invalid|class_not_in_quote|source_not_available|guideline_not_confirmed|source_binding_mismatch|duplicate_item)$/.test(item.reason_code)
           &&typeof item.message==='string'&&messages.has(item.message);
-      }))return '助手这次没能给出建议。请按原要求手动填写类别。'+issues.map(value=>`${value.item===null?'整理结果':`第 ${value.item} 项`}：${value.message}`).join('；');
-      return '助手这次没能给出建议。请按原要求手动填写类别。';
+      }))return prefix+issues.map(value=>`${value.item===null?'整理结果':`第 ${value.item} 项`}：${value.message}`).join('；');
+      return prefix;
     }
     const blocking=(error.raw_detail as {blocking?:unknown}|null)?.blocking;
     if(Array.isArray(blocking)&&blocking.includes('material_block_unavailable:record.original_pages'))return '这类检查需要的病历读取能力还没有对普通成员开放，请联系管理员。草稿和选择已保留。';

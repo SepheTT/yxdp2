@@ -42,6 +42,102 @@ def fixture(domain='medication'):
 
 
 class MaterialContractTests(unittest.TestCase):
+    def test_no_guideline_author_definition_compiles_only_as_exact_aspect_rule(self):
+        for domain in ('charge','laboratory'):
+            with self.subTest(domain=domain):
+                cp,caps,c,_,raw,_,_=fixture(domain)
+                c.pop('reference_scope')
+                c['background_source_ids']=[]
+                cp['reference_bindings']=[]
+                standard=next(r for r in cp['core_rules'] if r['key']=='C3')['effective_answer']['standards'][0]
+                text='合成甲类指原始记录中明示甲类别的条目，测试项目除外。'
+                standard.update(mode='manual',file_ids=[],method=text)
+                caps['material_preparation']['sources']={}
+                c['capabilities_hash']=bridge.capabilities_hash(caps)
+                raw['items'][0].update(definition_basis='author_definition',guideline_ids=[],
+                    definition_quote=dict(key='C3.aspect:0.method',quote=text))
+                catalogue=owner.catalog(cp,caps,c)
+                validated=owner.validate_output(catalogue,raw,manual=True)
+                item=validated['items'][0]
+                c['material_selection']=dict(proposal_hash='0'*64,selected_ids=[item['id']])
+                spec=bridge.compile_bridge(cp,c,caps,name='仅作者定义',material_items=[item])['candidate']['skill_spec']
+                checks=spec['output_schema']['result_contract']['checks']
+                rule=next(r for r in spec['local_rules'] if r['text']==text
+                    and r['rule_id'] in checks[0]['local_rule_ids'] and r['label'].startswith('已确认的类别定义，仅用于'))
+                self.assertIn(item['source_labels'][0],rule['label'])
+                self.assertEqual(rule['check_ids'],[checks[0]['check_id']])
+                self.assertIn(rule['rule_id'],spec['judgement_policy']['checks'][checks[0]['check_id']]['rule_refs'])
+                self.assertNotIn(rule['rule_id'],checks[1]['local_rule_ids'])
+                self.assertEqual(spec['tool_runtime_tools'],[])
+                self.assertNotIn('classifications',spec['material_plan']['fact_preparation'])
+                self.assertEqual(spec['material_plan']['fact_preparation']['source_sets'],[])
+                self.assertEqual(checks[0]['references'],[])
+                self.assertNotIn('exact_names',spec['output_schema']['result_contract']['source_rows']['selections'][0])
+                loc=rule['source_locator']
+                self.assertEqual(spec['system_prompt'][loc['start']:loc['end']],text)
+                for field,value in [('aspect_ids',['aspect:1']),('source_ids',['forged']),
+                    ('definition_quote',dict(key='C3.aspect:0.method',quote='合成甲类指伪造记录'))]:
+                    issues=[]
+                    changed=dict(raw['items'][0],**{field:value})
+                    result=owner.validate_output(catalogue,dict(items=[changed],gaps=[]),manual=True,issues=issues)
+                    self.assertEqual(result['items'],[])
+                    self.assertTrue(issues)
+
+    def test_present_bindings_disallow_other_definition_basis_even_without_entries(self):
+        cp,caps,c,refs,raw,_,_=fixture()
+        c.pop('reference_scope')
+        catalogue=owner.catalog(cp,caps,c,refs)
+        self.assertEqual(catalogue['guidelines'],[])
+        for basis in ('author_definition','drug_label'):
+            changed=dict(raw['items'][0],definition_basis=basis,guideline_ids=[])
+            self.assertEqual(owner.validate_output(catalogue,dict(items=[changed],gaps=[]),manual=True)['items'],[])
+
+    def test_no_guideline_background_lookup_requires_a_confirmed_background_source(self):
+        cp,caps,c,_,raw,_,_=fixture()
+        cp['reference_bindings']=[]
+        c.pop('reference_scope')
+        raw['items'][0].update(definition_basis='drug_label',guideline_ids=[])
+        catalogue=owner.catalog(cp,caps,c)
+        item=owner.validate_output(catalogue,raw,manual=True)['items'][0]
+        self.assertNotIn('purpose',item)
+        self.assertEqual(item['binding']['source_lookup']['tool_name'],'read_drug_label')
+        self.assertEqual(item['binding']['guideline_locators'],[])
+        only_target=owner.catalog(cp,caps,dict(c,background_source_ids=[]))
+        self.assertEqual(owner.validate_output(only_target,raw,manual=True)['items'],[])
+        caps['material_preparation']['sources']['orders']['source_lookup']['tool_name']='unsupported'
+        unsupported=owner.catalog(cp,caps,c)
+        self.assertEqual(owner.validate_output(unsupported,raw,manual=True)['items'],[])
+
+    def test_material_dto_keeps_legacy_manual_and_model_dump_and_runtime_enforces_basis(self):
+        from app.schemas.authoring_assist import MaterialSuggestionOutput
+        from app.services.packet_fact_preparation import Classification
+        from app.services.general_authoring_service import _draft_skill_config
+        from app.services.per_check_packet_contract import validate_packet_declaration
+        cp,caps,c,refs,raw,_,saved=fixture()
+        dto=SuggestBridgeMaterialsRequest.model_validate(dict(expected_revision=3,expected_bridge_revision=0,
+            request_id=str(uuid4()),confirmation=c,manual_item=raw['items'][0])).model_dump(mode='json')
+        self.assertEqual(dto['manual_item'],MaterialSuggestionOutput.model_validate(raw).model_dump(mode='json')['items'][0])
+        with self.assertRaises(ValueError):
+            MaterialSuggestionOutput.model_validate(dict(items=[dict(raw['items'][0],definition_basis='drug_label')],gaps=[]))
+        c['material_selection']=dict(proposal_hash=saved['hash'],selected_ids=[saved['items'][0]['id']])
+        candidate=bridge.compile_bridge(cp,c,caps,name='合成',
+            reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}},
+            material_items=saved['items'])['candidate']
+        spec=candidate['skill_spec']
+        entry=spec['material_plan']['fact_preparation']['classifications'][0]
+        self.assertNotIn('definition_basis',Classification.model_validate(entry).model_dump())
+        with self.assertRaises(ValueError):
+            Classification.model_validate(dict(entry,guideline_locators=[]))
+        with self.assertRaises(ValueError):
+            Classification.model_validate(dict(entry,definition_basis='drug_label'))
+        entry.update(definition_basis='drug_label',guideline_locators=[])
+        self.assertEqual(Classification.model_validate(entry).model_dump()['definition_basis'],'drug_label')
+        with self.assertRaisesRegex(ValueError,'classification_definition_basis_invalid'):
+            validate_packet_declaration(dict(runtime_mode=spec['runtime_mode'],execution_protocol=spec['execution_protocol'],
+                input_schema=spec['input_schema'],output_schema=spec['output_schema'],logic_notes=spec['system_prompt'],
+                bundle_files=spec['bundle_files'],tool_runtime_tools=spec['tool_runtime_tools'],
+                skill_config=_draft_skill_config(candidate),evidence_required=True))
+
     def test_author_scope_and_material_classification_compile_and_freeze_together(self):
         from app.services import authoring_target_scope as scope
         from app.services.general_authoring_service import _draft_skill_config
