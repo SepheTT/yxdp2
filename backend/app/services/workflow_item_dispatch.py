@@ -67,7 +67,8 @@ def dispatch_items(items, *, concurrency, start, observe, cancel, check,
                 allowance = task.timeout_seconds if task.timeout_seconds is not None else timeout_seconds
                 if allowance is not None and now - task.started_at >= allowance:
                     if task.cancel_at is None:
-                        cancel(task, True)
+                        if cancel(task, True) is False:
+                            continue  # Fresh durable budget still permits execution.
                         task.cancel_at = now
                     if now - task.cancel_at >= grace_seconds:
                         del active[key]  # adapter ledger retains unfinished truth
