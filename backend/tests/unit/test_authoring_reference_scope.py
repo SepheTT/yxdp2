@@ -81,15 +81,15 @@ class SemanticSuggestionTests(unittest.TestCase):
 
     def test_pagination_covers_every_whole_candidate_once_and_refuses_oversize(self):
         upper=lambda value:100+1000*len(value['candidates'])
-        pages,ids=owner.plan_suggestions(self.proposal,[],upper=upper,input_cap=3124)
+        pages,ids=owner.plan_suggestions(self.proposal,[],request_upper=upper,input_cap=3124)
         self.assertGreater(len(pages),1)
         self.assertEqual([r['id'] for p in pages for r in p['candidates']],list(ids))
-        self.assertTrue(all(upper(p)<=3124-1024 for p in pages))
+        self.assertTrue(all(upper(p)<=3124 for p in pages))
         self.assertEqual([r['text'] for p in pages for r in p['candidates']],[e['text'] for e in self.proposal['entries']])
         with self.assertRaisesRegex(ValueError,'unit_capacity'):
-            owner.plan_suggestions(self.proposal,[],upper=upper,input_cap=2000)
+            owner.plan_suggestions(self.proposal,[],request_upper=upper,input_cap=1000)
         with patch.object(owner,'MAX_PAGES',1),self.assertRaisesRegex(ValueError,'page_limit'):
-            owner.plan_suggestions(self.proposal,[],upper=upper,input_cap=3124)
+            owner.plan_suggestions(self.proposal,[],request_upper=upper,input_cap=3124)
 
     def test_semantic_result_uses_author_words_exact_route_and_excludes_uncertain_defaults(self):
         result=self.run_suggestion()
@@ -115,9 +115,100 @@ class SemanticSuggestionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'member_invalid'):self.run_suggestion()
 
     def test_final_payload_capacity_blocks_before_model_submission(self):
-        # Planning fits, but the actual outbound model wrapper is larger.
-        with self.assertRaisesRegex(ValueError,'request_capacity'):
+        # Even a stale/incorrect plan must not bypass the final guard.
+        pages,ids=owner.plan_suggestions(self.proposal,[],request_upper=lambda _:1000,input_cap=56000)
+        with patch.object(owner,'plan_suggestions',return_value=(pages,ids)), \
+             self.assertRaisesRegex(ValueError,'request_capacity'):
             self.run_suggestion(upper=lambda p:57000 if 'messages' in p else 10000)
+
+    def test_pagination_measures_final_wrapper_before_submitting_every_page(self):
+        from dataclasses import replace
+        from app.llm.client import LLMClient
+        from tests.unit.test_llm_client_determinism import _settings
+        from tests.unit.test_llm_client_visual_exact import _resolved
+
+        task='general_capability_authoring_v1'
+        resolved=replace(_resolved(capability='chat',task_name=task),model_name='qwen3.6-35b-a3b')
+        client=LLMClient.__new__(LLMClient);client.settings=_settings();client._http=MagicMock()
+        sent=[]
+        def rows(payload):
+            return json.loads(payload['messages'][1]['content'])['context']['candidates']
+        def upper(payload):
+            # The simplified planning object fits all candidates, whereas the
+            # actual messages/tool wrapper fits only one whole candidate.
+            return 30000+20000*len(rows(payload)) if 'messages' in payload else 1000
+        def post(*args,**kwargs):
+            payload=kwargs['json'];sent.append(deepcopy(payload))
+            output=dict(reviewed_ids=[r['id'] for r in rows(payload)],aspects=[
+                dict(aspect_id=a['id'],suggested=[],possible=[]) for a in self.answers['C1']['aspects']])
+            response=MagicMock(status_code=200)
+            response.json.return_value=dict(choices=[dict(message=dict(content='',tool_calls=[dict(type='function',
+                function=dict(name='submit_reference_scope_v1',arguments=json.dumps(output)))]))],usage={})
+            return response
+        client._http.post.side_effect=post
+        with patch.object(bridge,'core_answers',return_value=self.answers), \
+             patch('app.services.llm_registry_service.resolve_provider_for_model_name',return_value=resolved), \
+             patch.object(owner,'token_upper_counter',return_value=upper), \
+             patch.object(client,'_record_attempt_audit') as audit, \
+             patch('app.llm.client.get_effective_qwen36_thinking_mode',return_value=('disabled','test')):
+            result=owner.make_suggestions(None,{},self.proposal,self.runtime,user_id='actor',llm_client=client)
+        self.assertEqual(len(sent),len(self.proposal['entries']))
+        self.assertEqual(result['model_calls'],len(sent))
+        self.assertEqual(audit.call_count,len(sent))
+        self.assertEqual([r['id'] for p in sent for r in rows(p)],
+            [f'R{i+1:05d}' for i in range(len(self.proposal['entries']))])
+        self.assertTrue(all(upper(p)<=56000 and upper(p)+p['max_tokens']<=owner.WINDOW for p in sent))
+        expected_directory=[f'R{i+1:05d}' for i in range(len(self.proposal['entries']))]
+        self.assertTrue(all([r['id'] for r in json.loads(p['messages'][1]['content'])['context']['directory']]
+            ==expected_directory for p in sent))
+        self.assertEqual([r['text'] for p in sent for r in rows(p)],
+            [e['text'] for e in self.proposal['entries']])
+
+    def test_pagination_fails_closed_if_client_does_not_reach_admission(self):
+        client=MagicMock()
+        with patch.object(bridge,'core_answers',return_value=self.answers), \
+             patch('app.services.llm_registry_service.resolve_provider_for_model_name',return_value=self.resolved), \
+             patch.object(owner,'token_upper_counter',return_value=lambda _:1000), \
+             self.assertRaisesRegex(ValueError,'request_measurement_missing'):
+            owner.make_suggestions(None,{},self.proposal,self.runtime,user_id='actor',llm_client=client)
+        self.assertEqual(client.call_structured_exact.call_count,1)
+
+    def test_single_whole_candidate_must_fit_final_payload(self):
+        with self.assertRaisesRegex(ValueError,'unit_capacity'):
+            self.run_suggestion(upper=lambda p:57000 if 'messages' in p else 10000)
+        # The very first sizing probe rejects it; no model-result call follows.
+        self.assertEqual(self.client.call_structured_exact.call_count,1)
+
+    def test_reference_prompt_names_the_strict_suggestion_item_fields(self):
+        import re
+        from app.llm.prompt_loader import load_prompt
+        from app.schemas.authoring_assist import ReferenceSuggestionItem
+        prompt=load_prompt('tasks','authoring_reference_scope_v1')
+        schema=ReferenceSuggestionItem.model_json_schema()
+        for field in schema['required']:
+            self.assertRegex(prompt,rf'(?<!\w){re.escape(field)}(?!\w)')
+        self.assertRegex(prompt,r'reason[^。\n]*非空')
+        limits=schema['properties']['reason']
+        self.assertIn(f"{limits['minLength']}–{limits['maxLength']}",prompt)
+
+    def test_missing_possible_reason_and_synthetic_extra_still_fail_strict_schema(self):
+        from pydantic import ValidationError
+        from app.schemas.authoring_assist import ReferenceSuggestionOutput
+        item=lambda number:dict(id=f'R{number:05d}',reason='合成原文相关理由。',dependency='none')
+        valid=dict(reviewed_ids=['R00001','R00002'],aspects=[
+            dict(aspect_id=f'aspect:{i}',suggested=[],possible=[]) for i in range(6)])
+        valid['aspects'][4]['possible']=[item(1),item(2)]
+        self.assertEqual(ReferenceSuggestionOutput.model_validate(valid).model_dump(),valid)
+        invalid=deepcopy(valid)
+        del invalid['aspects'][4]['possible'][1]['reason']
+        # This name is deliberately synthetic; the real extra key is unknown.
+        invalid['aspects'][4]['possible'][1]['synthetic_unrecognized_key']='synthetic'
+        with self.assertRaises(ValidationError) as caught:
+            ReferenceSuggestionOutput.model_validate(invalid)
+        errors={(tuple(e['loc']),e['type']) for e in caught.exception.errors()}
+        self.assertEqual(errors,{
+            (('aspects',4,'possible',1,'reason'),'missing'),
+            (('aspects',4,'possible',1,'synthetic_unrecognized_key'),'extra_forbidden')})
 
     def test_exact_wrapper_admits_final_payload_and_keeps_generic_prompt(self):
         from dataclasses import replace
