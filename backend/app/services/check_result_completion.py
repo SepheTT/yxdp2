@@ -413,9 +413,9 @@ def record_writing_parts(report, version=None):
             generated = sum(p.get('section_key') == key and p.get('status') == 'generated'
                 for p in writing.get('generation_parts') or [] if isinstance(p, dict))
             if not generated:
-                problems.append('本节尚未成文')
+                problems.append('本节未生成')
             elif type(expected) is not int or expected <= 0 or generated != expected:
-                problems.append('本节仍有内容尚未成文')
+                problems.append('本节未写完')
         complete = (row.get('completed') is True and row.get('status') == 'completed' and not problems
             and (row.get('audit_completed') is True and row.get('review_completed') is False
                 and all(s['audit_completed'] for s in claims) if source_audit else row.get('review_completed') is True))

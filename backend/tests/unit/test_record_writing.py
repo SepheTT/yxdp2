@@ -242,10 +242,12 @@ class RecordWritingTests(unittest.TestCase):
             self.assertIn('出处未送达本次成文', projected['sections'][key])
             self.assertNotIn('跨窗错误出处', projected['sections'][key])
             self.assertIn('这句没有标出处', projected['sections'][key])
-        self.assertIn('本节尚未成文', projected['sections']['handoff'])
+        self.assertEqual(projected['sections']['handoff'], '本节未生成')
         view = author_view(projected)
         self.assertEqual(view['state_label'], '未完成')
-        self.assertTrue(any('本节尚未成文' in message['text'] for message in view['attention']))
+        self.assertEqual(next(s['text'] for s in view['sections'] if s['key'] == 'handoff'), '本节未生成')
+        self.assertIn('有 1 节正文尚未写完。', [
+            message['text'] for message in view['attention'] if message['group'] == 'coverage'])
 
         report['record_writing']['draft_windows'][0]['sent_body_hash'] = 'changed'
         self.assertFalse(record_writing_parts(report, e.version)[1])
