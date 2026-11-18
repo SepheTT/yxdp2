@@ -14,13 +14,14 @@ import {bridgeBackground,bridgeBackgroundSources,bridgeCategoryLabels,bridgeErro
 import {BridgeReferenceScopeCard} from './BridgeReferenceScopeCard';
 import {BridgeMaterialCard} from './BridgeMaterialCard';
 
-export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onChange,onEditTarget,onSuggestTarget,targetSuggesting=false,onEditWords,onSample,statusText,alreadyGenerated=false,onSuggest,suggesting=false,onSuggestMaterials,suggestingMaterials=false,onEditRequirement,onPreview}:{
+export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onChange,onEditTarget,onSuggestTarget,onSourcePreferenceChange,targetSuggesting=false,onEditWords,onSample,statusText,alreadyGenerated=false,onSuggest,suggesting=false,onSuggestMaterials,suggestingMaterials=false,onEditRequirement,onPreview}:{
   draftId:string;data:AuthoringBridge;value:BridgeConfirmation;disabled:boolean;attempted:boolean;
   onChange:(value:BridgeConfirmation)=>void;onEditWords:()=>void;onEditTarget:()=>void;
   onSample:(record:PendingRecordSelection)=>void; statusText?:string; alreadyGenerated?:boolean;
   onSuggest?:()=>Promise<void>;suggesting?:boolean;
   onSuggestMaterials?:()=>Promise<void>;suggestingMaterials?:boolean;onEditRequirement?:(key?:CoreKey)=>void;
   onSuggestTarget:()=>Promise<void>;targetSuggesting?:boolean;onPreview?:(sampleVersionId:string)=>Promise<BridgePreview>;
+  onSourcePreferenceChange?:(sourceId:string|null)=>Promise<void>;
 }) {
   const [picker,setPicker]=useState(false),[sample,setSample]=useState<PendingRecordSelection|null>(null),[sampleError,setSampleError]=useState('');
   const [background,setBackground]=useState<string[]|null>(null),[backgroundOpen,setBackgroundOpen]=useState(false),[noBackground,setNoBackground]=useState(false),[backgroundError,setBackgroundError]=useState('');
@@ -35,6 +36,7 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
   const sections=(Object.keys(bridgeSections) as BridgeSection[]).filter(key=>(key!=='references'||data.reference_questions.length>0)&&(key!=='refscope'||!!data.reference_scope_proposal||!!data.reference_scope_unavailable||!!value.reference_scope)&&(key!=='material'||!!material));
   const errors=(section:BridgeSection)=>attempted?missing.filter(e=>e.section===section):[];
   const sampleIds=value.target.sample_version_ids.join('|');
+  useEffect(()=>{setPreview(null);setPreviewOpen(false);setPreviewError('');setSampleError('');setFeedback('');setPicker(false);},[value.target.source_id,value.target.scope_proposal_hash]);
   useEffect(()=>{if(sample&&value.target.sample_version_ids.includes(sample.versionId))return;
     const saved=data.samples?.filter(s=>value.target.sample_version_ids.includes(s.version_id)).at(-1);
     setSample(saved?{versionId:saved.version_id,encounterId:saved.encounter_id,label:saved.label}:null);
@@ -70,6 +72,8 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
       <section id="bridge-target" tabIndex={-1} className="bl-card" aria-label="检查哪些记录" aria-invalid={errors('target').length>0} aria-describedby={errors('target').length?'bridge-target-error':undefined}>
         {sectionHeader('target','写清共同的检查范围，系统会按已有记录信息选择对象。')}<div className="bl-card-body">
           <h3>你写的要求</h3><blockquote className="b2-source-quote">{data.object_requirement.range}<br/>{data.object_requirement.unit}{data.object_requirement.note&&<><br/>{data.object_requirement.note}</>}</blockquote>
+          <label className="bl-field mt-4"><span>要检查哪类记录（可自动理解）</span><select value={data.target_source_preference||''} disabled={disabled||!onSourcePreferenceChange} onChange={event=>void onSourcePreferenceChange?.(event.target.value||null)}><option value="">根据上面的文字自动理解</option>{data.sources.filter(source=>source.target_supported).map(source=><option key={source.id} value={source.id}>{source.label}</option>)}</select></label>
+          <p className="bl-help-text">可以先选记录类别，再理解上面的检查范围。更换类别后，需要重新理解、采用并核对样例。</p>
           <div className="bl-row bl-wrap mt-4"><Button variant="outline" disabled={disabled||targetSuggesting} onClick={()=>void onSuggestTarget()}>{targetSuggesting?'正在理解检查范围…':'理解检查范围'}</Button><Button variant="ghost" disabled={disabled} onClick={onEditTarget}>修改检查范围原话</Button></div>
           {!proposal&&<p className="bl-help-text mt-4">先理解你写的范围，再核对系统将选择哪些记录。</p>}
           {legacy&&!adopted&&<div className="bl-callout mt-4"><p>旧版检查范围：{bridgeTargetSummary(legacy,{})}</p><p>旧版本和已有结果保持原样。生成新版本前，请重新理解并采用范围。</p>{legacy.target.mode==='exact_names'&&<details><summary>查看旧版名称及样例</summary>{legacy.target.exact_names.map(name=><p key={name}>{name} · {legacyNameOrigin(data,name)}</p>)}</details>}</div>}

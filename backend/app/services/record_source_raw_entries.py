@@ -37,7 +37,9 @@ def validate_projection(value):
             'exclude_until_next_label', 'code_only_is_structure', 'literal_starts',
             'stop_headings', 'line_per_entry', 'attribute_columns', 'page_continuation',
             'exclude_reason', 'retain_unknown', 'literal_stops',
-            'terminal_numbered_item_newline_ends', 'scope_whole_body', 'recorded_time'}, 'selector_invalid')
+            'terminal_numbered_item_newline_ends', 'scope_whole_body', 'recorded_time',
+            'table_headers', 'table_header_labels', 'empty_heading_document_unknown',
+            'join_adjacent_text_units', 'nested_numbered_entries'}, 'selector_invalid')
         if 'recorded_time' in selector:
             from app.services.record_source_raw_time import validate_recorded_time
             validate_recorded_time(selector['recorded_time'])
@@ -51,6 +53,19 @@ def validate_projection(value):
         _require(isinstance(selector.get('code_only_is_structure', False), bool), 'code_policy_invalid')
         _require(isinstance(selector.get('line_per_entry', False), bool), 'line_policy_invalid')
         _require(type(selector.get('retain_unknown', False)) is bool, 'retain_unknown_invalid')
+        _require(type(selector.get('empty_heading_document_unknown', False)) is bool,
+            'empty_heading_document_unknown_invalid')
+        for key in ('join_adjacent_text_units', 'nested_numbered_entries'):
+            _require(type(selector.get(key, False)) is bool, key + '_invalid')
+        table_headers = selector.get('table_headers', [])
+        _require(isinstance(table_headers, list) and all(isinstance(path, list) and path
+            and all(isinstance(v, str) and v.strip() and '\n' not in v and '\r' not in v for v in path)
+            for path in table_headers) and len({_digest(p) for p in table_headers})==len(table_headers),
+            'table_headers_invalid')
+        table_labels = selector.get('table_header_labels', [])
+        _require(isinstance(table_labels, list) and all(isinstance(v, str) and v.strip()
+            and '\n' not in v and '\r' not in v for v in table_labels)
+            and len(set(table_labels))==len(table_labels), 'table_header_labels_invalid')
         for key in ('terminal_numbered_item_newline_ends', 'scope_whole_body'):
             _require(type(selector.get(key, False)) is bool, key + '_invalid')
         starts = selector.get('literal_starts', [])
@@ -100,7 +115,7 @@ def validate_projection(value):
             _require(isinstance(selector['exclude_reason'], str) and selector['exclude_reason'].strip(),
                 'exclusion_reason_invalid')
         _require(selector.get('exclude_until_next_label', True) is True, 'heading_boundary_invalid')
-        _require(selector.get('fields') or selector.get('typed_body') or selector.get('headings') or starts,
+        _require(selector.get('fields') or selector.get('typed_body') or selector.get('headings') or starts or table_headers,
             'selector_scope_missing')
     return value
 
@@ -304,6 +319,29 @@ def _page_header(text, lo, hi, policy):
     return page.start()
 
 
+def _nested_numbering(text, lo, marks):
+    """Accept explicit outer numbering and a consecutive parenthesized sublist."""
+    if any(mark['family'] not in ('number', 'paren') for mark in marks):
+        return False, False
+    outer = [i for i, mark in enumerate(marks) if mark['family'] == 'number']
+    if not outer:
+        prefix = text[lo:marks[0]['start']].strip()
+        parent = (bool(prefix) and len(prefix.splitlines()) == 1 and len(marks) >= 2
+            and [mark['number'] for mark in marks] == list(range(1, len(marks) + 1)))
+        return parent, parent
+    if outer[0] != 0 or len(outer) == len(marks):
+        return False, False
+    numbers = [marks[i]['number'] for i in outer]
+    if any(b != a + 1 for a, b in zip(numbers, numbers[1:])):
+        return False, False
+    for start, end in zip(outer, outer[1:] + [len(marks)]):
+        children = marks[start + 1:end]
+        if children and (len(children) < 2 or not text[marks[start]['end']:children[0]['start']].strip()
+                or [mark['number'] for mark in children] != list(range(1, len(children) + 1))):
+            return False, False
+    return True, False
+
+
 def _semicolons(text, lo, hi):
     pairs = {'(': ')', '（': '）', '[': ']', '【': '】', '{': '}', '《': '》'}
     quotes = {'"': '"', "'": "'", '“': '”', '‘': '’', '「': '」', '『': '』'}
@@ -402,12 +440,14 @@ def _partition(text, scope):
         before = len(result)
         marks = _number_marks(text, a, boundary)
         if marks:
+            nested, prefix_parent = (_nested_numbering(text, a, marks)
+                if scope.get('nested_numbered_entries') else (False, False))
             families = {m['family'] for m in marks}
             indents = {m['indent'] for m in marks if m['indent'] is not None}
             numbers = [m['number'] for m in marks if m['number'] is not None]
-            if len(families) != 1 or len(indents) > 1:
+            if not nested and (len(families) != 1 or len(indents) > 1):
                 add('unresolved_block', a, boundary, 'ambiguous_list_levels')
-            elif any(second != first + 1 for first, second in zip(numbers, numbers[1:])):
+            elif not nested and any(second != first + 1 for first, second in zip(numbers, numbers[1:])):
                 add('unresolved_block', a, boundary, 'out_of_order_numbering')
             else:
                 headers = []
@@ -428,7 +468,10 @@ def _partition(text, scope):
                     return
                 first = max(a, marks[0]['start']); p, q = trim(a, first)
                 add('structural_fragment', a, p, 'spacing')
-                add('unresolved_block' if p < q else 'structural_fragment', p, q, 'list_prefix')
+                if prefix_parent:
+                    plain(p, q, 'explicit_sublist_parent')
+                else:
+                    add('unresolved_block', p, q, 'list_prefix')
                 add('structural_fragment', q, first, 'spacing')
                 for index, mark in enumerate(marks):
                     add('structural_fragment', max(a, mark['start']), mark['end'], 'explicit_number_or_bullet')
@@ -488,6 +531,29 @@ def _partition(text, scope):
         _require(part['start'] == cursor and part['end'] > cursor, 'partition_gap_or_overlap')
         cursor = part['end']
     _require(cursor == len(text), 'partition_incomplete')
+    return result
+
+
+def partition_text_scopes(text, selector, *, selected_value=False):
+    """Pure explicit-boundary splitting, with offsets in the supplied text.
+
+    PDF units/cells call this directly; no HIS detail or source identity is
+    fabricated. Source adapters own physical provenance and parent coverage.
+    """
+    marks = _starts(text, selector)
+    if selected_value and (not marks or marks[0][0] != 0):
+        return [dict(start=0, end=len(text), empty_heading=False,
+            segments=_partition(text, selector))] if text else []
+    result = []
+    stops = _stops(text, selector)
+    for index, (lo, prefix) in enumerate(marks):
+        end = marks[index + 1][0] if index + 1 < len(marks) else len(text)
+        end = min([end] + [a for a, _ in stops if prefix <= a < end])
+        scope = dict(selector, prefix_end=prefix-lo)
+        if selector.get('retain_unknown'):
+            scope['force_unknown'] = 'declared_retain_unknown'
+        result.append(dict(start=lo,end=end,empty_heading=not text[prefix:end].strip(),
+            segments=_partition(text[lo:end],scope)))
     return result
 
 
@@ -740,6 +806,11 @@ def parent_rows(snapshot, all_rows):
                 _require('raw_identity' not in child, 'child_parent_missing'); continue
             _require(pid in index and pid != child['row_id'], 'child_parent_invalid')
             parent, raw = index[pid], child.get('raw_identity')
+            if isinstance(raw, dict) and raw.get('schema_version') == 'pdf-raw-source-identity/v1':
+                from app.services.patient_record_pdf_text_entries import validate_parent
+                validate_parent(child, parent)
+                result[pid] = deepcopy(parent)
+                continue
             _require(isinstance(raw, dict) and raw.get('schema_version') == 'raw-source-identity/v1'
                 and raw.get('split_version') == SPLIT and child.get('projection_state') in {
                     'candidate_entry', 'unresolved_block'}, 'child_identity_invalid')

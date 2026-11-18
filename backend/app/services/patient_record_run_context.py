@@ -121,7 +121,7 @@ def source_rows_scope(version):
     scope = dict(inspected=bool((meta(version).get('form_source') or {}).get('runtime_bridge')))
     from app.services.patient_record_pdf_source_rows import supported
     declared = contract.get('source_rows') or {}
-    if declared.get('pdf_tables') and supported(declared):
+    if supported(declared):
         scope['pdf_source_rows'] = declared
     return scope
 
@@ -268,9 +268,9 @@ def bind_run(conn, run_id, encounter_id, version_id):
         block=source_block(conn,scope,[version],user,refreshable=False)
         if block:raise HTTPException(409,block)
         if version.get('source_kind') == 'pdf':
-            from app.services.patient_record_pdf_source_rows import load_material, enumerate_declared_source_rows
+            from app.services.patient_record_pdf_source_rows import load_declared_material, enumerate_declared_source_rows
             declared = scope['pdf_source_rows']
-            material = load_material(conn, version, declared['pdf_tables'])
+            material = load_declared_material(conn, version, declared)
             if material['structure_id'] != context['structure_id']:
                 raise HTTPException(409, 'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
             context['source_rows_identity'] = enumerate_declared_source_rows(material, declared)['identity']

@@ -155,11 +155,19 @@ def declaration(checkpoint, capabilities, target, saved):
     return result
 
 
-def make_suggestion(conn, checkpoint, capabilities, *, user_id, llm_client=None):
+def make_suggestion(conn, checkpoint, capabilities, *, user_id, llm_client=None, source_id=None):
     from app.services.authoring_runtime_bridge import core_answers
     from app.services.authoring_assist_service import _call
     from app.services.authoring_material_preparation import capability_catalog
     answers = core_answers(checkpoint)
+    allowed_sources = vocabulary(capabilities)
+    if source_id is not None:
+        allowed_sources = [source for source in allowed_sources if source['id'] == source_id]
+        if not allowed_sources:
+            raise ValueError('target_scope_source_invalid')
+    classification_sources = list(capability_catalog(capabilities)['sources'])
+    if source_id is not None:
+        classification_sources = [sid for sid in classification_sources if sid == source_id]
     context = dict(instruction=(
         '只把作者C2对象范围映射到允许来源和已有字段正值；一个技能只能有一个共同范围。'
         'source_id仅能选allowed_sources中的id，field_values仅能选其fields的known_values；不按记录名称猜类别。'
@@ -178,11 +186,14 @@ def make_suggestion(conn, checkpoint, capabilities, *, user_id, llm_client=None)
         'C5/C6是必要上下文，不能把需要后续判断的条件暗中当对象选择。'
         '不得输出词表、别名、confirmed、定位器或运行参数。'),
         C2=answers['C2'], context={k: answers[k] for k in ('C1', 'C5', 'C6')},
-        allowed_sources=vocabulary(capabilities),
-        classification_sources=list(capability_catalog(capabilities)['sources']),
+        allowed_sources=allowed_sources,
+        classification_sources=classification_sources,
         response_json_schema=TargetScopeOutput.model_json_schema())
     out, error = _call(conn, TargetScopeOutput, context, user_id=user_id, purpose='target_scope',
         llm_client=llm_client, format_attempts=1, max_attempts=1)
     if error is not None:
         raise ValueError('target_scope_suggestion_failed') from error
-    return proposal(checkpoint, capabilities, out)
+    value = proposal(checkpoint, capabilities, out)
+    if source_id is not None and value['status'] == 'suggested' and value['source_id'] != source_id:
+        raise ValueError('target_scope_source_invalid')
+    return value

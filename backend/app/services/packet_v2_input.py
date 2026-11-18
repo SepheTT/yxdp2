@@ -1,5 +1,6 @@
 """Source preparation and pure whole-object paging for the existing packet owner."""
 from copy import deepcopy
+import hashlib
 import json
 import math
 import re
@@ -69,6 +70,7 @@ def _required_unit_cache(host, rows, authority):
 def read_source_rows(host, rows, authority, *, source_projection=None):
     """Read all continuations using the bound reader, retaining exact spans."""
     materials, gaps, cache = [], [], _required_unit_cache(host,rows,authority)
+    native_hashes = {}
     from app.services.packet_v2_required_sources import row_locations
     for row in rows:
         if not row['sources']:
@@ -104,6 +106,17 @@ def read_source_rows(host, rows, authority, *, source_projection=None):
                     seen.add(token)
                     args = dict(source_kind='record', continuation=token, max_chars=12000)
                 cache[key] = (items, unit_gaps)
+            if row.get('data_type') == 'PDF_TEXT_ENTRY' and location.get('source_hash'):
+                if key not in native_hashes:
+                    cursor, chunks = 0, []
+                    for item in sorted(cache[key][0],key=lambda item:item['source']['start']):
+                        src=item['source']; text=item['text']
+                        if src['start']!=cursor or src['end']-src['start']!=len(text):
+                            raise ItemIdentityError('packet_source_content_mismatch')
+                        chunks.append(text);cursor=src['end']
+                    native_hashes[key]=hashlib.sha256(''.join(chunks).encode()).hexdigest()
+                if native_hashes[key]!=location['source_hash']:
+                    raise ItemIdentityError('packet_source_content_mismatch')
             gaps.extend(dict(row_id=row['row_id'], code=code) for code in cache[key][1])
             intervals = []
             for item in cache[key][0]:

@@ -77,6 +77,20 @@ test('target understanding uses one explicit revision-bound request and returns 
   const data=completeBridge(),payload={expected_revision:7,expected_bridge_revision:0,request_id:'understand-once'};
   await transport({success:true,data},200,async calls=>{const result=await suggestAuthoringBridgeTarget('a/b',payload);assert.equal(result.target_scope_proposal!.proposal_hash,data.target_scope_proposal!.proposal_hash);assert.match(calls[0].url,/forms\/a%2Fb\/bridge\/target-suggestions$/);assert.equal(calls[0].init.method,'POST');assert.deepEqual(JSON.parse(String(calls[0].init.body)),payload);assert.equal(calls.length,1);});
 });
+test('source preference travels through the existing save and understand actions without changing an unpreferred payload',async()=>{
+  const data=bridge(),base={expected_revision:7,expected_bridge_revision:0,request_id:'source-preference'};
+  const confirmation={...data.suggestions,target:{source_id:'pdf_diagnosis_entries',mode:null,exact_names:[],sample_version_ids:[]}};
+  await transport({success:true,data},200,async calls=>{
+    await saveAuthoringBridge('draft',{...base,source_id:'pdf_diagnosis_entries',confirmation});
+    assert.equal(JSON.parse(String(calls[0].init.body)).source_id,'pdf_diagnosis_entries');
+    await suggestAuthoringBridgeTarget('draft',{...base,source_id:'pdf_diagnosis_entries'});
+    assert.deepEqual(JSON.parse(String(calls[1].init.body)),{...base,source_id:'pdf_diagnosis_entries'});
+    await saveAuthoringBridge('draft',{...base,source_id:null,confirmation:{...confirmation,target:{...confirmation.target,source_id:null}}});
+    assert.equal(JSON.parse(String(calls[2].init.body)).source_id,null);
+    await suggestAuthoringBridgeTarget('draft',base);
+    assert.deepEqual(JSON.parse(String(calls[3].init.body)),base);
+  });
+});
 test('new proposals are not adopted on read and old all or exact names are never rebased as new author confirmation',async()=>{
   const {rebaseBridgeChoices,bridgeMissing}=await import('@/components/skill-studio/authoring-v3/bridge-model');const {draft,scopeBridge}=await import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
   const proposed=scopeBridge();assert.equal(rebaseBridgeChoices(proposed,draft()).target.mode,null);

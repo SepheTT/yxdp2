@@ -4076,12 +4076,14 @@ export type AuthoringBridge = {
   samples: BridgeSample[]; selected_name_samples: Readonly<Record<string, readonly string[]>>;
   stale_reason?: string; sample_unavailable?: boolean;
   target_scope_proposal?: BridgeTargetScopeProposal;
+  target_source_preference?: string | null;
   reference_scope_proposal?: BridgeReferenceProposal;
   reference_scope_unavailable?: boolean;
   material_proposal?: BridgeMaterialProposal;
 };
 export type SaveAuthoringBridgeRequest = {
   expected_revision: number; expected_bridge_revision: number; request_id: string; confirmation: BridgeConfirmation;
+  source_id?: string | null;
 };
 export type BridgeCandidates = {
   source_revision: number; source_id: string; version_id: string; identity: unknown;
@@ -4107,7 +4109,7 @@ export function getAuthoringBridge(formDraftId: string, sourceId?: string): Prom
 export function saveAuthoringBridge(formDraftId: string, payload: SaveAuthoringBridgeRequest): Promise<AuthoringBridge> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {method: 'PUT', body: JSON.stringify(payload)});
 }
-export function suggestAuthoringBridgeTarget(formDraftId: string, payload: {expected_revision:number;expected_bridge_revision:number;request_id:string}): Promise<AuthoringBridge> {
+export function suggestAuthoringBridgeTarget(formDraftId: string, payload: {expected_revision:number;expected_bridge_revision:number;request_id:string;source_id?:string}): Promise<AuthoringBridge> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/target-suggestions`,{method:'POST',body:JSON.stringify(payload)});
 }
 export function suggestAuthoringBridgeReferences(formDraftId: string, payload: {expected_revision:number;expected_bridge_revision:number;request_id:string}): Promise<AuthoringBridge> {

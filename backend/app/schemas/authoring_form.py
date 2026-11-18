@@ -539,6 +539,16 @@ class SaveBridgeRequest(BaseModel):
     expected_bridge_revision: int = Field(ge=0, strict=True)
     request_id: UUID
     confirmation: BridgeConfirmation
+    # Explicit preference changes use the existing save action; absent means
+    # an ordinary confirmation save and preserves the historical payload.
+    source_id: FileId | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if 'source_id' not in self.model_fields_set:
+            value.pop('source_id', None)
+        return value
 
 
 class SuggestBridgeReferencesRequest(BaseModel):
@@ -557,7 +567,14 @@ class SuggestBridgeMaterialsRequest(BaseModel):
 
 
 class SuggestBridgeTargetsRequest(SuggestBridgeReferencesRequest):
-    pass
+    source_id: FileId | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if value.get('source_id') is None:
+            value.pop('source_id', None)
+        return value
 
 
 class PreviewBridgeRequest(BaseModel):

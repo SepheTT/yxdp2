@@ -22,7 +22,9 @@ def supported(declaration):
     """The same explicit opt-in for launch, bind, preview and execution."""
     from app.services.packet_fact_preparation import SourceRows
     spec = SourceRows.model_validate(declaration).model_dump()
-    return bool(spec.get('pdf_tables') and any(SOURCE_TYPE in s['data_types'] for s in spec['selections']))
+    from app.services.patient_record_pdf_text_entries import declared_document_types
+    return bool(declared_document_types(spec) or spec.get('pdf_tables')
+        and any(SOURCE_TYPE in s['data_types'] for s in spec['selections']))
 
 
 def enumerate_declared_source_rows(material, declaration, *, expected_identity=None):
@@ -30,6 +32,34 @@ def enumerate_declared_source_rows(material, declaration, *, expected_identity=N
     spec = SourceRows.model_validate(declaration).model_dump()
     if not supported(spec):
         raise ValueError('pdf_table_mapping_required')
+    from app.services.patient_record_pdf_text_entries import text_selection, enumerate_entries
+    if text_selection(spec) is not None:
+        result = enumerate_entries(material, spec)
+        if spec.get('pdf_tables'):
+            table_selections = [s for s in spec['selections'] if SOURCE_TYPE in s['data_types']]
+            if table_selections:
+                tables = enumerate_declared_source_rows(material,
+                    dict(selections=table_selections,pdf_tables=spec['pdf_tables']))
+                result['objects'].update(tables['objects'])
+            else:
+                tables = enumerate_source_rows(material, spec['pdf_tables'])
+                for decision in tables['decisions']:
+                    decision.update(status='excluded',reason='source_type_not_selected')
+                tables['counts'][SOURCE_TYPE] = dict(total=len(tables['decisions']),included=0,
+                    unknown=0,excluded=len(tables['decisions']))
+            result['all_rows'].extend(tables['all_rows'])
+            result['decisions'].extend(tables['decisions'])
+            result['coverage_gaps'].extend(tables['coverage_gaps'])
+            result['complete'] = result['complete'] and tables['complete']
+            result['available_data_types'].append(SOURCE_TYPE)
+            result['counts'].update(tables['counts'])
+            result['identity']['tables'] = tables['identity']
+            result['identity'].pop('sha256', None)
+            result['identity']['sha256'] = digest(result['identity'])
+            result['rows_before_merge'] = result['objects_after_merge'] = len(result['objects'])
+        if expected_identity is not None and result['identity'] != expected_identity:
+            raise ValueError('record_source_rows_identity_changed')
+        return result
     result = enumerate_source_rows(material, spec['pdf_tables'])
     # PDF pages provide original table rows, never an empty HIS execution or
     # structured case-information feed. Keep this distinct from a complete zero.
@@ -100,12 +130,28 @@ def load_material(conn, version, mappings):
     Caller owns access checks/transaction. Only declared document pages are
     loaded, using page_reading_view as the sole blocks/tables/source selector.
     """
+    mappings = validate_mappings(mappings)
+    return _load_material(conn, version, {t for m in mappings for t in m['document_types']})
+
+
+def load_declared_material(conn, version, declaration):
+    """One authorized native PDF load for declared text and/or table sources."""
+    from app.services.packet_fact_preparation import SourceRows
+    from app.services.patient_record_pdf_text_entries import declared_document_types
+    spec = SourceRows.model_validate(declaration).model_dump()
+    text_types = declared_document_types(spec)
+    if not text_types:
+        return load_material(conn, version, spec.get('pdf_tables') or [])
+    table_types = {t for m in spec.get('pdf_tables') or [] for t in m['document_types']}
+    return _load_material(conn, version, text_types | table_types)
+
+
+def _load_material(conn, version, declared):
     from app.core.database import fetch_all, fetch_one
     from app.services import patient_record_processing as parsing
     from app.services import patient_record_structure_storage as structures
     from app.services.patient_record_reading import page_reading_view
 
-    mappings = validate_mappings(mappings)
     live = fetch_one(conn, '''SELECT v.version_id,v.parse_run_id,v.file_id,v.document_id,
         v.file_sha256,v.source_kind,v.status,f.stored_path FROM encounter_versions v
         JOIN files f ON f.file_id=v.file_id WHERE v.version_id=%s''', (version['version_id'],))
@@ -120,7 +166,6 @@ def load_material(conn, version, mappings):
     structures.read_artifact(structure)
     if parsing.file_hash(Path(live['stored_path'])) != live['file_sha256']:
         raise ValueError('pdf_original_changed')
-    declared = {t for m in mappings for t in m['document_types']}
     documents = [d for d in json.loads(structure['result_json'])['items'] if d['document_type'] in declared]
     pages = sorted({p for d in documents for p in range(d['start_page'], d['end_page']+1)})
     units, manifest = [], []
