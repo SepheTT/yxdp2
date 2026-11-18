@@ -6,6 +6,7 @@ import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from '@/components/ui/dialog';
 import type {AuthoringBridge,BridgeConfirmation,BridgeManualMaterialItem,BridgeManualTargetScope} from '@/lib/api';
+import {bridgeTargetQuoteLines} from './bridge-model';
 
 function updatedSelection(values: string[], id: string, checked: boolean) {
   return checked ? [...values, id] : values.filter(value => value !== id);
@@ -28,11 +29,12 @@ export function BridgeManualTargetDialog({data,disabled,onClose,onSubmit}: Manua
   const [error,setError] = useState('');
   const options = data.target_manual_options ?? [];
   const source = options.find(option => option.id === sourceId);
+  const authorLines = bridgeTargetQuoteLines(data.object_requirement);
   const fieldValues = Object.fromEntries(Object.entries(values).filter(([,selected]) => selected.length > 0));
   const hasFields = Object.keys(fieldValues).length > 0;
   async function submit() {
     if (disabled || !source) return;
-    if (!quote.trim() || ![data.object_requirement.range,data.object_requirement.unit].some(original => original.includes(quote))) {
+    if (!quote.trim() || !authorLines.some(original => original?.includes(quote))) {
       setError('请从上方要求中逐字复制一段原话，保留写明的条件。');
       return;
     }
@@ -57,7 +59,7 @@ export function BridgeManualTargetDialog({data,disabled,onClose,onSubmit}: Manua
     <DialogContent className="b1-light b2-dialog">
       <DialogHeader><DialogTitle>手动选择检查范围</DialogTitle><DialogDescription>对照原话选择这次要逐条检查的记录。</DialogDescription></DialogHeader>
       <div className="b2-dialog-scroll bl-stack">
-        <blockquote className="b2-source-quote whitespace-pre-wrap">{data.object_requirement.range}{'\n'}{data.object_requirement.unit}</blockquote>
+        <blockquote className="b2-source-quote whitespace-pre-wrap">{authorLines.join('\n')}</blockquote>
         <label className="bl-field"><span>记录类别</span>
           <select disabled={disabled} value={sourceId} onChange={event => {setSourceId(event.target.value);setValues({});setCategory(false);setClassName('');setAllConfirmed(false);setError('');}}>
             <option value="">请选择</option>
@@ -103,7 +105,7 @@ export function BridgeManualMaterialDialog({data,value,disabled,onClose,onSubmit
   const target = data.target_scope_proposal;
   const targetClass = target?.target_class && target.proposal_hash === value.target.scope_proposal_hash ? target.target_class : undefined;
   const segments = (data.material_manual_segments ?? []).filter(segment => purpose
-    ? (segment.key === 'C2.range' || segment.key === 'C2.unit') && !!targetClass && segment.text.includes(targetClass.author_quote)
+    ? ['C2.range','C2.unit','C2.note'].includes(segment.key) && !!targetClass && segment.text.includes(targetClass.author_quote)
     : segment.aspect_ids.length > 0);
   const segment = segments.find(option => option.key === authorKey);
   const aspectOptions = data.aspects.filter(aspect => purpose || segment?.aspect_ids.includes(aspect.id));

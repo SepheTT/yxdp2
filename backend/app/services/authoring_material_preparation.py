@@ -9,6 +9,7 @@ import logging
 
 from pydantic import ValidationError
 
+from app.services.authoring_target_scope import QUOTE_SEGMENT_KEYS
 from app.services.skill_brief import digest
 
 ALGORITHM = 'author_material_preparation/v1'
@@ -198,7 +199,7 @@ def validate_output(catalogue, output, *, issues=None):
         target = catalogue.get('target_scope') if raw.get('purpose')=='target' else None
         target_valid = bool(target and ids==[target['source_id']] and name==target['target_class']['class_name']
             and raw['definition_quote']['quote']==target['target_class']['author_quote']
-            and span is not None and span['key'] in ('C2.range','C2.unit'))
+            and span is not None and span['key'] in QUOTE_SEGMENT_KEYS)
         allowed_aspects = set(labels) if target_valid else set(span['aspect_ids']) if span is not None else set()
         if not set(aids)<=set(labels) or span is not None and not set(aids)<=allowed_aspects:
             mark(['aspect_ids'],'aspect_binding_invalid')
@@ -318,7 +319,7 @@ def make_suggestions(conn, catalogue, runtime, *, user_id, llm_client=None):
         author_text = catalogue['target_scope']['target_class']['author_quote']
         author_spans = [dict(key=span['key'],quote=author_text,text_hash=text_hash(author_text))
             for span in catalogue['author_segments']
-            if span['key'] in ('C2.range','C2.unit') and span['text'].count(author_text)==1]
+            if span['key'] in QUOTE_SEGMENT_KEYS and span['text'].count(author_text)==1]
         gap = dict(message=ISSUE_MESSAGES['purpose'],author_spans=author_spans)
         gap = dict(id=digest(gap),**gap)
         return seal(combine(retained,dict(items=[],gaps=[gap])), retained_request)

@@ -84,6 +84,13 @@ async function adopt(){if(screen.queryByRole('button',{name:'已采用这个范�
 async function fill(){await adopt();if(screen.queryByText('还没有选择样例')){await click('选择样例');await click('使用样例甲');}for(const [word,category] of [['符合','正常'],['需处理','有问题'],['待核','需人工']]){const group=screen.getByRole('group',{name:`“${word}”`});fireEvent.click(within(group).getByRole('radio',{name:category}));}await settle();}
 function controlled(data=bridge()){function Harness(){const [value,setValue]=React.useState(clone(data.suggestions));return <BridgeGeneratePanel draftId="draft-synthetic" data={data} value={value} disabled={false} attempted={false} onChange={setValue} onSuggestTarget={async()=>{}} onEditTarget={()=>{}} onEditWords={()=>{}} onSample={()=>{}}/>;}return render(<Harness/>);}
 afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;prepareFailure=null;saveWait=null;delayedSaveReply=null;generateWait=null;suggestionWait=null;suggestionFailure=null;targetWait=null;targetFailure=null;targetUnsupported=false;materialWait=null;materialFailure=null;materialResult=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;previewWait=null;trialMode='success';});
+test('target author quote shows each distinct line once',async()=>{
+  const data=bridge();
+  data.object_requirement={...data.object_requirement,range:'每一条',unit:'每一条',note:'住院病历里的抗菌药物医嘱'};
+  await mount('generate',data);
+  const statement=screen.getByRole('region',{name:'检查哪些记录'}).querySelector('blockquote');
+  assert.equal(statement?.textContent,'每一条\n住院病历里的抗菌药物医嘱');
+});
 test('manual fallback saves exact target choices after suggestion fails and still requires adoption',async()=>{
   const data:AuthoringBridge={...bridge(),target_manual_options:[
     {id:'source-a',label:'费用记录',classification_supported:false,fields:{state:{label:'结算状态',known_values:['已结算','待结算']}}},
@@ -140,10 +147,10 @@ test('manual fallback binds a material category only to author text and confirme
 test('manual fallback keeps an adopted category pending until material and sample are ready',async()=>{
   const data=materialBridge('not_suggested');
   const quote='核对类别甲范围内的费用。';
-  data.object_requirement.range=quote;
+  data.object_requirement={...data.object_requirement,range:'每一条',unit:'每一条',note:quote};
   data.target_scope_proposal!.target_class={class_name:'类别甲',author_quote:quote};
   data.target_scope_proposal!.author_quote=quote;
-  data.material_manual_segments=[{key:'C2.range',text:quote,aspect_ids:[]}];
+  data.material_manual_segments=[{key:'C2.note',text:quote,aspect_ids:[]}];
   data.material_manual_source_ids=['source-a'];
   data.reference_scope_proposal!.aspect_files={'aspect-a':['reference-file'],'aspect-b':[]};
   data.confirmation!.reference_scope!.by_aspect={'aspect-a':['reference-entry'],'aspect-b':[]};
@@ -155,12 +162,12 @@ test('manual fallback keeps an adopted category pending until material and sampl
   await click('手动填写类别');
   const dialog=screen.getByRole('dialog',{name:'手动填写类别'});
   fireEvent.click(within(dialog).getByRole('checkbox',{name:'用“类别甲”确定检查哪些记录'}));
-  fireEvent.change(within(dialog).getByRole('combobox',{name:'类别原话来自哪里'}),{target:{value:'C2.range'}});
+  fireEvent.change(within(dialog).getByRole('combobox',{name:'类别原话来自哪里'}),{target:{value:'C2.note'}});
   fireEvent.click(within(dialog).getByRole('checkbox',{name:'方面甲'}));
   fireEvent.click(within(dialog).getByRole('checkbox',{name:/原始定义/}));
   await click('保存类别内容');
   assert.deepEqual(calls.filter(c=>c.name==='material-suggest').at(-1)!.payload.manual_item,{
-    kind:'classification',class_name:'类别甲',definition_quote:{key:'C2.range',quote},
+    kind:'classification',class_name:'类别甲',definition_quote:{key:'C2.note',quote},
     aspect_ids:['aspect-a'],source_ids:['source-a'],guideline_ids:['reference-entry'],purpose:'target',
   });
   assert.equal(calls.some(c=>c.name==='generate'),false);

@@ -171,10 +171,30 @@ class TargetScope(unittest.TestCase):
         with self.assertRaises(AuthoringFormError):
             bridge.compile_bridge(self.cp,self.c,self.caps,name='x',target_suggestion=p)
 
+    def test_original_medication_note_can_bind_category_and_bare_unit_cannot(self):
+        cp = checkpoint('medication')
+        answer = next(r for r in cp['core_rules'] if r['key'] == 'C2')['effective_answer']
+        answer.update(range='每一条', unit='每一条', note='住院病历里的抗菌药物医嘱')
+        caps = snapshots.authoring_bridge_sources(None, user_id='u', is_admin=False)
+        out = dict(status='suggested', source_id='MEDICATION', field_values={},
+            author_quote=answer['note'], unsupported_conditions=[], nonmatching_policy='retain_unrecognized',
+            nonmatching_author_quote=None, target_class=dict(class_name='抗菌药物', author_quote=answer['note']))
+        value = scope.proposal(cp, caps, out)
+        self.assertIn('按已确认资料核实“抗菌药物”类别', value['description'])
+        self.assertEqual(scope.current(value, cp, caps), value)
+        with self.assertRaisesRegex(ValueError, 'target_scope_quote_invalid'):
+            scope.proposal(cp, caps, dict(out, author_quote=answer['unit'], target_class=None))
+
     def test_three_domains_use_the_same_declaration_and_unknown_contract(self):
         from app.services.packet_fact_preparation import selected_fields
         for domain in ('medication','charge','laboratory'):
             cp,caps,c,p=inputs(domain)
+            answer = next(r for r in cp['core_rules'] if r['key']=='C2')['effective_answer']
+            # Legacy placement of the restriction follows the same path for a
+            # finite field as for a supplied material category.
+            answer.update(note=answer['range'], range='每一条', unit='每一条')
+            p=scope.proposal(cp,caps,model_output(p))
+            c['target']['scope_proposal_hash']=p['proposal_hash']
             declared=scope.declaration(cp,caps,c['target'],p)
             values=declared['selection']['field_value_sets']
             self.assertEqual(list(values),[domain+'_category'])
@@ -573,7 +593,7 @@ class TargetScopeClientTests(unittest.TestCase):
         self.assertIn('额外字段',instruction)
         for field in scope.TargetScopeOutput.model_fields:
             self.assertIn(field,instruction)
-        self.assertIn('C2.range或C2.unit单个字段中的一段连续原文',instruction)
+        self.assertIn('C2.range、C2.unit、C2.note单个字段中的一段连续原文',instruction)
         self.assertIn('不得拼接',instruction)
         self.assertIn('JSON null',instruction)
         self.assertEqual(context['C2'],bridge.core_answers(cp)['C2'])

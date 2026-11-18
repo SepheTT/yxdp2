@@ -125,8 +125,10 @@ C5=all需要作者明确说明单次记录不另设办法。
 _RECORD_DRAFT_INSTRUCTION = '''把作者原话整理为检查方面和对象范围的候选，严格按 response_json_schema 返回。
 每个候选都必须有 answer 与 quote，key 放在 answer 内。只返回 C1、C2，不能代作者确认。
 C1 的 aspects 中，每行一个独立检查问题，id 用 a1、a2 等，label 逐字摘录完整问题，保留否定、
-条件、阈值和判断所用资料。C1 的 quote 必须包含所有摘录；不把检查对象或输出要求列成方面。
-C2 的 range 和 unit 必须逐字摘录原话；明确说“每一条”时，可以把“每一条”填为判断单位。
+条件、阈值和判断所用资料。C1 的 quote 必须包含所有摘录。label 从具体要核对的问题开始，
+省去句首另列的共同检查对象、判断单位和输出要求。
+C2.range 逐字摘录共同检查对象和类别限制，C2.unit 只摘录判断单位（如“每一条”），不要把单位也填进 range。
+C2.note 只放对象范围的额外说明，不用它代替 range。
 quote 必须逐字摘录对应原话；没有写明的字段留空，不添加原话里没有的事实或规则。'''
 
 
@@ -197,6 +199,8 @@ def draft_from_text(conn, *, text, user_id, llm_client=None, suggest_standard_so
                 if standard['mode'] == 'reference' or standard['mode'] == 'combined' and 'reference' in standard['parts']:
                     standard['mode'] = ''
         answers[key], sources[key] = a, quote
+    if suggest_standard_sources:
+        _trim_record_aspect_intro(answers['C1']['aspects'], answers['C2'])
     aspect_map = {x['id']: f'suggested-aspect-{i+1}' for i, x in enumerate(answers['C1']['aspects']) if x['label']}
     label_map = {x['id']: f'suggested-label-{i+1}' for i, x in enumerate(answers['C10']['labels']) if x['word']}
     answers['C1']['aspects'] = [dict(x, id=aspect_map[x['id']]) for x in answers['C1']['aspects'] if x['label']]
@@ -213,9 +217,9 @@ def draft_from_text(conn, *, text, user_id, llm_client=None, suggest_standard_so
     answers = {k: link(v) for k, v in answers.items()}
     answers['C3']['standards'] = [s for s in answers['C3']['standards'] if s['aspect_id']]
     if suggest_standard_sources:
-        evidence = _suggest_standard_sources(answers['C1']['aspects'], answers['C3']['standards'], text)
+        evidence = _suggest_standard_sources(answers['C1']['aspects'], answers['C3']['standards'], text, answers['C2'])
         if evidence:
-            sources['C3'] = '\n'.join(dict.fromkeys(evidence))
+            sources['C3'] = '\n'.join(dict.fromkeys(evidence.values()))
     for key in ('C6', 'C9'):
         for i, difference in enumerate(answers[key]['diffs']):
             difference['id'] = f'suggested-{key}-difference-{i+1}'
@@ -226,15 +230,44 @@ def draft_from_text(conn, *, text, user_id, llm_client=None, suggest_standard_so
         missing={k: errors(state, k, {}, {dep: True for dep in ORDER}) for k in ORDER}, fallback=bool(failure))
 
 
-def _suggest_standard_sources(areas, standards, original):
+def _record_aspect_intro(requirement):
+    from app.services.authoring_target_scope import quote_sources
+
+    # Only trim a leading scope already captured separately, followed by the
+    # exact unit and a new question. Leave other clause shapes for the author.
+    scope = quote_sources(requirement)[0].strip()
+    unit = requirement['unit'].strip()
+    if not scope or not unit or scope == unit:
+        return
+    return re.compile(r'^(?:检查|核对|审核)?' + re.escape(scope) + r'[，,：:]\s*'
+        r'(?:核对|检查|审核)\s*' + re.escape(unit) + r'\s*(?=是否|有没有|有无)')
+
+
+def _trim_record_aspect_intro(aspects, requirement):
+    intro = _record_aspect_intro(requirement)
+    if intro:
+        for aspect in aspects:
+            aspect['label'] = intro.sub('', aspect['label'], count=1)
+
+
+def _suggest_standard_sources(areas, standards, original, requirement):
     by_aspect = {s['aspect_id']: s for s in standards}
-    evidence = []
+    intro = _record_aspect_intro(requirement)
+    prefix = intro.match(original) if intro else None
+    evidence = {}
     for aspect in areas:
         quote = aspect['label'].strip()
         if not quote or quote not in original:
             continue
         leaflet = '说明书' in quote
         record = any(term in quote for term in ('病历', '病程', '记录'))
+        source_quote = quote
+        if not leaflet and not record and prefix and '病历' in prefix[0] and original.startswith(quote, prefix.end()):
+            # The shared scope can ground a documentation check, not a
+            # threshold or an external judgment standard.
+            if re.match(r'(?:是否(?:写明|记载)|(?:有没有|有无)(?:写明|记载))', quote):
+                record = True
+                source_quote = original[:prefix.end() + len(quote)]
         if leaflet == record:
             continue
         if re.search(r'(?:不按|不看|不用|不使用|不参照|无需参考)[^，。；]*(?:说明书|病程|病历|记录)', quote):
@@ -246,7 +279,7 @@ def _suggest_standard_sources(areas, standards, original):
             standard = Basis(aspect_id=aspect['id']).model_dump()
             standards.append(standard)
         standard.update(mode='reference' if leaflet else 'input', method=standard['method'] or quote)
-        evidence.append(quote)
+        evidence[aspect['id']] = source_quote
     return evidence
 
 
@@ -674,10 +707,10 @@ def project(draft_id, state, legacy, valid_advanced, last_advanced, source_conte
             row['using_general_default'] = using_default
         if key == 'C3' and defaults and not receipt:
             suggestions = []
-            _suggest_standard_sources(aspects(state), suggestions, state['original_requirement'])
-            matches = {(s['aspect_id'], s['mode'], s['method']) for s in suggestions}
+            evidence = _suggest_standard_sources(aspects(state), suggestions, state['original_requirement'], answer(state, 'C2'))
+            standards = {(s['aspect_id'], s['mode'], s['method']) for s in a['standards']}
             row['suggested_basis_source'] = '\n'.join(dict.fromkeys(
-                s['method'] for s in a['standards'] if (s['aspect_id'], s['mode'], s['method']) in matches))
+                evidence[s['aspect_id']] for s in suggestions if (s['aspect_id'], s['mode'], s['method']) in standards))
         core.append(row)
     supplements = []
     supplement_last = {c['topic']: c for c in state.get('supplement_confirmations', [])}
@@ -792,7 +825,7 @@ def save_core(state, value):
     if key == 'C1':
         if state.get('record_core_defaults'):
             standard = answer(state, 'C3')
-            if _suggest_standard_sources(value['aspects'], standard['standards'], state['original_requirement']):
+            if _suggest_standard_sources(value['aspects'], standard['standards'], state['original_requirement'], answer(state, 'C2')):
                 state['core_answers']['C3'] = standard
         # Old registrations remain an audit ledger, including removed aspects. Only
         # the explicit core list defines the current task; no historical leaf is lost.
