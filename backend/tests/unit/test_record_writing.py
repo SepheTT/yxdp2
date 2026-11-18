@@ -148,6 +148,53 @@ def prose(e, body):
 
 
 class RecordWritingTests(unittest.TestCase):
+    def test_section_shape_repair_continues_after_one_reask(self):
+        e = engine([original('合成原文。')])
+        e.generation_mode, e.section_requirements = 'sections', e.requirements()
+        e.semantic_review = e.optional_missing_check = False
+        wire = [
+            '以下是本节正文：\n## **活动背景**：\n可核对的原文。[S1]',
+            '标题前有事实。[S1]\n## 票务安排\n不应采用的正文。[S1]',
+            '## 场地交接\n仍属于其他章节。[S1]',
+            '## 场地交接\n可核对的原文。[S1]',
+        ]
+        requests = []
+        def model(messages, tools, **kwargs):
+            requests.append(deepcopy(messages))
+            e.budget.input_sent(messages)
+            return dict(content=wire[len(requests)-1], finish_reason='stop')
+        e.call_model = model
+        e.generate()
+        self.assertEqual(len(requests), 4)
+        self.assertEqual(requests[1][1], requests[2][1])
+        self.assertIn('标题前', requests[2][0]['content'])
+        self.assertEqual([p['status'] for p in e.generation_parts], ['generated', 'failed', 'generated'])
+        self.assertNotIn('不应采用', e.prose)
+        self.assertIn('活动背景', e.prose)
+        self.assertIn('场地交接', e.prose)
+        self.assertEqual([r['raw_response'] for p in e.generation_parts for r in p['response_attempts']], wire)
+        with record_resolver(e):
+            e.audit_prose()
+        def report_owner(conn, run_id, draft, registry, **kwargs):
+            return dict(output_object=deepcopy(draft), audit=dict(rejections=[]))
+        with patch('app.services.material_blocks.transaction.validate_report', side_effect=report_owner):
+            result = e.validate()
+        from app.services.author_result_service import project_record_writing
+        author = project_record_writing(e.version, result['output_object'])
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(author['result_completion']['state'], 'incomplete')
+        self.assertIn('本节未生成（模型返回的章节格式仍不正确）', author['sections']['ticketing'])
+        self.assertNotIn('raw_response', writing.encoded(author))
+
+    def test_section_formatting_preserves_an_exact_authored_title(self):
+        e = engine([original('合成原文。')])
+        e.version['output_schema']['author_shape']['sections'][0]['title'] = '活动背景：'
+        e.shape = writing.declaration(e.version)
+        raw = '## 活动背景：\n正文内容。[S1]'
+        self.assertEqual(e.require_section_prose(raw, 'context'), raw)
+        self.assertEqual(e.require_section_prose('**一、票务安排**：\n正文内容。[S1]', 'ticketing'),
+            '## 票务安排\n正文内容。[S1]')
+
     def test_large_source_is_packed_and_only_successful_windows_are_processed(self):
         from app.services.check_result_completion import writing_reading_notice
 
@@ -367,8 +414,8 @@ class RecordWritingTests(unittest.TestCase):
         self.assertEqual(e.logical_calls,4)
         with self.assertRaisesRegex(ValueError,'review_already_started'):e.accept_prose(e.prose)
 
-    def test_sections_failure_keeps_prior_prefix_and_does_not_generate_later_sections(self):
-        for fault in ('budget','cancel','transport','wrong_title','missing_title','duplicate_title','not_sent'):
+    def test_sections_runtime_failure_keeps_prior_prefix_and_stops_later_sections(self):
+        for fault in ('budget','cancel','transport','not_sent'):
             e=engine([original('完整来源，只是一份原文。')]); e.generation_mode='sections'
             e.section_requirements=e.requirements(); budget=e.budget; started=budget.started
             if fault=='budget':e.budget.max_attempts=2
@@ -381,10 +428,7 @@ class RecordWritingTests(unittest.TestCase):
                     if fault=='transport':raise httpx.ReadTimeout('synthetic')
                 e.budget.reserve_attempt(e.budget.payload(messages,tools,kwargs))
                 if index!=2 or fault!='not_sent':e.budget.input_sent(messages)
-                second={'wrong_title':'## 场地交接\n误节。[S1]',
-                    'missing_title':'没有标题的内容。[S1]',
-                    'duplicate_title':'## 票务安排\n内容。[S1]\n## 票务安排\n重复。[S1]'}.get(fault,
-                    '## 票务安排\n未发请求的返回。[S1]')
+                second='## 票务安排\n未发请求的返回。[S1]'
                 return dict(content=first if index==1 else second,finish_reason='stop')
             e.call_model=Mock(side_effect=model)
             with self.assertRaises((ValueError,ToolLoopBudgetExceeded,httpx.ReadTimeout)):e.generate()

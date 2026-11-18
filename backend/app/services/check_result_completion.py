@@ -245,7 +245,7 @@ def record_writing_parts(report, version=None):
     from app.services.material_blocks.record_writing import (
         saved_writing_support_valid, writing_support_contract_present,
         saved_writing_source_audit, writing_source_audit_present, _support_hash, _support_text,
-        windowed_writing_present, writing_generation_part,
+        windowed_writing_present, writing_generation_part, SECTION_SHAPE_ERROR, SECTION_SHAPE_MESSAGE,
     )
     from app.services.patient_record_sourceqa_enhanced import writing_heading
     writing = report.get('record_writing') or {}
@@ -289,6 +289,8 @@ def record_writing_parts(report, version=None):
         mapping_gaps.append('正文位置或覆盖范围尚未核实')
     if writing.get('diagnostics'):
         mapping_gaps.append('正文分节或核对仍有缺口')
+    shape_failures = {part.get('section_key') for part in writing.get('generation_parts') or []
+        if isinstance(part, dict) and part.get('status') == 'failed' and part.get('error') == SECTION_SHAPE_ERROR}
     for definition in definitions:
         key, title = definition.get('key'), definition.get('title') or '章节'
         matches = [s for s in records if s.get('key') == key]
@@ -416,11 +418,14 @@ def record_writing_parts(report, version=None):
                 problems.append('本节未生成')
             elif type(expected) is not int or expected <= 0 or generated != expected:
                 problems.append('本节未写完')
+        generation_failure = SECTION_SHAPE_MESSAGE if key in shape_failures else None
+        if generation_failure:
+            problems.append(generation_failure)
         complete = (row.get('completed') is True and row.get('status') == 'completed' and not problems
             and (row.get('audit_completed') is True and row.get('review_completed') is False
                 and all(s['audit_completed'] for s in claims) if source_audit else row.get('review_completed') is True))
         parts.append(dict(key=key, title=title, segments=selected, claims=claims, heading_ids=headings, mapping_valid=mapped,
-            completed=complete, problems=list(dict.fromkeys(problems))))
+            completed=complete, problems=list(dict.fromkeys(problems)), generation_failure=generation_failure))
     expected_keys = {d.get('key') for d in definitions}
     if any(s.get('key') not in expected_keys for s in records):
         mapping_gaps.append('有结果未能归入作者确认的章节')

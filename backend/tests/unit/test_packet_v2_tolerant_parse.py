@@ -40,6 +40,22 @@ class TolerantParseTests(unittest.TestCase):
         for row in parsed['rows']:
             self.assertTrue(self.acc._append_items(codec.submission(row,start_row=len(self.acc.item_rows)))['ok'])
 
+    def test_new_checkpoint_accepts_one_unambiguous_items_container(self):
+        raw = self.raw()
+        targets = [['o1', 'c1']]
+        for value in ([raw], dict(items=[raw], note='附注'), dict(result=dict(items=[raw]))):
+            with self.subTest(envelope=type(value).__name__):
+                response = dict(content=json.dumps(value), finish_reason='stop', packet_answer_shape_policy='v1')
+                parsed = codec.parse(response, targets, policy=OUTPUT_PARSE_POLICY)
+                self.assertIsNone(parsed['error'])
+                self.assertEqual(parsed['rows'], [raw])
+        for value in (dict(items=[raw], result=dict(items=[])), dict(items={}, result=dict(items=[raw])),
+                dict(result=dict(items=[raw]), other=dict(items=[])), dict(result=[raw]),
+                dict(items=[raw], extra=[self.raw('c2')])):
+            response = dict(content=json.dumps(value), finish_reason='stop', packet_answer_shape_policy='v1')
+            self.assertEqual(codec.parse(response, targets, policy=OUTPUT_PARSE_POLICY)['error'],
+                'packet_answer_shape_invalid')
+
     def test_equal_duplicate_quote_is_adopted_warned_and_survives_json_requalification(self):
         self.install()
         wire = json.dumps(self.raw(),ensure_ascii=False).replace('"quote": "合成原行1"','"quote": "合成原行1", "quote": "合成原行1"')

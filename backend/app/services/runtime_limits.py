@@ -463,6 +463,8 @@ def parent_seconds(seconds, snapshot):
 
 # Display only: saved reasons, judgements and evidence remain untouched.
 UNFINISHED_REASONS = dict(
+    packet_answer_shape_invalid='模型返回的检查结果格式仍不正确，本项未检查',
+    packet_invalid_json='模型返回的检查结果无法解析，本项未检查',
     packet_single_object_capacity_blocked='资料太多，超出一次能处理的量',
     packet_context_length_rejected='资料太多，超出一次能处理的量',
     input_cap='资料太多，超出一次能处理的量',

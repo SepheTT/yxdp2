@@ -845,9 +845,18 @@ def _v2_response_checkpoint(item, resource, acc, request, response, round_index)
     return dict(submission=submission, delivery=delivery)
 
 
+def _v2_shape_retry(response, parsed, round_index):
+    from app.services.packet_v2_codec import ANSWER_SHAPE_POLICY, ANSWER_SHAPE_REPAIR
+    error = parsed['error']
+    if (round_index == 0 and response.get('packet_answer_shape_policy') == ANSWER_SHAPE_POLICY
+            and error in ANSWER_SHAPE_REPAIR):
+        return error
+    return None
+
+
 def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
     """Same packet execution owner, with durable unique rows before one followup."""
-    from app.services.packet_v2_codec import parse as parse_json, submission
+    from app.services.packet_v2_codec import ANSWER_SHAPE_POLICY, parse as parse_json, submission
     from app.services.packet_v2_input import request as page_request
     from app.services.packet_v2_capacity import validate_count
     from app.services.packet_v2_transport import PacketRunStopped, check_stop, latch_stop, fatal_reason
@@ -893,18 +902,24 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
                         'packet_v2_snapshot':frozen, 'packet_transport_check':admit,
                         'source_context':source, 'temperature':frozen['runtime_config']['temperature'],
                         'max_tokens':frozen['runtime_config']['max_tokens'], 'model':frozen['runtime_config']['model']})
+                response = dict(response, packet_answer_shape_policy=ANSWER_SHAPE_POLICY)
                 checkpoint = _v2_response_checkpoint(item, resource, acc, request, response, round_index)
                 store.save_packet_attempt(conn, item, response, round_index=round_index, checkpoint=checkpoint)
                 # A response is not accepted unless the actual transport observed
                 # these precise serialized messages (also required by test stubs).
                 parsed = parse_json(response, targets, policy=frozen.get('output_parse_policy'))
+                shape_retry = _v2_shape_retry(response, parsed, round_index)
                 # A truncated first response contributes no rows, but may use
                 # the same one coverage followup as a missing answer.
-                if parsed['error'] and (parsed['error'] != 'output_truncated' or round_index == 1):
+                if parsed['error'] and not shape_retry and (parsed['error'] != 'output_truncated' or round_index == 1):
                     error = parsed['error']
                     break
                 if request['request_id'] not in acc.item_input.packet_sent_requests:
                     raise ItemIdentityError('packet_request_delivery_not_observed')
+                if shape_retry:
+                    request = page_request(frozen, snapshot, resource['preparation'], targets,
+                        round_index=1, page_key=item['item_key'], answer_shape_error=shape_retry)
+                    continue
                 acc.item_input.packet_requests[request['request_id']] = deepcopy(request)
                 acc.item_input.packet_extra_answers[request['request_id']] = deepcopy(parsed['extras'])
                 for raw in parsed['rows']:
@@ -1006,6 +1021,7 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
     acc.item_revalidate = lambda: authority(conn, host, resource, allow_terminal=True)
     targets = resource['target_pairs']
     expected_request = resource['request']
+    repairs = None
     for round_index, record in enumerate(responses):
         if round_index > 1 or record.get('round') != round_index:
             raise ItemIdentityError('packet_v2_checkpoint_round_invalid')
@@ -1020,6 +1036,8 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
                 or data.get('response') != record.get('response')):
             raise ItemIdentityError('packet_v2_response_checkpoint_invalid')
         if round_index == 1 and request.get('classification_preparation') is not None:
+            if repairs is None:
+                raise ItemIdentityError('packet_v2_response_checkpoint_invalid')
             preparation = _classification_from_receipt(resource['preparation'], request['classification_preparation'], resource['frozen'], host)
             expected_request = page_request(resource['frozen'], snapshot, preparation, targets,
                 round_index=1, page_key=item['item_key'],
@@ -1034,6 +1052,11 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
         if on_delivery is not None:
             on_delivery(request)
         parsed = parse_json(data['response'], targets, policy=resource['frozen'].get('output_parse_policy'))
+        shape_retry = _v2_shape_retry(data['response'], parsed, round_index)
+        if shape_retry:
+            expected_request = page_request(resource['frozen'], snapshot, resource['preparation'], targets,
+                round_index=1, page_key=item['item_key'], answer_shape_error=shape_retry)
+            continue
         if parsed['error'] and (parsed['error'] != 'output_truncated' or round_index == 1):
             break
         for raw in parsed['rows']:

@@ -6,6 +6,13 @@ import re
 
 from app.services.check_items_contract import COLUMNS
 
+ANSWER_SHAPE_POLICY = 'v1'
+ANSWER_SHAPE_REPAIR = {
+    'packet_answer_shape_invalid': '上次的检查答复结构不正确，请只返回一个含 items 数组的 JSON 对象。',
+    'packet_invalid_json': '上次的检查答复不是可唯一解析的 JSON，请只返回一个合法 JSON 对象。'
+        '顶层只有 items 数组，同名字段只写一次。',
+}
+
 
 def unique_keys(pairs):
     value = {}
@@ -62,6 +69,34 @@ class _ParsedRow(dict):
         self.parse_diagnostics = diagnostics
 
 
+def _answer_items(value, *, tolerance):
+    if tolerance and isinstance(value, list):
+        return value, []
+    if not isinstance(value, dict):
+        return None, []
+    candidates = [(value, [])] if 'items' in value else []
+    if tolerance:
+        for key, child in value.items():
+            if key != 'items' and isinstance(child, dict) and 'items' in child:
+                candidates.append((child, [key]))
+    if len(candidates) != 1 or not tolerance and set(value) != {'items'}:
+        return None, []
+    owner, path = candidates[0]
+    for envelope in (value, owner):
+        if any(isinstance(child, list) and any(isinstance(row, dict)
+                and ('object_id' in row or 'check_id' in row) for row in child)
+                for key, child in envelope.items() if key != 'items'):
+            return None, []
+    warnings = []
+    for envelope, prefix in [(value, []), *([(owner, path)] if path else [])]:
+        if any(conflict for _, conflict in getattr(envelope, 'duplicates', [])):
+            raise ValueError('packet_duplicate_json_key')
+        warnings.extend(dict(code='packet_duplicate_json_key_ignored', path=[*prefix, key])
+            for key, _ in getattr(envelope, 'duplicates', []))
+    items = owner['items']
+    return (items, warnings) if isinstance(items, list) else (None, [])
+
+
 def parse(response, targets, *, policy=None):
     """Never recover partial rows; truncation leaves all targets for coverage repair."""
     if response.get('finish_reason') in ('length', 'max_tokens'):
@@ -73,17 +108,14 @@ def parse(response, targets, *, policy=None):
     try:
         value = json.loads(response.get('content', ''), object_pairs_hook=_JSONObject if tolerant else unique_keys,
             parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite_json')))
+        raw_items, page_warnings = _answer_items(value,
+            tolerance=response.get('packet_answer_shape_policy') == ANSWER_SHAPE_POLICY)
     except (ValueError, TypeError):
         return dict(error='packet_invalid_json', rows=[], missing=[], extras=[])
-    if not isinstance(value, dict) or set(value) != {'items'} or not isinstance(value['items'], list):
+    if raw_items is None:
         return dict(error='packet_answer_shape_invalid', rows=[], missing=[], extras=[])
-    # Conflicting page containers cannot be attributed to a unique item.
-    if any(conflict for _, conflict in getattr(value, 'duplicates', [])):
-        return dict(error='packet_invalid_json', rows=[], missing=[], extras=[])
-    page_warnings = [dict(code='packet_duplicate_json_key_ignored', path=[k])
-        for k, _ in getattr(value, 'duplicates', [])]
     items = []
-    for row in value['items']:
+    for row in raw_items:
         if tolerant and isinstance(row, dict):
             diagnostics = [*page_warnings, *_diagnostics(row)]
             # Conflicting identity fields have no unique owner; leave coverage
