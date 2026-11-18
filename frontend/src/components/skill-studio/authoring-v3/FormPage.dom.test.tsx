@@ -2522,8 +2522,10 @@ test('new workflow still starts with the shared input and the existing card path
   assert.ok(describeBox());assert.ok(screen.getByRole('navigation',{name:'创建步骤'}));
 });
 test('completed v3 retains the existing Bridge in outer step four',async()=>{
-  stored=draft({...emptyForm,authoring_questions:{schema_version:'authoring_questions/v3',original_requirement:'已保存需求'}});
-  stored.authoring_checkpoint={checkpoint_id:'saved-checkpoint'} as any;await mount(true);
+  const fixtures: { complete: AuthoringFormDraft } = JSON.parse(
+    readFileSync(resolve(process.cwd(),'../tasks/b1-authoring/light-dom-fixtures.json'),'utf8'));
+  stored=fixtures.complete;
+  await mount(true);
   assert.equal(calls.filter(c=>c.name==='bridge').length,1);
   assert.equal(screen.queryByRole('navigation',{name:'后续步骤'}),null);
 });

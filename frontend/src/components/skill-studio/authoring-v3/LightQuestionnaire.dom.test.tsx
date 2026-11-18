@@ -105,6 +105,8 @@ test('new record workflow only confirms three requirements and offers defaults u
   await click('下一步：核对与补充');
   assert.equal(screen.getByRole('progressbar').getAttribute('aria-valuemax'),'3');
   assert.equal(progress(),0);
+  assert.ok(screen.getByText('核心 0/3 已确认，其余按默认'));
+  assert.equal(screen.getAllByText('已按默认处理',{selector:'small'}).length,7);
   assert.equal(screen.queryByRole('button',{name:/^一次性记录，/}),null);
   await click('修改时间与先后');
   assert.ok(screen.getByText('通用做法',{selector:'strong'}));
