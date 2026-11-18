@@ -200,27 +200,24 @@ def token_upper_counter(tokenizer):
     return lambda value:math.ceil(1.02*(count(json.dumps(value,ensure_ascii=False,separators=(',',':')))+64))+2048
 
 
-def plan_suggestions(proposal, requirements, *, upper, input_cap):
+def plan_suggestions(proposal, requirements, *, request_upper, input_cap):
     """Same greedy whole-candidate pagination as packet_material_selection.
 
     Separate policy: uncertain suggestions are NOT selected. No runtime
     background selector, retaining-unresolved rule or model loop is reused.
     """
-    from app.llm.prompt_loader import load_prompt
-    from app.schemas.authoring_assist import ReferenceSuggestionOutput
     rows=[dict(id=f'R{i+1:05d}',**{k:e[k] for k in ('file_id','document_name','title','pages','text')})
         for i,e in enumerate(proposal['entries'])]
     directory=[{k:r[k] for k in ('id','file_id','title','pages')} for r in rows]
     context=dict(requirements=requirements,directory=directory)
-    overhead=dict(prompt=load_prompt('tasks','authoring_reference_scope_v1'),
-        template=load_prompt('templates','json_output'),schema=ReferenceSuggestionOutput.model_json_schema())
     def fits(values):
-        return upper(dict(context,candidates=values,overhead=overhead))<=input_cap-1024
+        return request_upper(dict(context,candidates=values))<=input_cap
     pages,current=[],[]
     for row in rows:
-        if not fits([row]):raise ValueError('reference_scope_unit_capacity_blocked')
-        if current and not fits([*current,row]):
+        if not fits([*current,row]):
+            if not current:raise ValueError('reference_scope_unit_capacity_blocked')
             pages.append(dict(context,candidates=current));current=[]
+            if not fits([row]):raise ValueError('reference_scope_unit_capacity_blocked')
         current.append(row)
     if current:pages.append(dict(context,candidates=current))
     if len(pages)>MAX_PAGES:raise ValueError('reference_scope_page_limit')
@@ -243,10 +240,28 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
     cap=min(WINDOW-OUTPUT_RESERVE,int((resolved.model_capacity or {}).get('effective_input_tokens') or WINDOW))
     answers=core_answers(checkpoint);labels={a['id']:a['label'] for a in answers['C1']['aspects']}
     requirements=[dict(s,label=labels[s['aspect_id']]) for s in answers['C3']['standards']]
-    pages,ids=plan_suggestions(proposal,requirements,upper=upper,input_cap=cap)
     client=llm_client or LLMClient()
     # One actual attempt per page. Reopening/saving uses the stored result.
     if llm_client is None:client.settings=replace(client.settings,llm_retry_attempts=0)
+    class RequestMeasured(Exception):
+        """Stop at final admission, before transport or audit creation."""
+    def request_upper(page):
+        measured={}
+        def capture(payload):
+            if int(payload['max_tokens'])>OUTPUT_RESERVE:
+                raise ValueError('reference_scope_request_capacity_blocked')
+            measured['upper']=upper(payload)
+            raise RequestMeasured()
+        try:
+            client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,resolved=resolved,
+                context=page,output_model=ReferenceSuggestionOutput,
+                temperature=runtime['temperature'],top_p=runtime['top_p'],
+                source_context=dict(source_kind='sandbox',source_id='reference_scope_capacity_probe',user_id=user_id),
+                request_admission=capture)
+        except RequestMeasured:
+            return measured['upper']
+        raise ValueError('reference_scope_request_measurement_missing')
+    pages,ids=plan_suggestions(proposal,requirements,request_upper=request_upper,input_cap=cap)
     combined={a:dict(aspect_id=a,suggested=[],possible=[]) for a in labels}
     receipts=[]
     for index,page in enumerate(pages):
