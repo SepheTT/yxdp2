@@ -843,6 +843,36 @@ WINDOW_SECTION_INSTRUCTION = (
     '即使这是章节的一部分，也按指定标题输出。'
 )
 
+SECTION_SHAPE_ERROR = 'writing_section_prose_invalid'
+SECTION_SHAPE_MESSAGE = '模型返回的章节格式仍不正确'
+SECTION_RESPONSE_CHARS = 8192
+# Strip only a standalone response preface, with no content or citations.
+_SECTION_PREFACE = re.compile(r'(?:好的[，,。]\s*)?(?:以下(?:是|为)(?:本节|本章|该章节)?(?:正文|内容)|正文如下)[：:。]?')
+
+
+class SectionShapeError(ValueError):
+    def __init__(self, reason):
+        super().__init__(SECTION_SHAPE_ERROR)
+        self.reason = reason
+
+
+def _section_title_line(line, titles):
+    line = line.strip()
+    if line in titles:
+        return line
+    label = re.sub(r'^#{1,6}\s+', '', line)
+    if label in titles:
+        return label
+    label = label.rstrip('：:').strip()
+    if label.startswith('**') and label.endswith('**') or label.startswith('__') and label.endswith('__'):
+        label = label[2:-2].strip()
+    elif label.startswith('【') and label.endswith('】'):
+        label = label[1:-1].strip()
+    if label in titles:
+        return label
+    label = re.sub(r'^[0-9一二三四五六七八九十]{1,4}[.、）)]\s*', '', label).rstrip('：:').strip()
+    return label if label in titles else None
+
 
 def writing_stop_code(exc):
     if isinstance(exc, ToolLoopBudgetExceeded):
@@ -1401,9 +1431,27 @@ class RecordWriting:
         self.generation_parts.append(part)
         self.active_generation_part = part
         try:
-            raw = self.model_prose(messages, schemas)
+            raw = self.model_prose(messages, schemas, section=key is not None)
             if key is not None:
-                self.require_section_prose(raw, key)
+                try:
+                    raw = self.require_section_prose(raw, key)
+                except SectionShapeError as exc:
+                    part['response_attempts'][-1]['shape_error'] = exc.reason
+                    if any(p['section_key'] == key and p.get('shape_retry') for p in self.generation_parts):
+                        part.update(status='failed', error=SECTION_SHAPE_ERROR)
+                        self.save()
+                        return
+                    part['shape_retry'] = True
+                    correction = '上次答复格式不符合本章要求。' + exc.reason + '。请用指定标题直接给出本章正文。'
+                    messages[0] = dict(messages[0], content=messages[0]['content'] + '\n' + correction)
+                    try:
+                        raw = self.require_section_prose(
+                            self.model_prose(messages, schemas, section=True, correction=True), key)
+                    except SectionShapeError as retry_error:
+                        part['response_attempts'][-1]['shape_error'] = retry_error.reason
+                        part.update(status='failed', error=SECTION_SHAPE_ERROR)
+                        self.save()
+                        return
             self.append_prose(raw, part)
             if not self.draft_batches:
                 self.coverage.observe(batch['originals'], stage='processed')
@@ -1414,7 +1462,7 @@ class RecordWriting:
         finally:
             self.pending_batch = self.active_generation_part = self.active_sent_refs = None
 
-    def model_prose(self, messages, schemas):
+    def model_prose(self, messages, schemas, *, section=False, correction=False):
         from app.services.tool_call_protocol import validate_tool_call_response
 
         allowed = {s['function']['name'] for s in schemas}
@@ -1422,12 +1470,19 @@ class RecordWriting:
             self.active_sent_refs = None
             response = validate_tool_call_response(self.call(messages, schemas, phase='generation'))
             calls = response.get('tool_calls') or []
-            if not calls:
-                raw = response.get('content')
-                if not isinstance(raw, str) or not raw.strip():
-                    raise ValueError('writing_prose_required')
+            if not calls or correction:
                 if self.active_sent_refs is None:
                     raise ValueError('writing_batch_not_actually_sent')
+                raw = response.get('content')
+                raw = raw if isinstance(raw, str) else ''
+                if section:
+                    self.active_generation_part.setdefault('response_attempts', []).append(dict(
+                        raw_response=raw[:SECTION_RESPONSE_CHARS], response_chars=len(raw),
+                        response_hash=_support_hash(raw), response_truncated=len(raw) > SECTION_RESPONSE_CHARS))
+                if calls:
+                    raise SectionShapeError('重问后仍未直接返回指定章节正文')
+                if not section and not raw.strip():
+                    raise ValueError('writing_prose_required')
                 return raw
             messages.append(dict(role='assistant', content=response.get('content'), tool_calls=calls))
             for call, args in zip(calls, response['parsed_tool_args']):
@@ -1482,13 +1537,27 @@ class RecordWriting:
 
     def require_section_prose(self, prose, key):
         from app.services.patient_record_sourceqa_enhanced import writing_segments
-        rows = writing_segments(prose, [s.title for s in self.shape.sections])
-        wanted = next(s.title for s in self.shape.sections if s.key == key)
-        headings = [s['section_title'] for s in rows if 'section_title' in s]
-        first_heading = next((i for i,s in enumerate(rows) if 'section_title' in s), len(rows))
-        if (headings != [wanted] or any(s['kind'] == 'claim' for s in rows[:first_heading])
-                or any(s['kind'] == 'claim' and re.match(r'^\s*#{1,6}\s+', s['text']) for s in rows)):
-            raise ValueError('writing_section_prose_invalid')
+        titles = [section.title for section in self.shape.sections]
+        wanted = next(section.title for section in self.shape.sections if section.key == key)
+        lines = prose.splitlines(keepends=True)
+        headings = [(i, title) for i, line in enumerate(lines) if (title := _section_title_line(line, titles)) is not None]
+        if not headings:
+            raise SectionShapeError('缺少指定章节标题')
+        if [title for _, title in headings] != [wanted]:
+            raise SectionShapeError('章节标题重复或出现其他章节标题')
+        index = headings[0][0]
+        if any(line.strip() and not _SECTION_PREFACE.fullmatch(line.strip()) for line in lines[:index]):
+            raise SectionShapeError('指定标题前有无法归入本章的内容')
+        heading = (lines[index] if re.fullmatch(r'(?:#{1,6}\s+)?' + re.escape(wanted), lines[index].strip())
+            else '## ' + wanted + '\n')
+        prefix = ''.join(line for line in lines[:index] if not line.strip())
+        result = prefix + heading + ''.join(lines[index+1:])
+        claims = [s for s in writing_segments(result, titles) if s['kind'] == 'claim']
+        if any(re.match(r'^\s*#{1,6}\s+', s['text']) for s in claims):
+            raise SectionShapeError('正文中出现无法识别的额外标题')
+        if not any(_support_text(s['text']) for s in claims):
+            raise SectionShapeError('指定章节没有正文')
+        return result
 
     def accept_prose(self, prose, *, expected_keys=None):
         from app.services.patient_record_sourceqa_enhanced import writing_segments
@@ -2020,6 +2089,9 @@ class RecordWriting:
         complete = (reading['source_read_complete'] and len(self.sections) == len(self.shape.sections)
             and bool(self.prose.strip()) and all(s['completed'] for s in self.sections)
             and not self.stop_reason and not result['audit']['rejections'])
+        partial = (not self.stop_reason and not result['audit']['rejections']
+            and any(s['completed'] for s in self.sections)
+            and any(part.get('error') == SECTION_SHAPE_ERROR for part in self.generation_parts))
         report['record_writing'] = dict(schema_version=PROSE_SCHEMA,
             semantic_review=self.semantic_review, prose=self.prose,
             prose_hash=hashlib.sha256(self.prose.encode()).hexdigest(),
@@ -2048,8 +2120,8 @@ class RecordWriting:
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
                 detail='正文尚未完成；未读取或未整理的部分不能解释为病历未记载。'))
         result.update(record_writing_active=True, artifacts=[], trace=dict(steps=self.steps),
-            status='cancelled' if self.stop_reason == 'cancelled' else 'success' if complete else 'failed')
-        if not complete:
+            status='cancelled' if self.stop_reason == 'cancelled' else 'success' if complete or partial else 'failed')
+        if not complete and not partial:
             result['error'] = self.stop_reason or 'record_writing_incomplete'
         self.current_result = result
         return result

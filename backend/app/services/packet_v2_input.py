@@ -673,7 +673,8 @@ def _classification_project(binding, mapping, target_pairs):
     return classes.project(binding['result'], mapping, check_ids=binding['check_ids'], **kwargs)
 
 
-def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=None, repairs=None):
+def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=None, repairs=None,
+            answer_shape_error=None):
     if pairs and preparation.get('target_delivery_pending'):
         raise ItemIdentityError('target_selection_delivery_pending')
     from app.services.packet_target_selection import active_pairs
@@ -855,6 +856,9 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     reason_first = frozen.get('reason_before_label') is True
     system = (SYSTEM if reason_first else SYSTEM_LEGACY) if not modern else (
         SYSTEM_V2 if reason_first else SYSTEM_V2_LEGACY)
+    if answer_shape_error is not None:
+        from app.services.packet_v2_codec import ANSWER_SHAPE_REPAIR
+        system += ANSWER_SHAPE_REPAIR[answer_shape_error]
     from app.services.packet_v2_contract import ANSWER_SCOPE_POLICY
     if modern and frozen.get('answer_scope_policy') == ANSWER_SCOPE_POLICY:
         system = SYSTEM_UNIQUE_LABEL if reason_first else SYSTEM_UNIQUE_LABEL_LEGACY
