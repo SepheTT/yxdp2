@@ -15,6 +15,8 @@ const cases: Array<[string, string]> = [
   ["安瑞克芬是选择性\\kappa受体激动剂", "安瑞克芬是选择性κ受体激动剂"],
   ["约 $10^{2}$ 个", "约 10² 个"],
   ["呕吐($9%$)", "呕吐(9%)"],
+  ["费用 $5，目标 $C_{min}$，窗口 $AUC_0~24h/MIC$", "费用 $5，目标 C_min，窗口 AUC_0~24h/MIC"],
+  ["$C_min$ 和 $AUC_{0\\sim24h}/MIC$", "C_min 和 AUC_0~24h/MIC"],
 ];
 for (const [input, expected] of cases) assert.equal(plainLatex(input), expected, input);
 

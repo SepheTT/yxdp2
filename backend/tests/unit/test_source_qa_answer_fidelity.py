@@ -84,6 +84,53 @@ class NameCitationTests(unittest.TestCase):
         legacy["hash"] = digest(legacy)
         validate_frozen(legacy)
 
+    def test_unit_aware_policy_preserves_real_names_and_source_locality(self):
+        from app.services.source_qa_contract import UNIT_AWARE_ANSWER_FIDELITY_POLICY
+        from app.services.source_qa_service import name_citation_outcome
+        cases = (
+            ("滴注速度？", "给药为 30 ｍＬ⋅ｋｇ⁻¹∙ｈ−1，另有 q8h 与 X-12[S1]。", "给药速度有区分。", ["X-12"]),
+            ("收费如何计算？", "按 5 元/日计。核对标准 2 H-1、L-1 和收费编码 DRG-2[S1]。", "收费表的编码是 DRG-3。", ["H-1", "L-1", "DRG-2"]),
+            ("检验浓度与标准？", r"限值 4 μmol\cdot L^{-1}，另见 10 mg/ALT-2 与 Q2H[S1]。", "本条原文仅有浓度条件。", ["ALT-2", "Q2H"]),
+        )
+        for question, body, cited, expected in cases:
+            with self.subTest(question=question):
+                sources = {"S1": {"text": cited}, "S2": {"text": "X-12 H-1 L-1 DRG-2 ALT-2 Q2H"}}
+                frozen = freeze(question=question, actor="u", session_id="s", context={}, history=[], scope={},
+                                answer_fidelity_policy=UNIT_AWARE_ANSWER_FIDELITY_POLICY)
+                validate_frozen(frozen)
+                answer = {"kind": "answer", "body": body, "completeness": "answered", "source_ids": ["S1"]}
+                published, _ = name_citation_outcome(answer, frozen, sources, can_correct=False)
+                self.assertEqual([v["name"] for v in published["name_citation_violations"]], expected)
+                self.assertEqual(published["body"].split("[S1]")[0], body.split("[S1]")[0])
+                self.assertEqual(published["source_ids"], ["S1"])
+
+    def test_unit_mismatch_correction_is_only_skipped_by_new_policy(self):
+        from app.services.source_qa_contract import UNIT_AWARE_ANSWER_FIDELITY_POLICY
+        from app.services.source_qa_service import name_citation_outcome
+        question = "如何调整？"
+        sources = {"S1": {"text": r"30 mL\cdot kg^{-1}\cdot h^{-1}"}}
+        answer = {"kind": "answer", "body": "当 30 mL·kg⁻¹·h⁻¹ 时依所引 S1[S1]。",
+                  "completeness": "answered", "source_ids": ["S1"]}
+        old, feedback = name_citation_outcome(answer, {"question": question,
+            "answer_fidelity_policy": ANSWER_FIDELITY_POLICY}, sources, can_correct=True)
+        self.assertIsNone(old)
+        self.assertIn("kg-1", feedback["mechanical_error"])
+        self.assertEqual(name_citation_outcome(answer, {"question": question,
+            "answer_fidelity_policy": UNIT_AWARE_ANSWER_FIDELITY_POLICY}, sources, can_correct=True), (answer, None))
+
+    def test_ambiguous_unit_codes_and_trailing_period(self):
+        sources = {"S1": {"text": "该资料未记录编码或速率。"}}
+        for body, expected in (
+            ("所见节段 L2/L3[S1]。", ["L2", "L3"]),
+            ("两处节段 2 L2/L3[S1]。", ["L2", "L3"]),
+            ("收费编码 L-1/L-2[S1]。", ["L-1", "L-2"]),
+            ("治疗剂量 30 mL·kg⁻¹·h⁻¹. [S1]", []),
+            ("速率单位 mL·kg⁻¹·h⁻¹. [S1]", []),
+        ):
+            with self.subTest(body=body):
+                violations = name_citation_violations(body, "如何调整？", sources, exclude_measurements=True)
+                self.assertEqual([v["name"] for v in violations], expected)
+
     def test_real_job_loop_bad_name_correction_keeps_annotated_answer(self):
         from app.services import source_qa_service as qa
         frozen = freeze(question="重症CAP的诊断标准是什么？", actor="u", session_id="s",

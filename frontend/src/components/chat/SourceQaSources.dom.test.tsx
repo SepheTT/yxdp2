@@ -51,6 +51,13 @@ async function main() {
   globalThis.fetch=async()=>{throw new Error("offline test");};
   const {SourceQaSources, isSourceQaInvocation} = await import("./SourceQaSources");
   const {ComposerVerificationControl} = await import("./ComposerVerificationControl");
+  const math = '费用 $5，目标 $C_{min}$ 与 $AUC_{0\\sim24h}/MIC$ [S1]，示例代码 `$C_min$`。';
+  const {container} = render(<SourceQaSources sessionId="s" value={{version:"source-qa/v2", turn_id:"t",
+    status:"success", sources:{S1:{title:"复核资料", page:3}}}} body={math} />);
+  assert.match(container.querySelector(".prose")?.textContent ?? "", /费用 \$5，目标 C_min 与 AUC_0~24h\/MIC/);
+  assert.equal(container.querySelector("code")?.textContent, "$C_min$");
+  assert.ok(screen.getByRole("button", {name:"查看来源S1"}));
+  cleanup();
   const limits={visibility_version:1,message:'本次模型调用次数已用完；请缩小范围重新运行。',frozen_ref:null,hits:[{
     code:'model_attempt_cap',raw_codes:['model_attempt_cap'],limit_key:'max_calls',phase:'assess',
     effective_value:5,used:5,attempted:1,reserved:null,measurement:'actual',unit:'calls',source:'frozen',origin:'unknown',

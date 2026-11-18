@@ -7,6 +7,7 @@ import re
 import unicodedata
 from typing import Any
 
+from app.core.measurement_units import LITERAL_UNIT_SPELLINGS
 from app.services.document_source_public_view import FIGURE_NOTICE, NOTICE as PUBLIC_NOTICE, recognition_view
 from app.services.document_structure_contract import FIGURE_TEXT_POLICY
 
@@ -25,7 +26,8 @@ PARENT_SIBLING_POLICY_V3 = "source-qa-parent-siblings/v3"
 PARENT_SIBLING_POLICIES = {PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3}
 LEGACY_ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v1"
 ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v2"
-ANSWER_FIDELITY_POLICIES = {LEGACY_ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICY}
+UNIT_AWARE_ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v3"
+ANSWER_FIDELITY_POLICIES = {LEGACY_ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICY, UNIT_AWARE_ANSWER_FIDELITY_POLICY}
 CAPTION_NAVIGATION_POLICY = "source-qa-caption-navigation/v1"
 RECOGNITION_POLICY = "source-qa-program-recognition/v1"
 CITATION_FORMAT_POLICY = "source-qa-citation-ranges/v1"
@@ -109,7 +111,7 @@ def resolve_mode(session: dict, requested: str | None, *, enabled: bool,
 
 def freeze(*, question: str, actor: str, session_id: str, context: dict,
            history: list, scope: dict, package_source: dict | None = None,
-           cross_document_read: bool = False) -> dict:
+           cross_document_read: bool = False, answer_fidelity_policy: str = ANSWER_FIDELITY_POLICY) -> dict:
     value = {"version": VERSION, "mode": "source_qa", "actor_user_id": actor,
         "chat_session_id": session_id, "question": question, "context": context,
         "history": history, "scope": scope, "allowed_effect": "read_text",
@@ -118,7 +120,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "semantic_review": "not_performed", "self_contained_policy": SELF_CONTAINED_POLICY, "operation_notice_policy": OPERATION_NOTICE_POLICY,
         "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY,
         "parent_sibling_policy": PARENT_SIBLING_POLICY_V3,
-        "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY,
+        "answer_fidelity_policy": answer_fidelity_policy, "recognition_policy": RECOGNITION_POLICY,
         "citation_format_policy": CITATION_FORMAT_POLICY_V2,
         "section_context_policy": SECTION_CONTEXT_POLICY,
         "table_group_policy": TABLE_GROUP_POLICY,
@@ -332,6 +334,23 @@ _CITATIONS = re.compile(r"(?:[ \t]*\[S[1-9][0-9]*\])+")
 _CITATION = re.compile(r"\[S([1-9][0-9]*)\]")
 _DASHES = str.maketrans({c: "-" for c in "‐‑‒–—―−﹣－"})
 
+# Measurements use case-sensitive spellings: an identifier such as H-1
+# survives even beside a number. Dots and slashes must join known units.
+_UNIT_NAMES = "|".join(re.escape(unit) for unit in sorted(LITERAL_UNIT_SPELLINGS, key=lambda unit: (-len(unit), unit)))
+_UNIT_BASE = rf"(?:{_UNIT_NAMES})"
+# Bare square/cubic spellings are customary for lengths. L2 is an identifier.
+_UNIT = rf"(?:{_UNIT_BASE}(?:[+-][0-9]+|\^\s*(?:\{{\s*[+-]?[0-9]+\s*\}}|[+-]?[0-9]+))?|(?:mm|cm|m)[23])"
+_UNIT_JOIN = r"\s*(?:[/·⋅∙×]|\\cdot)\s*"
+_NUMBER = r"[0-9]+(?:[.,][0-9]+)*"
+_MEASUREMENT = re.compile(
+    rf"(?<![A-Za-z0-9μ.-])(?:"
+    rf"{_NUMBER}\s*{_UNIT}(?:(?:{_UNIT_JOIN}|\s+){_UNIT})*"
+    # Without a quantity, a chain starts with an unpowered unit such as mL.
+    rf"|{_UNIT_BASE}(?:{_UNIT_JOIN}{_UNIT})+"
+    rf"|q\s*{_NUMBER}\s*(?:hrs?|h|小时)"
+    rf")(?![A-Za-z0-9μ+-]|\.[0-9])"
+)
+
 
 def _name_text(text: str) -> str:
     # Text conversion is only for comparing names; original source/answer stay intact.
@@ -345,7 +364,7 @@ def _compact_name(text: str) -> str:
 
 
 def name_citation_violations(body: str, question: str, sources: dict, *,
-                             exclude_issued_source_ids: bool = False) -> list[dict]:
+                             exclude_issued_source_ids: bool = False, exclude_measurements: bool = False) -> list[dict]:
     """Detect only distinctive Latin names unsupported by their own citation.
 
     This is a lexical mismatch signal, not a semantic Review or a source grant.
@@ -362,8 +381,12 @@ def name_citation_violations(body: str, question: str, sources: dict, *,
         segment = segment.rsplit("\n", 1)[-1]
         supported = [_compact_name(str(sources.get(ref, {}).get("text") or "")) for ref in refs]
         seen = set()
-        for match in _NAME.finditer(_name_text(segment)):
+        scan = _name_text(segment)
+        measurements = [m.span() for m in _MEASUREMENT.finditer(scan)] if exclude_measurements else ()
+        for match in _NAME.finditer(scan):
             name = match.group(1)
+            if any(left <= match.start() and match.end() <= right for left, right in measurements):
+                continue
             if exclude_issued_source_ids and name in sources and re.fullmatch(r"S[1-9][0-9]*", name):
                 continue
             if not any(c.isdigit() for c in name) and "-" not in name:

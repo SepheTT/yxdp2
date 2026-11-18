@@ -16,7 +16,7 @@ from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
     PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3, PARENT_SIBLING_POLICIES, SECTION_CONTEXT_POLICY,
     TABLE_GROUP_POLICY, WHOLE_DOCUMENT_POLICY, WHOLE_DOCUMENT_POLICIES, WHOLE_DOCUMENT_MAX_TARGETS, TOTAL_CAPACITY_POLICY,
-    ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES,
+    ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES, UNIT_AWARE_ANSWER_FIDELITY_POLICY,
     CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES, FIGURE_TEXT_POLICY,
     SUPPLEMENT_INPUT_POLICY, SUPPLEMENT_INPUT_POLICIES,
     generation_system, digest, object_value, freeze, validate_frozen, parse_answer,
@@ -61,7 +61,7 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
     return freeze(question=question, actor=actor, session_id=session["session_id"],
         context=context, history=history, scope=scope,
         package_source=freeze_source(actor_user_id=actor, scope=scope, context=context),
-        cross_document_read=True)
+        cross_document_read=True, answer_fidelity_policy=UNIT_AWARE_ANSWER_FIDELITY_POLICY)
 
 
 def load_turn(turn_id):
@@ -1164,10 +1164,12 @@ def name_citation_outcome(answer, frozen, sources, *, can_correct):
     This lexical check never raises a semantic rejection. Format/identity
     validation remains the separate parse_answer and finish/revalidate path.
     """
-    if frozen.get("answer_fidelity_policy") not in ANSWER_FIDELITY_POLICIES or answer.get("kind") != "answer":
+    policy = frozen.get("answer_fidelity_policy")
+    if policy not in ANSWER_FIDELITY_POLICIES or answer.get("kind") != "answer":
         return answer, None
     violations = name_citation_violations(answer["body"], frozen["question"], sources,
-        exclude_issued_source_ids=frozen.get("answer_fidelity_policy") == ANSWER_FIDELITY_POLICY)
+        exclude_issued_source_ids=policy in {ANSWER_FIDELITY_POLICY, UNIT_AWARE_ANSWER_FIDELITY_POLICY},
+        exclude_measurements=policy == UNIT_AWARE_ANSWER_FIDELITY_POLICY)
     if not violations:
         return answer, None
     if can_correct:
