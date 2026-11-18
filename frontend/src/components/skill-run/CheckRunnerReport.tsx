@@ -1,4 +1,5 @@
 "use client";
+import {ItemReviewControl} from '@/components/result-view/ItemReviews';
 import {CheckCompletion} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
@@ -90,14 +91,14 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
           <h3 className="font-medium">{checks[cell.check_id]} · <span title={cell.target_label}>{shortLabel(cell.target_label)}</span> · {cell.code_label}</h3>
           <p className="whitespace-pre-wrap">{cell.explanation}</p>
           {cell.gap_label && <p>缺口：{cell.gap_label}</p>}{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}
-          {sources(cell)}{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}
+          {sources(cell)}<ItemReviewControl path={`cells/${report.cells.indexOf(cell)}`}/>{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}
         </article>)}
       </TabsContent>
       <TabsContent value="checklist"><Table>
         <TableHeader><TableRow>{['检查项','条目','结论','说明与缺口','出处'].map(label=><TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
         <TableBody>{cells.map(cell=><TableRow key={`${cell.check_id}:${cell.target_id}`}>
           <TableCell>{checks[cell.check_id]}</TableCell><TableCell title={cell.target_label}>{shortLabel(cell.target_label)}</TableCell><TableCell>{cell.code_label}</TableCell>
-          <TableCell><p>{cell.explanation}</p>{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}<p>{cell.gap_label}</p>{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}</TableCell><TableCell>{sources(cell)}</TableCell>
+          <TableCell><p>{cell.explanation}</p>{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}<p>{cell.gap_label}</p>{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}</TableCell><TableCell>{sources(cell)}<ItemReviewControl path={`cells/${report.cells.indexOf(cell)}`}/></TableCell>
         </TableRow>)}</TableBody>
       </Table></TabsContent>
     </Tabs>

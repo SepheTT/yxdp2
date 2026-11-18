@@ -622,6 +622,8 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
             if not row.get('decision') and row.get('state') != 'running':
                 row.update(display='未完成', state='not_checked', reviewed=False)
         rows.append(project_batch_row(row))
+    from app.services.result_item_review_service import batch_counts
+    batch_counts(conn, parent_run_id, rows, items, children)
     return rows, shape
 
 
@@ -722,13 +724,15 @@ def project_batch_row(row):
     return row
 
 
-def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None, problem=None) -> dict:
+def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None, problem=None, only_pending=False) -> dict:
     rows, shape = batch_rows(conn, parent_run_id, user_id=user_id, role=role)
     counts = dict.fromkeys(BUCKET_LABELS, 0)
     for row in rows:
         counts[row['bucket']] += 1
     from app.services.decision_result_presentation import picked as filter_rows
     picked = filter_rows(rows, display, problem)
+    if only_pending:
+        picked = [r for r in picked if (r.get('review_pending_count') or 0) > 0]
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))
     from app.services.runtime_limit_visibility import safe_batch_counts as batch_counts
     diagnostic = {}

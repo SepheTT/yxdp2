@@ -3455,6 +3455,19 @@ result_edits = Table(
     Index("idx_result_edits_run", "run_id"),
 )
 
+result_item_reviews = Table(
+    'result_item_reviews', metadata,
+    Column('review_id', String, primary_key=True),
+    Column('run_id', String, ForeignKey('general_runs.run_id'), nullable=False),
+    Column('item_key', String, nullable=False), Column('item_hash', String, nullable=False),
+    Column('status', String, nullable=False), Column('note', Text, nullable=False),
+    Column('user_id', String, nullable=False), Column('user_label', String, nullable=False),
+    Column('revision', Integer, nullable=False), Column('created_at', String, nullable=False),
+    CheckConstraint("status IN ('pending','confirmed','dismissed','resolved')", name='ck_item_review_status'),
+    UniqueConstraint('run_id', 'item_key', 'revision', name='uq_item_review_revision'),
+    Index('idx_item_review_run', 'run_id'),
+)
+
 general_run_events = Table(
     "general_run_events",
     metadata,
