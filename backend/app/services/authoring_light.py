@@ -1,9 +1,10 @@
 """B1 light authoring and source-bound drafting. Does not create or execute a skill."""
 from copy import deepcopy
+import re
 from uuid import uuid4
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from app.schemas.authoring_light import (Core1, Core2, Core3, Core4, Core5, Core6,
+from app.schemas.authoring_light import (Basis, Core1, Core2, Core3, Core4, Core5, Core6,
                                         Core7, Core8, Core9, Core10, CoreAnswer)
 from app.schemas.authoring_questions import DraftAnswer, RegisteredItem
 
@@ -12,6 +13,7 @@ CATALOG = 'core_questions/v1'
 POLICY_VERSION = 'authoring_platform_policy/v1'
 GENERAL_VERSION = 'authoring_general_policy/v1'
 ORDER = ('C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C10', 'C9')
+REQUIRED = ORDER[:3]
 TITLES = dict(zip(ORDER, ('检查方面', '对象与范围', '判断标准', '判断所用记录', '一次性记录',
                         '范围外与计划', '时间与先后', '多条记录', '结果用词', '信息不足时')))
 PROMPTS = dict(zip(ORDER, ('这次要检查什么？', '检查哪些记录，按什么单位判断？', '每个方面按什么标准判断？',
@@ -50,7 +52,9 @@ NA = {
     'C8': '按前面确定的判断单位各自检查，不另作跨对象合并或汇总。',
 }
 DEFAULTS = {c().key: c().model_dump() for c in (Core1, Core2, Core3, Core4, Core5, Core6, Core7, Core8, Core9, Core10)}
+GENERAL_RESULT_CATEGORIES = {'general-normal': 'no_concern', 'general-issue': 'issue', 'general-manual': 'manual_required'}
 MODE_NAMES = {'reference': '使用所选资料', 'input': '使用记录中的标准', 'own': '我来写判断标准', 'combined': '几种办法一起用'}
+RECORD_MODE_NAMES = {**MODE_NAMES, 'reference': '看所选资料', 'input': '看病历里有没有写'}
 BOUNDARY = {'exclude': '不参与判断', 'include': '纳入判断', 'background': '仅作背景参考', 'conditional': '有条件参与', 'partial': '只让部分情况参与'}
 BOUNDARY_CASES = {'outside': '范围外已发生的记录', 'plan': '尚未实施的计划', 'crossing': '跨越范围的部分'}
 
@@ -118,8 +122,15 @@ C5=all、C6=exclude、C7=no、C8=independent分别是明确的“不另设单次
 C5=all需要作者明确说明单次记录不另设办法。
 所有候选仍须作者核对，原话存在不代表已经证明语义正确。'''
 
+_RECORD_DRAFT_INSTRUCTION = '''把作者原话整理为检查方面和对象范围的候选，严格按 response_json_schema 返回。
+每个候选都必须有 answer 与 quote，key 放在 answer 内。只返回 C1、C2，不能代作者确认。
+C1 的 aspects 中，每行一个独立检查问题，id 用 a1、a2 等，label 逐字摘录完整问题，保留否定、
+条件、阈值和判断所用资料。C1 的 quote 必须包含所有摘录；不把检查对象或输出要求列成方面。
+C2 的 range 和 unit 必须逐字摘录原话；明确说“每一条”时，可以把“每一条”填为判断单位。
+quote 必须逐字摘录对应原话；没有写明的字段留空，不添加原话里没有的事实或规则。'''
 
-def draft_from_text(conn, *, text, user_id, llm_client=None):
+
+def draft_from_text(conn, *, text, user_id, llm_client=None, suggest_standard_sources=False):
     """Reuse the authoring route once; no persistence or confirmation side effects."""
     from app.services.authoring_assist_service import _call
     from app.services.authoring_form_service import AuthoringFormError
@@ -133,8 +144,10 @@ def draft_from_text(conn, *, text, user_id, llm_client=None):
         raise AuthoringFormError('form_text_invalid_utf8') from exc
     if size > 262144:
         raise AuthoringFormError('form_describe_text_too_large')
-    out, failure = _call(conn, _LightDraft, dict(user_text=text, instruction=_DRAFT_INSTRUCTION,
-        questions=[dict(key=k, title=TITLES[k], question=PROMPTS[k]) for k in ORDER]),
+    keys = REQUIRED[:2] if suggest_standard_sources else ORDER
+    out, failure = _call(conn, _LightDraft, dict(user_text=text,
+        instruction=_RECORD_DRAFT_INSTRUCTION if suggest_standard_sources else _DRAFT_INSTRUCTION,
+        questions=[dict(key=k, title=TITLES[k], question=PROMPTS[k]) for k in keys]),
         user_id=user_id, purpose='light_draft', llm_client=llm_client, format_attempts=1, max_attempts=1)
     answers, sources = deepcopy(DEFAULTS), {}
     # A model cannot smuggle a paraphrase, invented threshold, document binding,
@@ -167,7 +180,7 @@ def draft_from_text(conn, *, text, user_id, llm_client=None):
     for suggestion in (out or {}).get('suggestions', []):
         a, quote = suggestion['answer'], suggestion['quote']
         key = a['key']
-        if key in seen or not quote.strip() or quote not in text:
+        if key not in keys or key in seen or not quote.strip() or quote not in text:
             continue
         seen.add(key)
         if key == 'C1':
@@ -199,6 +212,10 @@ def draft_from_text(conn, *, text, user_id, llm_client=None):
                     else link(v)) for k, v in value.items()}
     answers = {k: link(v) for k, v in answers.items()}
     answers['C3']['standards'] = [s for s in answers['C3']['standards'] if s['aspect_id']]
+    if suggest_standard_sources:
+        evidence = _suggest_standard_sources(answers['C1']['aspects'], answers['C3']['standards'], text)
+        if evidence:
+            sources['C3'] = '\n'.join(dict.fromkeys(evidence))
     for key in ('C6', 'C9'):
         for i, difference in enumerate(answers[key]['diffs']):
             difference['id'] = f'suggested-{key}-difference-{i+1}'
@@ -207,6 +224,30 @@ def draft_from_text(conn, *, text, user_id, llm_client=None):
     return dict(original_text=text, name=name if name.strip() and name in text else text.strip()[:40],
         answers=[answers[k] for k in ORDER], sources=sources,
         missing={k: errors(state, k, {}, {dep: True for dep in ORDER}) for k in ORDER}, fallback=bool(failure))
+
+
+def _suggest_standard_sources(areas, standards, original):
+    by_aspect = {s['aspect_id']: s for s in standards}
+    evidence = []
+    for aspect in areas:
+        quote = aspect['label'].strip()
+        if not quote or quote not in original:
+            continue
+        leaflet = '说明书' in quote
+        record = any(term in quote for term in ('病历', '病程', '记录'))
+        if leaflet == record:
+            continue
+        if re.search(r'(?:不按|不看|不用|不使用|不参照|无需参考)[^，。；]*(?:说明书|病程|病历|记录)', quote):
+            continue
+        standard = by_aspect.get(aspect['id'])
+        if standard and standard['mode']:
+            continue
+        if standard is None:
+            standard = Basis(aspect_id=aspect['id']).model_dump()
+            standards.append(standard)
+        standard.update(mode='reference' if leaflet else 'input', method=standard['method'] or quote)
+        evidence.append(quote)
+    return evidence
 
 
 def is_light(state):
@@ -219,6 +260,28 @@ def answer(state, key):
 
 def aspects(state):
     return answer(state, 'C1')['aspects']
+
+
+def record_defaults(state):
+    """Use existing valid core shapes so the bridge sees the same ten-rule contract."""
+    settings = {
+        'C4': dict(facts='查阅与检查对象对应的原始记录，分别用能支持该事实的记载核对。',
+                   overview='limited', limit='只用于核对明确写出的内容；涉及实际发生情况时查对应原始记录。'),
+        'C5': dict(mode='all'),
+        'C6': dict(mode='exclude'),
+        'C7': dict(mode='yes', evidence='判断标准涉及时，查阅对应记录中的日期、时间和相关记载。',
+                   enough='只在已确认的标准需要时判断先后或持续时间。时间资料不够计算或核对时，按信息不足处理。'),
+        'C8': dict(mode='independent'),
+        'C10': dict(labels=[
+            dict(id='general-normal', word='正常', meaning='现有依据支持这项检查未见问题。'),
+            dict(id='general-issue', word='有问题', meaning='现有依据支持这项检查发现问题。'),
+            dict(id='general-manual', word='需人工核对', meaning='现有依据不足以作出确定判断。'),
+        ], limit='结论仅适用于本次查到的记录和已确认的检查方面。'),
+        'C9': dict(aspect_ids=[a['id'] for a in aspects(state)],
+                   common=dict(DEFAULTS['C9']['common'], mode='other',
+                               condition='按已确认的标准核对已有记录；证据不足或有矛盾而无法判断时，说明缺口并列为需人工核对。')),
+    }
+    return {key: {**deepcopy(DEFAULTS[key]), **values} for key, values in settings.items()}
 
 
 def rules(state):
@@ -314,7 +377,7 @@ def effective_answer(state, key):
     return a
 
 
-def errors(state, key, files, valid=None):
+def errors(state, key, files, valid=None, *, result_labels=None):
     # Retired aspect rows remain editable history, outside the current C3 contract.
     a, out = effective_answer(state, key) if key == 'C3' else answer(state, key), []
     valid = valid or {}
@@ -402,7 +465,7 @@ def errors(state, key, files, valid=None):
                 pair = (d['gap'].strip(), aid)
                 need(pair not in seen, 'diffs', '同一情况与检查方面有重复处理，请合并后填写。')
                 seen.add(pair)
-        label_ids = {x['id'] for x in answer(state, 'C10')['labels']}
+        label_ids = {x['id'] for x in (answer(state, 'C10')['labels'] if result_labels is None else result_labels)}
         for r in rules(state):
             need(r['mode'], 'handling', '请选择共同办法或差异行的处理方式。')
             if r['mode'] in {'uncertain', 'conditional'}:
@@ -443,18 +506,19 @@ def render(state, key, files):
         return '检查范围：' + (a['range'] or '尚未填写') + '\n判断对象：' + (a['unit'] or '尚未填写') + ('\n补充：' + a['note'] if a['note'] else '')
     if key == 'C3':
         lines = []
+        mode_names = RECORD_MODE_NAMES if state.get('record_core_defaults') else MODE_NAMES
         for aid, name in names.items():
             s = next((s for s in a['standards'] if s['aspect_id'] == aid), None)
             if not s or not s['mode']:
                 lines.append(name + '：尚未选择标准来源。')
                 continue
-            line = name + '：' + MODE_NAMES[s['mode']] + '。'
+            line = name + '：' + mode_names[s['mode']] + '。'
             if s['mode'] == 'reference' or s['mode'] == 'combined' and 'reference' in s['parts']:
                 for fid in s['file_ids']:
                     f = files.get(fid)
                     line += f'将使用：《{f["name"]}》（{f["version_label"]}）。' if f else '尚未选择可用资料。'
             if s['mode'] == 'combined':
-                line += '一起使用：' + '、'.join(MODE_NAMES[p] for p in s['parts']) + '。'
+                line += '一起使用：' + '、'.join(mode_names[p] for p in s['parts']) + '。'
             line += s['method'] or ('按资料中适用于当前检查对象的规定核对。' if s['mode'] == 'reference' else '尚未写明判断方法。')
             if s['note']:
                 line += '\n补充说明：' + s['note']
@@ -528,15 +592,35 @@ def project(draft_id, state, legacy, valid_advanced, last_advanced, source_conte
     files = (source_contexts or {}).get('_light_files', {})
     invalidated = {e.get('confirmation_id') for e in state['invalidations']}
     last = {c['key']: c for c in state.get('core_confirmations', [])}
-    valid, contexts, visiting = {}, {}, set()
+    defaults = record_defaults(state) if state.get('record_core_defaults') else {}
+    default_state = {**state, 'core_answers': {**state.get('core_answers', {}), **defaults}}
+    adopted, contexts, visiting = {}, {}, set()
+
+    def default_receipt(key):
+        a = defaults[key]
+        scope = adopted.get('C2') if key in {'C6', 'C8'} else None
+        standard = adopted.get('C1') if key == 'C9' else None
+        identity = [q.digest(a)] + [r['confirmation_id'] for r in (scope, standard) if r]
+        return dict(key=key, core_answer=a, effective_answer=a, confirmed_by='system',
+            question_id=q.stable_id(draft_id, key, []),
+            confirmation_id=q.stable_id(draft_id, 'general-default.' + key, identity),
+            adopted_text=render(default_state, key, files))
+
+    def label_rows():
+        receipt = adopted.get('C10')
+        return receipt['core_answer']['labels'] if receipt and defaults else None
+
     def visit(key):
-        if key in valid:
-            return valid[key]
+        if key in adopted:
+            return adopted[key]
         if key in visiting:
             raise q.QuestionError('questionnaire_reference_cycle')
         visiting.add(key)
         a, receipt = answer(state, key), last.get(key)
-        deps = {dep: last.get(dep, {}).get('confirmation_id') if visit(dep) else None for dep in dependencies(state, key)}
+        deps = {}
+        for dep in dependencies(state, key):
+            upstream = visit(dep)
+            deps[dep] = upstream['confirmation_id'] if upstream else None
         adv = {qid: last_advanced.get(qid, {}).get('confirmation_id') if valid_advanced.get(qid) else None for qid in a['advanced_question_ids']}
         refs = {fid: files.get(fid) for fid in used_files(effective_answer(state, key))}
         metadata = dict(requirement=state['original_requirement'] if key in {'C1', 'C2'} else None,
@@ -545,20 +629,26 @@ def project(draft_id, state, legacy, valid_advanced, last_advanced, source_conte
         context = dict(dependencies=deps, advanced_dependencies=adv, references=refs, metadata=metadata,
                        catalog=CATALOG, platform=POLICY_VERSION, general=GENERAL_VERSION)
         contexts[key] = context
-        valid[key] = bool(receipt and receipt['confirmation_id'] not in invalidated
+        author_valid = bool(receipt and receipt['confirmation_id'] not in invalidated
             and receipt['answer_hash'] == q.digest(a) and receipt['context_hash'] == q.digest(context)
             and all(deps.values()) and all(adv.values()) and all(refs.values())
-            and not errors(state, key, files, valid))
+            and not errors(state, key, files, adopted, result_labels=label_rows()))
+        adopted[key] = receipt if author_valid else default_receipt(key) if key in defaults else None
         visiting.remove(key)
-        return valid[key]
+        return adopted[key]
     for key in ORDER:
         visit(key)
     core = []
+    display_state = state
+    if label_rows() is not None:
+        display_state = {**state, 'core_answers': {**state['core_answers'], 'C10': adopted['C10']['core_answer']}}
     for key in ORDER:
         a, c = answer(state, key), last.get(key)
-        text = render(state, key, files)
+        receipt = adopted[key]
+        using_default = key in defaults and receipt is not c
+        text = render(display_state if key == 'C9' else state, key, files)
         deps = contexts[key]['dependencies']
-        errs = errors(state, key, files, valid)
+        errs = errors(state, key, files, adopted, result_labels=label_rows())
         if any(not value for value in deps.values()):
             errs.append(dict(field='dependencies', message='请先确认这里引用的要求：' + '、'.join(TITLES[k] for k, v in deps.items() if not v) + '。'))
         if any(not value for value in contexts[key]['advanced_dependencies'].values()):
@@ -569,20 +659,30 @@ def project(draft_id, state, legacy, valid_advanced, last_advanced, source_conte
             answer=DraftAnswer(requested_disposition=disposition).model_dump(),
             answer_hash=q.digest(a), source_hash=q.digest(contexts[key]), context_hash=q.digest(contexts[key]),
             context_snapshot=contexts[key],
-            target_before_hash=q.digest(c['adopted_text'] if c and valid[key] else ''),
-            readback=text, candidate_text=text, status=('confirmed_not_applicable' if is_na(a) else 'confirmed_author') if valid[key] else ('stale' if c else 'open'),
-            confirmation=deepcopy(c) if valid[key] else None, dependencies=deps, errors=errs,
+            target_before_hash=q.digest(receipt['adopted_text'] if receipt else ''),
+            readback=text, candidate_text=text,
+            status=('confirmed_not_applicable' if is_na(receipt['core_answer']) else 'confirmed_author') if receipt else ('stale' if c else 'open'),
+            confirmation=deepcopy(receipt), dependencies=deps, errors=errs,
             stale_reason=('你修改了这题的内容，请重新确认。原回答已保留。' if c and c['answer_hash'] != q.digest(a)
-                else '这题引用的内容已经变化，请重新核对。原回答已保留。') if c and not valid[key] else '',
+                else '这题引用的内容已经变化，请重新核对。原回答已保留。') if c and receipt is not c else '',
             source_unavailable=any(not f for f in contexts[key]['references'].values()),
             bindings=[], unexpanded=False, destination='body_section', target_binding=dict(section='checks', anchor=key),
             affected_question_ids=[q.stable_id(draft_id, k, []) for k in ORDER if key in dependencies(state, k)])
         row['readback_hash'] = q.digest([row['answer_hash'], row['source_hash'], row['target_before_hash'], text])
+        if key in defaults:
+            row['default_readback'] = default_receipt(key)['adopted_text']
+            row['using_general_default'] = using_default
+        if key == 'C3' and defaults and not receipt:
+            suggestions = []
+            _suggest_standard_sources(aspects(state), suggestions, state['original_requirement'])
+            matches = {(s['aspect_id'], s['mode'], s['method']) for s in suggestions}
+            row['suggested_basis_source'] = '\n'.join(dict.fromkeys(
+                s['method'] for s in a['standards'] if (s['aspect_id'], s['mode'], s['method']) in matches))
         core.append(row)
     supplements = []
     supplement_last = {c['topic']: c for c in state.get('supplement_confirmations', [])}
     # A supplement is constrained by the actual confirmed scope and result agreement.
-    constraint = {k: last.get(k, {}).get('confirmation_id') if valid[k] else None for k in ('C1', 'C2', 'C5', 'C6', 'C8', 'C9', 'C10')}
+    constraint = {k: adopted[k]['confirmation_id'] if adopted[k] else None for k in ('C1', 'C2', 'C5', 'C6', 'C8', 'C9', 'C10')}
     for topic, title in TOPICS.items():
         text, c = state.get('supplements', {}).get(topic, ''), supplement_last.get(topic)
         ok = bool(c and c['confirmation_id'] not in invalidated and c['answer_hash'] == q.digest(text)
@@ -609,9 +709,9 @@ def project(draft_id, state, legacy, valid_advanced, last_advanced, source_conte
         scope='／'.join(labels) or '整项任务'
         if scope not in entry['scope']:entry['scope'].append(scope)
     for key in ORDER:
-        if valid[key]:
+        if adopted[key]:
             section = {'C1': 'purpose', 'C2': 'input', 'C3': 'basis', 'C10': 'output'}.get(key, 'checks')
-            sections[section] = (sections[section] + '\n\n' if sections[section] else '') + TITLES[key] + '\n' + last[key]['adopted_text']
+            sections[section] = (sections[section] + '\n\n' if sections[section] else '') + TITLES[key] + '\n' + adopted[key]['adopted_text']
     for s in supplements:
         if s['confirmation']:
             sections['checks'] += '\n\n' + s['title'] + '\n' + s['confirmation']['adopted_text']
@@ -626,7 +726,7 @@ def project(draft_id, state, legacy, valid_advanced, last_advanced, source_conte
                  fallback_reason=None if valid_advanced.get(r['question_id']) else 'previous_answer_stale' if r['status'] == 'stale' else 'candidate_only' if r['status'] in {'draft', 'pending'} else 'not_set')
     unresolved = [r['question_id'] for r in core if r['status'] not in q.RESOLVED]
     adopted_advanced = [(qid, c['confirmation_id']) for qid, c in last_advanced.items() if valid_advanced.get(qid)]
-    effective = dict(core=[(k, last[k]['confirmation_id']) for k in ORDER if valid[k]],
+    effective = dict(core=[(k, adopted[k]['confirmation_id']) for k in ORDER if adopted[k]],
         advanced=sorted(adopted_advanced), supplements=[s['confirmation']['confirmation_id'] for s in supplements if s['confirmation']],
         general=dict(version=GENERAL_VERSION, notice=GENERAL_NOTICE, aspect_ids=[x['id'] for x in aspects(state)]), platform=POLICY_VERSION)
     legacy.update(authoring_profile=PROFILE, core_catalog_version=CATALOG, core_questions=core,
@@ -645,6 +745,8 @@ def project(draft_id, state, legacy, valid_advanced, last_advanced, source_conte
             remaining_details='已补充主题中未明确的其他细节'),
         core_confirmation_count=len(state.get('core_confirmations', [])))
     legacy['readback_hash'] = q.digest([legacy['required_manifest_hash'], legacy['effective_policy_hash'], legacy['body_hash']])
+    if defaults:
+        legacy['record_core_defaults'] = True
     stale_receipts = {c['confirmation_id'] for qid, c in last_advanced.items() if not valid_advanced.get(qid)}
     upgrade_reasons = {i['reason'] for i in state['invalidations'] if i.get('confirmation_id') in stale_receipts}
     legacy['upgrade_notices'] = [message for reason, message in (
@@ -688,6 +790,10 @@ def save_core(state, value):
     key = value['key']
     state['core_answers'][key] = deepcopy(value)
     if key == 'C1':
+        if state.get('record_core_defaults'):
+            standard = answer(state, 'C3')
+            if _suggest_standard_sources(value['aspects'], standard['standards'], state['original_requirement']):
+                state['core_answers']['C3'] = standard
         # Old registrations remain an audit ledger, including removed aspects. Only
         # the explicit core list defines the current task; no historical leaf is lost.
         ids = {x['id']: x for x in state['items']}

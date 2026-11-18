@@ -36,9 +36,9 @@ function GapEditor({value,onChange,labels,confirmedScopes,onGo,prefix}: {value:G
     {value.mode==='other'&&<LightText label="写下具体处理办法" value={value.condition} onChange={condition=>update({condition})}/>}</div>;
 }
 
-export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedScopes,onGo,onSources,onAdded,invalidFields=[],errorId}: {
+export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedScopes,onGo,onSources,onAdded,invalidFields=[],errorId,plainRecordSources=false}: {
   answer:CoreAnswer;onChange:(a:CoreAnswer)=>void;aspects:Aspect[];labels:{id:string;word:string}[];files:MethodReference[];
-  confirmedScopes:CoreKey[];onGo:(key:CoreKey)=>void;onSources:()=>void;onAdded:(id:string)=>void;invalidFields?:string[];errorId:string;
+  confirmedScopes:CoreKey[];onGo:(key:CoreKey)=>void;onSources:()=>void;onAdded:(id:string)=>void;invalidFields?:string[];errorId:string;plainRecordSources?:boolean;
 }) {
   const [copyFrom,setCopyFrom]=useState('');const [copyTo,setCopyTo]=useState<string[]>([]);const [copyNotice,setCopyNotice]=useState('');
   const a=answer;
@@ -65,12 +65,12 @@ export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedS
             {s.mode==='combined'&&<Button variant="outline" onClick={()=>{update({file_ids:[...s.file_ids,'']});onAdded('basis-file-'+x.id+'-'+s.file_ids.length);}}>再用一份资料</Button>}
             <p className="bl-help-text">{s.mode==='combined'?'可以组合两份资料，在下方说明各自怎么用。':'选定资料即可；有特别要求时再补充。'}</p></div></details>}</div>;}
         return <section className="bl-subcard" key={x.id}><div className="bl-between"><h3>{x.label||'尚未填写'}</h3><span className="bl-chip">{s.mode?'已选标准来源':'请选择标准来源'}</span></div>
-          <Choices id={'basis-'+x.id} title="标准从哪来？" value={s.mode} options={[["reference","使用所选资料"],["input","使用记录中的标准"],["own","我来写判断标准"],["combined","几种办法一起用"]]} onChange={mode=>update({mode:mode as Basis['mode'],...(mode==='reference'&&!s.file_ids.length&&files.length===1?{file_ids:[files[0].file_id]}:{})})}/>
+          <Choices id={'basis-'+x.id} title="标准从哪来？" value={s.mode} options={[["reference",plainRecordSources?"看所选资料（如药品说明书）":"使用所选资料"],["input",plainRecordSources?"看病历里有没有写":"使用记录中的标准"],["own","我来写判断标准"],["combined","几种办法一起用"]]} onChange={mode=>update({mode:mode as Basis['mode'],...(mode==='reference'&&!s.file_ids.length&&files.length===1?{file_ids:[files[0].file_id]}:{})})}/>
           {!s.mode&&!!s.method&&<LightText label="已整理的判断标准（来源待确认）" value={s.method} onChange={method=>update({method})} help="先保留原话里的标准；请在上面确认标准从哪来。"/>}
           {s.mode==='reference'&&<>{docs()}<details className="bl-help"><summary>补充说明或例外（选填）{s.method||s.note?' · 已补充':''}</summary><div><LightText label="需要特别说明的核对办法" optional help="例如：哪些情况算、哪些不算" value={s.method} onChange={method=>update({method})}/><LightText label="补充说明" optional value={s.note} onChange={note=>update({note})}/></div></details></>}
-          {s.mode==='input'&&<LightText label="采用记录里的哪种标准，怎样对应？" value={s.method} onChange={method=>update({method})} help="说明用哪条记录的标准；每份记录可以不同。"/>}
+          {s.mode==='input'&&<LightText label={plainRecordSources?"看哪部分病历，核对什么？":"采用记录里的哪种标准，怎样对应？"} value={s.method} onChange={method=>update({method})} help={plainRecordSources?"例如，到病程里找有没有说明理由。":"说明用哪条记录的标准；每份记录可以不同。"}/>}
           {s.mode==='own'&&<LightText label="写下主要判断标准" value={s.method} onChange={method=>update({method})} help="主要要求说清即可，不必抄完每一条细则。"/>}
-          {s.mode==='combined'&&<><fieldset className="bl-choices"><legend>一起使用哪些办法？</legend>{([['reference','所选资料'],['input','记录中的标准'],['own','自己填写的标准']] as const).map(([v,t])=><label key={v} className="bl-check"><input type="checkbox" checked={s.parts.includes(v)} onChange={e=>update({parts:e.target.checked?[...s.parts,v]:s.parts.filter(x=>x!==v)})}/>{t}</label>)}</fieldset>
+          {s.mode==='combined'&&<><fieldset className="bl-choices"><legend>一起使用哪些办法？</legend>{([['reference','所选资料'],['input',plainRecordSources?'看病历里有没有写':'记录中的标准'],['own','自己填写的标准']] as const).map(([v,t])=><label key={v} className="bl-check"><input type="checkbox" checked={s.parts.includes(v)} onChange={e=>update({parts:e.target.checked?[...s.parts,v]:s.parts.filter(x=>x!==v)})}/>{t}</label>)}</fieldset>
             {s.parts.includes('reference')&&docs()}<LightText label="各自怎么用？" value={s.method} onChange={method=>update({method})} help="在这里说明以什么为主要标准，其他资料或办法怎样补充。"/></>}
         </section>;})}
       {aspects.length>1&&<details className="bl-help"><summary>让几个方面使用相同依据</summary><div className="bl-stack"><p>先完成一个方面的依据，再明确选择要应用到哪些方面。</p>

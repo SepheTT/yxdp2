@@ -39,6 +39,38 @@ def full():
 
 
 class AuthoringLightTests(unittest.TestCase):
+    def test_new_record_draft_completes_after_three_receipts(self):
+        s = state()
+        s['record_core_defaults'] = True
+        answers = fixtures['answers']()
+        for key in ('C1', 'C2', 'C3'):
+            light.save_core(s, answers[key])
+            confirm(s, key)
+        p = project(s)
+        self.assertTrue(p['requirements_complete'])
+        self.assertEqual(p['core_confirmation_count'], 3)
+        self.assertEqual(p['resolved_count'], 10)
+        rows = {row['key']: row for row in p['core_questions']}
+        self.assertEqual(rows['C7']['confirmation']['effective_answer']['mode'], 'yes')
+        self.assertIn('标准', rows['C7']['default_readback'])
+        self.assertEqual(rows['C9']['confirmation']['effective_answer']['aspect_ids'],
+                         [a['id'] for a in answers['C1']['aspects']])
+        self.assertEqual(project(s)['confirmation_hash'], p['confirmation_hash'])
+
+        # An optional edit is preserved without blocking or silently taking effect.
+        light.save_core(s, {**light.DEFAULTS['C5'], 'mode': 'other'})
+        pending = project(s)
+        self.assertTrue(pending['requirements_complete'])
+        self.assertEqual(pending['readback_hash'], p['readback_hash'])
+        with self.assertRaises(q.QuestionError):
+            confirm(s, 'C5')
+        light.save_core(s, {**light.DEFAULTS['C5'], 'mode': 'other', 'note': '逐条看原始记录'})
+        confirm(s, 'C5')
+        saved = project(s)
+        self.assertTrue(saved['requirements_complete'])
+        self.assertNotEqual(saved['readback_hash'], p['readback_hash'])
+        self.assertIn('逐条看原始记录', saved['sections']['checks'])
+
     def test_empty_has_exactly_ten_no_defaults_no_confirmations(self):
         s=state();p=project(s)
         self.assertEqual(len(p['core_questions']),10)
