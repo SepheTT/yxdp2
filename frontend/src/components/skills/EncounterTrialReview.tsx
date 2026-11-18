@@ -9,7 +9,8 @@ import { generalRunKnowledgeSourceOwner } from '@/lib/knowledge-source-preview';
 import { approveEncounterTrial, getEncounterTrialReadiness, getPublishGateReadinessFromError, getSavedVersionPreview,
   type EncounterTrialReadiness, type SavedVersionPreviewDetail } from '@/lib/api';
 
-export function EncounterTrialReview({ skillId, versionId, runId, revision, disabled = false, showResult = false, onChange }: {
+export function EncounterTrialReview({ id, skillId, versionId, runId, revision, disabled = false, showResult = false, onChange }: {
+  id?: string;
   skillId: string; versionId: string; runId?: string | null; revision?: string;
   disabled?: boolean; showResult?: boolean; onChange?: (value: EncounterTrialReadiness | null) => void;
 }) {
@@ -45,7 +46,7 @@ export function EncounterTrialReview({ skillId, versionId, runId, revision, disa
       if (source === current.current) setError(getPublishGateReadinessFromError(reason)?.message_zh || '核对批准未完成，请刷新状态后重试。');
     } finally { if (source === current.current) setBusy(false); }
   }
-  return <section aria-label="试跑核对" className="space-y-3 rounded-md border p-3">
+  return <section id={id} tabIndex={id ? -1 : undefined} aria-label="试跑核对" className="scroll-mt-20 space-y-3 rounded-md border p-3">
     <h3 className="font-medium">试跑核对</h3>
     {result && <RunResultRenderer markdownOutput sourceOwner={generalRunKnowledgeSourceOwner(result.run_id)} detail={previewRunResultDetail(result)} />}
     {error && <p role="alert">{error}</p>}

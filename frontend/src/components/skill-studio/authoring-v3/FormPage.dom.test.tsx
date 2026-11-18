@@ -1613,8 +1613,15 @@ test("document entry is displayed and trial uses its exact workflow version and 
 test('encounter approval unlocks publication and the generated batch draft link is shown', async () => {
   await generate({processing:'encounter'}); await click('选择固定病历'); await click('开始试跑');
   assert.equal((button('发布能力') as HTMLButtonElement).disabled,true);
+  const reviewLink = screen.getByRole('link',{name:'前往试跑核对'});
+  const reviewRegion = screen.getByRole('region',{name:'试跑核对'});
+  assert.equal(reviewLink.getAttribute('href'),`#${reviewRegion.id}`);
+  assert.equal(reviewRegion.getAttribute('tabindex'),'-1');
+  assert.ok(screen.getByText('请先核对病历事实与出处并批准。'));
+  assert.equal(calls.filter(call=>call.name==='approve-record').length,0);
   await click('我已核对病历事实与出处，批准用于发布');
   assert.equal((button('发布能力') as HTMLButtonElement).disabled,false);
+  assert.equal(screen.queryByRole('link',{name:'前往试跑核对'}),null);
   await click('发布能力');
   fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'})); await settle();
   await click('确认发布');

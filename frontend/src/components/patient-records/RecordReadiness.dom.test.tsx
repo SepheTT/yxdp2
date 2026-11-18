@@ -87,7 +87,7 @@ test('readiness API error without stage data uses the shared generic explanation
   assert.equal(patientRecordError({status:409,error_code:'PATIENT_RECORD_FACTS_NOT_READY',detail:message}),'病历还在整理，完成后可运行');
 });
 
-test('paused classification names the pending directory in centre and EncounterSelector, then enables selection',async()=>{
+test('trial picker uses the shared search and versions, and only confirms a ready version',async()=>{
   const {EncounterSelector}=require('../skill-run/EncounterSelector');
   const pending={...makeVersion('v1',false),processing:{classification:{status:'paused',has_published:false,run_ready:false}}};
   versionList=[pending];record.default_run_ready=false;
@@ -96,14 +96,22 @@ test('paused classification names the pending directory in centre and EncounterS
   assert.equal(screen.queryByText(message),null);
   cleanup();
   const changes: unknown[]=[];
-  render(<EncounterSelector id="paused" value={null} fixed={{encounter_id:'e',version_id:'v1'}} onChange={(v:unknown)=>changes.push(v)}/>);
-  await waitFor(()=>assert.ok(screen.getByText('文书目录还在整理，完成后可运行')));
-  assert.equal(changes.at(-1),null);
+  render(<EncounterSelector skillId="s" onChange={(v:unknown)=>changes.push(v)}/>);
+  fireEvent.click(screen.getByRole('button',{name:'选择病历'}));
+  assert.equal((screen.getByRole('searchbox',{name:'搜索病历'}) as HTMLInputElement).placeholder,'姓名、病案号');
+  assert.ok(screen.getByRole('columnheader',{name:'病案号'}));
+  fireEvent.click(await screen.findByRole('button',{name:'选择合成病历的版本'}));
+  assert.equal((await screen.findByRole('button',{name:'选择此版'}) as HTMLButtonElement).disabled,true);
+  assert.equal(changes.length,0);
   cleanup();
   versionList=[{...pending,processing:{classification:{...pending.processing.classification,run_ready:true}}}];
   record.default_run_ready=true;
-  render(<EncounterSelector id="ready" value={null} fixed={{encounter_id:'e',version_id:'v1'}} onChange={(v:unknown)=>changes.push(v)}/>);
-  await waitFor(()=>assert.deepEqual(changes.at(-1),{encounter_id:'e',version_id:'v1'}));
+  render(<EncounterSelector skillId="s" onChange={(v:unknown)=>changes.push(v)}/>);
+  fireEvent.click(screen.getByRole('button',{name:'选择病历'}));
+  fireEvent.click(await screen.findByRole('checkbox',{name:'选择合成病历'}));
+  assert.equal(changes.length,0);
+  fireEvent.click(screen.getByRole('button',{name:'确定（1 份）'}));
+  assert.deepEqual(changes,[{encounter_id:'e',version_id:'v1'}]);
   assert.equal(screen.queryByText('文书目录还在整理，完成后可运行'),null);
   cleanup();
 });

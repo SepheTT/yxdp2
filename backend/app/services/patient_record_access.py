@@ -280,6 +280,36 @@ def snapshot_unit_excerpt(conn, version, run, unit_id, *, start, end, sha256):
     return dict(text=text, unit_id=unit_id, start=start, end=end)
 
 
+def writing_excerpt_reader(conn, user_id):
+    """Read sealed writing locators using the same authorization and range check as the original view."""
+    from functools import lru_cache
+    from app.services.patient_record_run_context import load_user
+
+    @lru_cache(maxsize=1)
+    def actor():
+        return load_user(conn, user_id)
+
+    @lru_cache(maxsize=4)
+    def binding(version_id, parse_run_id):
+        return parse_binding(conn, version_id, actor(), parse_run_id)
+
+    @lru_cache(maxsize=256)
+    def snapshot(version_id, parse_run_id, unit_id, start, end, sha256):
+        try:
+            version, run = binding(version_id, parse_run_id)
+            return snapshot_unit_excerpt(conn, version, run, unit_id, start=start, end=end, sha256=sha256)['text']
+        except HTTPException:
+            return None
+
+    def read(source):
+        if source.get('checkpoint_locator_only'):
+            return snapshot(*(source.get(key) for key in (
+                'version_id', 'parse_run_id', 'unit_id', 'start', 'end', 'excerpt_sha256')))
+        return source.get('excerpt') or source.get('quote')
+
+    return read
+
+
 def unit_content(conn, version, run, unit_id):
     if version.get('source_kind')=='mda_medcase':
         from app.services.patient_record_snapshots import unit_content as read

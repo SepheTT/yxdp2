@@ -373,6 +373,8 @@ _DATE = re.compile(r'(?<![0-9])(?:[0-9]{4}\s*年\s*[0-9]{1,2}\s*月\s*[0-9]{1,2}
     r'|[0-9]{1,2}\s*月\s*[0-9]{1,2}\s*日)')
 _TIME = re.compile(r'(?<![0-9:])(?:[0-9]{1,2}\s*:\s*[0-9]{2}(?:\s*:\s*[0-9]{2})?'
     r'|[0-9]{1,2}(?:时|点)[0-9]{1,2}分(?:[0-9]{1,2}秒)?)(?![0-9:])')
+_WRITING_TIME = re.compile(r'(?<![0-9:])(?:[0-9]{1,2}\s*:\s*[0-9]{2}(?:\s*:\s*[0-9]{2})?'
+    r'|[0-9]{1,2}\s*(?:时|点)\s*[0-9]{1,2}\s*分(?:\s*[0-9]{1,2}\s*秒)?)(?![0-9:])')
 _DRUG_NAME_FIELDS = {'name', 'drug', 'drug_name', 'medication', 'medication_name'}
 # Grades such as 'Ⅰ类切口' or 'II级' in prose; facts are matched on the numeral alone
 # because records write them in tables (e.g. 'Ⅱ / 甲').
@@ -486,13 +488,13 @@ def _drug_matcher(facts):
     return _UnionMatcher(_vocabulary_matcher(), _DictionaryMatcher(added)), names
 
 
-def _mentions(text, matcher, names, *, placeholders=False, short_drugs=()):
+def _mentions(text, matcher, names, *, placeholders=False, short_drugs=(), time_pattern=_TIME):
     if placeholders:
         text = TOKEN.sub(lambda m: '#' * len(m.group()), text)
     normal, positions = _compact(text)
     spaced, spaced_positions = _compact(text, keep_space=True)
     spans = []
-    for kind, pattern in (('date', _DATE), ('time', _TIME), ('quantity', _QUANTITY), ('grade', _GRADE)):
+    for kind, pattern in (('date', _DATE), ('time', time_pattern), ('quantity', _QUANTITY), ('grade', _GRADE)):
         scanned, offsets = (normal, positions) if kind == 'quantity' else (spaced, spaced_positions)
         for match in pattern.finditer(scanned):
             if kind == 'quantity' and _runs_on(scanned, offsets, match.end()):
@@ -533,7 +535,8 @@ def _mentions(text, matcher, names, *, placeholders=False, short_drugs=()):
 
 
 LITERAL_EQUIVALENCE_VERSION = 'literal-spelling/v1'
-WRITING_LITERAL_VERSION = 'literal-spelling/v2'
+WRITING_LITERAL_V2 = 'literal-spelling/v2'
+WRITING_LITERAL_VERSION = 'literal-spelling/v3'
 _LITERAL_NUMBER = r'[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
 _LITERAL_QUANTITY = re.compile(r'(?<![a-z0-9.,^×*])(?P<number>' + _LITERAL_NUMBER + r')'
     r'(?:(?:\s*[×x*]\s*|\s+)10\s*\^\s*(?P<power>[+-]?[0-9]+)|[eE](?P<exponent>[+-]?[0-9]+))?'
@@ -585,8 +588,8 @@ def _writing_spelling_scan(text):
     return ''.join(' ' if i in separators else c for i, c in enumerate(text)) if separators else text
 
 
-def _literal_mentions(text, matcher, names, *, writing_spelling=False):
-    original = _mentions(text, matcher, names)
+def _literal_mentions(text, matcher, names, *, writing_spelling=False, clock_spelling=False):
+    original = _mentions(text, matcher, names, time_pattern=_WRITING_TIME if clock_spelling else _TIME)
     scanned, offsets = _literal_scan(text)
     if writing_spelling:
         for stamp in _ATTACHED_TIMESTAMP.finditer(scanned):
@@ -603,6 +606,10 @@ def _literal_mentions(text, matcher, names, *, writing_spelling=False):
         raw = text[mention['start']:mention['end']]
         # Drug aliases and isolated grade numerals are not spelling equivalences.
         value = mention['normalised'] if mention['type'] == 'date' else _compact(raw)[0]
+        if clock_spelling and mention['type'] == 'time':
+            fields = tuple(map(int, re.findall(r'[0-9]+', value)))
+            if len(fields) in (2, 3) and fields[0] < 24 and all(part < 60 for part in fields[1:]):
+                value = fields  # A minute-only observation does not attest to any particular second.
         mention['_key'] = (mention['type'], value)
     scores = [(m.start(), m.end()) for m in _SCORE_INCREASE.finditer(scanned)]
     patterns = [('frequency', _LITERAL_FREQUENCY), ('quantity', _LITERAL_QUANTITY)]
@@ -671,7 +678,8 @@ def literal_prose_audit(text, units, *, equivalences=True, spelling_version=LITE
         return match.group() if _DATE.match(match.string, start) else ' ' * len(match.group())
     scanned = re.sub(r'(?m)^[ \t]*(?:[0-9]+\.(?=[ \t])|[0-9]+[、)]|[（(][0-9]+[)）])[ \t]*',
         display_mask, scanned)
-    writing_spelling = equivalences and spelling_version == WRITING_LITERAL_VERSION
+    writing_spelling = equivalences and spelling_version in (WRITING_LITERAL_V2, WRITING_LITERAL_VERSION)
+    clock_spelling = equivalences and spelling_version == WRITING_LITERAL_VERSION
     matcher, names = _drug_matcher([])
     if writing_spelling:
         scanned = _writing_spelling_scan(scanned)
@@ -679,14 +687,14 @@ def literal_prose_audit(text, units, *, equivalences=True, spelling_version=LITE
     if equivalences:
         for unit in units:
             source = _writing_spelling_scan(unit['text']) if writing_spelling else unit['text']
-            detected = _literal_mentions(source, matcher, names, writing_spelling=writing_spelling)
+            detected = _literal_mentions(source, matcher, names, writing_spelling=writing_spelling, clock_spelling=clock_spelling)
             keys = {m['_key'] for m in detected}
             if writing_spelling:
                 keys.update(('quantity_spelling', _literal_spelling(source[m['start']:m['end']]))
                     for m in detected if m['type'] == 'quantity')
             parsed.append(keys)
     mentions = []
-    for mention in (_literal_mentions(scanned, matcher, names, writing_spelling=writing_spelling)
+    for mention in (_literal_mentions(scanned, matcher, names, writing_spelling=writing_spelling, clock_spelling=clock_spelling)
             if equivalences else _mentions(scanned, matcher, names)):
         literal = text[mention['start']:mention['end']]
         if equivalences:

@@ -74,6 +74,46 @@ class LiteralEquivalenceTests(unittest.TestCase):
         self.assertEqual(units, before)
         self.assertEqual(audit['evidence_units'][0]['text_hash'], 'sha256:'+gate.evidence.digest(units[0]['text']))
 
+    def test_writing_clock_spelling_is_exact_and_keeps_source_offsets(self):
+        for candidate, source, matches in (
+                ('10时25分', '记录10\n时25分。', True),
+                ('10时25分', '记录10:25。', True),
+                ('10:25', '记录１０ 点 ２５ 分。', True),
+                ('10时25分3秒', '记录10:25:03。', True),
+                ('10时25分', '记录10:35。', False),
+                ('10时25分', '记录10:25:03。', False),
+                ('10时25分', '记录110:25。', False),
+                ('28时25分', '记录28:25。', False),
+                ('10ml', '记录10 mL。', True),
+                ('10ml', '记录100 ml。', False),
+                ('10ml', '记录10 mL/h。', False),
+        ):
+            with self.subTest(candidate=candidate, source=source):
+                text = '记录' + candidate + '。[S1]'
+                audit = gate.literal_prose_audit(text, [dict(citation='S1', text=source)],
+                    spelling_version=gate.WRITING_LITERAL_VERSION)
+                self.assertEqual(audit['mentions'][0]['text'], candidate)
+                self.assertEqual(audit['status'], 'no_literal_miss' if matches else 'literal_missing')
+
+    def test_checkpoint_clock_recheck_needs_matching_frozen_excerpt_and_keeps_other_misses(self):
+        source = '记录10\n时25分。'
+        text = '记录10时25分，总量10ml。[S1]'
+        audit = gate.literal_prose_audit(text, [dict(citation='S1', text=source)],
+            spelling_version=gate.WRITING_LITERAL_V2)
+        decision = dict(completed=True, result='needs_check', valid_source_refs=['S1'],
+            diagnostics=[dict(code='literal_unmatched',message='旧诊断')], literal_audit=audit)
+        segment = dict(deterministic_audit=decision)
+        before = deepcopy(segment)
+        matched = writing.checkpoint_writing_source_audit(segment, valid=True, read_excerpt=lambda _: source)
+        self.assertEqual([m['text'] for m in matched['literal_audit']['unmatched']], ['10ml'])
+        self.assertEqual(matched['result'], 'needs_check')
+        self.assertEqual(segment, before)
+        self.assertEqual(writing.checkpoint_writing_source_audit(segment, valid=True,
+            read_excerpt=lambda _: '10:25'), decision)
+        reader = unittest.mock.Mock(return_value=source)
+        self.assertEqual(writing.checkpoint_writing_source_audit(segment, valid=False, read_excerpt=reader)['result'], 'blocked')
+        reader.assert_not_called()
+
     def test_three_objects_use_formal_writing_audit_and_keep_real_mismatch(self):
         for subject in ('用药', '收费', '检验'):
             source = subject+'日期2025年7月26日，数量20毫克，频次每12小时。'

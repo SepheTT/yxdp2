@@ -60,7 +60,7 @@ def saved_trace(row):
     return trace
 
 
-def for_saved_run(row):
+def for_saved_run(row, *, read_writing_excerpt=None):
     """Recognize a check even when its old report is missing, from saved host metadata."""
     report = _object(row.get('output_object')) or _object(row.get('output_object_json'))
     snapshot = _object(row.get('skill_version_snapshot')) or _object(row.get('skill_version_snapshot_json'))
@@ -75,7 +75,7 @@ def for_saved_run(row):
     if (is_check_result(report) or options.get('_table_object_binding') or snapshot.get('_unavailable_references')
             or contract.get('kind') in ('patient_record_report', 'check_items_report', 'check_runner_report')):
         c = derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot,
-            run_id=row.get('run_id'), version_id=row.get('skill_version_id'))
+            run_id=row.get('run_id'), version_id=row.get('skill_version_id'), read_writing_excerpt=read_writing_excerpt)
     from app.services.runtime_limit_visibility import build_visibility
     visibility = build_visibility(report=report, status=row.get('status'), trace=saved_trace(row),
         frozen=snapshot.get('_runtime_limits'), completion=c, run_id=row.get('run_id'), version=snapshot,
@@ -241,7 +241,7 @@ def _writing_missing_proof(writing, check_id):
         == hashlib.sha256(encoded(body).encode('utf-8')).hexdigest())
 
 
-def record_writing_parts(report, version=None, *, run_id=None, version_id=None):
+def record_writing_parts(report, version=None, *, run_id=None, version_id=None, read_writing_excerpt=None):
     """Read the host's prose and review receipts, never a model's completion claim."""
     from app.services.material_blocks.record_writing import (
         saved_writing_support_valid, writing_support_contract_present,
@@ -262,8 +262,13 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None):
     if compact and not compact_valid:
         reading = dict(manifest_complete=False)
     if compact:
-        def source_decision(segment, **_):
-            return checkpoint_writing_source_audit(segment, valid=compact_valid)
+        def excerpt(alias):
+            source = (writing['sources'].get(alias) or {}).get('source')
+            return read_writing_excerpt(source) if source else None
+
+        def source_decision(segment, *, recheck_spelling=False):
+            return checkpoint_writing_source_audit(segment, valid=compact_valid,
+                read_excerpt=excerpt if recheck_spelling and read_writing_excerpt else None)
     else:
         def source_decision(segment, *, recheck_spelling=False):
             return saved_writing_source_audit(writing, segment, manifest_hash=manifest_hash,
@@ -517,12 +522,12 @@ def writing_reading_notice(reading):
 
 
 def _record_writing_completion(report, *, status=None, trace=None, reason=None, version=None,
-                               run_id=None, version_id=None, writing_parts=None):
+                               run_id=None, version_id=None, writing_parts=None, read_writing_excerpt=None):
     from app.services.material_blocks.record_writing import (
         writing_checkpoint_present, writing_source_audit_present, windowed_writing_present,
     )
     reading, reading_complete, parts, mapping_gaps = (writing_parts or
-        record_writing_parts(report, version, run_id=run_id, version_id=version_id))
+        record_writing_parts(report, version, run_id=run_id, version_id=version_id, read_writing_excerpt=read_writing_excerpt))
     writing = report.get('record_writing') or {}
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     pending, manual = [], []
@@ -578,7 +583,8 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
             judgements=dict(total=None, automatic=None, manual=None, automatic_rate=None)))
 
 
-def derive(report=None, *, status=None, trace=None, reason=None, version=None, run_id=None, version_id=None):
+def derive(report=None, *, status=None, trace=None, reason=None, version=None, run_id=None, version_id=None,
+           read_writing_excerpt=None):
     """Return a display contract, not a new persisted lifecycle state.
 
     Missing information stays unknown. Caller must perform ACL, identity, seal
@@ -587,7 +593,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
     report = report or {}
     if isinstance(report.get('record_writing'), dict):
         return _record_writing_completion(report, status=status, trace=trace, reason=reason, version=version,
-            run_id=run_id, version_id=version_id)
+            run_id=run_id, version_id=version_id, read_writing_excerpt=read_writing_excerpt)
     question = question_report(report, version)
     pending, manual = [], []
     unfinished_reasons = []
