@@ -39,12 +39,11 @@ import {SourcePanel} from '@/components/result-view/SourcePanel';
 import {KnowledgeSourcePreviewDialog} from '@/components/knowledge-sources/KnowledgeSourcePreviewDialog';
 import {answerSourceSelections, knowledgeSourceForRef} from '@/lib/knowledge-grounding';
 
-import {ItemReviewProvider} from '@/components/result-view/ItemReviews';
+import {ItemReviewProvider, hasReviewableReport} from '@/components/result-view/ItemReviews';
 
 export function RunResultRenderer(props: Parameters<typeof RunResultContent>[0]) {
   const analysis = getSkillRunAnalysisResult(props.detail);
-  const report = analysis.output_object as {schema_version?: string; encounter_ref?: unknown; issues?: unknown} | undefined;
-  const enabled = !!report && (['check_items/v1','check_runner/v1'].includes(report.schema_version || '') || !!report.encounter_ref && !!report.issues);
+  const enabled = hasReviewableReport(analysis.output_object);
   return <ItemReviewProvider runId={props.detail.run_id} enabled={enabled} reportHash={props.detail.item_review_report_hash} fallback={!!props.detail.result_view}>
     <RunResultContent {...props}/>
   </ItemReviewProvider>;

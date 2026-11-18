@@ -90,6 +90,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
   if (error && !data) return <p role="alert">{error}</p>;
   if (!data) return <p role="status">正在读取结果…</p>;
   const shape = data.shape;
+  const hasReviewCounts = data.rows.some(row => row.review_pending_count !== undefined);
   const openIndex = open ? data.rows.findIndex(row => row.item_index === open.item_index) : -1;
   const verdictColor = {problem: 'bg-[#FEF2F2] text-[#B91C1C]', manual: 'bg-[#FFF7E8] text-[#B45309]',
     not_finished: 'bg-[#FFF7E8] text-[#B45309]', clear: 'bg-[#EFF8F2] text-[#15803D]', running: 'bg-[#EAF1FE] text-[#1B5FE0]'};
@@ -108,14 +109,14 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
           <th className="whitespace-nowrap px-3 py-2">对象</th>
           <th className="whitespace-nowrap px-3 py-2">{shape?.conclusion?.label || "判断结论"}</th>
           <th className="px-3 py-2">结果摘要</th>
-          <th className="whitespace-nowrap px-3 py-2">未处理</th><th className="whitespace-nowrap px-3 py-2">用时</th><th className="px-3 py-2"><span className="sr-only">查看</span></th>
+          {hasReviewCounts && <th className="whitespace-nowrap px-3 py-2">未处理</th>}<th className="whitespace-nowrap px-3 py-2">用时</th><th className="px-3 py-2"><span className="sr-only">查看</span></th>
         </tr></thead>
         <tbody>{data.rows.map(row => <tr key={row.item_index} tabIndex={0} className="cursor-pointer border-t border-faint align-top hover:bg-secondary/60"
             onClick={() => setOpen(row)} onKeyDown={e => { if (e.key === "Enter") setOpen(row); }}>
           <td className="whitespace-nowrap px-3 py-2">{row.label}</td>
           <td className="whitespace-nowrap px-3 py-2 font-medium">{row.display}</td>
           <td className="px-3 py-2 leading-6">{row.summary}</td>
-          <td className="whitespace-nowrap px-3 py-2">{typeof row.review_pending_count === "number" ? `${row.review_pending_count} 条` : "—"}</td><td className="whitespace-nowrap px-3 py-2">{runDuration(row.duration_ms)}</td>
+          {hasReviewCounts && <td className="whitespace-nowrap px-3 py-2">{typeof row.review_pending_count === "number" ? `${row.review_pending_count} 条` : "—"}</td>}<td className="whitespace-nowrap px-3 py-2">{runDuration(row.duration_ms)}</td>
           <td className="whitespace-nowrap px-3 py-2"><button type="button" className="text-primary underline" onClick={e => { e.stopPropagation(); setOpen(row); }}>查看</button>{edited(row) ? <span className="ml-2 text-xs text-warning-fg">已修改</span> : null}</td>
         </tr>)}</tbody>
       </table>
@@ -140,7 +141,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
             {open?.child_run_id && <Button asChild variant="outline" size="icon" className="size-9"><a aria-label="在新页面打开" title="在新页面打开" href={`/skill-runs/${encodeURIComponent(open.child_run_id)}`} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true"/></a></Button>}
           </div>
         </SheetHeader>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">{open ? (legacyDetailAvailable && (!open.child_run_id || open.review_scope === 'table_item') ? legacyDetail(open) : open.child_run_id ? <ChildResult key={open.child_run_id} runId={open.child_run_id} /> : open.state === "legacy" ? <LegacyRunResult runId={runId} unavailableReason="未记录子运行编号，无法读取原始结果。" /> : legacyDetail(open)) : null}</div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">{open ? (legacyDetailAvailable && open.review_scope === 'table_item' ? legacyDetail(open) : open.child_run_id ? <ChildResult key={open.child_run_id} runId={open.child_run_id} /> : open.state === "legacy" ? <LegacyRunResult runId={runId} unavailableReason="未记录子运行编号，无法读取原始结果。" /> : legacyDetail(open)) : null}</div>
       </SheetContent>
     </Sheet>
   </section>;

@@ -10,6 +10,13 @@ export const reviewStatusLabels: Record<ItemReviewStatus, string> = {
 type Context = {value: ItemReviewsValue | null; prefix: string; save: (item: ItemReview, status: ItemReviewStatus, note: string) => Promise<void>};
 const ReviewContext = createContext<Context | null>(null);
 
+/** Select the review wrapper; individual reports retain their own item visibility policy. */
+export function hasReviewableReport(report: unknown): boolean {
+  const value = report as {schema_version?: string; encounter_ref?: unknown; issues?: unknown} | null | undefined;
+  return !!value && (['check_items/v1','check_runner/v1'].includes(value.schema_version || '')
+    || !!value.encounter_ref && !!value.issues);
+}
+
 export function ItemReviewProvider({runId, itemIndex, children, reportHash, fallback = false, enabled = true}: {
   runId: string; itemIndex?: number; reportHash?: string; children: ReactNode; fallback?: boolean; enabled?: boolean;
 }) {

@@ -149,12 +149,19 @@ test('drawer position uses the loaded page offset and filtered total',async()=>{
 });
 
 
-test('an old table report with a text child opens its iteration findings', async()=>{
+for (const childRunId of [null,'text-child']) test(`a saved table report opens its iteration findings (child=${childRunId})`, async()=>{
   responseOverride={schema:'result_view/v1',source:'batch',run_id:'b',total:1,counts:{problem:1},offset:0,unfinished:false,shape:null,
-    rows:[{item_index:0,label:'旧表格对象',bucket:'problem',state:'legacy',display:'有问题',view:null,child_run_id:'text-child',review_scope:'table_item',review_pending_count:2}]};
+    rows:[{item_index:0,label:'旧表格对象',bucket:'problem',state:'legacy',display:'有问题',view:null,child_run_id:childRunId,review_scope:'table_item',review_pending_count:2}]};
   render(<BatchResultTable runId="b" legacyDetailAvailable legacyDetail={()=><p>原表格问题和复核入口</p>}/>);
   await act(async()=>calls.at(-1)!.finish());fireEvent.click(screen.getByText('旧表格对象'));
   assert.ok(screen.getByText('原表格问题和复核入口'));assert.equal(childReads,0);
+});
+
+test('a saved zero pending count still shows the handling column',async()=>{
+  responseOverride={schema:'result_view/v1',source:'batch',run_id:'b',total:1,counts:{problem:1},offset:0,unfinished:false,shape:null,
+    rows:[{item_index:0,label:'已复核对象',bucket:'problem',state:'done',display:'有问题',view:null,child_run_id:null,review_pending_count:0}]};
+  render(<BatchResultTable runId="b" legacyDetail={()=>null}/>);await act(async()=>calls.at(-1)!.finish());
+  assert.ok(screen.getByRole('columnheader',{name:'未处理'}));assert.ok(screen.getByRole('cell',{name:'0 条'}));
 });
 
 test('handling the last row on page two returns to the remaining fifty pending records',async()=>{

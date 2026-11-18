@@ -778,11 +778,13 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     from app.services.table_review_service import summary
     from app.services.batch_export_presentation import register_export
     projection = summary(conn, run_id, user_id=current_user.user_id)
-    from app.services.result_item_review_service import with_export_reviews
-    from app.services.skill_result_view_service import batch_rows
-    rows, _ = batch_rows(conn, run_id, user_id=current_user.user_id, role=current_user.role)
-    data = with_export_reviews(workbook_bytes(projection), conn, run_id,
-        user_id=current_user.user_id, role=current_user.role, rows=rows if projection.get('kind') == 'user_table_review/v1' else None)
+    data = workbook_bytes(projection)
+    if conn is not None:
+        from app.services.result_item_review_service import with_export_reviews
+        from app.services.skill_result_view_service import batch_rows
+        rows, _ = batch_rows(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+        data = with_export_reviews(data, conn, run_id,
+            user_id=current_user.user_id, role=current_user.role, rows=rows if projection.get('kind') == 'user_table_review/v1' else None)
     path = register_export(conn, run_id, data,
                             user_id=current_user.user_id, role=current_user.role)
     filename = 'ppi-review.xlsx'

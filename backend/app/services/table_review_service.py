@@ -126,12 +126,15 @@ def summary_view(full):
 
 def summary_item(conn, run_id, item_index, *, user_id):
     # Bind the displayed item and the review controls to the same saved report.
-    authorize(conn, run_id, user_id)
-    saved = fetch_one(conn, '''SELECT result_json FROM workflow_v2_iteration_items
-        WHERE parent_run_id=%s AND item_index=%s AND profile='user_table_review/v1' FOR SHARE''', (run_id, item_index))
+    if conn is not None:
+        authorize(conn, run_id, user_id)
+        saved = fetch_one(conn, '''SELECT result_json FROM workflow_v2_iteration_items
+            WHERE parent_run_id=%s AND item_index=%s AND profile='user_table_review/v1' FOR SHARE''', (run_id, item_index))
     found = next((i for i in summary(conn, run_id, user_id=user_id)['items'] if i['item_index'] == item_index), None)
     if found is None:
         raise HTTPException(404, '对象不存在。')
+    if conn is None:
+        return found
     from app.services.result_item_review_service import table_report
     from app.services.author_result_edits import result_hash
     return {**found, 'item_review_report_hash': result_hash(table_report(loads_json((saved or {}).get('result_json'), {})))}
