@@ -101,11 +101,11 @@ def verify_seals(row, parent):
     return count
 
 
-def shared_for(parent, resource):
+def shared_for(parent, resource, conn=None):
     if parent.get('process_cleared_at'):
         raise Rejected('process_expired')
     if parent.get('packet_shared_json'):
-        shared = codec.expand_shared(parent)
+        shared = codec.expand_shared(parent, conn=conn)
         if not shared or any(k not in shared for k in codec.FIELDS):
             raise Rejected('shared_owner_unusable')
         return parent['packet_shared_json'], shared
@@ -198,7 +198,7 @@ def process_parent(conn, run_id, *, apply=False, emit=lambda _: None, transactio
                     (' FOR UPDATE NOWAIT' if apply else ''), (run_id, key['iteration_node_id'], key['item_index']))
                 resource = strict_json(row['frozen_input_json'], dict)
                 if shared is None:
-                    payload, shared = shared_for(parent, resource)
+                    payload, shared = shared_for(parent, resource, conn)
                 candidate, proof = compact_row(row, parent, shared)
                 if candidate is None:
                     already += 1

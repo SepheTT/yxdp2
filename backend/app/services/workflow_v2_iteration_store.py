@@ -260,9 +260,9 @@ def _save_packet_v2(conn, item, *, status=None, result=None, error_code=None,
         while True:
             _parent_for_submission(conn, item['parent_run_id'], lock=False)
             raw = _raw_packet_row(conn, item)
-            shared_raw = fetch_one(conn, 'SELECT packet_shared_json,options_json FROM general_runs WHERE run_id=%s',
+            shared_raw = fetch_one(conn, 'SELECT run_id,packet_shared_json,options_json FROM general_runs WHERE run_id=%s',
                 (item['parent_run_id'],))
-            shared = packet_storage.expand_shared(shared_raw or {})
+            shared = packet_storage.expand_shared(shared_raw or {}, conn=conn)
             live = packet_storage.hydrate_row(conn, raw, shared)
             history = loads_json(live['attempts_json'], [])
             prepared_result = result
@@ -286,7 +286,7 @@ def _save_packet_v2(conn, item, *, status=None, result=None, error_code=None,
 
             lock_parent_for_submission(conn, item['parent_run_id'])
             current = _raw_packet_row(conn, item, lock=True)
-            current_shared = fetch_one(conn, 'SELECT packet_shared_json,options_json FROM general_runs WHERE run_id=%s',
+            current_shared = fetch_one(conn, 'SELECT run_id,packet_shared_json,options_json FROM general_runs WHERE run_id=%s',
                 (item['parent_run_id'],))
             if current_shared != shared_raw or any(current.get(key) != raw.get(key) for key in compared):
                 conn.rollback()  # Never rehydrate/repack while holding either lock.

@@ -1,7 +1,9 @@
 """Storage contracts: exact wire bytes, tamper checks, irreversible input expiry."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+import hashlib
 import unittest
+from unittest.mock import patch
 
 from app.core.database import dumps_json
 from app.services import packet_storage as storage
@@ -9,6 +11,80 @@ from app.services import run_process_retention as retention
 
 
 class StorageTests(unittest.TestCase):
+    def test_his_shared_windows_keep_exact_delivery_without_copying_original(self):
+        from app.services.knowledge_source_projection_service import HostReceiptRegistry
+        from app.services.packet_source_storage import _physical_texts
+        from app.services.per_check_packet_contract import SOURCE_ENUMERATION_SUMMARY
+
+        conn = object()
+        text = '长片段🐾原文' * 128
+        context = dict(general_run_id='run', qa_run_id='qa', source_kind='mda_medcase',
+            version_id='version', parse_run_id='parse', encounter_id='encounter', user_id='actor',
+            document_id='document', file_sha256='snapshot', manifest_ref='manifest')
+        locator = dict(kind='snapshot_detail', detail_id='detail', unit_id='unit', version_id='version',
+            parse_run_id='parse', snapshot_sha256='snapshot', manifest_sha256='manifest',
+            detail_start=7, detail_end=7+len(text))
+        receipt = dict({k:context[k] for k in ('general_run_id','qa_run_id','version_id','parse_run_id',
+            'encounter_id','source_kind')}, source_ref='ref', unit_id='unit', locator=locator,
+            upload_document_id='document', returned_to='actor', representation='full_text', page_no=None,
+            start=0, end=len(text), excerpt=text, returned=True, citation_eligible=True)
+        receipt['content_hash'] = hashlib.sha256(text.encode()).hexdigest()
+        source = dict(receipt, source_kind='record', source_role='object', coordinates=None, table_rows=None)
+        registry = HostReceiptRegistry(request_id='test', run_id='run')
+        registry.prepare_window('ref', start=0, end=len(text), text=text, source=source)
+        registry.return_window('ref')
+        registry.send_window('ref', 1, text[1:4])
+        windows = registry.export_delivery_windows()
+        preparation = dict(materials=[dict(kind='source_row', text=text[1:10],
+            source=dict(source, start=1, end=10, recorded_time_raw='synthetic'), object_ids=['obj'])])
+        frozen = dict(coverage_projection=SOURCE_ENUMERATION_SUMMARY)
+        reordered = {k:receipt[k] for k in sorted(receipt)}
+        reordered['locator'] = {k:locator[k] for k in sorted(locator)}
+
+        def database(_, query, parameters):
+            if 'patient_record_returned_sources' in query:
+                self.assertEqual(parameters, ('run','qa',['ref']))
+                return [dict(source_ref='ref', payload_json=dumps_json(reordered))]
+            self.assertEqual(parameters, (['ref'], ['unit'], [0], [len(text)], 'parse'))
+            return [dict(ref='ref', text=text, locator=locator)]
+
+        with patch('app.services.packet_source_storage.fetch_all', side_effect=database) as fetch, \
+                patch('app.services.patient_record_run_context.start_run_context', return_value=(context, {}, {})) as authorize:
+            packed = storage.shared_payload(frozen, preparation, windows, conn=conn)
+            encoded = dumps_json(packed)
+            self.assertNotIn(text, encoded)
+            self.assertEqual(fetch.call_count, 1)
+            row = dict(run_id='run', options_json=dumps_json({'_packet_execution':frozen}), packet_shared_json=encoded)
+            with storage.shared_reads():
+                restored = storage.expand_shared(row, conn=conn)
+                self.assertIs(restored, storage.expand_shared(row, conn=conn))
+            self.assertEqual(fetch.call_count, 3)
+            authorize.assert_called_once_with(conn, 'run', 'qa')
+            self.assertEqual(dumps_json(restored['windows']), dumps_json(windows))
+            self.assertEqual(dumps_json(restored['preparation']), dumps_json(preparation))
+            from fastapi import HTTPException
+            prior_calls = fetch.call_count
+            authorize.side_effect = HTTPException(403, 'forbidden')
+            with self.assertRaises(HTTPException):
+                storage.expand_shared(row, conn=conn)
+            self.assertEqual(fetch.call_count, prior_calls)
+            authorize.side_effect = None
+            expired = storage.evidence_payload(restored['windows'], physical_windows=restored['physical_windows'])
+            self.assertNotIn(text, dumps_json(expired))
+            self.assertEqual(storage.expand_shared(dict(row, packet_shared_json=dumps_json(expired)),
+                conn=conn)['windows'], windows)
+            with self.assertRaisesRegex(ValueError, 'packet_physical_owner_missing'):
+                storage.expand_shared(dict(row, run_id='foreign'), conn=conn)
+            damaged = deepcopy(packed)
+            damaged['physical_windows']['records'][0]['his_receipt'][-1] = [[0, len(text)]]
+            with self.assertRaisesRegex(ValueError, 'packet_physical_window_drift'):
+                storage.expand_shared(dict(row, packet_shared_json=dumps_json(damaged)), conn=conn)
+            changed_locator = dict(locator, snapshot_sha256='other-file')
+            with patch('app.services.packet_source_storage.fetch_all',
+                    return_value=[dict(ref='ref', text=text, locator=changed_locator)]):
+                with self.assertRaisesRegex(ValueError, 'packet_physical_source_drift'):
+                    list(_physical_texts(conn, context, [receipt]))
+
     def test_shared_roundtrip_preserves_key_order_and_detects_tamper(self):
         shared = dict(frozen={'z': 1, 'a': 2}, preparation={'z': '原文' * 600, 'a': 2}, windows={'z': ['原文'] * 600})
         resource = dict(identity={'run_id': 'r'}, request={'messages': [{'content': '字节不变'}]}, **shared)

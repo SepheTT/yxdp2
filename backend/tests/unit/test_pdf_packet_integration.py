@@ -84,7 +84,7 @@ def frozen_snapshot(result, version=None):
         for s in c['input_scope'].get('fields', [])})
     with patch.object(samples, 'freeze_packet_version', partial(freeze_packet_version,
             field_catalog=dict(object=fields, related_objects=fields, context=['record', *fields]))):
-        frozen = samples.frozen(version)
+        frozen = samples.frozen(version, compact_coverage=True)
     snapshot = freeze(version['output_schema']['result_contract'], result['objects'], complete=result['complete'],
         generation=result['identity'], context=dict(general_run_id=frozen['run_id'],
             encounter_id='synthetic-encounter', version_id='record-v'), version_id=frozen['skill_version_id'])
@@ -289,6 +289,8 @@ class PdfPacketIntegrationTests(unittest.TestCase):
         reader.source_enumeration = result
         host = SimpleNamespace(item_input=reader)
         prepared = inputs.prepare(host, frozen, snapshot, lambda: None)
+        legacy = {k: v for k, v in frozen.items() if k != 'coverage_projection'}
+        legacy_prepared = inputs.prepare(host, legacy, snapshot, lambda: None)
         self.assertEqual(prepared['pair_input_gaps'], [])
         self.assertTrue(prepared['coverage']['preparation_complete'])
         for kind in ('V_MEDICATION', 'CASE_INFO'):
@@ -296,12 +298,18 @@ class PdfPacketIntegrationTests(unittest.TestCase):
             self.assertFalse(coverage['enumeration_complete'])
             self.assertEqual(coverage['unavailable_data_types'], [kind])
             self.assertEqual(coverage['members'], [])
+            self.assertNotIn('excluded', coverage)
+            excluded = legacy_prepared['coverage']['source_sets'][kind]['excluded']
+            self.assertEqual(coverage['excluded_summary'], dict(count=1, ordered_sha256=digest(excluded),
+                reason_counts=dict(source_type_not_selected=1)))
         oid = snapshot['object_ids'][0]
         calculation = prepared['calculations'][oid]['execution_count']
         self.assertEqual(calculation['status'], 'unknown')
         self.assertIsNone(calculation['result'])
         self.assertIn('aggregate_coverage_unknown', calculation['unknown_reasons'])
-        request = inputs.request(frozen, snapshot, prepared, [[oid, 'c1'], [oid, 'c2']])
+        pairs = [[oid, 'c1'], [oid, 'c2']]
+        request = inputs.request(frozen, snapshot, prepared, pairs)
+        self.assertEqual(request['messages'], inputs.request(legacy, snapshot, legacy_prepared, pairs)['messages'])
         body = json.loads(request['messages'][1]['content'])
         for kind in ('V_MEDICATION', 'CASE_INFO'):
             public = body['preparation_coverage']['source_sets'][kind]

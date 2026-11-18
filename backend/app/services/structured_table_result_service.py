@@ -763,11 +763,11 @@ class TableRowAccumulator:
             context=record_input.context, version_id=version_id)
         if getattr(record_input, 'source_rows', False):
             from app.services.check_items_contract import digest
+            from app.services.packet_v2_input import source_enumeration_coverage
+            frozen = record_input.version['_packet_snapshot']
             self.item_snapshot['object_generation'] = dict(record_input.source_enumeration['identity'],
                 structure_id=record_input.context['structure_id'])
-            self.item_snapshot['source_enumeration'] = {k:deepcopy(v) for k,v in record_input.source_enumeration.items()
-                if k not in ('objects', 'all_rows', 'target_rows')}
-            frozen = record_input.version['_packet_snapshot']
+            self.item_snapshot['source_enumeration'] = source_enumeration_coverage(record_input.source_enumeration, frozen)
             if any(d.get('purpose')=='target' for d in frozen['fact_preparation'].get('classifications') or []):
                 self.item_snapshot['target_source_rows'] = deepcopy(frozen['source_rows'])
             from app.services.packet_v2_contract import bound_content

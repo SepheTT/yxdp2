@@ -143,7 +143,7 @@ def _clear_run(conn, row):
             'completion_projection_failed' for p in (before, after)):
         raise ValueError('process_expiry_changes_completion')
     items = fetch_all(conn, 'SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s FOR UPDATE', (rid,))
-    shared = packet_storage.expand_shared(row)
+    shared = packet_storage.expand_shared(row, conn=conn)
     expanded = []
     for item in items:
         full = packet_storage.hydrate_row(conn, item, shared)
@@ -162,7 +162,8 @@ def _clear_run(conn, row):
         expanded.append((full, result))
     # All permanent results are expanded and their original seals verified BEFORE
     # any referenced process target is removed; no resealing or result mutation.
-    permanent = packet_storage.evidence_payload(shared['windows']) if shared else None
+    permanent = packet_storage.evidence_payload(shared['windows'],
+        physical_windows=shared.get('physical_windows')) if shared else None
     for item, result in expanded:
         frozen = compact_item_input(loads_json(item['frozen_input_json'], {}), item['profile'])
         relations = compact_attempt_relations(loads_json(item['attempts_json'], []))
