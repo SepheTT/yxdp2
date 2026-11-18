@@ -109,7 +109,9 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
             raise AuthoringFormError('questionnaire_unconfirmed_body')
         data = form.model_dump()
         data['authoring_questions'] = QuestionnaireState(schema_version=form.authoring_questions.schema_version,
-            original_requirement=form.authoring_questions.original_requirement).model_dump()
+            original_requirement=form.authoring_questions.original_requirement,
+            record_core_defaults=(form.authoring_questions.schema_version == 'authoring_questions/v3'
+                                  and form.processing == 'encounter')).model_dump()
         form = parse_form(data)
     if isinstance(form, AuthoringFormInput):
         form = form.model_copy(update={'decision_confirmation': None, 'decision_chapter_reviews': {}, 'author_shape_confirmation': None})
@@ -691,7 +693,7 @@ def _question_projection(conn, row, *, user_id, is_admin, lock=False):
         from app.schemas.author_shape import confirmed_shape
         shape = form.get('author_shape')
         words = next(r for r in result['core_questions'] if r['key']=='C10')
-        allowed = {x['word'] for x in words['core_answer']['labels']}
+        allowed = {x['word'] for x in (words['confirmation'] or words)['core_answer']['labels']}
         chosen = ((shape.get('conclusion') or {}).get('options', []) + [v for f in shape.get('fields', []) for v in f.get('options', [])]) if shape else []
         result['optional_shape_valid'] = bool(shape and words['status'] in questions.RESOLVED and set(chosen) <= allowed
             and confirmed_shape(shape, form.get('author_shape_confirmation'), result['sections']['output']))
@@ -699,7 +701,7 @@ def _question_projection(conn, row, *, user_id, is_admin, lock=False):
 
 
 def question_project(conn, row, *, user_id, is_admin=False, detail=True):
-    from app.services import authoring_questions as questions
+    from app.services import authoring_light as light, authoring_questions as questions
     projected, valid, readable = _question_projection(conn, row, user_id=user_id, is_admin=is_admin)
     result = {k: row[k] for k in ('schema_version', 'revision', 'state')}
     result.update(form_draft_id=str(row['form_draft_id']), mode='ability',
@@ -709,7 +711,11 @@ def question_project(conn, row, *, user_id, is_admin=False, detail=True):
         result['questionnaire_progress'] = {**projected['table_progress'], 'resolved_count': projected['resolved_count'], 'total_instances': projected['total']}
     if projected.get('authoring_profile'):
         result['authoring_profile'] = projected['authoring_profile']
-        result['questionnaire_progress'] = dict(confirmed=projected['resolved_count'], total=10)
+        if projected.get('record_core_defaults'):
+            result['questionnaire_progress'] = dict(total=len(light.REQUIRED), confirmed=sum(
+                r['key'] in light.REQUIRED and r['status'] in questions.RESOLVED for r in projected['core_questions']))
+        else:
+            result['questionnaire_progress'] = dict(confirmed=projected['resolved_count'], total=10)
     for key in ('created_at', 'updated_at'):
         result[key] = row[key].isoformat()
     checkpoints = deepcopy((row.get('generation_json') or {}).get('authoring_checkpoints', []))
@@ -1342,7 +1348,7 @@ def confirm_question_shape(conn, *, form_draft_id, expected_revision, shape, use
         words = next(r for r in projected['core_questions'] if r['key']=='C10')
         if words['status'] not in questions.RESOLVED:
             raise AuthoringFormError('questionnaire_labels_unconfirmed')
-        labels = {x['word'] for x in words['core_answer']['labels']}
+        labels = {x['word'] for x in words['confirmation']['core_answer']['labels']}
         chosen = (shape.conclusion.options if shape.conclusion else []) + [v for f in shape.fields for v in f.options]
         if any(v not in labels for v in chosen):
             raise AuthoringFormError('questionnaire_shape_business_labels_changed')

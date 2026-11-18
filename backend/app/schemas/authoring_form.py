@@ -635,6 +635,10 @@ class DraftFormFromTextRequest(BaseModel):
     text: str = Field(strict=True, max_length=1048576)
 
 
+class DraftLightFromTextRequest(DraftFormFromTextRequest):
+    suggest_standard_sources: bool = False
+
+
 class FormDescribeSections(BaseModel):
     """Verbatim spans copied from the author's text; the host locates and joins them."""
     purpose: list[str] = Field(default_factory=list)

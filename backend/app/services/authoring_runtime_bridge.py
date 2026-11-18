@@ -102,8 +102,12 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
     supported = source_id and next(s for s in sources if s['id']==source_id).get('background_supported', True)
     background = (list(dict.fromkeys([source_id, *required_source_ids])) if supported
         else (list(required_source_ids) or None) if source_id else None)
+    from app.services.authoring_light import GENERAL_RESULT_CATEGORIES
+    result_rule = next(r for r in checkpoint['core_rules'] if r['key'] == 'C10')
+    label_categories = GENERAL_RESULT_CATEGORIES if result_rule.get('confirmed_by') == 'system' else {}
     confirmation = BridgeConfirmation(checkpoint_id=checkpoint['checkpoint_id'], capabilities_hash=capabilities_hash(capabilities),
-        target=dict(source_id=source_id), background_source_ids=background, columns=columns).model_dump(mode='json')
+        target=dict(source_id=source_id), background_source_ids=background, columns=columns,
+        label_categories=label_categories).model_dump(mode='json')
     return dict(confirmation=confirmation, aspects=aspects, labels=a['C10']['labels'],
         reference_questions=ambiguous, object_requirement=a['C2'], records_requirement=a['C4'],
         sources=[{**{k: s[k] for k in ('id', 'label', 'unit_label')}, 'target_supported':s.get('target_supported', True),

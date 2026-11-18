@@ -27,7 +27,7 @@ def output():
 
 
 class LightDraftTests(unittest.TestCase):
-    def draft(self, reply=None, raw=RAW):
+    def draft(self, reply=None, raw=RAW, **options):
         client = MagicMock()
         def respond(**kwargs):
             if isinstance(reply, Exception):
@@ -35,8 +35,25 @@ class LightDraftTests(unittest.TestCase):
             return kwargs['output_model'].model_validate(deepcopy(reply or output())).model_dump(), {}
         client.call_structured_exact.side_effect = respond
         with patch.object(sessions, '_assert_route_stable', return_value='exact-authoring-route'):
-            result = light.draft_from_text(None, text=raw, user_id='synthetic-author', llm_client=client)
+            result = light.draft_from_text(None, text=raw, user_id='synthetic-author', llm_client=client, **options)
         return result, client
+
+    def test_new_record_standard_sources_are_suggested_per_aspect_without_binding(self):
+        fragments = ['每一条有没有写明用药目的', '剂量是否在说明书范围内', '疗程超过14天时病程里有没有说明理由']
+        raw = '检查住院病历中的糖皮质激素医嘱，核对' + '，'.join(fragments) + '，有问题的列出来。'
+        reply = dict(suggestions=[dict(answer=dict(key='C1', aspects=[
+            dict(id=f'a{i}', label=v) for i, v in enumerate(fragments)]), quote=raw)])
+        result, _ = self.draft(reply, raw=raw, suggest_standard_sources=True)
+        standards = {s['aspect_id']: s for s in result['answers'][2]['standards']}
+        self.assertNotIn('suggested-aspect-1', standards)
+        self.assertEqual(standards['suggested-aspect-2']['mode'], 'reference')
+        self.assertEqual(standards['suggested-aspect-2']['file_ids'], [])
+        self.assertEqual(standards['suggested-aspect-3']['mode'], 'input')
+        self.assertEqual(standards['suggested-aspect-3']['method'], fragments[2])
+        self.assertEqual(len(result['missing']['C3']), 2)
+        self.assertIn(fragments[2], result['sources']['C3'])
+        legacy, _ = self.draft(reply, raw=raw)
+        self.assertEqual(legacy['answers'][2]['standards'], [])
 
     def test_exact_example_prefills_supported_parts_and_keeps_gaps_blank(self):
         result, client = self.draft()
@@ -242,7 +259,7 @@ class LightDraftTests(unittest.TestCase):
             response = TestClient(app).post('/general-authoring/forms/light-draft-from-text', json={'text': RAW})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['data']['original_text'], RAW)
-        draft.assert_called_once_with(None, user_id='author', text=RAW)
+        draft.assert_called_once_with(None, user_id='author', text=RAW, suggest_standard_sources=False)
 
     def test_real_client_recognizes_only_the_dedicated_light_output(self):
         from app.llm.client import LLMClient

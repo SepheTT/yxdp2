@@ -18,7 +18,9 @@ export type CoreAnswer = Common & (
   {key:'C9';aspect_ids:string[];common:GapRule;diffs:GapDifference[]} |
   {key:'C10';labels:{id:string;word:string;meaning:string}[];limit:string}
 );
-export type CoreQuestion = AuthoringQuestion & {key:CoreKey;title:string;core_answer:CoreAnswer;errors:{field:string;message:string}[];stale_reason:string};
+export type CoreQuestion = AuthoringQuestion & {key:CoreKey;title:string;core_answer:CoreAnswer;errors:{field:string;message:string}[];stale_reason:string;
+  default_readback?:string;using_general_default?:boolean;suggested_basis_source?:string;
+  confirmation?:NonNullable<AuthoringQuestion['confirmation']>&{core_answer?:CoreAnswer} | null};
 export type SupplementQuestion = AuthoringQuestion & {topic:Topic;title:string;text:string};
 export type MethodReference = {file_id:string;name:string;version:string;version_label:string;category:string};
 export const coreOrder: CoreKey[] = ['C1','C2','C3','C4','C5','C6','C7','C8','C10','C9'];
@@ -84,14 +86,14 @@ export function renderGap(r:GapRule,labels:{id:string;word:string}[]) {
     case 'excluded':return `按“${r.ref?coreCopy[r.ref].title:'尚未选择范围约定'}”处理：${r.condition}`;
     case 'other':return r.condition||'尚未写明具体处理办法。';default:return '尚未选择处理方式';}
 }
-export function renderCore(a:CoreAnswer,aspects:Aspect[],labels:{id:string;word:string}[],files:MethodReference[]) {
+export function renderCore(a:CoreAnswer,aspects:Aspect[],labels:{id:string;word:string}[],files:MethodReference[],plainRecordSources=false) {
   const listed=(ids:string[])=>ids.map(id=>aspects.find(x=>x.id===id)?.label||'已移除的方面').join('、');
   const na={C5:'all',C6:'exclude',C7:'no',C8:'independent'};
   if('mode' in a&&a.mode===na[a.key as keyof typeof na])return naMeanings[a.key]!;
   switch(a.key){
     case 'C1':return a.aspects.length?'本次检查：'+a.aspects.map(x=>x.label).join('、')+'。':'添加检查方面后，这里会显示本次要查的事。';
     case 'C2':return `检查范围：${a.range||'尚未填写'}\n判断对象：${a.unit||'尚未填写'}${a.note?'\n补充：'+a.note:''}`;
-    case 'C3':return aspects.map(x=>{const s=a.standards.find(s=>s.aspect_id===x.id);if(!s?.mode)return x.label+'：尚未选择标准来源。';const names={reference:'使用所选资料',input:'使用记录中的标准',own:'我来写判断标准',combined:'几种办法一起用'};
+    case 'C3':return aspects.map(x=>{const s=a.standards.find(s=>s.aspect_id===x.id);if(!s?.mode)return x.label+'：尚未选择标准来源。';const names={reference:plainRecordSources?'看所选资料':'使用所选资料',input:plainRecordSources?'看病历里有没有写':'使用记录中的标准',own:'我来写判断标准',combined:'几种办法一起用'};
       let line=x.label+'：'+names[s.mode]+'。';if(s.mode==='reference'||s.mode==='combined'&&s.parts.includes('reference'))line+=s.file_ids.map(id=>{const f=files.find(f=>f.file_id===id);return f?`将使用：《${f.name}》（${f.version_label}）。`:'尚未选择可用资料。';}).join('');
       if(s.mode==='combined')line+='一起使用：'+s.parts.map(p=>names[p]).join('、')+'。';line+=s.method||(s.mode==='reference'?'按资料中适用于当前检查对象的规定核对。':'尚未写明判断方法。');return line+(s.note?'\n补充说明：'+s.note:'');}).join('\n\n')||'先确定要检查的方面，才能逐个选择标准。';
     case 'C4':return '判断所用记录：'+(a.facts||'尚未填写')+'\n概括性说明：'+({'':'尚未选择',limited:'只能支持一部分判断',insufficient:'不足以支持这项判断',unused:'本任务不采用此类说明'}[a.overview]||'尚未选择')+(a.overview!=='unused'?'。'+a.limit:'');

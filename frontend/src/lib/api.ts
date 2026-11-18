@@ -4157,7 +4157,7 @@ export type AuthoringQuestion = {question_id: string; template_id: string; promp
   target_binding: {section: string; anchor: string; current_hash: string}; affected_question_ids: string[];
   confirmation?: {adopted_text: string} | null};
 export type AuthoringQuestionnaire = {questions: AuthoringQuestion[]; total: number; unresolved_count: number; resolved_count: number;
-  authoring_profile?: 'b1_light/v1'; core_complete?: boolean; light_material?:string; optional_shape_valid?:boolean;
+  authoring_profile?: 'b1_light/v1'; core_complete?: boolean; light_material?:string; optional_shape_valid?:boolean; record_core_defaults?:boolean;
   core_questions?: import('./authoring-light').CoreQuestion[]; supplements?: import('./authoring-light').SupplementQuestion[];
   reference_options?: import('./authoring-light').MethodReference[]; metadata_errors?:string[];
   upgrade_notices?: string[];
@@ -4253,8 +4253,9 @@ export type AuthoringLightDraft = {
   sources: Partial<Record<import('@/lib/authoring-light').CoreKey,string>>;
   missing: Record<import('@/lib/authoring-light').CoreKey,{field:string;message:string}[]>; fallback: boolean;
 };
-export function draftAuthoringLightFromText(text:string):Promise<AuthoringLightDraft> {
-  return requestJson('/general-authoring/forms/light-draft-from-text',{method:'POST',body:JSON.stringify({text})});
+export function draftAuthoringLightFromText(text:string,suggestStandardSources=false):Promise<AuthoringLightDraft> {
+  return requestJson('/general-authoring/forms/light-draft-from-text',{method:'POST',
+    body:JSON.stringify(suggestStandardSources?{text,suggest_standard_sources:true}:{text})});
 }
 // The creation assistant (backend authoring_assist_service): advice on the saved form, never a write.
 export type ReviewWritten = { status: string; quote: string; verified: boolean };
