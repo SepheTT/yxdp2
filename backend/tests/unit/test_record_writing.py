@@ -68,6 +68,9 @@ def engine(materials):
     e.semantic_review = True
     e.source_audit_receipts = {}
     e.generation_parts, e.active_generation_part = [], None
+    e.draft_batches, e.draft_windows, e.section_plans = [], [], {}
+    e.original_aliases, e.original_index = {}, {}
+    e.active_sent_refs = None
     e.stop_reason = e.pending_batch = e.pending_review = None
     e.tools = SimpleNamespace(schemas=[], executors={})
     e.reader = Mock(); e.progress = Mock(); e.save = Mock()
@@ -145,6 +148,141 @@ def prose(e, body):
 
 
 class RecordWritingTests(unittest.TestCase):
+    def test_large_source_is_packed_and_only_successful_windows_are_processed(self):
+        from app.services.check_result_completion import writing_reading_notice
+
+        materials = [original(('活动背景：布置会场。' + '原文内容。' * 330), str(i), 'r'+str(i))
+            for i in range(12)]
+        e = engine(materials)
+        e.semantic_review = e.optional_missing_check = False
+        e.generation_mode = 'sections'
+        e.section_requirements = e.requirements()
+        e.budget.max_input = 6000
+        e.reader.read.side_effect = [dict(items=[item], complete=True) for item in materials]
+        e.context['source_kind'] = 'mda_medcase'
+        e.originals = []
+        e.prepare()
+        seen = []
+
+        def model(messages, tools, **kwargs):
+            body = json.loads(messages[1]['content'])
+            e.budget.input_sent(messages)
+            if 'drafts' not in body:
+                seen.extend(row['ref'] for row in body['materials'])
+                if len(seen) >= len(materials):
+                    raise ToolLoopBudgetExceeded('time_cap')
+                ref = body['materials'][0]['ref']
+                return dict(content=writing.encoded(dict(sections={
+                    section.key:['布置会场。['+ref+']'] for section in e.shape.sections})), finish_reason='stop')
+            ref = body['materials'][0]['ref']
+            return dict(content='## '+body['sections'][0]['title']+'\n布置会场。['+ref+']', finish_reason='stop')
+
+        e.call_model = model
+        with record_resolver(e), self.assertRaisesRegex(ToolLoopBudgetExceeded, 'time_cap'):
+            e.generate()
+        reading = e.coverage.summary()
+        self.assertEqual(len(set(seen)), len(materials))
+        self.assertEqual(reading['delivered_chars'], reading['total_chars'])
+        self.assertGreater(reading['processed_chars'], 0)
+        self.assertLess(reading['processed_chars'], reading['delivered_chars'])
+        self.assertIn('未读 0 字', writing_reading_notice(reading))
+        self.assertIn('已送达待整理范围涉及第 1 页', writing_reading_notice(reading))
+        self.assertTrue(e.prose)
+        self.assertTrue(all(s['completed'] for s in e.sections))
+
+    def test_windowed_sections_bind_only_their_own_sent_sources_and_keep_audited_prefix(self):
+        from app.services import author_result_service as author
+        from app.services.check_result_completion import record_writing_parts
+        from app.services.skill_result_view_service import author_view
+
+        materials = [original(text + '原文。' * 1100, str(i), 'r'+str(i))
+            for i, text in enumerate(('用药记录。', '收费记录。', '检查记录。'))]
+        e = engine(materials)
+        e.semantic_review = e.optional_missing_check = False
+        e.generation_mode, e.section_requirements = 'sections', e.requirements()
+        e.context['source_kind'] = 'mda_medcase'
+        e.reader.read.side_effect = [dict(items=[item], complete=True) for item in materials]
+        e.originals = []
+        e.budget.max_input = 4500
+        e.prepare()
+        self.assertEqual(len(e.draft_batches), 3)
+
+        def model(messages, tools, **kwargs):
+            body = json.loads(messages[1]['content'])
+            e.budget.input_sent(messages)
+            ref = body['materials'][0]['ref']
+            if 'drafts' not in body:
+                index = int(ref[1:])-1
+                section = e.shape.sections[index]
+                return dict(content=writing.encoded(dict(sections={
+                    section.key:[materials[index]['text'].split('。')[0]+'。['+ref+']']})), finish_reason='stop')
+            section = body['sections'][0]
+            if section['key'] == 'handoff':
+                raise ToolLoopBudgetExceeded('time_cap')
+            self.assertEqual(body['materials'][0]['text'], e.batches[0]['mapping'][ref]['text'])
+            return dict(content='## '+section['title']+'\n'+body['drafts'][0] +
+                '\n跨窗错误出处。[S3]\n缺少出处。', finish_reason='stop')
+
+        e.call_model = model
+        with record_resolver(e), self.assertRaisesRegex(ToolLoopBudgetExceeded, 'time_cap'):
+            e.generate()
+        e.stop_reason = 'time_cap'
+        def original_report(conn, run_id, draft, registry, **kwargs):
+            return dict(output_object=deepcopy(draft), output='', audit=dict(rejections=[]), warnings=[])
+        with patch('app.services.material_blocks.transaction.validate_report', side_effect=original_report):
+            result = e.validate()
+        report = json.loads(writing.encoded(result['output_object']))
+        _, read_complete, parts, _ = record_writing_parts(report, e.version)
+        self.assertTrue(read_complete)
+        self.assertEqual([p['completed'] for p in parts], [True, True, False])
+        projected = author.project_record_writing(e.version, report)
+        self.assertEqual(projected['result_completion']['state'], 'incomplete')
+        for key in ('context', 'ticketing'):
+            self.assertIn('【出处：', projected['sections'][key])
+            self.assertIn('出处未送达本次成文', projected['sections'][key])
+            self.assertNotIn('跨窗错误出处', projected['sections'][key])
+            self.assertIn('这句没有标出处', projected['sections'][key])
+        self.assertIn('本节尚未成文', projected['sections']['handoff'])
+        view = author_view(projected)
+        self.assertEqual(view['state_label'], '未完成')
+        self.assertTrue(any('本节尚未成文' in message['text'] for message in view['attention']))
+
+        report['record_writing']['draft_windows'][0]['sent_body_hash'] = 'changed'
+        self.assertFalse(record_writing_parts(report, e.version)[1])
+        report['record_writing']['generation_parts'][0]['input_refs'].append('S3')
+        projected = author.project_record_writing(e.version, report)
+        self.assertNotIn('跨窗错误出处', projected['sections']['context'])
+
+    def test_windowed_single_section_splits_large_evidence_and_keeps_one_heading(self):
+        materials = [original('记录原文。' * 1050, str(i), 'r'+str(i)) for i in range(3)]
+        e = engine(materials)
+        e.semantic_review = e.optional_missing_check = False
+        e.generation_mode, e.section_requirements = 'sections', e.requirements()
+        e.context['source_kind'] = 'mda_medcase'
+        e.reader.read.side_effect = [dict(items=[item], complete=True) for item in materials]
+        e.originals = []
+        e.budget.max_input = 4500
+        e.prepare()
+
+        def model(messages, tools, **kwargs):
+            body = json.loads(messages[1]['content'])
+            e.budget.input_sent(messages)
+            if 'drafts' not in body:
+                claims = ['记录原文。['+row['ref']+']' for row in body['materials']]
+                content = writing.encoded(dict(sections=dict(context=claims)))
+            else:
+                content = '## '+body['sections'][0]['title']+'\n'+'\n'.join(body['drafts'])
+            return dict(content=content, finish_reason='stop')
+
+        e.call_model = model
+        with record_resolver(e):
+            e.generate()
+        self.assertGreater(e.section_plans['context']['expected'], 1)
+        self.assertEqual(e.prose.count('## 活动背景'), 1)
+        self.assertTrue(e.sections[0]['completed'])
+        self.assertFalse(e.sections[1]['completed'])
+        self.assertEqual([s['status'] for s in e.segments if s['kind'] == 'claim'], ['source_checked'] * 3)
+
     def test_saved_run_mode_is_read_once_and_invalid_options_do_not_default(self):
         seed=engine([original('完整原文。')])
         for options,expected in ((None,'whole'),({},'whole'),
@@ -324,7 +462,7 @@ class RecordWritingTests(unittest.TestCase):
             e.reader.read.return_value=dict(items=materials,complete=True)
             e.budget.max_input=20 if too_large else 60000
             if too_large:
-                with self.assertRaisesRegex(ValueError,'full_source_too_large'):e.prepare()
+                with self.assertRaisesRegex(ToolLoopBudgetExceeded,'input_cap'):e.prepare()
             else:
                 e.prepare()
                 self.assertEqual(len(e.batches),1)
@@ -1031,6 +1169,7 @@ class RecordWritingTests(unittest.TestCase):
             e.registry.prepare_window(ref,start=begin,end=end,text=part['text'],source=part['source'])
             e.registry.return_window(ref)
         e.originals=[*parts,safe]; e.source_claims={}
+        e.original_aliases, e.original_index = {}, {}
         e.coverage=full_read.Coverage(e.manifest); e.coverage.observe(e.originals,stage='acquired')
         e.batches=[e.batch(e.originals,set())]
         prose(e,'活动背景\n第一窗。[S1]\n第二窗。[S2]\n独立句。[S3]'); detailed_fake_model(e)
@@ -1048,6 +1187,7 @@ class RecordWritingTests(unittest.TestCase):
             e.accept_prose('活动背景\n新稿。[S3]')
         e=engine([full,safe])
         e.originals=[*parts,safe]; e.source_claims={}
+        e.original_aliases, e.original_index = {}, {}
         e.coverage=full_read.Coverage(e.manifest); e.coverage.observe(e.originals,stage='acquired')
         for part in parts:
             source=part['source']
