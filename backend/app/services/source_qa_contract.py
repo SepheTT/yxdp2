@@ -56,6 +56,7 @@ LEGACY_SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v1"
 SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v2"
 SUPPLEMENT_INPUT_POLICIES = {LEGACY_SUPPLEMENT_INPUT_POLICY, SUPPLEMENT_INPUT_POLICY}
 from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, COMBINED_POLICY, COMBINED_POLICIES
+from app.services.source_qa_retrieval_policy import CROSS_DOCUMENT_READ_POLICY
 
 SELF_CONTAINED_POLICY = "source-qa-self-contained/v1"
 
@@ -107,7 +108,8 @@ def resolve_mode(session: dict, requested: str | None, *, enabled: bool,
 
 
 def freeze(*, question: str, actor: str, session_id: str, context: dict,
-           history: list, scope: dict, package_source: dict | None = None) -> dict:
+           history: list, scope: dict, package_source: dict | None = None,
+           cross_document_read: bool = False) -> dict:
     value = {"version": VERSION, "mode": "source_qa", "actor_user_id": actor,
         "chat_session_id": session_id, "question": question, "context": context,
         "history": history, "scope": scope, "allowed_effect": "read_text",
@@ -133,6 +135,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
+        if cross_document_read:
+            value["cross_document_read_policy"] = CROSS_DOCUMENT_READ_POLICY
     if getattr(get_settings(), "source_qa_cpu_probe_reuse_enabled", False):
         value["scoring_execution"] = {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True}
     return {**value, "hash": digest(value)}
@@ -185,6 +189,11 @@ def validate_frozen(value: dict) -> None:
         raise ValueError("source_qa_scoring_execution_invalid")
     if value.get("ranking_execution") is not None and (value["ranking_execution"] not in [{"version": v, "reuse_probe": True} for v in COMBINED_POLICIES] or value.get("retrieval_policy") not in RETRIEVAL_POLICIES or value.get("evidence_policy") != EVIDENCE_POLICY):
         raise ValueError("source_qa_ranking_execution_invalid")
+    cross_document_read = value.get("cross_document_read_policy")
+    if cross_document_read is not None and (cross_document_read != CROSS_DOCUMENT_READ_POLICY
+            or value.get("version") != VERSION or value.get("retrieval_policy") != RETRIEVAL_POLICY
+            or value.get("ranking_execution") != {"version": COMBINED_POLICY, "reuse_probe": True}):
+        raise ValueError("source_qa_cross_document_read_policy_invalid")
     copy = dict(value)
     expected = copy.pop("hash", None)
     if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text" or copy.get("operation_notice_policy") not in {None, OPERATION_NOTICE_POLICY} or copy.get("retrieval_policy") not in {None, *RETRIEVAL_POLICIES} or copy.get("evidence_policy") not in {None, *SUPPORTED_EVIDENCE_POLICIES}:

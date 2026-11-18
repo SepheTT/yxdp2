@@ -12,6 +12,7 @@ SUPPORTED_VERSIONS = {LEGACY_VERSION, *RELEVANCE_VERSIONS}
 LEGACY_COMBINED_POLICY = "source-qa-common-reserves-probe-reuse/v1"
 COMBINED_POLICY = "source-qa-qualified-reserves-probe-reuse/v2"
 COMBINED_POLICIES = {LEGACY_COMBINED_POLICY, COMBINED_POLICY}
+CROSS_DOCUMENT_READ_POLICY = "source-qa-cross-document-read/v1"
 
 
 def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common_reserves=False, audit=None, qualified_reserves=False, policy_version=LEGACY_VERSION):
@@ -119,6 +120,8 @@ def _select_ranking(candidates, ranked, *, limit, reason=None, query=None, commo
             if audit is not None:
                 audit["gateway_final_ids"] = audit.get("final_ids", [])
                 audit["final_ids"] = [c["candidate_id"] for c in selected]
+                if qualified_reserves and any(r["reason"] == "named_source" for r in audit.get("reserves", [])):
+                    audit["gateway_named_source"] = True
                 audit["reserves"] = [r for r in audit.get("reserves", [])
                     if r["candidate_id"] in audit["final_ids"]]
                 audit["source_qa_priority_ids"] = [c["candidate_id"] for c in selected[:3]]
@@ -163,18 +166,19 @@ def object_key(unit):
 
 
 def admit_objects(candidates, documents, limit=5, *, rank_documents=False,
-                  ranking_basis=None, selection_audit=None):
+                  ranking_basis=None, selection_audit=None, cross_document_read=False):
     from app.services.document_retrieval_gateway import named_topic_reserves
     anchors = named_topic_reserves([c for c in candidates
         if c.get('doc_id') in {d['source_document_id'] for d in documents}], min(2, limit))
     ids = {c['candidate_id'] for c in anchors}
     return [*anchors, *_admit_objects([c for c in candidates if c['candidate_id'] not in ids],
         documents, limit-len(anchors), rank_documents=rank_documents,
-        ranking_basis=ranking_basis, selection_audit=selection_audit)]
+        ranking_basis=ranking_basis, selection_audit=selection_audit,
+        cross_document_read=cross_document_read and not anchors)]
 
 
 def _admit_objects(candidates, documents, limit=5, *, rank_documents=False,
-                  ranking_basis=None, selection_audit=None):
+                  ranking_basis=None, selection_audit=None, cross_document_read=False):
     """Admit distinct objects according to the frozen ranking basis."""
     if ranking_basis == "gateway_base_relevance_v3":
         valid_docs = {d["source_document_id"] for d in documents}
@@ -219,6 +223,21 @@ def _admit_objects(candidates, documents, limit=5, *, rank_documents=False,
             chosen = alternative or next((c for c in near if c["candidate_id"] in reserve_ids), best)
             admitted.append(chosen)
             remaining.remove(chosen)
+        audit = selection_audit or {}
+        if (cross_document_read and ranking_basis == "complete_cross_encoder_common_reserves_relevance"
+                and limit > 3 and len(admitted) == limit and len({c["doc_id"] for c in admitted}) == 1
+                and not audit.get("gateway_named_source")):
+            # The last slot can take another document's qualified structure
+            # when the Gateway independently placed it ahead of that slot.
+            gateway_order = audit.get("gateway_final_ids", [])[:limit]
+            last = admitted[-1]
+            if last["candidate_id"] in gateway_order:
+                gateway_order = gateway_order[:gateway_order.index(last["candidate_id"])]
+            structural_ids = {r["candidate_id"] for r in audit.get("reserves", [])
+                              if r["reason"] == "structural_query_signal"}
+            alternatives = {c["candidate_id"]: c for c in remaining
+                            if c["doc_id"] != last["doc_id"] and c["candidate_id"] in structural_ids}
+            admitted[-1] = next((alternatives[key] for key in gateway_order if key in alternatives), last)
         return admitted
     groups = {d["source_document_id"]: [] for d in documents}
     seen = set()
