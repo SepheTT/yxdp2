@@ -20,8 +20,8 @@ class ChatAcceptThreadpoolTests(unittest.TestCase):
             'runtime_lifecycle_state': 'open', 'session_type': 'chat', 'message_count': 0})
         self.addCleanup(fixture._stop, patchers)
         mocks['fetch_all'].return_value = []
-        mocks['settings'].return_value.source_qa_enabled = True
-        mocks['settings'].return_value.source_qa_allowed_user_ids = ('u1',)
+        mocks['settings'].return_value.source_qa_enabled = not replay
+        mocks['settings'].return_value.source_qa_allowed_user_ids = () if replay else ('*',)
         events = []
         connections = []
         loop_thread = threading.get_ident()
@@ -138,5 +138,5 @@ class ChatAcceptThreadpoolTests(unittest.TestCase):
             with self.subTest(error=str(error)):
                 self.run_accept('source_qa', error=error)
 
-    def test_locked_replay_skips_freezing_and_acceptance(self):
+    def test_locked_replay_skips_freezing_and_acceptance_even_when_access_is_now_closed(self):
         self.run_accept('source_qa', replay=True)
