@@ -303,8 +303,9 @@ def author_view(author_result, edits=(), *, editable=False, run_id=None, version
                      sources=(view.get('sources') or {}).get(s.key, []), unverified=s.key in (view.get('unverified') or []),
                      edit=view['edits'].get('sections.' + s.key)) for s in shape.sections]
     writing = isinstance(view.get('record_writing'), dict)
+    completion_label = (view.get('result_completion') or {}).get('label')
     return with_attention(dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
-                state_label=('未完成' if writing and state == 'not_checked' else STATE_LABEL.get(state, '')),
+                state_label=((completion_label or '未完成') if writing and state == 'not_checked' else STATE_LABEL.get(state, '')),
                 **({k: view[k] for k in ('record_writing', 'result_completion', 'writing_metrics') if k in view} if writing else {}),
                 reasons=list(view.get('reasons') or []),
                 notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=[dict(s, text=(view.get('sections') or {}).get(s['key'], s['text']),
@@ -774,7 +775,9 @@ def project_batch_row(row, *, writing_batch=False):
         row['result_kind'] = 'writing'
     row['bucket'] = row_bucket(row)
     if writing_batch:
-        row['display'] = WRITING_BUCKET_LABELS[row['bucket']]
+        completion = row.get('result_completion') or {}
+        partial = (completion.get('record_writing') or {}).get('partial_delivery') is True
+        row['display'] = completion['label'] if partial else WRITING_BUCKET_LABELS[row['bucket']]
         row['summary'] = f"共 {metrics['section_count']} 节、{metrics['character_count']} 字" if metrics and metrics['section_count'] else ''
         return row
     if row.get('is_check_result') or row['bucket'] == 'running':

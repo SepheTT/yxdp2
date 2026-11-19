@@ -1,0 +1,266 @@
+"""Offline reproduction using synthetic original ranges and the real writing exit."""
+from tests.support import test_env  # noqa: F401
+
+from copy import deepcopy
+import json
+import unittest
+from unittest.mock import patch
+
+from app.services.material_blocks import record_writing as writing
+from app.services.skill_result_view_service import author_view
+from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+from tests.unit.test_record_writing import engine, original, record_resolver
+
+
+INVALID_JSON = '{"sections":{"context":["SECRET_SYNTHETIC。 [S1]"]}  ]}'
+
+
+def window_engine(texts):
+    e = engine([original(text, f'u{i}', f'r{i}') for i, text in enumerate(texts)])
+    e.semantic_review = e.optional_missing_check = False
+    e.generation_mode, e.section_requirements = 'sections', e.requirements()
+    e.draft_batches = [e.subset(e.batches[0], [ref]) for ref in e.batches[0]['mapping']]
+    return e
+
+
+def synthetic_window_result(case='partial'):
+    """Same inputs in baseline and candidate. No DB, external transport or real model."""
+    texts = ['用药记录。', '收费记录。', '检查记录。', '补充原文。']
+    e = window_engine(texts)
+
+    def model(messages, tools, **kwargs):
+        e.budget.input_sent(messages)
+        body = json.loads(messages[1]['content'])
+        ref = body['materials'][0]['ref']
+        if 'drafts' in body:
+            if case == 'hard_then_capacity' and body['sections'][0]['key'] == 'ticketing':
+                raise ToolLoopBudgetExceeded('time_cap')
+            claim = '外窗出处。[S4]' if case == 'blocked' else body['drafts'][0]
+            if case == 'heading_only':
+                heading = ['用药记录', '收费明细', '检验项目'][int(ref[1:]) - 1]
+                claim = f'**{heading}** [{ref}]'
+            content = '## ' + body['sections'][0]['title'] + '\n' + claim
+        elif ref == 'S4':
+            if case == 'cancelled':
+                raise ToolLoopBudgetExceeded('cancelled')
+            if case in ('unknown', 'hard_then_capacity'):
+                raise ValueError('writing_source_changed')
+            if case == 'capacity':
+                raise ToolLoopBudgetExceeded('time_cap')
+            content = INVALID_JSON
+        else:
+            index = int(ref[1:]) - 1
+            key = e.shape.sections[index].key
+            content = writing.encoded(dict(sections={key: [texts[index] + '[' + ref + ']']}))
+        return dict(content=content, finish_reason='stop')
+
+    def original_report(conn, run_id, draft, registry, **kwargs):
+        return dict(output_object=deepcopy(draft), output='',
+            audit=dict(rejections=['hard_rejection'] if case == 'rejected' else []), warnings=[])
+
+    e.call_model, e.prepare = model, lambda: e.draft_batches
+    with record_resolver(e), patch('app.services.material_blocks.transaction.validate_report', side_effect=original_report):
+        if case == 'rejected':
+            # Reject at terminal validation, after the host has audited the partial body.
+            try:
+                e.generate()
+            except ToolLoopBudgetExceeded as exc:
+                e.stop_reason = exc.reason
+            result = writing.RecordWriting.save(e)
+        else:
+            e.save = lambda: writing.RecordWriting.save(e)
+            result = e.run()
+    return e, result
+
+
+class RecordWritingWindowRecoveryTests(unittest.TestCase):
+    def test_invalid_json_or_unambiguous_shape_recovers_in_one_same_window_request(self):
+        for ref_kind in ('用药记录。', '收费记录。', '检查记录。'):
+            with self.subTest(ref_kind=ref_kind):
+                e = window_engine([ref_kind])
+                seen = []
+
+                def model(messages, tools, **kwargs):
+                    seen.append(deepcopy(messages))
+                    e.budget.input_sent(messages)
+                    valid = writing.encoded(dict(sections=dict(context=ref_kind + '[S1]')))
+                    return dict(content=INVALID_JSON if len(seen) == 1 else valid, finish_reason='stop')
+
+                e.call_model = model
+                e.generate_draft(e.draft_batches[0], None)
+                self.assertEqual(len(seen), 2)
+                self.assertEqual(seen[0][1], seen[1][1])
+                self.assertNotEqual(seen[0][0], seen[1][0])
+                self.assertNotIn('SECRET_SYNTHETIC', writing.encoded(seen[1]))
+                row = e.draft_windows[0]
+                self.assertEqual(row['status'], 'processed')
+                self.assertEqual(row['attempts'][0]['shape_error'], 'json_syntax')
+                self.assertTrue(row['attempts'][1]['sent'])
+                self.assertEqual([c['refs'] for c in row['drafts']['context']], [['S1']])
+                self.assertEqual(e.coverage.summary()['processed_chars'], len(ref_kind))
+
+    def test_only_explicit_shape_errors_get_one_correction(self):
+        for response, expected in (
+                ({'content': '{"sections":{"unrecognized":[]}}'}, 'unknown_section'),
+                ({'content': '{"sections":{"context":["  "]}}'}, 'paragraph_shape'),
+                ({'content': '{"sections":{},"extra":{}}'}, 'outer_shape'),
+                ({'content': '{"sections":{},"sections":{}}'}, 'duplicate_key'),
+                ({'content': 'not draft text', 'tool_calls': [{'id': 'unoffered', 'type': 'function',
+                    'function': {'name': 'unoffered', 'arguments': '{}'}}]}, 'tool_calls')):
+            with self.subTest(expected=expected):
+                e = window_engine(['合成原文。'])
+
+                def model(messages, tools, **kwargs):
+                    e.budget.input_sent(messages)
+                    return dict(response, finish_reason='stop')
+
+                e.call_model = model
+                with self.assertRaisesRegex(ValueError, 'writing_draft_invalid'):
+                    e.generate_draft(e.draft_batches[0], None)
+                self.assertEqual([a['shape_error'] for a in e.draft_windows[0]['attempts']], [expected] * 2)
+                self.assertEqual(e.coverage.summary()['processed_chars'], 0)
+
+    def test_empty_valid_sections_still_process_without_a_retry(self):
+        e = window_engine(['本窗没有要整理的内容。'])
+
+        def model(messages, tools, **kwargs):
+            e.budget.input_sent(messages)
+            return dict(content='{"sections":{}}', finish_reason='stop')
+
+        e.call_model = model
+        e.generate_draft(e.draft_batches[0], None)
+        self.assertEqual(len(e.draft_windows[0]['attempts']), 1)
+        self.assertEqual(e.draft_windows[0]['status'], 'processed')
+        self.assertEqual(e.draft_windows[0]['drafts'], {})
+        self.assertEqual(e.coverage.summary()['processed_chars'], e.manifest['total_chars'])
+
+    def test_output_capacity_still_splits_once_and_children_can_correct_format_once(self):
+        e = window_engine(['用药记录。', '检验记录。'])
+        e.draft_batches = [e.batches[0]]
+        phases = []
+
+        def model(messages, tools, **kwargs):
+            e.budget.input_sent(messages)
+            body = json.loads(messages[1]['content'])
+            group = tuple(row['ref'] for row in body['materials'])
+            phases.append(group)
+            if len(group) > 1:
+                return dict(content='', finish_reason='length')
+            corrected = writing.DRAFT_FORMAT_CORRECTION in messages[0]['content']
+            return dict(content='{"sections":{}}' if corrected else INVALID_JSON, finish_reason='stop')
+
+        e.call_model = model
+        e.generate_windowed()
+        self.assertEqual(phases, [('S1', 'S2'), ('S1',), ('S1',), ('S2',), ('S2',)])
+        self.assertEqual([w['retry_of'] for w in e.draft_windows], [None, 1, 1])
+        self.assertEqual([w['status'] for w in e.draft_windows], ['failed', 'processed', 'processed'])
+        self.assertEqual(e.coverage.summary()['processed_chars'], e.manifest['total_chars'])
+
+    def test_second_response_cannot_credit_the_first_requests_delivery(self):
+        e = window_engine(['合成原文。'])
+        seen = []
+
+        def model(messages, tools, **kwargs):
+            seen.append(messages)
+            if len(seen) == 1:
+                e.budget.input_sent(messages)
+            return dict(content=INVALID_JSON if len(seen) == 1 else
+                '{"sections":{"context":["合成原文。[S1]"]}}', finish_reason='stop')
+
+        e.call_model = model
+        with self.assertRaisesRegex(ValueError, 'writing_batch_not_actually_sent'):
+            e.generate_draft(e.draft_batches[0], None)
+        self.assertEqual([a['sent'] for a in e.draft_windows[0]['attempts']], [True, False])
+        self.assertEqual(e.coverage.summary()['processed_chars'], 0)
+
+    def test_corrected_request_checks_its_actual_size_against_the_draft_reserve(self):
+        e = window_engine(['合成原文。'])
+        seen = []
+
+        def model(messages, tools, **kwargs):
+            seen.append(messages)
+            e.budget.input_sent(messages)
+            return dict(content=INVALID_JSON, finish_reason='stop')
+
+        seen_sizes = []
+
+        def deny_correction(size):
+            seen_sizes.append(size)
+            return 'cumulative_input_cap'
+
+        e.call_model, e.draft_limit = model, deny_correction
+        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'cumulative_input_cap'):
+            e.generate_draft(e.draft_batches[0], None)
+        self.assertEqual(len(seen), 1)
+        self.assertGreater(seen_sizes[0], e.request_size(seen[0]))
+        self.assertEqual(e.coverage.summary()['processed_chars'], 0)
+
+    def test_partial_delivery_preserves_real_body_and_unprocessed_coverage(self):
+        e, result = synthetic_window_result()
+        report = result['output_object']
+        self.assertEqual(result['status'], 'success')
+        self.assertNotIn('error', result)
+        self.assertEqual(report['analysis_completion'], 'incomplete')
+        w = report['record_writing']
+        self.assertFalse(w['completed'])
+        self.assertEqual(w['stop_reason'], 'writing_draft_invalid')
+        self.assertEqual([a['shape_error'] for a in w['draft_windows'][-1]['attempts']], ['json_syntax'] * 2)
+        self.assertNotIn('SECRET_SYNTHETIC', writing.encoded(w['draft_windows']))
+        self.assertEqual(len(w['draft_windows']), 4)
+        view = author_view(result['author_result'])
+        self.assertEqual(view['state_label'], '部分完成')
+        self.assertEqual(view['result_completion']['state'], 'incomplete')
+        self.assertIn('已送达但尚未整理 5 字', '\n'.join(view['notes']))
+        self.assertEqual([s['text'].split('。')[0] for s in view['sections']], ['用药记录', '收费记录', '检查记录'])
+
+    def test_completion_keeps_partly_written_status_under_capacity_visibility(self):
+        from app.services.runtime_limit_visibility import build_visibility
+
+        e, result = synthetic_window_result('capacity')
+        self.assertEqual(result['status'], 'success')
+        c = build_visibility(report=result['output_object'], status=result['status'],
+            trace=result['trace'], version=e.version)['result_completion']
+        self.assertEqual((c['state'], c['label']), ('incomplete', '部分完成'))
+        self.assertTrue(c['record_writing']['partial_delivery'])
+
+    def test_batch_counts_partial_and_keeps_detail_reference_and_uncovered_scope(self):
+        from app.services.batch_check_service import project_item
+        from app.services.skill_result_view_service import project_batch_row
+
+        e, result = synthetic_window_result()
+        report = result['output_object']
+        item = dict(item_index=0, encounter_id='e', version_id='v', child_run_id='run', status='success')
+        child = dict(run_id='run', status='success', skill_version_snapshot_json=writing.encoded(e.version))
+        projected = project_item(item, child, report)
+        self.assertEqual((projected['status'], projected['execution_status']), ('partial', 'success'))
+        self.assertEqual(projected['report_url'], '/skill-runs/run')
+        self.assertTrue(any('已送达但尚未整理 5 字' in scope for scope in projected['unfinished_scope']))
+        row = project_batch_row(dict(state='not_checked', execution_status='success',
+            result_completion=projected['result_completion'], view=author_view(result['author_result'])), writing_batch=True)
+        self.assertEqual((row['bucket'], row['display']), ('not_finished', '部分完成'))
+
+    def test_partial_does_not_mask_cancellation_evidence_rejection_or_blocked_only(self):
+        for case, status in [('cancelled', 'cancelled'), ('unknown', 'failed'), ('rejected', 'failed'), ('blocked', 'failed')]:
+            with self.subTest(case=case):
+                _, result = synthetic_window_result(case)
+                self.assertEqual(result['status'], status)
+                self.assertNotEqual(author_view(result['author_result'])['state_label'], '部分完成')
+
+    def test_hard_draft_failure_is_not_overwritten_by_a_later_chapter_timeout(self):
+        e, result = synthetic_window_result('hard_then_capacity')
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['error'], 'writing_source_changed')
+        self.assertEqual(e.draft_windows[-1]['error'], 'writing_source_changed')
+        self.assertFalse(e.generation_parts)
+        self.assertNotEqual(author_view(result['author_result'])['state_label'], '部分完成')
+
+    def test_only_cited_subheadings_are_not_readable_partial_delivery(self):
+        e, result = synthetic_window_result('heading_only')
+        self.assertTrue(e.prose)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['error'], 'writing_draft_invalid')
+        self.assertNotEqual(author_view(result['author_result'])['state_label'], '部分完成')
+
+
+if __name__ == '__main__':
+    unittest.main()
