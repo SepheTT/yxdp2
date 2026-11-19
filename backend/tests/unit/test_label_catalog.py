@@ -52,16 +52,43 @@ def reader_fixture(docs, row):
 
 
 class Selection(unittest.TestCase):
-    def test_request_completeness_ignores_only_provably_unrelated_pending_products(self):
+    def test_request_completeness_only_counts_related_pending_products(self):
         request = dict(name='某药口服溶液', approval_number='A')
         for product, complete in [
                 (dict(generic_name='另一药片', approval_number='B'), True),
                 (dict(generic_name='某药片', approval_number='B'), False),
                 (dict(generic_name='另一药片', approval_number='A'), False),
-                (dict(approval_number='B'), False), ({}, False),
-                (dict(generic_name='  '), False)]:
+                (dict(approval_number='A'), False), (dict(approval_number='B'), True),
+                ({}, True), (dict(generic_name='  '), True)]:
             with self.subTest(product=product):
                 self.assertEqual(cards.identities_complete([dict(product=product)], request), complete)
+        self.assertFalse(cards.identities_complete([dict(product={})]))
+
+    def test_inhalation_route_matches_only_confirmed_inhalation_forms(self):
+        for name, generic_name, form in (
+                ('吸入用合成甲溶液', '合成甲', '吸入溶液'),
+                ('吸入用合成乙混悬液', '合成乙', '吸入用混悬液'),
+                ('合成丙吸入气雾剂', '合成丙', '吸入气雾剂')):
+            doc = document(name=generic_name)
+            doc[0]['card']['product']['dosage_form'] = form
+            for route in ('雾化吸入', '吸入'):
+                with self.subTest(name=name, route=route):
+                    self.assertIsNotNone(self.choice(dict(name=name, route=route), [doc])['selected'])
+            self.assertIsNone(self.choice(dict(name=name, route='口服'), [doc])['selected'])
+        oral = document(name='合成甲口服溶液')
+        self.assertIsNone(self.choice(dict(name='合成甲口服溶液', route='雾化吸入'), [oral])['selected'])
+        self.assertFalse(cards.route_matches_form('混悬液', cards.route('雾化吸入')))
+
+    def test_legacy_receipt_replay_keeps_matching_and_absence_semantics(self):
+        pending = [dict(product={})]
+        row = dict(name='吸入用合成甲溶液', route='雾化吸入')
+        with cards.replay_legacy_matching():
+            self.assertFalse(cards.identities_complete(pending, row))
+            self.assertFalse(cards.route_matches_form('吸入用溶液', cards.route(row['route'])))
+            legacy_key = digest([cards.product_input(row), row['name'], None])
+        self.assertTrue(cards.identities_complete(pending, row))
+        self.assertTrue(cards.route_matches_form('吸入用溶液', cards.route(row['route'])))
+        self.assertEqual(cards.group_key(row),legacy_key)
 
     def test_unrelated_unconfirmed_documents_do_not_mask_absence(self):
         docs = [document(name='另一药片',reason='label_unconfirmed')[0]]

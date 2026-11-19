@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiRequestError, createAuthoringForm, generateAuthoringForm, getAuthoringForm, reopenAuthoringForm, prepareAuthoringForm, updateAuthoringForm,
+import { ApiRequestError, adoptRecordQuestionnaire, createAuthoringForm, generateAuthoringForm, getAuthoringForm, reopenAuthoringForm, prepareAuthoringForm, updateAuthoringForm,
   confirmAuthoringQuestion, confirmAuthoringQuestionGroup, completeAuthoringQuestionnaire, confirmAuthoringShape } from "@/lib/api";
 import type { QuestionnaireEdit, AuthoringQuestion, AuthorShapeValue, QuestionGroup, ConfirmQuestionGroupRequest } from "@/lib/api";
 import type { AuthoringFormApplyResult, AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
@@ -152,6 +152,7 @@ export function formError(error: unknown) {
       writing_one_bound_record_required: "这次成文需要每次选择一份住院病历；其他材料或组合任务请先说明要写的内容。",
       writing_sections_shape_required: "请填写要写的章节；每节会保留出处，全部章节都显示。",
       writing_section_requirements_invalid: "请为每一节填写要写哪些内容；删除章节时同时删除对应要求。",
+      writing_section_source_priorities_invalid: "请在②核对每章先读的原文，再保存草稿。",
       form_describe_text_too_large: "这段描述太长，没法一次整理。请先写主要要求再整理，或直接填表。原文仍保留在本页。",
       form_text_invalid_character: "描述里有无法保存的特殊字符，请删除后重试。原文仍保留在本页。",
       route_unavailable: "生成所需的模型当前不可用，请联系管理员检查模型配置后重试。",
@@ -210,6 +211,7 @@ export function useAuthoringForm() {
   const [reviewed, setReviewed] = useState(false);
   const reviewedState = reviewed;
   const [busy, setBusy] = useState(false);
+  const [recordAdopting, setRecordAdopting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailedId, setLoadFailedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -220,6 +222,7 @@ export function useAuthoringForm() {
   const current = useRef(form);
   const saved = useRef<AuthoringFormDraft | null>(null);
   const operation = useRef(false);
+  const recordAdoption = useRef(false);
   const requestId = useRef<string>();
   const reopenRequestId = useRef<string>();
   const recordRequest = useRef<{source: string; requestId: string}>();
@@ -233,6 +236,7 @@ export function useAuthoringForm() {
   const dirty = draft ? !same(form, draft.form) : !same(form, form.mode === 'workflow' ? emptyWorkflowForm() : emptyForm);
 
   const change = useCallback((next: AuthoringFormInput) => {
+    if (recordAdoption.current) return;
     current.current = next; epoch.current += 1;
     setForm(next); setPreviewRunId(null); setGenerationStale(true); setPrepared(null); setReviewed(false); setError(null); setTableChecksRequired(false); setPendingDeletes([]);
   }, []);
@@ -330,23 +334,57 @@ export function useAuthoringForm() {
     if (conflict || loadFailedId) return false;
     const sourceEpoch = epoch.current;
     if ((operation.current || !saved.current || !same(current.current, saved.current.form)) && !await save()) return false;
-    if (!mounted.current || sourceEpoch !== epoch.current) return false;
-    const source = current.current;
-    // Keep the ordinary source draft recoverable. The questionnaire is a new
-    // POST, never a marker PUT into an existing ordinary draft.
-    const next: AbilityAuthoringFormInput = {...emptyForm, name: source.name, assets: source.assets,
-      basis_file_ids: source.basis_file_ids, processing: 'encounter',
-      authoring_questions: {schema_version: 'authoring_questions/v3',
-        original_requirement: source.authoring_entry?.original_text || source.purpose}};
-    const sourceKey = JSON.stringify([saved.current?.form_draft_id, next]);
-    if (recordRequest.current?.source !== sourceKey) recordRequest.current = {source: sourceKey, requestId: crypto.randomUUID()};
+    const source = saved.current;
+    if (!source || !mounted.current || sourceEpoch !== epoch.current) return false;
+    const original = source.form;
+    const canAdopt = isAbility(original) && original.creation_intent?.kind === 'checking'
+      && original.authoring_entry?.route === null && !!original.authoring_entry.original_text.trim();
+    const isAdopted = (draft: AuthoringFormDraft | undefined): draft is AuthoringFormDraft =>
+      draft?.form_draft_id === source.form_draft_id && draft.revision === source.revision + 1
+      && draft.state === 'editing' && draft.authoring_flow === 'questions_v1'
+      && draft.questionnaire?.record_core_defaults === true && !!draft.form && isAbility(draft.form)
+      && draft.form.processing === 'encounter' && draft.form.authoring_questions?.schema_version === 'authoring_questions/v3'
+      && draft.form.authoring_questions.original_requirement === original.authoring_entry?.original_text;
     operation.current = true; setBusy(true); setError(null);
     try {
-      const created = await createAuthoringForm({form: next, create_request_id: recordRequest.current.requestId, authoring_flow: 'questions_v1'});
-      // Typing or loading another draft while the POST ran wins over its reply.
+      let next: AuthoringFormDraft | undefined;
+      if (canAdopt) {
+        recordAdoption.current = true; setRecordAdopting(true);
+        try {
+          const adopted = await adoptRecordQuestionnaire(source.form_draft_id, source.revision);
+          if (!isAdopted(adopted)) throw new Error('record_questionnaire_adoption_response_invalid');
+          next = adopted;
+        } catch (err) {
+          if (!mounted.current || sourceEpoch !== epoch.current) return false;
+          const inapplicable = err instanceof ApiRequestError && err.status === 422
+            && err.error_code === 'record_questionnaire_adoption_not_applicable';
+          if (!inapplicable) {
+            // The write may have committed before its response was lost.
+            if (!(err instanceof ApiRequestError) || err.status < 400 || err.status >= 500 || err.error_code === 'form_revision_conflict') {
+              const recovered = await getAuthoringForm(source.form_draft_id).catch(() => undefined);
+              if (isAdopted(recovered)) next = recovered;
+            }
+            if (!next) throw err;
+          }
+        } finally {
+          recordAdoption.current = false;
+          if (mounted.current) setRecordAdopting(false);
+        }
+      }
       if (!mounted.current || sourceEpoch !== epoch.current) return false;
-      receiveSaved(created); requestId.current = undefined;
-      const url = new URL(window.location.href); url.searchParams.set('draft_id', created.form_draft_id);
+      if (!next) {
+        // Manual entry and drafts outside the adoption contract use the original creation flow.
+        const questionnaire: AbilityAuthoringFormInput = {...emptyForm, name: original.name, assets: original.assets,
+          basis_file_ids: original.basis_file_ids, processing: 'encounter',
+          authoring_questions: {schema_version: 'authoring_questions/v3',
+            original_requirement: original.authoring_entry?.original_text || original.purpose}};
+        const sourceKey = JSON.stringify([source.form_draft_id, questionnaire]);
+        if (recordRequest.current?.source !== sourceKey) recordRequest.current = {source: sourceKey, requestId: crypto.randomUUID()};
+        next = await createAuthoringForm({form: questionnaire, create_request_id: recordRequest.current.requestId, authoring_flow: 'questions_v1'});
+      }
+      if (!next || !mounted.current || sourceEpoch !== epoch.current) return false;
+      receiveSaved(next); requestId.current = undefined;
+      const url = new URL(window.location.href); url.searchParams.set('draft_id', next.form_draft_id);
       window.history.replaceState(window.history.state, '', url);
       return true;
     } catch (err) { if (mounted.current && sourceEpoch === epoch.current) failed(err); return false; }
@@ -560,7 +598,7 @@ export function useAuthoringForm() {
   useAuthoringLeaveGuard(dirty);
 
   return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
-    editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, startRecordForm, startDescriptionForm, confirmWritingShape,
+    editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, recordAdopting, startRecordForm, startDescriptionForm, confirmWritingShape,
     getEditEpoch: () => epoch.current };
 }
 

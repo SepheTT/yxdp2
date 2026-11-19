@@ -504,17 +504,137 @@ function unreviewedReferenceBridge(){
   Object.assign(p.aspects![0],{unreviewed_ids:['e'.repeat(64)]});
   return data;
 }
+test('manual reference directories show each aspect’s priority first and open search hits without changing selections',async()=>{
+  const data=semanticReferenceBridge(false),p=data.reference_scope_proposal!;
+  p.entries.push(
+    {...p.entries[0],id:'storage',title:'储存要求',pages:[7],text:'低温避光存放。'},
+    {...p.entries[0],id:'outside',file_id:'outside-file',title:'运输说明',text:'范围之外的运输说明。'});
+  p.manual_priority_ids={'aspect-a':['storage','b'.repeat(64)],'aspect-b':['c'.repeat(64)]};
+  await mount('generate',data);
+  const a=within(screen.getByRole('region',{name:'方面甲的参考范围'}));
+  const b=within(screen.getByRole('region',{name:'方面乙的参考范围'}));
+  const shown=(boxes:HTMLElement[])=>boxes.filter(box=>box.closest('details')?.open!==false).map(box=>box.getAttribute('aria-label'));
+  assert.deepEqual(shown(a.getAllByRole('checkbox')),['储存要求（第7页）','1.1 安装要求（第1、2页）']);
+  assert.deepEqual(shown(b.getAllByRole('checkbox')),['1.2 维护周期（第3页）']);
+  const other=b.getByText('其他目录内容（2 处）').closest('details')!;
+  assert.equal(other.open,false);
+  fireEvent.click(a.getByRole('checkbox',{name:'储存要求（第7页）'}));await settle();
+  const search=screen.getByRole('searchbox',{name:'查找资料内容'});
+  fireEvent.change(search,{target:{value:'避光'}});await settle();
+  const found=b.getByRole('checkbox',{name:'储存要求（第7页）'}) as HTMLInputElement;
+  assert.equal(found.closest('details')!.open,true);
+  assert.equal(found.checked,false);
+  fireEvent.click(found);await settle();
+  fireEvent.change(search,{target:{value:'范围之外'}});await settle();
+  assert.ok(screen.getByText(/查找不会取消已选内容/));
+  fireEvent.change(search,{target:{value:''}});await settle();
+  assert.equal((b.getByRole('checkbox',{name:'储存要求（第7页）'}) as HTMLInputElement).checked,true);
+  fireEvent.click(a.getByRole('checkbox',{name:'储存要求（第7页）'}));await settle();
+  await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope,{
+    proposal_hash:p.proposal_hash,selected_ids:['storage'],by_aspect:{'aspect-a':[],'aspect-b':['storage']},
+  });
+});
+test('outdated reference directories hide actual page numbers and keep full originals whose title begins with a page number',async()=>{
+  const data=semanticReferenceBridge(false),p=data.reference_scope_proposal!;
+  p.status='outdated';
+  p.aspect_files!['aspect-a'].push('page-file');
+  p.entries.push(
+    {...p.entries[0],id:'page-number',file_id:'page-file',document_name:'空白附件',title:'２４５',pages:[5],text:' — ２４５ — '},
+    {...p.entries[0],id:'numeric-title',title:'１８',pages:[6],text:'１８\n这份说明应整段查看。'},
+    {...p.entries[0],id:'numeric-table',title:'７',pages:[9],text:'７',is_page_number:false});
+  p.manual_priority_ids={'aspect-a':['page-number','numeric-title','numeric-table'],'aspect-b':[]};
+  await mount('generate',data);
+  const a=within(screen.getByRole('region',{name:'方面甲的参考范围'}));
+  assert.ok(a.getByText('《空白附件》没有可勾选的原文。'));
+  assert.equal(a.queryByText('２４５'),null);
+  assert.ok(a.getByRole('checkbox',{name:'第 6 页原文'}));
+  assert.ok(a.getByRole('checkbox',{name:'第 9 页原文'}));
+  assert.ok(a.getByText(/这份说明应整段查看/));
+  const search=screen.getByRole('searchbox',{name:'查找资料内容'});
+  fireEvent.change(search,{target:{value:'２４５'}});await settle();
+  assert.ok(screen.getByText(/查找不会取消已选内容/));
+});
+test('legacy selected page numbers remain cancellable once without changing other saved reference IDs',async()=>{
+  const data=referenceScopeBridge(),p=data.reference_scope_proposal!;
+  p.entries.push({...p.entries[0],id:'old-page',title:'第 24 页',pages:[24],text:'２４'});
+  data.confirmation=clone(data.suggestions);
+  data.confirmation.reference_scope!.selected_ids.push('old-page');
+  data.confirmation_current=true;
+  await mount('generate',data);
+  await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope!.selected_ids,['b'.repeat(64),'old-page']);
+  const page=screen.getByRole('checkbox',{name:'页码条目（第24页）'}) as HTMLInputElement;
+  assert.equal(page.checked,true);
+  fireEvent.click(page);await settle();
+  await click('添加其他内容');
+  assert.equal(screen.queryByRole('checkbox',{name:'页码条目（第24页）'}),null);
+  await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope!.selected_ids,['b'.repeat(64)]);
+});
+test('grouped display keeps a legacy shared choice global even when manual entries are edited',async()=>{
+  const data=semanticReferenceBridge(false),p=data.reference_scope_proposal!;
+  p.entries.push(
+    {...p.entries[0],id:'old-page',title:'24',pages:[24],text:'24'},
+    {...p.entries[0],id:'old-page-extra',file_id:'legacy-file',title:'26',pages:[26],text:'26'});
+  data.confirmation={...clone(data.suggestions),reference_scope:{proposal_hash:p.proposal_hash,selected_ids:['b'.repeat(64),'old-page','old-page-extra']}};
+  data.confirmation_current=true;
+  await mount('generate',data);
+  assert.ok(screen.getByText(/参考范围由各方面共用/));
+  const a=within(screen.getByRole('region',{name:'方面甲的参考范围'}));
+  const b=within(screen.getByRole('region',{name:'方面乙的参考范围'}));
+  fireEvent.click(a.getByRole('checkbox',{name:'1.2 维护周期（第3页）'}));await settle();
+  assert.equal((b.getByRole('checkbox',{name:'1.2 维护周期（第3页）'}) as HTMLInputElement).checked,true);
+  await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope,{proposal_hash:p.proposal_hash,selected_ids:['b'.repeat(64),'c'.repeat(64),'old-page','old-page-extra']});
+  fireEvent.click(b.getByRole('checkbox',{name:'页码条目（第24页）'}));await settle();
+  assert.equal(a.queryByRole('checkbox',{name:'页码条目（第24页）'}),null);
+  const extra=within(screen.getByRole('region',{name:'此前选中的其他资料'}));
+  fireEvent.click(extra.getByRole('checkbox',{name:'页码条目（第26页）'}));await settle();
+  await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope,{proposal_hash:p.proposal_hash,selected_ids:['b'.repeat(64),'c'.repeat(64)]});
+});
+test('small manual reference directories without priority data show all eligible originals directly',async()=>{
+  const data=semanticReferenceBridge(false);
+  await mount('generate',data);
+  const a=within(screen.getByRole('region',{name:'方面甲的参考范围'}));
+  assert.ok(!screen.queryByText(/与.*有相同用词/),'没有优先数据时不显示排序说明');
+  assert.ok(!a.queryByText(/其他目录内容/));
+  assert.ok(!a.getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}).closest('details'));
+  assert.ok(!a.getByRole('checkbox',{name:'1.2 维护周期（第3页）'}).closest('details'));
+  cleanup();
+  data.reference_scope_proposal!.manual_priority_ids={};
+  await mount('generate',data);
+  const b=within(screen.getByRole('region',{name:'方面乙的参考范围'}));
+  assert.equal(b.getByText('其他目录内容（2 处）').closest('details')!.open,false);
+});
+test('large suggested unreviewed directories start folded and reopen to show only matching original text',async()=>{
+  const data=unreviewedReferenceBridge(),p=data.reference_scope_proposal!;
+  for(let n=0;n<368;n++){
+    const id=`pending-${n}`;
+    p.entries.push({...p.entries[0],id,title:`较长附件条款 ${n}`,text:n===367?'查找词只出现在这里。':'没有命中。'});
+    p.aspects![0].unreviewed_ids!.push(id);
+  }
+  await mount('generate',data);
+  const a=within(screen.getByRole('region',{name:'方面甲的参考范围'}));
+  assert.equal(a.getByText('未审阅（370 处）').closest('details')!.open,false);
+  fireEvent.change(screen.getByRole('searchbox',{name:'查找资料内容'}),{target:{value:'查找词'}});await settle();
+  assert.equal(a.getByText('未审阅（1 处）').closest('details')!.open,true);
+  assert.ok(a.getByRole('checkbox',{name:/较长附件条款 367/}));
+  assert.equal(a.queryByRole('checkbox',{name:/较长附件条款 366/}),null);
+});
 test('unsuggested references expose every eligible original by aspect and document, search without losing choices and generate from manual choices',async()=>{
   const data=semanticReferenceBridge(false),p=data.reference_scope_proposal!;
   p.aspect_files!['aspect-a'].push('file-site');
   p.entries.push({id:'d'.repeat(64),file_id:'file-site',document_id:'doc-site',document_name:'场地说明',title:'2.1 特殊场地条件',pages:[4],text:'潮湿场地安装时，同时核对外壳防护条件。'});
   p.unreviewed_ids=['d'.repeat(64)];
+  p.manual_priority_ids={'aspect-a':['b'.repeat(64),'d'.repeat(64)],'aspect-b':['c'.repeat(64)]};
   await mount('generate',data);
   assert.ok(screen.getByText('助手尚未给出建议。你可以按方面和资料逐项勾选，也可以请助手建议。'));
   assert.equal(calls.some(c=>c.name==='suggest'),false);
   assert.equal(screen.queryByRole('button',{name:'查看并采用新的范围建议'}),null);
   let a=screen.getByRole('region',{name:'方面甲的参考范围'}),b=screen.getByRole('region',{name:'方面乙的参考范围'});
-  assert.ok(within(a).getByRole('heading',{name:'《设备手册》'}));
+  assert.ok(within(a).getAllByRole('heading',{name:'《设备手册》'}).some(heading=>!heading.closest('details')));
   assert.ok(within(a).getByRole('heading',{name:'《场地说明》'}));
   assert.equal(within(b).queryByRole('checkbox',{name:'2.1 特殊场地条件（第4页）'}),null);
   assert.equal(screen.getAllByRole('checkbox').some(input=>(input as HTMLInputElement).checked),false);
@@ -530,7 +650,8 @@ test('unsuggested references expose every eligible original by aspect and docume
   assert.deepEqual(stored.confirmation!.reference_scope,expected);
   cleanup();await mount('generate',stored);a=screen.getByRole('region',{name:'方面甲的参考范围'});b=screen.getByRole('region',{name:'方面乙的参考范围'});
   assert.equal((within(a).getByRole('checkbox',{name:'2.1 特殊场地条件（第4页）'}) as HTMLInputElement).checked,true);
-  assert.equal((within(b).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement).checked,false);
+  const unselected=within(b).getByRole('checkbox',{name:'1.1 安装要求（第1、2页）'}) as HTMLInputElement;
+  assert.equal(unselected.checked,false);assert.equal(unselected.closest('details')!.open,false);
   await fill();await click('确认并生成第 1 版');
   assert.deepEqual(calls.filter(c=>c.name==='save').at(-1)!.payload.confirmation.reference_scope,expected);
   assert.equal(calls.filter(c=>c.name==='generate').length,1);
@@ -541,6 +662,7 @@ test('unsuggested reference validation asks for manual choices and outdated cata
   const data=semanticReferenceBridge(false);
   assert.deepEqual(bridgeMissing(data,data.suggestions).filter(issue=>issue.section==='refscope'),[{section:'refscope',message:'请勾选需要参考的原文内容，也可以请助手建议。'}]);
   data.reference_scope_proposal!.status='outdated';data.confirmation=clone(data.suggestions);data.confirmation_current=false;
+  data.reference_scope_proposal!.manual_priority_ids={'aspect-a':['c'.repeat(64)]};
   data.confirmation.reference_scope={proposal_hash:'9'.repeat(64),selected_ids:['b'.repeat(64)],by_aspect:{'aspect-a':['b'.repeat(64)],'aspect-b':['b'.repeat(64)]}};
   await mount('generate',data);
   const a=screen.getByRole('region',{name:'方面甲的参考范围'});
@@ -562,6 +684,7 @@ test('searching suggested references includes candidates outside the visible sug
 });
 test('unreviewed references are visible before adoption, stay distinct from reviewed content and respect each aspect files',async()=>{
   await mount('generate',unreviewedReferenceBridge());
+  assert.ok(screen.getByText('请按检查方面查看未审阅的内容，展开原文后决定是否勾选。'));
   const a=screen.getByRole('region',{name:'方面甲的参考范围'}),b=screen.getByRole('region',{name:'方面乙的参考范围'});
   const pending=within(a).getByText('未审阅（2 处）').closest('details')!;
   assert.equal(pending.open,true);assert.ok(within(pending).getByText(/助手尚未审阅这些内容/));

@@ -4,7 +4,7 @@ import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { JSDOM } from "jsdom";
-import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, LibraryFile } from "@/lib/api";
+import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, AuthoringFormTextDraft, LibraryFile } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skill-studio/create", pretendToBeVisual: true });
 for (const key of ["self", "window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
@@ -75,10 +75,15 @@ let describeError: Error | null = null;
 let describeDelay: Promise<void> | null = null;
 let recordCreateError: Error | null = null;
 let recordCreateDelay: (() => Promise<AuthoringFormDraft>) | null = null;
+let recordAdoptError: Error | null = null;
+let recordAdoptDelay: Promise<void> | null = null;
+let recordAdoptResponseLost = false;
+let recordAdoptApplicable = true;
 let normalizeServer = false;
 const saveFixtures = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/tests/fixtures/authoring_form/entry-save-roundtrip.json'), 'utf8'));
 let canonicalFixture: any = null;
 let writingServerNotes: string | null = null;
+let writingSourceOptions: AuthoringFormDraft['writing_source_options'];
 // Real server returns the normalized form: `mode` added and its own key order.
 function serverForm(form: any) {
   if(writingServerNotes!==null&&form.creation_intent?.kind==='writing')return {...form,checks:'',steps:'',notes:writingServerNotes};
@@ -136,7 +141,8 @@ function trial(extra: Record<string, unknown> = {}): any {
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
 function draft(form: AuthoringFormInput = { ...emptyForm }): AuthoringFormDraft {
   return { form_draft_id: "draft-one", schema_version: "authoring_form_v1", revision: 0, state: "editing",
-    created_at: "2026-10-09T00:00:00Z", updated_at: "2026-10-09T00:00:00Z", form: clone(form) };
+    created_at: "2026-10-09T00:00:00Z", updated_at: "2026-10-09T00:00:00Z", form: clone(form),
+    ...(form.mode !== 'workflow' && form.creation_intent?.kind === 'writing' && writingSourceOptions ? {writing_source_options: writingSourceOptions} : {}) };
 }
 function file(id: string, name = `${id}.md`): LibraryFile {
   return { file_id: id, original_name: name, availability_state: "ready", doc_id: `doc-${id}`, is_searchable: true,
@@ -221,12 +227,31 @@ mock("@/lib/api", { ...api,
     if (delayedSave) return delayedSave();
     stored = draft(serverForm(args[0].form)); return clone(stored);
   },
+  adoptRecordQuestionnaire: async (id: string, revision: number) => {
+    calls.push({name: 'adopt-record', args: [id, revision]});
+    if (recordAdoptDelay) await recordAdoptDelay;
+    if (recordAdoptError) throw recordAdoptError;
+    const source = stored.form;
+    if (!recordAdoptApplicable || source.mode === 'workflow' || source.creation_intent?.kind !== 'checking' || !source.authoring_entry?.original_text) {
+      throw new api.ApiRequestError(422, 'record_questionnaire_adoption_not_applicable');
+    }
+    assert.equal(id, stored.form_draft_id);
+    assert.equal(revision, stored.revision);
+    stored = {...stored, revision: revision + 1, authoring_flow: 'questions_v1', form: {...emptyForm, name: source.name,
+      assets: source.assets, basis_file_ids: source.basis_file_ids, processing: 'encounter',
+      authoring_questions: {schema_version: 'authoring_questions/v3', original_requirement: source.authoring_entry.original_text}},
+      questionnaire: {record_core_defaults: true} as AuthoringFormDraft['questionnaire']};
+    if (recordAdoptResponseLost) throw new TypeError('synthetic lost connection after commit');
+    return clone(stored);
+  },
   updateAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "update", args: clone(args) });
     if (saveError) throw saveError;
     if (delayedSave) return delayedSave();
     if (args[1].preview_run_id) { stored.generation = { ...stored.generation!, preview_run_id: args[1].preview_run_id }; return clone(stored); }
-    stored = { ...stored, revision: stored.revision + 1, form: clone(serverForm(args[1].form)), generation: undefined }; return clone(stored);
+    const form = clone(serverForm(args[1].form));
+    stored = { ...stored, revision: stored.revision + 1, form, generation: undefined,
+      ...(writingSourceOptions ? {writing_source_options: form.creation_intent?.kind === 'writing' ? writingSourceOptions : undefined} : {}) }; return clone(stored);
   },
   getAuthoringForm: async (...args: any[]) => { calls.push({ name: "get", args }); if (loadError) throw loadError; return clone(stored); },
   reopenAuthoringForm: async (...args: any[]) => { calls.push({ name: 'reopen', args: clone(args) }); if (loadError) throw loadError; return clone(stored); },
@@ -379,7 +404,9 @@ function checklist() {
 }
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 afterEach(() => {
-  recordCreateError = null; recordCreateDelay = null; writingServerNotes = null;
+  recordCreateError = null; recordCreateDelay = null; recordAdoptError = null; recordAdoptDelay = null;
+  recordAdoptResponseLost = false; recordAdoptApplicable = true; writingServerNotes = null;
+  writingSourceOptions = undefined;
   creationAvailability = false; availabilityDelay = null;
   savedFocusLabel = undefined; savedDecisionFields = [];
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; capabilityStale = false; encounterApproved = false; batchMissing = false;
@@ -2556,15 +2583,20 @@ function recordDescription(text: string, checks = text, kind: 'checking'|'clarif
     purpose: text, checks, input: '', output: '', steps: '', basis: '', notes: '' },
     task_intent:{kind,source_quotes:[text],clarification_question:kind==='clarify'?'请说说这份结果要写哪些内容，或给一小段你想要的样子。':''} });
 }
-test('MVP checking automatically saves a new Light record with exact original words', async () => {
+test('MVP checking adopts the saved ordinary draft with exact original words and one create POST', async () => {
   fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords);
   await rootCreation(); fireEvent.change(describeBox(), { target: { value: recordWords } }); await click('帮我整理');
   assert.equal((screen.getByLabelText('你希望完成什么检查？') as HTMLTextAreaElement).value, recordWords);
   assert.ok(stored.form.mode !== 'workflow'); assert.equal(stored.form.processing, 'encounter');
   assert.equal(stored.form.authoring_questions?.schema_version, 'authoring_questions/v3');
   assert.equal(stored.form.authoring_questions?.original_requirement, recordWords);
-  assert.equal(calls.filter(c => c.name === 'create' && c.args[0].form.authoring_questions).length, 1);
-  assert.equal(calls.find(c => c.name === 'create' && c.args[0].form.authoring_questions)!.args[0].authoring_flow, 'questions_v1');
+  const creates = calls.filter(c => c.name === 'create');
+  assert.equal(creates.length, 1);
+  assert.equal(creates[0].args[0].form.authoring_entry.original_text, recordWords);
+  assert.equal(creates[0].args[0].form.authoring_questions, undefined);
+  assert.equal(calls.filter(c => c.name === 'adopt-record').length, 1);
+  assert.equal(new URL(window.location.href).searchParams.get('draft_id'), stored.form_draft_id);
+  assert.equal(calls.find(c => c.name === 'adopt-record')!.args[0], stored.form_draft_id);
   assert.equal(calls.some(c => c.name === 'update' && c.args[1].form?.authoring_questions), false);
   assert.equal(calls.some(c => ['prepare','generate'].includes(c.name)), false);
   assert.equal(screen.queryByLabelText('病历检查侧重'), null);
@@ -2614,7 +2646,7 @@ test('MVP legacy encounter draft keeps its old choices unchanged', async () => {
   assert.ok(stored.form.mode !== 'workflow'); assert.equal(stored.form.record_variant, 'medication_review');
 });
 test('MVP failed Light POST leaves the saved original retryable', async () => {
-  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords); recordCreateError = new Error('synthetic save failure');
+  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords); recordAdoptApplicable = false; recordCreateError = new Error('synthetic save failure');
   await rootCreation(); fireEvent.change(describeBox(), { target: { value: recordWords } }); await click('帮我整理');
   assert.equal(describeBox().value, recordWords); assert.equal(stored.form.authoring_entry?.route, null);
   assert.ok(screen.getByRole('alert')); assert.equal(calls.some(c => ['prepare','generate'].includes(c.name)), false);
@@ -2623,13 +2655,38 @@ test('MVP failed Light POST leaves the saved original retryable', async () => {
   assert.equal(attempts[0].args[0].create_request_id, attempts[1].args[0].create_request_id);
 });
 test('MVP changed words during the Light POST reject its late reply', async () => {
-  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords);
+  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords); recordAdoptApplicable = false;
   let release!: (v: AuthoringFormDraft) => void; recordCreateDelay = () => new Promise(resolve => { release = resolve; });
   await rootCreation(); fireEvent.change(describeBox(), { target: { value: recordWords } }); await click('帮我整理');
   const sent = calls.find(c => c.name === 'create' && c.args[0].form.authoring_questions)?.args[0].form;
   assert.ok(sent); fireEvent.change(describeBox(), { target: { value: '根据病历写一篇文字' } });
   await React.act(async () => { release(draft(sent)); }); await settle();
   assert.equal(describeBox().value, '根据病历写一篇文字'); assert.equal(screen.queryByLabelText('你希望完成什么检查？'), null);
+});
+test('MVP failed or conflicting adoption keeps the original and does not create another draft', async () => {
+  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords);
+  recordAdoptError = new TypeError('synthetic failure before commit');
+  await rootCreation(); fireEvent.change(describeBox(), {target:{value:recordWords}}); await click('帮我整理');
+  assert.equal(describeBox().value, recordWords);
+  assert.equal(describeBox().readOnly, false);
+  assert.ok(screen.getByRole('alert'));
+  recordAdoptError = new api.ApiRequestError(409, 'form_revision_conflict');
+  await click('帮我整理');
+  assert.equal(describeBox().value, recordWords);
+  assert.ok(screen.getByRole('button',{name:'重新加载服务器内容'}));
+  assert.equal(calls.filter(c => c.name === 'create').length, 1);
+});
+test('MVP in-place adoption freezes its input and recovers the same draft after a lost response', async () => {
+  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords); recordAdoptResponseLost = true;
+  let release!: () => void; recordAdoptDelay = new Promise(resolve => { release = resolve; });
+  await rootCreation(); fireEvent.change(describeBox(), {target:{value:recordWords}}); await click('帮我整理');
+  assert.equal(describeBox().readOnly, true);
+  assert.equal((button('继续上次的创建') as HTMLButtonElement).disabled, true);
+  fireEvent.change(describeBox(), {target:{value:'未提交的替换原话'}});
+  await React.act(async () => { release(); }); await settle();
+  assert.equal((screen.getByLabelText('你希望完成什么检查？') as HTMLTextAreaElement).value, recordWords);
+  assert.deepEqual(calls.filter(c => c.name === 'get').map(c => c.args), [[stored.form_draft_id]]);
+  assert.equal(calls.filter(c => c.name === 'create').length, 1);
 });
 test('MVP pending-original draft retains name and attachments on entry', async () => {
   fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords);
@@ -2695,11 +2752,11 @@ test('MVP manual record choice waits for an in-flight source autosave', async ()
 });
 
 const writingOriginal = '根据住院病历写一份药历，包括基本信息、用药经过、药学监护要点和出院用药指导';
-function writingDescription(text = writingOriginal, titles = ['基本信息','用药经过','药学监护要点','出院用药指导']) {
-  return described({processing:'encounter', name: titles.length ? '药历' : '出院小结',
+function writingDescription(text = writingOriginal, titles = ['基本信息','用药经过','药学监护要点','出院用药指导']): AuthoringFormTextDraft & Required<Pick<AuthoringFormTextDraft, 'writing_sections'>> {
+  return {...described(),processing:'encounter', name: titles.length ? '药历' : '出院小结',
     sections:{purpose:text,input:'',checks:'',steps:'',output:'',basis:'',notes:''},
     task_intent:{kind:'writing',source_quotes:[text],clarification_question:''},
-    writing_sections:titles.map(title=>({title,requirement:title,source_quotes:[title]}))});
+    writing_sections:titles.map(title=>({title,requirement:title,source_quotes:[title]}))};
 }
 test('entry writing adopts exact original chapters, confirms and uses existing record trial and publish controls', async () => {
   fakeTimers(); describeResult = writingDescription(); await rootCreation();
@@ -2709,6 +2766,8 @@ test('entry writing adopts exact original chapters, confirms and uses existing r
   assert.ok(screen.getByText(/2\s+使用哪些材料/));
   assert.ok(screen.getByText(/3\s+信息没找到时怎么写/));
   assert.equal((screen.getByLabelText('第1节标题') as HTMLInputElement).value,'基本信息');
+  assert.equal(screen.queryByRole('combobox', {name:'给第1节添加优先原文'}),null);
+  assert.equal((stored.form as AbilityAuthoringFormInput).writing_section_source_priorities,undefined);
   assert.ok(screen.getByText('会读取本次病历的完整原文，按你确认的范围组织内容。'));
   assert.equal((screen.getByLabelText('信息没找到时的写法与其他要求') as HTMLTextAreaElement).value,'');
   assert.ok(stored.form.mode!=='workflow'); assert.equal((stored.form as any).creation_intent.kind,'writing');
@@ -2746,6 +2805,46 @@ test('entry writing adopts exact original chapters, confirms and uses existing r
   cleanup(); await mount(true); await goStep(2);
   assert.equal((screen.getByLabelText('第2节标题') as HTMLInputElement).value,'病历基本信息');
   assert.equal((screen.getByLabelText('第2节内容要求') as HTMLTextAreaElement).value,'保留病历记载的基本信息');
+  assert.equal(calls.filter(c=>c.name==='describe').length,1);
+});
+test('writing adopts and confirms the author’s ordered source list, and keeps edits on save and reload', async () => {
+  fakeTimers();
+  writingSourceOptions = [{id:'a',label:'材料甲'}, {id:'b',label:'材料乙'}, {id:'c',label:'材料丙'}];
+  const response = writingDescription();
+  response.writing_sections[0].priority_sources = ['b', 'a'];
+  response.writing_sections[1].priority_sources = ['c'];
+  response.writing_sections.push({title:'不要采纳',requirement:'额外内容',source_quotes:['未出现在原话'],priority_sources:['a']});
+  describeResult = response;
+  await rootCreation(); fireEvent.change(describeBox(), {target:{value:writingOriginal}}); await click('帮我整理');
+
+  const [one, two] = (stored.form as AbilityAuthoringFormInput).author_shape!.sections;
+  const priorities = () => (stored.form as AbilityAuthoringFormInput).writing_section_source_priorities;
+  const addSource = (chapter: number, id: string) => fireEvent.change(screen.getByRole('combobox', {name:`给第${chapter}节添加优先原文`}), {target:{value:id}});
+  assert.deepEqual(priorities(), {[one.key]:['b','a'],[two.key]:['c']});
+  assert.equal((stored.form as AbilityAuthoringFormInput).author_shape!.sections.length,4);
+  assert.deepEqual(within(screen.getByRole('combobox', {name:'给第1节添加优先原文'})).getAllByRole('option').map(o=>o.textContent),['添加原文','材料丙']);
+  assert.equal(calls.filter(c=>c.name==='confirm-shape').length,0);
+  addSource(1,'c'); await click('上移第1节原文 材料丙'); await click('下移第1节');
+  await click('删除第1节'); await click('下一步：看结果样子');
+  assert.ok(screen.getByText('这章先读哪些原文：材料乙 → 材料丙 → 材料甲'));
+  assert.equal(screen.queryByRole('combobox'),null);
+  await click('样子对了，确认');
+  assert.deepEqual(priorities(), {[one.key]:['b','c','a']});
+  assert.ok((stored.form as AbilityAuthoringFormInput).author_shape_confirmation);
+
+  cleanup(); await mount(true); await goStep(3);
+  assert.ok(screen.getByText('这章先读哪些原文：材料乙 → 材料丙 → 材料甲'));
+  await goStep(2);
+  await click('去掉第1节原文 材料乙'); await click('去掉第1节原文 材料丙'); await click('去掉第1节原文 材料甲');
+  await click('保存草稿');
+  assert.equal(priorities(),undefined);
+  assert.equal((stored.form as AbilityAuthoringFormInput).author_shape_confirmation,undefined);
+  cleanup(); await mount(true);
+  assert.equal((screen.getByLabelText('第1节标题') as HTMLInputElement).value,'基本信息');
+  assert.deepEqual(within(screen.getByRole('combobox', {name:'给第1节添加优先原文'})).getAllByRole('option').map(o=>o.textContent),['添加原文','材料甲','材料乙','材料丙']);
+  await click('下一步：看结果样子');
+  assert.ok(button('样子对了，确认'));
+  assert.equal(screen.queryByText(/这章先读哪些原文：/),null);
   assert.equal(calls.filter(c=>c.name==='describe').length,1);
 });
 test('entry writing unspecified chapters remain empty and cannot confirm a fabricated structure', async () => {
@@ -2848,7 +2947,9 @@ test('entry writing correction from a question form creates an ordinary draft an
   assert.equal((stored.form as AbilityAuthoringFormInput).authoring_questions,undefined);
   fireEvent.change(describeBox(),{target:{value:writingOriginal}});describeResult=writingDescription();await click('帮我整理');
   assert.ok(screen.getByTestId('writing-workspace'));
-  assert.equal(calls.filter(c=>c.name==='create'&&c.args[0].form.authoring_questions).length,1);
+  assert.equal(calls.filter(c=>c.name==='adopt-record').length,1);
+  assert.equal(calls.filter(c=>c.name==='create').length,2);
+  assert.equal(calls.some(c=>c.name==='create'&&c.args[0].form.authoring_questions),false);
   assert.equal(calls.some(c=>c.name==='update'&&c.args[1].form?.authoring_questions?.schema_version!=='authoring_questions/v3'&&c.args[1].form?.creation_intent?.kind==='writing'),true);
 });
 test('entry writing maps unavailable execution to a plain message and does not prepare it', async () => {

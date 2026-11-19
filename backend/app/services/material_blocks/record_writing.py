@@ -93,6 +93,7 @@ def has_declaration(version):
     plan = cfg.get('material_plan') or {}
     scope = plan.get('reading_scope') if isinstance(plan, dict) else None
     return (enabled(version) or cfg.get('writing_section_requirements') is not None
+        or cfg.get('writing_section_source_priorities') not in (None, {})
         or isinstance(scope, dict) and scope.get('mode') == MODE)
 
 
@@ -156,6 +157,7 @@ def declaration(version, *, complete=False):
         if shape.show != 'all' or shape.conclusion is not None or any(not s.cited for s in shape.sections):
             raise ValueError('writing_sections_shape_required')
         section_requirements(version, shape=shape)
+        section_source_priorities(version, shape=shape)
         from app.services.material_blocks.contracts import validate_plan
         schema = version.get('input_schema') or version.get('input_schema_json') or {}
         schema = loads_json(schema, {}) if isinstance(schema, str) else schema
@@ -176,6 +178,13 @@ def section_requirements(version, *, shape=None):
             or not all(isinstance(v, str) and v.strip() for v in requirements.values())):
         raise ValueError('writing_section_requirements_invalid')
     return deepcopy(requirements)
+
+
+def section_source_priorities(version, *, shape):
+    from app.schemas.authoring_writing import normalize_writing_section_source_priorities
+
+    return normalize_writing_section_source_priorities(config(version).get('writing_section_source_priorities'),
+        {section.key for section in shape.sections})
 
 
 def encoded(value):
@@ -1061,6 +1070,7 @@ class RecordWriting:
         self.review = dict(status='pending' if self.semantic_review else 'not_requested', batches=[])
         self.generation_parts, self.active_generation_part = [], None
         self.draft_batches, self.draft_windows, self.section_plans = [], [], {}
+        self.source_priority_fallback = False
         self.original_aliases, self.original_index = {}, {}
         self.active_sent_refs = None
         self.current_result = None
@@ -1275,7 +1285,7 @@ class RecordWriting:
             full['body']['sections'] = [dict(key=s.key, title=s.title, requirement=requirements[s.key])
                 if s.key in requirements else dict(key=s.key, title=s.title) for s in self.shape.sections]
             target = min(DRAFT_INPUT_TARGET, int(self.budget.max_input * 0.85))
-            self.draft_batches = self.pack(list(full['mapping']), lambda refs: self.subset(full, refs),
+            self.draft_batches = self.pack(self.draft_refs(full), lambda refs: self.subset(full, refs),
                 lambda batch: self.request_size(self.draft_messages(batch)), target, bounded_growth=True)
         inputs = ([self.request_size(self.draft_messages(batch)) for batch in self.draft_batches]
             if self.draft_batches else direct_inputs)
@@ -1300,6 +1310,31 @@ class RecordWriting:
                 raise ToolLoopBudgetExceeded('max_steps')
         self.save()
         return self.draft_batches or self.batches
+
+    def draft_refs(self, full):
+        """Rank already assigned aliases without changing their physical bindings."""
+        from app.services.material_blocks.full_read import physical_parts
+        from app.services.patient_record_snapshots import writing_unit_source_selectors
+
+        priorities = section_source_priorities(self.version, shape=self.shape)
+        mapping = full['mapping']
+        if not priorities:
+            return list(mapping)
+        ranks = {selector: index for index, selector in enumerate(dict.fromkeys(
+            selector for section in self.shape.sections for selector in priorities.get(section.key, ())))}
+        fallback = len(ranks)
+        unit_ranks = {uid: min(ranks.get(selector, fallback) for selector in selectors)
+            for uid, selectors in writing_unit_source_selectors(self.manifest)}
+        if not unit_ranks:
+            self.source_priority_fallback = True
+            return list(mapping)
+        buckets = [[] for _ in range(fallback + 1)]
+        for ref, original in mapping.items():
+            original_ranks = {unit_ranks.get(uid, fallback) for uid, *_ in physical_parts(original)}
+            # A virtual original crossing ranks stays within the physical-order tail.
+            rank = original_ranks.pop() if len(original_ranks) == 1 else fallback
+            buckets[rank].append(ref)
+        return [ref for bucket in buckets for ref in bucket]
 
     def pack(self, items, make_batch, size, target, *, bounded_growth=False):
         """Fill requests in order, measuring the complete prompt for each candidate."""
@@ -2335,6 +2370,8 @@ class RecordWriting:
         compact = self.compact_checkpoint
         reading = self.coverage.compact_summary() if compact else self.coverage.summary()
         reading['completed'] = reading['source_read_complete']
+        if self.draft_batches and self.source_priority_fallback:
+            reading['source_priority_fallback'] = True
         self.refresh_sections()
         complete = (reading['source_read_complete'] and len(self.sections) == len(self.shape.sections)
             and bool(self.prose.strip()) and all(s['completed'] for s in self.sections)

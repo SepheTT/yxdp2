@@ -5,12 +5,17 @@ from typing import Annotated, Literal, Union
 from uuid import UUID
 
 from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_validator
+from pydantic_core import PydanticCustomError
 from app.schemas.workflow_cards import WorkflowCards, Key
 from app.schemas.decision import Decision
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape, ShapeConfirmation
 from app.schemas.authoring_assist import ManualMaterialItem
 from app.schemas.authoring_questions import QuestionnaireMarker, QuestionnaireState, QuestionnaireEdit
-from app.schemas.authoring_writing import CreationIntent, TaskIntentSuggestion, WritingSectionSuggestion, WritingRequirements, projected_writing_output
+from app.schemas.authoring_writing import (
+    CreationIntent, INVALID_WRITING_SOURCE_PRIORITIES, TaskIntentSuggestion, WritingRequirements,
+    WritingSectionSuggestion, WritingSourcePriorities, normalize_writing_section_source_priorities,
+    projected_writing_output,
+)
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
 FormState = Literal['editing', 'generated', 'applied', 'published', 'archived']
@@ -168,6 +173,7 @@ class AuthoringFormInput(CommonFormInput):
     authoring_questions: QuestionnaireState | None = None
     creation_intent: CreationIntent | None = None
     writing_section_requirements: WritingRequirements | None = None
+    writing_section_source_priorities: WritingSourcePriorities | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -182,7 +188,15 @@ class AuthoringFormInput(CommonFormInput):
 
     @model_validator(mode='after')
     def validate_body(self):
-        if self.creation_intent is not None and self.creation_intent.kind == 'writing':
+        writing = self.creation_intent is not None and self.creation_intent.kind == 'writing'
+        if self.writing_section_source_priorities is not None:
+            keys = [section.key for section in self.author_shape.sections] if self.author_shape is not None and writing else []
+            try:
+                self.writing_section_source_priorities = normalize_writing_section_source_priorities(
+                    self.writing_section_source_priorities, keys) or None
+            except ValueError as exc:
+                raise PydanticCustomError(INVALID_WRITING_SOURCE_PRIORITIES, INVALID_WRITING_SOURCE_PRIORITIES) from exc
+        if writing:
             # A describe suggestion can place prose requirements in any of the
             # seven columns. Writing has one editable home for extra wording;
             # move these bytes before clearing the checking-only columns.
@@ -236,7 +250,8 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('show_normal_items', None)
         if not self.focus_scope_label:
             data.pop('focus_scope_label', None)
-        for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions', 'creation_intent', 'writing_section_requirements'):
+        for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions', 'creation_intent',
+                    'writing_section_requirements', 'writing_section_source_priorities'):
             if getattr(self, key) is None:
                 data.pop(key, None)
         if self.authoring_entry is None:
@@ -366,6 +381,11 @@ class CreateAuthoringFormRequest(BaseModel):
     create_request_id: UUID
     form: WritableAuthoringForm = Field(default_factory=WritableAuthoringFormInput)
     authoring_flow: Literal['questions_v1'] | None = None
+
+
+class AdoptRecordQuestionnaireRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
 
 
 class UpdateAuthoringFormRequest(BaseModel):

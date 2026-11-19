@@ -13,6 +13,44 @@ from app.services.packet_v2_contract import extraction_snapshot
 
 
 class ClassificationContractTests(unittest.TestCase):
+    def test_name_inference_is_object_neutral_bound_to_raw_identity_and_has_no_quote(self):
+        for domain in DOMAIN_FACETS:
+            with self.subTest(domain=domain):
+                frozen, _, declared, run = fixture(domain=domain)
+                frozen['classification_request_contract'] = 'class-name-with-author-context/v2'
+                item = identity(domain=domain, text=None, gap_codes=['source_retrieval_no_hit'])
+                name_field = {'medication':'drug_name','charge':'item_name','laboratory':'test_name'}[domain]
+                declared[0]['identity_fields'] = [name_field]
+                declared[0]['source_lookup']['field_bindings'] = {'name':name_field,'spec':'specification'}
+                if domain != 'medication':
+                    declared[0]['source_lookup']['tool_name'] = 'synthetic_reference'
+                item['rows'][0].update(verified=True)
+                item['rows'][0]['raw_fields'].update({name_field:'合成原始名称', 'specification':'合成规格', 'dose':'禁止进入请求'})
+                plan = classification.plan(frozen, [item], declared, run_id=run)
+                segment, = plan['segments']
+                body = json.loads(segment['request']['messages'][1]['content'])
+                self.assertEqual(body['identities'][0]['identity'], {'name':'合成原始名称','specification':'合成规格'})
+                self.assertEqual(body['sources'], [])
+                reply = dict(identity_id=item['identity_id'],class_id='class-1',state='member',reason='合成判断',basis=[])
+                result = classification.finalize(plan,[classification.process(segment,response([reply]))])
+                value, = result['cells']
+                self.assertEqual((value['state'],value['method'],value['basis']),('member','name_inference',[]))
+                self.assertIn('source_retrieval_no_hit', value['gap_codes'])
+                label = (classification.NAME_INFERENCE_BASIS if domain == 'medication'
+                    else classification.OBJECT_NAME_INFERENCE_BASIS)
+                mapping = page_mapping([item])
+                self.assertEqual(classification.project(result,mapping)['members'][0]['members'][0]['basis_label'],label)
+                reply['state'] = 'non_member'
+                negative = classification.finalize(plan,[classification.process(segment,response([reply]))])
+                annotation, = next(iter(classification.project(negative,mapping)['annotations_by_ref'].values()))
+                self.assertEqual((annotation['state'],annotation['basis_label']),('non_member',label))
+                reply['basis'] = [dict(source_id='fabricated',quote='合成的假引文')]
+                rejected = classification.process(segment,response([reply]))
+                self.assertEqual(rejected['cells'][0]['state'],'unknown')
+                self.assertEqual(rejected['cells'][0]['gap_codes'],['classification_source_not_allowed'])
+                item['gap_codes'] = ['label_access_denied']
+                self.assertEqual(classification.plan(frozen,[item],declared,run_id=run)['segments'],[])
+
     def plan(self, identities=None, *, names=('甲类',), run_id='synthetic-run', pending_cells=None):
         f, defaults, decls, _ = fixture(names=names)
         return classification.plan(f, identities or defaults, decls,run_id=run_id,pending_cells=pending_cells)

@@ -5,6 +5,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from app.core.database import loads_json
@@ -26,9 +27,11 @@ class WritingCompilePGTests(unittest.TestCase):
     generate = fixture.FormCompilePGTests.generate
     row = fixture.FormCompilePGTests.row
 
-    def create(self, titles, domain):
+    def create(self, titles, domain, *, priorities=None):
         raw = writing_form(titles).model_dump()
         raw.update(purpose=domain, input='')  # Source binding is fixed; extra focus text is optional.
+        if priorities is not None:
+            raw['writing_section_source_priorities'] = priorities
         with self.connection() as conn:
             draft = forms.create_form(conn, create_request_id=str(uuid4()),
                 form=AuthoringFormInput.model_validate(raw), user_id=self.user, is_admin=True)
@@ -65,6 +68,23 @@ class WritingCompilePGTests(unittest.TestCase):
         self.assertEqual(projected['skill_spec']['output_schema']['author_shape'], shape)
         self.assertEqual(row['logic_notes'], spec['system_prompt'])
         return reopened
+
+    def test_writing_priority_persists_in_generated_version_and_reopens(self):
+        from app.services.general_task_service import build_skill_version_snapshot
+
+        field = 'writing_section_source_priorities'
+        priorities = {'writing_0': ['LABORATORY_REPORT', 'COURSE_RECORD']}
+        draft = self.create(('检验经过', '未决事项'), '整理检验经过', priorities=priorities)
+        with patch.object(fixture.compile, 'shape_gate_errors', fixture.REAL_SHAPE_GATE):
+            prepared = self.prepare(draft)
+            self.assertFalse(prepared['issues'], prepared)
+            result = self.generate(draft, prepared)
+        reopened = self.assert_saved(draft, prepared, result)
+        self.assertEqual(reopened['form'][field], priorities)
+        row = self.row(result)
+        self.assertEqual(loads_json(row['skill_config_json'], {})[field], priorities)
+        self.assertEqual(build_skill_version_snapshot(row)['_material_plan_snapshot'][field], priorities)
+        self.model.call_structured_exact.assert_not_called()
 
     def test_two_shapes_three_domains_compile_apply_package_reopen_and_revise(self):
         cases = ((('用药经过', '未决事项'), '用药经过'),

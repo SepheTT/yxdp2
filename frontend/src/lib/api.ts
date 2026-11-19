@@ -3895,6 +3895,7 @@ export type AuthoringEntry = {
 export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   creation_intent?: {kind: 'checking' | 'writing' | 'clarify'};
   writing_section_requirements?: Record<string, string>;
+  writing_section_source_priorities?: Record<string, string[]>;
   authoring_questions?: { schema_version: 'authoring_questions/v1' | 'authoring_questions/v2' | 'authoring_questions/v3'; original_requirement: string };
   decision?: DecisionRules | null;
   questions?: DecisionQuestion[];
@@ -3943,6 +3944,7 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  writing_source_options?: {id: string; label: string}[];
   questionnaire?: AuthoringQuestionnaire;
   confirmed_body?: string;
   registered_items?: QuestionnaireItem[];
@@ -4024,7 +4026,8 @@ export type BridgeReferenceProposal = BridgeReferenceScope & {
   unreviewed_ids?: string[];
   aspects?: {aspect_id: string; file_ids?: string[]; suggested: BridgeReferenceSuggestion[]; possible: BridgeReferenceSuggestion[]; unreviewed_ids?: string[]}[];
   aspect_files?: Record<string,string[]>;
-  entries: {id: string; file_id: string; document_id: string; document_name: string; title: string; pages: number[]; text: string}[];
+  manual_priority_ids?: Record<string,string[]>;
+  entries: {id: string; file_id: string; document_id: string; document_name: string; title: string; pages: number[]; text: string; is_page_number?: boolean}[];
 };
 export type BridgeMaterialSelection = {proposal_hash: string; selected_ids: string[]};
 export type BridgeMaterialAuthorSpan = {key: string; quote: string; text_hash: string};
@@ -4259,13 +4262,18 @@ export function listAuthoringForms(params: { page?: number; page_size?: number }
 export function getAuthoringForm(formDraftId: string): Promise<AuthoringFormDraft> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}`, { cache: "no-store" });
 }
+export function adoptRecordQuestionnaire(formDraftId: string, expectedRevision: number): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(formDraftId, 'record-questionnaire'), {
+    method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision }),
+  });
+}
 export function reopenAuthoringForm(payload: { skill_id: string; version_id: string; create_request_id: string }): Promise<AuthoringFormDraft> {
   return requestJson('/general-authoring/forms/reopen', { method: 'POST', body: JSON.stringify(payload) });
 }
 /** "Describe first" suggestion: the author's own words split into sections; no form is written. */
 export type AuthoringFormTextDraft = {
   task_intent?: {kind: 'checking' | 'writing' | 'clarify'; source_quotes: string[]; clarification_question: string};
-  writing_sections?: {title: string; requirement: string; source_quotes: string[]}[];
+  writing_sections?: {title: string; requirement: string; source_quotes: string[]; priority_sources?: string[]}[];
   batch_plan?: BatchFlowSuggestion;
   processing: "material" | "table" | "encounter" | "document"; multi_step: boolean; name: string;
   sections: Record<"purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes", string>;

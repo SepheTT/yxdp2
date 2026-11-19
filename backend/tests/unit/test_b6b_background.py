@@ -92,7 +92,7 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(request['manifest']['schema_version'],'sent_manifest/v1')
         self.assertIsInstance(json.loads(request['messages'][1]['content'])['background_do_not_answer'],list)
         # A route-specific frozen counter can prefer the original even if bytes
-        # are shorter. Every candidate and the winning receipt use that owner.
+        # are shorter. Distinct wire candidates and the winning receipt use that owner.
         _,f,s,p=self.fixture()
         from app.services.packet_v2_capacity import count_request
         seen=[]
@@ -103,7 +103,10 @@ class BackgroundTests(unittest.TestCase):
             return result
         with patch('app.services.packet_v2_capacity.count_request',side_effect=counter):
             request=inputs.request(f,s,p,[('o1','c1')])
-        self.assertEqual(len(seen),4)
+        # With no varying timestamps, the two template forms emit the same
+        # bytes. The counter runs once for the original and each distinct form.
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(len({digest(messages) for messages in seen}), len(seen))
         self.assertEqual(request['messages'],seen[0])
         self.assertEqual(request['capacity_receipt'],count_request(f,seen[0]))
 

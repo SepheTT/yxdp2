@@ -10,6 +10,11 @@ PHYSICAL_FIELDS = ('document_id', 'doc_id', 'source_file_id', 'file_sha256', 'pa
     'section_name', 'package_version', 'sqlite_sha256', 'manifest_hash', 'exact_evidence_scope')
 
 
+def matching_policy(receipt):
+    from app.services.packet_classification_sources import matching_policy as source_policy
+    return source_policy(receipt['classification_result'])
+
+
 def candidate_manifest(snapshot):
     """The exact ordered candidate content; execution run identity adds no candidate."""
     raw = snapshot['objects']
@@ -38,7 +43,7 @@ def target_declaration(frozen):
 
 
 def build_receipt(snapshot, declaration, result):
-    from app.services.packet_classification_preparation import validate_result
+    from app.services.packet_classification_preparation import NAME_INFERENCE, validate_result
     binding = declaration.get('target_binding') or {}
     if (declaration.get('purpose') != 'target' or not binding.get('source_ids')
             or not binding.get('source_rows_hash') or not binding.get('author_quote')
@@ -81,10 +86,16 @@ def build_receipt(snapshot, declaration, result):
         states = {c['state'] for c in values if c is not None}
         state = ('included' if verified and states=={'member'} else
             'excluded' if verified and states=={'non_member'} else 'unknown')
-        decisions.append(dict(object_id=oid,state=state,identity_ids=[identities.get(m['row_id']) for m in obj['members']],
-            cells=deepcopy([c for c in values if c is not None]),reason=(
-                '资料核实属于作者声明类别' if state=='included' else
-                '资料核实不属于作者声明类别' if state=='excluded' else '类别尚未确定，保留检查')))
+        reason = ('资料核实属于作者声明类别' if state=='included' else
+            '资料核实不属于作者声明类别' if state=='excluded' else '类别尚未确定，保留检查')
+        basis = next((c['reason'] for c in values if c['method'] == NAME_INFERENCE), None) if state != 'unknown' else None
+        if basis:
+            reason = basis + ('，纳入检查' if state == 'included' else '，排除本次检查')
+        decision = dict(object_id=oid,state=state,identity_ids=[identities.get(m['row_id']) for m in obj['members']],
+            cells=deepcopy([c for c in values if c is not None]),reason=reason)
+        if basis:
+            decision['basis_label'] = basis
+        decisions.append(decision)
     receipt = dict(schema_version=SCHEMA, candidate_manifest_hash=candidate_manifest(snapshot),
         declaration_hash=digest(declaration), declaration=deepcopy(declaration),
         classification_result=deepcopy(result), classification_result_hash=result['result_hash'],

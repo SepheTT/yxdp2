@@ -82,6 +82,42 @@ class RequiredUnitWindows(unittest.TestCase):
                 self.assertNotIn('empty',[m['source']['unit_id'] for m in materials])
                 self.assertLess(len(calls),6)
 
+    def test_native_window_stages_receipts_together_and_stops_before_activation(self):
+        texts = dict(a='合成计费。', b='合成用药。', c='合成检验。')
+        with fixture(texts) as (host, reader, _, _):
+            units = {uid:dict(unit_id=uid, full_text=text, unit_type='text', source=dict(locator=dict(
+                detail_id=uid, version_id='v', record_document_id='s:0'))) for uid, text in texts.items()}
+            session = SimpleNamespace(
+                context=host.context, units=units, owners={uid:dict(document_id='s:0') for uid in units},
+                details={}, unit_revisions={uid:'1' for uid in units},
+                ensure=lambda *_:None, unit=lambda conn, version, uid:deepcopy(units[uid]),
+                check_units=lambda *_:None, owns_context=lambda _:True)
+            authority_calls = 0
+            def authority():
+                nonlocal authority_calls
+                authority_calls += 1
+                if authority_calls == 2:
+                    raise ToolLoopBudgetExceeded('time_cap')
+            selected = [(uid, 'full_text', None) for uid in texts]
+            with (patch.object(bound, 'active', return_value=session), patch.object(evidence, 'execute') as singleton,
+                    patch.object(evidence, 'fetch_one', return_value={'receipt_count':3}) as sql,
+                    readers.required_unit_window(host, selected, authority) as window,
+                    self.assertRaisesRegex(ToolLoopBudgetExceeded, 'time_cap')):
+                try:
+                    reader.read(dict(unit_id='a'))
+                finally:
+                    self.assertEqual(window.index, 0)
+            singleton.assert_not_called()
+            self.assertEqual(sql.call_count, 1)
+            _, query, params = sql.call_args.args
+            self.assertIn('unit.xmin::text IS DISTINCT FROM expected.revision', query)
+            self.assertEqual(params[:3], (list(texts), ['1'] * 3, 'p'))
+            receipts = [json.loads(raw) for raw in params[-1]]
+            self.assertEqual([r['excerpt'] for r in receipts], list(texts.values()))
+            self.assertEqual([r['locator']['detail_id'] for r in receipts], list(texts))
+            self.assertTrue(all(not r['returned'] for r in receipts))
+            self.assertFalse(host.registry.delivery_windows)
+
     def test_private_cursor_is_bound_to_scope_connection_run_and_registry(self):
         texts = dict(a='甲'*13000,b='乙')
         with fixture(texts) as (host,reader,calls,visited):
@@ -305,6 +341,45 @@ class RequiredUnitWindowsPG(SnapshotPGBase):
             self.assertLess(read.call_count, len(expected))
             self.assertEqual(host.reader.cursors,{})
 
+    def test_real_batch_cannot_stage_if_a_unit_changes_before_insert(self):
+        raw = self.seed(empty=True)
+        with self.connection() as conn, conn.cursor() as cursor:
+            cursor.executemany("""INSERT INTO mda_medcase_data
+                (id,mcid,data_source,data_type,data_content,data_json)
+                VALUES (%s,%s,'LONGTERM_ORDER','MEDICATION',%s,'{}'::jsonb)""",
+                [(f'stage-drift-{index}', raw, f'合成记录 {index}。') for index in range(3)])
+        record = self.freeze(self.read(raw))
+        run_id, context = self.bound(record, self.confirm(record['version_id']), source_only=True)
+        with self.connection() as conn, bound.reading_session(context) as session:
+            registry = HostReceiptRegistry(request_id=run_id, run_id=run_id)
+            reader = readers.BoundRecordReader(conn, SimpleNamespace(
+                run_id=run_id, user_id=self.owner, encounter_context=context), registry)
+            reader.authorize()
+            unit_ids = list(session.units)
+            self.assertGreaterEqual(len(unit_ids), 3)
+            selected = [(uid, 'full_text', None) for uid in unit_ids]
+            host = SimpleNamespace(conn=conn, run_id=run_id, registry=registry)
+            stage = evidence.stage_snapshot_receipts
+
+            def change_then_stage(*args):
+                with self.connection() as other:
+                    other.execute("SET LOCAL lock_timeout='1s'")
+                    other.execute("""UPDATE document_content_units SET full_text=full_text
+                        WHERE parse_run_id=%s AND unit_id=%s""", (context['parse_run_id'], unit_ids[-1]))
+                return stage(*args)
+
+            with (readers.required_unit_window(host, selected, lambda:contexts.revalidate(conn, context)) as window,
+                    patch.object(evidence, 'stage_snapshot_receipts', side_effect=change_then_stage),
+                    self.assertRaisesRegex(ValueError, 'SNAPSHOT_UNIT_CORRUPT')):
+                try:
+                    reader.read(dict(unit_id=unit_ids[0]))
+                finally:
+                    self.assertEqual(window.index, 0)
+            self.assertFalse(registry.delivery_windows)
+            row = conn.execute("""SELECT count(*) AS n FROM patient_record_returned_sources s
+                JOIN patient_record_qa_runs q USING (qa_run_id) WHERE q.general_run_id=%s""", (run_id,)).fetchone()
+            self.assertEqual(row['n'], 0)
+
     def test_real_stop_during_register_keeps_previous_commit_and_new_receipt_staged(self):
         _,version,eid = self.record('合成😀；保留原文。'*4000)
         run_id,context = self.bound(version,eid,source_only=True)
@@ -324,12 +399,15 @@ class RequiredUnitWindowsPG(SnapshotPGBase):
                 self.assertTrue(first['continuation'])
                 conn.commit()
                 count=cap.index
-                register=evidence.register
-                def interrupt(*args,**kw):
-                    source=register(*args,**kw)
-                    stopped[0]=True
-                    return source
-                with patch.object(evidence,'register',side_effect=interrupt),self.assertRaisesRegex(ToolLoopBudgetExceeded,'time_cap'):
+                def stop_after_write(write):
+                    def interrupt(*args, **kw):
+                        result = write(*args, **kw)
+                        stopped[0] = True
+                        return result
+                    return interrupt
+                with (patch.object(evidence, 'register', side_effect=stop_after_write(evidence.register)),
+                        patch.object(evidence, 'stage_snapshot_receipts', side_effect=stop_after_write(evidence.stage_snapshot_receipts)),
+                        self.assertRaisesRegex(ToolLoopBudgetExceeded, 'time_cap')):
                     reader.read(dict(continuation=first['continuation']))
                 self.assertEqual(cap.index,count)
                 conn.commit()

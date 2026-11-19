@@ -50,10 +50,11 @@ from app.services.general_workflow_v2_service import (
     build_workflow_v2_catalog,
     workflow_v2_enabled,
 )
-from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
+from app.schemas.authoring_form import (AdoptRecordQuestionnaireRequest, CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest, DraftLightFromTextRequest,
     SaveBridgeRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
+from app.schemas.authoring_writing import INVALID_WRITING_SOURCE_PRIORITIES
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
 from app.services import authoring_assist_service as assist
@@ -67,7 +68,7 @@ def _questionnaire_action_guard(request: Request, conn=Depends(get_db),
     if not draft_id:
         return
     suffix = request.url.path.split('/forms/' + str(draft_id), 1)[-1]
-    if suffix in {'', '/shape-confirm', '/complete'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
+    if suffix in {'', '/record-questionnaire', '/shape-confirm', '/complete'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
         return
     try:
         if suffix in {'/bridge', '/bridge/candidates', '/bridge/preview', '/bridge/reference-suggestions', '/bridge/material-suggestions', '/bridge/target-suggestions', '/prepare', '/generate'}:
@@ -88,6 +89,10 @@ class _QuestionnaireValidationRoute(APIRoute):
             try:
                 return await original(request)
             except RequestValidationError as exc:
+                if any(error['type'] == INVALID_WRITING_SOURCE_PRIORITIES
+                        or ('writing_section_source_priorities' in error['loc'] and error['type'] != 'extra_forbidden')
+                        for error in exc.errors()):
+                    return JSONResponse(status_code=422, content={'detail': INVALID_WRITING_SOURCE_PRIORITIES})
                 # FastAPI's default error echoes invalid input. An unpaired
                 # surrogate then makes the error response itself fail UTF-8.
                 try:
@@ -241,6 +246,13 @@ def update_form_endpoint(form_draft_id: UUID, payload: UpdateAuthoringFormReques
                       expected_revision=payload.expected_revision, form=payload.form, preview_run_id=payload.preview_run_id,
                       request_id=payload.request_id, questionnaire_edits=payload.questionnaire_edits,
                       is_admin=current_user.role == "admin")
+
+
+@router.post('/forms/{form_draft_id}/record-questionnaire')
+def adopt_record_questionnaire_endpoint(form_draft_id: UUID, payload: AdoptRecordQuestionnaireRequest, conn=Depends(get_db),
+                                        current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.adopt_record_questionnaire, conn, current_user, form_draft_id=str(form_draft_id),
+                      expected_revision=payload.expected_revision, is_admin=current_user.is_admin)
 
 
 @router.post('/forms/{form_draft_id}/questions/{question_id}/confirm')
