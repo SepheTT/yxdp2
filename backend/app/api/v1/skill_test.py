@@ -359,11 +359,8 @@ def _project_saved_version_preview(
     if workflow_trace is not None:
         payload["workflow_trace"] = workflow_trace
     from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
-    from app.services.material_blocks.record_writing import writing_checkpoint_present
-    from app.services.patient_record_access import writing_excerpt_reader
-    output_object = payload.get('output_object')
-    writing = output_object.get('record_writing') if isinstance(output_object, dict) else None
-    read_excerpt = writing_excerpt_reader(conn, user_id) if isinstance(writing, dict) and writing_checkpoint_present(writing) else None
+    from app.services.patient_record_access import saved_writing_excerpt_reader
+    read_excerpt = saved_writing_excerpt_reader(conn, user_id, payload.get('output_object'))
     completion = for_saved_run(dict(row), error_target=payload,
         **({'read_writing_excerpt': read_excerpt} if read_excerpt else {}))
     from app.services.workflow_result_completion import project_saved
