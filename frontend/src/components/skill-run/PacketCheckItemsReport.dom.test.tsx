@@ -200,6 +200,19 @@ test('F4 rejected answer is unfinished and keeps its unadopted raw reason',()=>{
   assert.ok(within(detail()).getByText('原回答（未采用）'));assert.ok(within(detail()).getByText('原回答理由').closest('details'));
   assert.equal(within(detail()).queryByRole('heading',{name:'建议'}),null);assert.ok(within(detail()).getByRole('region',{name:'依据原文（1）'}));
 });
+test('packet details show reader reasons and exclude the archived analysis',()=>{
+  const raw={reason:'未采用的公开理由',analysis:'仅供留档的分析甲'};
+  const completed={...item(1,'issue'),reason:'采用的公开理由',raw_answer:raw};
+  const rejected={...item(2,'issue'),adoption_status:'rejected' as const,
+    gap_reasons:['source_ref_unknown_or_unsent'],raw_answer:{...raw,analysis:'仅供留档的分析乙'}};
+  const view=render(<CheckItemsReport report={value([completed,rejected])}/>);
+  pick('记录1');
+  assert.ok(within(detail()).getByText('采用的公开理由'));
+  assert.doesNotMatch(view.container.textContent||'',/仅供留档的分析/);
+  pick('记录2');
+  assert.ok(within(detail()).getByText('未采用的公开理由').closest('details'));
+  assert.doesNotMatch(view.container.textContent||'',/仅供留档的分析/);
+});
 test('F4 zero and all host/model exclusions retain distinct non-normal messages',()=>{
   const view=render(<CheckItemsReport report={report('zero')}/>);assert.ok(screen.getByText('本次没有符合所选范围的记录'));assert.ok(screen.getByText(/没有符合的记录，不等于全部正常/));
   const excluded=report('excluded');view.rerender(<CheckItemsReport report={excluded}/>);assert.ok(screen.getByText('按已确认范围，本次没有需要继续检查的项目'));assert.ok(screen.getByText('这些记录按已确认范围不需继续检查；不等于它们全部正常。'));

@@ -407,7 +407,8 @@ def prepare_classifications(conn, host, frozen, snapshot, preparation, row_ids,
                 value['class_ids'] = list(dict.fromkeys([*value['class_ids'], *identity['class_ids']]))
                 prepared.append(value)
             else:
-                prepared.append(sources.read(host, identity, preparation, check))
+                with sources.matching_policy(frozen):
+                    prepared.append(sources.read(host, identity, preparation, check))
         sources.restore_windows(host.item_input.registry, prepared)
         sources.revalidate(host, prepared)
         stop = None
@@ -419,8 +420,7 @@ def prepare_classifications(conn, host, frozen, snapshot, preparation, row_ids,
         def correct(original_plan, result):
             # The root's sealed identity/source binding and original failed set
             # define the key. New row bindings must never change this one repair.
-            repair_plan = classes.plan(frozen, original_plan['identities'], declarations, run_id=host.run_id,
-                pending_cells=result['repairable_cells'], repair_of=result['result_hash'])
+            repair_plan = classes.repair_plan(frozen, original_plan, result)
             existing_plan = corrections.get(result['result_hash'])
             if existing_plan is not None and existing_plan != repair_plan:
                 raise ItemIdentityError('classification_correction_plan_conflict')
@@ -475,4 +475,7 @@ def prepare_classifications(conn, host, frozen, snapshot, preparation, row_ids,
             non_members=sum(c['state'] == 'non_member' for c in combined['cells']),
             unknown=sum(c['state'] == 'unknown' for c in combined['cells']),
             methods={method: sum(c['method'] == method for c in combined['cells']) for method in ('b', 'a', 'unknown')})
+        if combined.get('classification_request_contract') == classes.NAME_INFERENCE_CONTRACT:
+            coverage['classification']['methods'][classes.NAME_INFERENCE] = sum(
+                c['method'] == classes.NAME_INFERENCE for c in combined['cells'])
         return value

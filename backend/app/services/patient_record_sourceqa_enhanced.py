@@ -17,6 +17,8 @@ _CITATION = re.compile(r'\[(S[1-9][0-9]*)\]')
 _HEADING_NUMBER = re.compile(r'^(?:\d+[.)、]|[一二三四五六七八九十]+、)\s*')
 _HEADING_DATE = re.compile(r'(\d{4}-\d{2}-\d{2})(?:\s*(?:至|到|[–—])\s*(\d{4}-\d{2}-\d{2}))?')
 _HEADING_ACTIVITY = re.compile(r'(?:观察|监测|评估|记录|管理|检查|准备|概况|经过|情况|要点)$')
+_QUESTION_CONTINUATION = re.compile(r'(?:以及|及(?![时早格]))(?=[\u3400-\u9fff])')
+_QUESTION_FORM = re.compile(r'[\[\]？?]|[吗呢么]\s*$|(?:是否|能否|可否|有没有|为何|为什么|怎样|如何|怎么)')
 
 
 def normalize_review_completeness(raw, *, role):
@@ -69,11 +71,15 @@ def writing_heading(text):
     if topics and not (numbered and emphasized and dates and len(topics) >= 2
             and all(2 <= len(item.strip()) <= 20 for item in topics)):
         return False
-    if (numbered or colon or markdown) and dates:
+    explicit_date_label = numbered or colon or markdown
+    neutral_label = _HEADING_ACTIVITY.search(stem) or stem.endswith(('阶段', '时段', '期间'))
+    emphasized_range = not explicit_date_label and emphasized and dates and dates[2] and neutral_label
+    if dates and (explicit_date_label or emphasized_range):
         try:
-            for value in filter(None, dates.groups()):
-                date.fromisoformat(value)
+            days = [date.fromisoformat(value) for value in filter(None, dates.groups())]
         except ValueError:
+            return False
+        if emphasized_range and (days[0] > days[-1] or re.search(r'暂停|停止|暂缓|延期|取消', stem)):
             return False
         qualifier = None
     details = (qualifier.split('、') if qualifier is not None else []) + topics
@@ -101,9 +107,9 @@ def writing_heading(text):
 def writing_segments(body, titles=()):
     """Lossless sentence/item partition with explicit, never inherited refs.
 
-    This writing-only mode deliberately does not bound or merge claims. An
-    oversized claim must remain visible and unreviewed, rather than acquire a
-    neighbour's citation while being split to fit a review request.
+    A question mark between items in an enumeration can express uncertainty.
+    Keep that punctuation inside its claim when a coordinator follows it. Capacity limits never split claims
+    for review or move citations between them.
     """
     result, cursor = [], 0
     citation = re.compile(r'\[(S[1-9][0-9]*)\]')
@@ -141,6 +147,12 @@ def writing_segments(body, titles=()):
         else:
             start = 0
             for match in boundary.finditer(line):
+                if match[0] in ('？', '?') and _QUESTION_CONTINUATION.match(line, match.end()):
+                    before = line[start:match.start()]
+                    after = boundary.search(line, match.end())
+                    if ('、' in before and before[-1].isalnum() and not _QUESTION_FORM.search(before)
+                            and (after is None or after[0][0] not in '？?')):
+                        continue
                 append(cursor+start, cursor+match.end())
                 start = match.end()
             if start < len(line):

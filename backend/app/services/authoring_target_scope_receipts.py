@@ -39,12 +39,14 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
     from app.services.authoring_reference_scope import token_upper_counter
     from app.services.patient_record_identity import _authorize_transmission
     from app.services.patient_record_processing import processing_policy
+    from app.services.material_blocks.run_budget import ACTIVE, BudgetExceeded, RunBudget, budget_scope
     declaration,contract = compiled_scope(checkpoint,capabilities,confirmation,proposal,materials,reference_scopes)
     snapshot = scope_snapshot(enumeration,contract['source_rows'],contract['checks'],declaration)
     rows = [member for obj in snapshot['objects'].values() for member in obj['members']]
     identities = source_owner.read(conn,user_id,rows,declaration)
     sources = {window['source_id']:ledger.stable_window_key(window) for identity in identities for window in identity['sources']}
     key = digest(dict(form_draft_id=str(row['form_draft_id']),actor=str(user_id),
+        classification_request_contract=classes.NAME_INFERENCE_CONTRACT,
         candidate_manifest_hash=ledger.candidate_manifest(snapshot),declaration_hash=digest(declaration),source_manifest_hash=digest(dict(windows=sources,authorities={i['identity_id']:i['source_authority_hash'] for i in identities if 'source_authority_hash' in i}))))
     state = (row.get('generation_json') or {}).get('runtime_bridge') or {}
     existing = (state.get('target_scope_receipts') or {}).get(key)
@@ -53,7 +55,7 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
         return existing
     route = freeze_route(conn,capabilities['packet_runtime'])
     frozen = dict(runtime_config=deepcopy(capabilities['packet_runtime']),capacity_contract=route['capacity_contract'],
-        classification_request_contract=classes.REQUEST_CONTRACT,skill_version_id=str(row['form_draft_id']),content_hash=digest(declaration))
+        classification_request_contract=classes.NAME_INFERENCE_CONTRACT,skill_version_id=str(row['form_draft_id']),content_hash=digest(declaration))
     frozen['tokenizer_artifact']=freeze_tokenizer({},frozen['runtime_config'])
     frozen['extract_profile']=extract_profile(frozen)
     capacity = frozen['extract_profile']['capacity_contract']
@@ -70,15 +72,20 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
                 or output_reserve > int(limits.get('output_tokens') or window)):
             raise ValueError('target_scope_sample_capacity_blocked')
 
-    # This is a pure matrix correlation key owned by the draft, never a general run.
-    plan = classes.plan(frozen,identities,[declaration],run_id=key)
-    results=[]
-    for segment in plan['segments']:
+    def submit(segment, budget):
+        try:
+            budget.remaining()
+            if budget.reason:
+                budget.stop(budget.reason)
+        except BudgetExceeded:
+            return classes.failed(segment, 'classification_preview_budget_exhausted')
         instruction = segment['request']['messages'][0]['content'].replace('。不调用工具。','。')
         output,error = _call(conn,ClassificationOutput,dict(instruction=instruction,
             request=json.loads(segment['request']['messages'][1]['content']),response_json_schema=ClassificationOutput.model_json_schema()),
             user_id=user_id,purpose='target_scope_classification',llm_client=llm_client,format_attempts=1,max_attempts=1,
             request_admission=admit)
+        if isinstance(error, BudgetExceeded):
+            return classes.failed(segment, 'classification_preview_budget_exhausted')
         response = (dict(finish_reason='stop',tool_calls=[],content=json.dumps(output.model_dump() if hasattr(output,'model_dump') else output,ensure_ascii=False))
             if error is None else None)
         checked = classes.process(segment, response)
@@ -91,8 +98,17 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
             logging.getLogger(__name__).warning(
                 'target_scope_sample_binding_rejected reasons=%s rejected_count=%d',
                 sorted(codes),len(checked['rejected']))
-        results.append(checked)
-    result = classes.finalize(plan,results)
+        return checked
+
+    # The preview and its one correction share transport attempts, input and wall time.
+    plan = classes.plan(frozen,identities,[declaration],run_id=key)
+    with budget_scope(ACTIVE.get() or RunBudget()) as budget:
+        result = classes.finalize(plan,[submit(segment,budget) for segment in plan['segments']])
+        missing = [list(classes.pair(c)) for c in result['cells'] if c['gap_codes'] == ['classification_cell_missing']]
+        if missing and not budget.reason:
+            repair = classes.repair_plan(frozen, plan, result, pending_cells=missing)
+            correction = classes.finalize(repair,[submit(segment,budget) for segment in repair['segments']])
+            result = classes.merge_results([result,correction])
     receipt = ledger.build_receipt(snapshot,declaration,result)
     value = dict(scope_key=key,form_draft_id=str(row['form_draft_id']),actor=str(user_id),
         source_version_id=enumeration['identity']['version_id'],receipt=receipt,receipt_hash=receipt['receipt_hash'])
@@ -106,7 +122,8 @@ def validate(conn, value, enumeration, declaration, contract, *, user_id):
         raise ItemIdentityError('target_scope_receipt_invalid')
     snapshot = scope_snapshot(enumeration,contract['source_rows'],contract['checks'],declaration)
     ledger.validate_receipt(snapshot,value['receipt'])
-    identities = source_owner.read(conn,user_id,[m for o in snapshot['objects'].values() for m in o['members']],declaration)
+    with ledger.matching_policy(value['receipt']):
+        identities = source_owner.read(conn,user_id,[m for o in snapshot['objects'].values() for m in o['members']],declaration)
     actual = {ledger.stable_window_key(w) for i in identities for w in i['sources']}
     authorities={i['identity_id']:i['source_authority_hash'] for i in identities if 'source_authority_hash' in i}
     if actual!=set(value['receipt']['source_keys'].values()) or authorities!=value['receipt']['source_authorities']:

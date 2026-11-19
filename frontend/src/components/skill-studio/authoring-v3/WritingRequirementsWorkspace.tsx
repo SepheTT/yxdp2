@@ -12,10 +12,14 @@ import {lightAuthoringStyles} from './light-authoring-styles';
 import {useAuthoringLeaveGuard, type useAuthoringForm} from './use-authoring-form';
 
 type State = ReturnType<typeof useAuthoringForm>;
-type Part = {key: string; title: string; requirement: string};
+type Part = {key: string; title: string; requirement: string; prioritySources: string[]};
 export const writingKey = () => 'writing_' + crypto.randomUUID().replace(/-/g, '').slice(0, 24);
 export function writingShape(parts: Part[]): AuthorShapeValue {
   return {kind:'sections', show:'all', conclusion:null, fields:[], sections:parts.map(p=>({key:p.key,title:p.title,cited:true}))};
+}
+export function writingSourcePriorities(parts: Part[]): AbilityAuthoringFormInput['writing_section_source_priorities'] {
+  const selected = parts.filter(part => part.prioritySources.length);
+  return selected.length ? Object.fromEntries(selected.map(part => [part.key, part.prioritySources])) : undefined;
 }
 
 /** The writing form owns the chapters and requirements together. Step ③ only
@@ -26,7 +30,11 @@ export function WritingRequirementsWorkspace({state, returnTo, names, materials,
   onSelectReferences: () => void; onReviseRequirement: () => Promise<void>;
 }) {
   const form = state.form as AbilityAuthoringFormInput;
-  const [parts, setParts] = useState<Part[]>(()=>form.author_shape?.sections.map(s=>({key:s.key,title:s.title,requirement:form.writing_section_requirements?.[s.key]||''}))||[]);
+  const [parts, setParts] = useState<Part[]>(()=>form.author_shape?.sections.map(s=>({key:s.key,title:s.title,
+    requirement:form.writing_section_requirements?.[s.key]||'',prioritySources:form.writing_section_source_priorities?.[s.key]||[]}))||[]);
+  const sourceOptions = state.draft?.writing_source_options || [];
+  const sourceLabels = new Map(sourceOptions.map(source => [source.id, source.label]));
+  const missingSourceLabel = '已保存的原文（名称暂不可用）';
   const [step,setStep]=useState<AbilityStep>(()=>state.generated&&!state.generationStale?4:2),[message,setMessage]=useState('');
   const mainRef=useRef<HTMLElement>(null);
   useLayoutEffect(()=>{
@@ -53,10 +61,16 @@ export function WritingRequirementsWorkspace({state, returnTo, names, materials,
   function editParts(next:Part[]) {
     setParts(next);setMessage('');
     if(next.some(p=>!p.title.trim())||new Set(next.map(p=>p.title.trim())).size!==next.length)return;
-    edit({author_shape:next.length?writingShape(next):undefined,writing_section_requirements:Object.fromEntries(next.map(p=>[p.key,p.requirement]))});
+    edit({author_shape:next.length?writingShape(next):undefined,writing_section_requirements:Object.fromEntries(next.map(p=>[p.key,p.requirement])),
+      writing_section_source_priorities:writingSourcePriorities(next)});
   }
   function patch(key:string,values:Partial<Part>){editParts(parts.map(p=>p.key===key?{...p,...values}:p));}
   function move(index:number,delta:number){const next=[...parts];[next[index],next[index+delta]]=[next[index+delta],next[index]];editParts(next);}
+  function moveSource(part: Part, index: number, offset: number) {
+    const prioritySources = [...part.prioritySources];
+    [prioritySources[index], prioritySources[index + offset]] = [prioritySources[index + offset], prioritySources[index]];
+    patch(part.key, {prioritySources});
+  }
   async function save(){if(incompleteTitle||duplicateTitle){setMessage(missing);return;}if(await state.save())setMessage('草稿已保存。');}
   async function confirm(){
     if(missing||locked)return;
@@ -81,15 +95,41 @@ export function WritingRequirementsWorkspace({state, returnTo, names, materials,
         <Card><CardHeader><CardTitle>1　写成什么样</CardTitle><p className="text-sm text-muted-foreground">{confirmed?'章节和内容要求已确认；修改后需要重新确认。':'助手建议，待你确认'}</p></CardHeader><CardContent className="space-y-4">
           <label className="block space-y-2"><span className="text-sm font-medium">结果标题</span><Input aria-label="结果标题" value={form.name==='未命名能力'?'':form.name} disabled={locked} onChange={e=>edit({name:e.target.value})}/></label>
           <div className="flex items-center justify-between gap-3"><h3>章节顺序与每节要求</h3><span className="text-xs text-muted-foreground">可修改、增删和调整顺序</span></div>
+          {!!sourceOptions.length && <p className="text-xs text-muted-foreground">病历很长时，按每章的原文列表从上往下优先读。</p>}
           {!parts.length&&<p className="bl-callout bl-warning">你还没有指定章节，助手也没有给出可用建议。请先写第一节要叫什么、写哪些内容。</p>}
-          {parts.map((p,i)=><div key={p.key} className="space-y-3 rounded-md border border-faint p-3"><div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{i+1}</span>
+          {parts.map((p,i)=>{
+            const remainingSources = sourceOptions.filter(source => !p.prioritySources.includes(source.id));
+            return <div key={p.key} className="space-y-3 rounded-md border border-faint p-3"><div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{i+1}</span>
             <Input aria-label={`第${i+1}节标题`} value={p.title} placeholder="这一节叫什么" disabled={locked} onChange={e=>patch(p.key,{title:e.target.value})}/>
             <Button aria-label={`上移第${i+1}节`} variant="ghost" size="sm" disabled={locked||i===0} onClick={()=>move(i,-1)}>↑</Button>
             <Button aria-label={`下移第${i+1}节`} variant="ghost" size="sm" disabled={locked||i===parts.length-1} onClick={()=>move(i,1)}>↓</Button>
             <Button aria-label={`删除第${i+1}节`} variant="ghost" size="sm" disabled={locked} onClick={()=>editParts(parts.filter(x=>x.key!==p.key))}>去掉</Button></div>
             <label className="block space-y-1"><span className="text-xs text-muted-foreground">这一节写哪些内容，写到什么程度</span><Textarea className="min-h-[64px]" aria-label={`第${i+1}节内容要求`} value={p.requirement} disabled={locked} onChange={e=>patch(p.key,{requirement:e.target.value})}
-              placeholder="写清要整理的内容；如果需要分析或建议，也在这里说明口径和依据。"/></label></div>)}
-          <Button variant="outline" disabled={locked} onClick={()=>editParts([...parts,{key:writingKey(),title:'',requirement:''}])}>＋ 加一节</Button>
+              placeholder="写清要整理的内容；如果需要分析或建议，也在这里说明口径和依据。"/></label>
+            {(sourceOptions.length > 0 || p.prioritySources.length > 0) && <fieldset className="space-y-2">
+              <legend className="text-xs text-muted-foreground">这章先读哪些原文 <span className="ml-1">选填</span></legend>
+              {p.prioritySources.length > 0 && <ol className="list-decimal space-y-1 pl-5">
+                {p.prioritySources.map((id, index) => {
+                  const label = sourceLabels.get(id) || missingSourceLabel;
+                  return <li key={id} className="text-sm"><div className="flex items-center gap-2 rounded-md bg-secondary px-2">
+                    <span className="min-w-0 flex-1 break-words">{label}</span>
+                    <Button aria-label={`上移第${i+1}节原文 ${label}`} variant="ghost" size="sm" disabled={locked || index===0} onClick={()=>moveSource(p,index,-1)}>↑</Button>
+                    <Button aria-label={`下移第${i+1}节原文 ${label}`} variant="ghost" size="sm" disabled={locked || index===p.prioritySources.length-1} onClick={()=>moveSource(p,index,1)}>↓</Button>
+                    <Button aria-label={`去掉第${i+1}节原文 ${label}`} variant="ghost" size="sm" disabled={locked} onClick={()=>patch(p.key,{prioritySources:p.prioritySources.filter(source=>source!==id)})}>去掉</Button>
+                  </div></li>;
+                })}
+              </ol>}
+              {remainingSources.length > 0 && <select aria-label={`给第${i+1}节添加优先原文`} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50"
+                value="" disabled={locked} onChange={e=>{
+                  const id = e.currentTarget.value;
+                  if (remainingSources.some(source=>source.id===id)) patch(p.key,{prioritySources:[...p.prioritySources,id]});
+                }}>
+                <option value="">添加原文</option>
+                {remainingSources.map(source=><option key={source.id} value={source.id}>{source.label}</option>)}
+              </select>}
+            </fieldset>}
+          </div>;})}
+          <Button variant="outline" disabled={locked} onClick={()=>editParts([...parts,{key:writingKey(),title:'',requirement:'',prioritySources:[]}])}>＋ 加一节</Button>
           {incompleteTitle||duplicateTitle?<p role="status" className="text-sm text-warning-fg">{missing}这一行尚未保存。</p>:<p className="text-xs text-muted-foreground">需要分析或建议时，在对应一节中写清判断口径和依据。</p>}
         </CardContent></Card>
         <div className="space-y-5"><Card><CardHeader><CardTitle>2　使用哪些材料</CardTitle></CardHeader><CardContent className="space-y-4">
@@ -103,9 +143,11 @@ export function WritingRequirementsWorkspace({state, returnTo, names, materials,
         </CardContent></Card><Card><CardHeader><CardTitle>3　信息没找到时怎么写</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm text-muted-foreground">未读到、未记载或记录矛盾会如实说明；没有核实不能写成“无”或“正常”。</p>
           <label className="block space-y-2"><span className="text-sm font-medium">信息没找到时的写法与其他要求<span className="ml-2 text-xs font-normal text-muted-foreground">选填</span></span><Textarea aria-label="信息没找到时的写法与其他要求" value={form.notes} disabled={locked} onChange={e=>edit({notes:e.target.value})} placeholder="可不填。如有额外的表达要求，在这里补充；不据此推断记录中没有的信息。"/></label><p className="text-xs text-muted-foreground">原话中的其他要求也保留在这里，可以修改。没有额外要求，留空即可继续。</p>
         </CardContent></Card></div>
-      </div>:step===3?<Card data-testid="writing-shape-preview"><CardHeader><CardTitle>确认结果样子</CardTitle><p className="text-sm text-muted-foreground">示意，不是真结果：只看章节、顺序和每节内容要求。改内容请回②。</p></CardHeader><CardContent>
+      </div>:step===3?<Card data-testid="writing-shape-preview"><CardHeader><CardTitle>确认结果样子</CardTitle><p className="text-sm text-muted-foreground">示意，不是真结果：只看章节、顺序和每节内容要求{parts.some(p=>p.prioritySources.length)?'，以及先读的原文':''}。改内容请回②。</p></CardHeader><CardContent>
         <div className="mx-auto max-w-[840px] space-y-6 rounded-md border border-faint bg-card p-8"><h2 className="text-center">{form.name==='未命名能力'?'尚未填写标题':form.name}</h2>
-          {parts.map((p,i)=><section key={p.key} className="space-y-2"><h3>{i+1}　{p.title||'尚未填写章节名'}</h3><p className="text-sm text-muted-foreground">内容要求：{p.requirement||'尚未填写，请回②补充'}</p><p className="text-sm text-muted-foreground">这里将按这一节的要求整理正文。<span className="ml-1 rounded bg-secondary px-1 text-xs text-primary">出处</span></p></section>)}
+          {parts.map((p,i)=><section key={p.key} className="space-y-2"><h3>{i+1}　{p.title||'尚未填写章节名'}</h3><p className="text-sm text-muted-foreground">内容要求：{p.requirement||'尚未填写，请回②补充'}</p>
+            {p.prioritySources.length > 0 && <p className="text-sm text-muted-foreground">这章先读哪些原文：{p.prioritySources.map(id=>sourceLabels.get(id)||missingSourceLabel).join(' → ')}</p>}
+            <p className="text-sm text-muted-foreground">这里将按这一节的要求整理正文。<span className="ml-1 rounded bg-secondary px-1 text-xs text-primary">出处</span></p></section>)}
           {missing&&<p className="bl-callout bl-warning">{missing}请回②补充。</p>}
           <p className="bl-callout">核不实的句子会在原处标注“尚未核实”，其余内容继续保留。</p></div>
       </CardContent></Card>:<div className="space-y-5">

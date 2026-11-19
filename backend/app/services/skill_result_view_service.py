@@ -364,10 +364,13 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
                   user_id=run['user_id'], status=run['status'], created_at=run['created_at'], ended_at=run['ended_at'])
     author_result = loads_json(run.get('author_result_json'), None)
     if isinstance(author_result, dict) and author_result.get('shape'):
+        from app.services.patient_record_access import saved_writing_excerpt_reader
+        report = loads_json(run.get('output_object_json'), {})
+        read_excerpt = saved_writing_excerpt_reader(conn, user_id, report)
         editable = role == 'admin' or run['user_id'] == user_id
         view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable,
-            run_id=run_id, version_id=run['skill_version_id']),
-            loads_json(run.get('output_object_json'), {}), completion=for_saved_run(run))
+            run_id=run_id, version_id=run['skill_version_id'], read_writing_excerpt=read_excerpt),
+            report, completion=for_saved_run(run, read_writing_excerpt=read_excerpt))
         from app.services.decision_result_presentation import review_fingerprint
         return dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin',
             uses_files=run_uses_files(run), empty_knowledge_scope=run_without_knowledge_scope(run)), header=header,

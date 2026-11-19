@@ -46,8 +46,10 @@ def _project(row: dict, *, detail: bool = True) -> dict:
         form = parse_form(row['form_json'])
         result['form'] = form.model_dump()
         if isinstance(form, AuthoringFormInput):
+            from app.services.patient_record_snapshots import writing_source_options
             from app.services.decision_rules_lifecycle import validation, confirmation_valid, chapters
             from app.services.decision_rules import rules_hash
+            result['writing_source_options'] = writing_source_options()
             result['decision_validation'] = validation(form)
             result['decision_hash'] = rules_hash(form.decision) if form.decision else None
             result['decision_confirmed'] = confirmation_valid(form)
