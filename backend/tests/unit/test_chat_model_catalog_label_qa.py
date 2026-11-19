@@ -7,15 +7,15 @@ from app.api.v1 import chat
 
 class ChatModelCatalogLabelQaTests(unittest.TestCase):
     def test_library_availability_requires_source_qa_access(self):
-        for allowed in (False, True):
+        for allowlist, allowed in (((), False), (('synthetic-user',), True), (('*',), True)):
             for available in (False, True):
-                with self.subTest(allowed=allowed, available=available):
+                with self.subTest(allowlist=allowlist, available=available):
                     conn = MagicMock()
-                    settings = SimpleNamespace(source_qa_default_enabled=True)
+                    settings = SimpleNamespace(source_qa_enabled=True, source_qa_default_enabled=True,
+                                               source_qa_allowed_user_ids=allowlist)
                     catalog = {"models": [], "selection_locked": False, "runtime_kind": "pi_v1"}
                     with patch.object(chat, "get_conn", return_value=conn), \
                          patch.object(chat, "get_settings", return_value=settings), \
-                         patch.object(chat, "source_qa_enabled_for_user", return_value=allowed) as access, \
                          patch("app.services.agent_runtime_chat_adapter.model_catalog", return_value=catalog), \
                          patch("app.services.label_qa_source_service.availability", return_value={"available": available}) as package:
                         result = chat.api_list_models(
@@ -25,7 +25,6 @@ class ChatModelCatalogLabelQaTests(unittest.TestCase):
                     self.assertEqual(result["source_qa_enabled"], allowed)
                     self.assertEqual(result["source_qa_default_enabled"], allowed)
                     self.assertEqual(result["models"], [])
-                    access.assert_called_with(settings, "synthetic-user")
                     if allowed:
                         package.assert_called_once_with()
                     else:
