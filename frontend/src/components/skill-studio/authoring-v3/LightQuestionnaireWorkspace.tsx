@@ -32,8 +32,18 @@ function syncGapScope(answer:CoreAnswer,aspects:{id:string}[],simplified:boolean
   if(answer.key!=='C9'||simplified&&lightSignature(answer)===lightSignature(blankCore('C9')))return answer;
   return {...answer,aspect_ids:aspects.map(aspect=>aspect.id)};
 }
-const suggestedName=(form:AbilityAuthoringFormInput,recordOnly:boolean)=>form.name&&form.name!=='未命名能力'?form.name:recordOnly?(form.authoring_questions?.original_requirement||'').trim().split(/[，。；\n]/)[0].slice(0,40):'';
+function suggestedName(form:AbilityAuthoringFormInput,recordOnly:boolean) {
+  if (form.name && form.name !== '未命名能力') return form.name;
+  if (!recordOnly) return '';
+  const original = (form.authoring_questions?.original_requirement || '').trim();
+  const clause = original.split(/[,，。;；!?！？:：\r\n]|(?<![0-9])\.|\.(?![0-9])/u)
+    .map(value => value.trim()).find(Boolean) || original;
+  return Array.from(clause).slice(0, 40).join('');
+}
 function fileOption(f:LibraryFile):MethodReference {return {file_id:f.file_id,name:f.original_name,version:f.active_parse_run_id||f.created_at,version_label:'保存于 '+f.created_at.slice(0,19).replace('T',' ')+(f.active_parse_run_id?' · 版本 '+f.active_parse_run_id.slice(0,8):''),category:documentTypeLabel(f.doc_type||'')||'依据资料'};}
+function referenceVersionLabel(label = '') {
+  return label.replace(/ · 版本 prun_[\w-]*$/, '');
+}
 function Platform(){return <div className="bl-platform"><p>以下说明会随草稿保留，不计入确认进度。检查效果需要后续用少量材料试一试。</p>{platformCopy.map(([title,text])=><div key={title}><h3>{title}</h3><p>{text}</p></div>)}</div>;}
 
 function ReferencePicker({open,selected,onClose,onConfirm}: {open:boolean;selected:string[];onClose:()=>void;onConfirm:(files:LibraryFile[])=>void}) {
@@ -45,7 +55,7 @@ function ReferencePicker({open,selected,onClose,onConfirm}: {open:boolean;select
     <LightText area={false} optional label="查找资料" value={search} onChange={v=>{setSearch(v);setPage(1);}}/>
     {error&&<p role="alert" className="bl-callout bl-error">{error}</p>}{(busy||selectionBusy)&&<p role="status">正在读取资料…</p>}
     {!busy&&!error&&!rows.length&&<p className="bl-empty">还没有可选择的依据资料。也可以使用记录中自带的标准，或自己写主要判断标准。</p>}
-    <div className="bl-stack">{rows.map(f=><label className="bl-choice" key={f.file_id}><input type="checkbox" checked={!!chosen[f.file_id]} disabled={selectionBusy} onChange={e=>setChosen(current=>{const next={...current};if(e.target.checked)next[f.file_id]=f;else delete next[f.file_id];return next;})}/><span>{f.original_name}<small>{fileOption(f).version_label} · 依据资料</small></span></label>)}</div>
+    <div className="bl-stack">{rows.map(f=><label className="bl-choice" key={f.file_id}><input type="checkbox" checked={!!chosen[f.file_id]} disabled={selectionBusy} onChange={e=>setChosen(current=>{const next={...current};if(e.target.checked)next[f.file_id]=f;else delete next[f.file_id];return next;})}/><span>{f.original_name}<small>{referenceVersionLabel(fileOption(f).version_label)} · 依据资料</small></span></label>)}</div>
     {total>20&&<div className="bl-between"><Button variant="outline" disabled={page===1||busy} onClick={()=>setPage(p=>p-1)}>上一页</Button><span>第 {page} 页</span><Button variant="outline" disabled={page*20>=total||busy} onClick={()=>setPage(p=>p+1)}>下一页</Button></div>}
     <DialogFooter><Button variant="outline" onClick={onClose}>取消</Button><Button disabled={busy||selectionBusy||!!error} onClick={()=>onConfirm(Object.values(chosen))}>选择这些资料</Button></DialogFooter>
   </DialogContent></Dialog>;
@@ -214,7 +224,7 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
   });}
   async function finish(){await act(async()=>{const seq=serial.current,result=await flush();if(!result||seq!==serial.current)return;if(!result.questionnaire?.requirements_complete){if(result.questionnaire?.metadata_errors?.length){setPage(1);checkIntro();}else{setNotice(true);setPage(2);}return;}const saved=await state.completeQuestions();if(hasCompleteCheckpoint(saved)&&alive.current&&seq===serial.current){setPage(5);setFeedback('完整草稿已保存。');focus('light-page-title');}});}
   function openPage(next:number){if(next>1&&(!name.trim()||!requirement.trim()||!material)){setPage(1);checkIntro();return;}if(next===4&&!canOpenTrial)return;if(next===3&&confirmed<requiredCount){setPage(2);setNotice(true);return;}setNotice(false);setFieldErrors([]);setPage(next);focus('light-page-title');}
-  const available=references.filter(f=>selected.includes(f.file_id)).map(f=>({...f,category:documentTypeLabel(f.category)}));
+  const available=references.filter(f=>selected.includes(f.file_id)).map(f=>({...f,category:documentTypeLabel(f.category),version_label:referenceVersionLabel(f.version_label)}));
   const readback=renderCore(values[current],aspects,labels,available,simplified);
   const activeRow=q?.core_questions?.find(r=>r.key===current);
   const suggestionSource=suggestion?.sources?.[current]||activeRow?.suggested_basis_source;
@@ -250,7 +260,7 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
         <LightText id="light-intro-name" area={false} label="给这项工作起个名字" placeholder="填写便于辨认的名称" value={name} invalid={attempted.includes('name')} errorId="intro-name-error" onChange={v=>meta(()=>setName(v))}/>{recordOnly&&!initial.name.trim()&&name&&<p className="bl-help-text">名称根据原话建议，可以直接修改。</p>}{attempted.includes('name')&&<p id="intro-name-error" className="text-danger-fg">请给这项工作起个名字。</p>}
         <LightText id="light-intro-requirement" label="你希望完成什么检查？" placeholder="写清要查什么、希望得到什么结果。" value={requirement} invalid={attempted.includes('requirement')} errorId="intro-requirement-error" onChange={v=>meta(()=>setRequirement(v))}/>{attempted.includes('requirement')&&<p id="intro-requirement-error" className="text-danger-fg">请先写一句你希望完成的检查。</p>}
         <label className="bl-field" htmlFor="light-intro-material"><span>以后会用到什么材料？</span><select id="light-intro-material" disabled={recordOnly} value={material} aria-required="true" aria-invalid={attempted.includes('material')||undefined} aria-describedby={attempted.includes('material')?'intro-material-error':undefined} onChange={e=>meta(()=>setMaterial(e.target.value))}><option value="">请选择材料类型</option><option value="record">病历资料</option><option value="report">检验报告</option><option value="prescription">处方记录</option><option value="other">其他材料</option></select></label>{attempted.includes('material')&&<p id="intro-material-error" className="text-danger-fg">请选择以后会用到的材料类型。</p>}
-        <div className="bl-divider"/><div className="bl-between"><h3>依据资料 <small>可选</small></h3><Button variant="outline" disabled={locked} onClick={()=>setPicker(true)}>选择资料</Button></div><p className="bl-help-text">先放在这里，后面再决定每个方面怎么用。</p><div className="bl-stack" style={{marginTop:16}}>{selected.length?selected.map(id=>{const f=references.find(f=>f.file_id===id);return <div className="bl-reference" key={id}><FileText size={20}/><div className="bl-grow"><strong>{f?.name||'资料当前无法读取'}</strong><p>{f?.version_label||'请重新选择可用资料'}</p></div><Button variant="ghost" onClick={()=>setViewing(f||null)} disabled={!f}>查看说明</Button><Button variant="ghost" size="icon" aria-label={'移除'+(f?.name||'所选资料')} onClick={()=>meta(()=>setSelected(v=>v.filter(x=>x!==id)))}><Trash2 size={16}/></Button></div>;}):<div className="bl-empty">还没有选择依据资料<p className="bl-help-text">也可以使用记录中自带的标准，或自己写主要判断标准。</p></div>}</div>
+        <div className="bl-divider"/><div className="bl-between"><h3>依据资料 <small>可选</small></h3><Button variant="outline" disabled={locked} onClick={()=>setPicker(true)}>选择资料</Button></div><p className="bl-help-text">先放在这里，后面再决定每个方面怎么用。</p><div className="bl-stack" style={{marginTop:16}}>{selected.length?selected.map(id=>{const f=available.find(f=>f.file_id===id);return <div className="bl-reference" key={id}><FileText size={20}/><div className="bl-grow"><strong>{f?.name||'资料当前无法读取'}</strong><p>{f?.version_label||'请重新选择可用资料'}</p></div><Button variant="ghost" onClick={()=>setViewing(f||null)} disabled={!f}>查看说明</Button><Button variant="ghost" size="icon" aria-label={'移除'+(f?.name||'所选资料')} onClick={()=>meta(()=>setSelected(v=>v.filter(x=>x!==id)))}><Trash2 size={16}/></Button></div>;}):<div className="bl-empty">还没有选择依据资料<p className="bl-help-text">也可以使用记录中自带的标准，或自己写主要判断标准。</p></div>}</div>
       </div></section><aside className="bl-card bl-aside"><h3>把熟悉的做法，变成可重复的检查</h3><ol><li>先说这次想做什么。</li><li>确认范围、标准和主要处理办法。</li><li>看一遍整理好的内容，再保存。</li></ol><p className="bl-callout">不必补齐所有细节。进阶内容可以以后再写。</p></aside></div>
         <div className="bl-footer"><div><p>{saveState}</p><p>可中途保存再继续。</p></div><div className="bl-footer-actions"><span/><Button variant="outline" disabled={locked} onClick={()=>void saveDraft()}>保存草稿</Button><Button disabled={locked} onClick={()=>{if(checkIntro())void act(async()=>{const d=await flush();if(d){setPage(2);focus('light-question-title');}});}}>下一步：核对与补充</Button></div></div></>}
       <div hidden={page!==2}>

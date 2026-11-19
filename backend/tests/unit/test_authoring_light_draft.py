@@ -1,6 +1,7 @@
 """One authoring call, source-bound suggestions; never confirmations or writes."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 from fastapi import FastAPI
@@ -29,12 +30,16 @@ def output():
 
 
 class LightDraftTests(unittest.TestCase):
-    def draft(self, reply=None, raw=RAW, **options):
+    def draft(self, reply=None, raw=RAW, *, replies=None, **options):
         client = MagicMock()
+        responses = iter(replies) if replies is not None else None
+
         def respond(**kwargs):
-            if isinstance(reply, Exception):
-                raise reply
-            return kwargs['output_model'].model_validate(deepcopy(reply or output())).model_dump(), {}
+            response = next(responses) if responses is not None else reply
+            if isinstance(response, Exception):
+                raise response
+            return kwargs['output_model'].model_validate(deepcopy(output() if response is None else response)).model_dump(), {}
+
         client.call_structured_exact.side_effect = respond
         with patch.object(sessions, '_assert_route_stable', return_value='exact-authoring-route'):
             result = light.draft_from_text(None, text=raw, user_id='synthetic-author', llm_client=client, **options)
@@ -181,7 +186,41 @@ class LightDraftTests(unittest.TestCase):
         result, client = self.draft(reply, raw=PARALLEL_RAW)
         self.assertTrue(result['fallback'])
         self.assertEqual(result['answers'], [light.DEFAULTS[k] for k in light.ORDER])
-        client.call_structured_exact.assert_called_once()
+        self.assertEqual(client.call_structured_exact.call_count, 2)
+
+    def test_retry_repairs_format_failures_on_the_same_route_with_compact_feedback(self):
+        private_value = '无效建议列表中的私有文字'
+        for invalid, expected_error in (
+            (dict(suggestions=private_value), 'ValidationError'),
+            (json.JSONDecodeError('Expecting value', private_value, 0), 'JSONDecodeError'),
+        ):
+            with self.subTest(expected_error=expected_error):
+                result, client = self.draft(replies=[invalid, output()])
+                self.assertFalse(result['fallback'])
+                self.assertEqual(result['sources']['C1'], '用药疗程')
+                self.assertEqual(result['answers'][0]['aspects'][0]['label'], '用药疗程')
+                first, second = (call.kwargs for call in client.call_structured_exact.call_args_list)
+                self.assertEqual(first['resolved'], second['resolved'])
+                self.assertEqual(first['source_context'], second['source_context'])
+                self.assertEqual(first['max_attempts'], 1)
+                self.assertEqual(second['max_attempts'], 1)
+                self.assertNotIn('previous_format_error', first['context'])
+                self.assertEqual(second['context']['user_text'], RAW)
+                feedback = second['context']['previous_format_error']
+                detail = json.loads(feedback)
+                self.assertEqual(detail['error'], expected_error)
+                self.assertNotIn(private_value, feedback)
+                if expected_error == 'ValidationError':
+                    self.assertEqual(detail['errors'][0]['loc'], ['suggestions'])
+
+    def test_two_format_failures_keep_the_original_without_suggestions(self):
+        bad = dict(suggestions='无法解析的建议列表')
+        result, client = self.draft(replies=[bad, bad])
+        self.assertEqual(client.call_structured_exact.call_count, 2)
+        self.assertTrue(result['fallback'])
+        self.assertEqual(result['original_text'], RAW)
+        self.assertEqual(result['answers'], [light.DEFAULTS[k] for k in light.ORDER])
+        self.assertEqual(result['sources'], {})
 
     def test_partial_format_recovery_does_not_bypass_top_level_limits(self):
         for changes in (dict(suggestions=[output()['suggestions'][0]] * 11),
@@ -237,11 +276,26 @@ class LightDraftTests(unittest.TestCase):
         self.assertEqual(standard['mode'], '')
 
     def test_model_failure_keeps_original_once_without_fallback_business_answers(self):
-        result, client = self.draft(RuntimeError('synthetic provider failure'))
-        self.assertTrue(result['fallback'])
-        self.assertEqual(result['original_text'], RAW)
-        self.assertEqual(result['answers'], [light.DEFAULTS[k] for k in light.ORDER])
-        client.call_structured_exact.assert_called_once()
+        for error in (RuntimeError('synthetic provider failure'), TypeError('synthetic request failure')):
+            with self.subTest(error=type(error).__name__):
+                result, client = self.draft(error)
+                self.assertTrue(result['fallback'])
+                self.assertEqual(result['original_text'], RAW)
+                self.assertEqual(result['answers'], [light.DEFAULTS[k] for k in light.ORDER])
+                client.call_structured_exact.assert_called_once()
+
+    def test_fallback_name_uses_first_clause_and_keeps_decimal_points(self):
+        first = '核对数值是否超过0.5'
+        for delimiter in ('，', '。', '；', '？', '！', '：', '\n', ',', '.', ';', '?', '!', ':'):
+            with self.subTest(delimiter=delimiter):
+                raw = f'  {first}{delimiter}再列出对应记录和出处。  '
+                result, _ = self.draft(RuntimeError('synthetic provider failure'), raw=raw)
+                self.assertEqual(result['name'], first)
+
+    def test_fallback_name_keeps_same_limit_for_a_long_unpunctuated_text(self):
+        raw = '核对没有任何断点的记录' * 6
+        result, _ = self.draft(RuntimeError('synthetic provider failure'), raw=raw)
+        self.assertEqual(result['name'], raw[:40])
 
     def test_each_choice_needs_its_own_evidence_not_just_a_question_quote(self):
         reply = output()
@@ -322,6 +376,7 @@ class LightDraftTests(unittest.TestCase):
         # service sees it. A malformed sibling must not erase the valid C1.
         partial = output()
         partial['suggestions'].append(dict(key='C2', answer=dict(range='住院病历')))
+        partial['suggestions'] = json.dumps(partial['suggestions'], ensure_ascii=False)
         with patch.object(client, '_remote_response', return_value=(partial, [], {})):
             parsed, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK,
                 context={'instruction': light._DRAFT_INSTRUCTION}, output_model=light._LightDraft,

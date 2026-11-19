@@ -136,7 +136,7 @@ function FormEntryPage() {
   const trialRef = useRef<HTMLDivElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
   const formRef = useRef(form); formRef.current = form;
-  const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy;
+  const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy || state.recordAdopting;
   const workflow = form.mode === "workflow";
   const writing = !workflow && form.creation_intent?.kind === "writing";
   // A skill the form did not build (e.g. imported): one prose box, its runtime settings are kept.
@@ -200,8 +200,7 @@ function FormEntryPage() {
         if(await state.save()){setRecordChoice(null);setDescribing(false);setStep(2);}
         return;
       }
-      // A checking entry creates a separate question draft; clarification stays
-      // persisted beside the untouched original, including after refresh.
+      // Persist the route decision with the original before entering the questionnaire.
       state.change({...current as AbilityAuthoringFormInput, ...(current.name === '未命名能力' && result.name ? {name: result.name} : {}),
         creation_intent:{kind:recordIntent},authoring_entry: {original_text: text, route: null,suggestion:entrySuggestion(result)}});
       if (!await state.save() || !entryAlive.current || formRef.current.authoring_entry?.original_text !== text) return;
@@ -417,7 +416,7 @@ function FormEntryPage() {
   }
   function renderAbilityFlow() {
     const nav = <StepNav step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes} hasRules={hasRules}
-      onOpen={target => { if (state.draft && (!showDescribe || entry?.suggestion || entry?.route)) { setDescribing(false); setStep(target); } }} />;
+      onOpen={target => { if (!state.recordAdopting && state.draft && (!showDescribe || entry?.suggestion || entry?.route)) { setDescribing(false); setStep(target); } }} />;
     if (showDescribe) return <>{nav}{describeCard()}</>;
     if (step === 1) return <>{nav}{childReturn}{saveFailed}<DescribeSettings mode={modeTabs} name={nameCard} processing={processingCard} basis={basisField} materials={materialsCard()} onNext={() => setStep(2)} /></>;
     if (step === 2) return <>{nav}{childReturn}{saveFailed}{planCard}
@@ -602,15 +601,18 @@ function FormEntryPage() {
   const commonPortals = <>
     <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100} excludeFileIds={new Set(form.basis_file_ids)} onClose={() => setPickerOpen(false)}
       onConfirm={selection => {
+        if (state.recordAdopting) return;
         update({ basis_file_ids: [...new Set([...formRef.current.basis_file_ids, ...selection.map(item => item.file.file_id)])] });
         setFiles(value => ({ ...value, ...Object.fromEntries(selection.map(item => [item.file.file_id, item.file])) }));
         setNames(value => ({ ...value, ...Object.fromEntries(selection.map(item => [item.file.file_id, item.file.original_name])) })); setPickerOpen(false);
       }} />
     <input ref={uploadRef} aria-label="上传随附文件" hidden multiple type="file" onChange={event => { void upload(event.target.files); event.target.value = ""; }} />
     <AssetRoleDialog initialRole={uploadRole} key={pending.map(item => item.file_id).join("|")} files={pending} onClose={() => setPending([])} onConfirm={assets => {
+      if (state.recordAdopting) return;
       update({ assets: [...formRef.current.assets.filter(item => !assets.some(asset => asset.file_id === item.file_id)), ...assets] }); setPending([]);
     }} />
     <ResumeFormsDialog open={resumeOpen} onClose={() => setResumeOpen(false)} onSelect={id => {
+      if (state.recordAdopting) return;
       if (dirty && !window.confirm("载入另一份表单会替换未保存的内容。确定继续？")) return;
       // A draft picked here opens where its work stands, like one opened by link.
       setResumeOpen(false); setFilled(null); setDescribing(false); startedBlank.current = false; newEntrySession.current = false; void state.load(id);

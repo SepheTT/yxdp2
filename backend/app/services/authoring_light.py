@@ -1,5 +1,6 @@
 """B1 light authoring and source-bound drafting. Does not create or execute a skill."""
 from copy import deepcopy
+import json
 import re
 from uuid import uuid4
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
@@ -132,9 +133,18 @@ C2.note 只放对象范围的额外说明，不用它代替 range。
 quote 必须逐字摘录对应原话；没有写明的字段留空，不添加原话里没有的事实或规则。'''
 
 
+_NAME_CLAUSE_BREAK = re.compile(r'[,，。;；!?！？:：\r\n]|(?<![0-9])\.|\.(?![0-9])')
+
+
+def _fallback_draft_name(text):
+    original = text.strip()
+    clauses = map(str.strip, _NAME_CLAUSE_BREAK.split(original))
+    return next((clause for clause in clauses if clause), original)[:40]
+
+
 def draft_from_text(conn, *, text, user_id, llm_client=None, suggest_standard_sources=False):
-    """Reuse the authoring route once; no persistence or confirmation side effects."""
-    from app.services.authoring_assist_service import _call
+    """Use the authoring route with one retry for invalid output format."""
+    from app.services.authoring_assist_service import _call, _review_format_error
     from app.services.authoring_form_service import AuthoringFormError
     if '\x00' in text:
         raise AuthoringFormError('form_text_invalid_character')
@@ -150,7 +160,8 @@ def draft_from_text(conn, *, text, user_id, llm_client=None, suggest_standard_so
     out, failure = _call(conn, _LightDraft, dict(user_text=text,
         instruction=_RECORD_DRAFT_INSTRUCTION if suggest_standard_sources else _DRAFT_INSTRUCTION,
         questions=[dict(key=k, title=TITLES[k], question=PROMPTS[k]) for k in keys]),
-        user_id=user_id, purpose='light_draft', llm_client=llm_client, format_attempts=1, max_attempts=1)
+        user_id=user_id, purpose='light_draft', llm_client=llm_client, error_formatter=_review_format_error,
+        format_attempts=2, retry_exceptions=(json.JSONDecodeError, ValidationError), max_attempts=1)
     answers, sources = deepcopy(DEFAULTS), {}
     # A model cannot smuggle a paraphrase, invented threshold, document binding,
     # or unanchored choice into the editable suggestion. Semantics remain advice.
@@ -225,7 +236,7 @@ def draft_from_text(conn, *, text, user_id, llm_client=None, suggest_standard_so
             difference['id'] = f'suggested-{key}-difference-{i+1}'
     state = dict(core_answers=answers)
     name = (out or {}).get('name', '')
-    return dict(original_text=text, name=name if name.strip() and name in text else text.strip()[:40],
+    return dict(original_text=text, name=name if name.strip() and name in text else _fallback_draft_name(text),
         answers=[answers[k] for k in ORDER], sources=sources,
         missing={k: errors(state, k, {}, {dep: True for dep in ORDER}) for k in ORDER}, fallback=bool(failure))
 
