@@ -640,6 +640,42 @@ class PacketV2PG(unittest.TestCase):
                 options=json.loads(conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(parent['run_id'],)).fetchone()['options_json'])
             self.assertEqual(options['_packet_v2_stop_reason'],expected)
 
+    def test_exhausted_page_429_keeps_prior_page_and_unchecked_rows(self):
+        from dataclasses import replace
+        import httpx
+        from app.core.config import get_settings
+
+        transport=tasks._call_llm_with_tools
+        first_page=self.model
+        def model(messages, tools, **kwargs):
+            if not self.requests:
+                return first_page(messages,tools,**kwargs)
+            return transport(messages,tools,**kwargs)
+
+        def resolve(_frozen, *, run_id, source_context, settings):
+            return SimpleNamespace(model_name=ROUTE['model_name'], resolved=None,
+                source_context=source_context, api_key='', api_base='http://127.0.0.1:9',
+                url='http://127.0.0.1:9/v1/chat/completions')
+
+        def response():
+            return httpx.Response(429,text='Too Many Requests',headers={'Retry-After':'0'},
+                request=httpx.Request('POST','http://127.0.0.1:9'))
+
+        with (patch.object(self,'model',side_effect=model),
+              patch('app.core.database.get_conn',self.connection),
+              patch('app.services.packet_v2_contract.resolve_target',side_effect=resolve),
+              patch('app.llm.registry_runtime.record_chat_completion_attempt'),
+              patch.object(tasks,'get_settings',return_value=replace(get_settings(),llm_enabled=True,llm_mock_mode=False)),
+              patch.object(tasks,'guarded_post',side_effect=lambda *a,**kw:response()) as sender):
+            parent,report,ledger=self.exercise()
+        self.assertEqual(sender.call_count,3)
+        self.assertEqual(parent['status'],'success')
+        self.assertEqual(report['completion']['status'],'partial')
+        self.assertEqual(report['completion']['model_pairs'],9)
+        self.assertEqual(report['completion']['uncompleted_pairs'],6)
+        self.assertEqual(ledger[-1]['error_code'],'packet_transport_or_processing_failed')
+        self.assertIsNone(report['completion']['stop_reason'])
+
     def test_pending_page_resume_rejects_route_capacity_drift_without_http(self):
         from dataclasses import replace
         from app.core.config import get_settings

@@ -193,12 +193,18 @@ def check_response(response, breaker, provider):
             raise ProviderQuotaExhausted(code, response.status_code, request_sent=True, explicit_rejection=not processing)
 
 
-def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=False, **kwargs):
+def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=False, hard_deadline=None, **kwargs):
     breaker = circuit(settings)
     provider = provider_identity(resolved, api_base)
     token = breaker.admit(provider)
-    response = (client.send(client.build_request('POST', url, **kwargs), stream=True)
-                if stream else client.post(url, **kwargs))
+    if hard_deadline is not None:
+        if stream:
+            raise ValueError('llm_retry_stream_forbidden')
+        from app.llm.http_retry import post_before_deadline
+        response = post_before_deadline(url, deadline=hard_deadline, **kwargs)
+    else:
+        response = (client.send(client.build_request('POST', url, **kwargs), stream=True)
+                    if stream else client.post(url, **kwargs))
     try:
         if stream and response.status_code >= 400:
             response.read()  # Preserve the existing quota/error classifier.

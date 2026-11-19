@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
+import asyncio
 import json
 import threading
 import time
@@ -60,9 +61,9 @@ class PacketV2TransportPG(unittest.TestCase):
         self.enterContext(patch('app.llm.registry_runtime.record_chat_completion_attempt',side_effect=lambda *a,**kw:self.audits.append(kw)))
         self.enterContext(patch.object(tasks.httpx,'Client'))
 
-    def call(self):
+    def call(self, *, deadline=None, stage='check_packet_v2'):
         return tasks._call_llm_with_tools(self.messages,[],packet_v2_snapshot=self.frozen,
-            source_context=dict(general_run_id=self.rid))
+            source_context=dict(general_run_id=self.rid, stage=stage), deadline=deadline)
 
     def reserve(self,target,payload,attempt_id):
         from app.services.packet_v2_capacity import count_request
@@ -101,21 +102,31 @@ class PacketV2TransportPG(unittest.TestCase):
             self.assertEqual(kw['json']['chat_template_kwargs']['enable_thinking'],True)
             self.assertNotIn('tools',kw['json'])
             calls.append(kw)
-            return self.response(429,dict(error=dict(code='rate_limit_exceeded')),{'Retry-After':'0.01'}) if len(calls)<4 else self.response()
+            return self.response(429,dict(error='Too Many Requests'),{'Retry-After':'0.01'}) if len(calls)<3 else self.response()
         def wait(seconds):
             waits.append(seconds);self.assertEqual(self.slots_free(),4);sleep(seconds)
         with patch.object(tasks,'guarded_post',side_effect=send),patch.object(tasks.time,'sleep',side_effect=wait):
             result=self.call()
-        self.assertEqual(len(calls),4);self.assertEqual(len(waits),3);self.assertEqual(result['transport_attempts'],4)
-        pool=self.pool();self.assertEqual(len(pool['packet_attempts']),4)
+        self.assertEqual(len(calls),3);self.assertTrue(waits);self.assertEqual(result['transport_attempts'],3)
+        pool=self.pool();self.assertEqual(len(pool['packet_attempts']),3)
         self.assertEqual(limits.packet_occupancy(pool),dict(known=100,unknown=0,inflight=0))
-        self.assertEqual(len(self.audits),4)
+        self.assertEqual([a['status_code'] for a in self.audits],[429,429,200])
+        self.assertEqual([a['usage'] for a in self.audits[:2]],[{},{}])
+        self.assertEqual(len({a['logical_call_id'] for a in self.audits}),1)
+        self.assertEqual(len({a['request_hash_value'] for a in self.audits}),1)
 
     def test_retry_after_precedence_and_exponential_jitter_cap(self):
+        from datetime import datetime, timedelta, timezone
+        from email.utils import format_datetime
+        from app.llm.http_retry import retry_delay
+        body = {'error': 'Too Many Requests'}
         with patch('random.uniform',return_value=.5):
-            self.assertEqual(tasks._packet_retry_delay(self.response(429,headers={'Retry-After':'80'}),0),30)
-            self.assertEqual(tasks._packet_retry_delay(self.response(429,headers={'Retry-After':'0'}),2),0)
-            self.assertEqual([tasks._packet_retry_delay(self.response(429),i) for i in range(3)],[2.5,4.5,8.5])
+            self.assertEqual(retry_delay(self.response(429,body,{'Retry-After':'80'}),0,replay_safe=True),30)
+            self.assertEqual(retry_delay(self.response(429,body,{'Retry-After':'0'}),0,replay_safe=True),0)
+            date=format_datetime(datetime.now(timezone.utc)+timedelta(minutes=3),usegmt=True)
+            self.assertEqual(retry_delay(self.response(429,body,{'Retry-After':date}),0,replay_safe=True),30)
+            self.assertEqual(retry_delay(self.response(429,body,{'Retry-After':'NaN'}),0,replay_safe=True),2.5)
+            self.assertEqual([retry_delay(self.response(429,body),i,replay_safe=True) for i in range(3)],[2.5,4.5,None])
 
     def test_mid_system_normalization_reaches_http_and_same_count_audit(self):
         from app.llm.registry_runtime import request_hash
@@ -129,10 +140,13 @@ class PacketV2TransportPG(unittest.TestCase):
                 calls = []
                 def send(*args, **kw):
                     calls.append(deepcopy(kw['json']))
+                    if len(calls) == 1:
+                        return self.response(429, {'error': 'Too Many Requests'}, {'Retry-After': '0'})
                     return self.response()
                 with patch.object(tasks,'guarded_post',side_effect=send):
                     self.call()
                 payload = calls[0]
+                self.assertEqual(calls, [payload, payload])
                 self.assertEqual([m['role'] for m in payload['messages']],['system','user','user'])
                 self.assertEqual(payload['messages'][-1]['content'],'【系统提示】\n仅修复格式')
                 self.assertEqual(self.messages,before)
@@ -144,17 +158,93 @@ class PacketV2TransportPG(unittest.TestCase):
             return self.response(429,dict(error=dict(code='rate_limit_exceeded')),{'Retry-After':'0'})
         with patch.object(tasks,'guarded_post',side_effect=rejected) as sender:
             with self.assertRaises(httpx.HTTPStatusError):self.call()
-        self.assertEqual(sender.call_count,4)
-        self.assertEqual(len(self.audits),4)
-        self.assertEqual([a['retry_index'] for a in self.audits],[0,1,2,3])
+        self.assertEqual(sender.call_count,3)
+        self.assertEqual(len(self.audits),3)
+        self.assertEqual([a['retry_index'] for a in self.audits],[0,1,2])
         self.assertEqual(limits.packet_occupancy(self.pool()),dict(known=0,unknown=0,inflight=0))
         self.assertTrue(all(a['state']=='settled' and a['actual']==0 for a in self.pool()['packet_attempts'].values()))
         with patch.object(tasks,'guarded_post',return_value=self.response()) as sender:
             result=self.call()
         self.assertEqual(sender.call_count,1)
         self.assertEqual(result['transport_attempts'],1)
-        self.assertEqual(len(self.pool()['packet_attempts']),5)
+        self.assertEqual(len(self.pool()['packet_attempts']),4)
         self.assertEqual(limits.packet_occupancy(self.pool()),dict(known=100,unknown=0,inflight=0))
+
+    def test_retry_after_that_does_not_fit_deadline_keeps_original_failure(self):
+        response=self.response(429,dict(error=dict(code='rate_limit_exceeded')),{'Retry-After':'30'})
+        with patch.object(tasks,'guarded_post',return_value=response) as sender, patch.object(tasks.time,'sleep') as sleep:
+            with self.assertRaises(httpx.HTTPStatusError) as raised:
+                self.call(deadline=time.monotonic()+10)
+        self.assertIs(raised.exception.response,response)
+        self.assertEqual(sender.call_count,1)
+        sleep.assert_not_called()
+        self.assertEqual(limits.packet_occupancy(self.pool()),dict(known=0,unknown=0,inflight=0))
+
+    def test_explicit_503_can_replay_with_unknown_reservation_preserved(self):
+        unavailable=self.response(503,dict(error=dict(code='service_unavailable')),{'Retry-After':'0'})
+        with patch.object(tasks,'guarded_post',side_effect=[unavailable,self.response()]) as sender:
+            result=self.call()
+        self.assertEqual(sender.call_count,2)
+        self.assertEqual(result['transport_attempts'],2)
+        self.assertEqual([a['status_code'] for a in self.audits],[503,200])
+        self.assertEqual(limits.packet_occupancy(self.pool()),
+            dict(known=100,unknown=input_upper(self.messages)+16384,inflight=0))
+
+    def test_generic_429_without_processing_markers_required_for_retry(self):
+        from app.llm.http_retry import retry_delay
+        response=self.response(429,dict(error='Too Many Requests'))
+        self.assertIsNone(retry_delay(response,0,replay_safe=True,streaming=True))
+        self.assertIsNone(retry_delay(response,0,replay_safe=False))
+        self.assertIsNone(retry_delay(self.response(429,{'id':'computed'}),0,replay_safe=True))
+        self.assertIsNone(retry_delay(self.response(503,{'error':'Temporary'}),0,replay_safe=True))
+
+    def test_retry_deadline_cancels_slow_chunks_before_releasing_slot(self):
+        from app.llm import provider_quota as quota
+        from app.services.packet_capacity import PacketBudget
+        from app.services.tool_loop_budget import ToolLoopBudget
+
+        closed = []
+        class SlowBody(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                while True:
+                    await asyncio.sleep(.01)
+                    yield b' '
+
+            async def aclose(self):
+                closed.append(True)
+
+        async def handle(request):
+            self.assertEqual(self.slots_free(),3)
+            return httpx.Response(200,stream=SlowBody())
+
+        requests=[]
+        original_async = httpx.AsyncClient
+        def send(*args,**kwargs):
+            requests.append(kwargs)
+            if len(requests)==1:
+                return self.response(429,{'error':'Too Many Requests'},{'Retry-After':'0'})
+            return quota.guarded_post(*args,**kwargs)
+
+        budget=PacketBudget(ToolLoopBudget(SimpleNamespace()))
+        delivered=[]
+        budget.input_observer=delivered.append
+        breaker=quota.QuotaCircuit()
+        breaker.local={}
+        deadline=time.monotonic()+2.0
+        with (budget.activate(),patch.object(quota,'circuit',return_value=breaker),
+              patch.object(tasks,'guarded_post',side_effect=send),
+              patch('app.llm.http_retry.httpx.AsyncClient',side_effect=lambda:original_async(
+                  transport=httpx.MockTransport(handle)))):
+            with self.assertRaisesRegex(httpx.ReadTimeout,'llm_retry_deadline'):
+                self.call(deadline=deadline)
+        self.assertEqual(len(requests),2)
+        self.assertLessEqual(requests[1]['hard_deadline'],deadline+.01)
+        self.assertEqual(closed,[True])
+        self.assertEqual(delivered,[])
+        self.assertEqual(self.slots_free(),4)
+        self.assertEqual([a['status_code'] for a in self.audits],[429,None])
+        self.assertEqual(limits.packet_occupancy(self.pool()),
+            dict(known=0,unknown=input_upper(self.messages)+16384,inflight=0))
 
     def test_sent_timeouts_and_5xx_never_replay_and_cost_stays_unknown(self):
         for failure in (httpx.ReadTimeout('synthetic timeout'),self.response(503)):
