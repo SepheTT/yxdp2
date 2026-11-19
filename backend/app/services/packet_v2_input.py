@@ -474,6 +474,14 @@ def _unique_label_system(system):
 SYSTEM_UNIQUE_LABEL = _unique_label_system(SYSTEM_V2)
 SYSTEM_UNIQUE_LABEL_LEGACY = _unique_label_system(SYSTEM_V2_LEGACY)
 
+
+def system_with_archived_analysis(system):
+    return system.replace('"reason":"说明","label":"允许标签",',
+        '"analysis":"先按本项规则自由分析送达的事实及其范围、时序和例外，仅供内部留档。",'
+        '"label":"允许标签",'
+        '"reason":"简短说明读者能回指本页原文及本项规则的关键事实和判据，保留决定性的例外或缺口，省去分析过程。",', 1)
+
+
 AUTHOR_INSTRUCTIONS = ('作者正文只存一份：text_parts按顺序连接原文字符串和E编号引用；'
     '引用中的start/end是该E号还原原文的字符区间，未给区间则取全文。'
     'targets中的instruction同样指向正文。引用规则原句时沿编号找到原文，不把编号说明当原文。')
@@ -919,10 +927,12 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if answer_shape_error is not None:
         from app.services.packet_v2_codec import ANSWER_SHAPE_REPAIR
         system += ANSWER_SHAPE_REPAIR[answer_shape_error]
-    from app.services.packet_v2_contract import ANSWER_SCOPE_POLICY
+    from app.services.packet_v2_contract import ANSWER_REASON_POLICY, ANSWER_SCOPE_POLICY
     if modern and frozen.get('answer_scope_policy') == ANSWER_SCOPE_POLICY:
         system = SYSTEM_UNIQUE_LABEL if reason_first else SYSTEM_UNIQUE_LABEL_LEGACY
         body['response_requirements'] = dict(item_count=len(pairs), target_pairs=[list(p) for p in pairs])
+    if modern and frozen.get('answer_reason_policy') == ANSWER_REASON_POLICY:
+        system = system_with_archived_analysis(system)
     if classification_result is not None:
         system += classes.FINAL_INSTRUCTIONS
     if (any(target.get('classification_basis') for target in target_data)

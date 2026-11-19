@@ -160,8 +160,13 @@ def qualify(acc, row, request):
     code = normalize_label(frozen['answer_contract'], raw.get('label'))
     modern = frozen.get('output_contract') == 'packet-answer/v2'
     hard, format_errors = [], []
-    from app.services.packet_v2_contract import OUTPUT_PARSE_POLICY
+    from app.services.packet_v2_contract import ANSWER_REASON_POLICY, OUTPUT_PARSE_POLICY
     diagnostics = deepcopy(row.get('packet_v2_parse', [])) if frozen.get('output_parse_policy') == OUTPUT_PARSE_POLICY else []
+    if frozen.get('answer_reason_policy') == ANSWER_REASON_POLICY:
+        # The signed response checkpoint retains the original wire text.
+        # The analysis field has no effect on adoption or the reader's report.
+        raw.pop('analysis', None)
+        diagnostics = [d for d in diagnostics if d['path'][:1] != ['analysis']]
     if any(d['code'] == 'packet_duplicate_json_key_conflict' for d in diagnostics):
         format_errors.append('packet_duplicate_json_key_conflict')
     if code is None:
