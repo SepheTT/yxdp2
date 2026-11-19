@@ -354,6 +354,8 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
     narrative = sorted({d for e in entries if e['representation'] == 'free_text' for d in e['document_types']})
     if any(e['representation'] != 'free_text' and set(e['document_types']) & set(narrative) for e in entries):
         fail('bridge_narrative_scope_unavailable', '当前目录不能单独区分已核正文，草稿已保留。', 503)
+    from app.services.patient_record_structure import TYPES as PDF_DOCUMENT_TYPES
+    pdf_narrative = [kind for kind in [*narrative, '手术记录', '麻醉记录', '麻醉小结'] if kind in PDF_DOCUMENT_TYPES]
     groups = {}
     for entry in entries:
         if entry['representation'] == 'free_text':
@@ -408,7 +410,7 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
     return dict(version=value['version'], source_kind=value['source_kind'], sources=list(groups.values()),
         description_sha256=value['description_sha256'], directory_types_versions=value['directory_types_versions'],
         entries=entries, unknown_type_policy=value['unknown_type_policy'],
-        narrative_scope=dict(version=value['version'], document_types=narrative,
+        narrative_scope=dict(version=value['version'], document_types=narrative, pdf_document_types=pdf_narrative,
             verified_free_text_data_types=value['verified_free_text_data_types']),
         default_background_source_ids=[])
 

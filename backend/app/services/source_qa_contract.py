@@ -80,11 +80,12 @@ def object_value(raw: Any) -> dict:
 
 
 def enabled_for_user(settings, user_id):
-    # Opt-in evaluation is an intersection, never a grant of document access.
-    # Empty/missing allowlist is closed; existing frozen turns/history keep their
-    # original owner and ACL checks independently of new-request availability.
-    return bool(settings.source_qa_enabled and str(user_id) in
-                getattr(settings, "source_qa_allowed_user_ids", ()))
+    # The allowlist governs new requests. Document ACLs are resolved separately.
+    identity = str(user_id) if user_id is not None else ""
+    if not settings.source_qa_enabled or not identity.strip():
+        return False
+    allowlist = getattr(settings, "source_qa_allowed_user_ids", ())
+    return "*" in allowlist or identity in allowlist
 
 
 def resolve_mode(session: dict, requested: str | None, *, enabled: bool,

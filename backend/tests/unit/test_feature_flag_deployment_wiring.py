@@ -84,6 +84,18 @@ class FeatureFlagDeploymentWiringTests(unittest.TestCase):
                 self.assertIn(f"  {name}: ${{{name}:-{default}}}", compose)
                 self.assertRegex(template, rf"(?m)^{re.escape(name)}={re.escape(default)}$")
 
+    def test_hospital_template_enables_source_qa_for_all_signed_in_users(self) -> None:
+        compose = _read("docker-compose.prod.yml")
+        template = _read(".env.production.template")
+        for name, value, fallback in (
+            ("SOURCE_QA_ENABLED", "true", "false"),
+            ("SOURCE_QA_ALLOWED_USER_IDS", "*", ""),
+            ("SOURCE_QA_DEFAULT_ENABLED", "true", "true"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(re.findall(rf"(?m)^{name}=(.*)$", template), [value])
+                self.assertIn(f"  {name}: ${{{name}:-{fallback}}}", compose)
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

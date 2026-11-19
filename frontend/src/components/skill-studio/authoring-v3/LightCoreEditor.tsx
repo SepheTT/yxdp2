@@ -1,8 +1,8 @@
 "use client";
-import {useState} from 'react';
 import {Plus, Trash2} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {blankBasis, blankGap, coreCopy, naMeanings, renderGap, type Aspect, type Basis, type CoreAnswer, type CoreKey, type GapRule, type MethodReference} from '@/lib/authoring-light';
+import {AspectCopy} from './AspectCopy';
 
 export function LightText({label,value,onChange,optional=false,help,area=true,id,invalid=false,errorId,placeholder,autoFocus=false}: {
   label:string;value:string;onChange:(v:string)=>void;optional?:boolean;help?:string;area?:boolean;id?:string;invalid?:boolean;errorId?:string;placeholder?:string;autoFocus?:boolean;
@@ -40,7 +40,6 @@ export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedS
   answer:CoreAnswer;onChange:(a:CoreAnswer)=>void;aspects:Aspect[];labels:{id:string;word:string}[];files:MethodReference[];
   confirmedScopes:CoreKey[];onGo:(key:CoreKey)=>void;onSources:()=>void;onAdded:(id:string)=>void;invalidFields?:string[];errorId:string;plainRecordSources?:boolean;
 }) {
-  const [copyFrom,setCopyFrom]=useState('');const [copyTo,setCopyTo]=useState<string[]>([]);const [copyNotice,setCopyNotice]=useState('');
   const a=answer;
   function field(field:string){return {id:'light-'+a.key+'-'+field,invalid:invalidFields.includes(field),errorId};}
   const remove=(label:string,fn:()=>void)=><Button type="button" variant="ghost" size="icon" aria-label={label} onClick={()=>{fn();onAdded('light-question-title');}}><Trash2 size={16}/></Button>;
@@ -73,11 +72,18 @@ export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedS
           {s.mode==='combined'&&<><fieldset className="bl-choices"><legend>一起使用哪些办法？</legend>{([['reference','所选资料'],['input',plainRecordSources?'看病历里有没有写':'记录中的标准'],['own','自己填写的标准']] as const).map(([v,t])=><label key={v} className="bl-check"><input type="checkbox" checked={s.parts.includes(v)} onChange={e=>update({parts:e.target.checked?[...s.parts,v]:s.parts.filter(x=>x!==v)})}/>{t}</label>)}</fieldset>
             {s.parts.includes('reference')&&docs()}<LightText label="各自怎么用？" value={s.method} onChange={method=>update({method})} help="在这里说明以什么为主要标准，其他资料或办法怎样补充。"/></>}
         </section>;})}
-      {aspects.length>1&&<details className="bl-help"><summary>让几个方面使用相同依据</summary><div className="bl-stack"><p>先完成一个方面的依据，再明确选择要应用到哪些方面。</p>
-        <Pick label="复制哪一个方面的依据？" value={copyFrom} empty="请选择已填写的方面" options={aspects.filter(x=>{const s=a.standards.find(s=>s.aspect_id===x.id);return s&&usable(s);}).map(x=>[x.id,x.label])} onChange={setCopyFrom}/>
-        <Checks title="逐个勾选目标" aspects={aspects.filter(x=>x.id!==copyFrom)} values={copyTo} onChange={setCopyTo}/><Button variant="outline" onClick={()=>{const s=a.standards.find(s=>s.aspect_id===copyFrom);const targets=aspects.filter(x=>copyTo.includes(x.id)&&x.id!==copyFrom);if(!s||!usable(s)||!targets.length){setCopyNotice('请选择已填写的依据，并勾选要应用到的方面。');return;}
-          onChange({...a,standards:aspects.map(x=>targets.some(t=>t.id===x.id)?{...structuredClone(s),aspect_id:x.id}:a.standards.find(s=>s.aspect_id===x.id)||blankBasis(x.id))});setCopyNotice('已应用到：'+targets.map(x=>x.label).join('、')+'。请核对后确认这一题。');}}>应用到所选方面</Button>
-        <p className="bl-help-text">只改这里勾选的方面，应用后仍需确认这一题。</p><p role="status">{copyNotice}</p></div></details>}</>;
+      {aspects.length>1&&<AspectCopy
+        aspects={aspects}
+        sources={aspects.filter(x=>{const source=a.standards.find(s=>s.aspect_id===x.id);return source&&usable(source);})}
+        description="先完成一个方面的依据，再明确选择要应用到哪些方面。"
+        help="只改这里勾选的方面，应用后仍需确认这一题。"
+        onApply={(sourceId,targets)=>{
+          const source=a.standards.find(s=>s.aspect_id===sourceId);
+          if(!source||!usable(source))return [];
+          onChange({...a,standards:aspects.map(x=>targets.some(t=>t.id===x.id)?{...structuredClone(source),aspect_id:x.id}:a.standards.find(s=>s.aspect_id===x.id)||blankBasis(x.id))});
+          return ['已应用到：'+targets.map(x=>x.label).join('、')+'。请核对后确认这一题。'];
+        }}
+      />}</>;
   }
   if(a.key==='C4')return <><LightText {...field('facts')} label="哪些材料或记录，分别能证明什么？" value={a.facts} onChange={facts=>onChange({...a,facts})}/>
     <Choices id="overview" title="只有概括性说明时，怎么使用？" value={a.overview} options={[["limited","只能支持一部分判断"],["insufficient","不足以支持这项判断"],["unused","本任务不采用此类说明"]]} onChange={overview=>onChange({...a,overview:overview as typeof a.overview})}/>

@@ -84,10 +84,11 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
             )
         execute.assert_not_called()
 
-    def test_create_session_is_pi_only_and_provisions_before_returning(self) -> None:
+    def test_create_session_is_pi_only_and_defaults_to_source_qa_with_wildcard(self) -> None:
         from app.api.v1.chat import api_create_session
         from app.schemas.auth import CurrentUser
         from app.schemas.chat import CreateSessionRequest
+        from types import SimpleNamespace
 
         conn, context = self._conn_context()
         session = {
@@ -97,6 +98,9 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         }
         node = MagicMock()
         with patch("app.api.v1.chat.get_conn", return_value=context), patch(
+            "app.api.v1.chat.get_settings", return_value=SimpleNamespace(
+                source_qa_enabled=True, source_qa_default_enabled=True, source_qa_allowed_user_ids=("*",)),
+        ), patch(
             "app.services.agent_runtime_chat_adapter.require_default_agent_runtime_ready",
             return_value="pi_v1",
         ), patch(
@@ -116,6 +120,7 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
             )
 
         self.assertEqual(result, session)
+        self.assertEqual(result["source_qa_preferences"], {"default": "source-qa/v2"})
         validate_model.assert_called_once_with(conn, "qualified-model")
         self.assertEqual(create.call_args.kwargs["runtime_kind"], "pi_v1")
         self.assertEqual(create.call_args.kwargs["session_type"], "chat")
