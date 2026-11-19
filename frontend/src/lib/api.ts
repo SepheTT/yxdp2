@@ -4014,7 +4014,7 @@ export function generateAuthoringForm(formDraftId: string, payload: GenerateAuth
 }
 /** Author choices only. Runtime routing, source structure and receipts remain server owned. */
 export type BridgeCategory = 'no_concern' | 'issue' | 'manual_required';
-export type BridgeColumn = {id: string; title: string; purpose: string; aspect_ids: string[]};
+export type BridgeColumn = {id: string; title: string; purpose: string; aspect_ids: string[]; document_types?: string[]};
 export type BridgeReferenceRole = {aspect_id: string; file_id: string; role: 'standard' | 'supplement'};
 export type BridgeReferenceScope = {proposal_hash: string; selected_ids: string[]; by_aspect?: Record<string,string[]>};
 export type BridgeReferenceSuggestion = {id: string; reason: string; dependency: 'none'|'definition'|'exception'|'cross_reference'};
@@ -4091,8 +4091,8 @@ export type AuthoringBridge = {
   aspects: {id: string; label: string}[]; labels: {id: string; word: string; meaning: string}[];
   reference_questions: {aspect_id: string; aspect_label: string; file_id: string; name: string; authored_usage: string}[];
   object_requirement: {range: string; unit: string; note: string}; records_requirement: {facts: string; limit: string};
-  sources: {id: string; label: string; unit_label: string; target_supported: boolean; background_supported?: boolean}[];
-  narrative_scope: {document_types: string[]} | null;
+  sources: {id: string; label: string; unit_label: string; target_supported: boolean; background_supported?: boolean; source_kind?: 'pdf'}[];
+  narrative_scope: {document_types: string[]; pdf_document_types?: string[]} | null;
   categories: Record<BridgeCategory, string>; generation: BridgeGeneration | null; generations: BridgeGeneration[];
   samples: BridgeSample[]; selected_name_samples: Readonly<Record<string, readonly string[]>>;
   stale_reason?: string; sample_unavailable?: boolean;

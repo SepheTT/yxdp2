@@ -1,6 +1,7 @@
 import {coreCopy,lightSignature,type CoreKey} from '@/lib/authoring-light';
 import {ApiRequestError,type AuthoringBridge,type BridgeConfirmation,type AuthoringFormApplyResult,type BridgeMaterialAuthorSpan,type BridgeMaterialDefinitionBasis,type BridgeMaterialItem} from '@/lib/api';
 import type {BridgeMaterialCardProps,BridgeMaterialOriginal} from './BridgeMaterialCard';
+import {bridgeColumnDocumentTypeError} from './BridgeColumnDocumentTypes';
 export type BridgeStep='draft'|'generate'|'version'|'trial'|'result'|'publish';
 export type BridgeSection='target'|'background'|'material'|'columns'|'labels'|'references'|'refscope';
 export const bridgeSections:Record<BridgeSection,string>={target:'检查哪些记录',background:'背景记录',material:'要识别的类别',columns:'病程先整理这些要点',labels:'结果用词放在哪一类',references:'这份资料怎样用',refscope:'参考资料范围'};
@@ -54,6 +55,10 @@ export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{se
   else if(bridgeTargetSamplePending(data,value)&&!bridgeTargetCategoryPending(data,value))errors.push({section:'target',message:'请打开样例，看看这次会检查哪些记录。'});
   if(value.background_source_ids===null||value.background_source_ids.some(id=>!bridgeBackgroundSources(data).some(source=>source.id===id)))errors.push({section:'background',message:'请选择记录类别，或明确选择“不额外参考其他记录”。'});
   if(value.columns===null)errors.push({section:'columns',message:'请核对病程栏目；也可以删除全部栏目。'});
+  else{
+    const invalid=value.columns.map(column=>bridgeColumnDocumentTypeError(data,value.target.source_id,column.document_types)).find(Boolean);
+    if(invalid)errors.push({section:'columns',message:invalid});
+  }
   const missing=data.labels.filter(l=>!value.label_categories[l.id]);
   if(missing.length)errors.push({section:'labels',message:`还有 ${missing.length} 个结论词没归类。`});
   for(const q of data.reference_questions)if(!value.reference_roles.some(r=>r.file_id===q.file_id&&r.aspect_id===q.aspect_id)){
@@ -72,10 +77,15 @@ export function bridgeBackground(data:AuthoringBridge,value:BridgeConfirmation) 
   const labels=value.background_source_ids?.map(id=>data.sources.find(s=>s.id===id)?.label||'所选记录').join('、');
   return labels?(value.background_mode==='author_relevant'?`按你的要求挑相关的：${labels}。`:`同一病历的全部${labels}作为参考背景。`):'不额外参考其他记录。';
 }
+function previewColumnText(value:BridgeConfirmation) {
+  return value.columns?.map(({id,title,purpose})=>({id,title,purpose}));
+}
 export function bridgeScopeReceiptBinding(value:BridgeConfirmation) {
   return lightSignature({checkpoint_id:value.checkpoint_id,capabilities_hash:value.capabilities_hash,
     target:{source_id:value.target.source_id,mode:value.target.mode,scope_proposal_hash:value.target.scope_proposal_hash},
-    material_selection:value.material_selection,reference_scope:value.reference_scope,reference_roles:value.reference_roles});
+    material_selection:value.material_selection,reference_scope:value.reference_scope,reference_roles:value.reference_roles,
+    background_source_ids:value.background_source_ids,background_mode:value.background_mode,
+    column_text:previewColumnText(value),label_categories:value.label_categories});
 }
 export function bridgePreviewIdentity(data:AuthoringBridge,value:BridgeConfirmation) {
   return lightSignature({source_revision:data.source_revision,checkpoint_id:data.checkpoint_id,
@@ -90,15 +100,44 @@ export function bridgeRetainScopeReceipts(previous:BridgeConfirmation|null,next:
   const target={...next.target};if(Object.keys(refs).length)target.scope_receipt_refs=refs;else delete target.scope_receipt_refs;
   return {...next,target};
 }
-export function bridgeMaterialBinding(value:BridgeConfirmation,targetClass=false) {
-  const {scope_receipt_refs:_,sample_version_ids,...scope}=value.target;
-  const target=targetClass?scope:{...scope,sample_version_ids};
-  return lightSignature({target,background_source_ids:value.background_source_ids,reference_scope:value.reference_scope});
+export function bridgeSampleRecheckReason(before:BridgeConfirmation,next:BridgeConfirmation) {
+  if(lightSignature(before.background_source_ids)!==lightSignature(next.background_source_ids)||before.background_mode!==next.background_mode)
+    return '参考背景已更新，已采用的范围保持。请用样例核对更新后的背景。';
+  if(lightSignature(previewColumnText(before))!==lightSignature(previewColumnText(next)))
+    return '栏目已更新。已采用的范围保持，请再查看样例。';
+  if(lightSignature(before.label_categories)!==lightSignature(next.label_categories))
+    return '结果用词归类已更新。已采用的范围保持，请再查看样例。';
+  return '所选类别或资料已更新。已采用的范围保持，请再查看样例。';
+}
+export function bridgeMaterialChange(before:BridgeConfirmation|null,next:BridgeConfirmation,items:BridgeMaterialItem[]|undefined) {
+  if(!before)return null;
+  if(before.checkpoint_id!==next.checkpoint_id||before.capabilities_hash!==next.capabilities_hash)
+    return '检查要求或可用记录已更新';
+  const scope=({source_id,mode,scope_proposal_hash,exact_names}:BridgeConfirmation['target'])=>({source_id,mode,scope_proposal_hash,exact_names});
+  if(lightSignature(scope(before.target))!==lightSignature(scope(next.target)))return '已采用的检查范围有变化';
+  if(lightSignature(before.reference_scope)!==lightSignature(next.reference_scope))return '勾选的参考资料原文有变化';
+  if(lightSignature(before.background_source_ids)!==lightSignature(next.background_source_ids)
+    &&items?.some(item=>item.purpose!=='target'&&item.source_ids.some(id=>!next.background_source_ids?.includes(id)
+    &&!(item.definition_basis==='author_definition'&&next.target.mode&&id===next.target.source_id))))
+    return '已取消类别使用的参考记录';
+  return null;
+}
+export function bridgeTargetProgress(data:AuthoringBridge,value:BridgeConfirmation) {
+  const scope=data.target_scope_proposal,target=value.target;
+  if(scope?.status!=='suggested'||target.mode!=='author_scope'||scope.proposal_hash!==target.scope_proposal_hash||scope.source_id!==target.source_id)
+    return '待选择';
+  if(bridgeTargetCategoryPending(data,value))return '范围已采用 · 待核对类别';
+  if(!target.sample_version_ids.length)return '范围已采用 · 待选样例';
+  if(bridgeTargetSamplePending(data,value))return '范围已采用 · 待看样例';
+  return '已备好';
 }
 export function bridgeMaterialOriginal(span:BridgeMaterialAuthorSpan):BridgeMaterialOriginal {
   const key=Object.keys(coreCopy).find(key=>span.key===key||span.key.startsWith(`${key}:`)||span.key.startsWith(`${key}.`)) as CoreKey|undefined;
   return {text:span.quote,label:key?coreCopy[key].title:'已确认的补充原文',...(key?{editKey:key}:{})};
 }
+const materialAspectBindingIssue='适用检查方面未与作者原句正确对应，请重新整理。';
+const materialAspectBindingAction='请在相关检查方面的判断方法中写明这个类别，再重新整理建议。';
+
 export function bridgeMaterialView(data:AuthoringBridge,value:BridgeConfirmation):Pick<BridgeMaterialCardProps,'status'|'entries'|'originals'|'gaps'|'selectedIds'|'hasChoice'>|null {
   const proposal=data.material_proposal;if(!proposal&&!value.material_selection)return null;
   const choice=value.material_selection;
@@ -111,7 +150,15 @@ export function bridgeMaterialView(data:AuthoringBridge,value:BridgeConfirmation
   for(const item of proposal?.items||[])for(const key of new Set(item.author_spans.map(spanKey)))sharedCounts.set(key,(sharedCounts.get(key)||0)+1);
   return {status:stale?'outdated':proposal?.status||'not_suggested',hasChoice:currentChoice,
     selectedIds:currentChoice?choice!.selected_ids:[],originals:[...unique.values()].map(bridgeMaterialOriginal),
-    gaps:(proposal?.gaps||[]).map(gap=>({id:gap.id,message:gap.message,originals:gap.author_spans.map(bridgeMaterialOriginal)})),
+    gaps:(proposal?.gaps||[]).map(gap=>{
+      const bindingIssue=gap.message===materialAspectBindingIssue;
+      const hasRelatedSuggestion=bindingIssue&&proposal?.status==='suggested'&&gap.author_spans.length===1
+        &&proposal.items.some(item=>item.purpose==='target'&&item.author_spans.some(span=>spanKey(span)===spanKey(gap.author_spans[0])));
+      const message=hasRelatedSuggestion
+        ?'这段原话已有可采用的类别。还需要其他类别时，可以手动填写。'
+        :bindingIssue?materialAspectBindingAction:gap.message;
+      return {id:gap.id,message,hasRelatedSuggestion,originals:gap.author_spans.map(bridgeMaterialOriginal)};
+    }),
     entries:(proposal?.items||[]).map(item=>({id:item.id,kind:item.kind,...(item.purpose?{purpose:item.purpose}:{}),title:item.class_name||item.title,definition:item.definition,definitionBasis:item.definition_basis,
       sources:item.source_labels,aspects:item.aspect_ids.flatMap(id=>{const aspect=data.aspects.find(a=>a.id===id);return aspect?[aspect.label]:[];}),
       originals:item.author_spans.map(span=>({...bridgeMaterialOriginal(span),...((sharedCounts.get(spanKey(span))||0)>1?{shared:true}:{})})),references:item.guidelines.map(guideline=>({title:guideline.document_name,location:`${guideline.title}${guideline.pages.length?` · 第 ${guideline.pages.join('、')} 页`:''}`,text:data.reference_scope_proposal?.entries.find(entry=>entry.id===guideline.id)?.text||''})),
@@ -143,7 +190,7 @@ export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitio
         '类别名称未与引用的作者原句正确对应，请重新整理。',
         '参考记录未从本次可选范围中完整选择，请重新整理。',
         '资料出处未从已确认的原文条目中完整选择，请重新整理。',
-        '适用检查方面未与作者原句正确对应，请重新整理。',
+        materialAspectBindingIssue,
         '作者原文的位置未正确对应，请重新整理。',
         '引用的作者原句无法逐字唯一对应，请重新整理。',
         '类别建议内容不完整或包含不支持的内容，请按原要求重新整理。',
@@ -159,7 +206,7 @@ export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitio
           &&Array.isArray(item.field)&&item.field.length>0&&item.field.length<=6&&item.field.every(part=>typeof part==='string'?fields.has(part):Number.isInteger(part)&&Number(part)>=0&&Number(part)<1000)
           &&typeof item.reason_code==='string'&&/^(schema_[a-z_]+|author_key_invalid|author_quote_invalid|aspect_binding_invalid|class_not_in_quote|source_not_available|guideline_not_confirmed|source_binding_mismatch|duplicate_item)$/.test(item.reason_code)
           &&typeof item.message==='string'&&messages.has(item.message);
-      }))return prefix+issues.map(value=>`${value.item===null?'整理结果':`第 ${value.item} 项`}：${value.message}`).join('；');
+      }))return prefix+issues.map(value=>`${value.item===null?'整理结果':`第 ${value.item} 项`}：${value.message===materialAspectBindingIssue?materialAspectBindingAction:value.message}`).join('；');
       return prefix;
     }
     const blocking=(error.raw_detail as {blocking?:unknown}|null)?.blocking;

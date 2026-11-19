@@ -334,7 +334,9 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
                 source_status='included',members=[deepcopy(r)],raw_fields=deepcopy(r['raw_fields']),sources=deepcopy(r['sources']),issues=[]) for r in rows},
             decisions=[dict(row_id=r['row_id'],object_id=r['row_id'],data_type=typ,status='included',reason='exact_selection') for r in rows])
         row=dict(form_draft_id='form',owner_user_id='u',revision=7,form_json=dict(name='合成'),generation_json=dict(
-            runtime_bridge=dict(revision=0,receipts={},target_suggestion=proposal,material_suggestion=saved)))
+            runtime_bridge=dict(revision=0,receipts={},target_suggestion=proposal,material_suggestion=saved,
+                confirmation=deepcopy(c),checkpoint_hash=bridge.effective_checkpoint_hash(cp))))
+        c['background_source_ids']=['results']
         reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}} if has_guidelines else None
         docs=[dict(doc_id='label'+str(n),card=dict(product=dict(generic_name='合成'+str(n),
             dosage_form='片',specifications=['1mg'],manufacturer='合成厂家')),reason=None,
@@ -384,7 +386,6 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             stack.enter_context(patch.object(bridge,'_resolve_reference_scope',return_value=reference_scopes))
             stack.enter_context(patch.object(bridge,'_validate_references',return_value=[]))
             stack.enter_context(patch('app.services.authoring_reference_scope.propose',return_value=refs))
-            stack.enter_context(patch.object(bridge,'_material_catalog',return_value=catalogue))
             stack.enter_context(patch('app.core.database.fetch_one',side_effect=persist_state))
             stack.enter_context(patch.object(cards,'inventory',return_value=docs))
             stack.enter_context(patch.object(cards,'incomplete_identities',return_value=[]))
@@ -404,8 +405,13 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
                 self.assertIsNotNone(budgets[0])
                 self.assertTrue(all(b is budgets[0] for b in budgets))
             self.assertEqual(viewed['bridge_revision'],1)
-            ref=viewed['scope_receipt_ref'];c['target']['scope_receipt_refs']={vid:{k:ref[k] for k in ('scope_key','hash','receipt_hash')}}
-            saved_bridge=bridge.save_bridge(None,form_draft_id='form',payload=dict(expected_revision=7,expected_bridge_revision=1,
+            ref=viewed['scope_receipt_ref']
+            repeated=bridge.preview(None,form_draft_id='form',payload=dict(expected_revision=7,confirmation=c),user_id='u')
+            self.assertEqual(repeated['scope_receipt_ref'],ref)
+            self.assertEqual(len(calls),3 if omit_first else 2)
+            c['target']['scope_receipt_refs']={vid:{k:ref[k] for k in ('scope_key','hash','receipt_hash')}}
+            saved_bridge=bridge.save_bridge(None,form_draft_id='form',payload=dict(expected_revision=7,
+                expected_bridge_revision=repeated['bridge_revision'],
                 request_id=str(uuid4()),confirmation=c),user_id='u')
             self.assertEqual(saved_bridge['samples'],[enumeration['sample']])
             state=bridge._state(row);semantic=deepcopy(state['target_scope_receipts'][ref['scope_key']]['receipt'])
@@ -416,7 +422,6 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             stack.enter_context(patch.object(compile_owner,'_persist',side_effect=generation_persist))
             stack.enter_context(patch.object(compile_owner,'project_generation',side_effect=lambda g:dict(prepared_hash=g['prepared_hash'],checks_review_hash=g['checks_review_hash'])))
             prepared=bridge.prepare_bridge(None,form_draft_id='form',expected_revision=7,user_id='u')
-            g=deepcopy(row['generation_json']['generations'][-1])
             g=deepcopy(row['generation_json']['generations'][-1])
             self.assertEqual(g['target_scope_receipts'][ref['scope_key']]['receipt'],semantic)
             stack.enter_context(patch.object(compile_owner,'_result',return_value=None))
