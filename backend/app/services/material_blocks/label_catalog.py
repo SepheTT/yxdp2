@@ -12,6 +12,7 @@ from app.services.label_specification import specifications_match
 from app.services.patient_record_medication_vocabulary import strip_name_notes, normalize_width
 
 _PURPOSE = ContextVar('host_confirmed_label_read', default=None)
+_LEGACY_MATCHING = ContextVar('legacy_label_matching', default=False)
 SCHEMA = 'confirmed_label_catalog/v1'
 REASONS = {
     'label_unconfirmed': '说明书未确认',
@@ -48,6 +49,33 @@ def norm(value):
 FORMS = ('注射用浓溶液', '口服溶液', '肠溶胶囊', '肠溶片', '缓释片', '分散片', '咀嚼片',
          '干混悬剂', '混悬液', '注射液', '注射剂', '口服液', '滴眼液', '胶囊', '颗粒', '散剂',
          '喷雾剂', '气雾剂', '乳膏', '软膏', '凝胶', '滴剂', '片', '散', '栓')
+INHALATION_FORMS = {
+    '雾化吸入用溶液': '吸入用溶液', '雾化吸入溶液': '吸入用溶液',
+    '吸入溶液': '吸入用溶液', '吸入用溶液': '吸入用溶液',
+    '雾化吸入混悬液': '吸入用混悬液', '吸入混悬液': '吸入用混悬液', '吸入用混悬液': '吸入用混悬液',
+    '吸入气雾剂': '吸入气雾剂', '吸入用气雾剂': '吸入气雾剂',
+    '吸入粉雾剂': '吸入粉雾剂', '吸入用粉雾剂': '吸入粉雾剂',
+}
+INHALATION_SUFFIXES = tuple(sorted(INHALATION_FORMS, key=len, reverse=True))
+INHALATION_ROUTE = {'吸入', '吸入给药', '经口吸入', '雾化', '雾化吸入', '吸入用', 'inhalation', 'nebulization'}
+
+
+@contextmanager
+def replay_legacy_matching():
+    """Keep immutable class receipts bound to their original matching policy."""
+    token = _LEGACY_MATCHING.set(True)
+    try:
+        yield
+    finally:
+        _LEGACY_MATCHING.reset(token)
+
+
+def legacy_matching():
+    return _LEGACY_MATCHING.get()
+
+
+def canonical_form(value):
+    return value if _LEGACY_MATCHING.get() else INHALATION_FORMS.get(norm(value), value)
 
 
 def name_form(value):
@@ -63,13 +91,20 @@ def name_form(value):
     # The legacy helper strips arbitrary parentheses. Internal qualifiers may
     # identify a salt/combination and must survive exact-card comparison.
     core = norm(core_drug_name(base)) if not re.search(r'[()]', base) else None
-    form = next((f for f in FORMS if base.endswith(f)), None)
-    if form:
+    legacy = _LEGACY_MATCHING.get()
+    form = next((f for f in (FORMS if legacy else INHALATION_SUFFIXES + FORMS) if base.endswith(f)), None)
+    inhaled = None if legacy else re.fullmatch(r'(?:雾化)?吸入用(.+?)(溶液|混悬液)', base)
+    if inhaled:
+        base, form = inhaled[1], '吸入用' + inhaled[2]
+        core = None
+    elif form:
         base = base[:-len(form)]
+        if not legacy and form in INHALATION_FORMS:
+            core = None
     if base.startswith('注射用'):
         base, form = base[3:], form or '注射用'
     # Share the established affix normalization, retaining salts/combinations.
-    return (core if core is not None else norm(base)) + norm(qualifier), form, notes
+    return (core if core is not None else norm(base)) + norm(qualifier), canonical_form(form), notes
 
 
 def name_family(name):
@@ -79,6 +114,8 @@ def name_family(name):
 
 def route(value):
     key = norm(value)
+    if not _LEGACY_MATCHING.get() and key in INHALATION_ROUTE:
+        return 'inhalation'
     if key in {'po', 'oral', '口服'}:
         return 'oral'
     if key in {'iv', 'ivdrip', '静脉滴注', '静脉注射', '静滴', '静注', '静点'}:
@@ -94,7 +131,8 @@ def route_matches_form(form, requested_route):
     oral = form in {'片', '胶囊', '颗粒', '口服溶液', '口服液', '肠溶片', '肠溶胶囊', '缓释片', '分散片', '咀嚼片', '干混悬剂', '混悬液', '散剂', '散'}
     injectable = form in {'注射用', '注射液', '注射剂', '注射用浓溶液'}
     return (not requested_route or requested_route == 'oral' and oral
-        or requested_route in {'iv', 'im', 'sc'} and injectable)
+        or requested_route in {'iv', 'im', 'sc'} and injectable
+        or not _LEGACY_MATCHING.get() and requested_route == 'inhalation' and norm(form) in INHALATION_FORMS)
 
 
 def product_input(row):
@@ -102,7 +140,7 @@ def product_input(row):
     # name is the host's parsed drug identity; name_raw is an evidence span and
     # may contain the entire order or narrative, including administration dose.
     base, inferred, notes = name_form(row.get('name') or row.get('name_raw'))
-    return dict(generic_name=base, dosage_form=row.get('dosage_form') or inferred,
+    return dict(generic_name=base, dosage_form=canonical_form(row.get('dosage_form') or inferred),
         route=route(row.get('route_raw') or row.get('route')),
         specifications=row.get('specifications') or row.get('specification') or row.get('specification_raw') or row.get('strength'),
         manufacturer=row.get('manufacturer'), marketing_authorization_holder=row.get('marketing_authorization_holder'),
@@ -111,7 +149,10 @@ def product_input(row):
 
 
 def group_key(row):
-    return digest([product_input(row), row.get('name'), row.get('name_raw')])
+    # The run's frozen selection is keyed by the original medication identity.
+    # New matching rules can change the choice, while old keys remain addressable.
+    with replay_legacy_matching():
+        return digest([product_input(row), row.get('name'), row.get('name_raw')])
 
 
 def related(row, card):
@@ -146,7 +187,7 @@ def select(row, documents, preferences=None, hospital_id=None):
     for d in named:
         p = d['card']['product']
         _, card_form, _ = name_form(p.get('generic_name'))
-        form = p.get('dosage_form') or card_form
+        form = canonical_form(p.get('dosage_form') or card_form)
         if any(request.get(k) and norm(request[k]) != norm(p.get(k)) for k in
                ('approval_number', 'manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier')):
             continue
@@ -276,12 +317,13 @@ def incomplete_identities(conn, actor):
 
 
 def identities_complete(identities, row=None):
-    return not any(row is None or not name_form(card['product'].get('generic_name'))[0]
-        or related(row, card) for card in identities)
+    return not any(row is None or related(row, card)
+        or _LEGACY_MATCHING.get() and not name_form(card['product'].get('generic_name'))[0]
+        for card in identities)
 
 
 def catalog_complete(conn, actor, row=None):
-    """Only related or unidentified pending identities prevent an absence claim."""
+    """Only related pending identities prevent an absence claim for a given product."""
     return identities_complete(incomplete_identities(conn, actor), row)
 
 

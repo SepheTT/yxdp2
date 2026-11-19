@@ -106,6 +106,151 @@ class SemanticSuggestionTests(unittest.TestCase):
             output['aspects'][0]['suggested']=[dict(id=output['reviewed_ids'][0],reason='首批合格建议',dependency='none')]
         return output
 
+    def large_catalog(self, bindings, *, per_file):
+        self.answers['C1']['aspects'] = [dict(id=f'aspect:{i}', label=label)
+            for i, (label, _) in enumerate(bindings)]
+        self.answers['C3']['standards'] = [dict(aspect_id=f'aspect:{i}', file_ids=[file_id], method=label, note='')
+            for i, (label, file_id) in enumerate(bindings)]
+        self.proposal['aspect_files'] = {r['aspect_id']:r['file_ids'] for r in self.answers['C3']['standards']}
+        self.proposal['entries'] = [dict(id=owner.digest([file_id, i]), file_id=file_id, document_name='参考资料',
+            title='目录内容', pages=[i + 1], text=f'目录内容\n整段原文 {i}')
+            for file_id in dict.fromkeys(file_id for _, file_id in bindings) for i in range(per_file)]
+
+    def batch_output(self, page):
+        return dict(reviewed_ids=[r['id'] for r in page['candidates']], aspects=[
+            dict(aspect_id=r['aspect_id'], suggested=[], possible=[]) for r in page['requirements']])
+
+    def test_large_catalog_reviews_one_bounded_batch_per_bound_aspect(self):
+        bindings = [('首次用药', 'f0'), ('用药时机', 'f1'), ('联合使用', 'f2'), ('疗程时间', 'f3')]
+        self.large_catalog(bindings, per_file=400)
+        entries = self.proposal['entries']
+        for i, (label, _) in enumerate(bindings):
+            entries[400 * (i + 1) - 1].update(title=label, text=f'{label}\n这里保留整段。')
+        catalog_before = deepcopy(self.proposal)
+        def suggest(page):
+            output = self.batch_output(page)
+            output['aspects'][0]['suggested'] = [dict(id=output['reviewed_ids'][0], reason='支持该方面', dependency='none')]
+            return output
+        result = self.run_sequence([suggest] * 4)
+        self.assertEqual(self.proposal, catalog_before)
+        self.assertEqual(result['model_calls'], 4)
+        self.assertEqual(result['unreviewed_ids'], [])
+        self.assertEqual([p['aspect_id'] for p in result['pages']], [f'aspect:{i}' for i in range(4)])
+        for i, (page, (label, file_id)) in enumerate(zip(self.attempt_contexts, bindings)):
+            self.assertEqual(len(page['requirements']), 1)
+            self.assertEqual(page['requirements'][0]['label'], label)
+            self.assertLessEqual(len(page['candidates']), 32)
+            self.assertEqual({r['file_id'] for r in page['candidates']}, {file_id})
+            self.assertEqual([r['id'] for r in page['directory']], [r['id'] for r in page['candidates']])
+            target = entries[400 * (i + 1) - 1]
+            self.assertEqual(page['candidates'][0]['text'], target['text'])
+            self.assertEqual(result['aspects'][i]['suggested'][0]['id'], target['id'])
+            self.assertEqual(len(result['aspects'][i]['unreviewed_ids']), 400 - len(page['candidates']))
+
+    def test_large_catalog_retry_and_default_choices_are_aspect_specific(self):
+        self.large_catalog([('首次用药', 'f'), ('疗程时间', 'f')], per_file=65)
+        target = self.proposal['entries'][0]
+        target.update(title='首次用药与疗程时间', text='首次用药与疗程时间的整段原文')
+        def missing(page):
+            output = self.batch_output(page)
+            rid = output['reviewed_ids'].pop(0)
+            output['aspects'][0]['suggested'] = [dict(id=rid, reason='缺少审阅凭证', dependency='none')]
+            return output
+        def retry_fails(page):
+            raise httpx.ReadError('synthetic failure')
+        def reviewed(page):
+            output = self.batch_output(page)
+            output['aspects'][0]['suggested'] = [dict(id=output['reviewed_ids'][0], reason='疗程依据', dependency='none')]
+            return output
+        result = self.run_sequence([missing, retry_fails, reviewed])
+        initial, retry, _ = self.attempt_contexts
+        self.assertEqual(retry['candidates'], initial['candidates'][:1])
+        self.assertEqual(retry['directory'], initial['directory'][:1])
+        self.assertIn(target['id'], result['aspects'][0]['unreviewed_ids'])
+        self.assertNotIn(target['id'], result['aspects'][1]['unreviewed_ids'])
+        merged = owner.with_suggestion(self.proposal, result)
+        self.assertEqual(result['aspects'][0]['suggested'], [])
+        self.assertEqual(owner.default_choices(merged), dict(proposal_hash=merged['proposal_hash'],
+            selected_ids=[target['id']], by_aspect={'aspect:0':[], 'aspect:1':[target['id']]}))
+
+    def test_large_catalog_capacity_deferrals_and_page_limit_preserve_unreviewed(self):
+        self.large_catalog([('首次用药','f'), ('疗程时间','other')], per_file=65)
+        entries = self.proposal['entries']
+        entries[0].update(title='首次用药', text='首次用药 '+ '容量实验文本' * 20000)
+        entries[1].update(title='首次用药', text='首次用药的文字完整条款')
+        entries[2].update(title='９', text='９', is_page_number=True)
+        def upper(payload):
+            return len(payload['messages'][0]['content'])
+        with patch.object(owner, 'MAX_PAGES', 1):
+            result = self.run_sequence([self.batch_output], upper=upper)
+        self.assertEqual(result['model_calls'], 1)
+        page = self.attempt_contexts[0]
+        self.assertNotIn(entries[0]['text'], [r['text'] for r in page['candidates']])
+        self.assertIn(entries[1]['text'], [r['text'] for r in page['candidates']])
+        self.assertNotIn(entries[2]['text'], [r['text'] for r in page['candidates']])
+        self.assertTrue({entries[0]['id'], entries[2]['id']} <= set(result['aspects'][0]['unreviewed_ids']))
+        self.assertEqual(result['aspects'][1]['unreviewed_ids'], [e['id'] for e in entries[65:]])
+
+    def test_large_catalog_rejects_a_different_aspect(self):
+        self.large_catalog([('疗程时间','f')], per_file=65)
+        def wrong_aspect(page):
+            output = self.batch_output(page)
+            output['aspects'][0]['aspect_id'] = 'aspect:foreign'
+            return output
+        with self.assertRaisesRegex(ValueError, 'reference_scope_aspect_coverage_invalid'):
+            self.run_sequence([wrong_aspect])
+
+    def test_large_catalog_prioritizes_one_literal_match_per_bound_file(self):
+        self.large_catalog([('疗程时间','f'), ('疗程时间','other')], per_file=40)
+        self.answers['C1']['aspects'].pop()
+        self.answers['C3']['standards'].pop()
+        self.answers['C3']['standards'][0]['file_ids'] = ['f', 'other']
+        self.proposal['aspect_files'] = {'aspect:0':['f', 'other']}
+        for entry in self.proposal['entries']:
+            entry.update(title='疗程时间', text='疗程时间原文')
+        def suggest(page):
+            output = self.batch_output(page)
+            output['aspects'][0]['suggested'] = [dict(id=rid, reason='支持该方面', dependency='none')
+                for rid in output['reviewed_ids'][:2]]
+            return output
+        result = self.run_sequence([suggest])
+        self.assertEqual([r['file_id'] for r in self.attempt_contexts[0]['candidates']], ['f', 'other', *(['f'] * 30)])
+        merged = owner.with_suggestion(self.proposal, result)
+        expected = [self.proposal['entries'][i]['id'] for i in (0, 40)]
+        self.assertEqual(owner.default_choices(merged)['by_aspect']['aspect:0'], expected)
+
+    def test_large_catalog_manual_priorities_are_literal_and_preserve_catalog_hash(self):
+        from app.services import document_retrieval_gateway as gateway
+
+        self.large_catalog([('首次用药','f'), ('疗程时间','f')], per_file=65)
+        entries = self.proposal['entries']
+        entries[60].update(title='首次用药', text='完整原文')
+        entries[64].update(text='检查首次用药的记录')
+        checkpoint = dict(reference_bindings=[dict(document_id='d', file_id='f', name='设备手册', parse_run_id='parse')])
+        with patch.object(bridge,'core_answers',return_value=self.answers), \
+             patch.object(gateway,'resolve_retrieval_scope',return_value=SimpleNamespace(canonical_scopes=[EXACT])), \
+             patch.object(reader,'ordered_children',return_value=[]), \
+             patch.object(owner,'document_identity',return_value=IDENTITY), \
+             patch.object(owner,'candidates',return_value=entries):
+            proposal = owner.propose(None,checkpoint,user_id='actor')
+            with patch.object(owner,'FULL_REVIEW_ASSOCIATIONS',1000):
+                no_priorities = owner.propose(None,checkpoint,user_id='actor')
+        self.assertEqual(proposal['catalog_hash'], no_priorities['catalog_hash'])
+        self.assertEqual(proposal['entries'], no_priorities['entries'])
+        self.assertEqual(owner.public(proposal)['manual_priority_ids'], {'aspect:0':[entries[60]['id'], entries[64]['id']]})
+        self.assertEqual(proposal['selected_ids'], [])
+
+    def test_page_number_flag_requires_whole_numeric_text_and_noncontainer(self):
+        units, hits = originals()
+        for text, source_ref, is_noise in (
+            ('第 ９ 页', {}, True), ('— ９ —', {}, True), ('９\n这是有实义的一整段', {}, None),
+            ('９', {'table_id':'data-table'}, False), ('９', {'figure_id':'data-figure'}, False),
+        ):
+            with self.subTest(text=text, source_ref=source_ref):
+                entry, = owner.candidates(IDENTITY, [dict(units[0], source_ref_json=source_ref)], [dict(hits[0],text=text)])
+                self.assertIs(entry.get('is_page_number'),is_noise)
+                self.assertEqual(entry['text'],text)
+
     def test_pagination_covers_every_whole_candidate_once_and_refuses_oversize(self):
         upper=lambda value:100+1000*len(value['candidates'])
         pages,ids=owner.plan_suggestions(self.proposal,[],request_upper=upper,input_cap=3124)

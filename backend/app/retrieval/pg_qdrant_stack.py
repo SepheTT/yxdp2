@@ -735,8 +735,11 @@ def search_kb_hybrid(
             finally:
                 trace["lexical_ms"] = round((time.monotonic() - lexical_started) * 1000, 1)
             if future is not None:
+                # With lexical hits, preserve the caller's hydration reserve.
+                # If lexical found nothing, semantic can use the full budget.
+                semantic_wait_deadline = sql_deadline if lexical else deadline_monotonic
                 try:
-                    semantic = future.result(timeout=max(0.0, deadline_monotonic - time.monotonic()))
+                    semantic = future.result(timeout=max(0.0, semantic_wait_deadline - time.monotonic()))
                 except (FutureTimeout, RetrievalDeadlineExceeded):
                     trace["qdrant_timed_out"] = True
                 except Exception as exc:
