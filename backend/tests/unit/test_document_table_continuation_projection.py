@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from collections import Counter
 import unittest
 from unittest.mock import patch
 
@@ -55,6 +56,67 @@ def v3(ir, pid):
 
 
 class TableContinuationProjectionTests(unittest.TestCase):
+    def test_validation_reuses_each_policy_for_mixed_continuations(self):
+        cases = (
+            ("用药", ("药品", "章节"), [("示例甲", "用法"), ("示例乙", "注意事项")]),
+            ("医保收费", ("费用", "编码"), [("项目甲", "A1"), ("项目乙", "A2")]),
+            ("检查检验", ("项目", "样本"), [("项目甲", "红管"), ("项目乙", "蓝管")]),
+        )
+        for topic, headers, data in cases:
+            with self.subTest(topic=topic):
+                ir = fixture()
+                ir["tables"].clear()
+                ir["table_rows"].clear()
+                ir["table_cells"].clear()
+                table(ir, "base", 1, 1, [f"表 1 {topic}"], headers, data)
+                table(ir, "legacy", 2, 2, ["续表 1"], data=data)
+                table(ir, "region-base", 3, 3, [f"表 2 {topic}"], headers, data).update(region_ordinal=0)
+                table(ir, "current", 4, 3, data=data).update(region_ordinal=1)
+                frozen = v3(ir, "projection-mixed")
+                for chunk in frozen["chunks"]:
+                    ref = chunk["source_ref"]
+                    if ref.get("table_id") == "legacy" and ref["unit_kind"] == "table_row":
+                        self.assertEqual(ref["serialized_evidence_kind"], "table_row/continuation-v2")
+                        ref["serialized_evidence_kind"] = "table_row/continuation-v1"
+                kinds = Counter(c["source_ref"].get("serialized_evidence_kind") for c in frozen["chunks"])
+                self.assertEqual(kinds["table_row/continuation-v1"], 2)
+                self.assertEqual(kinds["table_row/continuation-v2"], 2)
+                frozen["projection_hash"] = canonical_hash(projection._projection_v3_hash_payload(frozen))
+                frozen_before, ir_before = copy.deepcopy(frozen), copy.deepcopy(ir)
+                for chunk in frozen["chunks"]:
+                    self.assertEqual(projection.rebuild_v3_evidence_text(ir, chunk), chunk["evidence_text"])
+                with patch.object(projection, "resolve_table_continuations",
+                                  wraps=projection.resolve_table_continuations) as resolve:
+                    validated = projection.validate_document_retrieval_projection_v3(frozen, document_ir=ir)
+                self.assertEqual(validated, frozen_before)
+                self.assertEqual(ir, ir_before)
+                self.assertEqual(Counter(call.kwargs["policy"] for call in resolve.call_args_list), {
+                    projection.TABLE_CONTINUATION_POLICY_V1: 1, projection.TABLE_CONTINUATION_POLICY: 1,
+                })
+
+    def test_validation_keeps_continuation_views_lazy_and_rejects_tampering(self):
+        ir = fixture()
+        frozen = v3(ir, "projection-no-continuation")
+        mixed_ir = fixture()
+        table(mixed_ir, "next", 6, 4, ["续表 3"], data=[("转速", "80"), ("尺寸", "90")])
+        with_continuation = v3(mixed_ir, "projection-continuation")
+        with patch.object(projection, "resolve_table_continuations",
+                          wraps=projection.resolve_table_continuations) as resolve:
+            self.assertEqual(frozen, projection.validate_document_retrieval_projection_v3(frozen, document_ir=ir))
+            self.assertEqual(with_continuation, projection.validate_document_retrieval_projection_v3(with_continuation))
+            spoiled = {**with_continuation, "projection_hash": "bad"}
+            with self.assertRaisesRegex(ValueError, "^projection_hash_mismatch$"):
+                projection.validate_document_retrieval_projection_v3(spoiled, document_ir=mixed_ir)
+            resolve.assert_not_called()
+
+        # Re-signing a changed range cannot make it agree with the authoritative IR.
+        spoiled = copy.deepcopy(with_continuation)
+        ref = next(c["source_ref"] for c in spoiled["chunks"] if c["source_ref"].get("row_id") == "next-r2")
+        ref["char_end"] += 1
+        spoiled["projection_hash"] = canonical_hash(projection._projection_v3_hash_payload(spoiled))
+        with self.assertRaisesRegex(ValueError, "^evidence_char_range_invalid$"):
+            projection.validate_document_retrieval_projection_v3(spoiled, document_ir=mixed_ir)
+
     def test_numbered_caption_spacing_and_headers(self):
         for caption in ("续表 3", "续表3", "　续表　3　", " 续表\t3 "):
             with self.subTest(caption=caption):
