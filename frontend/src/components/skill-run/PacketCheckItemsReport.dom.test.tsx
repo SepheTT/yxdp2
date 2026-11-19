@@ -234,6 +234,23 @@ test('F4 unverified quotation stays visible without a verification highlight and
   assert.equal(quote.querySelector('mark'),null);assert.equal(within(quote).queryByText('这段引用文字尚未与原文对应，请打开原文核对。'),null);
   assert.ok(within(quote).getByText('这段引文没能在原文中逐字找到，请打开原文核对。'));assert.ok(within(quote).getByText('这段依据原本用于其他方面的判断，请结合原文核对。'));
 });
+test('record excerpts render headings and field lists with the original verification state',()=>{
+  const i=item(1,'issue');
+  i.basis[0].quote='# 合成项目\n\n- 项目名称：甲项\n- [原字段](https://example.invalid)\n\n![图名](https://example.invalid/image.png)';
+  const view=render(<CheckItemsReport report={value([i])}/>);
+  const quote=()=>within(detail()).getByRole('region',{name:'本条引用的记录原文'});
+  assert.ok(within(quote()).getByRole('heading',{name:'合成项目'}));
+  assert.ok(within(quote()).getByRole('list'));
+  assert.equal(within(quote()).queryByRole('link',{name:'原字段'}),null);
+  assert.equal(within(quote()).queryByRole('img'),null);
+  assert.ok(quote().querySelector('mark, [data-highlighted-excerpt]'));
+  i.basis[0].wire_ref='E1';
+  i.evidence_warnings=[{code:'literal_quote_unverified',ref:'E1'}];
+  view.rerender(<CheckItemsReport report={value([i])}/>);
+  assert.ok(within(quote()).getByRole('heading',{name:'合成项目'}));
+  assert.equal(quote().querySelector('mark, [data-highlighted-excerpt]'),null);
+  assert.ok(within(quote()).getByText(/没能在原文中逐字找到/));
+});
 test('R2 notes retain both background tables and actual delivery counts',()=>{
   const v=report('success');v.preparation_coverage={background_delivery:{referenced_count:2,not_used_count:1,unread_count:0,all_retained_fallback:false,candidates:[{row_id:'b1',name:'合成记录甲',source:'合成来源',time:['2026-01-01'],reason:'按要求参考',referenced:true,unread:false},{row_id:'b2',name:'合成记录乙',source:'合成来源',time:[],reason:'与本次要求无关',referenced:false,unread:false}]}};
   render(<CheckItemsReport report={v}/>);assert.ok(screen.getByText('参考了 2 条其他记录'));notes();assert.ok(screen.getByText('本次参考了 2 条其他记录，另有 1 条没用上。'));

@@ -399,6 +399,22 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertEqual([item["skill_id"] for item in result["items"]], ["agent-1"])
         self.assertEqual(result["facets"]["agent"], 1)
 
+    def test_cards_prefer_public_summary_then_first_task_sentence(self):
+        cases = [
+            ("用于整理已确认记录。", "预计执行另外一项。", "用于整理已确认记录。"),
+            (None, "能力 c：## 角色设定\n你是一名资深专家。\n核对相邻两条记录。之后再归档。", "核对相邻两条记录。"),
+            ("你是一名专业助手。", "你的任务是汇总已读文本。另给一行提示。", "汇总已读文本。"),
+            (None, "你是一名资深专家。", None),
+        ]
+        for summary, intent, expected in cases:
+            with self.subTest(summary=summary, intent=intent):
+                rt = runtime("c", relationship="system_distribution")
+                rt["version"]["clinical_intent"] = intent
+                result, _, _ = self.call(candidates=[skill("c", scope="system")], runtimes={"c": rt},
+                    listings=[{"skill_id": "c", "display_description": summary}])
+                self.assertEqual(result["items"][0]["display"]["description"], expected)
+                self.assertEqual(rt["version"]["clinical_intent"], intent)
+
     def test_viewer_browses_but_never_launches(self):
         row = skill("shared-1", scope="shared")
         result, _, _ = self.call(

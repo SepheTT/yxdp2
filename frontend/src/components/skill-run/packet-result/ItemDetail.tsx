@@ -2,6 +2,7 @@ import {ItemReviewControl} from '@/components/result-view/ItemReviews';
 import {useMemo, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {MarkedText} from '@/components/result-view/MarkedText';
+import {RecordExcerpt} from '@/components/result-view/RecordExcerpt';
 import {citationLocationLabel} from '@/lib/patient-record-location';
 import {formatRecordFieldExcerpt} from '@/lib/record-field-labels';
 import type {CheckItem, CheckItemsReportValue} from '../CheckItemsReport';
@@ -37,7 +38,8 @@ function SourceCard({basis, item, report}: {basis: Basis; item: CheckItem; repor
     </div>
     <p className="pr-source-description">{description}</p>
     {unchecked && !warnings.some(w => w.code === 'literal_quote_unverified' || w.code === 'quote_missing') && <p className="pr-evidence-warning">这段引用文字尚未与原文对应，请打开原文核对。</p>}
-    <blockquote>{unchecked ? quote : <mark>{quote || '本项未提供原文摘录，请结合实际来源核对。'}</mark>}</blockquote>
+    <blockquote>{isRecord && quote && quote === basis.quote ? <RecordExcerpt text={quote} highlighted={!unchecked}/>
+      : unchecked ? quote : <mark>{quote || '本项未提供原文摘录，请结合实际来源核对。'}</mark>}</blockquote>
     {warnings.map((w, i) => <Warning key={i} code={w.code}/>)}
   </div>;
 }

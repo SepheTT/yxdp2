@@ -64,7 +64,9 @@ class RecordPickerPagingTests(unittest.TestCase):
              patch.object(runs, 'latest_encounter_runs', side_effect=latest) as fetch_runs, \
              patch.object(records, '_present_encounter_run') as present:
             result = self.listing(skill_id='skill', ready_only=True, **changes)
-        self.assertTrue(all(call.kwargs == {'list_view': True} for call in view.call_args_list))
+        self.assertTrue(all(call.kwargs['list_view'] is True and
+            (call.kwargs.get('visit_date_versions') is None) == changes.get('ids_only', False)
+            for call in view.call_args_list))
         return result, fetch_runs, present
 
     def test_extended_decodes_only_visible_page_and_returns_options_without_extra_scan(self):
@@ -89,6 +91,78 @@ class RecordPickerPagingTests(unittest.TestCase):
         latest.assert_called_once()
         self.assertFalse(latest.call_args.kwargs['include_reports'])
         present.assert_not_called()
+
+    def test_skill_date_filter_matches_display_before_pages_and_ids(self):
+        from datetime import date
+
+        rows = [
+            dict(encounter_id='q', encounter_time=None, default_visit_date='2026-02-01'),
+            dict(encounter_id='in', encounter_time=None, default_visit_date='2026-02-23'),
+            dict(encounter_id='out', encounter_time='2026年3月1日', default_visit_date='2026-02-23'),
+            dict(encounter_id='confirmed', encounter_time='2026年2月23日', default_visit_date=None),
+            dict(encounter_id='missing', encounter_time=None),
+        ]
+        for row in rows:
+            row.update(default_run_ready=True, default_readable_version_id='v-' + row['encounter_id'])
+        with patch.object(records, 'fetch_all', return_value=rows), \
+             patch.object(records, '_encounter_view', side_effect=lambda _c, row, **kw: dict(row)), \
+             patch.object(runs, 'latest_encounter_runs', return_value={}):
+            filters = dict(skill_id='skill', encounter_time_from=date(2026,2,23), encounter_time_to=date(2026,2,23))
+            page = self.listing(limit=1, offset=1, **filters)
+            selection = self.listing(ids_only=True, **filters)
+        self.assertEqual(page['total'], 2)
+        self.assertEqual([row['encounter_id'] for row in page['items']], ['confirmed'])
+        self.assertEqual([row['encounter_id'] for row in selection['items']], ['in', 'confirmed'])
+
+    def test_picker_reads_dates_for_visible_page_only_without_date_filter(self):
+        rows = [dict(encounter_id=e, default_run_ready=True, default_readable_version_id='v-' + e)
+            for e in ['one', 'two', 'three']]
+
+        def view(_conn, row, *, list_view, visit_date_versions):
+            self.assertTrue(list_view)
+            visit_date_versions[row['encounter_id']] = row['default_readable_version_id']
+            return dict(row)
+
+        with patch.object(records, 'fetch_all', return_value=rows), \
+             patch.object(records, '_encounter_view', side_effect=view), \
+             patch.object(runs, 'latest_encounter_runs', return_value={}), \
+             patch('app.services.patient_record_snapshots.version_visit_date', return_value='2026-02-23') as project:
+            result = self.listing(skill_id='skill', limit=1, offset=1)
+        project.assert_called_once_with(None, 'v-two')
+        self.assertEqual(result['total'], 3)
+        self.assertEqual(result['items'][0]['default_visit_date'], '2026-02-23')
+
+    def test_frozen_header_and_unique_structured_admission_are_date_sources(self):
+        from types import SimpleNamespace
+        from app.services import patient_record_snapshots as snapshots
+
+        summary = dict(data_type='CASE_INFO', data_source='SUMMARY', data_json={'admission_date': '2026-02-24'})
+        details = [
+            dict(data_type='TEMPORARY_ORDER', data_source='TEMPORARY_ORDER', visit_date='2026-02-15',
+                data_json={'admission_date': '2026-02-15'}),
+            summary,
+        ]
+        for main, expected in [('2026-02-23', '2026-02-23'), (None, '2026-02-24')]:
+            self.assertEqual(snapshots.snapshot_visit_date(SimpleNamespace(info=dict(visit_date=main), data=details)), expected)
+        self.assertIsNone(snapshots.snapshot_visit_date(SimpleNamespace(info={}, data=details[:1])))
+        conflict = {**summary, 'data_json': {'admission_date': '2026-02-25'}}
+        self.assertIsNone(snapshots.snapshot_visit_date(SimpleNamespace(info={}, data=[*details, conflict])))
+
+    def test_date_projection_keeps_exact_version_and_skips_missing_bindings(self):
+        from app.services import patient_record_snapshots as snapshots
+
+        version = dict(version_id='fixed', source_kind='mda_medcase', source_metadata_json={}, file_sha256='hash', parse_run_id='parse')
+        run = dict(parse_run_id='parse', artifact_paths_json='{"manifest":{"sha256":"manifest"}}')
+        with patch('app.services.patient_record_processing.bound_run', return_value=run), \
+             patch.object(snapshots, 'presentation_structure', return_value={'structure_id': 'named'}), \
+             patch.object(snapshots, 'fetch_all', return_value=[{'admission_date': '2026-02-23'}]) as fetch:
+            self.assertEqual(snapshots.version_visit_date(None, version), '2026-02-23')
+            self.assertEqual(fetch.call_args.args[-1], ('named', 'parse', 'fixed', 'hash', 'manifest'))
+        with patch('app.services.patient_record_processing.bound_run', side_effect=ValueError('mismatch')), \
+             patch.object(snapshots, 'fetch_all', side_effect=AssertionError('must not look up units')):
+            self.assertIsNone(snapshots.version_visit_date(None, version))
+            self.assertIsNone(snapshots.version_visit_date(None, {**version, 'source_kind': 'pdf'}))
+            self.assertEqual(snapshots.version_visit_date(None, {**version, 'source_metadata_json': {'visit_date':'2026-02-24'}}), '2026-02-24')
 
     def test_run_membership_sql_contains_no_report_projection_or_json_parsing(self):
         with patch('app.core.database.fetch_all', return_value=[]) as fetch:

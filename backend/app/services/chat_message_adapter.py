@@ -609,6 +609,10 @@ def core_to_ui_messages(
                 from app.services.chat_artifact_service import restore_artifact_as_plaintext
                 content = restore_artifact_as_plaintext(content, artifact_raw)
         content = _sanitize_display_text(role, content)
+        if source_qa is not None:
+            from app.services.source_qa_contract import display_saved_recognition_notice
+
+            content = display_saved_recognition_notice(content)
         if controlled_excerpt_unsupported is not None:
             content = "该受控资料结果的合同版本当前不受支持，未作为普通回答展示。请重试或刷新后再核对。"
         from app.services.chat_artifact_service import artifact_json_has_artifact
