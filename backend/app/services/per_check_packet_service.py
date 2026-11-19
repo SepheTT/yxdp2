@@ -598,6 +598,11 @@ def continue_parent(conn, run_id, *, user_id):
         except ValueError as exc: raise HTTPException(409, str(exc)) from exc
         if not free or parent['status']=='queued' or (parent['status']=='running' and recently_active(parent)):
             conn.commit();return dict(run_id=run_id,status=parent['status'],executor_active=True)
+        # The explicit continue consumes the previous Stop for this run, even
+        # though its run ID and created_at (the durable intent key) are reused.
+        if frozen.get('mode') == 'per_check_packet/v2':
+            execute(conn, 'DELETE FROM general_run_cancel_intents WHERE run_id=%s AND attempt_key=%s',
+                (run_id, parent['created_at']))
         # No reset of ledger attempts, no reissue of failed/unknown HTTP calls.
         execute(conn,"UPDATE general_runs SET status='queued',cancel_requested_at=NULL,ended_at=NULL,error_text=NULL,error_stage=NULL WHERE run_id=%s",(run_id,))
         conn.commit()
@@ -1123,7 +1128,9 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
 
 def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stopped, blocked, background_deliveries,
         classification_deliveries=None):
-    report_coverage = deepcopy(preparation['coverage'])
+    from app.services.packet_layered_evidence import report_preparation_coverage
+    report_coverage = (report_preparation_coverage(preparation['coverage'])
+        if 'decisions_summary' in snapshot.get('source_enumeration', {}) else deepcopy(preparation['coverage']))
     if report_coverage.get('background_selection'):
         from app.services.packet_material_selection import delivery_summary
         from app.services.packet_required_storage import pack_required_sources

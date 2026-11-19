@@ -389,6 +389,33 @@ def missing_item(snapshot, key, reason):
     return item, finding(item)
 
 
+
+def report_preparation_coverage(coverage):
+    """Keep exact exceptions and commitments while dropping repeated read rows."""
+    originals = coverage.get('originals') or {}
+    source_sets = coverage.get('source_sets') or {}
+    if (len(originals.get('expected_source_rows', [])) <= 1024
+            and all(len(value.get('members', [])) <= 1024 for value in source_sets.values())):
+        return deepcopy(coverage)
+    from app.services.check_items_contract import digest
+    compact = {k: deepcopy(v) for k, v in coverage.items() if k not in ('originals', 'source_sets')}
+    if originals:
+        compact['originals'] = {k: deepcopy(v) for k, v in originals.items()
+            if k not in ('expected_source_rows', 'read_source_rows')}
+        for name in ('expected', 'read'):
+            rows = originals[f'{name}_source_rows']
+            compact['originals'][f'{name}_source_rows_summary'] = dict(count=len(rows), ordered_sha256=digest(rows))
+    if source_sets:
+        compact['source_sets'] = {}
+        for key, value in source_sets.items():
+            members = value['members']
+            exceptions = [row for row in members if row['selected'] == 'unknown' or not row['verified']]
+            compact['source_sets'][key] = {k: deepcopy(v) for k, v in value.items() if k != 'members'}
+            compact['source_sets'][key]['members_summary'] = dict(
+                count=len(members), ordered_sha256=digest(members), unverified_or_unknown=deepcopy(exceptions))
+    return compact
+
+
 def report(snapshot, qualified, findings, missing_reasons=None, metadata=None):
     from app.services.check_items_contract import MARKER, validate_snapshot
     validate_snapshot(snapshot)

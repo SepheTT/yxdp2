@@ -135,6 +135,33 @@ class PacketV2PG(unittest.TestCase):
         self.assertEqual(output['completion'],report['completion'])
         self.assertEqual(output['items'],report['items'])
 
+    def test_explicit_continue_accepts_a_new_preview_stop_not_the_previous_one(self):
+        from app.api.v1.skill_test import _cancel_saved_version_preview_run
+        from app.services.general_run_cancel_service import intent_requested
+        from app.services.packet_v2_transport import check_stop
+
+        parent, _, _ = self.exercise()
+        run_id = parent['run_id']
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET status='queued' WHERE run_id=%s", (run_id,))
+            conn.commit()
+            stopped = _cancel_saved_version_preview_run(conn, run_id, user_id=self.owner, is_admin=True)
+            self.assertEqual(stopped['status'], 'cancelled')
+            self.assertTrue(intent_requested(conn, run_id))
+            with patch.object(tasks._EXECUTOR, 'submit') as submit:
+                continued = packets.continue_parent(conn, run_id, user_id=self.owner)
+            self.assertEqual(continued['status'], 'queued')
+            submit.assert_called_once()
+            check_stop(conn, run_id)
+
+        with self.connection() as host, self.connection() as stop:
+            host.execute('SELECT run_id FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+            requested = _cancel_saved_version_preview_run(stop, run_id, user_id=self.owner, is_admin=True)
+            self.assertTrue(requested['cancel_requested'])
+            self.assertFalse(requested['cancelled'])
+            with self.assertRaisesRegex(InterruptedError, 'cancelled'):
+                check_stop(host, run_id)
+
     def test_tolerant_duplicates_and_extra_basis_fields_survive_signed_checkpoint_rebuild(self):
         from app.services.packet_v2_contract import OUTPUT_PARSE_POLICY
         self.set_rows(2)

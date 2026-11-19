@@ -402,7 +402,7 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
                 incomplete_identities=[],transition={},preferences_revision='revision',catalog_complete=True)))
             stack.enter_context(patch('app.services.check_items_contract.authorize_source',return_value=None))
             frozen=dict(sample.frozen(),fact_preparation=spec['material_plan']['fact_preparation'])
-            active=runtime.prepare(None,host,version,frozen,snap,dict(materials=[],coverage={},host_pairs={},pair_input_gaps=[]),
+            active=runtime.prepare(host.item_input.conn,host,version,frozen,snap,dict(materials=[],coverage={},host_pairs={},pair_input_gaps=[]),
                 None,lambda *a,**kw:self.fail('unknown receipt must never reclassify'),{},lambda:None)
             self.assertEqual(active['target_selection'],semantic)
             self.assertEqual(active['target_delivery']['receipt_hash'],semantic['receipt_hash'])

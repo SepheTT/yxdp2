@@ -124,28 +124,33 @@ class SnapshotSession:
                 'source_document_id','source_file_id','source_file_sha256')}, asset=dict(asset),
             structure=dict(structure), generation=generation, files=stats)
 
-    def material(self, conn, version, *, canonical=False):
-        with self.mutex:
+    def _initialize(self, conn, version):
+        """Initialize private material while holding the session mutex."""
+        if self.closed:
+            raise ValueError('PATIENT_RECORD_QA_SESSION_CLOSED')
+        if version['version_id'] != self.context['version_id']:
+            raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+        if self.canonical is not None:
+            return
+        started = time.monotonic()
+        try:
+            before = self._stamp(conn, version)
+            snap, directory = _load_material(conn, version)
+            after = self._stamp(conn, version)
+            if before != after:
+                raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+            owned = deepcopy(snap)
+            _bind_owners(owned, directory)
             if self.closed:
                 raise ValueError('PATIENT_RECORD_QA_SESSION_CLOSED')
-            if version['version_id'] != self.context['version_id']:
-                raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
-            if self.canonical is None:
-                started = time.monotonic()
-                try:
-                    before = self._stamp(conn, version)
-                    snap, directory = _load_material(conn, version)
-                    after = self._stamp(conn, version)
-                    if before != after:
-                        raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
-                    owned = deepcopy(snap)
-                    _bind_owners(owned, directory)
-                    if self.closed:
-                        raise ValueError('PATIENT_RECORD_QA_SESSION_CLOSED')
-                    # Publish the capability only after all validation succeeded.
-                    self.baseline, self.canonical, self.owned = after, (snap, directory), (owned, directory)
-                finally:
-                    record_metric('initial_full_validation', time.monotonic()-started)
+            # Publish the capability only after all validation succeeded.
+            self.baseline, self.canonical, self.owned = after, (snap, directory), (owned, directory)
+        finally:
+            record_metric('initial_full_validation', time.monotonic()-started)
+
+    def material(self, conn, version, *, canonical=False):
+        with self.mutex:
+            self._initialize(conn, version)
             result = deepcopy(self.canonical if canonical else self.owned)
             if self.closed:
                 raise ValueError('PATIENT_RECORD_QA_SESSION_CLOSED')
@@ -221,6 +226,11 @@ def snapshot_directory_proof(conn, version):
     return snapshot_material(conn, version)[1]
 
 
+def _source_projection(snapshot):
+    return dict(manifest_ref=snapshot['units'][0]['source']['locator']['manifest_sha256'],
+        expected_detail_count=len(snapshot['payload'].data))
+
+
 def source_context(conn, version, *, _readable_projection=None):
     if version.get('source_kind') != 'mda_medcase': return {}
     session = active_session()
@@ -230,8 +240,7 @@ def source_context(conn, version, *, _readable_projection=None):
         return deepcopy(session.source)
     if _readable_projection is None:
         snap, _ = snapshot_material(conn, version)
-        _readable_projection = dict(manifest_ref=snap['units'][0]['source']['locator']['manifest_sha256'],
-            expected_detail_count=len(snap['payload'].data))
+        _readable_projection = _source_projection(snap)
     from app.services.patient_record_processing import bound_run
     run = bound_run(conn, version)
     paths = json.loads(run['artifact_paths_json'])
@@ -256,11 +265,12 @@ def require_readable(conn, version, run, *, source_projection=False):
             session = active()
             if session is not None:
                 session.ensure(conn, version)
+                if source_projection:
+                    readable_projection = _source_projection(session.canonical[0])
             else:
                 snap, _ = snapshot_material(conn, version)
                 if source_projection:
-                    readable_projection = dict(manifest_ref=snap['units'][0]['source']['locator']['manifest_sha256'],
-                        expected_detail_count=len(snap['payload'].data))
+                    readable_projection = _source_projection(snap)
         except (ValueError,OSError,KeyError,TypeError) as exc:
             raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE') from exc
     else:
@@ -286,6 +296,13 @@ def receipt_provenance(conn, context, unit_id, start, end, excerpt, representati
     if snap['parse_run_id'] != context['parse_run_id']:
         raise ValueError('PATIENT_RECORD_SOURCE_SCOPE_INVALID')
     units = {u['unit_id']:u for u in snap['units']}
+    details = {d['id']:d for d in snap['payload'].data} if snap.get('payload') else {}
+    return snapshot_receipt_provenance(unit_id, start, end, excerpt, representation,
+        provenance, units, details, citable=citable)
+
+
+def snapshot_receipt_provenance(unit_id, start, end, excerpt, representation, provenance, units, details, *, citable):
+    # The caller first checks the run binding and the involved unit revisions.
     if representation == 'sourceqa_fragment':
         locators = provenance.get('locators')
         if not isinstance(locators,list) or not locators: raise ValueError('SNAPSHOT_LOCATORS_REQUIRED')
@@ -325,7 +342,6 @@ def receipt_provenance(conn, context, unit_id, start, end, excerpt, representati
     loc=result['locator'] or result['locators'][0]
     if provenance.get('record_document_id') not in (None,loc['record_document_id']):
         raise ValueError('SNAPSHOT_LOCATOR_INVALID')
-    details={d['id']:d for d in snap['payload'].data} if snap.get('payload') else {}
     dates=list(dict.fromkeys(details[l['detail_id']]['visit_date'] for l in (result['locators'] or [loc]) if l['detail_id'] in details and details[l['detail_id']]['visit_date']))
     return dict(**result,source_kind='mda_medcase',original_page_url=None,record_document_id=loc['record_document_id'],source_date=dates[0] if len(dates)==1 else None)
 

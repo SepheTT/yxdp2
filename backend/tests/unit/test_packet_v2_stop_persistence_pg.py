@@ -38,11 +38,14 @@ class PacketStopPersistencePG(unittest.TestCase):
                 run_id text PRIMARY KEY, status text, cancel_requested_at text,
                 packet_shared_json text, options_json text, inputs_json text,
                 skill_version_id text, skill_id text, user_id text, parent_run_id text,
-                run_purpose text, started_at text, ended_at text, duration_ms bigint,
+                run_purpose text, created_at text, started_at text, ended_at text, duration_ms bigint,
                 error_text text, error_stage text, agent_trace_json text,
                 trace_json text, trace_version text, output_object_json text,
                 skill_version_snapshot_json text, completion_state text,
                 limit_codes text[], completion_summary_json text)''')
+            conn.execute('''CREATE TABLE general_run_cancel_intents (
+                run_id text, attempt_key text, requested_at text, reason text,
+                PRIMARY KEY (run_id, attempt_key))''')
             conn.execute('''CREATE TABLE workflow_v2_iteration_items (
                 parent_run_id text, iteration_node_id text, item_index integer,
                 profile text, item_key text, frozen_input_json text, status text,

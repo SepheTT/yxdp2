@@ -136,11 +136,12 @@ def freeze_scope(conn, host, version, snapshot, *, receipt=None):
     saved=options.get(RUN_SCOPE_KEY)
     if saved is not None:
         validate_scope(snapshot,saved)
-        if saved['state']=='frozen':
-            if receipt is not None and saved['receipt']!=receipt:
-                raise ItemIdentityError('target_scope_final_changed')
-            return saved
-        if receipt is None:
+        if saved['state']=='frozen' and receipt is not None and saved['receipt']!=receipt:
+            raise ItemIdentityError('target_scope_final_changed')
+        if saved['state']=='frozen' or receipt is None:
+            # The lock only protects scope validation and publication. Label
+            # reads and planning must leave the heartbeat row writable.
+            conn.commit()
             return saved
     else:
         receipt=load_generation_receipt(conn,version,host.item_input.context,snapshot)
