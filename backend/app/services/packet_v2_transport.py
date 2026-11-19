@@ -50,7 +50,10 @@ def latch_stop(conn, run_id, reason):
 
 def check_stop(conn, run_id):
     from app.core.database import fetch_one, loads_json
+    from app.services.general_run_cancel_service import intent_requested
     row = fetch_one(conn,'SELECT options_json FROM general_runs WHERE run_id=%s',(run_id,))
     reason = (loads_json(row['options_json'],{}) if row else {}).get('_packet_v2_stop_reason')
     if reason:
         raise PacketRunStopped(reason)
+    if row and intent_requested(conn, run_id):
+        raise InterruptedError('cancelled')

@@ -713,7 +713,7 @@ def _classification_project(binding, mapping, target_pairs):
 
 
 def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=None, repairs=None,
-            answer_shape_error=None, check=None):
+            answer_shape_error=None, check=None, _defer_seal=False):
     checkpoint = check
     if pairs and preparation.get('target_delivery_pending'):
         raise ItemIdentityError('target_selection_delivery_pending')
@@ -974,91 +974,99 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         forms = [(False, False), (True, False)]
         if encoding == ENCODING:
             forms.append((True, True))
+        last_counted_messages = messages
         for templates, group_values in forms:
             if checkpoint is not None:
                 checkpoint()
             candidate = dict(body, background_do_not_answer=encode(original_background,
                 templates=templates, encoding=encoding, group_values=group_values))
             candidate_messages = render(candidate)
+            if candidate_messages == messages or candidate_messages == last_counted_messages:
+                continue
             candidate_count = count_request(frozen, candidate_messages)
+            last_counted_messages = candidate_messages
             if candidate_count['input_upper_tokens'] < count['input_upper_tokens']:
                 messages, count, encoded = candidate_messages, candidate_count, True
             if plain_fits(frozen, count):
                 break
-        if encoded:
-            body = json.loads(messages[1]['content'])
-    if checkpoint is not None:
-        checkpoint()
-    content, spans = serialize_spans(body)
-    if content != messages[1]['content']:
-        raise ItemIdentityError('packet_manifest_serialization_invalid')
-    serialized = dumps(messages)
-    entries = []
-    delivered_publics = list(publics(body))
-    author_publics = {p['ref']:(p, paths) for p,paths in delivered_publics}
-    if not encoded:
-        # Historical v1 entries follow source-selection order, even though the
-        # message groups targets before backgrounds. Preserve replay hashes.
-        paths_by_ref = {public['ref']:paths for public,paths in delivered_publics}
-        delivered_publics = [(public,paths_by_ref[public['ref']]) for public in selected]
-    for index, (public, paths) in enumerate(delivered_publics):
-        if checkpoint is not None and index % 256 == 0:
+    # Capacity probes need the exact rendered messages and count only. Build
+    # proof spans and hashes once for each admitted page, never for a rejected
+    # candidate. Keep the earlier compatibility path for direct requests.
+    def seal():
+        sealed_body = json.loads(messages[1]['content']) if encoded else body
+        if checkpoint is not None:
             checkpoint()
-        if projection and public['kind'] in ('rule', 'local_rule'):
-            original, paths = _author_original(public['ref'], author_publics)
-            if original != mapping[public['ref']]['text']:
-                raise ItemIdentityError('packet_author_projection_invalid')
-        if encoded or projection or role_policy:
-            fragments = []
-            for path in paths:
-                start, end = spans[path]
-                fragments.append(dict(path=list(path), message_index=1, start=start, end=end,
-                    serialized_hash=digest(content[start:end])))
-            entries.append(dict(ref=public['ref'], fragments=fragments, material_hash=digest(mapping[public['ref']])))
-        else:
-            start, end = spans[paths[0]]
-            entries.append(dict(ref=public['ref'], message_index=1, start=start, end=end,
-                serialized_hash=digest(content[start:end]), material_hash=digest(mapping[public['ref']])))
-    manifest = dict(schema_version='sent_manifest/v3' if projection or role_policy else 'sent_manifest/v2' if encoded else 'sent_manifest/v1', messages_hash=digest(serialized),
-        serialized_messages=serialized, entries=entries, host_map=mapping, round_index=round_index,
-        target_pairs=[list(p) for p in pairs])
-    if projection:
-        manifest['input_projection'] = projection
-        manifest['target_instructions'] = {cid:semantics[cid]['instruction'] for cid in check_ids}
-    if role_policy:
-        manifest['citation_role_policy'] = role_policy
-    if encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
-        from app.services.packet_v2_required_sources import validate_delivery
-        validate_delivery(required, mapping)
-        manifest['required_sources'] = required
-        if encoding:
-            manifest['background_encoding'] = encoding if encoded else 'original/v1'
-        if coverage.get('background_selection'):
-            manifest['background_selection_hash'] = coverage['background_selection']['result_hash']
-    if classification_result is not None:
-        manifest['classification_binding'] = class_binding
-    if source_projection is not None:
-        manifest['source_field_projection'] = deepcopy(source_projection)
-    if preparation.get('target_selection') is not None:
-        receipt = preparation['target_selection']
-        manifest['target_selection_binding'] = dict(receipt_hash=receipt['receipt_hash'],
-            candidate_manifest_hash=receipt['candidate_manifest_hash'], source_manifest_hash=receipt['source_manifest_hash'],
-            active_pairs_hash=digest(active))
-    manifest['manifest_hash'] = digest(manifest)
-    identity = dict(parent_run=frozen['run_id'], frozen_skill_hash=frozen['content_hash'],
-        record_version=deepcopy(snapshot['encounter_ref']), page_target_pairs_hash=digest(pairs),
-        sent_manifest_hash=manifest['manifest_hash'], policy_version=frozen['packet_spec']['evidence_policy'],
-        round_index=round_index, page_key=page_key)
-    for key in ('input_projection', 'citation_role_policy'):
-        if key in frozen:
-            identity[key] = frozen[key]
-    result = dict(messages=messages, manifest=manifest, request_identity=identity, request_id=digest(identity),
-        capacity_receipt=count)
-    if repairs is not None:
-        result['repair_requests'] = deepcopy(repairs)
-    if checkpoint is not None:
-        checkpoint()
-    return result
+        content, spans = serialize_spans(sealed_body)
+        if content != messages[1]['content']:
+            raise ItemIdentityError('packet_manifest_serialization_invalid')
+        serialized = dumps(messages)
+        entries = []
+        delivered_publics = list(publics(sealed_body))
+        author_publics = {p['ref']:(p, paths) for p,paths in delivered_publics}
+        if not encoded:
+            # Historical v1 entries follow source-selection order, even though the
+            # message groups targets before backgrounds. Preserve replay hashes.
+            paths_by_ref = {public['ref']:paths for public,paths in delivered_publics}
+            delivered_publics = [(public,paths_by_ref[public['ref']]) for public in selected]
+        for index, (public, paths) in enumerate(delivered_publics):
+            if checkpoint is not None and index % 256 == 0:
+                checkpoint()
+            if projection and public['kind'] in ('rule', 'local_rule'):
+                original, paths = _author_original(public['ref'], author_publics)
+                if original != mapping[public['ref']]['text']:
+                    raise ItemIdentityError('packet_author_projection_invalid')
+            if encoded or projection or role_policy:
+                fragments = []
+                for path in paths:
+                    start, end = spans[path]
+                    fragments.append(dict(path=list(path), message_index=1, start=start, end=end,
+                        serialized_hash=digest(content[start:end])))
+                entries.append(dict(ref=public['ref'], fragments=fragments, material_hash=digest(mapping[public['ref']])))
+            else:
+                start, end = spans[paths[0]]
+                entries.append(dict(ref=public['ref'], message_index=1, start=start, end=end,
+                    serialized_hash=digest(content[start:end]), material_hash=digest(mapping[public['ref']])))
+        manifest = dict(schema_version='sent_manifest/v3' if projection or role_policy else 'sent_manifest/v2' if encoded else 'sent_manifest/v1', messages_hash=digest(serialized),
+            serialized_messages=serialized, entries=entries, host_map=mapping, round_index=round_index,
+            target_pairs=[list(p) for p in pairs])
+        if projection:
+            manifest['input_projection'] = projection
+            manifest['target_instructions'] = {cid:semantics[cid]['instruction'] for cid in check_ids}
+        if role_policy:
+            manifest['citation_role_policy'] = role_policy
+        if encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
+            from app.services.packet_v2_required_sources import validate_delivery
+            validate_delivery(required, mapping)
+            manifest['required_sources'] = required
+            if encoding:
+                manifest['background_encoding'] = encoding if encoded else 'original/v1'
+            if coverage.get('background_selection'):
+                manifest['background_selection_hash'] = coverage['background_selection']['result_hash']
+        if classification_result is not None:
+            manifest['classification_binding'] = class_binding
+        if source_projection is not None:
+            manifest['source_field_projection'] = deepcopy(source_projection)
+        if preparation.get('target_selection') is not None:
+            receipt = preparation['target_selection']
+            manifest['target_selection_binding'] = dict(receipt_hash=receipt['receipt_hash'],
+                candidate_manifest_hash=receipt['candidate_manifest_hash'], source_manifest_hash=receipt['source_manifest_hash'],
+                active_pairs_hash=digest(active))
+        manifest['manifest_hash'] = digest(manifest)
+        identity = dict(parent_run=frozen['run_id'], frozen_skill_hash=frozen['content_hash'],
+            record_version=deepcopy(snapshot['encounter_ref']), page_target_pairs_hash=digest(pairs),
+            sent_manifest_hash=manifest['manifest_hash'], policy_version=frozen['packet_spec']['evidence_policy'],
+            round_index=round_index, page_key=page_key)
+        for key in ('input_projection', 'citation_role_policy'):
+            if key in frozen:
+                identity[key] = frozen[key]
+        result = dict(messages=messages, manifest=manifest, request_identity=identity, request_id=digest(identity),
+            capacity_receipt=count)
+        if repairs is not None:
+            result['repair_requests'] = deepcopy(repairs)
+        if checkpoint is not None:
+            checkpoint()
+        return result
+    return (messages, count, seal) if _defer_seal else seal()
 
 
 def input_upper(messages, tokenizer=None):
@@ -1067,12 +1075,13 @@ def input_upper(messages, tokenizer=None):
     if tokenizer:
         from pathlib import Path
         import hashlib
-        from tokenizers import Tokenizer
         data = Path(tokenizer['path']).read_bytes()
         if hashlib.sha256(data).hexdigest() != tokenizer['sha256']:
             raise ItemIdentityError('packet_tokenizer_hash_invalid')
         encoder = _tokenizer(tokenizer['sha256'], data.decode('utf-8'))
-        local = sum(len(encoder.encode(m['content']).ids) for m in messages) + 64
+        # The batch binding releases the GIL. Keep one message per batch
+        # so configured padding cannot change its original token count.
+        local = sum(len(encoder.encode_batch([m['content']])[0]) for m in messages) + 64
     else:
         serialized = json.dumps(messages, ensure_ascii=False, separators=(',', ':'))
         local = len(serialized.encode('utf-8')) + 64
@@ -1093,14 +1102,21 @@ def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None, check
     active = set(active_pairs(snapshot,preparation.get('target_selection')))
     excluded = preparation['host_pairs']
     result, current, blocked = [], [], []
+    current_draft = None
+    cap = min(frozen['capacity_contract']['input_budget'], input_cap)
     input_gaps = {}
     for gap in preparation.get('pair_input_gaps', []):
         key = gap['object_id'],gap['check_id']
         input_gaps.setdefault(key,dict(object_id=key[0],check_id=key[1],gaps=[]))['gaps'].extend(deepcopy(gap['gaps']))
-    def fits(pairs):
-        req = request(frozen, snapshot, preparation, pairs, **({'check':check} if check is not None else {}))
-        upper = (math.ceil(1.02 * token_counter(req['messages'])) + 2048) if token_counter else req['capacity_receipt']['input_upper_tokens']
-        return upper <= min(frozen['capacity_contract']['input_budget'], input_cap), req, upper
+    def measure(pairs):
+        messages, receipt, seal = request(frozen, snapshot, preparation, pairs, check=check, _defer_seal=True)
+        upper = (math.ceil(1.02 * token_counter(messages)) + 2048) if token_counter else receipt['input_upper_tokens']
+        return (seal, upper) if upper <= cap else None
+
+    def add_page(pairs, draft):
+        seal, upper = draft
+        result.append(dict(target_pairs=[list(p) for p in pairs], request=seal(), input_upper=upper))
+
     for oid in snapshot['object_ids']:
         if check is not None:
             check()
@@ -1115,17 +1131,23 @@ def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None, check
         group = [(oid, cid) for cid in snapshot['check_ids'] if (oid,cid) in active and (oid, cid) not in excluded and (oid, cid) not in input_gaps]
         if not group:
             continue
-        if len(group) > MAX_PAIRS or not fits(group)[0]:
+        group_draft = measure(group) if len(group) <= MAX_PAIRS else None
+        if group_draft is None:
             blocked.extend(dict(object_id=o, check_id=c, code='packet_single_object_capacity_blocked') for o,c in group)
             continue
-        if current and (len(current)+len(group) > MAX_PAIRS or not fits(current+group)[0]):
-            result.append(current)
-            current = []
-        current.extend(group)
+        if not current:
+            current, current_draft = group, group_draft
+            continue
+        combined = current + group
+        combined_draft = measure(combined) if len(combined) <= MAX_PAIRS else None
+        if combined_draft is None:
+            add_page(current, current_draft)
+            current, current_draft = group, group_draft
+        else:
+            current, current_draft = combined, combined_draft
     if current:
-        result.append(current)
-    return dict(pages=[dict(target_pairs=[list(p) for p in pairs], request=fit[1], input_upper=fit[2])
-        for pairs in result for fit in [fits(pairs)]], blocked_pairs=blocked)
+        add_page(current, current_draft)
+    return dict(pages=result, blocked_pairs=blocked)
 
 
 def validate_manifest(manifest):

@@ -5948,85 +5948,93 @@ def _execute_deep_agent(
 
         trial = resolve_trial(conn, run_id, version_meta, runtime_options)
 
-        encounter_context = None
-        if conn is not None and fetch_one(conn, "SELECT run_id FROM encounter_run_bindings WHERE run_id=%s", (run_id,)):
-            from app.services.patient_record_run_context import start_run_context
-            from app.services.patient_record_models import resolve_skill_run_model
+        packet_snapshot = (runtime_options or {}).get('_packet_execution')
+        snapshot_scope = nullcontext()
+        if (conn is not None and packet_snapshot and packet_snapshot.get('mode') == 'per_check_packet/v2'
+                and packet_snapshot.get('object_collection') == 'record_source_rows'):
+            from app.services.patient_record_bound_snapshot import launch_reading_session
 
-            encounter_context, _, _ = start_run_context(conn, run_id)
-            # Exact Version requirements for host arithmetic/scope screening.
-            version_meta["record_check_requirements"] = version.get("logic_notes") or version.get("clinical_intent") or ""
-            packet_frozen = (runtime_options or {}).get('_packet_execution') or {}
-            if packet_frozen.get('mode') == 'per_check_packet/v2':
-                llm_config.update(model=packet_frozen['runtime_config']['model'],
-                    temperature=packet_frozen['runtime_config']['temperature'],
-                    max_tokens=packet_frozen['runtime_config']['max_tokens'])
-            else:
-                llm_config["model"] = resolve_skill_run_model(conn).model_name
-            frozen_inputs = fetch_one(conn, "SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
-            version_meta["material_inputs"] = (loads_json((frozen_inputs or {}).get("inputs_json"), {}) or {}).get("general_input", {})
-            frozen_plan = (loads_json((frozen_inputs or {}).get("skill_version_snapshot_json"), {}) or {}).get("_material_plan_snapshot")
-            if frozen_plan is not None:
-                raw_config = version_meta.get("skill_config_json")
-                config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
-                version_meta["skill_config_json"] = {**config, "material_plan": frozen_plan["plan"], "template": frozen_plan.get("template"),
-                    "record_reading_contract": frozen_plan.get("record_reading_contract")}
-                version_meta["input_schema_json"] = frozen_plan["input_schema"]
-            from app.services.check_items_contract import declaration as items_declaration
-            if items_declaration(version_meta) is not None:
-                original_run_input=loads_json((frozen_inputs or {}).get('inputs_json'),{})
+            snapshot_scope = launch_reading_session(conn, run_id)
+        with snapshot_scope as packet_session:
+            encounter_context = None
+            if packet_session is not None or (conn is not None and fetch_one(
+                    conn, "SELECT run_id FROM encounter_run_bindings WHERE run_id=%s", (run_id,))):
+                from app.services.patient_record_run_context import start_run_context
+                from app.services.patient_record_models import resolve_skill_run_model
+
+                encounter_context, _, _ = start_run_context(conn, run_id)
+                # Exact Version requirements for host arithmetic/scope screening.
+                version_meta["record_check_requirements"] = version.get("logic_notes") or version.get("clinical_intent") or ""
+                if packet_snapshot and packet_snapshot.get('mode') == 'per_check_packet/v2':
+                    llm_config.update(model=packet_snapshot['runtime_config']['model'],
+                        temperature=packet_snapshot['runtime_config']['temperature'],
+                        max_tokens=packet_snapshot['runtime_config']['max_tokens'])
+                else:
+                    llm_config["model"] = resolve_skill_run_model(conn).model_name
+                frozen_inputs = fetch_one(conn, "SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
+                version_meta["material_inputs"] = (loads_json((frozen_inputs or {}).get("inputs_json"), {}) or {}).get("general_input", {})
+                frozen_plan = (loads_json((frozen_inputs or {}).get("skill_version_snapshot_json"), {}) or {}).get("_material_plan_snapshot")
+                if frozen_plan is not None:
+                    raw_config = version_meta.get("skill_config_json")
+                    config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
+                    version_meta["skill_config_json"] = {**config, "material_plan": frozen_plan["plan"], "template": frozen_plan.get("template"),
+                        "record_reading_contract": frozen_plan.get("record_reading_contract")}
+                    version_meta["input_schema_json"] = frozen_plan["input_schema"]
+                from app.services.check_items_contract import declaration as items_declaration
+                if items_declaration(version_meta) is not None:
+                    original_run_input=loads_json((frozen_inputs or {}).get('inputs_json'),{})
 
 
-        if encounter_context is None:
-            from app.services.patient_record_skill_input import schema_fields
+            if encounter_context is None:
+                from app.services.patient_record_skill_input import schema_fields
 
-            if any(f.get("type") == "encounter" and f.get("required") for f in schema_fields(version)):
-                raise ValueError("PATIENT_RECORD_NOT_BOUND")
+                if any(f.get("type") == "encounter" and f.get("required") for f in schema_fields(version)):
+                    raise ValueError("PATIENT_RECORD_NOT_BOUND")
 
-        # ECL input seam (A2.5 + A3.P): the parsed config is non-None only when ECL is
-        # active (flag ON + version declares enabled:true). Nothing consumes it until A4;
-        # _ecl_active_config is the single shared activation predicate.
-        evidence_convergence_input = None if encounter_context else _ecl_active_config(version)
-        if evidence_convergence_input:
-            # A3.1: divergence posture, appended onto the author prompt only when ECL active.
-            system_prompt = f"{system_prompt}\n\n{_ECL_DIVERGENCE_POSTURE}"
-        run_tool_context = RunToolContext.from_run(
-            run_id=run_id,
-            user_id=run_user_id,
-            is_admin=run_is_admin,
-            role=str((runtime_options or {}).get("_caller_role") or ("admin" if run_is_admin else "member")),
-            department_id=run_department_id,
-            model_override=llm_config.get("model") or None,
-            kb_scope=_extract_explicit_kb_scope(runtime_options),
-            case_context_snapshot=case_context_snapshot,
-            encounter_context=encounter_context,
-            audit_source_context=_build_tool_runtime_audit_source_context(
-                runtime_options,
-                runtime_files,
-            ),
-        )
-        return run_tool_runtime_agent(
-            check_runner_trial=trial,
-            packet_snapshot=(runtime_options or {}).get('_packet_execution'),
-            run_id=run_id,
-            system_prompt=system_prompt,
-            user_input=input_text,
-            evidence_input=original_run_input,
-            table_object_binding=(runtime_options or {}).get('_table_object_binding'),
-            bound_files=bound_files,
-            agent_policy=policy,
-            version_meta=version_meta,
-            llm_config=llm_config,
-            runtime_files=runtime_files,
-            progress_callback=progress_callback,
-            transient_event_callback=transient_event_callback,
-            evidence_convergence=evidence_convergence_input,
-            run_tool_context=run_tool_context,
-            host_conn=conn,
-            external_write_test_mode=resolve_external_write_test_mode(
-                runtime_options, run_purpose=run_purpose
-            ),
-        )
+            # ECL input seam (A2.5 + A3.P): the parsed config is non-None only when ECL is
+            # active (flag ON + version declares enabled:true). Nothing consumes it until A4;
+            # _ecl_active_config is the single shared activation predicate.
+            evidence_convergence_input = None if encounter_context else _ecl_active_config(version)
+            if evidence_convergence_input:
+                # A3.1: divergence posture, appended onto the author prompt only when ECL active.
+                system_prompt = f"{system_prompt}\n\n{_ECL_DIVERGENCE_POSTURE}"
+            run_tool_context = RunToolContext.from_run(
+                run_id=run_id,
+                user_id=run_user_id,
+                is_admin=run_is_admin,
+                role=str((runtime_options or {}).get("_caller_role") or ("admin" if run_is_admin else "member")),
+                department_id=run_department_id,
+                model_override=llm_config.get("model") or None,
+                kb_scope=_extract_explicit_kb_scope(runtime_options),
+                case_context_snapshot=case_context_snapshot,
+                encounter_context=encounter_context,
+                audit_source_context=_build_tool_runtime_audit_source_context(
+                    runtime_options,
+                    runtime_files,
+                ),
+            )
+            return run_tool_runtime_agent(
+                check_runner_trial=trial,
+                packet_snapshot=packet_snapshot,
+                run_id=run_id,
+                system_prompt=system_prompt,
+                user_input=input_text,
+                evidence_input=original_run_input,
+                table_object_binding=(runtime_options or {}).get('_table_object_binding'),
+                bound_files=bound_files,
+                agent_policy=policy,
+                version_meta=version_meta,
+                llm_config=llm_config,
+                runtime_files=runtime_files,
+                progress_callback=progress_callback,
+                transient_event_callback=transient_event_callback,
+                evidence_convergence=evidence_convergence_input,
+                run_tool_context=run_tool_context,
+                host_conn=conn,
+                external_write_test_mode=resolve_external_write_test_mode(
+                    runtime_options, run_purpose=run_purpose
+                ),
+            )
 
     return run_deep_agent(
         run_id=run_id,
