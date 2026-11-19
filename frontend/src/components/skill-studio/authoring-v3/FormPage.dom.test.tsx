@@ -888,6 +888,18 @@ test("failed, cancelled, in-flight and wrong-version trials never enable publish
     if (extra.status === "running") { await click("停止试跑"); assert.ok(screen.getByText("试跑已停止，请重新试跑。")); }
   }
 });
+test("partial writing is readable but does not qualify as a publishable trial", async () => {
+  const { trialCanPublish } = require("./TrialCompare") as typeof import("./TrialCompare");
+  const { previewCanPublish } = require("./PublishControls") as typeof import("./PublishControls");
+  const version = { skill_id: "skill-one", version_id: "version-one", editor_url: "/skills/skill-one/edit" };
+  const partial = { state: "incomplete", label: "部分完成", record_writing: { partial_delivery: true } };
+  const detail = trial({ result_view: { result_completion: partial } });
+  assert.equal(detail.status, "success");
+  for (const decide of [trialCanPublish, previewCanPublish]) {
+    assert.equal(decide(detail, version), false);
+    assert.equal(decide(trial(), version), true);
+  }
+});
 test("missing run ID or disconnected stream does not authorize publish", async () => {
   await generate(); await startTrial();
   await React.act(async () => { runnerProps.onSavedVersionRunChange({ runId: null, running: false, detail: null, error: "没有运行编号" }); });

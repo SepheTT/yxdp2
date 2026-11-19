@@ -7,6 +7,7 @@ export type CheckCompletionValue = {
   pending: {label: string; reason: string; next_step: string}[];
   manual: {label: string; reason: string; next_step: string}[];
   stop_reasons: string[]; can_claim_clear: boolean;
+  record_writing?: { partial_delivery?: boolean };
   parts?: {node_id: string; child_run_id?: string; result_completion?: CheckCompletionValue}[];
 };
 export type CheckCompletionCounts = {total: number; completed: number; manual: number; incomplete: number;
@@ -16,6 +17,10 @@ export function completionText(value?: CheckCompletionValue): string {
   if (!value) return '覆盖未确认/历史结果';
   return [value.label, ...(value.scope_note ? [value.scope_note] : []), ...[...value.pending, ...value.manual].map(i =>
     `${i.label}：${i.reason}；下一步：${i.next_step}`)].join('；');
+}
+
+export function isPartialWritingCompletion(value?: CheckCompletionValue): boolean {
+  return value?.state === 'incomplete' && value.record_writing?.partial_delivery === true;
 }
 
 /** Lifecycle success proves only that execution stopped normally. */
