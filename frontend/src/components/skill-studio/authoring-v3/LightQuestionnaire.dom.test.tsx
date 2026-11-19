@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom';
 import {webcrypto,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import type {AbilityAuthoringFormInput,AuthoringFormDraft,AuthoringQuestion} from '@/lib/api';
+import type {AbilityAuthoringFormInput,AuthoringFormDraft,AuthoringQuestion,LibraryFile} from '@/lib/api';
 import type {CoreAnswer,CoreKey} from '@/lib/authoring-light';
 
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/skill-studio/create',pretendToBeVisual:true});
@@ -26,6 +26,7 @@ const calls:{name:string;args:any[]}[]=[];
 let stored:AuthoringFormDraft=clone(snapshots.populated),saveFailure=false,loadFailure=false,completeFailure=false,gate:Promise<void>|null=null,useFrozenConfirmations=true;
 const original='检查住院病历里所有抗菌药物医嘱，核对每一条的用药疗程是否超过7天，超过的列出来并写明原因和病历出处。';
 let suggestionGate:Promise<void>|null=null,suggestionFailure=false;
+let referenceFiles:LibraryFile[]=[];
 const suggestionReplies=new Map<string,{data:any;gate:Promise<void>|null}>();
 let loadForTest:(id:string)=>Promise<AuthoringFormDraft|undefined>;
 function suggestions(){return {original_text:original,name:'检查住院病历里所有抗菌药物医嘱',fallback:false,sources:{C1:'用药疗程',C2:'核对每一条',C3:'用药疗程是否超过7天',C7:'用药疗程是否超过7天'},answers:[
@@ -43,7 +44,11 @@ mock('@/lib/api',{...api,
   getAuthoringForm:async()=>{if(loadFailure)throw new Error('synthetic reload failure');return clone(stored);},listAuthoringForms:async()=>({items:[clone(stored)],page:1,page_size:10,total:1}),
   draftAuthoringFormFromText:never('describe'),reviewAuthoringRequirement:never('review'),prepareAuthoringForm:never('prepare'),generateAuthoringForm:never('generate'),
   proposeAuthoringShape:never('propose'),beginAuthoringFormAnalysis:never('analysis'),getRuntimeCapabilityCatalog:never('catalog'),getSkillBriefOptions:never('qualification'),requestSavedVersionPreviewStream:never('run'),
-  listLibraryFiles:async()=>({items:[],total:0,page:1,page_size:20}),getLibraryFile:async()=>{throw new Error('No references in this fixture');},
+  listLibraryFiles:async()=>({items:referenceFiles,total:referenceFiles.length,page:1,page_size:20}),getLibraryFile:async(id:string)=>{
+    const file=referenceFiles.find(f=>f.file_id===id);
+    if(!file)throw new Error('No matching reference in this fixture');
+    return clone(file);
+  },
   createAuthoringForm:async(payload:any)=>{calls.push({name:'create',args:[clone(payload)]});if(gate)await gate;if(saveFailure)throw new Error('synthetic save failure');stored={...clone(snapshots.empty),form:{...clone(snapshots.empty.form),...clone(payload.form)}};return clone(stored);},
     updateAuthoringForm:async(id:string,payload:any)=>{calls.push({name:'update',args:[id,clone(payload)]});if(gate)await gate;if(saveFailure)throw new Error('synthetic save failure');if(payload.expected_revision!==stored.revision)throw new api.ApiRequestError(409,'conflict','form_revision_conflict');stored.form=clone(payload.form);stored.revision++;
     for(const edit of payload.questionnaire_edits||[]){
@@ -79,7 +84,7 @@ const {LightCoreEditor}=require('./LightCoreEditor') as typeof import('./LightCo
 const {render,screen,fireEvent,act,cleanup,within}=require('@testing-library/react') as typeof import('@testing-library/react');
 async function settle(){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';await act(async()=>{await new Promise(r=>setTimeout(r,30));});}
 function Harness({recordOnly=false}:{recordOnly?:boolean}){const state=useAuthoringForm();loadForTest=state.load;if(new URL(window.location.href).searchParams.has('draft_id')&&!state.draft)return <p>正在加载</p>;return <LightQuestionnaireWorkspace state={state} recordOnly={recordOnly} returnTo="/skill-studio" onLoad={id=>void state.load(id)}/>;}
-async function mountRecord(simplified=false){stored=clone(snapshots.empty);stored.form.name='';(stored.form as AbilityAuthoringFormInput).authoring_questions!.original_requirement=original;stored.questionnaire!.light_material='record';
+async function mountRecord(simplified=false,words=original){stored=clone(snapshots.empty);stored.form.name='';(stored.form as AbilityAuthoringFormInput).authoring_questions!.original_requirement=words;stored.questionnaire!.light_material='record';
   if(simplified){
     stored.questionnaire!.record_core_defaults=true;
     for(const row of stored.questionnaire!.core_questions!.slice(3)){
@@ -97,7 +102,41 @@ async function go(key:CoreKey){if(!screen.queryByRole('button',{name:new RegExp(
 function change(label:string,value:string){fireEvent.change(screen.getByLabelText(new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))),{target:{value}});}
 function currentQuestion(){return document.getElementById('light-question-title')!.textContent;}
 function progress(){return Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));}
-afterEach(()=>{cleanup();calls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;useFrozenConfirmations=true;suggestionGate=null;suggestionFailure=false;suggestionReplies.clear();});
+afterEach(()=>{cleanup();calls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;useFrozenConfirmations=true;suggestionGate=null;suggestionFailure=false;suggestionReplies.clear();referenceFiles=[];});
+
+test('record name uses the first nonempty clause and retains a decimal point',async()=>{
+  suggestionFailure=true;
+  const words='？ 检查数值是否超过 1.5：列出命中的记录，附上出处';
+  await mountRecord(false,words);
+  assert.equal((screen.getByLabelText('给这项工作起个名字') as HTMLInputElement).value,'检查数值是否超过 1.5');
+  await click('下一步：核对与补充');
+  assert.ok(screen.getByText(/没能整理好建议/));
+  await click(/^① 说需求/);
+  assert.equal((screen.getByLabelText('给这项工作起个名字') as HTMLInputElement).value,'检查数值是否超过 1.5');
+});
+
+test('reference picker and details show a save date without the internal parse run identifier',async()=>{
+  referenceFiles=[{file_id:'basis-one',original_name:'合成参考资料.pdf',created_at:'2026-10-09T15:30:12+08:00',active_parse_run_id:'prun_abcd1234'} as LibraryFile];
+  await mountRecord();
+  await click('选择资料');
+  const picker=screen.getByRole('dialog',{name:'选择依据资料'});
+  assert.match(picker.textContent||'',/保存于 2026-10-09 15:30:12/);
+  assert.doesNotMatch(picker.textContent||'',/prun_/);
+  fireEvent.click(within(picker).getByRole('checkbox',{name:/合成参考资料/}));
+  await click('选择这些资料');
+  await click('查看说明');
+  const details=screen.getByRole('dialog',{name:'资料说明'});
+  assert.match(details.textContent||'',/保存于 2026-10-09 15:30:12/);
+  assert.doesNotMatch(details.textContent||'',/prun_/);
+  cleanup();
+  stored.form.basis_file_ids=['basis-one'];
+  stored.questionnaire!.reference_options=[{file_id:'basis-one',name:'合成参考资料.pdf',category:'guideline',
+    version:'prun_abcd1234',version_label:'保存于 2026-10-09 15:30:12 · 版本 prun_abc'}];
+  render(<Harness recordOnly/>);await settle();await click('查看说明');
+  const reopened=screen.getByRole('dialog',{name:'资料说明'});
+  assert.match(reopened.textContent||'',/保存于 2026-10-09 15:30:12/);
+  assert.doesNotMatch(reopened.textContent||'',/prun_/);
+});
 
 test('new record workflow only confirms three requirements and offers defaults under advanced',async()=>{
   useFrozenConfirmations=false;

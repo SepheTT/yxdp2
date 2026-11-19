@@ -96,6 +96,86 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()['data']
 
+    def test_adopt_record_questionnaire_only_updates_the_owner_current_revision(self):
+        raw = '  核对登记信息，\r\n保留原始出处。  '
+        sample, basis = self.file(), self.file(formal=True)
+        draft = self.create({'name': '合成检查', 'assets': [{'file_id': sample, 'role': 'input_sample'}],
+                             'basis_file_ids': [basis], 'authoring_entry': {'original_text': raw, 'route': None},
+                             'creation_intent': {'kind': 'checking'}})
+        path = self.path(draft)
+        url = path + '/record-questionnaire'
+        payload = {'expected_revision': draft['revision']}
+        with patch('app.services.packet_v2_contract.authoring_bridge_runtime') as approval:
+            self.assertEqual(self.client(self.other).post(url, json=payload).status_code, 404)
+            wrong = self.client().post(url, json={'expected_revision': draft['revision'] + 1})
+            self.assertEqual(wrong.status_code, 409, wrong.text)
+            self.assertEqual(wrong.json()['detail'], 'form_revision_conflict')
+            approval.assert_not_called()
+            result = self.client().post(url, json=payload)
+            self.assertEqual(result.status_code, 200, result.text)
+            approval.assert_called_once()
+        converted = result.json()['data']
+        self.assertEqual(converted['form_draft_id'], draft['form_draft_id'])
+        self.assertEqual(converted['revision'], draft['revision'] + 1)
+        self.assertEqual(converted['authoring_flow'], 'questions_v1')
+        self.assertEqual(converted['form']['processing'], 'encounter')
+        self.assertEqual(converted['form']['name'], '合成检查')
+        self.assertEqual(converted['form']['basis_file_ids'], [basis])
+        self.assertEqual(converted['form']['assets'], [{'file_id': sample, 'role': 'input_sample'}])
+        self.assertEqual(converted['form']['authoring_questions']['original_requirement'], raw)
+        self.assertTrue(converted['questionnaire']['record_core_defaults'])
+        self.assertEqual(self.client().get(path).json()['data'], converted)
+        self.assertEqual(self.create(), converted)
+        listing = self.client().get('/api/v1/general-authoring/forms').json()['data']
+        self.assertEqual(listing['total'], 1)
+
+    def test_adoption_rejects_substantive_archived_or_unavailable_inputs(self):
+        source = {'creation_intent': {'kind': 'checking'},
+                  'authoring_entry': {'original_text': '核对登记信息', 'route': None}}
+        for fields, host_data in [
+            ({'purpose': '后续人工补充内容'}, {}),
+            ({}, {'assist_json': '{"review": {}}'}),
+            ({}, {'generation_json': '{"generations": [{"source_revision": 0}] }'}),
+        ]:
+            with self.subTest(fields=fields, host_data=host_data):
+                draft = self.create({**source, **fields}, request_id=str(uuid4()))
+                for column in ('assist_json', 'generation_json'):
+                    if column in host_data:
+                        with self.connection() as conn:
+                            conn.execute(f'UPDATE authoring_form_drafts SET {column}=%s::jsonb WHERE form_draft_id=%s',
+                                         (host_data[column], draft['form_draft_id']))
+                with patch('app.services.packet_v2_contract.authoring_bridge_runtime') as approval:
+                    response = self.client().post(self.path(draft) + '/record-questionnaire', json={'expected_revision': draft['revision']})
+                    approval.assert_not_called()
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertEqual(response.json()['detail'], 'record_questionnaire_adoption_not_applicable')
+                with self.connection() as conn:
+                    row = conn.execute('SELECT form_json, revision FROM authoring_form_drafts WHERE form_draft_id=%s',
+                                       (draft['form_draft_id'],)).fetchone()
+                    self.assertEqual(row['form_json'], draft['form'])
+                    self.assertEqual(row['revision'], draft['revision'])
+
+        basis = self.file(formal=True)
+        draft = self.create({**source, 'basis_file_ids': [basis]})
+        path = self.path(draft)
+        payload = {'expected_revision': draft['revision']}
+        marker = {'schema_version': 'authoring_questions/v3', 'original_requirement': '核对登记信息'}
+        response = self.client().put(path, json={**payload, 'form': {'authoring_questions': marker}})
+        self.assertEqual(response.json()['detail'], 'questionnaire_new_draft_required')
+        with patch('app.services.packet_v2_contract.authoring_bridge_runtime',
+                   side_effect=forms.AuthoringFormError('bridge_runtime_approval_required', 503)):
+            response = self.client().post(path + '/record-questionnaire', json=payload)
+            self.assertEqual(response.status_code, 503, response.text)
+        self.assertEqual(self.client().get(path).json()['data'], draft)
+        with self.connection() as conn:
+            conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s", (basis,))
+        with patch('app.services.packet_v2_contract.authoring_bridge_runtime'):
+            response = self.client().post(path + '/record-questionnaire', json=payload)
+            self.assertEqual(response.json()['detail'], 'form_file_not_accessible')
+        self.assertEqual(self.client().delete(path + '?expected_revision=0').status_code, 200)
+        response = self.client().post(path + '/record-questionnaire', json={'expected_revision': 1})
+        self.assertEqual(response.json()['detail'], 'form_archived')
+
     def path(self, draft):
         return '/api/v1/general-authoring/forms/' + draft['form_draft_id']
 

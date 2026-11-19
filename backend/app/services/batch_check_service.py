@@ -905,13 +905,16 @@ def _decorate_item_completion(result, item, child, report):
     completion = derive(report if available else None, error_target=result,
         status=(child or {}).get('status') or item['status'],
         trace=batch_child_trace(item, child),
+        run_id=(child or {}).get('run_id'), version_id=(child or {}).get('skill_version_id'),
         reason=None if available else result.get('safe_reason') or '尚未取得可核验报告', version=version)
     result.update({key: (child or {}).get(key) for key in ('started_at', 'ended_at', 'duration_ms')})
     result['stop_requested'] = bool((child or {}).get('cancel_requested_at'))
     if completion is None:
         return result
     result['result_completion'] = completion
-    if available and question_report(report, version):
+    if available and (completion.get('record_writing') or {}).get('partial_delivery') is True:
+        result.update(status='partial', unfinished_scope=[p['reason'] for p in completion['pending']])
+    elif available and question_report(report, version):
         result['status'] = 'success' if completion['state'] in ('complete', 'coverage_unknown') else 'not_completed'
         result.update(ledger_status='not_applicable', not_checked_count=None,
             not_applicable_count=None, checked_ok_count=None, class_confirmation_count=None,

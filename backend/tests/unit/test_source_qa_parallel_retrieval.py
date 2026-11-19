@@ -7,6 +7,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from dataclasses import replace
 import psycopg
@@ -108,6 +109,60 @@ class ParallelRetrievalTests(unittest.TestCase):
             self.run_search(lexical_deadline_monotonic=cutoff)
         self.assertEqual(lex.call_args.kwargs['deadline_monotonic'],cutoff)
         self.assertGreater(sem.call_args.kwargs['deadline_monotonic'],cutoff)
+
+    def test_pending_semantic_preserves_hydration_reserve_when_lexical_has_hits(self):
+        for query in ('说明书如何调整剂量', '这项医保收费按什么单位结算', '送检标本有哪些要求'):
+            with self.subTest(query=query):
+                trace = {}
+                now = 0.0
+                lexical_hit = {'doc_id': 'd', 'chunk_id': 'l', '_lexical_score': 1}
+
+                def lexical(*args, **kwargs):
+                    nonlocal now
+                    now = 1.0
+                    return [lexical_hit]
+
+                def wait_for_semantic(*, timeout):
+                    nonlocal now
+                    now += timeout
+                    raise stack.FutureTimeout
+
+                with (
+                    patch.object(stack, 'time', SimpleNamespace(monotonic=lambda: now)),
+                    patch.object(stack, 'ThreadPoolExecutor') as executor,
+                    patch.object(stack, '_grouped_lexical_candidates', side_effect=lexical),
+                    patch.object(stack, 'enrich_kb_search_hits', side_effect=lambda conn, hits, **kwargs: hits) as enrich,
+                ):
+                    future = executor.return_value.submit.return_value
+                    future.result.side_effect = wait_for_semantic
+                    future.done.return_value = False
+                    hits = stack.search_kb_hybrid(
+                        query=query, doc_ids=['d'], doc_projection_triples=[('d', 'r', 'p')],
+                        conn=object(), query_vector=[1], query_vector_is_authoritative=True,
+                        parallel_retrieval=True, deadline_monotonic=15.0,
+                        lexical_deadline_monotonic=13.0, retrieval_trace=trace,
+                    )
+                self.assertEqual(now, 13.0)
+                self.assertEqual([hit['chunk_id'] for hit in hits], ['l'])
+                self.assertTrue(trace['qdrant_timed_out'])
+                enrich.assert_called_once()
+
+    def test_empty_lexical_leaves_total_deadline_for_semantic(self):
+        semantic_hit = {'doc_id': 'd', 'chunk_id': 's', '_semantic_score': 1}
+        with (
+            patch.object(stack, 'time', SimpleNamespace(monotonic=lambda: 1.0)),
+            patch.object(stack, 'ThreadPoolExecutor') as executor,
+            patch.object(stack, '_grouped_lexical_candidates', return_value=[]),
+        ):
+            future = executor.return_value.submit.return_value
+            future.result.return_value = [semantic_hit]
+            hits = stack.search_kb_hybrid(
+                query='问题', doc_ids=['d'], doc_projection_triples=[('d', 'r', 'p')],
+                query_vector=[1], query_vector_is_authoritative=True,
+                parallel_retrieval=True, deadline_monotonic=15.0, lexical_deadline_monotonic=13.0,
+            )
+        future.result.assert_called_once_with(timeout=14.0)
+        self.assertEqual([hit['chunk_id'] for hit in hits], ['s'])
 
     def test_authoritative_failed_embedding_does_not_reembed(self):
         with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'doc_id': 'd', 'chunk_id':'l'}]),patch.object(vector,'_embed',side_effect=AssertionError('no implicit embedding')):
