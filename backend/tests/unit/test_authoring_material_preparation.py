@@ -407,6 +407,132 @@ class MaterialActionTests(unittest.TestCase):
         stored=args[0].obj['runtime_bridge']
         self.assertNotIn('confirmation',stored)
         self.assertEqual(stored['material_requests'][self.payload['request_id']]['result_hash'],self.saved['hash'])
+        self.assertEqual(stored['material_suggestion_context']['proposal_hash'],self.saved['hash'])
+
+    def test_previously_confirmed_suggestion_survives_unrelated_saves_and_get(self):
+        from app.services import authoring_target_scope as scope
+        proposal=scope.proposal(self.cp,self.caps,dict(status='suggested',source_id=self.c['target']['source_id'],
+            field_values={},author_quote=bridge.core_answers(self.cp)['C2']['range'],unsupported_conditions=[],
+            nonmatching_policy='retain_unrecognized',nonmatching_author_quote=None))
+        self.c['target'].update(mode='author_scope',scope_proposal_hash=proposal['proposal_hash'])
+        current=owner.catalog(self.cp,self.caps,self.c,self.refs,target_proposal=proposal)
+        saved=dict(schema_version=owner.ALGORITHM,catalog_hash=current['catalog_hash'],
+            **owner.validate_output(current,self.raw),model_calls=1)
+        saved['hash']=owner.digest(saved)
+        selection=dict(proposal_hash=saved['hash'],selected_ids=[saved['items'][0]['id']])
+        self.c['material_selection']=selection
+        self.row['generation_json']=dict(runtime_bridge=dict(revision=0,receipts={},confirmation=self.c,
+            checkpoint_hash=bridge.effective_checkpoint_hash(self.cp),target_suggestion=proposal,material_suggestion=saved))
+
+        def write(conn,sql,args):
+            self.row['generation_json']=args[0].obj
+            return self.row
+
+        changes=deepcopy(self.c)
+        changes['target']['sample_version_ids']=[str(uuid4())]
+        changes['background_source_ids'].append('results')
+        self.payload['confirmation']=changes
+        with patch.object(bridge,'_owned_context',return_value=(self.row,self.cp,self.caps)), \
+             patch('app.services.authoring_reference_scope.propose',return_value=self.refs), \
+             patch.object(bridge,'validate_samples',return_value=[]), \
+             patch.object(bridge,'read_sample',return_value=dict(sample={},all_rows=[])), \
+             patch.object(bridge,'sample_metadata',return_value={}), \
+             patch.object(owner,'make_suggestions',side_effect=AssertionError('save, get and retry use the sealed result')), \
+             patch('app.core.database.fetch_one',side_effect=write):
+            saved_response=bridge.save_bridge(None,form_draft_id=self.form,payload=self.payload,user_id=self.user)
+            self.assertTrue(saved_response['confirmation_current'])
+            self.assertEqual(saved_response['confirmation']['material_selection'],selection)
+            self.assertEqual(saved_response['material_proposal']['proposal_hash'],saved['hash'])
+            self.assertEqual(saved_response['material_proposal']['status'],'suggested')
+            retry=bridge.save_bridge(None,form_draft_id=self.form,payload=self.payload,user_id=self.user)
+            self.assertEqual(retry['bridge_revision'],saved_response['bridge_revision'])
+            stored=bridge._state(self.row)
+            self.assertEqual(stored['material_suggestion'],saved)
+            self.assertEqual(stored['material_suggestion_context']['proposal_hash'],saved['hash'])
+            self.assertEqual(stored['receipts'][self.payload['request_id']]['payload_hash'],bridge.digest(self.payload))
+            material_retry=dict(self.payload,expected_bridge_revision=stored['revision'],request_id=str(uuid4()))
+            result=bridge.suggest_bridge_materials(None,form_draft_id=self.form,payload=material_retry,user_id=self.user)
+            self.assertEqual(result['material_proposal']['proposal_hash'],saved['hash'])
+            self.assertEqual(bridge._state(self.row)['material_requests'][material_retry['request_id']]['result_hash'],saved['hash'])
+
+    def test_target_classification_survives_irrelevant_background_edits_in_all_object_families(self):
+        from app.services import authoring_target_scope as scope, authoring_target_scope_receipts as receipts
+        for domain in ('medication','charge','laboratory'):
+            with self.subTest(domain=domain):
+                cp,caps,c,refs,raw,_,_=fixture(domain)
+                text='逐条检查合成甲类。'
+                cp['core_rules'][1]['effective_answer']['range']=text
+                source_id=c['target']['source_id']
+                proposal=scope.proposal(cp,caps,dict(status='suggested',source_id=source_id,field_values={},
+                    author_quote=text,unsupported_conditions=[],nonmatching_policy='retain_unrecognized',
+                    nonmatching_author_quote=None,target_class=dict(class_name='合成甲类',author_quote=text)))
+                sample=str(uuid4())
+                c['target'].update(mode='author_scope',scope_proposal_hash=proposal['proposal_hash'],sample_version_ids=[sample],
+                    scope_receipt_refs={sample:dict(scope_key='1'*64,hash='2'*64,receipt_hash='3'*64)})
+                raw['items'][0].update(purpose='target',definition_quote=dict(key='C2.range',quote=text))
+                original=owner.catalog(cp,caps,c,refs,target_proposal=proposal)
+                saved=dict(schema_version=owner.ALGORITHM,catalog_hash=original['catalog_hash'],
+                    **owner.validate_output(original,raw),model_calls=1)
+                saved['hash']=owner.digest(saved)
+                c['material_selection']=dict(proposal_hash=saved['hash'],selected_ids=[saved['items'][0]['id']])
+                state=dict(confirmation=c,target_suggestion=proposal,material_suggestion=saved)
+                edited=dict(c,background_source_ids=[sid for sid in ('orders','results') if sid!=source_id])
+                def resolve(choices):
+                    return bridge._resolve_materials(None,cp,caps,choices,state,user_id=self.user,reference_proposal=refs)
+
+                items=resolve(edited)
+                self.assertEqual(items,saved['items'])
+                references={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}}
+                before=receipts.compiled_scope(cp,caps,c,proposal,saved['items'],references)[0]
+                after=receipts.compiled_scope(cp,caps,edited,proposal,items,references)[0]
+                self.assertEqual(before['source_locator']['text_hash'],after['source_locator']['text_hash'])
+                self.assertEqual({k:v for k,v in before.items() if k!='source_locator'},
+                    {k:v for k,v in after.items() if k!='source_locator'})
+                self.assertEqual(edited['target']['scope_receipt_refs'],c['target']['scope_receipt_refs'])
+
+                changed=deepcopy(edited)
+                changed['reference_scope']['selected_ids']=[]
+                changed['reference_scope']['by_aspect']['aspect:0']=[]
+                with self.assertRaises(AuthoringFormError) as err:resolve(changed)
+                self.assertEqual(err.exception.code,'bridge_material_suggestion_changed')
+                changed=deepcopy(edited)
+                changed['target']['scope_proposal_hash']='f'*64
+                with self.assertRaises(AuthoringFormError) as err:resolve(changed)
+                self.assertEqual(err.exception.code,'bridge_material_suggestion_changed')
+
+    def test_compatibility_does_not_adopt_a_missing_or_forged_background_binding(self):
+        self.c['material_selection']=dict(proposal_hash=self.saved['hash'],selected_ids=[self.saved['items'][0]['id']])
+        changed=dict(self.c,background_source_ids=[])
+        state=dict(confirmation=self.c,material_suggestion=self.saved)
+        with self.assertRaises(AuthoringFormError) as err:
+            bridge._resolve_materials(None,self.cp,self.caps,changed,state,user_id=self.user,reference_proposal=self.refs)
+        self.assertEqual(err.exception.code,'bridge_material_suggestion_changed')
+        changed=dict(self.c,background_source_ids=['orders','results'])
+        forged=deepcopy(self.saved)
+        forged['items'][0]['binding']['identity_fields']=['forged']
+        forged['hash']=owner.digest({k:v for k,v in forged.items() if k!='hash'})
+        changed['material_selection']=dict(self.c['material_selection'],proposal_hash=forged['hash'])
+        with self.assertRaises(AuthoringFormError):
+            bridge._resolve_materials(None,self.cp,self.caps,changed,dict(state,material_suggestion=forged),
+                user_id=self.user,reference_proposal=self.refs)
+
+    def test_new_proposal_uses_its_own_origin_and_still_pins_author_text_and_capabilities(self):
+        changed=dict(self.c,background_source_ids=['orders','results'],
+            material_selection=dict(proposal_hash=self.saved['hash'],selected_ids=[self.saved['items'][0]['id']]))
+        state=dict(material_suggestion=self.saved)
+        with self.assertRaises(AuthoringFormError):
+            bridge._resolve_materials(None,self.cp,self.caps,changed,state,user_id=self.user,reference_proposal=self.refs)
+        state['material_suggestion_context']=owner.catalog_origin(self.saved,self.c)
+        self.assertEqual(bridge._resolve_materials(None,self.cp,self.caps,changed,state,
+            user_id=self.user,reference_proposal=self.refs),self.saved['items'])
+        checkpoint_changed=deepcopy(self.cp)
+        checkpoint_changed['core_rules'][2]['effective_answer']['standards'][0]['note']='作者新增条件。'
+        capabilities_changed=deepcopy(self.caps)
+        capabilities_changed['material_preparation']['sources']['orders']['source_lookup']['sections']=['另一段原文']
+        for cp,caps in ((checkpoint_changed,self.caps),(self.cp,capabilities_changed)):
+            with self.assertRaises(AuthoringFormError) as err:
+                bridge._resolve_materials(None,cp,caps,changed,state,user_id=self.user,reference_proposal=self.refs)
+            self.assertEqual(err.exception.code,'bridge_material_suggestion_changed')
 
     def test_request_reuse_conflict_and_revision_no_duplicate_calls(self):
         self.row['generation_json']=dict(runtime_bridge=dict(revision=1,receipts={},material_suggestion=self.saved,

@@ -172,7 +172,9 @@ def candidates(identity, units, hits):
         entry = dict(id=scope['scope_hash'], title=title, pages=sorted({r['page_no'] for r in ranges}),
             text=text, scope=scope)
         if all(PAGE_NUMBER.fullmatch(unicodedata.normalize('NFKC', value).strip()) for value in (title, text)):
-            entry['is_page_number'] = not any(_ref(unit).get(key) for unit in members for key in ('table_id', 'figure_id'))
+            entry['is_page_number'] = not any(
+                membership.refs[chunk_id].get(key) for chunk_id in ids for key in ('table_id', 'figure_id')
+            )
         result.append(entry)
     return result
 

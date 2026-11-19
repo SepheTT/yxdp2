@@ -9,6 +9,7 @@ import {
   type PatientRecordFactsSummary, type PatientRecordDocumentStructure,
 } from "@/lib/api";
 import { patientRecordError, PATIENT_RECORD_FACTS_PAUSED_STATUS } from "@/lib/patient-records";
+import { HIS_FIELD_LABELS } from "@/lib/record-field-labels";
 
 const DIMENSIONS: { key: PatientRecordDimension; label: string }[] = [
   { key: "basic_info", label: "基本信息" },
@@ -20,15 +21,12 @@ const DIMENSIONS: { key: PatientRecordDimension; label: string }[] = [
   { key: "procedure", label: "手术／操作" },
   { key: "billing", label: "费用" },
 ];
-const HIS_FIELDS: Record<string,string> = { name: "名称", drug_name: "药品名称", dose: "剂量", route: "给药途径", frequency: "频次",
-  start_time: "开始日期", stop_time: "结束日期", event_time_raw: "源事件日期", execution_date: "源事件日期", order_start_date: "医嘱开始日期",
-  order_end_date: "医嘱结束日期", treatment_name: "治疗名称", treatment_type: "治疗类型" };
 function gapLabel(issue: string): string {
   const [code, field] = issue.split(":");
   const labels: Record<string,string> = { FIELD_MISSING: "字段缺失", FIELD_SOURCE_UNSUPPORTED: "字段无法唯一定位到原文", FIELD_BODY_CONFLICT: "字段与原文冲突",
     FIELD_JSON_INVALID: "结构化字段无法解码", TEMPLATE_UNSUPPORTED: "来源模板尚不支持", catalog_gap: "药名未收录", ambiguous: "多条基础医嘱可匹配",
     orphan: "未找到原医嘱", unsupported: "展开关联待核对", deferred: "叙述内容尚未整理", empty: "原文为空" };
-  return (labels[code] || "来源待核对") + (field ? `：${HIS_FIELDS[field] || "字段"}` : "");
+  return (labels[code] || "来源待核对") + (field ? `：${HIS_FIELD_LABELS[field] || "字段"}` : "");
 }
 
 const COLUMNS: Record<Exclude<PatientRecordDimension, "lab_result">, { key: string; label: string }[]> = {
@@ -343,7 +341,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
             {item.catalog_gap_note ? <p>{item.catalog_gap_note}</p> : null}
             <SourceLinks sources={item.sources} onLocate={onLocate} />
             <details><summary>各字段来源与每日展开 {item.daily_expansions.length}</summary>
-              {Object.entries(item.field_sources).map(([key,sources]) => <div key={key}>{HIS_FIELDS[key] || "来源字段"}<SourceLinks sources={sources} onLocate={onLocate} /></div>)}
+              {Object.entries(item.field_sources).map(([key,sources]) => <div key={key}>{HIS_FIELD_LABELS[key] || "来源字段"}<SourceLinks sources={sources} onLocate={onLocate} /></div>)}
               {item.daily_expansions.map(daily => <div key={daily.detail_id}>每日展开（不证明给药）<SourceLinks sources={daily.sources || []} onLocate={onLocate} /></div>)}
             </details>
           </li>)}</ul>

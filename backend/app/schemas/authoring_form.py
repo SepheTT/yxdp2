@@ -466,6 +466,19 @@ class BridgeColumn(BaseModel):
     title: str = Field(strict=True, min_length=1, max_length=500)
     purpose: RawText
     aspect_ids: list[FileId] = Field(min_length=1, max_length=100)
+    document_types: list[Annotated[str, Field(strict=True, min_length=1, max_length=100)]] | None = Field(
+        default=None, min_length=1, max_length=12)
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        return {key:value for key, value in handler(self).items() if value is not None}
+
+    @model_validator(mode='after')
+    def distinct_document_types(self):
+        values = self.document_types
+        if values is not None and (len(values) != len(set(values)) or any(not value.strip() for value in values)):
+            raise ValueError('bridge_column_document_types_invalid')
+        return self
 
 
 class BridgeReferenceRole(BaseModel):

@@ -80,6 +80,27 @@ class ResultViewTests(unittest.TestCase):
         self.assertEqual([r['label'] for r in only['rows']], ['处方2', '处方3'])
         self.assertEqual(view['shape']['conclusion']['label'], '点评结论')
 
+    def test_closed_batch_list_keeps_unfinished_child_visible(self):
+        from app.services.skill_run_router_service import list_skill_runs
+
+        params = dict(user_id='u1', role='admin', department=None, is_department_head=False,
+            skill_id=self.skill_id, skill_version_id=self.wrapper)
+        with get_conn() as conn:
+            execute(conn, """UPDATE general_runs SET status='success', completion_state='coverage_unknown',
+                completion_summary_json=%s WHERE run_id=%s""",
+                (json.dumps(dict(state='coverage_unknown', label='结果已生成，覆盖范围待核对')), self.parent))
+            result = list_skill_runs(conn, **params, completion='success_incomplete')
+            self.assertEqual(result['total'], 1)
+            row = result['items'][0]
+            self.assertEqual(row['status'], 'success')
+            self.assertEqual(row['result_completion']['state'], 'incomplete')
+            self.assertEqual(row['result_completion']['label'], '还有内容未完成')
+            self.assertEqual(list_skill_runs(conn, **params, completion='coverage_unknown')['total'], 0)
+            execute(conn, "UPDATE general_runs SET status='success', completion_state='incomplete' WHERE run_id=%s", (self.children[3],))
+            self.assertEqual(list_skill_runs(conn, **params, completion='success_incomplete')['total'], 1)
+            execute(conn, "UPDATE general_runs SET status='success', completion_state='complete' WHERE run_id=%s", (self.children[3],))
+            self.assertEqual(list_skill_runs(conn, **params, completion='success_incomplete')['total'], 0)
+
     def migrate(self, conn):
         """The skill gets a published version with a confirmed shape; its unshaped results become history."""
         execute(conn, '''INSERT INTO skill_versions(skill_version_id, skill_id, version_label, is_published, output_schema_json, created_at)

@@ -72,7 +72,8 @@ def selection_context(confirmation):
     return value
 
 
-def catalog(checkpoint, capabilities, confirmation, reference_proposal=None, *, target_proposal=None):
+def catalog(checkpoint, capabilities, confirmation, reference_proposal=None, *, target_proposal=None,
+        saved=None, origin=None, previous_confirmation=None):
     from app.services.authoring_runtime_bridge import effective_checkpoint_hash, capabilities_hash, core_answers
     technical = capability_catalog(capabilities)
     selected = confirmation.get('background_source_ids') or []
@@ -114,9 +115,31 @@ def catalog(checkpoint, capabilities, confirmation, reference_proposal=None, *, 
     author_sources = {*selected}
     if choice.get('mode') and choice.get('source_id'):
         author_sources.add(choice['source_id'])
-    return dict(body, catalog_hash=digest(body),
+    current = dict(body, catalog_hash=digest(body),
         has_reference_bindings=bool(checkpoint.get('reference_bindings')),
         author_definition_sources={s['id']:s['label'] for s in capabilities['sources'] if s['id'] in author_sources})
+    if saved and saved.get('hash') and saved.get('catalog_hash') != current['catalog_hash']:
+        origin = origin or (catalog_origin(saved, previous_confirmation) if previous_confirmation else None)
+        if origin and origin['proposal_hash'] == saved['hash']:
+            # Replay only the old background and sample inputs. Every other
+            # catalogue dependency must come from the current authorized view.
+            original = dict(confirmation, background_source_ids=origin['background_source_ids'])
+            if choice:
+                original['target'] = {k:v for k,v in choice.items() if k!='sample_version_ids'}
+                if 'sample_version_ids' in origin:
+                    original['target']['sample_version_ids'] = origin['sample_version_ids']
+            rebuilt = catalog(checkpoint, capabilities, original, reference_proposal, target_proposal=target_proposal)
+            if rebuilt['catalog_hash'] == saved['catalog_hash']:
+                current['compatible_proposal_hash'] = saved['hash']
+    return current
+
+
+def catalog_origin(saved, confirmation):
+    origin = dict(proposal_hash=saved['hash'], background_source_ids=deepcopy(confirmation.get('background_source_ids')))
+    target = confirmation.get('target') or {}
+    if 'sample_version_ids' in target:
+        origin['sample_version_ids'] = deepcopy(target['sample_version_ids'])
+    return origin
 
 
 def quote(catalogue, value):
@@ -287,12 +310,35 @@ def _previous_items(catalogue, output):
     return result
 
 
+def _bindings_current(saved, current):
+    """Rebuild every sealed candidate, including ones the author has yet to select."""
+    try:
+        for item in saved['items']:
+            span, = item['author_spans']
+            raw = {k:item[k] for k in ('kind','class_name','aspect_ids','source_ids','purpose','definition_basis') if k in item}
+            raw.update(definition_quote={k:span[k] for k in ('key','quote')},
+                guideline_ids=[g['id'] for g in item['guidelines']])
+            validated = validate_output(current, dict(items=[raw],gaps=[]), manual=True)
+            if validated['items'] != [item]:
+                return False
+        for gap in saved['gaps']:
+            if not gap['author_spans'] or gap['id'] != digest({k:v for k,v in gap.items() if k!='id'}):
+                return False
+            if any(quote(current, span)[0] != span for span in gap['author_spans']):
+                return False
+    except (KeyError, TypeError, ValueError):
+        return False
+    return True
+
+
 def public(saved, current):
     if not saved:
         return dict(status='not_suggested', proposal_hash=current['catalog_hash'], items=[], gaps=[])
     if saved.get('hash') != digest({k:v for k,v in saved.items() if k!='hash'}):
         raise ValueError('material_suggestion_invalid')
-    return dict(status='suggested' if saved['catalog_hash']==current['catalog_hash'] else 'outdated',
+    valid = saved['catalog_hash']==current['catalog_hash'] or (
+        saved['hash']==current.get('compatible_proposal_hash') and _bindings_current(saved,current))
+    return dict(status='suggested' if valid else 'outdated',
         proposal_hash=saved['hash'], items=[{k:deepcopy(v) for k,v in i.items() if k!='binding'} for i in saved['items']], gaps=deepcopy(saved['gaps']))
 
 
