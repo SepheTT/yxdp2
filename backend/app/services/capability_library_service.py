@@ -251,6 +251,39 @@ def _safe_tags(value: Any) -> list[str]:
     return list(dict.fromkeys(str(item).strip() for item in parsed if str(item or "").strip()))
 
 
+_ROLE_INTRO = re.compile(
+    r"^(?:(?:你|您)(?:的角色|是|扮演|将扮演)|请(?:你)?扮演|角色(?:设定|说明)?\s*[:：]|"
+    r"系统提示词\s*[:：]|you\s+are\b|act\s+as\b|role\s*[:：])", re.IGNORECASE,
+)
+_DESCRIPTION_SENTENCE = re.compile(r"(?<=[。！？!?])|(?<=\.)\s+|\n+")
+_TASK_START = re.compile(r"^(?:你的任务是|任务(?:描述)?\s*[:：]|用途\s*[:：])\s*")
+
+
+def _description_sentence(text: str) -> str:
+    return re.sub(r"^(?:#{1,6}\s+|[-*+]\s+)", "", text.strip()).strip("*_「」“” ")
+
+
+def _card_description(overview, task_description, skill_name):
+    """Prefer display copy, with a short task fallback for imported prompts."""
+    overview = str(overview or "").strip()
+    if overview and not any(_ROLE_INTRO.match(_description_sentence(line))
+            for line in _DESCRIPTION_SENTENCE.split(overview)):
+        return overview
+    task = str(task_description or "").strip()
+    # Markdown imports may prefix the task synopsis with the skill title.
+    for colon in ("：", ":"):
+        if skill_name and task.startswith(skill_name + colon):
+            task = task[len(skill_name) + 1:].lstrip()
+            break
+    for line in _DESCRIPTION_SENTENCE.split(task):
+        if re.match(r"^\s*#{1,6}\s+", line):
+            continue
+        sentence = _TASK_START.sub("", _description_sentence(line))
+        if sentence and not _ROLE_INTRO.match(sentence):
+            return sentence
+    return None
+
+
 def _public_launch_contract(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {}
@@ -550,14 +583,9 @@ def list_capability_library(
         listing_tags = _safe_tags(listing.get("tags"))
         display = {
             "name": str(profile.get("display_name") if is_agent else skill.get("skill_name") or "未命名能力"),
-            "description": (
-                str(profile.get("short_description") or "").strip() or None
-                if is_agent
-                else str(
-                    listing.get("display_description")
-                    or display_version.get("clinical_intent")
-                    or ""
-                ).strip() or None
+            "description": _card_description(
+                profile.get("short_description") if is_agent else listing.get("display_description"),
+                display_version.get("clinical_intent"), skill.get("skill_name"),
             ),
             "category": str(
                 profile.get("product_category") if is_agent else skill.get("skill_category") or ""

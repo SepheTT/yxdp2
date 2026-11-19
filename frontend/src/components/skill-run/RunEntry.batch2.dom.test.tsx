@@ -358,6 +358,36 @@ test('picker and summary share date normalisation and retain unknown or invalid 
  }finally{original.forEach((value,i)=>{rows[i].encounter_time=value;});}
 });
 
+test('picker shows imported visit days and uses the pinned version in the summary', async () => {
+ const row=rows[0], other=rows[2];
+ const original=row.encounter_time, originalOther=other.encounter_time;
+ Object.assign(row,{encounter_time:null,default_visit_date:'2026-02-23'});
+ Object.assign(other,{encounter_time:null});
+ try {
+  render(<RecordPicker open skillId="s" value={[]} onOpenChange={()=>{}} onConfirm={()=>{}}/>);
+  await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
+  assert.equal(screen.getByLabelText('选择合成病历0').closest('tr')!.querySelectorAll('td')[4].textContent,'2026-02-23');
+  assert.equal(screen.getByLabelText('选择合成病历2').closest('tr')!.querySelectorAll('td')[4].textContent,'未提供');
+  cleanup();
+  const props={onEdit:()=>{},onClear:()=>{}};
+  const current={encounter_id:row.encounter_id,version_id:row.default_readable_version_id,record:row};
+  render(<RecordSelectionSummary {...props} records={[current]}/>);
+  assert.ok(screen.getByText(/就诊时间 2026-02-23/));
+  assert.ok(screen.getByText(/本次按您选定的版本运行/));
+  cleanup();
+  const pinned={...current,version_id:'different',versionVisitDate:'2026-02-21'};
+  const view=render(<RecordSelectionSummary {...props} records={[pinned]}/>);
+  assert.ok(screen.getByText(/就诊时间 2026-02-21/));
+  assert.equal(screen.queryByText(/2026-02-23/),null);
+  view.rerender(<RecordSelectionSummary {...props} records={[{...pinned,versionVisitDate:null}]}/>);
+  assert.equal(screen.queryByText(/就诊时间/),null);
+ } finally{
+  row.encounter_time=original;
+  other.encounter_time=originalOther;
+  Reflect.deleteProperty(row,'default_visit_date');
+ }
+});
+
 test('outside clicks preserve draft; Cancel, close and Escape confirm dirty selection',async()=>{
  let closed=0;let confirmed=0;
  render(<RecordPicker open skillId="s" value={[]} onOpenChange={(next:boolean)=>{if(!next)closed++;}} onConfirm={()=>{confirmed++;}}/>);

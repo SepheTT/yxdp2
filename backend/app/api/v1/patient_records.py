@@ -141,7 +141,7 @@ def _page_count(path: Path) -> int:
         raise HTTPException(422, "INVALID_PDF") from exc
 
 
-def _encounter_view(conn, row: dict, *, list_view=False) -> dict:
+def _encounter_view(conn, row: dict, *, list_view=False, visit_date_versions=None) -> dict:
     resolved = versioning.resolve(conn, row['encounter_id'])
     target = fetch_one(conn, 'SELECT * FROM encounters WHERE encounter_id=%s', (resolved,))
     if not target or target['uploaded_by'] != row['uploaded_by']:
@@ -165,6 +165,9 @@ def _encounter_view(conn, row: dict, *, list_view=False) -> dict:
                 default_run_ready = bool(run_ready(conn, default, bound_run(conn, default)))
         except (ValueError, OSError):
             pass
+    if (visit_date_versions is not None and default and default.get('source_kind') == 'mda_medcase'
+            and not (target['encounter_time'] or '').strip()):
+        visit_date_versions[row['encounter_id']] = default
     return {
         'encounter_id': row['encounter_id'], 'resolved_encounter_id': resolved,
         'redirect_required': resolved != row['encounter_id'],
@@ -178,6 +181,15 @@ def _encounter_view(conn, row: dict, *, list_view=False) -> dict:
         **selected, 'default_run_ready': default_run_ready, 'version_count': len(rows), 'active_version_count': active,
         'voided_version_count': len(rows)-active, 'voided': active == 0,
     }
+
+
+def _project_picker_visit_dates(conn, views, versions):
+    if not versions:
+        return
+    from app.services.patient_record_snapshots import version_visit_date
+    for view in views:
+        if (version := versions.get(view['encounter_id'])) is not None:
+            view['default_visit_date'] = version_visit_date(conn, version)
 
 
 def _encounter_location_values(conn, encounter_id: str, owner: str) -> dict:
@@ -366,7 +378,8 @@ def list_encounters(
             SELECT 1 FROM encounter_identifiers i WHERE i.encounter_id IN (SELECT encounter_id FROM family)
             AND i.raw_value ILIKE %s))"""
         params.extend([literal, literal, literal])
-    if encounter_time_from or encounter_time_to:
+    filter_by_visit_date = bool(skill_id and (encounter_time_from or encounter_time_to))
+    if (encounter_time_from or encounter_time_to) and not filter_by_visit_date:
         # Text dates include ISO dates and historical Chinese dates. Validate the
         # calendar before make_date: malformed dates must miss, never abort a list.
         normalized_date = """(SELECT CASE
@@ -394,10 +407,20 @@ def list_encounters(
     rows = fetch_all(conn, "SELECT e.*,COALESCE(NULLIF(uploader.display_name,''),uploader.username,e.uploaded_by) AS uploader_name "
                          "FROM encounters e LEFT JOIN users uploader ON uploader.user_id=e.uploaded_by WHERE " + condition +
                      " ORDER BY e.created_at DESC,e.encounter_id DESC", tuple(params))
-    views = [_encounter_view(conn, row, list_view=True) for row in rows]
+    visit_date_versions = {} if skill_id and (not ids_only or filter_by_visit_date) else None
+    views = [_encounter_view(conn, row, list_view=True, visit_date_versions=visit_date_versions) for row in rows]
+    if filter_by_visit_date:
+        from app.services.patient_record_snapshots import visit_calendar_date
+        _project_picker_visit_dates(conn, views, visit_date_versions)
+        def is_in_visit_range(view):
+            confirmed = (view.get('encounter_time') or '').strip()
+            day = visit_calendar_date(confirmed or view.get('default_visit_date'))
+            return day is not None and (not encounter_time_from or day >= encounter_time_from) and (
+                not encounter_time_to or day <= encounter_time_to)
+        views = [view for view in views if is_in_visit_range(view)]
     if ran:
         from app.services.patient_record_run_access import latest_encounter_runs
-        membership = latest_encounter_runs(conn, [row['encounter_id'] for row in rows],
+        membership = latest_encounter_runs(conn, [view['encounter_id'] for view in views],
             skill_id=skill_id, user_id=user.user_id, include_reports=False)
         for view in views:
             view['latest_skill_run'] = membership.get(view['encounter_id'])
@@ -406,6 +429,8 @@ def list_encounters(
     # Filters/counts need existence only. Decode saved reports for the visible page,
     # never for every matching encounter (or for an ids-only selection).
     if skill_id and not ids_only:
+        if not filter_by_visit_date:
+            _project_picker_visit_dates(conn, result['items'], visit_date_versions)
         from app.services.patient_record_run_access import latest_encounter_runs
         latest_runs = latest_encounter_runs(conn, [view['encounter_id'] for view in result['items']],
                                             skill_id=skill_id, user_id=user.user_id)
@@ -436,7 +461,12 @@ def encounter_versions(
     rows = versioning.versions(conn, resolved, encounter['uploaded_by'])
     default = versioning.selection(rows)['default_readable_version_id']
     rows = [r for r in rows if status is None or r['status'] == status]
-    return ok({'items': [_version_view(row, conn=conn, default_id=default) for row in rows],
+    from app.services.patient_record_snapshots import version_visit_date
+    items = [_version_view(row, conn=conn, default_id=default) for row in rows]
+    for item, row in zip(items, rows):
+        if row.get('source_kind') == 'mda_medcase' and row['status'] == 'active':
+            item['visit_date'] = version_visit_date(conn, row)
+    return ok({'items': items,
                'total': len(rows), 'resolved_encounter_id': resolved})
 
 

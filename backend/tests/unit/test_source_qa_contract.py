@@ -312,6 +312,25 @@ class SourceQaOperationNoticeTests(unittest.TestCase):
         self.assertEqual(view['sourceQa']['display'],public['display'])
         self.assertEqual(view['content'],row['content']);self.assertNotIn('秘密',json.dumps(view))
 
+    def test_blank_table_notice_uses_plain_copy_in_new_and_saved_answers(self):
+        import json
+        from app.services.chat_message_adapter import core_to_ui_messages
+        from app.services.document_evidence_status_service import NOTICE
+        from app.services.source_qa_contract import source_recognition_notice, strip_recognition_notice
+
+        plain = '引用的表格有空白格，空白处没有补写，也没有据此判断某项不存在或不适用。'
+        old = '存在空单元格，不能补齐符号或据此推断否定结论。'
+        source = {'evidence_recognition': {'schema_version': 'document-evidence-recognition/v1',
+            'empty_cell_ids': ['blank']}}
+        notice = source_recognition_notice({'S17': source}, ['S17'])
+        self.assertIn('[S17] ' + plain, notice)
+        self.assertEqual(strip_recognition_notice('合成回答' + notice), '合成回答')
+        row = dict(role='assistant', message_type='text', content=f'合成回答[{old}]\n\n{NOTICE}\n[S17] {old}',
+            artifact_json=json.dumps({'source_qa': {'version': VERSION, 'turn_id': 't'}}))
+        result = core_to_ui_messages([row])[0]
+        self.assertEqual(result['content'],f'合成回答[{old}]\n\n{NOTICE}\n[S17] {plain}')
+        self.assertIn('[S17] ' + old, row['content'])
+
 
 class RecordLookupContract(unittest.TestCase):
     def parse(self, query, ids=None):

@@ -326,7 +326,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   const returnHref = runBoardHref(pathname, search, query);
   const { user: authUser } = useAuth();
   const [items, setItems] = useState<ReviewListItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const loadController = useRef<AbortController | null>(null);
   const [keywordInput, setKeywordInput] = useState(query.keyword ?? "");
@@ -343,7 +343,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   const [dateToInput, setDateToInput] = useState(query.date_to ?? "");
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
-  const [total, setTotal] = useState(0);
+  const [loadedCount, setLoadedCount] = useState<{ query: ReviewQuery; total: number } | null>(null);
   const [schedulerEnabled, setSchedulerEnabled] = useState(false);
 
   useEffect(() => {
@@ -389,7 +389,7 @@ export function SkillRunsBoardPage(): JSX.Element {
       const result = await listSkillRuns(query, controller.signal);
       if (loadController.current !== controller || controller.signal.aborted) return;
       setItems(result.items);
-      setTotal(result.total);
+      setLoadedCount({ query, total: result.total });
       setSkillOptions(result.skills ?? []);
       setConclusionOptions(result.conclusions ?? []);
     } catch (error) {
@@ -492,6 +492,7 @@ export function SkillRunsBoardPage(): JSX.Element {
       ? [...conclusionOptions, conclusionInput]
       : conclusionOptions;
   const visibleItems = sortItems(items, sortKey, sortDirection);
+  const confirmedTotal = !loading && !loadError && loadedCount?.query === query ? loadedCount.total : null;
 
   return (
     <>
@@ -522,7 +523,7 @@ export function SkillRunsBoardPage(): JSX.Element {
             description="按能力、结论、状态与时间范围筛选实际运行；选定能力并查询后，可把这段时间的结果导出成 Excel。"
             action={
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <Badge variant="secondary">共 {total} 条</Badge>
+                {confirmedTotal !== null ? <Badge variant="secondary">共 {confirmedTotal} 条</Badge> : null}
                 <Badge variant={activeFilterCount > 0 ? "info" : "secondary"}>
                   已应用筛选 {activeFilterCount}
                 </Badge>
@@ -672,7 +673,7 @@ export function SkillRunsBoardPage(): JSX.Element {
             ) : null}
             {loading && items.length === 0 ? (
               <SectionSkeleton variant="table" />
-            ) : visibleItems.length === 0 ? (
+            ) : visibleItems.length === 0 && loadError ? null : visibleItems.length === 0 ? (
               <div className="px-[20px] py-[24px]">
                 <EmptyState
                   icon={<FileSearch className="size-12" />}
@@ -883,7 +884,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                   <DataTablePagination
                     page={query.page ?? 1}
                     pageSize={query.page_size ?? 10}
-                    total={total}
+                    total={loadedCount?.total ?? 0}
                     onPageChange={(page) => setQuery((prev) => ({ ...prev, page }))}
                     onPageSizeChange={(size) =>
                       setQuery((prev) => ({ ...prev, page_size: size, page: 1 }))
