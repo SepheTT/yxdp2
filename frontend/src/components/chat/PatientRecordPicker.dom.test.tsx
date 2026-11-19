@@ -35,6 +35,7 @@ async function main(){
   await waitFor(()=>assert.ok(screen.getByRole('button',{name:/济南市儿童医院 · 病案号 1212419 · 第 2 次住院 · 2026年01月29日 入院/})));
   const choice=screen.getByRole('button',{name:/济南市儿童医院 · 病案号 1212419/});
   assert.equal(choice.textContent?.split('1212419').length,2);
+  assert.match(choice.textContent||'',/ · 2 个版本/);
   fireEvent.click(choice);
   await waitFor(()=>assert.ok(screen.getByText(/第 1 版 · 原件可查看/)));
   assert.equal(screen.queryByText(/2026-01-29T10:00:00Z/),null);

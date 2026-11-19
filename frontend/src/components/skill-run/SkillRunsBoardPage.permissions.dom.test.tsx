@@ -75,7 +75,7 @@ void(async()=>{
   const selects=Array.from(document.querySelectorAll('select')) as HTMLSelectElement[];
   const skillSelect=selects.find((el)=>el.textContent?.includes('全部能力'))!;
   const conclusionSelect=selects.find((el)=>el.textContent?.includes('全部结论'))!;
-  const completionSelect=selects.find((el)=>el.textContent?.includes('成功但未完成'))!;
+  const completionSelect=selects.find((el)=>el.textContent?.includes('已结束但有未完成项'))!;
   assert.deepEqual(Array.from(conclusionSelect.options).map((o)=>o.textContent),['全部结论','有问题','需人工','未见问题','未完成','批量','其他结论']);
   fireEvent.change(conclusionSelect,{target:{value:'category:issue'}});
   fireEvent.change(skillSelect,{target:{value:'skill-a'}});
@@ -106,12 +106,16 @@ void(async()=>{
   cleanup();exportStatus=200;
  }
  records.splice(0,records.length,{...records[0],runner_scope:'general',status:'success'});enabled=true;unknown=false;user={...user,role:'member'};
+ Object.assign(records[0],{result_completion:{state:'incomplete',label:'还有内容未完成'}});
  const successful=render(<SkillRunsBoardPage/>);await waitFor(()=>assert.ok(successful.getAllByRole('link',{name:'查看'}).length));
+ assert.equal(successful.queryAllByText('成功').filter(el=>el.tagName!=='OPTION').length,0);
+ assert.equal(successful.getAllByText('还有内容未完成').length,2);
+ assert.equal(successful.queryByText('点击名称查看运行详情'),null);
  assert.equal(successful.queryByRole('button',{name:'更多操作'}),null);assert.equal(successful.queryByRole('button',{name:'查看详情'}),null);cleanup();
  {
   const view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
-  const completion=Array.from(document.querySelectorAll('select')).find(el=>el.textContent?.includes('成功但未完成'))!;
+  const completion=Array.from(document.querySelectorAll('select')).find(el=>el.textContent?.includes('已结束但有未完成项'))!;
   fireEvent.change(completion,{target:{value:'incomplete'}});
   listFailure=true;fireEvent.click(view.getByRole('button',{name:/查询/}));
   await waitFor(()=>assert.match(view.getByRole('alert').textContent!,/504.*已保留筛选条件/));

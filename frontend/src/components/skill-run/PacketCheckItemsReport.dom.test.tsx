@@ -106,6 +106,19 @@ test('only other-record sources get an open-original link among additional evide
   for(const role of ['其他记录','依据资料','作者规则','计算说明'])assert.ok(within(evidence).getByText(role));
   assert.ok(within(evidence).getByText('资料1 · 第 1 页'));assert.equal(screen.queryByText('原文出处（1）'),null);assert.equal(screen.queryByRole('dialog'),null);
 });
+test('HIS evidence shows a human field label while preserving the original source',()=>{
+  const i=item(1,'issue');
+  const excerpt='"diagnosis": "合成诊断"';
+  i.basis.push({...i.basis[0], role:'background', source_ref:'summary', quote:excerpt, excerpt});
+  i.basis.push({...i.basis[0], role:'reference_original', source_ref:'guide', quote:excerpt, excerpt});
+  const report=value([i]), saved=structuredClone(report);
+  render(<CheckItemsReport report={report}/>);
+  const evidence=within(detail()).getByRole('region',{name:'依据原文（2）'});
+  assert.ok(within(evidence).getByText('诊断：合成诊断'));
+  assert.ok(within(evidence).getByText(excerpt));
+  assert.equal(within(evidence).getAllByRole('link',{name:/打开原文/}).length,1);
+  assert.deepEqual(report,saved);
+});
 test('arrow keys move selection only when focus is inside the report',()=>{
   const view=render(<CheckItemsReport report={report('partial')}/>);const outside=document.createElement('input');document.body.append(outside);outside.focus();
   fireEvent.keyDown(outside,{key:'ArrowDown'});assert.ok(within(detail()).getByText('记录2'));outside.remove();
@@ -186,6 +199,19 @@ test('F4 rejected answer is unfinished and keeps its unadopted raw reason',()=>{
   render(<CheckItemsReport report={value([i])}/>);assert.ok(within(detail()).getByRole('heading',{name:'回答引用的出处未找到，未采用'}));
   assert.ok(within(detail()).getByText('原回答（未采用）'));assert.ok(within(detail()).getByText('原回答理由').closest('details'));
   assert.equal(within(detail()).queryByRole('heading',{name:'建议'}),null);assert.ok(within(detail()).getByRole('region',{name:'依据原文（1）'}));
+});
+test('packet details show reader reasons and exclude the archived analysis',()=>{
+  const raw={reason:'未采用的公开理由',analysis:'仅供留档的分析甲'};
+  const completed={...item(1,'issue'),reason:'采用的公开理由',raw_answer:raw};
+  const rejected={...item(2,'issue'),adoption_status:'rejected' as const,
+    gap_reasons:['source_ref_unknown_or_unsent'],raw_answer:{...raw,analysis:'仅供留档的分析乙'}};
+  const view=render(<CheckItemsReport report={value([completed,rejected])}/>);
+  pick('记录1');
+  assert.ok(within(detail()).getByText('采用的公开理由'));
+  assert.doesNotMatch(view.container.textContent||'',/仅供留档的分析/);
+  pick('记录2');
+  assert.ok(within(detail()).getByText('未采用的公开理由').closest('details'));
+  assert.doesNotMatch(view.container.textContent||'',/仅供留档的分析/);
 });
 test('F4 zero and all host/model exclusions retain distinct non-normal messages',()=>{
   const view=render(<CheckItemsReport report={report('zero')}/>);assert.ok(screen.getByText('本次没有符合所选范围的记录'));assert.ok(screen.getByText(/没有符合的记录，不等于全部正常/));

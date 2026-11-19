@@ -239,15 +239,21 @@ class BoundRecordReader:
         session = active()
         owners = (None if session is not None else
             {uid: s['document_id'] for s in self.sections(context) for uid in s['unit_ids']})
+        scoped_snapshot = capability is not None and session is not None
+        visited = set()
+        if scoped_snapshot:
+            session.ensure(self.conn, version)
         while index < len(selected) and budget:
             number, uid = selected[index]
             if context.get('source_kind')=='mda_medcase':
-                if capability is not None and session is not None:
-                    session.ensure(self.conn,version)
+                if scoped_snapshot:
                     if uid not in session.units:
                         raise HTTPException(404,'PATIENT_RECORD_SOURCE_INVALID')
-                content=(dict(units=[session.unit(self.conn,version,uid)]) if session is not None
-                    else access.unit_content(self.conn,version,run,uid))
+                    visited.add(uid)
+                    content = dict(units=[deepcopy(session.units[uid])])
+                else:
+                    content = (dict(units=[session.unit(self.conn,version,uid)]) if session is not None
+                        else access.unit_content(self.conn,version,run,uid))
                 page=dict(units=content['units'],page={'quality_grade':'snapshot_original'})
                 page_bounds = None
             else:
@@ -276,13 +282,16 @@ class BoundRecordReader:
                 pending.append(TextWindow(number, unit, text, rep, offset, end, document, position, page_bounds=page_bounds))
                 budget -= end-offset
             index, offset = (index+1, 0) if end == len(text) else (index, end)
-        # All selected reads and live authorization succeed before any receipt
-        # is registered. Use the existing domain receipt owner until step 2.
+        # Check the revision of every visited unit before staging any receipt.
+        # Keep the later authority and return gates separate.
         if capability is not None:
             capability.authority()
         qa, _, _ = contexts.new_qa_context(self.conn, self.run_id, expected_context=self.snapshot)
         if qa['general_run_id'] != self.run_id or qa['user_id'] != self.user_id:
             raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
+        batch = scoped_snapshot and len(pending) > 1
+        if scoped_snapshot and not batch:
+            session.check_units(self.conn, visited)
         call_id = str(uuid.uuid4())
         items, results = [], []
         groups = ([window] for window in pending) if capability is not None else group_native_lines(pending, max_chars=12000)
@@ -292,7 +301,7 @@ class BoundRecordReader:
             if page is None:  # Snapshot units have no physical page.
                 page = dict(page={'quality_grade':'snapshot_original'})
             unit, text, rep, lo, hi, provenance = joined_fragment(group)
-            source = evidence.register(self.conn, qa, call_id, unit_id=unit['unit_id'], page_no=number,
+            source_args = dict(unit_id=unit['unit_id'], page_no=number,
                 representation=rep, start=lo, end=hi, text=text, citation_eligible=True,
                 **provenance,
                 record_document_id=record_document_id,
@@ -300,6 +309,8 @@ class BoundRecordReader:
                 **({'recognition':'ocr'} if originals.unit_recognition(unit, page['page'], rep, physical=True)=='ocr' else {}),
                 **({'scan_origin':True} if originals.unit_scan_origin(unit, page['page'], rep, physical=True) else {}),
                 **({'page_handwriting_signal':True} if originals.page_handwriting_signal(page['page']) else {}))
+            source = (evidence.snapshot_receipt(qa, call_id, session, **source_args) if batch
+                else evidence.register(self.conn, qa, call_id, **source_args))
             header = originals.table_header(unit, text, rep)
             item = dict(text=text[lo:hi], source=source, coordinates=unit.get('coordinates'),
                 table_header=header if header and lo == 0 and hi >= len(header) else '',
@@ -318,6 +329,8 @@ class BoundRecordReader:
                 delivered_start=lo, delivered_end=hi, source_role='object',
                 source_kind='record', page_url=item['page_url'], table_rows=item['table_rows'],
                 **{k:source[k] for k in ('locator','locators','original_source_url','original_source_urls','physical_spans') if k in source}))
+        if batch:
+            evidence.stage_snapshot_receipts(self.conn, qa, session, visited, [item['source'] for item in items])
         continuation = uuid.uuid4().hex if index < len(selected) else None
         response = dict(ok=True, source_kind='record', source_role='object', **self.identity(context),
             qa_run_id=qa['qa_run_id'], tool_call_id=call_id, items=items, results=results,

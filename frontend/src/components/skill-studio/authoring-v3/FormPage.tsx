@@ -54,7 +54,7 @@ import { CreationPlanCard } from "./CreationPlanCard";
 import { entrySuggestion } from "./authoring-entry-model";
 import { AuthoringResultPreview } from "./AuthoringResultPreview";
 import { getAuthoringBridgeAvailability } from "@/lib/api";
-import {WritingRequirementsWorkspace, writingKey, writingShape} from './WritingRequirementsWorkspace';
+import {WritingRequirementsWorkspace, writingKey, writingShape, writingSourcePriorities} from './WritingRequirementsWorkspace';
 
 // Input kind and intended job are separate. Only a located, structured describe
 // suggestion can select writing; unknown/failed suggestions ask about content.
@@ -191,10 +191,11 @@ function FormEntryPage() {
       if(recordIntent==='writing'){
         const used=new Set<string>();
         const parts=(result.writing_sections||[]).filter(s=>s.title.trim()&&!used.has(s.title.trim())&&s.source_quotes.length&&s.source_quotes.every(q=>q.trim()&&text.includes(q))&&!!used.add(s.title.trim()))
-          .map(s=>({key:writingKey(),title:s.title,requirement:s.requirement}));
+          .map(s=>({key:writingKey(),title:s.title,requirement:s.requirement,prioritySources:s.priority_sources||[]}));
         state.change({...emptyForm,...result.sections,processing:'encounter',
           name:current.name.trim()&&current.name!=='未命名能力'?current.name:result.name||'未命名能力',assets:current.assets,basis_file_ids:current.basis_file_ids,
           creation_intent:{kind:'writing'},writing_section_requirements:Object.fromEntries(parts.map(p=>[p.key,p.requirement])),
+          writing_section_source_priorities:writingSourcePriorities(parts),
           ...(parts.length?{author_shape:writingShape(parts)}:{}),
           authoring_entry:{original_text:text,route:'encounter',suggestion:entrySuggestion(result)}});
         if(await state.save()){setRecordChoice(null);setDescribing(false);setStep(2);}

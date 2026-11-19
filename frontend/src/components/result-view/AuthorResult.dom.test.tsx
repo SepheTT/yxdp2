@@ -311,6 +311,21 @@ test("writing counts appear once on page and Word and exclude headings from sent
   }
 });
 
+test("writing shows the original page order note once, outside manual review", () => {
+  const note = '原文类别无法可靠识别，本次按原页序读取。';
+  const result = {...written(), writing_metrics: {section_count: 1}, result_completion: {scope_note: note}};
+  const page = render(<AuthorResult runId="r" view={result} />);
+  const {sectionsWordHtml} = require('./AuthorResult');
+  assert.equal(screen.getAllByText(note).length, 1);
+  assert.equal(within(screen.getByRole('region', {name: '需人工核实'})).queryByText(note), null);
+  assert.equal(sectionsWordHtml(result).split(note).length - 1, 1);
+  for (const view of [{...result, result_completion: {}}, {...result, writing_metrics: undefined}]) {
+    page.rerender(<AuthorResult runId="r" view={view} />);
+    assert.equal(screen.queryByText(note), null);
+    assert.ok(!sectionsWordHtml(view).includes(note));
+  }
+});
+
 test("source chips number distinct originals and hide empty blocks while edit controls remain focusable", () => {
   const v = { ...written(), kind: 'row', fields: [
     {key: 'empty', label: '空文字', type: 'text', value: '', sources: []},

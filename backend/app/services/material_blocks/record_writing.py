@@ -93,6 +93,7 @@ def has_declaration(version):
     plan = cfg.get('material_plan') or {}
     scope = plan.get('reading_scope') if isinstance(plan, dict) else None
     return (enabled(version) or cfg.get('writing_section_requirements') is not None
+        or cfg.get('writing_section_source_priorities') not in (None, {})
         or isinstance(scope, dict) and scope.get('mode') == MODE)
 
 
@@ -156,6 +157,7 @@ def declaration(version, *, complete=False):
         if shape.show != 'all' or shape.conclusion is not None or any(not s.cited for s in shape.sections):
             raise ValueError('writing_sections_shape_required')
         section_requirements(version, shape=shape)
+        section_source_priorities(version, shape=shape)
         from app.services.material_blocks.contracts import validate_plan
         schema = version.get('input_schema') or version.get('input_schema_json') or {}
         schema = loads_json(schema, {}) if isinstance(schema, str) else schema
@@ -176,6 +178,13 @@ def section_requirements(version, *, shape=None):
             or not all(isinstance(v, str) and v.strip() for v in requirements.values())):
         raise ValueError('writing_section_requirements_invalid')
     return deepcopy(requirements)
+
+
+def section_source_priorities(version, *, shape):
+    from app.schemas.authoring_writing import normalize_writing_section_source_priorities
+
+    return normalize_writing_section_source_priorities(config(version).get('writing_section_source_priorities'),
+        {section.key for section in shape.sections})
 
 
 def encoded(value):
@@ -343,6 +352,60 @@ def checkpoint_writing_source_audit(segment, *, valid, read_excerpt=None):
             code='source_invalid', reason='writing_checkpoint_invalid', message='本句出处核对回执不完整')])
     return dict(completed=False, result='needs_check', valid_source_refs=[], diagnostics=[dict(
         code='source_audit_incomplete', message='本句出处检查未完成或保存的核对信息不一致，尚未核实。')])
+
+
+def checkpoint_question_continuation(writing, left, right, *, read_excerpt):
+    """Reproject an old punctuation split after the caller validates its seal and section."""
+    from app.services.patient_record_result_contract import WRITING_LITERAL_VERSION, literal_prose_audit
+    from app.services.patient_record_sourceqa_enhanced import writing_segments
+
+    if (left.get('kind') != 'claim' or right.get('kind') != 'claim' or left['end'] != right['start']
+            or left.get('section_key') != right.get('section_key') or not left['text'].endswith(('？', '?'))
+            or left.get('status') != 'unreviewed' or right.get('status') != 'source_checked'
+            or left.get('evidence_refs') or left.get('missing_check_ids') or right.get('missing_check_ids')
+            or not right.get('evidence_refs') or CITATION_TOKEN.search(left['text'])):
+        return None
+    left_audit = checkpoint_writing_source_audit(left, valid=True)
+    right_audit = checkpoint_writing_source_audit(right, valid=True)
+    aliases = right['evidence_refs']
+    if (not left_audit['completed'] or left_audit['result'] != 'needs_check'
+            or [d.get('code') for d in left_audit['diagnostics']] != ['citation_missing']
+            or left_audit['diagnostics'] != left.get('diagnostics') or left_audit['valid_source_refs']
+            or not right_audit['completed'] or right_audit['result'] != 'source_available'
+            or right_audit['diagnostics'] != [] or right.get('diagnostics') != []
+            or right_audit['valid_source_refs'] != aliases):
+        return None
+    text = left['text'] + right['text']
+    rows = writing_segments(text)
+    if (len(rows) != 1 or rows[0]['kind'] != 'claim' or rows[0]['evidence_refs'] != aliases
+            or set(CITATION_TOKEN.findall(text)) != set(aliases)):
+        return None
+    merged = dict(rows[0], segment_id=left['segment_id'], section_key=left['section_key'],
+        start=left['start'], end=right['end'])
+    try:
+        part = writing_generation_part(writing, merged)
+        if part is not None and (writing_generation_part(writing, left) is not part
+                or writing_generation_part(writing, right) is not part
+                or not set(aliases).issubset(part['input_refs'])):
+            return None
+        evidence = {unit['citation']: unit for unit in right_audit['literal_audit']['evidence_units']}
+        units = []
+        for alias in aliases:
+            source = writing['sources'][alias]['source']
+            unit = evidence[alias]
+            excerpt = read_excerpt(alias)
+            if (not isinstance(excerpt, str) or not excerpt or unit['source_ref'] != source['source_ref']
+                    or unit['text_hash'] != 'sha256:' + hashlib.sha256(excerpt.encode()).hexdigest()):
+                return None
+            units.append(dict(citation=alias, source_ref=source['source_ref'], text=excerpt, source=source))
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return None
+    literal = literal_prose_audit(text, units, spelling_version=WRITING_LITERAL_VERSION)
+    diagnostics = []
+    if literal['unmatched']:
+        diagnostics.append(dict(code='literal_unmatched', message=_literal_unmatched_message(literal['unmatched'])))
+    return merged, dict(completed=True, result='needs_check' if diagnostics else 'source_available',
+        valid_source_refs=aliases, diagnostics=diagnostics, literal_audit=literal)
 
 
 def _recheck_checkpoint_time(decision, read_excerpt):
@@ -1061,6 +1124,7 @@ class RecordWriting:
         self.review = dict(status='pending' if self.semantic_review else 'not_requested', batches=[])
         self.generation_parts, self.active_generation_part = [], None
         self.draft_batches, self.draft_windows, self.section_plans = [], [], {}
+        self.source_priority_fallback = False
         self.original_aliases, self.original_index = {}, {}
         self.active_sent_refs = None
         self.current_result = None
@@ -1275,7 +1339,7 @@ class RecordWriting:
             full['body']['sections'] = [dict(key=s.key, title=s.title, requirement=requirements[s.key])
                 if s.key in requirements else dict(key=s.key, title=s.title) for s in self.shape.sections]
             target = min(DRAFT_INPUT_TARGET, int(self.budget.max_input * 0.85))
-            self.draft_batches = self.pack(list(full['mapping']), lambda refs: self.subset(full, refs),
+            self.draft_batches = self.pack(self.draft_refs(full), lambda refs: self.subset(full, refs),
                 lambda batch: self.request_size(self.draft_messages(batch)), target, bounded_growth=True)
         inputs = ([self.request_size(self.draft_messages(batch)) for batch in self.draft_batches]
             if self.draft_batches else direct_inputs)
@@ -1300,6 +1364,31 @@ class RecordWriting:
                 raise ToolLoopBudgetExceeded('max_steps')
         self.save()
         return self.draft_batches or self.batches
+
+    def draft_refs(self, full):
+        """Rank already assigned aliases without changing their physical bindings."""
+        from app.services.material_blocks.full_read import physical_parts
+        from app.services.patient_record_snapshots import writing_unit_source_selectors
+
+        priorities = section_source_priorities(self.version, shape=self.shape)
+        mapping = full['mapping']
+        if not priorities:
+            return list(mapping)
+        ranks = {selector: index for index, selector in enumerate(dict.fromkeys(
+            selector for section in self.shape.sections for selector in priorities.get(section.key, ())))}
+        fallback = len(ranks)
+        unit_ranks = {uid: min(ranks.get(selector, fallback) for selector in selectors)
+            for uid, selectors in writing_unit_source_selectors(self.manifest)}
+        if not unit_ranks:
+            self.source_priority_fallback = True
+            return list(mapping)
+        buckets = [[] for _ in range(fallback + 1)]
+        for ref, original in mapping.items():
+            original_ranks = {unit_ranks.get(uid, fallback) for uid, *_ in physical_parts(original)}
+            # A virtual original crossing ranks stays within the physical-order tail.
+            rank = original_ranks.pop() if len(original_ranks) == 1 else fallback
+            buckets[rank].append(ref)
+        return [ref for bucket in buckets for ref in bucket]
 
     def pack(self, items, make_batch, size, target, *, bounded_growth=False):
         """Fill requests in order, measuring the complete prompt for each candidate."""
@@ -2335,6 +2424,8 @@ class RecordWriting:
         compact = self.compact_checkpoint
         reading = self.coverage.compact_summary() if compact else self.coverage.summary()
         reading['completed'] = reading['source_read_complete']
+        if self.draft_batches and self.source_priority_fallback:
+            reading['source_priority_fallback'] = True
         self.refresh_sections()
         complete = (reading['source_read_complete'] and len(self.sections) == len(self.shape.sections)
             and bool(self.prose.strip()) and all(s['completed'] for s in self.sections)

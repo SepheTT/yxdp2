@@ -160,8 +160,13 @@ def qualify(acc, row, request):
     code = normalize_label(frozen['answer_contract'], raw.get('label'))
     modern = frozen.get('output_contract') == 'packet-answer/v2'
     hard, format_errors = [], []
-    from app.services.packet_v2_contract import OUTPUT_PARSE_POLICY
+    from app.services.packet_v2_contract import ANSWER_REASON_POLICY, OUTPUT_PARSE_POLICY
     diagnostics = deepcopy(row.get('packet_v2_parse', [])) if frozen.get('output_parse_policy') == OUTPUT_PARSE_POLICY else []
+    if frozen.get('answer_reason_policy') == ANSWER_REASON_POLICY:
+        # The signed response checkpoint retains the original wire text.
+        # The analysis field has no effect on adoption or the reader's report.
+        raw.pop('analysis', None)
+        diagnostics = [d for d in diagnostics if d['path'][:1] != ['analysis']]
     if any(d['code'] == 'packet_duplicate_json_key_conflict' for d in diagnostics):
         format_errors.append('packet_duplicate_json_key_conflict')
     if code is None:
@@ -421,6 +426,33 @@ def missing_item(snapshot, key, reason):
         evidence_floor_verdict='未完成', origin='host_missing', clinical_review_status='pending_pharmacist_review', clinical_result=None)
     item.update(provenance(snapshot['packet_v2'], key[1], [], completed=False))
     return item, finding(item)
+
+
+
+def report_preparation_coverage(coverage):
+    """Keep exact exceptions and commitments while dropping repeated read rows."""
+    originals = coverage.get('originals') or {}
+    source_sets = coverage.get('source_sets') or {}
+    if (len(originals.get('expected_source_rows', [])) <= 1024
+            and all(len(value.get('members', [])) <= 1024 for value in source_sets.values())):
+        return deepcopy(coverage)
+    from app.services.check_items_contract import digest
+    compact = {k: deepcopy(v) for k, v in coverage.items() if k not in ('originals', 'source_sets')}
+    if originals:
+        compact['originals'] = {k: deepcopy(v) for k, v in originals.items()
+            if k not in ('expected_source_rows', 'read_source_rows')}
+        for name in ('expected', 'read'):
+            rows = originals[f'{name}_source_rows']
+            compact['originals'][f'{name}_source_rows_summary'] = dict(count=len(rows), ordered_sha256=digest(rows))
+    if source_sets:
+        compact['source_sets'] = {}
+        for key, value in source_sets.items():
+            members = value['members']
+            exceptions = [row for row in members if row['selected'] == 'unknown' or not row['verified']]
+            compact['source_sets'][key] = {k: deepcopy(v) for k, v in value.items() if k != 'members'}
+            compact['source_sets'][key]['members_summary'] = dict(
+                count=len(members), ordered_sha256=digest(members), unverified_or_unknown=deepcopy(exceptions))
+    return compact
 
 
 def report(snapshot, qualified, findings, missing_reasons=None, metadata=None):

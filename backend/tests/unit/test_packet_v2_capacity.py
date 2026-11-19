@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tests.support.packet_v2 import version, frozen, row, snapshot, preparation, ROUTE
 from app.services import packet_v2_input as inputs
@@ -82,6 +82,24 @@ class CapacityTests(unittest.TestCase):
             wrong=deepcopy(payload);wrong['messages'][0]['content']+='changed'
             with self.assertRaises(ValueError):budget.reserve_attempt(wrong)
 
+    def test_exact_token_count_uses_individual_gil_releasing_batches(self):
+        from tokenizers import Tokenizer, models, pre_tokenizers
+        messages = [dict(role='system', content='hello'), dict(role='user', content='hello world world')]
+        encoder = Tokenizer(models.WordLevel({'[UNK]':0,'hello':1,'world':2,'[PAD]':3},unk_token='[UNK]'))
+        encoder.pre_tokenizer = pre_tokenizers.Whitespace()
+        encoder.enable_padding(pad_token='[PAD]', pad_id=3)
+        expected = sum(len(encoder.encode(m['content'])) for m in messages)
+        self.assertNotEqual(sum(map(len, encoder.encode_batch([m['content'] for m in messages]))), expected)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'tokenizer.json'
+            encoder.save(str(path))
+            asset = dict(path=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+            observed = SimpleNamespace(encode_batch=unittest.mock.Mock(wraps=encoder.encode_batch))
+            with patch.object(inputs, '_tokenizer', return_value=observed):
+                self.assertEqual(inputs.input_upper(messages, asset), inputs.math.ceil(1.02*(expected+64))+2048)
+        self.assertEqual([c.args for c in observed.encode_batch.call_args_list],
+            [([m['content']],) for m in messages])
+
     def test_count_is_exact_boundary_and_margin_once(self):
         from app.services.packet_v2_capacity import count_request, admit_count
         f=frozen();f['capacity_contract']=self.freeze()
@@ -99,6 +117,45 @@ class CapacityTests(unittest.TestCase):
         after=inputs.pages(f,s,p,input_cap=180000)['pages']
         self.assertEqual([p['target_pairs'] for p in before],[p['target_pairs'] for p in after])
         self.assertEqual([p['request']['messages'] for p in before],[p['request']['messages'] for p in after])
+
+    def test_planning_skips_manifests_for_pages_over_capacity(self):
+        from app.services import packet_v2_background
+        records = [row(i) for i in range(1, 4)]
+        f, s, p = frozen(), snapshot(records), preparation(records)
+        with patch.object(packet_v2_background, 'serialize_spans', wraps=packet_v2_background.serialize_spans) as spans:
+            plan = inputs.pages(f, s, p, input_cap=1)
+        self.assertEqual(plan['pages'], [])
+        self.assertTrue(plan['blocked_pairs'])
+        self.assertEqual({pair['code'] for pair in plan['blocked_pairs']}, {'packet_single_object_capacity_blocked'})
+        spans.assert_not_called()
+
+    def test_planning_counts_identical_lossless_candidate_bytes_once(self):
+        from app.services import packet_v2_background, packet_v2_capacity
+        from app.services.packet_v2_required_sources import VERSION
+        records = [row(i) for i in range(1, 4)]
+        f, s, p = frozen(), snapshot(records), preparation(records)
+        f['background_encoding'] = packet_v2_background.ENCODING
+        f['capacity_contract']['input_budget'] = 1
+        ids = list(s['object_ids'])
+        reasons = {oid: ['source_set:test'] for oid in ids}
+        p['required_sources'] = dict(schema_version=VERSION, rows={oid: [] for oid in ids},
+            by_object={oid: dict(row_ids=ids, reasons=reasons, complete=True) for oid in ids})
+        with patch.object(packet_v2_capacity, 'count_request', wraps=packet_v2_capacity.count_request) as count:
+            plan = inputs.pages(f, s, p, input_cap=1)
+        self.assertEqual(plan['pages'], [])
+        wires = [call.args[1][1]['content'] for call in count.call_args_list]
+        self.assertEqual(count.call_count, len(set(wires)))
+
+    def test_planning_keeps_only_final_manifests_with_identical_seals(self):
+        from app.services import packet_v2_background
+        records = [row(i) for i in range(1, 4)]
+        f, s, p = frozen(), snapshot(records), preparation(records)
+        with patch.object(packet_v2_background, 'serialize_spans', wraps=packet_v2_background.serialize_spans) as spans:
+            plan = inputs.pages(f, s, p, input_cap=180000)
+        self.assertTrue(plan['pages'])
+        self.assertEqual(spans.call_count, len(plan['pages']))
+        for page in plan['pages']:
+            self.assertEqual(page['request'], inputs.request(f, s, p, page['target_pairs']))
 
     def test_resolve_rejects_capacity_drift_even_without_registry_version_bump(self):
         from app.services import packet_v2_contract as contract

@@ -91,6 +91,16 @@ def register(conn, context, tool_call_id, *, unit_id, page_no, representation, s
         if page_no is not None: raise ValueError('SNAPSHOT_PAGE_INVALID')
         from app.services.patient_record_runtime_source import receipt_provenance
         provenance.update(receipt_provenance(conn,context,unit_id,start,end,excerpt,representation,provenance,citable=citation_eligible))
+    source = _receipt(context, tool_call_id, unit_id=unit_id, page_no=page_no,
+        representation=representation, start=start, end=end, excerpt=excerpt,
+        quality=quality, citation_eligible=citation_eligible, provenance=provenance)
+    execute(conn, '''INSERT INTO patient_record_returned_sources(source_ref,qa_run_id,payload_json)
+                    VALUES(%s,%s,%s)''', (source['source_ref'],context['qa_run_id'],json.dumps(source,ensure_ascii=False)))
+    return source
+
+
+def _receipt(context, tool_call_id, *, unit_id, page_no, representation, start, end,
+             excerpt, quality, citation_eligible, provenance):
     source = {**provenance, 'source_ref':str(uuid.uuid4()), 'qa_run_id':context['qa_run_id'],
               'tool_call_id':tool_call_id, 'encounter_id':context['encounter_id'],
               'version_id':context['version_id'], 'parse_run_id':context['parse_run_id'],
@@ -101,9 +111,52 @@ def register(conn, context, tool_call_id, *, unit_id, page_no, representation, s
               'citation_eligible':citation_eligible, 'returned':False, 'returned_at':utc_now_iso()}
     if context.get('general_run_id'):
         source['general_run_id']=context['general_run_id']
-    execute(conn, '''INSERT INTO patient_record_returned_sources(source_ref,qa_run_id,payload_json)
-                    VALUES(%s,%s,%s)''', (source['source_ref'],context['qa_run_id'],json.dumps(source,ensure_ascii=False)))
     return source
+
+
+def snapshot_receipt(context, tool_call_id, session, *, unit_id, page_no, representation,
+                     start, end, text, quality, citation_eligible, **provenance):
+    """Build a staged receipt from the exact host-owned, revision-checked window."""
+    if (page_no is not None or not session.owns_context(context)
+            or provenance.get('locators') or not context.get('qa_run_id')
+            or context.get('source_kind') != 'mda_medcase'
+            or context['parse_run_id'] != session.context['parse_run_id']
+            or context['general_run_id'] != session.context['general_run_id']):
+        raise ValueError('PATIENT_RECORD_SOURCE_SCOPE_INVALID')
+    from app.services.patient_record_runtime_source import snapshot_receipt_provenance
+    excerpt = text[start:end]
+    proof = snapshot_receipt_provenance(unit_id, start, end, excerpt, representation,
+        provenance, session.units, session.details, citable=citation_eligible)
+    return _receipt(context, tool_call_id, unit_id=unit_id, page_no=page_no,
+        representation=representation, start=start, end=end, excerpt=excerpt,
+        quality=quality, citation_eligible=citation_eligible, provenance={**provenance, **proof})
+
+
+def stage_snapshot_receipts(conn, context, session, visited, sources):
+    """Stage all receipts only from the same statement that verifies revisions."""
+    unit_ids = sorted(visited)
+    revisions = [session.unit_revisions[unit_id] for unit_id in unit_ids]
+    staged = fetch_one(conn, """
+        WITH revisions_match AS (
+            SELECT NOT EXISTS (
+                SELECT 1 FROM unnest(%s::text[], %s::text[]) AS expected(unit_id, revision)
+                LEFT JOIN document_content_units AS unit
+                    ON unit.parse_run_id = %s AND unit.unit_id = expected.unit_id
+                WHERE unit.xmin::text IS DISTINCT FROM expected.revision
+            ) AS valid
+        ), staged AS (
+            INSERT INTO patient_record_returned_sources (source_ref, qa_run_id, payload_json)
+            SELECT receipt.source_ref, %s, receipt.payload
+            FROM unnest(%s::text[], %s::text[]) AS receipt(source_ref, payload)
+            CROSS JOIN revisions_match WHERE revisions_match.valid
+            RETURNING 1
+        )
+        SELECT count(*) AS receipt_count FROM staged
+        """, (unit_ids, revisions, context['parse_run_id'], context['qa_run_id'],
+              [source['source_ref'] for source in sources],
+              [json.dumps(source, ensure_ascii=False) for source in sources]))
+    if staged['receipt_count'] != len(sources):
+        raise ValueError('SNAPSHOT_UNIT_CORRUPT')
 
 
 def lookup(conn, context, source_ref):

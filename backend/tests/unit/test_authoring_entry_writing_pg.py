@@ -60,6 +60,55 @@ class WritingDraftPGTests(unittest.TestCase):
             saved = self.save(draft, changed)
             self.assertNotIn('author_shape_confirmation', saved['form'], key)
 
+    def test_member_priority_edit_reorder_and_delete_clear_confirmation_and_stale_trial(self):
+        from psycopg.types.json import Jsonb
+
+        client = self.client()
+        field = 'writing_section_source_priorities'
+        priorities = {'writing_0': ['COURSE_RECORD', 'ADMISSION_RECORD']}
+        draft = self.confirm(self.create({**writing_form().model_dump(), field: priorities}, client=client))
+        self.assertEqual(draft['form'][field], priorities)
+        available = {item['id']: item['label'] for item in draft['writing_source_options']}
+        self.assertEqual(available['COURSE_RECORD'], '日常病程记录')
+        self.assertNotIn('SUMMARY', available)
+        self.assertNotIn('writing_source_options', draft['form'])
+        item = next(item for item in client.get('/api/v1/general-authoring/forms').json()['data']['items']
+            if item['form_draft_id'] == draft['form_draft_id'])
+        self.assertNotIn('writing_source_options', item)
+        with self.connection() as conn:
+            conn.execute('UPDATE authoring_form_drafts SET assist_json=%s WHERE form_draft_id=%s',
+                (Jsonb({'trial_rounds': [{'runs': [{'run_id': 'prior-trial', 'stale': False}]}]}), draft['form_draft_id']))
+        changed = {**draft['form'], field: {'writing_0': list(reversed(priorities['writing_0']))}}
+        response = client.put(self.path(draft), json={'expected_revision': draft['revision'], 'form': changed})
+        self.assertEqual(response.status_code, 200, response.text)
+        saved = response.json()['data']
+        self.assertEqual(saved['form'][field], changed[field])
+        self.assertEqual(saved['form']['output'], draft['form']['output'])
+        self.assertNotIn('author_shape_confirmation', saved['form'])
+        self.assertTrue(saved['assist']['trial_rounds'][0]['runs'][0]['stale'])
+        loaded = client.get(self.path(draft)).json()['data']
+        self.assertEqual(loaded['form'], saved['form'])
+        self.assertEqual(loaded['writing_source_options'], draft['writing_source_options'])
+        saved = self.confirm(saved)
+        form = {**saved['form'], field: {'writing_0': []}}
+        cleared = self.save(saved, form)
+        self.assertNotIn(field, cleared['form'])
+        self.assertNotIn('author_shape_confirmation', cleared['form'])
+
+    def test_invalid_priority_and_injected_catalogue_are_rejected_at_api(self):
+        client = self.client()
+        draft = self.create(writing_form().model_dump(), client=client)
+        field = 'writing_section_source_priorities'
+        for value in ({'unknown_chapter': ['COURSE_RECORD']}, {'writing_0': ['made_up']}, {'writing_0': 'CASE_COVER'}):
+            response = client.put(self.path(draft), json={'expected_revision': draft['revision'],
+                'form': {**draft['form'], field: value}})
+            self.assertEqual(response.status_code, 422, response.text)
+            self.assertEqual(response.json()['detail'], 'writing_section_source_priorities_invalid')
+        response = client.put(self.path(draft), json={'expected_revision': draft['revision'],
+            'form': draft['form'], 'writing_source_options': [{'id': 'untrusted', 'label': '假来源'}]})
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(client.get(self.path(draft)).json()['data']['revision'], draft['revision'])
+
     def test_create_cannot_forge_confirmation_and_empty_drafts_are_saveable(self):
         form = writing_form().model_dump()
         form['author_shape_confirmation'] = dict(shape_hash='a'*64, output_hash='b'*64)

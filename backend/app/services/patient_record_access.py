@@ -310,6 +310,15 @@ def writing_excerpt_reader(conn, user_id):
     return read
 
 
+def saved_writing_excerpt_reader(conn, user_id, report):
+    from app.services.material_blocks.record_writing import writing_checkpoint_present
+
+    writing = report.get('record_writing') if isinstance(report, dict) else None
+    if isinstance(writing, dict) and writing_checkpoint_present(writing):
+        return writing_excerpt_reader(conn, user_id)
+    return None
+
+
 def unit_content(conn, version, run, unit_id):
     if version.get('source_kind')=='mda_medcase':
         from app.services.patient_record_snapshots import unit_content as read

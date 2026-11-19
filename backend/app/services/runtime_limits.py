@@ -690,6 +690,7 @@ def freeze_packet_pool(conn, run_id, runtime):
     if 'packet_attempts' in pool:
         if pool['packet_limits'] != limits:
             raise ValueError('packet_pool_limits_changed')
+        conn.commit()  # Existing reservations also release the parent row before preparation.
         return
     pool.update(packet_limits=limits, packet_attempts={}, packet_overrun=False)
     execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), run_id))

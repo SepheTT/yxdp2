@@ -5,6 +5,7 @@ import {Header} from '@/components/layout/header';
 import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from '@/components/ui/dialog';
 import {CheckItemsReport,type CheckItemsReportValue} from '@/components/skill-run/CheckItemsReport';
+import {isCancellableSkillRunStatus,isTerminalSkillRunStatus} from '@/components/skill-run/skillRunStatus';
 import {downloadBlob} from '@/lib/artifact-export';
 import {citationLocationLabel} from '@/lib/patient-record-location';
 import {packetAuthorWord,packetCategory,packetLabels,packetNotices,unfinishedExplanation,usesGeneralPolicy} from '@/components/skill-run/packet-result-presentation';
@@ -26,6 +27,13 @@ import {bridgeCategoryLabels,bridgeTargetSummary,bridgeTargetCategoryPending,bri
 import {suggestAuthoringBridgeReferences,suggestAuthoringBridgeTarget,type BridgeManualMaterialItem,type BridgeManualTargetScope,type SuggestAuthoringBridgeTargetRequest} from '@/lib/api';
 
 type Detail=SavedVersionPreviewDetail<unknown>;
+function regressesTrialStatus(current:Detail|null|undefined,next:Detail) {
+  return current?.run_id===next.run_id&&isTerminalSkillRunStatus(current.status)&&!isTerminalSkillRunStatus(next.status);
+}
+function updateTrialHistory(rows:Detail[],next:Detail) {
+  return regressesTrialStatus(rows.find(run=>run.run_id===next.run_id),next)
+    ? rows : [...rows.filter(run=>run.run_id!==next.run_id),next];
+}
 export function isBridgeReport(value:unknown):value is CheckItemsReportValue {
   return !!value&&typeof value==='object'&&(value as CheckItemsReportValue).schema_version==='check_items/v1'&&Array.isArray((value as CheckItemsReportValue).items)&&!!(value as CheckItemsReportValue).completion;
 }
@@ -120,15 +128,17 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
       if(latest&&isBridgeReport(latest.output_object)&&latest.output_object.encounter_ref&&!new URL(window.location.href).searchParams.has('bridge_record')){
         const ref=latest.output_object.encounter_ref;setRecord({encounterId:ref.encounter_id,versionId:ref.version_id,label:latest.output_object.record_identity?.label||'本次病历'});
       }
-      if(latest&&['running','queued'].includes(latest.status)){setStep('trial');setBridgeUrl('trial',selected,latest.run_id);}
+      if(latest&&isCancellableSkillRunStatus(latest.status)){setStep('trial');setBridgeUrl('trial',selected,latest.run_id);}
       if(results.some(r=>r.status==='rejected'))setRestoreError('暂时无法读取部分已保存的试跑。请重新查看，勿重复开始试跑。');
     }).finally(()=>{if(live&&token===runEpoch.current)setRestoring(false);});
     return()=>{live=false;};
   },[runIdentity]);
-  const runtimeActive=detail?.status==='running'||detail?.status==='queued';
+  const runtimeActive=isCancellableSkillRunStatus(detail?.status);
   useEffect(()=>{
     if(!detail||!runtimeActive||!selected)return;let live=true;const version=selected,runId=detail.run_id;
-    const timer=setInterval(()=>{void getSavedVersionPreview(runId).then(result=>{if(!live||!matchesBridgeTrial(result,version))return;setDetail(result);setConnectionLost(false);setRestoreError('');if(!['running','queued'].includes(result.status))setHistory(rows=>[...rows.filter(r=>r.run_id!==runId),result]);}).catch(()=>{if(live)setConnectionLost(true);});},1600);
+    const timer=setInterval(()=>{void getSavedVersionPreview(runId).then(result=>{if(!live||!matchesBridgeTrial(result,version))return;
+      setDetail(current=>current?.run_id!==runId||regressesTrialStatus(current,result)?current:result);
+      setConnectionLost(false);setRestoreError('');if(isTerminalSkillRunStatus(result.status))setHistory(rows=>updateTrialHistory(rows,result));}).catch(()=>{if(live)setConnectionLost(true);});},1600);
     return()=>{live=false;clearInterval(timer);};
   },[detail?.run_id,runtimeActive,runIdentity]);
   async function saveChoices():Promise<AuthoringBridge|null> {
@@ -337,7 +347,9 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     setBridgeUrl('draft',selected,detail?.run_id);onEdit(key);
   }
   const recordPreview=useCallback(async(runId:string)=>{await onRecordPreview(runId);const next=await getAuthoringBridge(draft.form_draft_id);if(alive.current){host.current=next;setData(next);}},[onRecordPreview,draft.form_draft_id]);
-  const receiveDetail=useCallback((next:Detail|null)=>{if(!next){setDetail(null);return;}if(!selection.current||!matchesBridgeTrial(next,selection.current))return;setDetail(next);setHistory(rows=>[...rows.filter(r=>r.run_id!==next.run_id),next]);setBridgeUrl('trial',selection.current,next.run_id);},[]);
+  const receiveDetail=useCallback((next:Detail|null)=>{if(!next){setDetail(null);return;}if(!selection.current||!matchesBridgeTrial(next,selection.current))return;
+    setDetail(current=>regressesTrialStatus(current,next)?current:next);
+    setHistory(rows=>updateTrialHistory(rows,next));setBridgeUrl('trial',selection.current,next.run_id);},[]);
   async function recoverRuns():Promise<Detail|null>{
     if(!selected)return null;const version=selected;setRestoring(true);setRestoreError('');
     try{const next=await getAuthoringBridge(draft.form_draft_id);const generation=next.generations.find(g=>g.apply_result?.version_id===version.version_id);
