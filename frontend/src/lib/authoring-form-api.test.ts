@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ApiRequestError, createAuthoringForm, getAuthoringForm,
+  ApiRequestError, adoptRecordQuestionnaire, createAuthoringForm, getAuthoringForm,
   listAuthoringForms, updateAuthoringForm, prepareAuthoringForm, generateAuthoringForm, draftAuthoringFormFromText,
   confirmAuthoringQuestion, completeAuthoringQuestionnaire, confirmAuthoringQuestionGroup, confirmAuthoringShape,
   type AuthoringFormAssetRole, type AuthoringFormDraft, type AuthoringFormInput,
@@ -48,6 +48,18 @@ test("create transports partial raw form and six asset roles without model or ow
     assert.equal(calls[0].init.method, "POST");
     assert.deepEqual(JSON.parse(String(calls[0].init.body)), { create_request_id: "request", form });
     assert.deepEqual(form.assets.map((a) => a.role), roles);
+  });
+});
+
+test('record questionnaire adoption sends only the revision and preserves the inapplicable detail code', async () => {
+  const detail = 'record_questionnaire_adoption_not_applicable';
+  await withFetch({detail}, 422, async calls => {
+    await assert.rejects(adoptRecordQuestionnaire('a/b', 7), (error: unknown) =>
+      error instanceof ApiRequestError && error.status === 422 && error.error_code === detail);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/general-authoring/forms/a%2Fb/record-questionnaire'));
+    assert.equal(calls[0].init.method, 'POST');
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), {expected_revision: 7});
   });
 });
 
