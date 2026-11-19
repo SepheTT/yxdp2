@@ -147,16 +147,17 @@ async function main() {
     { seq: 79, event_type: "llm_wait", status: "running", label: "正在思考…" },
     { seq: 83, event_type: "tool_call_finished", status: "done", label: "工具完成" },
   ];
-  function parentBubble(status: string, history = false) {
+  function parentBubble(status: string, history = false, errorCode?: string) {
     const complete = status === "success";
-    const body = complete ? "正式答案仅显示一次" : "";
+    const hasTerminal = complete || Boolean(errorCode);
+    const body = complete ? "正式答案仅显示一次" : errorCode ? "UNPUBLISHED CANDIDATE" : "";
     return <MessageBubble
       message={{ id: "parent-status-dom-message", role: "assistant", content: body, parts: [
         { type: "tool-invocation", toolInvocation: {
-          toolCallId: parentToolId, toolName: "default_agent", args: {}, state: complete ? "result" : "call",
-          ...(complete ? { result: JSON.stringify({ contract_version: "pi_default_agent_terminal/v1", run_id: parentRunId, status: "success", error_code: null }) } : {}),
+          toolCallId: parentToolId, toolName: "default_agent", args: {}, state: hasTerminal ? "result" : "call",
+          ...(hasTerminal ? { result: JSON.stringify({ contract_version: "pi_default_agent_terminal/v1", run_id: parentRunId, status, error_code: errorCode ?? null }) } : {}),
         } },
-        ...(complete ? [{ type: "text", text: body }] : []),
+        ...(body ? [{ type: "text", text: body }] : []),
       ] } as never}
       artifactPanelState={{ isOpen: false }}
       sessionId="parent-status-dom-session"
@@ -184,6 +185,11 @@ async function main() {
     parentReplay.rerender(parentBubble(status));
     assert.equal(parentReplay.container.querySelector("[data-assistant-turn-status]")?.getAttribute("data-assistant-turn-status"), status);
     assert.equal(parentReplay.container.textContent?.includes(expectedTitle), true);
+  }
+  for (const history of [false, true]) {
+    parentReplay.rerender(parentBubble("failed", history, "limited_explanation_review_decisions_invalid"));
+    assert.equal(parentReplay.getAllByText("原文选择结果未通过校验，本轮未生成摘录。").length, 1);
+    assert.doesNotMatch(parentReplay.container.textContent ?? "", /UNPUBLISHED CANDIDATE/);
   }
   parentReplay.rerender(parentBubble("success", true));
   assert.equal(parentReplay.container.querySelector("[data-assistant-turn-status]")?.getAttribute("data-assistant-turn-status"), "success");

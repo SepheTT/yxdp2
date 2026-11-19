@@ -1182,14 +1182,21 @@ def project_terminal_turn(
         enhanced_answer = _turn_context(locked).get('answer_mode') == 'enhanced' and not discovery_only(_turn_context(locked))
         if enhanced_answer:
             projected = finalization.get("artifact_projection_json") or {}
+            parts = projected.get("composable_response_parts") or {}
+            answer_error = parts.get("answer_error_code")
+            if qualified and parts.get("answer_outcome") == "execution_failed" and answer_error:
+                # The qualified Host receipt still owns the failure notice.
+                # The chat terminal separately reports whether an answer was delivered.
+                terminal_status = "failed"
+                safe_result.update(status=terminal_status, error_code=answer_error)
             publications = [projected.get("controlled_excerpt_publication")]
             publications += list(projected.get("composable_evidence_publications") or [])
             actually_reviewed = any(isinstance(pub, dict) and isinstance(pub.get("review"), dict)
                 and pub["review"].get("reviewer_kind") == "isolated_same_route_semantic_review"
                 and pub["review"].get("review_hash") and pub["review"].get("candidate_hash") for pub in publications)
             safe_result["answer_display"] = {"mode": "enhanced",
-                "execution": "generated" if qualified else "cancelled" if terminal_status == "cancelled" else "incomplete",
-                "verification": "performed" if actually_reviewed else "unknown" if qualified else "incomplete"}
+                "execution": "generated" if terminal_status == "success" else "cancelled" if terminal_status == "cancelled" else "incomplete",
+                "verification": "performed" if actually_reviewed else "unknown" if terminal_status == "success" else "incomplete"}
         if safe_result.get("error_code") == "agent_chat_input_too_large":
             host = fetch_one(conn, "SELECT frozen_target_json FROM agent_host_runs WHERE runtime_run_id=%s", (runtime_run_id,))
             capacity = ((host or {}).get("frozen_target_json") or {}).get("model_capacity") or {}
@@ -1207,8 +1214,8 @@ def project_terminal_turn(
         safe_result['runtime_limits'] = visibility
         safe_result.setdefault('answer_display', {'mode': 'ordinary'})['runtime_limits'] = visibility
         result_json = json.dumps(safe_result, ensure_ascii=False, separators=(",", ":"))
-        # The compact terminal receipt owns the only publishable assistant
-        # text.  Persist it before that text so history has the same
+        # The compact terminal receipt controls whether the associated final
+        # text is displayed. Persist it first so history has the same
         # tool-result -> final-text ordering as the UI safety contract.  Both
         # rows remain in this transaction, so this does not expose a partial
         # result if projection fails.

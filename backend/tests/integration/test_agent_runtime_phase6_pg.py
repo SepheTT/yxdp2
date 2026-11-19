@@ -2720,7 +2720,39 @@ cleanup();
     def test_on_time_source_stage_failure_allows_execution_failed_finalization(self) -> None:
         self._assert_controlled_failure_finalization("retrieval_deadline_exceeded", rejected=False)
 
-    def _assert_controlled_failure_finalization(self, code: str, *, rejected: bool) -> None:
+    def test_invalid_review_decisions_persist_failure_and_host_notice(self) -> None:
+        self._assert_controlled_failure_finalization(
+            "limited_explanation_review_decisions_invalid", rejected=False,
+            publication_status="selection_invalid",
+        )
+
+    def test_replaced_publication_persists_guard_reason(self) -> None:
+        self._assert_controlled_failure_finalization(
+            "retrieval_deadline_exceeded", rejected=False, damage_publication=True,
+        )
+
+    def test_completion_budget_exhaustion_persists_failure(self) -> None:
+        self._assert_controlled_failure_finalization(
+            "agent_controlled_completion_chain_budget_exhausted", rejected=False,
+            publication_status="completion_budget_exhausted",
+        )
+
+    def test_valid_review_refusal_keeps_qualified_terminal(self) -> None:
+        self._assert_controlled_failure_finalization(
+            "limited_explanation_not_supported", rejected=False, publication_status="review_failed",
+            legitimate_refusal=True,
+        )
+
+    def _assert_controlled_failure_finalization(
+        self, code: str, *, rejected: bool, publication_status: str = "retrieval_failed",
+        damage_publication: bool = False, legitimate_refusal: bool = False,
+    ) -> None:
+        turn = self._create_projection_turn("controlled-failure-projection")
+        self.conn.execute(
+            """UPDATE chat_agent_turns SET dispatch_context_json=dispatch_context_json
+                  || '{"answer_mode":"enhanced"}'::jsonb WHERE turn_id=%s""",
+            (turn["turn_id"],),
+        )
         self._start_host()
         self._insert_model_audit()
         from backend.tests.unit.test_agent_composable_completion_loop import ComposableCompletionLoopFixedTests
@@ -2752,11 +2784,16 @@ cleanup();
             from app.services import agent_controlled_excerpt_tool_service as source_tool
             from app.services.document_source_reading_service import ReadingBudget
             stage_result = source_tool._fixed_terminal(
-                context=contract["document_context"], phase="query", publication_status="retrieval_failed",
+                context=contract["document_context"], phase="query", publication_status=publication_status,
                 failure_kind=code, prior=[], budget=ReadingBudget(), policy=fixture.policy,
-                retrieval_failure_details={"deadline_stage": "unit_validation", "limitations": [code]})
+                retrieval_failure_details=(
+                    {"deadline_stage": "unit_validation", "limitations": [code]}
+                    if publication_status == "retrieval_failed" else None
+                ))
             failed_result = source_tool._localize_terminal(stage_result, fixture.policy)
-        self.assertEqual(failed_result["publication_result"]["publication"]["status"], "retrieval_failed")
+        self.assertEqual(failed_result["publication_result"]["publication"]["status"], publication_status)
+        if damage_publication:
+            failed_result["publication_result"]["publication"]["publication_hash"] = "invalid"
         self._insert_tool_receipt(
             invocation_id="00000000-0000-4000-8000-000000000001", receipt_id="measurement-failed",
             tool_name="document_source_quote", receipt_status="failed" if rejected else "succeeded",
@@ -2792,10 +2829,67 @@ cleanup();
         else:
             receipt = finalize_default_agent_assistant(self.conn, run_id="runtime-run-1", body=body,
                 now=self.now, allow_default_agent=True)
-            self.assertEqual("execution_failed", receipt["artifact_projection_json"]["composable_response_parts"]["answer_outcome"])
+            expected_error = (None if legitimate_refusal else
+                              "publication_commit_validation_failed" if damage_publication else code)
+            parts = receipt["artifact_projection_json"]["composable_response_parts"]
+            self.assertEqual("insufficient_evidence" if legitimate_refusal else "execution_failed", parts["answer_outcome"])
+            self.assertEqual(expected_error, parts.get("answer_error_code"))
             self.assertEqual([], receipt["evidence_refs"])
             host = self.conn.execute("SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'").fetchone()
             self.assertEqual("finalizing", host["state"])
+            entry_id = "entry-controlled-failure-projection"
+            item = self._projection_item(entry_id=entry_id, text=receipt["final_text"])
+            self.conn.execute(
+                "INSERT INTO agent_entries(session_id,id,entry_type,payload) VALUES (%s,%s,'message',%s::jsonb)",
+                ("runtime-session-1", entry_id, json.dumps({"message": item["message"]}, ensure_ascii=False)),
+            )
+            completion_request = {
+                "schema_version": "agent-runtime.v1", "verification_id": "verify-controlled-failure",
+                "request_hash": "", "run_id": "runtime-run-1", "completion_kind": "default_agent_turn_v1",
+                "tool_receipt_refs": body["tool_receipt_refs"], "model_receipt_refs": ["audit-1"],
+                "business_refs": [f"assistant_finalization:{receipt['receipt_id']}", f"entry:{entry_id}"],
+            }
+            completion_request["request_hash"] = canonical_domain_hash("completion_request_hash", completion_request)
+            completion = verify_completion(self.conn, body=completion_request, now=self.now, allow_default_agent=True)
+            self.assertTrue(completion["qualified"], completion.get("failure_codes"))
+            self.conn.commit()
+            node = _ProjectionNode([
+                self._projection_item(entry_id="unqualified", text="UNPUBLISHED CANDIDATE"),
+                item,
+            ])
+            lookup = {"engine_state": "terminal", "terminal_outcome": "succeeded"}
+            first = project_terminal_turn(turn_id=turn["turn_id"], lookup=lookup, node=node)
+            repeated = project_terminal_turn(turn_id=turn["turn_id"], lookup=lookup, node=node)
+            for projected in (first, repeated):
+                self.assertEqual("success" if legitimate_refusal else "failed", projected["status"])
+                self.assertEqual(expected_error, projected["safe_result"]["error_code"])
+                self.assertEqual(receipt["final_text"], projected["final_text"])
+                if expected_error:
+                    self.assertEqual("incomplete", projected["safe_result"]["answer_display"]["execution"])
+            if publication_status == "selection_invalid":
+                self.assertIn("原文选择结果未通过校验", first["final_text"])
+            self.assertTrue(repeated["deduplicated"])
+            stored = self.conn.execute(
+                "SELECT state,error_code FROM chat_agent_turns WHERE turn_id=%s", (turn["turn_id"],),
+            ).fetchone()
+            self.assertEqual({"state": "terminal", "error_code": expected_error}, stored)
+            self.assertEqual("terminal", self.conn.execute(
+                "SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'",
+            ).fetchone()["state"])
+            assistant_rows = self.conn.execute(
+                """SELECT runtime_ref_id,content FROM chat_messages WHERE session_id='chat-1'
+                     AND role='assistant' ORDER BY seq""",
+            ).fetchall()
+            self.assertNotIn("UNPUBLISHED CANDIDATE", [row["content"] for row in assistant_rows])
+            final_rows = [row for row in assistant_rows if row["runtime_ref_id"] in {
+                "run:runtime-run-1:terminal", "run:runtime-run-1:final",
+            }]
+            self.assertEqual(2, len(final_rows))
+            self.assertEqual(expected_error, json.loads(final_rows[0]["content"])["error_code"])
+            self.assertEqual(receipt["final_text"], final_rows[1]["content"])
+            activity = project_pi_chat_activity(self.conn, run_id="runtime-run-1", now=self.now, is_admin=True)
+            self.assertEqual("success" if legitimate_refusal else "failed", activity["run_status"])
+            self.assertEqual("passed", activity["admin"]["verification"])
 
     def test_finalizer_is_unique_per_attempt_even_when_retry_changes_request_id(self) -> None:
         self._start_host()
