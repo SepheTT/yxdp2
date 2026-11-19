@@ -1,8 +1,25 @@
 """Declared source capability adapter; classification policy stays in content."""
+from contextlib import nullcontext
 from copy import deepcopy
 import json
 
 from app.services.check_items_contract import ItemIdentityError, digest
+
+PACKAGE_LOOKUP_GAPS = {
+    'no_drug_label', 'no_exact_product_label', 'section_heading_missing',
+    'source_section_unlocatable', 'source_section_boundary_incomplete', 'source_window_incomplete',
+}
+
+
+def can_try_package(gaps):
+    return set(gaps) <= PACKAGE_LOOKUP_GAPS
+
+
+def matching_policy(frozen):
+    from app.services.material_blocks import label_catalog
+    from app.services.packet_classification_preparation import NAME_INFERENCE_CONTRACT
+    return (nullcontext() if frozen.get('classification_request_contract') == NAME_INFERENCE_CONTRACT
+        else label_catalog.replay_legacy_matching())
 
 
 def lookup_product(fields, lookup):
@@ -20,11 +37,18 @@ def normalize(fields, lookup):
 
 
 def inventory(frozen, rows, row_ids, *, complete, purpose='background'):
+    with matching_policy(frozen):
+        return _inventory(frozen, rows, row_ids, complete=complete, purpose=purpose)
+
+
+def _inventory(frozen, rows, row_ids, *, complete, purpose):
     from app.services.packet_fact_preparation import prepare_sets
+    from app.services.packet_classification_preparation import NAME_INFERENCE_CONTRACT
     declarations = [d for d in frozen['fact_preparation'].get('classifications') or []
         if (d.get('purpose')=='target') == (purpose=='target')]
     sets = prepare_sets(rows, frozen['fact_preparation'], complete=complete)
     grouped = {}
+    track_verification = frozen.get('classification_request_contract') == NAME_INFERENCE_CONTRACT
     for declared in declarations:
         lookup = declared['source_lookup']
         eligible = (set(row_ids) if purpose=='target' else
@@ -54,7 +78,10 @@ def inventory(frozen, rows, row_ids, *, complete, purpose='background'):
             if existing:
                 existing['context_fields'] = list(dict.fromkeys([*existing['context_fields'], *context]))
             else:
-                value['rows'].append(dict(row_id=row['row_id'], raw_fields=deepcopy(fields), context_fields=context))
+                member = dict(row_id=row['row_id'], raw_fields=deepcopy(fields), context_fields=context)
+                if track_verification:
+                    member['verified'] = row.get('verified') is True
+                value['rows'].append(member)
     return list(grouped.values())
 
 
@@ -74,6 +101,7 @@ def authority_hash(choice):
 def read(host, identity, preparation, check):
     """Use the version-declared capability and its real run/actor scope, not a guessed selector."""
     from app.services.material_blocks.label_sections import LabelReader
+    from app.services.material_blocks import label_catalog
     from app.services.tool_runtime import reference_data_tools as tools
     lookup = identity['source_lookup']
     if lookup['tool_name'] != tools.DRUG_LABEL_TOOL:
@@ -101,9 +129,12 @@ def read(host, identity, preparation, check):
     if identity.get('purpose')=='target':
         result['source_authority_hash']=authority_hash(found.get('selection') or {})
     reasons = found.get('reason_codes', [])
+    legacy = label_catalog.legacy_matching()
     blocked = {'needs_product_confirmation', 'label_access_denied', 'label_source_changed',
         'label_catalog_scope_unavailable', 'label_medication_not_frozen', 'label_unconfirmed',
-        'label_catalog_identity_incomplete', 'no_exact_product_label'}
+        'label_catalog_identity_incomplete'}
+    if legacy:
+        blocked.add('no_exact_product_label')
     if set(reasons).intersection(blocked):
         result['gap_codes'] = list(dict.fromkeys(reasons))
         return result
@@ -111,7 +142,7 @@ def read(host, identity, preparation, check):
     missing = [s for s in lookup['sections'] if not any(h.get('section_name') in _section_aliases(s)
         and h.get('section_complete', True) for h in windows)]
     package_pin, package_missing = {}, []
-    if missing and found.get('selection', {}).get('selection_reason'):
+    if missing and found.get('selection', {}).get('selection_reason') and (legacy or can_try_package(reasons)):
         from app.services import packet_classification_reader as local
         selected = found['selection'].get('candidates', [])
         doc = next((d for d in reader.documents if len(selected) == 1 and d['doc_id'] == selected[0]['doc_id']), None)
@@ -131,6 +162,10 @@ def read(host, identity, preparation, check):
         package_missing = missing
     elif missing:
         result['gap_codes'].extend(reasons or ['source_section_unlocatable'])
+    if not legacy:
+        result['gap_codes'].extend(reasons)
+        package_missing = [s for s in missing if not any(w.get('section_name') in _section_aliases(s)
+            and w.get('section_complete', True) for w in windows)] if can_try_package(result['gap_codes']) else []
     if package_missing:
         check()
         package, package_reasons = tools.label_package()

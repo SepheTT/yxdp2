@@ -124,6 +124,7 @@ export function sectionsWordHtml(view: AuthorResultView): string {
     return "#" + anchor;
   };
   if (summary) parts.push(`<p>${escapeHtml(summary)}</p>`);
+  if (writing && view.result_completion?.scope_note) parts.push(`<p>${escapeHtml(view.result_completion.scope_note)}</p>`);
 
   if (view.conclusion) parts.push(`<p><b>${escapeHtml(view.conclusion.label)}：</b>${escapeHtml(view.conclusion.display)}</p>`);
   if (view.conclusion?.edit && view.conclusion.value !== view.conclusion.display) {
@@ -216,6 +217,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     <div className={`min-w-0 space-y-5 ${writing ? "flex-[3_1_460px]" : "flex-[3_1_560px]"}`}>
       <RuntimeLimitNotice value={view.result_completion?.runtime_limits} />
       {summary ? <p className="text-sm text-muted-foreground">{summary}</p> : null}
+      {writing && view.result_completion?.scope_note ? <p className="text-sm text-muted-foreground">{view.result_completion.scope_note}</p> : null}
 
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
       {view.conclusion ? <div className="group space-y-2">

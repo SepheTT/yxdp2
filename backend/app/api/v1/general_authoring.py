@@ -54,6 +54,7 @@ from app.schemas.authoring_form import (AdoptRecordQuestionnaireRequest, CreateA
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest, DraftLightFromTextRequest,
     SaveBridgeRequest, StartBridgeGenerationRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
+from app.schemas.authoring_writing import INVALID_WRITING_SOURCE_PRIORITIES
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
 from app.services import authoring_assist_service as assist
@@ -88,6 +89,10 @@ class _QuestionnaireValidationRoute(APIRoute):
             try:
                 return await original(request)
             except RequestValidationError as exc:
+                if any(error['type'] == INVALID_WRITING_SOURCE_PRIORITIES
+                        or ('writing_section_source_priorities' in error['loc'] and error['type'] != 'extra_forbidden')
+                        for error in exc.errors()):
+                    return JSONResponse(status_code=422, content={'detail': INVALID_WRITING_SOURCE_PRIORITIES})
                 # FastAPI's default error echoes invalid input. An unpaired
                 # surrogate then makes the error response itself fail UTF-8.
                 try:

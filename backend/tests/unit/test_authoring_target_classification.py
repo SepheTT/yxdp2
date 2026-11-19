@@ -231,7 +231,58 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             with self.subTest(has_guidelines=has_guidelines):
                 self.assert_target_scope_lifecycle(has_guidelines=has_guidelines)
 
-    def assert_target_scope_lifecycle(self, *, has_guidelines):
+    def test_preview_repairs_only_missing_cells_without_a_fresh_budget(self):
+        self.assert_target_scope_lifecycle(has_guidelines=True, omit_first=True)
+
+    def test_preview_and_immutable_scope_show_lower_evidence_for_name_inference(self):
+        self.assert_target_scope_lifecycle(has_guidelines=True, infer_member=True)
+
+    def test_preview_and_runtime_use_package_before_inference_and_keep_source_errors(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from tests.support.packet_classification import declarations, source_rows
+        from app.services import authoring_target_classification_sources as preview
+        from app.services import packet_classification_sources as runtime, packet_target_selection as ledger
+        from app.services.material_blocks import label_catalog as cards
+        from app.services.material_blocks.label_sections import LabelReader
+        from app.services.tool_runtime import reference_data_tools as tools
+
+        declaration = declarations('合成类别')[0]
+        declaration.update(purpose='target',identity_fields=['drug_name','route'])
+        declaration['source_lookup'].update(field_bindings={'name':'drug_name','route':'route'},sections=['成份'])
+        row = source_rows()[0]
+        row['raw_fields'].update(drug_name='合成甲片',route='口服')
+        text = '合成匹配原文'
+        package = SimpleNamespace(version='x',sqlite_sha256='a',_cache_key=[None,'{}'],
+            find=lambda *a:dict(reason_codes=[],results=[dict(locator={'label_id':'1'},section='成份',text=text)]))
+        registry = Mock()
+        registry.delivery_windows = {'p':dict(text=text,source=dict(document_id='label:x:1',chunk_id='1#成份'),
+            start=0,end=len(text))}
+        hit = dict(section_name='成份',content=text,source_ref='p',provider='package')
+        host = SimpleNamespace(item_input=SimpleNamespace(conn=None,registry=registry,context={'user_id':'u'}),run_id='r')
+        for code in ('no_exact_product_label','label_source_changed'):
+            with self.subTest(code=code), ExitStack() as stack:
+                choice = dict(candidates=[],selection_reason=None,reason_codes=[code])
+                expect_source = code=='no_exact_product_label'
+                for key,value in [('inventory',[]),('incomplete_identities',[]),('setting',{}),('catalog_choice',choice)]:
+                    stack.enter_context(patch.object(cards,key,return_value=value.copy()))
+                load = stack.enter_context(patch.object(tools,'label_package',
+                    return_value=(package,[]) if expect_source else (None,['label_package_unavailable'])))
+                stack.enter_context(patch.object(tools,'package_sections',return_value=([hit],[])))
+                stack.enter_context(patch.object(LabelReader,'read_product',
+                    return_value=dict(selection=choice,reason_codes=[code],results=[])))
+                authoring, = preview.read(None,'u',[row],declaration)
+                run = runtime.read(host,dict(authoring,sources=[],gap_codes=[]),{'materials':[]},lambda:None)
+                self.assertEqual([ledger.stable_window_key(w) for w in authoring['sources']],
+                    [ledger.stable_window_key(w) for w in run['sources']])
+                self.assertEqual(bool(run['sources']),expect_source)
+                if not expect_source:
+                    self.assertIn(code,authoring['gap_codes'])
+                    self.assertIn(code,run['gap_codes'])
+                    load.assert_not_called()
+
+    def assert_target_scope_lifecycle(self, *, has_guidelines, omit_first=False, infer_member=False):
         from contextlib import ExitStack
         import json
         from types import SimpleNamespace
@@ -297,13 +348,23 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
                 source_snapshot={},parse_run_id='parse-label',projection_id='projection-label',exact_evidence_scope=None)
             return [dict(text=text,chunk_text=text,physical=physical,document_name='合成资料',evidence_text_hash='evidence')],[]
         calls=[]
+        budgets=[]
         def model(conn,output_model,context,**kw):
-            calls.append(kw.get('purpose'))
+            from app.services.material_blocks.run_budget import ACTIVE
+            budgets.append(ACTIVE.get())
             request=context['request'];items=[]
+            calls.append(request['expected_cells'])
             for iid,cid in request['expected_cells']:
                 item=next(i for i in request['identities'] if i['identity_id']==iid)
-                window=next(w for w in request['sources'] if w['source_id'] in item['allowed_source_ids'])
+                window=next((w for w in request['sources'] if w['source_id'] in item['allowed_source_ids']),None)
+                if window is None:
+                    self.assertIn([iid,cid],request['name_inference_cells'])
+                    items.append(dict(identity_id=iid,class_id=cid,
+                        state='member' if infer_member else 'unknown',reason='合成判断',basis=[]))
+                    continue
                 state='non_member' if '不属于' in window['text'] else 'member'
+                if omit_first and len(calls)==1 and state=='non_member':
+                    continue
                 items.append(dict(identity_id=iid,class_id=cid,state=state,reason='合成出处',
                     basis=[dict(source_id=window['source_id'],quote=window['text'])]))
             return output_model.model_validate(dict(items=items)),None
@@ -333,7 +394,15 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             stack.enter_context(patch.object(contract_owner,'freeze_route',return_value=dict(capacity_contract=sample.frozen()['capacity_contract'])))
             call=stack.enter_context(patch('app.services.authoring_assist_service._call',side_effect=model))
             viewed=bridge.preview(None,form_draft_id='form',payload=dict(expected_revision=7,confirmation=c),user_id='u')
-            self.assertEqual([viewed[k] for k in ('candidate_count','included_count','excluded_count','unknown_count','object_count')],[3,1,1,1,2])
+            self.assertEqual([viewed[k] for k in ('candidate_count','included_count','excluded_count','unknown_count','object_count')],
+                [3,2,1,0,2] if infer_member else [3,1,1,1,2])
+            if infer_member:
+                sample_view = next(s for s in viewed['selection_samples'] if s['object_id'] == 'o3')
+                self.assertIn('依据：药名推断（无说明书原文）', sample_view['reason'])
+            if omit_first:
+                self.assertEqual(calls[-1], [calls[0][1]])
+                self.assertIsNotNone(budgets[0])
+                self.assertTrue(all(b is budgets[0] for b in budgets))
             self.assertEqual(viewed['bridge_revision'],1)
             ref=viewed['scope_receipt_ref'];c['target']['scope_receipt_refs']={vid:{k:ref[k] for k in ('scope_key','hash','receipt_hash')}}
             saved_bridge=bridge.save_bridge(None,form_draft_id='form',payload=dict(expected_revision=7,expected_bridge_revision=1,
@@ -364,7 +433,7 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
                 prepared_hash=prepared['prepared_hash'],checks_review_hash=prepared['checks_review_hash'],user_id='u',store=MagicMock())
             self.assertEqual(applied,dict(skill_id='skill',version_id='skill-version'))
             g=deepcopy(row['generation_json']['generations'][-1])
-            self.assertEqual(len(calls),1)
+            self.assertEqual(len(calls),3 if omit_first else 2)
             # Source/ACL drift is checked without another semantic classification.
             io_state['changed']=True
             with self.assertRaises(ValueError):bridge.validate_samples(None,c,caps,user_id='u',is_admin=False,checkpoint=cp,target_suggestion=proposal,state=state)
@@ -402,12 +471,12 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
                 incomplete_identities=[],transition={},preferences_revision='revision',catalog_complete=True)))
             stack.enter_context(patch('app.services.check_items_contract.authorize_source',return_value=None))
             frozen=dict(sample.frozen(),fact_preparation=spec['material_plan']['fact_preparation'])
-            active=runtime.prepare(None,host,version,frozen,snap,dict(materials=[],coverage={},host_pairs={},pair_input_gaps=[]),
+            active=runtime.prepare(host.item_input.conn,host,version,frozen,snap,dict(materials=[],coverage={},host_pairs={},pair_input_gaps=[]),
                 None,lambda *a,**kw:self.fail('unknown receipt must never reclassify'),{},lambda:None)
             self.assertEqual(active['target_selection'],semantic)
             self.assertEqual(active['target_delivery']['receipt_hash'],semantic['receipt_hash'])
             self.assertTrue(all(w['source']['origin_run_id']=='run' for w in active['target_delivery']['windows'].values()))
-            self.assertEqual(len(calls),1)
+            self.assertEqual(len(calls),3 if omit_first else 2)
 
 
 if __name__ == '__main__':unittest.main()

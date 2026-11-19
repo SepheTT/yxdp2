@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 
 from app.core.database import fetch_one
 from app.services.per_check_packet_contract import ConfirmedReferenceScope, digest
@@ -21,6 +22,14 @@ ALGORITHM = 'author_semantic_scope/v2'
 WINDOW = 64000
 OUTPUT_RESERVE = 8000  # Existing general-authoring structured-call budget.
 MAX_PAGES = 10
+FULL_REVIEW_ASSOCIATIONS = 64
+ASPECT_BATCH_SIZE = 32
+ASPECT_FALLBACK_SIZE = 4
+PAGE_NUMBER = re.compile(r'(?:[-–—−]\s*)?[0-9]+(?:\s*[-–—−])?|第\s*[0-9]+\s*页')
+ASPECT_BATCH_INSTRUCTION = (
+    '本批只审阅 requirements 中唯一的方面。directory 只列出本批 candidates 的编号；不要引用其他批次。'
+    '如实列出已审阅的编号，每条建议用一句简短、具体且有本批原文依据的理由（建议不超过60字），不确定放 possible。'
+)
 
 
 def text_hash(text):
@@ -159,9 +168,71 @@ def candidates(identity, units, hits):
             raise ValueError('reference_scope_original_unavailable')
         title = _title(by_id[members[0]['kb_chunk_id']]['text'])
         scope = freeze(identity, ranges, title)
-        result.append(dict(id=scope['scope_hash'], title=title, pages=sorted({r['page_no'] for r in ranges}),
-            text='\n\n'.join(by_id[u['kb_chunk_id']]['text'] for u in members), scope=scope))
+        text = '\n\n'.join(by_id[u['kb_chunk_id']]['text'] for u in members)
+        entry = dict(id=scope['scope_hash'], title=title, pages=sorted({r['page_no'] for r in ranges}),
+            text=text, scope=scope)
+        if all(PAGE_NUMBER.fullmatch(unicodedata.normalize('NFKC', value).strip()) for value in (title, text)):
+            entry['is_page_number'] = not any(_ref(unit).get(key) for unit in members for key in ('table_id', 'figure_id'))
+        result.append(entry)
     return result
+
+
+def _requirements(answers):
+    labels = {aspect['id']: aspect['label'] for aspect in answers['C1']['aspects']}
+    return [dict(standard, label=labels[standard['aspect_id']]) for standard in answers['C3']['standards']]
+
+
+def _entries_by_file(entries):
+    by_file = {}
+    for entry in entries:
+        by_file.setdefault(entry['file_id'], []).append(entry)
+    return by_file
+
+
+def _is_large_catalog(by_file, requirements):
+    return sum(len(by_file.get(file_id, ())) for req in requirements for file_id in set(req['file_ids'])) > FULL_REVIEW_ASSOCIATIONS
+
+
+def _bound_entries(by_file, requirement):
+    return [entry for file_id in dict.fromkeys(requirement['file_ids']) for entry in by_file.get(file_id, ())]
+
+
+def _manual_priorities(entries, by_file, requirements):
+    from app.retrieval.pg_fts import lexical_terms
+
+    def query_terms(text):
+        terms = {term for term in lexical_terms(text) if any(char.isalpha() for char in term)}
+        return {term for term in terms if len(term) > 1} or terms
+
+    order = {entry['id']: index for index, entry in enumerate(entries)}
+    candidate_terms = {}
+    priorities = {}
+    for req in requirements:
+        label_terms = query_terms(req['label'])
+        detail_terms = query_terms(f"{req.get('method', '')}\n{req.get('note', '')}") - label_terms
+        matches = []
+        for entry in _bound_entries(by_file, req):
+            if entry.get('is_page_number') or not (label_terms or detail_terms):
+                continue
+            rid = entry['id']
+            if rid not in candidate_terms:
+                candidate_terms[rid] = (set(lexical_terms(entry['title'])), set(lexical_terms(entry['text'])))
+            title, body = candidate_terms[rid]
+            score = (5 * len(title & label_terms) + 3 * len(title & detail_terms)
+                     + 2 * len(body & label_terms) + len(body & detail_terms))
+            if score:
+                matches.append((-score, order[rid], entry['file_id'], rid))
+        if matches:
+            # Confirmation needs at least one original from each bound file.
+            represented, first_per_file, remaining = set(), [], []
+            for _, _, file_id, rid in sorted(matches):
+                if file_id in represented:
+                    remaining.append(rid)
+                else:
+                    first_per_file.append(rid)
+                    represented.add(file_id)
+            priorities[req['aspect_id']] = [*first_per_file, *remaining][:ASPECT_BATCH_SIZE]
+    return priorities
 
 
 def propose(conn, checkpoint, *, user_id):
@@ -193,9 +264,14 @@ def propose(conn, checkpoint, *, user_id):
     proposal_hash = digest(dict(algorithm=ALGORITHM, entries=[e['id'] for e in entries],
         requirements=answers['C3'], aspects=answers['C1'], references=refs,
         prompt=text_hash(load_prompt('tasks','authoring_reference_scope_v1'))))
-    return dict(proposal_hash=proposal_hash, catalog_hash=proposal_hash, algorithm=ALGORITHM,
+    proposal = dict(proposal_hash=proposal_hash, catalog_hash=proposal_hash, algorithm=ALGORITHM,
         entries=entries, selected_ids=[], status='not_suggested',
         aspect_files={s['aspect_id']:deepcopy(s['file_ids']) for s in answers['C3']['standards']})
+    by_file = _entries_by_file(entries)
+    requirements = _requirements(answers)
+    if _is_large_catalog(by_file, requirements):
+        proposal['manual_priority_ids'] = _manual_priorities(entries, by_file, requirements)
+    return proposal
 
 
 def with_suggestion(proposal, saved):
@@ -206,14 +282,17 @@ def with_suggestion(proposal, saved):
     if saved.get('catalog_hash') != proposal['catalog_hash']:
         return dict(proposal,status='outdated')
     unreviewed=set(saved.get('unreviewed_ids') or [])
+    bindings=proposal.get('aspect_files')
     aspects=[]
     for aspect in saved['aspects']:
-        files=proposal.get('aspect_files',{}).get(aspect['aspect_id'],[])
-        current=dict(deepcopy(aspect),file_ids=files,
-            unreviewed_ids=[e['id'] for e in proposal['entries']
-                if e['id'] in unreviewed and e['file_id'] in files])
+        files=bindings.get(aspect['aspect_id'],[]) if bindings is not None else None
+        bound=[e for e in proposal['entries'] if files is None or e['file_id'] in files]
+        pending=unreviewed | set(aspect.get('unreviewed_ids') or [])
+        eligible={e['id'] for e in bound if e['id'] not in pending and not e.get('is_page_number')}
+        current=dict(deepcopy(aspect),file_ids=files or [],
+            unreviewed_ids=[e['id'] for e in bound if e['id'] in pending])
         for key in ('suggested','possible'):
-            current[key]=[r for r in current[key] if r['id'] not in unreviewed]
+            current[key]=[r for r in current[key] if r['id'] in eligible]
         aspects.append(current)
     ids={r['id'] for a in aspects for r in a['suggested']}
     selected=[e['id'] for e in proposal['entries'] if e['id'] in ids]
@@ -223,13 +302,18 @@ def with_suggestion(proposal, saved):
 
 
 def default_choices(proposal):
-    unreviewed=set(proposal.get('unreviewed_ids') or [])
-    unreviewed.update(rid for a in proposal.get('aspects',[]) for rid in a.get('unreviewed_ids',[]))
+    unreviewed = set(proposal.get('unreviewed_ids') or [])
+    entries = [e for e in proposal['entries'] if e['id'] not in unreviewed and not e.get('is_page_number')]
+    bindings = proposal.get('aspect_files')
+    by_aspect = {}
+    for aspect in proposal.get('aspects', []):
+        aid = aspect['aspect_id']
+        files = bindings.get(aid, ()) if bindings is not None else None
+        eligible = {r['id'] for r in aspect['suggested']} - set(aspect.get('unreviewed_ids') or [])
+        by_aspect[aid] = [e['id'] for e in entries if e['id'] in eligible and (files is None or e['file_id'] in files)]
+    selected = {rid for ids in by_aspect.values() for rid in ids} if by_aspect else set(proposal['selected_ids'])
     return dict(proposal_hash=proposal['proposal_hash'],
-        selected_ids=[rid for rid in proposal['selected_ids'] if rid not in unreviewed],
-        by_aspect={a['aspect_id']:[e['id'] for e in proposal['entries']
-            if e['id'] not in unreviewed and e['id'] in {r['id'] for r in a['suggested']}]
-            for a in proposal.get('aspects',[])})
+        selected_ids=[e['id'] for e in entries if e['id'] in selected], by_aspect=by_aspect)
 
 
 def token_upper_counter(tokenizer):
@@ -246,15 +330,22 @@ def token_upper_counter(tokenizer):
     return lambda value:math.ceil(1.02*(count(json.dumps(value,ensure_ascii=False,separators=(',',':')))+64))+2048
 
 
+def _request_row(entry, candidate_id):
+    return dict(id=candidate_id, **{key:entry[key] for key in ('file_id','document_name','title','pages','text')})
+
+
+def _request_directory(rows):
+    return [{key:row[key] for key in ('id','file_id','title','pages')} for row in rows]
+
+
 def plan_suggestions(proposal, requirements, *, request_upper, input_cap):
     """Same greedy whole-candidate pagination as packet_material_selection.
 
     Separate policy: uncertain suggestions are NOT selected. No runtime
     background selector, retaining-unresolved rule or model loop is reused.
     """
-    rows=[dict(id=f'R{i+1:05d}',**{k:e[k] for k in ('file_id','document_name','title','pages','text')})
-        for i,e in enumerate(proposal['entries'])]
-    directory=[{k:r[k] for k in ('id','file_id','title','pages')} for r in rows]
+    rows=[_request_row(entry, f'R{i+1:05d}') for i,entry in enumerate(proposal['entries'])]
+    directory=_request_directory(rows)
     context=dict(requirements=requirements,directory=directory)
     def fits(values):
         return request_upper(dict(context,candidates=values))<=input_cap
@@ -272,6 +363,48 @@ def plan_suggestions(proposal, requirements, *, request_upper, input_cap):
     return pages,{r['id']:e['id'] for r,e in zip(rows,proposal['entries'])}
 
 
+def _aspect_page(requirement, rows):
+    return dict(requirements=[requirement], directory=_request_directory(rows), candidates=rows,
+        instruction=ASPECT_BATCH_INSTRUCTION)
+
+
+def _plan_aspect_suggestions(proposal, by_file, requirements, *, request_upper, input_cap):
+    entries = proposal['entries']
+    priorities = proposal.get('manual_priority_ids')
+    if priorities is None:
+        priorities = _manual_priorities(entries, by_file, requirements)
+    row_ids = {entry['id']: f'R{i+1:05d}' for i, entry in enumerate(entries)}
+    pages = []
+    for req in requirements:
+        if len(pages) >= MAX_PAGES:
+            break
+        available = {e['id']:e for e in _bound_entries(by_file, req) if not e.get('is_page_number')}
+        shortlist = [available[rid] for rid in priorities.get(req['aspect_id'], ())[:ASPECT_BATCH_SIZE] if rid in available]
+        if len(shortlist) < ASPECT_FALLBACK_SIZE:
+            chosen = {entry['id'] for entry in shortlist}
+            for rid, entry in available.items():
+                if rid not in chosen:
+                    shortlist.append(entry)
+                if len(shortlist) == ASPECT_FALLBACK_SIZE:
+                    break
+        if not shortlist:
+            continue
+        rows = [_request_row(entry, row_ids[entry['id']]) for entry in shortlist]
+        page = _aspect_page(req, rows)
+        if request_upper(page) > input_cap:
+            # Keep whole candidates and allow a smaller later original to fit.
+            admitted = []
+            for row in rows:
+                trial = [*admitted, row]
+                if request_upper(_aspect_page(req, trial)) <= input_cap:
+                    admitted = trial
+            if not admitted:
+                continue
+            page = _aspect_page(req, admitted)
+        pages.append(page)
+    return pages, {row_id: rid for rid, row_id in row_ids.items()}
+
+
 def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client=None):
     import httpx
     from pydantic import ValidationError
@@ -287,7 +420,7 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
     upper=token_upper_counter(tokenizer)
     cap=min(WINDOW-OUTPUT_RESERVE,int((resolved.model_capacity or {}).get('effective_input_tokens') or WINDOW))
     answers=core_answers(checkpoint);labels={a['id']:a['label'] for a in answers['C1']['aspects']}
-    requirements=[dict(s,label=labels[s['aspect_id']]) for s in answers['C3']['standards']]
+    requirements=_requirements(answers)
     client=llm_client or LLMClient()
     # One actual attempt per page, then at most one attempt for its missing IDs.
     if llm_client is None:client.settings=replace(client.settings,llm_retry_attempts=0)
@@ -313,15 +446,22 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
         except RequestMeasured:
             return measured['upper']
         raise ValueError('reference_scope_request_measurement_missing')
-    pages,ids=plan_suggestions(proposal,requirements,request_upper=request_upper,input_cap=cap)
+    by_file = _entries_by_file(proposal['entries'])
+    large_catalog = _is_large_catalog(by_file, requirements)
+    if large_catalog:
+        pages,ids=_plan_aspect_suggestions(proposal,by_file,requirements,request_upper=request_upper,input_cap=cap)
+    else:
+        pages,ids=plan_suggestions(proposal,requirements,request_upper=request_upper,input_cap=cap)
     combined={a:dict(aspect_id=a,suggested=[],possible=[]) for a in labels}
     receipts=[]
-    def review_page(page, index, phase):
+    def review_page(page, index, phase, aspect_id):
         nonlocal combined
         expected=[r['id'] for r in page['candidates']]
         receipt=dict(page_index=index,phase=phase,status='pending',request_admitted=False,
             candidate_count=len(expected),expected_ids=expected,expected_count=len(expected),
             reviewed_ids=[],reviewed_count=0,missing_ids=list(expected),missing_count=len(expected))
+        if aspect_id is not None:
+            receipt['aspect_id'] = aspect_id
         stage='model_call'
         def admit(payload):
             used=upper(payload)
@@ -349,13 +489,14 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
                 suggestion_foreign_count=0,suggestion_duplicate_count=0,
                 suggestion_conflict_count=0,suggestion_unreviewed_count=0)
             stage='aspect_validation'
-            if len(output['aspects'])!=len(labels) or {a['aspect_id'] for a in output['aspects']}!=set(labels):
+            allowed_aspects = {aspect_id} if aspect_id is not None else set(labels)
+            if len(output['aspects'])!=len(allowed_aspects) or {a['aspect_id'] for a in output['aspects']}!=allowed_aspects:
                 raise ValueError('reference_scope_aspect_coverage_invalid')
-            staged={a:dict(suggested=[],possible=[]) for a in labels}
+            staged={a:dict(suggested=[],possible=[]) for a in allowed_aspects}
             wrong_files=set()
             stage='membership_validation'
             for aspect in output['aspects']:
-                allowed_files=next(r['file_ids'] for r in requirements if r['aspect_id']==aspect['aspect_id'])
+                allowed_files=next(r['file_ids'] for r in page['requirements'] if r['aspect_id']==aspect['aspect_id'])
                 rows_by_key={}
                 for key in ('suggested','possible'):
                     unique={}
@@ -406,8 +547,9 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
                     diagnostics['suggestion_unreviewed_count']+=len(rows)-len(kept)
                     aspect[key]=kept
             # No aspect is published until the whole attempt is valid.
-            merged={aid:dict(aspect,**{key:[*aspect[key],*staged[aid][key]]
-                for key in ('suggested','possible')}) for aid,aspect in combined.items()}
+            merged=dict(combined)
+            for aid, aspect in staged.items():
+                merged[aid]=dict(combined[aid], **{key:[*combined[aid][key], *aspect[key]] for key in ('suggested','possible')})
             receipt.update(diagnostics,status='completed',prompt_hash=meta.get('prompt_hash'))
             combined=merged
             return missing,receipt
@@ -426,17 +568,21 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
                     index,phase,kind)
             raise
     unreviewed=set()
+    pending_by_aspect = {req['aspect_id']:{entry['id'] for entry in _bound_entries(by_file, req)}
+        for req in requirements} if large_catalog else {}
     for index,page in enumerate(pages):
-        missing,receipt=review_page(page,index,'initial')
+        aspect_id = page['requirements'][0]['aspect_id'] if large_catalog else None
+        missing,receipt=review_page(page,index,'initial',aspect_id)
         if missing:
             missing_ids=set(missing)
-            retry_page=dict(page,candidates=[r for r in page['candidates'] if r['id'] in missing_ids])
+            retry_rows=[r for r in page['candidates'] if r['id'] in missing_ids]
+            retry_page=_aspect_page(page['requirements'][0], retry_rows) if large_catalog else dict(page,candidates=retry_rows)
             retry_stage='preflight'
             try:
                 if request_upper(retry_page)>cap:
                     raise RequestCapacityBlocked('preflight')
                 retry_stage='model_call'
-                missing,_=review_page(retry_page,index,'missing_retry')
+                missing,_=review_page(retry_page,index,'missing_retry',aspect_id)
                 receipt['missing_retry_status']='completed'
             except Exception as exc:
                 # The optional retry never discards valid original-page work.
@@ -449,7 +595,15 @@ def make_suggestions(conn, checkpoint, proposal, runtime, *, user_id, llm_client
                     if receipts[-1].get('phase')=='missing_retry' and receipts[-1]['page_index']==index:
                         retry_stage=receipts[-1]['failure_stage']
                 receipt['missing_retry_stage']=retry_stage
-        unreviewed.update(ids[rid] for rid in missing)
+        if large_catalog:
+            missing_ids=set(missing)
+            pending_by_aspect[aspect_id].difference_update(ids[row['id']] for row in page['candidates'] if row['id'] not in missing_ids)
+        else:
+            unreviewed.update(ids[rid] for rid in missing)
+    if large_catalog:
+        for aid, aspect in combined.items():
+            pending = pending_by_aspect.get(aid, ())
+            aspect['unreviewed_ids'] = [e['id'] for e in proposal['entries'] if e['id'] in pending]
     # This counts admitted attempts, including failed ones. Provider audit owns
     # actual transport and token accounting.
     result=dict(schema_version=ALGORITHM,catalog_hash=proposal['catalog_hash'],aspects=list(combined.values()),

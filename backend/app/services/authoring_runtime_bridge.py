@@ -1156,6 +1156,8 @@ def preview(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client
             if decision.get('object_id') in decisions:
                 choice=decisions[decision['object_id']]
                 decision.update(status=choice['state'],reason='target_class_'+choice['state'])
+                if choice.get('basis_label'):
+                    decision['basis_reason'] = choice['reason']
         result['objects']={oid:obj for oid,obj in result['objects'].items() if decisions[oid]['state']!='excluded'}
     else:
         validate_samples(conn,c,caps,user_id=user_id,is_admin=is_admin,observed={vid:result},
@@ -1184,7 +1186,7 @@ def preview(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client
         for d in [d for d in decisions if d['status']==status and d['row_id'] in rows][:3]:
             r=rows[d['row_id']]
             selection_samples.append(dict(object_id=d['row_id'],name=r['raw_fields'].get(source['name_field']) or '未识别来源条目',
-                status=status,reason=reasons.get(d['reason'],'范围暂不能确定，保留检查'),
+                status=status,reason=d.get('basis_reason') or reasons.get(d['reason'],'范围暂不能确定，保留检查'),
                 fields=deepcopy(r['raw_fields']),sources=deepcopy(r['sources'])))
     response = dict(source_revision=row['revision'], identity=result['identity'], object_count=count, check_count=checks, item_count=count*checks,
         sample=deepcopy(result.get('sample')),objects=[dict(object_id=oid,name=obj['name'],sources=deepcopy(obj['sources']),issues=deepcopy(obj.get('issues',[])),

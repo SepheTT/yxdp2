@@ -4,15 +4,17 @@ The cached bytes are private to this capability. Live ACL/version checks stay
 with the existing context owner; metadata, row revisions and local file stats
 fence every read. A later execution must validate the complete snapshot again.
 """
+import json
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from types import SimpleNamespace
 
-from app.core.database import fetch_one
+from app.core.database import fetch_all, fetch_one
 from app.services.patient_record_runtime_source import SnapshotSession
 
 _SESSION = ContextVar('bound_snapshot_read_session', default=None)
+_BINDING_STAMP_KEYS = ('run_id', 'encounter_id', 'version_id', 'row_revision')
 
 
 def _immutable_error(*args, **kwargs):
@@ -60,7 +62,11 @@ def active():
 
 
 @contextmanager
-def reading_session(context):
+def reading_session(context, *, reuse=False):
+    current = active() if reuse and context is not None else None
+    if current is not None and context is current.context:
+        yield current
+        return
     session = BoundSnapshotSession(context) if context and context.get('source_kind') == 'mda_medcase' else None
     token = _SESSION.set(session)
     try:
@@ -69,6 +75,24 @@ def reading_session(context):
         if session is not None:
             session.closed = True
         _SESSION.reset(token)
+
+
+@contextmanager
+def launch_reading_session(conn, run_id):
+    """Seed a packet run from the persisted binding before the live start gate."""
+    row = fetch_one(conn, """SELECT b.*, b.xmin::text AS row_revision FROM encounter_run_bindings b
+        JOIN encounter_versions v ON v.version_id=b.version_id
+        WHERE b.run_id=%s AND v.source_kind='mda_medcase'""", (run_id,))
+    if row is None:
+        yield None
+        return
+    with reading_session(json.loads(row['context_json'])) as session:
+        if session is not None:
+            # A single row read pins the JSON and its revision together. The live
+            # start gate still checks the revision, user and every source fence.
+            session.binding_row = dict(row, validated_context=session.context)
+            session.binding_stamp = {key: row[key] for key in _BINDING_STAMP_KEYS}
+        yield session
 
 
 class BoundSnapshotSession(SnapshotSession):
@@ -127,7 +151,6 @@ class BoundSnapshotSession(SnapshotSession):
         query = 'SELECT run_id,encounter_id,version_id,xmin::text AS row_revision FROM encounter_run_bindings WHERE run_id=%s'
         stamp = fetch_one(conn, query, (run_id,))
         if self.binding_row is None:
-            import json
             row = fetch_one(conn, 'SELECT * FROM encounter_run_bindings WHERE run_id=%s', (run_id,))
             if not row or stamp != fetch_one(conn, query, (run_id,)):
                 raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
@@ -184,13 +207,16 @@ class BoundSnapshotSession(SnapshotSession):
             if self.units is None:
                 # The inherited initializer verifies original/normalized/manifest,
                 # all stored units and the directory, bracketed by live stamps.
-                super().material(conn, version)
+                self._initialize(conn, version)
                 snap, directory = self.owned
                 if directory != self.context['directory']:
                     raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
-                self.units = {u['unit_id']:u for u in snap['units']}
-                self.owners = {uid:d for d in directory['items'] for uid in d['unit_ids']}
-                self.details = {d['id']:d for d in snap['payload'].data}
+                units = {u['unit_id']:u for u in snap['units']}
+                owners = {uid:d for d in directory['items'] for uid in d['unit_ids']}
+                details = {d['id']:d for d in snap['payload'].data}
+                if self.closed:
+                    raise ValueError('PATIENT_RECORD_READ_SESSION_CLOSED')
+                self.units, self.owners, self.details = units, owners, details
 
     def check_bound(self, conn, context, version):
         self.ensure(conn, version)
@@ -221,6 +247,15 @@ class BoundSnapshotSession(SnapshotSession):
         row = fetch_one(conn, 'SELECT xmin::text AS row_revision FROM document_content_units WHERE parse_run_id=%s AND unit_id=%s',
             (self.context['parse_run_id'], unit_id))
         if not row or row['row_revision'] != self.unit_revisions.get(unit_id):
+            raise ValueError('SNAPSHOT_UNIT_CORRUPT')
+
+    def check_units(self, conn, unit_ids):
+        if not unit_ids:
+            return
+        revisions = {row['unit_id']:row['row_revision'] for row in fetch_all(conn,
+            '''SELECT unit_id,xmin::text AS row_revision FROM document_content_units
+               WHERE parse_run_id=%s AND unit_id=ANY(%s)''', (self.context['parse_run_id'], list(unit_ids)))}
+        if any(uid not in revisions or revisions[uid] != self.unit_revisions.get(uid) for uid in unit_ids):
             raise ValueError('SNAPSHOT_UNIT_CORRUPT')
 
     def receipt_material(self, conn, version, unit_id, provenance):

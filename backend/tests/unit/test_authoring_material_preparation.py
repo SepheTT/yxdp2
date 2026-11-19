@@ -188,7 +188,7 @@ class MaterialContractTests(unittest.TestCase):
                     frozen=freeze_packet_version(v,run_id='synthetic-run',content_hash='synthetic-content',
                         references=[dict(doc_id='d')],route_identity=dict(baseline['route_identity'],
                             capacity_contract=baseline['capacity_contract']))
-                self.assertEqual(frozen['classification_request_contract'],'class-name-with-author-context/v1')
+                self.assertEqual(frozen['classification_request_contract'],'class-name-with-author-context/v2')
                 self.assertEqual(frozen['source_field_projection'],projection)
                 bound=bound_content(frozen)
                 self.assertEqual(bound['classification_request_contract'],frozen['classification_request_contract'])

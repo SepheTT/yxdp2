@@ -72,7 +72,8 @@ def facts_required(conn, run_id):
         material=snapshot.get('_material_plan_snapshot') or {}
         frozen_config=dict(record_reading_contract=material.get('record_reading_contract'),
             packet_execution=material.get('packet_execution'), material_plan=material.get('plan'))
-        for key in ('creation_intent', 'writing_section_requirements'):
+        from app.schemas.authoring_writing import WRITING_FIELDS
+        for key in WRITING_FIELDS:
             if key in material:
                 frozen_config[key] = material[key]
         return version_requires_facts(dict(runtime_mode=snapshot.get('runtime_mode'),

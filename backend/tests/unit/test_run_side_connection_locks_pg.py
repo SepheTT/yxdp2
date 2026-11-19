@@ -25,10 +25,12 @@ class RunSideConnectionLocksPG(unittest.TestCase):
         with psycopg.connect(cls.dsn) as conn:
             conn.execute(f'CREATE SCHEMA {cls.schema}')
             conn.execute(f'SET search_path={cls.schema}')
-            conn.execute('CREATE TABLE general_runs(run_id text PRIMARY KEY, status text, last_heartbeat_at timestamptz, error_text text, ended_at text, output text, output_object_json text, trace_json text, agent_trace_json text, skill_version_snapshot_json text, options_json text, completion_state text, limit_codes text[], completion_summary_json text)')
+            conn.execute('CREATE TABLE general_runs(run_id text PRIMARY KEY, status text, last_heartbeat_at timestamptz, error_text text, ended_at text, output text, output_object_json text, trace_json text, agent_trace_json text, skill_version_snapshot_json text, options_json text, inputs_json text, created_at text, started_at text, parent_run_id text, cancel_requested_at text, completion_state text, limit_codes text[], completion_summary_json text)')
             conn.execute('''CREATE TABLE patient_record_report_drafts(
                 run_id text REFERENCES general_runs(run_id), round_no int, model_content text NOT NULL,
                 created_at text, review_status text, review_json text, PRIMARY KEY(run_id,round_no))''')
+            conn.execute('''CREATE TABLE general_run_cancel_intents(
+                run_id text, attempt_key text, requested_at text, reason text, PRIMARY KEY(run_id,attempt_key))''')
             conn.execute('''CREATE TABLE general_run_events(event_id text PRIMARY KEY,
                 run_id text REFERENCES general_runs(run_id), seq int, event_type text, status text,
                 label text, detail text, payload_json text, created_at text, UNIQUE(run_id,seq))''')
@@ -172,6 +174,56 @@ class RunSideConnectionLocksPG(unittest.TestCase):
                     append_general_run_event(conn, self.run_id, event_type='progress', status='running')
             self.assertEqual(side.execute('SHOW lock_timeout').fetchone()['lock_timeout'], '4s')
             self.assertEqual(side.execute('SELECT 1 AS n').fetchone()['n'], 1)
+
+    def test_cached_target_scope_releases_row_for_periodic_heartbeat_during_planning(self):
+        from types import SimpleNamespace
+        from app.core.database import dumps_json
+        from app.services import packet_target_runtime as target, packet_target_selection as ledger
+        from app.services.check_items_contract import digest
+        from tests.unit.test_packet_target_selection import fixture
+        snapshot, declaration, result = fixture()
+        scope = dict(state='frozen', candidate_snapshot_hash=snapshot['snapshot_hash'],
+            receipt=ledger.build_receipt(snapshot, declaration, result))
+        scope['hash'] = digest(scope)
+        with self.connection() as setup:
+            setup.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s',
+                (dumps_json({target.RUN_SCOPE_KEY:scope}), self.run_id))
+        with self.connection() as host, self.connection() as monitor:
+            self.assertEqual(target.freeze_scope(host, SimpleNamespace(run_id=self.run_id), {}, snapshot), scope)
+            seen = set()
+            with lifecycle.run_heartbeat_sync(self.run_id, interval_s=.03, conn_factory=self.connection):
+                deadline = time.monotonic() + 1.0
+                while len(seen) < 2 and time.monotonic() < deadline:
+                    row = monitor.execute('SELECT last_heartbeat_at FROM general_runs WHERE run_id=%s',
+                        (self.run_id,)).fetchone()
+                    if row['last_heartbeat_at'] is not None:
+                        seen.add(row['last_heartbeat_at'])
+                    time.sleep(.01)
+            self.assertGreaterEqual(len(seen), 2, 'parent row must allow repeated heartbeats during planning')
+
+    def test_existing_packet_pool_releases_row_before_preparation(self):
+        from app.services.runtime_limits import freeze_packet_pool
+        with self.connection() as host:
+            freeze_packet_pool(host, self.run_id, {})
+            freeze_packet_pool(host, self.run_id, {})
+            with patch.object(lifecycle, 'get_conn', self.connection):
+                lifecycle._update_heartbeat_sync(self.run_id)
+            row = host.execute('SELECT last_heartbeat_at FROM general_runs WHERE run_id=%s', (self.run_id,)).fetchone()
+            self.assertIsNotNone(row['last_heartbeat_at'])
+
+    def test_packet_poll_sees_stop_intent_while_run_row_is_locked(self):
+        from app.services.general_run_cancel_service import request_intent
+        from app.services.packet_v2_transport import check_stop
+        with self.connection() as fixture:
+            fixture.execute("UPDATE general_runs SET created_at='fixture' WHERE run_id=%s", (self.run_id,))
+        with self.connection() as host, self.connection() as side:
+            self.lock_run(host)
+            self.assertIsNotNone(request_intent(side, self.run_id, reason='user_stop'))
+            side.commit()
+            with self.assertRaisesRegex(InterruptedError, 'cancelled'):
+                check_stop(host, self.run_id)
+            self.assertIsNone(host.execute('SELECT cancel_requested_at FROM general_runs WHERE run_id=%s',
+                (self.run_id,)).fetchone()['cancel_requested_at'])
 
     def test_heartbeat_skips_lock_and_terminal_side_write_fails_bounded(self):
         with self.connection() as host, patch.object(lifecycle, 'get_conn', self.connection):

@@ -64,10 +64,20 @@ def shared_payload(frozen, preparation, windows, *, conn=None, check=None):
         from app.services.packet_source_storage import pack_windows, map_materials
         if frozen.get('coverage_projection') == SOURCE_ENUMERATION_SUMMARY:
             required = preparation.get('required_sources')
+            packed = pack_windows(conn, windows, check=check)
+            if packed:
+                from app.services import packet_shared_storage as ordinals
+                if ordinals.supports(required, packed):
+                    projected = ordinals.pack(map_materials(preparation, windows['windows'], packing=True),
+                        windows['windows'], packed, check=check)
+                    physical = ordinals.pack_physical(packed, check=check)
+                    payload.update(preparation=projected, physical_windows=physical,
+                        windows=dict(windows, windows=None), projection=ordinals.FORMAT,
+                        projection_hash=wire_hash([projected, physical]))
+                    return payload
             compact = pack_required_sources(required)
             if compact is not required:
                 payload['preparation'] = dict(preparation, required_sources=compact)
-            packed = pack_windows(conn, windows, check=check)
             if packed:
                 payload.update(physical_windows=packed, windows=dict(windows, windows=None),
                     preparation=map_materials(payload['preparation'], windows['windows'], packing=True))
@@ -114,12 +124,21 @@ def expand_shared(row, *, conn=None):
         return entry[2]
     shared = loads_json(raw, None)
     physical = shared.get('physical_windows') if shared else None
+    projection = shared.get('projection') if shared else None
+    if projection is not None:
+        from app.services import packet_shared_storage as ordinals
+        if (projection != ordinals.FORMAT or physical is None
+                or shared.get('projection_hash') != wire_hash([shared.get('preparation'), physical])):
+            raise ValueError('packet_shared_projection_drift')
     compact_required = False
     if physical is not None:
+        from app.services import packet_shared_storage as ordinals
         from app.services.packet_source_storage import restore_windows, map_materials
-        windows = restore_windows(conn, shared['windows'], physical, run_id=run_id)
+        windows = restore_windows(conn, shared['windows'], ordinals.unpack_physical(physical), run_id=run_id)
         shared['windows'] = windows
         if 'preparation' in shared:
+            if projection is not None:
+                shared['preparation'] = ordinals.unpack(shared['preparation'], windows['windows'])
             shared['preparation'] = map_materials(shared['preparation'], windows['windows'], packing=False)
     if shared and 'preparation' in shared and 'required_sources' in shared['preparation']:
         from app.services.packet_required_storage import restore_required_sources
@@ -127,6 +146,8 @@ def expand_shared(row, *, conn=None):
         restored = restore_required_sources(required)
         compact_required = restored is not required
         if compact_required:
+            if projection is not None:
+                restored = ordinals.restore_locations(restored, shared['windows']['windows'])
             shared['preparation']['required_sources'] = restored
     if shared and shared.get('storage') == 'packet_evidence/v1' and shared['hash'] != wire_hash(shared['windows']):
         raise ValueError('packet_shared_evidence_drift')

@@ -278,6 +278,37 @@ SOURCE_TYPES = {"ADMISSION_RECORD":"入院记录", "CASE_COVER":"病案首页",
                 "ULTRASOUND_REPORT":"超声报告", "CASE_INFO":"病案摘要"}
 LEGACY_SOURCE_TYPES={k:SOURCE_TYPES[k] for k in ('ADMISSION_RECORD','CASE_COVER','COURSE_RECORD','LONGTERM_ORDER','TEMPORARY_ORDER')}
 CATEGORY_SOURCES = {"ADMISSION_RECORD", "LONGTERM_ORDER", "TEMPORARY_ORDER"}
+_WRITING_NAVIGATION_SOURCES = frozenset({'SUMMARY', 'CASE_INFO'})
+_WRITING_BASE_ORDERS = {
+    'LONGTERM_ORDER': ('LONGTERM_ORDER_BASE', '基础长期医嘱'),
+    'TEMPORARY_ORDER': ('TEMPORARY_ORDER_BASE', '基础临时医嘱'),
+}
+
+
+def writing_source_options():
+    """Ordinary original categories and verified base-order subsets for authoring."""
+    return [dict(id=code, label=label) for code, label in SOURCE_TYPES.items()
+        if code not in _WRITING_NAVIGATION_SOURCES] + [
+        dict(id=code, label=label) for code, label in _WRITING_BASE_ORDERS.values()]
+
+
+def writing_unit_source_selectors(manifest):
+    """Use the description provenance and per-unit mappings verified by full_read."""
+    proof = manifest.get('source_proof') or {}
+    if (manifest['identity'].get('source_kind') != 'mda_medcase'
+            or not manifest['manifest_complete'] or manifest['gaps']
+            or not proof.get('source_description_version') or not proof.get('source_description_sha256')):
+        return
+    for unit in manifest['units']:
+        code, representation = unit.get('data_source'), unit.get('representation')
+        if (not unit['chars'] or unit.get('navigation_only') or code not in SOURCE_TYPES
+                or code in _WRITING_NAVIGATION_SOURCES or not representation):
+            continue
+        if (code in _WRITING_BASE_ORDERS and representation == 'structured_row'
+                and unit.get('data_type') in ('MEDICATION', 'TREATMENT')):
+            yield unit['unit_id'], (code, _WRITING_BASE_ORDERS[code][0])
+        else:
+            yield unit['unit_id'], (code,)
 
 
 def authoring_bridge_sources(conn, *, user_id, is_admin):

@@ -12,6 +12,27 @@ from app.services.per_check_packet_contract import validate_packet_declaration
 
 
 class ReviewRegressions(unittest.TestCase):
+    def test_large_report_coverage_keeps_exceptions_and_original_commitments(self):
+        from app.services.check_items_contract import digest
+        identities = [f'row-{index}' for index in range(1100)]
+        members = [dict(row_id=rid, selected='yes', verified=True) for rid in identities]
+        members[0].update(selected='unknown', verified=False)
+        missing = [identities[-1]]
+        coverage = dict(preparation_complete=False, source_sets={'declared':dict(
+            members=members, enumeration_complete=True)}, originals=dict(
+            expected_source_rows=identities, read_source_rows=identities[:-1],
+            missing_source_rows=missing, complete=False))
+        projected = layered.report_preparation_coverage(coverage)
+        self.assertEqual(projected['originals']['missing_source_rows'], missing)
+        self.assertEqual(projected['originals']['expected_source_rows_summary'],
+            dict(count=1100, ordered_sha256=digest(identities)))
+        self.assertEqual(projected['source_sets']['declared']['members_summary'],
+            dict(count=1100, ordered_sha256=digest(members), unverified_or_unknown=[members[0]]))
+        self.assertFalse(projected['preparation_complete'])
+        s = snapshot([row(1)])
+        saved, _ = layered.report(s, {}, {}, metadata={'preparation_coverage':projected})
+        self.assertEqual(layered.validate_saved(saved), saved)
+
     def test_p1_1_unknown_association_cannot_witness_but_two_confirmed_can(self):
         spec=frozen()['fact_preparation']
         spec['source_sets'][0]['association_fields']=['group','part']
