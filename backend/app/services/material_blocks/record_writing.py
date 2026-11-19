@@ -965,6 +965,12 @@ DRAFT_GENERATION = (
     '只返回JSON对象：{"sections":{"章节key":["段落一。[S1]","段落二。[S2]"]}}。'
     '用sections给定的key，不写章节标题。没有相关内容的章节可以省略；整个窗口没有相关内容可返回{"sections":{}}。'
 )
+DRAFT_SHAPE_ERROR = 'writing_draft_invalid'
+DRAFT_FORMAT_CORRECTION = ('上次答复格式不正确。请重新整理同一窗口，仅返回完整、可解析的 JSON 对象。'
+    '顶层只含 sections，使用给定章节 key，各值为非空段落字符串组成的数组；没有相关内容可省略对应章节。'
+    '不要加解释或调用工具，出处仍仅使用本次窗口送达的编号。')
+WINDOW_PARTIAL_STOPS = frozenset({DRAFT_SHAPE_ERROR, 'output_truncated', 'input_cap',
+    'time_cap', 'cumulative_input_cap', 'max_steps', 'model_attempt_cap'})
 
 WINDOW_SECTION_INSTRUCTION = (
     'drafts是从本次病历分段整理出的候选正文，不能单独用作事实依据。'
@@ -978,6 +984,12 @@ SECTION_SHAPE_MESSAGE = '模型返回的章节格式仍不正确'
 SECTION_RESPONSE_CHARS = 8192
 # Strip only a standalone response preface, with no content or citations.
 _SECTION_PREFACE = re.compile(r'(?:好的[，,。]\s*)?(?:以下(?:是|为)(?:本节|本章|该章节)?(?:正文|内容)|正文如下)[：:。]?')
+
+
+class DraftShapeError(ValueError):
+    def __init__(self, reason):
+        super().__init__(DRAFT_SHAPE_ERROR)
+        self.reason = reason
 
 
 class SectionShapeError(ValueError):
@@ -1333,8 +1345,9 @@ class RecordWriting:
             sent=False, body=dict(full['body'], materials=[full['rows'][ref] for ref in refs]))
 
     @staticmethod
-    def draft_messages(batch):
-        return [dict(role='system', content=DRAFT_GENERATION), dict(role='user', content=encoded(batch['body']))]
+    def draft_messages(batch, *, correction=False):
+        system = DRAFT_GENERATION + ('\n' + DRAFT_FORMAT_CORRECTION if correction else '')
+        return [dict(role='system', content=system), dict(role='user', content=encoded(batch['body']))]
 
     def prepare_rows(self):
         from app.services.material_blocks.full_read import physical_parts
@@ -1475,12 +1488,12 @@ class RecordWriting:
                 self.generate_draft(batch, retry_of)
             except (ToolLoopBudgetExceeded, ValueError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
                 code = writing_stop_code(exc)
-                if code == 'cancelled':
+                if code not in WINDOW_PARTIAL_STOPS:
+                    # Do not compose after an uncertain failure. A later budget
+                    # stop must not turn this result into a partial delivery.
                     raise
                 refs = list(batch['mapping'])
-                if (code in {'output_truncated', 'input_cap', 'writing_draft_invalid',
-                        'writing_json_required', 'writing_object_required', 'writing_duplicate_json_key'}
-                        and retry_of is None and len(refs) > 1):
+                if code in {'output_truncated', 'input_cap'} and retry_of is None and len(refs) > 1:
                     mid = len(refs) // 2
                     for group in (refs[mid:], refs[:mid]):
                         pending.appendleft((self.subset(self.batches[0], group), len(self.draft_windows)))
@@ -1508,26 +1521,35 @@ class RecordWriting:
             raise ToolLoopBudgetExceeded(stop)
 
     def generate_draft(self, batch, retry_of):
-        from app.services.tool_call_protocol import validate_tool_call_response
-
         window = dict(index=len(self.draft_windows)+1, retry_of=retry_of,
             ranges=self.coverage.receipt_ranges(batch['originals'], flattened=self.compact_checkpoint),
-            status='pending', sent=False, request_hashes=[],
+            status='pending', sent=False, request_hashes=[], attempts=[],
             body_hash=hashlib.sha256(encoded(batch['body']).encode()).hexdigest())
         self.draft_windows.append(window)
         self.pending_batch, self.active_generation_part = batch, window
-        self.active_sent_refs = None
         try:
-            response = validate_tool_call_response(self.call(self.draft_messages(batch), phase='generation_draft'))
-            if self.active_sent_refs is None:
-                raise ValueError('writing_batch_not_actually_sent')
-            if response.get('tool_calls'):
-                raise ValueError('writing_draft_invalid')
-            try:
-                raw = self.object(response, 'draft')
-            except json.JSONDecodeError as exc:
-                raise ValueError('writing_draft_invalid') from exc
-            drafts, diagnostics = self.draft_claims(raw, self.active_sent_refs)
+            for correction in (False, True):
+                messages = self.draft_messages(batch, correction=correction)
+                if correction and (limit := self.draft_limit(self.request_size(messages))):
+                    window['correction_not_sent'] = limit
+                    raise ToolLoopBudgetExceeded(limit)
+                self.active_sent_refs = None
+                window['sent'] = batch['sent'] = False
+                for key in ('sent_body_hash', 'input_refs'):
+                    window.pop(key, None)
+                attempt = dict(correction=correction)
+                window['attempts'].append(attempt)
+                try:
+                    response, drafts, diagnostics = self.read_draft_response(messages)
+                    break
+                except DraftShapeError as exc:
+                    attempt['shape_error'] = exc.reason
+                    if correction:
+                        raise
+                finally:
+                    attempt['sent'] = window['sent']
+                    if window['sent']:
+                        attempt['sent_body_hash'] = window['sent_body_hash']
             window.update(drafts=drafts, drafts_hash=_support_hash(drafts), diagnostics=diagnostics,
                 response_hash=_support_hash(response['content']))
             self.coverage.observe(batch['originals'], stage='processed')
@@ -1539,17 +1561,47 @@ class RecordWriting:
             self.pending_batch = self.active_generation_part = self.active_sent_refs = None
             self.save()
 
+    def read_draft_response(self, messages):
+        from app.services.tool_call_protocol import ToolCallProtocolError, validate_tool_call_response
+
+        try:
+            response = validate_tool_call_response(self.call(messages, phase='generation_draft'))
+        except ToolCallProtocolError as exc:
+            if self.active_sent_refs is None:
+                raise ValueError('writing_batch_not_actually_sent') from exc
+            raise DraftShapeError('tool_calls') from exc
+        if self.active_sent_refs is None:
+            raise ValueError('writing_batch_not_actually_sent')
+        if response.get('tool_calls'):
+            raise DraftShapeError('tool_calls')
+        try:
+            raw = self.object(response, 'draft')
+        except json.JSONDecodeError as exc:
+            raise DraftShapeError('json_syntax') from exc
+        except ValueError as exc:
+            reason = {'writing_json_required': 'json_missing', 'writing_object_required': 'outer_shape',
+                'writing_duplicate_json_key': 'duplicate_key'}.get(str(exc))
+            if reason is None:
+                raise
+            raise DraftShapeError(reason) from exc
+        drafts, diagnostics = self.draft_claims(raw, self.active_sent_refs)
+        return response, drafts, diagnostics
+
     def draft_claims(self, raw, sent_refs):
         from app.services.patient_record_sourceqa_enhanced import writing_segments
 
         sections = raw.get('sections')
-        if set(raw) != {'sections'} or not isinstance(sections, dict) or not set(sections) <= {
-                s.key for s in self.shape.sections}:
-            raise ValueError('writing_draft_invalid')
+        if set(raw) != {'sections'} or not isinstance(sections, dict):
+            raise DraftShapeError('outer_shape')
+        if not set(sections) <= {s.key for s in self.shape.sections}:
+            raise DraftShapeError('unknown_section')
         drafts, diagnostics = {}, []
         for key, paragraphs in sections.items():
+            if isinstance(paragraphs, str) and paragraphs.strip():
+                paragraphs = [paragraphs]
+                diagnostics.append(dict(section_key=key, code='draft_single_paragraph_normalized'))
             if not isinstance(paragraphs, list) or any(not isinstance(p, str) or not p.strip() for p in paragraphs):
-                raise ValueError('writing_draft_invalid')
+                raise DraftShapeError('paragraph_shape')
             drafts[key] = []
             for paragraph in paragraphs:
                 for sentence in writing_segments(paragraph):
@@ -2317,6 +2369,15 @@ class RecordWriting:
         else:
             report['record_writing'].update({k:deepcopy(v) for k,v in self.source_audit_state().items()
                 if k not in ('prose','prose_hash','sources','missing_checks','review') and k not in self.windowed_state()})
+        if (not complete and self.draft_batches and self.stop_reason in WINDOW_PARTIAL_STOPS
+                and self.semantic_review is False and self.prose.strip() and not result['audit']['rejections']):
+            from app.services.check_result_completion import record_writing_parts, writing_has_audited_body
+
+            if writing_has_audited_body(record_writing_parts(report, self.version)):
+                partial = True
+                report['record_writing']['partial_delivery'] = True
+                if compact:
+                    self.seal_checkpoint(report['record_writing'])
         report['analysis_completion'] = 'completed' if complete else 'incomplete'
         if not complete:
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],

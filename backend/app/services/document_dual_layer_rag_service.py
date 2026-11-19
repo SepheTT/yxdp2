@@ -837,6 +837,7 @@ def retrieve_dual_layer_candidates(
     preserve_query_reserves: bool = False,
     ranking_execution: dict | None = None,
     scoring_execution: dict | None = None,
+    cross_document_read: bool = False,
     allow_figure_text: bool = False,
     ranking_policy: str | None = None,
     named_doc_ids: tuple[str, ...] = (),
@@ -849,8 +850,8 @@ def retrieve_dual_layer_candidates(
         raise ValueError("source_qa_ranking_execution_invalid")
     if scoring_execution is not None and (scoring_execution != {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True} or ranking_policy not in QA_RANKINGS):
         raise ValueError("source_qa_scoring_execution_invalid")
-    common_reserves = ranking_execution is not None
-    selection_audit = {} if common_reserves or ranking_policy == QA_CURRENT_RANKING else None
+    if cross_document_read and (ranking_policy != QA_CURRENT_RANKING or not preserve_query_reserves):
+        raise ValueError("source_qa_cross_document_read_policy_invalid")
     retrieval_started = time.monotonic()
     embedding_elapsed_ms = 0.0
     if prepare_query_embedding and query_embedding_status is None:
@@ -944,6 +945,16 @@ def retrieve_dual_layer_candidates(
         for candidate in candidates
     ]
     gateway_candidate_count = len(rerank_candidates)
+    # Retain the available scores for cross-document admission even when the
+    # scorer uses its ordinary path. Single-source pools need no new reserves.
+    cross_document_reserves = cross_document_read and len({
+        c["doc_id"] for c in rerank_candidates if c.get("doc_id")
+    }) > 1
+    common_reserves = ranking_execution is not None or cross_document_reserves
+    qualified_reserves = cross_document_reserves or (
+        ranking_execution is not None and ranking_execution["version"] == COMBINED_POLICY
+    )
+    selection_audit = {} if common_reserves or ranking_policy == QA_CURRENT_RANKING else None
     runtime_settings = None
     if rerank_fn is rerank:
         from app.services.reranker_settings_service import resolve_reranker_settings
@@ -971,8 +982,8 @@ def retrieve_dual_layer_candidates(
     if runtime_settings is not None:
         rank_kwargs["runtime_settings"] = runtime_settings
     if common_reserves:
-        rank_kwargs.update(top_k=len(rerank_candidates), reuse_probe=True)
-    elif scoring_execution is not None:
+        rank_kwargs["top_k"] = len(rerank_candidates)
+    if ranking_execution is not None or scoring_execution is not None:
         rank_kwargs["reuse_probe"] = True
     raw_reranked = None
     try:
@@ -992,7 +1003,8 @@ def retrieve_dual_layer_candidates(
     if ranking_policy in QA_RANKINGS:
         raw_reranked, reranker_skipped_reason, ranking_basis = select_ranking(
             rerank_candidates, raw_reranked, limit=max(1, int(top_k)), reason=reranker_skipped_reason,
-            **({"query": query} if preserve_query_reserves else {}), common_reserves=common_reserves, audit=selection_audit, qualified_reserves=bool(ranking_execution and ranking_execution["version"] == COMBINED_POLICY), policy_version=ranking_policy)
+            **({"query": query} if preserve_query_reserves else {}), common_reserves=common_reserves,
+            audit=selection_audit, qualified_reserves=qualified_reserves, policy_version=ranking_policy)
         if ranking_policy == QA_CURRENT_RANKING:
             selection_audit["ranking_inputs"] = [{k: c.get(k) for k in (
                 "candidate_id", "doc_id", "parse_run_id", "projection_id", "retrieval_scores")}

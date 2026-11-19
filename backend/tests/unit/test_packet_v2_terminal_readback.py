@@ -31,7 +31,8 @@ class TerminalReadbackTests(unittest.TestCase):
         domain_type = getattr(self, 'domain_type', 'SYNTHETIC')
         self.v['output_schema']['result_contract']['source_rows']['selections'][0]['data_types'] = [domain_type]
         self.v['skill_config']['material_plan']['fact_preparation']['source_sets'][0]['data_types'] = [domain_type]
-        self.f = frozen(self.v)
+        modern = getattr(self, 'modern', False)
+        self.f = frozen(self.v, modern=True, projected=True) if modern else frozen(self.v)
         self.f['content_hash'] = version_fingerprint(self.v)
         self.f['packet_spec_hash'] = digest({k:v for k,v in self.f.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
         self.f['snapshot_hash'] = digest({k:v for k,v in self.f.items() if k != 'snapshot_hash'})
@@ -88,7 +89,10 @@ class TerminalReadbackTests(unittest.TestCase):
             for oid,cid in targets:
                 ref, material = next((ref,m) for ref,m in page['request']['manifest']['host_map'].items()
                     if m['kind'] == 'source_row' and oid in m['object_ids'])
-                answers.append(answer(oid,cid,basis=[dict(ref=ref, role='object_original', quote=material['text'])]))
+                raw = answer(oid,cid,basis=[dict(ref=ref, role='object_original', quote=material['text'])])
+                if modern:
+                    raw['scope_code'] = raw.pop('scope')
+                answers.append(raw)
             response = dict(content=json.dumps(dict(items=answers), ensure_ascii=False), finish_reason='stop')
             checkpoint = packets._v2_response_checkpoint(item, resource, acc, page['request'], response, 0)
             item['attempts_json'] = dumps_json([dict(attempt=1, logical_calls=1,
@@ -132,45 +136,64 @@ class TerminalReadbackTests(unittest.TestCase):
     def project(self):
         return packets.project_terminal_v2_result(self.conn, self.parent)
 
-    def test_shape_retry_uses_same_pairs_and_replays_both_signed_responses(self):
+    def execute_page(self, reply):
         from app.services import packet_v2_transport
         from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudget
 
+        ledger_item = dict(self.ledger[0], status='running', attempts_json='[]', result_json=None)
+        history, sent, progress = [], [], []
+
+        def model(messages, tools, **kwargs):
+            ACTIVE_TOOL_LOOP_BUDGET.get().input_sent(messages)
+            sent.append(deepcopy(messages))
+            return dict(content=json.dumps(reply(len(sent)-1, messages)), finish_reason='stop')
+
+        def save_attempt(conn, item, response, *, round_index, checkpoint):
+            history.append(dict(round=round_index, response=response, checkpoint=checkpoint))
+            ledger_item['attempts_json'] = dumps_json([dict(packet_responses=history)])
+
+        def save_progress(conn, item, result):
+            ledger_item['result_json'] = dumps_json(result)
+            progress.append(deepcopy(result['submission']['output_object']['items']))
+            return ledger_item
+
+        def finish(conn, item, *, result, error_code):
+            ledger_item.update(status='success', result_json=dumps_json(result), error_code=error_code)
+
+        conn = SimpleNamespace(commit=lambda:None, rollback=lambda:None)
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(packets, 'get_conn', return_value=nullcontext(conn)))
+            stack.enter_context(patch.object(packets, 'authority'))
+            stack.enter_context(patch.object(packet_v2_transport, 'check_stop'))
+            stack.enter_context(patch.object(packets.store, 'claim_packet', return_value=ledger_item))
+            stack.enter_context(patch.object(packets.store, 'packet_row', return_value=ledger_item))
+            stack.enter_context(patch.object(packets.store, 'begin_packet_call', side_effect=range(2)))
+            stack.enter_context(patch.object(packets.store, 'save_packet_attempt', side_effect=save_attempt))
+            stack.enter_context(patch.object(packets.store, 'save_packet_progress', side_effect=save_progress))
+            stack.enter_context(patch.object(packets.store, 'finish_packet', side_effect=finish))
+            packets._execute_v2_page(ledger_item, self.host, self.s, ToolLoopBudget(SimpleNamespace()), model, {})
+            restored, _ = packets._adopt_v2(conn, self.host, self.s, ledger_item)
+        return ledger_item, restored, sent, history, progress
+
+    def saved_page_answers(self):
+        entries = loads_json(self.ledger[0]['attempts_json'], [])[-1]['packet_responses']
+        return json.loads(entries[0]['response']['content'])['items']
+
+    def repair_reply(self, messages, rows):
+        materials = json.loads(messages[1]['content'])['target_materials']
+        refs = {oid: m['ref'] for m in materials for oid in m['object_ids']}
+        return {'items': [dict(raw, basis=[dict(claim, ref=refs[raw['object_id']]) for claim in raw['basis']])
+            for raw in rows]}
+
+    def test_shape_retry_uses_same_pairs_and_replays_both_signed_responses(self):
         seed = self.ledger[0]
         resource = loads_json(seed['frozen_input_json'], {})
-        answer_rows = json.loads(loads_json(seed['attempts_json'], [])[-1]['packet_responses'][0]['response']['content'])['items']
+        answer_rows = self.saved_page_answers()
         for replies, complete in (([{'response': {'items': answer_rows}}], True),
                 ([{'answers': answer_rows}, answer_rows], True),
                 ([{'answers': answer_rows}, {'answers': answer_rows}], False)):
             with self.subTest(attempts=len(replies), complete=complete):
-                ledger_item = dict(seed, status='running', attempts_json='[]', result_json=None)
-                history, sent = [], []
-                def model(messages, tools, **kwargs):
-                    ACTIVE_TOOL_LOOP_BUDGET.get().input_sent(messages)
-                    sent.append(deepcopy(messages))
-                    return dict(content=json.dumps(replies[len(sent)-1]), finish_reason='stop')
-
-                def save_attempt(conn, item, response, *, round_index, checkpoint):
-                    history.append(dict(round=round_index, response=response, checkpoint=checkpoint))
-                    ledger_item['attempts_json'] = dumps_json([dict(packet_responses=history)])
-
-                def finish(conn, item, *, result, error_code):
-                    ledger_item.update(status='success', result_json=dumps_json(result), error_code=error_code)
-
-                conn = SimpleNamespace(commit=lambda:None, rollback=lambda:None)
-                with ExitStack() as stack:
-                    stack.enter_context(patch.object(packets, 'get_conn', return_value=nullcontext(conn)))
-                    stack.enter_context(patch.object(packets, 'authority'))
-                    stack.enter_context(patch.object(packet_v2_transport, 'check_stop'))
-                    stack.enter_context(patch.object(packets.store, 'claim_packet', return_value=ledger_item))
-                    stack.enter_context(patch.object(packets.store, 'packet_row', return_value=ledger_item))
-                    stack.enter_context(patch.object(packets.store, 'begin_packet_call', side_effect=range(len(replies))))
-                    stack.enter_context(patch.object(packets.store, 'save_packet_attempt', side_effect=save_attempt))
-                    stack.enter_context(patch.object(packets.store, 'save_packet_progress', return_value=ledger_item))
-                    stack.enter_context(patch.object(packets.store, 'finish_packet', side_effect=finish))
-                    packets._execute_v2_page(ledger_item, self.host, self.s, ToolLoopBudget(SimpleNamespace()),
-                        model, {})
-                    restored, _ = packets._adopt_v2(conn, self.host, self.s, ledger_item)
+                ledger_item, restored, sent, history, _ = self.execute_page(lambda index, _: replies[index])
                 self.assertEqual(len(sent), len(replies))
                 self.assertEqual([json.loads(r['response']['content']) for r in history], replies)
                 if len(sent) == 2:
@@ -178,6 +201,106 @@ class TerminalReadbackTests(unittest.TestCase):
                     self.assertIn('上次的检查答复结构不正确', sent[1][0]['content'])
                 self.assertEqual(ledger_item['error_code'], None if complete else 'packet_answer_shape_invalid')
                 self.assertEqual(set(restored), {tuple(p) for p in resource['target_pairs']} if complete else set())
+
+    @contextmanager
+    def modern_page(self, domain_type='MEDICATION', domain_label='合成用药'):
+        case = TerminalReadbackTests()
+        case.modern = True
+        case.domain_type, case.domain_label = domain_type, domain_label
+        try:
+            case.setUp()
+            yield case
+        finally:
+            case.doCleanups()
+
+    def test_retry_only_eight_items_missing_basis_and_replay_signed_repair(self):
+        for domain_type, label in (('MEDICATION', '合成用药'), ('CHARGE', '合成收费'), ('LABORATORY', '合成检验')):
+            with self.subTest(domain=domain_type), self.modern_page(domain_type, label) as case:
+                good, *other = case.saved_page_answers()
+                first = [good, *[{k: v for k, v in raw.items() if k != 'basis'} for raw in other]]
+                ledger_item, restored, sent, history, progress = case.execute_page(
+                    lambda index, messages: {'items': first} if index == 0 else case.repair_reply(messages, other))
+
+                self.assertEqual(len(other), 8)
+                self.assertEqual(len(sent), 2)
+                request = history[1]['checkpoint']['submission']['output_object']['request']
+                pairs = [(raw['object_id'], raw['check_id']) for raw in other]
+                self.assertEqual([tuple(pair) for pair in request['manifest']['target_pairs']], pairs)
+                self.assertTrue(all('basis' in repair['reason'] for repair in request['repair_requests']))
+                self.assertEqual(ledger_item['error_code'], None)
+                self.assertEqual(len(restored), 9)
+                self.assertTrue(all(item['adoption_status'] == 'adopted' for item in restored.values()))
+                self.assertEqual(restored[(good['object_id'], good['check_id'])], progress[0][0])
+                self.assertEqual([restored[pair]['prior_answers'][0]['raw_answer'] for pair in pairs], first[1:])
+                self.assertEqual(json.loads(history[0]['response']['content'])['items'], first)
+
+    def test_complete_rows_use_one_call_and_repeat_omissions_stay_not_checked(self):
+        from app.services.runtime_limits import pending_reason
+
+        with self.modern_page() as case:
+            good, *other = case.saved_page_answers()
+            other[-1]['basis'] = []
+            valid = [good, *other]
+            _, restored, sent, _, _ = case.execute_page(lambda _, __: {'items': valid})
+            self.assertEqual(len(sent), 1)
+            self.assertTrue(all(item['adoption_status'] == 'adopted' for item in restored.values()))
+
+            for raw in other:
+                raw.pop('basis')
+            ledger_item, _, sent, _, _ = case.execute_page(
+                lambda index, _: {'items': [good, *other] if index == 0 else other})
+            self.assertEqual(len(sent), 2)
+            self.assertEqual(ledger_item['status'], 'success')
+            self.assertEqual(ledger_item['error_code'], 'missing_or_duplicate_after_followup')
+            case.ledger[0].update(ledger_item)
+            report = loads_json(case.project()['output_object_json'], {})
+            affected = {(raw['object_id'], raw['check_id']) for raw in other}
+            pending = [item for item in report['items'] if (item['object_id'], item['check_id']) in affected]
+            self.assertEqual(report['completion']['status'], 'partial')
+            self.assertEqual(len(pending), 8)
+            self.assertTrue(all(item['completion_state'] == 'not_checked'
+                and pending_reason(item) == '回答的出处说明不完整，未采用' for item in pending))
+
+    def test_missing_ref_can_retry_but_unsent_or_mixed_invalid_refs_cannot(self):
+        with self.modern_page() as case:
+            valid = case.saved_page_answers()
+            first = deepcopy(valid)
+            first[0]['basis'][0].pop('ref')
+            first[1]['basis'][0]['ref'] = 'synthetic-unsent'
+            first[2]['basis'].append({'ref': 'synthetic-unsent', 'role': 'object_original'})
+            first[2]['basis'][0].pop('ref')
+            first[3]['basis'] = {'ref': 'synthetic-unsent'}
+            _, restored, sent, history, _ = case.execute_page(
+                lambda index, messages: {'items': first} if index == 0 else case.repair_reply(messages, valid[:1]))
+            self.assertEqual(len(sent), 2)
+            repairs = history[1]['checkpoint']['submission']['output_object']['request']['repair_requests']
+            self.assertEqual(len(repairs), 1)
+            self.assertIn('ref', repairs[0]['reason'])
+            first_four = [(raw['object_id'], raw['check_id']) for raw in valid[:4]]
+            self.assertEqual([restored[pair]['adoption_status'] for pair in first_four],
+                ['adopted', 'rejected', 'rejected', 'rejected'])
+
+    def test_old_signed_followup_keeps_its_original_targets(self):
+        sign = packets._v2_response_checkpoint
+
+        def sign_old_answer(item, resource, acc, request, response, round_index):
+            # Sign legacy response bytes with the pre-change repair policy.
+            response.pop('packet_item_field_repair_policy', None)
+            return sign(item, resource, acc, request, response, round_index)
+
+        with self.modern_page() as case, patch.object(packets, '_v2_response_checkpoint', side_effect=sign_old_answer):
+            valid = case.saved_page_answers()
+            first = deepcopy(valid[:-1])
+            first[0].pop('basis')
+            _, restored, sent, history, _ = case.execute_page(
+                lambda index, messages: {'items': first} if index == 0 else case.repair_reply(messages, valid[-1:]))
+            self.assertEqual(len(sent), 2)
+            request = history[1]['checkpoint']['submission']['output_object']['request']
+            self.assertEqual(request['manifest']['target_pairs'], [[valid[-1]['object_id'], valid[-1]['check_id']]])
+            self.assertNotIn('packet_item_field_repair_policy', history[0]['response'])
+            missing_basis = (valid[0]['object_id'], valid[0]['check_id'])
+            self.assertEqual(restored[missing_basis]['conclusion_code'], 'not_checked')
+            self.assertEqual(sum(item['adoption_status'] == 'adopted' for item in restored.values()), 8)
 
     def test_failed_and_cancelled_recover_sealed_and_response_only_answers_without_writes(self):
         for status in ('failed', 'cancelled'):

@@ -84,6 +84,57 @@ class CommonReservesTests(unittest.TestCase):
             self.assertTrue(meta['reranker_applied'])
             if marker:self.assertEqual(len(meta['selection_audit']['raw_ranking']),5)
 
+    def test_cross_document_read_keeps_pool_separate_from_probe(self):
+        rows = [dict(chunk_id=str(i), doc_id='a' if i < 4 else 'b', retrieval_tier='canonical',
+                     text='器材规则 ' + str(i), retrieval_score=10-i) for i in range(5)]
+        calls = []
+
+        def score(query, docs, **kwargs):
+            calls.append(kwargs)
+            return [{**d, '_rerank_score': (5-i)/10} for i, d in enumerate(docs[:kwargs['top_k']])]
+
+        results = []
+        for execution in ({}, {'ranking_execution': dict(version=COMBINED_POLICY, reuse_probe=True)},
+                          {'scoring_execution': dict(version=CPU_PROBE_REUSE_POLICY, reuse_probe=True)}):
+            with self.subTest(execution=execution), patch(
+                'app.services.document_dual_layer_rag_service.search_documents', return_value=_bundle(rows)
+            ):
+                got, meta = retrieve_dual_layer_candidates(
+                    None, query='借用要求', scope={'ordinary_kb_doc_ids': ['a', 'b']},
+                    authorization_context=AUTH, rerank_fn=score, top_k=2, ranking_policy=VERSION,
+                    preserve_query_reserves=True, cross_document_read=True, **execution)
+                self.assertEqual(calls[-1]['top_k'], 5)
+                self.assertEqual(calls[-1].get('reuse_probe', False), bool(execution))
+                self.assertEqual(meta['ranking_basis'], 'complete_cross_encoder_common_reserves_relevance')
+                self.assertEqual(len(meta['selection_audit']['raw_ranking']), 5)
+                results.append((got, meta['selection_audit']))
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(results[0], results[2])
+
+    def test_cross_document_read_keeps_single_source_and_degraded_fallbacks(self):
+        for multi in (False, True):
+            rows = [dict(chunk_id=str(i), doc_id='b' if multi and i == 4 else 'a',
+                         retrieval_tier='canonical', text='器材规则 ' + str(i),
+                         retrieval_score=10-i) for i in range(5)]
+            calls = []
+
+            def score(query, docs, **kwargs):
+                calls.append(kwargs)
+                selected = docs[:1] if multi else docs[:kwargs['top_k']]
+                return [{**d, '_rerank_score': .9} for d in selected]
+
+            with self.subTest(multi=multi), patch(
+                'app.services.document_dual_layer_rag_service.search_documents', return_value=_bundle(rows)
+            ):
+                got, meta = retrieve_dual_layer_candidates(
+                    None, query='借用要求', scope={'ordinary_kb_doc_ids': ['a', 'b']},
+                    authorization_context=AUTH, rerank_fn=score, top_k=2, ranking_policy=VERSION,
+                    preserve_query_reserves=True, cross_document_read=True)
+                self.assertEqual(calls[-1]['top_k'], 5 if multi else 2)
+                self.assertEqual(meta['ranking_basis'], 'gateway_base_relevance_v3' if multi else 'complete_cross_encoder')
+                self.assertEqual(meta['ranking_degraded'], multi)
+                self.assertEqual(len(got), 2)
+
     def test_no_reserve_keeps_valid_ranking_partial_scores_discarded(self):
         pool=[item('a',.1),item('b',.9)]
         ranked=[{**pool[0],'_rerank_score':.8},{**pool[1],'_rerank_score':.2}]
