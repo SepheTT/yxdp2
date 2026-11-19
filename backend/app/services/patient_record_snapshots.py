@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import time
 import uuid
@@ -58,6 +59,33 @@ def normalize_payload(raw, started, completed):
         'source': {'inst_id':info['inst_id'], 'source_record_key':info['id'], 'mc_code':info['mc_code'],
                    'source_read_started_at':started, 'source_read_completed_at':completed},
         'info':info, 'data':data, 'raw':raw})
+
+
+def visit_calendar_date(value):
+    """Use a complete calendar day; never infer one from a partial timestamp."""
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r'([0-9]{4})(?:([-./])([0-9]{1,2})\2([0-9]{1,2})|年([0-9]{1,2})月([0-9]{1,2})日)', value.strip())
+    if not match:
+        return None
+    try:
+        return date(int(match[1]), int(match[3] or match[5]), int(match[4] or match[6]))
+    except ValueError:
+        return None
+
+
+def _single_admission_date(values):
+    days = {day for value in values if (day := visit_calendar_date(value)) is not None}
+    return days.pop().isoformat() if len(days) == 1 else None
+
+
+def snapshot_visit_date(payload):
+    """Freeze the source header's visit day, or the unique structured admission day."""
+    visit = visit_calendar_date(payload.info.get('visit_date'))
+    return visit.isoformat() if visit else _single_admission_date(
+        detail['data_json'].get('admission_date') for detail in payload.data
+        if detail['data_source'] == 'SUMMARY' and detail['data_type'] == 'CASE_INFO'
+        and isinstance(detail.get('data_json'), dict))
 
 
 def list_source_records(conn, actor_id, *, mc_code=None, visit_date=None, limit=50, offset=0):
@@ -179,7 +207,7 @@ def import_snapshot(conn, actor_id, source_id, key):
                     'mapping_version':MAPPING_VERSION,'segment_version':SEGMENT_VERSION,
                     'fact_mapping_version':FACT_MAPPING_VERSION,
                     'processing_mode':'full','directory_types_version':'mda-source-types/v3','imported_at':utc_now_iso(),
-                    'detail_count':len(payload.data)}
+                    'detail_count':len(payload.data), 'visit_date':snapshot_visit_date(payload)}
         if (latest and latest['source_metadata_json']['raw_sha256'] == raw_hash
                 and latest['source_metadata_json'].get('directory_types_version') == metadata['directory_types_version']):
             version_id = latest['version_id']
@@ -326,6 +354,8 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
     narrative = sorted({d for e in entries if e['representation'] == 'free_text' for d in e['document_types']})
     if any(e['representation'] != 'free_text' and set(e['document_types']) & set(narrative) for e in entries):
         fail('bridge_narrative_scope_unavailable', '当前目录不能单独区分已核正文，草稿已保留。', 503)
+    from app.services.patient_record_structure import TYPES as PDF_DOCUMENT_TYPES
+    pdf_narrative = [kind for kind in [*narrative, '手术记录', '麻醉记录', '麻醉小结'] if kind in PDF_DOCUMENT_TYPES]
     groups = {}
     for entry in entries:
         if entry['representation'] == 'free_text':
@@ -380,7 +410,7 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
     return dict(version=value['version'], source_kind=value['source_kind'], sources=list(groups.values()),
         description_sha256=value['description_sha256'], directory_types_versions=value['directory_types_versions'],
         entries=entries, unknown_type_policy=value['unknown_type_policy'],
-        narrative_scope=dict(version=value['version'], document_types=narrative,
+        narrative_scope=dict(version=value['version'], document_types=narrative, pdf_document_types=pdf_narrative,
             verified_free_text_data_types=value['verified_free_text_data_types']),
         default_background_source_ids=[])
 
@@ -637,6 +667,39 @@ def presentation_structure(conn, version, run):
         FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s
         AND input_hash=%s AND status='complete'""",
         (version['version_id'],run['parse_run_id'],input_hash))
+
+
+def version_visit_date(conn, version):
+    """Project a day from this authorized version without opening the original."""
+    if version.get('source_kind') != 'mda_medcase':
+        return None
+    metadata = version.get('source_metadata_json') or {}
+    if 'visit_date' in metadata:
+        visit = visit_calendar_date(metadata['visit_date'])
+        return visit.isoformat() if visit else None
+
+    # Existing imports did not persist header dates. The matching published
+    # directory identifies the CASE_INFO unit without scanning daily details.
+    from app.services.patient_record_processing import bound_run
+    try:
+        run = bound_run(conn, version)
+        structure = presentation_structure(conn, version, run)
+        if not structure:
+            return None
+        manifest = json.loads(run['artifact_paths_json'])['manifest']['sha256']
+    except (TypeError, KeyError, ValueError):
+        return None
+    rows = fetch_all(conn, """SELECT u.content_json::json->'data_json'->>'admission_date' AS admission_date
+        FROM patient_record_structures s
+        CROSS JOIN LATERAL json_array_elements(s.result_json::json->'items') AS node(item)
+        JOIN document_content_units u ON u.parse_run_id=s.parse_run_id AND u.unit_id=node.item->'unit_ids'->>0
+        WHERE s.structure_id=%s AND s.parse_run_id=%s AND node.item->>'source_code'='SUMMARY'
+          AND u.content_json::json->>'data_source'='SUMMARY' AND u.content_json::json->>'data_type'='CASE_INFO'
+          AND u.source_json::json->'locator'->>'version_id'=%s
+          AND u.source_json::json->'locator'->>'snapshot_sha256'=%s
+          AND u.source_json::json->'locator'->>'manifest_sha256'=%s""",
+        (structure['structure_id'], run['parse_run_id'], version['version_id'], version['file_sha256'], manifest))
+    return _single_admission_date(row['admission_date'] for row in rows)
 
 
 def presentation_summary(conn, version, run):

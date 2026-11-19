@@ -106,6 +106,19 @@ test('only other-record sources get an open-original link among additional evide
   for(const role of ['其他记录','依据资料','作者规则','计算说明'])assert.ok(within(evidence).getByText(role));
   assert.ok(within(evidence).getByText('资料1 · 第 1 页'));assert.equal(screen.queryByText('原文出处（1）'),null);assert.equal(screen.queryByRole('dialog'),null);
 });
+test('HIS evidence shows a human field label while preserving the original source',()=>{
+  const i=item(1,'issue');
+  const excerpt='"diagnosis": "合成诊断"';
+  i.basis.push({...i.basis[0], role:'background', source_ref:'summary', quote:excerpt, excerpt});
+  i.basis.push({...i.basis[0], role:'reference_original', source_ref:'guide', quote:excerpt, excerpt});
+  const report=value([i]), saved=structuredClone(report);
+  render(<CheckItemsReport report={report}/>);
+  const evidence=within(detail()).getByRole('region',{name:'依据原文（2）'});
+  assert.ok(within(evidence).getByText('诊断：合成诊断'));
+  assert.ok(within(evidence).getByText(excerpt));
+  assert.equal(within(evidence).getAllByRole('link',{name:/打开原文/}).length,1);
+  assert.deepEqual(report,saved);
+});
 test('arrow keys move selection only when focus is inside the report',()=>{
   const view=render(<CheckItemsReport report={report('partial')}/>);const outside=document.createElement('input');document.body.append(outside);outside.focus();
   fireEvent.keyDown(outside,{key:'ArrowDown'});assert.ok(within(detail()).getByText('记录2'));outside.remove();
@@ -220,6 +233,23 @@ test('F4 unverified quotation stays visible without a verification highlight and
   render(<CheckItemsReport report={value([i])}/>);const quote=within(detail()).getByRole('region',{name:'本条引用的记录原文'});
   assert.equal(quote.querySelector('mark'),null);assert.equal(within(quote).queryByText('这段引用文字尚未与原文对应，请打开原文核对。'),null);
   assert.ok(within(quote).getByText('这段引文没能在原文中逐字找到，请打开原文核对。'));assert.ok(within(quote).getByText('这段依据原本用于其他方面的判断，请结合原文核对。'));
+});
+test('record excerpts render headings and field lists with the original verification state',()=>{
+  const i=item(1,'issue');
+  i.basis[0].quote='# 合成项目\n\n- 项目名称：甲项\n- [原字段](https://example.invalid)\n\n![图名](https://example.invalid/image.png)';
+  const view=render(<CheckItemsReport report={value([i])}/>);
+  const quote=()=>within(detail()).getByRole('region',{name:'本条引用的记录原文'});
+  assert.ok(within(quote()).getByRole('heading',{name:'合成项目'}));
+  assert.ok(within(quote()).getByRole('list'));
+  assert.equal(within(quote()).queryByRole('link',{name:'原字段'}),null);
+  assert.equal(within(quote()).queryByRole('img'),null);
+  assert.ok(quote().querySelector('mark, [data-highlighted-excerpt]'));
+  i.basis[0].wire_ref='E1';
+  i.evidence_warnings=[{code:'literal_quote_unverified',ref:'E1'}];
+  view.rerender(<CheckItemsReport report={value([i])}/>);
+  assert.ok(within(quote()).getByRole('heading',{name:'合成项目'}));
+  assert.equal(quote().querySelector('mark, [data-highlighted-excerpt]'),null);
+  assert.ok(within(quote()).getByText(/没能在原文中逐字找到/));
 });
 test('R2 notes retain both background tables and actual delivery counts',()=>{
   const v=report('success');v.preparation_coverage={background_delivery:{referenced_count:2,not_used_count:1,unread_count:0,all_retained_fallback:false,candidates:[{row_id:'b1',name:'合成记录甲',source:'合成来源',time:['2026-01-01'],reason:'按要求参考',referenced:true,unread:false},{row_id:'b2',name:'合成记录乙',source:'合成来源',time:[],reason:'与本次要求无关',referenced:false,unread:false}]}};

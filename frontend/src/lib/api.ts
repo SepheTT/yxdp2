@@ -2452,7 +2452,7 @@ export type PatientRecordVersion = {
     classification?: { status: string; has_published?: boolean; run_ready?: boolean };
   };
   source_kind?: "pdf" | "mda_medcase"; read_at?: string; processing_mode?: "readable_only";
-  source_record_number?: string | null;
+  source_record_number?: string | null; visit_date?: string | null;
   page_count?: number | null; identifier_summary?: { identifier_type: string; raw_value: string }[];
   identity_candidates?: PatientRecordIdentityState;
 };
@@ -2460,7 +2460,7 @@ export type PatientRecordEncounter = {
   encounter_id: string; uploaded_by: string; hospital: string | null; source: string | null;
   uploader_name?: string | null;
   hospital_values?: string[]; source_values?: string[];
-  display_summary: string | null; encounter_time: string | null; created_at: string; revision: number;
+  display_summary: string | null; encounter_time: string | null; default_visit_date?: string | null; created_at: string; revision: number;
   resolved_encounter_id?: string; redirect_required?: boolean; resolved_revision?: number;
   identifier_summary: { identifier_type: string; raw_value: string }[];
   latest_uploaded_version_id?: string | null;
@@ -4016,7 +4016,7 @@ export function generateAuthoringForm(formDraftId: string, payload: GenerateAuth
 }
 /** Author choices only. Runtime routing, source structure and receipts remain server owned. */
 export type BridgeCategory = 'no_concern' | 'issue' | 'manual_required';
-export type BridgeColumn = {id: string; title: string; purpose: string; aspect_ids: string[]};
+export type BridgeColumn = {id: string; title: string; purpose: string; aspect_ids: string[]; document_types?: string[]};
 export type BridgeReferenceRole = {aspect_id: string; file_id: string; role: 'standard' | 'supplement'};
 export type BridgeReferenceScope = {proposal_hash: string; selected_ids: string[]; by_aspect?: Record<string,string[]>};
 export type BridgeReferenceSuggestion = {id: string; reason: string; dependency: 'none'|'definition'|'exception'|'cross_reference'};
@@ -4093,8 +4093,8 @@ export type AuthoringBridge = {
   aspects: {id: string; label: string}[]; labels: {id: string; word: string; meaning: string}[];
   reference_questions: {aspect_id: string; aspect_label: string; file_id: string; name: string; authored_usage: string}[];
   object_requirement: {range: string; unit: string; note: string}; records_requirement: {facts: string; limit: string};
-  sources: {id: string; label: string; unit_label: string; target_supported: boolean; background_supported?: boolean}[];
-  narrative_scope: {document_types: string[]} | null;
+  sources: {id: string; label: string; unit_label: string; target_supported: boolean; background_supported?: boolean; source_kind?: 'pdf'}[];
+  narrative_scope: {document_types: string[]; pdf_document_types?: string[]} | null;
   categories: Record<BridgeCategory, string>; generation: BridgeGeneration | null; generations: BridgeGeneration[];
   samples: BridgeSample[]; selected_name_samples: Readonly<Record<string, readonly string[]>>;
   stale_reason?: string; sample_unavailable?: boolean;
@@ -4136,6 +4136,17 @@ export function getAuthoringBridge(formDraftId: string, sourceId?: string): Prom
 }
 export function saveAuthoringBridge(formDraftId: string, payload: SaveAuthoringBridgeRequest): Promise<AuthoringBridge> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {method: 'PUT', body: JSON.stringify(payload)});
+}
+export type StartBridgeGenerationRequest = {expected_revision: number; expected_bridge_revision: number};
+export type BridgeGenerationStatus = {source_revision?: number} & (
+  | {status: 'queued' | 'running'; phase?: 'preparing' | 'saving'}
+  | {status: 'succeeded'; apply_result: AuthoringFormApplyResult}
+  | {status: 'failed'; error_code?: string; message?: string});
+export function getAuthoringBridgeGeneration(formDraftId: string): Promise<BridgeGenerationStatus | null> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/generation`, {cache: 'no-store'});
+}
+export function startAuthoringBridgeGeneration(formDraftId: string, payload: StartBridgeGenerationRequest): Promise<BridgeGenerationStatus> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/generation`, {method: 'POST', body: JSON.stringify(payload)});
 }
 export type SuggestAuthoringBridgeTargetRequest = {
   expected_revision: number; expected_bridge_revision: number; request_id: string;

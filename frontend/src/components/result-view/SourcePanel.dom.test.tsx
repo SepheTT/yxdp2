@@ -12,14 +12,14 @@ const reads: unknown[][] = [];
 let pageContent: any = {units: []};
 let pageContentsByView: Record<string, any> | null = null;
 let pageFailure = false, imageFailure = false, detailFailure = false;
-let detailText = '前文😀目标片段后文';
+let detailText = '前文😀目标片段后文', unitText = '目标片段';
 let labelVersion = 'pkg-v1', labelFailure = false, labelOriginal = '说明书原文，完整后文';
 const api = require('@/lib/api'), apiId = require.resolve('@/lib/api');
 require.cache[apiId] = {id: apiId, filename: apiId, loaded: true, exports: {...api,
   patientRecordPageImage: async (...args: unknown[]) => {reads.push(['image', ...args]); if (imageFailure) throw Error('read failed'); return 'blob:record-page';},
   getPatientRecordPageContent: async (...args: unknown[]) => {reads.push(['page', ...args]); if (pageFailure) throw Error('read failed'); return pageContentsByView?.[String(args[3] || 'reading')] || pageContent;},
   getPatientRecordSnapshotDetail: async (...args: unknown[]) => {reads.push(['his', ...args]); if (detailFailure) throw Error('denied'); return {data_content: detailText};},
-  getPatientRecordUnitExcerpt: async (...args: unknown[]) => {reads.push(['his-unit', ...args]); if (detailFailure) throw Error('denied'); return {text: '目标片段'};},
+  getPatientRecordUnitExcerpt: async (...args: unknown[]) => {reads.push(['his-unit', ...args]); if (detailFailure) throw Error('denied'); return {text: unitText};},
   getTableReviewItem: async (...args: unknown[]) => {reads.push(['table', ...args]); return {rows: [{row: 3, fields: {'药品': '合成药', '剂量': '5mg'}}]};},
   getSupplementSource: async (...args: unknown[]) => {reads.push(['supplement', ...args]); return {excerpt: '前文目标片段后文'};},
   getSkillRunKnowledgeSourceMeta: async (...args: unknown[]) => {reads.push(['kb', ...args]); return {preview_supported: 'pdf'};},
@@ -40,7 +40,7 @@ const source = (extra: any = {}) => ({source_kind: 'record', version_id: 'v1', p
   unit_id: 'u1', quote: '目标片段', ...extra});
 function panel(value: any) {return render(<SourcePanel id="R1" source={value} refs={{R1: value}} runId="run1" />);}
 afterEach(() => {cleanup(); reads.length = 0; pageContent = {units: []}; pageContentsByView = null; pageFailure = false; imageFailure = false; detailFailure = false; detailText = '前文😀目标片段后文';
-  labelVersion = 'pkg-v1'; labelFailure = false; labelOriginal = '说明书原文，完整后文';});
+  unitText = '目标片段'; labelVersion = 'pkg-v1'; labelFailure = false; labelOriginal = '说明书原文，完整后文';});
 
 test('package label opens its existing member-authorized owner, preserving product, version and section', async () => {
   panel({source_kind:'kb', source_ref:'src1-token', document_id:'label:pkg-v1:test:1',
@@ -142,6 +142,33 @@ test('compact HIS citation requests just its frozen unit-relative slice and does
   await screen.findByRole('status');
   assert.equal(reads.some(r => r[0] === 'his'), false);
   assert.equal(screen.queryByText('目标片段'), null);
+});
+
+for (const subject of ['用药医嘱', '检验项目', '收费项目']) test(`compact HIS ${subject} renders its heading and field list`, async () => {
+  unitText = `## ${subject}\n\n- 项目代码：示例\n- 项目名称：合成项目`;
+  panel(source({page_no: undefined, quote: undefined, start: 2, end: 2 + Array.from(unitText).length,
+    representation: 'full_text', checkpoint_locator_only: true, excerpt_sha256: 'c'.repeat(64),
+    locator: {kind: 'snapshot_detail', detail_id: 'd1', detail_start: 200}}));
+
+  await screen.findByRole('heading', {name: subject, level: 2});
+  assert.deepEqual(screen.getAllByRole('listitem').map((item: HTMLElement) => item.textContent),
+    ['项目代码：示例', '项目名称：合成项目']);
+  assert.equal(document.body.textContent?.includes(`## ${subject}`), false);
+  assert.equal(document.body.textContent?.includes('- 项目代码'), false);
+  assert.deepEqual(reads, [['his-unit', 'v1', 'u1', 'frozen-parse', 2, 2 + Array.from(unitText).length, 'c'.repeat(64)]]);
+});
+
+test('compact HIS Markdown keeps external labels and HTML inert', async () => {
+  unitText = '## 检验项目\n\n- [资料说明](https://example.invalid/link)\n- ![原文图注](https://example.invalid/image.png)\n- <img src="https://example.invalid/raw.png">';
+  panel(source({page_no: undefined, quote: undefined, start: 0, end: Array.from(unitText).length,
+    representation: 'full_text', checkpoint_locator_only: true, excerpt_sha256: 'd'.repeat(64),
+    locator: {kind: 'snapshot_detail', detail_id: 'd1'}}));
+
+  await screen.findByRole('heading', {name: '检验项目', level: 2});
+  assert.ok(screen.getByText('资料说明'));
+  assert.ok(screen.getByText('原文图注'));
+  assert.ok(screen.getByText('<img src="https://example.invalid/raw.png">'));
+  assert.equal(document.querySelector('a, img'), null);
 });
 
 test('table shows every column and only the identified cell is yellow when values repeat', () => {

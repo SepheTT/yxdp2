@@ -2,7 +2,9 @@ import {ItemReviewControl} from '@/components/result-view/ItemReviews';
 import {useMemo, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {MarkedText} from '@/components/result-view/MarkedText';
+import {RecordExcerpt} from '@/components/result-view/RecordExcerpt';
 import {citationLocationLabel} from '@/lib/patient-record-location';
+import {formatRecordFieldExcerpt} from '@/lib/record-field-labels';
 import type {CheckItem, CheckItemsReportValue} from '../CheckItemsReport';
 import {originalSourceLinks} from '../ReportSources';
 import {displayProse, evidenceWarningText, objectHandleLabels, type PacketGroup, type PacketRow} from '../packet-result-model';
@@ -23,7 +25,9 @@ function SourceCard({basis, item, report}: {basis: Basis; item: CheckItem; repor
   const status = basis.record_evidence_status || (basis.role === 'object_original' ? item.basis_status.object_original
     : basis.role === 'reference_original' ? item.basis_status.reference_original : basis.role === 'local_rule_original' ? item.basis_status.local_rule_original : undefined);
   const unchecked = ['unverified', 'blocked', 'not_found', 'partial'].includes(status || '') || warnings.some(w => w.code === 'literal_quote_unverified' || w.code === 'quote_missing');
-  const links = report.encounter_ref && (basis.role === 'object_original' || basis.role === 'background') ? originalSourceLinks({...basis, excerpt: basis.quote}, report.encounter_ref) : [];
+  const isRecord = basis.role === 'object_original' || basis.role === 'background';
+  const quote = isRecord && report.encounter_ref ? formatRecordFieldExcerpt(basis.quote) : basis.quote;
+  const links = report.encounter_ref && isRecord ? originalSourceLinks({...basis, excerpt: basis.quote}, report.encounter_ref) : [];
   const description = basis.role === 'object_original' ? '这段原文属于当前检查的这条记录。'
     : basis.role === 'local_rule_original' ? '这是作者已经确认的处理办法，不是患者病历原文。'
       : basis.role === 'calculation' ? '这是根据所用记录得到的计算说明，请结合原文核对。'
@@ -34,7 +38,8 @@ function SourceCard({basis, item, report}: {basis: Basis; item: CheckItem; repor
     </div>
     <p className="pr-source-description">{description}</p>
     {unchecked && !warnings.some(w => w.code === 'literal_quote_unverified' || w.code === 'quote_missing') && <p className="pr-evidence-warning">这段引用文字尚未与原文对应，请打开原文核对。</p>}
-    <blockquote>{unchecked ? basis.quote : <mark>{basis.quote || '本项未提供原文摘录，请结合实际来源核对。'}</mark>}</blockquote>
+    <blockquote>{isRecord && quote && quote === basis.quote ? <RecordExcerpt text={quote} highlighted={!unchecked}/>
+      : unchecked ? quote : <mark>{quote || '本项未提供原文摘录，请结合实际来源核对。'}</mark>}</blockquote>
     {warnings.map((w, i) => <Warning key={i} code={w.code}/>)}
   </div>;
 }

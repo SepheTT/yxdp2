@@ -95,6 +95,42 @@ class SourceQaIssuanceTests(unittest.TestCase):
         self.assertTrue(all(u['candidate_id'].startswith('unit:') for u in sources.values()))
 
 class SourceQaScopeProjectionTests(unittest.TestCase):
+    def test_wildcard_keeps_the_intersection_of_requested_and_readable_documents(self):
+        from app.services import agent_controlled_excerpt_contract_service as contracts
+        from app.services import source_qa_service as qa
+        from app.services.source_qa_contract import enabled_for_user
+        from backend.tests.unit.test_library_document_chat_batch import SourceConnection
+
+        class Connection(SourceConnection):
+            def execute(self, sql, params=()):
+                if 'SELECT d.doc_id,f.file_id' in sql:
+                    rows = [dict(doc_id=row['doc_id'], file_id=row['file_id']) for row in self.rows
+                            if row['doc_id'] in params[0]]
+                elif 'FROM chat_messages' in sql:
+                    rows = []
+                else:
+                    return super().execute(sql, params)
+                return SimpleNamespace(fetchall=lambda: rows)
+
+        conn = Connection(3)
+        conn.unreadable.add('d1')
+        scope = {'doc_ids': ['d0', 'd1']}
+        with patch.object(contracts, 'composable_qfo_runtime_available', return_value=True), \
+             patch('app.services.library_document_chat_service.get_retrieval_chunks_table', return_value='retrieval_chunks'), \
+             patch('app.services.label_qa_source_service.availability', return_value={'available': False}), \
+             patch('app.services.agent_composable_delivery_service.label_title_aliases', return_value=({}, set())):
+            frozen_runs = []
+            for allowlist in (('reader',), ('*',)):
+                settings = SimpleNamespace(source_qa_enabled=True, source_qa_allowed_user_ids=allowlist)
+                self.assertTrue(enabled_for_user(settings, 'reader'))
+                frozen = qa.accept_context(conn, session={'session_id': 's'}, actor='reader',
+                    is_admin=False, question='依据所选资料回答', scope=scope)
+                validate_frozen(frozen)
+                self.assertEqual(['d0'], [doc['source_document_id'] for doc in frozen['context']['documents']])
+                frozen_runs.append(frozen)
+        named, wildcard = frozen_runs
+        self.assertEqual(named, wildcard)
+
     def test_accept_freezes_cpu_scoring_without_ranking_policy_change(self):
         from app.services import source_qa_service as q
         from app.services.source_qa_contract import CPU_PROBE_REUSE_POLICY
@@ -275,6 +311,25 @@ class SourceQaOperationNoticeTests(unittest.TestCase):
         view=core_to_ui_messages([row])[0]
         self.assertEqual(view['sourceQa']['display'],public['display'])
         self.assertEqual(view['content'],row['content']);self.assertNotIn('秘密',json.dumps(view))
+
+    def test_blank_table_notice_uses_plain_copy_in_new_and_saved_answers(self):
+        import json
+        from app.services.chat_message_adapter import core_to_ui_messages
+        from app.services.document_evidence_status_service import NOTICE
+        from app.services.source_qa_contract import source_recognition_notice, strip_recognition_notice
+
+        plain = '引用的表格有空白格，空白处没有补写，也没有据此判断某项不存在或不适用。'
+        old = '存在空单元格，不能补齐符号或据此推断否定结论。'
+        source = {'evidence_recognition': {'schema_version': 'document-evidence-recognition/v1',
+            'empty_cell_ids': ['blank']}}
+        notice = source_recognition_notice({'S17': source}, ['S17'])
+        self.assertIn('[S17] ' + plain, notice)
+        self.assertEqual(strip_recognition_notice('合成回答' + notice), '合成回答')
+        row = dict(role='assistant', message_type='text', content=f'合成回答[{old}]\n\n{NOTICE}\n[S17] {old}',
+            artifact_json=json.dumps({'source_qa': {'version': VERSION, 'turn_id': 't'}}))
+        result = core_to_ui_messages([row])[0]
+        self.assertEqual(result['content'],f'合成回答[{old}]\n\n{NOTICE}\n[S17] {plain}')
+        self.assertIn('[S17] ' + old, row['content'])
 
 
 class RecordLookupContract(unittest.TestCase):

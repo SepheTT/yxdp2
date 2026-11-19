@@ -27,6 +27,7 @@ let stored:AuthoringFormDraft=clone(snapshots.populated),saveFailure=false,loadF
 const original='检查住院病历里所有抗菌药物医嘱，核对每一条的用药疗程是否超过7天，超过的列出来并写明原因和病历出处。';
 let suggestionGate:Promise<void>|null=null,suggestionFailure=false;
 let referenceFiles:LibraryFile[]=[];
+let generationStatusFailure=false;
 const suggestionReplies=new Map<string,{data:any;gate:Promise<void>|null}>();
 let loadForTest:(id:string)=>Promise<AuthoringFormDraft|undefined>;
 function suggestions(){return {original_text:original,name:'检查住院病历里所有抗菌药物医嘱',fallback:false,sources:{C1:'用药疗程',C2:'核对每一条',C3:'用药疗程是否超过7天',C7:'用药疗程是否超过7天'},answers:[
@@ -41,6 +42,7 @@ const never=(name:string)=>(...args:any[])=>{calls.push({name,args});throw new E
 mock('@/lib/api',{...api,
   draftAuthoringLightFromText:async(text:string)=>{calls.push({name:'lightSuggest',args:[text]});const reply=suggestionReplies.get(text);if(reply?.gate)await reply.gate;else if(suggestionGate)await suggestionGate;if(suggestionFailure)throw new Error('synthetic suggestion failure');return clone(reply?.data||suggestions());},
   getAuthoringBridge:async()=>bridge(),
+  getAuthoringBridgeGeneration:async()=>{if(generationStatusFailure)throw new Error('synthetic generation status failure');return null;},
   getAuthoringForm:async()=>{if(loadFailure)throw new Error('synthetic reload failure');return clone(stored);},listAuthoringForms:async()=>({items:[clone(stored)],page:1,page_size:10,total:1}),
   draftAuthoringFormFromText:never('describe'),reviewAuthoringRequirement:never('review'),prepareAuthoringForm:never('prepare'),generateAuthoringForm:never('generate'),
   proposeAuthoringShape:never('propose'),beginAuthoringFormAnalysis:never('analysis'),getRuntimeCapabilityCatalog:never('catalog'),getSkillBriefOptions:never('qualification'),requestSavedVersionPreviewStream:never('run'),
@@ -102,7 +104,7 @@ async function go(key:CoreKey){if(!screen.queryByRole('button',{name:new RegExp(
 function change(label:string,value:string){fireEvent.change(screen.getByLabelText(new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))),{target:{value}});}
 function currentQuestion(){return document.getElementById('light-question-title')!.textContent;}
 function progress(){return Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));}
-afterEach(()=>{cleanup();calls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;useFrozenConfirmations=true;suggestionGate=null;suggestionFailure=false;suggestionReplies.clear();referenceFiles=[];});
+afterEach(()=>{cleanup();calls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;useFrozenConfirmations=true;suggestionGate=null;suggestionFailure=false;generationStatusFailure=false;suggestionReplies.clear();referenceFiles=[];});
 
 test('record name uses the first nonempty clause and retains a decimal point',async()=>{
   suggestionFailure=true;
@@ -332,7 +334,16 @@ test('information gap continuation has no label value and sparse differences kee
 
 test('boundary display choice never changes participation and no-time mode keeps previously typed evidence',async()=>{let latest:any;function Editor(){const [a,setA]=useState<CoreAnswer>({key:'C6',advanced_question_ids:[],mode:'background',note:'作者原话',separate:false,diffs:[]});latest=a;return <LightCoreEditor answer={a} onChange={setA} aspects={[]} labels={[]} files={[]} confirmedScopes={[]} onGo={()=>{}} onSources={()=>{}} onAdded={()=>{}} errorId="error"/>;}render(<Editor/>);fireEvent.click(screen.getByLabelText('需要单独列出来说明'));assert.equal(latest.mode,'background');assert.equal(latest.separate,true);fireEvent.click(screen.getByLabelText(/^不涉及：范围外记录和计划不参与判断。/));assert.equal(latest.note,'作者原话');assert.equal(screen.queryByLabelText('补充说明'),null);});
 
-test('an optional stale edit is excluded from summary while core completion stays available',async()=>{await mount('optional_stale');if(screen.queryByRole('button',{name:'继续修改'}))await click('继续修改');assert.equal(progress(),10);await click('查看已确认内容');assert.ok(screen.getByText('有补充改动后未重新采用，本次按通常的判断方法处理；修改文字仍留在草稿中。'));assert.equal(within(document.querySelector('.bl-summary')! as HTMLElement).queryByText('修改后的可选原话，未再次采用。'),null);assert.equal((screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement).disabled,false);});
+test('an optional stale edit is excluded from summary while core completion stays available',async()=>{
+  generationStatusFailure=true;
+  await mount('optional_stale');
+  await click(/^② 核对做法/);
+  assert.equal(progress(),10);
+  await click('查看已确认内容');
+  assert.ok(screen.getByText('有补充改动后未重新采用，本次按通常的判断方法处理；修改文字仍留在草稿中。'));
+  assert.equal(within(document.querySelector('.bl-summary')! as HTMLElement).queryByText('修改后的可选原话，未再次采用。'),null);
+  assert.equal((screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement).disabled,false);
+});
 
 
 test('editing scope immediately marks only its real dependencies and preserves answers before saving',async()=>{

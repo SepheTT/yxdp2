@@ -75,11 +75,22 @@ class RetrievalPolicyTests(unittest.TestCase):
             bad=copy.deepcopy(new);bad['retrieval_policy']=value;bad.pop('hash');bad['hash']=digest(bad)
             with self.assertRaises((ValueError,TypeError)):validate_frozen(bad)
 
-    def test_internal_entry_allowlist_intersects_enabled_not_role_or_document_grant(self):
-        s=SimpleNamespace(source_qa_enabled=True,source_qa_allowed_user_ids=('u',))
-        self.assertTrue(enabled_for_user(s,'u'));self.assertFalse(enabled_for_user(s,'admin'))
-        s.source_qa_allowed_user_ids=();self.assertFalse(enabled_for_user(s,'u'))
-        s.source_qa_allowed_user_ids=('u',);s.source_qa_enabled=False;self.assertFalse(enabled_for_user(s,'u'))
+    def test_source_qa_allowlist_requires_switch_and_user_identity(self):
+        for enabled, allowlist, actor, expected in (
+            (True, ('*',), 'member', True),
+            (True, ('operator', '*'), 'viewer', True),
+            (True, (), 'member', False),
+            (True, ('member',), 'member', True),
+            (True, ('member',), 'admin', False),
+            (True, ('mem*',), 'member', False),
+            (False, ('*',), 'member', False),
+            (True, ('*',), None, False),
+            (True, ('*',), '', False),
+            (True, ('*',), '  ', False),
+        ):
+            with self.subTest(enabled=enabled, allowlist=allowlist, actor=actor):
+                settings = SimpleNamespace(source_qa_enabled=enabled, source_qa_allowed_user_ids=allowlist)
+                self.assertEqual(enabled_for_user(settings, actor), expected)
 
     def test_actual_degradation_notice_does_not_override_answer_judgment(self):
         common=dict(version='source-qa/v2',turn_id='t',result={'status':'success','completeness':'answered'},sources={})

@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {getAuthoringBridge,saveAuthoringBridge,suggestAuthoringBridgeMaterials,suggestAuthoringBridgeTarget,listAuthoringBridgeCandidates,previewAuthoringBridge,prepareAuthoringForm,generateAuthoringForm,ApiRequestError,type SaveAuthoringBridgeRequest} from './api';
+import {getAuthoringBridge,saveAuthoringBridge,getAuthoringBridgeGeneration,startAuthoringBridgeGeneration,suggestAuthoringBridgeMaterials,suggestAuthoringBridgeTarget,listAuthoringBridgeCandidates,previewAuthoringBridge,prepareAuthoringForm,generateAuthoringForm,ApiRequestError,type SaveAuthoringBridgeRequest} from './api';
 import {bridge,completeBridge,materialBridge,generated,detail} from '@/components/skill-studio/authoring-v3/bridge-fixtures.test-support';
 import {bridgeError} from '@/components/skill-studio/authoring-v3/bridge-model';
 async function transport(body:unknown,status:number,fn:(calls:{url:string;init:RequestInit}[])=>Promise<void>){const previous=globalThis.fetch,calls:{url:string;init:RequestInit}[]=[];globalThis.fetch=async(url,init={})=>{calls.push({url:String(url),init});return new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});};try{await fn(calls);}finally{globalThis.fetch=previous;}}
+test('bridge generation submits only saved revisions and status reads are uncached',async()=>{
+  const payload={expected_revision:7,expected_bridge_revision:3};
+  await transport({success:true,data:{status:'queued'}},200,async calls=>{
+    assert.deepEqual(await startAuthoringBridgeGeneration('draft/a',payload),{status:'queued'});
+    assert.match(calls[0].url,/forms\/draft%2Fa\/bridge\/generation$/);
+    assert.equal(calls[0].init.method,'POST');assert.deepEqual(JSON.parse(String(calls[0].init.body)),payload);
+  });
+  await transport({success:true,data:null},200,async calls=>{
+    assert.equal(await getAuthoringBridgeGeneration('draft/a'),null);
+    assert.match(calls[0].url,/forms\/draft%2Fa\/bridge\/generation$/);
+    assert.equal(calls[0].init.method,undefined);assert.equal(calls[0].init.cache,'no-store');assert.equal(calls[0].init.body,undefined);
+  });
+});
 test('material errors preserve every host item beyond 240 characters without displaying technical values',()=>{
   const issues=Array.from({length:12},(_,i)=>({item:i+1,field:['items',i,'source_ids'],reason_code:'source_not_available',message:'参考记录未从本次可选范围中完整选择，请重新整理。'}));
   const error=new ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{issues,model_calls_used:2,message:'raw private-document-uuid source_lookup'});

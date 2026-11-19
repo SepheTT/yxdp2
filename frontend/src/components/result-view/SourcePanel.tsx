@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { RecordExcerpt } from "./RecordExcerpt";
 import { getPatientRecordPageContent, patientRecordPageImage, getPatientRecordSnapshotDetail, getPatientRecordUnitExcerpt,
   getTableReviewItem, getSupplementSource, getSkillRunKnowledgeSourceMeta, getSkillRunKnowledgeSourceDownloadUrl,
   getLabelLibraryLabel,
@@ -159,8 +160,7 @@ function SnapshotUnitExcerpt({source}: {source: ResultSource}) {
     return () => {active = false;};
   }, [version, parse, unit, start, end, hash]);
   return <div className="space-y-2"><h4 className="text-sm font-medium">HIS 原文</h4>
-    {text !== null ? <div className="whitespace-pre-wrap break-words text-sm leading-7">
-      <mark className="bg-yellow-200 text-foreground">{text}</mark></div> : null}
+    {text !== null ? <RecordExcerpt text={text} highlighted /> : null}
     {failed ? <p role="status">这段原文暂时无法读取或核对。</p> : null}
   </div>;
 }

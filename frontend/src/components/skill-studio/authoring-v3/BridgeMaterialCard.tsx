@@ -16,21 +16,22 @@ export type BridgeMaterialEntry = {
   aspects:string[];sources:string[];
   originals:BridgeMaterialOriginal[];references:BridgeMaterialReference[];
 };
-export type BridgeMaterialGap = {id:string;message:string;originals:BridgeMaterialOriginal[]};
+export type BridgeMaterialGap = {id:string;message:string;originals:BridgeMaterialOriginal[];hasRelatedSuggestion?:boolean};
 export type BridgeMaterialCardProps = {
   status:'not_suggested'|'suggested'|'outdated'|'unavailable';
   entries:BridgeMaterialEntry[];originals:BridgeMaterialOriginal[];gaps:BridgeMaterialGap[];
-  selectedIds:string[];hasChoice:boolean;disabled:boolean;suggesting:boolean;error?:string;suggestionError?:string;required?:boolean;
+  selectedIds:string[];hasChoice:boolean;disabled:boolean;suggesting:boolean;error?:string;suggestionError?:string;changeReason?:string;required?:boolean;
   drugLabelTarget?:boolean;
   onManual?:()=>void;
   onSuggest?:()=>Promise<void>;onUse:(use:boolean)=>void;onRemove:(id:string)=>void;onClear:()=>void;onEdit:(key?:CoreKey)=>void;
 };
 
-export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,hasChoice,disabled,suggesting,error,suggestionError,required=false,drugLabelTarget=false,onManual,onSuggest,onUse,onRemove,onClear,onEdit}:BridgeMaterialCardProps) {
+export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,hasChoice,disabled,suggesting,error,suggestionError,changeReason,required=false,drugLabelTarget=false,onManual,onSuggest,onUse,onRemove,onClear,onEdit}:BridgeMaterialCardProps) {
   const stale=status==='outdated',ready=status==='suggested',selected=new Set(selectedIds);
   const visible=hasChoice?entries.filter(e=>selected.has(e.id)):entries;
   const categoryCount=visible.filter(e=>e.kind==='classification').length;
-  const state=stale?'需要重新整理':status==='unavailable'?'暂时无法整理':gaps.length?'有内容需要补充':ready?hasChoice?'已备好':'待核对':'未整理';
+  const needsSupplement=gaps.some(gap=>!gap.hasRelatedSuggestion);
+  const state=stale?'需要重新整理':status==='unavailable'?'暂时无法整理':needsSupplement?'有内容需要补充':ready?hasChoice?'已备好':'待核对':'未整理';
   const editOriginal=(original:BridgeMaterialOriginal,index:number)=><section key={index}>
     <h4>{original.label}</h4><blockquote className="b2-source-quote">{original.text}</blockquote>
     <Button variant="ghost" disabled={disabled} onClick={()=>onEdit(original.editKey)}>返回原要求修改</Button>
@@ -52,10 +53,10 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
     </div></details>
   </article>;}
   return <section id="bridge-material" tabIndex={-1} className="bl-card" aria-label="要识别的类别" aria-describedby={error?'bridge-material-error':undefined}>
-    <div className="bl-card-head"><div className="bl-between"><h2>要识别的类别</h2><span className={`bl-status ${stale||gaps.length?'stale':ready&&hasChoice?'confirmed':''}`}>{state}</span></div><p>根据你写的要求列出类别。核对定义、用途和出处后，明确选择是否采用，再在页底一并确认并生成。</p></div>
+    <div className="bl-card-head"><div className="bl-between"><h2>要识别的类别</h2><span className={`bl-status ${stale||needsSupplement?'stale':ready&&hasChoice?'confirmed':''}`}>{state}</span></div><p>根据你写的要求列出类别。核对定义、用途和出处后，明确选择是否采用，再在页底一并确认并生成。</p></div>
     <div className="bl-card-body">
       {originals.length>0&&<details className="bl-help"><summary>你写的原要求 · 展开核对</summary><div className="b2-material-originals">{originals.map(editOriginal)}</div></details>}
-      {stale&&<p role="alert" className="bl-callout bl-warning">原要求、资料或记录范围已更新，旧建议已失效。请重新整理，或移除本次建议后沿用原要求。旧版本保持原样。</p>}
+      {stale&&<p role="alert" className="bl-callout bl-warning">{changeReason||'原要求、资料或记录范围已更新'}，旧建议已失效。你可以重新整理类别建议，或移除本次建议。</p>}
       {status==='unavailable'&&<p role="alert" className="bl-callout bl-warning">暂时无法整理这些要求。草稿已保留，请核对原文和资料后重试。</p>}
       {suggestionError&&<p role="alert" className="bl-callout bl-warning">{suggestionError}</p>}
       <div className="bl-between b2-material-actions">
@@ -72,7 +73,9 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
         <label className="bl-choice"><input type="radio" name="bridge-material-use" checked={hasChoice&&selectedIds.length===0} onChange={()=>onUse(false)}/><span>本次不使用，沿用原要求<small>不新增类别</small></span></label>
       </div></fieldset>}
       {ready&&!hasChoice&&entries.length>0&&<p className="bl-help-text">尚未选择使用，当前不会新增类别。</p>}
-      {gaps.map(gap=><div className="bl-callout bl-warning b2-material-gap" key={gap.id}><h3>这条要求还不能准确整理</h3><p>{gap.message}</p>{gap.originals.map(editOriginal)}</div>)}
+      {gaps.map(gap=>gap.hasRelatedSuggestion
+        ?<details className="bl-help b2-material-gap" key={gap.id}><summary>查看同一原话中未采用的候选</summary><p>{gap.message}</p>{gap.originals.map(editOriginal)}</details>
+        :<div className="bl-callout bl-warning b2-material-gap" key={gap.id}><h3>这条要求还不能准确整理</h3><p>{gap.message}</p>{gap.originals.map(editOriginal)}</div>)}
       {ready&&hasChoice&&!visible.length&&!gaps.length&&<p className="bl-callout">本版没有采用类别建议，继续沿用原要求。</p>}
       {(visible.length>0||stale)&&<div className={stale?'b2-material-stale':undefined}>
         {visible.some(e=>e.kind==='classification')&&<><h3 className="b2-material-heading">要识别的类别 <small>{categoryCount} 类</small></h3><div className="b2-material-grid">{visible.filter(e=>e.kind==='classification').map(row)}</div></>}

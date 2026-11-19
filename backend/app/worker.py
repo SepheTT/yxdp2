@@ -328,6 +328,9 @@ async def run_agent_runtime_tool_job(ctx: dict[str, Any], invocation_id: str) ->
 
 from app.services.source_qa_service import run_source_qa_job, reconcile_source_qa_turns
 from app.services.batch_report_service import run_batch_report_job
+from app.services.authoring_bridge_generation_service import (
+    dispatch_authoring_bridge_generations, run_authoring_bridge_generation,
+)
 
 
 class WorkerSettings:
@@ -341,6 +344,7 @@ class WorkerSettings:
 
     functions = [
         func(run_batch_report_job, keep_result=0, timeout=960),
+        func(run_authoring_bridge_generation, keep_result=0),
         run_patient_record_identity,
         run_source_qa_job,
         index_kb_document,
@@ -352,6 +356,7 @@ class WorkerSettings:
     ]
     cron_jobs = [
         cron(dispatch_patient_record_identities, second={0, 15, 30, 45}, run_at_startup=True, unique=True),
+        cron(dispatch_authoring_bridge_generations, second={0, 15, 30, 45}, run_at_startup=True, unique=True),
         cron(reconcile_source_qa_turns, second={0, 15, 30, 45}, unique=True),
         cron(run_llm_capability_health, hour=2, minute=15),
         cron(purge_llm_call_audit_retention_job, hour=3, minute=5),

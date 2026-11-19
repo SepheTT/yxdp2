@@ -94,7 +94,7 @@ const CONCLUSION_LABELS: Record<string, string> = {
   'category:incomplete': '未完成', 'category:batch': '批量', 'category:other': '其他结论',
 };
 const COMPLETION_OPTIONS = [['complete','已完成'],['incomplete','未完成'],
-  ['coverage_unknown','覆盖范围待核对'],['processing','处理中'],['success_incomplete','成功但未完成']];
+  ['coverage_unknown','完成情况未确认'],['processing','处理中'],['success_incomplete','已结束但有未完成项']];
 const LIMIT_OPTIONS = [['input_cap','单次输入容量'],['cumulative_input_cap','累计输入额度'],
   ['output_cap','输出上限'],['model_attempt_cap','模型调用次数'],['max_steps','工具次数'],['max_rounds','模型轮次'],
   ['time_cap','运行时间'],['node_time_cap','对象或步骤时间'],['read_window_cap','读取窗口'],['read_total_cap','读取总量'],
@@ -235,12 +235,24 @@ function SortHeaderButton({
   );
 }
 
+function displayedStatus(record: ReviewListItem) {
+  const status = getSkillRunStatusMeta(record.status);
+  const completion = record.result_completion;
+  if (record.status !== 'success') return status;
+  if (completion?.state === 'incomplete') return { ...status, badge: 'warning' as const, label: '未完成' };
+  if (completion?.state === 'coverage_unknown' && completion.label !== '未知') {
+    return { ...status, badge: 'warning' as const, label: '待核对' };
+  }
+  return status;
+}
+
 function RunConclusion({ record, className }: { record: ReviewListItem; className?: string }) {
   const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
   return (
     <div className={cn("flex flex-col items-start gap-1", className)}>
       {record.result_completion ? (
-        <Badge variant="outline">{record.result_completion.label}</Badge>
+        <Badge variant="outline">{record.result_completion.state === 'coverage_unknown' && record.result_completion.label !== '未知'
+          ? '尚未确认是否查完' : record.result_completion.label}</Badge>
       ) : outcomeMeta ? (
         <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
       ) : record.final_outcome ? (
@@ -314,7 +326,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   const returnHref = runBoardHref(pathname, search, query);
   const { user: authUser } = useAuth();
   const [items, setItems] = useState<ReviewListItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const loadController = useRef<AbortController | null>(null);
   const [keywordInput, setKeywordInput] = useState(query.keyword ?? "");
@@ -331,7 +343,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   const [dateToInput, setDateToInput] = useState(query.date_to ?? "");
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
-  const [total, setTotal] = useState(0);
+  const [loadedCount, setLoadedCount] = useState<{ query: ReviewQuery; total: number } | null>(null);
   const [schedulerEnabled, setSchedulerEnabled] = useState(false);
 
   useEffect(() => {
@@ -377,7 +389,7 @@ export function SkillRunsBoardPage(): JSX.Element {
       const result = await listSkillRuns(query, controller.signal);
       if (loadController.current !== controller || controller.signal.aborted) return;
       setItems(result.items);
-      setTotal(result.total);
+      setLoadedCount({ query, total: result.total });
       setSkillOptions(result.skills ?? []);
       setConclusionOptions(result.conclusions ?? []);
     } catch (error) {
@@ -480,6 +492,7 @@ export function SkillRunsBoardPage(): JSX.Element {
       ? [...conclusionOptions, conclusionInput]
       : conclusionOptions;
   const visibleItems = sortItems(items, sortKey, sortDirection);
+  const confirmedTotal = !loading && !loadError && loadedCount?.query === query ? loadedCount.total : null;
 
   return (
     <>
@@ -510,7 +523,7 @@ export function SkillRunsBoardPage(): JSX.Element {
             description="按能力、结论、状态与时间范围筛选实际运行；选定能力并查询后，可把这段时间的结果导出成 Excel。"
             action={
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <Badge variant="secondary">共 {total} 条</Badge>
+                {confirmedTotal !== null ? <Badge variant="secondary">共 {confirmedTotal} 条</Badge> : null}
                 <Badge variant={activeFilterCount > 0 ? "info" : "secondary"}>
                   已应用筛选 {activeFilterCount}
                 </Badge>
@@ -660,7 +673,7 @@ export function SkillRunsBoardPage(): JSX.Element {
             ) : null}
             {loading && items.length === 0 ? (
               <SectionSkeleton variant="table" />
-            ) : visibleItems.length === 0 ? (
+            ) : visibleItems.length === 0 && loadError ? null : visibleItems.length === 0 ? (
               <div className="px-[20px] py-[24px]">
                 <EmptyState
                   icon={<FileSearch className="size-12" />}
@@ -726,8 +739,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                               {displayTitle}
                             </Link>
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant={getSkillRunStatusMeta(record.status).badge}>
-                                {getSkillRunStatusMeta(record.status).label}
+                              <Badge variant={displayedStatus(record).badge}>
+                                {displayedStatus(record).label}
                               </Badge>
                               {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
                             </div>
@@ -821,9 +834,6 @@ export function SkillRunsBoardPage(): JSX.Element {
                                 >
                                   {displayTitle}
                                 </Link>
-                                <div className="text-badge text-muted-foreground">
-                                  {"点击名称查看运行详情"}
-                                </div>
                                 {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
                               </div>
                             </TableCell>
@@ -831,8 +841,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                               {displaySubtitle}
                             </TableCell>
                             <TableCell className="align-top">
-                              <Badge variant={getSkillRunStatusMeta(record.status).badge}>
-                                {getSkillRunStatusMeta(record.status).label}
+                              <Badge variant={displayedStatus(record).badge}>
+                                {displayedStatus(record).label}
                               </Badge>
                             </TableCell>
                             <TableCell className="align-top">
@@ -874,7 +884,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                   <DataTablePagination
                     page={query.page ?? 1}
                     pageSize={query.page_size ?? 10}
-                    total={total}
+                    total={loadedCount?.total ?? 0}
                     onPageChange={(page) => setQuery((prev) => ({ ...prev, page }))}
                     onPageSizeChange={(size) =>
                       setQuery((prev) => ({ ...prev, page_size: size, page: 1 }))

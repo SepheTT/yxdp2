@@ -4,6 +4,7 @@ No model, business vocabulary, source enumeration algorithm or execution loop.
 Server capability inputs are owned by the source/runtime adapters, never the DTO.
 """
 from copy import deepcopy
+from functools import cache
 import hashlib
 import json
 from uuid import uuid4
@@ -58,6 +59,11 @@ def source_map(capabilities):
 def capabilities_hash(capabilities):
     # Includes approved runtime profile; its contents are not editable/displayed to authors.
     source_map(capabilities)
+    scope = capabilities.get('narrative_scope') or {}
+    if 'pdf_document_types' in scope:
+        # New choices are validated live and bound by the column confirmation.
+        # Keep the identity of the existing default and its saved confirmations.
+        capabilities = dict(capabilities, narrative_scope={k:v for k,v in scope.items() if k != 'pdf_document_types'})
     return digest(capabilities)
 
 
@@ -111,6 +117,7 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
     return dict(confirmation=confirmation, aspects=aspects, labels=a['C10']['labels'],
         reference_questions=ambiguous, object_requirement=a['C2'], records_requirement=a['C4'],
         sources=[{**{k: s[k] for k in ('id', 'label', 'unit_label')}, 'target_supported':s.get('target_supported', True),
+            **({'source_kind':'pdf'} if s.get('source_kind') == 'pdf' else {}),
             **({'background_supported':False} if s.get('background_supported') is False else {})} for s in sources],
         narrative_scope=deepcopy(capabilities.get('narrative_scope')), categories=CATEGORY_LABELS)
 
@@ -133,6 +140,16 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
             or not set(c['label_categories']) <= labels
             or any(not set(x['aspect_ids']) <= aspects or not x['purpose'].strip() for x in c['columns'] or [])):
         fail('bridge_confirmation_invalid', '检查方面或所选内容已经变化，请重新核对。', 422)
+    scope = capabilities.get('narrative_scope') or {}
+    target = sources.get(c['target']['source_id'], {})
+    option_key = 'pdf_document_types' if target.get('source_kind') == 'pdf' else 'document_types'
+    available = set(scope.get(option_key) or [])
+    for column in c['columns'] or []:
+        unavailable = [kind for kind in column.get('document_types', []) if kind not in available]
+        if unavailable:
+            named = '、'.join(unavailable)
+            fail('bridge_column_document_types_unavailable', f'当前所选来源无法提供以下正文：{named}。请修改栏目使用的文书。',
+                422, column_id=column['id'])
     needed = {(q['aspect_id'], q['file_id']) for q in propose(checkpoint, capabilities)['reference_questions']}
     roles = {(r['aspect_id'], r['file_id']) for r in c['reference_roles']}
     if not roles <= needed:
@@ -282,7 +299,7 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
     for column in c['columns']:
         scope = capabilities['narrative_scope']
         loc = segment(column['title'], column['purpose'])
-        selector = dict(mode='all_hits', document_types=deepcopy(scope['document_types']), keywords=[])
+        selector = dict(mode='all_hits', document_types=deepcopy(column.get('document_types', scope['document_types'])), keywords=[])
         if scope.get('source_data_types'):
             fail('bridge_narrative_scope_unavailable', '当前来源范围需要重新核准，草稿和选择已保留。', 503)
         columns.append(dict(id=column['id'], purpose=column['title']+'\n'+column['purpose'], preserve=deepcopy(PRESERVE),
@@ -516,7 +533,7 @@ def selection_receipt(result, source, declaration):
 
 
 def validate_samples(conn, confirmation, capabilities, *, user_id, is_admin, prior=None, observed=None,
-        checkpoint=None, target_suggestion=None, state=None):
+        checkpoint=None, target_suggestion=None, state=None, resolved_inputs=None):
     target = confirmation['target']
     if not target['source_id'] or target['mode']=='all':
         return []
@@ -528,9 +545,9 @@ def validate_samples(conn, confirmation, capabilities, *, user_id, is_admin, pri
         if state is None:
             fail('bridge_preview_sample_required','请先查看类别范围样例，再保存这一版。',422)
         from app.services import authoring_target_scope_receipts as scope_owner
-        materials = _resolve_materials(conn,checkpoint,capabilities,confirmation,state,user_id=user_id)
-        references = _resolve_reference_scope(conn,checkpoint,confirmation,user_id=user_id,
-            suggestion=state.get('reference_suggestion'))
+        if resolved_inputs is None:
+            resolved_inputs = _resolve_confirmed_inputs(conn, checkpoint, capabilities, confirmation, state, user_id=user_id)
+        references, materials = resolved_inputs
         target_contract = scope_owner.compiled_scope(checkpoint,capabilities,confirmation,target_suggestion,materials,references)
     receipts, names = [], set()
     for vid in target['sample_version_ids']:
@@ -561,9 +578,9 @@ def validate_samples(conn, confirmation, capabilities, *, user_id, is_admin, pri
     return receipts
 
 
-def _owned_context(conn, form_draft_id, *, user_id, is_admin, expected_revision=None):
+def _owned_context(conn, form_draft_id, *, user_id, is_admin, expected_revision=None, for_update=True):
     from app.services import authoring_form_service as forms
-    row = forms._owned(conn, form_draft_id, user_id, for_update=True)
+    row = forms._owned(conn, form_draft_id, user_id, for_update=for_update)
     checkpoint = current_checkpoint(conn, row, user_id=user_id, is_admin=is_admin, expected_revision=expected_revision)
     caps = load_capabilities(conn, user_id=user_id, is_admin=is_admin)
     return row, checkpoint, caps
@@ -577,7 +594,7 @@ def _change_target_source(state, source_id):
     """A source preference never carries consent or evidence from another scope."""
     state['target_source_preference'] = source_id
     for key in ('target_suggestion', 'confirmation_hash', 'last_author_scope_samples',
-            'target_scope_receipts', 'material_suggestion'):
+            'target_scope_receipts', 'material_suggestion', 'material_suggestion_context'):
         state.pop(key, None)
     state['samples'] = []
     if state.get('confirmation'):
@@ -648,7 +665,7 @@ def project_bridge(row, checkpoint=None, *, conn=None, user_id=None, is_admin=Fa
 
 
 def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
-    row, checkpoint, caps = _owned_context(conn, form_draft_id, user_id=user_id, is_admin=is_admin)
+    row, checkpoint, caps = _owned_context(conn, form_draft_id, user_id=user_id, is_admin=is_admin, for_update=False)
     state = _state(row)
     preference = source_id if source_id is not None else state.get('target_source_preference')
     selected=preference or (state.get('confirmation') or {}).get('target', {}).get('source_id')
@@ -677,8 +694,7 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     proposal = None
     if checkpoint.get('reference_bindings'):
         try:
-            proposal = reference_owner.propose(conn, checkpoint, user_id=user_id)
-            proposal = reference_owner.with_suggestion(proposal, state.get('reference_suggestion'))
+            proposal = _reference_reader(conn, checkpoint, user_id, state.get('reference_suggestion'))()
         except ValueError:
             result['reference_scope_unavailable'] = True
         if proposal is not None:
@@ -703,7 +719,8 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     result['material_has_reference_bindings'] = bool(checkpoint.get('reference_bindings'))
     material_confirmation = previous if previous and state.get('checkpoint_hash')==effective_checkpoint_hash(checkpoint) else result['confirmation']
     try:
-        material_catalog = material_owner.catalog(checkpoint,caps,material_confirmation,proposal,target_proposal=target_proposal)
+        material_catalog = material_owner.catalog(checkpoint,caps,material_confirmation,proposal,target_proposal=target_proposal,
+            saved=state.get('material_suggestion'),origin=state.get('material_suggestion_context'),previous_confirmation=previous)
         result['material_proposal'] = material_owner.public(state.get('material_suggestion'),material_catalog)
     except ValueError:
         result['material_proposal'] = dict(status='outdated',proposal_hash=(state.get('material_suggestion') or {}).get('hash',digest({})),items=[],gaps=[])
@@ -717,10 +734,10 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     if state.get('confirmation') and result['confirmation_current']:
         try:
             validate_confirmation(checkpoint,state['confirmation'],caps,target_suggestion=state.get('target_suggestion'))
-            _resolve_reference_scope(conn, checkpoint, state['confirmation'], user_id=user_id, proposal=proposal)
-            _resolve_materials(conn,checkpoint,caps,state['confirmation'],state,user_id=user_id,reference_proposal=proposal)
+            resolved_inputs = _resolve_confirmed_inputs(conn, checkpoint, caps, state['confirmation'], state,
+                user_id=user_id, reference_proposal=proposal)
             validate_samples(conn,state['confirmation'],caps,user_id=user_id,is_admin=is_admin,prior=state.get('samples'),observed=observed,
-                checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state)
+                checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state,resolved_inputs=resolved_inputs)
         except Exception as exc:
             from fastapi import HTTPException
             from app.services.authoring_form_service import AuthoringFormError
@@ -765,14 +782,14 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
         expected_revision=payload['expected_revision'])
     state = deepcopy(_state(row))
     request_id, payload_hash = str(payload['request_id']), digest(payload)
-    _resolve_reference_scope(conn, checkpoint, payload['confirmation'], user_id=user_id, suggestion=state.get('reference_suggestion'))
-    _resolve_materials(conn,checkpoint,caps,payload['confirmation'],state,user_id=user_id)
+    resolved_inputs = _resolve_confirmed_inputs(conn, checkpoint, caps, payload['confirmation'], state, user_id=user_id)
     previous = state['receipts'].get(request_id)
     if previous:
         validate_confirmation(checkpoint, payload['confirmation'], caps, target_suggestion=state.get('target_suggestion'))
         validate_samples(conn, payload['confirmation'], caps, user_id=user_id, is_admin=is_admin,
             checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state,
-            prior=state.get('samples') if payload['confirmation']['target']['mode']=='author_scope' else None)
+            prior=state.get('samples') if payload['confirmation']['target']['mode']=='author_scope' else None,
+            resolved_inputs=resolved_inputs)
         if previous['payload_hash'] != payload_hash:
             fail('bridge_request_conflict', '这次保存的内容与原请求不同，请重新查看。')
         return get_bridge(conn, form_draft_id=form_draft_id, user_id=user_id, is_admin=is_admin)
@@ -792,7 +809,7 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
     if source_changed:
         _change_target_source(state, c['target']['source_id'])
     samples = validate_samples(conn, c, caps, user_id=user_id, is_admin=is_admin,
-        checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state)
+        checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state,resolved_inputs=resolved_inputs)
     # An ordinary save cannot adopt changed source material. Retain anchors even
     # through incomplete saves and sample replacement, without reading removed
     # versions. A genuinely new version can be selected instead.
@@ -813,9 +830,10 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
             samples=list(frozen.values()))
     if anchor is not None:
         state['last_author_scope_samples'] = anchor
+    _preserve_legacy_material_origin(conn,checkpoint,caps,state,user_id=user_id)
     # All new access checks happen before accepting a duplicate or storing choices.
     state.update(revision=state['revision']+1, confirmation=c, confirmation_hash=digest(effective_confirmation(c,checkpoint)),
-        checkpoint_hash=effective_checkpoint_hash(checkpoint), samples=samples)
+        checkpoint_hash=effective_checkpoint_hash(checkpoint), samples=samples, source_revision=row['revision'])
     state['receipts'][request_id] = dict(payload_hash=payload_hash, revision=state['revision'])
     data = deepcopy(row.get('generation_json') or {})
     data['runtime_bridge'] = state
@@ -936,13 +954,25 @@ def suggest_bridge_references(conn, *, form_draft_id, payload, user_id, is_admin
     return get_bridge(conn,form_draft_id=form_draft_id,user_id=user_id,is_admin=is_admin)
 
 
-def _resolve_reference_scope(conn, checkpoint, confirmation, *, user_id, proposal=None, suggestion=None, complete=False):
+def _reference_reader(conn, checkpoint, user_id, suggestion):
+    from app.services import authoring_reference_scope as owner
+
+    @cache
+    def read():
+        return owner.with_suggestion(owner.propose(conn, checkpoint, user_id=user_id), suggestion)
+
+    return read
+
+
+def _resolve_reference_scope(conn, checkpoint, confirmation, *, user_id, proposal=None, suggestion=None, complete=False,
+        read_references=None):
     choices = confirmation.get('reference_scope')
     if choices is None:
         return None
     from app.services import authoring_reference_scope as owner
     try:
-        proposal = proposal or owner.with_suggestion(owner.propose(conn, checkpoint, user_id=user_id), suggestion)
+        if proposal is None:
+            proposal = (read_references or _reference_reader(conn, checkpoint, user_id, suggestion))()
         if proposal is None:
             raise ValueError('reference_scope_reconfirmation_required')
         if choices.get('by_aspect') is not None:
@@ -953,9 +983,9 @@ def _resolve_reference_scope(conn, checkpoint, confirmation, *, user_id, proposa
             if set(choices['selected_ids']) != {i for ids in choices['by_aspect'].values() for i in ids}:
                 raise ValueError('reference_scope_reconfirmation_required')
             result={}
+            entries={e['id']:e for e in proposal['entries']}
             for a in aspects:
                 files=next(s['file_ids'] for s in standards if s['aspect_id']==a['id'])
-                entries={e['id']:e for e in proposal['entries']}
                 if any(i not in entries or entries[i]['file_id'] not in files for i in choices['by_aspect'][a['id']]):
                     raise ValueError('reference_scope_reconfirmation_required')
                 result[a['id']]=owner.resolve_choices(proposal,choices,required_files=files if complete else [],aspect_id=a['id'])
@@ -968,23 +998,51 @@ def _resolve_reference_scope(conn, checkpoint, confirmation, *, user_id, proposa
         fail('bridge_reference_scope_changed', '参考资料或判断方法已更新，请查看原文后重新确认参考范围。')
 
 
-def _material_catalog(conn, checkpoint, caps, confirmation, state, *, user_id, reference_proposal=None):
-    from app.services import authoring_material_preparation as owner, authoring_reference_scope as refs
+def _material_catalog(conn, checkpoint, caps, confirmation, state, *, user_id, reference_proposal=None, read_references=None):
+    from app.services import authoring_material_preparation as owner
     if reference_proposal is None and confirmation.get('reference_scope') is not None:
-        reference_proposal=refs.with_suggestion(refs.propose(conn,checkpoint,user_id=user_id),state.get('reference_suggestion'))
-    return owner.catalog(checkpoint,caps,confirmation,reference_proposal,target_proposal=state.get('target_suggestion'))
+        reference_proposal=(read_references or _reference_reader(conn, checkpoint, user_id, state.get('reference_suggestion')))()
+    return owner.catalog(checkpoint,caps,confirmation,reference_proposal,target_proposal=state.get('target_suggestion'),
+        saved=state.get('material_suggestion'),origin=state.get('material_suggestion_context'),
+        previous_confirmation=state.get('confirmation'))
 
 
-def _resolve_materials(conn, checkpoint, caps, confirmation, state, *, user_id, reference_proposal=None):
+def _preserve_legacy_material_origin(conn, checkpoint, caps, state, *, user_id):
+    from app.services import authoring_material_preparation as owner
+    saved, previous = state.get('material_suggestion'), state.get('confirmation')
+    if not saved or not previous or state.get('material_suggestion_context'):
+        return
+    try:
+        catalogue = _material_catalog(conn,checkpoint,caps,previous,state,user_id=user_id)
+        if catalogue['catalog_hash'] == saved.get('catalog_hash'):
+            owner.public(saved,catalogue)
+            state['material_suggestion_context'] = owner.catalog_origin(saved,previous)
+    except ValueError:
+        # A stale proposal can never lend its former context to a new save.
+        return
+
+
+def _resolve_materials(conn, checkpoint, caps, confirmation, state, *, user_id, reference_proposal=None, read_references=None):
     selection=confirmation.get('material_selection')
     if selection is None:
         return None
     from app.services import authoring_material_preparation as owner
     try:
-        current=_material_catalog(conn,checkpoint,caps,confirmation,state,user_id=user_id,reference_proposal=reference_proposal)
+        current=_material_catalog(conn,checkpoint,caps,confirmation,state,user_id=user_id,
+            reference_proposal=reference_proposal,read_references=read_references)
         return owner.resolve(state.get('material_suggestion'),current,selection)
     except ValueError:
         fail('bridge_material_suggestion_changed','作者要求、依据范围或来源能力已变化，请重新整理并确认。')
+
+
+def _resolve_confirmed_inputs(conn, checkpoint, caps, confirmation, state, *, user_id,
+        reference_proposal=None, complete=False):
+    read_references = _reference_reader(conn, checkpoint, user_id, state.get('reference_suggestion'))
+    references = _resolve_reference_scope(conn, checkpoint, confirmation, user_id=user_id,
+        proposal=reference_proposal, read_references=read_references, complete=complete)
+    materials = _resolve_materials(conn, checkpoint, caps, confirmation, state, user_id=user_id,
+        reference_proposal=reference_proposal, read_references=read_references)
+    return references, materials
 
 
 def _persist_material_state(conn, row, state, *, form_draft_id, user_id):
@@ -1060,7 +1118,8 @@ def suggest_bridge_materials(conn, *, form_draft_id, payload, user_id, is_admin=
     fresh=_material_catalog(conn,checkpoint,caps,c,state,user_id=user_id)
     if fresh['catalog_hash']!=current['catalog_hash']:
         fail('bridge_material_suggestion_changed','材料已变化，请重新查看后整理。')
-    state.update(material_suggestion=result,revision=state['revision']+1)
+    state.update(material_suggestion=result,material_suggestion_context=owner.catalog_origin(result,c),
+        revision=state['revision']+1)
     state.setdefault('material_requests',{})[request_id]=dict(payload_hash=payload_hash,result_hash=result['hash'])
     # FOR UPDATE plus revision/content CAS prevents a separate writer from replacing the result.
     _persist_material_state(conn,row,state,form_draft_id=form_draft_id,user_id=user_id)
@@ -1215,12 +1274,12 @@ def prepare_bridge(conn, *, form_draft_id, expected_revision, user_id, is_admin=
     if not state.get('confirmation') or state.get('checkpoint_hash')!=effective_checkpoint_hash(checkpoint):
         fail('bridge_confirmation_required', '请先保存这一版的选择，再生成。')
     c = validate_confirmation(checkpoint,state['confirmation'],caps,complete=True,target_suggestion=state.get('target_suggestion'))
+    reference_scopes, material_items = _resolve_confirmed_inputs(conn, checkpoint, caps, c, state,
+        user_id=user_id, complete=True)
     samples=validate_samples(conn,c,caps,user_id=user_id,is_admin=is_admin,prior=state.get('samples'),
-        checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state)
+        checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'),state=state,
+        resolved_inputs=(reference_scopes, material_items))
     resources=_validate_references(conn,row,checkpoint,user_id=user_id,is_admin=is_admin)
-    reference_scopes = _resolve_reference_scope(conn, checkpoint, c, user_id=user_id,
-        suggestion=state.get('reference_suggestion'),complete=True)
-    material_items=_resolve_materials(conn,checkpoint,caps,c,state,user_id=user_id)
     compiled=compile_bridge(checkpoint,c,caps,name=row['form_json']['name'],reference_scopes=reference_scopes,material_items=material_items,
         target_suggestion=state.get('target_suggestion'))
     key=compiled['generation_key']
@@ -1322,11 +1381,9 @@ def validate_bridge_source(conn, source, user_id, *, is_admin=False, candidate=N
             or candidate is not None and form_candidate_hash(candidate)!=source['candidate_hash']):
         fail('bridge_source_changed','检查要求或选择已修改，请重新生成这一版。')
     validate_confirmation(checkpoint,g['confirmation'],caps,complete=True,target_suggestion=g.get('target_suggestion'))
-    _resolve_materials(conn,checkpoint,caps,g['confirmation'],state,user_id=user_id)
+    resolved_inputs = _resolve_confirmed_inputs(conn, checkpoint, caps, g['confirmation'], state, user_id=user_id, complete=True)
     validate_samples(conn,g['confirmation'],caps,user_id=user_id,is_admin=is_admin,prior=g['samples'],
-        checkpoint=checkpoint,target_suggestion=g.get('target_suggestion'),state=state)
-    _resolve_reference_scope(conn, checkpoint, g['confirmation'], user_id=user_id,
-        suggestion=_state(row).get('reference_suggestion'),complete=True)
+        checkpoint=checkpoint,target_suggestion=g.get('target_suggestion'),state=state,resolved_inputs=resolved_inputs)
     _validate_references(conn,row,checkpoint,user_id=user_id,is_admin=is_admin)
     return g
 
@@ -1345,9 +1402,13 @@ def generate_bridge(conn, *, form_draft_id, expected_revision, prepared_hash, ch
     if not g.get('started') and g['confirmation']['target']['mode'] != 'author_scope':
         fail('bridge_target_scope_required', '请先理解检查范围，再采用与你要求一致的范围。', 422)
     validate_confirmation(checkpoint,g['confirmation'],caps,complete=True,target_suggestion=g.get('target_suggestion'))
-    _resolve_materials(conn,checkpoint,caps,g['confirmation'],state,user_id=user_id)
+    resolved_inputs = None
+    if g['confirmation']['target']['mode'] == 'author_scope' and (g.get('target_suggestion') or {}).get('target_class'):
+        resolved_inputs = _resolve_confirmed_inputs(conn, checkpoint, caps, g['confirmation'], state, user_id=user_id)
+    else:
+        _resolve_materials(conn,checkpoint,caps,g['confirmation'],state,user_id=user_id)
     validate_samples(conn,g['confirmation'],caps,user_id=user_id,is_admin=is_admin,prior=g['samples'],
-        checkpoint=checkpoint,target_suggestion=g.get('target_suggestion'),state=state)
+        checkpoint=checkpoint,target_suggestion=g.get('target_suggestion'),state=state,resolved_inputs=resolved_inputs)
     resources=_validate_references(conn,row,checkpoint,user_id=user_id,is_admin=is_admin)
     existing=owner._result(conn,g,user_id=user_id,is_admin=is_admin)
     if existing:

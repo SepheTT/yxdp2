@@ -1707,8 +1707,13 @@ def validate_candidate_for_session(
     natural-language turn, ``PUT /candidate`` and Apply — comes through this
     function, so there is one place where the two can disagree.
     """
-    from app.services.authoring_form_service import reject_question_source
-    reject_question_source(conn, session.get('form_source'), user_id, is_admin=is_admin)
+    source = session.get('form_source')
+    if (source or {}).get('runtime_bridge'):
+        from app.services.authoring_runtime_bridge import validate_bridge_source
+        validate_bridge_source(conn, source, user_id, is_admin=is_admin, candidate=candidate)
+    else:
+        from app.services.authoring_form_service import reject_question_source
+        reject_question_source(conn, source, user_id, is_admin=is_admin)
     from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection, catalog_requires_resources
     # Brief freshness must use the confirmation view, not a candidate-dependent
     # inventory hash. Keep discovery narrowed to this session for selection/ACL.
@@ -1721,9 +1726,6 @@ def validate_candidate_for_session(
     selection_errors = validate_catalog_selection(candidate, catalog)
     from app.services.authoring_form_assembler import validate_form_source
     selection_errors.extend(validate_form_source(session, candidate))
-    if (session.get('form_source') or {}).get('runtime_bridge'):
-        from app.services.authoring_runtime_bridge import validate_bridge_source
-        validate_bridge_source(conn, session['form_source'], user_id, is_admin=is_admin, candidate=candidate)
     if (session.get('form_source') or {}).get('mode') == 'workflow':
         from app.services.workflow_form_service import validate_workflow_form_source
         selection_errors.extend(validate_workflow_form_source(conn, session, candidate, user_id=user_id, is_admin=is_admin))

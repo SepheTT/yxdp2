@@ -7163,6 +7163,9 @@ def init_pg_tables() -> None:
         # create_all skips indexes on existing tables; repair under the same
         # startup owner, catalog checks, short transactions and lock deferral.
         _execute_additive_migration(conn, "CREATE INDEX IF NOT EXISTS idx_authoring_form_owner_state_updated ON authoring_form_drafts(owner_user_id,state,updated_at)")
+        _execute_additive_migration(conn, """CREATE INDEX IF NOT EXISTS idx_authoring_bridge_pending_jobs
+            ON authoring_form_drafts(updated_at)
+            WHERE generation_json #>> '{bridge_generation_job,status}' IN ('queued', 'running')""")
         _ensure_schema_ddl(conn, "ALTER TABLE authoring_form_drafts ADD COLUMN assist_json JSONB",
                            kind="column", relation="authoring_form_drafts", name="assist_json")
         _ensure_terminology_storage(conn)

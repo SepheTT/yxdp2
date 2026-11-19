@@ -497,7 +497,7 @@ function GroupedEvidence({ group, sessionId, messageId, variant = "composable" }
             <details><summary className="cursor-pointer">结构待核验</summary>
               <p>表头或行列关系以程序识别为准，不代表已人工确认。</p>
               <p>结构：{recognition.structure_status}；矩阵：{recognition.matrix_status}；问题码：{recognition.issue_codes.join("、") || "无"}</p>
-              {recognition.empty_cell_ids.length ? <p>存在空单元格，不能补齐符号或推断否定结论。</p> : null}
+              {recognition.empty_cell_ids.length ? <p>引用的表格有空白格，空白处没有补写，也没有据此判断某项不存在或不适用。</p> : null}
             </details>
           ) : null}
         </div>

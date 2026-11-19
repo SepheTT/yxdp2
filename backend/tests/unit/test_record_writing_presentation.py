@@ -4,7 +4,7 @@ from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.services import author_result_service as author
 from app.services.author_result_edits import result_hash
@@ -14,7 +14,7 @@ from app.services.patient_record_sourceqa_enhanced import writing_segments
 from app.services.skill_result_view_service import (
     NO_KNOWLEDGE_DOCS, author_view, project_batch_row, run_without_knowledge_scope, with_run_warnings,
 )
-from tests.unit.test_record_writing import record_resolver
+from tests.unit.test_record_writing import engine, original, record_resolver
 from tests.unit.test_record_writing_deterministic import body, generated, host, result
 
 
@@ -28,6 +28,27 @@ def saved_report():
     with record_resolver(e):
         e.audit_prose()
     return e.version, result(e)['output_object']
+
+
+def saved_inline_question(source='2025-07-25甲项待核及后续记录。', candidate=None, *, other_source=None):
+    """Seal a synthetic run using the old punctuation partition."""
+    materials = [original(source)]
+    if other_source:
+        materials.append(original(other_source, 'u2', 'other-receipt'))
+    e = engine(materials)
+    e.semantic_review = e.optional_missing_check = False
+    e.review = dict(status='not_requested', batches=[])
+    candidate = candidate or '**记录阶段（2025-07-25至2025-07-26）**\n2025-07-25记录甲项、乙项？及丙项。[S1]'
+    old_prose = body(e, candidate.replace('？及', '。及'))
+    generated(e, old_prose)
+    e.prose = body(e, candidate)
+    for segment in e.segments:
+        segment['text'] = e.prose[segment['start']:segment['end']]
+        if segment['kind'] == 'heading':
+            segment.update(kind='claim', status='unreviewed')
+    with record_resolver(e):
+        e.audit_prose()
+    return e, result(e)['output_object']
 
 
 class WritingPresentationTests(unittest.TestCase):
@@ -111,6 +132,139 @@ class WritingPresentationTests(unittest.TestCase):
                 '化验结果（2026-05-08）[C362]', '药品用量增加观察',
                 '**一、 项目筹备（2026-04-22至2026-04-29）：进度已确认、材料验收**'):
             self.assertEqual(writing_segments(statement + '\n事项已完成。[S1]')[0]['kind'], 'claim')
+
+    def test_inline_uncertainty_keeps_coordinated_body_and_own_refs(self):
+        for topic in ('用药', '收费', '检验'):
+            with self.subTest(topic=topic):
+                line = f'2025-07-25记录{topic}甲项、乙项？及丙项。[S1]'
+                rows = writing_segments(line)
+                self.assertEqual([(r['text'], r['evidence_refs']) for r in rows], [(line, ['S1'])])
+        for line in ('记录甲项、乙项？下一项已登记。[S1]', '甲项、乙项完成了吗？及丙项随后执行。[S1]',
+                '甲项、乙项已完成？及丙项需复查？[S1]', '记录甲项、乙项？[S2]及丙项。[S1]',
+                '记录甲项、乙项？ 及丙项。[S1]', '记录甲项、乙项？\n及丙项。[S1]',
+                '记录甲项、乙项！及丙项。[S1]', '记录甲项、乙项？及时跟进。[S1]',
+                '甲项、乙项均达标？与会人员签字。[S1]',
+                '是否登记甲项、乙项？以及补充材料。[S1]', '记录甲项？及乙项。[S1]'):
+            with self.subTest(line=line):
+                claims = [r for r in writing_segments(line) if r['kind'] == 'claim']
+                self.assertEqual([r['evidence_refs'] for r in claims], [['S2'] if '[S2]' in line else [], ['S1']])
+                self.assertEqual(''.join(r['text'] for r in writing_segments(line)), line)
+
+    def test_emphasized_date_range_is_a_standalone_label(self):
+        for label in ('**用药阶段（2025-07-25至2025-07-26）**', '__收费阶段（2025-07-25到2025-07-26）__',
+                '**检验记录（2025-07-25—2025-07-26）**'):
+            with self.subTest(label=label):
+                self.assertEqual(writing_segments(label + '\n事项已完成。[S1]')[0]['kind'], 'heading')
+                self.assertEqual(writing_segments(label)[0]['kind'], 'claim')
+        for label in ('**用药已完成（2025-07-25至2025-07-26）**', '**未收费（2025-07-25至2025-07-26）**',
+                '**检验值5mg（2025-07-25至2025-07-26）**', '**检验结果（2025-07-25至2025-07-26）**[S1]',
+                '**记录阶段（2025-07-25）**', '**记录阶段（2025-07-25至2025-07-32）**',
+                '**记录阶段（2025-07-26至2025-07-25）**', '**项目延期（2025-07-25至2025-07-26）**',
+                '**暂停给药（2025-07-25至2025-07-26）**',
+                '**停止操作与等待回执（2025-07-25至2025-07-26）**',
+                '**收费金额与申报金额相等（2025-07-25至2025-07-26）**',
+                '**记录阶段（2025-07-25至2025-07-26）**事项已完成。'):
+            with self.subTest(label=label):
+                self.assertEqual(writing_segments(label + '\n事项已完成。[S1]')[0]['kind'], 'claim')
+
+    def test_saved_compact_question_rechecks_entire_claim_against_own_excerpt(self):
+        for source, expected_counts in (('2025-07-25原记录。', (3, 0)), ('2025-07-26原记录。', (0, 3))):
+            with self.subTest(source=source):
+                e, report = saved_inline_question(source)
+                before = deepcopy(report)
+                read_excerpt = lambda saved: source if saved['source_ref'] == 'receipt' else None
+                _, _, parts, gaps = record_writing_parts(report, e.version, read_writing_excerpt=read_excerpt)
+                self.assertFalse(gaps)
+                claims = parts[0]['claims']
+                self.assertEqual(len(claims), 1)
+                self.assertEqual(claims[0]['text'], '2025-07-25记录甲项、乙项？及丙项。[S1]')
+                self.assertEqual(claims[0]['valid_source_refs'], ['S1'])
+                self.assertNotIn('deterministic_audit', claims[0])
+                self.assertEqual(claims[0]['literal_audit']['mentions'][0]['matched_refs'],
+                    ['S1'] if expected_counts[0] else [])
+                saved = author.project_record_writing(e.version, report)
+                view = author_view(saved, read_writing_excerpt=read_excerpt)
+                first = view['sections'][0]['text']
+                self.assertIn('**记录阶段（2025-07-25至2025-07-26）**\n2025-07-25记录甲项、乙项？及丙项。', first)
+                self.assertEqual(first.count('（待核：'), bool(expected_counts[1]))
+                completion = view['result_completion']
+                self.assertEqual(completion['record_writing']['subheading_count'], 3)
+                self.assertEqual((completion['record_writing']['segments']['source_checked'], completion['manual_count']),
+                    expected_counts)
+                self.assertEqual(view['writing_metrics']['pending_sentence_count'], expected_counts[1])
+                self.assertEqual(report, before)
+
+    def test_saved_question_requires_own_hash_verified_source_and_seal(self):
+        source = '2025-07-26原记录。'
+        e, report = saved_inline_question(source)
+        for read_excerpt in (None, lambda _: None, lambda _: '2025-07-25原记录。'):
+            with self.subTest(reader=read_excerpt):
+                claims = record_writing_parts(report, e.version, read_writing_excerpt=read_excerpt)[2][0]['claims']
+                self.assertEqual([c['projection_status'] for c in claims], ['unreviewed', 'source_checked'])
+                self.assertEqual([c['valid_source_refs'] for c in claims], [[], ['S1']])
+        invalid = deepcopy(report)
+        invalid['record_writing']['checkpoint_seal'] = {}
+        claims = record_writing_parts(invalid, e.version, read_writing_excerpt=lambda _: source)[2][0]['claims']
+        self.assertEqual([c['projection_status'] for c in claims], ['blocked', 'blocked', 'blocked'])
+
+    def test_run_view_reloads_original_for_the_viewer_after_run_authorization(self):
+        from app.services.skill_result_view_service import run_view
+
+        source = '2025-07-25原记录。'
+        e, report = saved_inline_question(source)
+        saved = author.project_record_writing(e.version, report)
+        run = dict(run_id='run', skill_id='skill', skill_version_id=None, user_id='runner',
+            status='success', created_at=None, ended_at=None, author_result_json=json.dumps(saved),
+            output_object_json=json.dumps(report), skill_version_snapshot_json=json.dumps(e.version))
+        conn = Mock()
+        with (patch('app.services.object_access_policy.check_object_read_access', return_value=None),
+              patch('app.services.skill_result_view_service.fetch_one', return_value=run),
+              patch('app.services.skill_result_view_service.run_edits', return_value=[]),
+              patch('app.services.patient_record_access.writing_excerpt_reader',
+                    return_value=lambda _: source) as reader):
+            view = run_view(conn, 'run', user_id='viewer', role='reviewer')
+        reader.assert_called_once_with(conn, 'viewer')
+        self.assertEqual(view['writing_metrics']['pending_sentence_count'], 0)
+        self.assertIn('乙项？及丙项。', view['sections'][0]['text'])
+
+    def test_saved_question_does_not_use_another_claims_excerpt(self):
+        source, unrelated = '2025-07-26原记录。', '2025-07-25另一个原文。'
+        e, report = saved_inline_question(source, '2025-07-25记录甲项、乙项？及丙项。[S1]\n另项已留档。[S2]',
+            other_source=unrelated)
+        read_excerpt = Mock(side_effect=lambda saved: {'receipt': source, 'other-receipt': unrelated}[saved['source_ref']])
+        claims = record_writing_parts(report, e.version, read_writing_excerpt=read_excerpt)[2][0]['claims']
+        self.assertEqual([c['projection_status'] for c in claims], ['unreviewed', 'source_checked'])
+        self.assertEqual([c['valid_source_refs'] for c in claims], [['S1'], ['S2']])
+        self.assertEqual({call.args[0]['source_ref'] for call in read_excerpt.call_args_list}, {'receipt'})
+
+    def test_saved_question_requires_both_segments_in_one_sent_generation_part(self):
+        source = '2025-07-25原记录。'
+        e, report = saved_inline_question(source, '2025-07-25记录甲项、乙项？及丙项。[S1]')
+        raw = report['record_writing']
+        left, right = [s for s in raw['segments'] if s['kind'] == 'claim'][:2]
+
+        def part(start, end, refs):
+            return dict(status='generated', section_key='context', output_start=start, output_end=end,
+                output_hash=writing._support_hash(raw['prose'][start:end]), sent=True, request_hashes=['request'],
+                input_refs=refs, body_hash='body', sent_body_hash='body')
+
+        for parts, expected in (([part(left['start'], left['end'], []), part(right['start'], right['end'], ['S1'])], 2),
+                ([part(left['start'], right['end'], [])], 2),
+                ([part(left['start'], right['end'], ['S1'])], 1)):
+            with self.subTest(parts=parts, expected=expected):
+                raw.update(windowed_writing_version=writing.WINDOWED_WRITING_VERSION, generation_parts=parts)
+                e.seal_checkpoint(raw)
+                claims = record_writing_parts(report, e.version, read_writing_excerpt=lambda _: source)[2][0]['claims']
+                self.assertEqual(len(claims), expected)
+
+    def test_saved_question_keeps_right_hard_blocks_and_unknown_markers(self):
+        for token, status in (('[S99]', 'blocked'), ('[S1][C9]', 'unreviewed')):
+            with self.subTest(token=token):
+                e, report = saved_inline_question(candidate='2025-07-25记录甲项、乙项？及丙项。' + token)
+                reader = Mock()
+                claims = record_writing_parts(report, e.version, read_writing_excerpt=reader)[2][0]['claims']
+                self.assertEqual([c['projection_status'] for c in claims], ['unreviewed', status])
+                reader.assert_not_called()
 
     def test_unknown_model_id_is_replaced_by_local_reason_and_valid_original_stays(self):
         e = host()
