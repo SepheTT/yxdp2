@@ -106,6 +106,19 @@ test('only other-record sources get an open-original link among additional evide
   for(const role of ['其他记录','依据资料','作者规则','计算说明'])assert.ok(within(evidence).getByText(role));
   assert.ok(within(evidence).getByText('资料1 · 第 1 页'));assert.equal(screen.queryByText('原文出处（1）'),null);assert.equal(screen.queryByRole('dialog'),null);
 });
+test('HIS evidence shows a human field label while preserving the original source',()=>{
+  const i=item(1,'issue');
+  const excerpt='"diagnosis": "合成诊断"';
+  i.basis.push({...i.basis[0], role:'background', source_ref:'summary', quote:excerpt, excerpt});
+  i.basis.push({...i.basis[0], role:'reference_original', source_ref:'guide', quote:excerpt, excerpt});
+  const report=value([i]), saved=structuredClone(report);
+  render(<CheckItemsReport report={report}/>);
+  const evidence=within(detail()).getByRole('region',{name:'依据原文（2）'});
+  assert.ok(within(evidence).getByText('诊断：合成诊断'));
+  assert.ok(within(evidence).getByText(excerpt));
+  assert.equal(within(evidence).getAllByRole('link',{name:/打开原文/}).length,1);
+  assert.deepEqual(report,saved);
+});
 test('arrow keys move selection only when focus is inside the report',()=>{
   const view=render(<CheckItemsReport report={report('partial')}/>);const outside=document.createElement('input');document.body.append(outside);outside.focus();
   fireEvent.keyDown(outside,{key:'ArrowDown'});assert.ok(within(detail()).getByText('记录2'));outside.remove();

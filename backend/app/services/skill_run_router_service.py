@@ -593,6 +593,20 @@ async def create_skill_run(
 # The conclusion a run list shows: the author result (latest human edit first, platform state over the
 # arranged conclusion), else an older result's own overall verdict; batches are marked as batches.
 RUN_LIST_FROM = "FROM skill_runs_view srv JOIN general_runs gr ON gr.run_id=srv.run_id LEFT JOIN skills s ON s.skill_id=srv.skill_id"
+# The wrapper can finish while some ledger entries remain unfinished. Read
+# only execution/completion states here, never child report content.
+RUN_LIST_COMPLETION_STATE_SQL = """(CASE WHEN srv.status='success' AND EXISTS (
+    SELECT 1 FROM workflow_v2_iteration_items batch_item
+    LEFT JOIN general_runs child ON child.parent_run_id=gr.run_id AND child.run_id=COALESCE(
+        batch_item.child_run_id,
+        CASE WHEN batch_item.profile='user_table_review/v1' THEN COALESCE(
+            batch_item.result_json::json->'result'->>'child_run_id',
+            batch_item.result_json::json->'child_run'->>'run_id') END)
+    WHERE batch_item.parent_run_id=gr.run_id AND batch_item.profile IN ('encounter_batch_v1', 'user_table_review/v1')
+      AND (COALESCE(child.status, batch_item.status) IN
+        ('pending', 'enqueueing', 'queued', 'running', 'cancel_requested', 'failed', 'cancelled', 'blocked', 'partial_failed', 'stopped')
+        OR child.completion_state='incomplete')
+) THEN 'incomplete' ELSE gr.completion_state END)"""
 RUN_CONCLUSION_SQL = '''CASE
   WHEN EXISTS (SELECT 1 FROM workflow_v2_iteration_items bi WHERE bi.parent_run_id=gr.run_id
                AND bi.profile IN ('user_table_review/v1','encounter_batch_v1')) THEN '批量结果'
@@ -672,8 +686,8 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
             raise SkillRunRouteError(422, 'completion_filter_invalid')
         if completion == 'success_incomplete':
             clauses.append("srv.status='success'")
-        clauses.append("(gr.completion_state=%s OR gr.completion_state IS NULL)"
-            if completion == 'coverage_unknown' else 'gr.completion_state=%s')
+        expr = RUN_LIST_COMPLETION_STATE_SQL
+        clauses.append(f"({expr}=%s OR {expr} IS NULL)" if completion == 'coverage_unknown' else f'{expr}=%s')
         params.append('incomplete' if completion == 'success_incomplete' else completion)
     if limit_code:
         from app.services.runtime_limit_visibility import LIMITS
@@ -717,13 +731,18 @@ def list_skill_runs(
         srv.status,NULL AS result_schema_version,COALESCE(("""+RUN_CONCLUSION_SQL+"""),'') AS final_outcome,
         EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id
                 WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id) AS edited,srv.created_at,srv.duration_ms,
-        COALESCE(gr.user_id,'system') AS operator, gr.completion_summary_json """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
+        COALESCE(gr.user_id,'system') AS operator, gr.completion_summary_json, """+RUN_LIST_COMPLETION_STATE_SQL+"""
+        AS display_completion_state """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
         tuple([*params,page_size,max(page-1,0)*page_size]))
     for row in rows:
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
     # Only small saved summaries, including unknown for pre-backfill rows.
     for row in rows:
         summary = loads_json(row.pop('completion_summary_json'), None)
+        state = row.pop('display_completion_state', None)
+        if state == 'incomplete' and (summary or {}).get('state') != 'incomplete':
+            summary = {**(summary or {}), 'state': 'incomplete', 'label': '还有内容未完成',
+                'pending': [], 'manual': [], 'can_claim_clear': False}
         row['result_completion'] = summary or dict(state='coverage_unknown', label='未知',
             pending=[], manual=[], can_claim_clear=False)
         if summary and summary.get('runtime_limits_error'):

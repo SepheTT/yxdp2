@@ -4,6 +4,7 @@ import {Check,LoaderCircle} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import TestRunner from '@/components/skill-editor/TestRunner';
 import {PatientRecordPicker,type PendingRecordSelection} from '@/components/chat/PatientRecordPicker';
+import {isCancellableSkillRunStatus,isTerminalSkillRunStatus} from '@/components/skill-run/skillRunStatus';
 import {cancelSavedVersionPreview,type AuthoringFormApplyResult,type SavedVersionPreviewDetail,type PacketTrialStageCode,type PacketTrialStage} from '@/lib/api';
 import {bridgeError,bridgeRecoveryNotice} from './bridge-model';
 
@@ -18,7 +19,7 @@ export function BridgeTrialPanel({version,versionNumber,record,onRecord,columns,
   const [picker,setPicker]=useState(false),[attempted,setAttempted]=useState(false),[running,setRunning]=useState(false),[stopping,setStopping]=useState(false),[stopRequested,setStopRequested]=useState(false);
   const [connection,setConnection]=useState(false),[uncertain,setUncertain]=useState(false),[recovering,setRecovering]=useState(false),[error,setError]=useState(''),[request,setRequest]=useState<{token:number;record:PendingRecordSelection}|null>(null);
   const sequence=useRef(0),starting=useRef(false),seen=useRef(new Set<string>()),alive=useRef(true);
-  const active=detail?.status==='running'||detail?.status==='queued'||running&&!detail;
+  const active=isCancellableSkillRunStatus(detail?.status)||running&&!detail;
   const recoveryNotice=bridgeRecoveryNotice(detail);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   useEffect(()=>{onBusyChange(active);return()=>onBusyChange(false);},[active,onBusyChange]);
@@ -26,7 +27,7 @@ export function BridgeTrialPanel({version,versionNumber,record,onRecord,columns,
     if(!alive.current)return;
     if(snapshot.detail&&!matchesBridgeTrial(snapshot.detail,version)){setError('返回的试跑与当前版本不一致，请重新读取已保存版本。');setRunning(false);return;}
     setRunning(snapshot.running);if(snapshot.error)setConnection(true);
-    if(snapshot.detail){onDetail(snapshot.detail);if(!['running','queued'].includes(snapshot.detail.status)){setConnection(false);starting.current=false;}}
+    if(snapshot.detail){onDetail(snapshot.detail);if(isTerminalSkillRunStatus(snapshot.detail.status)){setConnection(false);starting.current=false;}}
     if(snapshot.runId&&!seen.current.has(snapshot.runId)){
       seen.current.add(snapshot.runId);
       try{await recordPreview(snapshot.runId);}catch(reason){if(alive.current){setError('试跑关联尚未保存，已有结果保留。请重试保存关联后再离开。');seen.current.delete(snapshot.runId);}}

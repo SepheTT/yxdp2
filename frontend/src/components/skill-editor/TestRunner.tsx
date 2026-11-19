@@ -1,6 +1,7 @@
 "use client";
 
 import SupplementaryFilesControl, { supplementaryRequest, type SupplementarySelection } from "../skill-run/SupplementaryFilesControl";
+import { isTerminalSkillRunStatus } from "../skill-run/skillRunStatus";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -247,6 +248,15 @@ export default function TestRunner({
     let requestError: string | null = null;
     let pollActive = false;
     let pollPromise: Promise<void> | null = null;
+    let receivedTerminalDetail = false;
+
+    function showSavedPreviewDetail(detail: SavedVersionPreviewDetail) {
+      setKnowledgeGrounding(detail.knowledge_grounding ?? null);
+      setKnowledgeGroundingState("loaded");
+      if (detail.status === "failed") {
+        setError(savedVersionPreviewErrorMessage(detail.error_text));
+      }
+    }
 
     try {
       const headers: Record<string, string> = {
@@ -337,20 +347,8 @@ export default function TestRunner({
       if (responseRunId) {
         activeRunId = responseRunId;
         setPreviewRunId(responseRunId);
-        if (savedVersionPreview && !suppressDetailPolling) {
-          pollActive = true;
-          pollPromise = (async () => {
-            while (pollActive) {
-              try {
-                latestDetail = await getSavedVersionPreview(responseRunId);
-                onSavedVersionRunChange?.({ runId: responseRunId, running: true, detail: latestDetail });
-              } catch {
-                // The run row and detail projection can become visible a moment
-                // after the streaming response headers. Retry without guessing.
-              }
-              if (pollActive) await new Promise((resolve) => setTimeout(resolve, 600));
-            }
-          })();
+        if (savedVersionPreview) {
+          onSavedVersionRunChange?.({ runId: responseRunId, running: true, detail: null });
         }
       }
 
@@ -362,6 +360,34 @@ export default function TestRunner({
         return;
       }
 
+      if (savedVersionPreview && responseRunId && !suppressDetailPolling) {
+        pollActive = true;
+        pollPromise = (async () => {
+          while (pollActive) {
+            try {
+              const detail = await getSavedVersionPreview(responseRunId, controller.signal);
+              if (!pollActive) return;
+              latestDetail = detail;
+              if (isTerminalSkillRunStatus(detail.status)) {
+                // The saved run has ended even if the streaming connection is still open.
+                receivedTerminalDetail = true;
+                pollActive = false;
+                flushPending();
+                if (typeof detail.output === "string") setOutput(detail.output);
+                showSavedPreviewDetail(detail);
+                setRunning(false);
+                onSavedVersionRunChange?.({ runId: responseRunId, running: false, detail });
+                void reader.cancel().catch(() => {});
+                return;
+              }
+              onSavedVersionRunChange?.({ runId: responseRunId, running: true, detail });
+            } catch {
+              // The saved detail may become visible after the response headers.
+            }
+            if (pollActive) await new Promise((resolve) => setTimeout(resolve, 600));
+          }
+        })();
+      }
       const decoder = new TextDecoder();
       let buffer = "";
 
@@ -399,6 +425,8 @@ export default function TestRunner({
         }
       }
 
+      if (receivedTerminalDetail) return;
+
       // Process remaining buffer
       if (buffer.trim()) {
         const trimmed = buffer.trim();
@@ -431,11 +459,7 @@ export default function TestRunner({
         try {
           const detail = await getSavedVersionPreview(responseRunId);
           latestDetail = detail;
-          setKnowledgeGrounding(detail.knowledge_grounding ?? null);
-          setKnowledgeGroundingState("loaded");
-          if (detail.status === "failed") {
-            setError(savedVersionPreviewErrorMessage(detail.error_text));
-          }
+          showSavedPreviewDetail(detail);
           onSavedVersionRunChange?.({ runId: responseRunId, running: false, detail });
         } catch {
           // A missing detail is not evidence that knowledge was unused.
@@ -455,15 +479,11 @@ export default function TestRunner({
       await pollPromise;
       setRunning(false);
       abortRef.current = null;
-      if (savedVersionPreview && (!latestDetail || latestDetail.status === "running")) {
+      if (savedVersionPreview && (!latestDetail || !isTerminalSkillRunStatus(latestDetail.status))) {
         if (activeRunId) {
           try {
             latestDetail = await getSavedVersionPreview(activeRunId);
-            setKnowledgeGrounding(latestDetail.knowledge_grounding ?? null);
-            setKnowledgeGroundingState("loaded");
-            if (latestDetail.status === "failed") {
-              setError(savedVersionPreviewErrorMessage(latestDetail.error_text));
-            }
+            showSavedPreviewDetail(latestDetail);
           } catch {
             setKnowledgeGroundingState("unavailable");
           }

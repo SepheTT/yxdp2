@@ -730,10 +730,15 @@ def row_summary(row):
     if row['bucket'] == 'running':
         return ''
     if row.get('is_check_result'):
+        from app.services.runtime_limits import UNFINISHED_REASONS
+
+        stop = _sentence(next(iter(c.get('stop_reasons') or []), ''))
+        generic_reason = UNFINISHED_REASONS['result_not_submitted']
         groups = c.get('unfinished_reasons') or []
-        unfinished = '；'.join(f"{g['count']} 项未完成：{g['reason']}" for g in groups)
+        unfinished = '；'.join(f"{g['count']} 项未完成：{stop if stop and g['reason'] == generic_reason else g['reason']}"
+            for g in groups)
         if not unfinished and c.get('state') == 'incomplete':
-            unfinished = '未完成：' + _sentence(next(iter(c.get('stop_reasons') or []), '本次尚未完成检查'))
+            unfinished = '未完成：' + (stop or '本次尚未完成检查')
         parts = []
         if row['bucket'] == 'problem':
             parts.append(f"有问题 {c['issue_count']} 项")
