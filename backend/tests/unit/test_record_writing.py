@@ -69,6 +69,7 @@ def engine(materials):
     e.source_audit_receipts = {}
     e.generation_parts, e.active_generation_part = [], None
     e.draft_batches, e.draft_windows, e.section_plans = [], [], {}
+    e.source_priority_fallback = False
     e.original_aliases, e.original_index = {}, {}
     e.active_sent_refs = None
     e.stop_reason = e.pending_batch = e.pending_review = None

@@ -29,7 +29,8 @@ def writing_form(titles=('记录经过', '未决事项'), requirements=None):
 
 def confirmed(form):
     return form.model_copy(update={'author_shape_confirmation': ShapeConfirmation(
-        shape_hash=shape_hash(form.author_shape), output_hash=output_hash(form.output, form.batch_report))})
+        shape_hash=shape_hash(form.author_shape), output_hash=output_hash(form.output, form.batch_report,
+            writing_source_priorities=form.writing_section_source_priorities))})
 
 
 class WritingFormContracts(unittest.TestCase):
@@ -39,6 +40,79 @@ class WritingFormContracts(unittest.TestCase):
         self.assertNotIn('writing_section_requirements', legacy)
         draft = AuthoringFormInput(creation_intent={'kind': 'writing'}, writing_section_requirements={})
         self.assertEqual(draft.model_dump()['writing_section_requirements'], {})
+
+    def test_priorities_are_optional_strict_and_bound_to_existing_writing_sections(self):
+        field = 'writing_section_source_priorities'
+        original = writing_form().model_dump()
+        self.assertNotIn(field, original)
+        for empty in (None, {}, {'writing_0': []}):
+            self.assertEqual(AuthoringFormInput.model_validate({**original, field: empty}).model_dump(), original)
+        valid = {'writing_1': ['LABORATORY_REPORT', 'COURSE_RECORD'], 'writing_0': ['COURSE_RECORD']}
+        parsed = AuthoringFormInput.model_validate({**original, field: valid})
+        self.assertEqual(parsed.model_dump()[field], valid)
+        self.assertEqual(parsed.output, original['output'])
+        for invalid in ({'other_section': ['LABORATORY_REPORT']}, {'other_section': []},
+                        {'writing_0': ['LABORATORY_REPORT', 'LABORATORY_REPORT']},
+                        {'writing_0': ['not_a_source']}, {'writing_0': ['SUMMARY']},
+                        {'writing_0': 'LABORATORY_REPORT'}, {'writing_0': [4]}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValidationError, field):
+                AuthoringFormInput.model_validate({**original, field: invalid})
+        with self.assertRaisesRegex(ValidationError, field):
+            AuthoringFormInput.model_validate({**original, field: valid, 'creation_intent': {'kind': 'checking'}})
+
+    def test_priorities_survive_compilation_version_config_bundle_baseline_and_launch_freeze(self):
+        import json
+        from app.services.general_task_service import build_skill_version_snapshot
+        from app.services import patient_record_run_context
+        field = 'writing_section_source_priorities'
+        priorities = {'writing_0': ['LABORATORY_REPORT', 'COURSE_RECORD']}
+        form = confirmed(AuthoringFormInput.model_validate({**writing_form().model_dump(), field: priorities}))
+        candidate = assembler.assemble_form_candidate(form, checks=[], resources=[], bundle_files=[], inherited_bundle=True)
+        self.assertEqual(candidate['skill_spec'].get(field), priorities)
+        self.assertEqual(sessions.validate_skill_candidate(candidate, inherited_bundle=True, canonicalize=True), [])
+        self.assertEqual(candidate['skill_spec'][field], priorities)
+        config = authoring._draft_skill_config(candidate)
+        self.assertEqual(config[field], priorities)
+        uploads, _ = authoring._deep_agent_package_uploads(candidate)
+        manifest = json.loads(next(upload.content for upload in uploads if upload.relative_path == 'skill.pkg.json'))
+        self.assertEqual(manifest['skill_config'][field], priorities)
+
+        spec = candidate['skill_spec']
+        row = dict(skill_id='synthetic-skill', skill_version_id='synthetic-version', skill_name='摘要',
+            execution_profile='general_flexible', owner_user_id='synthetic-author', visibility_scope='user',
+            runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', logic_notes=spec['system_prompt'],
+            input_schema_json=spec['input_schema'], output_schema_json=spec['output_schema'],
+            skill_config_json=config, authoring_meta_json={'evidence_required': True})
+        frozen = SimpleNamespace(state=lambda: {}, text_projection=[])
+        with patch.object(sessions, 'fetch_one', return_value=row), patch.object(sessions, '_freeze_version_bundle', return_value=frozen):
+            projected = sessions.project_baseline_snapshot(MagicMock(), skill_id='synthetic-skill', version_id='synthetic-version',
+                user_id='synthetic-author', is_admin=False)
+        self.assertEqual(projected['snapshot']['skill_spec'][field], priorities)
+        changed = deepcopy(projected['snapshot'])
+        changed['skill_spec'][field]['writing_0'].reverse()
+        self.assertNotEqual(sessions.snapshot_hash(projected['snapshot']), sessions.snapshot_hash(changed))
+        self.assertIn(f'skill_spec.{field}', [entry['path'] for entry in sessions.build_diff(projected['snapshot'], changed)['entries']])
+        snapshot = build_skill_version_snapshot(row)
+        self.assertEqual(snapshot['_material_plan_snapshot'][field], priorities)
+        saved = {'skill_version_snapshot_json': json.dumps(snapshot)}
+        with patch.object(patient_record_run_context, 'fetch_one', return_value=saved), patch.object(
+                patient_record_run_context, 'version_requires_facts', wraps=patient_record_run_context.version_requires_facts) as facts:
+            self.assertFalse(patient_record_run_context.facts_required(MagicMock(), 'synthetic-run'))
+            self.assertEqual(facts.call_args.args[0]['skill_config'][field], priorities)
+
+    def test_confirmation_receipt_is_bound_to_the_author_source_order(self):
+        from app.services.authoring_writing import require_writing_form
+        field = 'writing_section_source_priorities'
+        legacy = confirmed(writing_form())
+        original = {**legacy.model_dump(), field: {'writing_0': ['LABORATORY_REPORT', 'COURSE_RECORD']}}
+        with self.assertRaisesRegex(ValueError, 'form_shape_unconfirmed'):
+            require_writing_form(AuthoringFormInput.model_validate(original))
+        adopted = confirmed(AuthoringFormInput.model_validate(original))
+        require_writing_form(adopted)
+        saved = adopted.model_dump()
+        for changed in ({}, {'writing_0': ['COURSE_RECORD', 'LABORATORY_REPORT']}):
+            with self.assertRaisesRegex(ValueError, 'form_shape_unconfirmed'):
+                require_writing_form(AuthoringFormInput.model_validate({**saved, field: changed}))
 
     def test_output_is_a_deterministic_projection_of_one_shape_and_requirements(self):
         form = writing_form()
@@ -179,7 +253,8 @@ class WritingFormContracts(unittest.TestCase):
     def test_baseline_projection_keeps_a_valid_writing_candidate(self):
         from app.services.authoring_writing import writing_declarations, WRITING_FIELDS
         spec = writing_declarations(confirmed(writing_form()))
-        config = {key: deepcopy(spec[key]) for key in (*WRITING_FIELDS, 'template', 'material_plan')}
+        self.assertNotIn('writing_section_source_priorities', spec)
+        config = {key: deepcopy(spec[key]) for key in (*WRITING_FIELDS, 'template', 'material_plan') if key in spec}
         row = dict(skill_id='synthetic-skill', skill_version_id='synthetic-version', skill_name='摘要',
             execution_profile='general_flexible', owner_user_id='synthetic-author', visibility_scope='user',
             runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', logic_notes=spec['system_prompt'], clinical_intent='整理病历摘要',
@@ -241,6 +316,20 @@ class WritingDescribeContracts(unittest.TestCase):
         self.assertEqual(result['task_intent']['kind'], 'writing')
         self.assertEqual(result['writing_sections'], reply['writing_sections'])
         self.assertFalse(result['fallback'])
+
+    def test_source_priorities_are_optional_suggestions_without_losing_grounded_chapters(self):
+        raw = '选住院病历写摘要。经过先看病程，再看入院记录。'
+        chapter = dict(title='经过', requirement='按时间写经过', source_quotes=['经过先看病程，再看入院记录'])
+        reply = dict(processing='encounter', multi_step=False, name='摘要', sections=dict(purpose=[raw]),
+            task_intent=dict(kind='writing', source_quotes=['选住院病历写摘要']))
+        valid = ['COURSE_RECORD', 'ADMISSION_RECORD']
+        for priority_sources in (valid, ['invented_id'], [*valid, valid[0]], 'COURSE_RECORD', [], [{'id': valid[0]}]):
+            with self.subTest(priority_sources=priority_sources):
+                result, model = self.run_describe(raw, {**reply, 'writing_sections': [{**chapter, 'priority_sources': priority_sources}]})
+                expected = {**chapter, 'priority_sources': valid} if priority_sources == valid else chapter
+                self.assertEqual(result['writing_sections'], [expected])
+                self.assertFalse(result['fallback'])
+                self.assertIn('COURSE_RECORD', model.call_structured_exact.call_args.kwargs['context']['instruction'])
 
     def test_missing_or_fabricated_intent_evidence_asks_one_content_question(self):
         raw = '请帮我处理这份记录。'

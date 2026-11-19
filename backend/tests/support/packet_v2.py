@@ -66,7 +66,7 @@ def row(n, name='甲', day='2026-01-01', kind='x', *, verified=True):
 
 
 def frozen(version_value=None, *, modern=False, projected=False, host_segment=False, reason_first=False,
-           compact_coverage=False):
+           compact_coverage=False, archived_analysis=False):
     from app.services.packet_v2_capacity import freeze_capacity
     v = version_value or version()
     capacity=deepcopy(CAPACITY)
@@ -75,6 +75,10 @@ def frozen(version_value=None, *, modern=False, projected=False, host_segment=Fa
     route = dict(**ROUTE,capacity_contract=freeze_capacity(SimpleNamespace(model_capacity=capacity),v['skill_config']['packet_runtime']))
     result = freeze_packet_version(v, run_id='synthetic-run', content_hash='synthetic-content', route_identity=route,
         compact_coverage=compact_coverage)
+    if not archived_analysis:
+        result.pop('answer_reason_policy')
+        result['packet_spec_hash'] = digest({k:v for k,v in result.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
+        result['snapshot_hash'] = digest({k:v for k,v in result.items() if k != 'snapshot_hash'})
     if not reason_first:
         # Historical requests must keep their exact label-first system bytes.
         result.pop('reason_before_label')

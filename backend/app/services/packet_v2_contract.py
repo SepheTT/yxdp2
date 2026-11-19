@@ -14,6 +14,7 @@ ANSWER_SCOPE_POLICY = 'unique-label/v1'
 INPUT_PROJECTION = 'packet-input/v2'
 CITATION_ROLE_POLICY = 'host-evidence-role/v1'
 OUTPUT_PARSE_POLICY = 'tolerant-output/v1'
+ANSWER_REASON_POLICY = 'private-analysis/v1'
 NOTICE = '此项按通用判断（未定院内口径）'
 
 # One projection owner for bind -> qualification/follow-up -> saved coverage.
@@ -22,14 +23,16 @@ BOUND_FIELDS = ('packet_spec', 'judgement_policy', 'answer_contract', 'fact_prep
                 'route_identity', 'runtime_config', 'skill_version_id', 'content_hash',
                 'output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
                 'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy',
-                'reason_before_label', 'classification_policy', 'classification_projection', 'classification_request_contract', 'source_field_projection')
+                'reason_before_label', 'answer_reason_policy', 'classification_policy', 'classification_projection',
+                'classification_request_contract', 'source_field_projection')
 
 
 def bound_content(frozen):
     return {key:deepcopy(frozen[key]) for key in BOUND_FIELDS
             if key not in ('output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
                            'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy',
-                           'reason_before_label', 'classification_policy', 'classification_projection', 'classification_request_contract', 'source_field_projection') or key in frozen}
+                           'reason_before_label', 'answer_reason_policy', 'classification_policy', 'classification_projection',
+                           'classification_request_contract', 'source_field_projection') or key in frozen}
 
 
 class TokenizerReference(ContentModel):

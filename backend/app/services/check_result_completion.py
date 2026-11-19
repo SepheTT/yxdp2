@@ -608,8 +608,13 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
         and writing_has_audited_body(writing_parts))
     label = '运行中' if state == 'processing' else '部分完成' if partial_delivery else '未完成' if state == 'incomplete' else (
         f'已完成，{len(manual)} 处细节待核' if manual else '已完成')
+    scope_note = None
+    if windowed_writing_present(writing) and reading.get('source_priority_fallback') is True:
+        source_kind = ((reading.get('manifest') or {}).get('identity') or {}).get('source_kind')
+        order_label = '原页序' if source_kind == 'pdf' else '原文顺序'
+        scope_note = f'原文类别无法可靠识别，本次按{order_label}读取。'
     return dict(state=state, label=label, coverage_known=reading_complete, expected=len(parts) or None,
-        scope_note=None, checked=sum(p['completed'] for p in parts), manual_count=len(manual),
+        scope_note=scope_note, checked=sum(p['completed'] for p in parts), manual_count=len(manual),
         issue_count=None, pending=pending, manual=manual, stop_reasons=stop_labels,
         can_claim_clear=False, record_writing=dict(reading={**reading, 'completed': reading_complete},
             **(dict(partial_delivery=True) if partial_delivery else {}),

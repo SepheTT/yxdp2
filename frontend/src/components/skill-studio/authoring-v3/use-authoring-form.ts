@@ -152,6 +152,7 @@ export function formError(error: unknown) {
       writing_one_bound_record_required: "这次成文需要每次选择一份住院病历；其他材料或组合任务请先说明要写的内容。",
       writing_sections_shape_required: "请填写要写的章节；每节会保留出处，全部章节都显示。",
       writing_section_requirements_invalid: "请为每一节填写要写哪些内容；删除章节时同时删除对应要求。",
+      writing_section_source_priorities_invalid: "请在②核对每章先读的原文，再保存草稿。",
       form_describe_text_too_large: "这段描述太长，没法一次整理。请先写主要要求再整理，或直接填表。原文仍保留在本页。",
       form_text_invalid_character: "描述里有无法保存的特殊字符，请删除后重试。原文仍保留在本页。",
       route_unavailable: "生成所需的模型当前不可用，请联系管理员检查模型配置后重试。",

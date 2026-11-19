@@ -73,6 +73,8 @@ _INSTRUCTION = (
     '作者未明确章节时，根据其原话表达的任务，在同一次回答中提出合适的章表和逐节内容要求，供作者核对修改；建议章名不必出现在原话中。'
     '建议只组织作者要完成的内容，不添加未要求的临床判断、结论、治疗建议或业务标准，不套用固定章表。'
     '每项source_quotes从原文逐字复制能说明这项建议依据的任务要求，不伪称建议标题和要求是原话摘录；不要把建议写入sections。'
+    '每节可选填priority_sources，只能用下列可读材料的ID，按该节原话依据的内容确定先读什么。作者明确材料或顺序时照其要求；'
+    '可根据该节明确的内容建议相关材料，拿不准则留空。不要套用全局顺序，也不要推定任何具体来源一定存在。'
     '章名与要求都只是助手建议，待作者确认，绝不代表作者已确认；不是writing时writing_sections为空。'
     '需要澄清时clarification_question只问一条关于想写的内容、材料或结果样子的普通话问题，不要求作者选择技术路径。'
 )
@@ -260,8 +262,10 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
     # Same exact route and availability check as checklist organizing; route errors map to 409.
     resolved = sessions._assert_route_stable(conn, {})
     client = llm_client or LLMClient()
+    from app.services.patient_record_snapshots import writing_source_options
+    catalogue = '、'.join(f"{option['id']}（{option['label']}）" for option in writing_source_options())
     context = dict(object_type='form_sections', user_text=text, section_guide=_SECTION_GUIDE,
-                   processing_options=_PROCESSING_OPTIONS, instruction=_INSTRUCTION)
+                   processing_options=_PROCESSING_OPTIONS, instruction=f'{_INSTRUCTION}可读材料：{catalogue}。')
     source = dict(source_kind='sandbox', source_id=f'general_authoring:form_describe_{uuid4().hex}', user_id=user_id)
     output = None
     for attempt in range(2):

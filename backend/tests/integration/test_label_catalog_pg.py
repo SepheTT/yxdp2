@@ -356,14 +356,13 @@ class CatalogPg(unittest.TestCase):
             'pending',1,NULL,%s::jsonb,default_retrieval_excluded FROM kb_documents WHERE doc_id='d' ''',
             (json.dumps(dict(product=dict(generic_name='无关药片',approval_number='OTHER'))),))
         absent = dict(self.row, name='缺货药片',approval_number='REQUEST')
-        # A related draft has the more specific "unconfirmed" refusal; only
-        # an unidentified draft needs the catalogue-completeness refusal.
-        # Both paths must still withhold original label content.
+        # A related draft has the more specific "unconfirmed" refusal.
+        # A nameless draft with an unrelated approval does not mask absence.
         for product, expected, complete in [
                 (dict(generic_name='无关药片',approval_number='OTHER'), 'no_drug_label', True),
                 (dict(generic_name='缺货药注射液',approval_number='OTHER'), 'label_unconfirmed', False),
                 (dict(generic_name='无关药片',approval_number='REQUEST'), 'label_unconfirmed', False),
-                (dict(approval_number='OTHER'), 'label_catalog_identity_incomplete', False)]:
+                (dict(approval_number='OTHER'), 'no_drug_label', True)]:
             with self.subTest(product=product), self.conn.transaction(force_rollback=True):
                 self.conn.execute("UPDATE kb_documents SET identity_card_draft_json=%s::jsonb WHERE doc_id='pending'",
                     (json.dumps(dict(product=product)),))

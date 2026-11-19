@@ -37,6 +37,7 @@ RULES = {
     'writing_one_bound_record_required': ('这次成文需要每次选择一份住院病历；其他材料或组合任务请先说明要写的内容。', 'authoring_writing.writing_form_issue'),
     'writing_sections_shape_required': ('请填写要写的章节；每节会保留出处，全部章节都显示。', 'authoring_writing.writing_form_issue'),
     'writing_section_requirements_invalid': ('请为每一节填写要写哪些内容；删除章节时同时删除对应要求。', 'authoring_writing.writing_form_issue'),
+    'writing_section_source_priorities_invalid': ('请为已有章节选择材料，每种材料在同一章节只选一次。', 'authoring_writing.writing_form_issue'),
     'form_operation_unavailable': ('所选取数接口已不可用或不是可用的只读操作，请在“资料从哪来”中重新选择，或联系管理员检查外部系统连接。', 'skill_brief.options_from_catalog'),
     'form_catalog_unavailable': ('暂时无法核对，请稍后重试。', 'runtime_capability_catalog_service.build_runtime_capability_catalog'),
     'form_email_unavailable': ('平台当前没有可用的邮件发送操作；请改成结果下载后人工发送，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
@@ -461,8 +462,10 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     from app.services.authoring_writing import writing_form_issue
     code = writing_form_issue(form)
     if code:
+        targets = {'writing_intent_required': ['creation_intent'],
+            'writing_section_source_priorities_invalid': ['writing_section_source_priorities']}
         return dict(source_revision=expected_revision, checks=[], issues=[issue(code,
-            ['author_shape', 'writing_section_requirements'] if code != 'writing_intent_required' else ['creation_intent'])], candidate=None)
+            targets.get(code, ['author_shape', 'writing_section_requirements']))], candidate=None)
     forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     try:
         catalog = sessions._brief_catalog(conn, user_id=user_id, is_admin=is_admin)
