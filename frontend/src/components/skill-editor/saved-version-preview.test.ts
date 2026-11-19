@@ -55,10 +55,9 @@ test("the client targets the owner-scoped studio preview route", () => {
 });
 
 test("a terminal failed preview shows the stable error code, not 'unavailable'", () => {
-  assert.match(testRunnerSource, /detail\.status === "failed"/);
-  assert.match(testRunnerSource, /latestDetail\.status === "failed"/);
-  const calls = testRunnerSource.match(/savedVersionPreviewErrorMessage\(/g) ?? [];
-  assert.equal(calls.length, 2, "both terminal reads must surface the failure reason");
+  assert.match(testRunnerSource, /if \(detail\.status === "failed"\)\s*\{\s*setError\(savedVersionPreviewErrorMessage\(detail\.error_text\)\);/);
+  const calls = testRunnerSource.match(/showSavedPreviewDetail\((detail|latestDetail)\);/g) ?? [];
+  assert.equal(calls.length, 3, "polling, stream completion and recovery must surface the failure reason");
 });
 
 test("known authoring result codes map to actionable Chinese copy", () => {
