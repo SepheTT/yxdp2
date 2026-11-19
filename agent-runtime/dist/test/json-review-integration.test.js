@@ -6,10 +6,10 @@ import test from "node:test";
 import { Type } from "typebox";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { canonicalSha256 } from "../contracts.js";
-import { isolateControlledReviewRequest, projectControlledGeneratorRequest } from "../runtime/isolated-review-context.js";
+import { isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedComposableQfoHistory, } from "../runtime/isolated-review-context.js";
 import { buildTerminalInputBudgetContext } from "../providers/yxdp-python-tool-gateway.js";
 import { createYxdpPythonGateway } from "../providers/yxdp-python-gateway.js";
-import { jsonReviewBody, jsonReviewCarrier, jsonReviewSource } from "../runtime/json-review.js";
+import { JSON_REVIEW_FORMAT_ERROR, JSON_REVIEW_FORMAT_FEEDBACK, JSON_REVIEW_FORMAT_MARKER, jsonReviewBody, jsonReviewCarrier, jsonReviewSource, } from "../runtime/json-review.js";
 const fixture = JSON.parse(execFileSync(process.env.YXDP_TEST_PYTHON ?? "../backend/.venv/bin/python", ["-c", `
 import json
 from app.services.document_source_json_review_service import with_json_review
@@ -17,6 +17,7 @@ from app.services.document_source_limited_explanation_service import project_iso
 from app.services.agent_default_tool_spec_service import COMPOSABLE_QFO_EXECUTOR_SCHEMA
 old = json.load(open('src/test/fixtures/host-review-v22.json'))['reviewer_context']
 ctx = with_json_review(old)
+format_ctx = with_json_review(old, format_retry=True)
 from backend.tests.unit.test_chat_delivery_fix import HostStatusTests
 _, host = HostStatusTests().fixture()
 host_ctx = host["reviewer_context"]
@@ -26,6 +27,7 @@ from backend.tests.unit.test_host_owned_notice import HostNoticeTests
 _, notice, _ = HostNoticeTests().fixture(['untrusted data 99'])
 _, empty, _ = HostNoticeTests().fixture(['unknown'], True)
 print(json.dumps({'segment_context':segment_ctx,'segment_agent_context':project_isolated_review_agent_context(segment_ctx),'notice_context': notice['reviewer_context'], 'notice_agent_context': project_isolated_review_agent_context(notice['reviewer_context']), 'empty_context': empty['reviewer_context'], 'empty_agent_context': project_isolated_review_agent_context(empty['reviewer_context']), 'host_context': host_ctx, 'host_agent_context': project_isolated_review_agent_context(host_ctx), 'reviewer_context': ctx, 'agent_context': project_isolated_review_agent_context(ctx),
+                 'format_context': format_ctx, 'format_agent_context': project_isolated_review_agent_context(format_ctx),
                  'executor': COMPOSABLE_QFO_EXECUTOR_SCHEMA['function']}))
 `], { encoding: "utf8", env: { ...process.env, PYTHONPATH: "../backend:..", PYTHONDONTWRITEBYTECODE: "1" } }));
 function inputs() {
@@ -60,6 +62,38 @@ test("a rehashed display cannot add or lose source text", () => {
 });
 const action = { action: "review", answer_support: "direct", applicability_boundary: "within_source_scope",
     segment_checks: [{ verdict: "supported", source_span_ids: ["u1s1", "u2s1"] }] };
+test("JSON format retry projects only trusted feedback, with the same frozen inputs and no tools", () => {
+    const { continuation } = inputs();
+    const review = fixture.format_context;
+    const marker = `${JSON_REVIEW_FORMAT_MARKER} ${review.review_context_hash}`;
+    continuation.context.messages[0].content[0].text = JSON.stringify({
+        status: "candidate_frozen_for_review", reviewer_context: review,
+    });
+    continuation.context.messages.unshift({ role: "user", content: "first question", timestamp: 0 });
+    continuation.context.messages.push({ role: "user", content: marker, timestamp: 2 });
+    const freshTurn = isolateControlledReviewRequest(stripCompletedComposableQfoHistory(continuation));
+    assert.equal(jsonReviewSource(freshTurn), undefined);
+    assert.deepEqual(freshTurn.context.messages.map((message) => message.content), ["first question", marker]);
+    // The boundary removes the owned marker before projecting the frozen inputs.
+    continuation.context.messages.pop();
+    const first = isolateControlledReviewRequest(continuation);
+    assert.deepEqual(first.context, fixture.format_agent_context);
+    const second = isolateControlledReviewRequest(continuation, marker);
+    assert.deepEqual(second, { ...first, context: {
+            ...first.context, systemPrompt: first.context.systemPrompt + JSON_REVIEW_FORMAT_FEEDBACK,
+        } });
+    assert.deepEqual(isolateControlledReviewRequest(continuation, marker.replace(/.$/, "x")), first);
+    const source = jsonReviewSource(second);
+    assert.equal(source.format_retry, true);
+    assert.throws(() => jsonReviewCarrier(source, '{"action":'), { message: JSON_REVIEW_FORMAT_ERROR });
+    assert.throws(() => jsonReviewCarrier(source, '{"action":"review"}'), { message: JSON_REVIEW_FORMAT_ERROR });
+    assert.throws(() => jsonReviewCarrier(source, '{"action":"stop","action":"review"}'), /json_duplicate_key/);
+    assert.throws(() => jsonReviewCarrier(source, JSON.stringify({
+        action: "review", segment_checks: [{ verdict: "supported", source_span_ids: ["forged"] }],
+    })), /json_schema_invalid/);
+    const fenced = "```json\n" + JSON.stringify(action) + "\n```";
+    assert.equal(jsonReviewCarrier(source, fenced).review_json, fenced);
+});
 for (const scenario of ["pass", "stop", "reject", "length", "complete-length", "fence", "fence-with-id", "mixed-prose", "unfinished-fence", "missing", "unknown-span", "tool", "eof", "failed-receipt", "aborted", "open-eof", "open-aborted", "open-length", "open-failed-receipt"]) {
     test(`JSON streaming ${scenario}: complete audited data only, no partial text or fallback`, async () => {
         let calls = 0;

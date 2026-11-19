@@ -49,6 +49,7 @@ WORKSET_REVIEW_CONTEXT_SCHEMA_VERSION = "document-source-limited-explanation-rev
 WORKSET_REVIEW_SCHEMA_VERSION = "document-source-limited-explanation-review/v3"
 REVIEW_EXECUTION_SCHEMA_VERSION = "document-source-limited-explanation-review-execution/v1"
 RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION = "document-source-limited-explanation-review-execution/v2"
+JSON_FORMAT_REVIEW_EXECUTION_SCHEMA_VERSION = "document-source-limited-explanation-review-execution/v3"
 REVIEW_MAX_OUTPUT_TOKENS = 16_384
 # Keep the signed JSON value integral.  Python's regular JSON encoder emits
 # 0.0 while the Node JCS verifier canonicalizes the same JSON number as 0;
@@ -816,15 +817,21 @@ def review_model_attempts(tool_contract_version: str) -> int:
     } else REVIEW_MAX_ATTEMPTS
 
 
-def _review_execution_contract(*, context_schema: str, review_schema: str, recoverable: bool = False) -> dict[str, Any]:
+def _review_execution_contract(
+    *, context_schema: str, review_schema: str, recoverable: bool = False, format_retry: bool = False,
+) -> dict[str, Any]:
     return {
-        "schema_version": RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION if recoverable else REVIEW_EXECUTION_SCHEMA_VERSION,
+        "schema_version": (
+            JSON_FORMAT_REVIEW_EXECUTION_SCHEMA_VERSION if format_retry
+            else RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION if recoverable
+            else REVIEW_EXECUTION_SCHEMA_VERSION
+        ),
         "review_context_schema_version": context_schema,
         "review_schema_version": review_schema,
         "max_output_tokens": REVIEW_MAX_OUTPUT_TOKENS,
         "temperature": REVIEW_TEMPERATURE,
         "parallel_tool_calls": False,
-        "max_attempts": 2 if recoverable else REVIEW_MAX_ATTEMPTS,
+        "max_attempts": 2 if recoverable or format_retry else REVIEW_MAX_ATTEMPTS,
         "truncation_disposition": "retry_once_then_protocol_unavailable" if recoverable else "protocol_unavailable",
     }
 
@@ -1176,6 +1183,12 @@ def _validated_review_execution(review_context: Any) -> dict[str, Any]:
     if not isinstance(execution, dict):
         raise ValueError("limited_explanation_review_execution_invalid")
     recoverable = execution.get("schema_version") == RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION
+    format_retry = execution.get("schema_version") == JSON_FORMAT_REVIEW_EXECUTION_SCHEMA_VERSION
+    if format_retry and (
+        review_context.get("tool_contract_version") != DECISION_REVIEW_TOOL_VERSION
+        or "json_review" not in review_context
+    ):
+        raise ValueError("limited_explanation_review_execution_invalid")
     if recoverable and review_context.get("tool_contract_version") not in {
         "default-agent-controlled-excerpt-tool/v14",
         "default-agent-controlled-excerpt-tool/v15",
@@ -1189,6 +1202,7 @@ def _validated_review_execution(review_context: Any) -> dict[str, Any]:
         context_schema=context_schema,
         review_schema=expected_review_schema,
         recoverable=recoverable,
+        format_retry=format_retry,
     )
     if review_context.get("review_execution") != expected:
         raise ValueError("limited_explanation_review_execution_invalid")
@@ -1206,6 +1220,8 @@ def _review_source_input(review_context: dict[str, Any]) -> dict[str, Any]:
             "candidate": {k: v for k, v in review_context["candidate"].items() if k not in {"candidate_hash", "question_hash"}},
             "evidence": contract["source_view"],
             "response_schema": contract["response_schema"],
+            **({"format_retry": True} if (review_context.get("review_execution") or {}).get("schema_version")
+               == JSON_FORMAT_REVIEW_EXECUTION_SCHEMA_VERSION else {}),
             **({"answer_contract": review_context["answer_contract"]} if "answer_contract" in review_context else {}),
         }
     if review_context.get("tool_contract_version") in DECISION_REVIEW_TOOL_VERSIONS:

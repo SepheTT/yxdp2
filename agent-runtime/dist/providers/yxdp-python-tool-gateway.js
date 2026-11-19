@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { Type } from "typebox";
 import { canonicalDomainHash, canonicalSha256, validateContract } from "../contracts.js";
 import { completionPreflightNoToolCandidate, dispatchedRevisionCandidateHash, projectReviewReturnBudgetTemplate } from "../runtime/isolated-review-context.js";
-import { jsonReviewSource } from "../runtime/json-review.js";
+import { JSON_REVIEW_FORMAT_ERROR, JSON_REVIEW_FORMAT_EXECUTION, JSON_REVIEW_FORMAT_MARKER, jsonReviewSource, } from "../runtime/json-review.js";
 export const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
 export const TOOL_ACCEPTANCE_FACT_PREFIX = "yxdp.tool-acceptance/";
@@ -609,7 +609,7 @@ export class YxdpPythonToolGateway {
         return "[HOST_QFO_ACTION_BATCH_REJECTED_V1] 同一有状态资料任务的一批多个动作已在执行前整体拒绝，未执行任何一个动作。" +
             `请从 Host 当前允许动作（${actions}）中只提交一个，并只使用该动作当前公开的参数。不要输出正文。`;
     }
-    async defaultAgentReviewTruncationRecoveryPrompt(identity) {
+    async defaultAgentReviewRecoveryPrompt(identity, kind) {
         this.requireDefaultAgentProfile();
         const response = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}` +
             `/controlled-no-tool-recovery?attempt_id=${encodeURIComponent(identity.attempt_id)}`, { headers: { authorization: `Bearer ${this.options.serviceToken}` } });
@@ -622,13 +622,15 @@ export class YxdpPythonToolGateway {
             return undefined;
         const hash = recovery.pending_review_context_hash;
         const execution = recovery.review_execution;
+        const format = kind === "format";
         if (typeof hash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(hash)
             || typeof execution !== "object" || execution === null || Array.isArray(execution)
-            || execution.schema_version !== "document-source-limited-explanation-review-execution/v2"
+            || execution.schema_version !== (format ? JSON_REVIEW_FORMAT_EXECUTION : "document-source-limited-explanation-review-execution/v2")
             || execution.max_attempts !== 2
-            || execution.truncation_disposition !== "retry_once_then_protocol_unavailable"
-            || !recovery.recovery_permitted)
-            throw new Error("agent_review_output_truncated");
+            || execution.truncation_disposition !== (format ? "protocol_unavailable" : "retry_once_then_protocol_unavailable")
+            || !recovery.recovery_permitted) {
+            throw new Error(format ? JSON_REVIEW_FORMAT_ERROR : "agent_review_output_truncated");
+        }
         // Bind the recovery to the actual dispatched review, not only the pending
         // business phase. The next dispatch still goes through the normal Host meter.
         const fact = record(await this.options.session.getCustomFact(`${MODEL_INPUT_BUDGET_FACT_PREFIX}${identity.run_id}`), "agent_review_recovery_payload_missing");
@@ -638,10 +640,11 @@ export class YxdpPythonToolGateway {
         if (fact.run_id !== identity.run_id || fact.attempt_id !== identity.attempt_id
             || canonicalSha256(payload) !== fact.payload_hash || !Array.isArray(messages)
             || messages.length !== 1 || typeof messages[0]?.content !== "string"
-            || JSON.parse(messages[0].content).review_context_hash !== hash) {
+            || JSON.parse(messages[0].content).review_context_hash !== hash
+            || (format && jsonReviewSource(payload)?.format_retry !== true)) {
             throw new Error("agent_review_recovery_identity_mismatch");
         }
-        return `[HOST_REVIEW_TRUNCATED_V1] ${hash}`;
+        return `${format ? JSON_REVIEW_FORMAT_MARKER : "[HOST_REVIEW_TRUNCATED_V1]"} ${hash}`;
     }
     async finalizeDefaultAgentAssistant(identity, candidateText) {
         this.requireDefaultAgentProfile();

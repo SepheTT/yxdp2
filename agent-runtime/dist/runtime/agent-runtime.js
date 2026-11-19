@@ -11,6 +11,7 @@ import { Phase2ManualDriveAdapter, persistedHostNoToolRecoveryMessage, } from ".
 import { DefaultAgentLocalTools } from "./default-agent-local-tools.js";
 import { limitModelToolResults } from "./tool-result-limit.js";
 import { isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledContinuation, needsUnprojectedReviewReturnBudget, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "./isolated-review-context.js";
+import { JSON_REVIEW_FORMAT_MARKER } from "./json-review.js";
 function safeNumber(value) {
     const number = typeof value === "string" ? Number(value) : value;
     if (!Number.isSafeInteger(number) || number < 0)
@@ -584,11 +585,28 @@ export class AgentRuntimeService {
                     await toolGateway.prepareDefaultAgentModelRound(identity);
                     return payload;
                 }
-                const payloadContext = payload.context;
-                const payloadMessages = Array.isArray(payloadContext?.messages)
-                    ? payloadContext.messages
-                    : [];
+                const payloadRecord = payload;
+                const payloadContext = payloadRecord.context;
+                const rawMessages = Array.isArray(payloadContext?.messages) ? payloadContext.messages : [];
+                const payloadMessages = rawMessages;
                 const persistedHostContinuation = await persistedHostNoToolRecoveryMessage(session, current.runId, undefined, payloadMessages);
+                const formatMessage = [...payloadMessages].reverse().find(message => message.role === "user"
+                    && typeof message.content === "string" && message.content.startsWith(`${JSON_REVIEW_FORMAT_MARKER} `));
+                const requestedFormatMarker = formatMessage?.role === "user" && typeof formatMessage.content === "string"
+                    ? formatMessage.content : undefined;
+                const persistedFormatMessage = requestedFormatMarker === undefined ? undefined
+                    : persistedHostContinuation?.content === requestedFormatMarker ? persistedHostContinuation
+                        : await persistedHostNoToolRecoveryMessage(session, current.runId, requestedFormatMarker, payloadMessages);
+                const ownedFormatMessage = persistedFormatMessage !== undefined && persistedFormatMessage.timestamp === formatMessage?.timestamp;
+                const authorizedFormatMarker = ownedFormatMessage && formatMessage === payloadMessages.at(-1) ? requestedFormatMarker : undefined;
+                if (ownedFormatMessage) {
+                    // Remove only the exact Host-owned message. A user's lookalike
+                    // must still start a fresh turn and discard previous private evidence.
+                    payload = {
+                        ...payloadRecord,
+                        context: { ...payloadContext, messages: rawMessages.filter((_, index) => payloadMessages[index] !== formatMessage) },
+                    };
+                }
                 const hostContinuationTimestamps = new Set(persistedHostContinuation === undefined ? [] : [persistedHostContinuation.timestamp]);
                 const activePayload = executionProfile?.controlledPublicationContractHash !== undefined
                     ? stripCompletedControlledToolHistory(payload, hostContinuationTimestamps)
@@ -598,7 +616,7 @@ export class AgentRuntimeService {
                 const continuationPayload = projectControlledContinuation(activePayload, executionProfile?.composableQfoEnabled === true
                     ? "default-agent-controlled-excerpt-tool/v14"
                     : undefined);
-                const dispatchedPayload = limitModelToolResults(isolateComposableCompletionPreflightRequest(isolateControlledReviewRequest(continuationPayload)));
+                const dispatchedPayload = limitModelToolResults(isolateComposableCompletionPreflightRequest(isolateControlledReviewRequest(continuationPayload, authorizedFormatMarker)));
                 await toolGateway.prepareDefaultAgentModelRound({
                     run_id: current.runId,
                     attempt_id: current.attemptId,
@@ -681,7 +699,8 @@ export class AgentRuntimeService {
                         ...(executionProfile?.composableQfoEnabled === true
                             ? {
                                 resolveControlledBatchRejection: (identity) => toolGateway.defaultAgentControlledBatchRecoveryPrompt(identity),
-                                resolveReviewTruncation: (identity) => toolGateway.defaultAgentReviewTruncationRecoveryPrompt(identity),
+                                resolveReviewTruncation: (identity) => toolGateway.defaultAgentReviewRecoveryPrompt(identity, "truncation"),
+                                resolveReviewFormat: (identity) => toolGateway.defaultAgentReviewRecoveryPrompt(identity, "format"),
                             }
                             : {}),
                     },

@@ -58,4 +58,4 @@ export declare function projectControlledGeneratorRequest(payload: JsonValue, cu
 export declare function completionPreflightNoToolCandidate(payload: JsonValue): string | undefined;
 /** Isolate the exact frozen parent candidate from ordinary and QFO generation. */
 export declare function isolateComposableCompletionPreflightRequest(payload: JsonValue): JsonValue;
-export declare function isolateControlledReviewRequest(payload: JsonValue): JsonValue;
+export declare function isolateControlledReviewRequest(payload: JsonValue, authorizedFormatMarker?: string): JsonValue;

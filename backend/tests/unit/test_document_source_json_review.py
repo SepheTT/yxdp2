@@ -113,6 +113,26 @@ class JsonReviewTests(unittest.TestCase):
         self.assertEqual(candidate["reviewer_context"]["evidence_hash"], publication["review"]["evidence_hash"])
         self.assertEqual(candidate["candidate"]["segments"][0]["text"], publication["segments"][0]["text"])
 
+    def test_format_recovery_is_optional_for_each_frozen_object(self):
+        for question in ("这个用药标签有什么要求？", "收费规则要求什么？", "检验标本有什么要求？"):
+            with self.subTest(question=question):
+                f = fixtures.CandidateReferenceProtocolTests().fixture(VERSION)
+                f.invocation["frozen_target_json"]["execution_request"] = question
+                candidate = f.step(
+                    {"action": "explain", "explanation_segments": [
+                        {"text": "资料中的完整事实。", "evidence_refs": ["unit:first"]},
+                    ]},
+                    extra_patches={"get_settings": SimpleNamespace(
+                        document_source_quote_experiment_enabled=True, default_agent_json_review_enabled=True,
+                    )},
+                )
+                ctx = candidate["reviewer_context"]
+                self.assertEqual(2, ctx["review_execution"]["max_attempts"])
+                self.assertEqual("protocol_unavailable", ctx["review_execution"]["truncation_disposition"])
+                self.assertEqual((1, 1, 0), tool._completion_action_costs(candidate["_host_state"], f.policy)["review"])
+                bind_dispatch(f, ctx)
+                self.assertEqual("published", f.step(carrier(decision()))["publication_result"]["publication"]["status"])
+
     def test_rejection_native_revision_complete_json_recheck_and_stale_review(self):
         for stale in (False, True):
             f, candidate = self.fixture()

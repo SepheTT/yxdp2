@@ -8,7 +8,9 @@ import type { RuntimeProfilePolicy } from "../runtime/runtime-profile.js";
 import type { ExecutionToolSpec } from "../runtime/agent-runtime.js";
 import type { GatewayAuthorization } from "./yxdp-python-gateway.js";
 import { completionPreflightNoToolCandidate, dispatchedRevisionCandidateHash, projectReviewReturnBudgetTemplate } from "../runtime/isolated-review-context.js";
-import { jsonReviewSource } from "../runtime/json-review.js";
+import {
+  JSON_REVIEW_FORMAT_ERROR, JSON_REVIEW_FORMAT_EXECUTION, JSON_REVIEW_FORMAT_MARKER, jsonReviewSource,
+} from "../runtime/json-review.js";
 
 export const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
@@ -816,8 +818,9 @@ export class YxdpPythonToolGateway {
       `请从 Host 当前允许动作（${actions}）中只提交一个，并只使用该动作当前公开的参数。不要输出正文。`;
   }
 
-  async defaultAgentReviewTruncationRecoveryPrompt(
+  async defaultAgentReviewRecoveryPrompt(
     identity: { run_id: string; attempt_id: string },
+    kind: "truncation" | "format",
   ): Promise<string | undefined> {
     this.requireDefaultAgentProfile();
     const response = await fetch(
@@ -833,12 +836,15 @@ export class YxdpPythonToolGateway {
     if (recovery === null || !recovery.allowed_actions.includes("review")) return undefined;
     const hash = recovery.pending_review_context_hash;
     const execution = recovery.review_execution as JsonRecord | null | undefined;
+    const format = kind === "format";
     if (typeof hash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(hash)
       || typeof execution !== "object" || execution === null || Array.isArray(execution)
-      || execution.schema_version !== "document-source-limited-explanation-review-execution/v2"
+      || execution.schema_version !== (format ? JSON_REVIEW_FORMAT_EXECUTION : "document-source-limited-explanation-review-execution/v2")
       || execution.max_attempts !== 2
-      || execution.truncation_disposition !== "retry_once_then_protocol_unavailable"
-      || !recovery.recovery_permitted) throw new Error("agent_review_output_truncated");
+      || execution.truncation_disposition !== (format ? "protocol_unavailable" : "retry_once_then_protocol_unavailable")
+      || !recovery.recovery_permitted) {
+      throw new Error(format ? JSON_REVIEW_FORMAT_ERROR : "agent_review_output_truncated");
+    }
     // Bind the recovery to the actual dispatched review, not only the pending
     // business phase. The next dispatch still goes through the normal Host meter.
     const fact = record(await this.options.session.getCustomFact(
@@ -850,10 +856,11 @@ export class YxdpPythonToolGateway {
     if (fact.run_id !== identity.run_id || fact.attempt_id !== identity.attempt_id
       || canonicalSha256(payload) !== fact.payload_hash || !Array.isArray(messages)
       || messages.length !== 1 || typeof messages[0]?.content !== "string"
-      || JSON.parse(messages[0].content).review_context_hash !== hash) {
+      || JSON.parse(messages[0].content).review_context_hash !== hash
+      || (format && jsonReviewSource(payload)?.format_retry !== true)) {
       throw new Error("agent_review_recovery_identity_mismatch");
     }
-    return `[HOST_REVIEW_TRUNCATED_V1] ${hash}`;
+    return `${format ? JSON_REVIEW_FORMAT_MARKER : "[HOST_REVIEW_TRUNCATED_V1]"} ${hash}`;
   }
 
   async finalizeDefaultAgentAssistant(

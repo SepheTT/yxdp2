@@ -2,6 +2,7 @@ import { AgentHarness, DEFAULT_COMPACTION_SETTINGS, uuidv7, } from "@earendil-wo
 import { COMPLETION_RECEIPT_FACT_PREFIX, TOOL_RECEIPT_FACT_PREFIX, } from "../providers/yxdp-python-tool-gateway.js";
 import { canonicalDomainHash, canonicalSha256, readRuntimeConstants, validateContract, uuidV5, } from "../contracts.js";
 import { withToolArgumentRecovery } from "./tool-argument-recovery.js";
+import { JSON_REVIEW_FORMAT_ERROR } from "./json-review.js";
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
@@ -273,16 +274,12 @@ export class Phase2ManualDriveAdapter {
                 }, critical);
             }
             this.harness.hooks.on("after_response", async ({ runId, message }) => {
-                // Preserve gateway/Host machine codes through the failed terminal.
-                // Free-text errors stay with Pi's generic assistant_error classification.
-                if (message.stopReason === "error" && /^agent_[a-z0-9_.:-]{2,153}$/.test(message.errorMessage ?? "")) {
-                    throw new Error(message.errorMessage);
-                }
-                if (message.stopReason === "length") {
-                    const recoveryTag = await this.hostFinalizer?.resolveReviewTruncation?.(this.identityForOperation(runId));
+                const formatFailure = message.stopReason === "error" && message.errorMessage === JSON_REVIEW_FORMAT_ERROR;
+                if (message.stopReason === "length" || formatFailure) {
+                    const resolveRecovery = formatFailure ? this.hostFinalizer?.resolveReviewFormat : this.hostFinalizer?.resolveReviewTruncation;
+                    const recoveryTag = await resolveRecovery?.(this.identityForOperation(runId));
                     if (recoveryTag !== undefined && noToolTerminalRecovery !== undefined) {
-                        // Reuse the durable Host continuation lane, never execute even
-                        // apparently complete tool calls from a length-truncated response.
+                        // Only the durable Host continuation is adopted; discard the failed response.
                         const markers = await this.session.findEntries({
                             type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE, order: "asc",
                         });
@@ -290,12 +287,18 @@ export class Phase2ManualDriveAdapter {
                             && typeof entry.data === "object" && entry.data !== null && !Array.isArray(entry.data)
                             && (entry.data.run_id === this.identityForOperation(runId).run_id || entry.data.operation_id === runId)
                             && entry.data.content_hash === canonicalSha256(recoveryTag))) {
-                            throw new Error("agent_review_output_truncated");
+                            throw new Error(formatFailure ? JSON_REVIEW_FORMAT_ERROR : "agent_review_output_truncated");
                         }
                         this.noToolRecoveryPending.set(runId, recoveryTag);
-                        return { message: { ...message, content: [], stopReason: "stop" } };
+                        const { errorMessage: _errorMessage, ...receipt } = message;
+                        return { message: { ...receipt, content: [], stopReason: "stop" } };
                     }
-                    throw new Error("agent_finalizer_terminal_output_truncated");
+                    throw new Error(formatFailure ? JSON_REVIEW_FORMAT_ERROR : "agent_finalizer_terminal_output_truncated");
+                }
+                // Preserve gateway/Host machine codes through the failed terminal.
+                // Free-text errors stay with Pi's generic assistant_error classification.
+                if (message.stopReason === "error" && /^agent_[a-z0-9_.:-]{2,153}$/.test(message.errorMessage ?? "")) {
+                    throw new Error(message.errorMessage);
                 }
                 const toolCalls = message.content.filter((item) => item.type === "toolCall");
                 if (toolCalls.length > 1
