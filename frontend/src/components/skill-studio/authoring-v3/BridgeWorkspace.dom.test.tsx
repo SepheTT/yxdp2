@@ -421,7 +421,7 @@ test('editing a bound background invalidates used material immediately and a fre
   const data=materialBridge();data.confirmation!.material_selection={proposal_hash:'f'.repeat(64),selected_ids:['material-class']};
   await mount('generate',data);const background=screen.getByRole('region',{name:'还要参考哪些记录'});
   fireEvent.click(within(background).getByRole('button',{name:'修改'}));await settle();fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox',{name:'类别乙'}));await click('保存参考背景');
-  assert.ok(screen.getByText(/旧建议已失效/));await settle(850);assert.equal(calls.some(c=>c.name==='save'),false,'outdated material is not autosaved as valid confirmation');await click('确认并生成第 1 版');assert.equal(calls.some(c=>c.name==='prepare'),false);
+  assert.ok(screen.getByText(/已取消类别使用的参考记录，旧建议已失效/));await settle(850);assert.equal(calls.some(c=>c.name==='save'),false,'outdated material is not autosaved as valid confirmation');await click('确认并生成第 1 版');assert.equal(calls.some(c=>c.name==='prepare'),false);
   materialResult=materialBridge();materialResult.material_proposal!.proposal_hash='a'.repeat(64);await click('重新整理类别建议');
   assert.equal((screen.getByRole('radio',{name:/本版使用下列建议/}) as HTMLInputElement).checked,false);
   fireEvent.click(screen.getByRole('radio',{name:/本次不使用，沿用原要求/}));await settle();await click('确认并生成第 1 版');
@@ -789,6 +789,93 @@ test('failed creation suggestion retains other choices and retries only on expli
   assert.deepEqual(stored.confirmation!.reference_scope!.by_aspect,{'aspect-a':['b'.repeat(64)],'aspect-b':['b'.repeat(64)]});
   suggestionFailure=null;await click('建议参考范围');assert.equal(calls.filter(c=>c.name==='suggest').length,2);
   assert.ok(screen.getByRole('region',{name:'方面甲的参考范围'}));
+});
+test('reference scope copies checked originals only to explicitly chosen aspects using the same files',async()=>{
+  const data=semanticReferenceBridge(false),proposal=data.reference_scope_proposal!;
+  const [installation,maintenance,site,targetOnly,sourcePage,targetPage]=['b','c','d','e','6','7'].map(char=>char.repeat(64));
+  data.aspects.push({id:'aspect-c',label:'方面丙'},{id:'aspect-d',label:'方面丁'},{id:'aspect-e',label:'方面戊'});
+  proposal.aspect_files={
+    'aspect-a':['file-handbook','file-site'],
+    'aspect-b':['file-handbook','file-target'],
+    'aspect-c':['file-target'],
+    'aspect-d':['file-handbook'],
+    'aspect-e':['file-handbook'],
+  };
+  proposal.entries.push(
+    {id:site,file_id:'file-site',document_id:'doc-site',document_name:'场地说明',title:'2.1 场地条件',pages:[4],text:'场地核对原文。'},
+    {id:targetOnly,file_id:'file-target',document_id:'doc-target',document_name:'补充手册',title:'3.1 补充条件',pages:[5],text:'补充条件原文。'},
+    {...proposal.entries[0],id:sourcePage,title:'6',pages:[6],text:'6',is_page_number:true},
+    {...proposal.entries[0],id:targetPage,title:'7',pages:[7],text:'7',is_page_number:true},
+  );
+  proposal.manual_priority_ids={
+    'aspect-a':[installation,site], 'aspect-b':[installation,maintenance,targetOnly],
+    'aspect-c':[targetOnly], 'aspect-d':[installation], 'aspect-e':[installation],
+  };
+  data.confirmation={...clone(completeBridge().confirmation!),reference_scope:{
+    proposal_hash:proposal.proposal_hash,selected_ids:[sourcePage,targetPage],
+    by_aspect:{'aspect-a':[sourcePage],'aspect-b':[targetPage],'aspect-c':[],'aspect-d':[],'aspect-e':[]},
+  }};
+  data.confirmation_current=true;
+  const installationLabel='1.1 安装要求（第1、2页）';
+  const maintenanceLabel='1.2 维护周期（第3页）';
+  const aspect=(label:string)=>within(screen.getByRole('region',{name:`${label}的参考范围`}));
+  const clause=(label:string,title:string)=>aspect(label).getByRole('checkbox',{name:title}) as HTMLInputElement;
+  await mount('generate',data);
+  fireEvent.click(clause('方面甲',installationLabel));
+  fireEvent.click(clause('方面甲','2.1 场地条件（第4页）'));
+  fireEvent.click(clause('方面乙','3.1 补充条件（第5页）'));
+  await settle();
+
+  const card=within(screen.getByRole('region',{name:'参考资料范围'}));
+  fireEvent.click(card.getByText('让几个方面使用相同依据'));
+  fireEvent.change(card.getByLabelText('复制哪一个方面的依据？'),{target:{value:'aspect-a'}});
+  const targets=within(card.getByRole('group',{name:'逐个勾选目标'}));
+  const target=(label:string)=>targets.getByRole('checkbox',{name:label}) as HTMLInputElement;
+  assert.equal(target('方面乙').checked,false);
+  assert.equal(target('方面丙').checked,false);
+  fireEvent.click(target('方面乙'));
+  fireEvent.click(target('方面丙'));
+  fireEvent.click(target('方面戊'));
+  assert.equal(clause('方面乙',installationLabel).checked,false);
+  assert.equal(clause('方面戊',installationLabel).checked,false);
+  await click('应用到所选方面');
+
+  assert.ok(card.getByText(/方面乙.*跳过.*《场地说明》/));
+  assert.ok(card.getByText(/方面丙.*跳过.*《设备手册》.*《场地说明》/));
+  assert.equal(clause('方面乙',installationLabel).checked,true);
+  assert.equal(clause('方面乙',maintenanceLabel).checked,false);
+  assert.equal(clause('方面乙','3.1 补充条件（第5页）').checked,true);
+  assert.equal(clause('方面丙','3.1 补充条件（第5页）').checked,false);
+  assert.equal(clause('方面丁',installationLabel).checked,false);
+  assert.equal(clause('方面戊',installationLabel).checked,true);
+  assert.equal(aspect('方面乙').queryByRole('checkbox',{name:'2.1 场地条件（第4页）'}),null);
+  assert.equal(clause('方面甲','页码条目（第6页）').checked,true);
+  assert.equal(clause('方面乙','页码条目（第7页）').checked,true);
+  for(const label of ['方面乙','方面戊'])assert.equal(aspect(label).queryByRole('checkbox',{name:'页码条目（第6页）'}),null);
+  await click('应用到所选方面');
+  await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope,{
+    proposal_hash:proposal.proposal_hash,
+    selected_ids:[installation,site,targetOnly,sourcePage,targetPage],
+    by_aspect:{'aspect-a':[installation,site,sourcePage],'aspect-b':[installation,targetOnly,targetPage],'aspect-c':[],'aspect-d':[],'aspect-e':[installation]},
+  });
+  cleanup();
+  await mount('generate',stored);
+  assert.equal(clause('方面乙',installationLabel).checked,true);
+  assert.equal(clause('方面丁',installationLabel).checked,false);
+  assert.equal(clause('方面戊',installationLabel).checked,true);
+  assert.equal(calls.some(c=>c.name==='suggest'),false);
+});
+test('reference range copy does not reinterpret an older global choice as aspect selections',async()=>{
+  const data=semanticReferenceBridge();
+  delete data.suggestions.reference_scope!.by_aspect;
+  data.confirmation=clone(data.suggestions);
+  data.confirmation_current=true;
+  await mount('generate',data);
+  const card=within(screen.getByRole('region',{name:'参考资料范围'}));
+  assert.equal(card.queryByText('让几个方面使用相同依据'),null);
+  await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.reference_scope,data.confirmation.reference_scope);
 });
 test('reference scope defaults to suggested choices and exposes complete original text without technical inputs',async()=>{
   controlled(referenceScopeBridge());const card=screen.getByRole('region',{name:'参考资料范围'});
@@ -1331,11 +1418,11 @@ test('scope receipt saved choices clear changed declarations and retain only sel
     if(change==='sample')assert.equal(Boolean(screen.queryByText(/旧建议已失效/)),false);cleanup();calls.length=0;
   }
 });
-test('scope receipt rebase resets a changed target and only target-class material ignores sample metadata',()=>{
-  const {rebaseBridgeChoices,bridgeMaterialBinding}=require('./bridge-model') as typeof import('./bridge-model');
-  const previous=targetReceiptBridge().confirmation!;previous.target.sample_version_ids=['record-a','record-b'];previous.target.scope_receipt_refs={'record-a':receiptRef,'record-b':{...receiptRef,hash:'4'.repeat(64)}};
-  const onlyA=clone(previous);onlyA.target.sample_version_ids=['record-a'];assert.equal(bridgeMaterialBinding(previous,true),bridgeMaterialBinding(onlyA,true));assert.notEqual(bridgeMaterialBinding(previous),bridgeMaterialBinding(onlyA));
-  const without=clone(previous);delete without.target.scope_receipt_refs;assert.equal(bridgeMaterialBinding(previous),bridgeMaterialBinding(without));
+test('scope receipt rebase resets a changed target and material keeps its basis when sample metadata changes',()=>{
+  const {rebaseBridgeChoices,bridgeMaterialChange}=require('./bridge-model') as typeof import('./bridge-model');
+  const fixture=targetReceiptBridge(),previous=fixture.confirmation!;previous.target.sample_version_ids=['record-a','record-b'];previous.target.scope_receipt_refs={'record-a':receiptRef,'record-b':{...receiptRef,hash:'4'.repeat(64)}};
+  const onlyA=clone(previous);onlyA.target.sample_version_ids=['record-a'];assert.equal(bridgeMaterialChange(previous,onlyA,fixture.material_proposal!.items),null);
+  const without=clone(previous);delete without.target.scope_receipt_refs;assert.equal(bridgeMaterialChange(previous,without,fixture.material_proposal!.items),null);
   const {data,form,current}=changedC4();data.confirmation!.target.scope_receipt_refs={'record-a':receiptRef};data.suggestions=clone(data.confirmation!);data.suggestions.checkpoint_id='checkpoint-two';
   const c2=current.core_rules[0].core_answer;if(c2.key!=='C2')throw Error('fixture');c2.range+='修改范围。';assert.equal(rebaseBridgeChoices(data,form).target.scope_receipt_refs,undefined);
 });
@@ -1422,4 +1509,116 @@ test('failed preference save retains the previous adopted source instead of show
   assert.equal((screen.getByRole('combobox',{name:'要检查哪类记录（可自动理解）'}) as HTMLSelectElement).value,'');
   assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));assert.equal(stored.confirmation!.target.source_id,'source-a');
   assert.equal(calls.some(call=>call.name==='target-suggest'),false);
+});
+
+test('step 4 walkthrough keeps a verified category after unrelated background and saves the preview once',async()=>{
+  const data=targetReceiptBridge();
+  data.aspects.push({id:'aspect-c',label:'方面丙'},{id:'aspect-d',label:'方面丁'});
+  const confirmation=data.confirmation!,scope=data.target_scope_proposal!,proposal=data.material_proposal!;
+  scope.target_class={class_name:'作者类别甲',author_quote:scope.author_quote};
+  const item={...proposal.items[0],source_ids:['source-a'],source_labels:['类别甲'],aspect_ids:data.aspects.map(a=>a.id),aspect_labels:data.aspects.map(a=>a.label)};
+  data.sources.push({id:'independent-source',label:'单独的背景记录',unit_label:'每条记录',target_supported:false});
+  confirmation.target.mode=null;delete confirmation.target.scope_proposal_hash;delete confirmation.material_selection;
+  data.suggestions=clone(confirmation);
+  materialResult={...clone(data),material_proposal:{...proposal,items:[item]}};
+  data.material_proposal={...proposal,status:'not_suggested',items:[]};
+  previewResult=receiptPreview(2);
+  await mount('generate',data);
+  const nav=screen.getByRole('navigation',{name:'生成页目录'});
+  const marker=(label:string)=>within(nav).getByRole('button',{name:new RegExp(label)}).querySelector('small')!.textContent;
+  const stages:unknown[]=[];
+  const capture=(name:string)=>stages.push({name,scope:marker('检查哪些记录'),category:marker('要识别的类别'),
+    invalid:!!screen.queryByText(/旧建议已失效/)});
+  capture('打开');
+  await click('采用这个范围');capture('采用检查范围');
+  await click('整理类别建议');
+  fireEvent.click(screen.getByRole('radio',{name:/本版使用下列建议/}));await settle();capture('采用类别');
+  const background=screen.getByRole('region',{name:'还要参考哪些记录'});
+  fireEvent.click(within(background).getByRole('button',{name:'修改'}));await settle();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox',{name:'单独的背景记录'}));
+  await click('保存参考背景');capture('增加无关背景');
+  const preview=screen.getByRole('button',{name:'用这个样例看看会查哪些记录'}) as HTMLButtonElement;
+  if(preview.disabled){console.info('STEP4UX_STATES',JSON.stringify(stages));}
+  assert.equal(preview.disabled,false);
+  await click('用这个样例看看会查哪些记录');
+  fireEvent.click(within(screen.getByRole('dialog',{name:'这个样例会检查哪些记录'})).getByText('关闭',{selector:'button'}));
+  await settle();capture('查看样例');
+  await click('确认并生成第 1 版');
+  console.info('STEP4UX_STATES',JSON.stringify(stages));
+  assert.equal(calls.filter(c=>c.name==='material-suggest').length,1);
+  assert.equal(calls.filter(c=>c.name==='preview').length,1);
+  assert.equal(calls.filter(c=>c.name==='generate').length,1);
+  const save=calls.filter(c=>c.name==='save').at(-1)!.payload;
+  assert.ok(save.confirmation.background_source_ids.includes('independent-source'));
+  assert.deepEqual(save.confirmation.target.scope_receipt_refs,{'record-a':receiptRef});
+  assert.deepEqual(save.confirmation.material_selection,{proposal_hash:proposal.proposal_hash,selected_ids:[item.id]});
+  assert.deepEqual(stages,[
+    {name:'打开',scope:'待选择',category:'已备好',invalid:false},
+    {name:'采用检查范围',scope:'范围已采用 · 待核对类别',category:'待选择',invalid:false},
+    {name:'采用类别',scope:'范围已采用 · 待看样例',category:'已备好',invalid:false},
+    {name:'增加无关背景',scope:'范围已采用 · 待看样例',category:'已备好',invalid:false},
+    {name:'查看样例',scope:'已备好',category:'已备好',invalid:false},
+  ]);
+});
+
+test('editing background after inspecting a sample preserves the adopted scope and offers a fresh preview',async()=>{
+  const data=targetReceiptBridge(),scope=data.target_scope_proposal!;
+  scope.target_class={class_name:'作者类别甲',author_quote:scope.author_quote};
+  data.confirmation!.target.scope_receipt_refs={'record-a':receiptRef};
+  data.sources.push({id:'independent-source',label:'另一个背景记录',unit_label:'每条记录',target_supported:false});
+  previewResult=receiptPreview();
+  await mount('generate',data);
+  const background=screen.getByRole('region',{name:'还要参考哪些记录'});
+  fireEvent.click(within(background).getByRole('button',{name:'修改'}));await settle();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox',{name:'另一个背景记录'}));await click('保存参考背景');
+  assert.ok(screen.getByText('参考背景已更新，已采用的范围保持。请用样例核对更新后的背景。'));
+  assert.equal(screen.queryByText(/旧建议已失效/),null);
+  await click('用这个样例看看会查哪些记录');
+  assert.equal(calls.find(c=>c.name==='preview')!.payload.confirmation.target.scope_receipt_refs,undefined);
+  fireEvent.click(within(screen.getByRole('dialog',{name:'这个样例会检查哪些记录'})).getByText('关闭',{selector:'button'}));await settle();
+  await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.material_selection,data.confirmation!.material_selection);
+  assert.equal(stored.confirmation!.target.scope_proposal_hash,scope.proposal_hash);
+  assert.equal(calls.filter(c=>c.name==='material-suggest').length,0);
+});
+
+test('choosing original PDF surgery and anesthesia documents is saved with its own aspect column',async()=>{
+  const data=completeBridge();
+  data.sources[0]={...data.sources[0],source_kind:'pdf'};
+  data.narrative_scope!.pdf_document_types=['入院记录','日常病程记录','手术记录','麻醉记录','麻醉小结'];
+  await mount('generate',data);
+  await click('修改方面甲相关记载');
+  const dialog=screen.getByRole('dialog',{name:'修改病程栏目'});
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'手术记录'}));
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'麻醉记录'}));
+  await click('保存栏目');
+  assert.ok(screen.getByText('所用文书：入院记录、日常病程记录、手术记录、麻醉记录'));
+  await click('确认并生成第 1 版');
+  const saved=calls.filter(c=>c.name==='save').at(-1)!.payload.confirmation;
+  assert.deepEqual(saved.columns[0].document_types,['入院记录','日常病程记录','手术记录','麻醉记录']);
+  assert.deepEqual(saved.columns[0].aspect_ids,['aspect-a']);
+  assert.ok(calls.some(c=>c.name==='generate'));
+});
+
+test('changing a column title or result wording after preview only sends the author back to inspect the sample',async()=>{
+  for(const edit of ['column','label'] as const){
+    const data=targetReceiptBridge(),scope=data.target_scope_proposal!;
+    scope.target_class={class_name:'作者类别甲',author_quote:scope.author_quote};
+    data.confirmation!.target.scope_receipt_refs={'record-a':receiptRef};
+    await mount('generate',data);
+    if(edit==='column'){
+      await click('修改方面甲相关记载');
+      fireEvent.change(screen.getByRole('textbox',{name:'栏目名称'}),{target:{value:'方面甲相关补充记载'}});
+      await click('保存栏目');
+    }else{
+      fireEvent.click(within(screen.getByRole('group',{name:'“符合”'})).getByRole('radio',{name:'需人工'}));await settle();
+    }
+    const target=screen.getByRole('region',{name:'检查哪些记录'});
+    assert.ok(within(target).getByText('范围已采用 · 待看样例'));
+    assert.ok(within(target).getByText(edit==='column'?'栏目已更新。已采用的范围保持，请再查看样例。':'结果用词归类已更新。已采用的范围保持，请再查看样例。'));
+    assert.ok(within(target).getByRole('button',{name:'用这个样例看看会查哪些记录'}));
+    assert.equal(screen.queryByText(/旧建议已失效/),null);
+    assert.equal(calls.some(c=>c.name==='material-suggest'||c.name==='preview'),false);
+    cleanup();calls.length=0;
+  }
 });

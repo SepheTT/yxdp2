@@ -102,3 +102,27 @@ test('target-purpose category keeps shared source originals and shows its explic
   assert.ok(screen.getByText('类别用于你确认的检查范围或参考记录；每条记录的检查结论仍按你写的要求判断。拿不准的记录会保留。'));assert.equal(Boolean(screen.queryByText(/类别只帮助识别参考记录/)),false);
   cleanup();delete items[0].purpose;render(<BridgeMaterialCard {...props({...bridgeMaterialView(data,data.confirmation!)!})}/>);assert.ok(screen.getByText('类别只帮助识别参考记录；每条记录的检查结论仍按你写的要求判断。不能确定的内容保留无法确定及原因。'));
 });
+
+test('a binding diagnostic beside a verified target for the same exact original stays explanatory',()=>{
+  const data=materialBridge();
+  const proposal=data.material_proposal!;
+  const span={key:'C2.range',text_hash:'4'.repeat(64),quote:'所有合成甲类原始记录。'};
+  proposal.items=[{...proposal.items[0],purpose:'target',author_spans:[span]}];
+  proposal.gaps=[{id:'rejected-candidate',message:'适用检查方面未与作者原句正确对应，请重新整理。',author_spans:[{...span}]}];
+  const value={...data.confirmation!,material_selection:{proposal_hash:proposal.proposal_hash,selected_ids:[proposal.items[0].id]}};
+  render(<BridgeMaterialCard {...props({...bridgeMaterialView(data,value)!})}/>);
+  assert.ok(screen.getByText('已备好'));
+  assert.ok(screen.getByText('查看同一原话中未采用的候选').closest('details'));
+  assert.equal(screen.queryByRole('heading',{name:'这条要求还不能准确整理'}),null);
+});
+
+test('a binding diagnostic for different exact text still asks the author for a concrete fix',()=>{
+  const data=materialBridge();
+  const proposal=data.material_proposal!;
+  const span={key:'C2.range',text_hash:'4'.repeat(64),quote:'所有合成甲类原始记录。'};
+  proposal.items=[{...proposal.items[0],purpose:'target',author_spans:[span]}];
+  proposal.gaps=[{id:'unresolved',message:'适用检查方面未与作者原句正确对应，请重新整理。',author_spans:[{...span,text_hash:'5'.repeat(64),quote:'同时使用合成乙类核查。'}]}];
+  render(<BridgeMaterialCard {...props({...bridgeMaterialView(data,data.confirmation!)!})}/>);
+  assert.ok(screen.getByRole('heading',{name:'这条要求还不能准确整理'}));
+  assert.ok(screen.getByText('请在相关检查方面的判断方法中写明这个类别，再重新整理建议。'));
+});
