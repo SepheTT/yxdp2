@@ -137,8 +137,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
-        if cross_document_read:
-            value["cross_document_read_policy"] = CROSS_DOCUMENT_READ_POLICY
+    if cross_document_read:
+        value["cross_document_read_policy"] = CROSS_DOCUMENT_READ_POLICY
     if getattr(get_settings(), "source_qa_cpu_probe_reuse_enabled", False):
         value["scoring_execution"] = {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True}
     return {**value, "hash": digest(value)}
@@ -194,7 +194,8 @@ def validate_frozen(value: dict) -> None:
     cross_document_read = value.get("cross_document_read_policy")
     if cross_document_read is not None and (cross_document_read != CROSS_DOCUMENT_READ_POLICY
             or value.get("version") != VERSION or value.get("retrieval_policy") != RETRIEVAL_POLICY
-            or value.get("ranking_execution") != {"version": COMBINED_POLICY, "reuse_probe": True}):
+            or value.get("evidence_policy") != EVIDENCE_POLICY
+            or value.get("ranking_execution") not in (None, {"version": COMBINED_POLICY, "reuse_probe": True})):
         raise ValueError("source_qa_cross_document_read_policy_invalid")
     copy = dict(value)
     expected = copy.pop("hash", None)

@@ -152,16 +152,21 @@ class AdmissionRelevanceTests(unittest.TestCase):
         self.assertEqual(audit['reserves'], [])
         self.assertTrue(audit['gateway_named_source'])
 
-    def test_cross_document_read_requires_new_opt_in_and_qualified_ranking(self):
+    def test_cross_document_read_is_frozen_independently_of_probe_reuse(self):
         request = dict(question='器材借用条件', actor='u', session_id='s', context={}, history=[], scope={})
-        with patch('app.core.config.get_settings', return_value=SimpleNamespace(reranker_reuse_probe_enabled=True)):
-            old = freeze(**request)
-            new = freeze(**request, cross_document_read=True)
-        self.assertNotIn('cross_document_read_policy', old)
-        self.assertEqual(new['cross_document_read_policy'], policy.CROSS_DOCUMENT_READ_POLICY)
-        validate_frozen(old)
-        validate_frozen(new)
-        invalid = {k: v for k, v in new.items() if k not in ('hash', 'ranking_execution')}
+        for reuse in (False, True):
+            with self.subTest(reuse_probe=reuse):
+                with patch('app.core.config.get_settings', return_value=SimpleNamespace(reranker_reuse_probe_enabled=reuse)):
+                    old = freeze(**request)
+                    new = freeze(**request, cross_document_read=True)
+                self.assertNotIn('cross_document_read_policy', old)
+                self.assertEqual(new['cross_document_read_policy'], policy.CROSS_DOCUMENT_READ_POLICY)
+                self.assertEqual("ranking_execution" in new, reuse)
+                with patch('app.core.config.get_settings', side_effect=AssertionError('must not reread switch')):
+                    validate_frozen(old)
+                    validate_frozen(new)
+        invalid = {**new, 'ranking_execution': {"version": policy.LEGACY_COMBINED_POLICY, "reuse_probe": True}}
+        invalid.pop('hash')
         with self.assertRaisesRegex(ValueError, 'source_qa_cross_document_read_policy_invalid'):
             validate_frozen({**invalid, 'hash': digest(invalid)})
 
