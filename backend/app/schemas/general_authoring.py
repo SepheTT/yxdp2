@@ -10,7 +10,10 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, RootModel
 
 from app.schemas.decision_declaration import DecisionRulesDeclaration
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape
-from app.schemas.authoring_writing import CreationIntent, WritingRequirements
+from app.schemas.authoring_writing import (
+    CreationIntent, WRITING_FIELDS, WritingRequirements, WritingSourcePriorities,
+    normalize_writing_section_source_priorities,
+)
 from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
 from app.services.per_check_packet_contract import PacketCheckFields, PacketExecution, LocalRule, ObjectScope, CHECK_FIELDS
 from app.services.check_runner.contract import CheckDeclaration as RunnerCheckDeclaration, ScopeDeclaration, CheckRunnerMarker
@@ -363,6 +366,7 @@ class SkillDraftSpec(BaseModel):
     creation_intent: CreationIntent | None = None
     record_reading_contract: Literal['skill_loop_v1', 'bound_document_v1', 'bound_document_items_v1', 'bound_document_items_per_object_v1'] | None = None
     writing_section_requirements: WritingRequirements | None = None
+    writing_section_source_priorities: WritingSourcePriorities | None = None
     object_scope: ObjectScope | None = None
     packet_execution: dict[str, Any] | None = None
     packet_runtime: dict[str, Any] | None = None
@@ -379,7 +383,8 @@ class SkillDraftSpec(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('packet_execution', 'packet_runtime', 'answer_contract', 'judgement_policy', 'background_selection', 'shared_instructions', 'local_rules', 'object_scope', 'check_runner', 'creation_intent', 'record_reading_contract', 'writing_section_requirements'):
+        for key in ('packet_execution', 'packet_runtime', 'answer_contract', 'judgement_policy', 'background_selection',
+                    'shared_instructions', 'local_rules', 'object_scope', 'check_runner', *WRITING_FIELDS):
             if value.get(key) is None:
                 value.pop(key, None)
         return value
@@ -463,8 +468,14 @@ class SkillDraftSpec(BaseModel):
             self.input_schema.model_dump(), runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or '', authoring=True)
         self.template = config.get('template')
         self.material_plan = config.get('material_plan')
+        if self.writing_section_source_priorities is not None:
+            shape = self.output_schema.author_shape
+            writing = self.creation_intent is not None and self.creation_intent.kind == 'writing'
+            keys = [section.key for section in shape.sections] if shape is not None and writing else []
+            self.writing_section_source_priorities = normalize_writing_section_source_priorities(
+                self.writing_section_source_priorities, keys) or None
         packet_config = {}
-        for key in ('creation_intent', 'record_reading_contract', 'writing_section_requirements'):
+        for key in WRITING_FIELDS:
             value = getattr(self, key)
             if value is not None:
                 packet_config[key] = value.model_dump() if isinstance(value, BaseModel) else value

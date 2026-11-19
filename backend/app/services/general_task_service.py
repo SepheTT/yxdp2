@@ -470,9 +470,10 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
             "record_reading_contract": config.get("record_reading_contract"),
             "input_schema": version.get("input_schema") or loads_json(version.get("input_schema_json"), {}),
         }
+        from app.schemas.authoring_writing import WRITING_FIELDS
         from app.services.material_blocks.record_writing import has_declaration as writing_present
         if writing_present(version):
-            for key in ('creation_intent', 'writing_section_requirements'):
+            for key in WRITING_FIELDS:
                 if key in config:
                     snapshot['_material_plan_snapshot'][key] = deepcopy(config[key])
             meta = version.get('authoring_meta') or loads_json(version.get('authoring_meta_json'), {}) or {}

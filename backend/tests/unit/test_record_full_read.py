@@ -328,14 +328,19 @@ class RecordFullReadTests(unittest.TestCase):
             self.units[0][key] = previous
 
     def test_unverified_directory_or_partial_detail_cannot_claim_a_complete_structured_row(self):
+        from app.services.patient_record_snapshots import writing_unit_source_selectors
+
         self.snapshot_fixture(detail_text='完整原行。'*5000)
         manifest = self.manifest()
         rows = [u for u in manifest['units'] if u['data_type']=='MEDICATION']
         self.assertGreater(len(rows), 1)
         self.assertTrue(all(u['representation']=='structured_row' and not u['row_complete'] for u in rows))
+        self.assertEqual(dict(writing_unit_source_selectors(manifest)), {
+            u['unit_id']: ('LONGTERM_ORDER', 'LONGTERM_ORDER_BASE') for u in rows})
         self.version['directory_types_version'] = None
         manifest = self.manifest()
         self.assertTrue(all(u['representation'] is None and not u['row_complete'] for u in manifest['units']))
+        self.assertEqual(list(writing_unit_source_selectors(manifest)), [])
 
     def test_import_manifest_rebuilt_from_original_details_including_empty(self):
         self.snapshot_fixture()
