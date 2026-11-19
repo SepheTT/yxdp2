@@ -46,6 +46,7 @@ function fixture(ready=false):AuthoringFormDraft{
 }
 mock('@/lib/api',{...api,
   getAuthoringBridgeAvailability:async()=>{calls.push({name:'bridge-availability',args:[]});return {available:true};},
+  adoptRecordQuestionnaire:never('adopt-record'),
   draftAuthoringFormFromText:never('describe'),reviewAuthoringRequirement:never('review'),prepareAuthoringForm:never('prepare'),
   generateAuthoringForm:never('generate'),proposeAuthoringShape:never('propose'),beginAuthoringFormAnalysis:never('analysis'),
   getRuntimeCapabilityCatalog:never('qualification'),requestSavedVersionPreviewStream:never('run'),
@@ -118,6 +119,7 @@ afterEach(()=>{cleanup();calls.length=0;stored=fixture();failConfirm=false;editD
 
 test('new root preserves the raw requirement and advances with no model or ingestion entry',async()=>{
   await open();
+  assert.equal(calls.some(c=>c.name==='adopt-record'),false);
   const raw='  一句话原文\r\n可能、不、仅、除外都保留。 ';
   fireEvent.change(screen.getByLabelText('你希望完成什么检查？'),{target:{value:raw}});
   // HTML textareas normalize CRLF; the API receives exactly the control's current value.
@@ -125,6 +127,7 @@ test('new root preserves the raw requirement and advances with no model or inges
   fireEvent.change(screen.getByLabelText('给这项工作起个名字'),{target:{value:'作者任务'}});
   assert.equal((screen.getByLabelText('以后会用到什么材料？') as HTMLSelectElement).value,'record');
   await click('下一步：核对与补充');await new Promise(resolve=>setTimeout(resolve,15));await settle();
+  assert.equal(calls.filter(c=>c.name==='create'&&c.args[0].form.authoring_questions).length,1);
   const create=calls.find(c=>c.name==='create'&&c.args[0].form.authoring_questions)!.args[0];
   assert.equal(create.authoring_flow,'questions_v1');
   assert.equal((stored.form as any).authoring_questions.original_requirement,control);

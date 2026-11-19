@@ -368,6 +368,11 @@ class CreateAuthoringFormRequest(BaseModel):
     authoring_flow: Literal['questions_v1'] | None = None
 
 
+class AdoptRecordQuestionnaireRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+
+
 class UpdateAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)

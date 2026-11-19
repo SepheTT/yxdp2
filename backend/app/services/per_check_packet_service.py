@@ -904,7 +904,7 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
     from app.services.packet_v2_input import request as page_request
     from app.services.packet_v2_capacity import validate_count
     from app.services.packet_v2_transport import PacketRunStopped, check_stop, latch_stop, fatal_reason
-    from app.services.packet_layered_evidence import mark_sent, repair_targets
+    from app.services.packet_layered_evidence import ITEM_FIELD_REPAIR_POLICY, mark_sent, repair_targets
     resource = loads_json(item['frozen_input_json'], {})
     with get_conn() as conn:
         budget = PacketBudget(parent_budget)
@@ -946,7 +946,9 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
                         'packet_v2_snapshot':frozen, 'packet_transport_check':admit,
                         'source_context':source, 'temperature':frozen['runtime_config']['temperature'],
                         'max_tokens':frozen['runtime_config']['max_tokens'], 'model':frozen['runtime_config']['model']})
-                response = dict(response, packet_answer_shape_policy=ANSWER_SHAPE_POLICY)
+                # Signed readback must reproduce the repair targets chosen when this answer arrived.
+                response = dict(response, packet_answer_shape_policy=ANSWER_SHAPE_POLICY,
+                    packet_item_field_repair_policy=ITEM_FIELD_REPAIR_POLICY)
                 checkpoint = _v2_response_checkpoint(item, resource, acc, request, response, round_index)
                 store.save_packet_attempt(conn, item, response, round_index=round_index, checkpoint=checkpoint)
                 # A response is not accepted unless the actual transport observed
@@ -974,7 +976,8 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
                 # Never let followup or a later cancellation erase this commit.
                 sealed = _v2_seal(item, resource, acc)
                 item = store.save_packet_progress(conn, item, sealed)
-                repairs = repair_targets(acc, parsed, request)
+                repairs = repair_targets(acc, parsed, request,
+                    item_field_repair_policy=response.get('packet_item_field_repair_policy'))
                 if not repairs:
                     break
                 if round_index == 1:
@@ -1107,7 +1110,8 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
             receipt = acc._append_items(to_submission(raw, start_row=len(acc.item_rows)))
             if not receipt['ok']:
                 raise ItemIdentityError('packet_v2_checkpoint_submission_rejected')
-        repairs = repair_targets(acc, parsed, request)
+        repairs = repair_targets(acc, parsed, request,
+            item_field_repair_policy=data['response'].get('packet_item_field_repair_policy'))
         if not repairs:
             if len(responses) != round_index+1:
                 raise ItemIdentityError('packet_v2_unnecessary_followup')

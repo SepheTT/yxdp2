@@ -80,9 +80,10 @@ def prepare(conn, host, version, frozen, snapshot, preparation, budget, call_mod
     scope=freeze_scope(conn,host,version,snapshot)
     receipt=scope.get('receipt')
     if receipt is not None:
-        identities=sources.inventory(frozen,rows(snapshot),{m['row_id'] for m in rows(snapshot)},
-            complete=host.item_input.source_enumeration['complete'],purpose='target')
-        identities=[sources.read(host,identity,preparation,check) for identity in identities]
+        with ledger.matching_policy(receipt):
+            identities=sources.inventory(frozen,rows(snapshot),{m['row_id'] for m in rows(snapshot)},
+                complete=host.item_input.source_enumeration['complete'],purpose='target')
+            identities=[sources.read(host,identity,preparation,check) for identity in identities]
         sources.revalidate(host,identities)
         delivery=ledger.bind_delivery(snapshot,receipt,identities)
         return attach(snapshot,preparation,receipt,delivery=delivery)
@@ -182,7 +183,8 @@ def verify_semantic_sources(conn, actor, snapshot, receipt):
     """Read-only ACL/physical refresh; semantic cells remain immutable."""
     from app.services.authoring_target_classification_sources import read
     ledger.validate_receipt(snapshot,receipt)
-    identities=read(conn,actor,rows(snapshot),receipt['declaration'])
+    with ledger.matching_policy(receipt):
+        identities=read(conn,actor,rows(snapshot),receipt['declaration'])
     actual={ledger.stable_window_key(w) for i in identities for w in i['sources']}
     authorities={i['identity_id']:i['source_authority_hash'] for i in identities if 'source_authority_hash' in i}
     if actual!=set(receipt['source_keys'].values()) or authorities!=receipt.get('source_authorities',{}):

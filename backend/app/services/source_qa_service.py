@@ -509,6 +509,8 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             return read["citeable_units"], {"reads": [{k:v for k,v in read.items() if k != "citeable_units"}],
                 **({'whole_document': decisions} if decisions else {}),
                 "retrieval": {"status": "exact_location_no_embedding"}, "budget": vars(budget).copy()}
+        cross_document_read = (frozen.get("cross_document_read_policy") == CROSS_DOCUMENT_READ_POLICY
+            and len(documents) > 1 and not supplement and not targets and not requirement.get("source_references"))
         kwargs, policy = _controlled_retrieval_kwargs(query, context, deadline_monotonic=deadline)
         candidates, meta = retrieve_dual_layer_candidates(conn, query=query,
             scope={"ordinary_kb_doc_ids": [d["source_document_id"] for d in documents]},
@@ -516,6 +518,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             **({"allow_figure_text": True} if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY else {}),
             ranking_execution=frozen.get("ranking_execution"),
             scoring_execution=frozen.get("scoring_execution"),
+            cross_document_read=cross_document_read,
             **({"preserve_query_reserves": True} if frozen.get("evidence_policy") == EVIDENCE_POLICY else {}),
             **({"prioritize_query_terms": True} if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES else {}),
             **({"ranking_policy": frozen["retrieval_policy"]} if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES else {}),
@@ -562,8 +565,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
                 rank_documents=frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES,
                 ranking_basis=meta.get("ranking_basis") if frozen.get("retrieval_policy") in RELEVANCE_VERSIONS else None,
                 selection_audit=meta.get("selection_audit"),
-                cross_document_read=(frozen.get("cross_document_read_policy") == CROSS_DOCUMENT_READ_POLICY
-                    and not supplement and not targets and not requirement.get("source_references")))
+                cross_document_read=cross_document_read)
         if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES:
             first_rank = {}
             for index, candidate in enumerate(admitted):

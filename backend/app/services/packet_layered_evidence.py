@@ -251,27 +251,60 @@ def answer_scope(frozen, raw, combinations):
 
 
 MENU_ERRORS = {'invalid_label', 'invalid_label_scope_combination'}
+ITEM_FIELD_REPAIR_POLICY = 'required-fields/v1'
+MISSING_BASIS = 'basis_required_field_missing'
+MISSING_BASIS_REF = 'basis_ref_required_field_missing'
 REPAIR_REASONS = dict(invalid_label='标签不在允许菜单',invalid_label_scope_combination='标签与范围码组合不在允许菜单',
     answer_structure_incomplete='字段缺失、类型错误或包含未要求字段',host_scope_field_not_requested='范围已由宿主确定，请省略范围字段',
     determinate_reason_missing='确定结论缺少说明',missing='缺答',duplicate_identity='同一对象与检查项重复作答',
     packet_duplicate_json_key_conflict='同一字段重复且值不一致，请只给出一个明确值')
+REPAIR_REASONS.update({
+    MISSING_BASIS: '缺少依据字段 basis，请按本次提供的资料补齐',
+    MISSING_BASIS_REF: '依据项缺少出处编号 ref，请填写本次提供的相关出处编号',
+})
 
 
-def repair_targets(acc, parsed, request):
-    """Only coverage or pure format/menu faults; inspect duplicates for evidence faults too."""
+def _item_repair_reasons(item, allowed_missing=()):
+    if item['execution_errors']:
+        return None
+    allowed_errors = set(MENU_ERRORS)
+    reasons = set(item['format_errors'])
+    for rejection in item['rejected_citations']:
+        code = rejection['code']
+        claim = rejection.get('claim')
+        if code == 'basis_shape_invalid' and item['raw_answer'].get('basis') is None:
+            missing = MISSING_BASIS
+        elif code == 'source_ref_unknown_or_unsent' and isinstance(claim, dict) and claim.get('ref') is None:
+            missing = MISSING_BASIS_REF
+        else:
+            return None
+        if missing not in allowed_missing:
+            return None
+        allowed_errors.add(code)
+        reasons.add(missing)
+    hard = set(item['hard_failures'])
+    if hard - allowed_errors:
+        return None
+    return reasons | (hard & MENU_ERRORS)
+
+
+def repair_targets(acc, parsed, request, *, item_field_repair_policy=None):
+    """Select coverage or format repairs without bypassing evidence checks."""
     from app.services.packet_v2_codec import submission
     frozen = acc.item_snapshot['packet_v2']
     if frozen.get('output_contract') != 'packet-answer/v2':
         return [dict(object_id=o, check_id=c, kind='coverage', reasons=['missing_or_duplicate']) for o,c in parsed['missing']]
+    allowed_missing = (MISSING_BASIS, MISSING_BASIS_REF) if item_field_repair_policy == ITEM_FIELD_REPAIR_POLICY else ()
     repairs = []
     for oid,cid in request['manifest']['target_pairs']:
         candidates = [r for r in parsed.get('candidates', parsed['rows']) if (r['object_id'],r['check_id']) == (oid,cid)]
         qualified = [qualify(acc, submission(r, start_row=0)['rows'][0], request)[0] for r in candidates]
-        if any(set(q['hard_failures'])-MENU_ERRORS or q['execution_errors'] or q['rejected_citations'] for q in qualified):
+        candidate_reasons = [_item_repair_reasons(q, allowed_missing) for q in qualified]
+        if any(reasons is None for reasons in candidate_reasons):
             continue
         if len(candidates) == 1 and qualified[0]['adoption_status'] == 'adopted':
             continue
-        reasons = sorted({e for q in qualified for e in [*q['hard_failures'], *q['format_errors']]})
+        reasons = sorted(set().union(*candidate_reasons))
         kind = 'format_menu' if len(candidates) == 1 else 'coverage'
         if kind == 'coverage':
             reasons.append('missing' if not candidates else 'duplicate_identity')
@@ -312,9 +345,10 @@ def append(acc, args):
             continue
         if key in acc.item_rows:
             old = acc.item_rows[key]
-            requested = any((r['object_id'],r['check_id']) == key for r in acc.item_input.packet_request.get('repair_requests', []))
-            if (not requested or old['adoption_status'] == 'adopted' or old['rejected_citations']
-                    or set(old['hard_failures'])-MENU_ERRORS or old['execution_errors'] or old.get('prior_answers')):
+            repair = next((r for r in acc.item_input.packet_request.get('repair_requests', [])
+                if (r['object_id'], r['check_id']) == key), None)
+            if (repair is None or old['adoption_status'] == 'adopted' or old.get('prior_answers')
+                    or _item_repair_reasons(old, repair.get('reasons', ())) is None):
                 rejected.append(dict(code='first_answer_already_saved', object_id=key[0], check_id=key[1]))
                 continue
         item, record = qualify(acc, row, acc.item_input.packet_request)

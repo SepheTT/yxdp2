@@ -20,6 +20,7 @@ import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLib
 import { GeneralInputFields, decisionUserFields, type GeneralValues } from "@/components/skill-run/GeneralInputFields";
 import {serviceInterrupted,interruptionMessage} from "@/lib/run-interruption";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
+import { isPartialWritingCompletion } from "@/lib/check-result-completion";
 
 export function trialMatches(detail: SavedVersionPreviewDetail | null, version: AuthoringFormApplyResult) {
   return !!detail && detail.skill_id === version.skill_id && detail.skill_version_id === version.version_id
@@ -27,6 +28,7 @@ export function trialMatches(detail: SavedVersionPreviewDetail | null, version: 
 }
 export function trialCanPublish(detail: SavedVersionPreviewDetail | null, version: AuthoringFormApplyResult) {
   return trialMatches(detail, version) && detail?.status === "success" && !detail.error_text && !detail.cancel_requested_at
+    && !isPartialWritingCompletion(detail.result_view?.result_completion)
     && !!(detail.output?.trim() || detail.output_object || detail.artifacts.length);
 }
 export function publishError(error: unknown): string {
