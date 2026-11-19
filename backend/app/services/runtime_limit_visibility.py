@@ -409,7 +409,8 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
         completion = derive({}, status=status)
     incomplete = any(e['effect'] == 'incomplete' and e.get('phase') != 'organize' for e in entries)
     if incomplete and status not in ACTIVE:
-        completion.update(state='incomplete', label='未完成', can_claim_clear=False)
+        label = completion['label'] if (completion.get('record_writing') or {}).get('partial_delivery') is True else '未完成'
+        completion.update(state='incomplete', label=label, can_claim_clear=False)
     safe_completion = {k: v for k, v in completion.items() if k != 'runtime_limits'}
     text = message(entries, report=report, completion=completion, version=version)
     unavailable = (version or {}).get('_unavailable_references') or []

@@ -4260,6 +4260,11 @@ export function listAuthoringForms(params: { page?: number; page_size?: number }
 export function getAuthoringForm(formDraftId: string): Promise<AuthoringFormDraft> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}`, { cache: "no-store" });
 }
+export function adoptRecordQuestionnaire(formDraftId: string, expectedRevision: number): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(formDraftId, 'record-questionnaire'), {
+    method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision }),
+  });
+}
 export function reopenAuthoringForm(payload: { skill_id: string; version_id: string; create_request_id: string }): Promise<AuthoringFormDraft> {
   return requestJson('/general-authoring/forms/reopen', { method: 'POST', body: JSON.stringify(payload) });
 }
