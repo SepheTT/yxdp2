@@ -4,10 +4,12 @@ from types import SimpleNamespace
 import unittest
 
 from app.services.agent_default_finalizer_service import (
+    COMPOSABLE_ANSWER_EXECUTION_FAILED,
     KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE,
     KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT,
     KB_EVIDENCE_BINDING_FAILED_CODE,
     KB_EVIDENCE_BINDING_FAILED_TEXT,
+    _composable_answer_error,
     _finalize_generic_candidate,
     _has_current_run_usable_kb_evidence,
     has_kb_projection_rejection,
@@ -23,6 +25,55 @@ from app.services.tool_runtime.kb_citation_audit import (
     audit_kb_citations,
     project_audited_kb_citations,
 )
+
+
+class ComposableAnswerErrorTests(unittest.TestCase):
+    @staticmethod
+    def guarded(status, reason=None, **publication):
+        return {
+            "publication": {"status": status, **publication},
+            "retrieval_meta": {"failure_kind": reason},
+        }
+
+    def test_committed_answer_and_interaction_take_precedence_over_technical_failure(self):
+        failed = self.guarded("selection_invalid", "limited_explanation_review_decisions_invalid")
+        for topic in ("用药依据", "医保收费条款", "检验标本要求"):
+            with self.subTest(topic=topic):
+                partial = self.guarded("published", segments=[{"text": topic}])
+                self.assertIsNone(_composable_answer_error(
+                    [failed, partial], ordinary=None, capability_status=None, failed_local_count=1,
+                ))
+        self.assertIsNone(_composable_answer_error(
+            [failed], ordinary={"text": "已交付结果"}, capability_status=None, failed_local_count=1,
+        ))
+        self.assertIsNone(_composable_answer_error(
+            [failed], ordinary=None, capability_status={"kind": "selection_required"}, failed_local_count=0,
+        ))
+        self.assertIsNone(_composable_answer_error(
+            [failed, self.guarded("clarification_required")],
+            ordinary=None, capability_status=None, failed_local_count=0,
+        ))
+
+    def test_technical_causes_and_ordinary_citation_audit_survive_without_an_answer(self):
+        for results, ordinary, failed_local_count, expected in [
+            ([], {"text": "核验通知", "citation_audit_error_code": KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE},
+             0, KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE),
+            ([self.guarded("no_qualified_excerpt", "agent_controlled_terminal_input_budget_exhausted")],
+             None, 0, "agent_controlled_terminal_input_budget_exhausted"),
+            ([self.guarded("no_qualified_excerpt", "agent_controlled_repeated_query_no_progress")],
+             None, 0, "agent_controlled_repeated_query_no_progress"),
+            ([self.guarded("source_invalid", "model-controlled detail")],
+             None, 0, COMPOSABLE_ANSWER_EXECUTION_FAILED),
+            ([self.guarded("source_invalid", "publication_commit_validation_failed"),
+              self.guarded("retrieval_failed", "retrieval_deadline_exceeded")],
+             None, 0, COMPOSABLE_ANSWER_EXECUTION_FAILED),
+            ([], None, 1, COMPOSABLE_ANSWER_EXECUTION_FAILED),
+            ([self.guarded("review_failed", "limited_explanation_not_supported")], None, 0, None),
+        ]:
+            with self.subTest(expected=expected, results=results):
+                self.assertEqual(expected, _composable_answer_error(
+                    results, ordinary=ordinary, capability_status=None, failed_local_count=failed_local_count,
+                ))
 
 
 def _registry() -> HostReceiptRegistry:

@@ -635,6 +635,39 @@ def with_host_bound_review_decisions(review_context: dict[str, Any]) -> dict[str
     return {**payload, "review_context_hash": _object_hash(payload)}
 
 
+NATIVE_NOTICE_REVIEW_PROMPT = "host-owned-notice-native-review/v1"
+
+
+def uses_native_notice_review_prompt(context: dict[str, Any] | None) -> bool:
+    return (context or {}).get("native_review_prompt_version") == NATIVE_NOTICE_REVIEW_PROMPT
+
+
+def with_native_notice_review_prompt(context: dict[str, Any]) -> dict[str, Any]:
+    """Align the native reviewer with the policy already frozen by the Host."""
+    if (context["tool_contract_version"] != DECISION_REVIEW_TOOL_VERSION or "json_review" in context
+            or uses_native_notice_review_prompt(context)):
+        return context
+    coverage = context["evidence"].get("source_coverage") or {}
+    if coverage.get("bounded_status_policy") != "host-owned-notice/v2":
+        return context
+    from app.services.agent_composable_delivery_service import SOURCE_COVERAGE_POLICY
+
+    before, legacy, after = context["system_prompt"].rpartition("\n\n" + SOURCE_COVERAGE_POLICY)
+    if not legacy:
+        raise ValueError("limited_explanation_review_prompt_invalid")
+    count = len(context["candidate"]["segments"])
+    guidance = (
+        f"Exactly {count} items in each array segment_verdicts and segment_support_bases, "
+        "one per candidate.segments entry in its original order. "
+        "The separate host_notice is not a segment and gets no item. "
+        "If there are zero segments, use two empty arrays and answer_support=none."
+    )
+    updated = {**context, "native_review_prompt_version": NATIVE_NOTICE_REVIEW_PROMPT,
+               "system_prompt": before + "\n\n" + coverage["policy"] + "\n" + guidance + after}
+    updated["review_context_hash"] = _object_hash({k: v for k, v in updated.items() if k != "review_context_hash"})
+    return updated
+
+
 def bind_review_decisions(review_context: dict[str, Any], decisions: Any, *, dispatched_review_context_hash: str) -> dict[str, Any]:
     """Called only with a Host-verified dispatch binding, never model identity fields.
 

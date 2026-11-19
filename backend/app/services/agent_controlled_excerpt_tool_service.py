@@ -81,6 +81,8 @@ from app.services.document_source_limited_explanation_service import (
     build_explanation_candidate,
     apply_explanation_segment_updates,
     build_isolated_review_context,
+    uses_native_notice_review_prompt,
+    with_native_notice_review_prompt,
     conversation_record_from_snapshot,
     build_limited_explanation_result,
     project_isolated_review_agent_context,
@@ -2264,6 +2266,7 @@ class _ReviewerShapeBytes:
         properties = projected["tools"][0]["parameters"]["properties"]
         self.segment_count = len(source["candidate"]["segments"])
         self.bound_count = 1 + int("segment_support_bases" in properties)
+        self.count_in_prompt = uses_native_notice_review_prompt(review_context)
 
     def measure(self, candidate: dict[str, Any]) -> int:
         visible = {k: v for k, v in candidate.items() if k not in {"candidate_hash", "question_hash"}}
@@ -2273,7 +2276,8 @@ class _ReviewerShapeBytes:
                        + (len(self.unit_refs) - cited_count) * self.read_usage_bytes)
         # Both minItems and maxItems are plain JSON integers in the tool, not
         # inside messages.content. Do not apply the second string escaping here.
-        bounds_delta = 2 * self.bound_count * (
+        # The native notice prompt also states the segment count once.
+        bounds_delta = (2 * self.bound_count + int(self.count_in_prompt)) * (
             _json_bytes(len(candidate["segments"])) - _json_bytes(self.segment_count)
         )
         return (self.base_bytes + self._content_bytes(visible) - self.candidate_bytes
@@ -2363,6 +2367,11 @@ def _maximum_reviewer_input_bytes(
 
     maximum = 0
     shape_bytes = None
+    rejected_review = host_state.get("rejected_review_context")
+    use_notice_prompt = (
+        uses_native_notice_review_prompt(rejected_review) if rejected_review is not None
+        else not getattr(get_settings(), "default_agent_json_review_enabled", False)
+    )
     reuse_shape_bytes = (
         policy["tool_contract_version"] == "default-agent-controlled-excerpt-tool/v24"
         and bool(policy.get("review_workset_v2"))
@@ -2415,6 +2424,8 @@ def _maximum_reviewer_input_bytes(
                 conversation_record=_frozen_conversation_record(invocation, policy),
                 source_coverage=source_coverage(host_state, delivery_requirement=context.get("delivery_requirement")) if policy.get("delivery_obligation") else None,
             )
+            if use_notice_prompt:
+                review_context = with_native_notice_review_prompt(review_context)
             if reuse_shape_bytes:
                 shape_bytes = _ReviewerShapeBytes(review_context, projection)
                 maximum = max(maximum, shape_bytes.measure(candidate))
@@ -4055,6 +4066,8 @@ def _partial_after_unchanged_revision(
         )
         if "json_review" in review_context:
             rebuilt = with_json_review(rebuilt, format_retry=json_review_format_retry_enabled(review_context))
+        elif uses_native_notice_review_prompt(review_context):
+            rebuilt = with_native_notice_review_prompt(rebuilt)
         if rebuilt != review_context:
             return None
         raw = review_for_partial_delivery(review_context, response)
@@ -5372,6 +5385,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                                 previous.get("rejected_review_context"),
                             ),
                         )
+                    elif action != "revise" or uses_native_notice_review_prompt(previous.get("rejected_review_context")):
+                        reviewer_context = with_native_notice_review_prompt(reviewer_context)
             except CandidateUnissuedReferenceError as exc:
                 raise AgentControlledExcerptToolError(
                     "agent_controlled_candidate_ref_not_issued",
@@ -5502,6 +5517,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     rebuilt_review_context = with_json_review(
                         rebuilt_review_context, format_retry=json_review_format_retry_enabled(pending_review_context),
                     )
+                elif uses_native_notice_review_prompt(pending_review_context):
+                    rebuilt_review_context = with_native_notice_review_prompt(rebuilt_review_context)
                 if (
                     not isinstance(pending_review_context, dict)
                     or pending_review_context != rebuilt_review_context
