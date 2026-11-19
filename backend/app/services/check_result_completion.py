@@ -246,7 +246,8 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
     from app.services.material_blocks.record_writing import (
         saved_writing_support_valid, writing_support_contract_present,
         saved_writing_source_audit, writing_source_audit_present, _support_hash, _support_text,
-        checkpoint_writing_source_audit, writing_checkpoint_present, writing_checkpoint_valid,
+        checkpoint_question_continuation, checkpoint_writing_source_audit,
+        writing_checkpoint_present, writing_checkpoint_valid,
         windowed_writing_present, writing_generation_part, SECTION_SHAPE_ERROR, SECTION_SHAPE_MESSAGE,
     )
     from app.services.patient_record_sourceqa_enhanced import writing_heading
@@ -328,6 +329,19 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
             problems.append('本节正文位置尚未核实')
         if row.get('title') != title:
             problems.append('章节标题尚未对齐')
+        continuation_audits = {}
+        if compact_valid and mapped and row.get('title') == title and read_writing_excerpt:
+            projected = []
+            for segment in selected:
+                joined = (checkpoint_question_continuation(writing, projected[-1], segment, read_excerpt=excerpt)
+                    if projected else None)
+                if joined:
+                    merged, audit = joined
+                    projected[-1] = merged
+                    continuation_audits[merged['segment_id']] = audit
+                else:
+                    projected.append(segment)
+            selected = projected
         claims, headings = [], []
         for index, segment in enumerate(selected):
             if segment.get('kind') == 'structure':
@@ -335,7 +349,9 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
                     headings.append(segment['segment_id'])
                 continue
             at_line_start = mapped and (segment['start'] == 0 or prose[segment['start'] - 1] in '\n\r')
-            heading = ((not compact or compact_valid) and at_line_start
+            at_line_end = mapped and (segment['end'] == len(prose) or prose[segment['end']] in '\n\r'
+                or (segment['end'] > segment['start'] and prose[segment['end'] - 1] in '\n\r'))
+            heading = ((not compact or compact_valid) and at_line_start and at_line_end
                 and not segment.get('evidence_refs') and not segment.get('missing_check_ids')
                 and writing_heading(segment.get('text', '')) and any(
                     s.get('kind') != 'structure' and s.get('text', '').strip()
@@ -351,7 +367,7 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
                 headings.append(segment['segment_id'])
                 continue
             if source_audit:
-                audit = source_decision(segment, recheck_spelling=True)
+                audit = continuation_audits.get(segment['segment_id']) or source_decision(segment, recheck_spelling=True)
                 disposition = ('blocked' if audit['result'] == 'blocked' else
                     'source_checked' if audit['completed'] and audit['result'] == 'source_available' else 'unreviewed')
                 if not audit['completed']:

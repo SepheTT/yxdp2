@@ -1119,6 +1119,8 @@ def get_skill_run_detail(
     # The author-shaped result travels with the detail so a page decides how to show it in one read.
     author = fetch_one(conn, 'SELECT user_id, author_result_json,options_json,skill_version_snapshot_json,input_files_json,output_artifacts_json,output_file_id,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,)) or {}
     author_result = loads_json(author.get('author_result_json'), None)
+    from app.services.patient_record_access import saved_writing_excerpt_reader
+    read_excerpt = saved_writing_excerpt_reader(conn, user_id, detail.get('output_object'))
     if isinstance(author_result, dict) and author_result.get('shape'):
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import (
@@ -1127,8 +1129,9 @@ def get_skill_run_detail(
         from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
         normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
             editable=role == 'admin' or author.get('user_id') == user_id,
-            run_id=run_id, version_id=detail.get('skill_version_id')),
-            detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized))
+            run_id=run_id, version_id=detail.get('skill_version_id'), read_writing_excerpt=read_excerpt),
+            detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized,
+                read_writing_excerpt=read_excerpt))
         normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'), admin=role == 'admin',
             uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
     from app.services.skill_result_view_service import result_view_source
@@ -1139,7 +1142,7 @@ def get_skill_run_detail(
         # A live label beside the result, never part of it: a result view lists the result's fields.
         normalized['record_version_status'] = version_status
     from app.services.runtime_limit_visibility import safe_list_summary as list_summary, safe_for_saved_run as for_saved_run
-    c = for_saved_run({**detail, **author}, error_target=normalized)
+    c = for_saved_run({**detail, **author}, error_target=normalized, read_writing_excerpt=read_excerpt)
     from app.services.workflow_result_completion import project_saved
     display = {**normalized, 'inputs': detail.get('inputs')}
     c = project_saved(conn, display, user_id=user_id, role=role) or c

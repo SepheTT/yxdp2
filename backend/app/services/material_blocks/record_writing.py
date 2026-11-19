@@ -345,6 +345,60 @@ def checkpoint_writing_source_audit(segment, *, valid, read_excerpt=None):
         code='source_audit_incomplete', message='本句出处检查未完成或保存的核对信息不一致，尚未核实。')])
 
 
+def checkpoint_question_continuation(writing, left, right, *, read_excerpt):
+    """Reproject an old punctuation split after the caller validates its seal and section."""
+    from app.services.patient_record_result_contract import WRITING_LITERAL_VERSION, literal_prose_audit
+    from app.services.patient_record_sourceqa_enhanced import writing_segments
+
+    if (left.get('kind') != 'claim' or right.get('kind') != 'claim' or left['end'] != right['start']
+            or left.get('section_key') != right.get('section_key') or not left['text'].endswith(('？', '?'))
+            or left.get('status') != 'unreviewed' or right.get('status') != 'source_checked'
+            or left.get('evidence_refs') or left.get('missing_check_ids') or right.get('missing_check_ids')
+            or not right.get('evidence_refs') or CITATION_TOKEN.search(left['text'])):
+        return None
+    left_audit = checkpoint_writing_source_audit(left, valid=True)
+    right_audit = checkpoint_writing_source_audit(right, valid=True)
+    aliases = right['evidence_refs']
+    if (not left_audit['completed'] or left_audit['result'] != 'needs_check'
+            or [d.get('code') for d in left_audit['diagnostics']] != ['citation_missing']
+            or left_audit['diagnostics'] != left.get('diagnostics') or left_audit['valid_source_refs']
+            or not right_audit['completed'] or right_audit['result'] != 'source_available'
+            or right_audit['diagnostics'] != [] or right.get('diagnostics') != []
+            or right_audit['valid_source_refs'] != aliases):
+        return None
+    text = left['text'] + right['text']
+    rows = writing_segments(text)
+    if (len(rows) != 1 or rows[0]['kind'] != 'claim' or rows[0]['evidence_refs'] != aliases
+            or set(CITATION_TOKEN.findall(text)) != set(aliases)):
+        return None
+    merged = dict(rows[0], segment_id=left['segment_id'], section_key=left['section_key'],
+        start=left['start'], end=right['end'])
+    try:
+        part = writing_generation_part(writing, merged)
+        if part is not None and (writing_generation_part(writing, left) is not part
+                or writing_generation_part(writing, right) is not part
+                or not set(aliases).issubset(part['input_refs'])):
+            return None
+        evidence = {unit['citation']: unit for unit in right_audit['literal_audit']['evidence_units']}
+        units = []
+        for alias in aliases:
+            source = writing['sources'][alias]['source']
+            unit = evidence[alias]
+            excerpt = read_excerpt(alias)
+            if (not isinstance(excerpt, str) or not excerpt or unit['source_ref'] != source['source_ref']
+                    or unit['text_hash'] != 'sha256:' + hashlib.sha256(excerpt.encode()).hexdigest()):
+                return None
+            units.append(dict(citation=alias, source_ref=source['source_ref'], text=excerpt, source=source))
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return None
+    literal = literal_prose_audit(text, units, spelling_version=WRITING_LITERAL_VERSION)
+    diagnostics = []
+    if literal['unmatched']:
+        diagnostics.append(dict(code='literal_unmatched', message=_literal_unmatched_message(literal['unmatched'])))
+    return merged, dict(completed=True, result='needs_check' if diagnostics else 'source_available',
+        valid_source_refs=aliases, diagnostics=diagnostics, literal_audit=literal)
+
+
 def _recheck_checkpoint_time(decision, read_excerpt):
     from app.services.patient_record_result_contract import WRITING_LITERAL_V2, WRITING_LITERAL_VERSION, literal_prose_audit
 
