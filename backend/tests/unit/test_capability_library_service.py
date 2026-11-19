@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.services.capability_library_service import (
+    _card_description,
     _latest_unpublished_version_map,
     derive_editor_contract,
     list_capability_library,
@@ -414,6 +415,22 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
                     listings=[{"skill_id": "c", "display_description": summary}])
                 self.assertEqual(result["items"][0]["display"]["description"], expected)
                 self.assertEqual(rt["version"]["clinical_intent"], intent)
+
+    def test_cards_skip_short_labels_only_before_more_content(self):
+        description = "本次检查：适应证、剂量频次、静脉转口服、疗程。"
+        cases = (
+            ("检查方面\n" + description, description),
+            ("根据住院病历\n\n", "根据住院病历"),
+            ("你是一名资深专家。\n检查方面\n" + description, description),
+            ("## 检查方面\n" + description, description),
+            ("你是专家。做记录\n" + description, "做记录"),
+            ("根据住院病历\n## 说明\n你是一名资深专家。", "根据住院病历"),
+            ("查库存。\n" + description, "查库存。"),
+            ("先核对同一个对象的记录\n" + description, "先核对同一个对象的记录"),
+        )
+        for task, expected in cases:
+            with self.subTest(task=task):
+                self.assertEqual(_card_description(None, task, "合成能力"), expected)
 
     def test_viewer_browses_but_never_launches(self):
         row = skill("shared-1", scope="shared")

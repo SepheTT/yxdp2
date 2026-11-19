@@ -275,13 +275,22 @@ def _card_description(overview, task_description, skill_name):
         if skill_name and task.startswith(skill_name + colon):
             task = task[len(skill_name) + 1:].lstrip()
             break
-    for line in _DESCRIPTION_SENTENCE.split(task):
+    short_fallback = None
+    for line in task.splitlines():
         if re.match(r"^\s*#{1,6}\s+", line):
             continue
-        sentence = _TASK_START.sub("", _description_sentence(line))
-        if sentence and not _ROLE_INTRO.match(sentence):
+        line_text = _description_sentence(line)
+        for fragment in _DESCRIPTION_SENTENCE.split(line):
+            sentence = _TASK_START.sub("", _description_sentence(fragment))
+            if not sentence or _ROLE_INTRO.match(sentence):
+                continue
+            # Defer unpunctuated short lines until we see whether a description follows.
+            if (sentence == line_text and len(line_text) <= 8
+                    and not line_text.endswith(("。", "！", "？", ".", "!", "?", "…"))):
+                short_fallback = sentence
+                break
             return sentence
-    return None
+    return short_fallback
 
 
 def _public_launch_contract(value: Any) -> dict[str, Any]:
