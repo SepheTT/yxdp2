@@ -46,7 +46,9 @@ from app.services.agent_controlled_excerpt_contract_service import (
     controlled_contract_policy,
 )
 from app.services.agent_runtime_contracts import canonical_sha256
-from app.services.document_source_json_review_service import bind_json_review, with_json_review
+from app.services.document_source_json_review_service import (
+    bind_json_review, json_review_format_retry_enabled, with_json_review,
+)
 from app.services.document_source_relation_guard import SourceChoiceRelationError
 from app.services.agent_input_measurement_client import AgentInputMeasurementClient, AgentInputMeasurementError
 from app.services.agent_tool_result_projection_service import (
@@ -1350,7 +1352,9 @@ def _completion_action_costs(state: dict[str, Any], policy: dict[str, Any]) -> d
     attempts = review_model_attempts(str(policy["tool_contract_version"]))
     pending = state.get("pending_review_context")
     review_attempts = attempts
-    if isinstance(pending, dict):
+    # A JSON format correction is optional. Check its remaining round when
+    # requested, without reserving an extra round on every successful review.
+    if isinstance(pending, dict) and not json_review_format_retry_enabled(pending):
         review_attempts = int(pending["review_execution"]["max_attempts"])
         used = max(0, int(state.get("parent_model_round") or 0)
                    - int(state.get("pending_review_start_parent_round", state.get("parent_model_round") or 0)))
@@ -4050,7 +4054,7 @@ def _partial_after_unchanged_revision(
                 "host-bound-review-decisions/v2", "host-bound-review-decisions/v3"},
         )
         if "json_review" in review_context:
-            rebuilt = with_json_review(rebuilt)
+            rebuilt = with_json_review(rebuilt, format_retry=json_review_format_retry_enabled(review_context))
         if rebuilt != review_context:
             return None
         raw = review_for_partial_delivery(review_context, response)
@@ -5362,7 +5366,12 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     if json_enabled is None:
                         json_enabled = bool(get_settings().default_agent_json_review_enabled)
                     if json_enabled:
-                        reviewer_context = with_json_review(reviewer_context)
+                        reviewer_context = with_json_review(
+                            reviewer_context,
+                            format_retry=action != "revise" or json_review_format_retry_enabled(
+                                previous.get("rejected_review_context"),
+                            ),
+                        )
             except CandidateUnissuedReferenceError as exc:
                 raise AgentControlledExcerptToolError(
                     "agent_controlled_candidate_ref_not_issued",
@@ -5490,7 +5499,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     ),
                 )
                 if isinstance(pending_review_context, dict) and "json_review" in pending_review_context:
-                    rebuilt_review_context = with_json_review(rebuilt_review_context)
+                    rebuilt_review_context = with_json_review(
+                        rebuilt_review_context, format_retry=json_review_format_retry_enabled(pending_review_context),
+                    )
                 if (
                     not isinstance(pending_review_context, dict)
                     or pending_review_context != rebuilt_review_context

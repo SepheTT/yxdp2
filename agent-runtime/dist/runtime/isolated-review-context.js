@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { canonicalBytes, canonicalSha256 } from "../contracts.js";
 import { validateJoinedReadingUnits } from "./joined-reading-view.js";
-import { projectJsonReviewSource } from "./json-review.js";
+import { JSON_REVIEW_FORMAT_EXECUTION, JSON_REVIEW_FORMAT_FEEDBACK, JSON_REVIEW_FORMAT_MARKER, projectJsonReviewSource, } from "./json-review.js";
 /** Shared by dispatch and the read-only next-input measurement endpoint. */
 export function projectControlledContinuation(payload, currentToolContractVersion) {
     // Both dispatch and input measurement use this exact parent projection.
@@ -1079,7 +1079,7 @@ export function isolateComposableCompletionPreflightRequest(payload) {
         },
     };
 }
-export function isolateControlledReviewRequest(payload) {
+export function isolateControlledReviewRequest(payload, authorizedFormatMarker) {
     const request = record(payload, "agent_review_gateway_request_invalid");
     const review = lastReviewerContext(request);
     if (review === undefined)
@@ -1141,14 +1141,16 @@ export function isolateControlledReviewRequest(payload) {
         tool.name !== "document_source_quote")
         throw new Error("agent_review_context_binding_invalid");
     const recoverable = execution?.schema_version === "document-source-limited-explanation-review-execution/v2";
-    if (execution !== undefined && ((!recoverable && execution.schema_version !== "document-source-limited-explanation-review-execution/v1") ||
+    const formatRecoverable = execution?.schema_version === JSON_REVIEW_FORMAT_EXECUTION;
+    if (execution !== undefined && ((!recoverable && !formatRecoverable && execution.schema_version !== "document-source-limited-explanation-review-execution/v1") ||
+        (formatRecoverable && (review.tool_contract_version !== "default-agent-controlled-excerpt-tool/v22" || !Object.hasOwn(review, "json_review"))) ||
         (recoverable && !["default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19"].includes(String(review.tool_contract_version))) ||
         execution.review_context_schema_version !== review.schema_version ||
         execution.review_schema_version !== contract.schema_version ||
         execution.max_output_tokens !== 16_384 ||
         execution.temperature !== 0 ||
         execution.parallel_tool_calls !== false ||
-        execution.max_attempts !== (recoverable ? 2 : 1) ||
+        execution.max_attempts !== (recoverable || formatRecoverable ? 2 : 1) ||
         execution.truncation_disposition !== (recoverable ? "retry_once_then_protocol_unavailable" : "protocol_unavailable")))
         throw new Error("agent_review_execution_invalid");
     if (workset || priorWorkset) {
@@ -1284,6 +1286,7 @@ export function isolateControlledReviewRequest(payload) {
     const originalMessages = originalContext.messages;
     const retry = recoverable && originalMessages.some((message) => message.role === "user"
         && message.content === `[HOST_REVIEW_TRUNCATED_V1] ${reviewContextHash}`);
+    const formatRetry = formatRecoverable && authorizedFormatMarker === `${JSON_REVIEW_FORMAT_MARKER} ${reviewContextHash}`;
     const reviewOptions = {
         ...record(request.options, "agent_review_gateway_options_invalid"),
         ...(execution === undefined ? {} : {
@@ -1302,7 +1305,7 @@ export function isolateControlledReviewRequest(payload) {
         context: {
             systemPrompt: string(review.system_prompt, "agent_review_system_prompt_invalid") + (retry
                 ? "\nThe previous review output reached its limit; no verdict or text was accepted. Review the SAME complete frozen candidate and evidence. Submit the compact review arguments only, without reproducing sources or drafting an answer. Use unknown when a determination cannot be made; do not assume approval. This is the single local recovery attempt."
-                : ""),
+                : formatRetry ? JSON_REVIEW_FORMAT_FEEDBACK : ""),
             messages: [{
                     role: "user",
                     content: canonicalBytes(sourceInput).toString("utf8"),

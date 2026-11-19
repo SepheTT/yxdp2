@@ -18,6 +18,9 @@ export function chatReviewFailureMessage(code: unknown, inputCapacityChars?: unk
   if (code === "agent_review_output_truncated") {
     return "本次核验输出被截断，尚未发布答案；这不表示资料中没有相关依据。";
   }
+  if (code === "agent_review_incomplete:json_format_invalid") {
+    return "本次核验返回的格式有误，尚未发布答案。请重新发送。若输入框提供「标准」核验，也可切换后再发送。";
+  }
   if (code === "agent_review_incomplete" || code.startsWith("agent_review_incomplete:")) {
     return "本次核验未完成，尚未发布答案；这不表示资料中没有相关依据。";
   }

@@ -318,14 +318,14 @@ test("critical finalizer failure never commits the raw assistant candidate", asy
   }
 });
 
-for (const repeated of [false, true]) test(`isolated review truncation retries once without accepting partial tool arguments: repeated=${repeated}`, async () => {
+for (const kind of ["truncation", "format"] as const) for (const repeated of [false, true]) test(`isolated review ${kind} retries once without adopting the failed response: repeated=${repeated}`, async () => {
   const repository = new MemorySessionRepo();
   const session = await repository.create({ id: `review-truncation-${repeated}` });
   const faux = fauxProvider();
-  const truncated = fauxAssistantMessage([
-    fauxToolCall("document_source_quote", { action: "review" }),
-  ], { stopReason: "length" });
-  faux.setResponses([truncated, ...(repeated ? [truncated] : [
+  const badReview = kind === "format"
+    ? fauxAssistantMessage([], { stopReason: "error", errorMessage: "agent_review_incomplete:json_format_invalid" })
+    : fauxAssistantMessage([fauxToolCall("document_source_quote", { action: "review" })], { stopReason: "length" });
+  faux.setResponses([badReview, ...(repeated ? [badReview] : [
     fauxAssistantMessage([fauxToolCall("document_source_quote", { action: "review" })], { stopReason: "toolUse" }),
     fauxAssistantMessage("reviewed terminal"),
   ])]);
@@ -333,7 +333,7 @@ for (const repeated of [false, true]) test(`isolated review truncation retries o
   let executed = 0;
   let finalized = 0;
   let final: AssistantFinalizationReceiptV1 | undefined;
-  const recovery = "[HOST_REVIEW_TRUNCATED_V1] sha256:" + "a".repeat(64);
+  const recovery = `[HOST_REVIEW_${kind === "format" ? "FORMAT" : "TRUNCATED"}_V1] sha256:${"a".repeat(64)}`;
   const adapter = await Phase2ManualDriveAdapter.create({ session, models, model: faux.getModel(),
     tools: [{ name: "document_source_quote", label: "QFO", description: "review",
       parameters: Type.Object({ action: Type.String() }), execute: async () => {
@@ -342,7 +342,7 @@ for (const repeated of [false, true]) test(`isolated review truncation retries o
       } }],
     noToolTerminalRecovery: { resolveFollowUp: async () => undefined },
     hostFinalizer: {
-      resolveReviewTruncation: async () => recovery,
+      ...(kind === "format" ? { resolveReviewFormat: async () => recovery } : { resolveReviewTruncation: async () => recovery }),
       finalizeAssistant: async (identity, text) => {
         finalized++;
         final = { ...finalizationReceipt(identity.run_id, identity.attempt_id), final_text: text };

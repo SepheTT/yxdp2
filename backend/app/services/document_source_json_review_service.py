@@ -145,7 +145,14 @@ def validate_json_review_contract(context: dict[str, Any]) -> None:
         raise ValueError("limited_explanation_json_contract_invalid")
 
 
-def with_json_review(context: dict[str, Any]) -> dict[str, Any]:
+def json_review_format_retry_enabled(context: dict[str, Any] | None) -> bool:
+    return bool(
+        context and "json_review" in context
+        and (context.get("review_execution") or {}).get("schema_version") == review.JSON_FORMAT_REVIEW_EXECUTION_SCHEMA_VERSION
+    )
+
+
+def with_json_review(context: dict[str, Any], *, format_retry: bool = False) -> dict[str, Any]:
     review._validated_review_context_binding(context)
     if context["tool_contract_version"] != review.DECISION_REVIEW_TOOL_VERSION:
         raise ValueError("limited_explanation_json_version_unsupported")
@@ -154,8 +161,16 @@ def with_json_review(context: dict[str, Any]) -> dict[str, Any]:
     # Preserve exact source-recognition policy binding after prompt composition.
     payload = review.with_evidence_model_view(payload)
     payload["json_review"] = _contract(payload, segment_bound=payload["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-owned-notice/v2")
+    if format_retry:
+        payload["review_execution"] = review._review_execution_contract(
+            context_schema=payload["schema_version"],
+            review_schema=payload["review_contract"]["schema_version"],
+            format_retry=True,
+        )
     payload["review_context_hash"] = review._object_hash({k: v for k, v in payload.items() if k != "review_context_hash"})
     review._validated_review_context_binding(payload)
+    if format_retry:
+        review._validated_review_execution(payload)
     return payload
 
 

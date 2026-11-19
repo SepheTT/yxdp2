@@ -5,6 +5,10 @@ export const HOST_NOTICE_REVIEW_VERSION = "document-source-json-review/host-noti
 export const HOST_STATUS_REVIEW_VERSION = "document-source-json-review/host-status-v2";
 export const SEGMENT_BOUND_REVIEW_VERSION = "document-source-json-review/segment-bound-v4";
 export const MAX_REVIEW_JSON_BYTES = 65_536;
+export const JSON_REVIEW_FORMAT_EXECUTION = "document-source-limited-explanation-review-execution/v3";
+export const JSON_REVIEW_FORMAT_ERROR = "agent_review_incomplete:json_format_invalid";
+export const JSON_REVIEW_FORMAT_MARKER = "[HOST_REVIEW_FORMAT_V1]";
+export const JSON_REVIEW_FORMAT_FEEDBACK = "\nThe first response did not match response_schema. Review the same frozen candidate and evidence again. Return one JSON object with the required fields and exactly one check per segment in order (or only action=stop). Do not copy the source or write an answer.";
 /** Only the isolated Host projection opts in; normal assistant text is untouched. */
 export function jsonReviewSource(request) {
     const context = request?.context;
@@ -30,7 +34,8 @@ export function jsonReviewSource(request) {
         throw new Error("agent_review_json_context_invalid");
     if ([HOST_NOTICE_REVIEW_VERSION, SEGMENT_BOUND_REVIEW_VERSION].includes(source.schema_version) && source.evidence?.source_coverage?.bounded_status_policy !== "host-owned-notice/v2")
         throw new Error("agent_review_json_context_invalid");
-    if (!/^sha256:[0-9a-f]{64}$/.test(source.review_context_hash) || !source.response_schema) {
+    if (!/^sha256:[0-9a-f]{64}$/.test(source.review_context_hash) || !source.response_schema
+        || (source.format_retry !== undefined && source.format_retry !== true)) {
         throw new Error("agent_review_json_context_invalid");
     }
     return source;
@@ -69,6 +74,7 @@ export function projectJsonReviewSource(review) {
         candidate: Object.fromEntries(Object.entries(review.candidate).filter(([key]) => !["candidate_hash", "question_hash"].includes(key))),
         evidence: contract.source_view,
         response_schema: contract.response_schema,
+        ...(review.review_execution?.schema_version === JSON_REVIEW_FORMAT_EXECUTION ? { format_retry: true } : {}),
         ...(review.answer_contract === undefined ? {} : { answer_contract: review.answer_contract }),
     };
 }
@@ -109,9 +115,21 @@ function strictReviewObject(body) {
 export function jsonReviewCarrier(source, text) {
     if (Buffer.byteLength(text, "utf8") > MAX_REVIEW_JSON_BYTES)
         throw new Error("agent_review_incomplete:json_size_limit");
-    const args = strictReviewObject(jsonReviewBody(text));
+    let args;
+    try {
+        args = strictReviewObject(jsonReviewBody(text));
+    }
+    catch (error) {
+        if (source.format_retry === true && (error instanceof SyntaxError
+            || (error instanceof Error && error.message === "agent_review_incomplete:json_object_required"))) {
+            throw new Error(JSON_REVIEW_FORMAT_ERROR);
+        }
+        throw error;
+    }
     const Ajv = Ajv2020Module;
-    let valid = new Ajv({ strict: false }).compile(source.response_schema)(args);
+    const ajv = new Ajv({ strict: false, allErrors: source.format_retry === true });
+    let validate = ajv.compile(source.response_schema);
+    let valid = validate(args);
     if (!valid && source.schema_version === SEGMENT_BOUND_REVIEW_VERSION) {
         // Never authorize support here. Preserve only this known policy violation
         // for Python's existing unbound-ref rejection and native revision path.
@@ -120,12 +138,19 @@ export function jsonReviewCarrier(source, text) {
         for (const item of rejectionEnvelope.properties.segment_checks.prefixItems ?? []) {
             delete item.allOf[0].then.properties.source_span_ids.items;
         }
-        valid = new Ajv({ strict: false }).compile(rejectionEnvelope)(args);
+        validate = ajv.compile(rejectionEnvelope);
+        valid = validate(args);
     }
-    if (!valid)
-        throw new Error("agent_review_incomplete:json_schema_invalid");
     const checked = args;
-    if (checked.action === "review" && checked.segment_checks.some((row, index) => row.segment_id !== undefined && row.segment_id !== source.candidate.segments[index].segment_id)) {
+    const wrongPosition = checked.action === "review" && Array.isArray(checked.segment_checks)
+        && checked.segment_checks.some((row, index) => typeof row?.segment_id === "string" && row.segment_id !== source.candidate.segments[index]?.segment_id);
+    if (!valid) {
+        const invalidRefs = validate.errors?.some(({ instancePath, keyword }) => /^\/segment_checks\/\d+\/(?:source_span_ids|segment_id)(?:\/|$)/.test(instancePath)
+            && ["enum", "const", "minItems", "uniqueItems"].includes(keyword));
+        throw new Error(source.format_retry === true && !wrongPosition && !invalidRefs
+            ? JSON_REVIEW_FORMAT_ERROR : "agent_review_incomplete:json_schema_invalid");
+    }
+    if (wrongPosition) {
         throw new Error("agent_review_incomplete:json_segment_identity_invalid");
     }
     // Preserve raw JSON for Python's strict duplicate-key decoding and source
