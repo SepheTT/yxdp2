@@ -16,6 +16,21 @@ def timeout_item():
 
 
 class BatchPageStateCopyTests(unittest.TestCase):
+    def test_packet_timeout_summary_uses_stop_for_missing_submissions_only(self):
+        from app.services.check_result_completion import derive
+        items = [dict(object_id=str(i), check_id='c', conclusion_code='not_checked',
+            origin='host_missing', gap_reasons=['result_not_submitted']) for i in range(32)]
+        items.append(dict(object_id='extra', check_id='c', conclusion_code='not_checked',
+            origin='model', gap_reasons=['basis_shape_invalid']))
+        completion = derive(dict(schema_version='check_items/v1', items=items,
+            completion=dict(expected_pairs=len(items), stop_reason='cancelled')),
+            status='cancelled', trace=dict(_cancelled=True, _cancel_source='time_budget'))
+        summary = views.row_summary(dict(bucket='not_finished', is_check_result=True,
+            result_completion=completion))
+        self.assertIn('32 项未完成：系统因检查时间已用完而停止', summary)
+        self.assertIn('1 项未完成：回答的出处说明不完整，未采用', summary)
+        self.assertNotIn('尚未收到这项检查的结果', summary)
+
     def test_execution_copy_uses_child_state_even_without_timeout_marker(self):
         for label in ('用药检查', '医保收费检查', '检查检验核对'):
             for ledger_status in ('running', 'failed'):

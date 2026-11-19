@@ -58,6 +58,11 @@ def source_map(capabilities):
 def capabilities_hash(capabilities):
     # Includes approved runtime profile; its contents are not editable/displayed to authors.
     source_map(capabilities)
+    scope = capabilities.get('narrative_scope') or {}
+    if 'pdf_document_types' in scope:
+        # New choices are validated live and bound by the column confirmation.
+        # Keep the identity of the existing default and its saved confirmations.
+        capabilities = dict(capabilities, narrative_scope={k:v for k,v in scope.items() if k != 'pdf_document_types'})
     return digest(capabilities)
 
 
@@ -111,6 +116,7 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
     return dict(confirmation=confirmation, aspects=aspects, labels=a['C10']['labels'],
         reference_questions=ambiguous, object_requirement=a['C2'], records_requirement=a['C4'],
         sources=[{**{k: s[k] for k in ('id', 'label', 'unit_label')}, 'target_supported':s.get('target_supported', True),
+            **({'source_kind':'pdf'} if s.get('source_kind') == 'pdf' else {}),
             **({'background_supported':False} if s.get('background_supported') is False else {})} for s in sources],
         narrative_scope=deepcopy(capabilities.get('narrative_scope')), categories=CATEGORY_LABELS)
 
@@ -133,6 +139,16 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
             or not set(c['label_categories']) <= labels
             or any(not set(x['aspect_ids']) <= aspects or not x['purpose'].strip() for x in c['columns'] or [])):
         fail('bridge_confirmation_invalid', '检查方面或所选内容已经变化，请重新核对。', 422)
+    scope = capabilities.get('narrative_scope') or {}
+    target = sources.get(c['target']['source_id'], {})
+    option_key = 'pdf_document_types' if target.get('source_kind') == 'pdf' else 'document_types'
+    available = set(scope.get(option_key) or [])
+    for column in c['columns'] or []:
+        unavailable = [kind for kind in column.get('document_types', []) if kind not in available]
+        if unavailable:
+            named = '、'.join(unavailable)
+            fail('bridge_column_document_types_unavailable', f'当前所选来源无法提供以下正文：{named}。请修改栏目使用的文书。',
+                422, column_id=column['id'])
     needed = {(q['aspect_id'], q['file_id']) for q in propose(checkpoint, capabilities)['reference_questions']}
     roles = {(r['aspect_id'], r['file_id']) for r in c['reference_roles']}
     if not roles <= needed:
@@ -282,7 +298,7 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
     for column in c['columns']:
         scope = capabilities['narrative_scope']
         loc = segment(column['title'], column['purpose'])
-        selector = dict(mode='all_hits', document_types=deepcopy(scope['document_types']), keywords=[])
+        selector = dict(mode='all_hits', document_types=deepcopy(column.get('document_types', scope['document_types'])), keywords=[])
         if scope.get('source_data_types'):
             fail('bridge_narrative_scope_unavailable', '当前来源范围需要重新核准，草稿和选择已保留。', 503)
         columns.append(dict(id=column['id'], purpose=column['title']+'\n'+column['purpose'], preserve=deepcopy(PRESERVE),
@@ -577,7 +593,7 @@ def _change_target_source(state, source_id):
     """A source preference never carries consent or evidence from another scope."""
     state['target_source_preference'] = source_id
     for key in ('target_suggestion', 'confirmation_hash', 'last_author_scope_samples',
-            'target_scope_receipts', 'material_suggestion'):
+            'target_scope_receipts', 'material_suggestion', 'material_suggestion_context'):
         state.pop(key, None)
     state['samples'] = []
     if state.get('confirmation'):
@@ -703,7 +719,8 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     result['material_has_reference_bindings'] = bool(checkpoint.get('reference_bindings'))
     material_confirmation = previous if previous and state.get('checkpoint_hash')==effective_checkpoint_hash(checkpoint) else result['confirmation']
     try:
-        material_catalog = material_owner.catalog(checkpoint,caps,material_confirmation,proposal,target_proposal=target_proposal)
+        material_catalog = material_owner.catalog(checkpoint,caps,material_confirmation,proposal,target_proposal=target_proposal,
+            saved=state.get('material_suggestion'),origin=state.get('material_suggestion_context'),previous_confirmation=previous)
         result['material_proposal'] = material_owner.public(state.get('material_suggestion'),material_catalog)
     except ValueError:
         result['material_proposal'] = dict(status='outdated',proposal_hash=(state.get('material_suggestion') or {}).get('hash',digest({})),items=[],gaps=[])
@@ -813,6 +830,7 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
             samples=list(frozen.values()))
     if anchor is not None:
         state['last_author_scope_samples'] = anchor
+    _preserve_legacy_material_origin(conn,checkpoint,caps,state,user_id=user_id)
     # All new access checks happen before accepting a duplicate or storing choices.
     state.update(revision=state['revision']+1, confirmation=c, confirmation_hash=digest(effective_confirmation(c,checkpoint)),
         checkpoint_hash=effective_checkpoint_hash(checkpoint), samples=samples)
@@ -972,7 +990,24 @@ def _material_catalog(conn, checkpoint, caps, confirmation, state, *, user_id, r
     from app.services import authoring_material_preparation as owner, authoring_reference_scope as refs
     if reference_proposal is None and confirmation.get('reference_scope') is not None:
         reference_proposal=refs.with_suggestion(refs.propose(conn,checkpoint,user_id=user_id),state.get('reference_suggestion'))
-    return owner.catalog(checkpoint,caps,confirmation,reference_proposal,target_proposal=state.get('target_suggestion'))
+    return owner.catalog(checkpoint,caps,confirmation,reference_proposal,target_proposal=state.get('target_suggestion'),
+        saved=state.get('material_suggestion'),origin=state.get('material_suggestion_context'),
+        previous_confirmation=state.get('confirmation'))
+
+
+def _preserve_legacy_material_origin(conn, checkpoint, caps, state, *, user_id):
+    from app.services import authoring_material_preparation as owner
+    saved, previous = state.get('material_suggestion'), state.get('confirmation')
+    if not saved or not previous or state.get('material_suggestion_context'):
+        return
+    try:
+        catalogue = _material_catalog(conn,checkpoint,caps,previous,state,user_id=user_id)
+        if catalogue['catalog_hash'] == saved.get('catalog_hash'):
+            owner.public(saved,catalogue)
+            state['material_suggestion_context'] = owner.catalog_origin(saved,previous)
+    except ValueError:
+        # A stale proposal can never lend its former context to a new save.
+        return
 
 
 def _resolve_materials(conn, checkpoint, caps, confirmation, state, *, user_id, reference_proposal=None):
@@ -1060,7 +1095,8 @@ def suggest_bridge_materials(conn, *, form_draft_id, payload, user_id, is_admin=
     fresh=_material_catalog(conn,checkpoint,caps,c,state,user_id=user_id)
     if fresh['catalog_hash']!=current['catalog_hash']:
         fail('bridge_material_suggestion_changed','材料已变化，请重新查看后整理。')
-    state.update(material_suggestion=result,revision=state['revision']+1)
+    state.update(material_suggestion=result,material_suggestion_context=owner.catalog_origin(result,c),
+        revision=state['revision']+1)
     state.setdefault('material_requests',{})[request_id]=dict(payload_hash=payload_hash,result_hash=result['hash'])
     # FOR UPDATE plus revision/content CAS prevents a separate writer from replacing the result.
     _persist_material_state(conn,row,state,form_draft_id=form_draft_id,user_id=user_id)

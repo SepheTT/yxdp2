@@ -57,7 +57,7 @@ export function batchCompletionStatus(runStatus: string, summary?: BatchCompleti
   if (counts && counts.total > 0 && counts.completed === counts.total && !counts.coverage_unknown)
     return { ...status, badge: 'success' as const, label: '已完成' };
   if (!counts && (summary?.status || runStatus) !== 'success') return status;
-  return { ...status, badge: 'warning' as const, label: '完成情况待核对' };
+  return { ...status, badge: 'warning' as const, label: '尚未确认是否查完' };
 }
 
 export function batchReportCompletionMessage(summary: BatchCompletionSummary, canContinue?: boolean) {
@@ -71,7 +71,7 @@ export function batchReportCompletionMessage(summary: BatchCompletionSummary, ca
     return '整理已结束，可重新生成汇总报告。';
   }
   if (summary.execution_status === 'not_run') return summary.safe_reason || '本批病历均未开始检查，请查看逐份原因后重新提交。';
-  const { running, incomplete, cancelled, failed } = completionFacts(summary);
+  const { counts, running, incomplete, cancelled, failed } = completionFacts(summary);
   if (running) return `仍有 ${running} 份检查在运行，结束后可重新生成汇总报告。`;
   if (summary.status && !isTerminalSkillRunStatus(summary.status))
     return '逐项检查进行中，结束后可重新生成汇总报告。';
@@ -81,5 +81,6 @@ export function batchReportCompletionMessage(summary: BatchCompletionSummary, ca
       ? '可点击“补跑未完成的”，完成后重新生成汇总报告。'
       : '请查看每份结果中的未完成原因，补齐检查后重新生成汇总报告。');
   }
+  if (counts?.coverage_unknown) return '已有结果，尚未确认是否查完。';
   return '检查已结束，可重新生成汇总报告。';
 }

@@ -124,8 +124,8 @@ test('batch badges require complete coverage; manual conclusions do not mean an 
  const {batchCompletionStatus}=require('./batchCompletionCopy');
  assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:10,incomplete:0}}).label,'已完成');
  assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:0,incomplete:10}}).label,'未完成 · 10 份未完成');
- assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:9,incomplete:0,coverage_unknown:1}}).label,'完成情况待核对');
- assert.equal(batchCompletionStatus('success').label,'完成情况待核对');
+ assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:9,incomplete:0,coverage_unknown:1}}).label,'尚未确认是否查完');
+ assert.equal(batchCompletionStatus('success').label,'尚未确认是否查完');
  assert.equal(batchCompletionStatus('cancelled').label,'已取消');
  assert.equal(batchCompletionStatus('failed').label,'失败');
  assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,processing:1,incomplete:6}}).label,'仍有 1 份检查在运行');

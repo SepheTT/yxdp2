@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import type {AuthoringBridge,BridgeConfirmation,BridgeReferenceProposal,BridgeReferenceSuggestion} from '@/lib/api';
+import {AspectCopy} from './AspectCopy';
 
 type ReferenceEntry = BridgeReferenceProposal['entries'][number];
 const SMALL_UNREVIEWED_LIMIT = 8;
@@ -34,6 +35,8 @@ export function BridgeReferenceScopeCard({data,value,disabled,onChange,onSuggest
     const suggested=ready?proposal.aspects?.find(group=>group.aspect_id===a.id):undefined;
     return {...(suggested||{aspect_id:a.id,suggested:[],possible:[]}),file_ids:proposal.aspect_files![a.id]};
   }):ready?proposal?.aspects:undefined;
+  const filesByAspect=new Map(groups?.map(group=>[group.aspect_id,group.file_ids] as const));
+  const copyAspects=data.aspects.filter(aspect=>filesByAspect.get(aspect.id)?.length);
   const byAspect=currentChoice?.by_aspect;
   const sharedLegacyChoice=!!currentChoice&&!byAspect;
   const query=search.trim(),searching=!!query,showAll=all||searching;
@@ -57,18 +60,56 @@ export function BridgeReferenceScopeCard({data,value,disabled,onChange,onSuggest
     const ids=new Set(by_aspect?Object.values(by_aspect).flat():proposal.selected_ids.filter(id=>!unreviewed.has(id)));
     onChange({...value,reference_scope:{proposal_hash:proposal.proposal_hash,selected_ids:selectable.filter(e=>ids.has(e.id)).map(e=>e.id),...(by_aspect?{by_aspect}:{})}});
   }
+  function saveAspectChoices(by_aspect:Record<string,string[]>){
+    if(!proposal)return;
+    const union=new Set(Object.values(by_aspect).flat());
+    onChange({...value,reference_scope:{proposal_hash:proposal.proposal_hash,selected_ids:entries.filter(e=>union.has(e.id)).map(e=>e.id),by_aspect}});
+  }
   function toggle(id:string,checked:boolean,aspectId?:string){
     if(!proposal||(checked&&pageNumbers.has(id)))return;
     if(aspectId&&groups&&!sharedLegacyChoice){
       const by_aspect={...(byAspect||Object.fromEntries(groups.map(group=>[group.aspect_id,[]])))};
       const next=new Set(by_aspect[aspectId]||[]);if(checked)next.add(id);else next.delete(id);
       by_aspect[aspectId]=entries.filter(e=>next.has(e.id)).map(e=>e.id);
-      const union=new Set(Object.values(by_aspect).flat());
-      onChange({...value,reference_scope:{proposal_hash:proposal.proposal_hash,selected_ids:entries.filter(e=>union.has(e.id)).map(e=>e.id),by_aspect}});
+      saveAspectChoices(by_aspect);
     }else{
       const next=new Set(selected);if(checked)next.add(id);else next.delete(id);
       onChange({...value,reference_scope:{proposal_hash:proposal.proposal_hash,selected_ids:entries.filter(e=>next.has(e.id)).map(e=>e.id)}});
     }
+  }
+  function selectedOriginals(aspectId:string){
+    const aspectFiles=filesByAspect.get(aspectId);
+    const ids=new Set(byAspect?.[aspectId]);
+    return selectable.filter(entry=>ids.has(entry.id)&&aspectFiles?.includes(entry.file_id));
+  }
+  function copySelection(sourceId:string,targets:AuthoringBridge['aspects']){
+    if(!byAspect)return [];
+    const originals=selectedOriginals(sourceId);
+    const updated={...byAspect};
+    let changed=false;
+    const notices=targets.map(target=>{
+      const targetFiles=filesByAspect.get(target.id);
+      const picked=new Set(updated[target.id]);
+      const skipped=new Map<string,string>();
+      let added=0;
+      for(const original of originals){
+        if(!targetFiles?.includes(original.file_id)){
+          skipped.set(original.file_id,original.document_name);
+        }else if(!picked.has(original.id)){
+          picked.add(original.id);
+          added++;
+        }
+      }
+      if(added){
+        updated[target.id]=entries.filter(entry=>picked.has(entry.id)).map(entry=>entry.id);
+        changed=true;
+      }
+      const result=added?`新增 ${added} 处原文`:'没有新增原文';
+      const omitted=[...skipped.values()].map(name=>`《${name}》`).join('、');
+      return `${target.label}${result}${omitted?`，跳过未共用的${omitted}`:''}。`;
+    });
+    if(changed)saveAspectChoices(updated);
+    return notices;
   }
   function row(entry:ReferenceEntry,aspectId?:string,suggestion?:BridgeReferenceSuggestion){
     const checked=aspectId&&byAspect?byAspect[aspectId]?.includes(entry.id)||false:selected.has(entry.id);
@@ -134,6 +175,16 @@ export function BridgeReferenceScopeCard({data,value,disabled,onChange,onSuggest
       {proposal&&<>
         <p role="status" className="mt-4">大约参考 {selected.size} 处内容（表格和图示保留完整）。</p>
         {currentChoice&&needsSelection&&<p role="alert" className="b2-required">每个方面使用的资料请至少选择一处内容。</p>}
+        {copyAspects.length>1&&!stale&&!data.reference_scope_unavailable&&!sharedLegacyChoice&&<AspectCopy
+          key={proposal.proposal_hash}
+          aspects={copyAspects}
+          sources={copyAspects.filter(aspect=>selectedOriginals(aspect.id).length>0)}
+          sourcePlaceholder="请选择已勾选原文的方面"
+          description="先在一个方面勾选原文，再选择要应用到哪些方面。"
+          help="只添加共用资料中已勾选的原文，保留目标方面已有的选择。"
+          disabled={disabled}
+          onApply={copySelection}
+        />}
         <div className="bl-row mt-4">{ready&&<Button variant="outline" disabled={disabled} onClick={()=>setAll(v=>!v)}>{all?'只看建议内容':'添加其他内容'}</Button>}<label className="bl-field bl-grow"><span className="sr-only">查找资料内容</span><Input type="search" aria-label="查找资料内容" placeholder="查找标题或原文" value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
         {!ready&&groups&&proposal.manual_priority_ids&&<p className="bl-help-text">先列与你写的检查方面有相同用词的目录内容和已选内容。展开原文后再决定。</p>}
         {groups&&sharedLegacyChoice&&<p className="bl-help-text">这份草稿的参考范围由各方面共用，勾选会同步到使用同一资料的方面。</p>}

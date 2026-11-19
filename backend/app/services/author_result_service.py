@@ -7,8 +7,11 @@ runtime's own evidence checks. A shape the run cannot fill honestly is marked
 """
 from __future__ import annotations
 
+from collections import Counter
+import hashlib
 import json
 import re
+from unicodedata import normalize
 
 from app.core.database import utc_now_iso
 from app.schemas.author_shape import AuthorShape, PENDING, shape_hash
@@ -551,6 +554,57 @@ def project_record_writing(version, report) -> dict | None:
     return _record_writing_projection(shape, report, version)
 
 
+_NAMED_WRITING_NUMBER = re.compile(
+    r'(?<![A-Za-z0-9_-])([A-Za-z][A-Za-z0-9_-]{1,23})(?:[ \t]*[:=][ \t]*|[ \t]+|[ \t]*\r?\n[ \t]*)'
+    r'([+-]?[0-9]+(?:\.[0-9]+)?)(?![0-9/\-]|[.,][0-9]|[eE][+-]?[0-9])')
+_WRITING_TEXT_RUN = re.compile(r'[\u3400-\u9fff]{2,}|\b[A-Za-z]{3,}\b')
+
+
+def _writing_text_fragments(text):
+    # Exact shared text is a reason to keep a link, never an audit match.
+    fragments = set()
+    for word in _WRITING_TEXT_RUN.findall(text):
+        if word.isascii():
+            fragments.add(word)
+        else:
+            fragments.update(word[i:i + 2] for i in range(len(word) - 1))
+    return fragments
+
+
+def _writing_display_order(text, literal, aliases, read_excerpt):
+    """Order audited links using detected literals, without changing audit credit.
+
+    An exact abbreviated field and number can retain a source even when the
+    literal checker does not recognise the number's unit. Its excerpt must
+    still match the original's audited hash. Shared prose may support details
+    outside the checker, so retain it along with originals we cannot re-read.
+    """
+    if not literal or len(aliases) < 2:
+        return aliases
+    scores = Counter(ref for m in literal['mentions'] for ref in set(m['matched_refs']) if ref in aliases)
+    text = normalize('NFKC', text)
+    named = set(_NAMED_WRITING_NUMBER.findall(text))
+    if not scores and not named:
+        return aliases
+    prose = _writing_text_fragments(text) - {label for label, _ in named}
+    hashes = {u['citation']: u['text_hash'] for u in literal['evidence_units']}
+    retained = set()
+    for alias in aliases:
+        if scores[alias]:
+            continue
+        excerpt = read_excerpt(alias)
+        if not excerpt or hashes.get(alias) != 'sha256:' + hashlib.sha256(excerpt.encode()).hexdigest():
+            retained.add(alias)
+            continue
+        excerpt = normalize('NFKC', excerpt)
+        if prose.intersection(_writing_text_fragments(excerpt)):
+            retained.add(alias)
+        scores[alias] = len(named.intersection(_NAMED_WRITING_NUMBER.findall(excerpt)))
+    if not any(scores.values()):
+        return aliases
+    return sorted((a for a in aliases if scores[a] or a in retained), key=lambda a: -scores[a])
+
+
 def _writing_check_reason(claim):
     """Presentation words only; saved diagnostic/decision payloads stay exact."""
     reasons = []
@@ -596,6 +650,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     writing, refs, aliases = report['record_writing'], _Refs(), {}
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     windowed = windowed_writing_present(writing)
+    excerpts = {}
 
     def source_ref(alias):
         if alias not in aliases:
@@ -607,6 +662,13 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
             aliases[alias] = refs.add('R' if kind == 'record' else 'B',
                 (kind, json.dumps(source, sort_keys=True, ensure_ascii=False)), source)
         return aliases[alias]
+
+    def source_excerpt(alias):
+        if alias not in excerpts:
+            source = writing['sources'][alias]['source']
+            excerpts[alias] = (source.get('excerpt') or
+                (read_writing_excerpt(source) if read_writing_excerpt else None))
+        return excerpts[alias]
 
     writing_parts = record_writing_parts(report, version, run_id=run_id, version_id=version_id,
         read_writing_excerpt=read_writing_excerpt)
@@ -636,7 +698,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                     fragments.append('（' + reason.rstrip('。') + '，未作为有效正文展示。）')
                     continue  # The original stays only in record_writing's audit, never Word/body.
                 body_length += _writing_body_length(text)
-                sentence_refs = []
+                sentence_aliases = []
 
                 def marker(match):
                     alias = match[1]
@@ -651,13 +713,17 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                             or not isinstance(entry.get('source'), dict)
                             or not entry['source'].get('source_ref')):
                         return match[0]
-                    ident = source_ref(alias)
-                    sentence_refs.append(ident)
+                    sentence_aliases.append(alias)
                     return ''
                 rendered = re.sub(r'\[(S[1-9][0-9]*)\]', marker, text)
                 # C-style citation ids are foreign to writing. Keep the
                 # diagnostic in prose and the raw id in the frozen audit.
                 rendered = re.sub(r'\[C[0-9]+\]', '', rendered)
+                sentence_aliases = list(dict.fromkeys(sentence_aliases))
+                if source_audit and claim.get('audit_completed'):
+                    sentence_aliases = _writing_display_order(text, claim.get('literal_audit'),
+                        sentence_aliases, source_excerpt)
+                sentence_refs = [source_ref(alias) for alias in sentence_aliases]
                 cited.extend(sentence_refs)
                 group = '【出处：' + '、'.join(dict.fromkeys(sentence_refs)) + '】' if sentence_refs else ''
                 mark = ''

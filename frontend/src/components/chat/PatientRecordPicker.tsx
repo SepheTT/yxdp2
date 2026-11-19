@@ -41,8 +41,7 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
     {loadError?<p role="alert">{loadError} <button type="button" onClick={retry}>重试</button></p>:null}
     {loading?<p role="status">正在读取…</p>:null}
     {encounters.map(e=><button type="button" className="block w-full rounded border p-3 text-left" key={e.encounter_id} onClick={()=>{setError('');setSelected(e);}}>
-      {patientRecordEncounterLabel(e)}<br/>
-      {e.version_count} 个版本 · {e.default_readable_version_id?'可查阅':'处理中'}
+      {patientRecordEncounterLabel(e)} · {e.version_count} 个版本 · {e.default_readable_version_id?'可查阅':'处理中'}
     </button>)}
     {!loading&&!loadError&&!encounters.length?<p>没有可读取的就诊。</p>:null}
     {result&&(page+1)*ENCOUNTER_PAGE_SIZE<result.total?<button type="button" disabled={loading||Boolean(loadError)} onClick={()=>setPage(p=>p+1)}>加载更多</button>:null}
