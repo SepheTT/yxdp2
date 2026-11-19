@@ -438,6 +438,7 @@ class RecordWritingTests(unittest.TestCase):
             return dict(output_object=deepcopy(draft), output='', audit=dict(rejections=[]), warnings=[])
         with patch('app.services.material_blocks.transaction.validate_report', side_effect=original_report):
             result = e.validate()
+        self.assertEqual(result['status'], 'success')
         report = json.loads(writing.encoded(result['output_object']))
         _, read_complete, parts, _ = record_writing_parts(report, e.version)
         self.assertTrue(read_complete)
@@ -451,7 +452,7 @@ class RecordWritingTests(unittest.TestCase):
             self.assertIn('这句没有标出处', projected['sections'][key])
         self.assertEqual(projected['sections']['handoff'], '本节未生成')
         view = author_view(projected)
-        self.assertEqual(view['state_label'], '未完成')
+        self.assertEqual(view['state_label'], '部分完成')
         self.assertEqual(next(s['text'] for s in view['sections'] if s['key'] == 'handoff'), '本节未生成')
         self.assertIn('有 1 节正文尚未写完。', [
             message['text'] for message in view['attention'] if message['group'] == 'coverage'])
