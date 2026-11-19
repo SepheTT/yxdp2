@@ -16,14 +16,16 @@ def _window(text, physical, *, provider='hospital', package=None):
 
 
 def read(conn, actor, rows, declaration, *, check=lambda:None):
+    from app.services.packet_classification_preparation import NAME_INFERENCE_CONTRACT
     from app.services.material_blocks import label_catalog as cards
     from app.services.material_blocks.confirmed_label_windows import read as read_card
-    from app.services.packet_classification_sources import inventory, lookup_product, authority_hash
+    from app.services.packet_classification_sources import inventory, lookup_product, authority_hash, can_try_package
     from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope
     from app.services.tool_runtime import reference_data_tools as tools
     from app.services.label_library import section_aliases
     from app.services.material_blocks.transaction import bounded_lock_wait
-    frozen = dict(fact_preparation=dict(classifications=[declaration],source_sets=[],value_sets={}))
+    frozen = dict(fact_preparation=dict(classifications=[declaration],source_sets=[],value_sets={}),
+        classification_request_contract=NAME_INFERENCE_CONTRACT)
     identities = inventory(frozen,rows,{r['row_id'] for r in rows},complete=True,purpose='target')
     documents = cards.inventory(conn,actor)
     preferences = cards.setting(conn,'drug_label_preferences_v1')
@@ -59,15 +61,17 @@ def read(conn, actor, rows, declaration, *, check=lambda:None):
             identity['gap_codes'].extend(reasons)
             remaining = [s for s in lookup['sections'] if not any(
                 w['provenance']['section_name'] in section_aliases(s) for w in identity['sources'])]
-            if remaining:
+            if remaining and (cards.legacy_matching() or can_try_package(identity['gap_codes'])):
                 from app.services.packet_classification_reader import read_windows
                 more,receipt = read_windows(conn,doc,remaining,scope_now)
                 identity['sources'].extend(_window(w['text'],w['physical']) for w in more)
                 identity['gap_codes'].extend(code for section in receipt['sections']
                     if section['state'] not in ('ready','missing') for code in section['reason_codes'])
+        elif not cards.legacy_matching():
+            identity['gap_codes'].extend(choice['reason_codes'])
         missing = [s for s in lookup['sections'] if not any(
             w['provenance']['section_name'] in section_aliases(s) for w in identity['sources'])]
-        if missing:
+        if missing and (cards.legacy_matching() or can_try_package(identity['gap_codes'])):
             package,reasons = tools.label_package()
             if package is not None:
                 pin = dict(package_version=package.version,sqlite_sha256=package.sqlite_sha256,
