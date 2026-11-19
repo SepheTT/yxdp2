@@ -184,7 +184,7 @@ class ClassificationWireTests(unittest.TestCase):
         frozen=freeze_packet_version(version,run_id='synthetic-run',content_hash='synthetic-content',
             references=[dict(doc_id='synthetic-guide')],
             route_identity=dict(**packet_samples.ROUTE,capacity_contract=baseline['capacity_contract']))
-        self.assertEqual(frozen['classification_request_contract'],'class-name-with-author-context/v1')
+        self.assertEqual(frozen['classification_request_contract'],'class-name-with-author-context/v2')
         self.assertEqual(bound_content(frozen)['classification_request_contract'],frozen['classification_request_contract'])
         self.assertEqual(classification_snapshot(frozen)['classification_request_contract'],frozen['classification_request_contract'])
         changed=deepcopy(frozen);changed['classification_request_contract']='unrecognized/v9'

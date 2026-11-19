@@ -111,6 +111,21 @@ class TargetSelection(unittest.TestCase):
         self.assertEqual(target.active_pairs(snapshot,prepared['target_selection']),[('o1','c1'),('o2','c1'),('o3','c1')])
         self.assertEqual(value['state'],'pending');self.assertNotIn('receipt',value)
 
+    def test_pending_stop_of_older_run_retains_frozen_inhalation_identity(self):
+        from app.services import packet_classification_sources as sources, packet_target_selection as target
+        from app.services.material_blocks import label_catalog
+        snapshot,declaration,_=fixture()
+        member=snapshot['objects'][0]['members'][0]
+        member['raw_fields'].update(name='吸入用合成甲溶液',route='雾化吸入')
+        f=sample.frozen()
+        f['fact_preparation']['classifications']=[declaration]
+        f['classification_request_contract']=classes.REQUEST_CONTRACT
+        with label_catalog.replay_legacy_matching():
+            identity=sources.normalize(member['raw_fields'],declaration['source_lookup'])
+        expected=digest(dict(tool_name='read_drug_label',identity=identity,unresolved_row=None))
+        saved=target.unknown_receipt(f,snapshot,[member],run_id='old-in-flight',reason='cancelled')
+        self.assertEqual(saved['classification_result']['identities'][0]['identity_id'],expected)
+
     def test_packet_pages_report_and_saved_validation_share_active_pairs(self):
         from app.services import packet_target_selection as target
         from app.services import packet_v2_input as inputs, packet_layered_evidence as layered

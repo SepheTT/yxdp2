@@ -857,6 +857,12 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     for target in target_data:
         if target['object_shape']:
             target['object_shape'] = {k:target['object_shape'][k] for k in ('shape', 'display_label', 'source_dates', 'unresolved_peer', 'excluded_check_ids')}
+    from app.services import packet_classification_preparation as classes
+    inferred_targets = {d['object_id']:d['basis_label'] for d in
+        (preparation.get('target_selection') or {}).get('decisions', ()) if d.get('basis_label')}
+    for target in target_data:
+        if target['object_id'] in inferred_targets:
+            target['classification_basis'] = inferred_targets[target['object_id']]
     if projection:
         _project_authors(selected, mapping)
         for target in target_data:
@@ -891,7 +897,6 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         preparation_coverage=model_coverage)
     classification_result = preparation.get('classification_result')
     if classification_result is not None:
-        from app.services import packet_classification_preparation as classes
         classes.validate_result(classification_result, run_id=frozen['run_id'], declarations=[d for d in frozen['fact_preparation']['classifications'] if d.get('purpose')!='target'])
         class_binding = dict(run_id=frozen['run_id'], declarations=deepcopy([d for d in frozen['fact_preparation']['classifications'] if d.get('purpose')!='target']),
             result=deepcopy(classification_result), check_ids=check_ids)
@@ -920,6 +925,9 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         body['response_requirements'] = dict(item_count=len(pairs), target_pairs=[list(p) for p in pairs])
     if classification_result is not None:
         system += classes.FINAL_INSTRUCTIONS
+    if (any(target.get('classification_basis') for target in target_data)
+            or (classification_result or {}).get('classification_request_contract') == classes.NAME_INFERENCE_CONTRACT):
+        system += classes.NAME_INFERENCE_INSTRUCTIONS
     if source_projection is not None:
         from app.services.packet_source_fields import INSTRUCTIONS
         system += INSTRUCTIONS
