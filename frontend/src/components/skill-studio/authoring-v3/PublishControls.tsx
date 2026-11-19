@@ -3,6 +3,7 @@
 import {AuthoringProgressStatus} from './AuthoringProgressStatus';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {toast} from 'sonner';
+import {isPartialWritingCompletion} from '@/lib/check-result-completion';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Textarea} from '@/components/ui/textarea';
@@ -19,6 +20,7 @@ export function previewMatches(detail: SavedVersionPreviewDetail | null, version
 export function previewCanPublish(detail: SavedVersionPreviewDetail | null, version: AuthoringFormApplyResult, requireFill = false) {
   const value=detail?.output_object as import('@/lib/api').CheckRunnerTrialReport | null;
   return previewMatches(detail, version) && detail?.status === 'success' && !detail.error_text && !detail.cancel_requested_at
+    && !isPartialWritingCompletion(detail.result_view?.result_completion)
     && !!(detail.output?.trim() || detail.output_object || detail.artifacts.length)
     && (!requireFill || value?.schema_version === 'check_runner/v1' && value.kind === 'trial'
       && value.stage === 'fill' && Array.isArray(value.objects) && value.objects.length > 0

@@ -30,7 +30,9 @@ afterEach(()=>{cleanup();calls.length=0;for(const key of Object.keys(fixtures))d
 
 test('five outcomes, unknown history and completion are separate from lifecycle',()=>{
  for(const [c,label] of [[undefined,'覆盖范围待核对'],[completion({state:'coverage_unknown'}),'覆盖范围待核对'],
- [completion({state:'incomplete',can_claim_clear:false}),'没查完'],[completion({manual_count:1}),'需人工'],
+ [completion({state:'incomplete',can_claim_clear:false}),'没查完'],
+ [completion({state:'incomplete',label:'部分完成',record_writing:{partial_delivery:true},can_claim_clear:false}),'没查完'],
+ [completion({manual_count:1}),'需人工'],
  [completion({issue_count:1}),'有问题'],[completion(),'完整无问题'],[completion({expected:0,checked:0}),'没有符合的对象']] as const)
  assert.equal(checkCompletionLabel(c),label);
 });

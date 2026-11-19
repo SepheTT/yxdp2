@@ -521,13 +521,32 @@ def writing_reading_notice(reading):
     return detail
 
 
+def writing_has_audited_body(writing_parts):
+    """Partial delivery needs a mapped, visible sentence with a usable own source."""
+    from app.services.material_blocks.record_writing import CITATION_TOKEN, _support_text
+    from app.services.patient_record_sourceqa_enhanced import writing_heading
+
+    def body_sentence(claim):
+        refs = claim['valid_source_refs']
+        if claim.get('audit_completed') is not True or claim['projection_status'] == 'blocked' or not refs:
+            return False
+        text = CITATION_TOKEN.sub(lambda match: '' if match[1] in refs else match[0], claim['text'])
+        return any(c.isalnum() for c in _support_text(text)) and not writing_heading(text)
+
+    _, _, parts, mapping_gaps = writing_parts
+    return not mapping_gaps and any(part['mapping_valid'] and any(
+        body_sentence(claim) for claim in part['claims']) for part in parts)
+
+
 def _record_writing_completion(report, *, status=None, trace=None, reason=None, version=None,
                                run_id=None, version_id=None, writing_parts=None, read_writing_excerpt=None):
     from app.services.material_blocks.record_writing import (
-        writing_checkpoint_present, writing_source_audit_present, windowed_writing_present,
+        DRAFT_SHAPE_ERROR, WINDOW_PARTIAL_STOPS, writing_checkpoint_present, writing_source_audit_present,
+        windowed_writing_present,
     )
-    reading, reading_complete, parts, mapping_gaps = (writing_parts or
+    writing_parts = (writing_parts or
         record_writing_parts(report, version, run_id=run_id, version_id=version_id, read_writing_excerpt=read_writing_excerpt))
+    reading, reading_complete, parts, mapping_gaps = writing_parts
     writing = report.get('record_writing') or {}
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     pending, manual = [], []
@@ -557,7 +576,8 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
     for resource in (version or {}).get('_unavailable_references') or []:
         manual.append(_pending('资料“' + resource['display_name'] + '”', resource['reason'], manual=True))
     stops = [c for c in _stops(report, trace) if c != 'findings_complete']
-    pending.extend(_pending('本次写作', stop_label(c)) for c in stops)
+    stop_labels = ['部分原文整理答复的格式有误，未能整理。' if c == DRAFT_SHAPE_ERROR else stop_label(c) for c in stops]
+    pending.extend(_pending('本次写作', label) for label in stop_labels)
     if not source_audit and (writing.get('review') or {}).get('status') != 'completed':
         pending.append(_pending('正文复核', '本次正文的支持关系核对尚未完成'))
     if writing.get('completed') is False or writing.get('status') in ('partial', 'incomplete'):
@@ -567,12 +587,16 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
     if status in FAILED and not pending:
         pending.append(_pending('本次写作', '运行中断，已生成正文保留；未核实的句子已就地标注'))
     state = 'processing' if status in ACTIVE else 'incomplete' if pending else 'complete'
-    label = '运行中' if state == 'processing' else '未完成' if state == 'incomplete' else (
+    partial_delivery = (state == 'incomplete' and status not in FAILED and writing.get('partial_delivery') is True
+        and windowed_writing_present(writing) and writing.get('stop_reason') in WINDOW_PARTIAL_STOPS
+        and writing_has_audited_body(writing_parts))
+    label = '运行中' if state == 'processing' else '部分完成' if partial_delivery else '未完成' if state == 'incomplete' else (
         f'已完成，{len(manual)} 处细节待核' if manual else '已完成')
     return dict(state=state, label=label, coverage_known=reading_complete, expected=len(parts) or None,
         scope_note=None, checked=sum(p['completed'] for p in parts), manual_count=len(manual),
-        issue_count=None, pending=pending, manual=manual, stop_reasons=[stop_label(c) for c in stops],
+        issue_count=None, pending=pending, manual=manual, stop_reasons=stop_labels,
         can_claim_clear=False, record_writing=dict(reading={**reading, 'completed': reading_complete},
+            **(dict(partial_delivery=True) if partial_delivery else {}),
             sections=dict(expected=len(parts), completed=sum(p['completed'] for p in parts)),
             heading_count=sum(len(p['heading_ids']) for p in parts),
             subheading_count=sum(len([s for s in p['segments'] if s['segment_id'] in p['heading_ids']

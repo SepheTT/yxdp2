@@ -91,6 +91,19 @@ def validate_file_references(conn, form: AuthoringForm, *, user_id: str, is_admi
         # ACL and readiness will be checked again by PR2 before generation.
 
 
+def _initialize_questionnaire(form: AuthoringFormInput, *, schema_version: str,
+                              original_requirement: str) -> AuthoringFormInput:
+    from app.schemas.authoring_questions import QuestionnaireState
+
+    data = form.model_dump()
+    data['authoring_questions'] = QuestionnaireState(
+        schema_version=schema_version,
+        original_requirement=original_requirement,
+        record_core_defaults=schema_version == 'authoring_questions/v3' and form.processing == 'encounter',
+    ).model_dump()
+    return AuthoringFormInput.model_validate(data)
+
+
 def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: str, is_admin: bool = False,
                 authoring_flow=None) -> dict:
     existing = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
@@ -102,17 +115,12 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
     if authoring_flow or getattr(form, 'authoring_questions', None) is not None:
         if authoring_flow != 'questions_v1' or form.mode != 'ability' or form.authoring_questions is None:
             raise AuthoringFormError('questionnaire_flow_required')
-        from app.schemas.authoring_questions import QuestionnaireState
         if any(getattr(form, k) for k in ('purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes',
                                           'body', 'decision', 'questions', 'author_shape', 'author_shape_confirmation',
                                           'operation', 'asset_operations', 'batch_report')):
             raise AuthoringFormError('questionnaire_unconfirmed_body')
-        data = form.model_dump()
-        data['authoring_questions'] = QuestionnaireState(schema_version=form.authoring_questions.schema_version,
-            original_requirement=form.authoring_questions.original_requirement,
-            record_core_defaults=(form.authoring_questions.schema_version == 'authoring_questions/v3'
-                                  and form.processing == 'encounter')).model_dump()
-        form = parse_form(data)
+        form = _initialize_questionnaire(form, schema_version=form.authoring_questions.schema_version,
+                                         original_requirement=form.authoring_questions.original_requirement)
     if isinstance(form, AuthoringFormInput):
         form = form.model_copy(update={'decision_confirmation': None, 'decision_chapter_reviews': {}, 'author_shape_confirmation': None})
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
@@ -125,6 +133,47 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
         row = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
             WHERE owner_user_id=%s AND create_request_id=%s''', (user_id, create_request_id))
     return question_project(conn, row, user_id=user_id, is_admin=is_admin) if is_question_form(row) else _project(row)
+
+
+def adopt_record_questionnaire(conn, *, form_draft_id: str, expected_revision: int, user_id: str,
+                               is_admin: bool = False) -> dict:
+    from app.services.packet_v2_contract import authoring_bridge_runtime
+
+    row = _owned(conn, form_draft_id, user_id, for_update=True)
+    if row['state'] == 'archived':
+        raise AuthoringFormError('form_archived', 409)
+    if row['revision'] != expected_revision or is_question_form(row):
+        raise AuthoringFormError('form_revision_conflict', 409)
+    form = parse_form(row['form_json'])
+    entry = form.authoring_entry
+    if (not isinstance(form, AuthoringFormInput) or row['state'] != 'editing'
+            or row.get('generation_json') or row.get('assist_json')
+            or entry is None or entry.route is not None or not entry.original_text.strip()
+            or form.creation_intent is None or form.creation_intent.kind != 'checking'):
+        raise AuthoringFormError('record_questionnaire_adoption_not_applicable')
+    suggestion = entry.suggestion
+    if suggestion is not None and (suggestion.fallback or suggestion.processing != 'encounter'
+            or suggestion.batch_plan is not None or suggestion.writing_sections
+            or suggestion.task_intent is None or suggestion.task_intent.kind != 'checking'
+            or not suggestion.task_intent.source_quotes
+            or any(not quote.strip() or quote not in entry.original_text for quote in suggestion.task_intent.source_quotes)):
+        raise AuthoringFormError('record_questionnaire_adoption_not_applicable')
+    # Only these ordinary-form fields can differ from their normalized defaults.
+    if form != AuthoringFormInput(name=form.name, assets=form.assets, basis_file_ids=form.basis_file_ids,
+                                  authoring_entry=entry, creation_intent=form.creation_intent):
+        raise AuthoringFormError('record_questionnaire_adoption_not_applicable')
+    authoring_bridge_runtime(conn, user_id=user_id, is_admin=is_admin)
+    next_form = _initialize_questionnaire(AuthoringFormInput(
+        name=form.name, assets=form.assets, basis_file_ids=form.basis_file_ids, processing='encounter',
+    ), schema_version='authoring_questions/v3', original_requirement=entry.original_text)
+    validate_file_references(conn, next_form, user_id=user_id, is_admin=is_admin)
+    saved = fetch_one(conn, '''UPDATE authoring_form_drafts
+        SET form_json=%s, revision=revision+1, updated_at=now()
+        WHERE form_draft_id=%s AND owner_user_id=%s AND revision=%s AND state='editing'
+        RETURNING *''', (Jsonb(next_form.model_dump()), form_draft_id, user_id, expected_revision))
+    if saved is None:
+        raise AuthoringFormError('form_revision_conflict', 409)
+    return question_project(conn, saved, user_id=user_id, is_admin=is_admin)
 
 
 def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) -> dict:
