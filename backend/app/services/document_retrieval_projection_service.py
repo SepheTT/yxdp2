@@ -2264,8 +2264,13 @@ def build_document_retrieval_chunks_v3(
     )["chunks"]
 
 
-def rebuild_v3_evidence_text(document_ir: dict[str, Any], chunk: dict[str, Any]) -> str:
-    """Rebuild one child quote from exact IR plus its persisted char range."""
+def rebuild_v3_evidence_text(
+    document_ir: dict[str, Any],
+    chunk: dict[str, Any],
+    *,
+    continuation_views: dict[str, dict[str, Any]] | None = None,
+) -> str:
+    """Rebuild from exact IR and range, with optional views scoped to that IR's validation."""
     ref = chunk.get("source_ref") if isinstance(chunk.get("source_ref"), dict) else {}
     unit_kind = str(ref.get("unit_kind") or "")
     serialized = ""
@@ -2343,7 +2348,12 @@ def rebuild_v3_evidence_text(document_ir: dict[str, Any], chunk: dict[str, Any])
         elif unit_kind == "table_row":
             continuation_policy = CONTINUATION_EVIDENCE_KINDS.get(str(ref.get("serialized_evidence_kind") or ""))
             if continuation_policy:
-                document_ir = resolve_table_continuations(document_ir, policy=continuation_policy)
+                view = continuation_views.get(continuation_policy) if continuation_views is not None else None
+                if view is None:
+                    view = resolve_table_continuations(document_ir, policy=continuation_policy)
+                    if continuation_views is not None:
+                        continuation_views[continuation_policy] = view
+                document_ir = view
                 table = next(value for value in document_ir.get("tables") or [] if value.get("table_id") == table_id)
             row_id = str(ref.get("row_id") or "")
             row = next(
@@ -2478,6 +2488,7 @@ def validate_document_retrieval_projection_v3(
     }
     if any(stats.get(key) != value for key, value in expected_stats.items()):
         raise ProjectionV3Error("projection_stats_mismatch")
+    continuation_views: dict[str, dict[str, Any]] = {}
     for chunk in chunks:
         ref = chunk.get("source_ref") or {}
         if ref.get("unit_kind") == FIGURE_TEXT_KIND:
@@ -2514,7 +2525,7 @@ def validate_document_retrieval_projection_v3(
         if parent_id and str(parent_id) not in parent_by_id:
             raise ProjectionV3Error("projection_parent_missing")
         if document_ir is not None:
-            rebuilt = rebuild_v3_evidence_text(document_ir, chunk)
+            rebuilt = rebuild_v3_evidence_text(document_ir, chunk, continuation_views=continuation_views)
             if rebuilt != evidence:
                 raise ProjectionV3Error("projection_evidence_replay_mismatch")
             ref = chunk.get("source_ref") if isinstance(chunk.get("source_ref"), dict) else {}
