@@ -3,8 +3,8 @@ import {afterEach,test} from 'node:test';
 import React,{useEffect} from 'react';
 import {JSDOM} from 'jsdom';
 import {webcrypto} from 'node:crypto';
-import type {AuthoringBridge,AuthoringFormDraft,BridgeCandidates,BridgePreview,SavedVersionPreviewDetail} from '@/lib/api';
-import {blankCore} from '@/lib/authoring-light';
+import type {AuthoringBridge,AuthoringFormDraft,BridgeCandidates,BridgeGenerationStatus,BridgePreview,SavedVersionPreviewDetail} from '@/lib/api';
+import {blankCore,lightSignature} from '@/lib/authoring-light';
 import {bridge,scopeBridge,completeBridge,materialBridge,savedBridge,draft,generated,skillVersion,detail,clone,trialProgress} from './bridge-fixtures.test-support';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/skill-studio/create?draft_id=draft-synthetic',pretendToBeVisual:true});
 for(const key of ['window','document','navigator','HTMLElement','HTMLInputElement','HTMLTextAreaElement','Element','Node','NodeFilter','DocumentFragment','MutationObserver','Event','CustomEvent','MouseEvent','KeyboardEvent','FocusEvent'] as const)Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
@@ -13,7 +13,8 @@ Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});d
 const api=require('@/lib/api') as typeof import('@/lib/api');
 function mock(path:string,exports:unknown){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 let versionRows=[skillVersion()],versionWait:Promise<void>|null=null;
-let stored:AuthoringBridge=bridge(),run=detail('partial'),saveFailure:unknown=null,generateFailure:unknown=null,prepareFailure:unknown=null,saveWait:Promise<void>|null=null,generateWait:Promise<void>|null=null,gateReady=false,gateWaiting=true,publishFailure=false,trialMode='success';
+let stored:AuthoringBridge=bridge(),run=detail('partial'),saveFailure:unknown=null,generateFailure:unknown=null,saveWait:Promise<void>|null=null,generateWait:Promise<void>|null=null,gateReady=false,gateWaiting=true,publishFailure=false,trialMode='success';
+let generationStatus:BridgeGenerationStatus|undefined,statusFailure:unknown=null;
 const calls:{name:string;payload:any}[]=[],edited:(string|undefined)[]=[],downloads:{blob:Blob;name:string}[]=[];
 let runnerProps:any=null,previewResult:BridgePreview|null=null;
 let suggestionWait:Promise<void>|null=null,suggestionFailure:unknown=null;
@@ -22,7 +23,10 @@ let targetWait:Promise<void>|null=null,targetFailure:unknown=null,targetUnsuppor
 let delayedSaveReply:AuthoringBridge|null=null,previewWait:Promise<void>|null=null;
 mock('@/lib/api',{...api,
   getAuthoringBridge:async(_id:string,sourceId?:string)=>{calls.push({name:'get',payload:sourceId});const result=clone(stored);if(sourceId)result.suggestions.target.source_id=sourceId;return result;},
-  saveAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'save',payload:clone(payload)});const reply=delayedSaveReply?clone(delayedSaveReply):null;if(saveWait)await saveWait;if(saveFailure)throw saveFailure;if(reply)return reply;stored={...stored,confirmation:clone(payload.confirmation),confirmation_current:true,bridge_revision:stored.bridge_revision+1};if(Object.prototype.hasOwnProperty.call(payload,'source_id')){stored.target_source_preference=payload.source_id;delete stored.target_scope_proposal;stored.samples=[];stored.selected_name_samples={};}return clone(stored);},
+  saveAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'save',payload:clone(payload)});const reply=delayedSaveReply?clone(delayedSaveReply):null;if(saveWait)await saveWait;if(saveFailure)throw saveFailure;if(reply)return reply;stored={...stored,confirmation:clone(payload.confirmation),confirmation_current:true,bridge_revision:stored.bridge_revision+1};
+    stored.generations=stored.generations.map(generation=>({...generation,current:lightSignature(generation.confirmation)===lightSignature(stored.confirmation)}));
+    stored.generation=[...stored.generations].reverse().find(generation=>generation.current)||null;
+    if(Object.prototype.hasOwnProperty.call(payload,'source_id')){stored.target_source_preference=payload.source_id;delete stored.target_scope_proposal;stored.samples=[];stored.selected_name_samples={};}return clone(stored);},
   suggestAuthoringBridgeTarget:async(_id:string,payload:any)=>{
     calls.push({name:'target-suggest',payload:clone(payload)});
     if(targetWait)await targetWait;
@@ -58,8 +62,19 @@ mock('@/lib/api',{...api,
   suggestAuthoringBridgeMaterials:async(_id:string,payload:any)=>{calls.push({name:'material-suggest',payload:clone(payload)});if(materialWait)await materialWait;if(materialFailure&&!payload.manual_item)throw materialFailure;const next=materialResult||materialBridge();stored={...stored,bridge_revision:stored.bridge_revision+1,material_proposal:clone(next.material_proposal)};return clone(stored);},
   listAuthoringBridgeCandidates:async(_id:string,query:any):Promise<BridgeCandidates>=>{calls.push({name:'candidates',payload:query});const names=Array.from({length:24},(_,i)=>({name:`名称${String(i+1).padStart(2,'0')}`,count:i%3+1})).filter(n=>n.name.includes(query.search||''));return {source_revision:7,source_id:query.source_id,version_id:query.version_id,identity:{},sample:null,total:names.length,page:query.page,page_size:20,unknown_rows:0,items:names.slice((query.page-1)*20,query.page*20)};},
   previewAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'preview',payload:clone(payload)});const result:BridgePreview=previewResult?clone(previewResult):{source_revision:7,identity:{},object_count:4,check_count:2,item_count:8,background_count:6,unknown_count:0,candidate_count:4,included_count:4,excluded_count:0,selection_samples:[],objects:[],sample:null};if(previewWait)await previewWait;if(result.bridge_revision!==undefined)stored={...stored,bridge_revision:result.bridge_revision};return result;},
-  prepareAuthoringForm:async(_id:string,payload:any)=>{calls.push({name:'prepare',payload});if(prepareFailure)throw prepareFailure;return {source_revision:7,prepared_hash:'prepared',checks_review_hash:'reviewed',checks:[],issues:[],checks_status:'deterministic'};},
-  generateAuthoringForm:async(_id:string,payload:any)=>{calls.push({name:'generate',payload});if(generateWait)await generateWait;if(generateFailure)throw generateFailure;stored=savedBridge();return clone(generated);},
+  prepareAuthoringForm:async(_id:string,payload:any)=>{calls.push({name:'legacy-prepare',payload});throw Error('unexpected synchronous preparation');},
+  generateAuthoringForm:async(_id:string,payload:any)=>{calls.push({name:'legacy-generate',payload});throw Error('unexpected synchronous generation');},
+  getAuthoringBridgeGeneration:async()=>{
+    calls.push({name:'generation-status',payload:null});if(statusFailure)throw statusFailure;
+    if(generationStatus)return clone(generationStatus);
+    const generation=stored.generations.at(-1);
+    return generation?.current&&generation.apply_result?{status:'succeeded',apply_result:clone(generation.apply_result)}:null;
+  },
+  startAuthoringBridgeGeneration:async(_id:string,payload:any)=>{
+    calls.push({name:'generate',payload});if(generateWait)await generateWait;if(generateFailure)throw generateFailure;
+    if(!generationStatus)stored=savedBridge();
+    return {status:'queued'};
+  },
   getAuthoringForm:async()=>({...draft(),generation:{source_revision:7,checks:[],issues:[],apply_result:generated}}),
   listSkillVersions:async()=>{if(versionWait)await versionWait;return clone(versionRows);},getSkillDetail:async()=>({visibility_scope:'user'}),
   getPatientRecordVersion:async(id:string)=>({version_id:id,encounter_id:id==='record-a'?'encounter-a':'encounter-b',upload_sequence:1,identifier_summary:[],status:'active',processing:{classification:{run_ready:true}}}),
@@ -112,7 +127,7 @@ function drugClassResult(data:AuthoringBridge):AuthoringBridge {
   }]};
   return next;
 }
-afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;prepareFailure=null;saveWait=null;delayedSaveReply=null;generateWait=null;suggestionWait=null;suggestionFailure=null;targetWait=null;targetFailure=null;targetUnsupported=false;materialWait=null;materialFailure=null;materialResult=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;previewWait=null;trialMode='success';});
+afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;generationStatus=undefined;statusFailure=null;saveWait=null;delayedSaveReply=null;generateWait=null;suggestionWait=null;suggestionFailure=null;targetWait=null;targetFailure=null;targetUnsupported=false;materialWait=null;materialFailure=null;materialResult=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;previewWait=null;trialMode='success';});
 test('zero-guide drug target requests automatic suggestions and still needs adoption and a sample check',async()=>{
   const data=drugClassBridge();
   materialResult=drugClassResult(data);
@@ -124,7 +139,7 @@ test('zero-guide drug target requests automatic suggestions and still needs adop
   assert.ok(within(card).getByText('类别会按说明书分类核实，核不实的保留检查。'));
   await click('确认并生成第 1 版');
   assert.ok(within(card).getByText('请核对并采用用于检查范围的类别。'));
-  assert.equal(calls.some(call=>call.name==='prepare'),false);
+  assert.equal(calls.some(call=>call.name==='generate'),false);
   await click('整理类别建议');
   const {payload}=calls.find(call=>call.name==='material-suggest')!;
   assert.equal(payload.manual_item,undefined);
@@ -139,7 +154,7 @@ test('zero-guide drug target requests automatic suggestions and still needs adop
   assert.equal((within(target).getByRole('button',{name:'用这个样例看看会查哪些记录'}) as HTMLButtonElement).disabled,false);
   await click('确认并生成第 1 版');
   assert.ok(within(target).getByText('请打开样例，看看这次会检查哪些记录。'));
-  assert.equal(calls.some(call=>call.name==='prepare'),false);
+  assert.equal(calls.some(call=>call.name==='generate'),false);
 });
 test('zero-guide drug target preselects its original quote and source in the existing manual dialog',async()=>{
   const data=drugClassBridge();
@@ -352,7 +367,7 @@ test('material correction failure uses the existing error area and retains all h
   await click('整理类别建议');
   const text=screen.getAllByRole('alert').map(node=>node.textContent).join('');
   assert.ok(text.length>240);assert.ok(text.includes('第 12 项'));assert.equal(/source_ids|private-document-uuid/.test(text),false);
-  assert.equal(calls.some(c=>c.name==='prepare'||c.name==='generate'),false);
+  assert.equal(calls.some(c=>c.name==='generate'),false);
   assert.equal(stored.confirmation!.target.mode,'author_scope');
 });
 test('one use choice, individual removal and the existing bottom action save exact material IDs and restore on refresh',async()=>{
@@ -395,7 +410,7 @@ test('organizing locks duplicate clicks and an uncertain retry reuses the same r
 });
 test('selected outdated material blocks generation while removing the selection keeps the original no-declaration path',async()=>{
   const data=materialBridge('outdated');data.confirmation_current=false;data.confirmation!.material_selection={proposal_hash:'f'.repeat(64),selected_ids:['material-class']};
-  await mount('generate',data);await adopt();await click('确认并生成第 1 版');assert.equal(calls.some(c=>c.name==='prepare'),false);
+  await mount('generate',data);await adopt();await click('确认并生成第 1 版');assert.equal(calls.some(c=>c.name==='generate'),false);
   assert.ok(screen.getByText(/原要求、资料或记录范围已更新，请重新整理类别建议/));
   await click('移除本次类别建议');await click('确认并生成第 1 版');
   assert.equal(calls.filter(c=>c.name==='generate').length,1);assert.equal(calls.some(c=>c.name==='material-suggest'),false);
@@ -421,7 +436,7 @@ test('editing a bound background invalidates used material immediately and a fre
   const data=materialBridge();data.confirmation!.material_selection={proposal_hash:'f'.repeat(64),selected_ids:['material-class']};
   await mount('generate',data);const background=screen.getByRole('region',{name:'还要参考哪些记录'});
   fireEvent.click(within(background).getByRole('button',{name:'修改'}));await settle();fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox',{name:'类别乙'}));await click('保存参考背景');
-  assert.ok(screen.getByText(/旧建议已失效/));await settle(850);assert.equal(calls.some(c=>c.name==='save'),false,'outdated material is not autosaved as valid confirmation');await click('确认并生成第 1 版');assert.equal(calls.some(c=>c.name==='prepare'),false);
+  assert.ok(screen.getByText(/旧建议已失效/));await settle(850);assert.equal(calls.some(c=>c.name==='save'),false,'outdated material is not autosaved as valid confirmation');await click('确认并生成第 1 版');assert.equal(calls.some(c=>c.name==='generate'),false);
   materialResult=materialBridge();materialResult.material_proposal!.proposal_hash='a'.repeat(64);await click('重新整理类别建议');
   assert.equal((screen.getByRole('radio',{name:/本版使用下列建议/}) as HTMLInputElement).checked,false);
   fireEvent.click(screen.getByRole('radio',{name:/本次不使用，沿用原要求/}));await settle();await click('确认并生成第 1 版');
@@ -445,8 +460,8 @@ test('editing a material original returns to the actual indexed author question'
   fireEvent.click(within(category).getByText('展开原文与出处'));await settle();
   fireEvent.click(within(category).getByRole('button',{name:'返回原要求修改'}));await settle();assert.deepEqual(edited,['C3']);
 });
-test('approved complete draft has one main generation action, no demo switches and no auto generation/run',async()=>{await mount();assert.ok(screen.getByRole('heading',{level:1,name:'草稿已完成，尚未生成版本'}));assert.ok(screen.getByRole('button',{name:'生成可试跑的版本'}));assert.equal(calls.some(c=>['prepare','generate','runner'].includes(c.name)),false);assert.equal(screen.queryByText('查看示例'),null);assert.equal(screen.queryByText('查看状态'),null);});
-test('four visible sections unless a material role is ambiguous; no default target mode or result category',async()=>{await mount('generate');assert.equal(screen.queryByRole('region',{name:'这份资料怎样用'}),null);assert.equal(Array.from(document.querySelectorAll<HTMLInputElement>('input[name=bridge-mode]')).some(r=>r.checked),false);assert.ok(screen.getByText('已备好 2 / 4 处'));await click('确认并生成第 1 版');assert.ok(screen.getByText('还有 2 处需要选择，其他内容已保留'));assert.equal(calls.some(c=>c.name==='prepare'),false);});
+test('approved complete draft has one main generation action, no demo switches and no auto generation/run',async()=>{await mount();assert.ok(screen.getByRole('heading',{level:1,name:'草稿已完成，尚未生成版本'}));assert.ok(screen.getByRole('button',{name:'生成可试跑的版本'}));assert.equal(calls.some(c=>['generate','runner'].includes(c.name)),false);assert.equal(screen.queryByText('查看示例'),null);assert.equal(screen.queryByText('查看状态'),null);});
+test('four visible sections unless a material role is ambiguous; no default target mode or result category',async()=>{await mount('generate');assert.equal(screen.queryByRole('region',{name:'这份资料怎样用'}),null);assert.equal(Array.from(document.querySelectorAll<HTMLInputElement>('input[name=bridge-mode]')).some(r=>r.checked),false);assert.ok(screen.getByText('已备好 2 / 4 处'));await click('确认并生成第 1 版');assert.ok(screen.getByText('还有 2 处需要选择，其他内容已保留'));assert.equal(calls.some(c=>c.name==='generate'),false);});
 test('author range is understood only by explicit action and adopted without selecting source or names',async()=>{
   await mount('generate');assert.equal(calls.some(c=>c.name==='target-suggest'),false);
   assert.equal(screen.queryByRole('combobox',{name:'记录类别'}),null);assert.equal(screen.queryByRole('radio',{name:/从样例中选择名称|这一类记录全部检查/}),null);
@@ -711,9 +726,80 @@ test('saved version displays its own frozen titles and pages even after the draf
   assert.equal(screen.queryByText('1.1 安装要求'),null);
 });
 test('save persists incomplete choices and read-back proposal without implicitly adopting it',async()=>{await mount('generate');await click('理解检查范围');await click('保存，稍后继续');assert.equal(stored.confirmation!.target.mode,null);cleanup();await mount('generate',stored);assert.ok(screen.getByRole('button',{name:'采用这个范围'}));assert.equal(calls.filter(c=>c.name==='target-suggest').length,1);await click('采用这个范围');await click('选择样例');await click('使用样例甲');await click('保存，稍后继续');cleanup();await mount('generate',stored);assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));});
-test('generation performs save then deterministic prepare then generate, binds the saved version and does not run automatically',async()=>{await mount('generate');await fill();await click('确认并生成第 1 版');assert.deepEqual(calls.filter(c=>['save','prepare','generate'].includes(c.name)).map(c=>c.name),['save','prepare','generate']);assert.ok(screen.getByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}));assert.equal(calls.some(c=>c.name==='runner'),false);await click('查看这一版内容');assert.ok(screen.getByText('这是已经保存的版本原文；当前草稿的修改不能覆盖它。'));});
-test('rapid repeated generate clicks issue exactly one generation and preserve choices after failure',async()=>{await mount('generate');await fill();let release!:()=>void;generateWait=new Promise(r=>{release=r;});const button=screen.getByRole('button',{name:'确认并生成第 1 版'});fireEvent.click(button);fireEvent.click(button);await settle();assert.equal(calls.filter(c=>c.name==='generate').length,1);assert.equal((screen.getByRole('button',{name:'正在生成第 1 版…'}) as HTMLButtonElement).disabled,true);generateFailure=Error('synthetic failure');await act(async()=>{release();await new Promise(r=>setTimeout(r,15));});assert.ok(screen.getByText(/这次未能生成版本，你的选择已保留/));assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));assert.ok(screen.getByRole('button',{name:'重试生成'}));});
-test('expired generation keeps author choices and requires rereading rather than silently generating with new anchors',async()=>{await mount('generate');await fill();prepareFailure=new api.ApiRequestError(410,'expired','bridge_prepare_required');await click('确认并生成第 1 版');assert.ok(screen.getByText(/生成准备已过期/));assert.equal(calls.some(c=>c.name==='generate'),false);assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));assert.equal((screen.getByRole('button',{name:'确认并生成第 1 版'}) as HTMLButtonElement).disabled,true);});
+test('generation saves choices then submits their revision, reads the saved version and does not run automatically',async()=>{
+  await mount('generate');await fill();await click('确认并生成第 1 版');
+  const writes=calls.filter(call=>['save','generate','legacy-prepare','legacy-generate'].includes(call.name));
+  assert.deepEqual(writes.map(call=>call.name),['save','generate']);
+  assert.deepEqual(writes[1].payload,{expected_revision:7,expected_bridge_revision:writes[0].payload.expected_bridge_revision+1});
+  assert.ok(screen.getByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}));
+  assert.equal(calls.some(call=>call.name==='runner'),false);await click('查看这一版内容');
+  assert.ok(screen.getByText('这是已经保存的版本原文；当前草稿的修改不能覆盖它。'));
+});
+test('a dropped generation response recovers the saved version without submitting again',async()=>{
+  await mount('generate');await fill();
+  let release!:()=>void;generateWait=new Promise(resolve=>{release=resolve;});
+  await click('确认并生成第 1 版');
+  stored=savedBridge();generateFailure=new TypeError('synthetic network disconnect');
+  await act(async()=>{release();});await settle();
+  assert.ok(screen.queryByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}),'saved result must win over a lost response');
+  assert.equal(screen.queryByRole('button',{name:'重试生成'}),null);
+  assert.equal(calls.filter(call=>call.name==='generate').length,1);
+});
+test('refresh on the generation step opens the already saved version without submitting',async()=>{
+  await mount('generate',savedBridge());
+  assert.ok(screen.queryByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}),'refresh must restore the version saved by the server');
+  assert.equal(calls.filter(call=>['save','legacy-prepare','legacy-generate','generate'].includes(call.name)).length,0);
+});
+test('rapid repeated clicks submit once; only failed backend state offers generation retry',async()=>{
+  await mount('generate');await fill();let release!:()=>void;generateWait=new Promise(resolve=>{release=resolve;});
+  const button=screen.getByRole('button',{name:'确认并生成第 1 版'});fireEvent.click(button);fireEvent.click(button);await settle();
+  assert.equal(calls.filter(call=>call.name==='generate').length,1);
+  assert.equal((screen.getByRole('button',{name:'正在生成第 1 版…'}) as HTMLButtonElement).disabled,true);
+  generationStatus={status:'failed',error_code:'generation_failed'};
+  await act(async()=>{release();});await settle();
+  assert.ok(screen.getByText(/这次未能生成版本，你的选择已保留/));
+  assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));assert.ok(screen.getByRole('button',{name:'重试生成'}));
+  generationStatus=undefined;await click('重试生成');
+  assert.equal(calls.filter(call=>call.name==='save').length,1);
+  assert.equal(calls.filter(call=>call.name==='generate').length,2);
+  assert.ok(screen.getByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}));
+});
+test('refresh reads queued state, reconnects through a read failure and opens the finished version',async()=>{
+  generationStatus={status:'queued'};await mount('generate',completeBridge());
+  assert.equal((screen.getByRole('button',{name:'已提交，等待生成…'}) as HTMLButtonElement).disabled,true);
+  assert.equal(screen.queryByRole('button',{name:/重试生成|继续提交/}),null);
+  statusFailure=new TypeError('synthetic read disconnect');await settle(1650);
+  assert.equal((screen.getByRole('button',{name:'暂时无法连接，正在核对生成状态…'}) as HTMLButtonElement).disabled,true);
+  statusFailure=null;generationStatus=undefined;stored=savedBridge();await settle(1650);
+  assert.ok(screen.getByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}));
+  assert.equal(calls.some(call=>['save','generate'].includes(call.name)),false);
+});
+test('a submission with no known backend result can resend the same saved revisions without repeating save',async()=>{
+  await mount('generate');await fill();generateFailure=new TypeError('synthetic request never reached backend');
+  await click('确认并生成第 1 版');
+  assert.equal(screen.queryByRole('button',{name:'重试生成'}),null);
+  assert.equal(within(screen.getByRole('group',{name:'“符合”'})).getByRole('radio',{name:'有问题'}).matches(':disabled'),true);
+  generateFailure=null;await click('继续提交生成');
+  const writes=calls.filter(call=>['save','generate'].includes(call.name));
+  assert.deepEqual(writes.map(call=>call.name),['save','generate','generate']);
+  assert.deepEqual(writes[1].payload,writes[2].payload);
+  assert.ok(screen.getByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}));
+});
+test('continuing an unconfirmed submission reuses a version saved after the first status read',async()=>{
+  await mount('generate');await fill();generateFailure=new TypeError('synthetic delayed submit acknowledgement');
+  await click('确认并生成第 1 版');
+  assert.ok(screen.getByRole('button',{name:'继续提交生成'}));
+  stored=savedBridge();await click('继续提交生成');
+  assert.ok(screen.getByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}));
+  assert.deepEqual(calls.filter(call=>['save','generate'].includes(call.name)).map(call=>call.name),['save','generate']);
+});
+test('expired generation submission keeps author choices and requires rereading before another submission',async()=>{
+  await mount('generate');await fill();generateFailure=new api.ApiRequestError(410,'expired','bridge_prepare_required');
+  await click('确认并生成第 1 版');assert.ok(screen.getByText(/生成准备已过期/));
+  assert.equal(calls.filter(call=>call.name==='generate').length,1);
+  assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));
+  assert.equal((screen.getByRole('button',{name:'确认并生成第 1 版'}) as HTMLButtonElement).disabled,true);
+});
 test('saved partial results restore by exact run/version and remain partial on an outer success response',async()=>{const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);assert.ok(screen.getByText('另有 3 项未完成，不算正常'));assert.ok(screen.getByRole('heading',{name:'需要处理 2 项'}));assert.equal(screen.getAllByText(/结果需人工复核/).length,1);assert.ok(screen.getByRole('button',{name:'查看发布前核对'}));assert.equal(calls.some(c=>c.name==='runner'),false);});
 test('result download retains denominator, individual unfinished causes, general policy and deduplicated preparation warnings',async()=>{run=detail('partial');const result=run.output_object!;result.items[0].policy_notice='notice';result.items[0].policy_applied=true;result.items[0].preparation_warnings=[{code:'narrative_proposals_discarded',notice:'不能据此认定原文没有相关记载。',discarded_count:1,discarded:[{segment_id:'segment-a',proposal_index:1}]}];const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);await click('下载本次结果');assert.equal(downloads.length,1);const text=await downloads[0].blob.text();for(const expected of ['已完成 3 项；未完成 3 项','未见问题 1；有问题 1；需人工核对 1；未完成 3；不涉及 0','资料太多，超出一次能处理的量','病程整理未完成','有 1 项按通用标准判断（未设定本院标准）','有 1 条要点找不回原文','不代表原文没有相关记载'])assert.ok(text.includes(expected),expected);});
 test('result download omits the general-policy line when the adopted citations used an author rule',async()=>{run=detail('partial');const result=run.output_object!;result.items[0].policy_notice='notice';result.items[0].policy_applied=true;result.items[0].basis_mode='mixed';const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);await click('下载本次结果');const text=await downloads[0].blob.text();assert.ok(text.includes('已完成 3 项；未完成 3 项'));assert.equal(text.includes('按通用标准判断（未设定本院标准）'),false);});
@@ -803,7 +889,7 @@ test('changing preview samples replaces the previous version while preserving th
 });
 test('saving a replacement sample drops the prior version from current choices and preserves frozen generation samples',async()=>{
   const data=savedBridge();data.samples=completeBridge().samples;const frozen=clone(data.generations[0].confirmation!.target);
-  await mount('generate',data);await click('更换样例');await click('使用样例乙');await click('保存，稍后继续');
+  await mount('version',data);await click('修改生成选择');await click('更换样例');await click('使用样例乙');await click('保存，稍后继续');
   assert.deepEqual(stored.confirmation!.target.sample_version_ids,['record-b']);assert.deepEqual(calls.filter(c=>c.name==='save').at(-1)!.payload.confirmation.target.sample_version_ids,['record-b']);assert.deepEqual(stored.generations[0].confirmation!.target,frozen);assert.deepEqual(frozen.sample_version_ids,['record-a']);
 });
 test('without durable stage projection an active preview remains trial-in-progress with no completed stages',async()=>{
@@ -882,9 +968,9 @@ test('C4 changes reopen background across capability changes without restoring t
 test('C4 pending background requires dialog confirmation beside the new author words and cancel stays blocked',async()=>{
   const {data,form}=changedC4();await mount('generate',data,form);
   assert.ok(within(backgroundCard()).getByText('待确认'));assert.equal(within(backgroundCard()).queryByText('不额外参考其他记录。'),null);
-  await click('确认并生成第 1 版');assert.equal(calls.some(call=>call.name==='prepare'||call.name==='generate'),false);
+  await click('确认并生成第 1 版');assert.equal(calls.some(call=>call.name==='generate'),false);
   let dialog=await openBackground();assertBackgroundChecks(dialog,['source-b']);assert.ok(dialog.textContent?.includes(data.records_requirement.facts));assert.ok(dialog.textContent?.includes(data.records_requirement.limit));
-  await click('取消');await click('确认并生成第 1 版');assert.equal(calls.some(call=>call.name==='prepare'||call.name==='generate'),false);
+  await click('取消');await click('确认并生成第 1 版');assert.equal(calls.some(call=>call.name==='generate'),false);
   dialog=await openBackground();assertBackgroundChecks(dialog,['source-b']);await click('保存参考背景');await click('保存，稍后继续');
   assert.deepEqual(stored.confirmation!.background_source_ids,['source-b']);assert.equal(stored.confirmation!.checkpoint_id,'checkpoint-two');assert.equal(within(backgroundCard()).queryByText('待确认'),null);
   await click('确认并生成第 1 版');assert.equal(calls.filter(call=>call.name==='generate').length,1);
@@ -1009,14 +1095,25 @@ test('reopening a published draft lands on latest saved version and shows publis
   assert.doesNotMatch(document.body.textContent||'',/尚未试跑|尚未发布|尚未生成版本/);
   await click('修改生成选择');assert.ok(screen.getByRole('heading',{level:1,name:'当前内容已生成为第 4 版'}));
   assert.ok(screen.getByText('第 4 版已生成 · 已发布'));await click('查看第 4 版');
-  assert.equal(calls.some(c=>['prepare','generate','runner'].includes(c.name)),false);
+  assert.equal(calls.some(c=>['generate','runner'].includes(c.name)),false);
 });
 test('unchanged generated content opens the saved version; edits alone offer the true next ordinal',async()=>{
-  await mount('generate',fourthVersion());assert.ok(screen.getByRole('button',{name:'查看第 4 版'}));
+  await mount('version',fourthVersion());await click('修改生成选择');assert.ok(screen.getByRole('button',{name:'查看第 4 版'}));
   assert.equal(screen.queryByRole('button',{name:'确认并生成第 4 版'}),null);
   await click('删除方面甲相关记载');
   assert.ok(screen.getByRole('button',{name:'确认并生成第 5 版'}));
   assert.ok(screen.getByText('内容已修改，需另生成新版本'));assert.equal(calls.some(c=>c.name==='generate'),false);
+  generationStatus={status:'running',phase:'preparing'};await click('确认并生成第 5 版');
+  assert.equal((screen.getByRole('button',{name:'正在准备生成所需内容…'}) as HTMLButtonElement).disabled,true);
+  assert.equal(calls.filter(call=>call.name==='generate').length,1);
+  const result={...generated,version_id:'version-five',version_number:5};
+  const older={...stored.generations[0],current:false};
+  const latest={...older,current:true,generation_key:'generation-five',apply_result:result,version_number:5,confirmation:stored.confirmation};
+  stored={...stored,generation:latest,generations:[older,latest]};
+  versionRows.push({...skillVersion(),skill_version_id:result.version_id,created_at:'2026-11-10T11:00:00Z'});
+  generationStatus=undefined;await settle(1650);
+  assert.ok(screen.getByRole('heading',{level:1,name:'第 5 版已生成，尚未试跑'}));
+  assert.equal(calls.filter(call=>call.name==='generate').length,1);
 });
 test('trial completed but unpublished offers results and publishing; never prompts the first trial',async()=>{
   await mount('version',fourthVersion(false,true));
@@ -1033,8 +1130,11 @@ test('reopen selects the latest applied version even when an older generation ma
  const data=fourthVersion();const latest=clone(data.generations[0]);latest.current=false;latest.generation_key='latest';
  const older=clone(latest);older.current=true;older.version_number=2;older.apply_result={...generated,version_id:'older-2',version_number:2};
  data.generations=[older,latest];data.generation=older;
+ generationStatus={status:'succeeded',apply_result:older.apply_result};
  await mount('draft',data);assert.ok(screen.getByRole('heading',{level:1,name:'第 4 版已生成，尚未试跑'}));
  await click('修改生成选择');assert.ok(screen.getByRole('button',{name:'确认并生成第 5 版'}));
+ cleanup();await mount('generate',data);assert.ok(screen.getByRole('button',{name:'确认并生成第 5 版'}));
+ assert.equal(screen.queryByRole('heading',{level:1,name:'第 2 版已生成，尚未试跑'}),null);
 });
 
 test('pending publication metadata never claims the saved version is unpublished or invites a first trial',async()=>{

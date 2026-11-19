@@ -53,7 +53,7 @@ from app.services.general_workflow_v2_service import (
 from app.schemas.authoring_form import (AdoptRecordQuestionnaireRequest, CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest, DraftLightFromTextRequest,
-    SaveBridgeRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
+    SaveBridgeRequest, StartBridgeGenerationRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
 from app.services import authoring_assist_service as assist
@@ -67,7 +67,7 @@ def _questionnaire_action_guard(request: Request, conn=Depends(get_db),
     if not draft_id:
         return
     suffix = request.url.path.split('/forms/' + str(draft_id), 1)[-1]
-    if suffix in {'', '/record-questionnaire', '/shape-confirm', '/complete'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
+    if suffix in {'', '/record-questionnaire', '/shape-confirm', '/complete', '/bridge/generation'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
         return
     try:
         if suffix in {'/bridge', '/bridge/candidates', '/bridge/preview', '/bridge/reference-suggestions', '/bridge/material-suggestions', '/bridge/target-suggestions', '/prepare', '/generate'}:
@@ -117,6 +117,21 @@ def get_bridge_endpoint(form_draft_id: UUID, source_id: str | None = None, conn=
 def save_bridge_endpoint(form_draft_id: UUID, payload: SaveBridgeRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
     from app.services.authoring_runtime_bridge import save_bridge
     return _form_call(save_bridge, conn, current_user, form_draft_id=str(form_draft_id), payload=payload.model_dump(mode='json'), is_admin=current_user.is_admin)
+
+
+@router.get('/forms/{form_draft_id}/bridge/generation')
+def get_bridge_generation_endpoint(form_draft_id: UUID, conn=Depends(get_db),
+                                   current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_bridge_generation_service import get_generation
+    return _form_call(get_generation, conn, current_user, form_draft_id=str(form_draft_id), is_admin=current_user.is_admin)
+
+
+@router.post('/forms/{form_draft_id}/bridge/generation', status_code=202)
+def start_bridge_generation_endpoint(form_draft_id: UUID, payload: StartBridgeGenerationRequest, conn=Depends(get_db),
+                                     current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_bridge_generation_service import start_generation
+    return _form_call(start_generation, conn, current_user, form_draft_id=str(form_draft_id),
+        is_admin=current_user.is_admin, **payload.model_dump())
 
 
 @router.post('/forms/{form_draft_id}/bridge/reference-suggestions')

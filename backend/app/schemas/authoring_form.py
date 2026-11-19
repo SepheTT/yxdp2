@@ -557,6 +557,12 @@ class SaveBridgeRequest(BaseModel):
         return value
 
 
+class StartBridgeGenerationRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    expected_bridge_revision: int = Field(ge=0, strict=True)
+
+
 class SuggestBridgeReferencesRequest(BaseModel):
     model_config = {'extra':'forbid'}
     expected_revision: int = Field(ge=0, strict=True)

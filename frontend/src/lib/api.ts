@@ -4134,6 +4134,17 @@ export function getAuthoringBridge(formDraftId: string, sourceId?: string): Prom
 export function saveAuthoringBridge(formDraftId: string, payload: SaveAuthoringBridgeRequest): Promise<AuthoringBridge> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {method: 'PUT', body: JSON.stringify(payload)});
 }
+export type StartBridgeGenerationRequest = {expected_revision: number; expected_bridge_revision: number};
+export type BridgeGenerationStatus = {source_revision?: number} & (
+  | {status: 'queued' | 'running'; phase?: 'preparing' | 'saving'}
+  | {status: 'succeeded'; apply_result: AuthoringFormApplyResult}
+  | {status: 'failed'; error_code?: string; message?: string});
+export function getAuthoringBridgeGeneration(formDraftId: string): Promise<BridgeGenerationStatus | null> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/generation`, {cache: 'no-store'});
+}
+export function startAuthoringBridgeGeneration(formDraftId: string, payload: StartBridgeGenerationRequest): Promise<BridgeGenerationStatus> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/generation`, {method: 'POST', body: JSON.stringify(payload)});
+}
 export type SuggestAuthoringBridgeTargetRequest = {
   expected_revision: number; expected_bridge_revision: number; request_id: string;
   source_id?: string;

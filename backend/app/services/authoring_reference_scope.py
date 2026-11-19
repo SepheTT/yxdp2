@@ -4,7 +4,7 @@ Semantic suggestions run only on an explicit creation action and are saved.
 Only whole canonical units are admitted in this first slice. Human confirmation
 owns semantic dependencies; table/figure and split-unit closure is structural.
 """
-from collections import Counter
+from collections import Counter, defaultdict
 from copy import deepcopy
 import logging
 from dataclasses import replace
@@ -34,22 +34,51 @@ def document_identity(conn, exact):
     return dict(identity(conn, exact), file_id=row.get('source_file_id'), file_hash=row.get('file_sha256'))
 
 
+class _StructuralMembership:
+    """Index split windows and the reader's table-before-figure ownership."""
+
+    def __init__(self, units):
+        from app.services.tool_runtime.read_skill_kb_section_tool import _ref
+
+        self.order = {u['kb_chunk_id']: i for i, u in enumerate(units)}
+        self.refs = {u['kb_chunk_id']: _ref(u) for u in units}
+        self.source_members = defaultdict(list)
+        self.container_members = defaultdict(list)
+        self.edges = {}
+        for unit in units:
+            chunk_id = unit['kb_chunk_id']
+            source = unit.get('source_unit_id')
+            if source:
+                self.source_members[source].append(chunk_id)
+            ref = self.refs[chunk_id]
+            containers = [(key, ref[key]) for key in ('table_id', 'figure_id') if ref.get(key)]
+            for container in containers:
+                self.container_members[container].append(chunk_id)
+            self.edges[chunk_id] = (source, next(iter(containers), None))
+
+    def expand(self, selected):
+        ids = set(selected) & self.order.keys()
+        pending = list(ids)
+        sources, containers = set(), set()
+        while pending:
+            source, container = self.edges[pending.pop()]
+            related = set()
+            if source and source not in sources:
+                sources.add(source)
+                related.update(self.source_members[source])
+            if container and container not in containers:
+                containers.add(container)
+                related.update(self.container_members[container])
+            pending.extend(related - ids)
+            ids.update(related)
+        return ids
+
+
 def structural_members(units, selected):
-    """Reuse the reader's known container ownership, including split windows."""
-    from app.services.tool_runtime.read_skill_kb_section_tool import _ref, container_read
-    ids = set(selected)
-    changed = True
-    while changed:
-        before = set(ids)
-        source_units = {u['source_unit_id'] for u in units if u['kb_chunk_id'] in ids and u.get('source_unit_id')}
-        for index, unit in enumerate(units):
-            if unit.get('source_unit_id') in source_units:
-                ids.add(unit['kb_chunk_id'])
-            if unit['kb_chunk_id'] in ids and any(_ref(unit).get(k) for k in ('table_id','figure_id')):
-                _, _, members = container_read(units, [[] for _ in units], index)
-                ids.update(u['kb_chunk_id'] for u in members)
-        changed = before != ids
-    return [u for u in units if u['kb_chunk_id'] in ids]
+    """Return every linked complete unit in canonical order."""
+    membership = _StructuralMembership(units)
+    return [units[membership.order[chunk_id]] for chunk_id in sorted(
+        membership.expand(selected), key=membership.order.__getitem__)]
 
 
 def validate_structure(units, scope):
@@ -91,38 +120,39 @@ def _title(text):
 
 def candidates(identity, units, hits):
     """Group complete original units for review; no inferred section paths."""
-    from app.services.tool_runtime.read_skill_kb_section_tool import _ref, _list
+    from app.services.tool_runtime.read_skill_kb_section_tool import _list
     by_id = {h['chunk_id']:h for h in hits}
     if len(by_id) != len(units) or any(u['kb_chunk_id'] not in by_id or u.get('ir_order') is None for u in units):
         raise ValueError('reference_scope_original_unavailable')
-    groups, group, previous_path = [], [], None
+    membership = _StructuralMembership(units)
+    groups, group, previous_path, prior_container = [], [], None, None
     for unit in units:
-        ref = _ref(unit)
+        ref = membership.refs[unit['kb_chunk_id']]
         text = by_id[unit['kb_chunk_id']]['text']
         path = _list(unit.get('section_path_json')) or previous_path
         boundary = (ref.get('block_kind') == 'section_heading'
             or re.match(r'^\s*\d+(?:\.\d+)+(?:\s|[、.])', text))
         container = next((ref[k] for k in ('table_id','figure_id') if ref.get(k)), None)
-        prior_container = next((_ref(group[-1])[k] for k in ('table_id','figure_id') if _ref(group[-1]).get(k)), None) if group else None
         if group and (boundary or path != previous_path or container != prior_container):
             groups.append(group); group = []
         group.append(unit)
         previous_path = path
+        prior_container = container
     if group:
         groups.append(group)
     # The closure can join adjacent windows/groups belonging to one container.
     components = []
     for group in groups:
-        ids = {u['kb_chunk_id'] for u in structural_members(units, [u['kb_chunk_id'] for u in group])}
+        ids = membership.expand(u['kb_chunk_id'] for u in group)
         overlapping = [g for g in components if g & ids]
         for g in overlapping:
             ids.update(g); components.remove(g)
         components.append(ids)
     result = []
-    order = {u['kb_chunk_id']:i for i,u in enumerate(units)}
+    order = membership.order
     components.sort(key=lambda ids:min(order[c] for c in ids))
     for ids in components:
-        members = [u for u in units if u['kb_chunk_id'] in ids]
+        members = [units[order[chunk_id]] for chunk_id in sorted(ids, key=order.__getitem__)]
         ranges = [dict(chunk_id=u['kb_chunk_id'], unit_id=u['source_unit_id'], start=0,
             end=len(by_id[u['kb_chunk_id']]['text']), text_hash=text_hash(by_id[u['kb_chunk_id']]['text']), page_no=u['page_no'], order=order[u['kb_chunk_id']]) for u in members]
         if any(not r['end'] for r in ranges):

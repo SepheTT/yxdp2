@@ -9,7 +9,7 @@ import {downloadBlob} from '@/lib/artifact-export';
 import {citationLocationLabel} from '@/lib/patient-record-location';
 import {packetAuthorWord,packetCategory,packetLabels,packetNotices,unfinishedExplanation,usesGeneralPolicy} from '@/components/skill-run/packet-result-presentation';
 import {displayProse,evidenceRefLabels,objectHandleLabels} from '@/components/skill-run/packet-result-model';
-import {ApiRequestError,previewAuthoringBridge,getAuthoringBridge,saveAuthoringBridge,prepareAuthoringForm,generateAuthoringForm,getAuthoringForm,getPatientRecordVersion,getSavedVersionPreview,listSkillVersions,suggestAuthoringBridgeMaterials,type AuthoringBridge,type BridgeConfirmation,type BridgePreview,type AuthoringFormApplyResult,type AuthoringFormDraft,type SaveAuthoringBridgeRequest,type SkillVersion,type SavedVersionPreviewDetail,type SuggestAuthoringBridgeMaterialsRequest} from '@/lib/api';
+import {ApiRequestError,previewAuthoringBridge,getAuthoringBridge,saveAuthoringBridge,getAuthoringBridgeGeneration,startAuthoringBridgeGeneration,getAuthoringForm,getPatientRecordVersion,getSavedVersionPreview,listSkillVersions,suggestAuthoringBridgeMaterials,type AuthoringBridge,type BridgeConfirmation,type BridgePreview,type AuthoringFormApplyResult,type AuthoringFormDraft,type StartBridgeGenerationRequest,type SaveAuthoringBridgeRequest,type SkillVersion,type SavedVersionPreviewDetail,type SuggestAuthoringBridgeMaterialsRequest} from '@/lib/api';
 import {patientRecordEncounterLabel,patientRecordRunReady} from '@/lib/patient-records';
 import type {CoreKey} from '@/lib/authoring-light';
 import type {PendingRecordSelection} from '@/components/chat/PatientRecordPicker';
@@ -25,12 +25,17 @@ import {bridgeCategoryLabels,bridgeTargetSummary,bridgeTargetCategoryPending,bri
 import {suggestAuthoringBridgeReferences,suggestAuthoringBridgeTarget,type BridgeManualMaterialItem,type BridgeManualTargetScope,type SuggestAuthoringBridgeTargetRequest} from '@/lib/api';
 
 type Detail=SavedVersionPreviewDetail<unknown>;
+type GenerationProgress='checking'|'preparing'|'saving'|'queued'|'running'|'disconnected'|'unsubmitted';
+function latestSavedGeneration(data:AuthoringBridge|null) {
+  return data&&([...data.generations].reverse().find(generation=>generation.apply_result)||data.generation);
+}
 export function isBridgeReport(value:unknown):value is CheckItemsReportValue {
   return !!value&&typeof value==='object'&&(value as CheckItemsReportValue).schema_version==='check_items/v1'&&Array.isArray((value as CheckItemsReportValue).items)&&!!(value as CheckItemsReportValue).completion;
 }
 export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,onNavigate}:{onNavigate?:(step:AbilityStep)=>void;draft:AuthoringFormDraft;returnTo:string;onEdit:(key?:CoreKey)=>void;onDraft:(draft:AuthoringFormDraft)=>void;onRecordPreview:(runId:string)=>Promise<void>}) {
   const [step,setStep]=useState<BridgeStep>(bridgeStepFromUrl),[data,setData]=useState<AuthoringBridge|null>(null),[value,setValue]=useState<BridgeConfirmation|null>(null);
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[operation,setOperation]=useState<'saving'|'generating'|'suggesting'|'organizing'|'target-suggesting'|'previewing'|null>(null),[trialBusy,setTrialBusy]=useState(false),[publishBusy,setPublishBusy]=useState(false);
+  const [generationProgress,setGenerationProgress]=useState<GenerationProgress|null>('checking'),[generationLookup,setGenerationLookup]=useState(0);
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[stale,setStale]=useState(false),[attempted,setAttempted]=useState(false),[replacement,setReplacement]=useState<AuthoringBridge|null>(null);
   const [materialSuggestionError,setMaterialSuggestionError]=useState('');
   const [selected,setSelected]=useState<AuthoringFormApplyResult|null>(null),[versions,setVersions]=useState<SkillVersion[]>([]),[versionError,setVersionError]=useState(''),[versionRetry,setVersionRetry]=useState(0);
@@ -40,9 +45,17 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
   const main=useRef<HTMLElement>(null),title=useRef<HTMLHeadingElement>(null),alive=useRef(true),lock=useRef(false),savePromise=useRef<Promise<AuthoringBridge>|null>(null),saveRequest=useRef<{signature:string;payload:SaveAuthoringBridgeRequest}|null>(null);
   const materialRequest=useRef<{signature:string;payload:SuggestAuthoringBridgeMaterialsRequest}|null>(null);
   const targetRequest=useRef<{signature:string;payload:SuggestAuthoringBridgeTargetRequest}|null>(null);
+  const unconfirmedGeneration=useRef<StartBridgeGenerationRequest|null>(null),statusVersion=useRef<AuthoringFormApplyResult|null>(null);
+  const initialCompletion=useRef<AuthoringFormApplyResult|null>(null);
+  const observedGeneration=useRef(false);
   const host=useRef(data),local=useRef(value),savedSignature=useRef(''),selection=useRef(selected);host.current=data;local.current=value;selection.current=selected;
   const dirty=!!value&&lightSignature(value)!==savedSignature.current;
-  const locked=!!operation||trialBusy||publishBusy;
+  const generationLocked=!!generationProgress&&(step==='generate'||step==='draft');
+  const busy=!!operation||trialBusy||publishBusy;
+  const locked=busy||generationLocked;
+  const onlyReadingInitialStatus=generationLookup===0&&!observedGeneration.current&&
+    (generationProgress==='checking'||generationProgress==='disconnected');
+  const earlierStepsLocked=busy||generationLocked&&!onlyReadingInitialStatus;
   useAuthoringLeaveGuard(dirty||!!operation);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   useLayoutEffect(()=>{const node=main.current;if(!node)return;const measure=()=>{const box=node.getBoundingClientRect();if(box.width){node.style.setProperty('--bl-footer-left',box.left+36+'px');node.style.setProperty('--bl-footer-width',box.width-72+'px');}};measure();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);observer?.observe(node);window.addEventListener('resize',measure);return()=>{observer?.disconnect();window.removeEventListener('resize',measure);};},[]);
@@ -57,16 +70,77 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     try{
       const next=await getAuthoringBridge(draft.form_draft_id);if(!alive.current)return;
       if(!initial&&dirty){setReplacement(next);return;}
+      if(initial&&statusVersion.current&&host.current?.generations.some(g=>g.apply_result?.version_id===statusVersion.current?.version_id)
+          &&!next.generations.some(g=>g.apply_result?.version_id===statusVersion.current?.version_id))return;
       receive(next);setStale(false);
       const url=new URL(window.location.href),requested=url.searchParams.get('bridge_version');
-      const generation=next.generations.find(g=>g.apply_result?.version_id===requested)||[...next.generations].reverse().find(g=>g.apply_result)||next.generation;
-      if(generation?.apply_result){setSelected(generation.apply_result);selection.current=generation.apply_result;
-        if(initial&&(!url.searchParams.has('bridge_step')||url.searchParams.get('bridge_step')==='draft')){setStep('version');setBridgeUrl('version',generation.apply_result);}}
+      const latest=latestSavedGeneration(next);
+      const restored=initial&&!!initialCompletion.current&&initialCompletion.current.version_id===latest?.apply_result?.version_id;
+      const generation=restored?latest:next.generations.find(g=>g.apply_result?.version_id===requested)||latest;
+      if(generation?.apply_result&&(!initial||!statusVersion.current)){setSelected(generation.apply_result);selection.current=generation.apply_result;
+        if(initial&&(restored||!url.searchParams.has('bridge_step')||url.searchParams.get('bridge_step')==='draft')){setStep('version');setBridgeUrl('version',generation.apply_result);}}
       if(!initial)setNotice('已重新查看保存内容。');
     }catch(reason){if(alive.current){setError(bridgeError(reason));if(bridgeRequiresRefresh(reason))setStale(true);}}
     finally{if(alive.current)setLoading(false);}
   }
   useEffect(()=>{void read(true);},[draft.form_draft_id]);
+  useEffect(()=>{
+    const draftId=draft.form_draft_id;
+    const params=new URL(window.location.href).searchParams;
+    const openingStep=params.get('bridge_step'),openingVersion=params.get('bridge_version');
+    const resumeOnOpen=!openingStep||openingStep==='draft'||openingStep==='generate';
+    let live=true,timer:ReturnType<typeof setTimeout>|undefined,sawActive=false;
+    async function lookup() {
+      try {
+        const status=await getAuthoringBridgeGeneration(draftId);
+        if(!live)return;
+        if(status?.status==='queued'||status?.status==='running'){
+          observedGeneration.current=true;
+          if(!sawActive&&resumeOnOpen&&openingStep!=='generate'){
+            setStep('generate');setBridgeUrl('generate',selection.current);
+          }
+          unconfirmedGeneration.current=null;sawActive=true;
+          setGenerationProgress(status.phase||status.status);
+        }else if(status?.status==='succeeded'){
+          const result=status.apply_result;
+          unconfirmedGeneration.current=null;setGenerationProgress(null);
+          const revision=host.current?.source_revision??draft.revision;
+          if(status.source_revision!==undefined&&status.source_revision!==revision)return;
+          const recovery=generationLookup>0||sawActive&&(resumeOnOpen||bridgeStepFromUrl()==='generate');
+          const reopening=openingStep==='generate'&&openingVersion!==result.version_id;
+          if(!recovery&&reopening&&!host.current){initialCompletion.current=result;return;}
+          const latest=latestSavedGeneration(host.current)?.apply_result;
+          if(recovery||reopening&&latest?.version_id===result.version_id){
+            statusVersion.current=result;selection.current=result;setSelected(result);setPublished(false);setDetail(null);setHistory([]);
+            setStep('version');setBridgeUrl('version',result);
+            if(recovery){
+              const refreshed=await Promise.allSettled([getAuthoringBridge(draftId),getAuthoringForm(draftId)]);
+              if(!live)return;
+              if(refreshed[0].status==='fulfilled')receive(refreshed[0].value);else setNotice('版本已保存。暂时无法刷新生成选择，请稍后重新查看。');
+              if(refreshed[1].status==='fulfilled')onDraft(refreshed[1].value);
+            }
+          }
+          return;
+        }else if(status?.status==='failed'){
+          unconfirmedGeneration.current=null;setGenerationProgress(null);
+          if(generationLookup||sawActive||openingStep==='generate'){
+            const reason=new ApiRequestError(422,'',status.error_code,undefined,{message:status.message});
+            setError('这次未能生成版本，你的选择已保留。'+bridgeError(reason));
+            if(bridgeRequiresRefresh(reason))setStale(true);
+          }
+          return;
+        }else{
+          setGenerationProgress(unconfirmedGeneration.current?'unsubmitted':null);
+          return;
+        }
+      }catch{
+        if(!live)return;setGenerationProgress('disconnected');
+      }
+      timer=setTimeout(()=>void lookup(),1600);
+    }
+    void lookup();
+    return()=>{live=false;clearTimeout(timer);};
+  },[draft.form_draft_id,generationLookup]);
   function chooseRecord(next:PendingRecordSelection|null){
     setRecord(next);setRecordError('');const url=new URL(window.location.href);
     if(next){url.searchParams.set('bridge_record',next.versionId);url.searchParams.set('bridge_encounter',next.encounterId);}
@@ -83,7 +157,7 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     void listSkillVersions(skillId).then(items=>{if(live){setVersions([...items].sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.skill_version_id.localeCompare(b.skill_version_id)));if(!items.some(v=>v.skill_version_id===selected?.version_id))setVersionError('暂时无法读取已保存版本，请重新查看。');}}).catch(()=>{if(live)setVersionError('暂时无法读取已保存版本，请重新查看。');});return()=>{live=false;};},[skillId,selected?.version_id,versionRetry]);
   const activeGeneration=data?.generations.find(g=>g.apply_result?.version_id===selected?.version_id);
   const savedVersion=versions.find(v=>v.skill_version_id===selected?.version_id),versionNumber=selected?.version_number||activeGeneration?.version_number||Math.max(1,versions.findIndex(v=>v.skill_version_id===selected?.version_id)+1);
-  const latestGeneration=[...(data?.generations||[])].reverse().find(g=>g.apply_result)||data?.generation;
+  const latestGeneration=latestSavedGeneration(data);
   const latestVersion=latestGeneration?.apply_result;
   const latestNumber=latestGeneration?.version_number||latestVersion?.version_number||Math.max(1,versions.findIndex(v=>v.skill_version_id===latestVersion?.version_id)+1);
   const currentSame=!!latestVersion&&!!latestGeneration?.current&&!!data?.confirmation_current&&lightSignature(latestGeneration.confirmation)===lightSignature(value);
@@ -281,30 +355,55 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     setStep(next);setBridgeUrl(next,selected,detail?.run_id);
   }
   async function manualSave(){if(lock.current)return false;lock.current=true;setOperation('saving');setError('');try{if(!await saveChoices())return false;setNotice('已保存，可以稍后继续。');return true;}catch(reason){setError(bridgeError(reason));if(bridgeRequiresRefresh(reason))setStale(true);return false;}finally{lock.current=false;setOperation(null);}}
+  async function submitGeneration(request:StartBridgeGenerationRequest) {
+    setOperation('generating');
+    try{
+      await startAuthoringBridgeGeneration(draft.form_draft_id,request);
+      if(!alive.current)return;
+      unconfirmedGeneration.current=null;setGenerationProgress('checking');
+    }catch(reason){
+      if(!alive.current)return;
+      if(reason instanceof ApiRequestError&&reason.status>=400&&reason.status<500&&![408,429].includes(reason.status)){
+        unconfirmedGeneration.current=null;setGenerationProgress(null);
+        setError('这次未能生成版本，你的选择已保留。'+bridgeError(reason));
+        if(bridgeRequiresRefresh(reason))setStale(true);
+        return;
+      }
+      unconfirmedGeneration.current=request;setGenerationProgress('disconnected');
+    }
+    setGenerationLookup(count=>count+1);
+  }
   async function generate() {
+    if(lock.current)return;
+    if(generationProgress==='unsubmitted'&&unconfirmedGeneration.current){
+      const request=unconfirmedGeneration.current;
+      lock.current=true;setOperation('generating');
+      try{
+        const status=await getAuthoringBridgeGeneration(draft.form_draft_id);
+        if(!alive.current)return;
+        if(status===null){await submitGeneration(request);return;}
+        setGenerationProgress('checking');setGenerationLookup(count=>count+1);
+      }catch{
+        if(alive.current){setGenerationProgress('disconnected');setGenerationLookup(count=>count+1);}
+      }
+      finally{lock.current=false;if(alive.current)setOperation(null);}
+      return;
+    }
     if(currentSame){viewLatestVersion();return;}
-    if(!data||!value||locked||lock.current||stale||!numberingReady)return;setAttempted(true);if(bridgeMissing(data,value).length)return;
+    if(!data||!value||locked||stale||!numberingReady)return;setAttempted(true);if(bridgeMissing(data,value).length)return;
     lock.current=true;setOperation('saving');setError('');setNotice('');
     try{
       const stored=await saveChoices();if(!stored)return;
-      const storedLatest=[...stored.generations].reverse().find(g=>g.apply_result)||stored.generation;
+      const storedLatest=latestSavedGeneration(stored);
       if(stored.generation?.current&&stored.generation.apply_result&&stored.generation.apply_result.version_id===storedLatest?.apply_result?.version_id&&lightSignature(stored.confirmation)===lightSignature(local.current)){
         const existing=stored.generation.apply_result;setSelected(existing);selection.current=existing;setStep('version');setBridgeUrl('version',existing);return;
       }
-      setOperation('generating');
-      const prepared=await prepareAuthoringForm(draft.form_draft_id,{expected_revision:stored.source_revision});
-      if(prepared.checks_status!=='deterministic'||!prepared.prepared_hash||!prepared.checks_review_hash||prepared.issues.length)throw new Error('not_prepared');
-      const result=await generateAuthoringForm(draft.form_draft_id,{expected_revision:stored.source_revision,prepared_hash:prepared.prepared_hash,checks_review_hash:prepared.checks_review_hash,review_mode:'organized'});
-      if(!alive.current)return;setSelected(result);selection.current=result;setPublished(false);setDetail(null);setHistory([]);setStep('version');setBridgeUrl('version',result);
-      // A failed refresh cannot turn a successful generation into a failed generation or lose its identity.
-      const refreshed=await Promise.allSettled([getAuthoringBridge(draft.form_draft_id),getAuthoringForm(draft.form_draft_id)]);
-      if(!alive.current)return;if(refreshed[0].status==='fulfilled')receive(refreshed[0].value);else setNotice('版本已保存。暂时无法刷新生成选择，请稍后重新查看。');
-      if(refreshed[1].status==='fulfilled')onDraft(refreshed[1].value);
+      await submitGeneration({expected_revision:stored.source_revision,expected_bridge_revision:stored.bridge_revision});
     }catch(reason){if(alive.current){setError('这次未能生成版本，你的选择已保留。'+bridgeError(reason));if(bridgeRequiresRefresh(reason))setStale(true);}}
     finally{lock.current=false;if(alive.current)setOperation(null);}
   }
   async function edit(key?:CoreKey) {
-    if(locked||runtimeActive)return;
+    if(earlierStepsLocked||runtimeActive)return;
     if(dirty){
       const pendingScope=data&&value&&(bridgeTargetCategoryPending(data,value)||bridgeTargetSamplePending(data,value));
       if(pendingScope){
@@ -359,12 +458,21 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
   const latestTrial=!!latestGeneration?.preview_run_id||!!latestGeneration?.preview_run_ids.length||(latestVersion?.version_id===selected?.version_id&&hasTrial);
   const generateState=currentSame?`第 ${latestNumber} 版已生成 · ${latestPublished?'已发布':!latestSavedVersion?'正在读取版本状态':latestTrial?'已试跑':restoring?'正在读取试跑状态':'尚未试跑'}`:latestVersion?'内容已修改，需另生成新版本':'尚未生成版本';
   function viewLatestVersion(){if(!latestVersion)return;setSelected(latestVersion);selection.current=latestVersion;setPublished(false);setStep('version');setBridgeUrl('version',latestVersion);}
+  const generationStatusText=generationLocked&&generationProgress?{
+    checking:'正在查看生成状态…',queued:'已提交，等待生成…',preparing:'正在准备生成所需内容…',
+    running:`正在生成第 ${nextNumber} 版…`,saving:'正在保存版本…',disconnected:'暂时无法连接，正在核对生成状态…',
+    unsubmitted:'暂未确认上次提交，可继续提交同一次生成。',
+  }[generationProgress]:'';
+  const generationAction=operation==='saving'?'正在保存选择…':operation==='generating'?`正在生成第 ${nextNumber} 版…`:
+    generationProgress==='unsubmitted'?'继续提交生成':generationStatusText||
+    (currentSame?`查看第 ${latestNumber} 版`:!numberingReady?'正在读取版本信息…':error&&!stale?'重试生成':`确认并生成第 ${nextNumber} 版`);
+  const canLeave=!operation&&!trialBusy&&!publishBusy&&!runtimeActive;
 
   const confirmedRequirements=draft.questionnaire?.record_core_defaults?'核心 3/3 已确认':'10 件主要要求已确认';
-  const titleText=!data?error?'暂时无法读取保存状态':'正在读取保存状态…':step==='draft'?selected?'完整草稿，已有生成版本':'草稿已完成，尚未生成版本':step==='generate'?currentSame?`当前内容已生成为第 ${latestNumber} 版`:!numberingReady?'正在读取版本信息':`生成第 ${nextNumber} 版`:step==='version'?versionHeading:step==='trial'?`试跑第 ${versionNumber} 版`:step==='result'?`第 ${versionNumber} 版 · 本次试跑结果`:published||savedVersion?.is_published?`第 ${versionNumber} 版已发布`:'发布前核对';
+  const titleText=step==='version'&&selected?versionHeading:!data?error?'暂时无法读取保存状态':'正在读取保存状态…':step==='draft'?selected?'完整草稿，已有生成版本':'草稿已完成，尚未生成版本':step==='generate'?currentSame?`当前内容已生成为第 ${latestNumber} 版`:!numberingReady?'正在读取版本信息':`生成第 ${nextNumber} 版`:step==='version'?versionHeading:step==='trial'?`试跑第 ${versionNumber} 版`:step==='result'?`第 ${versionNumber} 版 · 本次试跑结果`:published||savedVersion?.is_published?`第 ${versionNumber} 版已发布`:'发布前核对';
   return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'创建能力'}]}/><style>{lightAuthoringStyles+bridgeStyles}</style><a className="bl-skip" href="#bridge-main">跳到主要内容</a><main ref={main} id="bridge-main" className="b1-light b2-bridge">
-    <div className="bl-page-head"><div><h1 ref={title} tabIndex={-1}>{titleText}</h1>{!(step==='result'&&packetResult)&&<p>{!data?'正在核对草稿与已保存版本。':step==='draft'?(confirmedRequirements+'。下一步生成可以试跑的版本。'):step==='generate'?currentSame?'内容未变，可以直接查看已保存版本。':'主要要求已经保存。核对下面的修改后，可以生成新版本。':step==='trial'?'选择一份病历，看看这一版会给出什么结果。':step==='result'?'结果需人工复核':step==='publish'?'核对这一版的试跑、材料与出处，再发布给当前使用范围内的人。':isPublished?'这一版已发布。修改要求后，需要另生成新版本。':hasTrial?'这一版已试跑，可以查看结果或去发布。':'这一版内容已经保存。选择一份病历，看看实际会给出什么结果。'}</p>}</div><Button variant="ghost" disabled={locked||runtimeActive} asChild={!locked&&!runtimeActive}>{locked||runtimeActive?'返回':<a href={returnTo}>返回</a>}</Button></div>
-    <StepNav step={4} states={{1:'done',2:'done',3:'done',4:isPublished?'done':'todo'}} notes={{}} onOpen={target=>{if(target!==4&&!locked&&!runtimeActive)void (async()=>{if(dirty&&!await manualSave())return;onNavigate?onNavigate(target):onEdit();})();}} />
+    <div className="bl-page-head"><div><h1 ref={title} tabIndex={-1}>{titleText}</h1>{!(step==='result'&&packetResult)&&<p>{!data?'正在核对草稿与已保存版本。':step==='draft'?(confirmedRequirements+'。下一步生成可以试跑的版本。'):step==='generate'?currentSame?'内容未变，可以直接查看已保存版本。':'主要要求已经保存。核对下面的修改后，可以生成新版本。':step==='trial'?'选择一份病历，看看这一版会给出什么结果。':step==='result'?'结果需人工复核':step==='publish'?'核对这一版的试跑、材料与出处，再发布给当前使用范围内的人。':isPublished?'这一版已发布。修改要求后，需要另生成新版本。':hasTrial?'这一版已试跑，可以查看结果或去发布。':'这一版内容已经保存。选择一份病历，看看实际会给出什么结果。'}</p>}</div><Button variant="ghost" disabled={!canLeave} asChild={canLeave}>{canLeave?<a href={returnTo}>返回</a>:'返回'}</Button></div>
+    <StepNav step={4} states={{1:'done',2:'done',3:'done',4:isPublished?'done':'todo'}} notes={{}} onOpen={target=>{if(target!==4&&!earlierStepsLocked&&!runtimeActive)void (async()=>{if(dirty&&!await manualSave())return;onNavigate?onNavigate(target):onEdit();})();}} />
     <Button variant="outline" disabled={locked||runtimeActive} onClick={()=>go('generate')}>修改生成选择</Button>
     {error&&<div role="alert" className="bl-callout bl-error bl-notice"><p>{error}</p>{stale&&<p>请重新查看保存内容，再核对需要修改的选择。</p>}<Button variant="outline" disabled={locked||loading} onClick={()=>void read()}>重新查看</Button></div>}
     {versionError&&<div role="alert" className="bl-callout bl-error"><p>{versionError}</p><Button variant="outline" onClick={()=>setVersionRetry(n=>n+1)}>重新读取版本</Button></div>}
@@ -381,9 +489,9 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     {step==='trial'&&selected&&<>{recordLoading&&<p role="status">正在读取上次选择的病历…</p>}{recordError&&<p role="alert" className="bl-callout bl-warning">{recordError}</p>}{restoring&&<p role="status">正在读取已保存的试跑…</p>}{restoreError&&<div role="alert" className="bl-callout bl-warning"><p>{restoreError}</p><Button variant="outline" disabled={restoring} onClick={()=>void recoverRuns()}>重新查看试跑状态</Button></div>}{connectionLost&&<p role="status" className="bl-callout bl-warning">连接已断开，正在查看后台结果，请勿重复试跑。</p>}<BridgeTrialPanel key={runIdentity} version={selected} versionNumber={versionNumber} record={record} onRecord={chooseRecord} columns={columnCount} aspects={aspectCount} disabled={!!operation||publishBusy||restoring||recordLoading||!!restoreError||!savedVersion} detail={detail} onDetail={receiveDetail} onBusyChange={busyTrial} recordPreview={recordPreview} onRecover={recoverRuns} onResult={()=>go('result')} history={history.filter(h=>h.run_id!==detail?.run_id)} onHistory={run=>{setDetail(run);setStep('result');setBridgeUrl('result',selected,run.run_id);}}/></>}
     {step==='result'&&<>{restoring?<p role="status">正在读取已保存的试跑…</p>:report?<><p className="bl-muted mb-5">{report.record_identity?.label||record?.label||'本次病历'} · {detail?.created_at?new Date(detail.created_at).toLocaleString('zh-CN'):''}{packetResult?'':' · 结果需人工复核'}</p><CheckItemsReport key={detail?.run_id} report={report} showDiagnostics={false} inProgress={runtimeActive}/><div className="bl-row mt-6"><Button variant="outline" onClick={download}>下载本次结果</Button><Button variant="outline" disabled={locked||runtimeActive} onClick={()=>void edit()}>返回修改要求</Button><Button variant="outline" disabled={locked||runtimeActive} onClick={()=>go('trial')}>再次试跑</Button></div></>:<div className="bl-empty"><h2>{recoveryNotice?'本次试跑尚未完成':detail?'本次尚未得到可展示的检查结果':'还没有保存的试跑结果'}</h2><p role={recoveryNotice?'status':undefined}>{recoveryNotice||(detail?'这不代表全部正常。可以返回试跑查看状态，已有内容仍保留。':'选择病历并开始试跑后，可以在这里查看结果。')}</p>{restoreError&&<p role="alert">{restoreError}</p>}{recoveryNotice&&<Button variant="outline" disabled={locked||restoring} onClick={()=>void recoverRuns()}>重新读取结果</Button>}<Button variant="outline" disabled={locked} onClick={()=>go('trial')}>返回试跑</Button></div>}</>}
     {step==='publish'&&selected&&<BridgePublishPanel key={runIdentity} version={selected} versionNumber={versionNumber} name={draft.form.name} detail={detail} stale={selectedStale} disabled={locked||runtimeActive||restoring} onBusyChange={busyPublish} onResult={()=>go('result')} onTrial={()=>go('trial')} onReloadTrial={recoverRuns} onPublished={()=>setPublished(true)} published={published}/>}
-    <div className="bl-footer">{step!=='draft'&&<Button variant="outline" disabled={locked||runtimeActive} onClick={()=>go(step==='generate'?'draft':step==='trial'?'version':step==='publish'?'result':'generate')}>{step==='generate'?'返回完整草稿':step==='trial'?'返回这一版':step==='publish'?'返回结果':'返回修改'}</Button>}<div className="b2-footer-status" role="status" aria-live="polite"><p>{operation==='saving'?'正在保存选择…':operation==='generating'?`正在生成第 ${nextNumber} 版…`:operation==='target-suggesting'?'正在理解检查范围…':operation==='previewing'?'正在读取样例…':saving?'正在保存选择…':data&&value&&bridgeBackgroundPending(data,value)?'参考记录待确认':dirty?'有更改，尚未保存':value?'已保存':'主要要求已经保存'}</p><p>{step==='generate'?'有修改时需另生成新版本；旧版本和结果保持原样。':runtimeActive?'试跑中；已完成的结果会保留。':''}</p></div>
+    <div className="bl-footer">{step!=='draft'&&<Button variant="outline" disabled={locked||runtimeActive} onClick={()=>go(step==='generate'?'draft':step==='trial'?'version':step==='publish'?'result':'generate')}>{step==='generate'?'返回完整草稿':step==='trial'?'返回这一版':step==='publish'?'返回结果':'返回修改'}</Button>}<div className="b2-footer-status" role="status" aria-live="polite"><p>{operation==='saving'?'正在保存选择…':operation==='generating'?`正在生成第 ${nextNumber} 版…`:generationStatusText|| (operation==='target-suggesting'?'正在理解检查范围…':operation==='previewing'?'正在读取样例…':saving?'正在保存选择…':data&&value&&bridgeBackgroundPending(data,value)?'参考记录待确认':dirty?'有更改，尚未保存':value?'已保存':'主要要求已经保存')}</p><p>{step==='generate'?'有修改时需另生成新版本；旧版本和结果保持原样。':runtimeActive?'试跑中；已完成的结果会保留。':''}</p></div>
       {step==='draft'&&<Button disabled={loading||locked||!data} onClick={()=>go(selected?'version':'generate')}>{selected?`查看第 ${versionNumber} 版`:'生成可试跑的版本'}</Button>}
-      {step==='generate'&&<><Button variant="outline" disabled={locked||!value||stale} onClick={()=>void manualSave()}>保存，稍后继续</Button><Button disabled={locked||!value||stale||loading||!currentSame&&!numberingReady} onClick={()=>currentSame?viewLatestVersion():void generate()}>{currentSame?`查看第 ${latestNumber} 版`:!numberingReady?'正在读取版本信息…':operation==='saving'?'正在保存选择…':operation==='generating'?`正在生成第 ${nextNumber} 版…`:error&&!stale?'重试生成':`确认并生成第 ${nextNumber} 版`}</Button></>}
+      {step==='generate'&&<><Button variant="outline" disabled={locked||!value||stale} onClick={()=>void manualSave()}>保存，稍后继续</Button><Button disabled={generationProgress==='unsubmitted'?busy||stale:locked||!value||stale||loading||!currentSame&&!numberingReady} onClick={()=>void generate()}>{generationAction}</Button></>}
       {step==='result'&&<Button disabled={!detail||locked||runtimeActive||restoring} onClick={()=>go('publish')}>查看发布前核对</Button>}
     </div>
     <Dialog open={!!viewContent} onOpenChange={open=>{if(!open)setViewContent(null);}}><DialogContent className="b1-light b2-dialog b2-source-dialog"><DialogHeader><DialogTitle>{viewContent==='draft'?'查看已保存内容':`查看第 ${versionNumber} 版内容`}</DialogTitle><DialogDescription>{viewContent==='draft'?'以下是这份完整草稿的主要要求；生成页将沿用这些内容。':'以下是这一版已经保存的内容，后续编辑不会改变它。'}</DialogDescription></DialogHeader><div className="b2-dialog-scroll">{viewContent==='draft'?draft.questionnaire?.core_questions?.map(q=><section key={q.key}><h3>{q.title}</h3><p className="whitespace-pre-wrap break-words">{q.readback}</p></section>):<p className="whitespace-pre-wrap break-words">{savedVersion?.logic_notes||'暂时无法读取这一版内容，请稍后重新查看。'}</p>}</div><DialogFooter><Button variant="outline" onClick={()=>setViewContent(null)}>关闭</Button></DialogFooter></DialogContent></Dialog>
