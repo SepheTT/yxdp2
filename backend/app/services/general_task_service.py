@@ -7267,23 +7267,6 @@ extract_model_config = _extract_model_config
 resolve_general_skill = _resolve_general_skill
 
 
-def _packet_retry_delay(response, retry_index):
-    """Ordinary rejected 429 only; Retry-After wins, always capped at 30s."""
-    import random
-    from datetime import datetime, timezone
-    from email.utils import parsedate_to_datetime
-    value = response.headers.get('Retry-After')
-    if value is not None:
-        try:
-            return min(30.0, max(0.0, float(value)))
-        except ValueError:
-            try:
-                return min(30.0, max(0.0, (parsedate_to_datetime(value)-datetime.now(timezone.utc)).total_seconds()))
-            except (ValueError, TypeError, OverflowError):
-                pass
-    return min(30.0, 2.0 * (2 ** retry_index) + random.uniform(0, 1))
-
-
 def _packet_plain_429(response):
     """Do not replay quota/auth/context errors or a response with processing signs."""
     if response.status_code != 429:
@@ -7303,23 +7286,17 @@ def _packet_plain_429(response):
     return category in ('rate_limit_exceeded', 'rate_limit_error', 'too_many_requests', 'rate_limit')
 
 
-def _packet_processing_signs(response):
-    try:
-        body = response.json()
-    except (ValueError, AttributeError):
-        return False
-    return isinstance(body, dict) and bool(body.get('usage') or body.get('choices') or body.get('id'))
-
-
 def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_stop, check):
     """v2 transport inside _call_llm_with_tools; no second execution loop.
 
     Every send owns a slot and an atomic attempt reservation. Backoff owns
-    neither a slot nor a read transaction. Sent timeouts/5xx are never replayed.
+    neither a slot nor a read transaction. Only explicit page rejections use
+    the shared replay policy; preparation retains its existing retry policy.
     """
     from contextlib import nullcontext
     from copy import deepcopy
     from app.core.database import get_conn
+    from app.llm.http_retry import MAX_HTTP_RETRIES, has_processing_signs, retry_backoff, retry_delay
     from app.llm.registry_runtime import new_logical_call_id, request_hash, record_chat_completion_attempt
     from app.services.packet_v2_contract import resolve_target
     from app.services.packet_v2_capacity import count_request, validate_count, payload_for, response_thinking_metadata
@@ -7333,6 +7310,7 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
     if not settings.llm_enabled or settings.llm_mock_mode:
         raise ValueError('MODEL_MOCK_REJECTED')
     run_id = (source_context or {}).get('general_run_id')
+    page_retry = (source_context or {}).get('stage') == 'check_packet_v2'
     validate_packet_snapshot(frozen, run_id=run_id, version_id=frozen['skill_version_id'])
     target = resolve_target(frozen, run_id=run_id, source_context=source_context, settings=settings)
     cfg = frozen['capacity_contract']['generation_params']
@@ -7356,8 +7334,14 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
         if loop and loop.remaining() <= 0:
             raise ToolLoopBudgetExceeded('time_cap')
     timeout = max(settings.llm_timeout_seconds, 360)
+    attempt_limit = 1 + MAX_HTTP_RETRIES if page_retry else 4
+
+    def remaining():
+        return min(timeout, loop.remaining() if loop else timeout,
+            deadline-time.monotonic() if deadline is not None else timeout)
+
     with httpx.Client(timeout=httpx.Timeout(timeout, connect=10)) as client:
-        for retry_index in range(4):  # First send plus at most three ordinary 429 retries.
+        for retry_index in range(attempt_limit):
             admit()
             response = None
             reservation = None
@@ -7382,24 +7366,29 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
                     try:
                         observe('reserved',reservation=reservation)
                         admit()
-                        left = min(timeout, loop.remaining() if loop else timeout,
-                            deadline-time.monotonic() if deadline is not None else timeout)
+                        left = remaining()
+                        retrying_page = page_retry and retry_index > 0
+                        if retrying_page and left <= 1:
+                            raise ToolLoopBudgetExceeded('time_cap')
+                        hard_deadline = time.monotonic() + left if retrying_page else None
                         observe('sending')
                         send_entered = True
                         response = guarded_post(client, target.url, settings=settings, resolved=target.resolved,
                             api_base=target.api_base, headers={'Authorization': f'Bearer {target.api_key}'} if target.api_key else {},
-                            json=payload, timeout=httpx.Timeout(max(.1, left), connect=min(10, max(.1, left))))
+                            json=payload, timeout=httpx.Timeout(max(.1, left), connect=min(10, max(.1, left))),
+                            **({'hard_deadline': hard_deadline} if hard_deadline is not None else {}))
                         status = response.status_code
-                        if _packet_plain_429(response):
-                            settle_packet_attempt(reservation, outcome='rejected')
-                            if retry_index < 3:
-                                delay = _packet_retry_delay(response, retry_index)
-                            response.raise_for_status()
                         response.raise_for_status()
-                        if loop:
+                        if loop and not retrying_page:
                             loop.input_sent(payload['messages'])
                         body = response.json()
                         usage = body.get('usage', {}) if isinstance(body, dict) else {}
+                        if retrying_page:
+                            admit()
+                            if time.monotonic() >= hard_deadline:
+                                raise ToolLoopBudgetExceeded('time_cap')
+                            if loop:
+                                loop.input_sent(payload['messages'])
                         thinking_metadata = response_thinking_metadata(body)
                         parsed = _parse_non_stream_tool_response(body, strip_think=True)
                         settle_packet_attempt(reservation, usage, outcome='success')
@@ -7413,14 +7402,20 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
                         # Explicit 4xx rejection has no computed response. A 5xx,
                         # timeout or parse error may have consumed full tokens.
                         rejected = not send_entered or ((not exc.request_sent or exc.explicit_rejection) if isinstance(exc, ProviderQuotaExhausted) else (
-                            status is not None and 400 <= status < 500 and not _packet_processing_signs(response)))
+                            status is not None and 400 <= status < 500 and not has_processing_signs(response)))
                         settle_packet_attempt(reservation, usage, outcome='rejected' if rejected else 'unknown')
                         stop = fatal_reason(exc)
                         if stop:
                             with get_conn() as stop_conn:
                                 latch_stop(stop_conn, run_id, stop)
+                        elif isinstance(exc, httpx.HTTPStatusError) and retry_index + 1 < attempt_limit:
+                            if page_retry:
+                                delay = retry_delay(exc.response, retry_index, replay_safe=True,
+                                    streaming=bool(payload.get('stream')))
+                            elif _packet_plain_429(exc.response):
+                                delay = retry_backoff(exc.response, retry_index)
                     finally:
-                        if response is not None:
+                        if response is not None and not response.is_closed:
                             response.close()
                         safe_error = error
                         if isinstance(error, httpx.HTTPStatusError):
@@ -7450,11 +7445,13 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
             if parsed is not None and error is None:
                 parsed.update(model_name=target.model_name, transport_attempts=retry_index+1, logical_call_id=logical)
                 return parsed
-            if delay is None:
+            if delay is None or (page_retry and delay + 1 >= remaining()):
                 raise error
             # Slot is released before sleeping; cancellation is checked each second.
             until = time.monotonic()+delay
             while time.monotonic() < until:
+                if page_retry and until - time.monotonic() + 1 >= remaining():
+                    raise error
                 admit()
                 time.sleep(min(1.0, max(0, until-time.monotonic())))
     raise RuntimeError('packet_transport_exhausted')
