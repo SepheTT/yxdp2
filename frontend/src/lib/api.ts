@@ -4024,7 +4024,8 @@ export type BridgeReferenceProposal = BridgeReferenceScope & {
   unreviewed_ids?: string[];
   aspects?: {aspect_id: string; file_ids?: string[]; suggested: BridgeReferenceSuggestion[]; possible: BridgeReferenceSuggestion[]; unreviewed_ids?: string[]}[];
   aspect_files?: Record<string,string[]>;
-  entries: {id: string; file_id: string; document_id: string; document_name: string; title: string; pages: number[]; text: string}[];
+  manual_priority_ids?: Record<string,string[]>;
+  entries: {id: string; file_id: string; document_id: string; document_name: string; title: string; pages: number[]; text: string; is_page_number?: boolean}[];
 };
 export type BridgeMaterialSelection = {proposal_hash: string; selected_ids: string[]};
 export type BridgeMaterialAuthorSpan = {key: string; quote: string; text_hash: string};
