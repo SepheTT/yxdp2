@@ -80,11 +80,12 @@ def object_value(raw: Any) -> dict:
 
 
 def enabled_for_user(settings, user_id):
-    # Opt-in evaluation is an intersection, never a grant of document access.
-    # Empty/missing allowlist is closed; existing frozen turns/history keep their
-    # original owner and ACL checks independently of new-request availability.
-    return bool(settings.source_qa_enabled and str(user_id) in
-                getattr(settings, "source_qa_allowed_user_ids", ()))
+    # The allowlist governs new requests. Document ACLs are resolved separately.
+    identity = str(user_id) if user_id is not None else ""
+    if not settings.source_qa_enabled or not identity.strip():
+        return False
+    allowlist = getattr(settings, "source_qa_allowed_user_ids", ())
+    return "*" in allowlist or identity in allowlist
 
 
 def resolve_mode(session: dict, requested: str | None, *, enabled: bool,
@@ -476,6 +477,23 @@ def strip_recognition_notice(text: str) -> str:
     return text.split(NOTICE, 1)[0].split(LEGACY_NOTICE, 1)[0].rstrip()
 
 
+_LEGACY_EMPTY_CELLS_NOTICE = "存在空单元格，不能补齐符号或据此推断否定结论。"
+_EMPTY_CELLS_NOTICE = "引用的表格有空白格，空白处没有补写，也没有据此判断某项不存在或不适用。"
+
+
+def display_saved_recognition_notice(text: str) -> str:
+    """Refresh only known host footer lines in a saved SourceQA answer."""
+    from app.services.document_evidence_status_service import NOTICE, LEGACY_NOTICE
+
+    for heading in (NOTICE, LEGACY_NOTICE):
+        head, separator, footer = text.rpartition("\n\n" + heading + "\n")
+        if separator:
+            footer = re.sub(r"(?m)^(\[S[1-9][0-9]*\] )" + re.escape(_LEGACY_EMPTY_CELLS_NOTICE) + "$",
+                lambda match: match[1] + _EMPTY_CELLS_NOTICE, footer)
+            return head + separator + footer
+    return text
+
+
 def source_recognition_notice(sources, source_ids):
     """Host text is persisted with the new answer, including copy/export paths."""
     source_ids = [ref for ref in source_ids if sources[ref].get('source_type') != 'label_package']
@@ -494,7 +512,7 @@ def source_recognition_notice(sources, source_ids):
             if issues or status.get("matrix_status") in {"untrusted", "unknown"}:
                 lines.append(f"[{ref}] 表头或行列关系尚待核对，以程序识别结果为准。")
             if status.get("empty_cell_ids"):
-                lines.append(f"[{ref}] 存在空单元格，不能补齐符号或据此推断否定结论。")
+                lines.append(f"[{ref}] {_EMPTY_CELLS_NOTICE}")
     return "\n\n" + "\n".join(lines)
 
 

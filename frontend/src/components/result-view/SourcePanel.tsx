@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { RecordExcerpt } from "./RecordExcerpt";
 import { getPatientRecordPageContent, patientRecordPageImage, getPatientRecordSnapshotDetail, getPatientRecordUnitExcerpt,
   getTableReviewItem, getSupplementSource, getSkillRunKnowledgeSourceMeta, getSkillRunKnowledgeSourceDownloadUrl,
   getLabelLibraryLabel,
@@ -160,13 +160,7 @@ function SnapshotUnitExcerpt({source}: {source: ResultSource}) {
     return () => {active = false;};
   }, [version, parse, unit, start, end, hash]);
   return <div className="space-y-2"><h4 className="text-sm font-medium">HIS 原文</h4>
-    {text !== null ? <div className="prose prose-sm max-w-none break-words rounded-md bg-yellow-200/30 px-3 py-2 dark:prose-invert prose-headings:text-sm [&_p]:whitespace-pre-wrap [&_pre]:overflow-x-auto">
-      <ReactMarkdown components={{
-        a: ({ children }) => <>{children}</>,
-        img: ({ alt }) => <>{alt}</>,
-        p: ({ children }) => <p><mark className="bg-transparent text-inherit">{children}</mark></p>,
-      }}>{text}</ReactMarkdown>
-    </div> : null}
+    {text !== null ? <RecordExcerpt text={text} highlighted /> : null}
     {failed ? <p role="status">这段原文暂时无法读取或核对。</p> : null}
   </div>;
 }

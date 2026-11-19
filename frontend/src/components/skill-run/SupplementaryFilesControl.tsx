@@ -60,7 +60,7 @@ export default function SupplementaryFilesControl({ value, onChange, disabled = 
   }
   return <fieldset disabled={disabled || busy} className="space-y-3 rounded-md border border-faint bg-surface-raised p-3">
     <legend className="px-1 text-sm font-medium">补充资料（可不填，最多3份）</legend>
-    <p className="text-xs text-muted-foreground">先选病历，再添加资料。补充资料不会替换病历中心的病历；附件中的用药不计入主用药清单的完整性。</p>
+    <p className="text-xs text-muted-foreground">先选病历，再添加补充资料。补充资料不会替换已选病历。查看病历的用药记录是否齐全时，只算病历里的记录。</p>
     <p className="text-xs text-muted-foreground">PDF只使用已解析的页面，未解析的内容会列为缺口。</p>
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" disabled={disabled || busy || value.length >= 3} onClick={() => uploadInput.current?.click()}><Upload className="mr-1 size-4 text-muted-foreground" aria-hidden="true" />上传补充资料</Button>

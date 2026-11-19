@@ -37,16 +37,29 @@ const realApi=require('@/lib/api');let enabled=true,unknown=false;
 const records=['owner','other'].map((operator,index)=>({run_id:`run-${index}`,runner_scope:'general',case_name:`合成运行 ${index}`,patient_id_masked:'',review_types:[],status:'running',final_outcome:index===0?'超常处方':'',edited:index===0,created_at:'2026-10-13T01:00:00Z',operator}));
 const listQueries:any[]=[];const exportQueries:any[]=[];let exportStatus=200; let listFailure=false, listHang=false;
 let totalOverride:number|undefined;
+let pendingList:Promise<void> | undefined;
 mock('@/lib/api',{...realApi,
  listSkillRuns:async(q:any,signal?:AbortSignal)=>{listQueries.push(q);
  if(listFailure)throw new Error('HTTP 504');
  if(listHang)return new Promise((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new Error('aborted'))));
- return {items:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['category:issue','category:manual','category:clear','category:incomplete','category:batch','category:other']};},
+ await pendingList;
+ return {items:totalOverride===0?[]:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['category:issue','category:manual','category:clear','category:incomplete','category:batch','category:other']};},
  downloadSkillRunsExport:async(q:any)=>{exportQueries.push(q);if(exportStatus!==200)throw Object.assign(new Error('导出失败'),{status:exportStatus});return Object.assign(new Blob(['xlsx']),{downloadFilename:'合成能力甲.xlsx'});},
  getFeatureFlagsResult:async()=>({flags:{scheduler:enabled},statusUnknown:unknown})});
 const {SkillRunsBoardPage}=require('./SkillRunsBoardPage');
 const {render,waitFor,cleanup,fireEvent}=require('@testing-library/react') as typeof import('@testing-library/react');
 void(async()=>{
+ {
+  let release!:()=>void;
+  totalOverride=0;
+  pendingList=new Promise<void>(resolve=>{release=resolve;});
+  const view=render(<SkillRunsBoardPage/>);
+  assert.equal(view.queryByText('共 0 条'),null);
+  assert.equal(view.queryByText('尚无分析任务'),null);
+  release();
+  await waitFor(()=>assert.ok(view.getByText('共 0 条')));
+  cleanup();pendingList=undefined;totalOverride=undefined;
+ }
  for(const role of ['viewer','member','admin']){
   user={...user,role};const view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));

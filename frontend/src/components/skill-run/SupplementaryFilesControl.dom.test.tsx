@@ -19,6 +19,7 @@ function Harness({ disabled = false }: { disabled?: boolean }) {
 afterEach(() => { cleanup(); uploaded = []; searched = ''; });
 test('styled upload button opens a hidden file picker and retains the upload and association flow', async () => {
   render(<Harness />);
+  assert.ok(screen.getByText(/查看病历的用药记录是否齐全时，只算病历里的记录。/));
   const input = screen.getByLabelText('上传补充资料') as HTMLInputElement;
   const button = screen.getByRole('button', { name: '上传补充资料' });
   assert.ok(input.classList.contains('hidden'));
