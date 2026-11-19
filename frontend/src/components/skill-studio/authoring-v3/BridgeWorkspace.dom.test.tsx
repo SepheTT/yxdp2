@@ -722,12 +722,15 @@ test('result download replaces handles in reason and suggestion while retaining 
   result.items[0].object_id=handle;result.items[0].object_name='被引用记录';
   result.coverage_snapshot!.objects=[{object_id:handle,members:[{sources:[{source_date:'2026-05-21'}]}]}];
   result.items[1].reason=`同${handle}，请核对。`;result.items[1].recommendation='请参考rs_28f73e...及E0029。';
+  const raw={reason:result.items[1].reason,analysis:'仅供留档的试跑分析'};
+  result.items[1].raw_answer=raw;
   result.items[1].basis[0].quote=`原文保留${handle}。`;const before=clone(result);
   const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};
   await mount('result',savedBridge(),d);assert.ok(screen.getByText('同被引用记录（05-21），请核对。'));
   await click('下载本次结果');assert.equal(downloads.length,1);const text=await downloads[0].blob.text();
   assert.ok(text.includes('\n同被引用记录（05-21），请核对。\n请参考被引用记录（05-21）及其他材料。\n'));
   assert.ok(text.includes(`原文保留${handle}。`));assert.deepEqual(result,before);
+  assert.doesNotMatch(text,/仅供留档的试跑分析/);
 });
 test('result download names cited evidence numbers and label codes the same way as the detail page',async()=>{
   run=detail('success');const result=run.output_object!;

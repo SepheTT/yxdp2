@@ -32,7 +32,9 @@ class TerminalReadbackTests(unittest.TestCase):
         self.v['output_schema']['result_contract']['source_rows']['selections'][0]['data_types'] = [domain_type]
         self.v['skill_config']['material_plan']['fact_preparation']['source_sets'][0]['data_types'] = [domain_type]
         modern = getattr(self, 'modern', False)
-        self.f = frozen(self.v, modern=True, projected=True) if modern else frozen(self.v)
+        archived_analysis = getattr(self, 'archived_analysis', False)
+        self.f = frozen(self.v, modern=True, projected=True, reason_first=archived_analysis,
+            archived_analysis=archived_analysis) if modern else frozen(self.v)
         self.f['content_hash'] = version_fingerprint(self.v)
         self.f['packet_spec_hash'] = digest({k:v for k,v in self.f.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
         self.f['snapshot_hash'] = digest({k:v for k,v in self.f.items() if k != 'snapshot_hash'})
@@ -203,15 +205,64 @@ class TerminalReadbackTests(unittest.TestCase):
                 self.assertEqual(set(restored), {tuple(p) for p in resource['target_pairs']} if complete else set())
 
     @contextmanager
-    def modern_page(self, domain_type='MEDICATION', domain_label='合成用药'):
+    def modern_page(self, domain_type='MEDICATION', domain_label='合成用药', *, archived_analysis=False):
         case = TerminalReadbackTests()
         case.modern = True
+        case.archived_analysis = archived_analysis
         case.domain_type, case.domain_label = domain_type, domain_label
         try:
             case.setUp()
             yield case
         finally:
             case.doCleanups()
+
+    def test_archived_analysis_stays_in_both_signed_answers_and_out_of_reader_outputs(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from app.services.table_review_export_service import check_items_workbook_bytes
+
+        for domain in ('MEDICATION','CHARGE','LABORATORY'):
+            with self.subTest(domain=domain), self.modern_page(domain, archived_analysis=True) as case:
+                raw = case.saved_page_answers()
+                public_reason = '依据合成原行核对本项规则，发现该项偏差。'
+                private_first, private_followup = '内部分析标记甲', '内部分析标记乙'
+                first = [dict(r, label='有问题', reason=public_reason, analysis=private_first) for r in raw]
+                first[0].pop('basis')
+                first[1]['basis'] = [dict(ref='E9999', quote='不存在的编号')]
+                first[2]['analysis'] = {'text': private_first}
+                followup = dict(raw[0], label='有问题', reason=public_reason, analysis=private_followup)
+
+                def reply(index, messages):
+                    return {'items':first} if index == 0 else case.repair_reply(messages,[followup])
+
+                ledger_item, restored, sent, history, _ = case.execute_page(reply)
+                self.assertEqual(len(sent), 2)
+                for i, private in enumerate((private_first,private_followup)):
+                    self.assertIn('"analysis":', sent[i][0]['content'])
+                    archived = history[i]['checkpoint']['submission']['output_object']['response']['content']
+                    self.assertEqual(json.loads(archived)['items'][0]['analysis'], private)
+                key = raw[0]['object_id'], raw[0]['check_id']
+                self.assertEqual(restored[key]['adoption_status'], 'adopted')
+                self.assertEqual(restored[key]['reason'], public_reason)
+                self.assertNotIn('analysis', restored[key]['raw_answer'])
+                self.assertNotIn('analysis', restored[key]['prior_answers'][0]['raw_answer'])
+                self.assertEqual(restored[(raw[1]['object_id'],raw[1]['check_id'])]['adoption_status'], 'rejected')
+                self.assertEqual(restored[(raw[2]['object_id'],raw[2]['check_id'])]['adoption_status'], 'adopted')
+                case.ledger[0] = ledger_item
+                projected = case.project()
+                report = json.loads(projected['output_object_json'])
+                validate_saved(report)
+                self.assertIn(public_reason, projected['output'])
+                book = load_workbook(BytesIO(check_items_workbook_bytes(report)), read_only=True)
+                try:
+                    cells = [str(value) for sheet in book for row in sheet.values for value in row]
+                finally:
+                    book.close()
+                self.assertIn(public_reason, cells)
+                for private in (private_first, private_followup):
+                    self.assertNotIn(private, projected['output_object_json'])
+                    self.assertNotIn(private, projected['output'])
+                    self.assertNotIn(private, '\n'.join(cells))
 
     def test_retry_only_eight_items_missing_basis_and_replay_signed_repair(self):
         for domain_type, label in (('MEDICATION', '合成用药'), ('CHARGE', '合成收费'), ('LABORATORY', '合成检验')):
