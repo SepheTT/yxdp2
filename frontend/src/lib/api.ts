@@ -3895,6 +3895,7 @@ export type AuthoringEntry = {
 export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   creation_intent?: {kind: 'checking' | 'writing' | 'clarify'};
   writing_section_requirements?: Record<string, string>;
+  writing_section_source_priorities?: Record<string, string[]>;
   authoring_questions?: { schema_version: 'authoring_questions/v1' | 'authoring_questions/v2' | 'authoring_questions/v3'; original_requirement: string };
   decision?: DecisionRules | null;
   questions?: DecisionQuestion[];
@@ -3943,6 +3944,7 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  writing_source_options?: {id: string; label: string}[];
   questionnaire?: AuthoringQuestionnaire;
   confirmed_body?: string;
   registered_items?: QuestionnaireItem[];
@@ -4271,7 +4273,7 @@ export function reopenAuthoringForm(payload: { skill_id: string; version_id: str
 /** "Describe first" suggestion: the author's own words split into sections; no form is written. */
 export type AuthoringFormTextDraft = {
   task_intent?: {kind: 'checking' | 'writing' | 'clarify'; source_quotes: string[]; clarification_question: string};
-  writing_sections?: {title: string; requirement: string; source_quotes: string[]}[];
+  writing_sections?: {title: string; requirement: string; source_quotes: string[]; priority_sources?: string[]}[];
   batch_plan?: BatchFlowSuggestion;
   processing: "material" | "table" | "encounter" | "document"; multi_step: boolean; name: string;
   sections: Record<"purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes", string>;

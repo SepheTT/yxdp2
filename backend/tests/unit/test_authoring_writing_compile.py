@@ -34,9 +34,10 @@ class WritingCompileContracts(unittest.TestCase):
 
     def test_runtime_owner_rejects_incomplete_or_check_shaped_writing(self):
         spec = entry.writing_declarations(confirmed(writing_form()))
-        base = dict(deepcopy(spec), skill_config={key: deepcopy(spec[key]) for key in (*entry.WRITING_FIELDS, 'material_plan')})
+        config = {key: deepcopy(spec[key]) for key in entry.WRITING_FIELDS if key in spec}
+        base = dict(deepcopy(spec), skill_config={**config, 'material_plan': deepcopy(spec['material_plan'])})
         invalid = []
-        for key in entry.WRITING_FIELDS:
+        for key in config:
             changed = deepcopy(base)
             changed['skill_config'].pop(key)
             invalid.append(changed)
@@ -119,7 +120,7 @@ class WritingCompileContracts(unittest.TestCase):
 
     def test_owner_is_shared_with_instance_requirements(self):
         spec = entry.writing_declarations(confirmed(writing_form()))
-        version = dict(skill_config={key: spec[key] for key in (*entry.WRITING_FIELDS, 'material_plan')},
+        version = dict(skill_config={key: spec[key] for key in (*entry.WRITING_FIELDS, 'material_plan') if key in spec},
             output_schema=spec['output_schema'])
         host = writing.RecordWriting.__new__(writing.RecordWriting)
         host.version, host.shape = version, writing.declaration(version)
@@ -129,7 +130,7 @@ class WritingCompileContracts(unittest.TestCase):
 
     def test_legacy_whole_reads_do_not_acquire_new_authoring_requirements(self):
         spec = entry.writing_declarations(confirmed(writing_form()))
-        cfg = {key: deepcopy(spec[key]) for key in (*entry.WRITING_FIELDS, 'material_plan')}
+        cfg = {key: deepcopy(spec[key]) for key in (*entry.WRITING_FIELDS, 'material_plan') if key in spec}
         cfg.pop('writing_section_requirements')
         cfg['material_plan'].pop('ledger_mode')
         legacy = dict(output_schema=spec['output_schema'], skill_config=cfg)
