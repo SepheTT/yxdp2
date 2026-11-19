@@ -47,6 +47,26 @@ KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT = (
     "本轮未形成可核验的知识库证据，系统未发布基于历史内容生成的医学结论。"
     "请重新检索或查看原文。"
 )
+COMPOSABLE_ANSWER_EXECUTION_FAILED = "agent_composable_answer_execution_failed"
+_COMPOSABLE_ANSWER_FAILURE_CODES = frozenset({
+    KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE,
+    KB_EVIDENCE_BINDING_FAILED_CODE,
+    "limited_explanation_review_decisions_invalid",
+    "agent_controlled_revision_no_progress",
+    "agent_controlled_candidate_ref_no_progress",
+    "agent_controlled_protocol_retry_budget_exhausted",
+    "agent_controlled_read_ref_not_issued",
+    "agent_controlled_reading_no_progress",
+    "agent_controlled_repeated_query_no_progress",
+    "publication_commit_validation_failed",
+    "commit_source_revalidation_failed",
+    "retrieval_deadline_exceeded",
+    "agent_tool_deadline_expired",
+    "agent_tool_deadline_expired_after_dispatch",
+    "agent_controlled_terminal_input_budget_exhausted",
+    "agent_controlled_completion_chain_budget_exhausted",
+    "agent_controlled_parent_completion_reserve_exhausted",
+})
 
 
 @dataclass(frozen=True)
@@ -561,6 +581,41 @@ def _compose_composable_final_text(
         ordinary_text=str((ordinary or {}).get("text") or ""),
         publications=publications,
     ), ordinary
+
+
+def _composable_answer_error(
+    guarded_results: list[dict[str, Any]],
+    *,
+    ordinary: dict[str, Any] | None,
+    capability_status: dict[str, Any] | None,
+    failed_local_count: int,
+) -> str | None:
+    from app.services.agent_composable_delivery_service import publication_outcome
+
+    audit_error = (ordinary or {}).get("citation_audit_error_code")
+    if capability_status or ((ordinary or {}).get("text") and not audit_error):
+        return None
+    # Use the result after both publication guards, even when they replaced
+    # it. Successful delivery or a required clarification takes precedence.
+    causes = {COMPOSABLE_ANSWER_EXECUTION_FAILED} if failed_local_count else set()
+    if audit_error in _COMPOSABLE_ANSWER_FAILURE_CODES:
+        causes.add(audit_error)
+    for guarded in guarded_results:
+        publication = guarded["publication"]
+        status = publication.get("status")
+        outcome = publication_outcome(publication)
+        if outcome in {"answered", "partial", "excerpt_only", "needs_clarification"} or (
+            status == "published" and (publication.get("segments") or publication.get("excerpts"))
+        ):
+            return None
+        reason = (guarded.get("retrieval_meta") or {}).get("failure_kind")
+        if reason in _COMPOSABLE_ANSWER_FAILURE_CODES:
+            causes.add(reason)
+        elif status in {"budget_exhausted", "completion_budget_exhausted"} or outcome == "execution_failed":
+            causes.add(COMPOSABLE_ANSWER_EXECUTION_FAILED)
+    if len(causes) > 1:
+        return COMPOSABLE_ANSWER_EXECUTION_FAILED
+    return next(iter(causes), None)
 
 
 def capability_status_for_finalization(
@@ -1126,6 +1181,7 @@ def finalize_default_agent_assistant(
         candidate_hash = hashlib.sha256(candidate_text.encode("utf-8")).hexdigest()
         candidate_preflight_approved = False
         approved_publications_hash: str | None = None
+        guarded_results: list[dict[str, Any]] = []
         guarded_publications: list[dict[str, Any]] = []
         failed_local_qfo_count = 0
         for qfo_row in composable_qfo_rows:
@@ -1162,6 +1218,7 @@ def finalize_default_agent_assistant(
                     invocation_id=str(qfo_row["invocation_id"]),
                 ),
             )
+            guarded_results.append(guarded)
             guarded_publications.append(dict(guarded["publication"]))
         current_publications_snapshot = [
             {
@@ -1361,6 +1418,13 @@ def finalize_default_agent_assistant(
                 if ordinary_response is not None
                 else "default_agent_composable_evidence_unavailable_v2"
             )
+        parts = artifact_projection["composable_response_parts"]
+        answer_error = _composable_answer_error(
+            guarded_results, ordinary=parts["ordinary"], capability_status=capability_status,
+            failed_local_count=failed_local_qfo_count,
+        )
+        if answer_error:
+            parts.update(answer_outcome="execution_failed", answer_error_code=answer_error)
     elif kb_terminal:
         terminal = kb_terminal[0]
         result = dict(terminal.get("result_json") or {})

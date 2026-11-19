@@ -1,11 +1,117 @@
 import copy,json,unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 from app.services import agent_composable_delivery_service as delivery
+from app.services import agent_controlled_excerpt_tool_service as tool
 from app.services import document_source_limited_explanation_service as review
 from app.services import document_source_json_review_service as wire
 from app.services.agent_runtime_contracts import canonical_sha256
 from backend.tests.unit import test_composable_delivery_boundary as fixtures
 from backend.tests.unit.test_chat_review_recovery import bind_dispatch
+
+class NativeHostNoticeTests(unittest.TestCase):
+    def fixture(self):
+        fixture = fixtures.DeliveryStateTransitions().fixture()
+        fixture.contract["document_context"]["delivery_requirement"]["bounded_status_policy"] = "host-owned-notice/v2"
+        fixture.invocation["frozen_target_json"]["composable_qfo_contract_hash"] = canonical_sha256(fixture.contract)
+        settings = SimpleNamespace(
+            document_source_quote_experiment_enabled=True,
+            default_agent_json_review_enabled=False,
+        )
+        return fixture, {"get_settings": settings}
+
+    @staticmethod
+    def decisions(segment_count, *, answer_support="partial", verdict="supported"):
+        return {
+            "action": "review",
+            "answer_support": answer_support,
+            "applicability_boundary": "within_source_scope",
+            "segment_verdicts": [verdict] * segment_count,
+            "segment_support_bases": ["source_text"] * segment_count,
+        }
+
+    def test_native_notice_counts_only_frozen_segments(self):
+        cases = [
+            [], ["用药资料的完整事实。"], ["医保收费条款。"], ["检验标本要求。"],
+            ["医保收费条款。", "检验标本要求。"],
+        ]
+        for texts in cases:
+            with self.subTest(texts=texts):
+                fixture, settings = self.fixture()
+                segments = [
+                    {"text": text, "evidence_refs": ["unit:first"]} for text in texts
+                ] or [{"text": "待核对范围。", "evidence_refs": []}]
+                issued = fixture.step({"action": "explain", "explanation_segments": segments},
+                                      extra_patches=settings)
+                context = issued["reviewer_context"]
+                self.assertIn(f"Exactly {len(texts)} items in each array", context["system_prompt"])
+                self.assertIn("host_notice is not a segment", context["system_prompt"])
+                self.assertNotIn("Keep it in a separate segment", context["system_prompt"])
+                self.assertEqual(1, context["review_execution"]["max_attempts"])
+                bind_dispatch(fixture, context)
+                result = fixture.step(self.decisions(len(texts), answer_support="partial" if texts else "none"))
+                self.assertEqual("published", result["publication_result"]["publication"]["status"])
+
+    def test_native_notice_rebuild_retains_frozen_prompt_through_revision(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                fixture, settings = self.fixture()
+                first_args = {"action": "explain", "explanation_segments": [
+                    {"text": "待复核的事实。", "evidence_refs": ["unit:first"]},
+                ]}
+                if legacy:
+                    with patch.object(tool, "with_native_notice_review_prompt", side_effect=lambda context: context):
+                        first = fixture.step(first_args, extra_patches=settings)
+                else:
+                    first = fixture.step(first_args, extra_patches=settings)
+                frozen = copy.deepcopy(first["reviewer_context"])
+                self.assertEqual(not legacy, review.uses_native_notice_review_prompt(frozen))
+                bind_dispatch(fixture, frozen)
+                rejected = fixture.step(self.decisions(1, verdict="unsupported"), extra_patches=settings)
+                self.assertEqual("candidate_rejected_revision_available", rejected["status"])
+                self.assertEqual(frozen, rejected["_host_state"]["rejected_review_context"])
+                revised = fixture.step({
+                    "action": "revise",
+                    "base_candidate_hash": first["candidate"]["candidate_hash"],
+                    "explanation_segments": [{"text": "已补全限定条件的事实。", "evidence_refs": ["unit:first"]}],
+                }, extra_patches=settings)
+                context = revised["reviewer_context"]
+                self.assertEqual(not legacy, review.uses_native_notice_review_prompt(context))
+                self.assertNotEqual(frozen["review_context_hash"], context["review_context_hash"])
+                self.assertEqual(1, context["review_execution"]["max_attempts"])
+                bind_dispatch(fixture, context)
+                accepted = fixture.step(self.decisions(1), extra_patches=settings)
+                publication = accepted["publication_result"]["publication"]
+                self.assertEqual("published", publication["status"])
+                self.assertEqual(context["candidate_hash"], publication["review"]["candidate_hash"])
+
+    def test_native_notice_keeps_evidence_and_dispatch_bindings_strict(self):
+        for text in ("用药依据。", "医保收费条款。", "检验标本要求。"):
+            with self.subTest(text=text):
+                fixture, settings = self.fixture()
+                rejected = fixture.step({
+                    "action": "explain",
+                    "explanation_segments": [{"text": text, "evidence_refs": ["unissued"]}],
+                }, extra_patches=settings)
+                self.assertNotIn("reviewer_context", rejected)
+                self.assertNotEqual("published", rejected.get("publication_result", {}).get("publication", {}).get("status"))
+                issued = fixture.step({
+                    "action": "explain",
+                    "explanation_segments": [{"text": text, "evidence_refs": ["unit:first"]}],
+                }, extra_patches=settings)
+                context = issued["reviewer_context"]
+                decisions = self.decisions(1)
+                wire_decisions = {key: value for key, value in decisions.items() if key != "action"}
+                with self.assertRaisesRegex(ValueError, "limited_explanation_review_dispatch_mismatch"):
+                    review.bind_review_decisions(context, wire_decisions, dispatched_review_context_hash="stale")
+                with self.assertRaisesRegex(ValueError, "limited_explanation_review_decisions_invalid"):
+                    review.bind_review_decisions(context, dict(wire_decisions, segment_verdicts=[]),
+                                                 dispatched_review_context_hash=context["review_context_hash"])
+                bind_dispatch(fixture, context)
+                stopped = fixture.step(self.decisions(1, answer_support="none", verdict="unsupported"),
+                                       extra_patches=settings)
+                self.assertNotEqual("published", stopped.get("publication_result", {}).get("publication", {}).get("status"))
+
 
 class HostNoticeTests(unittest.TestCase):
  def fixture(self,remarks=None,pure=False):
