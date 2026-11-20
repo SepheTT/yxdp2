@@ -1270,7 +1270,9 @@ def _evidence_reason(reason):
         'issue_invalid_placeholder_or_text': '问题正文或引用写法不对',
         'supplement_ref_invalid': '补充资料引用不合格',
         'supplement_receipt_invalid': '补充资料读取回执不完整',
+        'supplement_role_mismatch': '补充资料放错了引用位置',
         'supplement_ref_not_delivered': '补充资料没有交给模型',
+        'supplement_wrong_role_range_not_delivered': '补充资料放错了引用位置，所引范围也未交付',
         'supplement_range_not_delivered': '补充资料引用范围没有交给模型'}.get(reason, '引用未通过核对')
 
 
@@ -1629,7 +1631,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             'resolved_range_invalid', 'candidate_not_citable', 'receipt_shape_invalid',
             'fact_shape_invalid', 'issue_shape_invalid',
             'locator_or_quality_missing', 'record_evidence_missing',
-            'supplement_role_mixed_fact', 'supplement_ref_invalid',
+            'supplement_role_mixed_fact', 'supplement_role_mismatch', 'supplement_ref_invalid',
             'supplement_receipt_invalid',
             'supplement_ref_not_delivered', 'supplement_range_not_delivered',
             'issue_fact_not_verified', 'issue_invalid_placeholder_or_text',

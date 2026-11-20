@@ -17,6 +17,7 @@ from app.schemas.auth import CurrentUser
 from app.schemas.skill_runs import SkillRunCreateRequest, SupplementaryFileInput
 from app.services import general_task_service as tasks, skill_run_service as streams
 from app.services import patient_record_result_contract as gate, patient_record_run_context as contexts
+from app.services.common_result_exit_service import submit_result
 from app.services.material_blocks import supplements as sup
 from app.services.material_blocks.assembly import DeliverySet
 from app.services.material_blocks.runtime import run_record_agent
@@ -151,6 +152,129 @@ class SupplementPG(unittest.TestCase):
             self.assertIn('supplement_receipt_invalid', [r['reason'] for r in rejected['audit']['rejections']])
             self.assertEqual([f['fact_id'] for f in rejected['output_object']['facts']], ['s1'])
             self.assertEqual(rejected['output_object']['issues'], [])
+
+    def role_review_fixture(self, conn):
+        patient_id, _ = self.file('项目,结果\n甲项,已记录\n')
+        misplaced_id, misplaced_path = self.file('项目,结果\n乙项,待核对\n')
+        reference_id, _ = self.file('要求\n核对原始记录\n')
+        run = self.launch(conn, False, [
+            dict(file_id=patient_id, role='patient_data', association_confirmed=True),
+            dict(file_id=misplaced_id, role='patient_data', association_confirmed=True),
+            dict(file_id=reference_id, role='reference'),
+        ])
+        reader = self.record_input(conn, run)
+        reader.input_sent([reader.message()])
+        refs = {r['file_id']: r['source_ref'] for r in reader.delivery.supplement_receipts.values()}
+        patient, misplaced, reference = (refs[file_id] for file_id in (patient_id, misplaced_id, reference_id))
+        draft = dict(encounter_ref={k: reader.context[k] for k in ('encounter_id', 'version_id')},
+            facts=[dict(fact_id='f1', dimension='other', record_refs=[dict(source_ref=patient)])],
+            issues=[self.role_review_issue('f1', misplaced), self.role_review_issue('f1', reference)],
+            ledger=[], gaps=[])
+        return reader, draft, misplaced, reference, misplaced_path
+
+    @staticmethod
+    def role_review_issue(fact, basis):
+        return dict(problem='原始记录需核对', trigger='{fact:' + fact + '}', reasoning='{basis:' + basis + '}',
+            recommendation='核对原始记录', fact_ids=[fact], basis_refs=[dict(source_ref=basis)])
+
+    @staticmethod
+    def submit_role_review(reader, draft):
+        checked = reader.finish(draft, terminal=True)
+        return submit_result({**checked, 'trace': {'patient_record_report': checked['audit']}},
+                             version=reader.version, run_id=reader.run_id)
+
+    def test_delivered_patient_attachment_in_issue_basis_is_local(self):
+        with self.connection() as conn:
+            reader, draft, misplaced, reference, _ = self.role_review_fixture(conn)
+            result = self.submit_role_review(reader, draft)
+            self.assertEqual(result['status'], 'success', result['audit']['rejections'])
+            self.assertEqual(result['verification_status'], 'needs_manual')
+            self.assertTrue(result['audit']['degraded_items_to_manual'])
+            report = result['output_object']
+            manual, verified = report['issues']
+            self.assertEqual(manual['evidence_floor_verdict'], '需人工')
+            self.assertEqual(manual['basis_refs'], [])
+            self.assertEqual(manual['basis_status'], 'unverified')
+            self.assertEqual(manual['reasoning'], '【依据未核实，需人工】')
+            rejection, = manual['basis_rejections']
+            self.assertEqual(rejection['claim'], dict(source_ref=misplaced))
+            self.assertEqual(rejection['reason_code'], 'supplement_role_mismatch')
+            self.assertIn('supplement_role_mismatch', [r['reason'] for r in result['audit']['rejections']])
+            self.assertEqual(verified['basis_status'], 'source_verified')
+            self.assertEqual(verified['basis_refs'][0]['source_ref'], reference)
+            self.assertEqual(verified['evidence_floor_verdict'], '已核对依据')
+            fact, = report['facts']
+            self.assertEqual(fact['record_refs'][0]['source_ref'], draft['facts'][0]['record_refs'][0]['source_ref'])
+
+    def test_delivered_reference_attachment_in_patient_facts_is_local(self):
+        with self.connection() as conn:
+            reader, draft, _, reference, _ = self.role_review_fixture(conn)
+            draft['facts'].append(dict(fact_id='misplaced', dimension='other',
+                                       record_refs=[dict(source_ref=reference)]))
+            draft['issues'][0] = self.role_review_issue('misplaced', reference)
+            result = self.submit_role_review(reader, draft)
+            self.assertEqual(result['status'], 'success', result['audit']['rejections'])
+            self.assertEqual(result['verification_status'], 'needs_manual')
+            report = result['output_object']
+            self.assertEqual([f['fact_id'] for f in report['facts']], ['f1'])
+            issue, = report['issues']
+            self.assertEqual(issue['issue_id'], 'I2')
+            self.assertEqual(issue['basis_status'], 'source_verified')
+            self.assertTrue(any('misplaced' in g.get('detail', '') and '需人工复核' in g['detail']
+                                for g in report['gaps']))
+            self.assertTrue(any(g.get('removed_issue', {}).get('fact_ids') == ['misplaced']
+                                for g in report['gaps']))
+            self.assertIn('supplement_role_mismatch', [r['reason'] for r in result['audit']['rejections']])
+
+    def test_misplaced_attachment_still_fails_on_hard_rejections(self):
+        with self.connection() as conn:
+            reader, draft, misplaced, reference, path = self.role_review_fixture(conn)
+            receipt = reader.delivery.supplement_receipts[misplaced]
+            files = sup.frozen_inputs(conn, reader.run_id)
+
+            def assert_hard(reason, report=draft):
+                result = self.submit_role_review(reader, report)
+                self.assertEqual(result['status'], 'failed', result['audit']['rejections'])
+                self.assertEqual(result['error'], 'PATIENT_RECORD_REPORT_INVALID')
+                self.assertEqual(result['audit']['rejections'], [dict(path='issues[0].basis_refs', reason=reason)])
+                self.assertEqual(result['output_object']['issues'][0]['basis_refs'], [])
+                self.assertEqual(result['output_object']['issues'][1]['basis_refs'][0]['source_ref'], reference)
+
+            for problem in ('unfrozen', 'frozen_role'):
+                with self.subTest(problem=problem):
+                    changed = [f if f['file_id'] != receipt['file_id'] else {**f, 'role': 'reference'}
+                               for f in files if problem == 'frozen_role' or f['file_id'] != receipt['file_id']]
+                    with patch.object(sup, 'frozen_inputs', return_value=changed):
+                        assert_hard('supplement_not_frozen')
+            for field, value, reason in (
+                ('content_hash', '0' * 64, 'supplement_receipt_hash_changed'),
+                ('general_run_id', str(uuid.uuid4()), 'supplement_cross_run'),
+            ):
+                with self.subTest(reason=reason), patch.dict(receipt, {field: value}):
+                    assert_hard(reason)
+            with self.subTest(problem='revoked'), conn.transaction(force_rollback=True):
+                conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.other, receipt['file_id']))
+                assert_hard('supplement_file_access_denied')
+            with self.subTest(problem='file_changed'):
+                original = path.read_bytes()
+                try:
+                    path.write_text('项目,结果\n替换内容,已变更\n')
+                    assert_hard('supplement_file_identity_changed')
+                finally:
+                    path.write_bytes(original)
+            with self.subTest(problem='misplaced_range'):
+                trial = copy.deepcopy(draft)
+                trial['issues'][0]['basis_refs'][0]['subrange'] = dict(start=0, end=receipt['end'] + 1)
+                assert_hard('supplement_wrong_role_range_not_delivered', trial)
+            with self.subTest(problem='correct_role_range'):
+                trial = copy.deepcopy(draft)
+                trial['issues'][0] = self.role_review_issue('f1', reference)
+                trial['issues'][0]['basis_refs'][0]['subrange'] = dict(start=0, end=9999)
+                result = self.submit_role_review(reader, trial)
+                self.assertEqual(result['status'], 'success', result['audit']['rejections'])
+                self.assertEqual(result['output_object']['issues'][0]['basis_refs'], [])
+                self.assertEqual(result['audit']['rejections'],
+                                 [dict(path='issues[0].basis_refs', reason='supplement_range_not_delivered')])
 
     def tool_page(self, reader, args, *, sent=True):
         result = reader.dispatch(sup.READ_TOOL, args).payload
