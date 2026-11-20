@@ -11,7 +11,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 from app.llm.usage import cached_prompt_tokens
 
-from app.llm.provider_quota import circuit, provider_identity, check_response, quota_code, ProviderQuotaExhausted
+from app.llm.provider_quota import CHAT_WAIT_SECONDS, circuit, provider_identity, check_response, quota_code, ProviderQuotaExhausted, wait_blocked
 
 from app.core.config import get_settings
 from app.llm.output_sanitizer import sanitize_llm_text
@@ -243,7 +243,7 @@ async def stream_chat_completion_to_target(
     )
     from app.services.runtime_limits import admit_target_payload
     generation_params["runtime_capacity"] = admit_target_payload(target, payload)
-    from app.services.material_blocks.run_budget import ACTIVE
+    from app.services.material_blocks.run_budget import ACTIVE, BudgetExceeded
     material_budget = ACTIVE.get()
     reserved = material_budget.reserve(payload, outer=False) if material_budget else None
     from app.services.runtime_limits import reserve_pool, record_pool_usage
@@ -277,6 +277,7 @@ async def stream_chat_completion_to_target(
     } if capture_response_shape else None)
     raw_buffer = ""
     saw_done = False
+    probe_token = None
 
     def finish_observation(error: BaseException | None) -> None:
         # Keep provider termination separate from transport and tool parsing.
@@ -314,10 +315,18 @@ async def stream_chat_completion_to_target(
     try:
         breaker = circuit(target.settings)
         provider = provider_identity(target.resolved, target.api_base)
-        probe_token = breaker.admit(provider)
+        wait_budget = 0 if wait_blocked() else CHAT_WAIT_SECONDS
+        if material_budget:
+            wait_budget = min(wait_budget, material_budget.remaining())
+        probe_token = await breaker.wait_or_admit_async(provider, wait_budget)
         timeout = httpx.Timeout(target.settings.chat_stream_timeout_seconds, connect=10.0)
         if material_budget:
-            remaining = material_budget.remaining()
+            try:
+                remaining = material_budget.remaining()
+            except BudgetExceeded as exc:
+                raise httpx.ReadTimeout('llm_call_deadline') from exc
+            if remaining <= 0:
+                raise httpx.ReadTimeout('llm_call_deadline')
             timeout = httpx.Timeout(min(target.settings.chat_stream_timeout_seconds, remaining), connect=min(10.0, remaining))
         async with httpx.AsyncClient(timeout=timeout) as client:
             if shape is not None and transport_observation is not None:
@@ -338,6 +347,9 @@ async def stream_chat_completion_to_target(
             async with client.stream("POST", target.url, json=payload, headers=headers) as response:
                 status_code = response.status_code
                 response_headers_ms = int((time.monotonic() - started) * 1000)
+                if status_code < 400 and probe_token is not None:
+                    token, probe_token = probe_token, None
+                    await asyncio.shield(asyncio.to_thread(breaker.success, provider, token))
                 request_id = getattr(response, "headers", {}).get("x-request-id", "")
                 if request_id and len(request_id) <= 128 and all(ch.isalnum() or ch in "-_.:" for ch in request_id):
                     upstream_request_id = request_id
@@ -346,7 +358,7 @@ async def stream_chat_completion_to_target(
                     # the actual provider rejection for the existing bounded
                     # audit preview and context-overflow classification.
                     await response.aread()
-                check_response(response, breaker, provider)
+                    await asyncio.to_thread(check_response, response, breaker, provider)
                 response.raise_for_status()
                 raw_buffer = ""
                 yielded_len = 0
@@ -386,7 +398,7 @@ async def stream_chat_completion_to_target(
                     if chunk.get("error") is not None:
                         code = quota_code(chunk)
                         if code:
-                            breaker.trip(provider)
+                            await asyncio.to_thread(breaker.trip, provider, code)
                             raise ProviderQuotaExhausted(code, status_code)
                         # Classify context overflow in memory, then discard the
                         # provider message: SSE errors can echo patient input.
@@ -461,6 +473,9 @@ async def stream_chat_completion_to_target(
                 if not saw_done and finish_reason is None:
                     raise StreamProtocolError("agent_model_stream_missing_terminal")
     except (GeneratorExit, asyncio.CancelledError) as exc:
+        if probe_token is not None:
+            token, probe_token = probe_token, None
+            await asyncio.shield(asyncio.to_thread(breaker.release_probe, provider, token))
         stream_error = exc
         finish_observation(exc)
         try:
@@ -482,6 +497,9 @@ async def stream_chat_completion_to_target(
         raise
     except Exception as exc:
         terminal_error = exc
+    finally:
+        if probe_token is not None:
+            await asyncio.shield(asyncio.to_thread(breaker.release_probe, provider, probe_token))
 
     if terminal_error is None and finish_reason in _CONTEXT_FINISH_REASONS:
         terminal_error = StreamProtocolError(f"context length exceeded:{finish_reason}")
@@ -529,7 +547,6 @@ async def stream_chat_completion_to_target(
     )
 
     if terminal_error is None:
-        breaker.success(provider, probe_token)
         for tool_call in completed_tool_calls:
             yield StreamEvent("tool_call_done", tool_call)
 

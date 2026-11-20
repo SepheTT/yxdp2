@@ -7,13 +7,16 @@ import subprocess
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import Context
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 import httpx
 import redis
 from pydantic import BaseModel
+from psycopg.pq import TransactionStatus
 from app.llm import provider_quota as quota
 from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target
 from app.core.config import get_settings
@@ -114,6 +117,300 @@ class QuotaTests(unittest.TestCase):
         with self.assertRaises(quota.ProviderQuotaExhausted):breaker.admit('a')
         now[0]=660; self.assertNotEqual(first,breaker.admit('a'))
 
+    def test_guarded_probe_releases_gate_on_non_quota_failures(self):
+        for outcome in (400, 503, httpx.ReadTimeout, httpx.ConnectError, asyncio.CancelledError):
+            with self.subTest(outcome=outcome):
+                now = [0.0]
+                breaker = quota.QuotaCircuit(clock=lambda: now[0])
+                provider = quota.provider_identity(None, 'https://probe.test')
+                breaker.trip(provider, 'insufficient_quota')
+                now[0] = 60
+
+                def handle(request):
+                    if isinstance(outcome, int):
+                        return httpx.Response(outcome, json={'error': {'code': 'ordinary_error'}})
+                    raise outcome('synthetic probe failure')
+
+                with httpx.Client(transport=httpx.MockTransport(handle)) as client, \
+                     patch.object(quota, 'circuit', return_value=breaker):
+                    def send():
+                        return quota.guarded_post(client, 'https://probe.test', settings=None,
+                                                  api_base='https://probe.test')
+                    if isinstance(outcome, int):
+                        self.assertEqual(send().status_code, outcome)
+                    else:
+                        with self.assertRaises(outcome):
+                            send()
+                next_probe = breaker.admit(provider)
+                self.assertIsNotNone(next_probe)
+                with self.assertRaises(quota.ProviderQuotaExhausted) as blocked:
+                    breaker.admit(provider)
+                self.assertTrue(blocked.exception.waitable)
+
+    def test_guarded_waits_through_cooldown_and_another_probe_then_staggers(self):
+        now = [0.0]
+        probe = None
+        breaker = quota.QuotaCircuit(clock=lambda: now[0])
+        provider = quota.provider_identity(None, 'https://wait.test')
+        breaker.trip(provider, 'insufficient_quota')
+
+        def sleep(seconds):
+            nonlocal probe
+            now[0] += seconds
+            if now[0] == 60:
+                probe = breaker.admit(provider)
+                self.assertIsNotNone(probe)
+            if now[0] == 62:
+                breaker.success(provider, probe)
+
+        def handle(request):
+            self.assertEqual(now[0], 64)
+            self.assertEqual(request.extensions['timeout']['read'], 16)
+            return httpx.Response(200)
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client, \
+             patch.object(quota, 'circuit', return_value=breaker), \
+             patch.object(quota.time, 'monotonic', side_effect=lambda: now[0]), \
+             patch.object(quota.time, 'sleep', side_effect=sleep), \
+             patch.object(quota.random, 'uniform', return_value=2) as jitter:
+            response = quota.guarded_post(client, 'https://wait.test', settings=None, api_base='https://wait.test',
+                                          deadline=80, timeout=90)
+        self.assertEqual(response.status_code, 200)
+        jitter.assert_called_once_with(0, 3)
+
+    def test_fresh_trip_during_stagger_requires_another_stagger(self):
+        blocked = quota.ProviderQuotaExhausted(waitable=True)
+        admissions = [blocked, None, blocked, None, None]
+        breaker = quota.QuotaCircuit()
+        with patch.object(quota.random, 'uniform', side_effect=[.25, .5]) as jitter, \
+             patch.object(quota.time, 'sleep') as sleep, \
+             patch.object(breaker, 'admit', side_effect=admissions) as admit:
+            self.assertEqual(quota._wait_or_admit(breaker, 'provider', 10), (None, True))
+        self.assertEqual(admit.call_count, 5)
+        self.assertEqual(jitter.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, .25, 1, .5])
+
+        with patch.object(quota.random, 'uniform', side_effect=[.25, .5]) as jitter, \
+             patch.object(quota.asyncio, 'sleep', new_callable=AsyncMock) as sleep, \
+             patch.object(breaker, '_admit_async', new=AsyncMock(side_effect=admissions)) as admit:
+            self.assertIsNone(asyncio.run(breaker.wait_or_admit_async('provider', 10)))
+        self.assertEqual(admit.await_count, 5)
+        self.assertEqual(jitter.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [1, .25, 1, .5])
+
+    def test_guarded_billing_codes_and_legacy_marker_never_wait(self):
+        breaker = quota.QuotaCircuit()
+        provider = quota.provider_identity(None, 'https://billing.test')
+        client = Mock()
+        with patch.object(quota, 'circuit', return_value=breaker), patch.object(quota.time, 'sleep') as sleep:
+            for code in (*quota._CODES.values(), quota.CODE):
+                if code == 'insufficient_quota':
+                    continue
+                breaker.trip(provider, code)
+                with self.assertRaises(quota.ProviderQuotaExhausted):
+                    quota.guarded_post(client, 'https://billing.test', settings=None, api_base='https://billing.test')
+        sleep.assert_not_called()
+        client.post.assert_not_called()
+
+    def test_guarded_wait_timeout_uses_caller_deadline_and_preserves_exception(self):
+        now = [0.0]
+        breaker = quota.QuotaCircuit(clock=lambda: now[0])
+        provider = quota.provider_identity(None, 'https://deadline.test')
+        breaker.trip(provider, 'insufficient_quota')
+        client = Mock()
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        with patch.object(quota, 'circuit', return_value=breaker), \
+             patch.object(quota.time, 'monotonic', side_effect=lambda: now[0]), \
+             patch.object(quota.time, 'sleep', side_effect=sleep) as wait:
+            with self.assertRaises(quota.ProviderQuotaExhausted) as blocked:
+                quota.guarded_post(client, 'https://deadline.test', settings=None, api_base='https://deadline.test', deadline=2.5)
+        self.assertEqual([call.args[0] for call in wait.call_args_list], [1, 1, .5])
+        error = blocked.exception
+        self.assertEqual((str(error), error.provider_code, error.status_code, error.request_sent, error.retryable),
+                         (quota.MESSAGE, 'circuit_open', None, False, False))
+        client.post.assert_not_called()
+
+    def test_guarded_wait_stops_at_150_seconds_during_probe(self):
+        now = [0.0]
+        breaker = quota.QuotaCircuit(clock=lambda: now[0])
+        provider = quota.provider_identity(None, '')
+        breaker.trip(provider, 'insufficient_quota')
+        now[0] = 60
+        probe = breaker.admit(provider)
+        client = Mock()
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        with patch.object(quota, 'circuit', return_value=breaker), \
+             patch.object(quota.time, 'monotonic', side_effect=lambda: now[0]), \
+             patch.object(quota.time, 'sleep', side_effect=sleep) as wait:
+            with self.assertRaises(quota.ProviderQuotaExhausted):
+                quota.guarded_post(client, 'https://blocked.test', settings=None)
+        self.assertEqual((now[0], wait.call_count), (210, 150))
+        client.post.assert_not_called()
+        breaker.success(provider, probe)
+
+    def test_guarded_wait_is_disabled_while_holding_an_open_transaction(self):
+        from app.core import database
+        from app.core.request_transaction import REQUEST_DB_CONNECTIONS, RequestTransactionMiddleware
+        breaker = quota.QuotaCircuit()
+        provider = quota.provider_identity(None, 'https://held.test')
+        breaker.trip(provider, 'insufficient_quota')
+        client = Mock()
+        outer = Mock(info=SimpleNamespace(transaction_status=TransactionStatus.INTRANS))
+        idle = Mock(info=SimpleNamespace(transaction_status=TransactionStatus.IDLE))
+
+        def send():
+            with self.assertRaises(quota.ProviderQuotaExhausted):
+                quota.guarded_post(client, 'https://held.test', settings=None, api_base='https://held.test')
+
+        async def request(scope, receive, respond):
+            connections = scope[REQUEST_DB_CONNECTIONS]
+            connections.append(idle)
+            self.assertFalse(database.holds_open_transaction())
+            connections.append(outer)
+            await asyncio.to_thread(send)
+
+        @contextmanager
+        def connection(conn):
+            yield conn
+
+        pool = Mock()
+        pool.connection.side_effect = [connection(outer), connection(idle)]
+        with patch.object(quota, 'circuit', return_value=breaker), \
+             patch.object(quota.time, 'sleep') as sleep, patch.object(database, 'get_pool', return_value=pool):
+            with database.get_conn(), database.get_conn():
+                for transaction_status in TransactionStatus:
+                    outer.info.transaction_status = transaction_status
+                    self.assertEqual(database.holds_open_transaction(), transaction_status != TransactionStatus.IDLE)
+                outer.info.transaction_status = TransactionStatus.INTRANS
+                send()
+            asyncio.run(RequestTransactionMiddleware(request)({'type': 'http'}, None, None))
+        self.assertFalse(database.holds_open_transaction())
+        outer.execute.assert_not_called()
+        idle.execute.assert_not_called()
+        sleep.assert_not_called()
+        client.post.assert_not_called()
+
+    def test_transaction_lease_ends_when_exited_in_a_different_context(self):
+        from app.core import database
+
+        @contextmanager
+        def connection(**kwargs):
+            yield Mock(info=SimpleNamespace(transaction_status=TransactionStatus.INTRANS))
+
+        pool = Mock()
+        pool.connection.side_effect = connection
+        entered = Context()
+        with patch.object(database, 'get_pool', return_value=pool):
+            scope = database.get_conn()
+            entered.run(scope.__enter__)
+            try:
+                self.assertTrue(entered.run(database.holds_open_transaction))
+            finally:
+                Context().run(scope.__exit__, None, None, None)
+        self.assertFalse(entered.run(database.holds_open_transaction))
+
+    def test_context_executor_ignores_parent_thread_lease_and_wait_lock(self):
+        from app.core import database
+        from app.services.workflow_item_dispatch import _ContextExecutor
+
+        owner = threading.get_ident()
+        test = self
+
+        class ParentConnectionInfo:
+            @property
+            def transaction_status(self):
+                test.assertEqual(threading.get_ident(), owner)
+                return TransactionStatus.INTRANS
+
+        @contextmanager
+        def connection(**kwargs):
+            yield Mock(info=ParentConnectionInfo())
+
+        pool = Mock()
+        pool.connection.side_effect = connection
+        with patch.object(database, 'get_pool', return_value=pool), database.get_conn(), \
+             quota.disable_wait(), _ContextExecutor(max_workers=1) as workers:
+            self.assertTrue(database.holds_open_transaction())
+            self.assertTrue(quota.wait_blocked())
+            self.assertFalse(workers.submit(database.holds_open_transaction).result(timeout=3))
+            self.assertFalse(workers.submit(quota.wait_blocked).result(timeout=3))
+
+    def test_wait_check_commits_only_its_new_read_transaction(self):
+        from app.core import database
+
+        breaker = Mock()
+        breaker.admit.side_effect = [quota.ProviderQuotaExhausted(waitable=True)] * 2
+        checks = []
+        with database.get_conn() as conn:
+            def check():
+                conn.execute('SELECT 1').fetchone()
+                self.assertEqual(conn.info.transaction_status, TransactionStatus.INTRANS)
+                checks.append(True)
+                if len(checks) == 2:
+                    raise InterruptedError('cancelled')
+
+            def sleep(_):
+                self.assertEqual(conn.info.transaction_status, TransactionStatus.IDLE)
+
+            with patch.object(quota.time, 'sleep', side_effect=sleep) as wait, \
+                 self.assertRaisesRegex(InterruptedError, 'cancelled'):
+                quota._wait_or_admit(breaker, 'provider', 10, check_wait=check)
+            self.assertEqual(wait.call_count, 2)
+            self.assertEqual(conn.info.transaction_status, TransactionStatus.IDLE)
+
+            conn.execute('SELECT 1').fetchone()
+            database.run_read_only_wait_check(lambda: conn.execute('SELECT 1').fetchone())
+            self.assertEqual(conn.info.transaction_status, TransactionStatus.INTRANS)
+
+    def test_session_lock_scope_disables_wait_even_without_an_open_transaction(self):
+        from app.services.packet_capacity import transport_slot
+        from app.services.workflow_v2_iteration_store import executor_lock
+        breaker = quota.QuotaCircuit()
+        provider = quota.provider_identity(None, 'https://locked.test')
+        breaker.trip(provider, 'insufficient_quota')
+        conn = Mock(info=SimpleNamespace(transaction_status=TransactionStatus.IDLE))
+        conn.execute.return_value.fetchone.return_value = {'acquired': True}
+        client = Mock()
+        with patch.object(quota, 'circuit', return_value=breaker), patch.object(quota.time, 'sleep') as sleep:
+            for scope in (transport_slot(conn), executor_lock(conn, 'run-id')):
+                with scope, self.assertRaises(quota.ProviderQuotaExhausted):
+                    quota.guarded_post(client, 'https://locked.test', settings=None, api_base='https://locked.test')
+                self.assertFalse(quota.wait_blocked())
+        sleep.assert_not_called()
+        client.post.assert_not_called()
+
+    def test_table_model_call_passes_the_item_deadline_to_quota_wait(self):
+        from app.services.general_workflow_v2_runtime import _make_llm_invoke
+        now = [0.0]
+        breaker = quota.QuotaCircuit(clock=lambda: now[0])
+        target = self.target()
+        breaker.trip(quota.provider_identity(target.resolved, target.api_base), 'insufficient_quota')
+        item = SimpleNamespace(table_item_deadline=2.5, check_budget=Mock(),
+            user_table_item={'item_key': 'synthetic', 'item_index': 0, 'attempt': 1})
+        invoke = _make_llm_invoke(target, 'synthetic-run', user_table_ctx=item)
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        with patch.object(quota, 'circuit', return_value=breaker), \
+             patch.object(quota.time, 'monotonic', side_effect=lambda: now[0]), \
+             patch.object(quota.time, 'sleep', side_effect=sleep), \
+             patch('app.services.runtime_limits.reserve_pool', return_value=None), \
+             patch('app.llm.registry_runtime.record_chat_completion_attempt') as audit, \
+             patch('app.llm.registry_runtime.httpx.Client') as client:
+            with self.assertRaises(quota.ProviderQuotaExhausted):
+                invoke(system_prompt='synthetic', user_message='synthetic')
+        self.assertEqual(now[0], 2.5)
+        self.assertEqual(item.check_budget.call_count, 2)
+        client.return_value.__enter__.return_value.post.assert_not_called()
+        self.assertFalse(audit.call_args.kwargs['error'].request_sent)
+
     def test_stream_http_quota_is_audited_and_raised_even_with_receipt_consumer(self):
         from app.llm.chat_stream import stream_chat_completion_to_target
         calls=[]
@@ -130,6 +427,36 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(len(calls),1)
         self.assertIsInstance(audit.call_args.kwargs['error'],quota.ProviderQuotaExhausted)
 
+    def test_stream_material_budget_expiring_during_wait_uses_transport_deadline(self):
+        from app.llm import chat_stream
+        from app.services.material_blocks.run_budget import RunBudget, budget_scope
+
+        target = self.target()
+        now = [0.0]
+        breaker = quota.QuotaCircuit(clock=lambda: now[0])
+        identity = quota.provider_identity(target.resolved, target.api_base)
+        breaker.trip(identity, 'insufficient_quota')
+        budget = RunBudget({'max_run_seconds': quota.COOLDOWN_SECONDS}, clock=lambda: now[0])
+
+        async def wait_then_admit(provider, wait_budget):
+            self.assertEqual(wait_budget, 15)
+            now[0] = quota.COOLDOWN_SECONDS
+            return breaker.admit(provider)
+
+        async def execute():
+            return [event async for event in chat_stream.stream_chat_completion_to_target(target, messages=[])]
+
+        with budget_scope(budget), patch.object(chat_stream, 'circuit', return_value=breaker), \
+             patch.object(breaker, 'wait_or_admit_async', side_effect=wait_then_admit), \
+             patch.object(chat_stream.httpx, 'AsyncClient') as transport, \
+             patch.object(chat_stream, 'record_chat_completion_attempt', return_value='audit') as audit:
+            with self.assertRaisesRegex(httpx.ReadTimeout, 'llm_call_deadline'):
+                asyncio.run(execute())
+        transport.assert_not_called()
+        self.assertIsInstance(audit.call_args.kwargs['error'], httpx.ReadTimeout)
+        self.assertEqual(budget.reason, 'time_cap')
+        self.assertIsNotNone(breaker.admit(identity))
+
     def test_stream_provider_message_is_not_audited_and_context_overflow_survives(self):
         from app.llm.chat_stream import stream_chat_completion_to_target
         import json
@@ -144,18 +471,148 @@ class QuotaTests(unittest.TestCase):
             self.assertEqual(events[-1].data['error_code'],expected)
             self.assertNotIn('private echo',quota.audit_error_text(audit.call_args.kwargs['error']))
 
-    def test_stream_success_closes_half_open_circuit(self):
+    def test_stream_response_headers_close_probe_before_body_finishes(self):
         from app.llm.chat_stream import stream_chat_completion_to_target
-        now=[0]; breaker=quota.QuotaCircuit(clock=lambda:now[0]); target=self.target()
-        identity=quota.provider_identity(target.resolved,target.api_base); breaker.trip(identity); now[0]=60
-        client=httpx.AsyncClient(transport=httpx.MockTransport(lambda req:httpx.Response(200,
-            content=b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')))
-        async def execute():return [e async for e in stream_chat_completion_to_target(target,messages=[])]
-        with patch('app.llm.chat_stream.circuit',return_value=breaker), \
-             patch('app.llm.chat_stream.httpx.AsyncClient',return_value=client), \
-             patch('app.llm.chat_stream.record_chat_completion_attempt',return_value='audit'):
+        now = [0.0]
+        breaker = quota.QuotaCircuit(clock=lambda: now[0])
+        target = self.target()
+        provider = quota.provider_identity(target.resolved, target.api_base)
+        breaker.trip(provider, 'insufficient_quota')
+        now[0] = 60
+
+        async def execute():
+            reading = asyncio.Event()
+            finish = asyncio.Event()
+
+            class Body(httpx.AsyncByteStream):
+                async def __aiter__(self):
+                    reading.set()
+                    await finish.wait()
+                    yield b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+
+            client = httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(200, stream=Body())))
+
+            async def consume():
+                return [event async for event in stream_chat_completion_to_target(target, messages=[])]
+
+            with patch('app.llm.chat_stream.httpx.AsyncClient', return_value=client):
+                task = asyncio.create_task(consume())
+                try:
+                    await asyncio.wait_for(reading.wait(), timeout=1)
+                    self.assertFalse(task.done())
+                    self.assertIsNone(breaker.admit(provider))
+                finally:
+                    finish.set()
+                    await task
+
+        with patch('app.llm.chat_stream.circuit', return_value=breaker), \
+             patch('app.llm.chat_stream.record_chat_completion_attempt', return_value='audit'):
             asyncio.run(execute())
-        self.assertIsNone(breaker.admit(identity))
+
+    def test_stream_insufficient_quota_waits_without_blocking_and_times_out(self):
+        from app.llm import chat_stream
+        breaker = quota.QuotaCircuit()
+        target = self.target()
+        provider = quota.provider_identity(target.resolved, target.api_base)
+        breaker.trip(provider, 'insufficient_quota')
+        self.assertEqual(chat_stream.CHAT_WAIT_SECONDS, 15)
+
+        async def execute():
+            async def consume():
+                return [event async for event in chat_stream.stream_chat_completion_to_target(target, messages=[])]
+
+            task = asyncio.create_task(consume())
+            await asyncio.sleep(.01)
+            self.assertFalse(task.done())
+            with self.assertRaises(quota.ProviderQuotaExhausted) as blocked:
+                await asyncio.wait_for(task, timeout=.5)
+            self.assertFalse(blocked.exception.request_sent)
+
+        with patch.object(chat_stream, 'circuit', return_value=breaker), \
+             patch.object(chat_stream, 'CHAT_WAIT_SECONDS', .04), \
+             patch.object(chat_stream, 'record_chat_completion_attempt', return_value='audit'), \
+             patch.object(chat_stream.httpx, 'AsyncClient') as client, \
+             patch.object(quota.time, 'sleep', side_effect=AssertionError('blocking sleep')):
+            asyncio.run(execute())
+        client.assert_not_called()
+
+    def test_stream_failed_or_cancelled_probe_releases_gate(self):
+        from app.llm import chat_stream
+        target = self.target()
+        provider = quota.provider_identity(target.resolved, target.api_base)
+
+        async def execute(outcome):
+            now = [0.0]
+            breaker = quota.QuotaCircuit(clock=lambda: now[0])
+            breaker.trip(provider, 'insufficient_quota')
+            now[0] = 60
+            sending = asyncio.Event()
+
+            async def handle(request):
+                sending.set()
+                if outcome == 'cancel':
+                    await asyncio.Event().wait()
+                if outcome == 'timeout':
+                    raise httpx.ReadTimeout('synthetic timeout')
+                return httpx.Response(outcome, json={'error': {'code': 'ordinary_error'}})
+
+            async def consume():
+                return [event async for event in chat_stream.stream_chat_completion_to_target(target, messages=[])]
+
+            client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+            with patch.object(chat_stream, 'circuit', return_value=breaker), \
+                 patch.object(chat_stream.httpx, 'AsyncClient', return_value=client), \
+                 patch.object(chat_stream, 'record_chat_completion_attempt', return_value='audit'):
+                task = asyncio.create_task(consume())
+                await asyncio.wait_for(sending.wait(), timeout=1)
+                if outcome == 'cancel':
+                    task.cancel()
+                expected = {'timeout': httpx.ReadTimeout, 'cancel': asyncio.CancelledError}.get(outcome, httpx.HTTPStatusError)
+                with self.assertRaises(expected):
+                    await task
+                self.assertIsNotNone(breaker.admit(provider))
+
+        for outcome in (400, 503, 'timeout', 'cancel'):
+            with self.subTest(outcome=outcome):
+                asyncio.run(execute(outcome))
+
+    def test_cancel_during_async_admit_releases_probe_even_if_worker_returns_late(self):
+        now = [0.0]
+        breaker = quota.QuotaCircuit(clock=lambda: now[0])
+        breaker.trip('provider', 'insufficient_quota')
+        now[0] = 60
+        admit = breaker.admit
+        release_probe = breaker.release_probe
+
+        async def execute():
+            loop = asyncio.get_running_loop()
+            acquired, released = asyncio.Event(), asyncio.Event()
+            allow_return = threading.Event()
+
+            def admit_slowly(provider):
+                token = admit(provider)
+                loop.call_soon_threadsafe(acquired.set)
+                self.assertTrue(allow_return.wait(timeout=1))
+                return token
+
+            def release(provider, token):
+                release_probe(provider, token)
+                loop.call_soon_threadsafe(released.set)
+
+            with patch.object(breaker, 'admit', side_effect=admit_slowly), \
+                 patch.object(breaker, 'release_probe', side_effect=release):
+                task = asyncio.create_task(breaker.wait_or_admit_async('provider', quota.CHAT_WAIT_SECONDS))
+                try:
+                    await asyncio.wait_for(acquired.wait(), timeout=1)
+                    task.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await task
+                finally:
+                    allow_return.set()
+                await asyncio.wait_for(released.wait(), timeout=1)
+
+        asyncio.run(execute())
+        self.assertIsNotNone(breaker.admit('provider'))
 
     def test_tools_transport_quota_does_not_enter_retry_loop(self):
         from app.services import general_task_service as tasks
@@ -226,13 +683,37 @@ class SharedRedisCircuitTests(unittest.TestCase):
         a=quota.QuotaCircuit(client); b=quota.QuotaCircuit(client)
         # Separate local caches simulate separate worker processes.
         a.local={}; b.local={}
+        open_key, gate_key = a.keys('shared')
         a.trip('shared')
-        with self.assertRaises(quota.ProviderQuotaExhausted):b.admit('shared')
-        client.delete(a.keys('shared')[1]);a.local.clear()
-        probe=b.admit('shared')
-        with self.assertRaises(quota.ProviderQuotaExhausted):a.admit('shared')
-        b.success('shared',probe)
-        a.local.clear();self.assertIsNone(a.admit('shared'))
+        with self.assertRaises(quota.ProviderQuotaExhausted) as legacy:
+            b.admit('shared')
+        self.assertEqual(client.get(open_key), quota.CODE.encode())
+        self.assertFalse(legacy.exception.waitable)
+        a.trip('shared', 'insufficient_quota')
+        client.delete(gate_key)  # advance directly to the end of the cooldown
+        start = threading.Barrier(2, timeout=3)
+
+        def compete(worker):
+            start.wait()
+            try:
+                return worker, worker.admit('shared')
+            except quota.ProviderQuotaExhausted as blocked:
+                self.assertTrue(blocked.waitable)
+                return worker, None
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(compete, (a, b)))
+        [(winner, probe)] = [(worker, token) for worker, token in results if token is not None]
+        [(loser, _)] = [(worker, token) for worker, token in results if token is None]
+        winner.release_probe('shared', probe)
+        self.assertEqual(client.get(open_key), b'insufficient_quota')
+        next_probe = loser.admit('shared')
+        self.assertIsNotNone(next_probe)
+        self.assertNotEqual(next_probe, probe)
+        winner.release_probe('shared', probe)
+        self.assertEqual(client.get(gate_key), next_probe.encode())
+        loser.success('shared', next_probe)
+        self.assertIsNone(winner.admit('shared'))
         # Unrelated provider remains callable throughout an open interval.
         a.trip('shared');self.assertIsNone(b.admit('other'))
 

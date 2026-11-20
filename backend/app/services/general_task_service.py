@@ -5058,10 +5058,14 @@ def _call_llm_with_tools(
     idle_seconds = stream_content_idle_seconds() if payload.get('stream') else None
     tool_idle_seconds = stream_tool_args_idle_seconds() if payload.get('stream') else None
     reuse_input_reservation = False
+
+    def check_cancelled():
+        if should_stop is not None and should_stop():
+            raise RuntimeError("llm_call_stopped")
+
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
-            if should_stop is not None and should_stop():
-                raise RuntimeError("llm_call_stopped")
+            check_cancelled()
             if deadline is not None and deadline - time.monotonic() < 1:
                 raise TimeoutError("llm_call_deadline")
             # A transport replay shares input admission, but still counts as
@@ -5079,12 +5083,15 @@ def _call_llm_with_tools(
                 reserved = material_budget.reserve(payload, outer=True, tokens=loop_reserved) if material_budget else None
             reuse_input_reservation = False
             request_options = {}
+            caller_deadlines = [deadline] if deadline is not None else []
             if loop_budget:
                 remaining = loop_budget.remaining()
                 allowed = remaining if loop_budget.finalizing else remaining - loop_budget.reserve_seconds
+                caller_deadlines.append(time.monotonic() + allowed)
                 request_options["timeout"] = httpx.Timeout(min(request_timeout, allowed), connect=min(10.0, allowed))
             if material_budget:
                 remaining = material_budget.remaining()
+                caller_deadlines.append(time.monotonic() + remaining)
                 request_options["timeout"] = httpx.Timeout(min(request_timeout, remaining), connect=min(10.0, remaining))
             if idle_seconds is not None:
                 timeout = request_options.get('timeout', httpx.Timeout(request_timeout, connect=10.0))
@@ -5109,6 +5116,7 @@ def _call_llm_with_tools(
             try:
                 resp = guarded_post(client,
                     target.url, settings=settings, resolved=getattr(target, "resolved", None), api_base=getattr(target, "api_base", target.url),
+                    deadline=min(caller_deadlines, default=None), check_wait=check_cancelled if should_stop is not None else None,
                     headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
                     json=payload,
                     stream=bool(payload.get("stream")),
@@ -7374,6 +7382,7 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
                         observe('sending')
                         send_entered = True
                         response = guarded_post(client, target.url, settings=settings, resolved=target.resolved,
+                            wait_budget=0,
                             api_base=target.api_base, headers={'Authorization': f'Bearer {target.api_key}'} if target.api_key else {},
                             json=payload, timeout=httpx.Timeout(max(.1, left), connect=min(10, max(.1, left))),
                             **({'hard_deadline': hard_deadline} if hard_deadline is not None else {}))

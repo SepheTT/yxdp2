@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import httpx
 from app.llm.usage import cached_prompt_tokens
@@ -649,6 +649,8 @@ def post_chat_completion_to_target(
     deterministic: bool = False,
     max_attempts: int | None = None,
     apply_request_options: bool = True,
+    deadline: float | None = None,
+    check_wait: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     data, _receipt = _post_chat_completion_to_target(
         target,
@@ -662,6 +664,8 @@ def post_chat_completion_to_target(
         max_attempts=max_attempts,
         apply_request_options=apply_request_options,
         include_receipt=False,
+        deadline=deadline,
+        check_wait=check_wait,
     )
     return data
 
@@ -679,6 +683,8 @@ def _post_chat_completion_to_target(
     max_attempts: int | None = None,
     apply_request_options: bool,
     include_receipt: bool,
+    deadline: float | None = None,
+    check_wait: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], ChatCompletionReceipt | None]:
     payload: dict[str, Any] = {
         "model": target.model_name,
@@ -743,6 +749,11 @@ def _post_chat_completion_to_target(
             loop_reserved = loop.reserve_attempt(payload) if loop else None
             pool_reservation = reserve_pool(target, payload, tokens=loop_reserved)
             started = time.monotonic()
+            caller_deadlines = [deadline] if deadline is not None else []
+            if timeout:
+                caller_deadlines.append(started + timeout)
+            if loop:
+                caller_deadlines.append(started + loop.remaining() - (0 if loop.finalizing else loop.reserve_seconds))
             status_code: int | None = None
             usage: dict[str, Any] = {}
             _write_evaluation_capture(
@@ -758,6 +769,7 @@ def _post_chat_completion_to_target(
             try:
                 resp = guarded_post(client,
                     target.url, settings=target.settings, resolved=target.resolved, api_base=target.api_base,
+                    deadline=min(caller_deadlines, default=None), check_wait=check_wait,
                     json=payload,
                     headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
                 )

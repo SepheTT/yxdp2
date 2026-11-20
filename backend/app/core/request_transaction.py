@@ -1,11 +1,18 @@
 """Commit request-owned database writes before exposing an HTTP response."""
 from __future__ import annotations
 
+from contextvars import ContextVar
+
 from starlette.concurrency import run_in_threadpool
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
 REQUEST_DB_CONNECTIONS = "yxdp2.request_db_connections"
+_request_connections = ContextVar('request_db_connections', default=None)
+
+
+def request_connections():
+    return tuple(_request_connections.get() or ())
 
 
 class RequestTransactionMiddleware:
@@ -36,4 +43,8 @@ class RequestTransactionMiddleware:
                     await run_in_threadpool(conn.commit)
             await send(message)
 
-        await self.app(scope, receive, send_after_transaction)
+        token = _request_connections.set(connections)
+        try:
+            await self.app(scope, receive, send_after_transaction)
+        finally:
+            _request_connections.reset(token)
