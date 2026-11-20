@@ -4517,9 +4517,18 @@ def run_tool_runtime_agent(
                     version_id=version_meta.get('skill_version_id'),
                     revalidate=lambda:table_host_input(host_conn,run_id,user_input,table_object_binding))
                 dispatch_ctx.knowledge_receipt_registry = table_rows.registry
-                prompt += item_prompt(items_contract)
+                prompt += item_prompt(items_contract, allow_cell_refs=table_rows.allow_cell_refs)
                 allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section','read_skill_rules'} | REFERENCE_DATA_TOOLS
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in allowed]
+                if not table_rows.allow_cell_refs:
+                    from app.services.tool_runtime import table_rows_tool
+                    # The catalog is built before the table original is bound.
+                    # Bind the advertised schema to the actual delivery before sending it.
+                    for index, schema in enumerate(runtime_tool_set.schemas):
+                        if schema['function']['name'] == table_rows_tool.NAME:
+                            runtime_tool_set.schemas[index] = table_rows_tool.builder(
+                                items_contract, section=table_rows.section_item is not None, allow_cell_refs=False).schema
+                            break
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in allowed}
 
             from app.services.per_check_packet_contract import INTERNAL_KEY

@@ -58,18 +58,23 @@ LOCAL_REFERENCE_ERRORS = frozenset({
 })
 
 
-def item_prompt(contract):
+def item_prompt(contract, *, allow_cell_refs=True):
     from app.services.per_check_packet_contract import CHECK_FIELDS
     # Stored packet content is pending metadata. The legacy v1 loop must not
     # consume a new policy/instruction merely because its DTO can preserve it.
     legacy_checks = [{k: v for k, v in c.items() if k not in CHECK_FIELDS} for c in contract['checks']]
     if contract.get('local_rules'):
-        return local_rule_item_prompt(contract, legacy_checks)
+        return local_rule_item_prompt(contract, legacy_checks, allow_cell_refs=allow_cell_refs)
     from app.services.result_display import display_instruction, display_for
+    if not allow_cell_refs:
+        basis = '对象原文使用实际送达的source_ref与逐字quote；资料原文使用返回编号与逐字quote。'
+    elif contract['object_collection'] == 'table_objects':
+        basis = '有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。资料原文仍用返回编号+逐字quote。'
+    else:
+        basis = '有cell_refs时对象原文可用{cell_ref:列名或c编号}；仍可source_ref+quote，资料用返回编号+逐字quote。'
     return (display_instruction(display_for(contract)) + '\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
         + json.dumps(COLUMNS, ensure_ascii=False) + '（可省略）；单对象cells可省object_id，basis与cells并列。'
-        + ('有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。资料原文仍用返回编号+逐字quote。' if contract['object_collection'] == 'table_objects' else
-           '有cell_refs时对象原文可用{cell_ref:列名或c编号}；仍可source_ref+quote，资料用返回编号+逐字quote。')
+        + basis
         + 'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
         '判定标准可引用read_skill_rules返回的技能规则原文（作资料原文依据）；规则只说明标准，不证明对象事实。'
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
@@ -884,8 +889,10 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
     budget.bind_delivery(delivery)
     accumulator.bind_budget(budget,steps)
     from app.services.table_submission_codec import cell_locators
+    cell_refs = cell_locators(obj)
+    accumulator.allow_cell_refs = bool(cell_refs)
     return dict(role='user',content=json.dumps(dict(coverage_snapshot=accumulator.item_snapshot,
-        cell_refs=cell_locators(obj), table_originals=originals,notice='仅table_originals是审核对象原文；检查清单和任务要求不是依据。'),ensure_ascii=False))
+        cell_refs=cell_refs, table_originals=originals,notice='仅table_originals是审核对象原文；检查清单和任务要求不是依据。'),ensure_ascii=False))
 
 
 def table_item_verdict(items):
@@ -989,13 +996,13 @@ def build_check_items_report(snapshot, qualified_items, qualified_findings, miss
     return report, floor
 
 
-def local_rule_item_prompt(contract, checks):
+def local_rule_item_prompt(contract, checks, *, allow_cell_refs=True):
     # Keep the complete ordinary-loop instructions, replacing only role policy.
     legacy = deepcopy(contract)
     legacy.pop('local_rules', None)
     for c in legacy['checks']:
         c.pop('_local_rule_ids', None)
-    prompt = item_prompt(legacy)
+    prompt = item_prompt(legacy, allow_cell_refs=allow_cell_refs)
     old = ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
            '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。')
     from app.services.skill_rule_basis_service import SKILL_RULE_BASES

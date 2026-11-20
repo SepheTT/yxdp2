@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from app.services import deep_agent_tool_runtime_service as runtime
-from app.services.check_items_contract import authorize_source, bind_table_input, declaration
+from app.services.check_items_contract import authorize_source, bind_table_input, declaration, table_host_input
 from app.services.structured_table_result_service import TableRowAccumulator
 from app.services.table_submission_codec import source_refs
 from app.services.tool_loop_budget import ToolLoopBudget
@@ -15,11 +15,14 @@ from tests.unit import test_table_check_items as fixture
 
 
 class TableReferenceBasisFeedback(unittest.TestCase):
-    def table(self, fields, reference_text):
+    def table(self, fields, reference_text, *, text=False):
         version = fixture.version(1)
-        obj = fixture.obj()
-        obj['rows'] = [dict(row=2, fields=fields)]
-        obj['row_indices'] = [2]
+        if text:
+            obj = table_host_input(None, 'run', '；'.join(f'{k}：{v}' for k, v in fields.items()))
+        else:
+            obj = fixture.obj()
+            obj['rows'] = [dict(row=2, fields=fields)]
+            obj['row_indices'] = [2]
         budget = ToolLoopBudget(SimpleNamespace())
         acc = TableRowAccumulator(run_id='run', item_contract=declaration(version))
         message = bind_table_input(acc, obj, conn=None, user_id='actor', budget=budget,
@@ -69,6 +72,18 @@ class TableReferenceBasisFeedback(unittest.TestCase):
                     self.assertEqual(acc.item_rows['one', 'c0']['conclusion_code'], 'issue')
                     self.assertEqual(acc.item_rows['one', 'c0']['basis_status']['reference_original'], 'verified')
                     self.assertEqual(corrected['correction_rows'], [])
+
+    def test_text_reference_basis_example_uses_object_quote(self):
+        acc, _, alias = self.table({'对象': '合成对象'}, '合成对象应复核。', text=True)
+        source = next(w for w in acc.registry.delivery_windows.values() if w['source']['source_role'] == 'object')
+        row = self.row(alias)
+        row['basis'] = [dict(source_ref=source['source_ref'], quote=source['text'])]
+        receipt = acc.append(dict(start_row=0, rows=[row]))
+        fix = next(g['fix'] for g in receipt['correction_rows'][0]['gaps']
+                   if g['code'] == 'reference_original_basis_missing')
+        self.assertEqual(fix.count('"source_ref"'), 2)
+        self.assertEqual(fix.count('"quote"'), 2)
+        self.assertNotIn('cell_ref', fix)
 
     def test_unknown_foreign_and_unsent_markers_do_not_identify_delivered_material(self):
         for invalid in ('unknown', 'foreign', 'unsent'):

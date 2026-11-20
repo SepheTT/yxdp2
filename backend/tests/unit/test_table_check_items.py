@@ -294,6 +294,7 @@ class TableItemsRuntimePG(unittest.TestCase):
                 conn.commit()
                 calls=[]
                 submitted=[]
+                advertised_basis = []
                 def model(messages,tools,**kwargs):
                     calls.append(deepcopy(messages))
                     if length_kind and len(calls)==2:
@@ -314,7 +315,12 @@ class TableItemsRuntimePG(unittest.TestCase):
                                 arguments=json.dumps(dict(start_row=receipt['next_start_row'],columns=COLUMNS,rows=[fixed]))))])
                         return dict(content='{"complete":true}')
                     packet=next(json.loads(m['content']) for m in messages if 'table_originals' in m.get('content',''))
-                    self.assertIn('append_table_rows',[t['function']['name'] for t in tools])
+                    append_tool = next(t['function'] for t in tools if t['function']['name'] == 'append_table_rows')
+                    advertised_basis.append((
+                        packet['cell_refs'],
+                        append_tool['parameters']['properties']['rows']['items']['properties']['basis'],
+                        messages[0]['content'],
+                    ))
                     if reference_tools:
                         self.assertLessEqual({'check_drug_interactions','read_drug_label'},{t['function']['name'] for t in tools})
                     original=packet['table_originals'][0];object_id=packet['coverage_snapshot']['object_ids'][0]
@@ -346,6 +352,16 @@ class TableItemsRuntimePG(unittest.TestCase):
                         bound_files=[],agent_policy=dict(allow_code_execution=False,max_steps=4),version_meta=v,host_conn=conn,
                         table_object_binding=binding,run_tool_context=RunToolContext.from_run(run_id=child_id,user_id=self.user,is_admin=False))
                 self.assertEqual(result['status'],'success',result)
+                self.assertTrue(advertised_basis, '首次提交工具未送达测试模型')
+                cell_refs, basis_schema, system_prompt = advertised_basis[0]
+                self.assertEqual(bool(cell_refs), batch)
+                if batch:
+                    self.assertIn('cell_ref', basis_schema['items']['properties'])
+                    self.assertIn('cell_ref', system_prompt)
+                else:
+                    self.assertNotIn('cell_ref', json.dumps(basis_schema))
+                    self.assertCountEqual(basis_schema['items']['required'], ['source_ref', 'quote'])
+                    self.assertNotIn('cell_ref', system_prompt)
                 self.assertTrue(verify_submission(result,run_id=child_id,version_id=self.sid,original_input=saved_input or {},check_input=True))
                 self.assertEqual(submit_result(result,version=v,original_input=saved_input or {},run_id=child_id),result)
                 r=result['output_object'];degraded=strict or label_mode in ('missing','mismatch')
