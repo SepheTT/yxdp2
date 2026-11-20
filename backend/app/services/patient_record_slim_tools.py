@@ -227,12 +227,15 @@ def snapshot_read_original(conn, ctx, version, run, args, call_id):
     snapshot_continuation state and are minted only after the range fits."""
     from app.services.patient_record_runtime_source import snapshot_material
     from app.services.patient_record_output_budget import budget_for
+    first, last = args.start_unit_id, args.end_unit_id
+    if (first or last) and (args.unit_id or args.continuation or args.source_ref):
+        raise HTTPException(422, 'PATIENT_RECORD_UNIT_RANGE_INVALID')
+    if args.page_no is not None or args.representation != 'full_text':
+        raise HTTPException(422, 'PATIENT_RECORD_SOURCE_UNSUPPORTED')
     snap, directory = snapshot_material(conn, version)
     units = snap['units']; by_id = {u['unit_id']:u for u in units}
     unit_ids = getattr(args, 'unit_ids', [])
     offset = 0; window_end = None
-    if args.page_no is not None or args.representation != 'full_text':
-        raise HTTPException(422, 'PATIENT_RECORD_SOURCE_UNSUPPORTED')
     if args.continuation or args.source_ref:
         receipt = evidence.lookup(conn, ctx, args.continuation or args.source_ref)
         if not receipt:
@@ -248,6 +251,21 @@ def snapshot_read_original(conn, ctx, version, run, args, call_id):
             raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
         if args.match_context and not args.continuation:
             offset, window_end = evidence.match_window(by_id[selected[0]]['full_text'], receipt['match_start'], receipt['match_end'])
+    elif first or last:
+        endpoints = {uid for uid in (first, last) if uid}
+        if endpoints - by_id.keys():
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        document = next((d for d in directory['items'] if (first or last) in d['unit_ids']), None)
+        if not document or (args.record_document_id and args.record_document_id != document['document_id']):
+            raise HTTPException(422, 'PATIENT_RECORD_UNIT_RANGE_INVALID')
+        ids = document['unit_ids']
+        if not endpoints.issubset(ids):
+            raise HTTPException(422, 'PATIENT_RECORD_UNIT_RANGE_INVALID')
+        start = ids.index(first) if first else 0
+        end = ids.index(last) if last else len(ids) - 1
+        if start > end:
+            raise HTTPException(422, 'PATIENT_RECORD_UNIT_RANGE_INVALID')
+        selected, index = ids[start:end + 1], 0
     else:
         selected = list(dict.fromkeys(unit_ids)) if unit_ids else [u['unit_id'] for u in units if
             (not args.unit_id or u['unit_id'] == args.unit_id) and
