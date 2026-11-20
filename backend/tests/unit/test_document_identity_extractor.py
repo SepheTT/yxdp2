@@ -2,6 +2,7 @@ from tests.support import test_env  # noqa: F401
 import unittest
 from unittest.mock import patch
 from app.services.document_identity_extractor import extract, anchors, clean_product
+from app.services import document_identity_service
 from app.services.document_retrieval_projection_service import chunk_text_hash
 
 
@@ -11,11 +12,67 @@ def row():
 
 
 def chunk(text, start=0, unit='u', page=1, cid='c'):
-    return dict(text=text, source_ref={'char_start':start,'char_end':start+len(text), 'source_unit_id':unit, 'page_no':page}, source_unit_id=unit,
-        page_no=page, chunk_id=cid, evidence_text_hash=chunk_text_hash(text))
+    return dict(text=text, source_ref={'char_start':start,'char_end':start+len(text), 'source_unit_id':unit, 'page_no':page,
+        'window_count':1}, source_unit_id=unit, page_no=page, chunk_id=cid, evidence_text_hash=chunk_text_hash(text))
 
 
 class ExtractorTests(unittest.TestCase):
+    def test_order_failure_recovers_only_hash_verified_explicit_fields(self):
+        a = chunk(r'通用名称：\omega-3 示例乳剂' + '\n商品名：样品\n【规格】\n\n10mg\n【批准文号】国药准字H20250001',
+                  cid='explicit')
+        b = chunk('【生产企业】甲厂\n【上市许可持有人】甲持有人', start=1000, cid='second')
+        c = chunk('名称：乙厂\n【规格】', start=2000, cid='bare')
+        d = chunk('99mg\n【生产企业】伪造厂家', start=3000, cid='wrong-hash')
+        d['evidence_text_hash'] = 'wrong'
+        e = chunk('【生产企业】不可完整验证的厂家', start=4000, cid='multiple')
+        e['source_ref']['window_count'] = 2
+        card = extract(row(), [a, b, c, d, e])
+        self.assertIn('label_order_unreliable', card['issues'])
+        self.assertTrue(all(section['state'] == 'unlocatable' for section in card['sections']))
+        self.assertEqual(card['product']['manufacturer'], '甲厂')
+        self.assertEqual(card['product']['marketing_authorization_holder'], '甲持有人')
+        self.assertEqual(card['product']['approval_number'], '国药准字H20250001')
+        self.assertEqual(card['product']['brand_name'], '样品')
+        self.assertEqual(card['product']['specifications'], ['10mg'])
+        self.assertIn(r'\omega-3', card['product_original']['generic_name'])
+        self.assertEqual(card['product_comparison']['generic_name'], 'ω-3 示例乳剂')
+        without_strength = chunk('【规格】', cid='empty')
+        not_adjacent = chunk('10mg\n名称：甲厂', cid='another', start=999)
+        other = extract(row(), [without_strength, not_adjacent])
+        self.assertEqual(other['product']['specifications'], [])
+        self.assertIsNone(other['product']['manufacturer'])
+
+    def test_order_failure_with_disagreeing_windows_marks_field_ambiguous(self):
+        fragments = [chunk('【生产企业】甲厂', cid='first'),
+                     chunk('【生产企业】乙厂', cid='second', start=999)]
+        card = extract(row(), fragments)
+        self.assertIsNone(card['product']['manufacturer'])
+        self.assertIn('ambiguous_manufacturer', card['issues'])
+
+    def test_automatic_extraction_protects_manual_actions_and_rename_invalidates_only_title_basis(self):
+        sample = dict(row(), identity_card_revision=2, source_filename='新名字.pdf')
+        old = {'filename_at_extraction': '旧名字.pdf', 'provenance': {
+            'product.generic_name': {'source': 'filename', 'value': '旧名字.pdf'},
+            'product.manufacturer': [{'page_no': 1}], 'product.approval_number': {'manual_basis': '已核'}}}
+        self.assertEqual(document_identity_service.stale_filename_fields(old, sample), ['product.generic_name'])
+        with patch.object(document_identity_service, 'load_document', return_value=sample), \
+                patch.object(document_identity_service, 'fetch_one', side_effect=[None, {'exists': 1}]) as query, \
+                patch.object(document_identity_service, 'view', return_value={'revision': 2}), \
+                patch.object(document_identity_service, 'generate_candidate') as generate:
+            state = document_identity_service.mutate(None, 'd', action='extract', actor='system',
+                                                       expected_revision=2, operation_id='extract')
+        self.assertEqual(state['revision'], 2)
+        for event in ('precheck', 'batch_doc_type', 'edit'):
+            self.assertIn(event, query.call_args.args[1])
+        generate.assert_not_called()
+        sample['identity_card_draft_json'] = old
+        with patch.object(document_identity_service, 'load_document', return_value=sample), \
+                patch.object(document_identity_service, 'fetch_one', return_value=None), \
+                patch.object(document_identity_service, 'file_matches', return_value=True):
+            with self.assertRaisesRegex(document_identity_service.IdentityError, 'IDENTITY_FILENAME_CHANGED'):
+                document_identity_service.mutate(None, 'd', action='confirm', actor='admin',
+                                                 expected_revision=2, operation_id='confirm', reason='核对')
+
     def test_real_multi_strength_fields_preserve_all_readable_items(self):
         cases = (
             ('1c7127f5', [

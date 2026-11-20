@@ -1,0 +1,201 @@
+"""Document-version attribution for new Source QA requests with named parts."""
+from collections import Counter
+import json
+import re
+
+from app.services.source_qa_contract import (
+    CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, UNIT_AWARE_ANSWER_FIDELITY_POLICY,
+    _compact_name, annotate_name_violations, name_citation_violations, parse_answer,
+)
+from app.services.source_qa_identity_evidence import version
+
+POLICY = "source-qa-document-parts/v1"
+SYSTEM = (
+    '本次按已绑定的资料分项。回答使用 {"kind":"answer","parts":'
+    '[{"id":"D1","body":"依据原文的回答[S1]","completeness":"answered"}]}。'
+    '每项只用所列资料编号下的引用；不要在正文另写资料标题。'
+    '缺证据的项省略，由程序提示。部分内容有据时用 partial，核不实的细节就地注明。'
+    '需要补查时仍可使用原有 lookup 格式。'
+)
+
+
+def identity(item):
+    return tuple(item.get(key) for key in ("doc_id", "parse_run_id", "projection_id"))
+
+
+def freeze_parts(context, *, version_labels=None):
+    requirement = context.get("delivery_requirement") or {}
+    from app.services.source_qa_identity_service import POLICY as IDENTITY_POLICY, title_key
+    if requirement.get("source_identity_policy") != IDENTITY_POLICY:
+        return None
+    targets = requirement.get("target_document_ids") or []
+    bindings = requirement.get("source_identity_bindings") or []
+    gaps = requirement.get("source_identity_gaps") or []
+    if len(targets) < 2 and not gaps and not any(b.get("navigation_only") or b.get("excerpt_only") for b in bindings):
+        return None
+    docs = {d["source_document_id"]: d for d in context.get("documents", ())}
+    by_doc = {}
+    for binding in bindings:
+        by_doc.setdefault(binding["doc_id"], []).append(binding)
+    entries = []
+    for doc_id in targets:
+        doc = docs.get(doc_id)
+        bound = by_doc.get(doc_id, ())
+        current = version(doc) if doc else {}
+        if not bound or not current or any(
+                any(binding.get(field) != value for field, value in current.items()) for binding in bound):
+            raise ValueError("source_qa_part_identity_mismatch")
+        if not all(current.values()):
+            raise ValueError("source_qa_part_identity_missing")
+        entries.append((doc, any(b.get("navigation_only") for b in bound),
+                        all(b.get("excerpt_only") for b in bound),
+                        any(b.get("identity_pending") == "product_missing" for b in bound)))
+    titles = Counter(title_key(doc["document_title"]) for doc, *_ in entries)
+    labels = version_labels or {}
+    def label_for(doc):
+        return (labels.get(doc["source_document_id"], doc.get("version_label")) or "").strip()
+    version_counts = Counter((title_key(doc["document_title"]), label_for(doc)) for doc, *_ in entries)
+    counts = Counter()
+    parts, missing = [], [str(g["text"]) for g in gaps]
+    for doc, pending, excerpt, product_pending in entries:
+        title = doc["document_title"]
+        key = title_key(title)
+        if titles[key] > 1:
+            counts[key] += 1
+            label = label_for(doc)
+            title += ("（" + label + "）" if label and version_counts[key, label] == 1
+                      else f"（资料 {counts[key]}）")
+        if pending:
+            missing.append(title)
+        else:
+            parts.append({"id": f"D{len(parts) + 1}", "title": title, **version(doc),
+                          **({"excerpt_only": True, "product_pending": product_pending} if excerpt else {})})
+    return {"policy": POLICY, "parts": parts, "missing": list(dict.fromkeys(missing))}
+
+
+def visible_ids(messages):
+    if not messages:
+        return set()
+    return {unit["citation"] for unit in json.loads(messages[-1]["content"]).get("sources", ())}
+
+
+def model_parts(partition, sources, delivered):
+    return [{"id": part["id"], "title": part["title"],
+             **({"mode": "逐字摘录原文。每行附同一资料的引用，正文只写该引用内连续的原文。"}
+                if part.get("excerpt_only") else {}),
+             "citations": [ref for ref, unit in sources.items()
+                           if ref in delivered and identity(unit) == identity(part)]}
+            for part in partition["parts"]]
+
+
+def parse(raw, frozen, sources, delivered, *, max_citation_range=None):
+    from app.services.document_source_json_review_service import json_review_body, _unique_object
+    from app.services.source_qa_target_delivery import enabled
+    def invalid(_):
+        raise ValueError("source_qa_invalid_json_constant")
+    value = json.loads(json_review_body(raw), object_pairs_hook=_unique_object, parse_constant=invalid)
+    if isinstance(value, dict) and value.get("kind") == "lookup":
+        return parse_answer(raw, sources, transport_complete=True)
+    if not isinstance(value, dict) or set(value) != {"kind", "parts"} or value["kind"] != "answer" or not isinstance(value["parts"], list):
+        raise ValueError("source_qa_parts_shape")
+    partition = frozen["source_partitions"]
+    parts = {p["id"]: p for p in partition["parts"]}
+    parsed = {}
+    for item in value["parts"]:
+        if (not isinstance(item, dict) or not {"id", "body"} <= set(item) <= {"id", "body", "completeness"}
+                or not isinstance(item["id"], str)):
+            raise ValueError("source_qa_part_shape")
+        part_id = item["id"].strip()
+        if part_id not in parts or part_id in parsed:
+            raise ValueError("source_qa_part_unknown_or_duplicate")
+        # Use the existing citation syntax, range, page and link checks against
+        # this part's delivered, signed source bundle only.
+        scoped = {ref: unit for ref, unit in sources.items()
+                  if ref in delivered and identity(unit) == identity(parts[part_id])}
+        answer = parse_answer(json.dumps({"kind": "answer", "body": item["body"],
+                             "completeness": item.get("completeness", "answered")}), scoped,
+                             transport_complete=True,
+                             normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
+                             normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
+                             normalize_verified_footnotes=enabled(frozen),
+                             max_citation_range=max_citation_range)
+        parsed[part_id] = answer
+    return render(frozen, sources, delivered, parsed)
+
+
+def _plain_line(text):
+    return re.sub(r"([\\`*_{}\[\]()#+!<>|])", r"\\\1", " ".join(text.split()))
+
+
+def _literal_excerpt(unit, quote):
+    if unit.get("source_type") != "table_row":
+        return quote in str(unit.get("text") or "")
+    binding = (unit.get("structural_ref") or {}).get("table_context_binding") or {}
+    if binding.get("relation_status") == "row_key_conflict":
+        return False
+    row = (binding.get("display") or {}).get("target_row") or {}
+    return any(quote in str(cell.get("value") or "") for cell in row.get("cells", ()))
+
+
+def render(frozen, sources, delivered, parsed):
+    partition = frozen["source_partitions"]
+    if set(parsed) - {p["id"] for p in partition["parts"]}:
+        raise ValueError("source_qa_part_unknown_or_duplicate")
+    sections, refs, notices = [], [], []
+    missing = list(partition["missing"])
+    partial = False
+    for part in partition["parts"]:
+        item = parsed.get(part["id"]) or {}
+        body = item.get("body", "")
+        seen = list(dict.fromkeys(re.findall(r"\[(S[1-9][0-9]*)\]", body)))
+        if seen != item.get("source_ids", []) or any(
+                ref not in delivered or identity(sources.get(ref, {})) != identity(part) for ref in seen):
+            raise ValueError("source_qa_part_citation_outside_document")
+        if not seen or item.get("completeness") == "insufficient":
+            missing.append(part["title"])
+            continue
+        if part.get("excerpt_only"):
+            for line in body.splitlines():
+                if not line.strip():
+                    continue
+                refs_on_line = re.findall(r"\[(S[1-9][0-9]*)\]", line)
+                quote = re.sub(r"\[S[1-9][0-9]*\]", "", line).strip().strip("「」“”")
+                if not quote or not any(_literal_excerpt(sources[ref], quote) for ref in refs_on_line):
+                    raise ValueError("source_qa_excerpt_not_verbatim")
+            notice = "按指定文件摘录，产品身份待核" if part["product_pending"] else "按指定文件摘录"
+            sections.append("### " + _plain_line(part["title"]) + "\n\n" + notice + "\n\n" + body)
+            refs.extend(seen)
+            partial |= item.get("completeness") == "partial"
+            continue
+        partial |= item.get("completeness") == "partial"
+        # Deliberately preserve stated uncertainty and flag locally when an
+        # identifier lacks literal support in the cited text.
+        violations = name_citation_violations(body, frozen["question"], sources,
+            exclude_issued_source_ids=True,
+            exclude_measurements=frozen.get("answer_fidelity_policy") == UNIT_AWARE_ANSWER_FIDELITY_POLICY)
+        if violations:
+            body = annotate_name_violations(body, violations)
+            notices.extend({"name": v["name"], "refs": v["refs"]} for v in violations)
+        # Headings come from the frozen part. Attribution can be proved;
+        # an uncited or paraphrased line still needs local human review.
+        lines = []
+        for original, line in zip(item["body"].strip().splitlines(), body.strip().splitlines()):
+            line = re.sub(r"^\s*#{1,6}\s+", "", line)
+            line_refs = re.findall(r"\[(S[1-9][0-9]*)\]", original)
+            claim = re.sub(r"\[S[1-9][0-9]*\]", "", original)
+            claim = _compact_name(claim.strip(" \t*#>-。；;,，"))
+            if claim and not any(claim in _compact_name(str(sources[ref].get("text") or ""))
+                                 for ref in line_refs):
+                line += "（此处依据待核对）"
+                partial = True
+            lines.append(line)
+        sections.append("### " + _plain_line(part["title"]) + "\n\n" + "\n".join(lines))
+        refs.extend(seen)
+    sections.extend("本次在可用资料中未确认 " + _plain_line(title) for title in dict.fromkeys(missing))
+    body = "\n\n".join(sections)
+    if len(body.encode()) > 24000:
+        raise ValueError("source_qa_answer_size")
+    return {"kind": "answer", "body": body,
+            "completeness": "partial" if refs and (missing or partial) else "answered" if refs else "insufficient",
+            "source_ids": list(dict.fromkeys(refs)), "partition_answers": parsed,
+            **({"name_citation_violations": notices} if notices else {})}

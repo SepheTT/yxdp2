@@ -746,6 +746,7 @@ export default function LibraryPage() {
               targetScope={uploadScope}
               targetFolderId={uploadFolderId}
               libraryCategory={isSystemKbTab ? "system_knowledge_base" : undefined}
+              canReviewIdentity={isAdmin}
             />
             <DuplicateFileManagerDialog
               open={duplicateManagerOpen}

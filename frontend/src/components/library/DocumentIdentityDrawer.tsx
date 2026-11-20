@@ -176,13 +176,15 @@ export function DocumentIdentityDrawer({
       onApply(fileId, next);
       onChanged?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "保存失败");
+      const message = e instanceof Error ? e.message : "保存失败";
+      setError(message.includes("IDENTITY_FILENAME_CHANGED") ? "文件名已更改，请重新识别后核对。" : message);
     } finally {
       setBusy(false);
     }
   }
 
   const sourceChanged = identitySourceChanged(edit, view);
+  const filenameChanged = !!view?.stale_filename_fields?.length;
   const isLabel = edit?.proposed_changes.doc_type === "drug_label";
   const editable = !!view?.draft && !busy;
   const setField = <K extends keyof DocumentIdentityCard>(key: K, value: DocumentIdentityCard[K]) =>
@@ -263,7 +265,12 @@ export function DocumentIdentityDrawer({
                 </p>
                 {sourceChanged ? (
                   <p role="status" className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
-                    原文已重新识别，下面的页码已失效；请点“重新自动抽取”后再核对。
+                    原文已重新识别，下面的页码已失效，请点“重新识别”后再核对。
+                  </p>
+                ) : null}
+                {filenameChanged ? (
+                  <p role="status" className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+                    文件名已更改，请重新识别后核对原文件名提供的信息。
                   </p>
                 ) : null}
 
@@ -502,7 +509,7 @@ export function DocumentIdentityDrawer({
                       disabled={busy}
                       onClick={() => void act("extract")}
                     >
-                      重新自动抽取
+                      重新识别
                     </button>
                     <div className="flex flex-wrap gap-2">
                       {view.draft ? (
@@ -510,7 +517,7 @@ export function DocumentIdentityDrawer({
                           <Button size="sm" variant="outline" disabled={busy || sourceChanged || !reason.trim()} onClick={() => void act("edit")}>
                             保存草稿
                           </Button>
-                          <Button size="sm" disabled={busy || sourceChanged || !reason.trim()} onClick={() => void act("confirm")}>
+                          <Button size="sm" disabled={busy || sourceChanged || filenameChanged || !reason.trim()} onClick={() => void act("confirm")}>
                             {busy ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
                             确认身份
                           </Button>

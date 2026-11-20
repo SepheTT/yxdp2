@@ -166,7 +166,7 @@ _ALLOWED_DIRECT_SQL = {
     # unread text is not delivered and this is not a query/ranking entry point.
     ("app/services/document_section_attribution_service.py", "freeze_requirements", "kb_chunks"),
     # Deterministic identity metadata preparation; exact active pair only, no ranking.
-    ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"),
+    ("app/services/document_identity_extractor.py", "load_identity_windows", "kb_chunks"),
     # EX-027: metadata-only warning for the already ACL-filtered file-list page;
     # no ranking, no arbitrary document ids, no source excerpts returned.
     ("app/services/file_subject_conflict_service.py", "attach_subject_conflicts", "kb_chunks"),
@@ -252,7 +252,10 @@ _EXACT_BROWSE_REQUIREMENTS = {
     }),
     ("app/services/tool_runtime/read_skill_kb_section_tool.py", "ordered_children", "kb_chunks"): frozenset({"exact.doc_id", "exact.active_parse_run_id", "exact.active_projection_id", "document_blocks", "document_tables", "order_index"}),
     ("app/services/tool_runtime/read_skill_kb_section_tool.py", "execute", "retrieval_chunks"): frozenset({"_resolve_bound_doc_ids", "resolve_retrieval_scope", "source_file_id=r.file_id", "r.chunk_id=%s", "open_canonical_children"}),
-    ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"): frozenset({"load_document", "doc_id=%s", "parse_run_id=%s", "projection_id=%s", "active_parse_run_id", "active_retrieval_projection_id", "order by chunk_order"}),
+    ("app/services/document_identity_extractor.py", "load_identity_windows", "kb_chunks"): frozenset({
+        "(doc_id,parse_run_id,projection_id)", "unnest", "active_parse_run_id",
+        "active_retrieval_projection_id", "order by doc_id,chunk_order",
+    }),
     ("app/services/file_subject_conflict_service.py", "attach_subject_conflicts", "kb_chunks"): frozenset({
         "i.get('doc_id')", "i.get('file_id')", "d.source_file_id=any(%s)",
         "k.doc_id=d.doc_id", "k.parse_run_id=d.active_parse_run_id", "k.projection_id=d.active_retrieval_projection_id",

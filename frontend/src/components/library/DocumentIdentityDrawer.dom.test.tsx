@@ -108,6 +108,14 @@ await waitFor(()=>assert.ok(stale.getByRole('status').textContent?.includes('原
 assert.ok((stale.getByRole('button',{name:'确认身份'}) as HTMLButtonElement).disabled);
 assert.ok((stale.getByRole('button',{name:'用法用量 p2'}) as HTMLButtonElement).disabled);
 cleanup();
+current={...current,source_snapshot:card.source_snapshot,stale_filename_fields:['product.generic_name']};
+const renamed=render(<Harness/>);
+await waitFor(()=>assert.match(renamed.getByRole('status').textContent||'',/文件名已更改/));
+fireEvent.change(renamed.getByLabelText('核对说明'),{target:{value:'核对改名后身份'}});
+assert.ok((renamed.getByRole('button',{name:'确认身份'}) as HTMLButtonElement).disabled);
+assert.ok(!(renamed.getByRole('button',{name:'用法用量 p2'}) as HTMLButtonElement).disabled);
+assert.ok(renamed.getByRole('button',{name:'重新识别'}));
+cleanup();
 console.log('DocumentIdentityDrawer DOM: precheck, confirm, preferences, merged section pages, embedded preview, no authority/delegate, server filters passed');
 
 }

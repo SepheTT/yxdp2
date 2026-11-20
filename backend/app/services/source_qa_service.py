@@ -36,12 +36,55 @@ def is_source_turn(turn):
     return "source_qa" in object_value(turn.get("dispatch_context_json"))
 
 
+def previous_source_identity(conn, *, session_id, actor):
+    # Acceptance is before the current user message is inserted. The latest
+    # user message owns the boundary, even when it was accepted on another path.
+    row = fetch_one(conn, """SELECT t.dispatch_context_json->'source_qa' AS frozen
+        FROM chat_messages m LEFT JOIN chat_agent_turns t
+          ON t.user_message_id=m.message_id AND t.chat_session_id=m.session_id
+        WHERE m.session_id=%s AND m.role='user'
+        ORDER BY m.seq DESC LIMIT 1""", (session_id,))
+    previous = object_value((row or {}).get("frozen"))
+    if previous.get("actor_user_id") != actor or previous.get("chat_session_id") != session_id:
+        return {}
+    try:
+        validate_frozen(previous)
+    except ValueError:
+        return {}
+    context = previous["context"]
+    requirement = context.get("delivery_requirement") or {}
+    titles = {d["source_document_id"]: d["document_title"] for d in context.get("documents", [])}
+    part_titles = {p["doc_id"]: p["title"] for p in (previous.get("source_partitions") or {}).get("parts", [])}
+    return {**requirement, "source_identity_bindings": [
+        {**binding, "document_title": titles.get(binding["doc_id"]),
+         "part_title": part_titles.get(binding["doc_id"])}
+        for binding in requirement.get("source_identity_bindings", [])]}
+
+
 def accept_context(conn, *, session, actor, is_admin, question, scope):
+    from app.core.config import get_settings
     from app.services.agent_controlled_excerpt_contract_service import build_composable_qfo_contract
+    identity_policy = {}
+    if getattr(get_settings(), "source_qa_field_identity_enabled", False):
+        from app.services.agent_composable_delivery_service import source_qa_antecedent_requested
+        from app.services.source_qa_identity_service import POLICY
+        identity_policy["source_identity_policy"] = POLICY
+        if source_qa_antecedent_requested(question):
+            identity_policy["previous_source_identity"] = previous_source_identity(
+                conn, session_id=session["session_id"], actor=actor)
     contract = build_composable_qfo_contract(conn, chat_session_id=session["session_id"],
         actor_user_id=actor, is_admin=is_admin, kb_scope=scope, user_request=question,
-        selected_source_classes=True)
+        selected_source_classes=True, **identity_policy)
     context = (contract or {}).get("document_context", {})
+    if not contract and "previous_source_identity" in identity_policy:
+        # A revoked or unavailable antecedent cannot fall through to package
+        # search or let historical assistant prose supply a new answer.
+        from app.services.agent_composable_delivery_service import freeze_delivery_requirement
+        from app.services.source_qa_identity_evidence import LiveEvidence
+        from app.services.source_qa_identity_service import Resolver
+        context["delivery_requirement"] = freeze_delivery_requirement(
+            question, [], source_identity_resolver=Resolver([], LiveEvidence(conn, [])),
+            previous_source_identity=identity_policy["previous_source_identity"])
     # This new mode explicitly freezes existing exact continuation semantics.
     from app.services.document_source_continuation_service import VERSION as CONTINUATION_VERSION
     from app.services.document_source_quote_publication_service import controlled_scope_documents
@@ -58,10 +101,21 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
     history = [{"role": h["role"], "content": (strip_recognition_notice(h["content"]) if h["role"] == "assistant"
                 else h["content"])[:2000]} for h in history]
     from app.services.label_qa_source_service import freeze_source
+    from app.services.source_qa_partitions import freeze_parts
+    partitions = None
+    if identity_policy:
+        targets = (context.get("delivery_requirement") or {}).get("target_document_ids") or []
+        labels = {}
+        if len(targets) > 1:
+            rows = fetch_all(conn, "SELECT doc_id,version_label FROM kb_documents WHERE doc_id=ANY(%s)", (targets,))
+            labels = {row["doc_id"]: row["version_label"] for row in rows}
+        partitions = freeze_parts(context, version_labels=labels)
     return freeze(question=question, actor=actor, session_id=session["session_id"],
         context=context, history=history, scope=scope,
         package_source=freeze_source(actor_user_id=actor, scope=scope, context=context),
-        cross_document_read=True, answer_fidelity_policy=UNIT_AWARE_ANSWER_FIDELITY_POLICY)
+        cross_document_read=True, answer_fidelity_policy=UNIT_AWARE_ANSWER_FIDELITY_POLICY,
+        target_delivery=bool(identity_policy),
+        **({"source_partitions": partitions} if partitions is not None else {}))
 
 
 def load_turn(turn_id):
@@ -367,7 +421,10 @@ def over_input(frozen, messages, input_bytes, traces=()) -> bool:
 
 def input_limit(frozen, traces=()) -> int:
     """Model input ceiling: the frozen whole-document ceiling for a targeted turn."""
-    if whole_document_scope(frozen, traces) and frozen.get("whole_document_max_input_bytes"):
+    from app.services.source_qa_target_delivery import enabled
+    target_budget = enabled(frozen) and any(not d.get("explicit_pages") for t in traces
+                                             for d in t.get("target_delivery", []))
+    if (whole_document_scope(frozen, traces) or target_budget) and frozen.get("whole_document_max_input_bytes"):
         return max(frozen["max_input_bytes"], frozen["whole_document_max_input_bytes"])
     return frozen["max_input_bytes"]
 
@@ -379,6 +436,8 @@ def _whole_target_set(frozen) -> set[str]:
         return set()
     context = frozen.get("context") or {}
     targets = set((context.get("delivery_requirement") or {}).get("target_document_ids") or [])
+    if partition := frozen.get("source_partitions"):
+        targets = {part["doc_id"] for part in partition["parts"]}
     available = {d.get("source_document_id") for d in context.get("documents") or []}
     return targets if targets <= available else set()
 
@@ -462,6 +521,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
     from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
     from app.services.document_retrieval_gateway import AuthorizationContext
+    from app.services.source_qa_target_delivery import enabled, plan
     from app.services.document_source_reading_service import (
         revalidate_query_candidates_before_model, prepare_query_read, prepare_small_document_query_read,
         read_bound_parent_siblings)
@@ -475,7 +535,10 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
         allowed_types.add("figure_text")
     requirement = context.get("delivery_requirement", {})
     targets = requirement.get("target_document_ids")
-    if targets:
+    if partition := frozen.get("source_partitions"):
+        targets = {part["doc_id"] for part in partition["parts"]}
+        documents = [d for d in documents if d["source_document_id"] in targets]
+    elif targets:
         documents = [d for d in documents if d["source_document_id"] in targets]
     decisions = []
     if frozen.get('whole_document_policy') == WHOLE_DOCUMENT_POLICY:
@@ -494,7 +557,8 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
     auth = AuthorizationContext(kind="user_chat", actor_user_id=frozen["actor_user_id"], session_id=frozen["chat_session_id"])
     with get_conn() as raw_conn:
         from app.services.document_retrieval_gateway import _DeadlineBudget, _deadline_connection
-        conn = _deadline_connection(raw_conn, _DeadlineBudget(deadline))
+        read_deadline = _DeadlineBudget(deadline)
+        conn = _deadline_connection(raw_conn, read_deadline)
         from app.services.agent_controlled_excerpt_tool_service import _explicit_source_pages
         pages = _explicit_source_pages(frozen["question"])
         if pages and len(documents) == 1:
@@ -506,9 +570,27 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             for decision in decisions:
                 decision.update(rejection_reason='not_attempted:explicit_pages', fallback_path='exact_pages',
                     delivered_unit_count=len(read['citeable_units']))
+            page_scope = {}
+            if enabled(frozen) and _whole_target_set(frozen):
+                doc = documents[0]
+                page_scope["target_delivery"] = [{"document_id": doc["source_document_id"],
+                    "document_title": doc["document_title"], "required": [], "sections": [], "explicit_pages": True}]
             return read["citeable_units"], {"reads": [{k:v for k,v in read.items() if k != "citeable_units"}],
                 **({'whole_document': decisions} if decisions else {}),
-                "retrieval": {"status": "exact_location_no_embedding"}, "budget": vars(budget).copy()}
+                **page_scope, "retrieval": {"status": "exact_location_no_embedding"}, "budget": vars(budget).copy()}
+        if enabled(frozen) and _whole_target_set(frozen):
+            def check_target_read():
+                read_deadline.check("target_delivery")
+                check_execution()
+
+            progress(stage="reading", label="读取已认准的资料")
+            units, trace = plan(conn, frozen=frozen, documents=documents, auth=auth, query=query,
+                budget=budget, source_limit=whole_read_max_bytes or budget.max_total_bytes,
+                check=check_target_read, allowed=allowed_types, previously_read=previously_read,
+                max_units=WHOLE_DOCUMENT_MAX_UNITS, max_tokens=WHOLE_DOCUMENT_MAX_INPUT_TOKENS,
+                byte_reserve=WHOLE_DOCUMENT_INPUT_RESERVE)
+            progress(label="资料读取完成", detail=source_summary(units))
+            return units, {**trace, "retrieval": {"status": "exact_target_projection"}, "budget": vars(budget).copy()}
         cross_document_read = (frozen.get("cross_document_read_policy") == CROSS_DOCUMENT_READ_POLICY
             and len(documents) > 1 and not supplement and not targets and not requirement.get("source_references"))
         kwargs, policy = _controlled_retrieval_kwargs(query, context, deadline_monotonic=deadline)
@@ -917,9 +999,23 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
                    "表注只按本行 linked_footnotes/whole_table_footnotes 索引使用；context_rows 只说明位置，不证明人群或剂量归属。")
     if unread_documents:
         system += '\n本次存在未读完的目标资料，名单见 reading_scope。不得把本次未读到写成资料未提及、未列出或没有；保留已有原文支持的事实，未核实部分只能说“本次未读到”。'
+    from app.services.source_qa_target_delivery import INSTRUCTIONS, enabled, visible_coverage
+    targeted = enabled(frozen) and any(t.get("target_delivery") for t in traces)
+    if targeted:
+        system += "\n" + INSTRUCTIONS
+        from app.services.source_qa_target_delivery import restrict_table_notes
+        for unit in payload["sources"]:
+            restrict_table_notes(unit, sources[unit["citation"]])
     payload = compact_model_payload(frozen, payload, system)
+    if targeted:
+        payload["reading_scope"].extend(visible_coverage(sources, payload, traces))
+    if partition := frozen.get("source_partitions"):
+        from app.services.source_qa_partitions import SYSTEM as PART_SYSTEM, model_parts
+        system += "\n本次分项规则覆盖上面 answer 和 table 的输出示例。\n" + PART_SYSTEM
+        payload["parts"] = model_parts(partition, sources, {u["citation"] for u in payload["sources"]})
+    packing = {"separators": (",", ":")} if targeted else {}
     messages = [{"role": "system", "content": system},
-        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False, **packing)}]
     return messages, len(json.dumps(messages, ensure_ascii=False).encode())
 
 
@@ -1082,6 +1178,11 @@ def revalidate(conn, frozen, sources, *, deadline=None, cited_version=False):
         conn = _deadline_connection(conn, _DeadlineBudget(deadline))
     from app.services.document_retrieval_gateway import AuthorizationContext
     from app.services.document_source_reading_service import revalidate_selected_query_units
+    if partition := frozen.get("source_partitions"):
+        from app.services.source_qa_partitions import identity
+        allowed_part_versions = {identity(p) for p in partition["parts"]}
+        if any(identity(unit) not in allowed_part_versions for unit in sources.values()):
+            raise ValueError("source_qa_part_identity_mismatch")
     auth = AuthorizationContext(kind="user_chat", actor_user_id=frozen["actor_user_id"], session_id=frozen["chat_session_id"])
     if frozen.get('package_source'):
         allowed = {d['source_document_id'] for d in frozen['context'].get('documents', [])}
@@ -1187,13 +1288,24 @@ def name_citation_outcome(answer, frozen, sources, *, can_correct):
 MAX_FIRST_CITATION_RANGE = 10
 
 
-def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=False, record_lookup_entry_ids=None):
+def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=False, record_lookup_entry_ids=None,
+                             delivered=None, delivered_notes=None):
     """A malformed name-only correction cannot erase a previously valid answer."""
+    from app.services.source_qa_target_delivery import enabled
+    targeted = enabled(frozen)
+    if targeted:
+        sources = {ref: {**unit, "_target_table_notes": {"markers": (delivered_notes or {}).get(ref, [])}}
+                   for ref, unit in sources.items() if ref in (delivered or set())}
+    if frozen.get("source_partitions"):
+        from app.services.source_qa_partitions import parse
+        return parse(raw, frozen, sources, delivered or set(),
+                     max_citation_range=MAX_FIRST_CITATION_RANGE if strict_ranges else None), False
     try:
         from app.services.source_qa_contract import CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, SELF_CONTAINED_POLICY
         answer = parse_answer(raw, sources, transport_complete=True,
             normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
             normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
+            normalize_verified_footnotes=targeted,
             allow_self_contained=frozen.get("self_contained_policy") == SELF_CONTAINED_POLICY,
             max_citation_range=MAX_FIRST_CITATION_RANGE if strict_ranges else None,
             record_lookup_entry_ids=record_lookup_entry_ids)
@@ -1223,6 +1335,13 @@ def finish(turn_id, token, answer, *, error=None):
             answer, error = None, error or "source_qa_deadline"
         sources = state.get("sources", {})
         if answer:
+            if frozen.get("source_partitions"):
+                from app.services.source_qa_partitions import render, visible_ids
+                attempts = state.get("attempts") or []
+                proof = render(frozen, sources, visible_ids(attempts[-1]["messages"] if attempts else []),
+                               answer["partition_answers"])
+                if any(proof[field] != answer[field] for field in ("body", "source_ids", "completeness")):
+                    raise ValueError("source_qa_part_publication_mismatch")
             revalidate(conn, frozen, sources, deadline=time.monotonic()+max(0, state["deadline_epoch"]-time.time()))
             if time.time() >= state.get("deadline_epoch", 0):
                 raise ValueError("source_qa_deadline")
@@ -1360,9 +1479,28 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
     try:
         checkpoint(turn_id, token)
         requirement = frozen["context"].get("delivery_requirement", {})
-        if requirement.get("needs_clarification"):
+        partition = frozen.get("source_partitions")
+        if partition and not partition["parts"]:
+            from app.services.source_qa_partitions import render
+            finish(turn_id, token, render(frozen, {}, set(), {}))
+            return {"completed": True}
+        if requirement.get("needs_clarification") and not partition:
             from app.services.agent_composable_delivery_service import clarification_text
-            finish(turn_id, token, {"body": clarification_text("本次没有作答：问题里指定的资料名称或版本在可用资料中对应不到唯一一份，请明确选择所指资料。", requirement), "completeness": "insufficient", "source_ids": []})
+            if requirement.get("source_identity_policy"):
+                body = "本次未能在可用资料中核实指定的资料或要求。请检查资料名称、版本和所选范围。"
+            else:
+                body = clarification_text("本次没有作答：问题里指定的资料名称或版本在可用资料中对应不到唯一一份，请明确选择所指资料。", requirement)
+            finish(turn_id, token, {"body": body, "completeness": "insufficient", "source_ids": []})
+            return {"completed": True}
+        navigation_only = any(part.get("navigation_only") for part in requirement.get("source_identity_bindings", ()))
+        if requirement.get("source_identity_policy") and not partition and (navigation_only
+                or len(requirement.get("target_document_ids", ())) > 1 or requirement.get("source_identity_gaps")):
+            # Publication remains gated until every part has verified identity
+            # and citations bound to the same frozen document version.
+            body = ("本次已定位到资料，但还需核对文件身份。" if navigation_only
+                    else "本次问题需要按资料分别核对。请分别选定每份资料后提问。")
+            finish(turn_id, token, {"body": body,
+                "completeness": "insufficient", "source_ids": []})
             return {"completed": True}
         from app.services.source_qa_contract import SELF_CONTAINED_POLICY
         has_documents = bool(frozen["context"].get("documents"))
@@ -1385,6 +1523,10 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         if enhanced is not None:
             enhanced.set_navigation(traces)
         checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
+        if partition and not sources:
+            from app.services.source_qa_partitions import render
+            finish(turn_id, token, render(frozen, {}, set(), {}))
+            return {"completed": True}
         if enhanced is not None:
             checkpoint(turn_id, token, stage="verifying")
         answerability = await enhanced.before_generate(sources, deadline) if enhanced is not None else None
@@ -1422,10 +1564,12 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             if index == 0 and any(t.get('record_facts_audit', {}).get('selection_policy') for t in traces):
                 if input_bytes > int(frozen['max_input_bytes'] * .70):
                     raise ValueError('patient_record_initial_delivery_target_exceeded')
-            if input_bytes > input_limit(frozen, traces):
+            from app.services.source_qa_target_delivery import delivered_notes as target_notes, enabled
+            targeted = enabled(frozen)
+            if input_bytes > input_limit(frozen, traces) or (targeted and over_input(frozen, messages, input_bytes, traces)):
                 raise ValueError("source_qa_input_capacity_exceeded")
             checkpoint(turn_id, token, calls=index+1, input_bytes=input_bytes,
-                **({'traces': traces} if any(t.get('whole_document') for t in traces) else {}),
+                **({'traces': traces} if any(t.get('whole_document') or t.get('target_delivery') for t in traces) else {}),
                 progress={"label": "生成回答中", "detail": f"第 {index+1} 次生成调用；使用本次已读取资料。"})  # reserve before outbound
             raw, terminal = "", {}
             last_check = 0.0
@@ -1455,9 +1599,16 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             if terminal.get("stop_reason") not in {"stop", "end_turn"} or terminal.get("error_code"):
                 raise ValueError("source_qa_transport_incomplete")
             try:
+                delivered = None
+                if partition or targeted:
+                    from app.services.source_qa_partitions import visible_ids
+                    delivered = visible_ids(messages)
                 answer, name_fallback_used = parse_with_name_fallback(
                     raw, sources, frozen, name_fallback_answer, strict_ranges=not corrected and index != 2,
-                    record_lookup_entry_ids=displayed_record_lookup_ids(frozen, messages))
+                    record_lookup_entry_ids=displayed_record_lookup_ids(frozen, messages),
+                    **({"delivered_notes": target_notes(sources, json.loads(messages[-1]["content"]))}
+                       if targeted else {}),
+                    **({"delivered": delivered} if partition or targeted else {}))
             except ValueError as exc:
                 if corrected or index == 2:
                     raise
@@ -1470,7 +1621,7 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             if name_fallback_used:
                 progress(label="名称纠正未被采纳", detail="保留上一份合法回答并就地标注名称与引用不符。")
             parsed_answer = answer
-            answer, name_feedback = (answer, None) if name_fallback_used else name_citation_outcome(
+            answer, name_feedback = (answer, None) if name_fallback_used or partition else name_citation_outcome(
                 answer, frozen, sources, can_correct=not corrected and index < frozen["max_calls"] - 1)
             if name_feedback is not None:
                 corrected = True

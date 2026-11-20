@@ -29,6 +29,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { DocumentIdentityFields } from "@/components/library/DocumentIdentityFields";
+import { useDocumentIdentity } from "@/components/library/useDocumentIdentity";
 import {
   getLibraryFile,
   getUserId,
@@ -51,6 +53,7 @@ type UploadDialogProps = {
   targetScope: "system" | "user";
   targetFolderId: string | null;
   libraryCategory?: LibraryFileCategory;
+  canReviewIdentity?: boolean;
 };
 
 type PendingFile = {
@@ -73,6 +76,7 @@ type QueueRow = {
   label: string;
   helper: string;
   kind: QueueRowKind;
+  detail?: LibraryFile;
 };
 
 const MAX_FILES = 20;
@@ -100,7 +104,24 @@ function terminalHelper(state: ReturnType<typeof resolveAvailabilityState>): str
   return "上传已完成，关闭窗口不会中断处理";
 }
 
-function QueueStatus({ row }: { row: QueueRow }) {
+function UploadedIdentity({ file, isAdmin }: { file: LibraryFile; isAdmin: boolean }) {
+  const identity = useDocumentIdentity(file.file_id, true);
+  if (identity.loading) return null;
+  if (identity.error) {
+    return <p className="mt-2 text-xs text-muted-foreground">暂未读到身份信息，可在资料详情查看</p>;
+  }
+  return identity.view ? (
+    <div className="mt-3">
+      <DocumentIdentityFields
+        view={identity.view}
+        conflict={file.document_identity_conflict?.message}
+        review={isAdmin ? { href: `/library?file_id=${encodeURIComponent(file.file_id)}` } : undefined}
+      />
+    </div>
+  ) : null;
+}
+
+function QueueStatus({ row, isAdmin }: { row: QueueRow; isAdmin: boolean }) {
   const textClass = row.kind === "success"
     ? "text-success-fg"
     : row.kind === "warning"
@@ -128,6 +149,8 @@ function QueueStatus({ row }: { row: QueueRow }) {
         <span>{row.label}</span>
       </div>
       <p className="mt-1 text-sm leading-5 text-muted-foreground">{row.helper}</p>
+      {row.detail?.doc_id && (row.kind === "success" || resolveAvailabilityState(row.detail) === "ready_with_warnings")
+        ? <UploadedIdentity file={row.detail} isAdmin={isAdmin} /> : null}
     </div>
   );
 }
@@ -139,6 +162,7 @@ export default function UploadDialog({
   targetScope,
   targetFolderId,
   libraryCategory,
+  canReviewIdentity = false,
 }: UploadDialogProps) {
   const [docType, setDocType] = useState<DocumentType>("other");
   const [uploading, setUploading] = useState(false);
@@ -331,7 +355,7 @@ export default function UploadDialog({
         setResult(combined);
 
         if (allFiles.length > 0) {
-          toast.success(`已上传 ${allFiles.length} 个文件，后台处理中`);
+          toast.success("已接收，后台处理中");
           onUploadComplete();
         } else if (allSkipped.length > 0) {
           toast.info("所有文件已跳过（重复或不支持）");
@@ -408,9 +432,10 @@ export default function UploadDialog({
             key: `uploaded-${file.file_id}`,
             name: file._relative_path || file.original_name,
             size: file._file_size_bytes,
-            label: presentation?.label || "等待后台处理",
+            label: state === "processing" ? "已接收，后台处理中" : presentation?.label || "已接收",
             helper: terminalHelper(state),
             kind,
+            detail,
           };
         }),
         ...result.skipped.map((item, index) => ({
@@ -436,8 +461,8 @@ export default function UploadDialog({
             key: `pending-${index}-${file.name}`,
             name: file.relativePath || file.name,
             size: file.size,
-            label: "等待后台处理",
-            helper: "原文件已保存，正在创建后台任务",
+            label: "上传请求已结束",
+            helper: "批次结束后查看结果",
             kind: "processing" as const,
           };
         }
@@ -464,11 +489,11 @@ export default function UploadDialog({
   const acceptedCount = result?.summary.accepted ?? allFilesRef.current.length;
   const subtitle = result
     ? acceptedCount > 0 && result.summary.failed === 0 && result.skipped.length === 0
-      ? `${acceptedCount} 个文件已上传，正在后台处理`
+      ? `已接收 ${acceptedCount} 个文件，进度见处理队列`
       : "上传已结束，请查看处理队列"
     : uploading
       ? `正在上传 ${progress.done + 1 > progress.total ? progress.total : progress.done + 1} / ${progress.total} 个文件`
-      : "上传完成后，OCR、解析和索引将在后台进行";
+      : "文件接收后会在后台处理";
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) handleClose(); }}>
@@ -601,7 +626,7 @@ export default function UploadDialog({
                       <span className="min-w-0 truncate text-base font-medium text-foreground" title={row.name}>{row.name}</span>
                     </div>
                     <span className="pl-[56px] text-base tabular-nums text-muted-foreground sm:pl-0 sm:pt-2">{formatBytes(row.size)}</span>
-                    <QueueStatus row={row} />
+                    <QueueStatus row={row} isAdmin={canReviewIdentity} />
                   </div>
                 ))}
               </div>

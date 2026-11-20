@@ -538,7 +538,9 @@ async function run() {
     const labelCard = {
       schema_version: 1, source_snapshot: {}, proposed_changes: { doc_type: "drug_label", version_label: null, effective_date: null },
       publication_year: null, publisher: null, authority_level: "unknown", applicable_departments: [], diseases: [], drugs: [],
-      product: { generic_name: "药片", dosage_form: "片", specifications: ["5mg"], manufacturer: "甲厂" }, issues: [], sections: [],
+      product: { generic_name: "药片", dosage_form: "片", specifications: ["5mg"], manufacturer: "甲厂",
+        approval_number: "示例批准号" }, issues: [], sections: [],
+      provenance: { "product.generic_name": [{ page_no: 1 }], "product.specifications": { source: "filename" } },
     };
     identityResponse = {
       doc_id: "kb-label", revision: 3, state: "confirmed", source_snapshot: {}, card: labelCard, draft: null, formal: labelCard.proposed_changes,
@@ -559,8 +561,10 @@ async function run() {
     assert.ok(view.getByRole("button", { name: "恢复" }));
     assert.equal(view.getByRole("link", { name: "查看新版" }).getAttribute("href"), "/library?file_id=next-file");
     const info = view.getByTestId("file-detail-info").textContent || "";
-    assert.match(info, /通用名药片/);
-    assert.match(info, /剂型·规格片 · 5mg/);
+    assert.match(info, /通用名药片 正文/);
+    assert.match(info, /剂型片/);
+    assert.match(info, /规格5mg 文件名/);
+    assert.match(info, /批准文号示例批准号/);
     assert.match(info, /生产厂家甲厂/);
     assert.match(info, /所在目录未归类/);
     assert.match(info, /上传我/);

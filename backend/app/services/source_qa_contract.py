@@ -47,6 +47,7 @@ WHOLE_DOCUMENT_POLICY = "source-qa-whole-target-document/v2"
 WHOLE_DOCUMENT_POLICIES = {LEGACY_WHOLE_DOCUMENT_POLICY, WHOLE_DOCUMENT_POLICY}
 WHOLE_DOCUMENT_MAX_TARGETS = 2  # Historical frozen requests only.
 TOTAL_CAPACITY_POLICY = "source-qa-total-capacity/v1"
+TARGET_DELIVERY_POLICY = "source-qa-target-delivery/v1"
 # Turn read budget and model input ceiling for a whole target set. Middle-machine labels (10-23, 471): median 7.6 KB, 99% <= 80 KB,
 # largest 116 KB of text; qwen3.8-27b accepts ~100K input tokens, and 220 KB of
 # mostly Chinese JSON stays well under that with room for the answer.
@@ -112,7 +113,8 @@ def resolve_mode(session: dict, requested: str | None, *, enabled: bool,
 
 def freeze(*, question: str, actor: str, session_id: str, context: dict,
            history: list, scope: dict, package_source: dict | None = None,
-           cross_document_read: bool = False, answer_fidelity_policy: str = ANSWER_FIDELITY_POLICY) -> dict:
+           cross_document_read: bool = False, answer_fidelity_policy: str = ANSWER_FIDELITY_POLICY,
+           source_partitions: dict | None = None, target_delivery: bool = False) -> dict:
     value = {"version": VERSION, "mode": "source_qa", "actor_user_id": actor,
         "chat_session_id": session_id, "question": question, "context": context,
         "history": history, "scope": scope, "allowed_effect": "read_text",
@@ -135,6 +137,10 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "figure_text_policy": FIGURE_TEXT_POLICY}
     if package_source is not None:
         value['package_source'] = package_source
+    if source_partitions is not None:
+        value["source_partitions"] = source_partitions
+    if target_delivery:
+        value["target_delivery_policy"] = TARGET_DELIVERY_POLICY
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
@@ -146,6 +152,10 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 
 
 def validate_frozen(value: dict) -> None:
+    if value.get("target_delivery_policy") is not None and (
+            value["target_delivery_policy"] != TARGET_DELIVERY_POLICY or value.get("version") != VERSION
+            or value.get("mode") != "source_qa" or value.get("patient_record_context")):
+        raise ValueError("source_qa_target_delivery_policy_invalid")
     if value.get("self_contained_policy") not in {None, SELF_CONTAINED_POLICY} or (value.get("self_contained_policy") and value.get("version") != VERSION):
         raise ValueError("source_qa_self_contained_policy_invalid")
     if value.get("model_view_policy") not in {None, *MODEL_VIEW_POLICIES} or (value.get("model_view_policy") and value.get("version") != VERSION):
@@ -229,6 +239,7 @@ def record_lookup_ids(query, displayed_entry_ids):
 def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
                  normalize_citation_ranges: bool = False,
                  normalize_citation_lists: bool = False,
+                 normalize_verified_footnotes: bool = False,
                  allow_self_contained: bool = False,
                  max_citation_range: int | None = None,
                  record_lookup_entry_ids=None) -> dict:
@@ -272,6 +283,26 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
     if value.get("completeness") not in {"answered", "partial", "insufficient"}:
         raise ValueError("source_qa_completeness_invalid")
     normalizations = []
+    if normalize_verified_footnotes:
+        # The complete bracket must be an ordinary list of issued citations
+        # and unambiguous note suffixes. Keep every other spelling on the
+        # existing correction path.
+        def footnote_list(match):
+            items = re.split(r"\s*[,，、;；]\s*",match[1])
+            refs = []
+            for item in items:
+                token = re.fullmatch(r"(S[1-9][0-9]*)(?:\s*注\s*([A-Za-z*†‡①-⑳])?)?", item.strip())
+                if not token or token[1] not in sources:
+                    return match[0]
+                if "注" in item:
+                    markers = (sources[token[1]].get("_target_table_notes") or {}).get("markers") or []
+                    if (token[2] and markers.count(token[2]) != 1) or (not token[2] and len(markers) != 1):
+                        return match[0]
+                refs.append("[" + token[1] + "]")
+            replacement = "".join(refs)
+            normalizations.append({"original":match[0],"replacement":replacement})
+            return replacement
+        body = re.sub(r"\[(S[^\[\]\n]*注[^\[\]\n]*)\]",footnote_list,body)
     if normalize_citation_ranges:
         def expand(match):
             first, last = match.groups()

@@ -210,6 +210,8 @@ def whole_document_tables(sources, *, positioned=False):
     # Unsupported canonical captions/notes are accounted for individually. Text
     # already present in a table is referenced, rather than sent a second time.
     for item in contexts:
+        if "reference" in item:
+            continue  # Targeted context has its own exact source and must not borrow another table.
         for i, table in enumerate(tables, 1):
             match = next(((field, table[field].index(item['text']) + 1)
                           for field in ('captions', 'notes') if item['text'] in table[field]), None)
