@@ -4,7 +4,7 @@ Source descriptors and v2 validators are read-only runtime fixtures, not an
 integrated runtime/admission claim. No model transport or business DB access.
 """
 from tests.support import test_env  # noqa: F401
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -456,16 +456,39 @@ class BridgePGTests(unittest.TestCase):
         self.assertEqual(result['version_id'],recovered['version_id'])
         with self.connection() as conn:self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(result['skill_id'],)).fetchone()['n'],1)
 
+    def _remove_pending_bridge_job(self, draft_id):
+        with self.connection() as conn:
+            conn.execute("""UPDATE authoring_form_drafts
+                SET generation_json = generation_json - 'bridge_generation_job'
+                WHERE form_draft_id=%s AND owner_user_id=%s
+                  AND generation_json #>> '{bridge_generation_job,status}' IN ('queued', 'running')""",
+                (draft_id, self.owner))
+
+    @contextmanager
+    def _bridge_jobs_for(self, draft_id):
+        from app.services import authoring_bridge_generation_service as jobs
+        pending_jobs = jobs.pending_jobs
+
+        def own_pending_jobs():
+            return [row for row in pending_jobs()
+                    if str(row['form_draft_id']) == draft_id and row['owner_user_id'] == self.owner]
+
+        with patch.object(jobs, 'get_conn', self.connection), patch.object(jobs, 'pending_jobs', own_pending_jobs):
+            yield jobs
+
     def test_generation_requests_rejoin_activity_and_read_committed_version(self):
         import asyncio
-        from concurrent.futures import ThreadPoolExecutor
+        from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
         from threading import Event
 
         from arq import create_pool
+        from arq.constants import job_key_prefix
         from arq.worker import Worker
         from app.services.sandbox_arq_utils import get_arq_redis_settings
 
         d = self.drafted()
+        draft_id = d['form_draft_id']
+        self.addCleanup(self._remove_pending_bridge_job, draft_id)
         saved = self.save(d, self.choices(d))
         path = self.path(d) + '/bridge/generation'
         payload = dict(expected_revision=d['revision'], expected_bridge_revision=saved['bridge_revision'])
@@ -478,32 +501,38 @@ class BridgePGTests(unittest.TestCase):
         self.assertEqual(self.client().get(path).json()['data']['status'], 'queued')
         self.assertEqual(self.client(user=self.other).get(path).status_code, 404)
 
-        from app.services import authoring_bridge_generation_service as jobs
         from app.services import authoring_form_compile_service as compiler
-        with patch.object(jobs, 'get_conn', self.connection):
+        with self._bridge_jobs_for(draft_id) as jobs:
             pending = jobs.pending_jobs()
             self.assertEqual(len(pending), 1)
+            job_id = pending[0]['job_id']
+            arq_job_id = 'authoring-bridge:' + job_id
+            queue_name = 'test-queue:' + arq_job_id
             original = compiler._persist
             prepare = bridge.prepare_bridge
-            inside = Event()
+            entered_prepare = Future()
             resume = Event()
+            timeout = 60
 
             async def consume():
-                pool = await create_pool(get_arq_redis_settings())
+                pool = await create_pool(get_arq_redis_settings(), default_queue_name=queue_name)
                 worker = Worker([jobs.run_authoring_bridge_generation], redis_pool=pool, burst=True,
-                    poll_delay=.01, handle_signals=False, keep_result=0)
+                    queue_name=queue_name, poll_delay=.01, handle_signals=False, keep_result=0)
                 try:
                     await jobs.dispatch_authoring_bridge_generations({'redis': pool})
                     await jobs.dispatch_authoring_bridge_generations({'redis': pool})
-                    self.assertEqual(await pool.zcard(worker.queue_name), 1)
+                    self.assertEqual(await pool.zrange(queue_name, 0, -1), [arq_job_id.encode()])
                     await worker.async_run()
                     self.assertEqual(worker.jobs_complete, 1)
                 finally:
-                    await worker.close()
+                    try:
+                        await pool.delete(queue_name, job_key_prefix + arq_job_id)
+                    finally:
+                        await worker.close()
 
             def wait_in_prepare(conn, **kwargs):
-                inside.set()  # The job already holds the draft row lock.
-                self.assertTrue(resume.wait(10))
+                entered_prepare.set_result(None)  # The draft row lock is held until resume.
+                self.assertTrue(resume.wait(4 * timeout), 'test did not release bridge preparation')
                 return prepare(conn, **kwargs)
 
             def lose_receipt(conn, **kwargs):
@@ -514,16 +543,19 @@ class BridgePGTests(unittest.TestCase):
             with patch.object(compiler, '_persist', side_effect=lose_receipt), patch.object(bridge, 'prepare_bridge', side_effect=wait_in_prepare), ThreadPoolExecutor(max_workers=2) as pool:
                 worker = pool.submit(lambda: asyncio.run(consume()))
                 try:
-                    self.assertTrue(inside.wait(10))
-                    status = pool.submit(lambda: self.client().get(path)).result(timeout=3)
+                    done, _ = wait((entered_prepare, worker), timeout=timeout, return_when=FIRST_COMPLETED)
+                    if worker in done:
+                        worker.result()
+                    self.assertIn(entered_prepare, done, 'bridge worker did not enter preparation')
+                    status = pool.submit(lambda: self.client().get(path)).result(timeout=timeout)
                     self.assertEqual(status.json()['data']['phase'], 'preparing')
-                    repeated = pool.submit(lambda: self.client().post(path, json=payload)).result(timeout=3)
+                    repeated = pool.submit(lambda: self.client().post(path, json=payload)).result(timeout=timeout)
                     self.assertEqual(repeated.json()['data'], status.json()['data'])
-                    pool.submit(jobs.execute_job, d['form_draft_id'], pending[0]['job_id'], self.owner).result(timeout=3)
+                    pool.submit(jobs.execute_job, draft_id, job_id, self.owner).result(timeout=timeout)
                     self.assertEqual(bridge.prepare_bridge.call_count, 1)
                 finally:
                     resume.set()
-                worker.result(timeout=30)
+                worker.result(timeout=timeout)
             self.assertEqual(jobs.pending_jobs(), [])
         with patch.object(bridge, 'prepare_bridge', side_effect=AssertionError('completed result must not prepare again')):
             completed = self.client().get(path).json()['data']
@@ -537,9 +569,9 @@ class BridgePGTests(unittest.TestCase):
                 (result['skill_id'],)).fetchone()['n'], 1)
 
     def test_queued_bridge_generation_never_uses_choices_changed_before_worker_claim(self):
-        from app.services import authoring_bridge_generation_service as jobs
-
         d = self.drafted()
+        draft_id = d['form_draft_id']
+        self.addCleanup(self._remove_pending_bridge_job, draft_id)
         payload = self.choices(d)
         saved = self.save(d, payload)
         path = self.path(d) + '/bridge/generation'
@@ -553,26 +585,28 @@ class BridgePGTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409, response.text)
         self.assertEqual(response.json()['detail']['code'], 'bridge_other_generation_pending')
         self.assertIsNone(self.client().get(path).json()['data'])
-        with patch.object(jobs, 'get_conn', self.connection), patch.object(bridge, 'prepare_bridge') as prepare:
+        with self._bridge_jobs_for(draft_id) as jobs, patch.object(bridge, 'prepare_bridge') as prepare:
             pending = jobs.pending_jobs()
             self.assertEqual(len(pending), 1)
-            jobs.execute_job(d['form_draft_id'], pending[0]['job_id'], self.owner)
+            jobs.execute_job(draft_id, pending[0]['job_id'], self.owner)
             prepare.assert_not_called()
             self.assertEqual(jobs.pending_jobs(), [])
 
     def test_pending_optional_writing_keeps_generation_and_double_complete_does_not_duplicate(self):
-        from app.services import authoring_bridge_generation_service as jobs
-
-        d=self.drafted();self.save(d,self.choices(d));p=self.prepare(d);result=self.generate(d,p)
+        d = self.drafted()
+        draft_id = d['form_draft_id']
+        self.addCleanup(self._remove_pending_bridge_job, draft_id)
+        self.save(d, self.choices(d))
+        result = self.generate(d, self.prepare(d))
         edited=self.edit(d,[dict(action='supplement',topic='T2',text='还没有采用的可选新写法。')])
         self.assertEqual(edited['authoring_checkpoint']['checkpoint_id'],d['authoring_checkpoint']['checkpoint_id'])
         path = self.path(edited) + '/bridge/generation'
         payload = dict(expected_revision=edited['revision'], expected_bridge_revision=edited['runtime_bridge']['bridge_revision'])
         self.assertEqual(self.client().post(path, json=payload).json()['data']['status'], 'queued')
-        with patch.object(jobs, 'get_conn', self.connection):
+        with self._bridge_jobs_for(draft_id) as jobs:
             pending = jobs.pending_jobs()
             self.assertEqual(len(pending), 1)
-            jobs.execute_job(d['form_draft_id'], pending[0]['job_id'], self.owner)
+            jobs.execute_job(draft_id, pending[0]['job_id'], self.owner)
             self.assertEqual(jobs.pending_jobs(), [])
         recovered = self.client().get(path).json()['data']
         self.assertEqual(recovered['status'], 'succeeded')
