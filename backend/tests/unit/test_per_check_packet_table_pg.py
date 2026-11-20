@@ -53,11 +53,16 @@ class PacketTablePG(unittest.TestCase):
                 if entry:store.update_table(conn,entry,status='running',retry=True,result=dict(child_run=dict(run_id=rid)))
                 conn.commit()
                 calls=[]
+                advertised_basis = []
                 def model(messages,tools,**kwargs):
                     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
                     budget=ACTIVE_TOOL_LOOP_BUDGET.get();budget.reserve_attempt(budget.payload(messages,tools,kwargs));budget.input_sent(messages)
                     body=json.loads(messages[1]['content']);calls.append(body)
                     self.assertEqual(len(tools),1);self.assertEqual(len(messages),2)
+                    advertised_basis.append((
+                        tools[0]['function']['parameters']['properties']['rows']['items']['properties']['basis'],
+                        messages[0]['content'],
+                    ))
                     original=body['originals'][0]
                     cells=dict(object_id=body['object_id'],check_id=body['check']['check_id'],conclusion_code='no_concern',conclusion='未见可疑',reason='【未见可疑】合成检查已完成',recommendation='')
                     args=dict(columns=COLUMNS,start_row=0,rows=[dict(cells=cells,basis=[dict(source_ref=original['source']['source_ref'],quote=original['text'])])])
@@ -72,6 +77,15 @@ class PacketTablePG(unittest.TestCase):
                         agent_policy=dict(allow_code_execution=False,max_steps=4),version_meta=dict(saved),host_conn=conn,packet_snapshot=frozen,table_object_binding=binding,
                         run_tool_context=RunToolContext.from_run(run_id=rid,user_id=self.user,is_admin=False))
                 self.assertEqual(len(calls),2)
+                for body, (basis_schema, system_prompt) in zip(calls, advertised_basis):
+                    self.assertEqual(bool(body['cell_refs']), batch)
+                    if batch:
+                        self.assertIn('cell_ref', basis_schema['items']['properties'])
+                        self.assertIn('cell_ref', system_prompt)
+                    else:
+                        self.assertNotIn('cell_ref', json.dumps(basis_schema))
+                        self.assertCountEqual(basis_schema['items']['required'], ['source_ref', 'quote'])
+                        self.assertNotIn('cell_ref', system_prompt)
                 self.assertEqual(result['output_object']['overall_verdict'],'合理')
                 self.assertEqual(result['output_object']['completion']['resolved_pairs'],2)
                 self.assertTrue(result['artifacts'])

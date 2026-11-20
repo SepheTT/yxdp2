@@ -8,6 +8,7 @@ import hashlib
 import json
 
 from app.services.material_blocks.run_budget import estimate_tokens
+from app.services.material_blocks.supplements import READ_TOOL, SupplementDelivery
 
 
 def encoded(value):
@@ -44,6 +45,7 @@ class DocumentDelivery:
         self.pending, self.sent_hashes = {}, set()
         self.navigation_sent = set()
         self.limit_windows, self.sent_unit_ranges = {}, {}
+        self.supplements = SupplementDelivery({})
 
     def observe_window_limit(self, item, window, ref, start, end, *, record_new=True):
         """A returned tail is not progress until the transport sends it.
@@ -91,8 +93,9 @@ class DocumentDelivery:
 
     @property
     def ranges(self):
-        return {ref:[tuple(r) for r in w['sent_ranges']]
-                for ref,w in self.registry.delivery_windows.items() if w['actually_sent']}
+        return {**{ref:[tuple(r) for r in w['sent_ranges']]
+                   for ref,w in self.registry.delivery_windows.items() if w['actually_sent']},
+                **self.supplements.ranges}
 
     def allows(self, ref, start, end):
         return self.registry.window_allows(ref, start, end)
@@ -110,8 +113,8 @@ class DocumentDelivery:
 
     @property
     def supplement_receipts(self):
-        return {ref:w['source'] for ref,w in self.registry.delivery_windows.items()
-                if ref.startswith('sup_') and w['actually_sent']}
+        return {ref: w['source'] for ref, w in self.registry.delivery_windows.items()
+                if w['source'].get('source_kind') == 'supplement' and w['actually_sent']}
 
     def sources(self):
         return [self.registry.resolve_window(ref, start=a, end=b)[0]
@@ -131,14 +134,13 @@ class DocumentDelivery:
             if not isinstance(source, dict) or not isinstance(text, str) or not text:
                 continue
             source = full_source(payload, source)
-            if not source.get('citation_eligible', source.get('source_ref','').startswith('sup_')):
+            if source.get('source_ref', '').startswith('sup_') or not source.get('citation_eligible'):
                 continue
             role = 'reference' if source.get('role') == 'reference' else 'object'
             ref = source['source_ref']
             if ref not in self.registry.delivery_windows:
                 self.registry.prepare_window(ref, start=source['start'], end=source['start']+len(text),
-                    text=text, source=dict(source, source_role=role,
-                        source_kind='supplement' if ref.startswith('sup_') else 'record'))
+                    text=text, source=dict(source, source_role=role, source_kind='record'))
 
     def returned(self, name, payload, args=None, *, cache_response=True):
         self.search_mentions.returned(name, payload, args)
@@ -172,6 +174,24 @@ class DocumentDelivery:
             # is checked against each frozen original, never a hash of a preview.
             if digest in self.sent_hashes:
                 continue
+            supplement_ranges = []
+            if isinstance(payload, dict):
+                if payload.get('tool') == READ_TOOL and message['role'] == 'tool' and payload.get('ok') is True:
+                    supplement_ranges.extend(self.supplements.sent(payload))
+                for packet in payload.get('prepared_materials', []):
+                    if packet.get('attachment'):
+                        supplement_ranges.extend(self.supplements.sent(packet))
+            if supplement_ranges:
+                for observed_range in supplement_ranges:
+                    ref, start, end = (observed_range[k] for k in ('source_ref', 'start', 'end'))
+                    source = self.supplements.receipts[ref]
+                    self.registry.prepare_window(ref, start=source['start'], end=source['end'],
+                        text=source['excerpt'], source=dict(source, source_kind='supplement',
+                            source_role='reference' if source['role'] == 'reference' else 'object'))
+                    self.registry.return_window(ref)
+                    self.registry.send_window(ref, start, source['excerpt'][start-source['start']:end-source['start']])
+                self.steps.append(dict(step='material_supplement_delivery', payload_hash=digest,
+                    supplement_ranges=supplement_ranges))
             observed = []
             for item in nodes(payload):
                 if item.get('previously_delivered_original'):
@@ -181,7 +201,7 @@ class DocumentDelivery:
                 ref = original_ref(self.registry, source.get('source_ref'))
                 w = self.registry.delivery_windows.get(ref)
                 text = item.get('text', item.get('content', item.get('excerpt')))
-                if not w or not isinstance(text, str):
+                if not w or w['source'].get('source_kind') == 'supplement' or not isinstance(text, str):
                     continue
                 start = source.get('start', item.get('delivered_start', w['start']))
                 if type(start) is not int or not w['start'] <= start < w['end']:
@@ -217,7 +237,7 @@ class DocumentDelivery:
                         self.facts[item['fact_id']] = {k:item[k] for k in ('fact_id','dimension','record_refs')}
                 if original.get('status') == 'computed':
                     self.computed_texts.append(original['text'])
-            if observed or pending:
+            if observed or pending or supplement_ranges:
                 self.sent_hashes.add(digest)
                 self.steps.append(dict(step='document_delivery_actual_send', payload_hash=digest,
                     windows=observed, navigation_entry_ids=sorted(self.navigation_sent)))

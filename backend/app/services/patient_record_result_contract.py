@@ -1269,6 +1269,8 @@ def _evidence_reason(reason):
         'issue_fact_not_verified': '引用的病历事实未通过核对',
         'issue_invalid_placeholder_or_text': '问题正文或引用写法不对',
         'supplement_ref_invalid': '补充资料引用不合格',
+        'supplement_receipt_invalid': '补充资料读取回执不完整',
+        'supplement_role_mismatch': '补充资料放错了引用位置',
         'supplement_ref_not_delivered': '补充资料没有交给模型',
         'supplement_range_not_delivered': '补充资料引用范围没有交给模型'}.get(reason, '引用未通过核对')
 
@@ -1608,8 +1610,15 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                         conflicts.append(dict(field=key,record_fact_id=main['fact_id'],record_value=b[key],
                             supplement_fact_id=attachment['fact_id'],supplement_value=a[key],status='manual_review'))
         report['supplement_conflicts'] = conflicts
-        report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[f['fact_id'] for f in supplemental],
-            detail='本次附件中的用药不在主清单完整性承诺内。补充资料独立列出，冲突需人工核对。'))
+        if getattr(model_delivery, 'ledger_mode', None) != 'not_applicable':
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[f['fact_id'] for f in supplemental],
+                detail='本次附件中的用药不在主清单完整性承诺内。补充资料独立列出，冲突需人工核对。'))
+        if conflicts:
+            details = '；'.join(f"{c['field']}（病历 {c['record_value']} / 附件 {c['supplement_value']}）"
+                               for c in conflicts)
+            fact_ids = list(dict.fromkeys(c[key] for c in conflicts for key in ('record_fact_id', 'supplement_fact_id')))
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=fact_ids,
+                reasons=['supplement_conflict'], detail='附件与病历记载不一致，需人工核对。' + details))
     cited = [r for f in report['facts'] for r in f['record_refs']] + [r for i in report['issues'] for r in i['basis_refs']]
     supplement_files = sorted({r['file_id'] for r in cited if r.get('channel') in ('supplemental_patient_data','supplement_reference')})
     from app.services.material_blocks.supplements import frozen_inputs
@@ -1628,7 +1637,8 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             'resolved_range_invalid', 'candidate_not_citable', 'receipt_shape_invalid',
             'fact_shape_invalid', 'issue_shape_invalid',
             'locator_or_quality_missing', 'record_evidence_missing',
-            'supplement_role_mixed_fact', 'supplement_ref_invalid',
+            'supplement_role_mixed_fact', 'supplement_role_mismatch', 'supplement_ref_invalid',
+            'supplement_receipt_invalid',
             'supplement_ref_not_delivered', 'supplement_range_not_delivered',
             'issue_fact_not_verified', 'issue_invalid_placeholder_or_text',
             'invalid_basis_ref', 'basis_not_returned_this_run', 'basis_not_delivered_to_model'}

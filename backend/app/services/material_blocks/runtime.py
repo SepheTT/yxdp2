@@ -166,8 +166,10 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
                 field=(removed.get('fields') or {}).get('name'), detail=gap_code))
             drop_satisfied_required_gaps(last)
         prune_originals(last)
-        last['coverage']['delivered_count'] -= 1
-        last['coverage']['pending_count'] += 1
+        if last['coverage']['delivered_count']:
+            last['coverage']['delivered_count'] -= 1
+            if last['coverage']['pending_count'] is not None:
+                last['coverage']['pending_count'] += 1
         last.update(status='partial', has_more=True, source_refs=[])
         # Keep the block's own gaps (e.g. attachment medications outside the ledger).
         last['gaps'] = [g for g in last['gaps'] if g.get('code') != gap_code] + [
@@ -458,7 +460,10 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     preparation.defer_medication_evidence = True
                     preparation.budget = medication_batches.batch_budget(budget)
             if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
-            if not cancelled(): materials.extend(supplements.prepare(conn, run_id, preparation.budget))
+            if not cancelled():
+                for packet in supplements.prepare(conn, run_id, preparation.budget):
+                    delivery.supplements.prepare(packet)
+                    materials.append(supplements.model_packet(packet))
             from app.services.material_blocks.consistency import prepare_checks
             prepare_checks(materials, plan, version_meta)
             for m in materials:

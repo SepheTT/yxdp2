@@ -1,18 +1,24 @@
 """Run-local role adapters. No OCR, KB binding or record-centre mutation."""
+import base64
 import csv
 import hashlib
+import hmac
 import json
+import secrets
+from copy import deepcopy
 from pathlib import Path
 from fastapi import HTTPException
 from app.core.database import fetch_one, fetch_all, loads_json
 from app.core.storage import require_local_path
 from app.schemas.skill_runs import SupplementaryFileInput
-from app.services.patient_record_output_budget import encoded, size
+from app.services.patient_record_output_budget import ENVELOPE_RESERVE, budget_for, encoded, size
 from app.services.patient_record_run_context import load_user, host_user
 from app.services.patient_record_processing import file_hash
 
 PRIVATE_KEY = '_supplement_materials'
 MAX_CHARS = 8000
+READ_TOOL = 'read_record_supplement'
+_CURSOR_SECRET = secrets.token_bytes(32)
 IDENTITY_HEADERS = frozenset(('姓名', '患者姓名', '病人姓名', '患者', '病人', '住院号', '患者编号',
     '病人编号', '病案号', '身份证号', 'patient_id', 'patient_name', 'patient'))
 
@@ -20,13 +26,32 @@ IDENTITY_HEADERS = frozenset(('姓名', '患者姓名', '病人姓名', '患者'
 def public_projection(value):
     """Defence in depth for all generic trace/event projections, including fallback."""
     if isinstance(value, dict):
+        # Old bound-document traces stored attachment windows beside record
+        # windows. Do not expose their text, source metadata or storage seal.
+        windows = value.get('windows')
+        if has_supplement_windows(value):
+            value = {**value, 'windows': [
+                {k: w[k] for k in ('source_ref', 'start', 'end', 'sent_ranges') if k in w}
+                if _supplement_window(w) else w for w in windows]}
+            value.pop('seal', None)
         if value.get('step') == 'patient_record_result_contract' and value.get('supplement_file_ids'):
             return {k: public_projection(v) for k, v in value.items()
-                    if k not in ('facts', 'issues', 'conflicts')}
+                    if k not in ('facts', 'issues', 'conflicts', 'ledger')}
         return {k: public_projection(v) for k, v in value.items() if k != PRIVATE_KEY}
     if isinstance(value, list):
         return [public_projection(v) for v in value]
     return value
+
+
+def _supplement_window(window):
+    return isinstance(window, dict) and (
+        str(window.get('source_ref', '')).startswith('sup_') or
+        (isinstance(window.get('source'), dict) and window['source'].get('source_kind') == 'supplement'))
+
+
+def has_supplement_windows(snapshot):
+    return (isinstance(snapshot, dict) and isinstance(snapshot.get('windows'), list)
+            and any(_supplement_window(w) for w in snapshot['windows']))
 
 
 def readable_file(conn, file_id, user, *, lock=False, verify_content=True):
@@ -185,95 +210,229 @@ def pdf_units(conn, frozen):
 def units(conn, frozen, path):
     if frozen['location']['kind'] == 'pdf':
         yield from pdf_units(conn, frozen)
-    else:
-        from openpyxl.utils import get_column_letter
-        headers = {}
-        for sheet, row, values in table_rows(path):
-            if sheet not in headers and any(values):
+        return
+    from openpyxl.utils import get_column_letter
+    headers = {}
+    for sheet, row, values in table_rows(path):
+        if sheet not in headers:
+            if any(values):
                 headers[sheet] = values
-            for col, text in enumerate(values, 1):
-                if text:
-                    yield dict(sheet=sheet, row=row, cell=f'{get_column_letter(col)}{row}',
-                        header=headers.get(sheet, [])[col-1] if col <= len(headers.get(sheet, [])) else '',
-                        quality='original_table'), text
+            continue
+        cells, parts = [], []
+        offset = 0
+        for col, value in enumerate(values):
+            header = headers[sheet][col].strip() if col < len(headers[sheet]) else ''
+            if not value.strip() or header.lower() in IDENTITY_HEADERS:
+                continue
+            prefix = f'{header or get_column_letter(col + 1)}: '
+            offset += (1 if parts else 0) + len(prefix)
+            cells.append(dict(cell=f'{get_column_letter(col + 1)}{row}', start=offset, end=offset + len(value)))
+            offset += len(value)
+            parts.append(prefix + value)
+        if parts:
+            yield dict(sheet=sheet, row=row, cells=cells, quality='original_table'), '；'.join(parts)
+        else:
+            yield None, ''
 
 
-def read_page(conn, run_id, frozen, *, cursor=0, max_chars=MAX_CHARS, budget=None):
-    """Explicit cursor over physical cells/PDF units; never starts parsing."""
-    _, path = revalidate(conn, frozen, host_user(conn, run_id))
-    packet = dict(block_id='supplementation.'+frozen['role'], block_version=1, items=[], originals=[],
-        status='partial', coverage=dict(expected_count=0, delivered_count=0, pending_count=0), gaps=[],
+def attachment_handle(run_id, frozen):
+    return 'attachment_' + hashlib.sha256(encoded([run_id, frozen['file_id']]).encode()).hexdigest()[:24]
+
+
+def navigation(run_id, files):
+    if not files:
+        return {}
+    return dict(supplementary_attachments=[
+        dict(attachment=attachment_handle(run_id, frozen), role=frozen['role'], kind=frozen['location']['kind'],
+             start_args=dict(attachment=attachment_handle(run_id, frozen), cursor=0)) for frozen in files],
+        supplement_read_instruction=(
+            f'用 {READ_TOOL} 按 start_args 从头读，可加 keywords。续读用 next_cursor，附件及关键词保持一致。'
+            '只引用已收到的 source_ref；参考附件仅进 basis_refs。'))
+
+
+def cursor_at(run_id, frozen, keywords, index, offset):
+    position = f'{index}:{offset}'
+    scope = [run_id, frozen['file_id'], frozen['file_sha256'], frozen['role'], keywords, position]
+    digest = hmac.new(_CURSOR_SECRET, encoded(scope).encode(), hashlib.sha256).hexdigest()[:32]
+    return f'{position}:{digest}'
+
+
+def _read_cursor(run_id, frozen, keywords, cursor):
+    if type(cursor) is int and cursor == 0:
+        return 0, 0
+    if isinstance(cursor, str) and len(cursor) <= 100:
+        parts = cursor.split(':')
+        if len(parts) == 3 and all(part.isascii() and part.isdecimal() for part in parts[:2]):
+            index, offset = map(int, parts[:2])
+            if hmac.compare_digest(cursor, cursor_at(run_id, frozen, keywords, index, offset)):
+                return index, offset
+    raise ValueError('SUPPLEMENT_CURSOR_INVALID')
+
+
+def _packet(run_id, frozen, cursor=0):
+    return dict(block_id='supplementation.' + frozen['role'], block_version=1,
+        attachment=attachment_handle(run_id, frozen), items=[], originals=[], status='partial',
+        coverage=dict(expected_count=None, delivered_count=0, pending_count=None), gaps=[],
         has_more=False, next_cursor=None, source_refs=[],
-        delivery=dict(material_id='sup_'+hashlib.sha256(encoded([run_id,frozen['file_id'],cursor]).encode()).hexdigest()[:24],
+        delivery=dict(material_id='sup_'+hashlib.sha256(encoded([run_id, frozen['file_id'], cursor]).encode()).hexdigest()[:24],
                       payload_hash='0'*64, chars=0))
-    total = 0; stopped = False
+
+
+def _model_item(source, text):
+    location = source['location']
+    locator = (f'{location["sheet"]}/{location["row"]}' if 'sheet' in location
+               else f'页{location["page_no"]}/块{location["unit_id"]}')
+    if source['start'] or source['end'] != source['unit_length']:
+        locator += f' [{source["start"]},{source["end"]})'
+    return dict(source_ref=source['source_ref'], text=text, location=locator)
+
+
+def model_packet(packet):
+    return {**packet, 'items': [_model_item(item['source'], item['text']) for item in packet['items']]}
+
+
+def _source(run_id, frozen, locator, index, text, start, end):
+    # A continuation has its own reference, but its range remains absolute in the row/block.
+    digest = hashlib.sha256(encoded([run_id, frozen['file_id'], frozen['file_sha256'],
+        index, start, end]).encode()).digest()
+    ref = 'sup_' + base64.urlsafe_b64encode(digest[:12]).decode()
+    excerpt = text[start:end]
+    return dict(source_ref=ref, general_run_id=run_id, file_id=frozen['file_id'],
+        file_sha256=frozen['file_sha256'], role=frozen['role'], location=locator, quality=locator.get('quality'),
+        start=start, end=end, unit_index=index, unit_length=len(text),
+        excerpt=excerpt, content_hash=hashlib.sha256(excerpt.encode()).hexdigest(),
+        document_name=frozen['original_name'], page_no=locator.get('page_no'),
+        channel='supplement_reference' if frozen['role']=='reference' else 'supplemental_patient_data',
+        association_confirmed=frozen.get('association_confirmed', False),
+        original_page_url=f'/api/v1/skill-runs/{run_id}/supplement-sources/{ref}')
+
+
+def read_page(conn, run_id, frozen, *, cursor=0, keywords=(), max_chars=MAX_CHARS, deadline=None, clock=None):
+    """Page over frozen rows or PDF blocks without changing the source coordinates."""
+    keywords = sorted({word.casefold() for word in keywords})
+    first_index, first_offset = _read_cursor(run_id, frozen, keywords, cursor)
+    user = host_user(conn, run_id)
+    _, path = revalidate(conn, frozen, user)
+    packet = _packet(run_id, frozen, cursor)
+    is_pdf = frozen['location']['kind'] == 'pdf'
+    if is_pdf:
+        missing = [p['page_no'] for p in frozen['location']['pages']
+                   if p['status'] not in ('success','low_confidence','suspected_blank') or not p['artifact_path']]
+        if missing:
+            packet['gaps'].append(dict(code='supplement_pages_not_ready', pages=missing[:30], page_count=len(missing)))
+    projected_items = []
+    next_position = None
+    total, scanned = 0, True
     for index, (locator, text) in enumerate(units(conn, frozen, path)):
-        if budget:
-            budget.remaining()
-            if budget.clock()-budget.prefetch_started >= budget.limits['max_prefetch_seconds']:
-                packet['gaps'].append(dict(code='supplement_prefetch_time_cap',file_id=frozen['file_id']))
-                packet.update(has_more=True,next_cursor=index)
-                break
+        if deadline is not None and clock() >= deadline:
+            scanned = False
+            packet['gaps'].append(dict(code='supplement_scan_scope_unknown'))
+            if next_position is None and (index, 0) > (first_index, first_offset):
+                next_position = index, 0
+            break
+        if locator is None:
+            continue
         total += 1
-        if index < cursor: continue
-        if stopped: continue
-        # Whole source units/cells only. A large unit becomes an explicit gap.
-        ref = 'sup_'+hashlib.sha256(encoded([run_id,frozen['file_id'],frozen['file_sha256'],locator,index]).encode()).hexdigest()[:32]
-        source = dict(source_ref=ref, general_run_id=run_id, file_id=frozen['file_id'],
-            file_sha256=frozen['file_sha256'], role=frozen['role'], location=locator, quality=locator.get('quality'), start=0, end=len(text),
-            excerpt=text, content_hash=hashlib.sha256(text.encode()).hexdigest(), document_name=frozen['original_name'], page_no=locator.get('page_no'),
-            channel='supplement_reference' if frozen['role']=='reference' else 'supplemental_patient_data',
-            association_confirmed=frozen.get('association_confirmed', False),
-            original_page_url=f'/api/v1/skill-runs/{run_id}/supplement-sources/{ref}')
-        item = dict(source_ref=ref, text=text, source=source)
-        if frozen['role']=='patient_data':
-            item.update(fact_id=ref, dimension='other', record_refs=[dict(source_ref=ref)])
-        if size({**packet, 'items':packet['items']+[item]}) > max_chars-350:
-            packet['gaps'].append(dict(code='supplement_delivery_budget', file_id=frozen['file_id'], cursor=index))
-            packet.update(has_more=True, next_cursor=index); stopped=True; continue
-        packet['items'].append(item)
-    packet['coverage'] = dict(expected_count=total, delivered_count=len(packet['items']),
-                             pending_count=max(0,total-cursor-len(packet['items'])))
-    if frozen['location']['kind'] == 'pdf':
-        missing = [p['page_no'] for p in frozen['location']['pages'] if p['status'] not in ('success','low_confidence','suspected_blank') or not p['artifact_path']]
-        if missing: packet['gaps'].append(dict(code='supplement_pages_not_ready',file_id=frozen['file_id'],pages=missing))
-    if not total:
-        packet['gaps'].append(dict(code='supplement_parse_not_ready', file_id=frozen['file_id']))
-    if frozen['role']=='patient_data':
-        packet['gaps'].append(dict(code='supplement_medications_outside_ledger',
-            detail='本次附件中的用药不在主清单完整性承诺内；补充事实与病历中心冲突时并列，需人工核对。'))
-    packet['status'] = 'partial' if packet['gaps'] else 'complete'
-    revalidate(conn, frozen, host_user(conn, run_id))
+        if index < first_index or next_position is not None:
+            continue
+        if keywords and not any(word in text.casefold() for word in keywords):
+            continue
+        start = first_offset if index == first_index else 0
+
+        def candidate(end):
+            source = _source(run_id, frozen, locator, index, text, start, end)
+            return source, _model_item(source, source['excerpt'])
+
+        def fits(item):
+            return size({**packet, 'items': [*projected_items, item]}) <= max_chars - 120
+
+        end = len(text)
+        source, item = candidate(end)
+        if not fits(item):
+            if projected_items:
+                next_position = index, start
+                continue
+            # Split only a unit too large to fit on an empty page. Size is
+            # measured after JSON escaping, including the range locator.
+            lo, hi = start + 1, end - 1
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                if fits(candidate(mid)[1]):
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            if hi <= start:
+                raise ValueError('SUPPLEMENT_READ_WINDOW_TOO_SMALL')
+            end = hi
+            source, item = candidate(end)
+            next_position = index, end
+        packet['items'].append(dict(source_ref=source['source_ref'], text=source['excerpt'], source=source))
+        projected_items.append(item)
+    complete_units = sum(i['source']['start'] == 0 and i['source']['end'] == i['source']['unit_length']
+                         for i in packet['items'])
+    packet['coverage'] = dict(expected_count=total if scanned else None, delivered_count=complete_units,
+                              pending_count=total - complete_units if scanned else None)
+    if next_position is not None:
+        packet.update(has_more=True, next_cursor=cursor_at(run_id, frozen, keywords, *next_position))
+    if is_pdf and not total and scanned:
+        packet['gaps'].append(dict(code='supplement_parse_not_ready'))
+    packet['status'] = 'partial' if packet['gaps'] or packet['coverage']['pending_count'] else 'complete'
+    revalidate(conn, frozen, user)
     return packet
 
 
-def prepare(conn, run_id, budget=None):
+def prepare(conn, run_id, budget=None, *, files=None):
+    from app.services.material_blocks.run_budget import BudgetExceeded
     packets = []
-    frozen_files = frozen_inputs(conn, run_id)
-    for index, frozen in enumerate(frozen_files):
-        remaining = MAX_CHARS-size(packets)-2 - (len(frozen_files)-index-1)*600
-        if remaining < 700:
-            packets.append(dict(block_id='supplementation.'+frozen['role'],block_version=1,items=[],originals=[],
-                status='partial',coverage=dict(expected_count=0,delivered_count=0,pending_count=0),
-                gaps=[dict(code='supplement_delivery_budget',file_id=frozen['file_id'])],has_more=True,
-                delivery=dict(material_id=frozen['file_id'],payload_hash='0'*64,chars=0),source_refs=[]))
+    files = frozen_inputs(conn, run_id) if files is None else files
+    remaining = MAX_CHARS - size(navigation(run_id, files)) - 2
+    for index, frozen in enumerate(files):
+        limit = remaining - (len(files) - index - 1) * 650
+        packet = _packet(run_id, frozen)
+        if limit < 1000:
+            gap = 'supplement_delivery_budget'
         else:
-            if budget:
-                from app.services.material_blocks.run_budget import BudgetExceeded
-                try: budget.prefetch()
+            gap = None
+            if budget is not None:
+                try:
+                    budget.prefetch()
                 except BudgetExceeded:
-                    remaining = 0
-            if remaining:
-                packets.append(read_page(conn,run_id,frozen,max_chars=remaining,budget=budget))
-            else:
-                packets.append(dict(block_id='supplementation.'+frozen['role'],block_version=1,items=[],originals=[],
-                    status='partial',coverage=dict(expected_count=0,delivered_count=0,pending_count=0),
-                    gaps=[dict(code='supplement_prefetch_budget',file_id=frozen['file_id'])],has_more=True,
-                    delivery=dict(material_id=frozen['file_id'],payload_hash='0'*64,chars=0),source_refs=[]))
-    # Defensive assertion includes the entire JSON envelope, not just excerpts.
-    if size(packets) > MAX_CHARS:
-        raise ValueError('SUPPLEMENT_DELIVERY_BUDGET_EXCEEDED')
+                    gap = 'supplement_prefetch_budget'
+        if gap:
+            packet.update(has_more=True, next_cursor=0, gaps=[dict(code=gap)])
+        else:
+            timing = (dict(deadline=budget.prefetch_started + budget.limits['max_prefetch_seconds'], clock=budget.clock)
+                      if budget is not None else {})
+            packet = read_page(conn, run_id, frozen, max_chars=limit, **timing)
+        remaining -= size(model_packet(packet)) + 2
+        packets.append(packet)
     return packets
+
+
+def read_attachment(conn, run_id, files, delivery, loop_budget, args):
+    frozen = next((f for f in files if attachment_handle(run_id, f) == args['attachment']), None)
+    if frozen is None:
+        return dict(ok=False, tool=READ_TOOL, error_code='SUPPLEMENT_ATTACHMENT_UNKNOWN')
+    try:
+        # Same response envelope as the bound record reader; the tool loop
+        # accounts for calls, actual prompt tokens and cumulative runtime.
+        limit = budget_for('patient_record_read_original') - ENVELOPE_RESERVE
+        packet = read_page(conn, run_id, frozen, cursor=args['cursor'], keywords=args.get('keywords', ()),
+            max_chars=limit, deadline=loop_budget.clock() + max(0, min(45, loop_budget.remaining())),
+            clock=loop_budget.clock)
+    except HTTPException:
+        return dict(ok=False, tool=READ_TOOL, error_code='SUPPLEMENT_FILE_ACCESS_DENIED')
+    except OSError:
+        return dict(ok=False, tool=READ_TOOL, error_code='SUPPLEMENT_FILE_UNAVAILABLE')
+    except ValueError as exc:
+        code = str(exc)
+        return dict(ok=False, tool=READ_TOOL,
+            error_code=code if code.startswith('SUPPLEMENT_') else 'SUPPLEMENT_READ_FAILED')
+    delivery.prepare(packet)
+    model = model_packet(packet)
+    return dict(ok=True, tool=READ_TOOL, **{k: model[k] for k in
+        ('attachment', 'items', 'has_more', 'next_cursor', 'gaps')},
+        coverage=delivery.coverage(run_id, [frozen])[model['attachment']])
 
 
 def private_area(delivery, conn, run_id):
@@ -282,24 +441,144 @@ def private_area(delivery, conn, run_id):
                     if ref in delivery.supplement_receipts})
 
 
+class SupplementDelivery:
+    """Keep the original receipt off the wire and grant only observed text."""
+    def __init__(self, ranges):
+        self.ranges = ranges
+        self.prepared = {}
+        self.receipts = {}
+        self.scans = {}
+
+    def prepare(self, packet):
+        self.scans[packet['attachment']] = (packet['coverage']['expected_count'], deepcopy(packet['gaps']))
+        for item in packet['items']:
+            source = item['source']
+            self.prepared[source['source_ref']] = deepcopy(source)
+
+    def sent(self, packet):
+        observed = []
+        for item in packet.get('items', []):
+            ref, text = item.get('source_ref'), item.get('text')
+            source = self.prepared.get(ref)
+            if (not source or not isinstance(text, str) or
+                    packet.get('attachment') != attachment_handle(source['general_run_id'], source)):
+                continue
+            # A transport preview may keep a prefix and append a notice.
+            common = 0
+            for actual, expected in zip(text, source['excerpt']):
+                if actual != expected:
+                    break
+                common += 1
+            if not common:
+                continue
+            self.receipts.setdefault(ref, deepcopy(source))
+            start = source['start']
+            interval = (start, start + common)
+            ranges = self.ranges.setdefault(ref, [])
+            if interval not in ranges:
+                ranges.append(interval)
+                observed.append(dict(source_ref=ref, start=interval[0], end=interval[1]))
+        return observed
+
+    def coverage(self, run_id, files):
+        if not files:
+            return {}
+        units = {}
+        for ref in self.prepared.keys() & self.receipts.keys():
+            receipt = self.prepared[ref]
+            key = receipt['file_id'], receipt['unit_index']
+            length, ranges = units.setdefault(key, (receipt['unit_length'], []))
+            ranges.extend(self.ranges[ref])
+        completed = {}
+        for (file_id, _), (length, ranges) in units.items():
+            cursor = 0
+            for start, end in sorted(ranges):
+                if start > cursor:
+                    break
+                cursor = max(cursor, end)
+            if cursor == length:
+                completed[file_id] = completed.get(file_id, 0) + 1
+        result = {}
+        for frozen in files:
+            handle = attachment_handle(run_id, frozen)
+            expected, gaps = self.scans.get(handle, (None, []))
+            delivered = completed.get(frozen['file_id'], 0)
+            result[handle] = dict(expected_count=expected, delivered_count=delivered,
+                pending_count=None if expected is None else max(0, expected - delivered), gaps=gaps)
+        return result
+
+
+def _receipt_has_excerpt(source, ref):
+    if not isinstance(source, dict) or source.get('source_ref') != ref:
+        return False
+    location = source.get('location')
+    if not isinstance(location, dict) or not location:
+        return False
+    cells = location.get('cells', [])
+    if not isinstance(cells, list) or any(
+            not isinstance(c, dict) or not isinstance(c.get('cell'), str)
+            or type(c.get('start')) is not int or type(c.get('end')) is not int
+            or not 0 <= c['start'] < c['end'] for c in cells):
+        return False
+    channels = {'reference': 'supplement_reference', 'patient_data': 'supplemental_patient_data'}
+    return (
+            all(isinstance(source.get(key), str) for key in
+                ('general_run_id', 'file_id', 'file_sha256', 'role', 'excerpt', 'content_hash',
+                 'channel', 'document_name', 'original_page_url')) and
+            channels.get(source['role']) == source['channel'] and
+            type(source.get('start')) is int and type(source.get('end')) is int and
+            0 <= source['start'] < source['end'] and
+            source['end'] - source['start'] == len(source['excerpt']))
+
+
+def _delivered_prefix(source, ranges):
+    start = source['start']
+    end = max((b for a, b in ranges if a == start and a < b <= source['end']), default=start)
+    return dict(start=start, end=end)
+
+
+def _excerpt(source, limits):
+    offset = source['start']
+    start, end = limits['start'], limits['end']
+    location = source['location']
+    if cells := location.get('cells'):
+        matched = [c['cell'] for c in cells if c['start'] < end and start < c['end']]
+        if not matched:
+            matched = [c['cell'] for c in cells]
+        # The existing report presentation uses a cell label. A row-level
+        # quote can span cells; a subrange narrows to the intersecting cells.
+        location = {**location, 'cell': matched[0] if len(matched) == 1 else f'{matched[0]}:{matched[-1]}'}
+    return {**source, **limits, 'location': location, 'excerpt': source['excerpt'][start - offset:end - offset]}
+
+
 def resolve_ref(conn, run_id, claim, role, delivery):
     if not isinstance(claim, dict) or set(claim)-{'source_ref','subrange'} or not isinstance(claim.get('source_ref'), str):
         return None, 'supplement_ref_invalid'
-    source = (delivery.supplement_receipts if delivery else {}).get(claim['source_ref'])
-    if not source: return None, 'supplement_ref_not_delivered'
+    ref = claim['source_ref']
+    receipts = delivery.supplement_receipts if delivery else {}
+    if ref not in receipts: return None, 'supplement_ref_not_delivered'
+    source = receipts[ref]
+    if not _receipt_has_excerpt(source, ref):
+        return None, 'supplement_receipt_invalid'
     if source['general_run_id'] != run_id: return None, 'supplement_cross_run'
-    if source['role'] != role: return None, 'supplement_role_mismatch'
     frozen = next((f for f in frozen_inputs(conn,run_id) if f['file_id']==source['file_id']), None)
-    if not frozen or frozen['role'] != role: return None, 'supplement_not_frozen'
+    if not frozen or frozen['role'] != source['role']: return None, 'supplement_not_frozen'
     if source['file_sha256'] != frozen['file_sha256'] or hashlib.sha256(source['excerpt'].encode()).hexdigest() != source['content_hash']:
         return None, 'supplement_receipt_hash_changed'
-    revalidate(conn, frozen, host_user(conn,run_id))
-    limits = claim.get('subrange', dict(start=source['start'],end=source['end']))
+    try:
+        revalidate(conn, frozen, host_user(conn, run_id))
+    except HTTPException:
+        return None, 'supplement_file_access_denied'
+    except (ValueError, OSError):
+        return None, 'supplement_file_identity_changed'
+    limits = claim.get('subrange', _delivered_prefix(source, delivery.ranges.get(ref, [])))
     if (not isinstance(limits,dict) or set(limits)!={'start','end'} or
             any(type(limits[k]) is not int for k in limits) or
-            not delivery.allows(source['source_ref'],limits['start'],limits['end'])):
+            not source['start'] <= limits['start'] < limits['end'] <= source['end'] or
+            not delivery.allows(ref, limits['start'], limits['end'])):
         return None, 'supplement_range_not_delivered'
-    return {**source, **limits, 'excerpt':source['excerpt'][limits['start']:limits['end']]}, None
+    if source['role'] != role: return None, 'supplement_role_mismatch'
+    return _excerpt(source, limits), None
 
 
 def check_report_access(conn, run_id, user_id):
@@ -331,11 +610,15 @@ def source_for_viewer(conn, run_id, source_ref, user_id):
     row = fetch_one(conn,'SELECT trace_json FROM general_runs WHERE run_id=%s',(run_id,))
     area = (loads_json((row or {}).get('trace_json'),{}) or {}).get(PRIVATE_KEY,{})
     source = area.get('receipts',{}).get(source_ref)
-    if area.get('run_id') != run_id or not source or source.get('general_run_id') != run_id:
+    if area.get('run_id') != run_id or not _receipt_has_excerpt(source, source_ref) or source['general_run_id'] != run_id:
         raise HTTPException(404,'SUPPLEMENT_SOURCE_NOT_FOUND')
     frozen = next((f for f in area.get('frozen_files',[]) if f['file_id']==source['file_id']),None)
-    if not frozen: raise HTTPException(404,'SUPPLEMENT_SOURCE_NOT_FOUND')
-    revalidate(conn,frozen,user)
-    if not any(a <= source['start'] < source['end'] <= b for a,b in area.get('delivery',{}).get(source_ref,[])):
+    if not frozen or source['role'] != frozen['role'] or source['file_sha256'] != frozen['file_sha256']:
+        raise HTTPException(404,'SUPPLEMENT_SOURCE_NOT_FOUND')
+    if hashlib.sha256(source['excerpt'].encode()).hexdigest() != source['content_hash']:
+        raise HTTPException(404,'SUPPLEMENT_SOURCE_NOT_FOUND')
+    _, path = revalidate(conn,frozen,user)
+    limits = _delivered_prefix(source, area.get('delivery',{}).get(source_ref,[]))
+    if limits['start'] >= limits['end']:
         raise HTTPException(404,'SUPPLEMENT_SOURCE_NOT_DELIVERED')
-    return source, readable_file(conn,source['file_id'],user)[1]
+    return _excerpt(source, limits), path

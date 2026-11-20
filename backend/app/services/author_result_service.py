@@ -185,20 +185,31 @@ def _record_report(obj, refs):
     for note in obj.get('summary_notes') or []:
         used = [fact_refs[f] for f in note.get('fact_ids') or [] if f in fact_refs]
         lines.append(f"- 附注（补充说明，不是问题）：{_clean(note.get('text'))}｜事实：{'、'.join(used) or '无'}")
+    # The platform owns gap wording. An attachment conflict needs human
+    # review even when the model had enough material to finish the check.
+    gaps, conflict_notes = [], []
+    for gap in obj.get('gaps') or []:
+        if (gap.get('code') == 'coverage_incomplete' and 'supplement_conflict' in (gap.get('reasons') or [])
+                and (detail := _clean(gap.get('detail')))):
+            conflict_notes.append(detail)
+        else:
+            gaps.append(GAP_WORDS.get(gap.get('code'), '有方面没查成'))
+    lines.extend(f'- 附注（需人工核对）：{detail}' for detail in conflict_notes)
     if not lines:
         lines.append('- 记录里没有发现问题或附注。')
-    # Gaps are the platform's to state, in plain words: their codes are not the author's words, and
-    # every gap is a part not checked, so none of them lets a result say nothing was found.
-    gaps = list(dict.fromkeys(GAP_WORDS.get(g.get('code'), '有方面没查成') for g in obj.get('gaps') or []))
     unchecked = int(obj.get('analysis_completion') not in (None, 'completed') or bool(gaps))
     issues = obj.get('issues') or []
     manual = [_clean(issue.get('problem')) for issue in issues if issue.get('evidence_floor_verdict') == FLOOR_MANUAL]
     mats = dict(objects=facts, records=lines, basis=[b[1] for b in basis_lines],
                 record_title='病历检查记录（问题｜触发｜理由｜建议｜平台核对｜事实｜依据）',
                 object_title='病历事实（F 开头，括号里是病历原文编号）', rules=RECORD_RULES,
-                all_manual=bool(issues) and len(manual) == len(issues), **_coverage(unchecked, bool(issues)))
+                all_manual=bool(issues) and len(manual) == len(issues),
+                conflict_without_issue=bool(conflict_notes) and not issues, **_coverage(unchecked, bool(issues)))
     if gaps:
-        mats['notes'].append('没查全的地方：' + '、'.join(gaps))
+        mats['notes'].append('没查全的地方：' + '、'.join(dict.fromkeys(gaps)))
+    mats['notes'].extend(dict.fromkeys(conflict_notes))
+    if mats['conflict_without_issue']:
+        mats['blocking'].append('附件与病历记载不一致，需人工核对')
     if manual:
         # Which problems wait for a person is the platform's to say, item by item in the record's own words;
         # the arranged text may or may not carry the mark.
@@ -398,6 +409,8 @@ def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
     conclusion = args.get(shape.conclusion.label) if shape.conclusion else None
     if conclusion == PENDING:
         reasons.append('按记录或规则需人工判断')
+    if mats.get('conflict_without_issue'):
+        conclusion = PENDING if shape.conclusion else None
     if mats.get('all_manual'):
         # Every problem found still waits for a person, so no conclusion rests on checked evidence.
         conclusion = PENDING if shape.conclusion else None

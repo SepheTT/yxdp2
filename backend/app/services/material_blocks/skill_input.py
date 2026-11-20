@@ -332,6 +332,7 @@ class RecordSkillInput:
     DELIVERY_LOCATIONS = 2
     # BoundDocumentInput shares the tool installer without this constructor.
     findings_enabled = False
+    supplement_files = ()
 
     def __init__(self, *, conn, run_id, context, version, tool_set, registry, loop_budget,
                  prompt, user_input, cancelled=lambda: False, findings_enabled=False):
@@ -390,6 +391,7 @@ class RecordSkillInput:
             profiles=self.plan.get('profiles'), available_tools=set(tool_set.executors), cancelled=cancelled)
         self.preparation.sent_originals = self.delivery.facts_first
         self.tool_set = tool_set
+        self.supplement_files = supplements.frozen_inputs(conn, run_id)
         inputs = version.get('material_inputs') or {}
         self.input_mode, self.large_ledger, self.withheld_materials = 'fast', False, []
         with material_connection_scope(conn, cancelled):
@@ -411,7 +413,9 @@ class RecordSkillInput:
             except BudgetExceeded as exc:
                 self.record_overview = None
                 self.steps.append(dict(step='record_overview_unavailable', reason=str(exc)))
-            self.materials.extend(supplements.prepare(conn, run_id, self.budget))
+            for packet in supplements.prepare(conn, run_id, self.budget, files=self.supplement_files):
+                self.delivery.supplements.prepare(packet)
+                self.materials.append(supplements.model_packet(packet))
             if conn is not None and self.delivery.expected:
                 from app.services.material_blocks.label_catalog import freeze
                 freeze(conn, run_id, context['user_id'], list(self.delivery.expected.values()))
@@ -433,6 +437,8 @@ class RecordSkillInput:
         # Receipt excerpts are host state. Sending them beside a narrowed text
         # leaked the enclosing unread interval and duplicated the largest text.
         for material in self.materials:
+            if material.get('attachment'):
+                continue
             if self.delivery.facts_first:
                 for item in material.get('items', []):
                     if item.pop('citation_eligible', None) is False:
@@ -445,9 +451,16 @@ class RecordSkillInput:
                     if self.delivery.facts_first:
                         sent_original(original)
         self._choose_input_mode(prompt, user_input)
+        first_packets = {m['attachment']: m for m in self.materials if m.get('attachment')}
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
             reserve_tokens=min(12000, loop_budget.max_input // 4),
             facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(self.navigation()))])
+        for material in self.materials:
+            first = first_packets.get(material.get('attachment'))
+            if first and len(material['items']) < len(first['items']):
+                source = self.delivery.supplements.prepared[first['items'][len(material['items'])]['source_ref']]
+                frozen = next(f for f in self.supplement_files if f['file_id'] == source['file_id'])
+                material['next_cursor'] = supplements.cursor_at(run_id, frozen, [], source['unit_index'], source['start'])
         if self.delivery.facts_first:
             from app.services.material_blocks.consistency import prepare_order_durations
             prepare_order_durations(self.materials)
@@ -610,7 +623,8 @@ class RecordSkillInput:
         # Only a reply the model ended itself may have its final brace closed.
         self.delivery.output_finish_reason = response.get('finish_reason')
         self.steps.append(dict(step='patient_record_final_model_output', phase=phase,
-            raw_output=raw[:12000], raw_output_chars=len(raw), raw_output_hash=hashlib.sha256(raw.encode()).hexdigest(),
+            **({} if getattr(self, 'supplement_files', ()) else {'raw_output': raw[:12000]}),
+            raw_output_chars=len(raw), raw_output_hash=hashlib.sha256(raw.encode()).hexdigest(),
             trace_truncated=len(raw) > 12000, finish_reason=response.get('finish_reason'),
             max_tokens=max_tokens, usage=response.get('usage'), empty_output=not raw.strip()))
 
@@ -938,7 +952,9 @@ class RecordSkillInput:
         return result
 
     def navigation(self):
-        result = dict(record_index=self.record_index)
+        from app.services.material_blocks import supplements
+        result = dict(record_index=self.record_index,
+            **supplements.navigation(self.run_id, self.supplement_files))
         if getattr(self, 'record_overview', None) is not None:
             result['record_overview'] = dict(citation_eligible=False,
                 **{k:self.record_overview[k] for k in ('total', 'document_type_counts') if k in self.record_overview},
@@ -954,8 +970,7 @@ class RecordSkillInput:
     def original_read_count(self):
         # Reference attachments and KB text share the delivery ranges map but
         # cannot satisfy a request to read the bound record's original text.
-        references = set(self.delivery.kb_content) | {ref for ref, receipt in self.delivery.supplement_receipts.items()
-            if receipt.get('role') == 'reference'}
+        references = set(self.delivery.kb_content) | set(self.delivery.supplement_receipts)
         return sum(any(b > a for a, b in ranges) for ref, ranges in self.delivery.ranges.items()
             if ref not in references)
 
@@ -975,6 +990,7 @@ class RecordSkillInput:
             **self.navigation(), instruction=instruction)))
 
     def _install_tools(self):
+        from app.services.material_blocks import supplements
         for schema in self.tool_set.schemas:
             if schema['function']['name'] == 'patient_record_read_original':
                 parameters = schema['function']['parameters']
@@ -1005,6 +1021,14 @@ class RecordSkillInput:
                       required=['source_ref','subrange','value','unit'])),
                   output_unit=dict(type='string')), ['operation','inputs','output_unit'], self.calculate),
         ]
+        if self.supplement_files:
+            tools.append((supplements.READ_TOOL,
+                '读取本次附件的原文。用首包中的附件句柄。cursor=0 从头读或筛选；续读保持同一附件及关键词，使用 next_cursor。'
+                '关键词命中任意一个即返回该行或块。只有实际收到的原文范围可以引用。',
+                dict(attachment=dict(type='string', minLength=1, maxLength=80),
+                     cursor=dict(oneOf=[dict(type='integer', const=0), dict(type='string', maxLength=100)]),
+                     keywords=dict(type='array', maxItems=20, items=dict(type='string', minLength=1, maxLength=100))),
+                ['attachment', 'cursor'], self.read_supplement))
         # BoundDocumentInput inherits this installer but has its own runtime and
         # delivery contract; it must not acquire this record-loop tool.
         if self.findings_enabled:
@@ -1056,6 +1080,11 @@ class RecordSkillInput:
                 **{k:result[k] for k in ('ok','error_code','source_error_code','error_fields','repeated_rejection') if k in result},
                 **({'results':[{k:r[k] for k in ('ok','error_code','source_error_code','error_fields') if k in r}
                     for r in result['results']]} if 'results' in result else {})}
+
+    def read_supplement(self, args):
+        from app.services.material_blocks.supplements import read_attachment
+        return read_attachment(self.conn, self.run_id, self.supplement_files, self.delivery.supplements,
+                               self.loop_budget, args)
 
     def record_findings(self, args, schema):
         def invalid(errors):
@@ -1123,8 +1152,17 @@ class RecordSkillInput:
                 '不要反复提交或改写原文。继续核查其他项，或按原格式提交报告。')
         return result
 
-    def record_finding(self, args):
+    def _finding_source(self, ref, *, closing=False):
         from app.services.patient_record_result_contract import _record_ref
+        from app.services.material_blocks.supplements import resolve_ref
+        claim = dict(source_ref=ref)
+        if ref.startswith('sup_'):
+            return resolve_ref(self.conn, self.run_id, claim, 'patient_data', self.delivery)
+        if closing:
+            return _record_ref(self.conn, self.run_id, claim, model_delivery=self.delivery)
+        return _record_ref(self.conn, self.run_id, claim)
+
+    def record_finding(self, args):
         def rejected(code, diagnostic, hint):
             return self._finding_rejected(args, dict(ok=False, tool='record_finding', error_code=code,
                 diagnostic=diagnostic, error=diagnostic + '；' + hint + '。请修正后重试。'))
@@ -1147,13 +1185,16 @@ class RecordSkillInput:
                     '请重新读取该页，使用实际读取回执中的source_ref及原文')
             # Resolve the server-registered original, never the message history
             # or the model's note. Check the quote's exact absolute interval.
-            source, source_error = _record_ref(self.conn, self.run_id, dict(source_ref=ref))
+            source, source_error = self._finding_source(ref)
             if source is None:
                 reasons = dict(ref_not_delivered='没有本次读取回执', locator_or_quality_missing='来源定位或识别质量信息缺失',
                     candidate_not_citable='该来源不符合可引用条件', frozen_identity_mismatch='来源与冻结病历版本不符',
                     frozen_document_mismatch='来源与冻结文档不符', snapshot_locator_changed='来源定位已变化',
-                    receipt_shape_invalid='读取回执格式不完整', PATIENT_RECORD_SOURCE_INVALID='来源不属于本次可读病历')
-                result = rejected('finding_source_unverifiable', 'source_ref无法核验为本次病历原文：' + reasons.get(source_error, '来源或权限校验未通过'),
+                    receipt_shape_invalid='读取回执格式不完整', PATIENT_RECORD_SOURCE_INVALID='来源不属于本次可读病历',
+                    supplement_receipt_invalid='补充资料读取回执格式不完整',
+                    supplement_role_mismatch='参考附件不能登记为患者资料发现')
+                kind = '本次补充患者资料原文' if ref.startswith('sup_') else '本次病历原文'
+                result = rejected('finding_source_unverifiable', f'source_ref无法核验为{kind}：' + reasons.get(source_error, '来源或权限校验未通过'),
                     '请重新读取该页，使用本次读取回执的source_ref；仍被拒绝时在报告附注中记为需人工')
                 result['source_error_code'] = source_error if source_error in reasons else 'source_validation_failed'
                 return result
@@ -1319,6 +1360,7 @@ class RecordSkillInput:
     def input_sent(self, messages):
         # Parse exactly the request, including the finalizer's reduced results.
         # No activation from dispatch, retrieval or the trace preview.
+        from app.services.material_blocks.supplements import READ_TOOL
         for message in messages:
             if self.findings_enabled and message.get('role') == 'tool':
                 self.sent_tool_hashes.add(hashlib.sha256(encoded(message).encode()).hexdigest())
@@ -1331,14 +1373,28 @@ class RecordSkillInput:
             if digest in self.sent_hashes: continue
             if isinstance(payload, dict) and 'prepared_materials' in payload:
                 packets = payload['prepared_materials']
-                if packets != self.materials: continue
+                if packets != self.materials:
+                    ranges = [r for packet in packets if packet.get('attachment')
+                              for r in self.delivery.supplements.sent(packet)]
+                    if ranges:
+                        self.steps.append(dict(step='material_supplement_delivery', payload_hash=digest,
+                            supplement_ranges=ranges))
+                        self.sent_hashes.add(digest)
+                    continue
                 self.delivery.activate(packets)
                 refs = [o['source'] for m in packets for o in m.get('originals', [])]
                 self.steps.append(dict(step='material_model_delivery', payload_hash=digest,
                     input_tokens_estimated=estimate_tokens(self.loop_budget.payload(messages, self.tool_set.schemas, {})),
                     blocks=[dict(block_id=m['block_id'], coverage=m['coverage']) for m in packets],
                     record_ranges=[{k:r[k] for k in ('source_ref','start','end')} for r in refs],
+                    supplement_ranges=[dict(source_ref=ref, start=a, end=b)
+                        for ref in self.delivery.supplement_receipts for a, b in self.delivery.ranges[ref]],
                     fact_ids=sorted(self.delivery.facts), basis_refs=list(self.delivery.kb_content)))
+            elif message.get('role') == 'tool' and isinstance(payload, dict) and payload.get('tool') == READ_TOOL:
+                ranges = self.delivery.supplements.sent(payload) if payload.get('ok') is True else []
+                if ranges:
+                    self.steps.append(dict(step='material_supplement_delivery', tool=READ_TOOL,
+                        payload_hash=digest, supplement_ranges=ranges))
             elif message.get('role') == 'tool' and digest in self.pending:
                 name = self.pending[digest]
                 search_receipt = self.delivery.search_mentions.sent(payload)
@@ -1532,14 +1588,13 @@ class RecordSkillInput:
 
     def _manual_finding_facts(self):
         """Revalidate saved literal quotes; never promote labels/notes to judgements."""
-        from app.services.patient_record_result_contract import _record_ref
         facts = []
         labels = {}
         for finding in self.findings.values():
             ref, quote = finding.get('source_ref'), finding.get('quote')
             if not ref or not quote:
                 continue
-            source, _ = _record_ref(self.conn, self.run_id, dict(source_ref=ref), model_delivery=self.delivery)
+            source, _ = self._finding_source(ref, closing=True)
             if source is None:
                 continue
             position = source['excerpt'].find(quote)
@@ -1768,18 +1823,26 @@ class RecordSkillInput:
                 report['gaps'].append(dict(code='record_evidence_missing', fact_ids=[],
                     detail=f'病历未记录{field or "所需字段"}（{label}已全部查找并交付，未见该字段），依赖该字段的判断需人工'))
         blocks = []
+        supplements_coverage = self.delivery.supplements.coverage(self.run_id, self.supplement_files)
+        supplement_incomplete = False
         for material in prepared:
             objects = [o for o in coverage if o['block_id'] == material['block_id']]
             # Read arguments are first-packet navigation, not report content.
             prefetch = {k:v for k,v in material['coverage'].items() if k not in PENDING_READ_KEYS}
             actual = dict(prefetch)
+            gaps = material['gaps']
+            if material.get('attachment'):
+                actual = dict(supplements_coverage[material['attachment']])
+                gaps = actual.pop('gaps')
             if objects:
                 actual.update(expected_count=len(objects), delivered_count=sum(o['delivery_status'] == 'delivered' for o in objects),
                               pending_count=sum(o['delivery_status'] != 'delivered' for o in objects))
             blocks.append(dict(block_id=material['block_id'], coverage=actual,
-                               prefetch_coverage=prefetch, gaps=material['gaps'],
+                               prefetch_coverage=prefetch, gaps=gaps,
                                withheld=any(material is m for m in withheld)))
         for material in withheld:
+            if material.get('attachment'):
+                continue
             codes = list(dict.fromkeys(g['code'] for g in material['gaps']))
             # Record blocks stay counted per frozen object above; an attachment
             # packet has no such object, so its omission must be stated here.
@@ -1791,6 +1854,16 @@ class RecordSkillInput:
                     detail=f'{label}未随首条交付' + (f'，准备时有缺口（{"、".join(codes)}）' if codes else '，本次未交给模型')
                         + '，已计入未完成，需按需补读或人工复核'))
                 causes['material_gap'] = not question
+        for handle, coverage_entry in supplements_coverage.items():
+            pending = coverage_entry['pending_count']
+            gaps = coverage_entry['gaps']
+            if pending != 0 or gaps:
+                supplement_incomplete = True
+                detail = ('补充资料未读全，扫描范围未知' if pending is None else
+                          f'补充资料未读全，尚有 {pending} 条可读原文未完整交付')
+                if any(g['code'] in ('supplement_pages_not_ready', 'supplement_parse_not_ready') for g in gaps):
+                    detail += '，部分原文未解析'
+                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], attachment=handle, detail=detail))
         # Neither an empty material denominator nor a free-form summary is a
         # checked submission. Use the actual-send owner and validated output.
         # A complete sent search may support a scoped 'not recorded' result;
@@ -1815,7 +1888,9 @@ class RecordSkillInput:
             required_pending_count=sum(c['delivery_status'] != 'delivered' for c in required_coverage),
             required_expected_complete=required_expected_complete,
             blocks=blocks, navigation_objects=navigation, question_scoped=question or scoped, ledger_mode=self.plan['ledger_mode'],
-            stop_reason=stop_reason, interrupted=causes['interrupted'], needs_manual=material_gap)
+            stop_reason=stop_reason, interrupted=causes['interrupted'], needs_manual=material_gap or supplement_incomplete)
+        if supplements_coverage:
+            report['material_coverage']['supplementary_attachments'] = supplements_coverage
         report['ledger_status'] = 'partial' if incomplete else report['ledger_status']
         report['analysis_completion'] = 'partial' if incomplete else 'completed'
         if not scoped and not report['issues'] and not any(r['verdict'] not in ('not_checked', 'class_confirmation_required') for r in rows.values()):
@@ -1825,6 +1900,8 @@ class RecordSkillInput:
         if question:
             report['ledger_status'] = 'not_applicable'
             report['analysis_completion'] = 'not_completed' if failed or cut_short or no_task_delivery else 'completed'
+        if supplement_incomplete and report['analysis_completion'] == 'completed':
+            report['analysis_completion'] = 'partial'
         from app.services.runtime_limit_visibility import safe_completion_blockers
         diagnostic = {}
         blockers = safe_completion_blockers(report, error_target=diagnostic)
@@ -1841,7 +1918,7 @@ class RecordSkillInput:
                     else '存在未交付原文、未完成检查或预算收尾，需人工复核') + stopped))
         from app.services.patient_record_result_contract import render_report
         from app.services.material_blocks import supplements
-        if supplements.frozen_inputs(self.conn, self.run_id):
+        if self.supplement_files:
             checked[supplements.PRIVATE_KEY] = supplements.private_area(self.delivery, self.conn, self.run_id)
         checked['output'] = render_report(report)
         if checked['status'] == 'success':

@@ -3,7 +3,7 @@ import copy
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from app.services import document_source_reading_service as reading, source_qa_contract as contract, source_qa_service as qa
 from app.services.document_source_reading_service import ReadingBudget
@@ -22,7 +22,7 @@ class WholeDocumentRetrieveTests(unittest.TestCase):
         frozen.pop('whole_document_scope_policy')  # Historical per-document path.
         return frozen
 
-    def retrieve(self, frozen, pool, previously_read=()):
+    def retrieve(self, frozen, pool, previously_read=(), check_execution=lambda: None):
         calls = []
 
         def small(conn, **kw):
@@ -39,7 +39,7 @@ class WholeDocumentRetrieveTests(unittest.TestCase):
              patch('app.services.document_source_reading_service.prepare_small_document_query_read', side_effect=small), \
              patch('app.services.document_source_reading_service.prepare_query_read', side_effect=read), \
              patch('app.services.document_source_reading_service.read_bound_parent_siblings', return_value={'citeable_units': [], 'unread_siblings': []}):
-            qa.retrieve(frozen, frozen['question'], ReadingBudget(), time.monotonic() + 30, lambda: None,
+            qa.retrieve(frozen, frozen['question'], ReadingBudget(), time.monotonic() + 30, check_execution,
                         previously_read=previously_read)
         return calls
 
@@ -56,6 +56,33 @@ class WholeDocumentRetrieveTests(unittest.TestCase):
     def test_wider_scope_keeps_the_ordinary_small_document_rule(self):
         calls = self.retrieve(self.freeze(['x', 'y', 'z']), [candidate('a', 'x')])
         self.assertEqual([('x', None, None)], calls)
+
+    def test_scope_without_candidates_does_not_add_checkpoints(self):
+        docs = [f'doc-{i}' for i in range(300)]
+        frozen = contract.freeze(question='有哪些禁忌？', actor='u', session_id='s',
+                                 context={'documents': [{'source_document_id': d} for d in docs]},
+                                 history=[], scope={})
+        check_execution = Mock()
+        self.assertEqual([('doc-0', None, None)],
+                         self.retrieve(frozen, [candidate('a', 'doc-0')], check_execution=check_execution))
+        # One check before retrieval and one on either side of the sole read.
+        self.assertEqual(3, check_execution.call_count)
+
+    def test_cancelled_after_retrieval_stops_before_reading_candidate(self):
+        frozen = self.freeze(['x', 'y', 'z'])
+        check_execution = Mock(side_effect=[None, ValueError('source_qa_cancelled_or_expired')])
+        with patch.object(qa, 'get_conn', return_value=MagicMock()), \
+             patch('app.services.agent_controlled_excerpt_tool_service._controlled_retrieval_kwargs', return_value=({}, {})), \
+             patch('app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates',
+                   return_value=([candidate('a', 'x')], {'retrieval_status': 'complete'})), \
+             patch.object(reading, 'revalidate_query_candidates_before_model') as revalidate, \
+             patch.object(reading, 'prepare_small_document_query_read') as small_read, \
+             patch.object(reading, 'prepare_query_read') as query_read:
+            with self.assertRaisesRegex(ValueError, '^source_qa_cancelled_or_expired$'):
+                qa.retrieve(frozen, frozen['question'], ReadingBudget(), time.monotonic() + 30, check_execution)
+        revalidate.assert_not_called()
+        small_read.assert_not_called()
+        query_read.assert_not_called()
 
     def budget_spent_trace(self, docs, pool, targets=None):
         context = {'documents': [{'source_document_id': d, 'document_title': f'{d}-某某药业有限公司-规格说明书.pdf'}
@@ -86,9 +113,10 @@ class WholeDocumentRetrieveTests(unittest.TestCase):
         from app.services.runtime_limit_visibility import source_qa_unread_documents
         docs = [f'doc-{i}' for i in range(1400)]
         frozen, trace = self.budget_spent_trace(docs, [candidate('a', 'doc-0'), candidate('b', 'doc-1')])
-        spent = {d['document_id'] for d in trace['whole_document']
-                 if d['rejection_reason'] == 'not_attempted:reading_budget_exhausted'}
-        self.assertEqual({'doc-0', 'doc-1'}, spent)
+        spent = [d['document_id'] for d in trace['whole_document']
+                 if d['rejection_reason'] == 'not_attempted:reading_budget_exhausted']
+        self.assertEqual(['doc-0', 'doc-1'], spent)
+        self.assertEqual(1, trace['phase_budget']['action_count'])
         self.assertEqual({'doc-0', 'doc-1'}, {d['document_id'] for d in source_qa_unread_documents(frozen, [trace])})
         _, input_bytes = qa.generation_messages(frozen, {}, [trace], None, False)
         self.assertLess(input_bytes, frozen['max_input_bytes'])

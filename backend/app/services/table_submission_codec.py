@@ -158,15 +158,17 @@ def expand_submission(args, *, registry, object_ids=(), frozen_object=None, colu
     return value
 
 
-def compact_basis_schema(*, page_no=False):
+def compact_basis_schema(*, page_no=False, allow_cell_refs=True):
     schema = dict(type='object', additionalProperties=False,
         properties=dict(source_ref=dict(type='string', description='本次返回的短编号'),
-                        quote=dict(type='string', description='逐字原文'),
-                        cell_ref=dict(description='对象单元格：列名、c编号或{row,column}', anyOf=[
-                            dict(type='string'), dict(type='object', additionalProperties=False,
-                                required=['row', 'column'], properties=dict(row=dict(type='integer'), column=dict(type='string')))])),
-        anyOf=[dict(required=['source_ref', 'quote']), dict(required=['cell_ref'])])
-
+                        quote=dict(type='string', description='逐字原文')))
+    if allow_cell_refs:
+        schema['properties']['cell_ref'] = dict(description='对象单元格：列名、c编号或{row,column}', anyOf=[
+            dict(type='string'), dict(type='object', additionalProperties=False,
+                required=['row', 'column'], properties=dict(row=dict(type='integer'), column=dict(type='string')))])
+        schema['anyOf'] = [dict(required=['source_ref', 'quote']), dict(required=['cell_ref'])]
+    else:
+        schema['required'] = ['source_ref', 'quote']
     if page_no:
         schema['properties']['page_no'] = dict(type='integer')
     return schema

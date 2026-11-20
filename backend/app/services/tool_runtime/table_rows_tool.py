@@ -30,7 +30,7 @@ def redact_args(args):
                 basis_quotes=sum('quote' in b for b in claims))
 
 
-def builder(item_contract=None, *, section=False):
+def builder(item_contract=None, *, section=False, allow_cell_refs=True):
     from copy import deepcopy
     schema=deepcopy(SCHEMA)
     if section:
@@ -46,7 +46,12 @@ def builder(item_contract=None, *, section=False):
             properties={c:dict(type='string',**({'enum':list(CODES)} if c=='conclusion_code' else {})) for c in COLUMNS})
         properties['rows']['items']['properties']['cells']['properties']['object_id']['description'] = '单对象可省略；多对象须填写'
         if item_contract['object_collection'] == 'table_objects':
-            properties['rows']['items']['properties']['basis']['items'] = compact_basis_schema(page_no=True)
+            properties['rows']['items']['properties']['basis']['items'] = compact_basis_schema(
+                page_no=True, allow_cell_refs=allow_cell_refs)
+            object_basis = (
+                '有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。资料原文仍用返回编号+逐字quote。'
+                if allow_cell_refs else
+                '对象原文使用table_originals中实际返回的source_ref与逐字quote。资料原文也使用返回编号与逐字quote。')
         properties['rows']['items']['properties']['cells']['properties']['reason']['description'] = (
             '必须以conclusion_code对应中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)+
             '。缺标签或标签不一致降为需人工；correction_rows列出的项允许一次纠正。')
@@ -64,15 +69,14 @@ def builder(item_contract=None, *, section=False):
                 '仅用于已实际读取且本轮无可提交项时说明原因；rows=[]不能纠正已有项。'
                 '全部项已保存且无新依据时，保留待人工，直接输出{"complete":true}。')
             properties['rows']['items']['properties']['basis']['description'] = (
-                '有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。'
-                '资料原文仍用返回编号+逐字quote。issue须规范原文；no_concern按no_concern_basis_roles；不适用/范围外只需对象原文。')
+                object_basis + 'issue须规范原文；no_concern按no_concern_basis_roles；不适用/范围外只需对象原文。')
     if item_contract is not None and item_contract.get('local_rules'):
         from app.services.skill_rule_basis_service import SKILL_RULE_BASES
         skill_policy = item_contract.get('skill_rule_basis') in SKILL_RULE_BASES
         properties['rows']['items']['properties']['basis']['description'] = (
-            ('有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。资料原文仍用返回编号+逐字quote。'
-             'columns和单对象object_id可省略。issue须规范或本项关联规则原文。' if item_contract['object_collection'] == 'table_objects' else
-             '有cell_refs时对象可用cell_ref，否则source_ref+quote；columns和单对象object_id可省略。issue须规范或本项关联规则原文。')
+            (object_basis if item_contract['object_collection'] == 'table_objects' else
+             '有cell_refs时对象可用cell_ref，否则source_ref+quote；')
+            + 'columns和单对象object_id可省略。issue须规范或本项关联规则原文。'
             + ('no_concern按原角色要求，技能规则不能替代其规范资料要求。' if skill_policy else
                'no_concern按原角色要求，只有该项no_concern_allows_local_rule=true才可用本院规则替代规范。') +
             '规则编号复制首轮local_rule_originals的source_ref，quote逐字复制实际交付原文；规则不传page_no，不能证明患者事实。'

@@ -665,7 +665,6 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             from app.services.document_table_routing_service import enumeration
             eager_table = enumeration(frozen["question"]) is not None
         for doc in documents:
-            check_execution()
             if budget.action_count >= budget.max_actions or not budget.remaining_bytes:
                 # The budget cut off explicit targets and documents retrieval
                 # selected; in a wide scope, never-selected documents were not unread.
@@ -677,6 +676,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             group = [c for c in admitted if c.get("doc_id") == doc["source_document_id"]]
             if not group:
                 continue
+            check_execution()
             read_started = time.monotonic()
             progress(stage="reading", label="读取资料中", detail=str(doc.get("source_document_title") or doc.get("doc_title") or "读取已授权候选"))
             common = dict(question=query, retrieval_meta=meta, context=doc, authorization_context=auth,
