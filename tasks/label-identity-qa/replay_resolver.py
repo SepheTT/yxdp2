@@ -12,7 +12,9 @@ from unittest.mock import patch
 
 from app.services import agent_composable_delivery_service as delivery
 from app.services.document_identity_extractor import clean_product
-from app.services.source_qa_identity_evidence import bilingual_file_label, fact, original_fields, original_identity_windows
+from app.services.source_qa_identity_evidence import (
+    bilingual_file_label, fact, numbered_table_caption, original_fields, original_identity_windows, verified_table_columns,
+)
 from app.services.source_qa_identity_service import Resolver, _STRENGTH, comparable, exact_strength, title_key
 
 
@@ -31,6 +33,8 @@ class MaterialEvidence:
         self.material_types = {card["doc_id"]: card["doc_type"] for card in cards}
         self.strength_headings = collections.defaultdict(dict)
         self.strength_lines = collections.defaultdict(list)
+        self.versions = {}
+        self.table_captions = collections.defaultdict(list)
         for card in cards:
             for key in ("card_product", "draft_product"):
                 for field, value in (card.get(key) or {}).items():
@@ -75,11 +79,25 @@ class MaterialEvidence:
                     continue
                 chunks = [{**c, "chunk_id": c["kb_chunk_id"], "source_ref": c["source_ref_json"],
                            "text": c["evidence_text"]} for c in entry["chunks"]]
-                names = [item for field, item in original_identity_windows(row, chunks) if field == "generic_name"]
+                exact = collections.defaultdict(list)
+                for field, item in original_identity_windows(row, chunks):
+                    exact[field].append(item)
+                self.versions[doc_id] = (row, chunks)
                 # The exact active projection supersedes approximate or clipped name reads.
-                self.names[doc_id]["generic_name"] = self.originals[doc_id]["generic_name"] = names
+                self.names[doc_id]["generic_name"] = self.originals[doc_id]["generic_name"] = exact["generic_name"]
+                if exact["specifications"]:
+                    self.originals[doc_id]["specifications"] = exact["specifications"]
+
+    def matching_table_documents(self, doc_ids, columns):
+        return [d for d in doc_ids if d in self.versions and verified_table_columns(*self.versions[d], columns)]
+
+    def matching_numbered_table_documents(self, doc_ids, section, number):
+        return [d for d in doc_ids if any(numbered_table_caption(text, section, number)
+                                           for text in self.table_captions.get(d, ()))]
 
     def add(self, doc_id, text, anchor, *, section=None):
+        if anchor.get("chunk_id"):
+            self.table_captions[doc_id].extend(line for line in text.splitlines() if line.startswith("表题"))
         if alias := bilingual_file_label(text, self.titles.get(doc_id, "")):
             self.file_aliases[doc_id].append(fact(alias[0], "material_file_label", anchor=[anchor], original=text))
         for field, value, start, end in original_fields(text):

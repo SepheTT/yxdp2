@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from app.services.document_identity_extractor import (
-    EXTRACTOR_VERSION, _WINDOW_LABELS, anchors, comparison_product_value, digest,
+    READ_ONLY_EXTRACTOR_VERSION, _WINDOW_LABELS, anchors, comparison_product_value, digest,
     single_window_products,
 )
 
@@ -93,7 +93,7 @@ def preview(rows, cards):
             eligible.append(dict(doc_id=doc_id, revision=identity["rev"],
                                  source_snapshot=identity["source_snapshot"],
                                  fields=[x["field"] for x in related]))
-    return dict(extractor_version=EXTRACTOR_VERSION,
+    return dict(extractor_version=READ_ONLY_EXTRACTOR_VERSION,
                 coverage={kind: {**counts, "percent": {
                     field: round(100 * counts[field] / counts["documents"], 2)
                     for field in _WINDOW_LABELS}}

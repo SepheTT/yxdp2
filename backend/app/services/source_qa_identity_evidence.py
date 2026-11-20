@@ -15,7 +15,7 @@ from app.services.material_blocks.label_sections import split_sections
 # Each material type supplies its own field readers. Other types can use full
 # titles until a field reader has been declared for that type.
 LABEL_FIELDS = (*PRODUCT_FIELDS, "route", "edition")
-ROUTE_TEXT = r"静脉(?:滴注|注射|输注)|皮下注射|肌内注射|肌肉注射|口服|雾化吸入"
+ROUTE_TEXT = r"静脉(?:滴注|注射|输注|给药)|皮下(?:注射|给药)|肌内注射|肌肉注射|口服|雾化吸入"
 _INLINE = {
     "generic_name": r"通用名称?",
     "brand_name": r"商品名称?",
@@ -30,13 +30,15 @@ _EDITION = re.compile(
     r"|本说明书(?:仅|只)(?:包含|包括|保留)[^。\n]{2,100}(?:详见|请查阅)[^。\n]{0,30}(?:电子版)?说明书全文)"
 )
 _ROUTE_FIELD = re.compile(
-    rf"(?:给药途径\s*[:：]\s*|(?:本品)?(?:仅限|仅供|仅用于|用于)\s*)({ROUTE_TEXT})"
-    rf"|({ROUTE_TEXT})\s*(?:给药|用法用量)"
+    rf"(?:^|[。；;\n])\s*(?:[【\[]?给药途径[】\]]?\s*[:：]?\s*"
+    rf"|(?:本品\s*)?(?:仅限|仅供|仅用于)\s*|本品\s*(?:用于|应采用|应|须|需|可经|经)\s*)"
+    rf"({ROUTE_TEXT})(?:给药|使用)?(?=\s*(?:[，,。；;：:\n]|$))"
 )
 # Includes the existing labelled fields even when a whole section is one chunk.
 _ORIGINAL_PATTERN = (
     r"通用名|商品名|生产企业|持有人|规[[:space:]]*格|修订日期|修改日期|"
-    r"批准文号|国药准字|给药途径|简化版|说明书|备案号|" + ROUTE_TEXT
+    r"批准文号|国药准字|给药途径|简化版|说明书|备案号|^[[:space:]]*(\([0-9]+\)[[:space:]]*)?"
+    r"[0-9.]+[[:space:]]*(mg|ml|g|μg|IU)|" + ROUTE_TEXT
 )
 _NEXT_NAME_FIELD = re.compile(r"(?:【\s*)?(?:英文名称?|汉语拼音|商品名称?|通用名称?|曾用名)\s*(?:】\s*)?[:：]")
 _LABEL_TITLE = re.compile(r"^([^\n【】[:：]{3,96}?)说明书"
@@ -92,10 +94,8 @@ def original_fields(text, *, material_type="drug_label"):
         yield "approval_number", value, *approval.span(1)
     for m in _ROUTE_FIELD.finditer(text):
         start, end = m.span()
-        # A warning, hypothetical or prohibited route cannot name the formulation.
-        start_of_sentence = max(text.rfind(mark, 0, start) for mark in ("。", "\n", "；")) + 1
-        if not re.search(r"不可|不得|不应|不能|禁止|误|对照|既往", text[start_of_sentence:end]):
-            yield "route", m[1] or m[2], start, end
+        if not re.search(r"【(?:警告|警示|禁忌)】[^【]*$", text[:start]):
+            yield "route", m[1], start, end
     for m in _EDITION.finditer(text):
         yield "edition", "简化版", *m.span()
 
@@ -110,6 +110,7 @@ def _ref(chunk):
 def original_identity_windows(row, chunks):
     """Read names from exact metadata windows, including typed registry rows."""
     registries = defaultdict(dict)
+    by_order = {(c["page_no"], c.get("chunk_order")): c for c in chunks if type(c.get("chunk_order")) is int}
     for chunk in chunks:
         ref = _ref(chunk)
         if ref.get("unit_kind") != "table_row" or not ref.get("table_id") or not ref.get("row_id"):
@@ -126,6 +127,17 @@ def original_identity_windows(row, chunks):
         ref = _ref(chunk)
         key = (chunk["page_no"], ref.get("table_id"))
         fields = [(f, v, a, b, "field") for f, v, a, b in original_fields(text)]
+        order = chunk.get("chunk_order")
+        previous = by_order.get((chunk["page_no"], order - 1)) if type(order) is int else None
+        if previous and _SEPARATE["specifications"].fullmatch(previous["text"]):
+            value = clean_product("specifications", text)
+            if value and all(re.match(r"^[0-9.]", item) for item in value):
+                heading = previous["text"]
+                proof = anchors([(0, len(heading), previous, 0)], 0, len(heading), row)
+                payload = anchors([(0, len(text), chunk, 0)], 0, len(text), row)
+                if proof and payload:
+                    yield "specifications", fact(value, "original", anchor=proof + payload,
+                                                 original=heading + "\n" + text)
         title = _LABEL_TITLE.match(text)
         if (title and ref.get("unit_kind") == "block" and chunk["page_no"] == 1
                 and chunk.get("chunk_order", 100) < 32):
@@ -163,6 +175,24 @@ def original_identity_windows(row, chunks):
                     and "source_pdf_bbox_text_unavailable" in receipt.get("quality_issues", [])}
 
 
+def verified_table_columns(row, chunks, columns):
+    for chunk in chunks:
+        ref = _ref(chunk)
+        if ref.get("unit_kind") != "table_row" or not ref.get("row_id") or not ref.get("table_id"):
+            continue
+        text = chunk["text"]
+        comparable = re.sub(r"[\s$_{}]", "", text).casefold()
+        if all(re.search(r"(?<![a-z0-9])" + re.escape(key) + r"(?![a-z0-9])", comparable) for key in columns):
+            if anchors([(0, len(text), chunk, 0)], 0, len(text), row):
+                return True
+    return False
+
+
+def numbered_table_caption(text, section, number):
+    return any(section in line and re.match(rf"\s*(?:表题[:：]\s*)?表\s*{number}(?![0-9])", line)
+               for line in text.splitlines())
+
+
 def fact(value, source, *, anchor=None, original=None):
     result = {"value": value, "source": source}
     if anchor:
@@ -173,9 +203,24 @@ def fact(value, source, *, anchor=None, original=None):
 
 
 def _identity_rows(conn, ids):
+    fields = ", ".join("'" + field + "'" for field in LABEL_FIELDS)
+    provenance = ", ".join("'product." + field + "'" for field in LABEL_FIELDS)
+
+    def product_view(column):
+        def object_value(key):
+            part = f"{column}->'{key}'"
+            return f"CASE WHEN jsonb_typeof({part})='object' THEN {part} ELSE '{{}}'::jsonb END"
+        return f"""CASE WHEN {column} IS NOT NULL THEN jsonb_build_object(
+            'source_snapshot', {column}->'source_snapshot', 'issues', {column}->'issues',
+            'product', (SELECT jsonb_object_agg(key, value) FROM jsonb_each({object_value('product')})
+                        WHERE key IN ({fields})),
+            'provenance', (SELECT jsonb_object_agg(key, value) FROM jsonb_each({object_value('provenance')})
+                           WHERE key IN ({provenance}))) END"""
+
     return fetch_all(conn, f"""SELECT d.doc_id,d.doc_type,d.doc_title,f.original_name,d.source_file_id,f.file_sha256,
         d.active_parse_run_id,d.active_retrieval_projection_id,d.active_projection_hash,
-        d.identity_card_json,d.identity_card_draft_json,
+        {product_view('d.identity_card_json')} AS identity_card_json,
+        {product_view('d.identity_card_draft_json')} AS identity_card_draft_json,
         {confirmed_sql()} AS confirmed
         FROM kb_documents d JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=ANY(%s)""", (ids,))
 
@@ -201,6 +246,29 @@ def _anchor_excerpt(anchor, chunk, row):
     return None
 
 
+def _same_value(field, stored, read):
+    from app.services.source_qa_identity_service import _name_key, _route_key, comparable, exact_strength
+    if field == "specifications":
+        return isinstance(stored, list) and isinstance(read, list) and len(stored) == len(read) and all(
+            exact_strength(left, right) for left, right in zip(stored, read))
+    if field in {"generic_name", "brand_name"}:
+        return _name_key(stored) == _name_key(read)
+    if field == "route":
+        return bool(_route_key(stored)) and _route_key(stored) == _route_key(read)
+    return comparable(stored) == comparable(read)
+
+
+def _confirmed_field(field, value, locators, windows):
+    for anchor in locators:
+        chunk = windows[anchor["chunk_id"]]
+        base = _ref(chunk)["char_start"]
+        if not any(field == key and _same_value(field, value, read)
+                   and base + start < anchor["char_end"] and anchor["char_start"] < base + end
+                   for key, read, start, end in original_fields(chunk["text"])):
+            return False
+    return True
+
+
 class LiveEvidence:
     """Only accepts documents already frozen by the canonical scope builder."""
 
@@ -212,6 +280,11 @@ class LiveEvidence:
         self.file_aliases = defaultdict(list)
         self.material_types = {}
         self._cards = defaultdict(list)
+        self._field_cache = defaultdict(dict)
+        self._anchor_windows = {}
+        self._original_windows = {}
+        self._table_columns = {}
+        self._numbered_tables = {}
         by_id = {document["source_document_id"]: document for document in documents}
         if by_id:
             for row in _identity_rows(conn, list(by_id)):
@@ -265,22 +338,57 @@ class LiveEvidence:
 
     def fields(self, doc_ids, required):
         ids = [doc_id for doc_id in doc_ids if doc_id in self.rows]
-        result = {doc_id: defaultdict(list) for doc_id in ids}
+        needed = {d: required - self._field_cache[d].keys() for d in ids}
+        pending = {d: fields for d, fields in needed.items() if fields}
+        for d, values in self._read_fields(pending).items():
+            self._field_cache[d].update(values)
+        return {d: {field: self._field_cache[d].get(field, []) for field in required} for d in ids}
+
+    def matching_table_documents(self, doc_ids, columns):
+        ids = [d for d in doc_ids if d in self.rows and (d, columns) not in self._table_columns]
+        if ids:
+            grouped = defaultdict(list)
+            key = columns[0]
+            pattern = rf"(?i){key[0]}[[:space:]_{{]*{key[1:]}"
+            for chunk in _chunks(self.conn, [self.rows[d] for d in ids], pattern=pattern):
+                grouped[chunk["doc_id"]].append(chunk)
+            for d in ids:
+                self._table_columns[d, columns] = verified_table_columns(self.rows[d], grouped[d], columns)
+        return [d for d in doc_ids if self._table_columns.get((d, columns))]
+
+    def matching_numbered_table_documents(self, doc_ids, section, number):
+        ids = [d for d in doc_ids if d in self.rows and (d, section, number) not in self._numbered_tables]
+        self._numbered_tables.update({(d, section, number): False for d in ids})
+        for chunk in _chunks(self.conn, [self.rows[d] for d in ids], pattern=rf"表[[:space:]]*{number}"):
+            doc_id, text = chunk["doc_id"], chunk["text"]
+            if (_ref(chunk).get("unit_kind") in {"table_caption", "table_row"}
+                    and numbered_table_caption(text, section, number)
+                    and anchors([(0, len(text), chunk, 0)], 0, len(text), self.rows[doc_id])):
+                self._numbered_tables[doc_id, section, number] = True
+        return [d for d in doc_ids if self._numbered_tables.get((d, section, number))]
+
+    def _read_fields(self, needed):
+        ids = list(needed)
+        result = {doc_id: {field: [] for field in needed[doc_id]} for doc_id in ids}
         if not ids:
             return result
         refs = set()
         for doc_id in ids:
             for card, _ in self._cards[doc_id]:
-                for field in required:
+                for field in needed[doc_id]:
                     locators = (card.get("provenance") or {}).get("product." + field)
                     if isinstance(locators, list):
                         refs.update(a["chunk_id"] for a in locators if a.get("chunk_id"))
-        windows = {c["chunk_id"]: c for c in _chunks(
-            self.conn, [self.rows[doc_id] for doc_id in ids], chunk_ids=sorted(refs))} if refs else {}
+        new_refs = refs - self._anchor_windows.keys()
+        if new_refs:
+            self._anchor_windows.update(dict.fromkeys(new_refs))
+            self._anchor_windows.update({c["chunk_id"]: c for c in _chunks(
+                self.conn, [self.rows[doc_id] for doc_id in ids], chunk_ids=sorted(new_refs))})
+        windows = self._anchor_windows
         need_original = []
         adjacent_fields = defaultdict(list)
         for doc_id in ids:
-            for field in required:
+            for field in needed[doc_id]:
                 result[doc_id][field].extend(self.names[doc_id].get(field, []))
                 for card, source in self._cards[doc_id]:
                     value = (card.get("product") or {}).get(field)
@@ -289,36 +397,41 @@ class LiveEvidence:
                         continue
                     snippets = [_anchor_excerpt(a, windows.get(a.get("chunk_id")), self.rows[doc_id]) for a in locators]
                     if all(snippets):
-                        result[doc_id][field].append(fact(value, source, anchor=locators, original="\n".join(snippets)))
-                        if (source == "draft_anchor" and field in _SEPARATE and len(locators) == 1
+                        proven = source != "confirmed_card" or _confirmed_field(field, value, locators, windows)
+                        result[doc_id][field].append(fact(value, source if proven else "unverified_card",
+                                                          anchor=locators, original="\n".join(snippets)))
+                        if (field in _SEPARATE and len(locators) == 1
                                 and "label_order_unreliable" not in (card.get("issues") or ())):
                             value_chunk = windows[locators[0]["chunk_id"]]
                             order = value_chunk.get("chunk_order")
-                            if type(order) is int and clean_product(field, snippets[0]) == value:
+                            if type(order) is int and (cleaned := clean_product(field, snippets[0])) and _same_value(field, value, cleaned):
                                 key = (doc_id, value_chunk["page_no"], order - 1)
                                 adjacent_fields[key].append((field, value, snippets[0], locators))
                 if not any(f["source"] in {"confirmed_card", "original"} for f in result[doc_id][field]):
                     need_original.append(doc_id)
-            if "generic_name" in required and self.rows[doc_id]["doc_type"] == "drug_label":
+            if "generic_name" in needed[doc_id] and self.rows[doc_id]["doc_type"] == "drug_label":
                 need_original.append(doc_id)
         if need_original:
-            grouped = defaultdict(list)
-            for chunk in _chunks(self.conn, [self.rows[d] for d in sorted(set(need_original))],
-                                 pattern=_ORIGINAL_PATTERN):
-                grouped[chunk["doc_id"]].append(chunk)
-            for doc_id, chunks in grouped.items():
+            original_ids = sorted(set(need_original))
+            missing = [d for d in original_ids if d not in self._original_windows]
+            if missing:
+                self._original_windows.update({d: [] for d in missing})
+                for chunk in _chunks(self.conn, [self.rows[d] for d in missing], pattern=_ORIGINAL_PATTERN):
+                    self._original_windows[chunk["doc_id"]].append(chunk)
+            for doc_id in original_ids:
+                chunks = self._original_windows[doc_id]
                 typed = self.rows[doc_id]["doc_type"] == "drug_label"
-                if typed and "generic_name" in required:
+                if typed and "generic_name" in needed[doc_id]:
                     result[doc_id]["generic_name"] = [f for f in result[doc_id]["generic_name"]
                                                        if f["source"] != "original"]
                 readings = original_identity_windows(self.rows[doc_id], chunks) if typed else (
                     reading for chunk in chunks for reading in self._original(doc_id, chunk))
                 for field, item in readings:
-                    if field in required:
+                    if field in needed[doc_id]:
                         values = result[doc_id][field]
                         if item not in values:
                             values.append(item)
-            for chunk in (chunk for chunks in grouped.values() for chunk in chunks):
+            for chunk in (chunk for d in original_ids for chunk in self._original_windows[d]):
                 key = (chunk["doc_id"], chunk["page_no"], chunk.get("chunk_order"))
                 for field, value, original, locators in adjacent_fields.get(key, ()):
                     heading = chunk["text"]

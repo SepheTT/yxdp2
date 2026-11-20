@@ -773,6 +773,14 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
             doc_id = binding["doc_id"]
             doc = current.get(doc_id)
             if doc and all(binding.get(k) == v for k, v in version(doc).items()):
+                binding, dependencies, rejected = source_identity_resolver.rebind_antecedent(text, binding)
+                if binding is None:
+                    reference_audit.append({"origin": "history", "text": text,
+                        "question": text, "reason": "identity_not_found",
+                        "identity_fields_requested": dict(dependencies),
+                        "file_locator_requested": None, "field_decisions": rejected})
+                    continue
+                binding = {**binding, "subquestion": {"question": text, "depends_on": dict(dependencies)}}
                 if binding.get("document_title") and binding["document_title"] != doc["document_title"]:
                     binding = {**binding, "document_title": doc["document_title"], "part_title": None,
                                "field_evidence": {field: evidence for field, evidence in
@@ -828,7 +836,8 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
     if source_identity_resolver is not None:
         from app.services.source_qa_identity_service import POLICY
         from app.services.source_qa_identity_evidence import version
-        gaps = [{k: r[k] for k in ("text", "identity_fields_requested", "file_locator_requested", "field_decisions")}
+        gaps = [{**{k: r[k] for k in ("text", "identity_fields_requested", "file_locator_requested", "field_decisions")},
+                 "question": r.get("question", r["text"])}
                 for r in reference_audit if r["reason"] == "identity_not_found"]
         # A recognized source with no target never widens to the whole scope.
         selected_unavailable = selected_scope_used and not selected
@@ -836,10 +845,13 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
             ids, unresolved = [], True
         elif gaps:
             unresolved = not ids
-        bindings = [{**p, "location": r.get("location")} for r in reference_audit
+        bindings = [{**p, "location": r.get("location"), "subquestion": p.get("subquestion") or {
+                        "question": r.get("question", text), "depends_on": r.get("identity_fields_requested", {})}}
+                    for r in reference_audit
                     for p in r.get("bindings", []) if p["doc_id"] in ids]
         bound = {p["doc_id"] for p in bindings}
-        bindings.extend({**version(d), "field_evidence": {}} for d in documents
+        bindings.extend({**version(d), "field_evidence": {}, "subquestion": {"question": text, "depends_on": {}}}
+                        for d in documents
                         if d["source_document_id"] in ids and d["source_document_id"] not in bound)
         identity = {
             "source_identity_policy": POLICY, "source_identity_bindings": bindings,

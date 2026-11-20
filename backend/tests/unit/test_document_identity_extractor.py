@@ -17,6 +17,38 @@ def chunk(text, start=0, unit='u', page=1, cid='c'):
 
 
 class ExtractorTests(unittest.TestCase):
+    def test_activation_keeps_legacy_draft_consumers_without_read_only_enrichment(self):
+        from app.services import label_qa_source_service as qa_labels
+        from app.services.material_blocks import label_catalog
+        sample = dict(row(), doc_type="drug_label", identity_card_revision=2)
+        windows = [chunk("通用名称：头孞噻肟钠注射液", cid="one"),
+                   chunk("【生产企业】某厂", cid="next", start=999)]
+        legacy = extract(sample, windows)
+        self.assertEqual(legacy["extractor_version"], "document_identity/v8")
+        self.assertIsNone(legacy["product"]["generic_name"])
+        self.assertTrue(extract(sample, windows, read_only_enrichment=True)["product"]["generic_name"])
+        writes = []
+        def extract_on_activation(conn, doc_id, **kwargs):
+            writes.append(document_identity_service.generate_candidate(conn, doc_id, row=sample))
+        with patch.object(document_identity_service, "load_document", return_value=sample), \
+             patch.object(document_identity_service, "protected_from_automatic_extraction", return_value=False), \
+             patch.object(document_identity_service, "mutate", side_effect=extract_on_activation), \
+             patch("app.services.document_identity_extractor.load_identity_windows", return_value=windows), \
+             patch("app.core.config.get_settings", return_value=type("Settings", (), {
+                 "source_qa_field_identity_enabled": False})()):
+            from unittest.mock import MagicMock
+            document_identity_service.refresh_after_activation(MagicMock(), "d")
+        after, = writes
+        self.assertEqual(after["extraction_key"], legacy["extraction_key"])
+        self.assertEqual(after["product"], legacy["product"])
+        for draft in (legacy, after):
+            with patch.object(qa_labels, "fetch_all", return_value=[{**sample, "identity_card_draft_json": draft}]), \
+                 patch.object(label_catalog, "qualifies", return_value="label_unconfirmed"):
+                self.assertEqual(qa_labels._hospital_sources(None, [{"doc_id": "d", "text": "原文"}], ["用法用量"]),
+                                 (set(), {}))
+            self.assertTrue(label_catalog.identities_complete([{"product": draft["product"]}],
+                                                               {"name": "头孞噻肟钠注射液"}))
+
     def test_order_failure_recovers_only_hash_verified_explicit_fields(self):
         a = chunk(r'通用名称：\omega-3 示例乳剂' + '\n商品名：样品\n【规格】\n\n10mg\n【批准文号】国药准字H20250001',
                   cid='explicit')
@@ -26,7 +58,7 @@ class ExtractorTests(unittest.TestCase):
         d['evidence_text_hash'] = 'wrong'
         e = chunk('【生产企业】不可完整验证的厂家', start=4000, cid='multiple')
         e['source_ref']['window_count'] = 2
-        card = extract(row(), [a, b, c, d, e])
+        card = extract(row(), [a, b, c, d, e], read_only_enrichment=True)
         self.assertIn('label_order_unreliable', card['issues'])
         self.assertTrue(all(section['state'] == 'unlocatable' for section in card['sections']))
         self.assertEqual(card['product']['manufacturer'], '甲厂')
@@ -38,14 +70,14 @@ class ExtractorTests(unittest.TestCase):
         self.assertEqual(card['product_comparison']['generic_name'], 'ω-3 示例乳剂')
         without_strength = chunk('【规格】', cid='empty')
         not_adjacent = chunk('10mg\n名称：甲厂', cid='another', start=999)
-        other = extract(row(), [without_strength, not_adjacent])
+        other = extract(row(), [without_strength, not_adjacent], read_only_enrichment=True)
         self.assertEqual(other['product']['specifications'], [])
         self.assertIsNone(other['product']['manufacturer'])
 
     def test_order_failure_with_disagreeing_windows_marks_field_ambiguous(self):
         fragments = [chunk('【生产企业】甲厂', cid='first'),
                      chunk('【生产企业】乙厂', cid='second', start=999)]
-        card = extract(row(), fragments)
+        card = extract(row(), fragments, read_only_enrichment=True)
         self.assertIsNone(card['product']['manufacturer'])
         self.assertIn('ambiguous_manufacturer', card['issues'])
 

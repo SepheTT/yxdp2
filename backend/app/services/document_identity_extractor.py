@@ -12,7 +12,8 @@ from functools import lru_cache
 from app.retrieval.linearrag.medical_ner import _load_dictionary_sections
 from app.services.document_retrieval_projection_service import chunk_text_hash
 
-EXTRACTOR_VERSION = 'document_identity/v9'
+EXTRACTOR_VERSION = 'document_identity/v8'
+READ_ONLY_EXTRACTOR_VERSION = 'document_identity/v9'
 PRODUCT_FIELDS = ('generic_name', 'brand_name', 'manufacturer', 'marketing_authorization_holder',
                   'ingredient_qualifier', 'dosage_form', 'specifications', 'approval_number', 'revision_date')
 
@@ -136,8 +137,8 @@ _SCRIPT_TABLES = {
     '^': str.maketrans('0123456789+-−=()', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾'),
 }
 _FORMULA_SYMBOLS = {'cdot': '·', 'times': '×', 'sim': '～', '%': '%', 'mu': 'μ',
-                    'geq': '≥', 'ge': '≥', 'leq': '≤', 'le': '≤', 'pm': '±',
-                    'omega': 'ω', 'alpha': 'α', 'beta': 'β', 'gamma': 'γ', 'delta': 'δ'}
+                    'geq': '≥', 'ge': '≥', 'leq': '≤', 'le': '≤', 'pm': '±'}
+_READ_ONLY_SYMBOLS = {**_FORMULA_SYMBOLS, 'omega': 'ω', 'alpha': 'α', 'beta': 'β', 'gamma': 'γ', 'delta': 'δ'}
 
 
 def _specification_script(match):
@@ -150,7 +151,7 @@ def _specification_script(match):
     return match[1]+'('+content+')'
 
 
-def _plain_specification_markup(value):
+def _plain_specification_markup(value, *, symbols=_FORMULA_SYMBOLS):
     # Formatting wrappers/operators follow the existing OCR helpers, but script
     # levels must survive: 10^8 is not 108. Each pass removes inner markup, so
     # nested wrappers terminate at a fixed point without discarding unknowns.
@@ -166,7 +167,7 @@ def _plain_specification_markup(value):
         value = re.sub(r'([_^]\s*|\\[A-Za-z]+\s*)?\{([^{}]*)\}',
                        lambda m: m[0] if m[1] else m[2], value)
         value = re.sub(r'\\mu\s*g\b', 'μg', value)
-        value = re.sub(r'\\([A-Za-z]+|%)', lambda m: _FORMULA_SYMBOLS.get(m[1], m[0]), value)
+        value = re.sub(r'\\([A-Za-z]+|%)', lambda m: symbols.get(m[1], m[0]), value)
         value = value.replace('$', '')
         if value == previous:
             break
@@ -230,7 +231,7 @@ def clean_product(field, raw):
 def comparison_product_value(value):
     if isinstance(value, list):
         return [comparison_product_value(item) for item in value]
-    return _plain_specification_markup(value) if isinstance(value, str) else value
+    return _plain_specification_markup(value, symbols=_READ_ONLY_SYMBOLS) if isinstance(value, str) else value
 
 
 _WINDOW_LABELS = {
@@ -502,16 +503,18 @@ def _publication(card, text, spans, row):
             card['issues'].append(field+'_unknown')
 
 
-def extract(row, chunks):
-    card = dict(schema_version=1, extractor_version=EXTRACTOR_VERSION, source_snapshot=snapshot(row),
-        extraction_key=digest([row['doc_id'], snapshot(row), EXTRACTOR_VERSION,
+def extract(row, chunks, *, read_only_enrichment=False):
+    extractor_version = READ_ONLY_EXTRACTOR_VERSION if read_only_enrichment else EXTRACTOR_VERSION
+    card = dict(schema_version=1, extractor_version=extractor_version, source_snapshot=snapshot(row),
+        extraction_key=digest([row['doc_id'], snapshot(row), extractor_version,
             {k: row.get(k) for k in ('doc_type', 'doc_title', 'source_filename', 'version_label', 'effective_date')}]),
         proposed_changes=dict(doc_type=row['doc_type'], version_label=row.get('version_label'), effective_date=row.get('effective_date')),
         publication_year=None, publisher=None, authority_level='unknown', applicable_departments=[], diseases=[], drugs=[],
         product={k: [] if k == 'specifications' else None for k in PRODUCT_FIELDS},
-        product_comparison={}, product_original={},
         filename_at_extraction=row.get('source_filename') or row.get('doc_title'),
         sections=[], provenance={}, issues=[])
+    if read_only_enrichment:
+        card.update(product_comparison={}, product_original={})
     category, issue = classify_title(row)
     card['proposed_changes']['doc_type'] = category
     if category != row['doc_type']:
@@ -543,7 +546,7 @@ def extract(row, chunks):
         card['issues'].append(str(exc))
         if is_label:
             card['sections'] = [dict(section_name=n, state='unlocatable', fragments=[], reason_codes=[str(exc)]) for n in ('用法用量', '儿童用药', '禁忌')]
-            if str(exc) == 'label_order_unreliable':
+            if read_only_enrichment and str(exc) == 'label_order_unreliable':
                 _rescue_label_windows(card, normalized, row)
         return card
     sections = split_sections(text)

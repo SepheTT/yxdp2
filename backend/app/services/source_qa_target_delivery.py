@@ -319,26 +319,26 @@ def plan(conn, *, frozen, documents, auth, query, budget, source_limit, check,
     charge = 0
     source_room = max(0,source_limit - budget.consumed_bytes)
     available_units = {p["doc"]["source_document_id"]: set(p["units"])|set(p["context"]) for p in pieces}
-    note_ids = {}
     for piece in pieces:
-        by_table = defaultdict(set)
-        for key, item in piece["context"].items():
-            if item.get("kind") == "table_footnote":
-                by_table[item["table_id"]].add(key)
-        note_ids[piece["doc"]["source_document_id"]] = by_table
+        notes = {key: item for key, item in piece["context"].items() if item.get("kind") == "table_footnote"}
+        linked = defaultdict(set)
+        for key, item in notes.items():
+            for row in piece.get("linked", {}).get((item["table_id"], item.get("note_index")), ()):
+                linked[row].add(key)
+        piece["notes"] = notes
+        piece["notes_by_row"] = linked
     rejected = set()
     if budget.action_count >= budget.max_actions or not source_room:
         return [], trace
 
-    def admit(part, ids):
+    def admit(part, ids, *, context_only=False):
         nonlocal charge
         check()
         doc_id = part["doc"]["source_document_id"]
         requested = set(ids) & available_units[doc_id]
-        for key in list(requested):
-            row = part["units"].get(key)
-            if row and row.get("source_type") == "table_row":
-                requested.update(note_ids[doc_id][row["structural_ref"]["table_id"]])
+        if not context_only:
+            requested.difference_update(part["notes"])
+            requested.update(note for key in tuple(requested) for note in part["notes_by_row"][key])
         new = requested - selected[doc_id] - earlier_ids
         if not new:
             return True
@@ -393,6 +393,12 @@ def plan(conn, *, frozen, documents, auth, query, budget, source_limit, check,
         for part, group in zip(pieces, groups):
             if group:
                 admit(part, group)
+    for part in pieces:
+        selected_keys = selected[part["doc"]["source_document_id"]]
+        table_ids = {part["raw"][key].get("source_ref", {}).get("table_id") for key in selected_keys}
+        for key, item in part["notes"].items():
+            if item["table_id"] in table_ids:
+                admit(part, [key], context_only=True)
     for decision in trace["target_delivery"]:
         if decision["document_id"] in rejected:
             decision["reason"] = "capacity"

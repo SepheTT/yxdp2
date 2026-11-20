@@ -29,8 +29,8 @@ export const SOURCE_VERSION_LABELS: Record<string, string> = {
 };
 
 /** One short word for the identity card's review state, as the admin row shows it. */
-export function identityStatusLabel(view: DocumentIdentityView): string {
-  if (view.card && view.draft) return "草稿";
+export function identityStatusLabel(view: DocumentIdentityView, detail = false): string {
+  if (view.card && view.draft) return detail ? "修改中草稿" : "草稿";
   return IDENTITY_STATE_LABELS[view.state] ?? "待核对";
 }
 

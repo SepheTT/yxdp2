@@ -62,6 +62,7 @@ def previous_source_identity(conn, *, session_id, actor):
 
 
 def accept_context(conn, *, session, actor, is_admin, question, scope):
+    started = time.monotonic()
     from app.core.config import get_settings
     from app.services.agent_controlled_excerpt_contract_service import build_composable_qfo_contract
     identity_policy = {}
@@ -110,9 +111,12 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
             rows = fetch_all(conn, "SELECT doc_id,version_label FROM kb_documents WHERE doc_id=ANY(%s)", (targets,))
             labels = {row["doc_id"]: row["version_label"] for row in rows}
         partitions = freeze_parts(context, version_labels=labels)
+    package_source = None if partitions else freeze_source(actor_user_id=actor, scope=scope, context=context)
+    if identity_policy:
+        context["source_qa_acceptance_ms"] = round((time.monotonic() - started) * 1000, 3)
     return freeze(question=question, actor=actor, session_id=session["session_id"],
         context=context, history=history, scope=scope,
-        package_source=freeze_source(actor_user_id=actor, scope=scope, context=context),
+        package_source=package_source,
         cross_document_read=True, answer_fidelity_policy=UNIT_AWARE_ANSWER_FIDELITY_POLICY,
         target_delivery=bool(identity_policy),
         **({"source_partitions": partitions} if partitions is not None else {}))
@@ -1013,6 +1017,9 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
         from app.services.source_qa_partitions import SYSTEM as PART_SYSTEM, model_parts
         system += "\n本次分项规则覆盖上面 answer 和 table 的输出示例。\n" + PART_SYSTEM
         payload["parts"] = model_parts(partition, sources, {u["citation"] for u in payload["sources"]})
+        if partition.get("unverified_subquestions"):
+            payload["question"] = "请仅回答 parts 中列出的已核实子问。"
+            payload["history_for_understanding_only"] = []
     packing = {"separators": (",", ":")} if targeted else {}
     messages = [{"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False, **packing)}]
@@ -1300,6 +1307,8 @@ def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=Fa
         from app.services.source_qa_partitions import parse
         return parse(raw, frozen, sources, delivered or set(),
                      max_citation_range=MAX_FIRST_CITATION_RANGE if strict_ranges else None), False
+    if targeted and (frozen["context"].get("delivery_requirement") or {}).get("target_document_ids"):
+        raise ValueError("source_qa_part_binding_required")
     try:
         from app.services.source_qa_contract import CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, SELF_CONTAINED_POLICY
         answer = parse_answer(raw, sources, transport_complete=True,
@@ -1494,7 +1503,7 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             return {"completed": True}
         navigation_only = any(part.get("navigation_only") for part in requirement.get("source_identity_bindings", ()))
         if requirement.get("source_identity_policy") and not partition and (navigation_only
-                or len(requirement.get("target_document_ids", ())) > 1 or requirement.get("source_identity_gaps")):
+                or requirement.get("target_document_ids") or requirement.get("source_identity_gaps")):
             # Publication remains gated until every part has verified identity
             # and citations bound to the same frozen document version.
             body = ("本次已定位到资料，但还需核对文件身份。" if navigation_only
@@ -1512,7 +1521,7 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         retrieval_started = time.monotonic()
         units, trace = (await asyncio.to_thread(retrieve, frozen, query, budget, deadline, lambda: checkpoint(turn_id, token), progress=progress)
                         if has_documents else ([], {"reads": []}))
-        if enhanced is not None:
+        if enhanced is not None or frozen.get("target_delivery_policy"):
             trace["elapsed_seconds"] = time.monotonic() - retrieval_started
         traces.append(trace)
         admit_units(frozen, sources, units)
@@ -1559,7 +1568,9 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 if deferred_facts and lookup_reason in {'reading_actions_exhausted', 'reading_bytes_exhausted'}:
                     can_lookup = True  # Cached originals require no additional reading credit.
             can_lookup = can_lookup and has_documents
+            assembly_started = time.monotonic()
             messages, input_bytes = generation_messages(frozen, sources, traces, feedback, can_lookup, answerability=answerability)
+            assembly_seconds = time.monotonic() - assembly_started
             record_whole_document_input(frozen, sources, traces, messages=messages, input_bytes=input_bytes)
             if index == 0 and any(t.get('record_facts_audit', {}).get('selection_policy') for t in traces):
                 if input_bytes > int(frozen['max_input_bytes'] * .70):
@@ -1575,6 +1586,8 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             last_check = 0.0
             attempt = {"messages": messages, "raw": "", "terminal": {}, "input_bytes": input_bytes,
                        "status": "failed"}
+            if targeted:
+                attempt["assembly_seconds"] = assembly_seconds
             if enhanced is not None:
                 attempt["started_epoch"] = time.time()
             attempts.append(attempt)
@@ -1674,7 +1687,7 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                     trace = lookup_trace
                 else:
                     traces.append(trace)
-                if enhanced is not None:
+                if enhanced is not None or frozen.get("target_delivery_policy"):
                     trace["elapsed_seconds"] = time.monotonic() - retrieval_started
                 feedback = {"instruction": "补查已结束；用现有证据回答并明确剩余缺口，不再请求补查。"}
                 if requested_ids:

@@ -13,7 +13,8 @@ POLICY = "source-qa-document-parts/v1"
 SYSTEM = (
     '本次按已绑定的资料分项。回答使用 {"kind":"answer","parts":'
     '[{"id":"D1","body":"依据原文的回答[S1]","completeness":"answered"}]}。'
-    '每项只用所列资料编号下的引用；不要在正文另写资料标题。'
+    '每项只回答所列子问，只用所列资料编号下的引用；不要在正文另写资料标题。'
+    '用题目给定的数值换算时，说明该数值来自题目；文件名只用于定位。'
     '缺证据的项省略，由程序提示。部分内容有据时用 partial，核不实的细节就地注明。'
     '需要补查时仍可使用原有 lookup 格式。'
 )
@@ -31,7 +32,7 @@ def freeze_parts(context, *, version_labels=None):
     targets = requirement.get("target_document_ids") or []
     bindings = requirement.get("source_identity_bindings") or []
     gaps = requirement.get("source_identity_gaps") or []
-    if len(targets) < 2 and not gaps and not any(b.get("navigation_only") or b.get("excerpt_only") for b in bindings):
+    if not targets and not gaps:
         return None
     docs = {d["source_document_id"]: d for d in context.get("documents", ())}
     by_doc = {}
@@ -49,7 +50,8 @@ def freeze_parts(context, *, version_labels=None):
             raise ValueError("source_qa_part_identity_missing")
         entries.append((doc, any(b.get("navigation_only") for b in bound),
                         all(b.get("excerpt_only") for b in bound),
-                        any(b.get("identity_pending") == "product_missing" for b in bound)))
+                        any(b.get("identity_pending") == "product_missing" for b in bound),
+                        [b["subquestion"] for b in bound if b.get("subquestion")]))
     titles = Counter(title_key(doc["document_title"]) for doc, *_ in entries)
     labels = version_labels or {}
     def label_for(doc):
@@ -57,7 +59,13 @@ def freeze_parts(context, *, version_labels=None):
     version_counts = Counter((title_key(doc["document_title"]), label_for(doc)) for doc, *_ in entries)
     counts = Counter()
     parts, missing = [], [str(g["text"]) for g in gaps]
-    for doc, pending, excerpt, product_pending in entries:
+    blocked = []
+    for gap in gaps:
+        requested = gap.get("identity_fields_requested", {})
+        failed = {d.get("field") for d in gap.get("field_decisions", ())} & requested.keys()
+        blocked.extend({"field": field, "value": value} for field, value in requested.items()
+                       if not failed or field in failed)
+    for doc, pending, excerpt, product_pending, subquestions in entries:
         title = doc["document_title"]
         key = title_key(title)
         if titles[key] > 1:
@@ -68,9 +76,23 @@ def freeze_parts(context, *, version_labels=None):
         if pending:
             missing.append(title)
         else:
+            questions = []
+            for subquestion in subquestions:
+                question = subquestion["question"]
+                for item in blocked:
+                    if subquestion["depends_on"].get(item["field"]) != item["value"]:
+                        pattern = _dependency_subject(item)
+                        if pattern:
+                            question = re.sub(pattern, "", question, flags=re.I)
+                subquestion = {**subquestion, "question": question}
+                if subquestion not in questions:
+                    questions.append(subquestion)
             parts.append({"id": f"D{len(parts) + 1}", "title": title, **version(doc),
+                          **({"subquestions": questions} if questions else {}),
                           **({"excerpt_only": True, "product_pending": product_pending} if excerpt else {})})
-    return {"policy": POLICY, "parts": parts, "missing": list(dict.fromkeys(missing))}
+    return {"policy": POLICY, "parts": parts, "missing": list(dict.fromkeys(missing)),
+            **({"unverified_subquestions": [g.get("question", g["text"]) for g in gaps]} if gaps else {}),
+            **({"blocked_dependencies": blocked} if blocked else {})}
 
 
 def visible_ids(messages):
@@ -81,6 +103,7 @@ def visible_ids(messages):
 
 def model_parts(partition, sources, delivered):
     return [{"id": part["id"], "title": part["title"],
+             **({"subquestions": part["subquestions"]} if "subquestions" in part else {}),
              **({"mode": "逐字摘录原文。每行附同一资料的引用，正文只写该引用内连续的原文。"}
                 if part.get("excerpt_only") else {}),
              "citations": [ref for ref, unit in sources.items()
@@ -137,6 +160,34 @@ def _literal_excerpt(unit, quote):
     return any(quote in str(cell.get("value") or "") for cell in row.get("cells", ()))
 
 
+def _dependency_subject(item):
+    role = {
+        "manufacturer": r"(?:负责)?(?:受托)?生产(?:企业|厂家)?",
+        "marketing_authorization_holder": r"(?:上市许可)?持有(?:人)?",
+    }.get(item["field"])
+    value = re.escape(str(item["value"]))
+    if role:
+        return value + r"(?:有限公司|股份有限公司|药业|制药|公司)*\s*" + role + r"(?:的|之)?"
+    if item["field"] in {"route", "edition", "type", "revision_date"}:
+        return value + r"(?:版|型|制剂|的产品)"
+    if item["field"] == "specifications":
+        return rf"(?:规格(?:为|是|[:：])?{value}|{value}(?:规格|制剂|版))"
+    return None
+
+
+def _check_dependencies(partition, part, body):
+    from app.services.source_qa_identity_service import comparable
+    body = comparable(re.sub(r"\[S[1-9][0-9]*\]|[*_`]", "", body))
+    for item in partition.get("blocked_dependencies", ()):
+        if any(q["depends_on"].get(item["field"]) == item["value"] for q in part.get("subquestions", ())):
+            continue
+        pattern = _dependency_subject(item)
+        role_subject = {"manufacturer": r"(?:生产|受托生产)的(?:产品|药品)",
+                        "marketing_authorization_holder": r"(?:持有|上市许可持有)的(?:产品|药品)"}.get(item["field"])
+        if pattern and re.search(pattern, body, re.I) or role_subject and re.search(role_subject, body):
+            raise ValueError("source_qa_part_dependency_unverified")
+
+
 def render(frozen, sources, delivered, parsed):
     partition = frozen["source_partitions"]
     if set(parsed) - {p["id"] for p in partition["parts"]}:
@@ -154,6 +205,7 @@ def render(frozen, sources, delivered, parsed):
         if not seen or item.get("completeness") == "insufficient":
             missing.append(part["title"])
             continue
+        _check_dependencies(partition, part, body)
         if part.get("excerpt_only"):
             for line in body.splitlines():
                 if not line.strip():

@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import {
   currentIdentityCard,
   identityIssueLabel,
+  identityStatusLabel,
   identitySourceChanged,
 } from "@/components/library/useDocumentIdentity";
 import type { DocumentIdentityView } from "@/lib/api";
@@ -39,7 +40,10 @@ export function DocumentIdentityFields({
 
   return (
     <section className="space-y-2 rounded-md border border-faint p-3 text-xs" aria-label="资料身份">
-      <h4 className="font-medium text-foreground">资料身份</h4>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h4 className="font-medium text-foreground">资料身份</h4>
+        <span className="text-muted-foreground">{identityStatusLabel(view, true)}</span>
+      </div>
       {isLabel ? <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
         {fields.map(([key, label]) => {
           const raw = card?.product[key];

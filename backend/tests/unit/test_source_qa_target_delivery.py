@@ -30,6 +30,40 @@ def inventory(doc_id, blocks, sections=(), *, complete=True):
 
 
 class TargetDeliveryTests(TestCase):
+    def test_unrelated_nine_kilobyte_note_cannot_displace_twenty_one_byte_row(self):
+        part = inventory("a", {"row": "r" * 21})
+        part["units"]["row"].update(source_type="table_row", structural_ref={"table_id": "t"})
+        part["raw"]["row"]["source_ref"] = {"table_id": "t"}
+        part["raw"]["note"] = {"evidence_text": "n" * 9000, "source_ref": {"table_id": "t"}}
+        part["context"]["note"] = {"kind": "table_footnote", "table_id": "t", "note_index": 1}
+        part["whole_candidate"].append("note")
+        budget = ReadingBudget()
+        with patch.object(delivery.gateway, "resolve_retrieval_scope", return_value=SimpleNamespace(doc_ids=("a",))), \
+             patch.object(delivery.gateway, "_named_document_topic_hits", return_value=[]), \
+             patch.object(delivery, "freeze_requirements", return_value=[]), \
+             patch.object(delivery, "_read_inventory", return_value=part), \
+             patch.object(qa, "generation_messages", return_value=([], 0)):
+            units, _ = delivery.plan(None, frozen=request(), documents=[part["doc"]], auth=None,
+                query="表1写了什么", budget=budget, source_limit=4096, check=lambda: None,
+                allowed={"table_row"}, previously_read=(), max_units=600, max_tokens=85000, byte_reserve=12000)
+        self.assertEqual([u["chunk_id"] for u in units], ["row"])
+        self.assertEqual(budget.consumed_bytes, 21)
+        self.assertEqual(units[0]["_whole_document_context"], [])
+
+    def test_table_replay_requires_literal_text_even_with_correct_row_number(self):
+        import importlib.util
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[3] / "tasks/label-identity-qa/replay_delivery.py"
+        spec = importlib.util.spec_from_file_location("replay_delivery_verbatim", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        tables = [{"column_paths": [[1, ["检验结果"]]], "notes": ["未绑定的准确原文", "同一行脚注"]}]
+        shown = {"table": 1, "row": {"cells": [[1, "阴性"]]}, "linked_footnotes": [2]}
+        texts = module.shown_texts(shown, tables, same_row=True)
+        self.assertFalse(any("阳性" in text for text in texts))
+        self.assertFalse(any("未绑定的准确原文" in text for text in texts))
+        self.assertIn("表格行：检验结果：阴性", texts)
+        self.assertIn("同一行脚注", texts)
     def test_policy_is_frozen_only_when_explicitly_enabled(self):
         current, old = request(), request(False)
         validate_frozen(current)

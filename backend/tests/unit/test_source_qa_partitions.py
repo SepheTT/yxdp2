@@ -28,6 +28,53 @@ def output(*parts):
 
 
 class PublicationTests(unittest.TestCase):
+    def test_only_verified_role_subquestion_can_be_generated_and_published(self):
+        doc = document("a", "示例胶囊-成都苑东.pdf")
+        q = "成都苑东生产的示例胶囊与成都苑东持有的示例胶囊，有效期各多久？"
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "示例胶囊", "manufacturer": "成都硕德",
+                             "marketing_authorization_holder": "成都苑东"}}))
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)
+        partition = partitions.freeze_parts({"documents": [doc], "delivery_requirement": req})
+        part, = partition["parts"]
+        self.assertEqual(part["subquestions"][0]["depends_on"], {"marketing_authorization_holder": "成都苑东"})
+        self.assertNotIn("成都苑东生产", part["subquestions"][0]["question"])
+        self.assertIn("有效期", part["subquestions"][0]["question"])
+        frozen = {"source_partitions": partition, "question": q}
+        sources = {"S1": {**part, "text": "有效期24个月"}}
+        ctx = {"documents": [doc], "delivery_requirement": req}
+        delivered_request = freeze(question=q, actor="u", session_id="s", context=ctx,
+            history=[{"role": "user", "content": q}], scope={}, source_partitions=partition, target_delivery=True)
+        messages, _ = service.generation_messages(delivered_request, {}, [], None, True)
+        payload = json.loads(messages[-1]["content"])
+        self.assertNotIn("成都苑东生产", messages[-1]["content"])
+        self.assertEqual(payload["history_for_understanding_only"], [])
+        self.assertEqual(payload["parts"][0]["subquestions"], part["subquestions"])
+        with self.assertRaisesRegex(ValueError, "source_qa_part_dependency_unverified"):
+            partitions.parse(output({"id": "D1", "body": "成都苑东生产的产品有效期24个月[S1]"}),
+                             frozen, sources, {"S1"})
+        answer = partitions.parse(output({"id": "D1", "body": "有效期24个月[S1]"}), frozen, sources, {"S1"})
+        self.assertIn("本次在可用资料中未确认", answer["body"])
+        self.assertIn("示例胶囊-成都苑东.pdf", answer["body"])
+
+    def test_single_target_has_host_title_and_disables_self_contained(self):
+        doc = document("a", "医保收费目录.pdf")
+        q = "《医保收费目录.pdf》写明的计价单位是什么？"
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
+        ctx = {"documents": [doc], "delivery_requirement": req}
+        partition = partitions.freeze_parts(ctx)
+        part, = partition["parts"]
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={},
+                        source_partitions=partition, target_delivery=True)
+        sources = {"S1": {**part, "text": "计价单位为次"}}
+        raw = json.dumps({"kind": "answer", "basis": "self_contained", "body": "按次。"})
+        with self.assertRaises(ValueError):
+            service.parse_with_name_fallback(raw, sources, frozen, None, delivered={"S1"})
+        accepted, _ = service.parse_with_name_fallback(output({"id": "D1", "body": "计价单位为次[S1]"}),
+            sources, frozen, None, delivered={"S1"})
+        self.assertTrue(accepted["body"].startswith("### 医保收费目录.pdf"))
+        with self.assertRaises(ValueError):
+            service.parse_with_name_fallback(output({"id": "D1", "body": "计价单位为次[S1]"}),
+                sources, frozen, None, delivered=set())
     def test_selected_document_excerpt_is_literal_and_its_notice_is_program_owned(self):
         for title, pending in (("样品甲胶囊-甲厂.pdf", True), ("医保收费目录.pdf", False)):
             with self.subTest(title=title):
@@ -209,7 +256,9 @@ class AntecedentTests(unittest.TestCase):
             with self.subTest(pronoun=pronoun):
                 result = resolve(pronoun + "能读到什么？", previous=previous)
                 self.assertEqual(set(result["target_document_ids"]), {"x", "y"})
-                self.assertEqual(result["source_identity_bindings"], previous["source_identity_bindings"])
+                self.assertEqual(result["source_identity_bindings"], [
+                    {**binding, "subquestion": {"question": pronoun + "能读到什么？", "depends_on": {}}}
+                    for binding in previous["source_identity_bindings"]])
                 self.assertEqual(resolve(pronoun + "能读到什么？", previous={})["target_document_ids"], [])
         scoped = resolve("本品能读到什么？", permitted=["x"], previous=previous)
         self.assertEqual(scoped["target_document_ids"], ["x"])

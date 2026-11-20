@@ -561,6 +561,7 @@ async function run() {
     assert.ok(view.getByRole("button", { name: "恢复" }));
     assert.equal(view.getByRole("link", { name: "查看新版" }).getAttribute("href"), "/library?file_id=next-file");
     const info = view.getByTestId("file-detail-info").textContent || "";
+    assert.match(view.getByRole("region", { name: "资料身份" }).textContent || "", /已确认/);
     assert.match(info, /通用名药片 正文/);
     assert.match(info, /剂型片/);
     assert.match(info, /规格5mg 文件名/);

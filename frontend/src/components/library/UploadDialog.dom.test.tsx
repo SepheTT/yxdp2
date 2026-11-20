@@ -190,7 +190,7 @@ async function run() {
   const initialFetch = fetchImpl;
   fetchImpl = async (input, init) => {
     if (String(input).endsWith("/identity")) return Response.json({
-      formal: { doc_type: "drug_label" }, source_snapshot: {},
+      formal: { doc_type: "drug_label" }, source_snapshot: {}, card: {},
       stale_filename_fields: ["product.manufacturer"],
       draft: {
         proposed_changes: { doc_type: "drug_label" }, source_snapshot: {},
@@ -214,6 +214,7 @@ async function run() {
     fireEvent.change(input, { target: { files: [new dom.window.File(["test"], "示例片.pdf", { type: "application/pdf" })] } });
     await waitFor(() => assert.ok(view.getByRole("region", { name: "资料身份" })));
     const summary = view.getByRole("region", { name: "资料身份" });
+    assert.match(summary.textContent || "", /修改中草稿/);
     assert.match(summary.textContent || "", /示例片 正文/);
     assert.match(summary.textContent || "", /5mg 文件名/);
     assert.match(summary.textContent || "", /示例批准号/);

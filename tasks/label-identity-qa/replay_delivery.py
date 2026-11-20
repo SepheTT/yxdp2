@@ -228,6 +228,45 @@ class Export:
         stack.enter_context(patch.object(projection_repo,"load_retrieval_projection",lambda record, **_: projection(record["projection_id"])))
 
 
+def shown_texts(source, tables, *, same_row):
+    """Only material present in this citation's final view, in reading order."""
+    if (source.get("table_semantics") or {}).get("relation_status") == "row_key_conflict":
+        return []
+    texts = [source["text"]] if source.get("text") else []
+    if not source.get("table"):
+        return texts
+    table = tables[source["table"] - 1]
+    if same_row:
+        captions = table.get("captions", [])
+        texts.extend(captions)
+        texts.extend("表题：" + caption for caption in captions)
+        row = source["row"]
+        positional = "column_paths" in table
+        paths = dict(table.get("column_paths", []))
+        columns = table.get("columns", [])
+        cells, labelled, ascii_labelled = [], [], []
+        blanks = set(row.get("blank_columns", []))
+        for index, value in row.get("cells", []):
+            header = paths.get(index, []) if positional else [columns[index - 1]]
+            if isinstance(header, str):
+                header = [header]
+            texts.extend(label for label in header if label)
+            if value and index not in blanks:
+                cells.append(value)
+                label = " > ".join(part for part in header if part)
+                labelled.append(f"{label}：{value}" if label else value)
+                ascii_labelled.append(f"{label}: {value}" if label else value)
+        cells.extend(columns[index - 1] for index in row.get("unlabelled_cells", []))
+        texts.extend(cells)
+        for values in (cells, labelled, ascii_labelled):
+            if values:
+                rendered = "；".join(values)
+                texts.extend((rendered, "表格行：" + rendered))
+                texts.extend("表题：" + caption + "\n表格行：" + rendered for caption in captions)
+    texts.extend(table["notes"][i - 1] for i in source.get("linked_footnotes", []))
+    return texts
+
+
 def replay(root, selected, targeted, identity_path):
     ledger = json.loads((root/"calibration/LEDGER.json").read_text())
     ledger = [r for r in ledger if r["evidence_level"]=="chunk_verified" and category(r)!="D"
@@ -284,18 +323,19 @@ def replay(root, selected, targeted, identity_path):
             matches=[]
             for excerpt in row["expected"]["quotes"]:
                 found=None
+                exported = export.active.get(excerpt["doc_id"], {}).get("by_chunk", {}).get(excerpt["chunk_id"], {})
+                row_expected = exported.get("chunk_kind") == "table_row"
+                row_present = False
                 for shown in payload["sources"]:
                     src=sources[shown["citation"]]
-                    if (src["doc_id"] != excerpt["doc_id"] or
-                            (shown.get("table_semantics") or {}).get("relation_status") == "row_key_conflict"):
+                    if src["doc_id"] != excerpt["doc_id"]:
                         continue
-                    if excerpt["quote"] in shown.get("text","") or (
-                            src["chunk_id"] == excerpt["chunk_id"] and shown.get("row", {}).get("cells")):
-                        found=shown["citation"]
-                        break
-                    table = shown.get("table")
-                    if table and any(excerpt["quote"] in payload["tables"][table-1]["notes"][i-1]
-                                     for label in ("linked_footnotes","whole_table_footnotes") for i in shown.get(label,[])):
+                    same_row = src["chunk_id"] == excerpt["chunk_id"]
+                    row_present |= same_row and bool(shown.get("row"))
+                    if row_expected and not same_row:
+                        continue
+                    if any(excerpt["quote"] in text for text in shown_texts(shown, payload.get("tables", []),
+                                                                           same_row=same_row)):
                         found=shown["citation"]
                         break
                 if not found:
@@ -303,7 +343,8 @@ def replay(root, selected, targeted, identity_path):
                         if shown.get("reference") == excerpt["chunk_id"] and excerpt["quote"] in shown.get("text", ""):
                             found = "context:" + shown.get("relationship", shown["kind"])
                             break
-                matches.append({"doc_id":excerpt["doc_id"],"chunk_id":excerpt["chunk_id"],"citation":found})
+                matches.append({"doc_id":excerpt["doc_id"],"chunk_id":excerpt["chunk_id"],"citation":found,
+                                **({"table_row_visible": row_present} if row_expected and not found else {})})
             yield dict(row=row["row"],category=category(row),seq=key[1],
                        delivery="delivered" if matches and all(m["citation"] for m in matches) else "partial" if any(m["citation"] for m in matches) else "missing",
                        estimate=estimate_tokens({"messages":messages}),input_bytes=input_bytes,
