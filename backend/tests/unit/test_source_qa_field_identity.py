@@ -57,16 +57,31 @@ class ResolverTests(unittest.TestCase):
         def resolve(q, previous=None):
             return freeze_delivery_requirement(q, docs, source_identity_resolver=resolver,
                 previous_source_identity=previous, selected_document_ids=["iv"])
-        previous = resolve("达雷妥尤单抗注射液（静脉注射）的规格是多少？")
+        previous = resolve("达雷妥尤单抗注射液（静脉输注）的规格是多少？")
         self.assertEqual(previous["target_document_ids"], ["iv"])
-        for q in ("只看皮下注射制剂，达雷妥尤单抗注射液怎么用？", "本品的皮下注射版规格是多少？"):
+        for q in ("只看皮下注射制剂，达雷妥尤单抗注射液怎么用？",
+                  "只看皮下注射制剂。达雷妥尤单抗注射液怎么用？", "本品的皮下注射版规格是多少？"):
             result = resolve(q, previous)
             self.assertTrue(result["needs_clarification"])
             self.assertEqual(result["target_document_ids"], [])
             self.assertEqual(result["source_identity_gaps"][0]["identity_fields_requested"], {"route": "皮下注射"})
+        result = resolve("不要皮下版，只看静脉版。达雷妥尤单抗注射液规格是什么？", previous)
+        self.assertEqual(result["target_document_ids"], [])
+        self.assertEqual(result["clarification_reason"], "source_identity_qualification_ambiguous")
+        self.assertIn("皮下还是静脉", result["source_identity_gaps"][0]["clarification"])
         for statement in ("本品不用于皮下注射。", "【警告】\n本品仅供皮下注射。", "皮下注射给药：不建议。",
-                          "对照组仅供皮下注射。", "禁忌：禁止皮下注射。"):
+                          "对照组仅供皮下注射。", "禁忌：禁止皮下注射。", "【给药途径】皮下注射：禁用。"):
             self.assertFalse(any(field == "route" for field, *_ in original_fields(statement)))
+
+    def test_distinct_iv_methods_and_original_prohibition(self):
+        text = "本品仅供静脉输注。禁止静脉注射。"
+        extracted = [(k, v, text[a:b]) for k, v, a, b in original_fields(text)]
+        self.assertIn(("route", "静脉输注", "本品仅供静脉输注。"), extracted)
+        self.assertIn(("route_prohibited", "静脉注射", "禁止静脉注射。"), extracted)
+        docs = [document("iv", "示例注射液.pdf")]
+        evidence = {"iv": {"generic_name": "示例注射液", **{field: value for field, value, _ in extracted}}}
+        self.assertEqual(self.freeze("只看静脉注射制剂。示例注射液怎么用？", docs, evidence)["target_document_ids"], [])
+        self.assertEqual(self.freeze("只看静脉输注制剂。示例注射液怎么用？", docs, evidence)["target_document_ids"], ["iv"])
 
     def test_named_target_does_not_turn_scenario_drugs_into_sources(self):
         from app.services.source_qa_partitions import freeze_parts
@@ -90,6 +105,8 @@ class ResolverTests(unittest.TestCase):
     def test_picked_and_named_file_have_the_same_conflict_gate(self):
         doc = document("d", "样品甲胶囊-甲厂.pdf")
         for q, selection in (("这份说明书的推荐剂量是多少？", ["d"]),
+                             ("根据所选的文件，有效期多久？", ["d"]),
+                             ("有效期多久？", ["d"]),
                              ("《样品甲胶囊-甲厂.pdf》的推荐剂量是多少？", None)):
             r = self.freeze(q, [doc], {"d": {"generic_name": "样品乙胶囊"}}, selected=selection)
             binding, = r["source_identity_bindings"]
@@ -97,9 +114,28 @@ class ResolverTests(unittest.TestCase):
         other = document("x", "示例说明书.pdf")
         result = self.freeze("《示例说明书.pdf》的推荐剂量是多少？", [other], {})
         self.assertEqual(result["source_identity_bindings"][0]["identity_pending"], "product_missing")
+        result = self.freeze("《示例说明书.pdf》的禁忌是什么？", [other], {})
+        self.assertTrue(result["source_identity_bindings"][0]["navigation_only"])
         catalog = document("x", "医保收费目录.pdf")
         result = self.freeze("《医保收费目录.pdf》的计价单位是什么？", [catalog], {})
         self.assertFalse(result["source_identity_bindings"][0].get("navigation_only"))
+
+    def test_table_comparison_cannot_open_other_files_even_by_full_title(self):
+        docs = [document("a", "丙泊酚乳状注射液-甲厂.pdf"), document("b", "盐酸利多卡因注射液-乙厂.pdf"),
+                document("c", "芬太尼注射液-丙厂.pdf")]
+        fields = {d["source_document_id"]: {"generic_name": d["document_title"].split("-")[0]} for d in docs}
+        for q in ("只看丙泊酚乳状注射液说明书，比较表中盐酸利多卡因注射液与芬太尼注射液两行的稀释要求",
+                  "只看丙泊酚乳状注射液说明书，比较表中《盐酸利多卡因注射液-乙厂.pdf》与芬太尼注射液两行",
+                  "依据丙泊酚乳状注射液说明书中的表，分别查《盐酸利多卡因注射液-乙厂.pdf》与芬太尼注射液两行"):
+            self.assertEqual(self.freeze(q, docs, fields)["target_document_ids"], ["a"])
+        q = "查阅《丙泊酚乳状注射液-甲厂.pdf》以及《盐酸利多卡因注射液-乙厂.pdf》，比较两份说明书。"
+        self.assertEqual(self.freeze(q, docs, fields)["target_document_ids"], ["a", "b"])
+        q = "患者正在使用《盐酸利多卡因注射液-乙厂.pdf》，只看丙泊酚乳状注射液说明书的配伍表，两者的要求是什么？"
+        self.assertEqual(self.freeze(q, docs, fields)["target_document_ids"], ["a"])
+        q = "只看《丙泊酚乳状注射液-甲厂.pdf》和《盐酸利多卡因注射液-乙厂.pdf》这两份说明书。"
+        self.assertEqual(self.freeze(q, docs, fields)["target_document_ids"], ["a", "b"])
+        q = "只看《丙泊酚乳状注射液-甲厂.pdf》的配伍表。另查《盐酸利多卡因注射液-乙厂.pdf》的有效期。"
+        self.assertEqual(self.freeze(q, docs, fields)["target_document_ids"], ["a", "b"])
 
     def test_full_filename_compares_product_separately_from_author_and_markers(self):
         docs = [document("a", "清咽滴丸-甲厂-20mg.pdf"),
@@ -573,6 +609,36 @@ class ResolverTests(unittest.TestCase):
                 result = freeze_delivery_requirement("样品甲片（25mg）的规格？", [doc],
                     source_identity_resolver=Resolver([doc], LiveEvidence(None, [doc])))
             self.assertEqual(expected, result["target_document_ids"])
+
+    def test_confirmed_manufacturer_requires_the_full_value_in_both_readback_paths(self):
+        doc = dict(document("d", "示例片-甲厂.pdf"), source_file_id="f")
+        row = dict(doc_id="d", doc_type="drug_label", doc_title=doc["document_title"], original_name=None,
+                   source_file_id="f", file_sha256="d1", active_parse_run_id="p1",
+                   active_retrieval_projection_id="proj1", active_projection_hash="h", confirmed=True,
+                   identity_card_draft_json=None)
+
+        def window(text, chunk_id, order):
+            return dict(doc_id="d", parse_run_id="p1", projection_id="proj1", chunk_id=chunk_id,
+                        chunk_order=order, source_ref={"char_start": 0, "char_end": len(text)},
+                        source_unit_id=chunk_id, page_no=1, text=text, evidence_text_hash=chunk_text_hash(text))
+
+        name = window("通用名称：示例片", "n", 0)
+        heading = window("【生产企业】", "h", 2)
+        for text, stored, fragment, expected in (
+                ("乙厂（不再委托甲厂）", "甲厂", "甲厂", []),
+                ("生产企业：甲制药有限公司", "甲制药有限公司", "甲", []),
+                ("甲厂", "甲厂", "甲厂", ["d"])):
+            block = window(text, "v", 3)
+            offset = text.index(fragment)
+            row["identity_card_json"] = dict(source_snapshot=snapshot(row), product={"manufacturer": stored},
+                provenance={"product.manufacturer": anchors([(0, len(text), block, 0)],
+                                                              offset, offset + len(fragment), row)})
+            with patch("app.services.source_qa_identity_evidence._identity_rows", return_value=[row]), \
+                 patch("app.services.source_qa_identity_evidence._chunks",
+                       side_effect=lambda conn, doc_ids, **kw: [block] if kw.get("chunk_ids") else [name, heading]):
+                result = freeze_delivery_requirement(f"只看{stored}生产的示例片，有效期多久？", [doc],
+                    source_identity_resolver=Resolver([doc], LiveEvidence(None, [doc])))
+            self.assertEqual(result["target_document_ids"], expected, text)
 
 
 class EntryTests(unittest.TestCase):

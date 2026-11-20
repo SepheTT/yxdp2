@@ -364,6 +364,9 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
 
 def _figure_text_context(frozen, doc):
     # Do not rewrite frozen contexts or historical request hash preimages.
+    if any(part.get("selection_only") and part["doc_id"] == doc["source_document_id"]
+           for part in (frozen.get("source_partitions") or {}).get("parts", ())):
+        doc = {**doc, "require_complete_source_excerpt": True}
     if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY:
         return {**doc, "figure_text_policy": FIGURE_TEXT_POLICY}
     return {k: v for k, v in doc.items() if k != "figure_text_policy"} if "figure_text_policy" in doc else doc
@@ -1014,8 +1017,10 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
     if targeted:
         payload["reading_scope"].extend(visible_coverage(sources, payload, traces))
     if partition := frozen.get("source_partitions"):
-        from app.services.source_qa_partitions import SYSTEM as PART_SYSTEM, model_parts
-        system += "\n本次分项规则覆盖上面 answer 和 table 的输出示例。\n" + PART_SYSTEM
+        from app.services.source_qa_partitions import SYSTEM as PART_SYSTEM, SELECTION_SYSTEM, model_parts
+        system += "\n本次分项规则覆盖上面 answer 的输出示例。\n" + PART_SYSTEM
+        if any(p.get("selection_only") for p in partition["parts"]):
+            system += "\n" + SELECTION_SYSTEM
         payload["parts"] = model_parts(partition, sources, {u["citation"] for u in payload["sources"]})
         if partition.get("unverified_subquestions"):
             payload["question"] = "请仅回答 parts 中列出的已核实子问。"
@@ -1243,10 +1248,13 @@ def read_package_sources(frozen, sources, traces):
     return trace
 
 
-def table_answer(turn_id, token, frozen, request, sources, budget, deadline):
+def table_answer(turn_id, token, frozen, request, sources, budget, deadline, *, delivered=None):
     from app.services.document_table_result_service import read_table, initial_segments
     from app.services.document_retrieval_gateway import AuthorizationContext
     seed = sources[request["source"]]
+    if frozen.get("source_partitions"):
+        from app.services.source_qa_partitions import table_part, render_table
+        table_part(frozen, sources, delivered or set(), request["source"])
     doc = next(d for d in frozen["context"]["documents"] if d["source_document_id"] == seed["doc_id"])
     selection = {k: request[k] for k in ("column", "equals", "output_column")}
     selection["unit_ref"] = seed["candidate_id"]
@@ -1257,6 +1265,10 @@ def table_answer(turn_id, token, frozen, request, sources, budget, deadline):
             check_execution=lambda: checkpoint(turn_id, token),
             previously_read=list(sources.values()) if frozen["version"] == VERSION else ())
     admit_units(frozen, sources, units)
+    if frozen.get("source_partitions"):
+        answer = render_table(frozen, sources, delivered, request["source"], plan)
+        checkpoint(turn_id, token, sources=sources, table_result=plan, budget=vars(budget))
+        return answer
     by_chunk = {u["chunk_id"]: u for u in sources.values()}
     units = [by_chunk[u["chunk_id"]] for u in units]
     aliases = {v["candidate_id"]: k for k,v in sources.items()}
@@ -1301,7 +1313,8 @@ def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=Fa
     from app.services.source_qa_target_delivery import enabled
     targeted = enabled(frozen)
     if targeted:
-        sources = {ref: {**unit, "_target_table_notes": {"markers": (delivered_notes or {}).get(ref, [])}}
+        sources = {ref: {**unit, "_target_table_notes": {**(unit.get("_target_table_notes") or {}),
+                                                       "markers": (delivered_notes or {}).get(ref, [])}}
                    for ref, unit in sources.items() if ref in (delivered or set())}
     if frozen.get("source_partitions"):
         from app.services.source_qa_partitions import parse
@@ -1345,10 +1358,13 @@ def finish(turn_id, token, answer, *, error=None):
         sources = state.get("sources", {})
         if answer:
             if frozen.get("source_partitions"):
-                from app.services.source_qa_partitions import render, visible_ids
+                from app.services.source_qa_partitions import render, render_table, visible_ids
                 attempts = state.get("attempts") or []
-                proof = render(frozen, sources, visible_ids(attempts[-1]["messages"] if attempts else []),
-                               answer["partition_answers"])
+                delivered = visible_ids(attempts[-1]["messages"] if attempts else [])
+                if answer.get("table_seed"):
+                    proof = render_table(frozen, sources, delivered, answer["table_seed"], state.get("table_result") or {})
+                else:
+                    proof = render(frozen, sources, delivered, answer["partition_answers"])
                 if any(proof[field] != answer[field] for field in ("body", "source_ids", "completeness")):
                     raise ValueError("source_qa_part_publication_mismatch")
             revalidate(conn, frozen, sources, deadline=time.monotonic()+max(0, state["deadline_epoch"]-time.time()))
@@ -1703,7 +1719,8 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 continue
             if answer["kind"] == "table":
                 progress(stage="reading", label="读取并构造表格筛选结果")
-                answer = await asyncio.to_thread(table_answer, turn_id, token, frozen, answer, sources, budget, deadline)
+                answer = await asyncio.to_thread(table_answer, turn_id, token, frozen, answer, sources, budget, deadline,
+                    **({"delivered": delivered} if partition else {}))
             progress(stage="verifying", label="校验来源与准备发布", detail="执行来源身份和绑定检查，不代表独立语义审核。")
             if enhanced is not None:
                 answer = await enhanced.finalize(answer, sources, deadline)

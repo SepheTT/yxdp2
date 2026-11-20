@@ -1540,6 +1540,10 @@ def _raw_candidate_from_row(
     receipt = source_ref.get("source_boundary_receipt") or {}
     if not isinstance(receipt, dict):
         raise DocumentSourceReadingError("open_source_ref_invalid")
+    if context.get("require_complete_source_excerpt") and source_type in {"paragraph", "heading"}:
+        candidate["source_identity"]["complete_excerpt_window"] = (
+            source_ref.get("window_count") == 1 and source_ref.get("window_index") == 1
+            and not candidate.get("reading_group_id") and candidate.get("reading_status") != "group_not_fully_read")
     if _medical_evidence_contract_v2(context) and (
         receipt.get("contract_version") == "mineru_source_bound/v1"
         or source_ref.get("program_recognition") == "binary_word_anydoc/v1"

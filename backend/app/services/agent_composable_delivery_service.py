@@ -574,7 +574,8 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
             references = source_identity_resolver.match(value, list(readable_in_order), origin=origin)
             if not references and origin == "question":
                 chosen = readable_in_order[0] if len(selected) == len(readable_in_order) == 1 else None
-                reference = source_identity_resolver.explicit_file_request(value, chosen)
+                reference = source_identity_resolver.explicit_file_request(value, chosen,
+                    force=bool(chosen and selected_reference(value)))
                 if reference:
                     references.append(reference)
             reference_audit.extend(references)
@@ -764,20 +765,25 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
     bound_history = previous_source_identity is not None and source_identity_resolver is not None
     if bound_history and not ids and not unresolved and source_qa_antecedent_requested(text):
         from app.services.source_qa_identity_evidence import version
+        from app.services.source_qa_identity_service import comparable
         prior = previous_source_identity
         current = {d["source_document_id"]: d for d in documents}
         confirmed = []
-        for binding in prior.get("source_identity_bindings", ()):
-            if binding.get("navigation_only") or binding.get("excerpt_only") or prior.get("needs_clarification"):
-                continue
+        prior_bindings = [b for b in prior.get("source_identity_bindings", ()) if not (
+            b.get("navigation_only") or b.get("excerpt_only") or prior.get("needs_clarification"))]
+        owners = {next((comparable(item["value"]) for item in b.get("field_evidence", {}).get("generic_name", ())),
+                       b["doc_id"]) for b in prior_bindings}
+        for binding in prior_bindings:
             doc_id = binding["doc_id"]
             doc = current.get(doc_id)
             if doc and all(binding.get(k) == v for k, v in version(doc).items()):
-                binding, dependencies, rejected = source_identity_resolver.rebind_antecedent(text, binding)
+                binding, dependencies, rejected = source_identity_resolver.rebind_antecedent(text, binding, owners=len(owners))
                 if binding is None:
                     reference_audit.append({"origin": "history", "text": text,
                         "question": text, "reason": "identity_not_found",
                         "identity_fields_requested": dict(dependencies),
+                        **({"clarification": rejected[0]["clarification"]}
+                           if rejected and rejected[0].get("clarification") else {}),
                         "file_locator_requested": None, "field_decisions": rejected})
                     continue
                 binding = {**binding, "subquestion": {"question": text, "depends_on": dict(dependencies)}}
@@ -835,8 +841,16 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
     identity = {}
     if source_identity_resolver is not None:
         from app.services.source_qa_identity_service import POLICY
-        from app.services.source_qa_identity_evidence import version
+        if not ids and not unresolved and not reference_audit and selected:
+            ids = readable_in_order
+        already_bound = {p["doc_id"] for r in reference_audit for p in r.get("bindings", ())}
+        for doc_id in (d for d in ids if d not in already_bound):
+            reference_audit.append(source_identity_resolver.explicit_file_request(text, doc_id, force=True, owners=len(ids)))
+        bound_ids = {p["doc_id"] for r in reference_audit for p in r.get("bindings", ())}
+        ids = [d for d in ids if d in bound_ids]
         gaps = [{**{k: r[k] for k in ("text", "identity_fields_requested", "file_locator_requested", "field_decisions")},
+                 "candidate_document_ids": r.get("candidate_document_ids", []),
+                 **({"clarification": r["clarification"]} if r.get("clarification") else {}),
                  "question": r.get("question", r["text"])}
                 for r in reference_audit if r["reason"] == "identity_not_found"]
         # A recognized source with no target never widens to the whole scope.
@@ -849,14 +863,11 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
                         "question": r.get("question", text), "depends_on": r.get("identity_fields_requested", {})}}
                     for r in reference_audit
                     for p in r.get("bindings", []) if p["doc_id"] in ids]
-        bound = {p["doc_id"] for p in bindings}
-        bindings.extend({**version(d), "field_evidence": {}, "subquestion": {"question": text, "depends_on": {}}}
-                        for d in documents
-                        if d["source_document_id"] in ids and d["source_document_id"] not in bound)
         identity = {
             "source_identity_policy": POLICY, "source_identity_bindings": bindings,
             "source_identity_gaps": gaps, "source_identity_quantities": source_identity_resolver.quantities(text),
             "clarification_reason": ("selected_count_mismatch" if selected_count_mismatch
+                else "source_identity_qualification_ambiguous" if unresolved and any(g.get("clarification") for g in gaps)
                 else "history_identity_unresolved" if history_ambiguous
                 else "selected_scope_unavailable" if selected_unavailable
                 else "requested_identity_unverified" if unresolved and gaps else None),

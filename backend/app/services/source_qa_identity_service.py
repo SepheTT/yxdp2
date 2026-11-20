@@ -7,7 +7,7 @@ from collections import defaultdict
 
 from app.services.document_identity_extractor import comparison_product_value
 from app.services.label_specification import normalize_specification
-from app.services.material_blocks.label_catalog import FORMS, INHALATION_SUFFIXES, route
+from app.services.material_blocks.label_catalog import FORMS, INHALATION_SUFFIXES
 from app.services.source_qa_identity_evidence import ROUTE_TEXT, fact, version
 
 POLICY = "source-qa-field-identity/v1"
@@ -35,6 +35,10 @@ _PACKAGE_QUANTITY = re.compile(rf"(?:每(?:瓶|支|袋|片|粒)(?:的)?(?:总量
 _SOURCE_LEAD = re.compile(r"(?:请)?(?:根据|依据|按照|参照|只看|只读|仅用|只用|以.+?为准)")
 _SOURCE_FILTER = re.compile(r"(?:只(?:看|用|读)|仅(?:看|用)|不用|不看|排除|除去)")
 _LOCATION = re.compile(r"(?:表|图)\s*[0-9一二三四五六七八九十]+")
+_IN_DOCUMENT = re.compile(r"(?:说明书|文件|文档|资料)(?:中|里|内|的)|表(?:\d+|[一二三四五六七八九十])?(?:中|内|里|《|的)|【[^】]+】")
+_ANOTHER_SOURCE = re.compile(r"(?:另(?:请|再)?(?:看|查|读|依据|根据)|(?:另|再)(?:一份|一本))(?:《)?$")
+_ONLY_SOURCE = re.compile(r"(?:只|仅)(?:看|查|读|依据|参考)(?:《)?$")
+_SOURCE_LIST_LINK = re.compile(r"(?:\.(?:pdf|docx?|md|txt))?》?(?:说明书)?(?:和|与|以及|及|、)《?")
 _CLAUSE_END = re.compile(r"[。!?;\n]")
 _LABEL_ENDS = (*INHALATION_SUFFIXES, *FORMS, "植入剂", "复合包装", "说明书")
 _SOURCE_EDITION = re.compile(r"(?:请)?(?:依据|根据|按照|参照)([^，,。;!?]{2,35}?)版(?:的)?说明书")
@@ -46,11 +50,13 @@ _PACKAGE_TOKENS = {"每片", "每粒", "每支", "每瓶", "每袋", "每揿", "
 _PAREN = r"\([^()]*(?:\([^()]*\)[^()]*)*\)"
 _OTHER_SOURCE = re.compile(r"另(?:有)?一(?:份|本)(?:(?:同名|同剂型)*的?(?:说明书|文件|文档|规程|目录))?")
 _FILE_NOUN = r"(?:文件|资料|文档|说明书|规程|目录)"
-_FILE_PREFIX = r"(?:这份|该|本|所选|已选|选中的)"
+_FILE_PREFIX = r"(?:这份|该|本|所选|已选|选中)(?:的)?"
 _FILE_TEXT = rf"{_FILE_PREFIX}?{_FILE_NOUN}"
 _SELECTED_FILE_TEXT = re.compile(_FILE_PREFIX + _FILE_NOUN)
-_ROUTE_OPERAND = re.compile(rf"(?:只(?:看|选|用)|仅(?:看|选|限|用))(?:本品的)?({ROUTE_TEXT})(?:型|版|制剂)?")
-_PRODUCT_QUESTION = re.compile(r"剂量|用法用量|适应[症证]|给药途径|用药|服用|输注|批准文号")
+_ROUTE_VARIANT = rf"{ROUTE_TEXT}|(?:静脉|皮下|肌内|口服|吸入)(?=型|版|制剂)"
+_ROUTE_SELECTION = re.compile(rf"(只(?:看|选|用)|仅(?:看|选|限|用)|不要|不选|不看|排除)(?:本品的)?({_ROUTE_VARIANT})(?:型|版|制剂)?")
+_PAREN_ROUTE = re.compile(rf"(非|勿|不(?:用|选|要|是)|禁止)?({_ROUTE_VARIANT})(?:型|版|制剂)?")
+_ROUTE_CLARIFICATION = "请明确要查的是哪种给药方式的版本。"
 _EXCERPT_SECTION = r"(?:【[\w\u3400-\u9fff]{2,24}】)?"
 _EXCERPT = re.compile(
     rf"(?:请)?(?:只|仅)?(?:(?:查看|阅读|根据|依据|按)?(?:{_FILE_TEXT})?(?:的|中|里)?"
@@ -116,8 +122,29 @@ def _product_file(title):
 
 
 def _route_key(value):
-    return {"静脉输注": "iv", "静脉给药": "iv", "皮下给药": "sc",
-            "肌肉注射": "im"}.get(comparable(value)) or route(value)
+    return comparable(value)
+
+
+def _route_matches(requested, evidence):
+    requested, evidence = _route_key(requested), _route_key(evidence)
+    if requested in {"静脉", "皮下", "肌内", "吸入"}:
+        return evidence.startswith(requested) or requested == "吸入" and evidence == "雾化吸入"
+    return requested == evidence
+
+
+def _explicit_route_choices(text):
+    return [(m[2], m[1].startswith(("不", "排除"))) for m in _ROUTE_SELECTION.finditer(text)]
+
+
+def _route_requirements(fields, choices, *, owners=1):
+    explicit = [("route_excluded" if negative else "route", value) for value, negative in choices]
+    requirements = list(dict.fromkeys([*fields, *explicit]))
+    ways = list(dict.fromkeys(value for field, value in requirements if field in {"route", "route_excluded"}))
+    ambiguous = bool(ways) and (owners != 1 or len(ways) != 1 or any(k == "route_excluded" for k, _ in requirements))
+    question = None
+    if ambiguous:
+        question = "请明确要查的是" + "还是".join(ways) + "版。" if len(ways) > 1 else _ROUTE_CLARIFICATION
+    return requirements, question
 
 
 def _marked_strength(title, strength):
@@ -495,8 +522,10 @@ class Resolver:
         selector = re.search(rf"(?:规格[:：为]?)?({_SPEC})(?:规格|型|版本)|(?:规格[:：为])({_SPEC})", remainder)
         edition = _EDITION.search(local) or re.match(r"(?:的)?(\d{4}年?(?:版|修订版|修订)|简化版)", remainder)
         matching_type = _QUESTION_TYPE.search(local) or re.match(r"([ivx]+)型", remainder)
-        route_name = re.search(ROUTE_TEXT, local) or re.match(rf"(?:的)?({ROUTE_TEXT})(?:型|版|制剂)", remainder)
-        lead_route = _ROUTE_OPERAND.search(lead)
+        local_routes = [_PAREN_ROUTE.fullmatch(item) for item in re.split(r"[,、;·]", local[1:-1])] if local.startswith("(") else []
+        route_constraints = [("route_excluded" if item[1] else "route", item[2]) for item in local_routes if item]
+        if route_name := re.match(rf"(?:的)?({_ROUTE_VARIANT})(?:型|版|制剂)", remainder):
+            route_constraints.append(("route", route_name[1]))
         has_full_file_reference = full_title
         strength = None
         strength_label = None
@@ -539,15 +568,15 @@ class Resolver:
         # describes the scenario. It makes no assertion about the original's route.
         oral_form_context = (not factual_selection and local == "(口服)" and text[start:end].endswith(("片", "胶囊"))
                              and "切换剂型" in _CLAUSE_END.split(tail, maxsplit=1)[0] and other_spans)
-        if route_name and not oral_form_context:
-            clauses.append(("route", route_name[1] if route_name.lastindex else route_name[0]))
-        if lead_route:
-            clauses.append(("route", lead_route[1]))
+        if not oral_form_context:
+            clauses.extend(route_constraints)
         return clauses, orgs, strength_label
 
     def _evaluate(self, candidates, name, constraints, locator, excluded, *, navigation_title=False,
-                  strength_label=None, related=None, product_question=False):
+                  strength_label=None, related=None):
         requested = {f for f, _ in constraints} | set(_NAME_FIELDS)
+        if "route" in requested:
+            requested.add("route_prohibited")
         requested = (requested - {"type"}) | ({"generic_name"} if "type" in requested else set())
         all_fields = self.evidence.fields(candidates, requested) if candidates else {}
         parts = []
@@ -576,8 +605,7 @@ class Resolver:
                     rejected.append({"doc_id": doc_id, "reason": "file_strength_marker_mismatch"})
                     continue
                 evidence["file_strength_marker"] = [fact(doc["document_title"], "requested_title")]
-            if (not navigation_title or doc_id in self.label_ids or _product_file(title) or constraints
-                    or product_question and "说明书" in title):
+            if not navigation_title or doc_id in self.label_ids or _product_file(title) or constraints or "说明书" in title:
                 generics = _generic_evidence(row.get("generic_name", ()))
                 generic_items = [item for item in generics if any(
                     name in _name_aliases("generic_name", v) or (navigation_title and _matches_title_name(title, v))
@@ -606,7 +634,12 @@ class Resolver:
                 elif field == "specifications":
                     matched = _field(row, field, lambda v: exact_strength(expected, v))
                 elif field == "route":
-                    matched = _field(row, field, lambda v: _route_key(expected) == _route_key(v))
+                    positive = [item for item in row.get(field, ()) if _trusted(item, field)
+                                and _route_matches(expected, item["value"])]
+                    prohibited = any(_trusted(item, field) and any(
+                        _route_matches(v, known["value"]) for v in _values(item) for known in positive)
+                        for item in row.get("route_prohibited", ()))
+                    matched = [] if prohibited else positive
                 elif field == "type":
                     def type_matches(value):
                         m = _ROMAN.search(comparable(value))
@@ -749,10 +782,6 @@ class Resolver:
             span = m.span()
             if any(a <= span[0] and span[1] <= b for a,b in full_spans + composite_scope):
                 continue
-            if established_quotes and not any(a < span[0] and span[1] < b for a,b in established_quotes):
-                # A quote establishing one title can include other titles by a
-                # comparison, checked independently by their full title above.
-                continue
             if re.search(r"[a-z0-9]$", normalized[:span[0]]) and re.match(r"[a-z0-9]", m[0]):
                 continue
             if re.search(r"[a-z0-9]$", m[0]) and re.match(r"[a-z0-9]", normalized[span[1]:]):
@@ -783,6 +812,11 @@ class Resolver:
         references = [ref for ref in references if not any(
             a <= ref[0] and ref[1] <= b for a, b in consumed)] + additions
         references = self._source_operands(normalized, references, variants)
+        operands = [ref for ref in references if ref[5] is not None]
+        # Scope selection words may appear before or after the source operand,
+        # outside quoted locations. More than one product needs an owner first.
+        choices = _explicit_route_choices(_QUOTE.sub("", normalized)) if operands else []
+        owners = len({ref[3] or ref[2] for ref in operands}) if choices else 1
         results = []
         requests = []
         for start, end, mention, name, candidates, full in sorted(references, key=lambda ref: ref[:2]):
@@ -807,14 +841,13 @@ class Resolver:
                                  [(company, "file_locator", False)], strength)
                                 for company, strength in locators)
                 continue
-            if written_type := _ROMAN.search(name):
-                constraints.append(("type", written_type[1] or written_type[2]))
             if full and name:
                 edition = _EDITION.search(mention)
                 if edition:
                     constraints.append(("edition" if edition[0] == "简化版" else "revision_date", edition[0]))
                 if route_name := re.search(rf"\(({ROUTE_TEXT})\)", mention):
-                    constraints.append(("route", route_name[1]))
+                    if not re.search(rf"\({route_name[1]}\)", name):
+                        constraints.append(("route", route_name[1]))
             two_types = _TWO_TYPES.match(normalized[end:])
             if two_types:
                 for value in two_types.groups():
@@ -825,7 +858,7 @@ class Resolver:
         columns = tuple(dict.fromkeys(re.findall(r"(?<![a-z0-9])[a-z]\d{1,2}(?![a-z0-9])", normalized)))
         numbered_table = _NUMBERED_SECTION_TABLE.search(normalized)
         for start, end, mention, name, candidates, full, constraints, orgs, strength_label in requests:
-            local_qualification = bool(full or orgs or constraints)
+            local_qualification = bool(full or orgs or constraints or choices)
             independent = (start, end) in variants
             if local_qualification and name and not independent and not re.search(r"比较|对比|分别", normalized):
                 # When two mentions of the same product qualify one source, bind
@@ -839,7 +872,7 @@ class Resolver:
                     continue
                 constraints = list(dict.fromkeys([*constraints, *(item for p in peers for item in p[6])]))
             related = self._related_title_candidates(name, candidates, readable_ids) if (
-                name and not (full or orgs or constraints or strength_label)) else {}
+                name and not (local_qualification or strength_label)) else {}
             candidates = self._candidate_ids(set(candidates).union(related), readable_ids)
             if (not local_qualification and "表" in normalized and len(candidates) > 1 and len(columns) >= 2
                     and len({column[0] for column in columns}) == 1 and hasattr(self.evidence, "matching_table_documents")):
@@ -853,10 +886,11 @@ class Resolver:
             if not sources:
                 sources = [(None, None)]
             for company, field in sources:
-                requirements = constraints + ([(field, company)] if field in _ORG_FIELDS else [])
-                parts, rejected = self._evaluate(candidates, name, requirements,
+                requirements, clarify_route = _route_requirements(
+                    constraints + ([(field, company)] if field in _ORG_FIELDS else []), choices, owners=owners)
+                parts, rejected = ([], []) if clarify_route else self._evaluate(candidates, name, requirements,
                     company if field == "file_locator" else None, excluded, navigation_title=full,
-                    strength_label=strength_label, related=related, product_question=bool(_PRODUCT_QUESTION.search(normalized)))
+                    strength_label=strength_label, related=related)
                 if full or field == "file_locator":
                     # A locator may name only one file (identical byte copies can
                     # safely share a navigation result).
@@ -879,6 +913,9 @@ class Resolver:
                 reason = ("identity_not_found" if not parts else "file_navigation" if
                           all(p.get("navigation_only") for p in parts) else "identity_confirmed")
                 labels = [mention, *(v for _, v in requirements), *([strength_label] if strength_label else [])]
+                if company and field in _ORG_FIELDS:
+                    role = "生产的" if field == "manufacturer" else "持有的"
+                    labels = [company + role + mention, *(v for k, v in requirements if k != field)]
                 if company and field == "file_locator":
                     labels.append(company)
                 results.append({
@@ -887,6 +924,7 @@ class Resolver:
                     "retained_document_ids": [p["doc_id"] for p in parts],
                     "excluded_document_ids": [d for d in candidates if not any(p["doc_id"] == d for p in parts)],
                     "identity_fields_requested": dict(requirements),
+                    **({"clarification": clarify_route} if clarify_route else {}),
                     "file_locator_requested": company if field == "file_locator" else None,
                     **({"file_strength_marker_requested": strength_label} if strength_label else {}),
                     "explicit_exclusions": excluded,
@@ -910,7 +948,7 @@ class Resolver:
             lead, tail = text[:start], text[end:]
             # A labelled heading/section or a direct “依据 X” selects a
             # source; a medicine inside a quotation or a table does not.
-            opening = re.search(r"(?:根据|依据|按照|参照|查阅|只读|仅看)(?:该|这份|本品的)?$", lead)
+            opening = _ONLY_SOURCE.search(lead) or re.search(r"(?:根据|依据|按照|参照|查阅)(?:该|这份|本品的)?$", lead)
             own_section = re.match(rf"(?:{_PAREN})?(?:说明书|【[^】]+】)", tail)
             if full or (start, end) in variants or opening or own_section:
                 named.append(ref)
@@ -930,13 +968,35 @@ class Resolver:
             if len(planned) == 1 and re.search(r"正在(?:使用|服用)|目前(?:使用|服用)|原用|已使用",
                                                text[:planned[0][0]]):
                 named.extend(planned)
-        if not named or re.search(r"(?:对比|比较|分别依据|分别查阅)[^。;!?]*(?:两|各自|说明书|[与和、]|及)", text):
+        if not named:
             return ordered
-        if re.search(r"(?:切换剂型|两种剂型|两份说明书|各自说明书)", text) and len(named) < len(ordered):
-            return ordered
-        return [ref for ref in ordered if ref in named or ref[5] is None or any(
-            ref[3] and other[3] and self.families.get(ref[3], set()) & self.families.get(other[3], set())
-            for other in named)]
+        restricted = next((ref for ref in named if _ONLY_SOURCE.search(text[:ref[0]])), None)
+        scope = restricted or named[0]
+        suffix = text[scope[1]:]
+        content = _IN_DOCUMENT.search(suffix)
+        if not content and re.search(r"(?:切换剂型|两种剂型|两份说明书|各自说明书)", text):
+            if not restricted:
+                return ordered
+        edge = scope[1] + content.start() if content else len(text)
+        kept = []
+        last_owner_end = scope[1]
+        for ref in ordered:
+            start, end, mention, name, _, full = ref
+            opening = _ANOTHER_SOURCE.search(text[:start])
+            new_source = opening and (not restricted and start < edge or
+                                       opening.start() > scope[1] and _CLAUSE_END.search(text[scope[1]:opening.start()]))
+            declared_together = (ref in named and last_owner_end <= start < edge
+                                 and _SOURCE_LIST_LINK.fullmatch(text[last_owner_end:start]))
+            if ref == scope or new_source or declared_together:
+                kept.append(ref)
+                last_owner_end = end
+            elif start >= edge or restricted:
+                kept.append((start, end, mention, "", [], None))
+            elif ref in named or full is None or any(
+                    name and other[3] and self.families.get(name, set()) & self.families.get(other[3], set())
+                    for other in named):
+                kept.append(ref)
+        return kept
 
     @staticmethod
     def _operand_question(text, start, end, requirements, orgs, *, separate):
@@ -960,15 +1020,12 @@ class Resolver:
             part.pop("navigation_only", None)
             part["excerpt_only"] = True
 
-    def explicit_file_request(self, question, doc_id):
+    def explicit_file_request(self, question, doc_id, *, force=False, owners=1):
         normalized = _name_key(question)
         role_filter = _explicit_role(normalized)
         excerpt = bool(doc_id and _excerpt_request(normalized))
         reference = _SELECTED_FILE_TEXT.search(normalized) if doc_id else None
-        is_product_question = bool(_PRODUCT_QUESTION.search(normalized))
-        if doc_id and not excerpt and is_product_question:
-            reference = reference or re.match(r"", normalized)
-        if not excerpt and not role_filter and not reference:
+        if not excerpt and not role_filter and not reference and not force:
             return None
         candidates = [doc_id] if doc_id else []
         requirements = [role_filter[0]] if role_filter else []
@@ -977,8 +1034,9 @@ class Resolver:
             requirements.extend(clauses)
             requirements.extend((field, company) for company, field, negative in orgs if not negative)
             requirements = list(dict.fromkeys(requirements))
-        parts, rejected = self._evaluate(candidates, "", requirements, None, [], navigation_title=True,
-                                         product_question=is_product_question)
+        requirements, clarify_route = _route_requirements(requirements, _explicit_route_choices(normalized), owners=owners)
+        parts, rejected = ([], []) if clarify_route else self._evaluate(
+            candidates, "", requirements, None, [], navigation_title=True)
         if excerpt and parts:
             self._permit_excerpt(parts[0])
         reason = ("identity_not_found" if not parts else "file_navigation" if parts[0].get("navigation_only")
@@ -987,10 +1045,11 @@ class Resolver:
                 "reason": reason, "candidate_document_ids": candidates,
                 "question": normalized,
                 "retained_document_ids": [p["doc_id"] for p in parts], "bindings": parts,
+                **({"clarification": clarify_route} if clarify_route else {}),
                 "identity_fields_requested": dict(requirements), "file_locator_requested": None,
                 "field_decisions": rejected}
 
-    def rebind_antecedent(self, question, binding):
+    def rebind_antecedent(self, question, binding, *, owners=1):
         text = _name_key(question)
         name = re.search(r"(?:本品|该药|这种药|这份说明书|该说明书|本说明书)", text)
         requirements = []
@@ -998,9 +1057,9 @@ class Resolver:
             clauses, orgs, _ = self._constraints(text, *name.span(), [binding["doc_id"]], full_title=True)
             requirements.extend(clauses)
             requirements.extend((field, company) for company, field, negative in orgs if not negative)
-        if choice := _ROUTE_OPERAND.search(text):
-            requirements.append(("route", choice[1]))
-        requirements = list(dict.fromkeys(requirements))
+        requirements, clarification = _route_requirements(requirements, _explicit_route_choices(text), owners=owners)
+        if clarification:
+            return None, requirements, [{"field": "route", "clarification": clarification}]
         if not requirements:
             return binding, [], []
         parts, rejected = self._evaluate([binding["doc_id"]], "", requirements, None, [], navigation_title=True)

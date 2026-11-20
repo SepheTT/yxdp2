@@ -30,10 +30,18 @@ _EDITION = re.compile(
     r"|本说明书(?:仅|只)(?:包含|包括|保留)[^。\n]{2,100}(?:详见|请查阅)[^。\n]{0,30}(?:电子版)?说明书全文)"
 )
 _ROUTE_FIELD = re.compile(
-    rf"(?:^|[。；;\n])\s*(?:[【\[]?给药途径[】\]]?\s*[:：]?\s*"
+    rf"(?:^|(?<=[。；;\n]))[ \t]*(?:[【\[]?给药途径[】\]]?\s*[:：]?\s*"
     rf"|(?:本品\s*)?(?:仅限|仅供|仅用于)\s*|本品\s*(?:用于|应采用|应|须|需|可经|经)\s*)"
-    rf"({ROUTE_TEXT})(?:给药|使用)?(?=\s*(?:[，,。；;：:\n]|$))"
+    rf"({ROUTE_TEXT})(?:给药|使用)?(?=\s*(?:[，,。；;：:\n]|$))[^。；;\n]*[。；;]?"
 )
+_ROUTE_WARNING = re.compile(r"(?:禁|不得|不(?:可|用于|应|推荐|宜|建议|允许|能)|勿|避免|慎用|除非|仅在)")
+_ROUTE_PROHIBITED = re.compile(
+    rf"(?:^|(?<=[。；;\n]))[ \t]*(?:[【\[]?给药途径[】\]]?\s*[:：]?\s*)?"
+    rf"(?:(?:本品\s*)?(?:禁止|不得|不可|不用于|禁用|勿)\s*({ROUTE_TEXT})(?:本品)?"
+    rf"|({ROUTE_TEXT})\s*[:：]\s*(?:禁止|禁用|不允许))\s*(?:[。；;]|(?=\n|$))"
+)
+_COMPANY_CAVEAT = re.compile(r"不(?:再|得|负责|生产|委托|是)|非由|已变更|曾(?:经|由|为)|原(?:为|由|委托|生产|持有|名)|"
+                             r"(?:公司|企业|工?厂)(?:[、，,;；]|和|与|及|以及)")
 # Includes the existing labelled fields even when a whole section is one chunk.
 _ORIGINAL_PATTERN = (
     r"通用名|商品名|生产企业|持有人|规[[:space:]]*格|修订日期|修改日期|"
@@ -65,6 +73,12 @@ def version(document):
     }
 
 
+def _complete_value(field, raw):
+    if field in {"manufacturer", "marketing_authorization_holder"} and _COMPANY_CAVEAT.search(raw):
+        return None
+    return clean_product(field, raw)
+
+
 def original_fields(text, *, material_type="drug_label"):
     """Read independently labelled values in one window, with exact offsets."""
     if material_type != "drug_label":
@@ -84,7 +98,7 @@ def original_fields(text, *, material_type="drug_label"):
                 raw = text[start:end]
             # A heading followed by another heading supplies no field value.
             if not raw.lstrip().startswith(("【", "[")):
-                value = clean_product(field, raw)
+                value = _complete_value(field, raw)
                 if value:
                     yield field, value, start, end
     for raw, start, end in _product_matches(text, sections, "revision_date"):
@@ -94,8 +108,10 @@ def original_fields(text, *, material_type="drug_label"):
         yield "approval_number", value, *approval.span(1)
     for m in _ROUTE_FIELD.finditer(text):
         start, end = m.span()
-        if not re.search(r"【(?:警告|警示|禁忌)】[^【]*$", text[:start]):
+        if not _ROUTE_WARNING.search(m[0]) and not re.search(r"【(?:警告|警示|禁忌)[^】]*】[^【]*$", text[:start]):
             yield "route", m[1], start, end
+    for m in _ROUTE_PROHIBITED.finditer(text):
+        yield "route_prohibited", m[1] or m[2], *m.span()
     for m in _EDITION.finditer(text):
         yield "edition", "简化版", *m.span()
 
@@ -258,12 +274,17 @@ def _same_value(field, stored, read):
     return comparable(stored) == comparable(read)
 
 
+def _covers_value(anchor, chunk, start, end):
+    text = chunk["text"][start:end]
+    base = _ref(chunk)["char_start"]
+    return (anchor["char_start"] <= base + start + len(text) - len(text.lstrip())
+            and anchor["char_end"] >= base + start + len(text.rstrip()))
+
+
 def _confirmed_field(field, value, locators, windows):
     for anchor in locators:
         chunk = windows[anchor["chunk_id"]]
-        base = _ref(chunk)["char_start"]
-        if not any(field == key and _same_value(field, value, read)
-                   and base + start < anchor["char_end"] and anchor["char_start"] < base + end
+        if not any(field == key and _same_value(field, value, read) and _covers_value(anchor, chunk, start, end)
                    for key, read, start, end in original_fields(chunk["text"])):
             return False
     return True
@@ -404,9 +425,12 @@ class LiveEvidence:
                                 and "label_order_unreliable" not in (card.get("issues") or ())):
                             value_chunk = windows[locators[0]["chunk_id"]]
                             order = value_chunk.get("chunk_order")
-                            if type(order) is int and (cleaned := clean_product(field, snippets[0])) and _same_value(field, value, cleaned):
+                            complete = value_chunk["text"]
+                            cleaned = _complete_value(field, complete)
+                            if (type(order) is int and cleaned and _same_value(field, value, cleaned)
+                                    and _covers_value(locators[0], value_chunk, 0, len(complete))):
                                 key = (doc_id, value_chunk["page_no"], order - 1)
-                                adjacent_fields[key].append((field, value, snippets[0], locators))
+                                adjacent_fields[key].append((field, value, complete, locators))
                 if not any(f["source"] in {"confirmed_card", "original"} for f in result[doc_id][field]):
                     need_original.append(doc_id)
             if "generic_name" in needed[doc_id] and self.rows[doc_id]["doc_type"] == "drug_label":
