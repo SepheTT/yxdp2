@@ -1610,8 +1610,15 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                         conflicts.append(dict(field=key,record_fact_id=main['fact_id'],record_value=b[key],
                             supplement_fact_id=attachment['fact_id'],supplement_value=a[key],status='manual_review'))
         report['supplement_conflicts'] = conflicts
-        report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[f['fact_id'] for f in supplemental],
-            detail='本次附件中的用药不在主清单完整性承诺内。补充资料独立列出，冲突需人工核对。'))
+        if getattr(model_delivery, 'ledger_mode', None) != 'not_applicable':
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[f['fact_id'] for f in supplemental],
+                detail='本次附件中的用药不在主清单完整性承诺内。补充资料独立列出，冲突需人工核对。'))
+        if conflicts:
+            details = '；'.join(f"{c['field']}（病历 {c['record_value']} / 附件 {c['supplement_value']}）"
+                               for c in conflicts)
+            fact_ids = list(dict.fromkeys(c[key] for c in conflicts for key in ('record_fact_id', 'supplement_fact_id')))
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=fact_ids,
+                reasons=['supplement_conflict'], detail='附件与病历记载不一致，需人工核对。' + details))
     cited = [r for f in report['facts'] for r in f['record_refs']] + [r for i in report['issues'] for r in i['basis_refs']]
     supplement_files = sorted({r['file_id'] for r in cited if r.get('channel') in ('supplemental_patient_data','supplement_reference')})
     from app.services.material_blocks.supplements import frozen_inputs

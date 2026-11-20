@@ -428,9 +428,72 @@ class SupplementPG(unittest.TestCase):
                 draft = self.draft(reader.context, reader.delivery) if files else dict(
                     encounter_ref={k: reader.context[k] for k in ('encounter_id', 'version_id')},
                     facts=[], issues=[], ledger=[], gaps=[])
-                report = reader.finish(draft, terminal=True)['output_object']
+                result = self.submit_role_review(reader, draft)
+                report = result['output_object']
                 reports.append([r['entry_id'] for r in report['ledger']])
+                self.assertEqual(any('主清单完整性承诺' in gap.get('detail', '') for gap in report['gaps']), bool(files))
+                if files:
+                    arranged = self.organize_attachment_report(result)
+                    self.assertEqual(arranged['state'], 'manual_required')
+                    self.assertIn('有方面没查成，不能下没有问题的结论', arranged['reasons'])
         self.assertEqual(reports, [['main-order'], ['main-order']])
+
+    @staticmethod
+    def organize_attachment_report(result, *, problem='', sources=()):
+        from app.services.author_result_service import organize
+        from tests.unit.test_author_result_service import reply, version
+        shape = dict(kind='sections', conclusion=dict(options=['未发现问题', '发现问题']),
+                     sections=[dict(key='problems', title='问题')])
+        # Fixed arrangement response: only the host may override this conclusion.
+        return organize(version(shape), result, call_model=lambda *_: reply(
+            {'结论': '发现问题' if problem else '未发现问题', '问题': problem,
+             '_sources': {'问题': list(sources)}}))
+
+    def attachment_question_reader(self, conn, text):
+        from tests.unit.test_patient_record_material_blocks import declaration, plan
+        file_id, _ = self.file(text)
+        run = self.launch(conn, False, [dict(file_id=file_id, role='patient_data', association_confirmed=True)])
+        reader = self.record_input(conn, run, material_plan=plan([declaration('record.diagnoses')],
+                                                                 ledger_mode='not_applicable'))
+        reader.input_sent([reader.message()])
+        return reader
+
+    def test_verified_attachment_without_ledger_can_finish_without_issues(self):
+        with self.connection() as conn:
+            reader = self.attachment_question_reader(conn, '项目,记录\n合成检查项,已记录\n')
+            result = self.submit_role_review(reader, self.draft(reader.context, reader.delivery, dimension='other'))
+            report = result['output_object']
+            self.assertEqual(result['status'], 'success', result['audit'])
+            self.assertEqual(report['analysis_completion'], 'completed')
+            self.assertEqual(report['facts'][0]['record_evidence_status'], 'verified')
+            arranged = self.organize_attachment_report(result)
+            self.assertEqual((arranged['state'], arranged['conclusion']), ('done', '未发现问题'), arranged['reasons'])
+            self.assertEqual(arranged['reasons'], [])
+            self.assertEqual(report['gaps'], [])
+
+    def test_attachment_question_with_unread_material_or_only_manual_issues_stays_manual(self):
+        from app.schemas.author_shape import PENDING
+        with self.connection() as conn:
+            reader = self.attachment_question_reader(conn, '项目,记录\n' + '合成检查项,已记录\n' * 500)
+            draft = self.draft(reader.context, reader.delivery, dimension='other')
+            result = self.submit_role_review(reader, draft)
+            coverage, = result['output_object']['material_coverage']['supplementary_attachments'].values()
+            self.assertGreater(coverage['pending_count'], 0)
+            self.assertIn('补充资料未读全', result['output'])
+            arranged = self.organize_attachment_report(result)
+            self.assertEqual(arranged['state'], 'manual_required')
+            self.assertIn('有方面没查成，不能下没有问题的结论', arranged['reasons'])
+
+            reader = self.attachment_question_reader(conn, '项目,记录\n合成检查项,已记录\n')
+            draft = self.draft(reader.context, reader.delivery, dimension='other')
+            draft['issues'] = [dict(problem='原始记录需核对', trigger='{fact:s1}', reasoning='记录待核对',
+                                    recommendation='人工核对', fact_ids=['s1'], basis_refs=[])]
+            result = self.submit_role_review(reader, draft)
+            issue, = result['output_object']['issues']
+            self.assertEqual(issue['evidence_floor_verdict'], '需人工')
+            arranged = self.organize_attachment_report(result, problem=issue['problem'], sources=('F1',))
+            self.assertEqual((arranged['state'], arranged['conclusion']), ('manual_required', PENDING))
+            self.assertIn('查出的问题都需人工确认，结论待人工判断', arranged['reasons'])
 
     def test_prefetch_timeout_and_summary_keep_start_handles(self):
         from app.services.material_blocks.run_budget import BudgetExceeded, RunBudget
@@ -664,10 +727,15 @@ class SupplementPG(unittest.TestCase):
             self.assertEqual(gate.validate_report(conn,run,draft,model_delivery=undelivered)['status'],'failed')
 
     def test_conflicts_remain_side_by_side(self):
+        from app.schemas.author_shape import PENDING
         fid,_=self.file('体重\n60 kg\n')
+        reference_id, _ = self.file('要求\n核对原始记录\n')
         with self.connection() as conn:
-            run=self.launch(conn,False,[dict(file_id=fid,role='patient_data',association_confirmed=True)])
+            run=self.launch(conn,False,[dict(file_id=fid,role='patient_data',association_confirmed=True),
+                                        dict(file_id=reference_id,role='reference')])
             context,delivery,_=self.activate(conn,run)
+            delivery.ledger_mode = 'not_applicable'
+            delivery.skill_defined_scope = True
             from app.services import patient_record_qa_evidence as evidence
             ctx,_,_=contexts.new_qa_context(conn,run)
             source=evidence.register(conn,ctx,'read',unit_id='u',page_no=1,representation='full_text',start=0,end=5,text='70 kg',quality='fixture',citation_eligible=True)
@@ -682,6 +750,27 @@ class SupplementPG(unittest.TestCase):
             conflict=result['output_object']['supplement_conflicts'][0]
             self.assertEqual((conflict['record_value'],conflict['supplement_value']),('70 kg','60 kg'))
             self.assertIn('冲突待人工核对',result['output'])
+            arranged = self.organize_attachment_report(submit_result(result, run_id=run))
+            self.assertEqual((arranged['state'], arranged['conclusion']), ('manual_required', PENDING))
+            self.assertIn('附件与病历记载不一致，需人工核对', arranged['reasons'])
+            self.assertTrue(any('weight' in note and '病历 70 kg' in note and '附件 60 kg' in note
+                                for note in arranged['notes']))
+
+            independent = evidence.register(conn, ctx, 'read', unit_id='other', page_no=2,
+                representation='full_text', start=0, end=6, text='另有原始记载', quality='fixture', citation_eligible=True)
+            evidence.mark_returned(conn, ctx, 'read', {'source': independent})
+            delivery.ranges[independent['source_ref']] = [(0, 6)]
+            draft['facts'].append(dict(fact_id='independent', dimension='other',
+                                       record_refs=[dict(source_ref=independent['source_ref'])]))
+            reference = next(ref for ref in delivery.supplement_receipts.values() if ref['role'] == 'reference')
+            draft['issues'] = [self.role_review_issue('independent', reference['source_ref'])]
+            result = submit_result(gate.validate_report(conn, run, draft, model_delivery=delivery), run_id=run)
+            issue, = result['output_object']['issues']
+            self.assertEqual(issue['evidence_floor_verdict'], '已核对依据')
+            arranged = self.organize_attachment_report(result, problem=issue['problem'], sources=('F3', 'B1'))
+            self.assertEqual((arranged['state'], arranged['conclusion']), ('done', '发现问题'), arranged['reasons'])
+            self.assertEqual(arranged['sections']['problems'], issue['problem'])
+            self.assertTrue(any('病历 70 kg' in note and '附件 60 kg' in note for note in arranged['notes']))
 
     def test_pdf_pages_and_unparsed_gap_and_row_cell_paging(self):
         # Prepare a separate supplement; the main record's directory and facts stay current.
