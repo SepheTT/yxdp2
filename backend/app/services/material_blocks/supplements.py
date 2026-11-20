@@ -572,16 +572,12 @@ def resolve_ref(conn, run_id, claim, role, delivery):
     except (ValueError, OSError):
         return None, 'supplement_file_identity_changed'
     limits = claim.get('subrange', _delivered_prefix(source, delivery.ranges.get(ref, [])))
-    wrong_role = source['role'] != role
     if (not isinstance(limits,dict) or set(limits)!={'start','end'} or
             any(type(limits[k]) is not int for k in limits) or
             not source['start'] <= limits['start'] < limits['end'] <= source['end'] or
             not delivery.allows(ref, limits['start'], limits['end'])):
-        # A wrong-slot claim with an invalid range must remain report-fatal.
-        # Correctly slotted range errors retain their existing handling.
-        return None, ('supplement_wrong_role_range_not_delivered' if wrong_role
-                      else 'supplement_range_not_delivered')
-    if wrong_role: return None, 'supplement_role_mismatch'
+        return None, 'supplement_range_not_delivered'
+    if source['role'] != role: return None, 'supplement_role_mismatch'
     return _excerpt(source, limits), None
 
 

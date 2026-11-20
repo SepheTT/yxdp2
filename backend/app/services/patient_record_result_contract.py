@@ -1272,7 +1272,6 @@ def _evidence_reason(reason):
         'supplement_receipt_invalid': '补充资料读取回执不完整',
         'supplement_role_mismatch': '补充资料放错了引用位置',
         'supplement_ref_not_delivered': '补充资料没有交给模型',
-        'supplement_wrong_role_range_not_delivered': '补充资料放错了引用位置，所引范围也未交付',
         'supplement_range_not_delivered': '补充资料引用范围没有交给模型'}.get(reason, '引用未通过核对')
 
 

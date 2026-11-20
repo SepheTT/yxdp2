@@ -232,8 +232,8 @@ class SupplementPG(unittest.TestCase):
             receipt = reader.delivery.supplement_receipts[misplaced]
             files = sup.frozen_inputs(conn, reader.run_id)
 
-            def assert_hard(reason, report=draft):
-                result = self.submit_role_review(reader, report)
+            def assert_hard(reason):
+                result = self.submit_role_review(reader, draft)
                 self.assertEqual(result['status'], 'failed', result['audit']['rejections'])
                 self.assertEqual(result['error'], 'PATIENT_RECORD_REPORT_INVALID')
                 self.assertEqual(result['audit']['rejections'], [dict(path='issues[0].basis_refs', reason=reason)])
@@ -265,7 +265,13 @@ class SupplementPG(unittest.TestCase):
             with self.subTest(problem='misplaced_range'):
                 trial = copy.deepcopy(draft)
                 trial['issues'][0]['basis_refs'][0]['subrange'] = dict(start=0, end=receipt['end'] + 1)
-                assert_hard('supplement_wrong_role_range_not_delivered', trial)
+                result = self.submit_role_review(reader, trial)
+                self.assertEqual(result['status'], 'success', result['audit']['rejections'])
+                issue = result['output_object']['issues'][0]
+                self.assertEqual(issue['basis_refs'], [])
+                self.assertEqual(issue['evidence_floor_verdict'], '需人工')
+                self.assertEqual(result['audit']['rejections'],
+                                 [dict(path='issues[0].basis_refs', reason='supplement_range_not_delivered')])
             with self.subTest(problem='correct_role_range'):
                 trial = copy.deepcopy(draft)
                 trial['issues'][0] = self.role_review_issue('f1', reference)
