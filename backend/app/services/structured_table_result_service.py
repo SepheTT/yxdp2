@@ -178,6 +178,7 @@ class TableRowAccumulator:
         self.section_deliveries = []
         self.item_contract = deepcopy(item_contract)
         self.item_snapshot = None
+        self.allow_cell_refs = True  # Table delivery narrows this to the bound object's available locators.
         self.item_rows, self.item_findings, self.item_digests = {}, {}, {}
         self.item_rejections = []
         self.rejected_item_batches = set()
@@ -779,6 +780,11 @@ class TableRowAccumulator:
                 freeze_scope(record_input.conn,self,record_input.version,self.item_snapshot)
         self.item_revalidate = lambda: revalidate(record_input.conn, record_input.context)
 
+    def _object_basis_example(self, cell_ref='c1'):
+        if self.allow_cell_refs:
+            return json.dumps({'cell_ref': cell_ref}, separators=(',', ':'))
+        return '{"source_ref":"对象原文返回编号","quote":"逐字复制该对象原文"}'
+
     def item_correction_rows(self):
         from app.services.check_items_contract import LABELS, CITATION_CORRECTION_REASONS
         from app.services.evidence_floor_service import ITEM_REASONS
@@ -796,7 +802,8 @@ class TableRowAccumulator:
                     gap['fix'] = ('理由正文reason里写技能规则不算依据；技能规则原文也要放进rows[].basis（与cells并列）。'
                         'source_ref复制首轮local_rule_originals中source.check_ids包含本项'
                         + c + '的规则source_ref，quote逐字复制同条text原文；不能引用别项规则。'
-                        '示例：rows[0].basis=[{"cell_ref":"c1"},{"source_ref":"本项规则的source_ref",'
+                        f'示例：rows[0].basis=[{self._object_basis_example()},'
+                        '{"source_ref":"本项规则的source_ref",'
                         '"quote":"逐字复制该条规则text原文"}]。重交完整cells与basis，所有依据仍重新核对。')
                 elif gap['code'] == 'citation_rejected':
                     gap['rejected_citations'] = [dict(deepcopy(r), reason=r.get('correction_hint') or CITATION_CORRECTION_REASONS.get(
@@ -806,7 +813,12 @@ class TableRowAccumulator:
                         for rejected in gap['rejected_citations']:
                             if (rejected['code'] == 'invalid_basis_claim' and isinstance(rejected.get('claim'), dict)
                                     and 'cell_ref' in rejected['claim']):
-                                rejected['reason'] += '。对象单元格请复制本次cell_refs中的编号；示例：{"cell_ref":"c4"}，一条basis对应一个单元格，不附加quote等字段。'
+                                if self.allow_cell_refs:
+                                    rejected['reason'] += '。对象单元格请复制本次cell_refs中的编号；示例：{"cell_ref":"c4"}，一条basis对应一个单元格，不附加quote等字段。'
+                                else:
+                                    # Keep the submitted claim in the ledger, outside the model-facing receipt.
+                                    rejected.pop('claim')
+                                    rejected['reason'] += '。对象原文使用table_originals中实际返回的source_ref与逐字quote。'
                 elif gap['code'] == 'literal_claim_unverified':
                     gap['unverified_mentions'] = deepcopy(item['unverified_mentions'])
                 elif gap['code'] == 'rule_inconsistent' and item.get('consistency_review'):
@@ -828,7 +840,8 @@ class TableRowAccumulator:
         # accepted basis, and the model must still copy and submit the quote.
         fix = ('理由正文reason里的[[source:…]]标记不算依据。将支持本项的资料原文放进'
             'rows[].basis数组（与cells并列）：source_ref复制该资料返回编号，quote逐字复制同条content原文。'
-            '示例：rows[0].basis=[{"cell_ref":"c1"},{"source_ref":"该资料返回编号",'
+            f'示例：rows[0].basis=[{self._object_basis_example()},'
+            '{"source_ref":"该资料返回编号",'
             '"quote":"逐字复制该条content中的原文"}]。')
         seen = set()
         for marker in re.findall(r'\[\[source:([^\]]+)\]\]', item['reason']):
@@ -915,7 +928,9 @@ class TableRowAccumulator:
                 object_ids=self.item_snapshot['object_ids'],
                 frozen_object=getattr(self.item_input, 'frozen_object', None), cell_locations=cell_locations)
         except ValueError as exc:
-            return receipt(False, error=str(exc), issues=[dict(field='basis.cell_ref', fix='使用当前对象唯一单元格引用，或source_ref与逐字quote。')])
+            issue = (dict(field='basis.cell_ref', fix='使用当前对象唯一单元格引用，或source_ref与逐字quote。')
+                     if self.allow_cell_refs else dict(field='basis', fix='提供对象原文返回的source_ref与逐字quote。'))
+            return receipt(False, error=str(exc), issues=[issue])
         if (not isinstance(args, dict) or args.get('columns') != COLUMNS
                 or not isinstance(args.get('rows'),list) or len(args['rows']) > 100
                 or type(args.get('start_row')) is not int):
@@ -926,7 +941,11 @@ class TableRowAccumulator:
             if values.get('columns') != COLUMNS:
                 issues.append(dict(field='columns', expected=COLUMNS, fix='columns须为数组本身，不是字符串；按expected_columns原样传入，保持顺序。示例：columns='+json.dumps(COLUMNS,ensure_ascii=False)))
             if not isinstance(values.get('rows'), list) or len(values['rows']) > 100:
-                issues.append(dict(field='rows', fix='rows须为数组本身，不是字符串，每批最多100项；每项包含cells与basis，cells填写本项真实编号与结论。示例：rows=[{"cells":{"object_id":"当前对象编号","check_id":"检查项编号","conclusion_code":"no_concern","conclusion":"未见可疑","reason":"【未见可疑】已核对原文","recommendation":""},"basis":[{"cell_ref":"c4"}]}]'))
+                issues.append(dict(field='rows', fix=(
+                    'rows须为数组本身，不是字符串，每批最多100项；每项包含cells与basis，cells填写本项真实编号与结论。'
+                    '示例：rows=[{"cells":{"object_id":"当前对象编号","check_id":"检查项编号","conclusion_code":"no_concern",'
+                    '"conclusion":"未见可疑","reason":"【未见可疑】已核对原文","recommendation":""},"basis":['
+                    + self._object_basis_example('c4') + ']}]')))
                 if isinstance(values.get('rows'), str):
                     try:
                         json.loads(values['rows'])
