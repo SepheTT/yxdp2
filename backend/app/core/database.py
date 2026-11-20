@@ -3,21 +3,35 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Iterable, Optional
-from threading import Lock
+from itertools import chain
+from typing import Any, Callable, Iterable, Optional
+from threading import Lock, get_ident
 
 import psycopg
+from psycopg.pq import TransactionStatus
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from app.core.config import get_settings
+from app.core.request_transaction import request_connections
 
 logger = logging.getLogger(__name__)
 
 _pool: ConnectionPool | None = None
 _pool_lock = Lock()
 RUN_SIDE_LOCK_WAIT_MS = 1000
+
+
+@dataclass
+class _ConnectionLease:
+    connection: psycopg.Connection | None
+    thread_id: int
+
+
+_connection_leases: ContextVar[tuple[_ConnectionLease, ...]] = ContextVar('connection_leases', default=())
 
 
 def utc_now_iso() -> str:
@@ -101,7 +115,43 @@ def get_conn() -> Iterable[psycopg.Connection]:
     pool_acquire_timeout = get_settings().pg_timeout_seconds
     with get_pool().connection(timeout=pool_acquire_timeout) as conn:
         conn.row_factory = dict_row
-        yield conn
+        previous = tuple(lease for lease in _connection_leases.get() if lease.connection is not None)
+        lease = _ConnectionLease(conn, get_ident())
+        current = (*previous, lease)
+        _connection_leases.set(current)
+        try:
+            yield conn
+        finally:
+            # A sync context manager can be entered and exited in different
+            # Contexts. Invalidate the shared lease in every copied Context.
+            lease.connection = None
+            if _connection_leases.get() is current:
+                _connection_leases.set(previous)
+
+
+def _thread_leases():
+    thread_id = get_ident()
+    return (lease for lease in _connection_leases.get() if lease.thread_id == thread_id)
+
+
+def holds_open_transaction() -> bool:
+    """Read libpq state for current pool and request leases without issuing SQL."""
+    leased = (lease.connection for lease in _thread_leases())
+    return any(conn is not None and conn.info.transaction_status != TransactionStatus.IDLE
+               for conn in chain(leased, request_connections()))
+
+
+def run_read_only_wait_check(check: Callable[[], None]) -> None:
+    """Close read transactions that this check opens on existing idle leases."""
+    idle = [lease for lease in _thread_leases()
+            if (conn := lease.connection) is not None and conn.info.transaction_status == TransactionStatus.IDLE]
+    try:
+        check()
+    finally:
+        for lease in idle:
+            conn = lease.connection
+            if conn is not None and conn.info.transaction_status == TransactionStatus.INTRANS:
+                conn.commit()
 
 
 @contextmanager

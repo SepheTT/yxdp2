@@ -625,9 +625,13 @@ class LLMClient:
         attempts = max(1, self.settings.llm_retry_attempts + 1)
         body: Dict[str, Any] = {}
         last_error: Optional[Exception] = None
-        for attempt in range(attempts):
+
+        def check_cancelled():
             if should_continue is not None and not should_continue():
                 raise LLMCallCancelled("authoring call cancelled")
+
+        for attempt in range(attempts):
+            check_cancelled()
             remaining = deadline - time.monotonic() if deadline is not None else None
             if remaining is not None and remaining <= 0:
                 raise httpx.TimeoutException("authoring call budget exhausted")
@@ -643,6 +647,7 @@ class LLMClient:
                     )
                 resp = guarded_post(self._http,
                     url, settings=self.settings, resolved=resolved, api_base=api_base, json=payload, headers={"Authorization": f"Bearer {resolved.api_key}"},
+                    deadline=deadline, check_wait=check_cancelled if should_continue is not None else None,
                     **request_options,
                 )
                 status_code = resp.status_code
@@ -1313,8 +1318,10 @@ class LLMClient:
         for attempt in range(attempts):
             reserved = material_budget.reserve(payload, outer=False) if material_budget else None
             request_options = {}
+            deadline = None
             if material_budget:
                 remaining = material_budget.remaining()
+                deadline = time.monotonic() + remaining
                 request_options["timeout"] = httpx.Timeout(min(self.settings.llm_timeout_seconds, remaining), connect=min(10.0, remaining))
             started = time.monotonic()
             status_code: int | None = None
@@ -1322,6 +1329,7 @@ class LLMClient:
             try:
                 resp = guarded_post(self._http,
                     url, settings=self.settings, resolved=resolved, api_base=api_base,
+                    deadline=deadline,
                     json=payload,
                     headers={
                         "Authorization": f"Bearer {api_key}",

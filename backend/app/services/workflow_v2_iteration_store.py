@@ -2,9 +2,10 @@
 import hashlib
 import json
 from copy import deepcopy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from app.core.database import execute, fetch_all, fetch_one, dumps_json, loads_json, utc_now_iso
+from app.llm.provider_quota import disable_wait
 
 from app.services import packet_storage
 
@@ -23,7 +24,8 @@ def executor_lock(conn, run_id):
     key = lock_key(run_id)
     acquired = fetch_one(conn, 'SELECT pg_try_advisory_lock(%s) AS acquired', (key,))['acquired']
     try:
-        yield acquired
+        with disable_wait() if acquired else nullcontext():
+            yield acquired
     finally:
         if acquired:
             from psycopg.pq import TransactionStatus

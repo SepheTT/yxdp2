@@ -8,6 +8,7 @@ import hashlib
 import time
 
 from app.core.database import fetch_one
+from app.llm.provider_quota import disable_wait
 from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
 from app.services.material_blocks.run_budget import estimate_tokens
 
@@ -33,7 +34,8 @@ def transport_slot(conn, check=lambda: None):
                 time.sleep(.05)
         check()
         conn.commit()  # Authority checks may open a new read transaction.
-        yield held
+        with disable_wait():
+            yield held
     finally:
         if held is not None:
             fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (slot_key(held),))

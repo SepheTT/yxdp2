@@ -1481,7 +1481,7 @@ def execute_general_workflow_v2(
         conn.commit()
     if user_table_active:
         ctx.llm_invoke_factory = lambda item_ctx: _make_llm_invoke(chat_target,parent_run_id,user_table_ctx=item_ctx)
-    ctx.llm_invoke = _make_llm_invoke(chat_target, parent_run_id)
+    ctx.llm_invoke = _make_llm_invoke(chat_target, parent_run_id, workflow_ctx=ctx)
 
     record_workflow_v2_run_proof(
         conn,
@@ -1656,7 +1656,7 @@ def _grounded_fact_sets_from_outputs(graph: Any, resolver: ValueResolver) -> lis
     return results
 
 
-def _make_llm_invoke(target: Any, run_id: str, *, user_table_ctx=None) -> Callable[..., str]:
+def _make_llm_invoke(target: Any, run_id: str, *, workflow_ctx=None, user_table_ctx=None) -> Callable[..., str]:
     """Bind every ``llm`` node in this run to one already-resolved chat target.
 
     A run therefore cannot record snapshot A in its proof and then call B.
@@ -1694,19 +1694,19 @@ def _make_llm_invoke(target: Any, run_id: str, *, user_table_ctx=None) -> Callab
         from app.llm.output_sanitizer import sanitize_llm_text
         from app.llm.registry_runtime import post_chat_completion_to_target
 
-        settings = get_settings()
-        def request():
-            request_target = target
-            return post_chat_completion_to_target(
-                request_target,
-                messages=[{'role': 'system', 'content': system_prompt},
-                          {'role': 'user', 'content': user_message}],
-                temperature=temperature, max_tokens=max_tokens,
-                )
-        data = request()
+        execution = user_table_ctx if user_table_ctx is not None else workflow_ctx
+        deadline = (user_table_ctx.table_item_deadline if user_table_ctx is not None
+                    else workflow_ctx.deadline if workflow_ctx is not None else None)
+        data = post_chat_completion_to_target(
+            target,
+            messages=[{'role': 'system', 'content': system_prompt},
+                      {'role': 'user', 'content': user_message}],
+            temperature=temperature, max_tokens=max_tokens,
+            deadline=deadline, check_wait=execution.check_budget if execution is not None else None,
+        )
         text = data["choices"][0]["message"]["content"] or ""
         from app.services.general_workflow_v2_executors import ObservedLlmText
-        return ObservedLlmText(sanitize_llm_text(text, strip_think=settings.llm_reasoning_split).strip(),
+        return ObservedLlmText(sanitize_llm_text(text, strip_think=get_settings().llm_reasoning_split).strip(),
             response=data, requested_output=max_tokens)
 
     return invoke
