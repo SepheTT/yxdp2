@@ -265,10 +265,12 @@ def reauthorize_child(conn, child, result):
     from app.services.tool_runtime.document_delivery import DocumentDelivery
     from app.services.patient_record_run_context import start_run_context
     from app.services.check_items_contract import authorize_source, authorize_saved_sources, CODES
+    from app.services.material_blocks.supplements import PRIVATE_KEY
     trace = result['trace']
     registry = HostReceiptRegistry(request_id=child['run_id'],scope=SCOPE_SKILL_KB,run_id=child['run_id'])
     registry.windowed_delivery = True
-    registry.restore_delivery_windows(trace['document_delivery_snapshot'])
+    private = (loads_json(child.get('trace_json'), {}) or {}).get(PRIVATE_KEY, {})
+    registry.restore_delivery_windows(private.get('document_delivery_snapshot') or trace['document_delivery_snapshot'])
     from app.services.skill_rule_basis_service import restore_rule_snapshot
     restore_rule_snapshot(registry, result['output_object'].get('coverage_snapshot', {}).get('local_rule_snapshot'))
     delivery = DocumentDelivery(registry,None,[])

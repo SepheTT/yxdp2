@@ -94,6 +94,8 @@ class BoundDocumentInput(RecordSkillInput):
         self.registry = registry or HostReceiptRegistry(request_id=run_id, scope=SCOPE_SKILL_KB, run_id=run_id)
         self.registry.windowed_delivery = True
         self.delivery = DocumentDelivery(self.registry, loop_budget, self.steps)
+        from app.services.material_blocks import supplements
+        self.supplement_files = supplements.frozen_inputs(conn, run_id)
         self.preparation = SimpleNamespace(enumerated_objects={}, navigation_pages={}, enumeration_complete={})
         self.materials, self.prefetch_messages = [], []
         self.input_mode, self.withheld_materials = 'fast', []
@@ -259,16 +261,16 @@ class BoundDocumentInput(RecordSkillInput):
                 self.prefetch_messages.pop()
                 break
         # Supplemental file permissions/roles remain with their domain owner.
-        if conn is not None and not (self.per_object and self.object_scope is None):
-            from app.services.material_blocks import supplements
+        if self.supplement_files and not (self.per_object and self.object_scope is None):
             with material_connection_scope(conn,cancelled, budget=loop_budget):
-                self.materials = supplements.prepare(conn,run_id)
-            if self.materials:
-                payload = dict(prepared_materials=self.materials)
-                self.returned('supplement_prefetch',payload)
-                self.prefetch_messages.append(dict(role='user',content=encoded(payload)))
-                if tokens() > loop_budget.max_input:
-                    raise ValueError('record_supplement_exceeds_platform_input_budget')
+                for packet in supplements.prepare(conn, run_id, files=self.supplement_files):
+                    self.delivery.supplements.prepare(packet)
+                    self.materials.append(supplements.model_packet(packet))
+            payload = dict(prepared_materials=self.materials)
+            self.prefetch_messages.append(dict(role='user',content=encoded(payload)))
+            if tokens() > loop_budget.max_input:
+                self.withheld_materials, self.materials = self.materials, []
+                self.prefetch_messages.pop()
         self.steps.append(dict(step='bound_document_prefetch', execution_owner='python_skill_tool_loop',
             expected_entry_ids=list(self.delivery.expected),expected_complete=self.delivery.expected_complete,
             prepared_messages=len(self.prefetch_messages),input_tokens_estimated=tokens(),
@@ -521,8 +523,10 @@ class BoundDocumentInput(RecordSkillInput):
         return result
 
     def messages(self):
+        from app.services.material_blocks.supplements import navigation
         return [*self.prefetch_messages,dict(role='user',content=encoded(dict(record_index=self.record_index
-            if hasattr(self,'record_index') else {}, instruction='目录与用药导航不能引用；原文只有实际交付后可引用。未读原文使用通用读节/续读工具。')))]
+            if hasattr(self,'record_index') else {}, **navigation(self.run_id, self.supplement_files),
+            instruction='目录与用药导航不能引用；原文只有实际交付后可引用。未读原文使用通用读节/续读工具。')))]
 
     def message(self):
         return self.messages()[-1]
@@ -546,10 +550,11 @@ class BoundDocumentInput(RecordSkillInput):
         return self.delivery.sources()
 
     def finish(self, raw, **kwargs):
+        from app.services.material_blocks.supplements import public_projection
         result = super().finish(raw,**kwargs)
         result['output_object']['medication_navigation_delivery'] = dict(
             expected_count=len(self.delivery.expected),delivered_count=len(self.delivery.navigation_sent),
             complete=self.delivery.expected_complete and set(self.delivery.expected) <= self.delivery.navigation_sent,
             projection_status=self.medication_projection_status)
-        self.steps.append(dict(step='document_delivery_snapshot', **self.registry.export_delivery_windows()))
+        self.steps.append(public_projection(dict(step='document_delivery_snapshot', **self.registry.export_delivery_windows())))
         return result
