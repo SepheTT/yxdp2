@@ -91,12 +91,14 @@ class DeliverySet:
     """Only model-visible packets activate refs. Never use mark_returned alone."""
     def __init__(self, context):
         from app.services.exclusion_mention_evidence import SearchMentionEvidence
+        from app.services.material_blocks.supplements import SupplementDelivery
         self.context = context
         self.search_mentions = SearchMentionEvidence(context.get('general_run_id', ''))
         self.ranges = {}
         self.kb_content = {}
         self.kb_section_content = {}
-        self.supplement_receipts = {}
+        self.supplements = SupplementDelivery(self.ranges)
+        self.supplement_receipts = self.supplements.receipts
         self.medications = []
         self.expected = {}
         self.expected_complete = True
@@ -129,11 +131,11 @@ class DeliverySet:
     def activate(self, materials):
         for material in materials:
             if material['block_id'].startswith('supplementation.'):
-                for item in material['items']:
-                    source = item['source']
-                    self.supplement_receipts[source['source_ref']] = deepcopy(source)
-                # Same L3 ranges, but never register references as KB content.
-            self.receive('material', material)
+                if material['items'] and all('source' in item for item in material['items']):
+                    self.supplements.prepare(material)
+                self.supplements.sent(material)
+            else:
+                self.receive('material', material)
             if material['block_id'] == 'record.medications':
                 items = [{**i, **({'scope_screen': deepcopy(self.expected[i['entry_id']]['scope_screen'])}
                          if self.expected.get(i['entry_id'], {}).get('scope_screen') else {})} for i in material['items']]

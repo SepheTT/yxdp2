@@ -1269,6 +1269,7 @@ def _evidence_reason(reason):
         'issue_fact_not_verified': '引用的病历事实未通过核对',
         'issue_invalid_placeholder_or_text': '问题正文或引用写法不对',
         'supplement_ref_invalid': '补充资料引用不合格',
+        'supplement_receipt_invalid': '补充资料读取回执不完整',
         'supplement_ref_not_delivered': '补充资料没有交给模型',
         'supplement_range_not_delivered': '补充资料引用范围没有交给模型'}.get(reason, '引用未通过核对')
 
@@ -1629,6 +1630,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             'fact_shape_invalid', 'issue_shape_invalid',
             'locator_or_quality_missing', 'record_evidence_missing',
             'supplement_role_mixed_fact', 'supplement_ref_invalid',
+            'supplement_receipt_invalid',
             'supplement_ref_not_delivered', 'supplement_range_not_delivered',
             'issue_fact_not_verified', 'issue_invalid_placeholder_or_text',
             'invalid_basis_ref', 'basis_not_returned_this_run', 'basis_not_delivered_to_model'}

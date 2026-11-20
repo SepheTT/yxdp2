@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -19,7 +20,9 @@ from app.services import patient_record_result_contract as gate, patient_record_
 from app.services.material_blocks import supplements as sup
 from app.services.material_blocks.assembly import DeliverySet
 from app.services.material_blocks.runtime import run_record_agent
-from app.services.tool_runtime.registry import RuntimeToolSet
+from app.services.material_blocks.skill_input import CONTRACT, RecordSkillInput
+from app.services.tool_loop_budget import ToolLoopBudget
+from app.services.tool_runtime.registry import RuntimeToolSet, ToolDispatchResult
 from tests.unit import test_skill_run_encounter_contract as s2
 
 
@@ -102,6 +105,356 @@ class SupplementPG(unittest.TestCase):
         return dict(encounter_ref={k:context[k] for k in ('encounter_id','version_id')},
             facts=[dict(fact_id='s1',dimension=dimension,record_refs=[dict(source_ref=patient['source_ref'])])],
             issues=[],ledger=[],gaps=[])
+
+    def record_input(self, conn, run, *, input_type=RecordSkillInput, material_plan=None,
+                     medication_items=(), **options):
+        context, _, _ = contexts.start_run_context(conn, run)
+        version = {**self.version, 'skill_config_json': {'record_reading_contract': CONTRACT}}
+        if material_plan is not None:
+            version['skill_config_json']['material_plan'] = material_plan
+        identity = {k: context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')}
+        read_empty = lambda args: ToolDispatchResult(dict(ok=True, **identity, items=[], has_more=False))
+        tools = RuntimeToolSet(schemas=[], executors={name: read_empty for name in
+            ('patient_record_list_records', 'patient_record_medication_list', 'patient_record_read_original')})
+        if medication_items:
+            tools.executors['patient_record_medication_list'] = lambda args: ToolDispatchResult(
+                dict(ok=True, **identity, items=list(medication_items), has_more=False))
+        return input_type(conn=conn, run_id=run, context=context, version=version, tool_set=tools,
+            registry=None, loop_budget=ToolLoopBudget(SimpleNamespace()), prompt='核对资料', user_input='检查', **options)
+
+    def test_record_first_packet_activates_full_supplement_receipt(self):
+        file_id, _ = self.file()
+        with self.connection() as conn:
+            run = self.launch(conn, False, [dict(file_id=file_id, role='patient_data', association_confirmed=True)])
+            reader = self.record_input(conn, run)
+            sent = reader.message()
+            self.assertEqual(reader.delivery.supplement_receipts, {})
+            reader.input_sent([sent])
+            ref = next(iter(reader.delivery.supplement_receipts))
+            draft = dict(encounter_ref={k: reader.context[k] for k in ('encounter_id', 'version_id')},
+                facts=[dict(fact_id='s1', dimension='other', record_refs=[dict(source_ref=ref)])],
+                issues=[], ledger=[], gaps=[])
+            result = reader.finish(draft, terminal=True)
+            self.assertEqual(result['status'], 'success', result['audit'])
+            self.assertEqual(result['output_object']['facts'][0]['record_refs'][0]['file_id'], file_id)
+            other = next(r for r in reader.delivery.supplement_receipts if r != ref)
+            receipt = reader.delivery.supplement_receipts[other]
+            for field in ('general_run_id', 'document_name', 'channel', 'end'):
+                reader.delivery.supplement_receipts[other] = {k:v for k,v in receipt.items() if k != field}
+                self.assertEqual(sup.resolve_ref(conn, run, dict(source_ref=other), 'patient_data',
+                    reader.delivery)[1], 'supplement_receipt_invalid')
+            draft['facts'].append(dict(fact_id='broken', dimension='other', record_refs=[dict(source_ref=other)]))
+            draft['issues'].append(dict(problem='{fact:broken}', trigger='{fact:broken}',
+                reasoning='待核对', recommendation='请核对', fact_ids=['broken'], basis_refs=[]))
+            rejected = reader.finish(draft, terminal=True)
+            self.assertEqual(rejected['status'], 'success')
+            self.assertIn('supplement_receipt_invalid', [r['reason'] for r in rejected['audit']['rejections']])
+            self.assertEqual([f['fact_id'] for f in rejected['output_object']['facts']], ['s1'])
+            self.assertEqual(rejected['output_object']['issues'], [])
+
+    def tool_page(self, reader, args, *, sent=True):
+        result = reader.dispatch(sup.READ_TOOL, args).payload
+        reader.returned(sup.READ_TOOL, result, args)
+        if sent:
+            reader.input_sent([dict(role='tool', content=sup.encoded(result))])
+        return result
+
+    def packet(self, reader):
+        payloads = [json.loads(m['content']) for m in
+                    (reader.messages() if hasattr(reader, 'messages') else [reader.message()])]
+        packets = [p for payload in payloads for p in payload.get('prepared_materials', []) if p.get('attachment')]
+        navigation = next(p['supplementary_attachments'] for p in payloads if 'supplementary_attachments' in p)
+        return packets, navigation
+
+    def test_three_table_domains_and_fixed_41_by_8_first_packet(self):
+        from app.services.patient_record_output_budget import size
+        for header, row in (
+                ('日期,项目,数量,单价,金额,单位,来源,备注', '04-03,合成费用,2,6,12,次,门诊,测试'),
+                ('日期,用药,剂量,频次,途径,数量,单位,备注', '04-03,合成药,2,qd,口服,7,片,测试'),
+                ('日期,项目,结果,参考,单位,标记,样本,备注', '04-03,合成检验,8,0-10,mmol/L,正常,血,测试')):
+            with self.subTest(header=header), self.connection() as conn:
+                file_id, _ = self.file(header + '\n' + (row + '\n') * 40)
+                run = self.launch(conn, False, [dict(file_id=file_id, role='patient_data', association_confirmed=True)])
+                reader = self.record_input(conn, run)
+                (packet,), (handle,) = self.packet(reader)
+                self.assertEqual(len(packet['items']), 40)
+                self.assertFalse(packet['has_more'])
+                self.assertEqual(set(packet['items'][0]), {'source_ref', 'text', 'location'})
+                self.assertEqual(packet['attachment'], handle['attachment'])
+                self.assertLessEqual(size([packet]) + size(sup.navigation(run, reader.supplement_files)), 8000)
+                reader.input_sent([reader.message()])
+                resolved, reason = sup.resolve_ref(conn, run, dict(source_ref=packet['items'][-1]['source_ref']),
+                                                   'patient_data', reader.delivery)
+                self.assertIsNone(reason)
+                self.assertEqual(resolved['location']['row'], 41)
+                self.assertEqual(resolved['location']['cells'][-1]['cell'], 'H41')
+
+    def test_500_rows_delivery_keyword_findings_and_saved_source(self):
+        file_id, _ = self.file('患者姓名,项目,结果\n' + ''.join(
+            f'合成姓名庚,合成项目{n:03d},唯一数据{n:03d}\n' for n in range(1, 501)))
+        with self.connection() as conn:
+            run = self.launch(conn, False, [dict(file_id=file_id, role='patient_data', association_confirmed=True)])
+            reader = self.record_input(conn, run, findings_enabled=True)
+            (packet,), (handle,) = self.packet(reader)
+            self.assertTrue(packet['has_more'])
+            self.assertNotIn('合成姓名庚', reader.message()['content'])
+            reader.input_sent([reader.message()])
+            args = dict(attachment=handle['attachment'], cursor=packet['next_cursor'])
+            page = self.tool_page(reader, args, sent=False)
+            self.assertTrue(page['ok'], page)
+            second = page['items'][0]
+            claim = dict(source_ref=second['source_ref'])
+            self.assertEqual(sup.resolve_ref(conn, run, claim, 'patient_data', reader.delivery)[1],
+                             'supplement_ref_not_delivered')
+            reader.input_sent([dict(role='tool', content=sup.encoded(page))])
+            literal = second['text'].split('；')[1]
+            self.assertFalse(reader.record_finding(dict(label='核对', status='supported', quote='编造原文', **claim))['ok'])
+            self.assertTrue(reader.record_finding(dict(label='核对', status='supported', quote=literal, **claim))['ok'])
+            draft = dict(encounter_ref={k: reader.context[k] for k in ('encounter_id', 'version_id')},
+                         facts=[], issues=[], ledger=[], gaps=[])
+            for bounded in (False, True):
+                result = reader.finish(draft, terminal=True, bounded=bounded,
+                                       stop_reason='input_cap' if bounded else 'findings_complete')
+                self.assertEqual(result['status'], 'success', result['audit'])
+                saved, = result['output_object']['facts']
+                self.assertEqual(saved['assertion'], literal)
+                self.assertEqual(saved['record_refs'][0]['location']['cell'], f"C{len(packet['items']) + 2}")
+                self.assertIn('补充资料未读全', result['output'])
+            conn.execute('UPDATE general_runs SET trace_json=%s,output_object_json=%s WHERE run_id=%s',
+                (sup.encoded({sup.PRIVATE_KEY: result[sup.PRIVATE_KEY]}), sup.encoded(result['output_object']), run))
+            source, _ = sup.source_for_viewer(conn, run, second['source_ref'], self.owner)
+            self.assertEqual(source['excerpt'], second['text'])
+            self.assertEqual(source['location']['row'], len(packet['items']) + 2)
+            self.assertEqual(source['location']['cell'], f"B{len(packet['items']) + 2}:C{len(packet['items']) + 2}")
+
+            rows = packet['items'] + page['items']
+            pages = 1
+            while page['has_more']:
+                page = self.tool_page(reader, {**args, 'cursor': page['next_cursor']})
+                self.assertTrue(page['ok'], page)
+                rows.extend(page['items'])
+                pages += 1
+            self.assertEqual([i['location'] for i in rows], [f'CSV/{n}' for n in range(2, 502)])
+            fresh = self.record_input(conn, run)
+            start = handle['start_args']
+            last_only = dict(**start, keywords=['唯一数据500', '不存在的项目'])
+            for _ in range(2):
+                matched = self.tool_page(fresh, last_only)
+                self.assertEqual([i['location'] for i in matched['items']], ['CSV/501'])
+            self.assertEqual(self.tool_page(fresh, dict(**start, keywords=['合成姓名庚']))['items'], [])
+            covered = fresh.delivery.supplements.coverage(run, fresh.supplement_files)[handle['attachment']]
+            self.assertEqual((covered['expected_count'], covered['delivered_count'], covered['pending_count']), (500, 1, 499))
+            final = reader.finish(draft, terminal=True)
+            self.assertNotIn('补充资料未读全', final['output'])
+            self.assertEqual(reader.delivery.supplements.coverage(run, reader.supplement_files)
+                [handle['attachment']]['delivered_count'], 500)
+            print('supplement_offline_500', dict(first_items=len(packet['items']), first_chars=sup.size(packet),
+                  continuation_pages=pages, continuation_items=len(rows)-len(packet['items']),
+                  receipts=len(reader.delivery.supplement_receipts),
+                  last_row=rows[-1]['location']))
+
+    def test_continuation_is_bound_and_revocation_adds_no_delivery(self):
+        file_id, path = self.file('结果\n' + '合成命中项目\n' * 300)
+        other_file, _ = self.file('结果\n合成其他项目\n')
+        with self.connection() as conn:
+            files = [dict(file_id=f, role='reference') for f in (file_id, other_file)]
+            run = self.launch(conn, False, files)
+            reader = self.record_input(conn, run)
+            (first, _), (handle, other) = self.packet(reader)
+            self.assertNotEqual(handle['attachment'], other['attachment'])
+            initial = self.tool_page(reader, dict(**handle['start_args'], keywords=['合成命中']))
+            next_args = dict(attachment=handle['attachment'], cursor=initial['next_cursor'], keywords=['合成命中'])
+            self.assertTrue(initial['has_more'])
+            before = copy.deepcopy(reader.delivery.ranges)
+            for invalid in ({**next_args, 'attachment': other['attachment']}, {**next_args, 'keywords': ['其他']}):
+                self.assertEqual(self.tool_page(reader, invalid)['error_code'], 'SUPPLEMENT_CURSOR_INVALID')
+            another_run = self.launch(conn, False, files)
+            another = self.record_input(conn, another_run)
+            _, (another_handle, _) = self.packet(another)
+            self.assertEqual(self.tool_page(another, {**next_args, 'attachment': another_handle['attachment']})
+                             ['error_code'], 'SUPPLEMENT_CURSOR_INVALID')
+            conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.other, file_id))
+            self.assertEqual(self.tool_page(reader, next_args)['error_code'], 'SUPPLEMENT_FILE_ACCESS_DENIED')
+            conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.owner, file_id))
+            path.write_text('结果\n不是冻结内容\n')
+            self.assertEqual(self.tool_page(reader, next_args)['error_code'], 'SUPPLEMENT_FILE_HASH_CHANGED')
+            self.assertEqual(reader.delivery.ranges, before)
+
+    def test_supplement_medication_keeps_main_ledger_denominator(self):
+        from tests.unit.test_patient_record_material_blocks import declaration, plan
+        file_id, _ = self.file('药品,剂量\n附件合成药,5 mg\n')
+        medication = dict(entry_id='main-order', name='病历合成药', classification='drug',
+                          source_role='order', sources=[dict(page_no=1, unit_id='unit')])
+        attached = [dict(file_id=file_id, role='patient_data', association_confirmed=True)]
+        reports = []
+        with self.connection() as conn:
+            for files in ([], attached):
+                run = self.launch(conn, False, files)
+                reader = self.record_input(conn, run, material_plan=plan([declaration('record.medications')],
+                    ledger_mode='medication_entries'), medication_items=[medication])
+                self.assertEqual(list(reader.delivery.expected), ['main-order'])
+                self.assertEqual(sup.READ_TOOL in reader.tool_set.executors, bool(files))
+                reader.input_sent([reader.message()])
+                draft = self.draft(reader.context, reader.delivery) if files else dict(
+                    encounter_ref={k: reader.context[k] for k in ('encounter_id', 'version_id')},
+                    facts=[], issues=[], ledger=[], gaps=[])
+                report = reader.finish(draft, terminal=True)['output_object']
+                reports.append([r['entry_id'] for r in report['ledger']])
+        self.assertEqual(reports, [['main-order'], ['main-order']])
+
+    def test_prefetch_timeout_and_summary_keep_start_handles(self):
+        from app.services.material_blocks.run_budget import BudgetExceeded, RunBudget
+        files = [self.file('项目\n合成行\n')[0] for _ in range(3)]
+        with self.connection() as conn:
+            run = self.launch(conn, False, [dict(file_id=f, role='reference') for f in files])
+            with patch.object(RunBudget, 'prefetch', side_effect=BudgetExceeded('prefetch_response_cap')):
+                unavailable = sup.prepare(conn, run, RunBudget())
+            self.assertEqual(len({p['attachment'] for p in unavailable}), 3)
+            self.assertTrue(all(p['next_cursor'] == 0 and p['items'] == [] for p in unavailable))
+            with patch.object(RecordSkillInput, '_choose_input_mode',
+                              lambda reader, *_: reader._withhold(lambda _: True)):
+                reader = self.record_input(conn, run)
+            packets, handles = self.packet(reader)
+            self.assertEqual(packets, [])
+            self.assertEqual(len(handles), 3)
+            self.assertTrue(self.tool_page(reader, handles[-1]['start_args'])['items'])
+            frozen = reader.supplement_files[0]
+            timed = sup.read_page(conn, run, frozen, deadline=0, clock=lambda: 0)
+            self.assertIsNone(timed['coverage']['expected_count'])
+            self.assertIn('supplement_scan_scope_unknown', [g['code'] for g in timed['gaps']])
+
+    def test_long_row_and_pdf_tail_stay_citable(self):
+        long = 'x' * 20000 + '合成尾段'
+        table, _ = self.file(f'原文\n{long}\n')
+        import fitz
+        with fitz.open() as document:
+            for _ in range(3):
+                document.new_page().insert_text((72, 72), 'synthetic fixture')
+            uploaded = self.upload(payload=document.tobytes())
+        self.assertEqual(uploaded.status_code, 200)
+        with self.connection() as conn:
+            row = conn.execute('SELECT file_id,parse_run_id FROM encounter_versions WHERE version_id=%s',
+                               (uploaded.json()['data']['version_id'],)).fetchone()
+            for n, content in ((1, long), (2, '第二页合成尾段')):
+                path = Path(self.tmp.name) / f'pdf-page-{n}.json'
+                path.write_text(sup.encoded(dict(blocks=[dict(text=content, unit_id='block0', quality='fixture')])))
+                conn.execute("""UPDATE document_parse_pages SET status='success',artifact_path=%s,artifact_sha256=%s
+                             WHERE parse_run_id=%s AND page_no=%s""",
+                             (str(path), sup.file_hash(path), row['parse_run_id'], n))
+            conn.execute("UPDATE document_parse_runs SET parse_status='success' WHERE parse_run_id=%s",
+                         (row['parse_run_id'],))
+            for file_id, expected, locator in ((table, '原文: ' + long, {'sheet': 'CSV', 'row': 2}),
+                                               (row['file_id'], long, {'page_no': 1, 'unit_id': 'block0'})):
+                run = self.launch(conn, False, [dict(file_id=file_id, role='patient_data', association_confirmed=True)])
+                reader = self.record_input(conn, run)
+                (first,), (handle,) = self.packet(reader)
+                reader.input_sent([reader.message()])
+                items, page = list(first['items']), first
+                self.assertEqual(reader.delivery.supplements.coverage(run, reader.supplement_files)
+                                 [handle['attachment']]['delivered_count'], 0)
+                while page['has_more']:
+                    cursor = page['next_cursor']
+                    page = self.tool_page(reader, dict(attachment=handle['attachment'], cursor=cursor))
+                    self.assertTrue(page['ok'], page)
+                    self.assertNotEqual(cursor, page['next_cursor'])
+                    items.extend(page['items'])
+                sources = []
+                for item in items:
+                    source, reason = sup.resolve_ref(conn, run, dict(source_ref=item['source_ref']),
+                                                     'patient_data', reader.delivery)
+                    self.assertIsNone(reason)
+                    sources.append(source)
+                main = [s for s in sources if all(s['location'][k] == v for k, v in locator.items())]
+                self.assertEqual(''.join(s['excerpt'] for s in main), expected)
+                self.assertEqual([s['start'] for s in main], [0] + [s['end'] for s in main[:-1]])
+                tail = main[-1]
+                claim = dict(source_ref=tail['source_ref'], subrange=dict(start=tail['end']-4, end=tail['end']))
+                self.assertEqual(sup.resolve_ref(conn, run, claim, 'patient_data', reader.delivery)[0]['excerpt'], '合成尾段')
+                if file_id == row['file_id']:
+                    self.assertEqual(sources[-1]['location']['page_no'], 2)
+                    self.assertEqual(sources[-1]['excerpt'], '第二页合成尾段')
+                    summary = reader.finish(self.draft(reader.context, reader.delivery), terminal=True)
+                    self.assertIn('部分原文未解析', summary['output'])
+                    covered = summary['output_object']['material_coverage']['supplementary_attachments'][handle['attachment']]
+                    self.assertEqual(covered['delivered_count'], 2)
+                    self.assertEqual(covered['gaps'][0]['pages'], [3])
+                else:
+                    self.assertEqual(tail['location']['cells'][0]['cell'], 'A2')
+
+    def test_bound_attachment_ranges_and_actual_public_exits(self):
+        from app.api.v1 import general_tasks, skill_runs
+        from app.services.general_run_event_service import append_general_run_event
+        from app.services.tool_runtime.bound_document_input import BoundDocumentInput
+        from app.services.trace_view_service import parse_general_run_trace_view
+        name, marker = '合成姓名癸', '仅附件窗口可见的独特原文'
+        file_id, _ = self.file(f'患者姓名,结果\n{name},{marker}\n')
+        with self.connection() as conn:
+            run = self.launch(conn, False, [dict(file_id=file_id, role='patient_data', association_confirmed=True)])
+            reader = self.record_input(conn, run, input_type=BoundDocumentInput)
+            (packet,), (handle,) = self.packet(reader)
+            self.assertNotIn(name, sup.encoded(reader.messages()))
+            item, = packet['items']
+            ref = item['source_ref']
+            reader.input_sent([dict(role='user', content=sup.encoded(dict(prepared_materials=[
+                {**packet, 'items': [{**item, 'text': item['text'][:5]}]}])))])
+            resolved, err = sup.resolve_ref(conn, run, dict(source_ref=ref), 'patient_data', reader.delivery)
+            self.assertIsNone(err)
+            self.assertEqual(resolved['excerpt'], item['text'][:5])
+            self.assertEqual(sup.resolve_ref(conn, run, dict(source_ref=ref, subrange=dict(start=0, end=6)),
+                             'patient_data', reader.delivery)[1], 'supplement_range_not_delivered')
+            self.assertTrue(self.tool_page(reader, handle['start_args'])['ok'])
+            self.assertEqual(reader.registry.delivery_windows[ref]['source']['source_kind'], 'supplement')
+            from app.services.check_items_contract import authorize_source
+            self.assertIsNone(authorize_source(reader.registry.delivery_windows[ref]['source'], ref,
+                registry=reader.registry, run_id=run, context=reader.context, conn=conn, delivery=reader.delivery))
+            result = reader.finish(dict(encounter_ref={k: reader.context[k] for k in ('encounter_id', 'version_id')},
+                facts=[], issues=[], gaps=[], ledger=[]), terminal=True)
+            # Exercise current windows and historical traces persisted before
+            # the fix, through the same detail/event endpoints.
+            legacy_snapshot = dict(step='document_delivery_snapshot', schema_version='document_delivery/v1',
+                windows=[dict(source_ref=ref, start=0, end=len(item['text']), sent_ranges=[[0,len(item['text'])]],
+                              text=marker, source=dict(source_kind='supplement', excerpt=marker, metadata=name))])
+            result.update(trace={sup.PRIVATE_KEY: result[sup.PRIVATE_KEY],
+                                'steps': [*reader.steps, legacy_snapshot],
+                                'document_delivery_snapshot': reader.registry.export_delivery_windows()}, artifacts=[])
+            conn.execute("UPDATE general_runs SET status='running' WHERE run_id=%s", (run,))
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
+            conn.commit()
+            with patch.object(streams, 'get_conn', self.connection):
+                streams._update_run_success(run, result, runtime_mode='deep_agent')
+            append_general_run_event(conn, run, event_type='fixture', status='running', payload=legacy_snapshot)
+            conn.commit()
+            stored = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run,)).fetchone()
+            self.assertIn(marker, stored['trace_json'])
+            private_snapshot = json.loads(stored['trace_json'])[sup.PRIVATE_KEY]['document_delivery_snapshot']
+            from app.services.knowledge_source_projection_service import validate_delivery_snapshot
+            self.assertIn(ref, {w['source_ref'] for w in validate_delivery_snapshot(private_snapshot, run)['windows']})
+            for view in (stored['agent_trace_json'], sup.encoded(parse_general_run_trace_view(stored))):
+                self.assertNotIn(marker, view)
+                self.assertNotIn(name, view)
+                self.assertIn(ref, view)
+        app = FastAPI()
+        for module in (skill_runs, general_tasks):
+            app.include_router(module.router, prefix='/api/v1')
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(self.owner, 'admin', 'fixture', 'fixture', 'standard')
+        app.dependency_overrides[general_tasks._require_general_engine] = lambda: None
+        def db():
+            with self.connection() as conn:
+                yield conn
+        app.dependency_overrides[get_db] = db
+        client = TestClient(app)
+        with patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
+            for prefix in ('skill-runs', 'general-tasks'):
+                for suffix in ('', '/events'):
+                    response = client.get(f'/api/v1/{prefix}/{run}{suffix}')
+                    self.assertEqual(response.status_code, 200, response.text)
+                    public = sup.encoded(response.json())
+                    self.assertIn(ref, public)
+                    self.assertNotIn(name, public)
+                    self.assertNotIn(marker, public)
+        response = client.get(f'/api/v1/skill-runs/{run}/supplement-sources/{ref}')
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn(marker, sup.encoded(response.json()))
 
     def test_both_starts_freeze_same_inputs_and_legacy_rejections(self):
         fid,_=self.file();raw=[dict(file_id=fid,role='patient_data',association_confirmed=True)]
@@ -189,7 +542,7 @@ class SupplementPG(unittest.TestCase):
             ctx,_,_=contexts.new_qa_context(conn,run)
             source=evidence.register(conn,ctx,'read',unit_id='u',page_no=1,representation='full_text',start=0,end=5,text='70 kg',quality='fixture',citation_eligible=True)
             evidence.mark_returned(conn,ctx,'read',{'source':source});delivery.ranges[source['source_ref']]=[(0,5)]
-            attached=next(r for r in delivery.supplement_receipts.values() if r['excerpt']=='60 kg')
+            attached=next(r for r in delivery.supplement_receipts.values() if r['excerpt']=='体重: 60 kg')
             draft=dict(encounter_ref={k:context[k] for k in ('encounter_id','version_id')},facts=[
                 dict(fact_id='main',dimension='other',raw_fields=dict(weight='70 kg'),record_refs=[dict(source_ref=source['source_ref'])]),
                 dict(fact_id='extra',dimension='other',raw_fields=dict(weight='60 kg'),record_refs=[dict(source_ref=attached['source_ref'])])],issues=[],ledger=[],gaps=[])
@@ -226,11 +579,9 @@ class SupplementPG(unittest.TestCase):
         table,_=self.file('项目,结果\n体重,60 kg\n肌酐,100 umol/L\n')
         with self.connection() as conn:
             run=self.launch(conn,False,[dict(file_id=table,role='reference')]);frozen=sup.frozen_inputs(conn,run)[0]
-            packet=sup.read_page(conn,run,frozen,max_chars=1600)
-            self.assertTrue(packet['has_more']);self.assertIsInstance(packet['next_cursor'],int)
-            next_page=sup.read_page(conn,run,frozen,cursor=packet['next_cursor'])
-            refs=[i['source']['location'] for i in next_page['items']]
-            self.assertTrue(any(r['row']==2 and r['cell']=='B2' and r['sheet']=='CSV' for r in refs))
+            packet=sup.read_page(conn,run,frozen)
+            refs=[i['source']['location'] for i in packet['items']]
+            self.assertTrue(any(r['row']==2 and r['cells'][1]['cell']=='B2' and r['sheet']=='CSV' for r in refs))
         pdf,_=self.file('unparsed fixture',suffix='.pdf')
         with self.connection() as conn:
             run=self.launch(conn,False,[dict(file_id=pdf,role='reference')]);packets=sup.prepare(conn,run)
@@ -281,7 +632,7 @@ class SupplementPG(unittest.TestCase):
             run=self.launch(conn,False,[dict(file_id=fid,role='patient_data',association_confirmed=True)])
             context,_,_=contexts.start_run_context(conn,run)
             packets=sup.prepare(conn,run);self.assertLessEqual(len(json.dumps(packets,ensure_ascii=False,separators=(',',':'))),8000)
-            selected=next(i for i in packets[0]['items'] if i['text']=='阿司匹林')
+            selected=next(i for i in packets[0]['items'] if i['text']=='药品: 阿司匹林；剂量: 100 mg')
             draft=dict(encounter_ref={k:context[k] for k in ('encounter_id','version_id')},facts=[dict(fact_id='f1',dimension='medication',record_refs=[dict(source_ref=selected['source_ref'])])],issues=[],ledger=[],gaps=[])
             observed=[]
             def model(messages,*args,**kwargs):
@@ -333,20 +684,31 @@ class SupplementPG(unittest.TestCase):
     def test_xlsx_locations_and_three_large_files_share_8000(self):
         import io, openpyxl
         book=openpyxl.Workbook();sheet=book.active;sheet.title='检验单'
-        sheet.append(['项目','结果']);sheet.append(['体重','60 kg'])
+        sheet.append(['项目','结果','患者姓名']);sheet.append(['体重','60 kg','合成姓名甲'])
+        other = book.create_sheet('第二张')
+        other.append(['患者姓名','项目','结果']);other.append(['合成姓名甲','血糖','6 mmol/L'])
         blob=io.BytesIO();book.save(blob);book.close()
         fid,_=self.file(blob.getvalue(),suffix='.xlsx')
         with self.connection() as conn:
             run=self.launch(conn,False,[dict(file_id=fid,role='patient_data',association_confirmed=True)])
             packet=sup.prepare(conn,run)[0]
-            cell=next(i for i in packet['items'] if i['text']=='60 kg')['source']['location']
-            self.assertEqual((cell['sheet'],cell['row'],cell['cell']),('检验单',2,'B2'))
+            cell=next(i for i in packet['items'] if i['text']=='项目: 体重；结果: 60 kg')['source']['location']
+            self.assertEqual((cell['sheet'],cell['row'],cell['cells'][1]['cell']),('检验单',2,'B2'))
+            self.assertEqual([i['location'] for i in sup.model_packet(packet)['items']], ['检验单/2', '第二张/2'])
+            self.assertNotIn('合成姓名甲', sup.encoded(sup.model_packet(packet)))
+        book = openpyxl.load_workbook(blob)
+        book['第二张']['A2'] = '合成姓名乙'
+        invalid = io.BytesIO()
+        book.save(invalid);book.close()
+        bad_id, _ = self.file(invalid.getvalue(), suffix='.xlsx')
+        with self.connection() as conn, self.assertRaisesRegex(ValueError, 'SUPPLEMENT_MULTI_PATIENT_TABLE'):
+            self.launch(conn, False, [dict(file_id=bad_id, role='patient_data', association_confirmed=True)])
         files=[self.file('项目,结果\n'+('体重,60 kg\n'*100))[0] for _ in range(3)]
         with self.connection() as conn:
             run=self.launch(conn,False,[dict(file_id=f,role='reference') for f in files])
             packets=sup.prepare(conn,run)
             from app.services.patient_record_output_budget import size
-            self.assertLessEqual(size(packets),8000)
+            self.assertLessEqual(size([sup.model_packet(p) for p in packets]),8000)
             self.assertTrue(any(p['has_more'] for p in packets))
 
     def test_api_schema_source_download_and_preview_acl(self):

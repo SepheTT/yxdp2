@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.database import loads_json
-from app.services.material_blocks.supplements import PRIVATE_KEY, public_projection
+from app.services.material_blocks.supplements import PRIVATE_KEY, has_supplement_windows, public_projection
 
 
 PHASE1_TRACE_VERSION = "phase1_v2"
@@ -30,6 +30,10 @@ def build_general_run_trace_payload(
     }
     if isinstance(agent_trace, dict) and PRIVATE_KEY in agent_trace:
         payload[PRIVATE_KEY] = agent_trace[PRIVATE_KEY]
+        snapshot = agent_trace.get('document_delivery_snapshot')
+        if has_supplement_windows(snapshot):
+            # Sealed item reports reauthorize their sources from the private copy.
+            payload[PRIVATE_KEY] = {**payload[PRIVATE_KEY], 'document_delivery_snapshot': snapshot}
     agent_trace = public_projection(agent_trace)
     if agent_trace is not None:
         payload["agent_trace"] = agent_trace
