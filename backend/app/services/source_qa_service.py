@@ -110,7 +110,7 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
         if len(targets) > 1:
             rows = fetch_all(conn, "SELECT doc_id,version_label FROM kb_documents WHERE doc_id=ANY(%s)", (targets,))
             labels = {row["doc_id"]: row["version_label"] for row in rows}
-        partitions = freeze_parts(context, version_labels=labels)
+        partitions = freeze_parts(context, version_labels=labels, question=question)
     package_source = None if partitions else freeze_source(actor_user_id=actor, scope=scope, context=context)
     if identity_policy:
         context["source_qa_acceptance_ms"] = round((time.monotonic() - started) * 1000, 3)
@@ -364,9 +364,12 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
 
 def _figure_text_context(frozen, doc):
     # Do not rewrite frozen contexts or historical request hash preimages.
-    if any(part.get("selection_only") and part["doc_id"] == doc["source_document_id"]
-           for part in (frozen.get("source_partitions") or {}).get("parts", ())):
+    part = next((p for p in (frozen.get("source_partitions") or {}).get("parts", ())
+                 if p.get("selection_only") and p["doc_id"] == doc["source_document_id"]), None)
+    if part:
         doc = {**doc, "require_complete_source_excerpt": True}
+        if part.get("complete_context"):
+            doc["require_complete_source_excerpt_context"] = True
     if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY:
         return {**doc, "figure_text_policy": FIGURE_TEXT_POLICY}
     return {k: v for k, v in doc.items() if k != "figure_text_policy"} if "figure_text_policy" in doc else doc
@@ -1017,8 +1020,10 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
     if targeted:
         payload["reading_scope"].extend(visible_coverage(sources, payload, traces))
     if partition := frozen.get("source_partitions"):
-        from app.services.source_qa_partitions import SYSTEM as PART_SYSTEM, SELECTION_SYSTEM, model_parts
-        system += "\n本次分项规则覆盖上面 answer 的输出示例。\n" + PART_SYSTEM
+        from app.services.source_qa_partitions import SYSTEM as PART_SYSTEM, SELECTION_SYSTEM, TABLE_FILTER_POLICY, model_parts
+        system += "\n本次分项规则覆盖上面 answer 和 table 的示例。\n" + PART_SYSTEM
+        if partition.get("table_filter_policy") == TABLE_FILTER_POLICY:
+            system += "可对已绑定的表格使用原有 table 格式。"
         if any(p.get("selection_only") for p in partition["parts"]):
             system += "\n" + SELECTION_SYSTEM
         payload["parts"] = model_parts(partition, sources, {u["citation"] for u in payload["sources"]})
@@ -1251,19 +1256,27 @@ def read_package_sources(frozen, sources, traces):
 def table_answer(turn_id, token, frozen, request, sources, budget, deadline, *, delivered=None):
     from app.services.document_table_result_service import read_table, initial_segments
     from app.services.document_retrieval_gateway import AuthorizationContext
+    from app.services.document_source_reading_service import DocumentSourceReadingError
     seed = sources[request["source"]]
+    table_options = {}
     if frozen.get("source_partitions"):
         from app.services.source_qa_partitions import table_part, render_table
-        table_part(frozen, sources, delivered or set(), request["source"])
+        part = table_part(frozen, sources, delivered or set(), request["source"])
+        table_options["table_selector"] = part.get("table_selector", {})
     doc = next(d for d in frozen["context"]["documents"] if d["source_document_id"] == seed["doc_id"])
     selection = {k: request[k] for k in ("column", "equals", "output_column")}
     selection["unit_ref"] = seed["candidate_id"]
-    with get_conn() as conn:
-        plan, units = read_table(conn, invocation={"deadline_at": now() + timedelta(seconds=max(0, deadline-time.monotonic()))},
-            context=doc, auth=AuthorizationContext(kind="user_chat", actor_user_id=frozen["actor_user_id"], session_id=frozen["chat_session_id"]),
-            seed=seed, selection=selection, budget=budget, binding_id=frozen["chat_session_id"],
-            check_execution=lambda: checkpoint(turn_id, token),
-            previously_read=list(sources.values()) if frozen["version"] == VERSION else ())
+    try:
+        with get_conn() as conn:
+            plan, units = read_table(conn, invocation={"deadline_at": now() + timedelta(seconds=max(0, deadline-time.monotonic()))},
+                context=doc, auth=AuthorizationContext(kind="user_chat", actor_user_id=frozen["actor_user_id"], session_id=frozen["chat_session_id"]),
+                seed=seed, selection=selection, budget=budget, binding_id=frozen["chat_session_id"],
+                check_execution=lambda: checkpoint(turn_id, token),
+                previously_read=list(sources.values()) if frozen["version"] == VERSION else (), **table_options)
+    except DocumentSourceReadingError as exc:
+        if not table_options or str(exc) not in {"table_result_requested_table_missing", "table_result_requested_table_ambiguous"}:
+            raise
+        plan, units = {"clarification": str(exc)}, []
     admit_units(frozen, sources, units)
     if frozen.get("source_partitions"):
         answer = render_table(frozen, sources, delivered, request["source"], plan)

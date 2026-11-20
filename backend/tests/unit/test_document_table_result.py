@@ -1,6 +1,9 @@
 import copy
 import json
 from pathlib import Path
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from app.services.document_table_result_service import table_plan, initial_segments, validate_selection
@@ -50,6 +53,48 @@ class TableResultTests(unittest.TestCase):
             with self.subTest(index=index):
                 self.setUp();mutate()
                 with self.assertRaises(DocumentSourceReadingError):self.plan()
+
+    def test_named_table_rejects_another_seed_and_receipt_keeps_the_continuation_scope(self):
+        from app.services.document_table_result_service import read_table
+        from app.services.document_source_reading_service import ReadingBudget
+        from app.services.document_version_scope_service import CanonicalDocumentScope
+
+        main = self.ir['tables'][0]
+        main.update(caption=['表1 门诊'], order_index=1, page_numbers=[1])
+        self.ir['tables'] += [dict(main, table_id='continued', caption=['续表1'], order_index=2, page_numbers=[2]),
+                              dict(main, table_id='inpatient', caption=['表2 住院'], order_index=3, page_numbers=[3])]
+        exact = CanonicalDocumentScope('doc', self.ir['parse_run_id'], self.pr['projection_id'])
+        self.ir['source_file_sha256'] = 'fixture-sha256'
+        doc = {'document_ir_hash': self.ir['ir_hash'], 'source_file_sha256': self.ir['source_file_sha256']}
+        plan = self.plan()
+        units = [{**asdict(exact), 'doc_id': exact.doc_id, 'parse_run_id': exact.active_parse_run_id,
+                  'projection_id': exact.active_projection_id, 'chunk_id': row['chunk_id'],
+                  'source_type': 'table_row', 'exact_evidence_scope': asdict(exact),
+                  'structural_ref': {'table_id': self.tid}, 'text': '原表行'} for row in plan['chunks']]
+        selector = {'numbers': ['1'], 'titles': []}
+        with patch('app.services.document_table_result_service._resolve_bound_canonical_scope', return_value=(SimpleNamespace(), exact)), \
+             patch('app.services.document_retrieval_gateway._deadline_connection', side_effect=lambda conn, *_: conn), \
+             patch('app.services.document_ir_repository_service.load_document_ir_view', return_value={'document_ir': self.ir}), \
+             patch('app.core.database.fetch_one', return_value={'source_document_id': exact.doc_id, 'parse_run_id': exact.active_parse_run_id}), \
+             patch('app.services.document_retrieval_projection_repository_service.load_retrieval_projection', return_value=self.pr), \
+             patch('app.services.document_source_reading_service.revalidate_selected_query_units'):
+            def read(seed, named):
+                return read_table(None, invocation={'deadline_at': datetime.now(timezone.utc) + timedelta(seconds=30)},
+                                  context=doc, auth=None, seed=seed, selection=self.selection, budget=ReadingBudget(),
+                                  binding_id='local', check_execution=lambda: None, previously_read=units, table_selector=named)
+
+            with self.assertRaisesRegex(DocumentSourceReadingError, 'seed_outside_requested_table'):
+                read({**units[0], 'structural_ref': {'table_id': 'inpatient'}}, selector)
+            receipt, delivered = read(units[0], selector)
+            self.assertTrue(receipt['complete'])
+            self.assertEqual(receipt['table_group_ids'], [self.tid, 'continued'])
+            self.assertEqual(receipt['delivered_chunk_ids'], [u['chunk_id'] for u in delivered])
+            self.assertEqual(read(units[0], {'numbers': [], 'titles': ['门诊']})[0]['table_group_ids'], receipt['table_group_ids'])
+            with self.assertRaisesRegex(DocumentSourceReadingError, 'requested_table_missing'):
+                read(units[0], {'numbers': ['9'], 'titles': []})
+            self.ir['tables'][-1]['caption'] = ['表1 住院']
+            with self.assertRaisesRegex(DocumentSourceReadingError, 'requested_table_ambiguous'):
+                read(units[0], selector)
     def test_illegal_conditions_and_old_contract(self):
         for value in ({}, {**self.selection,'sql':'x'}, {**self.selection,'equals':''}, {**self.selection,'equals':True}):
             with self.assertRaises(DocumentSourceReadingError):validate_selection(value)

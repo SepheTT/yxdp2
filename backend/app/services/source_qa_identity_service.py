@@ -37,8 +37,11 @@ _SOURCE_FILTER = re.compile(r"(?:只(?:看|用|读)|仅(?:看|用)|不用|不看
 _LOCATION = re.compile(r"(?:表|图)\s*[0-9一二三四五六七八九十]+")
 _IN_DOCUMENT = re.compile(r"(?:说明书|文件|文档|资料)(?:中|里|内|的)|表(?:\d+|[一二三四五六七八九十])?(?:中|内|里|《|的)|【[^】]+】")
 _ANOTHER_SOURCE = re.compile(r"(?:另(?:请|再)?(?:看|查|读|依据|根据)|(?:另|再)(?:一份|一本))(?:《)?$")
-_ONLY_SOURCE = re.compile(r"(?:只|仅)(?:看|查|读|依据|参考)(?:《)?$")
-_SOURCE_LIST_LINK = re.compile(r"(?:\.(?:pdf|docx?|md|txt))?》?(?:说明书)?(?:和|与|以及|及|、)《?")
+_INDEPENDENT_SOURCE = re.compile(r"(?<=[。!?;])(?:(?:请)?(?:依据|根据|参照|查阅)(?:《)?|"
+                                 + _ANOTHER_SOURCE.pattern.removesuffix("$") + r")$")
+_TWO_VERSIONS = re.compile(r"(?:两|2)(?:个|份)(?:不同的?)?版本")
+_ONLY_SOURCE = re.compile(r"(?:只|仅)(?:看|查|读|依据|参考|以)(?:《)?$")
+_SOURCE_LIST_LINK = re.compile(r"(?:\.(?:pdf|docx?|md|txt))?[》”」]?(?:说明书)?(?:和|与|以及|及|、)[《“「]?")
 _CLAUSE_END = re.compile(r"[。!?;\n]")
 _LABEL_ENDS = (*INHALATION_SUFFIXES, *FORMS, "植入剂", "复合包装", "说明书")
 _SOURCE_EDITION = re.compile(r"(?:请)?(?:依据|根据|按照|参照)([^，,。;!?]{2,35}?)版(?:的)?说明书")
@@ -55,7 +58,8 @@ _FILE_TEXT = rf"{_FILE_PREFIX}?{_FILE_NOUN}"
 _SELECTED_FILE_TEXT = re.compile(_FILE_PREFIX + _FILE_NOUN)
 _ROUTE_VARIANT = rf"{ROUTE_TEXT}|(?:静脉|皮下|肌内|口服|吸入)(?=型|版|制剂)"
 _ROUTE_SELECTION = re.compile(rf"(只(?:看|选|用)|仅(?:看|选|限|用)|不要|不选|不看|排除)(?:本品的)?({_ROUTE_VARIANT})(?:型|版|制剂)?")
-_PAREN_ROUTE = re.compile(rf"(非|勿|不(?:用|选|要|是)|禁止)?({_ROUTE_VARIANT})(?:型|版|制剂)?")
+_PAREN_ROUTE = re.compile(rf"(非|勿|不(?:用|选|要|是)|禁止)?({_ROUTE_VARIANT})(?:型|版|制剂|用)?")
+_ROUTE_VERSION = re.compile(rf"({ROUTE_TEXT})(?:版|型|制剂)")
 _ROUTE_CLARIFICATION = "请明确要查的是哪种给药方式的版本。"
 _EXCERPT_SECTION = r"(?:【[\w\u3400-\u9fff]{2,24}】)?"
 _EXCERPT = re.compile(
@@ -133,7 +137,10 @@ def _route_matches(requested, evidence):
 
 
 def _explicit_route_choices(text):
-    return [(m[2], m[1].startswith(("不", "排除"))) for m in _ROUTE_SELECTION.finditer(text)]
+    selections = list(_ROUTE_SELECTION.finditer(text))
+    explicit = [(m[2], m[1].startswith(("不", "排除"))) for m in selections]
+    return [*explicit, *((m[1], False) for m in _ROUTE_VERSION.finditer(text)
+                         if not any(a.start() <= m.start() < a.end() for a in selections))]
 
 
 def _route_requirements(fields, choices, *, owners=1):
@@ -444,7 +451,8 @@ class Resolver:
                 continue
             before, after = normalized[max(0, m.start()-16):m.start()], normalized[m.end():m.end()+22]
             negative = bool(re.search(_NEGATIVE + r"(?:由)?$", before))
-            role_match = re.match(rf"(?:负责|受托)?({_ROLE})(?:的|之)|(?:两家|厂家)生产的", after)
+            ending = r"(?:的|之|(?=[,、。;!?]|$))" if before.endswith("由") else r"(?:的|之)"
+            role_match = re.match(rf"(?:负责|受托)?({_ROLE}){ending}|(?:两家|厂家)生产的", after)
             preceding_role = re.search(rf"({_ROLE})(?:为|是|[:：])(?:由)?$", before)
             factual = bool(role_match or preceding_role)
             if not factual and re.search(r"(?:两家|厂家)生产的", normalized):
@@ -811,23 +819,50 @@ class Resolver:
         variants, consumed, additions = self._continued_sources(normalized, references, readable_ids)
         references = [ref for ref in references if not any(
             a <= ref[0] and ref[1] <= b for a, b in consumed)] + additions
-        references = self._source_operands(normalized, references, variants)
+        starts = {0}
+        for start, *_ in references:
+            opening = _INDEPENDENT_SOURCE.search(normalized[:start])
+            if not opening:
+                continue
+            prior_declaration = any(a < opening.start() and full and (
+                _OTHER_SOURCE.search(normalized[:a]) or _SOURCE_LEAD.search(normalized[:a]))
+                for a, _, _, _, _, full in references)
+            if opening[0].startswith("另") or prior_declaration:
+                starts.add(opening.start())
+        starts = sorted(starts)
+        stops = [*starts[1:], len(normalized)]
+        scoped = []
+        for left, right in zip(starts, stops):
+            segment = [(a - left, b - left, *value) for a, b, *value in references if left <= a < right]
+            local_variants = {(a - left, b - left) for a, b in variants if left <= a < right}
+            scoped.extend((a + left, b + left, *value) for a, b, *value in
+                          self._source_operands(normalized[left:right], segment, local_variants))
+        references = scoped
         operands = [ref for ref in references if ref[5] is not None]
         # Scope selection words may appear before or after the source operand,
         # outside quoted locations. More than one product needs an owner first.
-        choices = _explicit_route_choices(_QUOTE.sub("", normalized)) if operands else []
-        owners = len({ref[3] or ref[2] for ref in operands}) if choices else 1
+        qualifications = list(normalized)
+        for start, end, *_ in operands:
+            qualifications[start:end] = " " * (end - start)
+        masked = "".join(qualifications)
+        scopes = {ref[0]: (left, right) for left, right in zip(starts, stops) for ref in operands
+                  if left <= ref[0] < right}
+        qualifiers = {left: (_explicit_route_choices(_QUOTE.sub("", masked[left:right])),
+                             len({ref[3] or ref[2] for ref in operands if left <= ref[0] < right}))
+                      for left, right in zip(starts, stops)}
         results = []
         requests = []
         for start, end, mention, name, candidates, full in sorted(references, key=lambda ref: ref[:2]):
             if full is None:
                 results.append({"origin": origin, "text": mention, "reason": "internal_reference"})
                 continue
+            left, right = scopes[start]
             family = self.families.get(name, set())
-            other_spans = [(a, b) for a, b, _, other, _, explicit in references
+            other_spans = [(a - left, b - left) for a, b, _, other, _, explicit in references
                            if (a, b) != (start, end) and explicit is not None and other
+                           and left <= a < right
                            and other != name and (not family or other not in family)]
-            constraints, orgs, strength_label = self._constraints(normalized, start, end, candidates,
+            constraints, orgs, strength_label = self._constraints(normalized[left:right], start - left, end - left, candidates,
                 full_title=full, other_spans=other_spans)
             if (start, end) in exact_title_spans and len(references) == 1:
                 role = _explicit_role(normalized[:start] + "。" + normalized[end:])
@@ -858,16 +893,18 @@ class Resolver:
         columns = tuple(dict.fromkeys(re.findall(r"(?<![a-z0-9])[a-z]\d{1,2}(?![a-z0-9])", normalized)))
         numbered_table = _NUMBERED_SECTION_TABLE.search(normalized)
         for start, end, mention, name, candidates, full, constraints, orgs, strength_label in requests:
+            left, right = scopes[start]
+            choices, owners = qualifiers[left]
             local_qualification = bool(full or orgs or constraints or choices)
             independent = (start, end) in variants
             if local_qualification and name and not independent and not re.search(r"比较|对比|分别", normalized):
                 # When two mentions of the same product qualify one source, bind
                 # both restrictions onto one document. Explicit named sources
                 # remain independent even when the product is the same.
-                peers = [p for p in requests if p[0] != start and p[3] == name and p[6]
+                peers = [p for p in requests if left <= p[0] < right and p[0] != start and p[3] == name and p[6]
                          and not p[5] and not p[7] and not _SOURCE_LEAD.search(
                              normalized[min(end, p[1]):max(start, p[0])])]
-                if not full and not orgs and any(p[3] == name and (p[5] or p[7]) and p[0] != start
+                if not full and not orgs and any(left <= p[0] < right and p[3] == name and (p[5] or p[7]) and p[0] != start
                         and not _SOURCE_LEAD.search(normalized[min(end, p[1]):max(start, p[0])]) for p in requests):
                     continue
                 constraints = list(dict.fromkeys([*constraints, *(item for p in peers for item in p[6])]))
@@ -930,12 +967,40 @@ class Resolver:
                     "explicit_exclusions": excluded,
                     "field_decisions": rejected,
                     "bindings": parts,
-                    "question": self._operand_question(normalized, start, end, requirements, orgs,
+                    **({"question_scope": left} if len(starts) > 1 else {}),
+                    "question": self._operand_question(normalized[left:right], start - left, end - left, requirements, orgs,
                                                        separate=len(requests) > 1),
                     "location": self._location(normalized, start, end),
                     "_span": (start, end), "_name": name, "_full": full or independent,
                 })
+        self._separate_role_versions(results, normalized)
         return self._remove_restatements(results, normalized)
+
+    @staticmethod
+    def _separate_role_versions(records, text):
+        if not _TWO_VERSIONS.search(text):
+            return
+        groups = defaultdict(list)
+        for record in records:
+            roles = record.get("identity_fields_requested", {}).keys() & set(_ORG_FIELDS)
+            if roles and "_name" in record:
+                groups[record.get("question_scope"), record["_name"]].append(record)
+        for group in groups.values():
+            ownership = defaultdict(set)
+            for record in group:
+                role = tuple((field, value) for field, value in record["identity_fields_requested"].items()
+                             if field in _ORG_FIELDS)
+                for part in record["bindings"]:
+                    ownership[part["doc_id"]].add(role)
+            shared = {doc_id for doc_id, roles in ownership.items() if len(roles) > 1}
+            for record in group:
+                if not shared.intersection(record["retained_document_ids"]):
+                    continue
+                record["bindings"] = [b for b in record["bindings"] if b["doc_id"] not in shared]
+                record["retained_document_ids"] = [b["doc_id"] for b in record["bindings"]]
+                if not record["bindings"]:
+                    record["reason"] = "identity_not_found"
+                    record["field_decisions"].append({"reason": "requested_roles_require_distinct_versions"})
 
     def _source_operands(self, text, references, variants):
         """Prefer actual source operands when the question opens a document scope."""
@@ -974,10 +1039,8 @@ class Resolver:
         scope = restricted or named[0]
         suffix = text[scope[1]:]
         content = _IN_DOCUMENT.search(suffix)
-        if not content and re.search(r"(?:切换剂型|两种剂型|两份说明书|各自说明书)", text):
-            if not restricted:
-                return ordered
-        edge = scope[1] + content.start() if content else len(text)
+        already_inside = re.search(r"说明书(?:中|里|上|的)$", text[:scope[0]])
+        edge = scope[1] if already_inside else scope[1] + content.start() if content else len(text)
         kept = []
         last_owner_end = scope[1]
         for ref in ordered:
@@ -985,14 +1048,17 @@ class Resolver:
             opening = _ANOTHER_SOURCE.search(text[:start])
             new_source = opening and (not restricted and start < edge or
                                        opening.start() > scope[1] and _CLAUSE_END.search(text[scope[1]:opening.start()]))
-            declared_together = (ref in named and last_owner_end <= start < edge
-                                 and _SOURCE_LIST_LINK.fullmatch(text[last_owner_end:start]))
-            if ref == scope or new_source or declared_together:
+            declared_together = (full is not None and last_owner_end <= start < edge
+                                 and (_SOURCE_LIST_LINK.fullmatch(text[last_owner_end:start]) or
+                                      re.fullmatch(rf"(?:{_PAREN})?(?:说明书)?(?:与|和|及|以及|、)",
+                                                   text[last_owner_end:start])))
+            declared_variant = not restricted and (start, end) in variants and start < edge
+            if ref == scope or new_source or declared_together or declared_variant:
                 kept.append(ref)
                 last_owner_end = end
             elif start >= edge or restricted:
                 kept.append((start, end, mention, "", [], None))
-            elif ref in named or full is None or any(
+            elif full is None or not scope[5] and any(
                     name and other[3] and self.families.get(name, set()) & self.families.get(other[3], set())
                     for other in named):
                 kept.append(ref)
@@ -1077,6 +1143,7 @@ class Resolver:
             bare = name in self.bare_names
             families = self.families.get(name, set())
             peers = [r for r in records if r is not record and "_span" in r
+                and r.get("question_scope") == record.get("question_scope")
                 and ((name and r["_name"] == name)
                     or (bare and families & self.families.get(r["_name"], set())))]
             # A user may describe a product in a scenario, then explicitly name
@@ -1099,7 +1166,7 @@ class Resolver:
             kept.append({k: v for k, v in record.items() if not k.startswith("_")})
         unique = {}
         for r in kept:
-            key = (r["reason"], r["text"], tuple(r.get("retained_document_ids", ())), r.get("location"))
+            key = (r["reason"], r["text"], tuple(r.get("retained_document_ids", ())), r.get("location"), r.get("question_scope"))
             unique.setdefault(key, r)
         return list(unique.values())
 

@@ -1544,6 +1544,8 @@ def _raw_candidate_from_row(
         candidate["source_identity"]["complete_excerpt_window"] = (
             source_ref.get("window_count") == 1 and source_ref.get("window_index") == 1
             and not candidate.get("reading_group_id") and candidate.get("reading_status") != "group_not_fully_read")
+        if context.get("require_complete_source_excerpt_context"):
+            candidate["source_identity"]["excerpt_order"] = row.get("chunk_order")
     if _medical_evidence_contract_v2(context) and (
         receipt.get("contract_version") == "mineru_source_bound/v1"
         or source_ref.get("program_recognition") == "binary_word_anydoc/v1"

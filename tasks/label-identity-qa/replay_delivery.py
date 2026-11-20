@@ -301,7 +301,7 @@ def replay(root, selected, targeted, identity_path):
                            "needs_clarification":picked["clarify"]}
             context = {"documents":docs,"delivery_requirement":requirement}
             question = turns[key]["q"]
-            settings = {"source_partitions":freeze_parts(context)}
+            settings = {"source_partitions":freeze_parts(context, question=question)}
             if targeted:
                 settings["target_delivery"]=True
             frozen = contract.freeze(question=question, actor="offline", session_id="offline",context=context,

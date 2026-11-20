@@ -850,6 +850,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         ids = [d for d in ids if d in bound_ids]
         gaps = [{**{k: r[k] for k in ("text", "identity_fields_requested", "file_locator_requested", "field_decisions")},
                  "candidate_document_ids": r.get("candidate_document_ids", []),
+                 **({"question_scope": r["question_scope"]} if "question_scope" in r else {}),
                  **({"clarification": r["clarification"]} if r.get("clarification") else {}),
                  "question": r.get("question", r["text"])}
                 for r in reference_audit if r["reason"] == "identity_not_found"]
@@ -860,6 +861,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         elif gaps:
             unresolved = not ids
         bindings = [{**p, "location": r.get("location"), "subquestion": p.get("subquestion") or {
+                        **({"question_scope": r["question_scope"]} if "question_scope" in r else {}),
                         "question": r.get("question", text), "depends_on": r.get("identity_fields_requested", {})}}
                     for r in reference_audit
                     for p in r.get("bindings", []) if p["doc_id"] in ids]

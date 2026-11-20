@@ -13,7 +13,8 @@ from unittest.mock import patch
 from app.services import agent_composable_delivery_service as delivery
 from app.services.document_identity_extractor import clean_product
 from app.services.source_qa_identity_evidence import (
-    bilingual_file_label, fact, numbered_table_caption, original_fields, original_identity_windows, verified_table_columns,
+    STRICT_FIELDS, bilingual_file_label, complete_identity_windows, fact, numbered_table_caption,
+    original_fields, original_identity_windows, verified_table_columns,
 )
 from app.services.source_qa_identity_service import Resolver, _STRENGTH, comparable, exact_strength, title_key
 
@@ -83,6 +84,10 @@ class MaterialEvidence:
                 for field, item in original_identity_windows(row, chunks):
                     exact[field].append(item)
                 self.versions[doc_id] = (row, chunks)
+                for field, item in complete_identity_windows(row, chunks):
+                    exact[field].append(item)
+                for field in STRICT_FIELDS:
+                    self.originals[doc_id][field] = exact[field]
                 # The exact active projection supersedes approximate or clipped name reads.
                 self.names[doc_id]["generic_name"] = self.originals[doc_id]["generic_name"] = exact["generic_name"]
                 if exact["specifications"]:
@@ -100,7 +105,7 @@ class MaterialEvidence:
             self.table_captions[doc_id].extend(line for line in text.splitlines() if line.startswith("表题"))
         if alias := bilingual_file_label(text, self.titles.get(doc_id, "")):
             self.file_aliases[doc_id].append(fact(alias[0], "material_file_label", anchor=[anchor], original=text))
-        for field, value, start, end in original_fields(text):
+        for field, value, start, end in original_fields(text, strict=False):
             self._record(doc_id, field, value, anchor, text[start:end])
         if anchor.get("chunk_id"):
             if re.fullmatch(r"[【\[]规\s*格[】\]]", text.strip()):

@@ -24,24 +24,31 @@ _INLINE = {
     "specifications": r"规\s*格",
 }
 _SEPARATE = {field: re.compile(rf"^\s*[【\[]\s*{_INLINE[field]}\s*[】\]]\s*$")
-             for field in ("manufacturer", "marketing_authorization_holder", "specifications")}
+             for field in ("specifications",)}
 _EDITION = re.compile(
     r"(?:简化版说明书|说明书[（(]简化版[）)]|本说明书(?:为|系)简化版"
     r"|本说明书(?:仅|只)(?:包含|包括|保留)[^。\n]{2,100}(?:详见|请查阅)[^。\n]{0,30}(?:电子版)?说明书全文)"
 )
-_ROUTE_FIELD = re.compile(
-    rf"(?:^|(?<=[。；;\n]))[ \t]*(?:[【\[]?给药途径[】\]]?\s*[:：]?\s*"
-    rf"|(?:本品\s*)?(?:仅限|仅供|仅用于)\s*|本品\s*(?:用于|应采用|应|须|需|可经|经)\s*)"
-    rf"({ROUTE_TEXT})(?:给药|使用)?(?=\s*(?:[，,。；;：:\n]|$))[^。；;\n]*[。；;]?"
-)
-_ROUTE_WARNING = re.compile(r"(?:禁|不得|不(?:可|用于|应|推荐|宜|建议|允许|能)|勿|避免|慎用|除非|仅在)")
+_ROLE_FIELDS = ("manufacturer", "marketing_authorization_holder")
+STRICT_FIELDS = frozenset((*_ROLE_FIELDS, "route"))
+_TAGS = {**{field: _INLINE[field] for field in _ROLE_FIELDS}, "route": r"给药途径"}
+_OTHER_TAGS = (r"(?:企业|持有人)?名称|(?:注册|生产|企业|持有人|联系|办公|住所)?地址|住所|邮政编码|"
+               r"(?:咨询|质量投诉)?电话(?:号码)?|传真(?:电话|号码)?|网址|(?:电子|不良反应报告)?邮箱|"
+               r"(?:药品)?批准文号|通用名称?|商品名称?|规\s*格|有效期|执行标准")
+_FIELD_BOUNDARY = re.compile(rf"[【\[](?P<heading>[^】\]\n]{{1,32}})[】\]]\s*[:：]?"
+                             rf"|(?P<label>(?:^[ \t]*(?:{'|'.join(_TAGS.values())})|{_OTHER_TAGS}))[ \t]*[:：]", re.M)
+_SUB_NAME = re.compile(r"(?:企业|持有人)?名称")
+_CN_SUFFIX = r"(?:有限责任公司|股份有限公司|有限公司|集团公司|公司|药厂|制药厂|厂)"
+_CN_QUALIFIER = r"[（(](?:中国|集团|[\u3400-\u9fff]{1,8}(?:省|市|区|县))[）)]"
+_CN_NAME = rf"(?:(?!{_CN_SUFFIX})[\u3400-\u9fffA-Za-z0-9·]|{_CN_QUALIFIER}){{1,75}}{_CN_SUFFIX}"
+_LATIN_SUFFIX = r"(?:GmbH(?:\s*&\s*Co\.\s*KG)?|S\.p\.A\.|S\.A\.|A/S|B\.V\.|Ltd\.?|Limited|Inc\.?|LLC|Co\.,?\s*Ltd\.?)"
+_LATIN_NAME = rf"[A-Z](?:(?!\s{_LATIN_SUFFIX}(?:\s|$))[A-Za-z0-9 ,.'’&()\-]){{1,120}}\s{_LATIN_SUFFIX}"
+_COMPANY_VALUE = re.compile(rf"(?:{_CN_NAME}|{_LATIN_NAME})")
 _ROUTE_PROHIBITED = re.compile(
     rf"(?:^|(?<=[。；;\n]))[ \t]*(?:[【\[]?给药途径[】\]]?\s*[:：]?\s*)?"
     rf"(?:(?:本品\s*)?(?:禁止|不得|不可|不用于|禁用|勿)\s*({ROUTE_TEXT})(?:本品)?"
     rf"|({ROUTE_TEXT})\s*[:：]\s*(?:禁止|禁用|不允许))\s*(?:[。；;]|(?=\n|$))"
 )
-_COMPANY_CAVEAT = re.compile(r"不(?:再|得|负责|生产|委托|是)|非由|已变更|曾(?:经|由|为)|原(?:为|由|委托|生产|持有|名)|"
-                             r"(?:公司|企业|工?厂)(?:[、，,;；]|和|与|及|以及)")
 # Includes the existing labelled fields even when a whole section is one chunk.
 _ORIGINAL_PATTERN = (
     r"通用名|商品名|生产企业|持有人|规[[:space:]]*格|修订日期|修改日期|"
@@ -74,17 +81,45 @@ def version(document):
 
 
 def _complete_value(field, raw):
-    if field in {"manufacturer", "marketing_authorization_holder"} and _COMPANY_CAVEAT.search(raw):
-        return None
+    if field in _ROLE_FIELDS:
+        value = raw.strip().removesuffix("。").rstrip()
+        return value if _COMPANY_VALUE.fullmatch(value) else None
+    if field == "route":
+        value = raw.strip().removesuffix("。").rstrip()
+        return value if re.fullmatch(ROUTE_TEXT, value) else None
     return clean_product(field, raw)
 
 
-def original_fields(text, *, material_type="drug_label"):
+def _strict_fields(text):
+    """Parse a complete structural span; line endings and punctuation are not boundaries."""
+    markers = list(_FIELD_BOUNDARY.finditer(text))
+    for index, marker in enumerate(markers):
+        label = (marker["heading"] or marker["label"]).strip()
+        field = next((field for field, grammar in _TAGS.items() if re.fullmatch(grammar, label)), None)
+        if not field:
+            continue
+        start = marker.end()
+        next_index = index + 1
+        if next_index < len(markers) and field in _ROLE_FIELDS:
+            child = markers[next_index]
+            if child["label"] and _SUB_NAME.fullmatch(child["label"]) and not text[start:child.start()].strip():
+                start = child.end()
+                next_index += 1
+        stop = markers[next_index].start() if next_index < len(markers) else len(text)
+        raw = text[start:stop]
+        if value := _complete_value(field, raw):
+            left = start + len(raw) - len(raw.lstrip())
+            yield field, value, left, left + len(value), marker.start()
+
+
+def original_fields(text, *, material_type="drug_label", strict=True):
     """Read independently labelled values in one window, with exact offsets."""
     if material_type != "drug_label":
         return
     sections = split_sections(text)
     for field, label in _INLINE.items():
+        if field in STRICT_FIELDS:
+            continue
         direct = re.finditer(
             rf"(?:^|\n)\s*(?:【\s*{label}\s*】\s*|{label}\s*[:：]\s*)([^\n]+)",
             text, re.M,
@@ -106,10 +141,8 @@ def original_fields(text, *, material_type="drug_label"):
     approval = re.fullmatch(r"\s*(?:[【\[]?批准文号[】\]]?\s*[:：]?\s*)?(国药准字\s*[A-Za-z]{1,2}\s*\d{8})[。\s]*", text)
     if approval and (value := clean_product("approval_number", approval[1])):
         yield "approval_number", value, *approval.span(1)
-    for m in _ROUTE_FIELD.finditer(text):
-        start, end = m.span()
-        if not _ROUTE_WARNING.search(m[0]) and not re.search(r"【(?:警告|警示|禁忌)[^】]*】[^【]*$", text[:start]):
-            yield "route", m[1], start, end
+    if strict:
+        yield from ((field, value, lo, hi) for field, value, lo, hi, _ in _strict_fields(text))
     for m in _ROUTE_PROHIBITED.finditer(text):
         yield "route_prohibited", m[1] or m[2], *m.span()
     for m in _EDITION.finditer(text):
@@ -121,6 +154,42 @@ def _ref(chunk):
     if isinstance(ref, str):
         ref = json.loads(ref)
     return ref or {}
+
+
+def complete_identity_windows(row, chunks):
+    """Use the same complete value spans for independent and confirmed-card evidence."""
+    spans, texts, size = [], [], 0
+
+    def read_span():
+        text = "\n".join(texts)
+        for field, value, lo, hi, tag in _strict_fields(text):
+            if locators := anchors(spans, tag, hi, row):
+                yield field, fact(value, "original", anchor=locators, original=text[lo:hi])
+
+    previous = None
+    for chunk in chunks:
+        ref = _ref(chunk)
+        order = chunk.get("chunk_order")
+        if previous is not None and order != previous + 1:
+            # A hole is not proof that the preceding field ended.
+            spans, texts, size = [], [], 0
+        previous = order if type(order) is int else None
+        text = chunk["text"]
+        if ref.get("unit_kind") in {"table_row", "table_caption", "figure"}:
+            yield from read_span()
+            spans, texts, size = [], [], 0
+            if ref.get("unit_kind") == "table_row" and ref.get("table_id") and ref.get("row_id"):
+                match = re.fullmatch(r"表格行[:：]\s*([^;；]+)[;；]\s*([^;；]+)", text)
+                if match:
+                    field = next((key for key, label in _TAGS.items() if re.fullmatch(label, match[1].strip())), None)
+                    if field and (value := _complete_value(field, match[2])):
+                        if locators := anchors([(0, len(text), chunk, 0)], 0, len(text), row):
+                            yield field, fact(value, "original", anchor=locators, original=text)
+            continue
+        spans.append((size, size + len(text), chunk, 0))
+        texts.append(text)
+        size += len(text) + 1
+    yield from read_span()
 
 
 def original_identity_windows(row, chunks):
@@ -142,7 +211,7 @@ def original_identity_windows(row, chunks):
         text = chunk["text"]
         ref = _ref(chunk)
         key = (chunk["page_no"], ref.get("table_id"))
-        fields = [(f, v, a, b, "field") for f, v, a, b in original_fields(text)]
+        fields = [(f, v, a, b, "field") for f, v, a, b in original_fields(text, strict=False)]
         order = chunk.get("chunk_order")
         previous = by_order.get((chunk["page_no"], order - 1)) if type(order) is int else None
         if previous and _SEPARATE["specifications"].fullmatch(previous["text"]):
@@ -303,6 +372,7 @@ class LiveEvidence:
         self._cards = defaultdict(list)
         self._field_cache = defaultdict(dict)
         self._anchor_windows = {}
+        self._strict_windows = {}
         self._original_windows = {}
         self._table_columns = {}
         self._numbered_tables = {}
@@ -352,7 +422,7 @@ class LiveEvidence:
     def _original(self, doc_id, chunk):
         row = self.rows[doc_id]
         text = chunk["text"]
-        for field, value, left, right in original_fields(text):
+        for field, value, left, right in original_fields(text, strict=False):
             locator = anchors([(0, len(text), chunk, 0)], left, right, row)
             if locator:
                 yield field, fact(value, "original", anchor=locator, original=text[left:right])
@@ -393,6 +463,12 @@ class LiveEvidence:
         result = {doc_id: {field: [] for field in needed[doc_id]} for doc_id in ids}
         if not ids:
             return result
+        strict_ids = [d for d in ids if STRICT_FIELDS & needed[d] and d not in self._strict_windows]
+        complete = defaultdict(list)
+        for chunk in _chunks(self.conn, [self.rows[d] for d in strict_ids]) if strict_ids else ():
+            complete[chunk["doc_id"]].append(chunk)
+        for d in strict_ids:
+            self._strict_windows[d] = list(complete_identity_windows(self.rows[d], complete[d]))
         refs = set()
         for doc_id in ids:
             for card, _ in self._cards[doc_id]:
@@ -418,7 +494,8 @@ class LiveEvidence:
                         continue
                     snippets = [_anchor_excerpt(a, windows.get(a.get("chunk_id")), self.rows[doc_id]) for a in locators]
                     if all(snippets):
-                        proven = source != "confirmed_card" or _confirmed_field(field, value, locators, windows)
+                        proven = field not in STRICT_FIELDS and (
+                            source != "confirmed_card" or _confirmed_field(field, value, locators, windows))
                         result[doc_id][field].append(fact(value, source if proven else "unverified_card",
                                                           anchor=locators, original="\n".join(snippets)))
                         if (field in _SEPARATE and len(locators) == 1
@@ -464,4 +541,8 @@ class LiveEvidence:
                         if heading_anchor:
                             result[chunk["doc_id"]][field].append(fact(value, "original",
                                 anchor=heading_anchor + locators, original=heading + "\n" + original))
+        for doc_id in ids:
+            for field, item in self._strict_windows.get(doc_id, ()):
+                if field in needed[doc_id]:
+                    result[doc_id][field].append(item)
         return result

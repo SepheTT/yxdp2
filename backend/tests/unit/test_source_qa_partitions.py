@@ -42,7 +42,7 @@ class PublicationTests(unittest.TestCase):
         self.assertNotIn("成都苑东生产", part["subquestions"][0]["question"])
         self.assertIn("有效期", part["subquestions"][0]["question"])
         frozen = {"source_partitions": partition, "question": q}
-        sources = {"S1": {**part, "text": "【有效期】24个月", "source_identity": {"complete_excerpt_window": True}}}
+        sources = {"S1": {**part, "text": "【有效期】24个月", "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
         ctx = {"documents": [doc], "delivery_requirement": req}
         delivered_request = freeze(question=q, actor="u", session_id="s", context=ctx,
             history=[{"role": "user", "content": q}], scope={}, source_partitions=partition, target_delivery=True)
@@ -59,6 +59,30 @@ class PublicationTests(unittest.TestCase):
         self.assertIn("成都苑东持有的版本", answer["body"])
         self.assertIn("【有效期】24个月[S1]", answer["body"])
         self.assertIn("示例胶囊-成都苑东.pdf", answer["body"])
+
+    def test_role_pairs_in_separate_version_phrases_do_not_share_a_fact(self):
+        doc = document("a", "示例胶囊-成都苑东.pdf")
+        q = "我想看示例胶囊两个版本的有效期，一个由成都苑东生产，另一个由成都苑东持有。"
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "示例胶囊", "manufacturer": "成都硕德",
+                                                    "marketing_authorization_holder": "成都苑东"}}))
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)
+        split = partitions.freeze_parts({"documents": [doc], "delivery_requirement": req})
+        part, = split["parts"]
+        self.assertEqual(part["subquestions"][0]["depends_on"], {"marketing_authorization_holder": "成都苑东"})
+        self.assertIn("成都苑东生产的示例胶囊", split["missing"])
+        frozen = {"source_partitions": split, "question": q}
+        sources = {"S1": {**part, "text": "有效期：24个月", "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
+        with self.assertRaisesRegex(ValueError, "requires_source_selection"):
+            partitions.parse(output({"id": "D1", "body": "两者均为24个月[S1]"}), frozen, sources, {"S1"})
+        answer = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, {"S1"})
+        self.assertIn("（成都苑东持有的版本）", answer["body"])
+        self.assertIn("本次在可用资料中未确认 成都苑东生产的示例胶囊", answer["body"])
+        self.assertNotIn("两者", answer["body"])
+        same = Resolver([doc], Evidence({"a": {"generic_name": "示例胶囊", "manufacturer": "成都苑东",
+                                                "marketing_authorization_holder": "成都苑东"}}))
+        same_req = freeze_delivery_requirement(q, [doc], source_identity_resolver=same)
+        self.assertEqual(same_req["target_document_ids"], [])
+        self.assertEqual(len(same_req["source_identity_gaps"]), 2)
 
     def test_single_target_has_host_title_and_disables_self_contained(self):
         doc = document("a", "医保收费目录.pdf")
@@ -89,7 +113,7 @@ class PublicationTests(unittest.TestCase):
         ir, projection = fixture["ir"], fixture["projection"]
         table = ir["tables"][0]
         table_id = table["table_id"]
-        table["caption"], table["footnote"] = ["计价目录"], []
+        table["caption"], table["footnote"] = ["表1 计价目录"], []
         cells = {c["cell_id"]: c for c in ir["table_cells"]}
         for slot in table["slot_map"]:
             r, c = slot["row_index"], slot["column_index"]
@@ -100,10 +124,10 @@ class PublicationTests(unittest.TestCase):
                 cells[slot["cell_id"]]["text"] = slot["text"]
         doc = {**document("a", "医保收费目录.pdf"), "parse_run_id": ir["parse_run_id"],
                "retrieval_projection_id": projection["projection_id"]}
-        q = "列出《医保收费目录.pdf》中计价单位为次的所有项目"
+        q = "列出《医保收费目录.pdf》表1中计价单位为次的所有项目"
         req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
         ctx = {"documents": [doc], "delivery_requirement": req}
-        split = partitions.freeze_parts(ctx)
+        split = partitions.freeze_parts(ctx, question=q)
         frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
         part, = split["parts"]
         request = {"kind": "table", "source": "S1", "column": "计价单位", "equals": "次", "output_column": "项目"}
@@ -116,13 +140,18 @@ class PublicationTests(unittest.TestCase):
         service.admit_units(frozen, sources, units[:1])
         visible = {"S1"}
         self.assertEqual(partitions.parse(json.dumps(request), frozen, sources, visible), request)
+        with self.assertRaisesRegex(ValueError, "requires_table_filter"):
+            partitions.parse(output({"id": "D1", "body": "全部项目为住院丙项[S1]"}), frozen, sources, visible)
+        old_partition = {k: v for k, v in split.items() if k != "table_filter_policy"}
+        with self.assertRaisesRegex(ValueError, "source_qa_parts_shape"):
+            partitions.parse(json.dumps(request), {**frozen, "source_partitions": old_partition}, sources, visible)
         with self.assertRaisesRegex(ValueError, "seed_not_delivered"):
             partitions.parse(json.dumps(request), frozen, sources, set())
         with self.assertRaisesRegex(ValueError, "seed_outside_part"):
             partitions.parse(json.dumps(request), frozen,
                 {"S1": {**sources["S1"], "projection_id": "nearby"}}, visible)
         plan["selection"]["unit_ref"] = sources["S1"]["candidate_id"]
-        plan.update(complete=True, delivered_chunk_ids=[u["chunk_id"] for u in units])
+        plan.update(complete=True, delivered_chunk_ids=[u["chunk_id"] for u in units], table_group_ids=[table_id])
         with patch.object(service, "get_conn"), patch.object(service, "checkpoint") as save, \
              patch("app.services.document_table_result_service.read_table", return_value=(plan, units)):
             answer = service.table_answer("t", "tok", frozen, request, sources, ReadingBudget(), time.monotonic() + 60,
@@ -136,6 +165,11 @@ class PublicationTests(unittest.TestCase):
                                     visible, "S1", plan)
         with self.assertRaisesRegex(DocumentSourceReadingError, "delivery_incomplete"):
             partitions.render_table(frozen, sources, visible, "S1", {**plan, "complete": False})
+        partial = partitions.render_table(frozen, sources, visible, "S1",
+                                           {**plan, "table_group_ids": [table_id, "continuation"], "physical_pages": [1]})
+        self.assertEqual(partial["completeness"], "partial")
+        self.assertIn("第 1 页", partial["body"])
+        self.assertNotIn("全部项目", partial["body"])
 
     def test_selected_document_excerpt_is_literal_and_its_notice_is_program_owned(self):
         for title, pending in (("样品甲胶囊-甲厂.pdf", True), ("医保收费目录.pdf", False)):
@@ -150,7 +184,7 @@ class PublicationTests(unittest.TestCase):
                     "delivery_requirement": requirement}), "question": question}
                 part, = frozen["source_partitions"]["parts"]
                 self.assertTrue(part["excerpt_only"])
-                sources = {"S1": {**part, "text": "此项登记为按次。", "source_identity": {"complete_excerpt_window": True}}}
+                sources = {"S1": {**part, "text": "此项登记为按次。", "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
                 selection = output({"id": "D1", "citations": ["S1"]})
                 answer = partitions.parse(selection,
                                           frozen, sources, {"S1"})
@@ -161,12 +195,15 @@ class PublicationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     partitions.parse(selection, frozen, {"S1": {**sources["S1"], "projection_id": "other"}}, {"S1"})
                 table = {**sources["S1"], "source_type": "table_row", "text": "正文。本行标记关联表注：其他内容。",
+                         "_target_table_notes": {"texts": ["已绑定注。"]},
                          "structural_ref": {"table_context_binding": {
                              "display": {"target_row": {"cells": [{"label": "项目", "value": "正文。"}]},
-                                         "linked_footnotes": ["已绑定注。"], "whole_table_footnotes": ["其他内容。"]}}}}
+                                         "linked_footnotes": ["已绑定注。"]}}}}
                 excerpt = partitions.parse(selection, frozen, {"S1": table}, {"S1"})
                 self.assertIn("项目：正文。\n已绑定注。[S1]", excerpt["body"])
                 self.assertNotIn("其他内容", excerpt["body"])
+                table["_target_table_notes"]["texts"] = []
+                self.assertEqual(partitions.parse(selection, frozen, {"S1": table}, {"S1"})["source_ids"], [])
 
     def test_selected_excerpt_cannot_drop_the_prohibition_or_publish_a_partial_window(self):
         doc = document("a", "样品注射液说明书.pdf")
@@ -176,15 +213,22 @@ class PublicationTests(unittest.TestCase):
         split = partitions.freeze_parts({"documents": [doc], "delivery_requirement": result})
         frozen = {"source_partitions": split, "question": q}
         part, = split["parts"]
-        sources = {"S1": {**part, "source_type": "paragraph", "text": "应用强心苷期间禁止静注本品。",
-                          "source_identity": {"complete_excerpt_window": True}}}
+        sources = {"S1": {**part, "source_type": "paragraph", "text": "应用强心苷期间禁止",
+                          "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}},
+                   "S2": {**part, "source_type": "paragraph", "text": "静注本品。",
+                          "source_identity": {"complete_excerpt_window": True, "excerpt_order": 1}}}
         with self.assertRaisesRegex(ValueError, "requires_source_selection"):
             partitions.parse(output({"id": "D1", "body": "静注本品[S1]"}), frozen, sources, {"S1"})
-        selection = output({"id": "D1", "citations": ["S1"]})
-        self.assertIn("应用强心苷期间禁止静注本品。[S1]", partitions.parse(selection, frozen, sources, {"S1"})["body"])
-        sources["S1"]["source_identity"]["complete_excerpt_window"] = False
-        with self.assertRaisesRegex(ValueError, "complete_excerpt_required"):
-            partitions.parse(selection, frozen, sources, {"S1"})
+        selection = output({"id": "D1", "citations": ["S2"]})
+        answer = partitions.parse(selection, frozen, sources, {"S1", "S2"})
+        self.assertIn("应用强心苷期间禁止\n静注本品。[S1][S2]", answer["body"])
+        self.assertEqual(partitions.parse(selection, frozen, sources, {"S2"})["source_ids"], [])
+        for prefix, source_type in (("【禁忌】", "heading"), ("下列用法均禁止。", "paragraph")):
+            sources["S1"].update(text=prefix, source_type=source_type)
+            answer = partitions.parse(selection, frozen, sources, {"S1", "S2"})
+            self.assertIn(prefix + "\n静注本品。", answer["body"])
+        sources["S2"]["source_identity"]["complete_excerpt_window"] = False
+        self.assertEqual(partitions.parse(selection, frozen, sources, {"S1", "S2"})["source_ids"], [])
 
     def test_excerpt_completion_receipt_is_read_only_and_scoped_to_the_new_part(self):
         from app.services.document_source_reading_service import _raw_candidate_from_row
@@ -209,19 +253,24 @@ class PublicationTests(unittest.TestCase):
     def test_route_permission_uses_the_same_version_condition_instead_of_free_text(self):
         doc = document("a", "样品注射液说明书.pdf")
         resolver = Resolver([doc], Evidence({"a": {"generic_name": "样品注射液"}}))
-        for q in ("据样品注射液说明书判断是否可以静脉给药。", "《样品注射液说明书.pdf》可静脉注射吗？",
-                  "《样品注射液说明书.pdf》静脉给药可以吗？"):
+        for q in ("应用强心苷期间，据样品注射液说明书判断是否可以静脉给药。", "应用强心苷期间，《样品注射液说明书.pdf》可静脉注射吗？",
+                  "应用强心苷期间，《样品注射液说明书.pdf》静脉给药可以吗？", "《样品注射液说明书.pdf》适合皮下注射吗？"):
             result = freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)
             split = partitions.freeze_parts({"documents": [doc], "delivery_requirement": result})
             frozen = {"source_partitions": split, "question": q}
             part, = split["parts"]
             self.assertTrue(part["selection_only"])
-            sources = {"S1": {**part, "text": "应用强心苷期间禁止静注本品。",
-                              "source_identity": {"complete_excerpt_window": True}}}
+            statement = "贮藏：密封保存。" if "皮下" in q else "应用强心苷期间禁止静注本品。"
+            sources = {"S1": {**part, "text": statement,
+                              "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
             with self.assertRaisesRegex(ValueError, "requires_source_selection"):
                 partitions.parse(output({"id": "D1", "body": "未读到禁令，因此允许[S1]"}), frozen, sources, {"S1"})
             answer = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, {"S1"})
-            self.assertIn("应用强心苷期间禁止静注本品。[S1]", answer["body"])
+            if "皮下" in q:
+                self.assertEqual(answer["source_ids"], [])
+                self.assertNotIn("允许", answer["body"])
+            else:
+                self.assertIn("应用强心苷期间禁止静注本品。[S1]", answer["body"])
 
     def test_acceptance_freezes_official_version_labels_only_for_new_identity_requests(self):
         ctx = context("示例规程")
