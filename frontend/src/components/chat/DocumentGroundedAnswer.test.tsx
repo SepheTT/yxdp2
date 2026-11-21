@@ -33,7 +33,7 @@ async function run() {
   const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
   const { ComposableEvidenceActions, DocumentGroundedAnswerCard, reviewedComposableAnswerBody } = await import("./DocumentGroundedAnswer");
   const { ReviewedAnswerText } = await import("./ReviewedAnswerText");
-  const { documentAnswerCopyText } = await import("@/lib/document-grounded-chat");
+  const { composableEvidenceActionsEnvelopeFromMessage, documentAnswerCopyText } = await import("@/lib/document-grounded-chat");
   type Envelope = React.ComponentProps<typeof DocumentGroundedAnswerCard>["envelope"];
   const requests: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
 
@@ -181,7 +181,7 @@ async function run() {
       publication, knowledge_citations: [], raw_block_matches: [] } } as Envelope;
     let view = render(<>{reviewedComposableAnswerBody(envelope)}</>);
     assert.ok(view.getByTestId("reviewed-composable-answer"));
-    assert.ok(view.getByText(/文献依据 · 程序识别/));
+    assert.ok(view.getByText("内容据原件整理，使用时请对照原文。"));
     assert.ok(view.getByText(/结构待核验/));
     cleanup();
     view = render(<DocumentGroundedAnswerCard sessionId="s" envelope={{ ...envelope, publications: undefined }} />);
@@ -234,11 +234,68 @@ async function run() {
     const view = render(<>{reviewedComposableAnswerBody(envelope)}</>);
     assert.ok(view.getByText(text));
     assert.equal(view.container.querySelector("script"), null);
-    assert.ok(view.getByText(/未判断医学安全性或患者适用性/));
+    assert.ok(view.getByTestId("verification-details").textContent?.includes("安全性和个人是否适用尚未评估"));
     assert.equal(reviewedComposableAnswerBody({ ...envelope, answer: { ...envelope.answer, answer_text: `其他任务结果\n${body}` } }), null);
     const altered = structuredClone(envelope);
     altered.publications![0].body_markdown += "额外的未识别内容";
     assert.equal(reviewedComposableAnswerBody(altered), null);
+  });
+
+  await test("only complete known Host closeouts can follow the exact composable body", () => {
+    const publication = JSON.parse(readFileSync("../backend/tests/fixtures/chat_program_recognition_publication.json", "utf8"));
+    const text = `## 资料结果\n\n${publication.body_markdown}`;
+    const envelope = { ...approvedEnvelope, publications: [publication],
+      answer: { ...approvedEnvelope.answer, answer_text: text } };
+    const closeouts = [
+      ["已保留本次资料结果；其余请求尚未完成，请补充或确认后继续。", "已保留本次查证结果。其余问题可补充后继续询问。"],
+      ["本次资料任务已结束，不能在本轮重新补证据；已保留通过复核的部分结果，未完成部分仍未核实。请在下一轮明确要查证的剩余问题。", "本轮查证已结束。如需补查，可以继续提问。"],
+      ["本次资料工具超时，查证与复核未能完成；已通过复核的结果（如有）已保留，其余内容尚未核实。这不表示资料中没有相关依据。", "本次查证超时。已核对的结果会保留，其余内容尚未核实。"],
+    ];
+    for (const [raw, display] of closeouts) {
+      const original = `${text}\n\n${raw}`;
+      const input = { ...envelope, answer: { ...envelope.answer, answer_text: original } };
+      const frozen = JSON.stringify(input);
+      const view = render(<>{reviewedComposableAnswerBody(input)}</>);
+      assert.ok(view.getByTestId("reviewed-composable-answer"));
+      assert.equal(view.getByText(display).closest("details"), null);
+      assert.equal(documentAnswerCopyText(input.answer), original);
+      assert.equal(JSON.stringify(input), frozen);
+      cleanup();
+      for (const invalid of [`${original} `, `${original}\n额外文字`, `${text}\n${raw}`,
+        `${text}\n\n未知文字\n\n${raw}`, `混合正文\n\n${original}`, `${original}\n\n${raw}`]) {
+        assert.equal(reviewedComposableAnswerBody({ ...input, answer: { ...input.answer, answer_text: invalid } }), null);
+      }
+    }
+  });
+
+  await test("recorded W3 v15 through historical hydration and structured rendering", () => {
+    const history = JSON.parse(readFileSync("src/components/chat/__fixtures__/copyfix-w3-v15-ui.json", "utf8"));
+    const envelope = composableEvidenceActionsEnvelopeFromMessage(history);
+    assert.ok(envelope);
+    const original = JSON.stringify(envelope);
+    const expected = `## 资料结果\n\n${envelope.publications!.map((p) => p.body_markdown).join("\n\n")}`;
+    assert.notEqual(envelope.answer.answer_text, expected, "previous exact check falls back");
+    const view = render(<>{reviewedComposableAnswerBody(envelope)}</>);
+    const answer = view.getByTestId("reviewed-composable-answer");
+    assert.match(answer.querySelector("strong")?.textContent ?? "", /用法用量/);
+    assert.ok(answer.textContent?.includes("孕妇慎用"));
+    const details = view.getByTestId("verification-details") as HTMLDetailsElement;
+    assert.equal(details.open, false);
+    assert.ok(details.textContent?.includes("本次查阅了 1 份资料中的 19 处原文"));
+    assert.ok(details.textContent?.includes("原问题尚未全部得到确认"));
+    const scan = view.getAllByText("部分原文由扫描识别得到，请对照原件核对。");
+    assert.equal(scan.length, 1);
+    assert.equal(scan[0].closest("details"), details);
+    assert.equal(view.getByText("本轮查证已结束。如需补查，可以继续提问。").closest("details"), null);
+    for (const term of ["MinerU", "PDF 文字层", "固定状态：", "完整资料单元", "本次资料任务已结束"]) {
+      assert.equal(answer.textContent?.includes(term), false, term);
+    }
+    assert.equal(documentAnswerCopyText(envelope.answer), history.content);
+    assert.equal(JSON.stringify(envelope), original);
+    const edited = structuredClone(history);
+    edited.controlledExcerptPublications[0].body_markdown =
+      edited.controlledExcerptPublications[0].body_markdown.replace("MinerU", "扫描识别");
+    assert.equal(composableEvidenceActionsEnvelopeFromMessage(edited), null);
   });
 
   await test("reviewed conclusion and disclaimer share one compact header while evidence stays distinct", () => {

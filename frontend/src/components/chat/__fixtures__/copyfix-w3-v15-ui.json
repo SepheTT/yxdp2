@@ -1,0 +1,210 @@
+{
+  "id": "historical-w3-fixture",
+  "role": "assistant",
+  "content": "## 资料结果\n\n资料解释\n\n**用法用量：**开水冲服。一次8克（1袋），一日3次，连服3天。严格按用法用量服用，本品不宜长期服用。\n\n**孕妇能不能用：**孕妇慎用。也就是说，孕妇需要在医师指导下服用，而非绝对禁止。\n\n本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。\n\n本次查证已读取 1 份资料中的 19 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。\n\n内容据原件整理，使用时请对照原文。\n引用 1：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。\n引用 2：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。\n引用 3：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。\n\n本次资料任务已结束，不能在本轮重新补证据；已保留通过复核的部分结果，未完成部分仍未核实。请在下一轮明确要查证的剩余问题。",
+  "controlledExcerptPublications": [
+    {
+      "mode": "controlled_limited_source_explanation",
+      "review": {
+        "host_notice": {
+          "text": "本次查证已读取 1 份资料中的 19 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+          "coverage": {
+            "bounded_status_policy": "host-owned-notice/v2"
+          },
+          "coverage_hash": "sha256:421079ab5d452ba3b2fdf197d80dd605b278713056c381e67b40f134bf1e1337",
+          "schema_version": "host-owned-notice/v2"
+        },
+        "review_hash": "sha256:23cd2da74b2043f0ec73fbaa93509aef63673c5130bd5de8fc1303a060e1aa48",
+        "evidence_hash": "sha256:1e8e518e96bedb9d30f514f4b0ee30329be04354a48ea03bc8e7a97a3195edd3",
+        "reviewer_kind": "isolated_same_route_semantic_review",
+        "answer_support": "partial",
+        "candidate_hash": "sha256:9dcd9c1652d2a2fe5c758e108dc46869317a70d984a96d57368eec8ed63a4377",
+        "schema_version": "document-source-limited-explanation-review/v3",
+        "segment_reviews": [
+          {
+            "verdict": "supported",
+            "segment_id": "segment-1",
+            "evidence_unit_refs": [
+              "unit:e3d59b7ebd00709b88963f2d403cdef6",
+              "unit:1b438db86884b495d9ca89504b175dd1",
+              "unit:8d7bd2c105e090a48249a99653aebded"
+            ]
+          }
+        ],
+        "source_integrity": "host_revalidated",
+        "task_completeness": "partial",
+        "support_assessment": "complete",
+        "review_context_hash": "sha256:27e533f1a98ddf8554111166e0a7d5893c32c225d173a47e5c513d707d1a1c1d",
+        "applicability_boundary": "within_source_scope",
+        "medical_applicability_checked": false
+      },
+      "status": "published",
+      "sources": [
+        {
+          "locator": "block:dblock_c0ab5dfe44f95f598d520bb4:label-span:6:30:window:1",
+          "page_no": 1,
+          "source_ref": "sha256:1fe56b7e3379ea417e35d517f45c075fed9b24580288f110db3ca026fa92cb3c",
+          "document_id": "fixture-ref-1",
+          "source_type": "paragraph",
+          "content_hash": "sha256:b8ae1611f6cca79a0e3dabbf22b05066ccc51c2eb514cd598776f5cc572dd566",
+          "parse_run_id": "prun_787a08955e4727df773842015427cfa6",
+          "projection_id": "drp_8a1a21e2643f9d6c627f912fab60ad85",
+          "document_title": "柴银颗粒-8g-鲁南厚普制药有限公司.pdf"
+        },
+        {
+          "locator": "block:dblock_8d81cc1265f03261a9252ce4:window:1",
+          "page_no": 1,
+          "source_ref": "sha256:718727b605205afc2e3c2c3539925fe0e859b3b1557714d229ba7191f698c012",
+          "document_id": "fixture-ref-1",
+          "source_type": "paragraph",
+          "content_hash": "sha256:d7e0e89da715f75832d070b30a0ee48a240916d81c9bd61ab855239dab689510",
+          "parse_run_id": "prun_787a08955e4727df773842015427cfa6",
+          "projection_id": "drp_8a1a21e2643f9d6c627f912fab60ad85",
+          "document_title": "柴银颗粒-8g-鲁南厚普制药有限公司.pdf"
+        },
+        {
+          "locator": "block:dblock_f7fba50879226128370ae69c:window:1",
+          "page_no": 1,
+          "source_ref": "sha256:c8eb873f4d37103c0b068129240c91d2876ae62f304794ebdc093d2a2b34ced9",
+          "document_id": "fixture-ref-1",
+          "source_type": "paragraph",
+          "content_hash": "sha256:46fa8eb973fab1f65fe6e9d6107c677445b7ffb980b24baca23c7e0c4e764671",
+          "parse_run_id": "prun_787a08955e4727df773842015427cfa6",
+          "projection_id": "drp_8a1a21e2643f9d6c627f912fab60ad85",
+          "document_title": "柴银颗粒-8g-鲁南厚普制药有限公司.pdf"
+        }
+      ],
+      "excerpts": [
+        {
+          "text": "开水冲服。一次8克（1袋）、一日3次，连服3天。",
+          "locator": "block:dblock_c0ab5dfe44f95f598d520bb4:label-span:6:30:window:1",
+          "page_no": 1,
+          "chunk_id": "kbc_3db3f2d5a755e08bb63a28cbe56a7510537e6a13",
+          "document": {
+            "document_id": "fixture-ref-1",
+            "parse_run_id": "prun_787a08955e4727df773842015427cfa6",
+            "projection_id": "drp_8a1a21e2643f9d6c627f912fab60ad85",
+            "document_title": "柴银颗粒-8g-鲁南厚普制药有限公司.pdf",
+            "source_file_id": "fixture-ref-2",
+            "document_ir_hash": "sha256:070cbc4fcc51e3f90d0d555df740b893a5e825bbc08e05dfd346bdf6326a76ca",
+            "source_file_sha256": "0cefa4e7f7157508df847cc1d2fbad4c3e8ad1ad3b6556ce3d295c94234c95cd"
+          },
+          "unit_ref": "unit:e3d59b7ebd00709b88963f2d403cdef6",
+          "source_ref": "sha256:1fe56b7e3379ea417e35d517f45c075fed9b24580288f110db3ca026fa92cb3c",
+          "source_type": "paragraph",
+          "content_hash": "sha256:b8ae1611f6cca79a0e3dabbf22b05066ccc51c2eb514cd598776f5cc572dd566",
+          "source_unit_id": "dsu_cd6e970835910edc2ffb7e3415cbfcf5",
+          "context_completeness": "not_evaluated"
+        },
+        {
+          "text": "8. 严格按用法用量服用，本品不宜长期服用。",
+          "locator": "block:dblock_8d81cc1265f03261a9252ce4:window:1",
+          "page_no": 1,
+          "chunk_id": "kbc_de67216e6f12b4f0916b4d5cde1f85568fdfbae1",
+          "document": {
+            "document_id": "fixture-ref-1",
+            "parse_run_id": "prun_787a08955e4727df773842015427cfa6",
+            "projection_id": "drp_8a1a21e2643f9d6c627f912fab60ad85",
+            "document_title": "柴银颗粒-8g-鲁南厚普制药有限公司.pdf",
+            "source_file_id": "fixture-ref-2",
+            "document_ir_hash": "sha256:070cbc4fcc51e3f90d0d555df740b893a5e825bbc08e05dfd346bdf6326a76ca",
+            "source_file_sha256": "0cefa4e7f7157508df847cc1d2fbad4c3e8ad1ad3b6556ce3d295c94234c95cd"
+          },
+          "unit_ref": "unit:1b438db86884b495d9ca89504b175dd1",
+          "source_ref": "sha256:718727b605205afc2e3c2c3539925fe0e859b3b1557714d229ba7191f698c012",
+          "source_type": "paragraph",
+          "content_hash": "sha256:d7e0e89da715f75832d070b30a0ee48a240916d81c9bd61ab855239dab689510",
+          "source_unit_id": "dsu_e8061d9d31d6830bdacca3f907ca0981",
+          "context_completeness": "not_evaluated"
+        },
+        {
+          "text": "6. 孕妇慎用，儿童、哺乳期妇女、年老体弱者应在医师指导下服用。",
+          "locator": "block:dblock_f7fba50879226128370ae69c:window:1",
+          "page_no": 1,
+          "chunk_id": "kbc_c1c0dbaa45abe06640e649b2d1f6f9e379cce63f",
+          "document": {
+            "document_id": "fixture-ref-1",
+            "parse_run_id": "prun_787a08955e4727df773842015427cfa6",
+            "projection_id": "drp_8a1a21e2643f9d6c627f912fab60ad85",
+            "document_title": "柴银颗粒-8g-鲁南厚普制药有限公司.pdf",
+            "source_file_id": "fixture-ref-2",
+            "document_ir_hash": "sha256:070cbc4fcc51e3f90d0d555df740b893a5e825bbc08e05dfd346bdf6326a76ca",
+            "source_file_sha256": "0cefa4e7f7157508df847cc1d2fbad4c3e8ad1ad3b6556ce3d295c94234c95cd"
+          },
+          "unit_ref": "unit:8d7bd2c105e090a48249a99653aebded",
+          "source_ref": "sha256:c8eb873f4d37103c0b068129240c91d2876ae62f304794ebdc093d2a2b34ced9",
+          "source_type": "paragraph",
+          "content_hash": "sha256:46fa8eb973fab1f65fe6e9d6107c677445b7ffb980b24baca23c7e0c4e764671",
+          "source_unit_id": "dsu_50343182733465e426a508c53ab2f79e",
+          "context_completeness": "not_evaluated"
+        }
+      ],
+      "segments": [
+        {
+          "text": "**用法用量：**开水冲服。一次8克（1袋），一日3次，连服3天。严格按用法用量服用，本品不宜长期服用。\n\n**孕妇能不能用：**孕妇慎用。也就是说，孕妇需要在医师指导下服用，而非绝对禁止。",
+          "segment_id": "segment-1",
+          "evidence_source_refs": [
+            "sha256:1fe56b7e3379ea417e35d517f45c075fed9b24580288f110db3ca026fa92cb3c",
+            "sha256:718727b605205afc2e3c2c3539925fe0e859b3b1557714d229ba7191f698c012",
+            "sha256:c8eb873f4d37103c0b068129240c91d2876ae62f304794ebdc093d2a2b34ced9"
+          ]
+        }
+      ],
+      "documents": [
+        {
+          "document_id": "fixture-ref-1",
+          "parse_run_id": "prun_787a08955e4727df773842015427cfa6",
+          "projection_id": "drp_8a1a21e2643f9d6c627f912fab60ad85",
+          "document_title": "柴银颗粒-8g-鲁南厚普制药有限公司.pdf",
+          "source_file_id": "fixture-ref-2",
+          "document_ir_hash": "sha256:070cbc4fcc51e3f90d0d555df740b893a5e825bbc08e05dfd346bdf6326a76ca",
+          "source_file_sha256": "0cefa4e7f7157508df847cc1d2fbad4c3e8ad1ad3b6556ce3d295c94234c95cd"
+        }
+      ],
+      "host_notice": {
+        "text": "本次查证已读取 1 份资料中的 19 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+        "coverage": {
+          "bounded_status_policy": "host-owned-notice/v2"
+        },
+        "coverage_hash": "sha256:421079ab5d452ba3b2fdf197d80dd605b278713056c381e67b40f134bf1e1337",
+        "schema_version": "host-owned-notice/v2"
+      },
+      "body_markdown": "资料解释\n\n**用法用量：**开水冲服。一次8克（1袋），一日3次，连服3天。严格按用法用量服用，本品不宜长期服用。\n\n**孕妇能不能用：**孕妇慎用。也就是说，孕妇需要在医师指导下服用，而非绝对禁止。\n\n本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。\n\n本次查证已读取 1 份资料中的 19 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。\n\n内容据原件整理，使用时请对照原文。\n引用 1：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。\n引用 2：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。\n引用 3：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。",
+      "schema_version": "document-source-limited-explanation-publication/v15",
+      "medical_support": "not_evaluated",
+      "publication_hash": "sha256:cd1fff8f43175a3cfa895814101917cb56d95374e2c4518f676b19c0b47cad82",
+      "template_version": "document-source-limited-explanation-plain/v8",
+      "rendered_body_hash": "sha256:5aac11943bba8b73dffc0080fbc71ec9637e4631bb76a7b4361722124bf79a6e",
+      "answer_completeness": "limited_source_scope_reviewed",
+      "patient_applicability": "not_evaluated",
+      "evidence_status_by_source_ref": {
+        "sha256:1fe56b7e3379ea417e35d517f45c075fed9b24580288f110db3ca026fa92cb3c": {
+          "schema_version": "document-evidence-display/v1",
+          "kind": "body",
+          "issue_codes": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "notice": "内容据原件整理，使用时请对照原文。"
+        },
+        "sha256:718727b605205afc2e3c2c3539925fe0e859b3b1557714d229ba7191f698c012": {
+          "schema_version": "document-evidence-display/v1",
+          "kind": "body",
+          "issue_codes": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "notice": "内容据原件整理，使用时请对照原文。"
+        },
+        "sha256:c8eb873f4d37103c0b068129240c91d2876ae62f304794ebdc093d2a2b34ced9": {
+          "schema_version": "document-evidence-display/v1",
+          "kind": "body",
+          "issue_codes": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "notice": "内容据原件整理，使用时请对照原文。"
+        }
+      }
+    }
+  ],
+  "controlledExcerptMessageId": "historical-w3-fixture",
+  "evidenceAnswerOutcome": "partial"
+}

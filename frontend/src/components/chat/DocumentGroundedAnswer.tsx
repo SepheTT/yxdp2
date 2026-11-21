@@ -22,6 +22,7 @@ import {
   DOCUMENT_FEEDBACK_ISSUES,
   documentAnswerCopyText,
   documentAnswerFailureText,
+  type ControlledLimitedExplanationPublication,
   type DocumentAnswerEnvelope,
   type ControlledExcerptPublication,
   type DocumentFeedbackState,
@@ -31,7 +32,7 @@ import {
 } from "@/lib/document-grounded-chat";
 import { buildDocumentWorkbenchBackTarget } from "@/lib/document-distillation-workbench";
 import { groupEvidenceForDisplay, type EvidenceDisplayGroup } from "@/lib/evidence-display-groups";
-import { recognitionLabel, recognitionNote } from "@/lib/evidence-recognition";
+import { recognitionDisplayNotes, recognitionLabel, recognitionNote } from "@/lib/evidence-recognition";
 import { cn } from "@/lib/utils";
 import { LabelSourceDetails } from "./LabelSourceDetails";
 import { ReviewedAnswerText } from "./ReviewedAnswerText";
@@ -443,28 +444,97 @@ function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarP
   );
 }
 
+// Match the exact stored Host closeouts from agent_composable_parent_boundary_service
+// and agent_controlled_excerpt_tool_service before projecting shorter UI copy.
+const unfinishedNotices = [
+  ["已保留本次资料结果；其余请求尚未完成，请补充或确认后继续。",
+    "已保留本次查证结果。其余问题可补充后继续询问。"],
+  ["本次资料任务已结束，不能在本轮重新补证据；已保留通过复核的部分结果，未完成部分仍未核实。请在下一轮明确要查证的剩余问题。",
+    "本轮查证已结束。如需补查，可以继续提问。"],
+  ["本次资料工具超时，查证与复核未能完成；已通过复核的结果（如有）已保留，其余内容尚未核实。这不表示资料中没有相关依据。",
+    "本次查证超时。已核对的结果会保留，其余内容尚未核实。"],
+] as const;
+const reviewedBoundary = "固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。";
+const readScope = /^(?:本次查证已读取 ([0-9]+) 份资料中的 ([0-9]+) 个完整资料单元。|本次结论仅限已交付的完整资料单元。)尚未回答的部分仍未核实，不能据此断言全文没有相关内容。$/;
+
+function displayReadScope(text: string): string | undefined {
+  const match = readScope.exec(text);
+  if (!match || match[0] !== text) return undefined;
+  const scope = match[1] === undefined ? "回答依据本次查阅的原文。" : `本次查阅了 ${match[1]} 份资料中的 ${match[2]} 处原文。`;
+  return scope + "尚未回答的问题，也可能在原文中有相关内容。";
+}
+
+function reviewedSegments(publication: ControlledLimitedExplanationPublication) {
+  return publication.segments.filter((segment) => !publication.publication_issues?.some(
+    (issue) => issue.segment_id === segment.segment_id && issue.verdict === "conflict",
+  ));
+}
+
+function readScopeSegment(segment: ControlledLimitedExplanationPublication["segments"][number]) {
+  return segment.evidence_source_refs.length === 0 ? displayReadScope(segment.text) : undefined;
+}
+
+function ExplanationVerificationDetails({ publication, recognition }: {
+  publication: ControlledLimitedExplanationPublication;
+  recognition?: string[];
+}) {
+  const host = controlledHostNoticeText(publication);
+  const notice = publication.host_notice?.text || "";
+  const scope = displayReadScope(notice);
+  const displayedHost = scope && host.endsWith(notice) ? host.slice(0, -notice.length) + scope : host;
+  return (
+    <VerificationDetails>
+      <PublicationNotice outcome={publication.publication_outcome} issues={publication.publication_issues} />
+      <p>本次只核对资料能支持哪些内容。安全性和个人是否适用尚未评估。</p>
+      {displayedHost ? <p data-testid="host-owned-notice" className="whitespace-pre-wrap leading-7">{displayedHost.trim()}</p> : null}
+      {reviewedSegments(publication).map((segment) => {
+        const scope = readScopeSegment(segment);
+        return scope ? <p key={segment.segment_id}>{scope}</p> : null;
+      })}
+      {(recognition ?? recognitionDisplayNotes(publication.evidence_status_by_source_ref, publication.excerpts)).map((note) =>
+        <p key={note} className="text-xs leading-6">{note}</p>,
+      )}
+    </VerificationDetails>
+  );
+}
+
 export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): React.ReactNode | null {
   const publications = envelope.publications || [];
   if (!publications.length) return null;
-  const boundary = "固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。";
+  const text = envelope.answer.answer_text ?? "";
+  const unfinished = unfinishedNotices.find(([stored]) => text.endsWith(`\n\n${stored}`));
+  const body = unfinished ? text.slice(0, -unfinished[0].length - 2) : text;
   // Exact Host template only. Mixed task outputs and unknown versions retain
   // their original renderer; never strip arbitrary strings from assistant text.
-  if (envelope.answer.answer_text !== `## 资料结果\n\n${publications.map((p) => p.body_markdown).join("\n\n")}`
+  if (body !== `## 资料结果\n\n${publications.map((p) => p.body_markdown).join("\n\n")}`
       || publications.some((p) => !("segments" in p)
-        || p.body_markdown !== `资料解释${publicationNoticeText(p.publication_issues)}\n\n${p.segments.map((s) => s.text + publicationNoticeText(p.publication_issues,s.segment_id)).join("\n\n")}${controlledHostNoticeText(p)}\n\n${boundary}${recognitionNote(p.evidence_status_by_source_ref, p.excerpts)}`)) return null;
+        || p.body_markdown !== `资料解释${publicationNoticeText(p.publication_issues)}\n\n${p.segments.map((s) => s.text + publicationNoticeText(p.publication_issues,s.segment_id)).join("\n\n")}${controlledHostNoticeText(p)}\n\n${reviewedBoundary}${recognitionNote(p.evidence_status_by_source_ref, p.excerpts)}`)) return null;
+  const shownRecognition = new Set<string>();
   return (
     <div className="space-y-5" data-testid="reviewed-composable-answer">
-      {publications.map((p) => "segments" in p ? (
-        <article key={p.publication_hash} data-publication-hash={p.publication_hash} className="min-w-0 space-y-5">
-          <VerificationStatus outcome={p.publication_outcome} issues={p.publication_issues}/>
-          {p.segments.filter(segment=>!p.publication_issues?.some(issue=>issue.segment_id===segment.segment_id&&issue.verdict==='conflict')).map((segment) => <div key={segment.segment_id}
-            data-evidence-source-refs={JSON.stringify(segment.evidence_source_refs)}
-            ><ReviewedAnswerText text={segment.text} /><SegmentPublicationNotice segmentId={segment.segment_id} issues={p.publication_issues}/></div>)}
-          <VerificationDetails><PublicationNotice outcome={p.publication_outcome} issues={p.publication_issues}/>{controlledHostNoticeText(p) ? <p data-testid="host-owned-notice" className="whitespace-pre-wrap text-sm leading-7">{controlledHostNoticeText(p).trim()}</p> : null}
-          {p.evidence_status_by_source_ref ? <p className="border-l-2 border-border pl-3 whitespace-pre-wrap text-xs leading-6 text-muted-foreground">{recognitionNote(p.evidence_status_by_source_ref, p.excerpts).trim()}</p> : null}</VerificationDetails>
-        </article>
-      ) : null)}
-      <p className="border-t border-faint pt-2 text-xs leading-5 text-muted-foreground">资料支持已复核；未判断医学安全性或患者适用性。</p>
+      {publications.map((p) => {
+        if (!("segments" in p)) return null;
+        const recognition = recognitionDisplayNotes(p.evidence_status_by_source_ref, p.excerpts).filter((note) => {
+          // Table notices are numbered within each publication.
+          if (note.startsWith("表格引用 ")) return true;
+          if (shownRecognition.has(note)) return false;
+          shownRecognition.add(note);
+          return true;
+        });
+        return (
+          <article key={p.publication_hash} data-publication-hash={p.publication_hash} className="min-w-0 space-y-5">
+            <VerificationStatus outcome={p.publication_outcome} issues={p.publication_issues}/>
+            {reviewedSegments(p).filter((s) => !readScopeSegment(s)).map((segment) => (
+              <div key={segment.segment_id} data-evidence-source-refs={JSON.stringify(segment.evidence_source_refs)}>
+                <ReviewedAnswerText text={segment.text} />
+                <SegmentPublicationNotice segmentId={segment.segment_id} issues={p.publication_issues}/>
+              </div>
+            ))}
+            <ExplanationVerificationDetails publication={p} recognition={recognition} />
+          </article>
+        );
+      })}
+      {unfinished ? <p className="border-t border-faint pt-2 text-xs leading-5 text-muted-foreground">{unfinished[1]}</p> : null}
     </div>
   );
 }
@@ -757,7 +827,7 @@ export function DocumentGroundedAnswerCard({
         >
           <div className="mt-4 space-y-5">
             <VerificationStatus outcome={controlledExplanation.publication_outcome} issues={controlledExplanation.publication_issues}/>
-            {controlledExplanation.segments.filter(segment=>!controlledExplanation.publication_issues?.some(issue=>issue.segment_id===segment.segment_id&&issue.verdict==='conflict')).map((segment) => (
+            {reviewedSegments(controlledExplanation).filter((s) => !readScopeSegment(s)).map((segment) => (
               <div
                 key={segment.segment_id}
                 className="min-w-0"
@@ -769,8 +839,7 @@ export function DocumentGroundedAnswerCard({
               </div>
             ))}
           </div>
-          <VerificationDetails><PublicationNotice outcome={controlledExplanation.publication_outcome} issues={controlledExplanation.publication_issues}/><p>当前回答仅核对资料支持范围，未判断患者个体适用性。</p>{controlledHostNoticeText(controlledExplanation) ? <p data-testid="host-owned-notice" className="mt-3 whitespace-pre-wrap text-sm leading-7">{controlledHostNoticeText(controlledExplanation).trim()}</p> : null}
-          {controlledExplanation.evidence_status_by_source_ref ? <p className="mt-3 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{recognitionNote(controlledExplanation.evidence_status_by_source_ref, controlledExplanation.excerpts).trim()}</p> : null}</VerificationDetails>
+          <ExplanationVerificationDetails publication={controlledExplanation} />
           <details className="mt-4">
             <summary className="cursor-pointer text-sm font-medium text-primary">查看核验原文</summary>
             <div className="mt-3 space-y-4">

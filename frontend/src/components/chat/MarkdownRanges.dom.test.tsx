@@ -86,6 +86,32 @@ async function main() {
     });
   }
 
+  await test("MarkdownRenderer: Chinese punctuation beside bold markers keeps labels and adjacent text", () => {
+    const content = "**用法用量：**一次；**资料数：**19。\n\n甲**（适用于检查）**乙。";
+    const view = render(<MarkdownRenderer content={content} />);
+    assert.deepEqual(Array.from(view.container.querySelectorAll("strong"), (node) => node.textContent),
+      ["用法用量：", "资料数：", "（适用于检查）"]);
+    assert.equal(view.container.querySelector("p")?.textContent, "用法用量：一次；资料数：19。");
+    assert.equal(view.container.querySelectorAll("p")[1].textContent, "甲（适用于检查）乙。");
+  });
+
+  await test("MarkdownRenderer: recovery leaves escaped delimiters, code, links, and normal emphasis intact", () => {
+    const content = "\\**保留：**字面，**修复：**中文。 `**代码：**原样` [链接](https://example.test/**path**)，*原斜体*。";
+    const view = render(<MarkdownRenderer content={content} />);
+    assert.deepEqual(Array.from(view.container.querySelectorAll("strong"), (node) => node.textContent), ["修复："]);
+    assert.ok(view.container.textContent?.includes("**保留：**字面，修复：中文。"));
+    assert.equal(view.container.querySelector("code")?.textContent, "**代码：**原样");
+    assert.equal(view.getByRole("link").getAttribute("href"), "https://example.test/**path**");
+    assert.equal(view.container.querySelector("em")?.textContent, "原斜体");
+  });
+
+  await test("MarkdownRenderer: recovery does not rewrite GFM table or soft-line indentation", () => {
+    const view = render(<MarkdownRenderer content={"| 项目 |\n| --- |\n| **说明：**内容 |\n\n- **开头：**内容\n  **随后：**详情"} />);
+    assert.equal(view.container.querySelector("td")?.textContent, "说明：内容");
+    assert.equal(view.container.querySelector("li")?.textContent, "开头：内容\n随后：详情");
+    assert.equal(view.container.querySelectorAll("strong").length, 3);
+  });
+
   await test("grounded citations remain interactive between literal ranges", () => {
     let selected = "";
     const source = {

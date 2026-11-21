@@ -266,6 +266,19 @@ async function main() {
   assert.ok(composedCard.container.querySelector('[data-segment-notice="segment-2"]'));
   cleanup();
 
+  const legacyScope = "本次查证已读取 2 份资料中的 5 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。";
+  const withScope = structuredClone(marked);
+  assert.ok("segments" in withScope);
+  withScope.segments[1].text = legacyScope;
+  withScope.body_markdown = withScope.body_markdown.replace("保留第二段", legacyScope);
+  assert.ok(isControlledExcerptPublication(withScope));
+  const scopeCard = render(<>{reviewedComposableAnswerBody({messageId:'scope',publications:[withScope],
+    answer:{...markedAnswer,answer_text:'## 资料结果\n\n'+withScope.body_markdown}})}</>);
+  assert.equal(scopeCard.getAllByTestId("reviewed-answer-text").length, 1);
+  assert.match(scopeCard.getByTestId("verification-details").textContent ?? "", /本次查阅了 2 份资料中的 5 处原文/);
+  assert.doesNotMatch(scopeCard.container.textContent ?? "", /完整资料单元/);
+  cleanup();
+
   const conflictIssues=[{segment_id:'segment-2',verdict:'conflict',reason:'与原文相反',missing_evidence:'原始记录'}];
   const conflictBase=JSON.parse(JSON.stringify(marked));
   const withoutConflict={...conflictBase,publication_issues:conflictIssues,
