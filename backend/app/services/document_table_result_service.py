@@ -84,8 +84,56 @@ def table_plan(ir, projection, table_id, selection):
             'document_ir_hash':ir['ir_hash'],'projection_hash':projection['projection_hash']}
 
 
+def _table_groups(ir):
+    from app.services.document_retrieval_projection_service import resolve_table_continuations
+    tables = resolve_table_continuations(ir)["tables"]
+    parents = {table["table_id"]: table.get("_continuation_source_table_id") for table in tables}
+    roots = {}
+    for table_id in parents:
+        root, seen = table_id, set()
+        while parents.get(root) and root not in seen:
+            seen.add(root)
+            root = parents[root]
+        roots[table_id] = root
+    groups = {}
+    for table in sorted(tables, key=lambda value: value.get("order_index") or 0):
+        table_id = table["table_id"]
+        groups.setdefault(roots[table_id], []).append(table_id)
+    return roots, groups
+
+
+def bind_table(ir, selector):
+    """Resolve the question selector from the complete same-version table inventory."""
+    import re
+    from unicodedata import normalize
+    roots, groups = _table_groups(ir)
+    if not selector:
+        return None, roots, groups, None
+    def key(value):
+        return "".join(normalize("NFKC", value).split()).strip("《》:：。．.")
+    captions = {t["table_id"]: [key(v) for v in t.get("caption", ())] for t in ir["tables"]}
+    numbers = []
+    for number in selector["numbers"]:
+        numbers.append({roots[t] for t, values in captions.items() if any(
+            re.match(rf"^(?:续)?表{re.escape(number)}(?![0-9])", v) for v in values)})
+    titles = []
+    for title in selector["titles"]:
+        expected = key(title)
+        titles.append({roots[t] for t, values in captions.items() if any(
+            v == expected or re.sub(r"^(?:续)?表[0-9]+[.、:：-]?", "", v) == expected for v in values)})
+    candidates = set().union(*numbers, *titles)
+    if len(candidates) > 1:
+        raise DocumentSourceReadingError("table_result_requested_table_ambiguous")
+    if not candidates or not all(numbers) or not numbers and not all(titles):
+        raise DocumentSourceReadingError("table_result_requested_table_missing")
+    root = next(iter(candidates))
+    actual_title = next((title for t in ir["tables"] if t["table_id"] == root for title in t.get("caption", ())), None)
+    return root, roots, groups, actual_title if titles and not all(titles) else None
+
+
 def read_table(conn, *, invocation, context, auth, seed, selection, budget, binding_id,
-               check_execution=None, allow_partial=False, previously_read=(), reserve_read_actions=0):
+               check_execution=None, allow_partial=False, previously_read=(), reserve_read_actions=0,
+               table_selector=None):
     from app.core.database import fetch_one
     from app.services.document_ir_repository_service import load_document_ir_view
     from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
@@ -120,7 +168,14 @@ def read_table(conn, *, invocation, context, auth, seed, selection, budget, bind
         raise DocumentSourceReadingError('table_result_projection_identity_invalid')
     projection=load_retrieval_projection(record,document_ir=ir)
     table_id=(seed.get('structural_ref') or {}).get('table_id')
+    if table_selector is not None:
+        requested, roots, groups, _ = bind_table(ir, table_selector)
+        if requested is not None and roots.get(table_id) != requested:
+            raise DocumentSourceReadingError("table_result_seed_outside_requested_table")
     plan=table_plan(ir,projection,table_id,selection)
+    if table_selector is not None:
+        plan["table_group_ids"] = groups[roots[table_id]]
+        plan["physical_pages"] = sorted({c["page_no"] for c in plan["chunks"] if type(c.get("page_no")) is int})
     if seed['chunk_id'] not in {c['chunk_id'] for c in plan['chunks']}:
         raise DocumentSourceReadingError('table_result_seed_not_member')
     units=[]
@@ -229,7 +284,6 @@ def read_table_group(conn, *, context, auth, seed, budget, binding_id, check_exe
     """
     from app.services.document_ir_repository_service import load_document_ir_view
     from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
-    from app.services.document_retrieval_projection_service import resolve_table_continuations
     from app.services.document_source_reading_service import ReadingBudget
     from app.core.database import fetch_one
     check_execution()
@@ -246,20 +300,9 @@ def read_table_group(conn, *, context, auth, seed, budget, binding_id, check_exe
     if not record or record['source_document_id'] != exact.doc_id or record['parse_run_id'] != exact.active_parse_run_id:
         raise DocumentSourceReadingError('table_result_projection_identity_invalid')
     projection = load_retrieval_projection(record, document_ir=ir)
-    view = resolve_table_continuations(ir)
-    source_of = {t['table_id']: t.get('_continuation_source_table_id') for t in view['tables']}
-    order = {t['table_id']: t.get('order_index') or 0 for t in view['tables']}
-
-    def root(table_id):
-        seen = set()
-        while source_of.get(table_id) and table_id not in seen:
-            seen.add(table_id)
-            table_id = source_of[table_id]
-        return table_id
-
     table_id = (seed.get('structural_ref') or {}).get('table_id')
-    group = root(table_id)
-    tables = sorted((t for t in source_of if root(t) == group), key=lambda t: order[t])
+    roots, groups = _table_groups(ir)
+    tables = groups.get(roots.get(table_id), [])
     rank = {t: i for i, t in enumerate(tables)}
     members = sorted((c for c in projection['chunks']
                       if c.get('source_ref', {}).get('unit_kind') == 'table_row'

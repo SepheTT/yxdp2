@@ -1,0 +1,733 @@
+import asyncio
+import json
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from app.services import source_qa_partitions as partitions, source_qa_service as service
+from app.services.agent_composable_delivery_service import freeze_delivery_requirement
+from app.services.source_qa_contract import CITATION_FORMAT_POLICY_V2, freeze
+from app.services.source_qa_identity_evidence import version
+from app.services.document_retrieval_projection_service import chunk_text_hash
+from app.services.source_qa_identity_service import POLICY, Resolver
+from backend.tests.unit.test_source_qa_field_identity import Evidence, document
+from backend.tests.unit.test_source_qa_supplement_input_capacity import unit
+from tests.support.model_targets import exact_target
+
+
+def context(title, *, labels=(None, None), gaps=()):
+    docs = [dict(document(doc_id, title, version=str(index)), version_label=label)
+            for index, (doc_id, label) in enumerate(zip(("a", "b"), labels), 1)]
+    bindings = [version(doc) for doc in docs]
+    return dict(documents=docs, delivery_requirement=dict(source_identity_policy=POLICY,
+                target_document_ids=["a", "b"], source_identity_bindings=bindings,
+                source_identity_gaps=list(gaps)))
+
+
+def output(*parts):
+    return json.dumps({"kind": "answer", "parts": list(parts)}, ensure_ascii=False)
+
+
+def publish_fixture(frozen, sources, delivered, answer, *, table_result=None):
+    turn = {"state": "running", "chat_session_id": frozen["chat_session_id"], "client_message_id": "c", "runtime_session_id": "r",
+            "dispatch_context_json": {"source_qa": frozen, "runtime_run_id": "run",
+                "source_qa_execution": {"token": "t", "deadline_epoch": 10**12, "sources": sources,
+                    "table_result": table_result,
+                    "attempts": [{"messages": [{"content": json.dumps({"sources": [
+                        {"citation": ref} for ref in delivered]})}]}]}}}
+    owner = {"user_id": frozen["actor_user_id"], "runtime_lifecycle_state": "open"}
+    with patch.object(service, "get_conn"), patch.object(service, "fetch_one", side_effect=[turn, owner]), \
+            patch.object(service, "revalidate"), patch.object(service, "execute"), \
+            patch("app.services.agent_runtime_chat_adapter._insert_message") as insert:
+        service.finish("id", "t", answer)
+    return insert.call_args.kwargs["content"], turn["dispatch_context_json"]["source_qa_execution"]["result"]["completeness"]
+
+
+class PublicationTests(unittest.TestCase):
+    def test_quoted_table_remark_cannot_publish_a_second_file(self):
+        docs = [document("a", "丙泊酚乳状注射液-甲厂.pdf"), document("b", "盐酸利多卡因注射液-乙厂.pdf")]
+        resolver = Resolver(docs, Evidence({"a": {"generic_name": "丙泊酚乳状注射液"},
+                                             "b": {"generic_name": "盐酸利多卡因注射液"}}))
+        for left, right in (("‘", "’"), ("“", "”"), ("「", "」"), ("『", "』"), ('"', '"'), ("'", "'")):
+            q = f"只看《丙泊酚乳状注射液-甲厂.pdf》的配伍表。表内备注为{left}请另查《盐酸利多卡因注射液-乙厂.pdf》{right}，这行写的稀释剂是什么？"
+            requirement = freeze_delivery_requirement(q, docs, source_identity_resolver=resolver)
+            self.assertEqual(requirement["target_document_ids"], ["a"])
+        ctx = {"documents": docs, "delivery_requirement": requirement}
+        split = partitions.freeze_parts(ctx, question=q)
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        sources = {"S1": {**version(docs[0]), "text": "稀释剂：样品溶液。"},
+                   "S2": {**version(docs[1]), "text": "稀释剂：另一份所列溶液。"}}
+        with self.assertRaisesRegex(ValueError, "outside_document|unknown|citation"):
+            partitions.parse(output({"id": "D1", "body": "另一份所列溶液[S2]"}), frozen, sources, set(sources))
+        answer = partitions.parse(output({"id": "D1", "body": "稀释剂：样品溶液[S1]"}), frozen, sources, set(sources))
+        body, _ = publish_fixture(frozen, sources, set(sources), answer)
+        self.assertIn("丙泊酚乳状注射液-甲厂.pdf", body)
+        self.assertNotIn("盐酸利多卡因", body)
+        self.assertEqual(answer["source_ids"], ["S1"])
+
+    def assert_file_block(self, q, doc, resolver, gap, statements, rejected_text):
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)
+        self.assertIn(doc["source_document_id"], req["target_document_ids"])
+        ctx = {"documents": [doc], "delivery_requirement": req}
+        split = partitions.freeze_parts(ctx, question=q)
+        self.assertEqual(split["parts"], [])
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        sources = {f"S{i}": {**version(doc), "text": text} for i, text in enumerate(statements, 1)}
+        fake_part = {"id": "D1", "body": rejected_text + "[S1]"}
+        for item in [fake_part, *({"id": "D1", "citations": [ref]} for ref in sources)]:
+            with self.assertRaisesRegex(ValueError, "unknown_or_duplicate"):
+                partitions.parse(output(item), frozen, sources, set(sources))
+
+        def finish(_, __, answer):
+            body, completeness = publish_fixture(frozen, {}, set(), answer)
+            self.assertEqual(completeness, "insufficient")
+            self.assertIn(gap, body)
+            self.assertFalse(answer["source_ids"])
+            for text in statements:
+                self.assertNotIn(text, body)
+            self.assertNotIn(rejected_text, body)
+
+        def no_model():
+            self.fail("an empty partition must publish before model resolution")
+
+        result = asyncio.run(service.execute_source_qa(frozen, turn_id="t", token="tok", runtime_run_id="run",
+                              checkpoint_fn=lambda *args, **kwargs: None, finish_fn=finish, resolve_target=no_model))
+        self.assertEqual(result, {"completed": True})
+
+    def test_file_block_covers_independent_storage_and_all_specification_selections(self):
+        doc = document("a", "样品注射液-甲厂.pdf")
+        q = "只看皮下注射制剂。样品注射液的规格是多少？另查《样品注射液-甲厂.pdf》的贮藏条件。"
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "样品注射液", "route": "静脉输注"}}))
+        self.assert_file_block(q, doc, resolver, "皮下注射",
+                               ("规格：400mg。", "贮藏：密封保存。", "贮藏：密封保存。\n规格：400mg。"),
+                               "密封保存。[S2] 皮下注射的规格为400mg。")
+
+    def test_only_verified_role_subquestion_can_be_generated_and_published(self):
+        doc = document("a", "示例胶囊-成都苑东.pdf")
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "示例胶囊", "manufacturer": "成都硕德",
+                                                  "marketing_authorization_holder": "成都苑东"}}))
+        for q in ("成都苑东生产的示例胶囊与成都苑东持有的示例胶囊，有效期各多久？",
+                  "我想看示例胶囊两个版本的有效期，一个由成都苑东生产，另一个由成都苑东持有。",
+                  "只看成都苑东生产的示例胶囊，有效期多久？另查《示例胶囊-成都苑东.pdf》的贮藏条件。"):
+            with self.subTest(q=q):
+                self.assert_file_block(q, doc, resolver, "成都苑东生产的示例胶囊",
+                                       ("有效期24个月。", "贮藏：密封保存。"), "生产企业为成都苑东，有效期24个月。")
+
+    def test_role_pairs_in_separate_version_phrases_do_not_share_a_fact(self):
+        doc = document("a", "示例胶囊-成都苑东.pdf")
+        q = "我想看示例胶囊两个版本的有效期，一个由成都苑东生产，另一个由成都苑东持有。"
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "示例胶囊", "manufacturer": "成都苑东",
+                                                   "marketing_authorization_holder": "成都苑东"}}))
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)
+        self.assertEqual(req["target_document_ids"], [])
+        self.assertEqual(len(req["source_identity_gaps"]), 2)
+
+    def test_file_block_leaves_an_independent_file_publishable(self):
+        ctx = context("示例检验规程.pdf", gaps=({"text": "资料 A 所需版次", "identity_fields_requested": {"edition": "简化版"},
+                                                 "candidate_document_ids": ["a"]},))
+        q = "核对甲乙两份检验规程的样品保存条件。"
+        split = partitions.freeze_parts(ctx, question=q)
+        part, = split["parts"]
+        self.assertEqual(part["doc_id"], "b")
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        sources = {"S1": {**part, "text": "样品冷藏。"}}
+        answer = partitions.parse(output({"id": "D1", "body": "样品冷藏。[S1]"}), frozen, sources, {"S1"})
+        body, state = publish_fixture(frozen, sources, {"S1"}, answer)
+        self.assertEqual(state, "partial")
+        self.assertIn("样品冷藏。[S1]", body)
+        self.assertIn("本次在可用资料中未确认 资料 A 所需版次", body)
+
+    def test_quoted_route_value_can_limit_a_source_but_table_remark_cannot(self):
+        doc = document("a", "达雷妥尤单抗注射液-甲厂.pdf")
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "达雷妥尤单抗注射液", "route": "静脉输注"}}))
+        limited = "只看“皮下注射版”。达雷妥尤单抗注射液的规格是多少？"
+        remark = "只看《达雷妥尤单抗注射液-甲厂.pdf》。表内备注是“另查皮下注射版”，本文件的贮藏条件是什么？"
+        for q, blocked in ((limited, True), (remark, False)):
+            req = freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)
+            ctx = {"documents": [doc], "delivery_requirement": req}
+            split = partitions.freeze_parts(ctx, question=q)
+            frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+            if blocked:
+                self.assertEqual(req["source_identity_gaps"][0]["identity_fields_requested"], {"route": "皮下注射"})
+                self.assertEqual(split["parts"], [])
+                sources = {"S1": {**version(doc), "text": "本品规格为400mg。"}}
+                with self.assertRaisesRegex(ValueError, "unknown_or_duplicate"):
+                    partitions.parse(output({"id": "D1", "body": "本品规格为400mg。[S1]"}), frozen, sources, {"S1"})
+                answer = partitions.parse(output(), frozen, {}, set())
+                body, state = publish_fixture(frozen, {}, set(), answer)
+                self.assertEqual(state, "insufficient")
+                self.assertIn("皮下注射", body)
+                self.assertNotIn("400mg", body)
+            else:
+                self.assertEqual(req["target_document_ids"], ["a"])
+                self.assertFalse(req["source_identity_gaps"])
+                sources = {"S1": {**version(doc), "text": "贮藏：密封保存。"}}
+                answer = partitions.parse(output({"id": "D1", "body": "贮藏：密封保存。[S1]"}), frozen, sources, {"S1"})
+                body, state = publish_fixture(frozen, sources, {"S1"}, answer)
+                self.assertEqual(state, "answered")
+                self.assertIn("贮藏：密封保存。", body)
+                self.assertNotIn("未确认", body)
+
+    def test_single_target_has_host_title_and_disables_self_contained(self):
+        doc = document("a", "医保收费目录.pdf")
+        q = "《医保收费目录.pdf》写明的计价单位是什么？"
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
+        ctx = {"documents": [doc], "delivery_requirement": req}
+        partition = partitions.freeze_parts(ctx)
+        part, = partition["parts"]
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={},
+                        source_partitions=partition, target_delivery=True)
+        sources = {"S1": {**part, "text": "计价单位为次"}}
+        raw = json.dumps({"kind": "answer", "basis": "self_contained", "body": "按次。"})
+        with self.assertRaises(ValueError):
+            service.parse_with_name_fallback(raw, sources, frozen, None, delivered={"S1"})
+        accepted, _ = service.parse_with_name_fallback(output({"id": "D1", "body": "计价单位为次[S1]"}),
+            sources, frozen, None, delivered={"S1"})
+        self.assertTrue(accepted["body"].startswith("### 医保收费目录.pdf"))
+        with self.assertRaises(ValueError):
+            service.parse_with_name_fallback(output({"id": "D1", "body": "计价单位为次[S1]"}),
+                sources, frozen, None, delivered=set())
+
+    def test_single_billing_catalogue_table_filter_reuses_complete_readback(self):
+        from pathlib import Path
+        from app.services.document_source_reading_service import DocumentSourceReadingError, ReadingBudget
+        from app.services.document_table_result_service import table_plan
+
+        fixture = json.loads((Path(__file__).parents[1] / "fixtures/table-result-ppi.json").read_text())
+        ir, projection = fixture["ir"], fixture["projection"]
+        table = ir["tables"][0]
+        table_id = table["table_id"]
+        table["caption"], table["footnote"] = ["表1 计价目录"], []
+        cells = {c["cell_id"]: c for c in ir["table_cells"]}
+        for slot in table["slot_map"]:
+            r, c = slot["row_index"], slot["column_index"]
+            if c <= 2:
+                slot["text"] = (["项目", "计价单位"][c - 1] if r == 1 else
+                                f"目录项目{r}" if c == 1 else "次" if r in {2, 7} else "天")
+                slot["cell_value_state"] = "source_value"
+                cells[slot["cell_id"]]["text"] = slot["text"]
+        doc = {**document("a", "医保收费目录.pdf"), "parse_run_id": ir["parse_run_id"],
+               "retrieval_projection_id": projection["projection_id"]}
+        request = {"kind": "table", "source": "S1", "column": "计价单位", "equals": "次", "output_column": "项目"}
+        selection = {k: request[k] for k in ("column", "equals", "output_column")}
+        visible = {"S1"}
+        for premise in ("计价单位为次的所有等级发生率", "所有计价单位为次的项目", "计价单位为次的所有项目"):
+            with self.subTest(premise=premise):
+                q = f"列出《医保收费目录.pdf》表1中{premise}"
+                req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
+                ctx = {"documents": [doc], "delivery_requirement": req}
+                split = partitions.freeze_parts(ctx, question=q, resolve_table=lambda *_: {"table_ids": [table_id]})
+                frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+                part, = split["parts"]
+                if "所有等级" in premise:
+                    self.assertTrue(part.get("selection_only"))
+                    self.assertFalse(part.get("table_filter_required"))
+                    continue
+                self.assertTrue(part.get("table_filter_required"))
+                plan = table_plan(ir, projection, table_id, {**selection, "unit_ref": "unit:seed"})
+                units = [{**unit(i + 1, c["chunk_id"]), **part, "source_type": "table_row", "chunk_id": c["chunk_id"],
+                          "structural_ref": {"table_id": table_id, "row_id": c["source_ref"]["row_id"]}}
+                         for i, c in enumerate(plan["chunks"])]
+                sources = {}
+                service.admit_units(frozen, sources, units[:1])
+                self.assertEqual(partitions.parse(json.dumps(request), frozen, sources, visible), request)
+                with self.assertRaisesRegex(ValueError, "requires_table_filter"):
+                    partitions.parse(output({"id": "D1", "body": "目录项目2[S1]", "completeness": "answered"}),
+                                     frozen, sources, visible)
+                with self.assertRaisesRegex(ValueError, "part_shape"):
+                    partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, visible)
+                plan["selection"]["unit_ref"] = sources["S1"]["candidate_id"]
+                plan.update(complete=True, delivered_chunk_ids=[u["chunk_id"] for u in units], table_group_ids=[table_id])
+                with patch.object(service, "get_conn"), patch.object(service, "checkpoint") as save, \
+                     patch("app.services.document_table_result_service.read_table", return_value=(plan, units)):
+                    answer = service.table_answer("t", "tok", frozen, request, sources, ReadingBudget(), time.monotonic() + 60,
+                                                  delivered=visible)
+                body, state = publish_fixture(frozen, sources, visible, answer, table_result=save.call_args.kwargs["table_result"])
+                self.assertEqual(answer["source_ids"], ["S2", "S7"])
+                self.assertEqual(state, "answered")
+                self.assertIn("### 医保收费目录.pdf", body)
+                self.assertIn("目录项目2、目录项目7", body)
+                self.assertEqual(partitions.render_table(frozen, sources, visible, "S1", save.call_args.kwargs["table_result"]), answer)
+        old_partition = {k: v for k, v in split.items() if k != "table_filter_policy"}
+        with self.assertRaisesRegex(ValueError, "source_qa_parts_shape"):
+            partitions.parse(json.dumps(request), {**frozen, "source_partitions": old_partition}, sources, visible)
+        with self.assertRaisesRegex(ValueError, "seed_not_delivered"):
+            partitions.parse(json.dumps(request), frozen, sources, set())
+        with self.assertRaisesRegex(ValueError, "seed_outside_part"):
+            partitions.parse(json.dumps(request), frozen,
+                {"S1": {**sources["S1"], "projection_id": "nearby"}}, visible)
+        with self.assertRaisesRegex(ValueError, "readback_members"):
+            partitions.render_table(frozen, {**sources, "S7": {**sources["S7"], "structural_ref": {"table_id": "other"}}},
+                                    visible, "S1", plan)
+        with self.assertRaisesRegex(DocumentSourceReadingError, "delivery_incomplete"):
+            partitions.render_table(frozen, sources, visible, "S1", {**plan, "complete": False})
+        table_group = [table_id, "continuation"]
+        with_continuation = {**frozen, "source_partitions": {**split, "parts": [{**part, "table_binding": {"table_ids": table_group}}]}}
+        partial = partitions.render_table(with_continuation, sources, visible, "S1",
+                                           {**plan, "table_group_ids": table_group, "physical_pages": [1]})
+        self.assertEqual(partial["completeness"], "partial")
+        self.assertIn("第 1 页", partial["body"])
+        self.assertNotIn("全部项目", partial["body"])
+
+    def test_named_table_binding_controls_ordinary_publication(self):
+        doc = dict(document("a", "医保收费目录.pdf"), document_ir_hash="ir")
+        q = "请给我《医保收费目录.pdf》表1中计价单位为次的全部项目"
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
+        ctx = {"documents": [doc], "delivery_requirement": req}
+        ir = {"ir_hash": "ir", "parse_run_id": doc["parse_run_id"], "source_file_sha256": doc["source_file_sha256"],
+              "tables": [{"table_id": "outpatient", "caption": ["表1 门诊"]}, {"table_id": "inpatient", "caption": ["表2 住院"]}]}
+        with patch("app.services.document_ir_repository_service.load_document_ir_view", return_value={"document_ir": ir}), \
+                patch("app.services.document_retrieval_projection_service.resolve_table_continuations", return_value=ir):
+            split = partitions.freeze_parts(ctx, question=q, resolve_table=lambda doc, selector: partitions.resolve_document_table(None, doc, selector))
+        part, = split["parts"]
+        self.assertEqual(part["table_binding"], {"table_ids": ["outpatient"]})
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        sources = {f"S{i}": {**part, "source_type": "table_row", "structural_ref": {"table_id": table_id}, "text": text}
+                   for i, (table_id, text) in enumerate((("outpatient", "门诊甲项"), ("inpatient", "住院丙项")), 1)}
+        self.assertTrue(part["table_filter_required"])
+        for body in ("住院丙项[S2]", "门诊甲项[S1]、住院丙项[S2]", "全部项目只有门诊甲项[S1]"):
+            with self.assertRaisesRegex(ValueError, "requires_table_filter"):
+                partitions.parse(output({"id": "D1", "body": body}), frozen, sources, set(sources))
+        answer = partitions.parse(output(), frozen, sources, set(sources))
+        body, completeness = publish_fixture(frozen, sources, set(sources), answer)
+        self.assertNotIn("甲项", body)
+        self.assertNotIn("丙项", body)
+        self.assertEqual(completeness, "insufficient")
+
+    def test_table_number_can_bind_unmatched_title_but_not_conflicting_title(self):
+        doc = dict(document("a", "医保收费目录.pdf"), document_ir_hash="ir")
+        ir = {"ir_hash": "ir", "parse_run_id": doc["parse_run_id"], "source_file_sha256": doc["source_file_sha256"],
+              "tables": [{"table_id": "outpatient", "caption": ["表1 门诊项目"]},
+                         {"table_id": "inpatient", "caption": ["表2 住院项目"]}]}
+        for title, expected in (("门诊的项目", "answered"), ("住院项目", "insufficient")):
+            q = f"《医保收费目录.pdf》表1，表题《{title}》，甲项计价单位是什么？"
+            req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
+            ctx = {"documents": [doc], "delivery_requirement": req}
+            with patch("app.services.document_ir_repository_service.load_document_ir_view", return_value={"document_ir": ir}), \
+                    patch("app.services.document_retrieval_projection_service.resolve_table_continuations", return_value=ir):
+                split = partitions.freeze_parts(ctx, question=q,
+                    resolve_table=lambda doc, selector: partitions.resolve_document_table(None, doc, selector))
+            p, = split["parts"]
+            frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+            sources = {f"S{i}": {**p, "source_type": "table_row", "structural_ref": {"table_id": key,
+                "table_context_binding": {"display": {"target_row": {"cells": [{"label": "项目", "value": value},
+                    {"label": "计价单位", "value": "次"}]}}}}, "text": value}
+                for i, (key, value) in enumerate((("outpatient", "门诊甲项"), ("inpatient", "住院丙项")), 1)}
+            if expected == "answered":
+                self.assertTrue(p["selection_only"])
+                self.assertIn("表1 门诊项目", p["title"])
+                with self.assertRaisesRegex(ValueError, "outside_requested_table"):
+                    partitions.parse(output({"id": "D1", "citations": ["S2"]}), frozen, sources, set(sources))
+                answer = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, set(sources))
+            else:
+                self.assertTrue(p["table_binding"]["clarification"].endswith("ambiguous"))
+                answer = partitions.parse(output({"id": "D1", "body": "住院丙项[S2]"}), frozen, sources, set(sources))
+            body, completeness = publish_fixture(frozen, sources, set(sources), answer)
+            self.assertEqual(completeness, expected)
+            self.assertNotIn("住院丙项", body)
+            self.assertNotIn("未按整表筛选", body)
+            self.assertIn("门诊甲项" if expected == "answered" else "请补充表题", body)
+
+    def test_bound_table_keeps_rows_when_an_unverified_note_is_selected(self):
+        doc = document("a", "医保收费目录.pdf")
+        q = "《医保收费目录.pdf》表1中的计价单位和说明是什么？"
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
+        ctx = {"documents": [doc], "delivery_requirement": req}
+        split = partitions.freeze_parts(ctx, question=q,
+            resolve_table=lambda *_: {"table_ids": ["outpatient"], "explanation_blocks": ["verified"]})
+        part, = split["parts"]
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        row = {**version(doc), "source_type": "table_row", "structural_ref": {"table_id": "outpatient",
+            "table_context_binding": {"display": {"target_row": {"cells": [{"label": "计价单位", "value": "次"}]}}}}}
+        sources = {
+            "S1": row,
+            "S2": {**version(doc), "source_type": "table_footnote", "text": "关联未核实的表注。",
+                   "source_identity": {"section_path_json": ["其他事项"]}},
+            "S3": {**row, "structural_ref": {"table_id": "inpatient"}},
+            "S4": {**version(doc), "source_type": "paragraph", "paragraph_id": "block:verified:window:1",
+                   "text": "说明：按实际登记。", "source_identity": {"complete_excerpt_window": True}},
+        }
+        delivered = set(sources)
+
+        def select(*refs):
+            return partitions.parse(output({"id": part["id"], "citations": list(refs)}), frozen, sources, delivered)
+
+        for selected, refs, expected in ((["S1", "S2"], ["S1"], "partial"),
+                (["S2"], [], "insufficient"), (["S1", "S4"], ["S1", "S4"], "answered")):
+            with self.subTest(selected=selected):
+                answer = select(*selected)
+                body, state = publish_fixture(frozen, sources, delivered, answer)
+                self.assertEqual(state, expected)
+                self.assertEqual(answer["source_ids"], refs)
+                self.assertNotIn("关联未核实的表注", body)
+                self.assertEqual("计价单位：次[S1]" in body, bool(refs))
+                self.assertEqual("本次在可用资料中未确认" in body, not refs)
+                if selected == ["S1", "S2"]:
+                    row_body, row_state = publish_fixture(frozen, sources, delivered, select("S1"))
+                    self.assertEqual(row_state, "answered")
+                    self.assertEqual(body, row_body)
+        with self.assertRaisesRegex(ValueError, "outside_requested_table"):
+            select("S1", "S2", "S3")
+        model_part, = partitions.model_parts(split, sources, delivered)
+        self.assertEqual(model_part["citations"], ["S1", "S4"])
+
+    def test_bound_table_keeps_verified_rows_when_prose_excerpt_cannot_be_recovered(self):
+        doc = document("a", "医保收费目录.pdf")
+        q = "《医保收费目录.pdf》表1中的计价单位和说明是什么？"
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
+        ctx = {"documents": [doc], "delivery_requirement": req}
+        split = partitions.freeze_parts(ctx, question=q,
+            resolve_table=lambda *_: {"table_ids": ["outpatient"], "explanation_blocks": ["verified"]})
+        part, = split["parts"]
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        row = {**version(doc), "source_type": "table_row", "source_identity": {"section_path_json": ["门诊收费"]},
+               "structural_ref": {"table_id": "outpatient", "table_context_binding": {"display": {
+                   "target_row": {"cells": [{"label": "计价单位", "value": "次"}]}}}}}
+        incomplete = {**version(doc), "source_type": "paragraph", "text": "说明：未完整送达。",
+                      "source_identity": {"section_path_json": ["门诊收费"], "complete_excerpt_window": False}}
+        for explanation in (incomplete, {**incomplete, "paragraph_id": "block:verified:window:1"}):
+            with self.subTest(explanation=explanation.get("paragraph_id", "same section")):
+                sources = {"S1": row, "S2": explanation}
+                self.assertEqual(partitions.model_parts(split, sources, set(sources))[0]["citations"], ["S1", "S2"])
+                for selected, expected in ((["S1", "S2"], "partial"), (["S2"], "insufficient")):
+                    answer = partitions.parse(output({"id": part["id"], "citations": selected}), frozen, sources, set(sources))
+                    body, state = publish_fixture(frozen, sources, set(sources), answer)
+                    self.assertEqual(state, expected)
+                    self.assertEqual(answer["source_ids"], ["S1"] if expected == "partial" else [])
+                    self.assertNotIn("未完整送达", body)
+                    self.assertEqual("计价单位：次[S1]" in body, expected == "partial")
+                    self.assertEqual("本次在可用资料中未确认" in body, expected == "insufficient")
+
+    def test_selected_document_excerpt_is_literal_and_its_notice_is_program_owned(self):
+        for title, pending in (("样品甲胶囊-甲厂.pdf", True), ("医保收费目录.pdf", False)):
+            with self.subTest(title=title):
+                doc = document("a", title)
+                evidence = Evidence({})
+                evidence.material_types = {"a": "drug_label" if pending else "billing_catalogue"}
+                question = "这份文件写了什么？"
+                requirement = freeze_delivery_requirement(question, [doc], selected_document_ids=["a"],
+                    source_identity_resolver=Resolver([doc], evidence))
+                frozen = {"source_partitions": partitions.freeze_parts({"documents": [doc],
+                    "delivery_requirement": requirement}), "question": question}
+                part, = frozen["source_partitions"]["parts"]
+                self.assertTrue(part["excerpt_only"])
+                sources = {"S1": {**part, "text": "此项登记为按次。", "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
+                selection = output({"id": "D1", "citations": ["S1"]})
+                answer = partitions.parse(selection,
+                                          frozen, sources, {"S1"})
+                self.assertIn("按指定文件摘录", answer["body"])
+                self.assertEqual("产品身份待核" in answer["body"], pending)
+                with self.assertRaisesRegex(ValueError, "source_qa_part_requires_source_selection"):
+                    partitions.parse(output({"id": "D1", "body": "折算收费二次。[S1]"}), frozen, sources, {"S1"})
+                with self.assertRaises(ValueError):
+                    partitions.parse(selection, frozen, {"S1": {**sources["S1"], "projection_id": "other"}}, {"S1"})
+                table = {**sources["S1"], "source_type": "table_row", "text": "正文。本行标记关联表注：其他内容。",
+                         "_target_table_notes": {"texts": ["已绑定注。"]},
+                         "structural_ref": {"table_context_binding": {
+                             "display": {"target_row": {"cells": [{"label": "项目", "value": "正文。"}]},
+                                         "linked_footnotes": ["已绑定注。"]}}}}
+                excerpt = partitions.parse(selection, frozen, {"S1": table}, {"S1"})
+                self.assertIn("项目：正文。\n已绑定注。[S1]", excerpt["body"])
+                self.assertNotIn("其他内容", excerpt["body"])
+                table["_target_table_notes"]["texts"] = []
+                self.assertEqual(partitions.parse(selection, frozen, {"S1": table}, {"S1"})["source_ids"], [])
+
+    def test_selected_excerpt_cannot_drop_the_prohibition_or_publish_a_partial_window(self):
+        doc = document("a", "样品注射液说明书.pdf")
+        q = "这份文件写了什么？"
+        result = freeze_delivery_requirement(q, [doc], selected_document_ids=["a"],
+            source_identity_resolver=Resolver([doc], Evidence({})))
+        split = partitions.freeze_parts({"documents": [doc], "delivery_requirement": result})
+        frozen = {"source_partitions": split, "question": q}
+        part, = split["parts"]
+        sources = {"S1": {**part, "source_type": "paragraph", "text": "应用强心苷期间禁止",
+                          "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}},
+                   "S2": {**part, "source_type": "paragraph", "text": "静注本品。",
+                          "source_identity": {"complete_excerpt_window": True, "excerpt_order": 1}}}
+        with self.assertRaisesRegex(ValueError, "requires_source_selection"):
+            partitions.parse(output({"id": "D1", "body": "静注本品[S1]"}), frozen, sources, {"S1"})
+        selection = output({"id": "D1", "citations": ["S2"]})
+        answer = partitions.parse(selection, frozen, sources, {"S1", "S2"})
+        self.assertIn("应用强心苷期间禁止\n静注本品。[S1][S2]", answer["body"])
+        self.assertEqual(partitions.parse(selection, frozen, sources, {"S2"})["source_ids"], [])
+        for prefix, source_type in (("【禁忌】", "heading"), ("下列用法均禁止。", "paragraph")):
+            sources["S1"].update(text=prefix, source_type=source_type)
+            answer = partitions.parse(selection, frozen, sources, {"S1", "S2"})
+            self.assertIn(prefix + "\n静注本品。", answer["body"])
+        sources["S2"]["source_identity"]["complete_excerpt_window"] = False
+        self.assertEqual(partitions.parse(selection, frozen, sources, {"S1", "S2"})["source_ids"], [])
+
+    def test_excerpt_keeps_section_title_and_intro_across_complete_list_items(self):
+        doc = document("a", "样品注射液说明书.pdf")
+        q = "这份文件的【禁忌】写了什么？"
+        result = freeze_delivery_requirement(q, [doc], selected_document_ids=["a"], source_identity_resolver=Resolver([doc], Evidence({})))
+        ctx = {"documents": [doc], "delivery_requirement": result}
+        split = partitions.freeze_parts(ctx, question=q)
+        part, = split["parts"]
+        self.assertTrue(part["selection_only"])
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        for intro, middle, middle_type in (("下列用法均禁止。", "肌内注射。", "paragraph"),
+                ("以下情况禁用：", "肌内注射。", "paragraph"),
+                ("下列用法均禁止。", "【静脉给药】", "paragraph"),
+                ("下列用法均禁止。", "【静脉给药】", None)):
+            units = ["【禁忌】", intro, middle, "静注本品。"]
+            sources = {f"S{i+1}": {**part, "source_type": "paragraph" if i else "heading", "text": text,
+                                    "source_identity": {"complete_excerpt_window": True, "excerpt_order": i,
+                                                        "section_path_json": ["禁忌"]}} for i, text in enumerate(units)}
+            if middle_type is None:
+                sources["S3"].pop("source_type")
+            raw = output({"id": "D1", "citations": ["S4"]})
+            answer = partitions.parse(raw, frozen, sources, set(sources))
+            body, completeness = publish_fixture(frozen, sources, set(sources), answer)
+            self.assertIn("\n".join(units) + "[S1][S2][S3][S4]", body)
+            self.assertEqual(completeness, "answered")
+            for missing in ("S1", "S2"):
+                delivered = set(sources) - {missing}
+                answer = partitions.parse(raw, frozen, sources, delivered)
+                body, completeness = publish_fixture(frozen, sources, delivered, answer)
+                self.assertEqual(completeness, "insufficient")
+                self.assertEqual(answer["source_ids"], [])
+                self.assertNotIn("静注本品", body)
+
+    def test_excerpt_completion_receipt_is_read_only_and_scoped_to_the_new_part(self):
+        from app.services.document_source_reading_service import _raw_candidate_from_row
+        from app.services.document_version_scope_service import CanonicalDocumentScope
+
+        text = "应用强心苷期间禁止静注本品。"
+        exact = CanonicalDocumentScope(doc_id="a", active_parse_run_id="p1", active_projection_id="proj1")
+        doc = document("a", "样品注射液说明书.pdf")
+        requirement = freeze_delivery_requirement("这份文件写了什么？", [doc], selected_document_ids=["a"],
+            source_identity_resolver=Resolver([doc], Evidence({})))
+        split = partitions.freeze_parts({"documents": [doc], "delivery_requirement": requirement})
+        context = service._figure_text_context({"source_partitions": split}, doc)
+        row = dict(kb_chunk_id="chunk", source_unit_id="block", paragraph_id="para", page_no=1,
+                   source_unit_type="paragraph", evidence_text=text, evidence_text_hash=chunk_text_hash(text),
+                   source_ref={"window_index": 1, "window_count": 1})
+        read = lambda material: _raw_candidate_from_row(context=material, exact=exact, row=row, unit_ref="unit")
+        self.assertNotIn("complete_excerpt_window", read(doc)["source_identity"])
+        self.assertIs(read(context)["source_identity"]["complete_excerpt_window"], True)
+        row["source_ref"]["window_count"] = 2
+        self.assertIs(read(context)["source_identity"]["complete_excerpt_window"], False)
+
+    def test_route_permission_uses_the_same_version_condition_instead_of_free_text(self):
+        doc = document("a", "样品注射液说明书.pdf")
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "样品注射液"}}))
+        for q in ("应用强心苷期间，据样品注射液说明书判断是否可以静脉给药。", "应用强心苷期间，《样品注射液说明书.pdf》可静脉注射吗？",
+                  "应用强心苷期间，《样品注射液说明书.pdf》静脉给药可以吗？", "《样品注射液说明书.pdf》适合皮下注射吗？"):
+            result = freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)
+            split = partitions.freeze_parts({"documents": [doc], "delivery_requirement": result})
+            frozen = {"source_partitions": split, "question": q}
+            part, = split["parts"]
+            self.assertTrue(part["selection_only"])
+            statement = "贮藏：密封保存。" if "皮下" in q else "应用强心苷期间禁止静注本品。"
+            sources = {"S1": {**part, "text": statement,
+                              "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
+            with self.assertRaisesRegex(ValueError, "requires_source_selection"):
+                partitions.parse(output({"id": "D1", "body": "未读到禁令，因此允许[S1]"}), frozen, sources, {"S1"})
+            answer = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, {"S1"})
+            if "皮下" in q:
+                self.assertEqual(answer["source_ids"], [])
+                self.assertNotIn("允许", answer["body"])
+            else:
+                self.assertIn("应用强心苷期间禁止静注本品。[S1]", answer["body"])
+
+    def test_registered_permission_question_cannot_publish_from_storage(self):
+        doc = document("a", "样品注射液说明书.pdf")
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "样品注射液"}}))
+        for ending in ("可否皮下注射？", "能不能皮下注射？", "可不可以皮下注射？", "能否皮下注射？", "是否可以皮下注射？",
+                       "是否能皮下注射？", "可以经皮下注射吗？", "适合皮下注射吗？", "允许皮下注射吗？"):
+            q = "《样品注射液说明书.pdf》" + ending
+            ctx = {"documents": [doc], "delivery_requirement": freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)}
+            split = partitions.freeze_parts(ctx, question=q)
+            part, = split["parts"]
+            self.assertTrue(part["selection_only"], ending)
+            frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+            sources = {"S1": {**part, "text": "贮藏：密封保存。", "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
+            with self.assertRaisesRegex(ValueError, "requires_source_selection"):
+                partitions.parse(output({"id": "D1", "body": "未读到禁令，因此允许皮下注射[S1]"}), frozen, sources, {"S1"})
+            answer = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, {"S1"})
+            body, completeness = publish_fixture(frozen, sources, {"S1"}, answer)
+            self.assertEqual(completeness, "insufficient")
+            self.assertEqual(answer["source_ids"], [])
+            self.assertNotIn("允许皮下注射", body)
+
+    def test_acceptance_freezes_official_version_labels_only_for_new_identity_requests(self):
+        ctx = context("示例规程")
+        with patch("app.core.config.get_settings", return_value=type("Settings", (), {
+                    "source_qa_field_identity_enabled": True})()), \
+                patch("app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract",
+                      return_value={"document_context": ctx}), \
+                patch("app.services.document_source_quote_publication_service.controlled_scope_documents",
+                      return_value=ctx["documents"]), \
+                patch("app.services.label_qa_source_service.freeze_source", return_value=None), \
+                patch.object(service, "fetch_all", side_effect=[[], [
+                    {"doc_id": "a", "version_label": "2025版"}, {"doc_id": "b", "version_label": "2026版"}]]):
+            frozen = service.accept_context(None, session={"session_id": "s"}, actor="u",
+                                            is_admin=False, question="比较示例规程", scope={})
+        self.assertEqual([p["title"] for p in frozen["source_partitions"]["parts"]],
+                         ["示例规程（2025版）", "示例规程（2026版）"])
+
+    def test_partition_attribution_across_document_types(self):
+        for title, wording in (
+                ("示例片说明书", "本品用于示例"),
+                ("医保检查收费目录", "计价单位为次"),
+                ("检验操作规程", "交接时记录标本")):
+            with self.subTest(title=title):
+                ctx = context(title, labels=("2025", "2026"))
+                split = partitions.freeze_parts(ctx)
+                frozen = {"source_partitions": split, "question": title}
+                a, b = split["parts"]
+                sources = {"S1": {**a, "text": wording}, "S2": {**b, "text": wording}}
+                valid = partitions.parse(output({"id": "D2", "body": wording + "[S2]"},
+                                               {"id": "D1", "body": wording + "[S1]"}),
+                                         frozen, sources, set(sources))
+                self.assertLess(valid["body"].index("2025"), valid["body"].index("2026"))
+                self.assertEqual(valid["source_ids"], ["S1", "S2"])
+                for forged in ({**b}, {**a, "parse_run_id": "p1-copy"}, {**a, "projection_id": "proj1-copy"}):
+                    with self.assertRaises(ValueError):
+                        partitions.parse(output({"id": "D1", "body": wording + "[S2]"}),
+                                         frozen, {**sources, "S2": {**forged, "text": wording}}, set(sources))
+                with self.assertRaises(ValueError):
+                    partitions.parse(output({"id": "D1", "body": wording + "[S1]"}),
+                                     frozen, sources, {"S2"})
+
+    def test_fences_citation_list_whitespace_missing_source_and_local_annotation(self):
+        ctx = context("示例资料", gaps=({"text": "用户指定的第三份资料"},))
+        split = partitions.freeze_parts(ctx)
+        frozen = {"source_partitions": split, "question": "比较资料",
+                  "citation_format_policy": CITATION_FORMAT_POLICY_V2}
+        a, b = split["parts"]
+        sources = {"S1": {**a, "text": "保留记录"}, "S2": {**a, "text": "另存副本"},
+                   "S3": {**b, "text": "未送达"}}
+        parsed = partitions.parse("```json\n" + output({"id": " D1 ", "body":
+            "### 生成标题\n保留记录及副本[S1, S2]\n另待确认"}) + "\n```",
+            frozen, sources, {"S1", "S2"})
+        self.assertTrue(parsed["body"].startswith("### 示例资料（资料 1）"))
+        self.assertNotIn("### 生成标题", parsed["body"])
+        self.assertIn("另待确认（此处依据待核对）", parsed["body"])
+        self.assertIn("本次在可用资料中未确认 示例资料（资料 2）", parsed["body"])
+        self.assertIn("本次在可用资料中未确认 用户指定的第三份资料", parsed["body"])
+        self.assertEqual("partial", parsed["completeness"])
+        self.assertEqual(["S1", "S2"], parsed["source_ids"])
+        self.assertEqual(parsed, partitions.render(frozen, sources, {"S1", "S2"}, parsed["partition_answers"]))
+
+    def test_frozen_binding_conflict_and_duplicate_or_unknown_model_part_are_rejected(self):
+        ctx = context("示例资料")
+        ctx["delivery_requirement"]["source_identity_bindings"][1]["projection_id"] = "wrong"
+        with self.assertRaisesRegex(ValueError, "identity_mismatch"):
+            partitions.freeze_parts(ctx)
+        split = partitions.freeze_parts(context("示例资料"))
+        model_part = {"id": "D1", "body": "内容"}
+        for raw in (output(model_part, model_part), output({**model_part, "id": "D3"}),
+                    '{"kind":"answer","parts":[],"parts":[]}'):
+            with self.assertRaises(ValueError):
+                partitions.parse(raw, {"source_partitions": split, "question": "比较"}, {}, set())
+
+    def test_finish_rejects_modified_body_before_database_publish(self):
+        ctx = context("示例资料")
+        split = partitions.freeze_parts(ctx)
+        frozen = freeze(session_id="s", actor="u", question="比较资料", context=ctx, scope={},
+                        history=[], source_partitions=split)
+        sources = {"S1": {**split["parts"][0], "text": "保留记录"}}
+        parsed = partitions.parse(output({"id": "D1", "body": "保留记录[S1]"}), frozen, sources, {"S1"})
+        parsed["body"] = "篡改"
+        turn = {"state": "running", "dispatch_context_json": {"source_qa": frozen,
+                "source_qa_execution": {"token": "t", "deadline_epoch": 10**12, "sources": sources,
+                "attempts": [{"messages": [{"content": '{"sources":[{"citation":"S1"}]}'}]}]}}}
+        with patch.object(service, "get_conn"), patch.object(service, "fetch_one", return_value=turn), \
+                patch.object(service, "revalidate") as revalidate, patch.object(service, "execute") as execute:
+            with self.assertRaisesRegex(ValueError, "publication_mismatch"):
+                service.finish("id", "t", parsed)
+        revalidate.assert_not_called()
+        execute.assert_not_called()
+
+    def test_generation_corrects_cross_document_citation_before_publish(self):
+        ctx = context("示例检验规程")
+        split = partitions.freeze_parts(ctx)
+        frozen = freeze(session_id="s", actor="u", question="比较两版检验规程", context=ctx,
+                        scope={}, history=[], source_partitions=split)
+        a, b = split["parts"]
+        units = [{**unit(1, "保留记录"), **a}, {**unit(2, "交接核对"), **b}]
+        final, sent = [], []
+        responses = iter([
+            output({"id": "D1", "body": "交接核对[S2]"}),
+            "```json\n" + output({"id": "D1", "body": "保留记录[S1]"},
+                                 {"id": "D2", "body": "交接核对[S2]"}) + "\n```",
+        ])
+
+        async def stream(*_, messages, **__):
+            sent.append(json.loads(messages[-1]["content"]))
+            yield SimpleNamespace(type="text", data=next(responses))
+            yield SimpleNamespace(type="terminal_receipt", data={"stop_reason": "stop"})
+
+        with patch.object(service, "get_conn"), patch.object(service, "revalidate"), \
+                patch.object(service, "retrieve", return_value=(units, {"reads": []})), \
+                patch("app.llm.chat_stream.stream_chat_completion_to_target", side_effect=stream):
+            outcome = asyncio.run(service.execute_source_qa(frozen, turn_id="turn", token="token",
+                runtime_run_id="run", checkpoint_fn=lambda *args, **kwargs: None,
+                finish_fn=lambda _turn, _token, answer, **kwargs: final.append((answer, kwargs)),
+                resolve_target=lambda **_: exact_target(model_name="qwen3.6-35b-a3b", qwen36_thinking_mode="off")))
+        self.assertEqual(outcome, {"completed": True}, final)
+        self.assertEqual(len(sent), 2)
+        self.assertEqual([p["citations"] for p in sent[0]["parts"]], [["S1"], ["S2"]])
+        self.assertTrue(sent[1]["feedback"]["mechanical_error"])
+        self.assertEqual(len(final), 1)
+        self.assertEqual(final[0][0]["source_ids"], ["S1", "S2"])
+
+
+class AntecedentTests(unittest.TestCase):
+    def test_no_current_scope_keeps_prior_version_missing_instead_of_widening(self):
+        old = context("示例片说明书")["delivery_requirement"]
+        with patch("app.core.config.get_settings", return_value=type("Settings", (), {
+                    "source_qa_field_identity_enabled": True})()), \
+                patch("app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract",
+                      return_value=None), \
+                patch("app.services.label_qa_source_service.freeze_source", return_value=None), \
+                patch.object(service, "previous_source_identity", return_value=old), \
+                patch.object(service, "fetch_all", return_value=[]):
+            frozen = service.accept_context(None, session={"session_id": "s"}, actor="u",
+                                            is_admin=False, question="本品有什么限制？", scope={})
+        self.assertEqual(frozen["source_partitions"]["parts"], [])
+        self.assertEqual(frozen["source_partitions"]["missing"], ["上一轮指定的资料版本"])
+
+    def test_only_immediate_previous_confirmed_versions_continue(self):
+        docs = [document("x", "示例片-甲厂.pdf", version="1"), document("y", "示例片-甲厂.pdf", version="2")]
+        resolver = Resolver(docs, Evidence({doc_id: {"generic_name": "示例片"} for doc_id in ("x", "y")}))
+        def resolve(question, permitted=None, previous=None):
+            return freeze_delivery_requirement(question, docs, selected_document_ids=permitted,
+                source_identity_resolver=resolver, previous_source_identity=previous)
+        previous = resolve("示例片-甲厂 说明书列出哪些内容？")
+        self.assertEqual(set(previous["target_document_ids"]), {"x", "y"})
+        for pronoun in ("本品", "该药", "这份说明书"):
+            with self.subTest(pronoun=pronoun):
+                result = resolve(pronoun + "能读到什么？", previous=previous)
+                self.assertEqual(set(result["target_document_ids"]), {"x", "y"})
+                self.assertEqual(result["source_identity_bindings"], [
+                    {**binding, "subquestion": {"question": pronoun + "能读到什么？", "depends_on": {}}}
+                    for binding in previous["source_identity_bindings"]])
+                self.assertEqual(resolve(pronoun + "能读到什么？", previous={})["target_document_ids"], [])
+        scoped = resolve("本品能读到什么？", permitted=["x"], previous=previous)
+        self.assertEqual(scoped["target_document_ids"], ["x"])
+        self.assertTrue(scoped["source_identity_gaps"])
+        old_y = dict(previous["source_identity_bindings"][1], projection_id="superseded")
+        drift = resolve("本品能读到什么？", previous={**previous,
+                        "source_identity_bindings": [previous["source_identity_bindings"][0], old_y]})
+        self.assertEqual(len(drift["target_document_ids"]), 1)
+        self.assertTrue(drift["source_identity_gaps"])
+        renamed = resolve("本品能读到什么？", previous={**previous,
+                          "source_identity_bindings": [{**b, "document_title": "旧文件名"}
+                                                      for b in previous["source_identity_bindings"]]})
+        self.assertEqual(set(renamed["target_document_ids"]), {"x", "y"})
+        self.assertTrue(all("file_locator" not in b["field_evidence"] for b in renamed["source_identity_bindings"]))
+
+    def test_previous_user_message_without_source_turn_ends_antecedent(self):
+        with patch.object(service, "fetch_one", return_value={"frozen": None}) as fetch:
+            self.assertEqual(service.previous_source_identity(None, session_id="s", actor="u"), {})
+        sql = fetch.call_args.args[1]
+        self.assertIn("LEFT JOIN", sql)
+        self.assertIn("ORDER BY m.seq DESC LIMIT 1", sql)
+
+
+if __name__ == "__main__":
+    unittest.main()

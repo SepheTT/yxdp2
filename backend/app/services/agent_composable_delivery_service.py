@@ -478,12 +478,21 @@ def _output_mode(question: str) -> str:
     return "excerpt" if quote and not interpret else "explanation"
 
 
+def source_qa_antecedent_requested(text: str) -> bool:
+    return bool(re.search(
+        r"(?:^\s*(?:请问\s*)?(?:本品|该药(?:品)?)|(?:该|这份|这个|上述|前述|本)"
+        r"(?:说明书|资料|文档|共识|指南|文章)|\b(?:this|that) (?:document|guideline|consensus)\b)",
+        text, re.I))
+
+
 def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
                                 history: list[dict[str, Any]] | None = None, *,
                                 selected_document_ids: list[str] | None = None,
                                 selected_source_classes: bool = False,
                                 title_aliases: dict[str, list[str]] | None = None,
-                                label_document_ids: set[str] | None = None) -> dict[str, Any]:
+                                label_document_ids: set[str] | None = None,
+                                source_identity_resolver: Any = None,
+                                previous_source_identity: dict[str, Any] | None = None) -> dict[str, Any]:
     text = str(question or "")
     output_mode = _output_mode(text)
     # Qualification comes from the caller's explicit, already authorized scope.
@@ -557,8 +566,24 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         return list(dict.fromkeys(resolved))
 
     reference_audit: list[dict[str, Any]] = []
+    selected_count_mismatch = False
+    history_ambiguous = False
 
     def matches(value: str, origin: str = "question") -> tuple[list[str], bool]:
+        if source_identity_resolver is not None:
+            references = source_identity_resolver.match(value, list(readable_in_order), origin=origin)
+            if not references and origin == "question":
+                chosen = readable_in_order[0] if len(selected) == len(readable_in_order) == 1 else None
+                reference = source_identity_resolver.explicit_file_request(value, chosen,
+                    force=bool(chosen and selected_reference(value)))
+                if reference:
+                    references.append(reference)
+            reference_audit.extend(references)
+            gaps = [r for r in references if r["reason"] == "identity_not_found"]
+            unmatched_names.extend(r["text"] for r in gaps)
+            near_ids.update(d for r in gaps for d in r["candidate_document_ids"])
+            ids = list(dict.fromkeys(d for r in references for d in r.get("retained_document_ids", [])))
+            return ids, bool(gaps)
         # Map normalized navigation coordinates back to the user's exact text.
         chars, offsets = [], []
         for index, char in enumerate(value):
@@ -711,9 +736,17 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
                 unmatched_names.append(original(record['start']+1, record['end']-1))
         return list(dict.fromkeys(ids)), ambiguous
 
+    readable_in_order = [str(d["source_document_id"]) for d in documents]
     ids, unresolved = matches(text)
     selected_scope_used = selected_reference(text)
-    if selected_scope_used and (not ids or re.search(r"比较|对比|全部|所有|分别", text)):
+    if selected_scope_used and source_identity_resolver is not None and selected_source_classes:
+        counts = re.findall(r"(?:所选|已选|已选择的|选中的)(?:的)?([一二两三四五六七八九十0-9]+)(?:份|篇|个|部)(?:资料|文档|文件|共识|指南|文章)", text)
+        chinese = dict(zip("一二三四五六七八九十", range(1, 11)), 两=2)
+        selected_count_mismatch = any(
+            (int(count) if count.isascii() and count.isdigit() else chinese.get(count)) != len(readable_in_order)
+            for count in counts)
+    if selected_scope_used and (not ids or re.search(r"比较|对比|全部|所有|分别", text)) and (
+            source_identity_resolver is None or not reference_audit):
         # Explicit names still have to resolve. A selected set never rescues an
         # unavailable named version or a conflicting second named document.
         ids = list(dict.fromkeys(ids + [str(d["source_document_id"]) for d in documents
@@ -729,20 +762,62 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
     # "该说明书" follows the previous turn's label when there is one; without
     # an antecedent it keeps the ordinary (unnarrowed) scope instead of asking.
     label_deictic = not deictic and bool(re.search(r"(?:该|这份|这个|上述|前述|本)说明书", text))
-    if not ids and not unresolved and label_deictic:
+    bound_history = previous_source_identity is not None and source_identity_resolver is not None
+    if bound_history and not ids and not unresolved and source_qa_antecedent_requested(text):
+        from app.services.source_qa_identity_evidence import version
+        from app.services.source_qa_identity_service import comparable
+        prior = previous_source_identity
+        current = {d["source_document_id"]: d for d in documents}
+        confirmed = []
+        prior_bindings = [b for b in prior.get("source_identity_bindings", ()) if not (
+            b.get("navigation_only") or b.get("excerpt_only") or prior.get("needs_clarification"))]
+        owners = {next((comparable(item["value"]) for item in b.get("field_evidence", {}).get("generic_name", ())),
+                       b["doc_id"]) for b in prior_bindings}
+        for binding in prior_bindings:
+            doc_id = binding["doc_id"]
+            doc = current.get(doc_id)
+            if doc and all(binding.get(k) == v for k, v in version(doc).items()):
+                binding, dependencies, rejected = source_identity_resolver.rebind_antecedent(text, binding, owners=len(owners))
+                if binding is None:
+                    reference_audit.append({"origin": "history", "text": text,
+                        "question": text, "reason": "identity_not_found",
+                        "identity_fields_requested": dict(dependencies),
+                        **({"clarification": rejected[0]["clarification"]}
+                           if rejected and rejected[0].get("clarification") else {}),
+                        "file_locator_requested": None, "field_decisions": rejected})
+                    continue
+                binding = {**binding, "subquestion": {"question": text, "depends_on": dict(dependencies)}}
+                if binding.get("document_title") and binding["document_title"] != doc["document_title"]:
+                    binding = {**binding, "document_title": doc["document_title"], "part_title": None,
+                               "field_evidence": {field: evidence for field, evidence in
+                                   binding.get("field_evidence", {}).items() if field != "file_locator"}}
+                confirmed.append(binding)
+            else:
+                title = binding.get("part_title") or binding.get("document_title") or "上一轮指定的资料版本"
+                reference_audit.append({"origin": "history", "text": title,
+                    "reason": "identity_not_found", "identity_fields_requested": {},
+                    "file_locator_requested": None, "field_decisions": []})
+        ids = list(dict.fromkeys(b["doc_id"] for b in confirmed))
+        if ids:
+            reference_audit.append({"origin": "history", "text": "上一轮确认的资料",
+                "reason": "identity_confirmed", "retained_document_ids": ids, "bindings": confirmed})
+        else:
+            history_ambiguous = True
+    if not bound_history and not ids and not unresolved and label_deictic:
         for message in reversed(history or []):
             if message.get("role") not in {"user", "assistant"}:
                 continue
             previous, uncertain = matches(str(message.get("content") or ""), "history")
             if previous or uncertain:
                 ids = previous if len(previous) == 1 and not uncertain else []
+                history_ambiguous = not ids
                 break
             if message.get("role") == "user":
                 break
         unmatched_names.clear()
         ambiguous_names.clear()
         near_ids.clear()
-    if not ids and not unresolved and deictic:
+    if not bound_history and not ids and not unresolved and deictic:
         for message in reversed(history or []):
             # The latest explicit title is a navigation antecedent only.
             # Never promote historical medical prose into evidence. Multiple
@@ -759,14 +834,52 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
                 # older titles; lexical search through the entire conversation
                 # cannot establish that a topic continued.
                 break
-        if not ids and len(documents) == 1:
+        if not ids and len(documents) == 1 and (source_identity_resolver is None or not unresolved):
             ids = [str(documents[0]["source_document_id"])]
         unresolved = unresolved or not ids
+        history_ambiguous = unresolved
+    identity = {}
+    if source_identity_resolver is not None:
+        from app.services.source_qa_identity_service import POLICY
+        if not ids and not unresolved and not reference_audit and selected:
+            ids = readable_in_order
+        already_bound = {p["doc_id"] for r in reference_audit for p in r.get("bindings", ())}
+        for doc_id in (d for d in ids if d not in already_bound):
+            reference_audit.append(source_identity_resolver.explicit_file_request(text, doc_id, force=True, owners=len(ids)))
+        bound_ids = {p["doc_id"] for r in reference_audit for p in r.get("bindings", ())}
+        ids = [d for d in ids if d in bound_ids]
+        gaps = [{**{k: r[k] for k in ("text", "identity_fields_requested", "file_locator_requested", "field_decisions")},
+                 "candidate_document_ids": r.get("candidate_document_ids", []),
+                 **({"question_scope": r["question_scope"]} if "question_scope" in r else {}),
+                 **({"clarification": r["clarification"]} if r.get("clarification") else {}),
+                 "question": r.get("question", r["text"])}
+                for r in reference_audit if r["reason"] == "identity_not_found"]
+        # A recognized source with no target never widens to the whole scope.
+        selected_unavailable = selected_scope_used and not selected
+        if selected_count_mismatch or history_ambiguous or selected_unavailable:
+            ids, unresolved = [], True
+        elif gaps:
+            unresolved = not ids
+        bindings = [{**p, "location": r.get("location"), "subquestion": p.get("subquestion") or {
+                        **({"question_scope": r["question_scope"]} if "question_scope" in r else {}),
+                        "question": r.get("question", text), "depends_on": r.get("identity_fields_requested", {})}}
+                    for r in reference_audit
+                    for p in r.get("bindings", []) if p["doc_id"] in ids]
+        identity = {
+            "source_identity_policy": POLICY, "source_identity_bindings": bindings,
+            "source_identity_gaps": gaps, "source_identity_quantities": source_identity_resolver.quantities(text),
+            "clarification_reason": ("selected_count_mismatch" if selected_count_mismatch
+                else "source_identity_qualification_ambiguous" if unresolved and any(g.get("clarification") for g in gaps)
+                else "history_identity_unresolved" if history_ambiguous
+                else "selected_scope_unavailable" if selected_unavailable
+                else "requested_identity_unverified" if unresolved and gaps else None),
+        }
     return {"schema_version": "composable-delivery-requirement/v1",
+            **identity,
             **({"title_resolution_policy": "selected-upload-copy-title/v1"}
                if selected_document_ids is not None else {}),
             **({"selected_scope_resolution_policy": "explicit-selected-document-set/v3" if selected_source_classes else "explicit-selected-document-set/v1"} if selected_scope_used else {}),
-            "source_reference_policy": "source-identity-intersection/v1",
+            "source_reference_policy": identity.get("source_identity_policy", "source-identity-intersection/v1"),
             "source_references": reference_audit,
             "output_operation_policy": "explicit-output-operation/v2",
             "bounded_status_policy": "host-owned-notice/v2",

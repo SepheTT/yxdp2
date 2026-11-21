@@ -1051,6 +1051,8 @@ def build_composable_qfo_contract(
     user_request: str = "",
     selected_source_classes: bool = False,
     include_supplemental_sources: bool = False,
+    source_identity_policy: str | None = None,
+    previous_source_identity: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Freeze current readable canonical KB members for one ordinary Agent run.
 
@@ -1164,13 +1166,24 @@ def build_composable_qfo_contract(
     # The current message can already be persisted. It is not antecedent history.
     if history and history[-1].get("role") == "user" and history[-1].get("content") == user_request:
         history = history[:-1]
-    title_aliases, label_document_ids = label_title_aliases(conn, documents) if user_request else (None, None)
+    identity_options = {}
+    if source_identity_policy is not None:
+        from app.services.source_qa_identity_evidence import LiveEvidence
+        from app.services.source_qa_identity_service import POLICY, Resolver
+        if source_identity_policy != POLICY:
+            raise ValueError("source_qa_identity_policy_invalid")
+        identity_options["source_identity_resolver"] = Resolver(documents, LiveEvidence(conn, documents))
+        if previous_source_identity is not None:
+            identity_options["previous_source_identity"] = previous_source_identity
+    title_aliases, label_document_ids = (label_title_aliases(conn, documents)
+        if user_request and not identity_options else (None, None))
     context["delivery_requirement"] = freeze_delivery_requirement(
         user_request, documents, history,
         selected_document_ids=sorted(requested_docs) if requested_docs else None,
         selected_source_classes=selected_source_classes,
         title_aliases=title_aliases,
         label_document_ids=label_document_ids,
+        **identity_options,
     )
     if include_supplemental_sources and context["delivery_requirement"].get("target_document_ids"):
         context[SOURCES_KEY] = freeze_sources(actor_user_id=actor_user_id, scope=scope,

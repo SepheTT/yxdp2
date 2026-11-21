@@ -79,7 +79,7 @@ class FileIdentityTests(unittest.TestCase):
             source_ref=dict(char_start=0,char_end=len(text)),evidence_text_hash=chunk_text_hash(text))
         with patch.object(extractor,'fetch_all',return_value=[hit]) as read:
             result=extractor.live_sections(None,live)
-        self.assertEqual(read.call_args.args[2],('d','new-p','new-r'))
+        self.assertEqual(read.call_args.args[2],(['d'],['new-p'],['new-r']))
         self.assertEqual(result[0]['fragments'][0]['projection_id'],'new-r')
         self.assertEqual(result[0]['fragments'][0]['chunk_id'],'new-c')
         self.assertTrue(any(s['section_name']=='儿童用药' and s['state']=='missing' for s in result))

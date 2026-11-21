@@ -91,6 +91,7 @@ class FeatureFlagDeploymentWiringTests(unittest.TestCase):
             ("SOURCE_QA_ENABLED", "true", "false"),
             ("SOURCE_QA_ALLOWED_USER_IDS", "*", ""),
             ("SOURCE_QA_DEFAULT_ENABLED", "true", "true"),
+            ("SOURCE_QA_FIELD_IDENTITY_ENABLED", "false", "false"),
         ):
             with self.subTest(name=name):
                 self.assertEqual(re.findall(rf"(?m)^{name}=(.*)$", template), [value])

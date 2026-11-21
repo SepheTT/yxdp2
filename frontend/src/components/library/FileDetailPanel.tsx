@@ -41,6 +41,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/lib/auth-context";
+import { DocumentIdentityFields } from "@/components/library/DocumentIdentityFields";
 import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
 import { ReparseGuardDialog } from "./text-supplement/ReparseGuardDialog";
 import { reparseSupplementPreflight, type ReparsePreflight } from "@/lib/api";
@@ -55,7 +56,6 @@ import { DocumentIdentityDrawer } from "@/components/library/DocumentIdentityDra
 import { DocumentVersionDrawer } from "@/components/library/DocumentVersionDrawer";
 import { FileMaintenanceDrawer } from "@/components/library/FileMaintenanceDrawer";
 import {
-  currentIdentityCard,
   identityStatusLabel,
   sourceVersionLabel,
   useDocumentIdentity,
@@ -294,7 +294,7 @@ export default function FileDetailPanel({
   const [sourceRunNotice, setSourceRunNotice] = useState<string | null>(null);
   // Identity is read once per file and shared by the summary, the admin rows and
   // both drawers, so they can never show different revisions.
-  const identity = useDocumentIdentity(file.file_id, !!file.doc_id);
+  const identity = useDocumentIdentity(file.file_id, !!file.doc_id, file.original_name);
 
   const refsRequest = useRef(0);
   const loadRefs = useCallback(async () => {
@@ -762,15 +762,6 @@ export default function FileDetailPanel({
     : "";
 
   const identityView = identity.view;
-  const identityCard = currentIdentityCard(identityView);
-  const isDrugLabel = (identityCard?.proposed_changes.doc_type ?? file.doc_type) === "drug_label";
-  const product = identityCard?.product ?? {};
-  const productText = (key: string) => {
-    const value = product[key];
-    return Array.isArray(value) ? value.join("、") : value ?? "";
-  };
-  const dosageAndSpec = [productText("dosage_form"), productText("specifications")].filter(Boolean).join(" · ");
-  const showLabelIdentity = isDrugLabel && !!(productText("generic_name") || dosageAndSpec || productText("manufacturer"));
   const structure = file.document_structure_summary;
   const limitedTables = structure?.status === "ready" ? structure.limited_table_count ?? 0 : 0;
   const untrustedTables = structure?.status === "ready" ? structure.untrusted_table_count ?? 0 : 0;
@@ -1172,29 +1163,8 @@ export default function FileDetailPanel({
       {/* ── 5. 资料信息 ─────────────────────────────────────────────── */}
       <details className="file-detail-metadata" open data-testid="file-detail-info">
         <summary className="file-detail-metadata-summary">资料信息</summary>
+        {identityView ? <DocumentIdentityFields view={identityView} /> : null}
         <dl className="file-detail-metadata-body grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
-          {showLabelIdentity ? (
-            <>
-              {productText("generic_name") ? (
-                <>
-                  <dt className="text-muted-foreground">通用名</dt>
-                  <dd>{productText("generic_name")}</dd>
-                </>
-              ) : null}
-              {dosageAndSpec ? (
-                <>
-                  <dt className="text-muted-foreground">剂型·规格</dt>
-                  <dd>{dosageAndSpec}</dd>
-                </>
-              ) : null}
-              {productText("manufacturer") ? (
-                <>
-                  <dt className="text-muted-foreground">生产厂家</dt>
-                  <dd>{productText("manufacturer")}</dd>
-                </>
-              ) : null}
-            </>
-          ) : null}
           <dt className="text-muted-foreground">所在目录</dt>
           <dd>{folderName}</dd>
           <dt className="text-muted-foreground">上传</dt>

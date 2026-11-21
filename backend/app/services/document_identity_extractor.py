@@ -13,6 +13,7 @@ from app.retrieval.linearrag.medical_ner import _load_dictionary_sections
 from app.services.document_retrieval_projection_service import chunk_text_hash
 
 EXTRACTOR_VERSION = 'document_identity/v8'
+READ_ONLY_EXTRACTOR_VERSION = 'document_identity/v9'
 PRODUCT_FIELDS = ('generic_name', 'brand_name', 'manufacturer', 'marketing_authorization_holder',
                   'ingredient_qualifier', 'dosage_form', 'specifications', 'approval_number', 'revision_date')
 
@@ -113,7 +114,14 @@ def _store(card, field, value, spans, start, end, row):
         card['issues'].append(field + ':' + str(exc))
         return False
     if field.startswith('product.'):
-        card['product'][field.split('.', 1)[1]] = value
+        key = field.split('.', 1)[1]
+        card['product'][key] = value
+        if 'product_comparison' in card:
+            card['product_comparison'][key] = comparison_product_value(value)
+            card['product_original'][key] = ''.join(
+                hit['text'][max(start, left) - left + overlap:min(end, right) - left + overlap]
+                for left, right, hit, overlap in spans if min(end, right) > max(start, left)
+            )
     else:
         card[field] = value
     card['provenance'][field] = fragments
@@ -130,6 +138,7 @@ _SCRIPT_TABLES = {
 }
 _FORMULA_SYMBOLS = {'cdot': '·', 'times': '×', 'sim': '～', '%': '%', 'mu': 'μ',
                     'geq': '≥', 'ge': '≥', 'leq': '≤', 'le': '≤', 'pm': '±'}
+_READ_ONLY_SYMBOLS = {**_FORMULA_SYMBOLS, 'omega': 'ω', 'alpha': 'α', 'beta': 'β', 'gamma': 'γ', 'delta': 'δ'}
 
 
 def _specification_script(match):
@@ -142,7 +151,7 @@ def _specification_script(match):
     return match[1]+'('+content+')'
 
 
-def _plain_specification_markup(value):
+def _plain_specification_markup(value, *, symbols=_FORMULA_SYMBOLS):
     # Formatting wrappers/operators follow the existing OCR helpers, but script
     # levels must survive: 10^8 is not 108. Each pass removes inner markup, so
     # nested wrappers terminate at a fixed point without discarding unknowns.
@@ -158,7 +167,7 @@ def _plain_specification_markup(value):
         value = re.sub(r'([_^]\s*|\\[A-Za-z]+\s*)?\{([^{}]*)\}',
                        lambda m: m[0] if m[1] else m[2], value)
         value = re.sub(r'\\mu\s*g\b', 'μg', value)
-        value = re.sub(r'\\([A-Za-z]+|%)', lambda m: _FORMULA_SYMBOLS.get(m[1], m[0]), value)
+        value = re.sub(r'\\([A-Za-z]+|%)', lambda m: symbols.get(m[1], m[0]), value)
         value = value.replace('$', '')
         if value == previous:
             break
@@ -217,6 +226,61 @@ def clean_product(field, raw):
     if field in ('generic_name', 'brand_name') and re.search(r'\s(?:英文名称|汉语拼音|商品名|通用名)', value):
         return None
     return value
+
+
+def comparison_product_value(value):
+    if isinstance(value, list):
+        return [comparison_product_value(item) for item in value]
+    return _plain_specification_markup(value, symbols=_READ_ONLY_SYMBOLS) if isinstance(value, str) else value
+
+
+_WINDOW_LABELS = {
+    'generic_name': r'通用名称?',
+    'brand_name': r'商品名称?',
+    'approval_number': r'批准文号',
+    'manufacturer': r'(?:受托)?生产企业(?:名称)?',
+    'marketing_authorization_holder': r'(?:药品)?上市许可持有人(?:名称)?',
+    'specifications': r'规[ \t]*格',
+}
+_WINDOW_FIELDS = {field: re.compile(
+    rf'(?m)^[ \t]*(?:[【\[]药品名称[】\]][ \t]*)?(?:[【\[][ \t]*{label}[ \t]*[】\]][ \t]*[:：]?[ \t]*(?:\r?\n[ \t]*)*'
+    rf'|{label}[ \t]*[:：;；][ \t]*)([^\r\n]+)')
+    for field, label in _WINDOW_LABELS.items()}
+
+
+def single_window_products(text):
+    """Identify explicitly labeled field lines without reading another window."""
+    for field, pattern in _WINDOW_FIELDS.items():
+        for match in pattern.finditer(text):
+            raw = match[1].strip()
+            if not raw or raw.startswith(('[', '【')) or re.match(r'^名称\s*[:：]', raw):
+                continue
+            value = clean_product(field, raw)
+            if value:
+                yield field, value, match.start(), match.end()
+    if re.fullmatch(r'\s*国药准字\s*[A-Za-z]{1,2}\s*\d{8}[。\s]*', text):
+        value = clean_product('approval_number', text)
+        if value:
+            yield 'approval_number', value, 0, len(text)
+
+
+def _rescue_label_windows(card, chunks, row):
+    candidates = {}
+    for hit in chunks:
+        text = hit['text']
+        if hit['source_ref'].get('window_count') != 1:
+            continue
+        for field, value, start, end in single_window_products(text):
+            spans = [(0, len(text), hit, 0)]
+            if anchors(spans, start, end, row):
+                key = digest(comparison_product_value(value))
+                candidates.setdefault(field, {}).setdefault(key, (value, spans, start, end))
+    for field, distinct in candidates.items():
+        if len(distinct) != 1:
+            card['issues'].append('ambiguous_' + field)
+            continue
+        value, spans, start, end = next(iter(distinct.values()))
+        _store(card, 'product.' + field, value, spans, start, end, row)
 
 
 def _product_matches(text, sections, field):
@@ -439,14 +503,18 @@ def _publication(card, text, spans, row):
             card['issues'].append(field+'_unknown')
 
 
-def extract(row, chunks):
-    card = dict(schema_version=1, extractor_version=EXTRACTOR_VERSION, source_snapshot=snapshot(row),
-        extraction_key=digest([row['doc_id'], snapshot(row), EXTRACTOR_VERSION,
+def extract(row, chunks, *, read_only_enrichment=False):
+    extractor_version = READ_ONLY_EXTRACTOR_VERSION if read_only_enrichment else EXTRACTOR_VERSION
+    card = dict(schema_version=1, extractor_version=extractor_version, source_snapshot=snapshot(row),
+        extraction_key=digest([row['doc_id'], snapshot(row), extractor_version,
             {k: row.get(k) for k in ('doc_type', 'doc_title', 'source_filename', 'version_label', 'effective_date')}]),
         proposed_changes=dict(doc_type=row['doc_type'], version_label=row.get('version_label'), effective_date=row.get('effective_date')),
         publication_year=None, publisher=None, authority_level='unknown', applicable_departments=[], diseases=[], drugs=[],
         product={k: [] if k == 'specifications' else None for k in PRODUCT_FIELDS},
+        filename_at_extraction=row.get('source_filename') or row.get('doc_title'),
         sections=[], provenance={}, issues=[])
+    if read_only_enrichment:
+        card.update(product_comparison={}, product_original={})
     category, issue = classify_title(row)
     card['proposed_changes']['doc_type'] = category
     if category != row['doc_type']:
@@ -478,6 +546,8 @@ def extract(row, chunks):
         card['issues'].append(str(exc))
         if is_label:
             card['sections'] = [dict(section_name=n, state='unlocatable', fragments=[], reason_codes=[str(exc)]) for n in ('用法用量', '儿童用药', '禁忌')]
+            if read_only_enrichment and str(exc) == 'label_order_unreliable':
+                _rescue_label_windows(card, normalized, row)
         return card
     sections = split_sections(text)
     if is_label:
@@ -531,16 +601,33 @@ def extract(row, chunks):
     return card
 
 
-def generate_candidate(conn, doc_id, *, row=None, sections_only=False):
-    # One metadata-only loader for extraction and section re-location. The
-    # caller may supply its already locked live row. Original text is never
-    # delivered here; LabelReader fetches it through the retrieval gateway.
-    row = load_document(conn, doc_id) if row is None else row
-    chunks = fetch_all(conn, '''SELECT kb_chunk_id AS chunk_id, evidence_text AS text,
+def load_identity_windows(conn, rows, *, pattern=None, chunk_ids=None):
+    """Metadata-only reads from exact current versions already resolved by the caller."""
+    versions = [(row['doc_id'], row.get('active_parse_run_id'), row.get('active_retrieval_projection_id'))
+                for row in rows]
+    versions = [version for version in versions if all(version)]
+    if not versions or chunk_ids == []:
+        return []
+    params = [list(column) for column in zip(*versions)]
+    filters = []
+    if pattern:
+        filters.append('evidence_text ~ %s')
+        params.append(pattern)
+    if chunk_ids is not None:
+        filters.append('kb_chunk_id=ANY(%s)')
+        params.append(chunk_ids)
+    return fetch_all(conn, '''SELECT kb_chunk_id AS chunk_id, evidence_text AS text,
         source_ref_json AS source_ref,source_unit_id,page_no,evidence_text_hash,chunk_order,
         doc_id,parse_run_id,projection_id
-        FROM kb_chunks WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
-        ORDER BY chunk_order''', (doc_id, row.get('active_parse_run_id'), row.get('active_retrieval_projection_id')))
+        FROM kb_chunks WHERE (doc_id,parse_run_id,projection_id) IN
+            (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))'''
+        + ''.join(' AND ' + clause for clause in filters) + ' ORDER BY doc_id,chunk_order', tuple(params))
+
+
+def generate_candidate(conn, doc_id, *, row=None, sections_only=False):
+    # Original text is never delivered here; LabelReader fetches it through the gateway.
+    row = load_document(conn, doc_id) if row is None else row
+    chunks = load_identity_windows(conn, [row])
     return _locate_sections(row, chunks) if sections_only else extract(row, chunks)
 
 

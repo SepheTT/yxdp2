@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.dialects.postgresql import dialect
 from app.core.database_pg import migrate_document_identity_cards, kb_document_identity_events
+from app.services.document_identity_extractor import load_document, load_identity_windows
 from app.services.document_identity_service import mutate, view, IdentityError
 from backend.tests.unit.test_document_identity_extractor import chunk
 
@@ -56,6 +57,17 @@ class IdentityPgTests(unittest.TestCase):
         with self.conn.transaction():
             return mutate(self.conn,'d',action=action,actor=actor,expected_revision=rev,
                 operation_id=uuid.uuid4().hex,reason='核对原文',**kw)
+
+    def test_identity_windows_filter_only_the_frozen_document_version(self):
+        self.conn.execute("""INSERT INTO kb_chunks
+            SELECT 'archived',doc_id,parse_run_id,'archived',evidence_text,source_ref_json,
+                   source_unit_id,page_no,evidence_text_hash,chunk_order
+              FROM kb_chunks WHERE kb_chunk_id='c'""")
+        resolved = [load_document(self.conn, 'd')]
+        windows = load_identity_windows(self.conn, resolved, pattern='通用名称', chunk_ids=['c', 'archived'])
+        self.assertEqual([window['chunk_id'] for window in windows], ['c'])
+        self.assertEqual(load_identity_windows(self.conn, resolved, chunk_ids=['archived']), [])
+        self.assertEqual(load_identity_windows(self.conn, resolved, chunk_ids=[]), [])
 
     def test_product_cleanup_preview_reads_only_and_reports_field_diff(self):
         from scripts.ops.preview_identity_product_cleanup import preview
@@ -176,10 +188,17 @@ class IdentityPgTests(unittest.TestCase):
         self.conn.execute("UPDATE kb_documents SET identity_card_json=jsonb_set(identity_card_json,'{source_snapshot}',(identity_card_json->'source_snapshot')-'source_file_id')")
         before=self.conn.execute("SELECT identity_card_json FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_json']
         self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='new-r',active_projection_hash='new-h'")
-        # Reproduce the old activation path, including its persisted draft/event.
-        rev=view(self.conn,'d')['revision']
-        mutate(self.conn,'d',action='extract',actor='system',expected_revision=rev,
-            operation_id=uuid.uuid4().hex,reason='canonical activation')
+        # Persist the legacy activation receipt. New activation no longer
+        # replaces a draft around a previously confirmed identity.
+        from app.services.document_identity_extractor import generate_candidate
+        from app.services.document_identity_service import _event
+        row = load_document(self.conn, 'd')
+        candidate = generate_candidate(self.conn, 'd', row=row)
+        _event(self.conn, row, operation_id=uuid.uuid4().hex, action='extract', actor='system',
+               reason='canonical activation', request_hash='legacy', after=candidate)
+        self.conn.execute("""UPDATE kb_documents SET identity_card_draft_json=%s::jsonb,
+            identity_card_state='needs_review',identity_card_revision=identity_card_revision+1 WHERE doc_id='d'""",
+            (json.dumps(candidate, ensure_ascii=False),))
         self.assertEqual(view(self.conn,'d')['state'],'confirmed')
         self.assertEqual(self.conn.execute("SELECT identity_card_state FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_state'],'needs_review')
         self.assertEqual(self.conn.execute("SELECT identity_card_json FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_json'],before)
@@ -188,11 +207,14 @@ class IdentityPgTests(unittest.TestCase):
         with self.conn.transaction(force_rollback=True):
             self.conn.execute("UPDATE kb_documents SET identity_card_revision=identity_card_revision+1 WHERE doc_id='d'")
             self.assertEqual(view(self.conn,'d')['state'],'needs_review')
-        self.act('edit',patch={'publisher':'人工修改'})
-        rev=view(self.conn,'d')['revision']
+        edited = self.act('edit',patch={'publisher':'人工修改'})
+        rev=edited['revision']
         mutate(self.conn,'d',action='extract',actor='system',expected_revision=rev,
             operation_id=uuid.uuid4().hex,reason='canonical activation')
-        self.assertEqual(view(self.conn,'d')['state'],'needs_review')
+        preserved = view(self.conn,'d')
+        self.assertEqual(preserved['state'],'needs_review')
+        self.assertEqual(preserved['revision'],rev)
+        self.assertEqual(preserved['draft'],edited['draft'])
 
     def test_changed_file_never_recovers_legacy_confirmation(self):
         self.act('extract'); self.act('confirm')

@@ -112,6 +112,7 @@ class Settings:
     source_qa_allowed_user_ids: tuple[str, ...]
     source_qa_enabled: bool
     source_qa_default_enabled: bool
+    source_qa_field_identity_enabled: bool
     chat_source_continuation_enabled: bool
     app_name: str
     api_prefix: str
@@ -672,6 +673,7 @@ def _get_settings_cached() -> Settings:
         # Source QA is the preferred new-chat default only where the separate access gate allows it.
         # An explicit environment value continues to override this default.
         source_qa_default_enabled=_parse_strict_bool_env("SOURCE_QA_DEFAULT_ENABLED", True),
+        source_qa_field_identity_enabled=_parse_strict_bool_env("SOURCE_QA_FIELD_IDENTITY_ENABLED", False),
         chat_source_continuation_enabled=_parse_strict_bool_env("CHAT_SOURCE_CONTINUATION_ENABLED", False),
         app_name="MedAI OS",
         api_prefix="/api/v1",

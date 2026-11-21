@@ -29,8 +29,8 @@ export const SOURCE_VERSION_LABELS: Record<string, string> = {
 };
 
 /** One short word for the identity card's review state, as the admin row shows it. */
-export function identityStatusLabel(view: DocumentIdentityView): string {
-  if (view.card && view.draft) return "草稿";
+export function identityStatusLabel(view: DocumentIdentityView, detail = false): string {
+  if (view.card && view.draft) return detail ? "修改中草稿" : "草稿";
   return IDENTITY_STATE_LABELS[view.state] ?? "待核对";
 }
 
@@ -79,7 +79,7 @@ export function identitySourceChanged(
  * mutation hands its result back through `apply`, which ignores results that
  * arrive after the user switched to another file.
  */
-export function useDocumentIdentity(fileId: string, enabled: boolean) {
+export function useDocumentIdentity(fileId: string, enabled: boolean, filename?: string) {
   const [view, setView] = useState<DocumentIdentityView | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -100,7 +100,7 @@ export function useDocumentIdentity(fileId: string, enabled: boolean) {
       .catch(() => { if (!cancelled) setError("身份信息加载失败，请稍后重新打开这份文件。"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [fileId, enabled]);
+  }, [fileId, enabled, filename]);
 
   const apply = useCallback((forFileId: string, next: DocumentIdentityView) => {
     if (forFileId === currentFile.current) setView(next);

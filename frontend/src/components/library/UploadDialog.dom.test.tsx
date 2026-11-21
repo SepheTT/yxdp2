@@ -176,8 +176,8 @@ async function run() {
     target: { files: [new dom.window.File(["x".repeat(1024)], "智慧药学服务平台.pdf", { type: "application/pdf" })] },
   });
 
-  await waitFor(() => assert.match(view.getByTestId("upload-queue-status").textContent || "", /OCR \/ 解析中/));
-  assert.match(view.getByText(/1 个文件已上传，正在后台处理/).textContent || "", /后台处理/);
+  await waitFor(() => assert.match(view.getByTestId("upload-queue-status").textContent || "", /已接收，后台处理中/));
+  assert.ok(view.getByText(/已接收 1 个文件/));
   assert.equal(view.queryByText("操作"), null);
   assert.equal(view.queryByRole("button", { name: "完成" }), null);
   assert.equal(view.getByTestId("upload-queue-row").querySelectorAll("button").length, 0);
@@ -185,6 +185,46 @@ async function run() {
   assert.ok(view.getByRole("button", { name: "关闭窗口" }));
   fireEvent.click(view.getByRole("button", { name: "关闭窗口" }));
   assert.equal(closeCount, 1);
+  cleanup();
+
+  const initialFetch = fetchImpl;
+  fetchImpl = async (input, init) => {
+    if (String(input).endsWith("/identity")) return Response.json({
+      formal: { doc_type: "drug_label" }, source_snapshot: {}, card: {},
+      stale_filename_fields: ["product.manufacturer"],
+      draft: {
+        proposed_changes: { doc_type: "drug_label" }, source_snapshot: {},
+        product: { generic_name: "示例片", manufacturer: "旧文件名中的厂", specifications: ["5mg"], approval_number: "示例批准号" },
+        provenance: { "product.generic_name": [{ page_no: 1 }], "product.manufacturer": { source: "filename" },
+          "product.specifications": { source: "filename" } },
+        issues: ["ambiguous_manufacturer"],
+      },
+    });
+    if (init?.method !== "POST" && String(input).includes("/library/files/file-1")) return Response.json({
+      file_id: "file-1", doc_id: "doc-1", doc_type: "drug_label", availability_state: "ready",
+      document_identity_conflict: { message: "文件名与正文中的资料名称不一致" },
+    });
+    return initialFetch(input, init);
+  };
+  for (const canReviewIdentity of [false, true]) {
+    view = render(<UploadDialog open onClose={() => {}} onUploadComplete={() => {}}
+      targetScope="user" targetFolderId={null} canReviewIdentity={canReviewIdentity} />);
+    const input = document.querySelector('input[type="file"]:not([webkitdirectory])');
+    assert.ok(input instanceof dom.window.HTMLInputElement);
+    fireEvent.change(input, { target: { files: [new dom.window.File(["test"], "示例片.pdf", { type: "application/pdf" })] } });
+    await waitFor(() => assert.ok(view.getByRole("region", { name: "资料身份" })));
+    const summary = view.getByRole("region", { name: "资料身份" });
+    assert.match(summary.textContent || "", /修改中草稿/);
+    assert.match(summary.textContent || "", /示例片 正文/);
+    assert.match(summary.textContent || "", /5mg 文件名/);
+    assert.match(summary.textContent || "", /示例批准号/);
+    assert.doesNotMatch(summary.textContent || "", /旧文件名中的厂/);
+    assert.match(summary.textContent || "", /文件名与正文中的资料名称不一致/);
+    const reviewLink = view.queryByRole("link", { name: "到详情校对身份" });
+    assert.equal(reviewLink?.getAttribute("href") ?? null, canReviewIdentity ? "/library?file_id=file-1" : null);
+    assert.equal(view.queryByRole("button", { name: "发布新版" }), null);
+    cleanup();
+  }
 
   console.log("UploadDialog queue and close interaction contract: passed");
   cleanup();

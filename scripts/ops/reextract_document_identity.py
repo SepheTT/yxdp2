@@ -199,7 +199,9 @@ def guard_failures(conn, row, config):
     # extract CASE uses IS NULL, so assert that exact SQL condition as well.
     flags = conn.execute('''SELECT identity_card_json IS NULL AS no_formal_card,
         EXISTS (SELECT 1 FROM kb_document_identity_events e
-                WHERE e.doc_id=d.doc_id AND e.action='edit') AS has_edit
+                WHERE e.doc_id=d.doc_id AND e.action='edit') AS has_edit,
+        EXISTS (SELECT 1 FROM kb_document_identity_events e WHERE e.doc_id=d.doc_id
+                AND e.action IN ('precheck','batch_doc_type','confirm')) AS has_review
         FROM kb_documents d WHERE doc_id=%s''', (row['doc_id'],)).fetchone()
     for condition, reason, field in (
         (bool(flags and flags['no_formal_card']), 'formal_card_present', 'identity_card_json'),
@@ -215,6 +217,8 @@ def guard_failures(conn, row, config):
             failures.append(dict(reason=reason, field=field, value=short(row.get(field))))
     if flags and flags['has_edit']:
         failures.append(dict(reason='edit_event_present', field='events.action', value='edit'))
+    if (flags and flags.get('has_review')) or (row.get('identity_card_draft_json') or {}).get('precheck'):
+        failures.append(dict(reason='review_present', field='events.action', value='precheck/batch_doc_type/confirm'))
     result = qualifies(row, conn)
     if result != 'label_unconfirmed':
         failures.append(dict(reason='qualification_mismatch', field='qualifies', value=short(result)))

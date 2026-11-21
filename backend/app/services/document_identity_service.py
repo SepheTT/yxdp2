@@ -7,7 +7,7 @@ import uuid
 from datetime import date
 from app.core.database import fetch_all, fetch_one, utc_now_iso
 from app.services.document_identity_extractor import (
-    PRODUCT_FIELDS, digest, generate_candidate, load_document, snapshot,
+    PRODUCT_FIELDS, comparison_product_value, digest, generate_candidate, load_document, snapshot,
 )
 from app.services.document_file_identity_service import confirmation_state, file_matches, projection_matches
 
@@ -16,6 +16,19 @@ class IdentityError(ValueError):
     def __init__(self, code, status=409):
         super().__init__(code)
         self.status = status
+
+
+def stale_filename_fields(card, row):
+    filename = row.get('source_filename') or row['doc_title']
+    previous = (card or {}).get('filename_at_extraction')
+    stale = []
+    for field, basis in ((card or {}).get('provenance') or {}).items():
+        if not isinstance(basis, dict) or basis.get('source') not in {'title', 'filename'}:
+            continue
+        current = row['doc_title'] if basis['source'] == 'title' else filename
+        if (previous and previous != filename) or basis.get('value') != current:
+            stale.append(field)
+    return stale
 
 
 def view(conn, doc_id):
@@ -31,7 +44,9 @@ def view(conn, doc_id):
     prefs = json.loads(setting['setting_value_json']) if setting else {'revision': 0, 'products': {}}
     # A readable card never exposes another file's product identity through settings.
     prefs['products'] = {key: value for key, value in prefs['products'].items() if value.get('doc_id') == doc_id}
-    return dict(doc_id=doc_id, doc_title=row['doc_title'], revision=row['identity_card_revision'], state=state, card=card, draft=draft,
+    return dict(doc_id=doc_id, doc_title=row['doc_title'], source_filename=row.get('source_filename') or row['doc_title'],
+        revision=row['identity_card_revision'], state=state, card=card, draft=draft,
+        stale_filename_fields=stale_filename_fields(draft or card, row),
         source_snapshot=snapshot(row), confirmed_by=row.get('identity_confirmed_by'), confirmed_at=row.get('identity_confirmed_at'),
         formal={k: row.get(k) for k in ('doc_type', 'version_label', 'effective_date')},
         access_scope={k:row.get(k) for k in ('kb_tier','visibility_scope','department_id','owner_user_id')},
@@ -89,6 +104,19 @@ def _validate_patch(patch):
             raise IdentityError('INVALID_IDENTITY_VALUE', 422)
 
 
+def protected_from_automatic_extraction(conn, row):
+    draft = row.get('identity_card_draft_json') or {}
+    if (row.get('identity_card_json') or row.get('identity_confirmed_by')
+            or row.get('identity_confirmed_at') or draft.get('precheck')):
+        return True
+    if any(isinstance(basis, dict) and basis.get('manual_basis')
+           for basis in (draft.get('provenance') or {}).values()):
+        return True
+    return bool(fetch_one(conn, """SELECT 1 FROM kb_document_identity_events
+        WHERE doc_id=%s AND action IN ('precheck','batch_doc_type','edit','confirm') LIMIT 1""",
+        (row['doc_id'],)))
+
+
 def mutate(conn, doc_id, *, action, actor, expected_revision, operation_id, reason='', patch=None,
            reviewer_kind='human', uncertainties=None, preferences_revision=None, hospital_id=None, enabled=True):
     request_hash = digest(dict(doc_id=doc_id, action=action, actor=actor, expected_revision=expected_revision,
@@ -107,6 +135,8 @@ def mutate(conn, doc_id, *, action, actor, expected_revision, operation_id, reas
     draft = copy.deepcopy(row.get('identity_card_draft_json'))
     extra = None
     if action == 'extract':
+        if actor == 'system' and protected_from_automatic_extraction(conn, row):
+            return view(conn, doc_id)
         draft = generate_candidate(conn, doc_id)
         key = draft['extraction_key']
         existing = fetch_one(conn, "SELECT payload_json FROM kb_document_identity_events WHERE doc_id=%s AND action='extract' AND payload_json->>'extraction_key'=%s", (doc_id,key))
@@ -142,6 +172,8 @@ def mutate(conn, doc_id, *, action, actor, expected_revision, operation_id, reas
                         if draft[field].get(child) != item:
                             draft['provenance'][field+'.'+child] = basis
                             if field == 'product':
+                                draft.setdefault('product_comparison', {})[child] = comparison_product_value(item)
+                                draft.get('product_original', {}).pop(child, None)
                                 draft['issues'] = [x for x in draft['issues'] if x not in {'missing_'+child, 'ambiguous_'+child}]
                     draft[field].update(value)
                 else:
@@ -160,6 +192,8 @@ def mutate(conn, doc_id, *, action, actor, expected_revision, operation_id, reas
                 uncertainties=uncertainties or [], at=utc_now_iso(), reason=reason)
         if action == 'confirm':
             # Does not assert product completeness or section readiness.
+            if stale_filename_fields(draft, row):
+                raise IdentityError('IDENTITY_FILENAME_CHANGED')
             proposed = draft['proposed_changes']
             _validate_patch({'proposed_changes': proposed})
             confirmed = copy.deepcopy(draft)
@@ -216,9 +250,7 @@ def refresh_after_activation(conn, doc_id):
     try:
         with conn.transaction():
             row = load_document(conn, doc_id, lock=True)
-            if row.get('identity_card_json') and file_matches(conn, row['identity_card_json'].get('source_snapshot'), row):
-                # Reindexing the same bytes does not revoke a human decision.
-                # Section locators are rebuilt on read, not copied from a draft.
+            if protected_from_automatic_extraction(conn, row):
                 return
             mutate(conn, doc_id, action='extract', actor='system', expected_revision=row['identity_card_revision'],
                    operation_id=str(uuid.uuid4()), reason='canonical activation')

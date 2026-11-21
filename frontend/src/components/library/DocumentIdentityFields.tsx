@@ -1,0 +1,78 @@
+import { Button } from "@/components/ui/button";
+import {
+  currentIdentityCard,
+  identityIssueLabel,
+  identityStatusLabel,
+  identitySourceChanged,
+} from "@/components/library/useDocumentIdentity";
+import type { DocumentIdentityView } from "@/lib/api";
+
+const fields = [
+  ["generic_name", "通用名"],
+  ["dosage_form", "剂型"],
+  ["manufacturer", "生产厂家"],
+  ["specifications", "规格"],
+  ["approval_number", "批准文号"],
+] as const;
+
+export function DocumentIdentityFields({
+  view,
+  conflict,
+  review,
+}: {
+  view: DocumentIdentityView;
+  conflict?: string;
+  review?: { href: string };
+}) {
+  const card = currentIdentityCard(view);
+  const isLabel = (card?.proposed_changes?.doc_type ?? view.formal?.doc_type) === "drug_label";
+  if (!isLabel && !conflict) return null;
+
+  const sourceChanged = identitySourceChanged(card, view);
+  const staleFields = new Set(view.stale_filename_fields);
+  const issues = new Set(
+    (card?.issues ?? []).filter((issue) => !issue.startsWith("missing_")).map(identityIssueLabel),
+  );
+  if (sourceChanged) issues.add("资料已更新，识别结果待重新核对");
+  if (staleFields.size) issues.add("文件名已更改，原文件名提供的依据待重新核对");
+  if (!card) issues.add("这份资料的身份待确认");
+  if (conflict) issues.add(conflict);
+
+  return (
+    <section className="space-y-2 rounded-md border border-faint p-3 text-xs" aria-label="资料身份">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h4 className="font-medium text-foreground">资料身份</h4>
+        <span className="text-muted-foreground">{identityStatusLabel(view, true)}</span>
+      </div>
+      {isLabel ? <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+        {fields.map(([key, label]) => {
+          const raw = card?.product[key];
+          const field = `product.${key}`;
+          const value = Array.isArray(raw) ? raw.join("、") : raw;
+          const basis = card?.provenance?.[field];
+          const source = Array.isArray(basis) && basis.length ? "正文"
+            : basis && !Array.isArray(basis) && (basis.source === "title" || basis.source === "filename") ? "文件名"
+            : basis && !Array.isArray(basis) && basis.manual_basis ? "人工核对" : "";
+          return (
+            <div className="contents" key={key}>
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="break-words">
+                {value && !sourceChanged && !staleFields.has(field) ? (
+                  <>{value} <span className="text-muted-foreground">{source || "依据待核对"}</span></>
+                ) : <span className="text-muted-foreground">待确认</span>}
+              </dd>
+            </div>
+          );
+        })}
+      </dl> : null}
+      {issues.size > 0 ? (
+        <ul className="space-y-1 text-warning-fg">
+          {Array.from(issues, (issue) => <li key={issue}>{issue}</li>)}
+        </ul>
+      ) : null}
+      {review ? (
+        <Button variant="outline" size="sm" asChild><a href={review.href}>到详情校对身份</a></Button>
+      ) : null}
+    </section>
+  );
+}

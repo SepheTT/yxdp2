@@ -2476,7 +2476,7 @@ def _requested_section_label(residual: str, label: str) -> bool:
 
 
 def _named_document_topic_hits(conn: Any, *, query: str, scope: ResolvedRetrievalScope,
-                               named_doc_ids: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+                               named_doc_ids: tuple[str, ...] = (), paths_only: bool = False) -> list[dict[str, Any]]:
     """Locate named-document chapters inside exact authorized projection triples.
 
     ``named_doc_ids`` are documents the caller already resolved from the
@@ -2506,8 +2506,13 @@ def _named_document_topic_hits(conn: Any, *, query: str, scope: ResolvedRetrieva
         full_title = _normalize_source_title(scope.authoritative_doc_title(row['doc_id']))
         residual = normalized.replace(full_title if full_title in normalized else named[row['doc_id']], '', 1)
         path = _normalized_section_path(row.get('section_path_json'))
-        if _requested_section_label(residual, str(row.get('label') or '')):
+        label = str(row.get('label') or '')
+        if _requested_section_label(residual, label) or (
+                paths_only and len(label) >= 2 and label in residual):
             matched.append((row['doc_id'], json.dumps(path, ensure_ascii=False)))
+    if paths_only:
+        return [{'doc_id': doc_id, 'section_path_json': json.loads(path)}
+                for doc_id, path in dict.fromkeys(matched) if json.loads(path)]
     if not matched:
         return []
     rows = fetch_all(conn, f"""SELECT * FROM (

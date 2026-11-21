@@ -60,13 +60,15 @@ def requested_sections(question: str, documents: list[dict]) -> list[tuple[dict,
     return result
 
 
-def freeze_requirements(conn: Any, question: str, documents: list[dict]) -> list[dict]:
+def freeze_requirements(conn: Any, question: str, documents: list[dict], *, bound_sections=None) -> list[dict]:
     from app.core.database import fetch_all, fetch_one
     from app.services.document_ir_repository_service import load_document_ir_view
     from app.services.document_structure_annotation_repository_service import load_structure_annotation
     from app.services.document_label_heading_service import structural_ir_blocks
     result = []
-    for doc, label in requested_sections(question, documents):
+    requested = [(doc, path[-1], path) for doc, path in bound_sections] if bound_sections is not None else [
+        (doc, label, None) for doc, label in requested_sections(question, documents)]
+    for doc, label, requested_path in requested:
         doc_id, parse_id, projection_id = (doc['source_document_id'], doc['parse_run_id'], doc['retrieval_projection_id'])
         record = fetch_one(conn, '''SELECT a.* FROM document_structure_annotations a
             JOIN document_retrieval_projections p ON p.structure_annotation_id=a.annotation_id
@@ -79,15 +81,19 @@ def freeze_requirements(conn: Any, question: str, documents: list[dict]) -> list
             raise ValueError('section_attribution_source_identity_invalid')
         annotation = load_structure_annotation(record, document_ir=ir)
         nodes = annotation['structure_nodes']
-        targets = [n for n in nodes if n.get('node_kind') == 'section' and n.get('label') == label]
+        targets = [n for n in nodes if n.get('node_kind') == 'section' and n.get('label') == label
+                   and (requested_path is None or n.get('path_json') == requested_path)]
         if len(targets) != 1:
             continue
         node = targets[0]
         blocks = {b['block_id']: b for b in structural_ir_blocks(ir, repair_reference_headings=True, strict_context=True)}
         heading = blocks.get(node.get('heading_block_id'), {})
         # A parser/OCR guess alone is not a boundary. Reuse the existing strict heading split.
+        original_heading = heading.get('source_heading_label') or (
+            requested_path is not None and heading.get('role_hint') == 'heading'
+            and str(heading.get('text') or '').strip() == label)
         certain = (node.get('eligibility') != 'unresolved' and not node.get('conflict_reason')
-                   and not node.get('span_conflict_reasons') and heading.get('source_heading_label'))
+                   and not node.get('span_conflict_reasons') and original_heading)
         owned = {node['structure_node_id']}
         for _ in nodes:
             expanded = owned | {n['structure_node_id'] for n in nodes if n.get('parent_node_id') in owned}
