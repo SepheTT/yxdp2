@@ -605,7 +605,8 @@ class PublicationTests(unittest.TestCase):
             frozen, sources, {"S1", "S2"})
         self.assertTrue(parsed["body"].startswith("### 示例资料（资料 1）"))
         self.assertNotIn("### 生成标题", parsed["body"])
-        self.assertIn("另待确认（此处依据待核对）", parsed["body"])
+        self.assertIn("另待确认", parsed["body"])
+        self.assertNotIn("此处依据待核对", parsed["body"])
         self.assertIn("本次在可用资料中未确认 示例资料（资料 2）", parsed["body"])
         self.assertIn("本次在可用资料中未确认 用户指定的第三份资料", parsed["body"])
         self.assertEqual("partial", parsed["completeness"])
@@ -671,9 +672,117 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(outcome, {"completed": True}, final)
         self.assertEqual(len(sent), 2)
         self.assertEqual([p["citations"] for p in sent[0]["parts"]], [["S1"], ["S2"]])
-        self.assertTrue(sent[1]["feedback"]["mechanical_error"])
+        self.assertEqual(sent[1]["feedback"]["mechanical_error"], "source_qa_part_citation_other_part")
+        self.assertIn("S2 属于 D2（示例检验规程（资料 2））", sent[1]["feedback"]["instruction"])
         self.assertEqual(len(final), 1)
         self.assertEqual(final[0][0]["source_ids"], ["S1", "S2"])
+
+    def test_partition_prompt_replaces_conflicting_formats_and_preserves_legacy_bytes(self):
+        import hashlib
+        old = freeze(question="示例问题", actor="u", session_id="s", context={}, scope={}, history=[])
+        original = service.generation_messages(old, {}, [], None, True)[0][0]["content"]
+        self.assertEqual(hashlib.sha256(original.encode()).hexdigest(),
+                         "23e881458bc82c222c783fd4b31b2cf5d93fdadf2bb1767c01335ac507696df5")
+        split = partitions.freeze_parts(context("示例检验规程"))
+        q = {**old, "source_partitions": split}
+        system = service.generation_messages(q, {}, [], None, False)[0][0]["content"]
+        self.assertIn('"kind":"answer","parts":', system)
+        self.assertIn('"kind":"lookup"', system)
+        self.assertIn("引用仅输出[S数字]", system)
+        for rejected in ('"kind":"answer","body":', 'basis="self_contained"', '"kind":"table"', '覆盖上面'):
+            self.assertNotIn(rejected, system)
+        split["parts"][0]["table_filter_required"] = True
+        self.assertIn('"kind":"table"', service.generation_messages(q, {}, [], None, False)[0][0]["content"])
+        feedback = service.format_correction_feedback(q, "{}", ValueError("source_qa_parts_shape"))
+        self.assertIn("分项D1须按系统提示使用 table 格式", feedback["instruction"])
+        self.assertNotIn('"id": "D1"', feedback["instruction"])
+        self.assertIn('"id": "D2", "body":', feedback["instruction"])
+
+    def test_output_shape_tolerance_preserves_published_attribution(self):
+        doc = document("a", "示例资料.pdf")
+        q = "这份资料写了什么？"
+        for selection_only in (False, True):
+            part = {**version(doc), "id": "D1", "title": doc["document_title"],
+                    **({"selection_only": True} if selection_only else {})}
+            split = {"policy": partitions.POLICY, "parts": [part], "missing": []}
+            frozen = freeze(question=q, actor="u", session_id="s", context={"documents": [doc]},
+                            scope={}, history=[], source_partitions=split)
+            sources = {"S1": {**version(doc), "text": "按规定登记。", "source_identity": {"complete_excerpt_window": True}}}
+            old = {"kind": "answer", "body": "按规定登记。[S1]"}
+            if selection_only:
+                with self.assertRaisesRegex(ValueError, "parts_shape") as error:
+                    partitions.parse(json.dumps(old), frozen, sources, {"S1"})
+                feedback = service.format_correction_feedback(frozen, "old", error.exception)
+                self.assertIn('"id": "D1", "citations":', feedback["instruction"])
+                item = {"id": "D1", "citations": ["S1"], "body": "", "completeness": "answered"}
+                raw = json.dumps({"kind": "answer", "parts": [item], "completeness": "answered"})
+                denied = partitions.parse(output({**item, "completeness": "insufficient"}), frozen, sources, {"S1"})
+                self.assertEqual(publish_fixture(frozen, sources, {"S1"}, denied)[1], "insufficient")
+                self.assertEqual(denied["source_ids"], [])
+                with self.assertRaisesRegex(ValueError, "requires_source_selection"):
+                    partitions.parse(output({**item, "body": "禁止摘录[S1]", "completeness": "insufficient"}), frozen, sources, {"S1"})
+            else:
+                raw = json.dumps(old)
+                with self.assertRaisesRegex(ValueError, "parts_shape"):
+                    partitions.parse(json.dumps({**old, "basis": "self_contained"}), frozen, sources, {"S1"})
+            answer = partitions.parse(raw, frozen, sources, {"S1"})
+            body, state = publish_fixture(frozen, sources, {"S1"}, answer)
+            self.assertIn("按规定登记。[S1]", body)
+            self.assertEqual(state, "answered")
+
+    def test_selection_correction_names_other_part_without_changing_error_code(self):
+        ctx = context("示例检验规程", labels=("2025", "2026"))
+        split = partitions.freeze_parts(ctx)
+        a, b = split["parts"]
+        a["selection_only"] = True
+        frozen = freeze(question="比较资料", actor="u", session_id="s", context=ctx, scope={}, history=[], source_partitions=split)
+        sources = {"S1": {**a, "text": "原文记录。", "source_identity": {"complete_excerpt_window": True}},
+                   "S2": {**b, "text": "另一版内容。"}}
+        raw = output({"id": "D1", "citations": ["S1", "S2"]})
+        with self.assertRaises(partitions.OtherPartCitation) as error:
+            partitions.parse(raw, frozen, sources, set(sources))
+        feedback = service.format_correction_feedback(frozen, raw, error.exception)
+        self.assertEqual(feedback["mechanical_error"], "source_qa_part_citation_other_part")
+        self.assertIn("S2 属于 D2（示例检验规程（2026））", feedback["instruction"])
+        with self.assertRaisesRegex(ValueError, "selection_invalid"):
+            partitions.parse(raw, frozen, sources, {"S1"})
+        answer = partitions.parse(output({"id": "D1", "citations": ["S1"]}, {"id": "D2", "body": "另一版内容。[S2]"}),
+                                  frozen, sources, set(sources))
+        self.assertEqual(publish_fixture(frozen, sources, set(sources), answer)[1], "answered")
+
+    def test_paraphrase_publishes_without_downgrade_and_names_are_still_flagged(self):
+        doc = document("a", "示例资料.pdf")
+        part = {**version(doc), "id": "D1", "title": doc["document_title"]}
+        frozen = freeze(question="如何登记？", actor="u", session_id="s", context={"documents": [doc]}, scope={}, history=[],
+                        source_partitions={"policy": partitions.POLICY, "parts": [part], "missing": []})
+        sources = {"S1": {**version(doc), "text": "保留记录。"}}
+        raw = output({"id": "D1", "body": "### 另一份资料.pdf\n归档登记 ABC-123[S1]"})
+        answer = partitions.parse(raw, frozen, sources, {"S1"})
+        body, state = publish_fixture(frozen, sources, {"S1"}, answer)
+        self.assertEqual(state, "answered")
+        self.assertNotIn("此处依据待核对", body)
+        self.assertNotIn("### 另一份资料.pdf", body)
+        self.assertIn("名称“ABC-123”未见于所引原文", body)
+
+    def test_punctuation_only_company_card_does_not_claim_locator_in_row22(self):
+        q = "根据【成份】项下七叶皂苷钠A、B、C、D的取代基表，七叶皂苷钠B的R1、R2、R3、R4取代基分别是什么？"
+        products = ["七叶皂苷钠片", "注射用七叶皂苷钠", "七叶皂苷钠片", "注射用七叶皂苷钠"]
+        docs = [document(str(i), f"{name}-示例制药-{i}.pdf") for i, name in enumerate(products)]
+        resolver = Resolver(docs, Evidence({str(i): {"generic_name": name, "marketing_authorization_holder": dirty}
+                            for i, (name, dirty) in enumerate(zip(products, ("、", "/", "/", "甲")))}))
+        requirement = freeze_delivery_requirement(q, docs, source_identity_resolver=resolver)
+        self.assertCountEqual(requirement["target_document_ids"], ["0", "1", "2", "3"])
+        self.assertFalse(requirement["source_identity_gaps"])
+        ctx = {"documents": docs, "delivery_requirement": requirement}
+        split = partitions.freeze_parts(ctx, question=q)
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, scope={}, history=[], source_partitions=split)
+        sources = {f"S{i}": {**p, "text": "取代基见表。"} for i, p in enumerate(split["parts"], 1)}
+        raw = output(*({"id": p["id"], "body": f"取代基见表。[S{i}]"} for i, p in enumerate(split["parts"], 1)))
+        answer = partitions.parse(raw, frozen, sources, set(sources))
+        body, state = publish_fixture(frozen, sources, set(sources), answer)
+        self.assertEqual(state, "answered")
+        self.assertEqual(len(answer["source_ids"]), 4)
+        self.assertNotIn("本次在可用资料中未确认", body)
 
 
 class AntecedentTests(unittest.TestCase):

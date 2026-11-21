@@ -243,7 +243,7 @@ def _company_aliases(value):
         stem = re.sub(r"(?:(?:生物|生化)?制药|药业|制药厂|药厂|集团)$", "", token)
         if len(stem) >= 2:
             out.add(stem)
-    return out - {""}
+    return {alias for alias in out if len(re.findall(r"[\u4e00-\u9fffA-Za-z0-9]", alias)) >= 2}
 
 
 def _company_matches(requested, supplied):

@@ -455,7 +455,18 @@ SYSTEM = """你在只读的资料问答模式中，依据本次实际读取的�
 若缺少必要依据且允许补查，可输出{"kind":"lookup","query":"简短且不增添用户未提出事实的查询"}。只允许一次补查；补查不可用时仍回应能确认及不能确认部分。
 不使用其他链接作为引用。你没有独立审核权限；回答不等于已通过语义审核。"""
 
-SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\",\"source\":\"S1\",\"column\":\"原列名\",\"equals\":\"原单元格值\",\"output_column\":\"原输出列名\"}。只能选择已读table_row所属表及原字段，不能把文本表伪装成结构表。程序将完整读取此表后构造条目与行引用，不由你重写名单；复杂比较仍正常回答。"
+_ANSWER_FORMAT = next(line for line in SYSTEM.splitlines() if line.startswith("只输出JSON对象："))
+_TABLE_FORMAT = "明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\",\"source\":\"S1\",\"column\":\"原列名\",\"equals\":\"原单元格值\",\"output_column\":\"原输出列名\"}。只能选择已读table_row所属表及原字段，不能把文本表伪装成结构表。程序将完整读取此表后构造条目与行引用，不由你重写名单；复杂比较仍正常回答。"
+_SELF_CONTAINED_FORMAT = "无需资料类别：仅当完整问题是无需外部事实的非临床计算、逻辑推导、语言改写或普通交谈时，可直接回答，输出answer并添加basis=\"self_contained\"，不引用资料。理解追问时使用历史上下文，但历史医学回答不是证据。所有医学/药学结论、剂量、适应证、风险、患者判断，以及依赖文档或外部事实的问题均不得使用此类别，仍用原answer契约并引用本次来源；缺必要依据则partial或insufficient，不伪造引用。没有资料不代表问题无需资料。"
+SYSTEM += "\n" + _TABLE_FORMAT
+
+
+def partition_generation_system(system, part_format, *, allow_table):
+    system = system.replace(_ANSWER_FORMAT, part_format, 1)
+    system = system.replace("\n" + _SELF_CONTAINED_FORMAT, "", 1)
+    if not allow_table:
+        system = system.replace("\n" + _TABLE_FORMAT, "", 1)
+    return system
 
 
 def generation_system(version, operation_notice_policy=None, evidence_policy=None,
@@ -475,7 +486,7 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
         raise ValueError("source_qa_frozen_mismatch")
     system = SYSTEM
     if self_contained_policy == SELF_CONTAINED_POLICY:
-        system += "\n引用仅输出[S数字]，页码由来源显示，不另写页码或混合格式。\n无需资料类别：仅当完整问题是无需外部事实的非临床计算、逻辑推导、语言改写或普通交谈时，可直接回答，输出answer并添加basis=\"self_contained\"，不引用资料。理解追问时使用历史上下文，但历史医学回答不是证据。所有医学/药学结论、剂量、适应证、风险、患者判断，以及依赖文档或外部事实的问题均不得使用此类别，仍用原answer契约并引用本次来源；缺必要依据则partial或insufficient，不伪造引用。没有资料不代表问题无需资料。"
+        system += "\n引用仅输出[S数字]，页码由来源显示，不另写页码或混合格式。\n" + _SELF_CONTAINED_FORMAT
     if operation_notice_policy == OPERATION_NOTICE_POLICY:
         system = system.replace(
             "本模式不能执行Skill、文件生成、临床个体决策或外部操作；请求包含这些义务时明确说明未执行，并提示切换现有任务入口，不得声称已完成。",

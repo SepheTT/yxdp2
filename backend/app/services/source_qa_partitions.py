@@ -5,7 +5,7 @@ import re
 
 from app.services.source_qa_contract import (
     CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, UNIT_AWARE_ANSWER_FIDELITY_POLICY,
-    _compact_name, annotate_name_violations, name_citation_violations, parse_answer,
+    annotate_name_violations, name_citation_violations, parse_answer,
 )
 from app.services.source_qa_identity_evidence import version
 
@@ -13,7 +13,7 @@ POLICY = "source-qa-document-parts/v1"
 TABLE_FILTER_POLICY = "source-qa-bound-table/v1"
 SYSTEM = (
     '本次按已绑定的资料分项。回答使用 {"kind":"answer","parts":'
-    '[{"id":"D1","body":"依据原文的回答[S1]","completeness":"answered"}]}。'
+    '[{"id":"D1","body":"依据原文的回答[S1]","completeness":"answered"}]}，顶层只有 kind 和 parts。'
     '每项只回答所列子问，只用所列资料编号下的引用；不要在正文另写资料标题。'
     '用题目给定的数值换算时，说明该数值来自题目；文件名只用于定位。'
     '缺证据的项省略，由程序提示。部分内容有据时用 partial，核不实的细节就地注明。'
@@ -234,6 +234,38 @@ def model_parts(partition, sources, delivered):
             for part in partition["parts"]]
 
 
+def _table_part_allowed(part):
+    return not (part.get("selection_only") or part.get("excerpt_only"))
+
+
+def table_available(partition, sources):
+    if partition.get("table_filter_policy") != TABLE_FILTER_POLICY:
+        return False
+    for part in partition["parts"]:
+        if _table_part_allowed(part) and (part.get("table_filter_required") or any(
+                unit.get("source_type") == "table_row" and identity(unit) == identity(part)
+                and _bound_table_reference(part, unit) for unit in sources.values())):
+            return True
+    return False
+
+
+class OtherPartCitation(ValueError):
+    def __init__(self, owners):
+        super().__init__("source_qa_part_citation_other_part")
+        self.owners = owners
+
+
+def _check_other_part_citations(part, parts, refs, sources, delivered):
+    owners = {identity(p): p for p in parts if p["id"] != part["id"]}
+    grouped = {}
+    for ref in refs:
+        target = owners.get(identity(sources.get(ref, {}))) if ref in delivered else None
+        if target:
+            grouped.setdefault((target["id"], target["title"]), []).append(ref)
+    if grouped:
+        raise OtherPartCitation(grouped)
+
+
 def parse(raw, frozen, sources, delivered, *, max_citation_range=None):
     from app.services.document_source_json_review_service import json_review_body, _unique_object
     from app.services.source_qa_target_delivery import enabled
@@ -247,10 +279,16 @@ def parse(raw, frozen, sources, delivered, *, max_citation_range=None):
             raise ValueError("source_qa_parts_shape")
         table_part(frozen, sources, delivered, value.get("source"))
         return parse_answer(raw, sources, transport_complete=True)
-    if not isinstance(value, dict) or set(value) != {"kind", "parts"} or value["kind"] != "answer" or not isinstance(value["parts"], list):
+    if not isinstance(value, dict) or value.get("kind") != "answer":
         raise ValueError("source_qa_parts_shape")
     partition = frozen["source_partitions"]
     parts = {p["id"]: p for p in partition["parts"]}
+    if "parts" not in value and "body" in value and set(value) <= {"kind", "body", "completeness"} and len(parts) == 1:
+        only_part, = parts.values()
+        if not (only_part.get("selection_only") or only_part.get("table_filter_required")):
+            value = {"kind": "answer", "parts": [{"id": only_part["id"], **{k: v for k, v in value.items() if k != "kind"}}]}
+    if not isinstance(value.get("parts"), list) or set(value) - {"kind", "parts", "completeness"}:
+        raise ValueError("source_qa_parts_shape")
     parsed = {}
     for item in value["parts"]:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
@@ -263,19 +301,33 @@ def parse(raw, frozen, sources, delivered, *, max_citation_range=None):
         scoped = {ref: unit for ref, unit in sources.items()
                   if ref in delivered and identity(unit) == identity(parts[part_id])}
         if parts[part_id].get("selection_only"):
-            if set(item) != {"id", "citations"}:
+            if set(item) - {"id", "citations", "body", "completeness"} or item.get("body", "") != "":
+                raise ValueError("source_qa_part_requires_source_selection")
+            if item.get("completeness") == "insufficient":
+                parsed[part_id] = {}
+                continue
+            if "citations" not in item:
                 raise ValueError("source_qa_part_requires_source_selection")
             parsed[part_id] = {"citations": item["citations"]}
             continue
         if not {"id", "body"} <= set(item) <= {"id", "body", "completeness"}:
             raise ValueError("source_qa_part_shape")
-        answer = parse_answer(json.dumps({"kind": "answer", "body": item["body"],
-                             "completeness": item.get("completeness", "answered")}), scoped,
-                             transport_complete=True,
-                             normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
-                             normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
-                             normalize_verified_footnotes=enabled(frozen),
-                             max_citation_range=max_citation_range)
+        raw_answer = json.dumps({"kind": "answer", "body": item["body"],
+                                 "completeness": item.get("completeness", "answered")})
+        options = dict(transport_complete=True,
+                       normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
+                       normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
+                       normalize_verified_footnotes=enabled(frozen), max_citation_range=max_citation_range)
+        try:
+            answer = parse_answer(raw_answer, scoped, **options)
+        except ValueError as exc:
+            if str(exc) == "source_qa_unknown_citation":
+                try:
+                    observed = parse_answer(raw_answer, {ref: sources[ref] for ref in delivered if ref in sources}, **options)
+                except ValueError:
+                    raise exc from None
+                _check_other_part_citations(parts[part_id], parts.values(), observed["source_ids"], sources, delivered)
+            raise
         parsed[part_id] = answer
     return render(frozen, sources, delivered, parsed)
 
@@ -388,12 +440,14 @@ def _supports_permission(question, text):
     return bool(standalone and any(field == "route" and matches(value) for field, value, *_ in original_fields(text)))
 
 
-def _render_selection(part, item, sources, delivered):
+def _render_selection(part, parts, item, sources, delivered):
     refs = item.get("citations")
     if (set(item) != {"citations"} or not isinstance(refs, list) or not 1 <= len(refs) <= 30
-            or any(not isinstance(ref, str) or ref not in delivered
-                   or identity(sources.get(ref, {})) != identity(part) for ref in refs)
+            or any(not isinstance(ref, str) or ref not in delivered or ref not in sources for ref in refs)
             or len(set(refs)) != len(refs)):
+        raise ValueError("source_qa_part_selection_invalid")
+    _check_other_part_citations(part, parts, refs, sources, delivered)
+    if any(identity(sources[ref]) != identity(part) for ref in refs):
         raise ValueError("source_qa_part_selection_invalid")
     if any(not _bound_table_reference(part, sources[ref]) for ref in refs):
         raise ValueError("source_qa_part_citation_outside_requested_table")
@@ -454,7 +508,7 @@ def table_part(frozen, sources, delivered, ref):
         raise ValueError("source_qa_table_seed_outside_part")
     if not _bound_table_reference(part, sources[ref]) and not part["table_binding"].get("clarification"):
         raise ValueError("source_qa_table_seed_outside_requested_table")
-    if part.get("excerpt_only") or part.get("selection_only"):
+    if not _table_part_allowed(part):
         raise ValueError("source_qa_table_seed_outside_part")
     return part
 
@@ -562,7 +616,7 @@ def render(frozen, sources, delivered, parsed):
             if not item:
                 missing.append(part["title"])
                 continue
-            body, seen, discarded = _render_selection(part, item, sources, delivered)
+            body, seen, discarded = _render_selection(part, partition["parts"], item, sources, delivered)
             if body is None:
                 missing.append(part["title"])
                 continue
@@ -603,19 +657,8 @@ def render(frozen, sources, delivered, parsed):
         if violations:
             body = annotate_name_violations(body, violations)
             notices.extend({"name": v["name"], "refs": v["refs"]} for v in violations)
-        # Headings come from the frozen part. Attribution can be proved;
-        # an uncited or paraphrased line still needs local human review.
-        lines = []
-        for original, line in zip(item["body"].strip().splitlines(), body.strip().splitlines()):
-            line = re.sub(r"^\s*#{1,6}\s+", "", line)
-            line_refs = re.findall(r"\[(S[1-9][0-9]*)\]", original)
-            claim = re.sub(r"\[S[1-9][0-9]*\]", "", original)
-            claim = _compact_name(claim.strip(" \t*#>-。；;,，"))
-            if claim and not any(claim in _compact_name(str(sources[ref].get("text") or ""))
-                                 for ref in line_refs):
-                line += "（此处依据待核对）"
-                partial = True
-            lines.append(line)
+        # Only the host can supply a part heading.
+        lines = [re.sub(r"^\s*#{1,6}\s+", "", line) for line in body.strip().splitlines()]
         sections.append("### " + _plain_line(part["title"]) + "\n\n" + "\n".join(lines))
         refs.extend(seen)
     sections.extend("本次在可用资料中未确认 " + _plain_line(title) for title in dict.fromkeys(missing))
