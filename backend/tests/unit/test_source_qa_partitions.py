@@ -45,6 +45,36 @@ def publish_fixture(frozen, sources, delivered, answer, *, table_result=None):
 
 
 class PublicationTests(unittest.TestCase):
+    def test_identity_notices_and_wrong_product_are_published_from_frozen_metadata(self):
+        near = document("a", "柴银颗粒-8g-鲁南厚普制药有限公司.pdf")
+        wrong = document("b", "阿奇霉素胶囊-华北制药.pdf")
+        for docs in ([near, wrong], [wrong]):
+            with self.subTest(documents=docs):
+                question = "查阅" + "以及".join(f"《{doc['document_title']}》" for doc in docs) + "，分别回答有效期。"
+                evidence = Evidence({"a": {"generic_name": "柴根颗粒"}, "b": {"generic_name": "磷酸奥司他韦胶囊"}})
+                requirement = freeze_delivery_requirement(question, docs, source_identity_resolver=Resolver(docs, evidence))
+                ctx = {"documents": docs, "delivery_requirement": requirement}
+                split = partitions.freeze_parts(ctx, question=question)
+                frozen = freeze(question=question, actor="u", session_id="s", context=ctx, history=[], scope={},
+                                source_partitions=split)
+                sources = {"S1": {**version(near), "text": "有效期：24个月。"}} if near in docs else {}
+                parts = [{"id": "D1", "body": "有效期24个月[S1]"}] if sources else []
+                answer = (partitions.parse(output(*parts), frozen, sources, set(sources)) if sources else
+                          partitions.render(frozen, {}, set(), {}))
+                body, state = publish_fixture(frozen, sources, set(sources), answer)
+                self.assertEqual(split["missing"], [])
+                self.assertIn("《阿奇霉素胶囊-华北制药.pdf》正文是另一种药（磷酸奥司他韦胶囊），未用它作答。", body)
+                if sources:
+                    part, = split["parts"]
+                    self.assertEqual(part["title"], near["document_title"])
+                    self.assertNotIn("identity_notice", partitions.model_parts(split, sources, set(sources))[0])
+                    self.assertIn("正文药名识别为「柴根颗粒」，与文件名不完全一致，请核对原文。", body)
+                    self.assertIn("有效期24个月[S1]", body)
+                    self.assertEqual(state, "partial")
+                else:
+                    self.assertEqual(split["parts"], [])
+                    self.assertEqual(state, "insufficient")
+
     def test_quoted_table_remark_cannot_publish_a_second_file(self):
         docs = [document("a", "丙泊酚乳状注射液-甲厂.pdf"), document("b", "盐酸利多卡因注射液-乙厂.pdf")]
         resolver = Resolver(docs, Evidence({"a": {"generic_name": "丙泊酚乳状注射液"},
@@ -216,6 +246,7 @@ class PublicationTests(unittest.TestCase):
             with self.subTest(premise=premise):
                 q = f"列出《医保收费目录.pdf》表1中{premise}"
                 req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
+                req["source_identity_bindings"][0]["identity_notice"] = "回放用核对标注"
                 ctx = {"documents": [doc], "delivery_requirement": req}
                 split = partitions.freeze_parts(ctx, question=q, resolve_table=lambda *_: {"table_ids": [table_id]})
                 frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
@@ -250,6 +281,7 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(answer["source_ids"], ["S2", "S7"])
                 self.assertEqual(state, "answered")
                 self.assertIn("### 医保收费目录.pdf", body)
+                self.assertIn("回放用核对标注。", body)
                 self.assertIn("目录项目2、目录项目7", body)
                 self.assertEqual(partitions.render_table(frozen, sources, visible, "S1", save.call_args.kwargs["table_result"]), answer)
         old_partition = {k: v for k, v in split.items() if k != "table_filter_policy"}
@@ -432,7 +464,8 @@ class PublicationTests(unittest.TestCase):
                 answer = partitions.parse(selection,
                                           frozen, sources, {"S1"})
                 self.assertIn("按指定文件摘录", answer["body"])
-                self.assertEqual("产品身份待核" in answer["body"], pending)
+                self.assertEqual("按指定文件摘录，正文未识别出药名" in answer["body"], pending)
+                self.assertEqual(answer["body"].count("正文未识别出药名"), int(pending))
                 proposed = partitions.parse(output({"id": "D1", "body": "折算收费二次。[S1]"}), frozen, sources, {"S1"})
                 self.assertEqual(proposed, answer)
                 self.assertNotIn("折算收费二次", proposed["body"])

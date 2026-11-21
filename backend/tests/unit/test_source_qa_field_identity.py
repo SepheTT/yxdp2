@@ -1,3 +1,5 @@
+import hashlib
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -40,6 +42,17 @@ class ResolverTests(unittest.TestCase):
         return freeze_delivery_requirement(question, documents, history,
             selected_document_ids=selected, selected_source_classes=True,
             source_identity_resolver=Resolver(documents, Evidence(evidence)))
+
+    def test_chaiyin_legacy_acceptance_bytes_are_unchanged_without_identity_policy(self):
+        from app.services.source_qa_partitions import freeze_parts
+
+        question = "柴银颗粒的用法用量是什么？孕妇能不能用？"
+        docs = [document("d", "柴银颗粒-8g-鲁南厚普制药有限公司.pdf")]
+        requirement = freeze_delivery_requirement(question, docs, selected_source_classes=True)
+        self.assertIsNone(freeze_parts({"documents": docs, "delivery_requirement": requirement}, question=question))
+        serialized = json.dumps(requirement, ensure_ascii=False, sort_keys=True).encode()
+        self.assertEqual(hashlib.sha256(serialized).hexdigest(),
+                         "bba51d95b66b09b3a7c85033f662d0784e1728c7fe9561b0619a778ae9aeb8f0")
 
     def test_daratumumab_single_selected_scope_does_not_prove_subcutaneous_route(self):
         docs = [document("iv", "达雷妥尤单抗注射液-Cilag AG-400mg.pdf")]
@@ -133,17 +146,102 @@ class ResolverTests(unittest.TestCase):
                              ("根据所选的文件，有效期多久？", ["d"]),
                              ("有效期多久？", ["d"]),
                              ("《样品甲胶囊-甲厂.pdf》的推荐剂量是多少？", None)):
-            r = self.freeze(q, [doc], {"d": {"generic_name": "样品乙胶囊"}}, selected=selection)
+            r = self.freeze(q, [doc], {"d": {"generic_name": "磷酸奥司他韦胶囊"}}, selected=selection)
             binding, = r["source_identity_bindings"]
-            self.assertEqual(binding["identity_pending"], "product_conflict")
+            self.assertEqual(binding["identity_pending"], "product_different")
+            self.assertEqual(binding["actual_product"], "磷酸奥司他韦胶囊")
         other = document("x", "示例说明书.pdf")
         result = self.freeze("《示例说明书.pdf》的推荐剂量是多少？", [other], {})
-        self.assertEqual(result["source_identity_bindings"][0]["identity_pending"], "product_missing")
+        self.assertEqual(result["source_identity_bindings"][0]["identity_notice"], "正文未识别出药名")
         result = self.freeze("《示例说明书.pdf》的禁忌是什么？", [other], {})
-        self.assertTrue(result["source_identity_bindings"][0]["navigation_only"])
+        self.assertFalse(result["source_identity_bindings"][0].get("navigation_only"))
         catalog = document("x", "医保收费目录.pdf")
         result = self.freeze("《医保收费目录.pdf》的计价单位是什么？", [catalog], {})
         self.assertFalse(result["source_identity_bindings"][0].get("navigation_only"))
+        self.assertNotIn("identity_notice", result["source_identity_bindings"][0])
+
+    def test_near_ocr_name_allows_filename_product_and_selected_file_navigation(self):
+        doc = document("d", "柴银颗粒-8g-鲁南厚普制药有限公司.pdf")
+        fields = {"d": {"generic_name": "柴根颗粒"}}
+        for question, selected in (
+            ("柴银颗粒的用法用量是什么？孕妇能不能用？", None),
+            (f"《{doc['document_title']}》的用法用量是什么？", None),
+            ("根据所选的文件，用法用量是什么？", ["d"]),
+        ):
+            with self.subTest(question=question):
+                result = self.freeze(question, [doc], fields, selected=selected)
+                binding, = result["source_identity_bindings"]
+                self.assertEqual(result["target_document_ids"], ["d"])
+                self.assertFalse(binding.get("navigation_only"))
+                self.assertEqual(binding["identity_notice"], "正文药名识别为「柴根颗粒」，与文件名不完全一致，请核对原文")
+
+    def test_matching_reading_keeps_the_version_and_reports_only_other_names(self):
+        doc = document("d", "罗库溴铵注射液-广东星昊.pdf")
+        evidence = Evidence({"d": {"generic_name": "罗库溴铵注射液"}})
+        evidence.originals["d"]["generic_name"].extend(
+            {**fact(name, "original"), "basis": "field"}
+            for name in ("注射用头孢哌酮钠舒巴坦钠", " 注射用头孢哌酮钠舒巴坦钠 ", " 罗库溴铵注射液 "))
+        resolver = Resolver([doc], evidence)
+        for question in ("罗库溴铵注射液的用法用量是什么？", f"《{doc['document_title']}》的用法用量是什么？"):
+            result = freeze_delivery_requirement(question, [doc], source_identity_resolver=resolver)
+            binding, = result["source_identity_bindings"]
+            self.assertFalse(binding.get("navigation_only"))
+            self.assertEqual(binding["identity_notice"], "正文另出现「注射用头孢哌酮钠舒巴坦钠」")
+
+    def test_other_type_readings_are_reported_even_when_their_aliases_match(self):
+        doc = document("d", "西格列汀二甲双胍片-捷诺达-50mg.pdf")
+        evidence = Evidence({"d": {"generic_name": "西格列汀二甲双胍片"}})
+        evidence.originals["d"]["generic_name"].extend(
+            {**fact(name, "original"), "basis": "field"}
+            for name in ("西格列汀二甲双胍片（Ⅰ）", "西格列汀二甲双胍片（Ⅱ）"))
+        resolver = Resolver([doc], evidence)
+        result = freeze_delivery_requirement(f"《{doc['document_title']}》的用法用量是什么？", [doc],
+            source_identity_resolver=resolver)
+        binding, = result["source_identity_bindings"]
+        self.assertEqual(binding["identity_notice"],
+                         "正文另出现「西格列汀二甲双胍片（Ⅰ）」、「西格列汀二甲双胍片（Ⅱ）」")
+
+    def test_noise_and_brand_meaning_do_not_hard_block_filename_navigation(self):
+        for title, value, basis, brand in (
+            ("示例甲胶囊", "请仔细阅读本说明书", "label_title", None),
+            ("示例甲胶囊", "磷酸奥司他韦胶囊", "label_title", None),
+            ("示例甲胶囊", "こちらの医薬品カプセル", "field", None),
+            ("示例甲胶囊", "Use only as directed", "field", None),
+            ("NOVARTIS示例甲胶囊（成人装）", "示例乙片", "field", None),
+            ("示例甲胶囊（供医院-试用）", "示例乙片", "field", None),
+            ("示例商品", "磷酸奥司他韦胶囊", "field", "示例商品"),
+        ):
+            with self.subTest(title=title, value=value):
+                doc = document("d", f"{title}-甲厂.pdf")
+                proof = Evidence({"d": {"generic_name": value, **({"brand_name": brand} if brand else {})}})
+                proof.originals["d"]["generic_name"][0]["basis"] = basis
+                proof.material_types = {"d": "drug_label"}
+                result = freeze_delivery_requirement(f"《{doc['document_title']}》的用法用量是什么？",
+                    [doc], source_identity_resolver=Resolver([doc], proof))
+                binding, = result["source_identity_bindings"]
+                self.assertFalse(binding.get("navigation_only"))
+                if brand:
+                    self.assertIn("brand_name", binding["field_evidence"])
+                else:
+                    self.assertIn(f"「{value}」", binding["identity_notice"])
+
+    def test_followup_preserves_an_allowed_identity_notice_but_cannot_inherit_a_blocked_source(self):
+        doc = document("d", "柴银颗粒-8g-鲁南厚普制药有限公司.pdf")
+        for reading, blocked in (("柴根颗粒", False), ("磷酸奥司他韦胶囊", True)):
+            with self.subTest(reading=reading):
+                resolver = Resolver([doc], Evidence({"d": {"generic_name": reading}}))
+                first = freeze_delivery_requirement("柴银颗粒的用法用量是什么？", [doc], source_identity_resolver=resolver)
+                original, = first["source_identity_bindings"]
+                second = freeze_delivery_requirement("本品的有效期是多久？", [doc],
+                    source_identity_resolver=resolver, previous_source_identity=first)
+                if blocked:
+                    self.assertEqual(original["identity_pending"], "product_different")
+                    self.assertEqual(second["target_document_ids"], [])
+                    self.assertFalse(second.get("source_identity_bindings"))
+                else:
+                    again, = second["source_identity_bindings"]
+                    self.assertEqual(again["doc_id"], "d")
+                    self.assertEqual(again["identity_notice"], original["identity_notice"])
 
     def test_table_comparison_cannot_open_other_files_even_by_full_title(self):
         docs = [document("a", "丙泊酚乳状注射液-甲厂.pdf"), document("b", "盐酸利多卡因注射液-乙厂.pdf"),
@@ -215,13 +313,15 @@ class ResolverTests(unittest.TestCase):
                                                      source_identity_resolver=resolver)
                 binding, = result["source_identity_bindings"]
                 self.assertEqual(bool(binding.get("excerpt_only")), allowed)
-                self.assertEqual(binding["identity_pending"], "product_missing")
-        conflict = Evidence({"a": {"generic_name": "样品乙胶囊"}})
+                self.assertEqual(binding["identity_notice"], "正文未识别出药名")
+                self.assertFalse(binding.get("navigation_only"))
+        conflict = Evidence({"a": {"generic_name": "磷酸奥司他韦胶囊"}})
         result = freeze_delivery_requirement("《样品甲胶囊-甲厂.pdf》写了什么？", [doc],
                                              source_identity_resolver=Resolver([doc], conflict))
         binding, = result["source_identity_bindings"]
-        self.assertEqual(binding["identity_pending"], "product_conflict")
+        self.assertEqual(binding["identity_pending"], "product_different")
         self.assertTrue(binding["navigation_only"])
+        self.assertFalse(binding.get("excerpt_only"))
 
     def test_bind_glued_name_and_verified_registry_without_clearing_a_card_conflict(self):
         row = {"doc_id": "a", "active_parse_run_id": "p1", "active_retrieval_projection_id": "proj1",
@@ -252,7 +352,8 @@ class ResolverTests(unittest.TestCase):
             return r["source_identity_bindings"][0]
         self.assertFalse(bound().get("navigation_only"))
         evidence.originals["a"]["generic_name"].append(fact("示例乙片", "confirmed_card"))
-        self.assertEqual(bound()["identity_pending"], "product_conflict")
+        self.assertEqual(bound()["identity_notice"], "正文另出现「示例乙片」")
+        self.assertFalse(bound().get("navigation_only"))
 
     def test_evidence_backed_simplified_edition_keeps_source(self):
         docs = [document("s", "艾地苯醌片-齐鲁制药-30mg.pdf")]
@@ -389,7 +490,8 @@ class ResolverTests(unittest.TestCase):
         r = freeze_delivery_requirement(q, docs, source_identity_resolver=resolver)
         self.assertEqual(["labelled"], r["target_document_ids"])
         binding, = r["source_identity_bindings"]
-        self.assertTrue(binding["navigation_only"])
+        self.assertFalse(binding.get("navigation_only"))
+        self.assertEqual(binding["identity_notice"], "正文未识别出药名")
         self.assertEqual({"file_locator"}, set(binding["field_evidence"]))
         r = freeze_delivery_requirement(q, docs, selected_document_ids=["other"], source_identity_resolver=resolver)
         self.assertTrue(r["needs_clarification"])
@@ -465,7 +567,8 @@ class ResolverTests(unittest.TestCase):
         r = self.freeze("样品甲软胶囊的主要成分是什么？", docs, fields)
         self.assertEqual({"a", "b"}, set(r["target_document_ids"]))
         peer = next(part for part in r["source_identity_bindings"] if part["doc_id"] == "b")
-        self.assertTrue(peer["navigation_only"])
+        self.assertFalse(peer.get("navigation_only"))
+        self.assertIn("「样品甲胶囊」", peer["identity_notice"])
         self.assertIn("approval_number", peer["field_evidence"])
 
     def test_bilingual_file_mark_is_navigation_and_cannot_prove_role(self):
@@ -515,7 +618,8 @@ class ResolverTests(unittest.TestCase):
         r = freeze_delivery_requirement(q, docs, source_identity_resolver=resolver)
         self.assertEqual({"a", "b"}, set(r["target_document_ids"]))
         oral = next(b for b in r["source_identity_bindings"] if b["doc_id"] == "a")
-        self.assertTrue(oral["navigation_only"])
+        self.assertFalse(oral.get("navigation_only"))
+        self.assertEqual(oral["identity_notice"], "正文未识别出药名")
         self.assertNotIn("route", oral["field_evidence"])
         q = "只看样品甲缓释片（口服）的说明书。"
         self.assertEqual([], freeze_delivery_requirement(q, docs, source_identity_resolver=resolver)["target_document_ids"])

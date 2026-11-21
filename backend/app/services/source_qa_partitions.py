@@ -8,6 +8,7 @@ from app.services.source_qa_contract import (
     annotate_name_violations, name_citation_violations, parse_answer,
 )
 from app.services.source_qa_identity_evidence import version
+from app.services.source_qa_identity_service import _MISSING_PRODUCT_NOTICE
 
 POLICY = "source-qa-document-parts/v1"
 TABLE_FILTER_POLICY = "source-qa-bound-table/v1"
@@ -67,7 +68,7 @@ def freeze_parts(context, *, version_labels=None, question="", resolve_table=Non
     by_doc = {}
     for binding in bindings:
         by_doc.setdefault(binding["doc_id"], []).append(binding)
-    entries = []
+    entries, blocked_sources = [], []
     for doc_id in targets:
         if doc_id in blocked_docs:
             continue
@@ -79,10 +80,16 @@ def freeze_parts(context, *, version_labels=None, question="", resolve_table=Non
             raise ValueError("source_qa_part_identity_mismatch")
         if not all(current.values()):
             raise ValueError("source_qa_part_identity_missing")
+        different = next((b for b in bound if b.get("identity_pending") == "product_different"), None)
+        if different:
+            blocked_sources.append({"title": doc["document_title"], "actual": different["actual_product"]})
+            continue
+        notices = list(dict.fromkeys(b["identity_notice"] for b in bound if b.get("identity_notice")))
         entries.append((doc, any(b.get("navigation_only") for b in bound),
                         all(b.get("excerpt_only") for b in bound),
-                        any(b.get("identity_pending") == "product_missing" for b in bound),
-                        [b["subquestion"] for b in bound if b.get("subquestion")]))
+                        (_MISSING_PRODUCT_NOTICE in notices or
+                         any(b.get("identity_pending") == "product_missing" for b in bound)),
+                        [b["subquestion"] for b in bound if b.get("subquestion")], "。".join(notices)))
     titles = Counter(title_key(doc["document_title"]) for doc, *_ in entries)
     labels = version_labels or {}
     def label_for(doc):
@@ -97,7 +104,7 @@ def freeze_parts(context, *, version_labels=None, question="", resolve_table=Non
         failed = {d.get("field") for d in gap.get("field_decisions", ())} & requested.keys()
         blocked.extend({"field": field, "value": value} for field, value in requested.items()
                        if not failed or field in failed)
-    for doc, pending, excerpt, product_pending, subquestions in entries:
+    for doc, pending, excerpt, product_pending, subquestions, identity_notice in entries:
         title = doc["document_title"]
         key = title_key(title)
         if titles[key] > 1:
@@ -135,6 +142,7 @@ def freeze_parts(context, *, version_labels=None, question="", resolve_table=Non
                 or (bound_table and _TABLE_ENUMERATION.search(subquery))))
             selection_only = bool(excerpt or permission or bound_table and not filter_required)
             parts.append({"id": f"D{len(parts) + 1}", "title": title, **version(doc),
+                          **({"identity_notice": identity_notice} if identity_notice else {}),
                           **({"subquestions": questions} if questions else {}),
                           **({"selection_only": True, "complete_context": True} if selection_only else {}),
                           **({"permission_question": permission} if permission else {}),
@@ -144,6 +152,7 @@ def freeze_parts(context, *, version_labels=None, question="", resolve_table=Non
                           **({"excerpt_only": True, "product_pending": product_pending} if excerpt else {})})
     return {"policy": POLICY, "table_filter_policy": TABLE_FILTER_POLICY,
             "parts": parts, "missing": list(dict.fromkeys(missing)),
+            **({"blocked_sources": blocked_sources} if blocked_sources else {}),
             **({"clarifications": clarifications} if clarifications else {}),
             **({"unverified_subquestions": [g.get("question", g["text"]) for g in gaps]} if gaps else {}),
             **({"blocked_dependencies": blocked} if blocked else {})}
@@ -341,6 +350,20 @@ def _plain_line(text):
     return re.sub(r"([\\`*_{}\[\]()#+!<>|])", r"\\\1", " ".join(text.split()))
 
 
+def _part_heading(part):
+    heading = "### " + _plain_line(part["title"]) + "\n\n"
+    notice = part.get("identity_notice")
+    if notice and not (part.get("excerpt_only") and notice == _MISSING_PRODUCT_NOTICE):
+        heading += _plain_line(notice) + "。\n\n"
+    return heading
+
+
+def _excerpt_notice(part):
+    if part.get("identity_notice") == _MISSING_PRODUCT_NOTICE:
+        return "按指定文件摘录，" + _MISSING_PRODUCT_NOTICE
+    return "按指定文件摘录，产品身份待核" if part.get("product_pending") else "按指定文件摘录"
+
+
 def _whole_excerpt(unit):
     if unit.get("source_type") == "table_row":
         binding = (unit.get("structural_ref") or {}).get("table_context_binding") or {}
@@ -491,10 +514,10 @@ def _render_selection(part, item, sources, delivered):
             partial = True
     if not material:
         return None, [], partial
-    if part.get("product_pending"):
+    if part.get("excerpt_only"):
+        notice = _excerpt_notice(part)
+    elif part.get("product_pending"):
         notice = "按指定文件摘录，产品身份待核"
-    elif part.get("excerpt_only"):
-        notice = "按指定文件摘录"
     else:
         notice = "原文依据"
     lines = [notice, *(_plain_line(role) for role in part.get("verified_roles", ()))]
@@ -531,7 +554,7 @@ def render_table(frozen, sources, delivered, seed_ref, plan):
     binding = part.get("table_binding", {})
     clarification = _TABLE_CLARIFICATIONS.get(binding.get("clarification") or plan.get("clarification"))
     if clarification:
-        return {"kind": "answer", "body": "### " + _plain_line(part["title"]) + "\n\n" + clarification,
+        return {"kind": "answer", "body": _part_heading(part) + clarification,
                 "source_ids": [], "table_seed": seed_ref, "completeness": "insufficient"}
     seed = sources[seed_ref]
     table_id = (seed.get("structural_ref") or {}).get("table_id")
@@ -565,7 +588,7 @@ def render_table(frozen, sources, delivered, seed_ref, plan):
     # The seed identifies the answered document even if the filter found no rows.
     owners = _citation_owners(partition["parts"], sources, delivered)
     missing = _missing_sections(partition, owners, [seed_ref], {})
-    sections = ["### " + _plain_line(part["title"]) + "\n\n" + body, *missing]
+    sections = [_part_heading(part) + body, *missing]
     return {"kind": "answer", "body": "\n\n".join(sections), "source_ids": refs, "table_seed": seed_ref,
             "completeness": "partial" if partial_table or missing else "answered"}
 
@@ -642,6 +665,8 @@ def _missing_sections(partition, owners, refs, dropped):
         else:
             unread.append(title)
     lines = ["本次在可用资料中未确认 " + _plain_line(title) for title in partition["missing"]]
+    lines.extend(f'《{_plain_line(item["title"])}》正文是另一种药（{_plain_line(item["actual"])}），未用它作答。'
+                 for item in partition.get("blocked_sources", ()))
     if unanswered:
         lines.append("以下资料本次未找到可引用的相关原文：" + "；".join(unanswered))
     if unread:
@@ -668,7 +693,7 @@ def render(frozen, sources, delivered, parsed):
                 raise ValueError("source_qa_part_shape")
             dropped[key] = item["dropped_reason"]
         binding = part.get("table_binding") or {}
-        heading = "### " + _plain_line(part["title"]) + "\n\n"
+        heading = _part_heading(part)
         if binding.get("clarification"):
             sections.append(heading + _TABLE_CLARIFICATIONS[binding["clarification"]])
             partial = True
@@ -704,8 +729,7 @@ def render(frozen, sources, delivered, parsed):
                 continue
             body = "\n".join(lines)
             seen = list(dict.fromkeys(_CITATION.findall(body)))
-            notice = "按指定文件摘录，产品身份待核" if part.get("product_pending") else "按指定文件摘录"
-            sections.append(heading + notice + "\n\n" + body)
+            sections.append(heading + _excerpt_notice(part) + "\n\n" + body)
             refs.extend(seen)
             continue
         # Only the host can supply a part heading.
