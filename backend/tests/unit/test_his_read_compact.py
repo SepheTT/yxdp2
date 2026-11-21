@@ -23,19 +23,183 @@ from app.services.patient_record_output_budget import size, BUDGETS, ENVELOPE_RE
 class HisReadCompactTests(CatalogFixture):
     def setUp(self):
         super().setUp()
-        self.frozen = snapshot(*[dict(detail(str(i)), data_content='医嘱甲药 1 mg；😀\n'*6) for i in range(90)])
+        self.snapshot_material = self.stack.enter_context(patch.object(runtime, 'snapshot_material'))
+        self.stack.enter_context(patch('app.services.patient_record_access.version', return_value={}))
+        self.stack.enter_context(patch.object(contexts, 'load_user', return_value=SimpleNamespace(user_id='owner')))
+        self.set_snapshot(*(dict(detail(str(i)), data_content='医嘱甲药 1 mg；😀\n'*6) for i in range(90)))
+
+    def set_snapshot(self, *rows):
+        self.frozen = snapshot(*rows)
         self.snap = dict(parse_run_id='p', units=self.frozen['units'], payload=SimpleNamespace(data=self.frozen['details']))
         self.directory = dict(items=self.frozen['documents'])
         self.ctx.update(source_kind='mda_medcase', generation_id=None, directory=self.directory)
-        self.stack.enter_context(patch.object(runtime, 'snapshot_material', return_value=(self.snap, self.directory)))
-        self.stack.enter_context(patch('app.services.patient_record_access.version', return_value={}))
-        self.stack.enter_context(patch.object(contexts, 'load_user', return_value=SimpleNamespace(user_id='owner')))
-        for u in self.snap['units']:
-            u['source']['locator']['record_document_id'] = self.directory['items'][0]['document_id']
+        self.snapshot_material.return_value = self.snap, self.directory
         self.doc = self.directory['items'][0]['document_id']
 
     def read(self, **args):
         return catalog.execute_general_tool(None, 'run', 'patient_record_read_original', args)
+
+    def test_snapshot_range_replay_and_exact_continuation_receipts(self):
+        self.set_snapshot(*(dict(detail(str(i)), data_content='合' * (2200 if i == 42 else 160))
+                            for i in range(1, 63)))
+        ids = self.directory['items'][0]['unit_ids']
+        self.assertEqual(len(ids), 62)
+        pages = self.collect(record_document_id=self.doc, start_unit_id=ids[41], end_unit_id=ids[61])
+        self.assertEqual(pages[0]['items'][0]['source']['unit_id'], ids[41])
+        self.assertTrue(pages[0]['has_more'])
+        self.assertFalse(pages[-1]['has_more'])
+        self.assertTrue(all(p['record_document_id'] == self.doc for p in pages))
+        rows = [i for p in pages for i in p['items']]
+        self.assertEqual(list(dict.fromkeys(i['source']['unit_id'] for i in rows)), ids[41:62])
+        self.assertEqual(set(self.receipts), {i['source']['source_ref'] for i in rows})
+        cursor_by_unit = dict.fromkeys(ids[41:62], 0)
+        lengths = {u['unit_id']: len(u['full_text']) for u in self.snap['units'][41:62]}
+        for item in rows:
+            source = item['source']
+            uid = source['unit_id']
+            self.assertEqual(source['start'], cursor_by_unit[uid])
+            cursor_by_unit[uid] = source['end']
+            claim = {**source, 'excerpt': item['text']}
+            self.assertTrue(evidence.validate_citation(None, self.ctx, claim))
+            self.assertFalse(evidence.validate_citation(None, self.ctx, {**claim, 'end': source['end'] + 1}))
+            self.assertFalse(evidence.validate_citation(None, self.ctx, {**claim, 'excerpt': '非原文'}))
+            self.assertFalse(evidence.validate_citation(None, self.ctx, {**claim, 'unit_id': ids[40]}))
+        self.assertEqual(cursor_by_unit, lengths)
+        tail = pages[0]['items'][-1]['source']
+        saved = self.receipts[pages[0]['continuation']]['snapshot_continuation']
+        next_source = pages[1]['items'][0]['source']
+        self.assertEqual(pages[0]['continuation'], tail['source_ref'])
+        self.assertEqual(saved, [ids[41:62], ids[41:62].index(next_source['unit_id']), next_source['start'], None])
+
+    def test_snapshot_range_continuation_stops_before_document_end(self):
+        self.set_snapshot(*(dict(detail(str(i)), data_content='合' * 350) for i in range(1, 63)))
+        ids = self.directory['items'][0]['unit_ids']
+        self.assertEqual(len(ids), 62)
+        pages = self.collect(record_document_id=self.doc, start_unit_id=ids[29], end_unit_id=ids[49])
+        self.assertGreater(len(pages), 1)
+        self.assertTrue(all(page['has_more'] for page in pages[:-1]))
+        self.assertFalse(pages[-1]['has_more'])
+        self.assertIsNone(pages[-1]['continuation'])
+        rows = [item for page in pages for item in page['items']]
+        delivered = [item['source']['unit_id'] for item in rows]
+        self.assertEqual(list(dict.fromkeys(delivered)), ids[29:50])
+        self.assertTrue(set(delivered).isdisjoint(ids[50:]))
+        self.assertEqual(set(self.receipts), {item['source']['source_ref'] for item in rows})
+        for item in rows:
+            claim = {**item['source'], 'excerpt': item['text']}
+            self.assertTrue(evidence.validate_citation(None, self.ctx, claim))
+            self.assertFalse(evidence.validate_citation(None, self.ctx, {**claim, 'unit_id': ids[50]}))
+
+    def test_snapshot_ranges_follow_directory_order_and_default_to_document_edges(self):
+        self.set_snapshot(*(detail(str(i)) for i in range(5)), detail('another', source='TEMPORARY_ORDER'))
+        ids = self.directory['items'][0]['unit_ids']
+        self.snap['units'].reverse()  # The requested range follows the directory, even if storage order differs.
+        for doc in ({}, {'record_document_id': self.doc}):
+            for selection, expected in (
+                ({'start_unit_id': ids[1], 'end_unit_id': ids[3]}, ids[1:4]),
+                ({'start_unit_id': ids[2], 'end_unit_id': ids[2]}, ids[2:3]),
+                ({'start_unit_id': ids[2]}, ids[2:]),
+                ({'end_unit_id': ids[2]}, ids[:3]),
+            ):
+                with self.subTest(document_given=bool(doc), selection=selection):
+                    payload = self.read(**doc, **selection)
+                    self.assertEqual([i['source']['unit_id'] for i in payload['items']], expected)
+                    self.assertEqual(payload['record_document_id'], self.doc)
+                    self.assertIsNone(payload['continuation'])
+
+    def test_snapshot_invalid_range_never_registers_or_activates_receipts(self):
+        from app.services.tool_runtime.bound_document_input import correctable_record_error
+        self.set_snapshot(detail('a'), detail('b'), detail('c', source='TEMPORARY_ORDER'))
+        first, last = self.directory['items'][0]['unit_ids']
+        foreign, = self.directory['items'][1]['unit_ids']
+        ref = self.read(unit_id=first)['items'][0]['source']['source_ref']
+        invalid = 'PATIENT_RECORD_UNIT_RANGE_INVALID'
+        missing = 'PATIENT_RECORD_SOURCE_INVALID'
+        cases = [
+            (422, invalid, dict(record_document_id=self.doc, start_unit_id=foreign)),
+            (422, invalid, dict(record_document_id=self.doc, end_unit_id=foreign)),
+            (422, invalid, dict(start_unit_id=first, end_unit_id=foreign)),
+            (422, invalid, dict(start_unit_id=last, end_unit_id=first)),
+            (404, missing, dict(start_unit_id='missing', end_unit_id=last)),
+            (404, missing, dict(start_unit_id=first, end_unit_id='missing')),
+        ]
+        for key, value in [('unit_id', first), ('continuation', ref), ('source_ref', ref)]:
+            cases.append((422, invalid, {'start_unit_id': first, key: value}))
+        for key in ('continuation', 'source_ref'):
+            cases.append((404, missing, {'start_unit_id': first, key: 'expired'}))
+        cases.append((422, 'PATIENT_RECORD_UNIT_IDS_EXCLUSIVE', dict(start_unit_id=first, unit_ids=[first])))
+        original_receipts = copy.deepcopy(self.receipts)
+        adapter = SimpleNamespace(conn=None, context=self.ctx)
+        with patch.object(evidence, 'register', wraps=evidence.register) as register, \
+             patch.object(evidence, 'mark_returned', wraps=evidence.mark_returned) as activate:
+            for status, error, args in cases:
+                with self.subTest(args=args):
+                    expired = 'expired' in args.values()
+                    contexts.receipt_context.side_effect = HTTPException(404, missing) if expired else None
+                    register.reset_mock()
+                    activate.reset_mock()
+                    with self.assertRaises(HTTPException) as caught:
+                        self.read(**args)
+                    self.assertEqual((caught.exception.status_code, caught.exception.detail), (status, error))
+                    if expired:
+                        payload = correctable_record_error(adapter, 'patient_record_read_original', args,
+                                                           caught.exception).payload
+                        self.assertEqual((payload['retryable'], payload['reason']), (True, missing))
+                        self.assertIn('record_document_id', payload['notice'])
+                        self.assertNotIn('页码', payload['notice'])
+                        if 'continuation' in args:
+                            self.assertIn('请去掉失效的 continuation', payload['notice'])
+                    register.assert_not_called()
+                    activate.assert_not_called()
+                    self.assertTrue(self.receipts == original_receipts)
+
+    def test_snapshot_same_range_read_for_three_material_types(self):
+        self.set_snapshot(detail('medication'),
+            dict(detail('billing', typ='BILLING_ITEM', source='BILLING'), data_content='合成医保收费项目'),
+            dict(detail('lab', typ='LAB_ITEM', source='LABORATORY_REPORT'), data_content='合成检验结果'))
+        self.assertEqual(len(self.directory['items']), 3)
+        for document in self.directory['items']:
+            with self.subTest(source=document['source_code']):
+                uid, = document['unit_ids']
+                page = self.read(record_document_id=document['document_id'], start_unit_id=uid, end_unit_id=uid)
+                self.assertEqual([i['source']['unit_id'] for i in page['items']], [uid])
+                self.assertTrue(evidence.validate_citation(None, self.ctx, page['items'][0]['source']))
+
+    def test_snapshot_argument_corrections_use_snapshot_locators(self):
+        from app.services.tool_runtime.bound_document_input import correctable_record_error
+        first, last = self.directory['items'][0]['unit_ids'][:2]
+        ref = self.read(unit_id=first)['items'][0]['source']['source_ref']
+        adapter = SimpleNamespace(conn=None, context=self.ctx)
+        for args, reason in (
+            ({'page_no': 1}, 'PATIENT_RECORD_SOURCE_UNSUPPORTED'),
+            ({'record_document_id': self.doc, 'start_unit_id': last, 'end_unit_id': first},
+             'PATIENT_RECORD_UNIT_RANGE_INVALID'),
+            ({'continuation': ref}, 'PATIENT_RECORD_CONTINUATION_INVALID'),
+            ({'continuation': 'expired'}, 'PATIENT_RECORD_SOURCE_INVALID'),
+            ({'unit_id': 'missing'}, 'PATIENT_RECORD_SOURCE_INVALID'),
+        ):
+            with self.subTest(reason=reason, params=tuple(args)):
+                with self.assertRaises(HTTPException) as caught:
+                    self.read(**args)
+                payload = correctable_record_error(adapter, 'patient_record_read_original', args, caught.exception).payload
+                self.assertEqual((payload['ok'], payload['retryable'], payload['citation_eligible'], payload['reason']),
+                                 (False, True, False, reason))
+                self.assertNotIn('页码', payload['notice'])
+                for locator in ('unit_id', 'unit_ids', 'start_unit_id', 'end_unit_id', 'record_document_id', 'continuation'):
+                    self.assertIn(locator, payload['notice'])
+
+    def test_pdf_argument_corrections_keep_page_guidance(self):
+        from app.services.tool_runtime.bound_document_input import correctable_record_error
+        adapter = SimpleNamespace(conn=None, context={**self.ctx, 'source_kind': 'pdf'})
+        for reason, hint in (
+            ('PATIENT_RECORD_PAGE_ARGUMENT_INVALID', '先查目录确认物理页码和单元ID'),
+            ('PATIENT_RECORD_UNIT_RANGE_INVALID', '先查目录确认物理页码和单元ID'),
+            ('PATIENT_RECORD_CONTINUATION_INVALID', '去掉 continuation 并按页码重新读取'),
+        ):
+            with self.subTest(reason=reason):
+                payload = correctable_record_error(adapter, 'patient_record_read_original', {},
+                                                   HTTPException(422, reason)).payload
+                self.assertIn(hint, payload['notice'])
 
     def test_batch_units_use_single_read_receipt_coordinates_and_same_budget(self):
         selected = self.snap['units'][:20]

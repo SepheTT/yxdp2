@@ -45,21 +45,38 @@ def correctable_record_error(adapter, name, args, exc):
     key = reason.upper()
     if args.get('continuation') and 'CURSOR' in key:
         key += ' CONTINUATION'  # continuation tokens are resolved as stored cursors
-    hint = next((text for name, text in ARGUMENT_HINTS if name in key), GENERIC_ARGUMENT_HINT)
+    if adapter.context.get('source_kind') == 'mda_medcase':
+        if args.get('continuation') and 'SOURCE_INVALID' in key:
+            key += ' CONTINUATION'
+        hint = next((text for code, text in SNAPSHOT_ARGUMENT_HINTS if code in key), SNAPSHOT_READ_HINT)
+    else:
+        hint = next((text for code, text in ARGUMENT_HINTS if code in key), GENERIC_ARGUMENT_HINT)
     return ToolDispatchResult(dict(ok=False, error='record_tool_arguments_invalid',
         error_code='record_tool_arguments_invalid', reason=reason, retryable=True, citation_eligible=False,
         notice='请修正参数后重试：' + hint))
 
 
+KEYWORDS_HINT = ('KEYWORDS', 'keywords 须为非空词语列表，每个词不超过 100 字。')
 ARGUMENT_HINTS = (
     ('CONTINUATION', 'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取。'),
     ('CURSOR', 'cursor 只能填同一工具上一次返回的 next_cursor，且其余参数（keywords、include_other_text、category、page_size 等）'
         '必须与上一次完全相同；要换关键词或每页条数，就去掉 cursor 从第一页重新查。'),
-    ('KEYWORDS', 'keywords 须为非空词语列表，每个词不超过 100 字。'),
+    KEYWORDS_HINT,
 )
 GENERIC_ARGUMENT_HINT = ('先查目录确认物理页码和单元ID；非表格单元使用 representation=full_text；'
     'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取；'
     '分页范围和数值须符合工具参数约束。')
+SNAPSHOT_READ_HINT = ('用 patient_record_read_original 按目录用 unit_id 读单个单元、unit_ids 读多个单元、'
+    'start_unit_id/end_unit_id 读同文书内的连续范围，或用 record_document_id 读文书。'
+    '用本运行最近返回的有效 continuation 续读。')
+SNAPSHOT_ARGUMENT_HINTS = (
+    ('CONTINUATION', '请去掉失效的 continuation，从目录重新定位。' + SNAPSHOT_READ_HINT),
+    ('SOURCE_UNSUPPORTED', '请去掉 page_no，使用 representation=full_text。' + SNAPSHOT_READ_HINT),
+    ('UNIT_RANGE_INVALID', '端点须按目录顺序且同属一份文书；填写 record_document_id 时须与端点归属一致。'
+        '范围不能与 unit_id、unit_ids、continuation 或 source_ref 混用。' + SNAPSHOT_READ_HINT),
+    ('CURSOR', '翻查目录或搜索时用同一工具返回的 next_cursor，并保持筛选和 page_size；更改筛选时去掉 cursor。'),
+    KEYWORDS_HINT,
+)
 
 
 def _argument_error_reason(exc):
