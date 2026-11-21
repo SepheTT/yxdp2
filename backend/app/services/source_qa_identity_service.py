@@ -15,6 +15,7 @@ _NAME_FIELDS = ("generic_name", "brand_name")
 _ORG_FIELDS = ("manufacturer", "marketing_authorization_holder")
 _DASH = str.maketrans({char: "-" for char in "‐‑‒–—−"})
 _QUOTE = re.compile(r"《([^》]+)》")
+_PROSE_QUOTES = {"‘": "’", "“": "”", "「": "」", "『": "』", '"': '"', "'": "'"}
 _ROMAN = re.compile(r"(?:\(([ivx]+)\)|([ivx]+)型)$", re.I)
 _QUESTION_TYPE = re.compile(r"(?:\(([ivx]+)\)|([ivx]+)型)", re.I)
 _TWO_TYPES = re.compile(r"(?:\()?([ivx]+)/([ivx]+)(?:型|\))", re.I)
@@ -85,6 +86,32 @@ def _name_key(value):
 
 def title_key(value):
     return re.sub(r"\.(?:pdf|docx?|md|txt)$", "", _name_key(value))
+
+
+def _source_syntax(text, titles, names):
+    """Preserve offsets and literal file operands; quoted prose cannot issue commands."""
+    stack, prose = [], []
+    for index, char in enumerate(text):
+        if char == "'" and index and text[index - 1].isascii() and text[index - 1].isalnum():
+            if not stack or stack[-1][1] != char:
+                continue
+        if stack and char == stack[-1][1]:
+            start, _ = stack.pop()
+            if not stack:
+                operand = title_key(text[start + 1:index].strip("《》"))
+                subject, delimiter, suffix = operand.partition("-")
+                label_title = delimiter and names and names.fullmatch(subject) and re.fullmatch(
+                    r"[\w.()·%:/-]+", suffix) and _STRENGTH.fullmatch(suffix.rsplit("-", 1)[-1])
+                if operand not in titles and not label_title:
+                    prose.append((start, index + 1))
+        elif char in _PROSE_QUOTES:
+            stack.append((index, _PROSE_QUOTES[char]))
+    if stack:
+        prose.append((stack[0][0], len(text)))
+    masked = list(text)
+    for start, end in prose:
+        masked[start:end] = " " * (end - start)
+    return "".join(masked), prose
 
 
 def _file_subject(title):
@@ -739,6 +766,7 @@ class Resolver:
         normalized = _name_key(question.replace("\n", "；"))
         if not normalized:
             return []
+        syntax, prose = _source_syntax(normalized, self.titles, self.name_pattern)
         readable_ids = list(readable)
         readable_set = set(readable_ids)
         from app.services.agent_composable_delivery_service import _mention_starts_word
@@ -816,16 +844,20 @@ class Resolver:
                 references.append((m.start(), m.end(), m[1], "", [], None))
             else:
                 references.append((m.start(), m.end(), m[1], "", [], False))
-        variants, consumed, additions = self._continued_sources(normalized, references, readable_ids)
+        references = [(a, b, text, "", [], None) if any(start <= a < end for start, end in prose)
+                      else (a, b, text, name, ids, full) for a, b, text, name, ids, full in references]
+        variants, consumed, additions = self._continued_sources(syntax, references, readable_ids)
         references = [ref for ref in references if not any(
             a <= ref[0] and ref[1] <= b for a, b in consumed)] + additions
         starts = {0}
-        for start, *_ in references:
-            opening = _INDEPENDENT_SOURCE.search(normalized[:start])
+        for start, _, _, _, _, full in references:
+            if full is None:
+                continue
+            opening = _INDEPENDENT_SOURCE.search(syntax[:start])
             if not opening:
                 continue
             prior_declaration = any(a < opening.start() and full and (
-                _OTHER_SOURCE.search(normalized[:a]) or _SOURCE_LEAD.search(normalized[:a]))
+                _OTHER_SOURCE.search(syntax[:a]) or _SOURCE_LEAD.search(syntax[:a]))
                 for a, _, _, _, _, full in references)
             if opening[0].startswith("另") or prior_declaration:
                 starts.add(opening.start())
@@ -836,12 +868,12 @@ class Resolver:
             segment = [(a - left, b - left, *value) for a, b, *value in references if left <= a < right]
             local_variants = {(a - left, b - left) for a, b in variants if left <= a < right}
             scoped.extend((a + left, b + left, *value) for a, b, *value in
-                          self._source_operands(normalized[left:right], segment, local_variants))
+                          self._source_operands(syntax[left:right], segment, local_variants))
         references = scoped
         operands = [ref for ref in references if ref[5] is not None]
         # Scope selection words may appear before or after the source operand,
         # outside quoted locations. More than one product needs an owner first.
-        qualifications = list(normalized)
+        qualifications = list(syntax)
         for start, end, *_ in operands:
             qualifications[start:end] = " " * (end - start)
         masked = "".join(qualifications)

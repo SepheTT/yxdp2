@@ -105,7 +105,7 @@ class ResolverTests(unittest.TestCase):
         gap, = result["source_identity_gaps"]
         self.assertEqual(gap["identity_fields_requested"], {"route": "皮下注射"})
         part, = freeze_parts({"documents": [doc], "delivery_requirement": result}, question=question)["parts"]
-        self.assertFalse(part.get("selection_only"))
+        self.assertTrue(part.get("selection_only"))
         self.assertIn("贮藏条件", part["subquestions"][0]["question"])
         self.assertNotIn("规格", part["subquestions"][0]["question"])
 
@@ -365,12 +365,15 @@ class ResolverTests(unittest.TestCase):
 
     def test_complete_field_values_reject_prose_and_keep_verified_boundaries(self):
         for text in ("【给药途径】皮下注射：不适用于本品。", "【给药途径】皮下注射\n本品限特殊情形。",
+                     "【给药途径】皮下注射【不适用于本品】", "[给药途径]皮下注射[仅用于其他制剂]",
                      "生产企业：甲厂\n（原生产企业，现已变更为乙厂）",
                      "生产企业：甲厂。\n另有更正说明，此字段已不适用。", "生产企业：甲厂与乙厂"):
             self.assertFalse(any(field in {"route", "manufacturer"} for field, *_ in original_fields(text)), text)
         for text, expected in (("【上市许可持有人】\n企业名称：甲（中国）有限公司注册地址：甲地址", "甲（中国）有限公司"),
                                ("【上市许可持有人】\n名称：Baxter S.p.A.\n持有人地址：甲地址", "Baxter S.p.A.")):
             self.assertIn(("marketing_authorization_holder", expected), [(f, v) for f, v, *_ in original_fields(text)])
+        self.assertIn(("route", "皮下注射"), [(f, v) for f, v, *_ in
+                      original_fields("【给药途径】皮下注射【禁忌】此处另行说明。")])
 
     def test_unavailable_form_does_not_take_a_shorter_family_match(self):
         docs = [document("s", "样品甲片-甲厂.pdf")]
@@ -666,6 +669,7 @@ class ResolverTests(unittest.TestCase):
                 ("乙厂（不再委托甲厂）", "甲厂", "甲厂", None, []),
                 ("生产企业：甲厂\n（原生产企业，现已变更为乙厂）", "甲厂", "甲厂", None, []),
                 ("甲厂。", "甲厂", "甲厂", "（原生产企业，现已变更为乙厂）", []),
+                ("甲厂。", "甲厂", "甲厂", "【原生产企业，现已变更为乙厂】", []),
                 ("甲厂", "甲厂", "甲厂", None, ["d"])):
             block = window(text, "v", 3)
             offset = text.index(fragment)
@@ -678,8 +682,12 @@ class ResolverTests(unittest.TestCase):
             with patch("app.services.source_qa_identity_evidence._identity_rows", return_value=[row]), \
                  patch("app.services.source_qa_identity_evidence._chunks",
                        side_effect=lambda conn, doc_ids, **kw: [block] if kw.get("chunk_ids") else full):
+                evidence = LiveEvidence(None, [doc])
                 result = freeze_delivery_requirement(f"只看{stored}生产的示例片，有效期多久？", [doc],
-                    source_identity_resolver=Resolver([doc], LiveEvidence(None, [doc])))
+                    source_identity_resolver=Resolver([doc], evidence))
+                if continuation:
+                    values = evidence.fields(["d"], {"manufacturer"})["d"]["manufacturer"]
+                    self.assertFalse(any(v["source"] in {"original", "confirmed_card"} for v in values))
             self.assertEqual(result["target_document_ids"], expected, text)
 
 

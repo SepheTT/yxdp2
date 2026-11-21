@@ -113,17 +113,8 @@ class MaterialEvidence:
             elif _STRENGTH.fullmatch(comparable(text).rstrip("。.")):
                 if strength := clean_product("specifications", text.strip().rstrip("。.")):
                     self.strength_lines[doc_id].append((strength, anchor, text))
-        # The historical signed source binds this explicit label to its own
-        # section. This export still lacks the live projection/hash receipt.
-        if section and len(section) == 1:
-            names = {"生产企业": "manufacturer", "受托生产企业": "manufacturer",
-                     "上市许可持有人": "marketing_authorization_holder", "规格": "specifications"}
-            field = names.get(section[0])
-            if field and ("企业名称" in text or "持有人名称" in text or field == "specifications"):
-                raw = text.removeprefix("持有人名称：").removeprefix("持有人名称:")
-                value = clean_product(field, raw)
-                if value:
-                    self._record(doc_id, field, value, anchor, text)
+        if section == ["规格"] and (value := clean_product("specifications", text)):
+            self._record(doc_id, "specifications", value, anchor, text)
 
     def _record(self, doc_id, field, value, anchor, original, *, heading=None):
         items = self.originals[doc_id][field]

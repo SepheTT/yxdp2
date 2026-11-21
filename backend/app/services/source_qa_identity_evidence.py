@@ -10,7 +10,7 @@ from app.services.document_file_identity_service import confirmed_sql, projectio
 from app.services.document_identity_extractor import (
     PRODUCT_FIELDS, _product_matches, anchors, clean_product, load_identity_windows as _chunks,
 )
-from app.services.material_blocks.label_sections import split_sections
+from app.services.material_blocks.label_sections import CHINESE, split_sections
 
 # Each material type supplies its own field readers. Other types can use full
 # titles until a field reader has been declared for that type.
@@ -35,7 +35,8 @@ _TAGS = {**{field: _INLINE[field] for field in _ROLE_FIELDS}, "route": r"给药�
 _OTHER_TAGS = (r"(?:企业|持有人)?名称|(?:注册|生产|企业|持有人|联系|办公|住所)?地址|住所|邮政编码|"
                r"(?:咨询|质量投诉)?电话(?:号码)?|传真(?:电话|号码)?|网址|(?:电子|不良反应报告)?邮箱|"
                r"(?:药品)?批准文号|通用名称?|商品名称?|规\s*格|有效期|执行标准")
-_FIELD_BOUNDARY = re.compile(rf"[【\[](?P<heading>[^】\]\n]{{1,32}})[】\]]\s*[:：]?"
+_BRACKET_TAGS = "|".join((*_TAGS.values(), _OTHER_TAGS, *CHINESE))
+_FIELD_BOUNDARY = re.compile(rf"[【\[]\s*(?P<heading>{_BRACKET_TAGS})\s*[】\]]\s*[:：]?"
                              rf"|(?P<label>(?:^[ \t]*(?:{'|'.join(_TAGS.values())})|{_OTHER_TAGS}))[ \t]*[:：]", re.M)
 _SUB_NAME = re.compile(r"(?:企业|持有人)?名称")
 _CN_SUFFIX = r"(?:有限责任公司|股份有限公司|有限公司|集团公司|公司|药厂|制药厂|厂)"

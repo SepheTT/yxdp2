@@ -23,7 +23,7 @@ from app.services.document_source_continuation_service import VERSION as CONTINU
 from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.source_qa_identity_evidence import version
 from app.services.source_qa_identity_service import POLICY
-from app.services.source_qa_partitions import freeze_parts
+from app.services.source_qa_partitions import freeze_parts, resolve_document_table
 
 
 def json_lines(path):
@@ -301,7 +301,8 @@ def replay(root, selected, targeted, identity_path):
                            "needs_clarification":picked["clarify"]}
             context = {"documents":docs,"delivery_requirement":requirement}
             question = turns[key]["q"]
-            settings = {"source_partitions":freeze_parts(context, question=question)}
+            settings = {"source_partitions":freeze_parts(context, question=question,
+                resolve_table=lambda doc, selector: resolve_document_table(export, doc, selector))}
             if targeted:
                 settings["target_delivery"]=True
             frozen = contract.freeze(question=question, actor="offline", session_id="offline",context=context,

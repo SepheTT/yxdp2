@@ -102,7 +102,7 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
     history = [{"role": h["role"], "content": (strip_recognition_notice(h["content"]) if h["role"] == "assistant"
                 else h["content"])[:2000]} for h in history]
     from app.services.label_qa_source_service import freeze_source
-    from app.services.source_qa_partitions import freeze_parts
+    from app.services.source_qa_partitions import freeze_parts, resolve_document_table
     partitions = None
     if identity_policy:
         targets = (context.get("delivery_requirement") or {}).get("target_document_ids") or []
@@ -110,7 +110,8 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
         if len(targets) > 1:
             rows = fetch_all(conn, "SELECT doc_id,version_label FROM kb_documents WHERE doc_id=ANY(%s)", (targets,))
             labels = {row["doc_id"]: row["version_label"] for row in rows}
-        partitions = freeze_parts(context, version_labels=labels, question=question)
+        partitions = freeze_parts(context, version_labels=labels, question=question,
+                                  resolve_table=lambda doc, selector: resolve_document_table(conn, doc, selector))
     package_source = None if partitions else freeze_source(actor_user_id=actor, scope=scope, context=context)
     if identity_policy:
         context["source_qa_acceptance_ms"] = round((time.monotonic() - started) * 1000, 3)

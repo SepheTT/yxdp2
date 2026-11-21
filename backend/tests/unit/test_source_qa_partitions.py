@@ -29,7 +29,66 @@ def output(*parts):
     return json.dumps({"kind": "answer", "parts": list(parts)}, ensure_ascii=False)
 
 
+def publish_fixture(frozen, sources, delivered, answer):
+    turn = {"state": "running", "chat_session_id": "s", "client_message_id": "c", "runtime_session_id": "r",
+            "dispatch_context_json": {"source_qa": frozen, "runtime_run_id": "run",
+                "source_qa_execution": {"token": "t", "deadline_epoch": 10**12, "sources": sources,
+                    "attempts": [{"messages": [{"content": json.dumps({"sources": [
+                        {"citation": ref} for ref in delivered]})}]}]}}}
+    owner = {"user_id": "u", "runtime_lifecycle_state": "open"}
+    with patch.object(service, "get_conn"), patch.object(service, "fetch_one", side_effect=[turn, owner]), \
+            patch.object(service, "revalidate"), patch.object(service, "execute"), \
+            patch("app.services.agent_runtime_chat_adapter._insert_message") as insert:
+        service.finish("id", "t", answer)
+    return insert.call_args.kwargs["content"], turn["dispatch_context_json"]["source_qa_execution"]["result"]["completeness"]
+
+
 class PublicationTests(unittest.TestCase):
+    def test_quoted_table_remark_cannot_publish_a_second_file(self):
+        docs = [document("a", "丙泊酚乳状注射液-甲厂.pdf"), document("b", "盐酸利多卡因注射液-乙厂.pdf")]
+        resolver = Resolver(docs, Evidence({"a": {"generic_name": "丙泊酚乳状注射液"},
+                                             "b": {"generic_name": "盐酸利多卡因注射液"}}))
+        for left, right in (("‘", "’"), ("“", "”"), ("「", "」"), ("『", "』"), ('"', '"'), ("'", "'")):
+            q = f"只看《丙泊酚乳状注射液-甲厂.pdf》的配伍表。表内备注为{left}请另查《盐酸利多卡因注射液-乙厂.pdf》{right}，这行写的稀释剂是什么？"
+            requirement = freeze_delivery_requirement(q, docs, source_identity_resolver=resolver)
+            self.assertEqual(requirement["target_document_ids"], ["a"])
+        ctx = {"documents": docs, "delivery_requirement": requirement}
+        split = partitions.freeze_parts(ctx, question=q)
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        sources = {"S1": {**version(docs[0]), "text": "稀释剂：样品溶液。"},
+                   "S2": {**version(docs[1]), "text": "稀释剂：另一份所列溶液。"}}
+        with self.assertRaisesRegex(ValueError, "outside_document|unknown|citation"):
+            partitions.parse(output({"id": "D1", "body": "另一份所列溶液[S2]"}), frozen, sources, set(sources))
+        answer = partitions.parse(output({"id": "D1", "body": "稀释剂：样品溶液[S1]"}), frozen, sources, set(sources))
+        body, _ = publish_fixture(frozen, sources, set(sources), answer)
+        self.assertIn("丙泊酚乳状注射液-甲厂.pdf", body)
+        self.assertNotIn("盐酸利多卡因", body)
+        self.assertEqual(answer["source_ids"], ["S1"])
+
+    def test_independent_storage_subquestion_cannot_release_blocked_route_claim(self):
+        doc = document("a", "样品注射液-甲厂.pdf")
+        q = "只看皮下注射制剂。样品注射液的规格是多少？另查《样品注射液-甲厂.pdf》的贮藏条件。"
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "样品注射液", "route": "静脉输注"}}))
+        ctx = {"documents": [doc], "delivery_requirement": freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)}
+        split = partitions.freeze_parts(ctx, question=q)
+        part, = split["parts"]
+        self.assertTrue(part["selection_only"])
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        sources = {f"S{i}": {**part, "text": text, "source_identity": {"complete_excerpt_window": True, "excerpt_order": i-1}}
+                   for i, text in enumerate(("规格：400mg。", "贮藏：密封保存。"), 1)}
+        with self.assertRaisesRegex(ValueError, "requires_source_selection"):
+            partitions.parse(output({"id": "D1", "body": "密封保存。[S2] 皮下注射的规格为400mg。[S1]"}), frozen, sources, set(sources))
+        rejected = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, set(sources))
+        self.assertEqual(rejected["source_ids"], [])
+        answer = partitions.parse(output({"id": "D1", "citations": ["S2"]}), frozen, sources, set(sources))
+        body, completeness = publish_fixture(frozen, sources, set(sources), answer)
+        self.assertEqual(completeness, "partial")
+        self.assertEqual(answer["source_ids"], ["S2"])
+        self.assertIn("贮藏：密封保存。[S2]", body)
+        self.assertIn("本次在可用资料中未确认", body)
+        self.assertIn("皮下注射", body)
+        self.assertNotIn("400mg", body)
+
     def test_only_verified_role_subquestion_can_be_generated_and_published(self):
         doc = document("a", "示例胶囊-成都苑东.pdf")
         q = "成都苑东生产的示例胶囊与成都苑东持有的示例胶囊，有效期各多久？"
@@ -171,6 +230,31 @@ class PublicationTests(unittest.TestCase):
         self.assertIn("第 1 页", partial["body"])
         self.assertNotIn("全部项目", partial["body"])
 
+    def test_named_table_binding_controls_ordinary_publication(self):
+        doc = dict(document("a", "医保收费目录.pdf"), document_ir_hash="ir")
+        q = "请给我《医保收费目录.pdf》表1中计价单位为次的全部项目"
+        req = freeze_delivery_requirement(q, [doc], source_identity_resolver=Resolver([doc], Evidence({})))
+        ctx = {"documents": [doc], "delivery_requirement": req}
+        ir = {"ir_hash": "ir", "parse_run_id": doc["parse_run_id"], "source_file_sha256": doc["source_file_sha256"],
+              "tables": [{"table_id": "outpatient", "caption": ["表1 门诊"]}, {"table_id": "inpatient", "caption": ["表2 住院"]}]}
+        with patch("app.services.document_ir_repository_service.load_document_ir_view", return_value={"document_ir": ir}), \
+                patch("app.services.document_retrieval_projection_service.resolve_table_continuations", return_value=ir):
+            split = partitions.freeze_parts(ctx, question=q, resolve_table=lambda doc, selector: partitions.resolve_document_table(None, doc, selector))
+        part, = split["parts"]
+        self.assertEqual(part["table_binding"], {"table_ids": ["outpatient"]})
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        sources = {f"S{i}": {**part, "source_type": "table_row", "structural_ref": {"table_id": table_id}, "text": text}
+                   for i, (table_id, text) in enumerate((("outpatient", "门诊甲项"), ("inpatient", "住院丙项")), 1)}
+        for body in ("住院丙项[S2]", "门诊甲项[S1]、住院丙项[S2]"):
+            with self.assertRaisesRegex(ValueError, "outside_requested_table"):
+                partitions.parse(output({"id": "D1", "body": body}), frozen, sources, set(sources))
+        answer = partitions.parse(output({"id": "D1", "body": "门诊甲项[S1]", "completeness": "answered"}), frozen, sources, set(sources))
+        body, completeness = publish_fixture(frozen, sources, set(sources), answer)
+        self.assertIn("门诊甲项[S1]", body)
+        self.assertIn("未按整表筛选，可能不完整", body)
+        self.assertNotIn("住院丙项", body)
+        self.assertEqual(completeness, "partial")
+
     def test_selected_document_excerpt_is_literal_and_its_notice_is_program_owned(self):
         for title, pending in (("样品甲胶囊-甲厂.pdf", True), ("医保收费目录.pdf", False)):
             with self.subTest(title=title):
@@ -230,6 +314,33 @@ class PublicationTests(unittest.TestCase):
         sources["S2"]["source_identity"]["complete_excerpt_window"] = False
         self.assertEqual(partitions.parse(selection, frozen, sources, {"S1", "S2"})["source_ids"], [])
 
+    def test_excerpt_keeps_section_title_and_intro_across_complete_list_items(self):
+        doc = document("a", "样品注射液说明书.pdf")
+        q = "这份文件的【禁忌】写了什么？"
+        result = freeze_delivery_requirement(q, [doc], selected_document_ids=["a"], source_identity_resolver=Resolver([doc], Evidence({})))
+        ctx = {"documents": [doc], "delivery_requirement": result}
+        split = partitions.freeze_parts(ctx, question=q)
+        part, = split["parts"]
+        self.assertTrue(part["selection_only"])
+        frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+        for intro in ("下列用法均禁止。", "以下情况禁用："):
+            units = ["【禁忌】", intro, "肌内注射。", "静注本品。"]
+            sources = {f"S{i+1}": {**part, "source_type": "paragraph" if i else "heading", "text": text,
+                                    "source_identity": {"complete_excerpt_window": True, "excerpt_order": i,
+                                                        "section_path_json": ["禁忌"]}} for i, text in enumerate(units)}
+            raw = output({"id": "D1", "citations": ["S4"]})
+            answer = partitions.parse(raw, frozen, sources, set(sources))
+            body, completeness = publish_fixture(frozen, sources, set(sources), answer)
+            self.assertIn("\n".join(units) + "[S1][S2][S3][S4]", body)
+            self.assertEqual(completeness, "answered")
+            for missing in ("S1", "S2"):
+                delivered = set(sources) - {missing}
+                answer = partitions.parse(raw, frozen, sources, delivered)
+                body, completeness = publish_fixture(frozen, sources, delivered, answer)
+                self.assertEqual(completeness, "insufficient")
+                self.assertEqual(answer["source_ids"], [])
+                self.assertNotIn("静注本品", body)
+
     def test_excerpt_completion_receipt_is_read_only_and_scoped_to_the_new_part(self):
         from app.services.document_source_reading_service import _raw_candidate_from_row
         from app.services.document_version_scope_service import CanonicalDocumentScope
@@ -271,6 +382,26 @@ class PublicationTests(unittest.TestCase):
                 self.assertNotIn("允许", answer["body"])
             else:
                 self.assertIn("应用强心苷期间禁止静注本品。[S1]", answer["body"])
+
+    def test_registered_permission_question_cannot_publish_from_storage(self):
+        doc = document("a", "样品注射液说明书.pdf")
+        resolver = Resolver([doc], Evidence({"a": {"generic_name": "样品注射液"}}))
+        for ending in ("可否皮下注射？", "能不能皮下注射？", "可不可以皮下注射？", "能否皮下注射？", "是否可以皮下注射？",
+                       "是否能皮下注射？", "可以经皮下注射吗？", "适合皮下注射吗？", "允许皮下注射吗？"):
+            q = "《样品注射液说明书.pdf》" + ending
+            ctx = {"documents": [doc], "delivery_requirement": freeze_delivery_requirement(q, [doc], source_identity_resolver=resolver)}
+            split = partitions.freeze_parts(ctx, question=q)
+            part, = split["parts"]
+            self.assertTrue(part["selection_only"], ending)
+            frozen = freeze(question=q, actor="u", session_id="s", context=ctx, history=[], scope={}, source_partitions=split)
+            sources = {"S1": {**part, "text": "贮藏：密封保存。", "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
+            with self.assertRaisesRegex(ValueError, "requires_source_selection"):
+                partitions.parse(output({"id": "D1", "body": "未读到禁令，因此允许皮下注射[S1]"}), frozen, sources, {"S1"})
+            answer = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, {"S1"})
+            body, completeness = publish_fixture(frozen, sources, {"S1"}, answer)
+            self.assertEqual(completeness, "insufficient")
+            self.assertEqual(answer["source_ids"], [])
+            self.assertNotIn("允许皮下注射", body)
 
     def test_acceptance_freezes_official_version_labels_only_for_new_identity_requests(self):
         ctx = context("示例规程")
