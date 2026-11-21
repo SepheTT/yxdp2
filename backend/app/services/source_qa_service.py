@@ -1319,12 +1319,12 @@ def name_citation_outcome(answer, frozen, sources, *, can_correct):
             "name_citation_violations": [{"name": v["name"], "refs": v["refs"]} for v in violations]}, None
 
 
-# Wider ranges get one format correction; the corrected output is accepted as before.
-MAX_FIRST_CITATION_RANGE = 10
+# The legacy path retains its original first-round citation range limit.
+LEGACY_FIRST_CITATION_RANGE = 10
 
 
 def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=False, record_lookup_entry_ids=None,
-                             delivered=None, delivered_notes=None):
+                             delivered=None, delivered_notes=None, can_correct=True):
     """A malformed name-only correction cannot erase a previously valid answer."""
     from app.services.source_qa_target_delivery import enabled
     targeted = enabled(frozen)
@@ -1334,8 +1334,7 @@ def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=Fa
                    for ref, unit in sources.items() if ref in (delivered or set())}
     if frozen.get("source_partitions"):
         from app.services.source_qa_partitions import parse
-        return parse(raw, frozen, sources, delivered or set(),
-                     max_citation_range=MAX_FIRST_CITATION_RANGE if strict_ranges else None), False
+        return parse(raw, frozen, sources, delivered or set(), can_correct=can_correct), False
     if targeted and (frozen["context"].get("delivery_requirement") or {}).get("target_document_ids"):
         raise ValueError("source_qa_part_binding_required")
     try:
@@ -1345,7 +1344,7 @@ def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=Fa
             normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
             normalize_verified_footnotes=targeted,
             allow_self_contained=frozen.get("self_contained_policy") == SELF_CONTAINED_POLICY,
-            max_citation_range=MAX_FIRST_CITATION_RANGE if strict_ranges else None,
+            max_citation_range=LEGACY_FIRST_CITATION_RANGE if strict_ranges else None,
             record_lookup_entry_ids=record_lookup_entry_ids)
     except ValueError:
         if fallback is None:
@@ -1362,11 +1361,8 @@ def format_correction_feedback(frozen, raw, exc):
     if code == "source_qa_citation_range_too_wide":
         instruction += "每处只引用直接支持该句的几条原文，不要用一整段编号区间覆盖“未提及”等结论。"
     if partition := frozen.get("source_partitions"):
-        from app.services.source_qa_partitions import OtherPartCitation, TABLE_FILTER_POLICY
-        if isinstance(exc, OtherPartCitation):
-            for (part_id, title), refs in exc.owners.items():
-                instruction += f"{'、'.join(refs)} 属于 {part_id}（{' '.join(title.split())}），请移到对应分项或删去。"
-        if code in {"source_qa_parts_shape", "source_qa_part_shape", "source_qa_part_requires_source_selection"}:
+        from app.services.source_qa_partitions import TABLE_FILTER_POLICY
+        if code in {"source_qa_parts_shape", "source_qa_part_shape"}:
             answer_parts, table_parts = [], []
             for part in partition["parts"]:
                 if part.get("table_filter_required") and partition.get("table_filter_policy") == TABLE_FILTER_POLICY:
@@ -1377,7 +1373,7 @@ def format_correction_feedback(frozen, raw, exc):
                     answer_parts.append({"id": part["id"], "body": "有据正文[S编号]", "completeness": "answered"})
             if answer_parts:
                 skeleton = json.dumps({"kind": "answer", "parts": answer_parts}, ensure_ascii=False)
-                instruction += "answer 顶层只有 kind 和 parts。用实际已送达编号替换以下骨架的占位，缺证据的项省略。" + skeleton
+                instruction += 'answer 顶层只有 kind 和 parts。用实际已送达编号替换占位，本资料无相关内容时写 insufficient。' + skeleton
             if table_parts:
                 instruction += f"分项{'、'.join(table_parts)}须按系统提示使用 table 格式，使用该项已送达的种子行。"
     return {"previous_output": raw, "mechanical_error": code, "instruction": instruction}
@@ -1426,7 +1422,8 @@ def finish(turn_id, token, answer, *, error=None):
             conn.commit()
             return
         message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "source-qa-result:" + turn_id))
-        failure = failure_notice(error, {**state, **({"stage": "queued"} if error == "source_qa_queue_expired" else {})}) if not answer else None
+        failure = failure_notice(error, {**state, **({"stage": "queued"} if error == "source_qa_queue_expired" else {})},
+                                 partitioned=bool(frozen.get("source_partitions"))) if not answer else None
         body = answer["body"] if answer else failure["message"]
         from app.services.source_qa_contract import RECOGNITION_POLICY, source_recognition_notice, strip_recognition_notice
         if answer and frozen.get("recognition_policy") == RECOGNITION_POLICY:
@@ -1678,11 +1675,12 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 answer, name_fallback_used = parse_with_name_fallback(
                     raw, sources, frozen, name_fallback_answer, strict_ranges=not corrected and index != 2,
                     record_lookup_entry_ids=displayed_record_lookup_ids(frozen, messages),
+                    **({"can_correct": not corrected and index + 1 < frozen["max_calls"]} if partition else {}),
                     **({"delivered_notes": target_notes(sources, json.loads(messages[-1]["content"]))}
                        if targeted else {}),
                     **({"delivered": delivered} if partition or targeted else {}))
             except ValueError as exc:
-                if corrected or index == 2:
+                if corrected or index == 2 or (partition and index + 1 == frozen["max_calls"]):
                     raise
                 corrected = True
                 progress(label="执行既有格式纠正", detail="响应未通过格式或已签发引用检查；尚未发布。")

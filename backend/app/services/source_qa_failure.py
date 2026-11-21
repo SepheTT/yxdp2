@@ -2,7 +2,7 @@
 import re
 
 
-def failure_notice(error, state):
+def failure_notice(error, state, *, partitioned=False):
     code = str(error or "")
     lower = code.lower()
     reasons = set(re.findall(r'[a-z][a-z0-9_]+', lower))
@@ -41,7 +41,11 @@ def failure_notice(error, state):
             "reading_group_changed_after_delivery")):
         kind = "reading_consistency"
         message = "读取资料时发现资料索引需要更新，本次没有作答。请联系管理员更新资料索引后再试。"
-    elif any(value in lower for value in ("citation", "source_changed", "source_unavailable",
+    elif (partitioned and reasons & {"source_qa_parts_shape", "source_qa_part_shape", "limited_explanation_json_duplicate_key",
+                                     "source_qa_part_unknown_or_duplicate", "source_qa_part_selection_invalid",
+                                     "source_qa_part_publication_mismatch", "table_result_delivery_incomplete",
+                                     "table_result_empty_requires_normal_answer", "table_result_footnote_binding_missing",
+                                     "table_result_candidate_capacity_exceeded"}) or any(value in lower for value in ("citation", "source_changed", "source_unavailable",
             "source_qa_answer_", "source_qa_table_", "source_qa_completeness_invalid",
             "source_qa_object_required", "source_qa_invalid_json", "jsondecodeerror",
             "source_qa_evidence", "query_candidate_changed", "query_candidate_missing",
