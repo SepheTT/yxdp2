@@ -5,6 +5,7 @@ import re
 import unicodedata
 from collections import defaultdict
 
+from app.services.agent_composable_delivery_service import _FORMS
 from app.services.document_identity_extractor import comparison_product_value
 from app.services.label_specification import normalize_specification
 from app.services.material_blocks.label_catalog import FORMS, INHALATION_SUFFIXES
@@ -46,6 +47,10 @@ _ONLY_SOURCE = re.compile(r"(?:只|仅)(?:看|查|读|依据|参考|以)(?:《)?
 _SOURCE_LIST_LINK = re.compile(r"(?:\.(?:pdf|docx?|md|txt))?[》”」]?(?:说明书)?(?:和|与|以及|及|、)[《“「]?")
 _CLAUSE_END = re.compile(r"[。!?;\n]")
 _LABEL_ENDS = (*INHALATION_SUFFIXES, *FORMS, "植入剂", "复合包装", "说明书")
+_FORM_SUFFIX = re.compile(_FORMS + "$")
+_NAME_SENTENCE = re.compile(r"[ぁ-ヿ\u31f0-\u31ff\uff66-\uff9f\s，。！？；：,.!?;:]")
+_INJECTION_NAME = re.compile(r"注射用[\u3400-\u9fff0-9()]+")
+_MISSING_PRODUCT_NOTICE = "正文未识别出药名"
 _SOURCE_EDITION = re.compile(r"(?:请)?(?:依据|根据|按照|参照)([^，,。;!?]{2,35}?)版(?:的)?说明书")
 _COMPOSITE = re.compile(r"(?:请)?(?:依据|根据|按照|参照)([^。;!?，,：:]{3,100}?/[^。;!?，,：:]{2,100}?)"
                         r"(说明书|检验规程|收费目录)(?:回答|说明|核对|作答|[：:])")
@@ -146,6 +151,66 @@ def _matches_title_name(title, value):
     return any(title == key or title.startswith((key + "-", key + "说明书"))
                for key in _name_aliases("generic_name", value) if key != _name_families(value)
                or key == _name_key(value))
+
+
+def _filename_product(title):
+    subject = _file_subject(title)
+    if subject != title.removesuffix("说明书"):
+        return subject
+    depth = 0
+    for index, char in enumerate(title):
+        if char == "-" and depth == 0:
+            return title[:index].removesuffix("说明书")
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(depth - 1, 0)
+    return subject
+
+
+def _drug_name_shape(value):
+    text = unicodedata.normalize("NFKC", str(value).strip())
+    return (3 <= len(text) <= 24 and not _NAME_SENTENCE.search(text)
+            and bool(_FORM_SUFFIX.search(text) or _INJECTION_NAME.fullmatch(text)))
+
+
+def _comparison_stem(value):
+    key = _name_key(value)
+    key = re.sub(r"^[a-z][a-z0-9®™_-]*|" + _PAREN + r"$", "", key)
+    key = re.sub(r"[^\w]|_", "", key).removeprefix("注射用")
+    return _FORM_SUFFIX.sub("", key)
+
+
+def _name_is_close(value, product, title):
+    if "-" not in title and _name_key(value) in title:
+        return True
+    left, right = _comparison_stem(value), _comparison_stem(product)
+    if not left or not right:
+        return False
+    if left in right or right in left:
+        return True
+    if abs(len(left) - len(right)) > 2:
+        return False
+    row = list(range(len(right) + 1))
+    for i, a in enumerate(left, 1):
+        next_row = [i]
+        for j, b in enumerate(right, 1):
+            next_row.append(min(row[j] + 1, next_row[-1] + 1, row[j - 1] + (a != b)))
+        row = next_row
+    return row[-1] <= 2
+
+
+def _reading_names(items, *, exclude=()):
+    keys = {_name_key(v) for v in exclude}
+    result = []
+    for item in items:
+        for value in _values(item):
+            text = str(value).strip()
+            key = _name_key(text)
+            if key and key not in keys:
+                keys.add(key)
+                result.append(text)
+    return result
 
 
 def _product_file(title):
@@ -640,7 +705,7 @@ class Resolver:
                 continue
             row = all_fields.get(doc_id, {})
             evidence = {}
-            pending = None
+            product_status = {}
             if navigation_title:
                 evidence["file_locator"] = [fact(doc["document_title"], "requested_title")]
             if locator:
@@ -662,23 +727,44 @@ class Resolver:
                     name in _name_aliases("generic_name", v) or (navigation_title and _matches_title_name(title, v))
                     for v in _values(item))]
                 brand_items = _field(row, "brand_name", lambda v: name in _name_aliases("brand_name", v))
-                # Any extra divergent name blocks a positive D1 inference.
-                if not _agreed_name(generics) or not (generic_items or brand_items):
-                    has_unsupported_anchor = not row.get("generic_name") and any(
-                        item["source"] in {"confirmed_card", "draft_anchor"} and name in _name_aliases("generic_name", item["value"])
-                        for item in self.evidence.advisory.get(doc_id, {}).get("generic_name", ()))
-                    if not (navigation_title or doc_id in (related or {}) or doc_id in self.file_names[name]) or (
-                            has_unsupported_anchor and not navigation_title):
-                        rejected.append({"doc_id": doc_id, "reason": "product_unverified_or_conflicting",
-                                         "field": "generic_name", "observed": row.get("generic_name", ())})
-                        continue
-                    pending = "product_conflict" if generics else "product_missing"
-                    evidence["file_locator"] = [fact(doc["document_title"], "file_title_navigation")]
-                    evidence.update((related or {}).get(doc_id, {}))
-                else:
+                agreed = _agreed_name(generics)
+                navigation = navigation_title or doc_id in (related or {}) or doc_id in self.file_names[name]
+                if not agreed or not (generic_items or brand_items):
+                    product = _filename_product(title)
+                    brand_items = [item for item in row.get("brand_name", ()) if _trusted(item, "brand_name") and any(
+                        name in aliases or navigation and product in aliases
+                        for v in _values(item) if (aliases := _name_aliases("brand_name", v)))]
+                if generic_items or brand_items:
                     evidence["generic_name"] = generic_items or generics
                     if brand_items:
                         evidence["brand_name"] = brand_items
+                    if not agreed:
+                        matches = _reading_names(generic_items)
+                        primary = next((v for v in matches if _name_key(v) in {name, product}),
+                                       matches[0] if matches else None)
+                        extra = _reading_names(generics, exclude=(primary,) if primary else ())
+                        if extra:
+                            product_status["identity_notice"] = "正文另出现" + "、".join(f"「{v}」" for v in extra)
+                else:
+                    has_unsupported_anchor = not row.get("generic_name") and any(
+                        item["source"] in {"confirmed_card", "draft_anchor"} and name in _name_aliases("generic_name", item["value"])
+                        for item in self.evidence.advisory.get(doc_id, {}).get("generic_name", ()))
+                    if not navigation or (has_unsupported_anchor and not navigation_title):
+                        rejected.append({"doc_id": doc_id, "reason": "product_unverified_or_conflicting",
+                                         "field": "generic_name", "observed": row.get("generic_name", ())})
+                        continue
+                    evidence["file_locator"] = [fact(doc["document_title"], "file_title_navigation")]
+                    evidence.update((related or {}).get(doc_id, {}))
+                    actual = next((v for v in _reading_names(i for i in generics if i.get("basis") != "label_title")
+                                   if _drug_name_shape(v) and not _name_is_close(v, product, title)), None)
+                    if actual:
+                        product_status = {"navigation_only": True, "identity_pending": "product_different",
+                                          "actual_product": actual}
+                    elif names := _reading_names(generics):
+                        product_status["identity_notice"] = ("正文药名识别为" + "、".join(f"「{v}」" for v in names)
+                                                             + "，与文件名不完全一致，请核对原文")
+                    else:
+                        product_status["identity_notice"] = _MISSING_PRODUCT_NOTICE
             for field, expected in constraints:
                 if field in _ORG_FIELDS:
                     matched = _field(row, field, lambda v: _company_matches(expected, v))
@@ -705,8 +791,7 @@ class Resolver:
                     break
                 evidence[field] = matched
             else:
-                parts.append({**version(doc), "field_evidence": evidence,
-                              **({"navigation_only": True, "identity_pending": pending} if pending else {})})
+                parts.append({**version(doc), "field_evidence": evidence, **product_status})
         return parts, rejected
 
     def _satisfies_exclusion(self, doc_id, name):
