@@ -38,6 +38,12 @@ _TABLE_ENUMERATION = re.compile(r"(?:全部|所有)(?:项目|条目|行|给药�
 _LIST_ITEM = re.compile(r"^\s*(?:[（(][0-9一二三四五六七八九十]+[）)]|[0-9一二三四五六七八九十]+(?:[、)）]|\.(?![0-9]))|[•●-]\s)")
 _LIST_INTRO = re.compile(r"下列|以下|[:：]\s*$")
 _CITATION = re.compile(r"\[(S[1-9][0-9]*)\]")
+_CITATION_RANGE = r"S[1-9][0-9]*(?:[ \t]*[-–—][ \t]*S[1-9][0-9]*)?"
+_CITATION_GROUP = re.compile(
+    rf"(?P<opening>[\[【(（])[ \t]*(?P<refs>{_CITATION_RANGE}(?:[ \t]*[,，、;；][ \t]*{_CITATION_RANGE})*)"
+    r"[ \t]*(?P<closing>[\]】)）])"
+)
+_CLOSING_BRACKET = {"[": "]", "【": "】", "(": ")", "（": "）"}
 _UNVERIFIED_REFERENCES = {
     "source_qa_unknown_citation", "source_qa_citation_syntax_invalid", "source_qa_citation_page_mismatch",
     "source_qa_external_citation_not_allowed", "source_qa_answer_requires_source", "source_qa_part_selection_invalid",
@@ -276,6 +282,24 @@ def _selection_refs(refs, scoped, part):
     return list(dict.fromkeys(ref for ref in refs if identity(scoped[ref]) == identity(part)))
 
 
+def _normalize_model_citations(body):
+    """Map complete citation groups to the shared parser's square-bracket syntax."""
+    # Keep the original input for the shared size and Markdown link checks.
+    # In particular, [link](S1) must not become two adjacent bracket groups.
+    if len(body.encode()) > 24000 or re.search(r"\[[^\]]*\]\([^)]*\)", body):
+        return body
+
+    def square(match):
+        if _CLOSING_BRACKET[match["opening"]] != match["closing"]:
+            return match[0]
+        # Separate a following ASCII parenthetical from the normalized citation
+        # to avoid generating a Markdown link where the model wrote prose.
+        separator = " " if body.startswith("(", match.end()) else ""
+        return f'[{match["refs"]}]{separator}'
+
+    return _CITATION_GROUP.sub(square, body)
+
+
 def _parse_part(item, part, scoped, options):
     selected = part.get("selection_only")
     allowed = {"id", "body", "completeness"} | ({"citations"} if selected else set())
@@ -284,6 +308,7 @@ def _parse_part(item, part, scoped, options):
     body, status = item.get("body", ""), item.get("completeness", "answered")
     if not isinstance(body, str):
         raise ValueError("source_qa_part_shape")
+    body = _normalize_model_citations(body)
     if selected:
         refs = _selection_refs(item.get("citations", []), scoped, part)
         if body.strip():
