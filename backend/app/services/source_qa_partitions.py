@@ -33,10 +33,9 @@ _TABLE_NUMBER = re.compile(r"表\s*([0-9]+)(?![0-9])")
 _TABLE_TITLE = re.compile(r"《([^》]+(?:表|列表))》|(?:表题|表名|表(?:格)?(?:标题|称为|题为))\s*[:：]?《([^》]+)》")
 _TABLE_FILTER_ACTION = re.compile(r"列出|筛选|筛出|逐项列举")
 _TABLE_FILTER_ALL = re.compile(r"全部|所有|完整清单|逐项")
+_TABLE_ENUMERATION = re.compile(r"(?:全部|所有)(?:项目|条目|行|给药方案)|完整清单|逐项(?:列出|列举)")
 _LIST_ITEM = re.compile(r"^\s*(?:[（(][0-9一二三四五六七八九十]+[）)]|[0-9一二三四五六七八九十]+[、.)）]|[•●-]\s)")
 _LIST_INTRO = re.compile(r"下列|以下|[:：]\s*$")
-_EXCERPT_FIELD = re.compile(r"^\s*(?:【([^】]+)】|([^：:\n]{2,24})[:：])")
-_VERSION_FIELDS = frozenset({"route", "edition", "type", "revision_date"})
 _TABLE_CLARIFICATIONS = {
     "table_result_requested_table_missing": "本次未在该版资料中核实指定的表。请确认表号或表题。",
     "table_result_requested_table_ambiguous": "该版资料中有多张匹配的表。请补充表题或页码。",
@@ -57,12 +56,16 @@ def freeze_parts(context, *, version_labels=None, question="", resolve_table=Non
     gaps = requirement.get("source_identity_gaps") or []
     if not targets and not gaps:
         return None
+    blocked_docs = {d for gap in gaps if gap.get("identity_fields_requested")
+                    for d in gap.get("candidate_document_ids", ())}
     docs = {d["source_document_id"]: d for d in context.get("documents", ())}
     by_doc = {}
     for binding in bindings:
         by_doc.setdefault(binding["doc_id"], []).append(binding)
     entries = []
     for doc_id in targets:
+        if doc_id in blocked_docs:
+            continue
         doc = docs.get(doc_id)
         bound = by_doc.get(doc_id, ())
         current = version(doc) if doc else {}
@@ -111,27 +114,24 @@ def freeze_parts(context, *, version_labels=None, question="", resolve_table=Non
                 subquestion = {**subquestion, "question": subquestion_text}
                 if subquestion not in questions:
                     questions.append(subquestion)
-            local_gaps = [g for g in gaps if g.get("identity_fields_requested")
-                          and doc["source_document_id"] in g.get("candidate_document_ids", ())]
-            protected = any(q.get("question_scope") == g.get("question_scope") for g in local_gaps for q in questions)
-            restricted_excerpt = any(_VERSION_FIELDS & g["identity_fields_requested"].keys()
-                                     and any(q.get("question_scope") != g.get("question_scope") for q in questions)
-                                     for g in local_gaps)
             permission = next((q["question"] for q in questions if _PERMISSION.search(q["question"])), None)
             roles = list(dict.fromkeys(value + _ROLE_LABELS[field] + "的版本" for q in questions
                                        for field, value in q["depends_on"].items() if field in _ROLE_LABELS))
             if roles:
                 title += "（" + "、".join(roles) + "）"
-            subquery = question if len(entries) == 1 and not restricted_excerpt else "。".join(q["question"] for q in questions)
+            subquery = question if len(targets) == 1 else "。".join(q["question"] for q in questions)
             selector = table_selector(subquery)
             table_binding = resolve_table(doc, selector) if selector and resolve_table else None
-            selection_only = bool(excerpt or protected or permission or restricted_excerpt)
-            filter_required = (selector and not selection_only
-                               and _TABLE_FILTER_ACTION.search(subquery) and _TABLE_FILTER_ALL.search(subquery))
+            if table_binding and table_binding.get("actual_title"):
+                title += "（" + table_binding["actual_title"] + "）"
+            bound_table = bool(table_binding and table_binding.get("table_ids"))
+            filter_required = (selector and not (excerpt or permission) and (
+                _TABLE_ENUMERATION.search(subquery) if bound_table else
+                _TABLE_FILTER_ACTION.search(subquery) and _TABLE_FILTER_ALL.search(subquery)))
+            selection_only = bool(excerpt or permission or bound_table and not filter_required)
             parts.append({"id": f"D{len(parts) + 1}", "title": title, **version(doc),
                           **({"subquestions": questions} if questions else {}),
                           **({"selection_only": True, "complete_context": True} if selection_only else {}),
-                          **({"restricted_excerpt": True} if restricted_excerpt else {}),
                           **({"permission_question": permission} if permission else {}),
                           **({"table_selector": selector} if selector else {}),
                           **({"table_binding": table_binding} if table_binding is not None else {}),
@@ -163,8 +163,16 @@ def resolve_document_table(conn, doc, selector):
         if (ir.get("ir_hash"), ir.get("parse_run_id"), ir.get("source_file_sha256")) != (
                 doc.get("document_ir_hash"), doc["parse_run_id"], doc.get("source_file_sha256")):
             return missing
-        root, _, groups = bind_table(ir, selector)
-        return {"table_ids": groups[root]}
+        root, _, groups, actual_title = bind_table(ir, selector)
+        table_ids = groups[root]
+        # The original may store a table's immediate explanation as prose,
+        # outside the projection's table section (e.g. a note after a scan).
+        after_table = {(t["page_no"], t["page_order_index"] + 1) for t in ir["tables"]
+                       if t["table_id"] in table_ids and type(t.get("page_order_index")) is int}
+        adjacent = [b for b in ir.get("blocks", ()) if (b.get("page_no"), b.get("page_order_index")) in after_table]
+        explanations = [b["block_id"] for b in adjacent if re.match(r"\s*(?:表注|说明)[:：]", b.get("text") or "")]
+        return {"table_ids": table_ids, **({"actual_title": actual_title} if actual_title else {}),
+                **({"explanation_blocks": explanations} if explanations else {})}
     except DocumentIrRepositoryError:
         return missing
     except DocumentSourceReadingError as exc:
@@ -178,6 +186,34 @@ def _bound_table_reference(part, source):
     if binding is None or source.get("source_type") != "table_row":
         return True
     return (source.get("structural_ref") or {}).get("table_id") in binding.get("table_ids", ())
+
+
+def _section_path(source):
+    return tuple((source.get("source_identity") or {}).get("section_path_json") or ())
+
+
+def _table_prose_context(binding, source, row_paths):
+    if not row_paths:
+        return None
+    block = (source.get("paragraph_id") or "").split(":")
+    if (source.get("source_type") == "paragraph" and len(block) >= 2 and block[0] == "block"
+            and block[1] in binding.get("explanation_blocks", ())):
+        return "explanation"
+    path = _section_path(source)
+    if path and path in row_paths:
+        return "section"
+    return None
+
+
+def _model_part_citations(part, sources, delivered):
+    eligible = {ref: unit for ref, unit in sources.items()
+                if ref in delivered and identity(unit) == identity(part) and _bound_table_reference(part, unit)}
+    binding = part.get("table_binding")
+    if not part.get("selection_only") or not binding:
+        return list(eligible)
+    row_paths = {_section_path(unit) for unit in eligible.values() if unit.get("source_type") == "table_row"}
+    return [ref for ref, unit in eligible.items() if unit.get("source_type") == "table_row"
+            or _table_prose_context(binding, unit, row_paths)]
 
 
 def visible_ids(messages):
@@ -194,8 +230,7 @@ def model_parts(partition, sources, delivered):
              **({"mode": "只选已送达的原文引用，由程序回填，不写正文。"} if part.get("selection_only") else
                 {"mode": "逐字摘录原文。每行附同一资料的引用，正文只写该引用内连续的原文。"}
                 if part.get("excerpt_only") else {}),
-             "citations": [ref for ref, unit in sources.items()
-                           if ref in delivered and identity(unit) == identity(part) and _bound_table_reference(part, unit)]}
+             "citations": _model_part_citations(part, sources, delivered)}
             for part in partition["parts"]]
 
 
@@ -273,7 +308,7 @@ def _whole_excerpt(unit):
     return text if sentence_complete(text) or re.match(r"^(?:【[^】]+】\s*|[^：:\n]{1,24}[:：]\s*)\S", text) else None
 
 
-def _context_excerpt(ref, sources, delivered, *, standalone_field=False):
+def _context_excerpt(ref, sources, delivered):
     from app.services.document_source_reading_service import sentence_complete
     unit = sources[ref]
     if unit.get("source_type") == "table_row":
@@ -286,8 +321,6 @@ def _context_excerpt(ref, sources, delivered, *, standalone_field=False):
     order = unit.get("source_identity", {}).get("excerpt_order")
     if not text or type(order) is not int or order < 0:
         return None, []
-    if standalone_field:
-        return text, [ref]
     same = {s.get("source_identity", {}).get("excerpt_order"): (alias, s) for alias, s in sources.items()
             if alias in delivered and identity(s) == identity(unit)}
     path = unit["source_identity"].get("section_path_json") or []
@@ -308,7 +341,7 @@ def _context_excerpt(ref, sources, delivered, *, standalone_field=False):
         previous = (prior.get("text") or "").strip()
         if not previous:
             return None, []
-        if prior.get("source_type") == "heading" or re.fullmatch(r"【[^】]+】", previous):
+        if prior.get("source_type") == "heading":
             heading = (alias, previous)
             break
         preceding_units.append((alias, previous))
@@ -364,28 +397,35 @@ def _render_selection(part, item, sources, delivered):
         raise ValueError("source_qa_part_selection_invalid")
     if any(not _bound_table_reference(part, sources[ref]) for ref in refs):
         raise ValueError("source_qa_part_citation_outside_requested_table")
-    standalone_fields = set()
-    if part.get("restricted_excerpt"):
-        questions = [re.sub(r"《[^》]+》", "", q["question"]) for q in part["subquestions"]]
+    discarded = False
+    if binding := part.get("table_binding"):
+        row_paths = {_section_path(sources[ref])
+                     for ref in refs if sources[ref].get("source_type") == "table_row"}
+        material = []
         for ref in refs:
             unit = sources[ref]
-            path = (unit.get("source_identity") or {}).get("section_path_json") or []
-            marker = _EXCERPT_FIELD.match(unit.get("text") or "")
-            label = path[-1] if path else (marker[1] or marker[2]) if marker else ""
-            if len(label) < 2 or not any(label in question for question in questions):
-                return None, []
-            if not path:
-                standalone_fields.add(ref)
-    material = [_context_excerpt(ref, sources, delivered, standalone_field=ref in standalone_fields)
-                if part.get("complete_context")
-                else (_whole_excerpt(sources[ref]), [ref]) for ref in refs]
+            if unit.get("source_type") == "table_row":
+                material.append(_context_excerpt(ref, sources, delivered))
+                continue
+            context = _table_prose_context(binding, unit, row_paths)
+            if context == "explanation":
+                material.append((_whole_excerpt(unit), [ref]))
+            elif context == "section":
+                material.append(_context_excerpt(ref, sources, delivered))
+            else:
+                discarded = True
+    else:
+        material = [_context_excerpt(ref, sources, delivered) if part.get("complete_context")
+                    else (_whole_excerpt(sources[ref]), [ref]) for ref in refs]
+    if not material:
+        return None, [], discarded
     if not all(text for text, _ in material):
         if part.get("complete_context"):
-            return None, []
+            return None, [], discarded
         raise ValueError("source_qa_part_complete_excerpt_required")
     if part.get("permission_question") and not all(_supports_permission(part["permission_question"], text)
                                                    for text, _ in material):
-        return None, []
+        return None, [], discarded
     if part.get("product_pending"):
         notice = "按指定文件摘录，产品身份待核"
     elif part.get("excerpt_only"):
@@ -395,9 +435,7 @@ def _render_selection(part, item, sources, delivered):
     lines = [notice, *(_plain_line(role) for role in part.get("verified_roles", ()))]
     for excerpt, aliases in material:
         lines.append(re.sub(r"([\\`*_{}\[\]()#+!<>|])", r"\\\1", excerpt) + "".join(f"[{s}]" for s in aliases))
-    if part.get("table_binding"):
-        lines.append("未按整表筛选，可能不完整")
-    return "\n\n".join(lines), list(dict.fromkeys(s for _, aliases in material for s in aliases))
+    return "\n\n".join(lines), list(dict.fromkeys(s for _, aliases in material for s in aliases)), discarded
 
 
 def table_part(frozen, sources, delivered, ref):
@@ -407,10 +445,12 @@ def table_part(frozen, sources, delivered, ref):
     if not isinstance(ref, str) or ref not in delivered or sources.get(ref, {}).get("source_type") != "table_row":
         raise ValueError("source_qa_table_seed_not_delivered")
     part = next((p for p in frozen["source_partitions"]["parts"] if identity(p) == identity(sources[ref])), None)
-    if not part or part.get("selection_only") or part.get("excerpt_only"):
+    if not part:
         raise ValueError("source_qa_table_seed_outside_part")
     if not _bound_table_reference(part, sources[ref]) and not part["table_binding"].get("clarification"):
         raise ValueError("source_qa_table_seed_outside_requested_table")
+    if part.get("excerpt_only") or part.get("selection_only"):
+        raise ValueError("source_qa_table_seed_outside_part")
     return part
 
 
@@ -511,19 +551,19 @@ def render(frozen, sources, delivered, parsed):
             sections.append("### " + _plain_line(part["title"]) + "\n\n" + _TABLE_CLARIFICATIONS[binding["clarification"]])
             partial = True
             continue
-        if item and binding is None and part.get("table_filter_required") and partition.get("table_filter_policy") == TABLE_FILTER_POLICY:
+        if item and part.get("table_filter_required") and partition.get("table_filter_policy") == TABLE_FILTER_POLICY:
             raise ValueError("source_qa_part_requires_table_filter")
         if part.get("selection_only"):
             if not item:
                 missing.append(part["title"])
                 continue
-            body, seen = _render_selection(part, item, sources, delivered)
+            body, seen, discarded = _render_selection(part, item, sources, delivered)
             if body is None:
                 missing.append(part["title"])
                 continue
             sections.append("### " + _plain_line(part["title"]) + "\n\n" + body)
             refs.extend(seen)
-            partial |= bool(binding)
+            partial |= discarded
             continue
         body = item.get("body", "")
         seen = list(dict.fromkeys(re.findall(r"\[(S[1-9][0-9]*)\]", body)))
@@ -571,9 +611,6 @@ def render(frozen, sources, delivered, parsed):
                 line += "（此处依据待核对）"
                 partial = True
             lines.append(line)
-        if binding:
-            lines.extend(("", "未按整表筛选，可能不完整"))
-            partial = True
         sections.append("### " + _plain_line(part["title"]) + "\n\n" + "\n".join(lines))
         refs.extend(seen)
     sections.extend("本次在可用资料中未确认 " + _plain_line(title) for title in dict.fromkeys(missing))

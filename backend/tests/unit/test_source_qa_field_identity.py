@@ -96,7 +96,7 @@ class ResolverTests(unittest.TestCase):
                 self.assertEqual(result["target_document_ids"], [], question)
                 self.assertEqual(result["source_identity_gaps"][0]["identity_fields_requested"], {"route": "皮下注射"})
 
-    def test_route_gap_does_not_disable_an_independent_question_for_the_same_product(self):
+    def test_route_gap_removes_all_parts_for_the_same_file(self):
         from app.services.source_qa_partitions import freeze_parts
         doc = document("iv", "样品注射液-甲厂.pdf")
         question = "请问皮下注射版样品注射液的规格是多少？另查《样品注射液-甲厂.pdf》的贮藏条件。"
@@ -104,10 +104,9 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(result["target_document_ids"], ["iv"])
         gap, = result["source_identity_gaps"]
         self.assertEqual(gap["identity_fields_requested"], {"route": "皮下注射"})
-        part, = freeze_parts({"documents": [doc], "delivery_requirement": result}, question=question)["parts"]
-        self.assertTrue(part.get("selection_only"))
-        self.assertIn("贮藏条件", part["subquestions"][0]["question"])
-        self.assertNotIn("规格", part["subquestions"][0]["question"])
+        partition = freeze_parts({"documents": [doc], "delivery_requirement": result}, question=question)
+        self.assertEqual(partition["parts"], [])
+        self.assertTrue(partition["missing"])
 
     def test_named_target_does_not_turn_scenario_drugs_into_sources(self):
         from app.services.source_qa_partitions import freeze_parts

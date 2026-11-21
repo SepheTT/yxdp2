@@ -108,24 +108,27 @@ def bind_table(ir, selector):
     from unicodedata import normalize
     roots, groups = _table_groups(ir)
     if not selector:
-        return None, roots, groups
+        return None, roots, groups, None
     def key(value):
         return "".join(normalize("NFKC", value).split()).strip("《》:：。．.")
     captions = {t["table_id"]: [key(v) for v in t.get("caption", ())] for t in ir["tables"]}
-    matches = []
+    numbers = []
     for number in selector["numbers"]:
-        matches.append({roots[t] for t, values in captions.items() if any(
+        numbers.append({roots[t] for t, values in captions.items() if any(
             re.match(rf"^(?:续)?表{re.escape(number)}(?![0-9])", v) for v in values)})
+    titles = []
     for title in selector["titles"]:
         expected = key(title)
-        matches.append({roots[t] for t, values in captions.items() if any(
+        titles.append({roots[t] for t, values in captions.items() if any(
             v == expected or re.sub(r"^(?:续)?表[0-9]+[.、:：-]?", "", v) == expected for v in values)})
-    if not all(matches):
-        raise DocumentSourceReadingError("table_result_requested_table_missing")
-    candidates = set.union(*matches)
-    if len(candidates) != 1:
+    candidates = set().union(*numbers, *titles)
+    if len(candidates) > 1:
         raise DocumentSourceReadingError("table_result_requested_table_ambiguous")
-    return next(iter(candidates)), roots, groups
+    if not candidates or not all(numbers) or not numbers and not all(titles):
+        raise DocumentSourceReadingError("table_result_requested_table_missing")
+    root = next(iter(candidates))
+    actual_title = next((title for t in ir["tables"] if t["table_id"] == root for title in t.get("caption", ())), None)
+    return root, roots, groups, actual_title if titles and not all(titles) else None
 
 
 def read_table(conn, *, invocation, context, auth, seed, selection, budget, binding_id,
@@ -166,7 +169,7 @@ def read_table(conn, *, invocation, context, auth, seed, selection, budget, bind
     projection=load_retrieval_projection(record,document_ir=ir)
     table_id=(seed.get('structural_ref') or {}).get('table_id')
     if table_selector is not None:
-        requested, roots, groups = bind_table(ir, table_selector)
+        requested, roots, groups, _ = bind_table(ir, table_selector)
         if requested is not None and roots.get(table_id) != requested:
             raise DocumentSourceReadingError("table_result_seed_outside_requested_table")
     plan=table_plan(ir,projection,table_id,selection)

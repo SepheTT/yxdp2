@@ -35,6 +35,7 @@ _EVENT_QUANTITY = re.compile(rf"(?:误输|输注了|注入了|服用了|误服|�
 _PACKAGE_QUANTITY = re.compile(rf"(?:每(?:瓶|支|袋|片|粒)(?:的)?(?:总量|含量|规格|装量)|每(?:瓶|支|袋)(?:装|含))[:=]?({_AMOUNT})", re.I)
 _SOURCE_LEAD = re.compile(r"(?:请)?(?:根据|依据|按照|参照|只看|只读|仅用|只用|以.+?为准)")
 _SOURCE_FILTER = re.compile(r"(?:只(?:看|用|读)|仅(?:看|用)|不用|不看|排除|除去)")
+_QUOTED_LIMIT = re.compile(r"(?:只(?:看|用|选)|仅(?:看|用|限|选))(?:本品的)?$")
 _LOCATION = re.compile(r"(?:表|图)\s*[0-9一二三四五六七八九十]+")
 _IN_DOCUMENT = re.compile(r"(?:说明书|文件|文档|资料)(?:中|里|内|的)|表(?:\d+|[一二三四五六七八九十])?(?:中|内|里|《|的)|【[^】]+】")
 _ANOTHER_SOURCE = re.compile(r"(?:另(?:请|再)?(?:看|查|读|依据|根据)|(?:另|再)(?:一份|一本))(?:《)?$")
@@ -411,6 +412,21 @@ class Resolver:
                 if own_name and own_number and _agreed_name(evidence.get("generic_name", ())):
                     resolved[doc_id] = {"generic_name": own_name, "approval_number": own_number}
         return resolved
+
+    def _quoted_requirements(self, text, syntax, prose):
+        for start, end in prose:
+            if text[end - 1] != _PROSE_QUOTES.get(text[start]) or not _QUOTED_LIMIT.search(syntax[:start]):
+                continue
+            value = text[start + 1:end - 1]
+            if route := _ROUTE_SELECTION.fullmatch("只看" + value):
+                yield start, ("route", route[2])
+            elif _EDITION.fullmatch(value):
+                yield start, ("edition" if value == "简化版" else "revision_date", value)
+            elif variant := _QUESTION_TYPE.fullmatch(value):
+                yield start, ("type", variant[1] or variant[2])
+            elif role := re.fullmatch(rf"(.+?)({_ROLE})(?:的|之)?", value):
+                if self.org_pattern and self.org_pattern.fullmatch(role[1]):
+                    yield start, ("marketing_authorization_holder" if "持有" in role[2] else "manufacturer", role[1])
 
     def _organisations(self, normalized, lead, local, candidates):
         # Match wording in the question. File titles are compared whole or
@@ -871,6 +887,7 @@ class Resolver:
                           self._source_operands(syntax[left:right], segment, local_variants))
         references = scoped
         operands = [ref for ref in references if ref[5] is not None]
+        quoted_requirements = list(self._quoted_requirements(normalized, syntax, prose))
         # Scope selection words may appear before or after the source operand,
         # outside quoted locations. More than one product needs an owner first.
         qualifications = list(syntax)
@@ -879,9 +896,13 @@ class Resolver:
         masked = "".join(qualifications)
         scopes = {ref[0]: (left, right) for left, right in zip(starts, stops) for ref in operands
                   if left <= ref[0] < right}
-        qualifiers = {left: (_explicit_route_choices(_QUOTE.sub("", masked[left:right])),
-                             len({ref[3] or ref[2] for ref in operands if left <= ref[0] < right}))
-                      for left, right in zip(starts, stops)}
+        qualifiers = {}
+        for left, right in zip(starts, stops):
+            owners = len({ref[3] or ref[2] for ref in operands if left <= ref[0] < right})
+            fields = [(field, value) for pos, (field, value) in quoted_requirements if left <= pos < right]
+            choices = _explicit_route_choices(_QUOTE.sub("", masked[left:right]))
+            choices.extend((value, False) for field, value in fields if field == "route")
+            qualifiers[left] = choices, owners, [(field, value) for field, value in fields if field != "route"]
         results = []
         requests = []
         for start, end, mention, name, candidates, full in sorted(references, key=lambda ref: ref[:2]):
@@ -926,7 +947,9 @@ class Resolver:
         numbered_table = _NUMBERED_SECTION_TABLE.search(normalized)
         for start, end, mention, name, candidates, full, constraints, orgs, strength_label in requests:
             left, right = scopes[start]
-            choices, owners = qualifiers[left]
+            choices, owners, quoted = qualifiers[left]
+            if owners == 1:
+                constraints = list(dict.fromkeys([*constraints, *quoted]))
             local_qualification = bool(full or orgs or constraints or choices)
             independent = (start, end) in variants
             if local_qualification and name and not independent and not re.search(r"比较|对比|分别", normalized):
@@ -1120,19 +1143,21 @@ class Resolver:
 
     def explicit_file_request(self, question, doc_id, *, force=False, owners=1):
         normalized = _name_key(question)
-        role_filter = _explicit_role(normalized)
+        syntax, prose = _source_syntax(normalized, self.titles, self.name_pattern)
+        quoted = [field for _, field in self._quoted_requirements(normalized, syntax, prose)]
+        role_filter = _explicit_role(syntax)
         excerpt = bool(doc_id and _excerpt_request(normalized))
         reference = _SELECTED_FILE_TEXT.search(normalized) if doc_id else None
-        if not excerpt and not role_filter and not reference and not force:
+        if not excerpt and not role_filter and not reference and not force and not quoted:
             return None
         candidates = [doc_id] if doc_id else []
         requirements = [role_filter[0]] if role_filter else []
         if reference and not excerpt:
-            clauses, orgs, _ = self._constraints(normalized, *reference.span(), candidates, full_title=True)
+            clauses, orgs, _ = self._constraints(syntax, *reference.span(), candidates, full_title=True)
             requirements.extend(clauses)
             requirements.extend((field, company) for company, field, negative in orgs if not negative)
             requirements = list(dict.fromkeys(requirements))
-        requirements, clarify_route = _route_requirements(requirements, _explicit_route_choices(normalized), owners=owners)
+        requirements, clarify_route = _route_requirements([*requirements, *quoted], _explicit_route_choices(syntax), owners=owners)
         parts, rejected = ([], []) if clarify_route else self._evaluate(
             candidates, "", requirements, None, [], navigation_title=True)
         if excerpt and parts:
@@ -1148,13 +1173,15 @@ class Resolver:
                 "field_decisions": rejected}
 
     def rebind_antecedent(self, question, binding, *, owners=1):
-        text = _name_key(question)
+        normalized = _name_key(question)
+        text, prose = _source_syntax(normalized, self.titles, self.name_pattern)
         name = re.search(r"(?:本品|该药|这种药|这份说明书|该说明书|本说明书)", text)
         requirements = []
         if name:
             clauses, orgs, _ = self._constraints(text, *name.span(), [binding["doc_id"]], full_title=True)
             requirements.extend(clauses)
             requirements.extend((field, company) for company, field, negative in orgs if not negative)
+        requirements.extend(field for _, field in self._quoted_requirements(normalized, text, prose))
         requirements, clarification = _route_requirements(requirements, _explicit_route_choices(text), owners=owners)
         if clarification:
             return None, requirements, [{"field": "route", "clarification": clarification}]
