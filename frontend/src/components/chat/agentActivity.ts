@@ -524,14 +524,46 @@ function buildDeliveryRecovery(events: RunProgressEvent[]): AgentActivityDeliver
 
 function buildSteps(events: RunProgressEvent[]): AgentActivityStep[] {
   return events
-    .map((event) => ({
-      seq: event.seq,
-      title: displayTitle(event),
-      summary: displaySummary(event) || undefined,
-      durationMs: typeof event.payload?.elapsed_ms === "number" && Number.isFinite(event.payload.elapsed_ms) && event.payload.elapsed_ms >= 0 ? event.payload.elapsed_ms : undefined,
-      status: event.status,
-    }))
+    .map((event) => {
+      const title = displayTitle(event);
+      const summary = displaySummary(event);
+      const copy = event.event_type === "source_qa_progress"
+        ? sourceQaStepCopy(title, summary) : { title, summary };
+      return {
+        seq: event.seq,
+        title: copy.title,
+        summary: copy.summary || undefined,
+        durationMs: typeof event.payload?.elapsed_ms === "number" && Number.isFinite(event.payload.elapsed_ms) && event.payload.elapsed_ms >= 0 ? event.payload.elapsed_ms : undefined,
+        status: event.status,
+      };
+    })
     .filter((step) => step.title && step.title !== "正在处理");
+}
+
+function sourceQaStepCopy(title: string, summary: string): { title: string; summary: string } {
+  // Stored events are replayed verbatim by the backend. Translate only their visible copy.
+  if (title === "校验来源与准备发布") {
+    return { title: "核对引用是否出自所选资料", summary: "" };
+  }
+  if (summary === "资料问答未执行独立模型核查。" || summary === "未独立模型核查") {
+    return { title, summary: "" };
+  }
+  const candidates = /^取得 (\d+) 个候选定位；尚不等于已读来源。$/.exec(summary);
+  if (candidates) return { title, summary: `找到 ${candidates[1]} 处可能相关的原文位置` };
+
+  const reading = /^(?:本次)?交付 (\d+) 个来源单元；累计读取 \d+ 字节。(.*)$/s.exec(summary);
+  if (reading) {
+    return { title, summary: `已读取 ${reading[1]} 处原文${reading[2] ? ` · ${reading[2]}` : ""}` };
+  }
+  if (title === "同级来源读取结果") {
+    const siblings = /^交付 (\d+) 个同级单元；仍未读 (\d+) 个。(.*)$/s.exec(summary);
+    if (siblings) {
+      const unread = Number(siblings[2]) > 0 ? `，另有 ${siblings[2]} 处未读` : "";
+      return { title: "补读相关段落", summary: `已补读 ${siblings[1]} 处原文${unread}${siblings[3] ? ` · ${siblings[3]}` : ""}` };
+    }
+    return { title: "补读相关段落", summary };
+  }
+  return { title, summary };
 }
 
 function chooseSubtitle(params: {
@@ -628,7 +660,7 @@ export function buildAgentActivityView(
     status,
     awaitingUserSelection,
     title: sourceQa ? "资料问答执行过程" : title,
-    subtitle: sourceQa ? (status === "running" ? latestStep?.title || "等待处理" : "执行记录 · 未独立模型核查") : subtitle,
+    subtitle: sourceQa ? "" : subtitle,
     badgeLabel: awaitingUserSelection ? "等待选择" : RUN_STATUS_LABELS[status],
     compact,
     tasks,

@@ -154,10 +154,15 @@ async function main() {
   cleanup();
   const host={origin:"host",turn_id:"t",allowed_effect:"read_text",external_operations:"not_executed",text:"本次仅生成文本，未执行外部操作。"};
   render(<SourceQaSources sessionId="s" value={{...value,display:{operation_notice:host}}} body="涉密档案不提供复印[S1]" />);
-  assert.equal(screen.getByLabelText("本次操作状态").textContent,"操作状态 · 本次仅生成文本，未执行外部操作。");
+  assert.equal(screen.queryByLabelText("本次操作状态"),null);
+  assert.equal(screen.getAllByText(/本回答未经额外模型复核/).length,1);
+  assert.ok(screen.getByRole("button",{name:"查看来源S1"}));cleanup();
+  const executed = {...host,external_operations:"executed",text:"已执行外部操作。"};
+  render(<SourceQaSources sessionId="s" value={{...value,display:{operation_notice:executed}}} body="结果[S1]" />);
+  assert.equal(screen.getByLabelText("本次操作状态").textContent,"操作状态 · 已执行外部操作。");
   assert.equal(screen.getByLabelText("本次操作状态").querySelectorAll("button,a").length,0);
   assert.ok(screen.getByRole("button",{name:"查看来源S1"}));cleanup();
-  render(<SourceQaSources sessionId="s" value={{...value,display:{operation_notice:{...host,origin:"model"}}}} body="草稿正文[S1]" />);
+  render(<SourceQaSources sessionId="s" value={{...value,display:{operation_notice:{...executed,origin:"model"}}}} body="草稿正文[S1]" />);
   assert.equal(screen.queryByLabelText("本次操作状态"),null);cleanup();
   const rangedBody = '体重区间“>23~40 kg”、年龄范围“9~11月龄”[S1]；~~旧文字~~。';
   const rangedView = render(<SourceQaSources sessionId="s" value={value} body={rangedBody} />);

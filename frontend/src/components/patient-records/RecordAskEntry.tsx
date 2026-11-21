@@ -6,15 +6,16 @@ import { Button } from "@/components/ui/button";
 import { getFeatureFlagsResult, listPatientRecordEncounterVersions } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { newPatientRecordChat } from "@/lib/patient-record-chat";
-import { patientRecordError } from "@/lib/patient-records";
+import { EMPTY_HIS_MESSAGE, patientRecordError, patientRecordHasEmptySource } from "@/lib/patient-records";
 import { canAccessProductCapability, getProductCapability, type ProductRole } from "@/lib/product-capabilities";
 
 // Only mount with records returned by the existing owner-scoped record APIs.
 // The binding endpoint rechecks ACL, version membership and readable material.
-export function RecordAskEntry({ encounterId, versionId, unavailableReason, disabled = false }: {
+export function RecordAskEntry({ encounterId, versionId, unavailableReason, showUnavailableReason = true, disabled = false }: {
   encounterId?: string | null;
   versionId?: string | null;
   unavailableReason?: string;
+  showUnavailableReason?: boolean;
   disabled?: boolean;
 }) {
   const { user } = useAuth();
@@ -56,7 +57,8 @@ export function RecordAskEntry({ encounterId, versionId, unavailableReason, disa
         setError("这个版本已作废，请恢复后再提问。"); return;
       }
       if (version.is_readable !== true) {
-        setError("病历还没有可读取的内容，处理完成后请刷新再提问。"); return;
+        setError(patientRecordHasEmptySource(version)
+          ? EMPTY_HIS_MESSAGE : "病历还没有可读取的内容，处理完成后请刷新再提问。"); return;
       }
       const sessionId = await newPatientRecordChat(encounterId, versionId);
       if (live.current) router.push(`/chat/${encodeURIComponent(sessionId)}`);
@@ -71,7 +73,7 @@ export function RecordAskEntry({ encounterId, versionId, unavailableReason, disa
     <Button variant="outline" size="sm" disabled={busy || disabled || Boolean(reason)} onClick={() => void ask()}>
       {busy ? "正在打开对话…" : "就这份病历提问"}
     </Button>
-    {reason ? <p className="text-xs text-muted-foreground">{reason}</p> : null}
+    {reason && showUnavailableReason ? <p className="text-xs text-muted-foreground">{reason}</p> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
   </div>;
 }

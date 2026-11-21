@@ -16,6 +16,22 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { patientRecordEncounterLabel } from '@/lib/patient-records';
+
+const MAX_RECORD_TERMS = 24;
+const splitRecordTerms = (text: string) => text.split(/[，,\n]/).map(term => term.trim()).filter(Boolean);
+const RECORD_CHAT_PROGRESS_LABELS: Record<string, string> = {
+  '已接受': '准备读取病历',
+  '读取原运行进度': '正在查看处理进度',
+  '展开查找项': '理解你的问题',
+  '查分类信息': '查找相关记录',
+  '查原文': '阅读病历原文',
+  '整理': '整理回答',
+  '追线索': '补找相关记录',
+  '核对': '核对回答和原文',
+  '读取本版病历': '阅读病历原文',
+  '校验来源与准备发布': '核对引用是否出自这份病历',
+};
+
 export function PatientRecordChat({sessionId}:{sessionId:string}) {
   const router=useRouter();const [binding,setBinding]=useState<PatientRecordBinding|null>(null);
   const [revision,setRevision]=useState(0);
@@ -97,7 +113,7 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
       const controller=new AbortController();
       // A terminal poll can settle the send even if the transport is still delivering older progress.
       const polledAnswer=new Promise<{message_id:string;content:string;result:NonNullable<PatientRecordMessageData['result']>}>(resolve=>{terminalCompletion.current=resolve;});
-      const answer=await Promise.race([sendPatientRecordOperation(sessionId,label,operation,{revision:current.revision,focus:focus.split(/[，,\n]/).map(s=>s.trim()).filter(Boolean),clientMessageId,signal:controller.signal,onProgress:p=>{if(alive.current&&!terminalRuns.current.has(p.qa_run_id))setProgress(p);}}),polledAnswer]);
+      const answer=await Promise.race([sendPatientRecordOperation(sessionId,label,operation,{revision:current.revision,focus:splitRecordTerms(focus),clientMessageId,signal:controller.signal,onProgress:p=>{if(alive.current&&!terminalRuns.current.has(p.qa_run_id))setProgress(p);}}),polledAnswer]);
       controller.abort();terminalCompletion.current=null;
       if(answer?.result?.kind==='patient_record_qa')terminalRuns.current.add(answer.result.qa_run_id);
       if(alive.current){setProgress(null);if(answer)setMessages(items=>[...items.filter(m=>m.message_id!==answer.message_id),{...answer,role:'assistant'}]);}
@@ -116,6 +132,26 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
     catch(e){if(alive.current&&request===imageRequest.current)setError(e instanceof Error?e.message:'原页无法读取');}
   }
   const base={binding_revision:binding?.revision||1};
+  function submitSearch() {
+    const keywords = splitRecordTerms(keyword);
+    if (keywords.length > MAX_RECORD_TERMS) {
+      setError(`一次最多搜索 ${MAX_RECORD_TERMS} 个词，请减少后再搜索。`);
+      return;
+    }
+    if (!keywords.length) {
+      setError('请输入要搜索的词。');
+      return;
+    }
+    void send('搜索：' + keyword, {...base, tool:'patient_record_search', keywords, include_other_text:true});
+  }
+  function submitQuestion() {
+    if (splitRecordTerms(focus).length > MAX_RECORD_TERMS) {
+      setError(`一次最多填写 ${MAX_RECORD_TERMS} 个关注点，请减少后再发送。`);
+      return;
+    }
+    void send(question);
+    setQuestion('');
+  }
   return <div className="flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground">
     <header className="sticky top-0 z-10 shrink-0 border-b border-faint bg-surface px-6 py-2.5">
       <div className="mx-auto max-w-[760px] space-y-2">
@@ -148,20 +184,20 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
     </div>
     {binding?<div className="shrink-0 px-6 pb-5 pt-2"><fieldset disabled={busy||!!progress||binding.status==='voided'} className="mx-auto w-full min-w-0 max-w-[760px] space-y-2 rounded-lg border border-border bg-surface px-3 py-2 shadow-sm focus-within:border-ring">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex shrink-0 items-center gap-1.5"><Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={()=>void send('查看概况',{...base,tool:'patient_record_overview'})}>查看概况</Button>
-          <select aria-label="记录类别" value={category} onChange={e=>setCategory(e.target.value)} className="h-8 w-28 rounded-sm border border-input bg-surface-raised px-2 text-xs text-foreground shadow-sm focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50">{Object.entries(RECORD_CATEGORIES).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-          <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={()=>void send('查看分类',{...base,tool:'patient_record_list_records',category})}>查看分类</Button></div>
-        <form className="flex min-w-[240px] flex-1 items-center gap-1.5" onSubmit={e=>{e.preventDefault();void send('搜索：'+keyword,{...base,tool:'patient_record_search',keywords:keyword.split(/[，,\n]/).map(s=>s.trim()).filter(Boolean),include_other_text:true});}}>
-          <Input aria-label="搜索词" className="h-8 min-w-0 flex-1 px-2 text-xs" value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="关键词，逗号分隔，最多24词" required/><Button variant="outline" size="sm" className="h-8 px-2 text-xs">搜索</Button></form>
+        <div className="flex shrink-0 items-center gap-1.5"><Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={()=>void send('查看就诊概况',{...base,tool:'patient_record_overview'})}>查看就诊概况</Button>
+          <select aria-label="想看的记录类型" value={category} onChange={e=>setCategory(e.target.value)} className="h-8 w-28 rounded-sm border border-input bg-surface-raised px-2 text-xs text-foreground shadow-sm focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50">{Object.entries(RECORD_CATEGORIES).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+          <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={()=>void send(`查看${RECORD_CATEGORIES[category]}`,{...base,tool:'patient_record_list_records',category})}>查看记录</Button></div>
+        <form className="flex min-w-[240px] flex-1 items-center gap-1.5" onSubmit={e=>{e.preventDefault();submitSearch();}}>
+          <Input aria-label="在病历里找词" className="h-8 min-w-0 flex-1 px-2 text-xs" value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="输要找的词，多个词用逗号隔开" required/><Button variant="outline" size="sm" className="h-8 px-2 text-xs">搜索</Button></form>
         {binding.source_kind!=="mda_medcase" ? <form className="flex shrink-0 items-center gap-1.5" onSubmit={e=>{e.preventDefault();void send('读原文',{...base,tool:'patient_record_read_original',page_no:page});}}>
           <Input type="number" aria-label="原文页码" min={1} value={page} onChange={e=>setPage(Number(e.target.value))} className="h-8 w-16 px-2 text-xs"/><Button variant="outline" size="sm" className="h-8 px-2 text-xs">读原文</Button></form> : null}
       </div>
-      <Input aria-label="重点找什么" value={focus} onChange={e=>setFocus(e.target.value)} placeholder="重点找什么（可选，逗号分隔）" className="h-8 px-2 text-xs"/>
-      <form className="flex items-end gap-3 border-t border-faint pt-1" onSubmit={e=>{e.preventDefault();void send(question);setQuestion('');}}>
+      <Input aria-label="希望重点查看的内容" value={focus} onChange={e=>setFocus(e.target.value)} placeholder="可填关注点，多个关注点用逗号隔开" className="h-8 px-2 text-xs"/>
+      <form className="flex items-end gap-3 border-t border-faint pt-1" onSubmit={e=>{e.preventDefault();submitQuestion();}}>
         <Input aria-label="病历问题" value={question} onChange={e=>setQuestion(e.target.value)} placeholder="询问本版病历记载了什么" className="h-16 min-w-0 flex-1 border-0 bg-transparent px-1 py-2 text-sm shadow-none focus-visible:ring-0" required/><Button size="icon" className="mb-1 size-9 shrink-0 rounded-[calc(var(--radius-md)-2px)] text-xs">发送</Button></form>
     </fieldset></div>:null}
     {progress?<div className="shrink-0 px-6 pb-5"><section className="mx-auto flex max-w-[760px] items-start justify-between gap-3 rounded-md border border-border bg-surface-raised px-4 py-3 shadow-sm" role="status">
-      <div className="min-w-0 space-y-1"><p className="text-xs leading-5 text-muted-foreground">展开 → 查分类 → 查原文 → 整理 → 补查 → 核对</p><p className="text-sm leading-6 text-foreground"><span aria-hidden="true" className="mr-2 inline-block size-3.5 rounded-full border-2 border-primary/25 border-t-primary align-middle motion-safe:animate-spin"/>{progress.label} · 已调用 {progress.calls} 次 · 已读 {progress.read_count||0} 段</p></div>
+      <p className="min-w-0 text-sm leading-6 text-foreground"><span aria-hidden="true" className="mr-2 inline-block size-3.5 rounded-full border-2 border-primary/25 border-t-primary align-middle motion-safe:animate-spin"/>{RECORD_CHAT_PROGRESS_LABELS[progress.label] || progress.label}{progress.read_count ? ` · 已读 ${progress.read_count} 处原文` : ""}</p>
       <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={()=>void cancelPatientRecordRun(sessionId,progress.qa_run_id).catch(e=>setError(e.message))}>取消本次问答</Button></section></div>:busy?<div className="shrink-0 px-6 pb-5"><p role="status" className="mx-auto flex max-w-[760px] items-center gap-2 text-sm text-muted-foreground"><span aria-hidden="true" className="inline-block size-3.5 rounded-full border-2 border-primary/25 border-t-primary motion-safe:animate-spin"/>正在读取病历…</p></div>:null}
     {picker?<PatientRecordPicker open onClose={()=>setPicker(false)} sessionId={sessionId} revision={revision} onBound={()=>void refresh()}/>:null}
     <Dialog open={!!original} onOpenChange={v=>{if(!v){imageRequest.current++;setOriginal(null);}}}><DialogContent aria-describedby={undefined} className="max-h-[90vh] max-w-4xl overflow-auto">

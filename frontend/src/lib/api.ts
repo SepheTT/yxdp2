@@ -2465,6 +2465,7 @@ export type PatientRecordEncounter = {
   identifier_summary: { identifier_type: string; raw_value: string }[];
   latest_uploaded_version_id?: string | null;
   latest_active_version_id: string | null; default_readable_version_id: string | null; default_run_ready?: boolean;
+  default_empty_source?: boolean;
   latest_skill_run?: { run_id: string; created_at: string; status: string; conclusion?: string | null; skill_version_id?: string };
   version_count: number; active_version_count: number; voided_version_count: number; voided: boolean;
 };

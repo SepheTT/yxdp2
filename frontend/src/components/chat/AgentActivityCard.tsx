@@ -72,7 +72,7 @@ export function AgentActivityCard({
       modeLabel={agentActivityModeLabel(view, mode, taskRoute)}
       status={view.status}
       statusLabel={view.awaitingUserSelection ? view.badgeLabel : undefined}
-      summary={mode === "source_qa" ? "未独立模型核查" : view.subtitle}
+      summary={view.subtitle}
       count={steps.length}
       actions={actionSlot}
     >

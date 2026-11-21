@@ -31,6 +31,7 @@ import {
   getFeatureFlagsResult,
 } from "@/lib/api";
 import { downloadBlob } from "@/lib/artifact-export";
+import { executionDuration } from "@/lib/execution-duration";
 import { canAccessProductCapability, matchProductCapability, type ProductRole } from "@/lib/product-capabilities";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
@@ -720,6 +721,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                   {visibleItems.map((record) => {
                     const displayTitle = getSkillRunDisplayTitle(record);
                     const displaySubtitle = getSkillRunDisplaySubtitle(record);
+                    const duration = executionDuration(record.duration_ms);
                     const canCancel =
                       canExecuteOwnedRun(authUser, record.operator) &&
                       isCancellableSkillRunStatus(record.status);
@@ -766,7 +768,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                             <div>
                               <span className="font-medium text-foreground">创建时间：</span>
                               {formatDateTime(record.created_at)}
-                              {record.duration_ms ? ` · 耗时 ${(record.duration_ms / 1000).toFixed(1)}s` : ""}
+                              {duration ? ` · 耗时 ${duration}` : ""}
                             </div>
                           </div>
                         </div>
@@ -819,6 +821,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                       {visibleItems.map((record) => {
                         const displayTitle = getSkillRunDisplayTitle(record);
                         const displaySubtitle = getSkillRunDisplaySubtitle(record);
+                        const duration = executionDuration(record.duration_ms);
                         const canCancel =
                           canExecuteOwnedRun(authUser, record.operator) &&
                           isCancellableSkillRunStatus(record.status);
@@ -853,9 +856,9 @@ export function SkillRunsBoardPage(): JSX.Element {
                                 <div className="tabular-nums text-caption-light text-foreground">
                                   {formatDateTime(record.created_at)}
                                 </div>
-                                {record.duration_ms ? (
+                                {duration ? (
                                   <div className="text-badge text-muted-foreground">
-                                    耗时 {(record.duration_ms / 1000).toFixed(1)}s
+                                    耗时 {duration}
                                   </div>
                                 ) : null}
                               </div>

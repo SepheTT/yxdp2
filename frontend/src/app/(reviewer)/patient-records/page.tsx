@@ -41,14 +41,16 @@ import { HisSourceList } from "@/components/patient-records/HisSourceList";
 import { useAuth } from "@/lib/auth-context";
 import {
   FIELD_LABEL,
+  EMPTY_HIS_MESSAGE,
   ONLY_ACTIVE_VERSION_VOID_DESCRIPTION,
   canWritePatientRecords,
   canManagePatientRecord,
-  encounterLocationValues,
+  encounterLocationDisplay,
   identifierExcerpt,
   parseRecordFilters,
   patientRecordDisplay,
   patientRecordError,
+  patientRecordHasEmptySource,
   recordFilterUrl,
   type RecordFilters,
   uniqueIdentifiers,
@@ -80,8 +82,7 @@ function summary(row: Row): string {
   }
   const encounter = row.kind === "encounter" ? row.encounter : row.encounter!;
   return [
-    encounterLocationValues(encounter, "hospital").join("、")
-      || encounterLocationValues(encounter, "source").join("、"),
+    encounterLocationDisplay(encounter),
     ...uniqueIdentifiers(encounter.identifier_summary)
       .slice(0, 2)
       .map(
@@ -94,7 +95,7 @@ function summary(row: Row): string {
 }
 function rowName(row: Row): string {
   if (row.kind === "version" && !row.encounter) return "待确认身份";
-  return patientRecordDisplay(row.kind === "encounter" ? row.encounter : row.encounter!).title;
+  return patientRecordDisplay(row.kind === "encounter" ? row.encounter : row.encounter!, false).title;
 }
 
 export default function PatientRecordsPage() {
@@ -360,7 +361,7 @@ export default function PatientRecordsPage() {
                 <TableRow>
                   {canWrite ? <TableHead>选择</TableHead> : null}
                   <TableHead>患者</TableHead>
-                  <TableHead>就诊信息</TableHead>
+                  <TableHead>医院 / 数据来源及就诊号码</TableHead>
                   <TableHead>处理情况</TableHead>
                   <TableHead className="w-80">操作</TableHead>
                 </TableRow>
@@ -372,12 +373,11 @@ export default function PatientRecordsPage() {
                   const record = row.kind === "encounter" ? row.encounter : row.version;
                   const canManage = canManagePatientRecord(user, record);
                   const pending = row.kind === "version" && !row.version.encounter_id;
-                  const display =
-                    row.kind === "encounter" || row.encounter
-                      ? patientRecordDisplay(
-                          row.kind === "encounter" ? row.encounter : row.encounter!,
-                        )
-                      : null;
+                  const shownVersion = row.kind === "encounter"
+                    ? versionsById.get(row.encounter.default_readable_version_id || row.encounter.latest_active_version_id || "")
+                    : row.version;
+                  const emptySource = filters.status === "active" && (patientRecordHasEmptySource(shownVersion)
+                    || (row.kind === "encounter" && row.encounter.default_empty_source === true));
                   return (
                     <TableRow key={`${row.kind}:${id}`}>
                       {canWrite ? <TableCell><input type="checkbox" aria-label={`选择病历 ${rowName(row)}`}
@@ -388,24 +388,21 @@ export default function PatientRecordsPage() {
                           if (row.kind !== 'encounter' || !row.encounter.default_readable_version_id) return;
                           setBatchResources((prev) => prev.some((v) => v.encounter_id === id) ? prev.filter((v) => v.encounter_id !== id)
                             : [...prev, { encounter_id: id, version_id: row.encounter.default_readable_version_id! }]);
-                        }} />{row.kind === 'encounter' && !readyVersionIds.has(row.encounter.default_readable_version_id || '')
-                          ? <span className="text-xs">{patientRecordNotReadyReason(versionsById.get(row.encounter.default_readable_version_id || row.encounter.latest_active_version_id || ''))}</span> : null}</TableCell> : null}
+                        }} />{row.kind === 'encounter' && !emptySource && !readyVersionIds.has(row.encounter.default_readable_version_id || '')
+                          ? <span className="text-xs">{patientRecordNotReadyReason(shownVersion)}</span> : null}</TableCell> : null}
                       <TableCell className="font-medium">
                         <div>{rowName(row)}</div>
                         {record.uploaded_by !== userId ? (
                           <div className="text-xs font-normal text-muted-foreground">上传人：{record.uploader_name || "未填写姓名"}</div>
-                        ) : null}
-                        {display?.subtitle ? (
-                          <div className="text-xs font-normal text-muted-foreground">
-                            {display.subtitle}
-                          </div>
                         ) : null}
                       </TableCell>
                       <TableCell className="max-w-md break-words">{summary(row)}</TableCell>
                       <TableCell>
                         {filters.status === "voided"
                           ? "已作废"
-                          : pending
+                          : emptySource
+                            ? EMPTY_HIS_MESSAGE
+                            : pending
                             ? "待确认身份"
                             : `身份已确认 · ${row.kind === "encounter" ? row.encounter.version_count : 1} 版`}
                       </TableCell>
@@ -423,7 +420,9 @@ export default function PatientRecordsPage() {
                             encounterId={row.kind === "encounter" ? row.encounter.resolved_encounter_id || row.encounter.encounter_id
                               : row.version.resolved_encounter_id || row.version.encounter_id}
                             versionId={row.kind === "encounter" ? row.encounter.default_readable_version_id : row.version.version_id}
-                            unavailableReason={filters.status === "voided" ? "这个版本已作废，请恢复后再提问。" : undefined}
+                            unavailableReason={filters.status === "voided" ? "这个版本已作废，请恢复后再提问。"
+                              : emptySource ? EMPTY_HIS_MESSAGE : undefined}
+                            showUnavailableReason={!emptySource}
                           />
                           {canManage ? (
                             <DropdownMenu modal={false}>

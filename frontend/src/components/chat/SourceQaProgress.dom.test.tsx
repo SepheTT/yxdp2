@@ -68,6 +68,7 @@ async function main() {
   mounted.rerender(<AgentActivityCard mode="source_qa" runProgress={terminal} isComplete />);
   fireEvent.click(screen.getByRole("button",{name:"查看过程（11）"}));
   assert.ok(screen.getByText("回答已生成"));
+  assert.doesNotMatch(document.body.textContent || "", /独立模型核查/);
   assert.equal(buildAgentActivityView(terminal,{mode:"source_qa"}).steps.length,11);
   cleanup();
   const history=normalizeRunProgressByToolCall({t:terminal});
@@ -75,6 +76,22 @@ async function main() {
   assert.ok(screen.getByRole("button",{name:"收起过程（11）"}));
   assert.ok(screen.getByText("回答已生成"));
   assert.equal(document.querySelectorAll('[data-step-status="running"]').length,0);
+  cleanup();
+  const stored = [
+    ["检索完成", "取得 7 个候选定位；尚不等于已读来源。"],
+    ["资料读取完成", "本次交付 5 个来源单元；累计读取 970 字节。收费章程 · 第2页"],
+    ["同级来源读取结果", "交付 24 个同级单元；仍未读 3 个。收费章程 · 第3页"],
+    ["校验来源与准备发布", "执行来源身份和绑定检查，不代表独立语义审核。"],
+    ["回答已生成", "资料问答未执行独立模型核查。"],
+  ];
+  render(<AgentActivityCard mode="source_qa" isComplete runProgress={{runId:"old",status:"success",
+    events:stored.map(([label,detail],i)=>({seq:i+1,event_type:"source_qa_progress",status:"success",label,detail}))}} />);
+  assert.ok(screen.getByText("找到 7 处可能相关的原文位置"));
+  assert.ok(screen.getByText("已读取 5 处原文 · 收费章程 · 第2页"));
+  assert.ok(screen.getByText("补读相关段落"));
+  assert.ok(screen.getByText("已补读 24 处原文，另有 3 处未读 · 收费章程 · 第3页"));
+  assert.ok(screen.getByText("核对引用是否出自所选资料"));
+  assert.doesNotMatch(document.body.textContent || "", /字节|同级单元|绑定检查|独立模型核查/);
   cleanup();
   for (const status of ["failed","cancelled"]) {
     render(<AgentActivityCard mode="source_qa" runProgress={{...merged,status}} isComplete />);

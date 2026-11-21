@@ -54,10 +54,10 @@ async function main(){
   cleanup();
   render(<AppRouterContext.Provider value={router}><PatientRecordChat sessionId="s"/></AppRouterContext.Provider>);
   await waitFor(()=>assert.ok(screen.getByText(/济南市儿童医院 · 病案号 1212419 · 第 2 次住院 · 2026年01月29日 入院 · 当前固定第 1 版/)));
-  assert.ok(screen.getByText(/已有第 2 版/));assert.ok(screen.getByText('查看概况'));assert.ok(screen.getByText('查看分类'));assert.ok(screen.getByRole('button',{name:'搜索'}));assert.ok(screen.getByRole('button',{name:'读原文'}));
+  assert.ok(screen.getByText(/已有第 2 版/));assert.ok(screen.getByText('查看就诊概况'));assert.ok(screen.getByText('查看记录'));assert.ok(screen.getByRole('button',{name:'搜索'}));assert.ok(screen.getByRole('button',{name:'读原文'}));
   assert.equal(screen.queryByText('上传附件'),null);
-  fireEvent.click(screen.getByText('查看概况'));
-  await waitFor(()=>assert.match(screen.getByRole('alert').textContent||'',/查看概况失败：服务器处理失败（HTTP 500）/));
+  fireEvent.click(screen.getByText('查看就诊概况'));
+  await waitFor(()=>assert.match(screen.getByRole('alert').textContent||'',/查看就诊概况失败：服务器处理失败（HTTP 500）/));
   assert.equal(screen.queryByRole('region',{name:'病历原始记录'}),null);
   fireEvent.click(screen.getByText('用新版新建对话'));
   await waitFor(()=>assert.deepEqual(paths,['/chat/new']));assert.ok(posts.some(post=>post.body.version_id==='v2'));

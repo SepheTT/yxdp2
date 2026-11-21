@@ -62,7 +62,7 @@ test("empty snapshot is explicit; stale detail URL does not jump to first detail
  const { RecordSnapshotReader } = await import("./RecordSnapshotReader");
  empty = true;
  render(<RecordSnapshotReader versionId="empty" />);
- await waitFor(() => assert.ok(screen.getByText(/这个病案没有明细内容/)));
+ await waitFor(() => assert.ok(screen.getByText("HIS 中这次就诊没有病历内容")));
  cleanup(); empty = false; calls = [];
  render(<RecordSnapshotReader versionId="old:v" detailId="other-version-detail" />);
  await waitFor(() => assert.ok(screen.getAllByRole("alert").length>0));

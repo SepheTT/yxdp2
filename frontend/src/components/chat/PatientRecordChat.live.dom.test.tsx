@@ -18,20 +18,40 @@ mock('@/lib/patient-record-chat',{...actual,
 });
 const api=require('@/lib/api');mock('@/lib/api',{...api,refreshPatientRecordBeforeRun:async()=>({status:'fresh',version_id:'v'})});
 let controller:ReadableStreamDefaultController<Uint8Array>;let cancelled=false;
+const requestedBodies: {patient_record_focus?: string[]}[] = [];
 const encoder=new TextEncoder();
-globalThis.fetch=async()=>new Response(new ReadableStream<Uint8Array>({start(c){controller=c;},cancel(){cancelled=true;}}));
+globalThis.fetch=async(_url, init)=>{
+ requestedBodies.push(JSON.parse(String(init?.body || '{}')));
+ return new Response(new ReadableStream<Uint8Array>({start(c){controller=c;},cancel(){cancelled=true;}}));
+};
 function emit(part:unknown){controller.enqueue(encoder.encode('2:'+JSON.stringify([part])+'\n'));}
 async function main(){
  const {render,screen,fireEvent,waitFor,act,cleanup}=await import('@testing-library/react');
  const {PatientRecordChat}=await import('./PatientRecordChat');
  const view=render(<PatientRecordChat sessionId="synthetic"/>);
  await screen.findByRole('button',{name:'发送'});
+ const terms=Array.from({length:25},(_,i)=>`测试词${i+1}`);
+ const search=screen.getByLabelText('在病历里找词');
+ fireEvent.change(search,{target:{value:terms.join('，')}});
+ fireEvent.click(screen.getByRole('button',{name:'搜索'}));
+ assert.match(screen.getByRole('alert').textContent || '',/一次最多搜索 24 个词/);
+ assert.equal(requestedBodies.length,0);
+ const focus=screen.getByLabelText('希望重点查看的内容');
+ fireEvent.change(focus,{target:{value:terms.join(',')}});
  fireEvent.change(screen.getByLabelText('病历问题'),{target:{value:'合成问题'}});
+ fireEvent.click(screen.getByRole('button',{name:'发送'}));
+ assert.match(screen.getByRole('alert').textContent || '',/一次最多填写 24 个关注点/);
+ assert.equal(requestedBodies.length,0);
+ assert.equal((screen.getByLabelText('病历问题') as HTMLInputElement).value,'合成问题');
+ fireEvent.change(focus,{target:{value:terms.slice(0,24).join('， ,')}});
  fireEvent.click(screen.getByRole('button',{name:'发送'}));
  // Before binding check, preflight or backend acceptance resolves.
  assert.ok(screen.getByText('你：合成问题'));
  await waitFor(()=>assert.ok(controller!));
- await act(async()=>emit({type:'patient_record_progress',qa_run_id:'r',message_id:'a',step:1,label:'校验来源与准备发布',calls:2,read_count:0}));
+ assert.deepEqual(requestedBodies[0]?.patient_record_focus,terms.slice(0,24));
+ await act(async()=>emit({type:'patient_record_progress',qa_run_id:'r',message_id:'a',step:1,label:'校验来源与准备发布',calls:2,read_count:3}));
+ assert.match(screen.getByRole('status').textContent || '',/核对引用是否出自这份病历 · 已读 3 处原文/);
+ assert.equal(screen.queryByText(/已调用|展开 →/),null);
  assert.ok(screen.getByRole('button',{name:'取消本次问答'}));
  // Poll begins while stream is running; its cached running response arrives AFTER terminal result.
  await waitFor(()=>assert.equal(polls,1),{timeout:3000});

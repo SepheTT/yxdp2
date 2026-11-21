@@ -185,6 +185,17 @@ class SnapshotReadingPGTests(SnapshotPGBase):
         self.assertEqual(self.client().get(base+'/progress').json()['data']['stage'],'empty')
         self.assertFalse(self.client().get(base).json()['data']['is_readable'])
         self.assertEqual(self.client().get(base+'/search',params={'q':'anything'}).json()['data']['completeness']['status'],'empty')
+        eid = self.confirm(v['version_id'])
+        with patch.object(s, 'load_snapshot', side_effect=AssertionError('lists must not load the snapshot')), \
+             patch.object(s, 'read_original', side_effect=AssertionError('lists must not read the original')):
+            versions = self.client().get('/api/v1/patient-records/versions').json()['data']['items']
+            recognition = next(item for item in versions if item['version_id'] == v['version_id'])['processing']['recognition']
+            self.assertEqual(recognition['total_details'], 0)
+            self.assertTrue(recognition['empty_source'])
+            encounters = self.client().get('/api/v1/patient-records/encounters').json()['data']['items']
+            encounter = next(item for item in encounters if item['encounter_id'] == eid)
+            self.assertTrue(encounter['default_empty_source'])
+            self.assertFalse(encounter['default_run_ready'])
         r=self.read(self.seed());real=s.publish_directory
         def expire(conn,version,snapshot):
             real(conn,version,snapshot)

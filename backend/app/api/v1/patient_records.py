@@ -154,6 +154,7 @@ def _encounter_view(conn, row: dict, *, list_view=False, visit_date_versions=Non
     active = sum(v['status'] == 'active' for v in rows)
     selected = versioning.selection(rows)
     default = next((v for v in rows if v['version_id']==selected['default_readable_version_id']), None)
+    shown_version = default or next((v for v in reversed(rows) if v['status'] == 'active'), None)
     default_run_ready = False
     if default:
         try:
@@ -178,7 +179,9 @@ def _encounter_view(conn, row: dict, *, list_view=False, visit_date_versions=Non
         'identifier_summary': identifiers, 'display_summary': target['display_summary'],
         'encounter_time': target['encounter_time'], 'created_at': row['created_at'],
         'revision': row['revision'], 'resolved_revision': target['revision'],
-        **selected, 'default_run_ready': default_run_ready, 'version_count': len(rows), 'active_version_count': active,
+        **selected, 'default_run_ready': default_run_ready,
+        'default_empty_source': bool((shown_version or {}).get('empty_source')),
+        'version_count': len(rows), 'active_version_count': active,
         'voided_version_count': len(rows)-active, 'voided': active == 0,
     }
 

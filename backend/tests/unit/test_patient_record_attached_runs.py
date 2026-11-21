@@ -71,6 +71,42 @@ class AttachedRunReadsPG(unittest.TestCase):
             for path in self.paths(run_id)[:5]:
                 with self.subTest(path=path): self.assertEqual(client.get('/api/v1' + path).status_code, 200)
 
+    def test_skill_run_list_projects_only_page_subjects(self):
+        with self.connection() as conn:
+            conn.execute("UPDATE encounters SET display_summary='合成患者姓名' WHERE encounter_id=%s", (self.eid,))
+            conn.execute("""INSERT INTO encounter_identifiers(
+                identifier_id,encounter_id,identifier_type,raw_value,normalized_value,source,source_version_id,confirmed_by,confirmed_at)
+                VALUES(%s,%s,'medical_record_no','001234-2','001234-2','manual',%s,%s,'2026-11-21')""",
+                (uuid.uuid4().hex, self.eid, self.vid, self.owner))
+            batch, files, text = (uuid.uuid4().hex for _ in range(3))
+            file_ids = [uuid.uuid4().hex for _ in range(2)]
+            for file_id, name in zip(file_ids, ['收费明细.xlsx', '规则说明.pdf']):
+                conn.execute("""INSERT INTO files(file_id,original_name,storage_key,file_sha256,file_size_bytes,created_at)
+                    VALUES(%s,%s,%s,'fixture',100,'fixture')""", (file_id, name, f'fixture/{file_id}'))
+            for index, run_id in enumerate((batch, files, text)):
+                conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,
+                    input_text,input_files_json,status,run_purpose,created_at)
+                    VALUES(%s,%s,%s,%s,'合成患者姓名',%s,'success','production_review',%s)""",
+                    (run_id, self.sid, self.svid, self.owner,
+                     json.dumps(file_ids) if run_id == files else None, f'2026-10-02T00:00:0{index}'))
+            for position in range(2):
+                conn.execute("""INSERT INTO workflow_v2_iteration_items(parent_run_id,iteration_node_id,
+                    item_index,encounter_id,version_id,status,created_at,updated_at)
+                    VALUES(%s,'check_records',%s,%s,%s,'pending','fixture','fixture')""",
+                    (batch, position, self.eid, self.vid))
+            with patch.object(routes, '_run_list_subjects', wraps=routes._run_list_subjects) as project:
+                first = routes.list_skill_runs(conn, skill_id=self.sid, page_size=3,
+                    user_id=self.owner, role='member', department=None, is_department_head=False)
+                project.assert_called_once_with(conn, [text, files, batch])
+                self.assertEqual([row['display_subtitle'] for row in first['items']],
+                    ['文本输入', '收费明细.xlsx 等 2 个文件', '批量 · 2 份病历'])
+            second = routes.list_skill_runs(conn, skill_id=self.sid, page=2, page_size=3,
+                user_id=self.owner, role='member', department=None, is_department_head=False)
+            self.assertEqual([row['display_subtitle'] for row in second['items']],
+                ['病案号 001234-2', '病案号 001234-2'])
+            self.assertEqual(first['total'], 5)
+            self.assertNotIn('合成患者姓名', json.dumps(first['items'] + second['items'], ensure_ascii=False))
+
     def test_another_user_forged_ids_void_and_revocation_never_fall_back_to_run_owner(self):
         client = self.client(self.other)
         self.assertEqual(client.get(f'/api/v1/patient-records/encounters/{self.eid}/runs').status_code, 404)
