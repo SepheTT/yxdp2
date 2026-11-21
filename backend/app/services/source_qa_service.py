@@ -19,7 +19,7 @@ from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_P
     ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES, UNIT_AWARE_ANSWER_FIDELITY_POLICY,
     CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES, FIGURE_TEXT_POLICY,
     SUPPLEMENT_INPUT_POLICY, SUPPLEMENT_INPUT_POLICIES,
-    generation_system, digest, object_value, freeze, validate_frozen, parse_answer,
+    generation_system, partition_generation_system, digest, object_value, freeze, validate_frozen, parse_answer,
     name_citation_violations, annotate_name_violations, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
     SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, RELEVANCE_VERSIONS, admit_objects, lookup_capacity,
@@ -1003,6 +1003,13 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
     system = generation_system(frozen["version"], frozen.get("operation_notice_policy"),
         frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"), frozen.get("self_contained_policy"),
         frozen.get("section_context_policy"))
+    partition = frozen.get("source_partitions")
+    if partition:
+        from app.services.source_qa_partitions import SYSTEM as PART_SYSTEM, SELECTION_SYSTEM, table_available
+        part_format = PART_SYSTEM
+        if any(p.get("selection_only") for p in partition["parts"]):
+            part_format += "\n" + SELECTION_SYSTEM
+        system = partition_generation_system(system, part_format, allow_table=table_available(partition, sources))
     if new_whole and frozen.get('model_view_policy') in {VERSION_V4, POSITION_MODEL_VIEW} and any(
             u.get('_whole_document_view') and u.get('source_type') == 'table_row' for u in sources.values()):
         system += ("\n全文表格中，row 和 table 指向的 tables 表头、表注、关系是该 S 编号 text 的结构化视图，"
@@ -1020,13 +1027,8 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
     payload = compact_model_payload(frozen, payload, system)
     if targeted:
         payload["reading_scope"].extend(visible_coverage(sources, payload, traces))
-    if partition := frozen.get("source_partitions"):
-        from app.services.source_qa_partitions import SYSTEM as PART_SYSTEM, SELECTION_SYSTEM, TABLE_FILTER_POLICY, model_parts
-        system += "\n本次分项规则覆盖上面 answer 和 table 的示例。\n" + PART_SYSTEM
-        if partition.get("table_filter_policy") == TABLE_FILTER_POLICY:
-            system += "可对已绑定的表格使用原有 table 格式。"
-        if any(p.get("selection_only") for p in partition["parts"]):
-            system += "\n" + SELECTION_SYSTEM
+    if partition:
+        from app.services.source_qa_partitions import model_parts
         payload["parts"] = model_parts(partition, sources, {u["citation"] for u in payload["sources"]})
         if partition.get("unverified_subquestions"):
             payload["question"] = "请仅回答 parts 中列出的已核实子问。"
@@ -1354,6 +1356,33 @@ def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=Fa
     return answer, False
 
 
+def format_correction_feedback(frozen, raw, exc):
+    code = str(exc)
+    instruction = "仅纠正格式或未签发引用；不编造来源，不增加事实。"
+    if code == "source_qa_citation_range_too_wide":
+        instruction += "每处只引用直接支持该句的几条原文，不要用一整段编号区间覆盖“未提及”等结论。"
+    if partition := frozen.get("source_partitions"):
+        from app.services.source_qa_partitions import OtherPartCitation, TABLE_FILTER_POLICY
+        if isinstance(exc, OtherPartCitation):
+            for (part_id, title), refs in exc.owners.items():
+                instruction += f"{'、'.join(refs)} 属于 {part_id}（{' '.join(title.split())}），请移到对应分项或删去。"
+        if code in {"source_qa_parts_shape", "source_qa_part_shape", "source_qa_part_requires_source_selection"}:
+            answer_parts, table_parts = [], []
+            for part in partition["parts"]:
+                if part.get("table_filter_required") and partition.get("table_filter_policy") == TABLE_FILTER_POLICY:
+                    table_parts.append(part["id"])
+                elif part.get("selection_only"):
+                    answer_parts.append({"id": part["id"], "citations": ["S编号"]})
+                else:
+                    answer_parts.append({"id": part["id"], "body": "有据正文[S编号]", "completeness": "answered"})
+            if answer_parts:
+                skeleton = json.dumps({"kind": "answer", "parts": answer_parts}, ensure_ascii=False)
+                instruction += "answer 顶层只有 kind 和 parts。用实际已送达编号替换以下骨架的占位，缺证据的项省略。" + skeleton
+            if table_parts:
+                instruction += f"分项{'、'.join(table_parts)}须按系统提示使用 table 格式，使用该项已送达的种子行。"
+    return {"previous_output": raw, "mechanical_error": code, "instruction": instruction}
+
+
 def finish(turn_id, token, answer, *, error=None):
     from app.services.agent_runtime_chat_adapter import _insert_message
     with get_conn() as conn:
@@ -1657,8 +1686,7 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                     raise
                 corrected = True
                 progress(label="执行既有格式纠正", detail="响应未通过格式或已签发引用检查；尚未发布。")
-                feedback = {"previous_output": raw, "mechanical_error": str(exc), "instruction": "仅纠正格式或未签发引用；不编造来源，不增加事实。"
-                    + ("每处只引用直接支持该句的几条原文，不要用一整段编号区间覆盖“未提及”等结论。" if str(exc) == "source_qa_citation_range_too_wide" else "")}
+                feedback = format_correction_feedback(frozen, raw, exc)
                 continue
             attempt["status"] = "completed"
             if name_fallback_used:
