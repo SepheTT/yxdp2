@@ -14,13 +14,13 @@ TABLE_FILTER_POLICY = "source-qa-bound-table/v1"
 SYSTEM = (
     '本次按已绑定的资料分项。回答使用 {"kind":"answer","parts":'
     '[{"id":"D1","body":"依据原文的回答[S1]","completeness":"answered"}]}，顶层只有 kind 和 parts。'
-    '每项只回答所列子问，只用所列资料编号下的引用；不要在正文另写资料标题。'
+    '每份资料按本资料分别作答，只回答所列子问。内容相同也要分别写出，并引用各自资料的编号；不要在正文另写资料标题。'
     '用题目给定的数值换算时，说明该数值来自题目；文件名只用于定位。'
-    '缺证据的项省略，由程序提示。部分内容有据时用 partial，核不实的细节就地注明。'
+    '本资料确实没有相关内容时用 insufficient。部分内容有据时用 partial，核不实的细节就地注明。'
     '补查仍用原有 lookup 格式。'
 )
 SELECTION_SYSTEM = ('对于只能选引用的分项，输出 {"id":"D1","citations":["S1"]}，由程序回填完整原文。'
-                    '只选择直接回答该子问的引用，否则省略该项。不能从未读到禁令推断允许。')
+                    '只选择直接回答该子问的引用；没有时将 completeness 写为 insufficient。不能从未读到禁令推断允许。')
 _ROLE_LABELS = {"manufacturer": "生产", "marketing_authorization_holder": "持有"}
 _ROUTE_WORD = r"(?:给药途径|静注|静脉|皮下|肌内|肌注|口服|外用|雾化|吸入)"
 _PERMISSION = re.compile(rf"(?:可否|能不能|可不可以|能否|是否(?:可(?:以)?|能|支持|允许))[^。！？!?]{{0,16}}{_ROUTE_WORD}"
@@ -34,8 +34,13 @@ _TABLE_TITLE = re.compile(r"《([^》]+(?:表|列表))》|(?:表题|表名|表(?
 _TABLE_FILTER_ACTION = re.compile(r"列出|筛选|筛出|逐项列举")
 _TABLE_FILTER_ALL = re.compile(r"(?:全部|所有)(?!\s*等级)|完整清单|逐项")
 _TABLE_ENUMERATION = re.compile(r"(?:全部|所有)(?:项目|条目|行|给药方案)|完整清单|逐项(?:列出|列举)")
-_LIST_ITEM = re.compile(r"^\s*(?:[（(][0-9一二三四五六七八九十]+[）)]|[0-9一二三四五六七八九十]+[、.)）]|[•●-]\s)")
+_LIST_ITEM = re.compile(r"^\s*(?:[（(][0-9一二三四五六七八九十]+[）)]|[0-9一二三四五六七八九十]+(?:[、)）]|\.(?![0-9]))|[•●-]\s)")
 _LIST_INTRO = re.compile(r"下列|以下|[:：]\s*$")
+_CITATION = re.compile(r"\[(S[1-9][0-9]*)\]")
+_UNVERIFIED_REFERENCES = {
+    "source_qa_unknown_citation", "source_qa_citation_syntax_invalid", "source_qa_citation_page_mismatch",
+    "source_qa_external_citation_not_allowed", "source_qa_answer_requires_source", "source_qa_part_selection_invalid",
+}
 _TABLE_CLARIFICATIONS = {
     "table_result_requested_table_missing": "本次未在该版资料中核实指定的表。请确认表号或表题。",
     "table_result_requested_table_ambiguous": "该版资料中有多张匹配的表。请补充表题或页码。",
@@ -249,24 +254,48 @@ def table_available(partition, sources):
     return False
 
 
-class OtherPartCitation(ValueError):
-    def __init__(self, owners):
-        super().__init__("source_qa_part_citation_other_part")
-        self.owners = owners
+def _citation_owners(parts, sources, delivered):
+    versions = {identity(p): p for p in parts}
+    return {ref: versions[identity(source)] for ref, source in sources.items()
+            if ref in delivered and identity(source) in versions}
 
 
-def _check_other_part_citations(part, parts, refs, sources, delivered):
-    owners = {identity(p): p for p in parts if p["id"] != part["id"]}
-    grouped = {}
-    for ref in refs:
-        target = owners.get(identity(sources.get(ref, {}))) if ref in delivered else None
-        if target:
-            grouped.setdefault((target["id"], target["title"]), []).append(ref)
-    if grouped:
-        raise OtherPartCitation(grouped)
+def _selection_refs(refs, scoped, part):
+    if (not isinstance(refs, list) or len(refs) > 30
+            or any(not isinstance(ref, str) or ref not in scoped for ref in refs)):
+        raise ValueError("source_qa_part_selection_invalid")
+    return list(dict.fromkeys(ref for ref in refs if identity(scoped[ref]) == identity(part)))
 
 
-def parse(raw, frozen, sources, delivered, *, max_citation_range=None):
+def _parse_part(item, part, scoped, options):
+    selected = part.get("selection_only")
+    allowed = {"id", "body", "completeness"} | ({"citations"} if selected else set())
+    if set(item) - allowed:
+        raise ValueError("source_qa_part_shape")
+    body, status = item.get("body", ""), item.get("completeness", "answered")
+    if not isinstance(body, str):
+        raise ValueError("source_qa_part_shape")
+    if selected:
+        refs = _selection_refs(item.get("citations", []), scoped, part)
+        if body.strip():
+            # Verify all references before narrowing to the selected version.
+            # With no usable reference the body is omitted, never published.
+            raw = json.dumps({"kind": "answer", "body": body,
+                              "completeness": "partial" if status == "answered" else status})
+            verified = parse_answer(raw, scoped, **options)["source_ids"]
+            if "citations" not in item:
+                refs = _selection_refs(verified, scoped, part)
+        return {"citations": refs} if refs and status != "insufficient" else {}
+    if status == "insufficient" and not body.strip():
+        return {}
+    if "body" not in item:
+        raise ValueError("source_qa_part_shape")
+    if part.get("excerpt_only"):
+        scoped = {ref: unit for ref, unit in scoped.items() if identity(unit) == identity(part)}
+    return parse_answer(json.dumps({"kind": "answer", "body": body, "completeness": status}), scoped, **options)
+
+
+def parse(raw, frozen, sources, delivered, *, can_correct=True):
     from app.services.document_source_json_review_service import json_review_body, _unique_object
     from app.services.source_qa_target_delivery import enabled
     def invalid(_):
@@ -283,12 +312,15 @@ def parse(raw, frozen, sources, delivered, *, max_citation_range=None):
         raise ValueError("source_qa_parts_shape")
     partition = frozen["source_partitions"]
     parts = {p["id"]: p for p in partition["parts"]}
-    if "parts" not in value and "body" in value and set(value) <= {"kind", "body", "completeness"} and len(parts) == 1:
-        only_part, = parts.values()
-        if not (only_part.get("selection_only") or only_part.get("table_filter_required")):
-            value = {"kind": "answer", "parts": [{"id": only_part["id"], **{k: v for k, v in value.items() if k != "kind"}}]}
+    if "body" in value and set(value) <= {"kind", "body", "completeness"} and len(parts) == 1:
+        value = {"kind": "answer", "parts": [{"id": next(iter(parts)), **{k: v for k, v in value.items() if k != "kind"}}]}
     if not isinstance(value.get("parts"), list) or set(value) - {"kind", "parts", "completeness"}:
         raise ValueError("source_qa_parts_shape")
+    scoped = {ref: sources[ref] for ref in _citation_owners(parts.values(), sources, delivered)}
+    options = dict(transport_complete=True,
+                   normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
+                   normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
+                   normalize_verified_footnotes=enabled(frozen))
     parsed = {}
     for item in value["parts"]:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
@@ -296,39 +328,12 @@ def parse(raw, frozen, sources, delivered, *, max_citation_range=None):
         part_id = item["id"].strip()
         if part_id not in parts or part_id in parsed:
             raise ValueError("source_qa_part_unknown_or_duplicate")
-        # Use the existing citation syntax, range, page and link checks against
-        # this part's delivered, signed source bundle only.
-        scoped = {ref: unit for ref, unit in sources.items()
-                  if ref in delivered and identity(unit) == identity(parts[part_id])}
-        if parts[part_id].get("selection_only"):
-            if set(item) - {"id", "citations", "body", "completeness"} or item.get("body", "") != "":
-                raise ValueError("source_qa_part_requires_source_selection")
-            if item.get("completeness") == "insufficient":
-                parsed[part_id] = {}
-                continue
-            if "citations" not in item:
-                raise ValueError("source_qa_part_requires_source_selection")
-            parsed[part_id] = {"citations": item["citations"]}
-            continue
-        if not {"id", "body"} <= set(item) <= {"id", "body", "completeness"}:
-            raise ValueError("source_qa_part_shape")
-        raw_answer = json.dumps({"kind": "answer", "body": item["body"],
-                                 "completeness": item.get("completeness", "answered")})
-        options = dict(transport_complete=True,
-                       normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
-                       normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
-                       normalize_verified_footnotes=enabled(frozen), max_citation_range=max_citation_range)
         try:
-            answer = parse_answer(raw_answer, scoped, **options)
+            parsed[part_id] = _parse_part(item, parts[part_id], scoped, options)
         except ValueError as exc:
-            if str(exc) == "source_qa_unknown_citation":
-                try:
-                    observed = parse_answer(raw_answer, {ref: sources[ref] for ref in delivered if ref in sources}, **options)
-                except ValueError:
-                    raise exc from None
-                _check_other_part_citations(parts[part_id], parts.values(), observed["source_ids"], sources, delivered)
-            raise
-        parsed[part_id] = answer
+            if can_correct or str(exc) not in _UNVERIFIED_REFERENCES:
+                raise
+            parsed[part_id] = {"dropped_reason": str(exc)}
     return render(frozen, sources, delivered, parsed)
 
 
@@ -427,10 +432,13 @@ def _supports_permission(question, text):
     standalone = clause and re.fullmatch(r"(?:请问)?(?:根据|依据|据)?(?:《[^》]+》|[^，,。!?]{0,40}说明书)?"
                                           r"[,，]?(?:判断)?", question[:clause.start()])
     for statement in re.split(r"(?<=[。；;！？!?])", text):
+        statement = _LIST_ITEM.sub("", re.sub(r"【[^】]+】", "", statement), count=1).lstrip()
         for match in re.finditer(rf"{_PERMISSION_VERB}\s*({_METHOD.pattern})", statement):
             if not matches(match[1]):
                 continue
-            condition = re.sub(r"【[^】]+】|\s+|^本品$", "", statement[:match.start()]).strip("，,、")
+            condition = re.sub(r"\s+", "", statement[:match.start()]).strip("，,、")
+            if condition == "本品":
+                condition = ""
             if condition:
                 subject = _CONDITION_SUBJECT.fullmatch(condition)
                 if subject and subject[1] in question:
@@ -440,51 +448,49 @@ def _supports_permission(question, text):
     return bool(standalone and any(field == "route" and matches(value) for field, value, *_ in original_fields(text)))
 
 
-def _render_selection(part, parts, item, sources, delivered):
+def _table_reference_notice(part, unit):
+    if _bound_table_reference(part, unit):
+        return ""
+    display = ((unit.get("structural_ref") or {}).get("table_context_binding") or {}).get("display") or {}
+    caption = next((c for c in display.get("captions", ()) if c.strip()), "")
+    if not caption:
+        return "所引内容不在题中所说的表内"
+    selector = part.get("table_selector") or {}
+    requested = "、".join("表" + n for n in selector.get("numbers", ()))
+    binding_title = part["table_binding"].get("actual_title")
+    if binding_title:
+        actual = re.match(r"^\s*表\s*([0-9]+)\s*[:：]?\s*", caption)
+        table = f"表{actual[1]}《{_plain_line(caption[actual.end():])}》" if actual else f"《{_plain_line(caption)}》"
+        return f"所引内容出自本资料的{table}；题中所说的{requested or '表'}在本资料中为《{_plain_line(binding_title)}》"
+    return f"所引内容出自本资料的《{_plain_line(caption)}》，与题中所说的{requested or '表'}编号不同"
+
+
+def _render_selection(part, item, sources, delivered):
     refs = item.get("citations")
-    if (set(item) != {"citations"} or not isinstance(refs, list) or not 1 <= len(refs) <= 30
-            or any(not isinstance(ref, str) or ref not in delivered or ref not in sources for ref in refs)
-            or len(set(refs)) != len(refs)):
+    if set(item) != {"citations"} or not refs or refs != _selection_refs(
+            refs, {ref: sources[ref] for ref in delivered if ref in sources}, part):
         raise ValueError("source_qa_part_selection_invalid")
-    _check_other_part_citations(part, parts, refs, sources, delivered)
-    if any(identity(sources[ref]) != identity(part) for ref in refs):
-        raise ValueError("source_qa_part_selection_invalid")
-    if any(not _bound_table_reference(part, sources[ref]) for ref in refs):
-        raise ValueError("source_qa_part_citation_outside_requested_table")
-    discarded = False
-    if binding := part.get("table_binding"):
-        row_paths = {_section_path(sources[ref])
-                     for ref in refs if sources[ref].get("source_type") == "table_row"}
-        material = []
-        for ref in refs:
-            unit = sources[ref]
-            if unit.get("source_type") == "table_row":
-                material.append(_context_excerpt(ref, sources, delivered))
-                continue
+    partial, material = False, []
+    binding = part.get("table_binding")
+    row_paths = {_section_path(sources[ref]) for ref in refs if sources[ref].get("source_type") == "table_row"}
+    for ref in refs:
+        unit = sources[ref]
+        if binding and unit.get("source_type") != "table_row":
             context = _table_prose_context(binding, unit, row_paths)
-            if context == "explanation":
-                text, aliases = _whole_excerpt(unit), [ref]
-            elif context == "section":
-                text, aliases = _context_excerpt(ref, sources, delivered)
-            else:
-                discarded = True
+            if not context:
+                partial = True
                 continue
-            if text:
-                material.append((text, aliases))
-            else:
-                discarded = True
-    else:
-        material = [_context_excerpt(ref, sources, delivered) if part.get("complete_context")
-                    else (_whole_excerpt(sources[ref]), [ref]) for ref in refs]
+            text, aliases = (_whole_excerpt(unit), [ref]) if context == "explanation" else _context_excerpt(ref, sources, delivered)
+        elif binding or part.get("complete_context"):
+            text, aliases = _context_excerpt(ref, sources, delivered)
+        else:
+            text, aliases = _whole_excerpt(unit), [ref]
+        if text:
+            material.append((text, aliases, _table_reference_notice(part, unit)))
+        else:
+            partial = True
     if not material:
-        return None, [], discarded
-    if not all(text for text, _ in material):
-        if part.get("complete_context"):
-            return None, [], discarded
-        raise ValueError("source_qa_part_complete_excerpt_required")
-    if part.get("permission_question") and not all(_supports_permission(part["permission_question"], text)
-                                                   for text, _ in material):
-        return None, [], discarded
+        return None, [], partial
     if part.get("product_pending"):
         notice = "按指定文件摘录，产品身份待核"
     elif part.get("excerpt_only"):
@@ -492,9 +498,15 @@ def _render_selection(part, parts, item, sources, delivered):
     else:
         notice = "原文依据"
     lines = [notice, *(_plain_line(role) for role in part.get("verified_roles", ()))]
-    for excerpt, aliases in material:
+    if (question := part.get("permission_question")) and not any(_supports_permission(question, text)
+                                                                 for text, _, _ in material):
+        lines.append("以下为所选原文，未识别出与所问给药方式直接对应的表述，请对照判断。")
+        partial = True
+    table_notices = dict.fromkeys(note for _, _, note in material if note)
+    lines.extend(note + "。" for note in table_notices)
+    for excerpt, aliases, _ in material:
         lines.append(re.sub(r"([\\`*_{}\[\]()#+!<>|])", r"\\\1", excerpt) + "".join(f"[{s}]" for s in aliases))
-    return "\n\n".join(lines), list(dict.fromkeys(s for _, aliases in material for s in aliases)), discarded
+    return "\n\n".join(lines), list(dict.fromkeys(s for _, aliases, _ in material for s in aliases)), partial or bool(table_notices)
 
 
 def table_part(frozen, sources, delivered, ref):
@@ -550,12 +562,12 @@ def render_table(frozen, sources, delivered, seed_ref, plan):
     else:
         body += "\n\n以上是该表按所列原值条件筛出的全部项目。"
     partition = frozen["source_partitions"]
-    missing = list(dict.fromkeys([*partition["missing"], *(p["title"] for p in partition["parts"] if p != part)]))
-    sections = ["### " + _plain_line(part["title"]) + "\n\n" + body,
-                *("本次在可用资料中未确认 " + _plain_line(title) for title in missing),
-                *partition.get("clarifications", ())]
+    # The seed identifies the answered document even if the filter found no rows.
+    owners = _citation_owners(partition["parts"], sources, delivered)
+    missing = _missing_sections(partition, owners, [seed_ref], {})
+    sections = ["### " + _plain_line(part["title"]) + "\n\n" + body, *missing]
     return {"kind": "answer", "body": "\n\n".join(sections), "source_ids": refs, "table_seed": seed_ref,
-            "completeness": "partial" if partial_table or missing or partition.get("clarifications") else "answered"}
+            "completeness": "partial" if partial_table or missing else "answered"}
 
 
 def _literal_excerpt(unit, quote):
@@ -583,7 +595,7 @@ def _dependency_subject(item):
     return None
 
 
-def _check_dependencies(partition, part, body):
+def _has_unverified_dependency(partition, part, body):
     from app.services.source_qa_identity_service import comparable
     body = comparable(re.sub(r"\[S[1-9][0-9]*\]|[*_`]", "", body))
     for item in partition.get("blocked_dependencies", ()):
@@ -593,81 +605,144 @@ def _check_dependencies(partition, part, body):
         role_subject = {"manufacturer": r"(?:生产|受托生产)的(?:产品|药品)",
                         "marketing_authorization_holder": r"(?:持有|上市许可持有)的(?:产品|药品)"}.get(item["field"])
         if pattern and re.search(pattern, body, re.I) or role_subject and re.search(role_subject, body):
-            raise ValueError("source_qa_part_dependency_unverified")
+            return True
+    return False
+
+
+def short_titles(parts):
+    titles = [p["title"] for p in parts]
+    segments = []
+    for title in titles:
+        stem = re.sub(r"\.(?:pdf|docx?|txt|md)(?=\s*(?:[（(]|$))", "", title, flags=re.I)
+        suffix = re.search(r"([（(][^（）()]+[）)])$", stem)
+        words = (stem[:suffix.start()].rstrip() if suffix else stem).split("-")
+        segments.append(words + ([suffix[0]] if suffix else []))
+    offset = 0
+    while len(segments) > 1 and all(len(words) > offset + 1 and words[offset] == segments[0][offset]
+                                    for words in segments):
+        offset += 1
+    short = ["-".join(words[offset:]).replace("-（", "（").replace("-(", "(") for words in segments]
+    counts = Counter(short)
+    return {p["id"]: (label if label and counts[label] == 1 else p["title"]) for p, label in zip(parts, short)}
+
+
+def _missing_sections(partition, owners, refs, dropped):
+    used = {owners[ref]["id"] for ref in refs}
+    delivered = {part["id"] for part in owners.values()}
+    unread, unanswered, failed = [], [], []
+    for part in partition["parts"]:
+        key, title = part["id"], _plain_line(part["title"])
+        if key in dropped:
+            title += "（引用未能核实）"
+        if key in used:
+            if key in dropped:
+                failed.append(title)
+        elif key in delivered:
+            unanswered.append(title)
+        else:
+            unread.append(title)
+    lines = ["本次在可用资料中未确认 " + _plain_line(title) for title in partition["missing"]]
+    if unanswered:
+        lines.append("以下资料本次未找到可引用的相关原文：" + "；".join(unanswered))
+    if unread:
+        lines.append("以下资料本次未送达原文：" + "；".join(unread))
+    if failed:
+        lines.append("以下资料的单独作答已略去：" + "；".join(failed))
+    return [*lines, *partition.get("clarifications", ())]
 
 
 def render(frozen, sources, delivered, parsed):
     partition = frozen["source_partitions"]
-    if set(parsed) - {p["id"] for p in partition["parts"]}:
+    parts = partition["parts"]
+    if set(parsed) - {p["id"] for p in parts}:
         raise ValueError("source_qa_part_unknown_or_duplicate")
-    sections, refs, notices = [], [], []
-    missing = list(partition["missing"])
+    owners = _citation_owners(parts, sources, delivered)
+    names = short_titles(parts)
+    sections, refs, notices, dropped = [], [], [], {}
     partial = False
-    for part in partition["parts"]:
-        item = parsed.get(part["id"]) or {}
-        binding = part.get("table_binding")
-        if binding and binding.get("clarification"):
-            sections.append("### " + _plain_line(part["title"]) + "\n\n" + _TABLE_CLARIFICATIONS[binding["clarification"]])
+    for part in parts:
+        key = part["id"]
+        item = parsed.get(key) or {}
+        if "dropped_reason" in item:
+            if set(item) != {"dropped_reason"} or item["dropped_reason"] not in _UNVERIFIED_REFERENCES:
+                raise ValueError("source_qa_part_shape")
+            dropped[key] = item["dropped_reason"]
+        binding = part.get("table_binding") or {}
+        heading = "### " + _plain_line(part["title"]) + "\n\n"
+        if binding.get("clarification"):
+            sections.append(heading + _TABLE_CLARIFICATIONS[binding["clarification"]])
             partial = True
             continue
-        if item and part.get("table_filter_required") and partition.get("table_filter_policy") == TABLE_FILTER_POLICY:
-            raise ValueError("source_qa_part_requires_table_filter")
+        if not item or key in dropped:
+            continue
         if part.get("selection_only"):
-            if not item:
-                missing.append(part["title"])
-                continue
-            body, seen, discarded = _render_selection(part, partition["parts"], item, sources, delivered)
-            if body is None:
-                missing.append(part["title"])
-                continue
-            sections.append("### " + _plain_line(part["title"]) + "\n\n" + body)
-            refs.extend(seen)
-            partial |= discarded
+            body, seen, incomplete = _render_selection(part, item, sources, delivered)
+            if body:
+                sections.append(heading + body)
+                refs.extend(seen)
+                partial |= incomplete
             continue
         body = item.get("body", "")
-        seen = list(dict.fromkeys(re.findall(r"\[(S[1-9][0-9]*)\]", body)))
+        seen = list(dict.fromkeys(_CITATION.findall(body)))
+        excerpt = part.get("excerpt_only")
         if seen != item.get("source_ids", []) or any(
-                ref not in delivered or identity(sources.get(ref, {})) != identity(part) for ref in seen):
+                ref not in owners or excerpt and owners[ref]["id"] != key for ref in seen):
             raise ValueError("source_qa_part_citation_outside_document")
-        if any(not _bound_table_reference(part, sources[ref]) for ref in seen):
-            raise ValueError("source_qa_part_citation_outside_requested_table")
-        if not seen or item.get("completeness") == "insufficient":
-            missing.append(part["title"])
+        if not seen:
             continue
-        _check_dependencies(partition, part, body)
-        if part.get("excerpt_only"):
+        partial |= item.get("completeness") in {"partial", "insufficient"}
+        if excerpt:
+            lines = []
             for line in body.splitlines():
-                if not line.strip():
-                    continue
-                refs_on_line = re.findall(r"\[(S[1-9][0-9]*)\]", line)
-                quote = re.sub(r"\[S[1-9][0-9]*\]", "", line).strip().strip("「」“”")
-                if not quote or not any(_literal_excerpt(sources[ref], quote) for ref in refs_on_line):
-                    raise ValueError("source_qa_excerpt_not_verbatim")
-            notice = "按指定文件摘录，产品身份待核" if part["product_pending"] else "按指定文件摘录"
-            sections.append("### " + _plain_line(part["title"]) + "\n\n" + notice + "\n\n" + body)
+                line_refs = _CITATION.findall(line)
+                quote = _CITATION.sub("", line).strip().strip("「」“”")
+                if quote and any(_literal_excerpt(sources[ref], quote) for ref in line_refs):
+                    lines.append(line)
+                elif line.strip():
+                    partial = True
+            if not lines:
+                continue
+            body = "\n".join(lines)
+            seen = list(dict.fromkeys(_CITATION.findall(body)))
+            notice = "按指定文件摘录，产品身份待核" if part.get("product_pending") else "按指定文件摘录"
+            sections.append(heading + notice + "\n\n" + body)
             refs.extend(seen)
-            partial |= item.get("completeness") == "partial"
             continue
-        partial |= item.get("completeness") == "partial"
-        # Deliberately preserve stated uncertainty and flag locally when an
-        # identifier lacks literal support in the cited text.
+        # Only the host can supply a part heading.
+        lines = []
+        for line in body.strip().splitlines():
+            line = re.sub(r"^\s*#{1,6}\s+", "", line)
+            if _has_unverified_dependency(partition, part, line):
+                line += "（此处涉及尚未核实的信息，请对照原文）"
+                partial = True
+            lines.append(line)
+        body = "\n".join(lines)
         violations = name_citation_violations(body, frozen["question"], sources,
             exclude_issued_source_ids=True,
             exclude_measurements=frozen.get("answer_fidelity_policy") == UNIT_AWARE_ANSWER_FIDELITY_POLICY)
         if violations:
             body = annotate_name_violations(body, violations)
             notices.extend({"name": v["name"], "refs": v["refs"]} for v in violations)
-        # Only the host can supply a part heading.
-        lines = [re.sub(r"^\s*#{1,6}\s+", "", line) for line in body.strip().splitlines()]
-        sections.append("### " + _plain_line(part["title"]) + "\n\n" + "\n".join(lines))
+
+        def annotate(match):
+            owner = owners[match[1]]["id"]
+            return match[0] if owner == key else match[0] + "〔出处：" + _plain_line(names[owner]) + "〕"
+
+        # Table notes are keyed by the signed row's actual owner.
+        table_notes = dict.fromkeys(note for ref in seen if (note := _table_reference_notice(owners[ref], sources[ref])))
+        section = heading + _CITATION.sub(annotate, body)
+        if table_notes:
+            section += "\n\n" + "\n".join(note + "。" for note in table_notes)
+            partial = True
+        if part.get("table_filter_required") and partition.get("table_filter_policy") == TABLE_FILTER_POLICY:
+            section += "\n\n本次未按整表逐行核对，可能不完整。"
+            partial = True
+        sections.append(section)
         refs.extend(seen)
-    sections.extend("本次在可用资料中未确认 " + _plain_line(title) for title in dict.fromkeys(missing))
-    sections.extend(partition.get("clarifications", ()))
-    body = "\n\n".join(sections)
-    if len(body.encode()) > 24000:
-        raise ValueError("source_qa_answer_size")
-    return {"kind": "answer", "body": body,
-            "completeness": "partial" if refs and (missing or partial or partition.get("clarifications"))
-            else "answered" if refs else "insufficient",
+    if not refs and dropped:
+        raise ValueError(next(iter(dropped.values())))
+    missing = _missing_sections(partition, owners, refs, dropped)
+    return {"kind": "answer", "body": "\n\n".join([*sections, *missing]),
+            "completeness": "partial" if refs and (missing or partial) else "answered" if refs else "insufficient",
             "source_ids": list(dict.fromkeys(refs)), "partition_answers": parsed,
             **({"name_citation_violations": notices} if notices else {})}

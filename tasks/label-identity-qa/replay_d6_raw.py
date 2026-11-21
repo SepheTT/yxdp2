@@ -89,7 +89,12 @@ def main():
         for key, entry in sorted(entries.items(), key=lambda pair: (int(pair[0].split(":")[0]), pair[0])):
             attempts = []
             for index, attempt in enumerate(entry["attempts"]):
-                with patch.multiple(partitions, parse=old.parse, render=old.render):
+                feedback = json.loads(attempt["messages"][-1]["content"]).get("feedback")
+                def parse_baseline(raw, frozen, sources, delivered, **options):
+                    limit = 10 if index != 2 and not feedback else None
+                    return old.parse(raw, frozen, sources, delivered, max_citation_range=limit)
+
+                with patch.multiple(partitions, parse=parse_baseline, render=old.render):
                     baseline = attempt_result(entry, attempt, index, describe_correction=False)
                 fixed = attempt_result(entry, attempt, index)
                 attempts.append({"attempt": index, "baseline": baseline, "fixed": fixed})
