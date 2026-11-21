@@ -105,4 +105,27 @@ PYTHON_BIN="$PY" scripts/dev/test-affected.sh origin/main --workers 4 --timeout 
 
 已知限制为第 50、57 行各缺一项表注子问。功能开关继续默认关闭。
 
+## D5c
+
+基线 `e2c1118b2`。补齐 closure5 的两项发布边界及部署透传。
+
+- 已绑定表同时采用 D3 的动词加枚举词判据，以及 D5 的无动词明确枚举判据。「所有等级」一类列名跳过前一判据。收费目录两种语序均接受正确种子，普通正文或只选一行不能发布为完整结果。持完整读表结果才能实际发布两项匹配行。
+- 同节说明和已登记的表后说明块如果无法回填完整摘录，逐条丢弃。混选时发布已核实表行并返回 `partial`，只选截断说明时发布缺口。表外行仍拒绝。
+- `docker-compose.prod.yml` 的 `x-backend-env` 和 `.env.production.template` 均声明 `SOURCE_QA_FIELD_IDENTITY_ENABLED`，默认 `false`。Compose 5.1.0 以 `--env-file /dev/null` 和最小环境执行 `config`，核对未设置、显式 `true`、显式 `false` 三种输入。`backend` 和运行 `app.worker.WorkerSettings` 的 `worker` 均得到预期值。启用 `agent-runtime` profile 后确认仍使用 `network_mode: service:backend`，其自身的环境里没有这个后端开关。应用代码默认值仍为 `False`。
+
+三个定向回归用例在修复前复现四处失败，同节说明和表后说明分别复现。修复后用主仓解释器和本工作区 `PYTHONPATH` 运行定向 97 项全部通过，含配置默认值和部署透传测试。相关单测 781 项中 780 项通过、1 项跳过。
+
+627 轮选材目标与 D5 逐轮一致。`REGRESSED`、`NEW_WRONG`、`WORSENED`、`EXTRA_ADDED` 均为空，`STILL_INCOMPLETE=[3, 89, 90]`。65 行送达目标和逐条命中与 D5 完全一致，仍为 **315/349**。
+
+`check-publication.py` 通过第 16、30、31、33、38、50、54、57、87、90 行的发布核对。第 50、57 行继续按单格路径处理。两类发布复现分别核对如下。
+
+| 输入 | 第 50 行 | 第 57 行 |
+| --- | --- | --- |
+| 真实冻结件与实际送达引用 | S26、S35、S42，`answered` | S250、S252、S253，`partial` |
+| 脚本另补发不可引用表注的测试别名并混选 | 丢弃 S323，仍只发布 S26、S35、S42，`partial` | 丢弃 S460，仍只发布 S250、S252、S253，`partial` |
+
+两条表注在真实输入中都是不可引用的上下文。别名仅用于本地发布测试，重复提交时正文与真实行选取一致。D5b 接受的两个表注漏答仍列为已知限制。
+
+`test-affected.sh origin/main --workers 4 --timeout 3000 --report-dir "$PWD/test-results/milestone-D5c/affected"` 退回全量并通过，耗时 1,119.108 秒。后端 1,403 个模块，17,918 项通过、154 项跳过。隔离项单独执行，2 项通过、1 项已登记错误、1 项已登记失败。前端、类型检查和运行时共 214 条命令全部通过。依赖链接已移除，复查本轮遗留测试库和会话均为 0。选材和送达重放及发布核对产物保存在 `test-results/milestone-D5c/`。
+
 MILESTONE_D5_READY

@@ -32,7 +32,7 @@ _CONDITION_SUBJECT = re.compile(r"^(?:在)?(?:应用|使用|服用|合用)([^，
 _TABLE_NUMBER = re.compile(r"表\s*([0-9]+)(?![0-9])")
 _TABLE_TITLE = re.compile(r"《([^》]+(?:表|列表))》|(?:表题|表名|表(?:格)?(?:标题|称为|题为))\s*[:：]?《([^》]+)》")
 _TABLE_FILTER_ACTION = re.compile(r"列出|筛选|筛出|逐项列举")
-_TABLE_FILTER_ALL = re.compile(r"全部|所有|完整清单|逐项")
+_TABLE_FILTER_ALL = re.compile(r"(?:全部|所有)(?!\s*等级)|完整清单|逐项")
 _TABLE_ENUMERATION = re.compile(r"(?:全部|所有)(?:项目|条目|行|给药方案)|完整清单|逐项(?:列出|列举)")
 _LIST_ITEM = re.compile(r"^\s*(?:[（(][0-9一二三四五六七八九十]+[）)]|[0-9一二三四五六七八九十]+[、.)）]|[•●-]\s)")
 _LIST_INTRO = re.compile(r"下列|以下|[:：]\s*$")
@@ -126,8 +126,8 @@ def freeze_parts(context, *, version_labels=None, question="", resolve_table=Non
                 title += "（" + table_binding["actual_title"] + "）"
             bound_table = bool(table_binding and table_binding.get("table_ids"))
             filter_required = (selector and not (excerpt or permission) and (
-                _TABLE_ENUMERATION.search(subquery) if bound_table else
-                _TABLE_FILTER_ACTION.search(subquery) and _TABLE_FILTER_ALL.search(subquery)))
+                (_TABLE_FILTER_ACTION.search(subquery) and _TABLE_FILTER_ALL.search(subquery))
+                or (bound_table and _TABLE_ENUMERATION.search(subquery))))
             selection_only = bool(excerpt or permission or bound_table and not filter_required)
             parts.append({"id": f"D{len(parts) + 1}", "title": title, **version(doc),
                           **({"subquestions": questions} if questions else {}),
@@ -409,9 +409,14 @@ def _render_selection(part, item, sources, delivered):
                 continue
             context = _table_prose_context(binding, unit, row_paths)
             if context == "explanation":
-                material.append((_whole_excerpt(unit), [ref]))
+                text, aliases = _whole_excerpt(unit), [ref]
             elif context == "section":
-                material.append(_context_excerpt(ref, sources, delivered))
+                text, aliases = _context_excerpt(ref, sources, delivered)
+            else:
+                discarded = True
+                continue
+            if text:
+                material.append((text, aliases))
             else:
                 discarded = True
     else:
