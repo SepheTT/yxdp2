@@ -50,6 +50,7 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
   if (!value || !["source-qa/v1", "source-qa/v2"].includes(value.version)) return null;
   const sources = value.sources || {};
   const display = value.display;
+  const operationNotice = display?.operation_notice;
   const execution = display?.execution || (value.status === "success" ? "generated" : value.status === "cancelled" ? "cancelled" : "incomplete");
   const label: Record<string, string> = {retrieving: "正在检索", supplementing: "正在补充读取", reading: "正在阅读资料", generating: "正在生成", verifying: "正在核验引用", generated: "已生成", cancelled: "已取消", incomplete: "未完成"};
   // Display-only compatibility: preserve historical database body/hash verbatim.
@@ -76,7 +77,9 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
     ? <span className="text-xs text-muted-foreground">{s.match_label} · 数据包 {s.package_version} · 授权状态：{s.data_license}</span> : null;
   return <section className="min-w-0 my-2" data-testid="source-qa-result">
     <RuntimeLimitNotice value={value.runtime_limits} />
-    <p className="mb-3 text-xs text-muted-foreground">资料问答 · {label[execution] || "状态未知"} · 未独立模型核查</p>
+    <p className="mb-3 text-xs text-muted-foreground">资料问答 · {label[execution] || "状态未知"}
+      {execution === "generated" ? " · 本回答未经额外模型复核" : ""}
+    </p>
     <div className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto">
       <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkPlainLatex, sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{
         button: ({node, ...props}: any) => {
@@ -89,9 +92,10 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
       <summary className="cursor-pointer">技术详情</summary>
       <pre className="mt-2 whitespace-pre-wrap break-words">{value.technical_details.error_code}</pre>
     </details>}
-    {display?.operation_notice?.origin === "host" && display.operation_notice.turn_id === value.turn_id &&
+    {operationNotice?.origin === "host" && operationNotice.turn_id === value.turn_id &&
+      operationNotice.external_operations === "executed" &&
       <aside className="mt-3 border-l-2 pl-3 text-xs text-muted-foreground" aria-label="本次操作状态">
-        <span className="font-medium">操作状态 · </span>{display.operation_notice.text}
+        <span className="font-medium">操作状态 · </span>{operationNotice.text}
       </aside>}
     {display?.retrieval_notice?.origin === "host" && display.retrieval_notice.kind === "ranking_degraded" &&
       <aside className="mt-3 text-xs text-muted-foreground" aria-label="检索状态">{display.retrieval_notice.text}</aside>}

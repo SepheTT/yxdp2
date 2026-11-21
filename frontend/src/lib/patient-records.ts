@@ -3,7 +3,15 @@ import type { PatientRecordEncounter, PatientRecordVersion } from "./api";
 export const PATIENT_RECORD_FACTS_NOT_READY = "病历分类信息还在整理，完成后再运行";
 export const PATIENT_RECORD_FACTS_PAUSED = "分类信息已暂停整理，此技能需要分类信息，请改用只读原文的版本";
 export const PATIENT_RECORD_FACTS_PAUSED_STATUS = "分类信息整理已停用；文书目录完成后即可运行，原文仍可查阅";
+export const EMPTY_HIS_MESSAGE = "HIS 中这次就诊没有病历内容";
+
+export function patientRecordHasEmptySource(version?: Pick<PatientRecordVersion, "processing"> | null): boolean {
+  const recognition = version?.processing?.recognition;
+  return recognition?.empty_source === true || recognition?.total_details === 0;
+}
+
 export function patientRecordNotReadyReason(version?: Pick<PatientRecordVersion, "processing"> | null): string {
+  if (patientRecordHasEmptySource(version)) return EMPTY_HIS_MESSAGE;
   const classification = version?.processing?.classification;
   if (classification?.status === "paused") {
     if (version?.processing?.directory?.status === "complete" && classification.run_ready === false)
@@ -103,14 +111,14 @@ export function encounterLocationValues(
   field: "hospital" | "source",
 ): string[] {
   const values = encounter[`${field}_values`];
-  return [...new Set((values ?? (encounter[field] ? [encounter[field]] : []))
+  return [...new Set((values?.length ? values : [encounter[field]])
     .map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
 }
 
-export function encounterLocationDisplay(encounter: PatientRecordEncounter): string {
-  const hospitals = encounterLocationValues(encounter, "hospital").join("、");
-  const sources = encounterLocationValues(encounter, "source").join("、");
-  return [hospitals, sources].filter(Boolean).join(" / ");
+export function encounterLocationDisplay(encounter: Parameters<typeof encounterLocationValues>[0]): string {
+  const hospitals = encounterLocationValues(encounter, "hospital");
+  const sources = encounterLocationValues(encounter, "source").filter((value) => !hospitals.includes(value));
+  return [hospitals.join("、"), sources.join("、")].filter(Boolean).join(" / ");
 }
 
 export function patientRecordDate(value: string | null | undefined): string {
@@ -132,8 +140,9 @@ export function patientRecordEncounterLabel(record: {
   hospital?: string | null; source?: string | null;
   hospital_values?: string[]; source_values?: string[]; encounter_time?: string | null;
 }): string {
-  const hospital = encounterLocationValues(record, "hospital").join("、")
-    || encounterLocationValues(record, "source").join("、");
+  const hospital = encounterLocationValues(record, "hospital").join("、");
+  const source = encounterLocationValues(record, "source").join("、");
+  const location = hospital || (source ? `来源 ${source}` : "");
   const identifiers = uniqueIdentifiers(record.identifiers ?? record.identifier_summary ?? []);
   const ordered = [...identifiers].sort((a, b) =>
     NUMBER_FIELDS.indexOf(a.identifier_type as IdentityField) - NUMBER_FIELDS.indexOf(b.identifier_type as IdentityField));
@@ -147,15 +156,14 @@ export function patientRecordEncounterLabel(record: {
         : `${FIELD_LABEL[item.identifier_type as IdentityField]} ${identifierExcerpt(value, item.identifier_type)}`;
     }).filter(Boolean);
   const date = patientRecordDate(record.encounter_time);
-  return [hospital, ...numbers, date ? `${date} 入院` : ""].filter(Boolean).join(" · ") || "病历记录";
+  return [location, ...numbers, date ? `${date} 入院` : ""].filter(Boolean).join(" · ") || "病历记录";
 }
 
-export function patientRecordDisplay(encounter: PatientRecordEncounter): {
+export function patientRecordDisplay(encounter: PatientRecordEncounter, showLocation = true): {
   title: string;
   subtitle: string;
 } {
-  const hospital = encounterLocationValues(encounter, "hospital").join("、")
-    || encounterLocationValues(encounter, "source").join("、") || undefined;
+  const hospital = showLocation ? encounterLocationDisplay(encounter) : "";
   const medicalRecordNo = encounter.identifier_summary.find(
     (item) => item.identifier_type === "medical_record_no",
   )?.raw_value;
@@ -185,7 +193,7 @@ export function voidVersionDescription(versionNo: number, activeVersionCount: nu
 export function versionStatusLabel(version: PatientRecordVersion): string {
   if (version.status === "voided") return "已作废";
   if (version.source_kind === "mda_medcase") {
-    if (version.processing?.recognition?.total_details === 0) return EMPTY_HIS_MESSAGE;
+    if (patientRecordHasEmptySource(version)) return EMPTY_HIS_MESSAGE;
     if (!version.encounter_id) return "待确认身份";
     const status = version.processing?.recognition?.status ?? version.processing_status;
     if (version.is_readable) return "可查阅 · 可问答与检查";
@@ -381,7 +389,6 @@ export function patientRecordError(error: unknown): string {
 }
 
 
-export const EMPTY_HIS_MESSAGE = "这个病案没有明细内容，暂不能查阅；院内数据补齐后可再次读入";
 export function patientRecordReadTime(value: string | null | undefined): string {
   if (!value) return "未提供";
   const date = new Date(value);

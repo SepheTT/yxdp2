@@ -13,6 +13,7 @@ import {
   needsModificationBasis,
   parseRecordFilters,
   patientRecordDisplay,
+  encounterLocationDisplay,
   patientRecordError,
   patientRecordRunReady,
   patientRecordNotReadyReason,
@@ -175,6 +176,14 @@ test("patient display uses record number and hospital when name is absent", () =
   assert.equal(patientRecordDisplay({
     ...encounter, hospital: null, hospital_values: ["济南市儿童医院", "另一医院"],
   }).title, "病案号 1217263 · 济南市儿童医院、另一医院");
+});
+
+test("hospital and source codes shared across fields appear once", () => {
+  assert.equal(encounterLocationDisplay({
+    hospital: " 示例医院 ", hospital_values: [],
+    source_values: ["示例医院", " H2000 ", "H2000"],
+  }), "示例医院 / H2000");
+  assert.equal(encounterLocationDisplay({hospital: "H2000", source: " H2000 "}), "H2000");
 });
 
 test("voiding the only active version explains that the record will be hidden", () => {

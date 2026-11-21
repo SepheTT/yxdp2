@@ -6,7 +6,7 @@ import { Dialog, DialogPortal } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { searchPatientRecord, type PatientRecordSearchHit, type PatientRecordSearchResult } from "@/lib/api";
 import { locationLabel } from "@/lib/patient-record-location";
-import { patientRecordError } from "@/lib/patient-records";
+import { EMPTY_HIS_MESSAGE, patientRecordError } from "@/lib/patient-records";
 
 export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
   versionId: string; sourceKind?: "pdf" | "mda_medcase"; onLocate: (hit: PatientRecordSearchHit) => void;
@@ -132,7 +132,7 @@ export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
             {sourceKind === "mda_medcase" && completeness?.status === "not_ready" ? <p>转录或目录尚未完成，暂不能搜索。</p> : null}
             {sourceKind === "mda_medcase" && completeness?.status === "partial" ? <p>目录或部分明细尚未就绪，结果不完整。</p> : null}
             {sourceKind === "mda_medcase" && completeness?.empty_details ? <p>{completeness.empty_details} 条明细原文为空。</p> : null}
-            {result.total === 0 ? <p>{completeness?.empty_source ? "这个病案没有明细内容，暂不能查阅；院内数据补齐后可再次读入" : completeness?.status === "not_ready" || completeness?.status === "partial" ? "尚不能确认是否有匹配文字" : "没有找到匹配文字"}</p> : null}
+            {result.total === 0 ? <p>{completeness?.empty_source ? EMPTY_HIS_MESSAGE : completeness?.status === "not_ready" || completeness?.status === "partial" ? "尚不能确认是否有匹配文字" : "没有找到匹配文字"}</p> : null}
             <ol className="space-y-4">
               {groups.map((group) => <li key={group.key}>
                 <h3 className="mb-1 text-sm font-medium">{group.label}</h3>

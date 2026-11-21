@@ -91,6 +91,25 @@ test("department records show uploader and keep selection while hiding record ma
   }
 });
 
+test("an empty HIS encounter shows its source and reason once", async () => {
+  const { render, screen, cleanup, within } = await import("@testing-library/react");
+  const { default: Page } = await import("../../app/(reviewer)/patient-records/page");
+  const previous = encounters;
+  params = new URLSearchParams();
+  const empty = { ...previous[0], hospital: "H2000", source: "H2000", default_empty_source: true };
+  encounters = [empty];
+  try {
+    render(<Page />);
+    const row = (await screen.findByText("本人演示")).closest("tr")!;
+    assert.equal((row.textContent?.match(/H2000/g) || []).length, 1);
+    assert.equal(within(row).getAllByText("HIS 中这次就诊没有病历内容").length, 1);
+    assert.doesNotMatch(row.textContent || "", /分类信息还在整理/);
+    assert.ok(screen.getByRole("columnheader", { name: "医院 / 数据来源及就诊号码" }));
+  } finally {
+    cleanup(); encounters = previous;
+  }
+});
+
 test("HIS pagination persists in URL and read navigation carries the return destination", async () => {
   const { render, screen, fireEvent, waitFor, cleanup, act } = await import("@testing-library/react");
   const { default: Page } = await import("../../app/(reviewer)/patient-records/page");

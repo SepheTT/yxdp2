@@ -39,7 +39,7 @@ test("snapshot search paginates, preserves locator and distinguishes no result f
    await waitFor(()=>assert.equal(requests[1]?.[2],2));
   } else {
    assert.equal(screen.queryByText("没有找到匹配文字"),null);
-   assert.ok(screen.getByText(value==="empty" ? /这个病案没有明细内容/ : "尚不能确认是否有匹配文字"));
+   assert.ok(screen.getByText(value==="empty" ? "HIS 中这次就诊没有病历内容" : "尚不能确认是否有匹配文字"));
   }
   cleanup();
  }

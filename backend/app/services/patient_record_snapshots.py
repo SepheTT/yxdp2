@@ -702,6 +702,11 @@ def version_visit_date(conn, version):
     return _single_admission_date(row['admission_date'] for row in rows)
 
 
+def snapshot_detail_count(version, paths, coverage):
+    metadata = version.get('source_metadata_json') or {}
+    return (paths.get('summary') or {}).get('detail_count', metadata.get('detail_count', coverage.get('detail_count')))
+
+
 def presentation_summary(conn, version, run):
     """Persisted display status, not an integrity check or runtime admission.
 
@@ -717,7 +722,7 @@ def presentation_summary(conn, version, run):
     if row:
         coverage=row['coverage'] or {}
         directory={'status':'complete','label':'整理文书目录','completed_windows':1,'total_windows':1}
-    count=summary.get('detail_count', version['source_metadata_json'].get('detail_count',coverage.get('detail_count')))
+    count=snapshot_detail_count(version, paths, coverage)
     unit_count=summary.get('unit_count',coverage.get('covered'))
     if unit_count is None and run['parse_status']=='success':
         unit_count=fetch_one(conn,'SELECT count(*) AS n FROM document_content_units WHERE parse_run_id=%s',
@@ -726,13 +731,13 @@ def presentation_summary(conn, version, run):
             'is_readable':directory['status']=='complete' and bool(coverage.get('covered'))}
 
 
-def presentation_readiness(conn, version):
+def version_presentation_summary(conn, version):
     from app.services.patient_record_processing import bound_run
     try:
         run=bound_run(conn,version)
     except ValueError:
-        return False
-    return presentation_summary(conn,version,run)['is_readable']
+        return None
+    return presentation_summary(conn,version,run)
 
 
 def progress(conn,run):

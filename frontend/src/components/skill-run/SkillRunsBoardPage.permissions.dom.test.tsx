@@ -34,7 +34,7 @@ mock('@/components/ui/select',{
 const toastErrors:string[]=[];mock('sonner',{toast:{error:(m:string)=>toastErrors.push(m),success:()=>{}}});
 const downloads:string[]=[];mock('@/lib/artifact-export',{downloadBlob:(_blob:Blob,name:string)=>downloads.push(name)});
 const realApi=require('@/lib/api');let enabled=true,unknown=false;
-const records=['owner','other'].map((operator,index)=>({run_id:`run-${index}`,runner_scope:'general',case_name:`合成运行 ${index}`,patient_id_masked:'',review_types:[],status:'running',final_outcome:index===0?'超常处方':'',edited:index===0,created_at:'2026-10-13T01:00:00Z',operator}));
+const records=['owner','other'].map((operator,index)=>({run_id:`run-${index}`,runner_scope:'general',case_name:`合成运行 ${index}`,patient_id_masked:'',review_types:[],status:'running',final_outcome:index===0?'超常处方':'',edited:index===0,created_at:'2026-10-13T01:00:00Z',operator,duration_ms:index===0?2432800:3725000,display_subtitle:index===0?'病案号 001234-2':'检验记录.xlsx'}));
 const listQueries:any[]=[];const exportQueries:any[]=[];let exportStatus=200; let listFailure=false, listHang=false;
 let totalOverride:number|undefined;
 let pendingList:Promise<void> | undefined;
@@ -63,6 +63,9 @@ void(async()=>{
  for(const role of ['viewer','member','admin']){
   user={...user,role};const view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
+   assert.equal(view.getAllByText('耗时 40 分 33 秒',{exact:false}).length,2);
+   assert.equal(view.getAllByText('耗时 1 小时 2 分',{exact:false}).length,2);
+   assert.equal(view.getAllByText('病案号 001234-2',{exact:false}).length,2);
    assert.equal(view.queryByRole('button',{name:'导出完整报告'}),null);
   assert.equal(view.queryByText('分析类型'),null);
   assert.equal(!!view.queryByRole('link',{name:'定时任务'}),role!=='viewer');

@@ -56,9 +56,12 @@ def versions(conn, eid, owner, *, aggregate=True):
         WHERE v.encounter_id=ANY(%s) AND v.uploaded_by=%s
           AND d.owner_kind='encounter' AND {patient_source_pair()}
         ORDER BY v.created_at,v.encounter_id,v.upload_sequence,v.version_id""", (ids, owner))
-    from app.services.patient_record_snapshots import presentation_readiness
+    from app.services.patient_record_snapshots import version_presentation_summary
     for row in rows:
-        if row.get("source_kind")=="mda_medcase": row["layer2_readable"]=presentation_readiness(conn,row)
+        if row.get("source_kind") == "mda_medcase":
+            summary = version_presentation_summary(conn, row) or {}
+            row["layer2_readable"] = bool(summary.get("is_readable"))
+            row["empty_source"] = summary.get("total_details") == 0
     return rows
 
 
@@ -96,7 +99,7 @@ def list_processing_view(conn, row):
         recognition = {'status': run['parse_status']}
         if row.get('source_kind') == 'mda_medcase':
             from app.core.storage import require_local_path
-            from app.services.patient_record_snapshots import presentation_structure
+            from app.services.patient_record_snapshots import presentation_structure, snapshot_detail_count
             structure = presentation_structure(conn, row, run)
             directory = structure or {'status': 'waiting'}
             paths = json.loads(run['artifact_paths_json'] or '{}')
@@ -104,8 +107,12 @@ def list_processing_view(conn, row):
             available = bool(structure and require_local_path(row).is_file()
                              and all(Path(paths[k]['path']).is_file() for k in ('normalized', 'manifest'))
                              and Path(structure['artifact_path']).is_file())
-            directory_ready = available and bool((structure.get('coverage') or {}).get('covered'))
+            coverage = (structure or {}).get('coverage') or {}
+            directory_ready = available and bool(coverage.get('covered'))
             recognition['is_readable'] = bool(directory_ready)
+            if (count := snapshot_detail_count(row, paths, coverage)) is not None:
+                recognition['total_details'] = count
+                recognition['empty_source'] = count == 0
         else:
             structure = (structures.readable_row(conn, row['version_id'], run['parse_run_id'])
                          or structures.current_row(conn, row['version_id'], run['parse_run_id']))

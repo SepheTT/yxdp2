@@ -191,7 +191,7 @@ test("zero-detail snapshot shows a terminal explanation and Beijing read time", 
  const { RecordProgress } = await import("./RecordProgress");
  current={...running,source_kind:"mda_medcase",total_details:0,processed_details:0,read_at:"2026-10-08T16:19:25.366059+00:00",operation_status:"queued"};
  render(<RecordProgress versionId="empty" canRetry />);
- await waitFor(()=>assert.match(screen.getByRole("status").textContent??"",/这个病案没有明细内容/));
+ await waitFor(()=>assert.match(screen.getByRole("status").textContent??"",/HIS 中这次就诊没有病历内容/));
  assert.ok(screen.getByText("读取时间：10月9日 00:19"));
  assert.equal(document.body.textContent?.includes("等待处理"),false);
  assert.equal(poll,null);cleanup();

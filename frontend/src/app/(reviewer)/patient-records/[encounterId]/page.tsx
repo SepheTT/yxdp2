@@ -1,5 +1,5 @@
 "use client";
-import { patientRecordRunReady, patientRecordNotReadyReason } from "@/lib/patient-records";
+import { EMPTY_HIS_MESSAGE, patientRecordHasEmptySource, patientRecordRunReady, patientRecordNotReadyReason } from "@/lib/patient-records";
 
 import React from "react";
 import { RecordRunEntry, RecordRunResults } from "@/components/patient-records/RecordRunSection";
@@ -171,6 +171,7 @@ export default function PatientRecordDetailPage() {
     .join(" · ");
   const display = encounter ? patientRecordDisplay(encounter) : null;
   const subtitle = display?.subtitle || otherIdentifiers;
+  const emptySource = version?.status === "active" && patientRecordHasEmptySource(version);
   const wholeVoidDescription =
     `将作废当前共 ${encounter?.active_version_count ?? 0} 个有效上传版本，并从默认列表隐藏。` +
     "原件和处理结果保留，可在“已作废”中恢复。";
@@ -209,8 +210,10 @@ export default function PatientRecordDetailPage() {
                   encounterId={encounter.resolved_encounter_id || encounter.encounter_id}
                   versionId={version.version_id} disabled={switching || Boolean(switchingId)}
                   unavailableReason={version.status !== "active" ? "这个版本已作废，请恢复后再提问。"
+                    : emptySource ? EMPTY_HIS_MESSAGE
                     : !versions.find(item => item.version_id === version.version_id)?.is_readable
-                      ? "病历还没有可读取的内容，处理完成后请刷新再提问。" : undefined} />
+                      ? "病历还没有可读取的内容，处理完成后请刷新再提问。" : undefined}
+                  showUnavailableReason={!emptySource} />
                 <RecordRunEntry key={version.version_id}
                   encounterId={encounter.resolved_encounter_id || encounter.encounter_id}
                   versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching}
@@ -264,6 +267,7 @@ export default function PatientRecordDetailPage() {
             <RecordProgress
               key={`progress-${version.version_id}`}
               versionId={version.version_id}
+              showEmptySourceMessage={!emptySource}
               canRetry={canManage && version.status === "active"}
               onFilter={setFilter}
               onPage={(next) => {
@@ -287,6 +291,7 @@ export default function PatientRecordDetailPage() {
               key={version.version_id}
               versionId={version.version_id}
               sourceKind={version.source_kind}
+              showEmptySourceMessage={!emptySource}
               detailId={params.get("detail")}
               highlightStart={Number(params.get("start"))}
               highlightEnd={Number(params.get("end"))}

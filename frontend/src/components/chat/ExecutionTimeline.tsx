@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, CircleDot, Loader2, Square, XCircle } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { executionDuration } from "@/lib/execution-duration";
 
 export type ExecutionStatus = "running" | "success" | "failed" | "cancelled" | "degraded" | "recorded" | "skipped" | "no_match";
 export type ExecutionStep = {
@@ -18,11 +19,6 @@ const labels: Record<ExecutionStatus, string> = {
   running: "进行中", success: "已完成", failed: "未完成", cancelled: "已停止",
   degraded: "已降级完成", recorded: "已记录", skipped: "未执行", no_match: "未匹配",
 };
-
-export function executionDuration(ms?: number): string | undefined {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return undefined;
-  return ms < 60000 ? `${(ms / 1000).toFixed(2)} 秒` : `${Math.floor(ms / 60000)} 分 ${Math.floor(ms / 1000) % 60} 秒`;
-}
 
 function StepIcon({ status }: { status: ExecutionStatus }) {
   const cls = "size-5 shrink-0";

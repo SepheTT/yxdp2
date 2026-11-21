@@ -18,8 +18,8 @@ export function SnapshotText({ text, start = 0, end = 0 }: { text: string; start
 }
 
 export function RecordSnapshotReader({ versionId, detailId, unitId, highlightStart, highlightEnd, refreshKey,
-  onLocation }: { versionId: string; detailId?: string | null; unitId?: string | null; highlightStart?: number;
-  highlightEnd?: number; refreshKey?: number | string;
+  showEmptySourceMessage = true, onLocation }: { versionId: string; detailId?: string | null; unitId?: string | null;
+  highlightStart?: number; highlightEnd?: number; refreshKey?: number | string; showEmptySourceMessage?: boolean;
   onLocation?: (detailId: string, unitId?: string, start?: number, end?: number) => void;
 }) {
   const currentVersion = useRef(versionId); currentVersion.current = versionId;
@@ -94,7 +94,7 @@ export function RecordSnapshotReader({ versionId, detailId, unitId, highlightSta
       <RecordDirectory directory={directory} loading={loading} error={error}
         onLocate={node => { if (node.source_kind === "mda_medcase") void chooseDocument(node); }} />
       <div className="min-w-0 space-y-3">
-        {!loading && directory?.document_structure.status === "complete" && !directory.items.length ? <p>{EMPTY_HIS_MESSAGE}</p> : null}
+        {showEmptySourceMessage && !loading && directory?.document_structure.status === "complete" && !directory.items.length ? <p>{EMPTY_HIS_MESSAGE}</p> : null}
         {document ? <>
           <h2>{document.document_type} · {locationLabel(document)}</h2>
           <nav aria-label="明细列表" className="max-h-64 space-y-1 overflow-y-auto">{document.detail_ids.map((id, index) =>

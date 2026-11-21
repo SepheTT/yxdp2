@@ -698,6 +698,61 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
     return " WHERE "+" AND ".join(clauses), params
 
 
+def _run_list_subjects(conn: Any, run_ids: list[str]) -> dict[str, str]:
+    if not run_ids:
+        return {}
+    # Load materials only for the visible page, without changing the count or pagination query.
+    rows = fetch_all(conn, """
+        WITH page_runs AS (
+            SELECT gr.run_id, rb.version_id,
+                   CASE WHEN rb.run_id IS NULL THEN gr.input_files_json END AS input_files_json
+            FROM general_runs gr LEFT JOIN encounter_run_bindings rb ON rb.run_id=gr.run_id
+            WHERE gr.run_id = ANY(%s)
+        ), record_numbers AS (
+            SELECT DISTINCT ON (p.run_id) p.run_id, i.identifier_type, btrim(i.raw_value) AS number
+            FROM page_runs p JOIN encounter_identifiers i ON i.source_version_id=p.version_id
+            WHERE i.identifier_type IN ('medical_record_no', 'inpatient_no', 'outpatient_no')
+              AND btrim(i.raw_value) <> ''
+            ORDER BY p.run_id, CASE i.identifier_type
+                WHEN 'medical_record_no' THEN 0 WHEN 'inpatient_no' THEN 1 ELSE 2 END,
+                i.confirmed_at DESC, i.identifier_id
+        ), record_batches AS (
+            SELECT p.run_id, count(*) AS record_count
+            FROM page_runs p JOIN workflow_v2_iteration_items i ON i.parent_run_id=p.run_id
+            WHERE i.profile='encounter_batch_v1'
+            GROUP BY p.run_id
+        )
+        SELECT p.run_id, p.version_id, p.input_files_json,
+               n.identifier_type, n.number, b.record_count
+        FROM page_runs p
+        LEFT JOIN record_numbers n ON n.run_id=p.run_id
+        LEFT JOIN record_batches b ON b.run_id=p.run_id
+    """, (run_ids,))
+    subjects = {}
+    files_by_run = {}
+    number_labels = {'medical_record_no': '病案号', 'inpatient_no': '住院号', 'outpatient_no': '门诊号'}
+    for row in rows:
+        run_id = row['run_id']
+        if row['record_count']:
+            subjects[run_id] = f"批量 · {row['record_count']} 份病历"
+        elif row['version_id']:
+            number = row['number']
+            subjects[run_id] = f"{number_labels[row['identifier_type']]} {number}" if number else '病历'
+        else:
+            file_ids = loads_json(row['input_files_json'], [])
+            if isinstance(file_ids, list):
+                files_by_run[run_id] = list(dict.fromkeys(fid for fid in file_ids if isinstance(fid, str) and fid))
+    all_file_ids = sorted({fid for file_ids in files_by_run.values() for fid in file_ids})
+    if all_file_ids:
+        names = {row['file_id']: row['original_name'] for row in fetch_all(conn,
+            "SELECT file_id, original_name FROM files WHERE file_id = ANY(%s)", (all_file_ids,))}
+        for run_id, file_ids in files_by_run.items():
+            if file_ids:
+                first = next((names[fid] for fid in file_ids if names.get(fid)), '文件')
+                subjects[run_id] = f"{first} 等 {len(file_ids)} 个文件" if len(file_ids) > 1 else first
+    return subjects
+
+
 def list_skill_runs(
     conn: Any,
     *,
@@ -726,7 +781,7 @@ def list_skill_runs(
     rows = fetch_all(conn, """SELECT srv.run_id,srv.runner_scope,srv.skill_id AS primary_skill_id,
         COALESCE(s.skill_name,'') AS skill_name,COALESCE(s.skill_code,'') AS skill_code,
         NULL AS case_id,COALESCE(NULLIF(s.skill_name,''),s.skill_code,srv.skill_id,srv.run_id) AS case_name,
-        COALESCE(NULLIF(s.skill_name,''),'能力运行') AS display_title,'能力运行' AS display_subtitle,
+        COALESCE(NULLIF(s.skill_name,''),'能力运行') AS display_title,
         COALESCE(s.skill_code,'GENERAL') AS patient_id_masked,'[]' AS review_types_json,
         srv.status,NULL AS result_schema_version,COALESCE(("""+RUN_CONCLUSION_SQL+"""),'') AS final_outcome,
         EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id
@@ -734,7 +789,9 @@ def list_skill_runs(
         COALESCE(gr.user_id,'system') AS operator, gr.completion_summary_json, """+RUN_LIST_COMPLETION_STATE_SQL+"""
         AS display_completion_state """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
         tuple([*params,page_size,max(page-1,0)*page_size]))
+    subjects = _run_list_subjects(conn, [row['run_id'] for row in rows])
     for row in rows:
+        row['display_subtitle'] = subjects.get(row['run_id'], '文本输入')
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
     # Only small saved summaries, including unknown for pre-backfill rows.
     for row in rows:
