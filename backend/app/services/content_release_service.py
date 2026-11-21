@@ -137,7 +137,7 @@ def _project_export(row: Mapping[str, Any]) -> dict[str, Any]:
         "items": items,
         "summary": result.get("summary"),
         "blockers": result.get("blockers") or [],
-        "download_ready": str(row.get("status") or "") == "exported",
+        "download_ready": row.get("status") == "exported" and bool(result.get("archive_path")),
         "row_version": int(row.get("row_version") or 1),
         "created_by": row.get("created_by"),
         "created_at": row.get("created_at"),
@@ -1375,7 +1375,9 @@ def content_release_download_path(conn: Any, release_id: str) -> Path:
     if str(row.get("status") or "") != "exported":
         raise ContentReleaseError("content_release_not_exported")
     result = loads_json(row.get("result_json"), {}) or {}
-    path = Path(str(result.get("archive_path") or "")).resolve(strict=True)
+    if not result.get("archive_path"):
+        raise ContentReleaseError("content_release_archive_missing")
+    path = Path(str(result["archive_path"])).resolve(strict=True)
     root = (get_settings().skill_asset_repo_root / "content-releases" / release_id).resolve(strict=False)
     try:
         path.relative_to(root)
@@ -1400,6 +1402,13 @@ def _receipt_hash(receipt: Mapping[str, Any]) -> str:
     return sha256_uri(canonical_json_bytes(value))
 
 
+def _lock_content_receipt_environment(conn: Any, target_environment_key: str) -> None:
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtext('yxdp2_content_release_env'), hashtext(%s))",
+        (target_environment_key,),
+    )
+
+
 def import_content_target_receipt(
     conn: Any,
     *,
@@ -1419,6 +1428,7 @@ def import_content_target_receipt(
         raise ContentReleaseError("content_receipt_identity_required")
     if receipt.get("receipt_hash") != _receipt_hash(receipt):
         raise ContentReleaseError("content_receipt_hash_mismatch")
+    _lock_content_receipt_environment(conn, target_environment_key)
     existing = fetch_one(
         conn,
         """SELECT * FROM skill_asset_exports
