@@ -179,6 +179,21 @@ export function recognitionLabel(status?: EvidenceRecognition): string {
     : "文献依据 · 程序识别；人工核验状态未确认";
 }
 
+/** A display projection. The stored note remains the input to recognitionCore. */
+export function recognitionDisplayNotes(statuses?: Record<string, EvidenceRecognition>, excerpts?: Array<{ source_ref: string }>): string[] {
+  return [...new Set(recognitionNote(statuses, excerpts).trim().split("\n").filter(Boolean).map((line) => {
+    if (line === "文献依据 · 程序识别；人工核验状态未确认。") return NEUTRAL_NOTICE;
+    const citation = /^引用 [1-9][0-9]*：(.+)$/.exec(line);
+    if (citation?.[1] === "PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。") {
+      return "部分原文由扫描识别得到，请对照原件核对。";
+    }
+    if (citation?.[1] === NEUTRAL_FIGURE_NOTICE || citation?.[1] === FIGURE_TEXT_NOTICE) {
+      return NEUTRAL_FIGURE_NOTICE;
+    }
+    return line;
+  }))];
+}
+
 export function recognitionNote(statuses?: Record<string, EvidenceRecognition>, excerpts?: Array<{ source_ref: string }>): string {
   if (!statuses || !Object.keys(statuses).length) return "";
   if (Object.values(statuses).some((s) => s.schema_version === "document-evidence-display/v1")) {

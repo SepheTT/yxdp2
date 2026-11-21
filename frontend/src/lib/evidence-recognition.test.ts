@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isControlledExcerptPublication, documentAnswerEnvelopeFromMessage, documentAnswerCopyText } from "./document-grounded-chat";
 import { groupEvidenceForDisplay } from "./evidence-display-groups";
-import { FIGURE_TEXT_NOTICE, recognitionCore, recognitionLabel, recognitionNote } from "./evidence-recognition";
+import { FIGURE_TEXT_NOTICE, recognitionCore, recognitionDisplayNotes, recognitionLabel, recognitionNote } from "./evidence-recognition";
 import type { ControlledLimitedExplanationPublication } from "./document-grounded-chat";
 import type { EvidenceRecognition } from "./evidence-recognition";
 
@@ -14,6 +14,16 @@ const paragraphEnvelope = documentAnswerEnvelopeFromMessage({ id: "p", role: "as
 assert.ok(paragraphEnvelope);
 assert.equal(documentAnswerCopyText(paragraphEnvelope.answer), paragraph.body_markdown);
 assert.ok(paragraph.body_markdown.endsWith(recognitionNote(paragraph.evidence_status_by_source_ref, paragraph.excerpts)));
+const paragraphRef = paragraph.excerpts[0].source_ref;
+const paragraphStatuses = paragraph.evidence_status_by_source_ref;
+assert.ok(paragraphStatuses);
+const repeatedScan = { [paragraphRef]: paragraphStatuses[paragraphRef], "second-scan": paragraphStatuses[paragraphRef] };
+const repeatedExcerpts = [...paragraph.excerpts, { source_ref: "second-scan" }];
+assert.equal(recognitionNote(repeatedScan, repeatedExcerpts).match(/MinerU/g)?.length, 2);
+assert.deepEqual(recognitionDisplayNotes(repeatedScan, repeatedExcerpts), [
+  "内容据原件整理，使用时请对照原文。",
+  "部分原文由扫描识别得到，请对照原件核对。",
+]);
 for (const mutation of ["human", "scope", "chunk", "content", "table"]) {
   const copy: Record<string, any> = structuredClone(paragraph);
   const snap = Object.values(copy.evidence_status_by_source_ref)[0] as Record<string, any>;
