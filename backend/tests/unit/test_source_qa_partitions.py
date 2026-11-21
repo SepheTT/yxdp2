@@ -804,6 +804,113 @@ class PublicationTests(unittest.TestCase):
                                   frozen, sources, set(sources))
         self.assertEqual(publish_fixture(frozen, sources, set(sources), answer)[1], "answered")
 
+    def test_citation_groups_share_one_grammar_for_both_part_kinds(self):
+        doc = document("a", "示例医保收费目录.pdf")
+        ctx = {"documents": [doc]}
+        original = {**version(doc), "source_identity": {"complete_excerpt_window": True}}
+        sources = {"S5": {**original, "text": "门诊项目按次计价。"},
+                   "S6": {**original, "text": "检查项目按项计价。"},
+                   "S40": {**original, "text": "住院项目按日计价。"}}
+        delivered = set(sources)
+        for selection in (True, False):
+            part = {**version(doc), "id": "D1", "title": doc["document_title"], "selection_only": selection}
+            split = {"policy": partitions.POLICY, "parts": [part], "missing": []}
+            frozen = freeze(question="项目的计价单位是什么？", actor="u", session_id="s", context=ctx,
+                            scope={}, history=[], source_partitions=split)
+            for opening, closing in ("[]", "【】", "()", "（）"):
+                cases = [("S40", ["S40"])]
+                cases.extend((f"S40{separator} S5{separator}S40", ["S40", "S5"]) for separator in "、，,；;")
+                cases.extend((f"S5{dash}S6", ["S5", "S6"]) for dash in "-–—")
+                for group, refs in cases:
+                    with self.subTest(selection=selection, bracket=opening, group=group):
+                        body = f"依据原文。{opening}{group}{closing}"
+                        actual = partitions.parse(output({"id": "D1", "body": body}), frozen, sources, delivered)
+                        self.assertEqual(actual["source_ids"], refs)
+                        published, state = publish_fixture(frozen, sources, delivered, actual)
+                        self.assertEqual(state, "answered")
+                        if selection:
+                            self.assertNotIn("依据原文。", published)
+                            for ref in refs:
+                                self.assertIn(f"{sources[ref]['text']}[{ref}]", published)
+                        else:
+                            self.assertIn("依据原文。" + "".join(f"[{ref}]" for ref in refs), published)
+
+    def test_citation_groups_keep_ownership_and_validation(self):
+        ctx = context("示例检查检验规程", labels=("2025", "2026"))
+        split = partitions.freeze_parts(ctx)
+        a, b = split["parts"]
+        a["selection_only"] = True
+        frozen = freeze(question="本版的检查要求是什么？", actor="u", session_id="s", context=ctx,
+                        scope={}, history=[], source_partitions=split)
+        sources = {"S1": {**a, "text": "核对申请单。", "source_identity": {"complete_excerpt_window": True}},
+                   "S2": {**b, "text": "另一版原文。"},
+                   "S3": {**a, "parse_run_id": "stale", "text": "历史版本原文。"}}
+        delivered = set(sources)
+
+        answer = partitions.parse(output({"id": "D1", "body": "选（S2、S1）"}), frozen, sources, delivered)
+        body, _ = publish_fixture(frozen, sources, delivered, answer)
+        self.assertEqual(answer["source_ids"], ["S1"])
+        self.assertIn("核对申请单。[S1]", body)
+        self.assertNotIn("另一版原文", body)
+        explicit = partitions.parse(output({"id": "D1", "body": "选（S2）", "citations": ["S1"]}),
+                                    frozen, sources, delivered)
+        self.assertEqual(explicit, answer)
+        for proposal, visible, reason in (
+            ("选【S99】", delivered, "source_qa_unknown_citation"),
+            ("选（S1、S2）", {"S1"}, "source_qa_unknown_citation"),
+            ("选(S3)", delivered, "source_qa_unknown_citation"),
+            ("选【S1-S3】", delivered, "source_qa_unknown_citation"),
+            ("[相对链接](S1)", delivered, "source_qa_external_citation_not_allowed"),
+        ):
+            with self.subTest(proposal=proposal):
+                raw = output({"id": "D1", "body": proposal})
+                with self.assertRaisesRegex(ValueError, reason):
+                    partitions.parse(raw, frozen, sources, visible)
+        raw = output({"id": "D1", "body": "选（S99）"}, {"id": "D2", "body": "另一版原文。【S2】"})
+        answer = partitions.parse(raw, frozen, sources, delivered, can_correct=False)
+        body, state = publish_fixture(frozen, sources, delivered, answer)
+        self.assertEqual(answer["source_ids"], ["S2"])
+        self.assertIn("引用未能核实", body)
+        self.assertEqual(state, "partial")
+        for proposal in ("选（S1，原文）", "选（S1)", "选（S2）", "提到S1/S2位置", "提到S1-S2"):
+            with self.subTest(proposal=proposal):
+                answer = partitions.parse(output({"id": "D1", "body": proposal}), frozen, sources, delivered)
+                self.assertEqual(answer["source_ids"], [])
+                self.assertEqual(publish_fixture(frozen, sources, delivered, answer)[1], "insufficient")
+
+    def test_ordinary_citation_spellings_and_legacy_path_keep_their_contracts(self):
+        doc = document("a", "示例资料.pdf")
+        ctx = {"documents": [doc]}
+        part = {**version(doc), "id": "D1", "title": doc["document_title"]}
+        split = {"policy": partitions.POLICY, "parts": [part], "missing": []}
+        legacy = freeze(question="本资料写了什么？", actor="u", session_id="s", context=ctx, scope={}, history=[])
+        frozen = freeze(question=legacy["question"], actor="u", session_id="s", context=ctx,
+                        scope={}, history=[], source_partitions=split, target_delivery=True)
+        sources = {"S1": {**part, "text": "按规定登记。", "page_no": 2, "_target_table_notes": {"markers": ["a"]}},
+                   "S5": {**part, "text": "下一条说明。"}}
+        delivered = set(sources)
+        prose = "按规定登记。位于S5/S6位置。另见S5-S6。【S5】(补充说明)[S1,P2][S1注a]"
+        answer = partitions.parse(output({"id": "D1", "body": prose}), frozen, sources, delivered)
+        body, state = publish_fixture(frozen, sources, delivered, answer)
+        self.assertEqual(state, "answered")
+        self.assertEqual(answer["source_ids"], ["S5", "S1"])
+        self.assertEqual(answer["partition_answers"]["D1"]["body"],
+                         "按规定登记。位于S5/S6位置。另见S5-S6。[S5] (补充说明)[S1][S1]")
+        self.assertIn("位于S5/S6位置。另见S5-S6。", body)
+        with self.assertRaisesRegex(ValueError, "source_qa_citation_page_mismatch"):
+            partitions.parse(output({"id": "D1", "body": "原文[S1,P3]"}), frozen, sources, delivered)
+        with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+            partitions.parse(output({"id": "D1", "body": "原文（S5）"}), frozen, sources, {"S1"})
+        with self.assertRaisesRegex(ValueError, "source_qa_external_citation_not_allowed"):
+            partitions.parse(output({"id": "D1", "body": "原文[S1]和[链接](S5)"}), frozen, sources, delivered)
+        prose = "按规定登记。（S5）[S1]"
+        raw = json.dumps({"kind": "answer", "body": prose, "completeness": "answered"}, ensure_ascii=False)
+        old, _ = service.parse_with_name_fallback(raw, sources, legacy, None)
+        self.assertEqual(old["body"].encode(), prose.encode())
+        self.assertEqual(old["source_ids"], ["S1"])
+        with self.assertRaisesRegex(ValueError, "source_qa_answer_requires_source"):
+            service.parse_with_name_fallback(raw.replace(prose, "按规定登记。（S5）"), sources, legacy, None)
+
     def test_unverified_references_after_correction_omit_only_the_affected_part(self):
         ctx = context("示例检验规程", labels=("2025", "2026"))
         split = partitions.freeze_parts(ctx)
