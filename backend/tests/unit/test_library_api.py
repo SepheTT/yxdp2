@@ -212,7 +212,7 @@ class TestParsedContentRoutes(unittest.TestCase):
         self.assertEqual(422, response.status_code)
         self.assertEqual("candidate_asset_unavailable", response.json()["detail"])
 
-    def test_only_admin_exact_owner_can_create_structure_repair(self):
+    def test_create_structure_repair_requires_admin_and_owner_or_system_scope(self):
         body = {
             "source_item_id": "mineru_p4_i22",
             "expected_parse_run_id": "parse-1",
@@ -247,41 +247,50 @@ class TestParsedContentRoutes(unittest.TestCase):
         create.assert_not_called()
 
         result = {"repair_id": "repair-1", "request_id": "request-1", "status": "queued"}
-        with patch(
-            "app.api.v1.library.get_file_or_raise",
-            return_value=_user_file("admin-1", doc_id="doc-1"),
-        ), patch(
-            "app.api.v1.library.create_table_structure_repair", return_value=result
-        ) as create:
-            owner_response = admin_client.post(
-                "/api/v1/library/files/f1/parsed-content/structure-repairs",
-                json=body,
-            )
-        self.assertEqual(202, owner_response.status_code)
-        self.assertEqual(result, owner_response.json()["data"])
-        self.assertEqual("admin-1", create.call_args.kwargs["created_by"])
-        self.assertEqual(body["matrix"], create.call_args.kwargs["payload"]["matrix"])
+        for row in (_user_file("admin-1", doc_id="doc-1"), _system_file(owner_user_id="system", doc_id="doc-1")):
+            with self.subTest(scope=row["visibility_scope"]), patch(
+                "app.api.v1.library.get_file_or_raise", return_value=row,
+            ), patch(
+                "app.api.v1.library.create_table_structure_repair", return_value=result
+            ) as create:
+                response = admin_client.post(
+                    "/api/v1/library/files/f1/parsed-content/structure-repairs",
+                    json=body,
+                )
+                self.assertEqual(202, response.status_code)
+                self.assertEqual(result, response.json()["data"])
+                self.assertEqual("admin-1", create.call_args.kwargs["created_by"])
+                self.assertEqual(body["matrix"], create.call_args.kwargs["payload"]["matrix"])
 
-    def test_structure_repair_status_is_owner_scoped(self):
+    def test_structure_repair_status_requires_admin_and_owner_or_system_scope(self):
         app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
         client = TestClient(app, raise_server_exceptions=False)
         result = {"repair_id": "repair-1", "status": "active"}
-        with patch(
-            "app.api.v1.library.get_file_or_raise",
-            return_value=_user_file("admin-1", doc_id="doc-1"),
-        ), patch(
-            "app.api.v1.library.get_structure_repair", return_value=result
-        ) as get_repair:
-            response = client.get(
-                "/api/v1/library/files/f1/parsed-content/structure-repairs/repair-1"
-            )
-        self.assertEqual(200, response.status_code)
-        self.assertEqual(result, response.json()["data"])
-        get_repair.assert_called_once_with(
-            ANY,
-            ANY,
-            repair_id="repair-1",
-        )
+        path = "/api/v1/library/files/f1/parsed-content/structure-repairs/repair-1"
+        system_row = _system_file(owner_user_id="system", doc_id="doc-1")
+        for row in (_user_file("admin-1", doc_id="doc-1"), system_row):
+            with self.subTest(scope=row["visibility_scope"]), patch(
+                "app.api.v1.library.get_file_or_raise", return_value=row,
+            ), patch(
+                "app.api.v1.library.get_structure_repair", return_value=result
+            ) as get_repair:
+                response = client.get(path)
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(result, response.json()["data"])
+                get_repair.assert_called_once_with(ANY, row, repair_id="repair-1")
+
+        member_client = TestClient(_make_library_app(user=_MEMBER_USER, conn=_mock_conn()))
+        for denied_client, row, detail in (
+            (client, _user_file("another-owner"), "STRUCTURE_REPAIR_FORBIDDEN"),
+            (member_client, system_row, "requires admin role"),
+        ):
+            with self.subTest(detail=detail), patch(
+                "app.api.v1.library.get_file_or_raise", return_value=row,
+            ), patch("app.api.v1.library.get_structure_repair") as get_repair:
+                response = denied_client.get(path)
+                self.assertEqual(403, response.status_code)
+                self.assertEqual(detail, response.json()["detail"])
+                get_repair.assert_not_called()
 
     def test_structure_repair_routes_map_missing_or_changed_source(self):
         from app.services.document_parsed_content_service import ParsedContentError
@@ -365,7 +374,7 @@ class TestParsedContentRoutes(unittest.TestCase):
         self.assertEqual(422, response.status_code)
         self.assertEqual(detail, response.json()["detail"])
 
-    def test_only_admin_exact_owner_can_review_figure(self):
+    def test_review_figure_requires_admin_and_owner_or_system_scope(self):
         body = {
             "expected_parse_run_id": "parse-1",
             "expected_graph_hash": "sha256:graph",
@@ -394,7 +403,20 @@ class TestParsedContentRoutes(unittest.TestCase):
         self.assertEqual("STRUCTURE_REVIEW_FORBIDDEN", foreign_response.json()["detail"])
         review.assert_not_called()
 
-    def test_only_admin_exact_owner_can_create_figure_graph_repair(self):
+        system_row = _system_file(owner_user_id="system", doc_id="doc-1")
+        result = {"figure_id": "figure-1", "graph_review_status": "accepted"}
+        with patch(
+            "app.api.v1.library.get_file_or_raise", return_value=system_row,
+        ), patch("app.api.v1.library.review_figure_structure", return_value=result) as review:
+            response = TestClient(admin_app).post(
+                "/api/v1/library/files/f1/parsed-content/figures/figure-1/structure-review",
+                json=body,
+            )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(result, response.json()["data"])
+        self.assertEqual("admin-1", review.call_args.kwargs["reviewer_user_id"])
+
+    def test_create_figure_graph_repair_requires_admin_and_owner_or_system_scope(self):
         body = {
             "expected_parse_run_id": "parse-1",
             "expected_document_ir_hash": "sha256:ir",
@@ -420,22 +442,28 @@ class TestParsedContentRoutes(unittest.TestCase):
         create.assert_not_called()
 
         admin_app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
-        result = {"repair_id": "repair-figure", "repair_kind": "figure_graph", "status": "queued"}
+        admin_client = TestClient(admin_app, raise_server_exceptions=False)
+        path = "/api/v1/library/files/f1/parsed-content/figures/figure-1/structure-repairs"
         with patch(
-            "app.api.v1.library.get_file_or_raise",
-            return_value=_user_file("admin-1", doc_id="doc-1"),
-        ), patch(
-            "app.api.v1.library.create_figure_graph_structure_repair",
-            return_value=result,
-        ) as create:
-            response = TestClient(admin_app, raise_server_exceptions=False).post(
-                "/api/v1/library/files/f1/parsed-content/figures/figure-1/structure-repairs",
-                json=body,
-            )
-        self.assertEqual(202, response.status_code)
-        self.assertEqual(result, response.json()["data"])
-        self.assertEqual("figure-1", create.call_args.kwargs["figure_id"])
-        self.assertEqual("admin-1", create.call_args.kwargs["created_by"])
+            "app.api.v1.library.get_file_or_raise", return_value=_user_file("another-owner"),
+        ), patch("app.api.v1.library.create_figure_graph_structure_repair") as create:
+            response = admin_client.post(path, json=body)
+        self.assertEqual(403, response.status_code)
+        self.assertEqual("STRUCTURE_REPAIR_FORBIDDEN", response.json()["detail"])
+        create.assert_not_called()
+
+        result = {"repair_id": "repair-figure", "repair_kind": "figure_graph", "status": "queued"}
+        for row in (_user_file("admin-1", doc_id="doc-1"), _system_file(owner_user_id="system", doc_id="doc-1")):
+            with self.subTest(scope=row["visibility_scope"]), patch(
+                "app.api.v1.library.get_file_or_raise", return_value=row,
+            ), patch(
+                "app.api.v1.library.create_figure_graph_structure_repair", return_value=result,
+            ) as create:
+                response = admin_client.post(path, json=body)
+                self.assertEqual(202, response.status_code)
+                self.assertEqual(result, response.json()["data"])
+                self.assertEqual("figure-1", create.call_args.kwargs["figure_id"])
+                self.assertEqual("admin-1", create.call_args.kwargs["created_by"])
 
     def test_exact_owner_review_and_version_conflict(self):
         from app.services.document_parsed_content_service import ParsedContentError

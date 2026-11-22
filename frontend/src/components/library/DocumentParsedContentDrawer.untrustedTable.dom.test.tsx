@@ -52,11 +52,12 @@ Object.defineProperty(globalThis.URL, "createObjectURL", { value: () => "blob:ta
 Object.defineProperty(globalThis.URL, "revokeObjectURL", { value() {}, configurable: true });
 
 const authPath = require.resolve("../../lib/auth-context");
+let role = "admin";
 require.cache[authPath] = {
   id: authPath,
   filename: authPath,
   loaded: true,
-  exports: { useAuth: () => ({ user: { role: "admin", user_id: "admin-1" } }) },
+  exports: { useAuth: () => ({ user: { role, user_id: "admin-1" } }) },
 } as never;
 
 const candidate = { candidate_kind:"table", repair_origin:"untrusted_table", status:"review_required",
@@ -72,13 +73,14 @@ const page = {items:[figure],review_items:[figure,table],unextracted_figure_coun
   state:"ready_with_warnings",capabilities:{text:"none",tables:"available_with_limits",figures:"available_with_limits"},
   limitations:["table_structure_untrusted","figure_structure_unavailable"],total:2,next_cursor:"next",generated_at:"now"};
 let readMore=0;
+let includeTableOnFirstPage = false;
 Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (input: unknown) => {
   const url=String(input);
   if (url.includes("/document-structure")) return new Response(JSON.stringify({detail:"structure_unavailable"}), {status:422});
   if (url.includes("/asset?full_page=true")) return new Response(new Blob(["fixture page pixels"]));
   if (url.includes("/parsed-content?")) {
     const more=url.includes("cursor=next"); if(more) readMore++;
-    return new Response(JSON.stringify({success:true,data:more?{...page,items:[table],next_cursor:null}:page}), {headers:{"Content-Type":"application/json"}});
+    return new Response(JSON.stringify({success:true,data:more || includeTableOnFirstPage ? {...page,items:[table],next_cursor:null} : page}), {headers:{"Content-Type":"application/json"}});
   }
   throw new Error(`unexpected URL ${url}`);
 }});
@@ -115,7 +117,8 @@ async function run() {
     assert.ok(blocked.getByRole("button",{name:"查看矩阵状态"}));
     cleanup();
   }
-  const view=render(<DocumentParsedContentDrawer open onOpenChange={()=>{}} file={{file_id:"file",original_name:"fixture.pdf",owner_user_id:"admin-1"} as never} />);
+  const file = {file_id:"file",original_name:"fixture.pdf"};
+  const view=render(<DocumentParsedContentDrawer open onOpenChange={()=>{}} file={{...file,owner_user_id:"admin-1",visibility_scope:"user"} as never} />);
   await waitFor(()=>assert.ok(view.getByRole("button",{name:"第 6 页表格"})));
   fireEvent.click(view.getByRole("button",{name:"图形"}));
   fireEvent.click(view.getByRole("button",{name:"第 6 页表格"}));
@@ -131,6 +134,23 @@ async function run() {
   await waitFor(()=>assert.ok(view.getByTestId("repair-target-bbox")));
   assert.equal(view.getByRole("button",{name:"确认并生成新版本"}).hasAttribute("disabled"),true);
   cleanup();
+
+  includeTableOnFirstPage = true;
+  const systemFile = {...file, owner_user_id:"system", visibility_scope:"system"};
+  const systemAdmin = render(<DocumentParsedContentDrawer open onOpenChange={()=>{}} file={systemFile as never} />);
+  await waitFor(()=>assert.ok(systemAdmin.getByRole("button",{name:"核对并修复"})));
+  cleanup();
+
+  for (const [userRole, currentFile, hint] of [
+    ["admin", {...file, owner_user_id:"other", visibility_scope:"user"}, "仅上传该资料的管理员可修复"],
+    ["member", systemFile, "仅管理员可修复"],
+  ] as const) {
+    role = userRole;
+    const blocked = render(<DocumentParsedContentDrawer open onOpenChange={()=>{}} file={currentFile as never} />);
+    await waitFor(()=>assert.equal(blocked.getAllByText(new RegExp(hint)).length,2));
+    assert.equal(blocked.queryByRole("button",{name:"核对并修复"}),null);
+    cleanup();
+  }
   console.log("untrusted table entry, pagination navigation, unsupported figure and Chinese badges DOM: PASS");
 }
 void run().catch(error=>{console.error(error);process.exit(1);});

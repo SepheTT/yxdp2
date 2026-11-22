@@ -59,6 +59,50 @@ class ServiceSafetyTests(unittest.TestCase):
                     s.document(MagicMock(), "doc", USER, write=True)
                 self.assertEqual(e.exception.status, 403)
 
+    def test_rollback_preview_write_permission_uses_backing_file_scope_and_owner(self):
+        app = FastAPI()
+        app.include_router(router, prefix="/library")
+        conn = MagicMock()
+        app.dependency_overrides[get_db] = lambda: conn
+        client = TestClient(app)
+        body = {
+            "target_pair": {"parse_run_id": "p0", "projection_id": "v0"},
+            "expected_active_pair": {"parse_run_id": "p1", "projection_id": "v1"},
+        }
+        cases = (
+            ("admin", "system", "system", "active", 200, None),
+            ("admin", "user", "owner", "active", 200, None),
+            ("admin", "user", "other", "active", 403, "supplement_permission_denied"),
+            ("member", "system", "system", "active", 403, "supplement_permission_denied"),
+            ("admin", "system", "system", "archived", 409, "supplement_file_not_active"),
+        )
+        for role, scope, file_owner, lifecycle, status, code in cases:
+            user = CurrentUser("owner", role, "示例用户", "jwt")
+            app.dependency_overrides[get_current_user] = lambda: user
+            # The backing file is authoritative even if older document metadata differs.
+            row = {
+                **ROW,
+                "visibility_scope": "user" if scope == "system" else "system",
+                "owner_user_id": "system" if scope == "system" else "owner",
+                "file_owner_user_id": file_owner,
+                "lifecycle_status": lifecycle,
+            }
+            file = {"visibility_scope": scope, "owner_user_id": file_owner}
+            with self.subTest(role=role, scope=scope, file_owner=file_owner, lifecycle=lifecycle), patch.object(
+                s, "fetch_one", return_value=row
+            ), patch("app.services.library_file_service.get_file_or_raise", return_value=file), patch.object(
+                s, "actor_snapshot", return_value={"user_id": user.user_id, "role": role}
+            ), patch.object(s, "rollback_preview", return_value={"can_rollback": True}) as preview:
+                self.assertEqual(s.can_write(s.document(conn, "doc", user), user), status == 200)
+                response = client.post("/library/documents/doc/body-versions/rollback-preview", json=body)
+                self.assertEqual(response.status_code, status)
+                if code:
+                    self.assertEqual(response.json()["detail"]["code"], code)
+                    preview.assert_not_called()
+                else:
+                    self.assertTrue(response.json()["data"]["can_rollback"])
+                    preview.assert_called_once()
+
     def test_authorization_id_is_not_an_identity(self):
         with patch.object(s, "events", return_value=[]):
             with self.assertRaises(SupplementError) as e:
@@ -169,10 +213,11 @@ class ServiceSafetyTests(unittest.TestCase):
         p = operation()
         p["operation_id"] = "d:1"
         base = apply_operations(base, [p])
+        row = {**ROW, "file_owner_user_id": "owner", "file_visibility_scope": "user"}
         with patch.object(
-            s, "fetch_one", side_effect=lambda *args: ROW if "kb_documents" in args[1] else {"draft_id": "d"}
+            s, "fetch_one", side_effect=lambda *args: row if "kb_documents" in args[1] else {"draft_id": "d"}
         ), patch.object(s, "current_bundle", return_value={"document_ir": base}), patch.object(
-            s, "actor_snapshot", return_value={"role": "admin", "user_id": "owner"}
+            s, "actor_snapshot", return_value={"role": "admin", "user_id": "owner", "username": "admin"}
         ):
             info = s.reparse_preflight(None, ROW, "kb_reparse")
             with self.assertRaisesRegex(SupplementError, "confirmation_required"):
@@ -183,6 +228,7 @@ class ServiceSafetyTests(unittest.TestCase):
                 intent="kb_reparse",
                 ack={"acknowledged": True, "ack_hash": info["ack_hash"]},
                 expected_active_pair=s.pair(ROW),
+                actor_user_id="owner",
             )
             self.assertEqual(proof["ack_hash"], info["ack_hash"])
             with self.assertRaises(SupplementError):
@@ -204,6 +250,46 @@ class ServiceSafetyTests(unittest.TestCase):
                     ack={"acknowledged": True, "ack_hash": info["ack_hash"]},
                     expected_active_pair=s.pair(ROW),
                 )
+
+    def test_reparse_confirmation_uses_backing_file_scope_and_owner(self):
+        entry = operation()
+        entry["operation_id"] = "d:1"
+        bundle = {"document_ir": apply_operations(ir(), [entry])}
+        cases = (
+            ("system", "system", "user", "system", True),
+            ("user", "other", "system", "owner", False),
+        )
+        for file_scope, file_owner, doc_scope, doc_owner, allowed in cases:
+            row = {
+                **ROW,
+                "visibility_scope": doc_scope,
+                "owner_user_id": doc_owner,
+                "file_visibility_scope": file_scope,
+                "file_owner_user_id": file_owner,
+            }
+            with self.subTest(file_scope=file_scope), patch.object(
+                s, "fetch_one", side_effect=[row, {"draft_id": "d"}]
+            ), patch.object(s, "current_bundle", return_value=bundle), patch.object(
+                s, "actor_snapshot", return_value={"role": "admin", "user_id": "owner", "username": "admin"}
+            ):
+                info = s.reparse_preflight(None, row, "kb_reparse")
+                self.assertTrue(info["requires_confirmation"])
+                args = {
+                    "intent": "kb_reparse",
+                    "ack": {"acknowledged": True, "ack_hash": info["ack_hash"]},
+                    "expected_active_pair": s.pair(row),
+                    "actor_user_id": "owner",
+                }
+                if allowed:
+                    proof = s.guard_reparse(None, "doc", **args)
+                    self.assertEqual(proof["actor_user_id"], "owner")
+                    self.assertEqual(proof["ack_hash"], info["ack_hash"])
+                    self.assertEqual(proof["expected_active_pair"], s.pair(row))
+                else:
+                    with self.assertRaises(SupplementError) as denied:
+                        s.guard_reparse(None, "doc", **args)
+                    self.assertEqual(denied.exception.status, 403)
+                    self.assertEqual(denied.exception.code, "supplement_permission_denied")
 
     def test_activation_rechecks_saved_ack(self):
         req = {

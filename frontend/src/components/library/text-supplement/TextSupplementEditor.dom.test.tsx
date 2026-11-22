@@ -864,6 +864,7 @@ async function run() {
   fireEvent.keyDown(screen.getByRole("button", { name: "管理" }), { key: "Enter" });
   const pendingMenu = await screen.findByRole("menuitem", { name: /正文补录待确认/ });
   await waitFor(() => assert.ok(pendingMenu.textContent?.includes("2")));
+  assert.equal(queueParams?.get("only_mine"), "false");
   assert.ok(pendingMenu.querySelector("span.rounded-full"));
   assert.ok(screen.getByText("仅管理员可见；数字=你有权确认的条数"));
   cleanup();

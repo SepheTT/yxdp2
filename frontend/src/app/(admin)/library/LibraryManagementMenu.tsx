@@ -66,7 +66,7 @@ export function LibraryManagementMenu({
   const refreshSupplementCount = () => {
     if (role === "admin")
       void getSupplementQueue(
-        new URLSearchParams({ ui_state: "pending", limit: "1", only_mine: "true" }),
+        new URLSearchParams({ ui_state: "pending", limit: "1", only_mine: "false" }),
       )
         .then((r) => setSupplementCount(r.actionable_pending_count))
         .catch(() => {});
