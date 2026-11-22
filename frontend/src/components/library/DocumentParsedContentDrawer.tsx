@@ -208,7 +208,9 @@ function DocumentParsedContentDrawerInner({ file, onAskDocument, askDocumentBusy
     if (found) setJumpTarget(parsedItemAnchor(item));
   };
 
-  const canRepairStructure = user?.role === "admin" && user.user_id === file.owner_user_id;
+  const isSystemFile = file.visibility_scope === "system";
+  const canRepairStructure = user?.role === "admin" && (isSystemFile || user.user_id === file.owner_user_id);
+  const repairPermissionHint = isSystemFile ? "仅管理员可修复" : PERSONAL_REPAIR_PERMISSION_HINT;
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="document-parsed-content-drawer">
@@ -262,11 +264,11 @@ function DocumentParsedContentDrawerInner({ file, onAskDocument, askDocumentBusy
           </div> : null}
         {activeTab === "raw" ? <div id="document-raw-panel" className="mt-4 space-y-4" role="tabpanel" aria-label="原文内容">
             {structureUnavailable ? <p className="text-xs text-muted-foreground">结构视图暂不可用，已回退到解析原文：{structureUnavailable}</p> : null}
-            {page ? <CapabilitySummary page={page} canRepairStructure={canRepairStructure} canReviewFigures={canRepairStructure} onJump={(item) => void jumpToItem(item)} /> : null}
+            {page ? <CapabilitySummary page={page} canRepairStructure={canRepairStructure} canReviewFigures={canRepairStructure} repairPermissionHint={repairPermissionHint} onJump={(item) => void jumpToItem(item)} /> : null}
             {loading ? <LoadingState /> : null}
             {!loading && error ? <LoadError message={error} onRetry={() => void loadRaw(null, false)} /> : null}
             {!loading && !error && page?.items.length === 0 ? <EmptyState /> : null}
-            {page ? <RawContentBrowser fileId={file.file_id} items={page.items} kind={rawKind} showDecorations={showDecorations} canRepairStructure={canRepairStructure} onRepaired={refreshAfterRepair} onKindChange={setRawKind} onToggleDecorations={() => setShowDecorations((value) => !value)} /> : null}
+            {page ? <RawContentBrowser fileId={file.file_id} items={page.items} kind={rawKind} showDecorations={showDecorations} canRepairStructure={canRepairStructure} repairPermissionHint={repairPermissionHint} onRepaired={refreshAfterRepair} onKindChange={setRawKind} onToggleDecorations={() => setShowDecorations((value) => !value)} /> : null}
             {page?.next_cursor ? <Button variant="outline" className="w-full" disabled={loadingMore} onClick={() => void loadRaw(page.next_cursor, true)}>{loadingMore ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}加载更多原文</Button> : null}
           </div> : null}
       </div>
@@ -428,20 +430,22 @@ function StructureUnit({ unit }: { unit: LibraryDocumentStructurePage["units"][n
   );
 }
 
-export function CapabilitySummary({ page, canRepairStructure = false, canReviewFigures = false, onJump }: { page: LibraryParsedContentPage; canRepairStructure?: boolean; canReviewFigures?: boolean; onJump: (item: LibraryParsedContentItem) => void }) {
+const PERSONAL_REPAIR_PERMISSION_HINT = "仅上传该资料的管理员可修复";
+
+export function CapabilitySummary({ page, canRepairStructure = false, canReviewFigures = false, repairPermissionHint = PERSONAL_REPAIR_PERMISSION_HINT, onJump }: { page: LibraryParsedContentPage; canRepairStructure?: boolean; canReviewFigures?: boolean; repairPermissionHint?: string; onJump: (item: LibraryParsedContentItem) => void }) {
   const reviewItems = (page.review_items ?? page.items).filter((item) =>
     item.structure_candidate
       ? canRepairStructure && !item.structure_candidate.repair_unavailable_reason
       : item.kind === "figure" && canReviewFigures && isReviewableFigure(item) && Boolean(item.graph_hash) && !item.qa_eligible);
   const unextracted = page.unextracted_figure_count ?? page.items.filter((item) => item.kind === "figure" && !isReviewableFigure(item)).length;
-  const ownerOnlyTables = !canRepairStructure ? (page.review_items ?? page.items).filter((item) => item.structure_candidate && !item.structure_candidate.repair_unavailable_reason).length : 0;
+  const permissionLimitedTables = !canRepairStructure ? (page.review_items ?? page.items).filter((item) => item.structure_candidate && !item.structure_candidate.repair_unavailable_reason).length : 0;
   const unavailableTables = (page.review_items ?? page.items).filter((item) => item.structure_candidate?.repair_unavailable_reason).length;
   return (
     <section className="rounded-xl border border-border bg-card p-4 shadow-sm" aria-labelledby="raw-summary-title">
       <div><h3 id="raw-summary-title" className="text-sm font-semibold">原文内容</h3><p className="mt-1 text-xs text-muted-foreground">按原始页码连续查看系统识别到的正文、表格和图形。</p></div>
       {reviewItems.length ? <div className="mt-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg"><p className="font-semibold">部分内容需核对</p><ul className="mt-1 space-y-1">{reviewItems.map((item) => <li key={`${item.kind}:${item.id}`}><button type="button" className="underline underline-offset-2" onClick={() => onJump(item)}>{reviewItemLabel(item)}</button></li>)}</ul></div> : null}
       {unextracted ? <p className="mt-3 text-xs text-muted-foreground">{unextracted} 张图未提取结构，仅保存为图片，不参与问答。</p> : null}
-      {ownerOnlyTables ? <p className="mt-2 text-xs text-muted-foreground">{ownerOnlyTables} 处表格存在结构限制，仅文档所有者中的管理员可修复。</p> : null}
+      {permissionLimitedTables ? <p className="mt-2 text-xs text-muted-foreground">{permissionLimitedTables} 处表格存在结构限制，{repairPermissionHint}。</p> : null}
       {unavailableTables ? <p className="mt-2 text-xs text-muted-foreground">{unavailableTables} 处表格缺少可靠定位，暂不能修复。</p> : null}
       <details className="mt-3 text-xs"><summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground"><Info className="h-3.5 w-3.5" />高级信息（技术）</summary><div className="mt-2 grid gap-2 sm:grid-cols-3"><CapabilityCard label="正文" value={capabilityLabel("text", page.capabilities.text)} ready={page.capabilities.text === "available"} /><CapabilityCard label="表格" value={capabilityLabel("table", page.capabilities.tables)} ready={page.capabilities.tables === "matrix_safe"} /><CapabilityCard label="图形" value={capabilityLabel("figure", page.capabilities.figures)} ready={page.capabilities.figures === "qa_eligible"} /></div>{page.limitations.length ? <div className="mt-2 space-y-1 break-all font-mono text-[10px] text-muted-foreground">{page.limitations.map((limitation) => <p key={limitation}>{limitation}</p>)}</div> : null}</details>
     </section>
@@ -452,7 +456,7 @@ function CapabilityCard({ label, value, ready }: { label: string; value: string;
   return <div className={`rounded-lg border px-3 py-2.5 ${ready ? "border-success-border bg-success-bg" : "border-warning-border bg-warning-bg"}`}><div className={`flex items-center gap-1.5 text-xs font-semibold ${ready ? "text-success-fg" : "text-warning-fg"}`}>{ready ? <Check className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}{label}</div><p className="mt-1 text-xs text-foreground">{value}</p></div>;
 }
 
-function RawContentBrowser({ fileId, items, kind, showDecorations, canRepairStructure, onRepaired, onKindChange, onToggleDecorations }: { fileId: string; items: LibraryParsedContentItem[]; kind: "all" | "text" | "table" | "figure"; showDecorations: boolean; canRepairStructure: boolean; onRepaired: () => Promise<void>; onKindChange: (value: "all" | "text" | "table" | "figure") => void; onToggleDecorations: () => void }) {
+function RawContentBrowser({ fileId, items, kind, showDecorations, canRepairStructure, repairPermissionHint, onRepaired, onKindChange, onToggleDecorations }: { fileId: string; items: LibraryParsedContentItem[]; kind: "all" | "text" | "table" | "figure"; showDecorations: boolean; canRepairStructure: boolean; repairPermissionHint: string; onRepaired: () => Promise<void>; onKindChange: (value: "all" | "text" | "table" | "figure") => void; onToggleDecorations: () => void }) {
   const visibleItems = useMemo(() => items.filter((item) => (showDecorations || item.kind !== "text" || !["header", "footer", "page_number"].includes(item.role_hint || "")) && (kind === "all" || item.kind === kind)), [items, kind, showDecorations]);
   const groups = useMemo(() => {
     const result = new Map<string, LibraryParsedContentItem[]>();
@@ -526,6 +530,7 @@ function RawContentBrowser({ fileId, items, kind, showDecorations, canRepairStru
                   item={item}
                   grouped
                   canRepairStructure={canRepairStructure}
+                  repairPermissionHint={repairPermissionHint}
                   onRepaired={onRepaired}
                 />
               ))}
@@ -541,7 +546,7 @@ function RawContentBrowser({ fileId, items, kind, showDecorations, canRepairStru
   );
 }
 
-export function ParsedItem({ fileId, item, grouped = false, canRepairStructure = false, onRepaired }: { fileId: string; item: LibraryParsedContentItem; grouped?: boolean; canRepairStructure?: boolean; onRepaired?: () => Promise<void> }) {
+export function ParsedItem({ fileId, item, grouped = false, canRepairStructure = false, repairPermissionHint = PERSONAL_REPAIR_PERMISSION_HINT, onRepaired }: { fileId: string; item: LibraryParsedContentItem; grouped?: boolean; canRepairStructure?: boolean; repairPermissionHint?: string; onRepaired?: () => Promise<void> }) {
   const [detail, setDetail] = useState<LibraryParsedTable | LibraryParsedFigure | null>(null);
   const [loading, setLoading] = useState(false);
   const [repairOpen, setRepairOpen] = useState(false);
@@ -633,7 +638,7 @@ export function ParsedItem({ fileId, item, grouped = false, canRepairStructure =
               核对并修复
             </Button>
           ) : (
-            <span className="shrink-0 text-[11px]">仅文档所有者中的管理员可修复</span>
+            <span className="shrink-0 text-[11px]">{repairPermissionHint}</span>
           )}
         </div>
       ) : null}

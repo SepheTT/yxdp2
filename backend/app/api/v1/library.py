@@ -1401,6 +1401,12 @@ class TableStructureRepairBody(BaseModel):
     footnote: list[str] = Field(default_factory=list)
 
 
+def _can_repair_document_structure(row: dict[str, Any], current_user: CurrentUser) -> bool:
+    return current_user.role == "admin" and (
+        row.get("visibility_scope") == "system" or row.get("owner_user_id") == current_user.user_id
+    )
+
+
 @router.post("/files/{file_id}/parsed-content/structure-repairs", status_code=202)
 def post_parsed_structure_repair(
     file_id: str,
@@ -1415,7 +1421,7 @@ def post_parsed_structure_repair(
             user_id=current_user.user_id,
             is_admin=True,
         )
-        if str(row.get("owner_user_id") or "") != str(current_user.user_id or ""):
+        if not _can_repair_document_structure(row, current_user):
             raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
         result = create_table_structure_repair(
             conn,
@@ -1459,7 +1465,7 @@ def get_parsed_structure_repair(
             user_id=current_user.user_id,
             is_admin=True,
         )
-        if str(row.get("owner_user_id") or "") != str(current_user.user_id or ""):
+        if not _can_repair_document_structure(row, current_user):
             raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
         return ok(get_structure_repair(conn, row, repair_id=repair_id))
     except DocumentStructureRepairError as exc:
@@ -1528,7 +1534,7 @@ def post_parsed_figure_structure_review(
 ):
     try:
         row = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
-        if str(row.get("owner_user_id") or "") != str(current_user.user_id or ""):
+        if not _can_repair_document_structure(row, current_user):
             raise HTTPException(status_code=403, detail="STRUCTURE_REVIEW_FORBIDDEN")
         figure = review_figure_structure(
             conn,
@@ -1560,7 +1566,7 @@ def post_parsed_figure_graph_structure_repair(
 ):
     try:
         row = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
-        if str(row.get("owner_user_id") or "") != str(current_user.user_id or ""):
+        if not _can_repair_document_structure(row, current_user):
             raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
         result = create_figure_graph_structure_repair(
             conn,

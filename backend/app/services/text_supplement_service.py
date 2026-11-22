@@ -61,6 +61,11 @@ def actor_name(conn, user_id: str | None) -> str:
     return record.get("display_name") or record.get("username") or "系统/历史记录未提供"
 
 
+def _has_write_permission(row: dict, user: CurrentUser) -> bool:
+    owner = row.get("file_owner_user_id", row.get("owner_user_id"))
+    return user.role == "admin" and (row.get("visibility_scope") == "system" or owner == user.user_id)
+
+
 def document(conn, doc_id: str, user, *, write: bool = False, lock: bool = False) -> dict:
     row = fetch_one(
         conn,
@@ -81,7 +86,7 @@ def document(conn, doc_id: str, user, *, write: bool = False, lock: bool = False
         raise SupplementError("supplement_document_not_found", 404) from exc
     row = {
         **dict(row),
-        **{k: v for k, v in file_row.items() if k in {"stored_path", "storage_key", "storage_backend"}},
+        **{k: v for k, v in file_row.items() if k in {"stored_path", "storage_key", "storage_backend", "visibility_scope"}},
         "file_id": row["source_file_id"],
     }
     if write:
@@ -89,7 +94,7 @@ def document(conn, doc_id: str, user, *, write: bool = False, lock: bool = False
         if (
             actor["role"] != "admin"
             or actor["user_id"] != user.user_id
-            or str(row.get("owner_user_id") or "") != user.user_id
+            or not _has_write_permission(row, user)
         ):
             raise SupplementError("supplement_permission_denied", 403)
         if row.get("lifecycle_status") != "active":
@@ -98,11 +103,7 @@ def document(conn, doc_id: str, user, *, write: bool = False, lock: bool = False
 
 
 def can_write(row: dict, user) -> bool:
-    return (
-        user.role == "admin"
-        and row.get("owner_user_id") == user.user_id
-        and row.get("lifecycle_status", "active") == "active"
-    )
+    return _has_write_permission(row, user) and row.get("lifecycle_status", "active") == "active"
 
 
 def pair(row: dict) -> dict:
@@ -1699,7 +1700,10 @@ def guard_reparse(
 ) -> dict | None:
     row = fetch_one(
         conn,
-        "SELECT d.*,f.file_sha256,f.original_name FROM kb_documents d JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=%s FOR UPDATE OF d",
+        """SELECT d.*, f.file_sha256, f.original_name,
+                  f.owner_user_id AS file_owner_user_id, f.visibility_scope AS file_visibility_scope
+             FROM kb_documents d JOIN files f ON f.file_id=d.source_file_id
+            WHERE d.doc_id=%s FOR UPDATE OF d""",
         (doc_id,),
     )
     if not row or not row.get("active_parse_run_id"):
@@ -1723,14 +1727,14 @@ def guard_reparse(
             **info,
             preflight_url=f"/api/v1/library/documents/{doc_id}/reparse-preflight",
         )
-    actor = actor_snapshot(conn, actor_user_id or "")
-    if actor["role"] != "admin" or actor["user_id"] != row.get("owner_user_id"):
+    actor = worker_user(conn, actor_user_id or "")
+    if not _has_write_permission({**row, "visibility_scope": row["file_visibility_scope"]}, actor):
         raise SupplementError("supplement_permission_denied", 403)
     return {
         "ack_hash": info["ack_hash"],
         "intent": intent,
         "expected_active_pair": expected_active_pair,
-        "actor_user_id": actor["user_id"],
+        "actor_user_id": actor.user_id,
     }
 
 
