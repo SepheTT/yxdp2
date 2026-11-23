@@ -319,7 +319,7 @@ test('form and managed detail entries consume the common backend contract', asyn
   await mount(); assert.match(screen.getByRole('link', { name: '继续编辑' }).getAttribute('href'), /^\/skill-studio\/create\?skill_id=s&version_id=v1&returnTo=/);
   assert.equal(screen.getByRole('link', { name: '继续编辑' }).title, '创建能力表单');
   cleanup(); reset(); editorOverride = { editor_kind: 'none', editor_url: null, blocked_reason: 'content_release_managed' };
-  await mount(); assert.ok(screen.getByText('该能力由内容发布管理，请在来源环境修改后重新发布。'));
+  await mount(); assert.ok(screen.getByText('这个能力由「内容发布」统一管理。请在最初创建它的平台修改，再发布新版。'));
   assert.equal(screen.queryByRole('link', { name: '继续编辑' }), null);
 });
 test('admin edits another authors published and draft forms through the latest form', async () => {
@@ -388,6 +388,14 @@ test("legacy edit forwards only version, supported tab and safe return for gener
   }
   cleanup(); reset(); params = new URLSearchParams("tab=product&version_id=v2&returnTo=https://evil.invalid"); render(<EditEntry />);
   await waitFor(() => assert.equal(redirects[0], "/skills/s?version_id=v2&returnTo=%2Fskill-studio"));
+});
+test("direct edit of a content-managed ability shows the shared message without redirecting", async () => {
+  reset();
+  params.set("version_id", "v2");
+  editorOverride = { editor_kind: "none", editor_url: null, blocked_reason: "content_release_managed" };
+  render(<EditEntry />);
+  assert.ok(await screen.findByText("这个能力由「内容发布」统一管理。请在最初创建它的平台修改，再发布新版。"));
+  assert.deepEqual(redirects, []);
 });
 test("studio has one new ability entry, secondary import and no separate workflow card", async () => {
   reset(); render(<Studio />); await act(async () => {});

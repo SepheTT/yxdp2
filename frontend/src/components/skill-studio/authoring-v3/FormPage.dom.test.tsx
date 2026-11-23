@@ -596,6 +596,15 @@ test('failed version recovery blocks writes and retries the same reopen request'
   assert.equal(currentStep(), 2);
 });
 
+test("reopening a content-managed version shows the shared editing notice", async () => {
+  loadError = new api.ApiRequestError(409, "content_release_managed", "content_release_managed");
+  window.history.replaceState(null, "", "/skill-studio/create?skill_id=skill-one&version_id=version-old");
+  render(<FormPage />); await settle();
+  assert.ok(within(screen.getByRole("alert")).getByText("这个能力由「内容发布」统一管理。请在最初创建它的平台修改，再发布新版。"));
+  assert.equal(calls.filter(call => call.name === "reopen").length, 1);
+  assert.equal(calls.some(call => call.name === "create" || call.name === "update"), false);
+});
+
 test("seven raw sections round-trip exactly through step ② and reopen unchanged", async () => {
   fakeTimers();
   await mount();

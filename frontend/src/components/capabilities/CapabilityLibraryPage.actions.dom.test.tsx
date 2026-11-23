@@ -352,7 +352,6 @@ async function run() {
       fireEvent.keyDown(document.querySelector('[role="menu"]')!,{key:'Escape',code:'Escape'});
       await waitFor(()=>assert.equal(document.querySelector('[role="menu"]'),null));
     }
-    assert.ok(card('受管能力').getByText('该能力由内容发布管理，请在来源环境修改后重新发布。'));
     assert.equal(card('受管能力').queryByText('继续编辑'), null);
     assert.equal(card("普通已发布能力").queryByText("继续编辑"), null, "plain published capability keeps editing in its management menu");
     assert.ok(card("普通已发布能力").getByText("运行"));
@@ -379,11 +378,16 @@ async function run() {
       ...item({ id: 'other-author-form', name: '他人表单能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true }),
       relations: { created_by_me: false, installed_by_me: false, system_provided: false, shared_with_me: true },
       authoring: { editor_kind: 'none', editor_url: null, blocked_reason: 'no_editable_draft' },
-    }];
+    }, item({ id: 'managed', name: '受管能力', hasPublishedVersion: true,
+      hasUnpublishedChanges: false, canLaunch: true, blockedReason: 'content_release_managed' })];
     const adminView = await mount('admin', true);
     await waitFor(() => assert.ok(adminView.getByText('他人表单能力')));
     assert.equal(adminView.queryByText('继续编辑'), null, 'main has no other-owner ordinary card edit entry');
-    assert.ok(adminView.getByText('详情').closest('a'));
+    const managed = within(adminView.getByText('受管能力').closest<HTMLElement>('[data-slot="card"]')!);
+    assert.ok(managed.getByText('这个能力由「内容发布」统一管理。请在最初创建它的平台修改，再发布新版。'));
+    assert.equal(managed.queryByText(/来源环境/), null);
+    const otherAuthor = within(adminView.getByText('他人表单能力').closest<HTMLElement>('[data-slot="card"]')!);
+    assert.ok(otherAuthor.getByText('详情').closest('a'));
     capabilityItems = [];
     cleanup();
   }
