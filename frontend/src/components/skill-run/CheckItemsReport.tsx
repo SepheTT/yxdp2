@@ -127,7 +127,8 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
     <p>仅表示引文与原文一致，不代表数值计算和推理已核对。</p>
     {showDiagnostics && <p>共 {c.expected_pairs} 项 · 已完成 {c.resolved_pairs} 项</p>}
     <p>{(['issue','manual_required','not_checked','no_concern'] as const).map(code=>`${labels[code]} ${counts[code] || 0} 项`).join(' · ')}</p><p>按范围无需检查 {(counts.not_applicable||0)+(counts.out_of_scope||0)} 项</p>
-    {!report.result_completion?.runtime_limits?.message && <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'资料太多，超出一次能处理的量',cumulative_input_cap:'本次检查已达到使用限额',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}${table && c.status === 'complete' && c.host_missing_pairs === 0 ? '（各项结论已全部提交）' : ''}`] : []} />}
+    {!report.result_completion?.runtime_limits?.message && !report.result_completion?.reader_attention?.some(item => item.sources.includes('stop_reasons'))
+      && <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'资料太多，超出一次能处理的量',cumulative_input_cap:'本次检查已达到使用限额',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}${table && c.status === 'complete' && c.host_missing_pairs === 0 ? '（各项结论已全部提交）' : ''}`] : []} />}
     <section className="space-y-3" aria-label="逐项检查结果">
       {!report.items.length && <p>无对象</p>}
       {notice && <p role="status">{notice}</p>}

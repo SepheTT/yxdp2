@@ -224,19 +224,35 @@ def result_workbook(conn, run_id, *, user_id, role, rows):
     _read_run(conn, run_id, user_id=user_id, role=role)
     run = fetch_one(conn, 'SELECT inputs_json,output_object_json FROM general_runs WHERE run_id=%s', (run_id,))
     inputs = loads_json(run.get('inputs_json'), {}) or {}
-    allowed = {r['item_index'] for r in rows}
+    from app.services.skill_result_view_service import BUCKET_LABELS, WRITING_BUCKET_LABELS
+
+    selected = {row['item_index']: row for row in rows}
     technical = role == 'admin'
+
+    def selected_items(items):
+        for item in items:
+            if (row := selected.get(item['item_index'])) is None:
+                continue
+            labels = WRITING_BUCKET_LABELS if row.get('result_kind') == 'writing' else BUCKET_LABELS
+            label = labels.get(row.get('bucket'))
+            completion = row.get('result_completion') or {}
+            if 'reader_attention' in completion:
+                # Preserve the native workbook's status and columns while sharing the reader's explanation.
+                item = {**item, 'result_completion': {**(item.get('result_completion') or completion),
+                                                       'reader_attention': completion['reader_attention']}}
+            yield {**item, **({'result_classification': label} if label else {})}
+
     if '_batch_check' in inputs:
         from app.services.batch_check_service import summary
         from app.services.batch_check_export_service import workbook_bytes
         value = summary(conn, run_id, user_id=user_id)
-        value['items'] = [i for i in value['items'] if i['item_index'] in allowed]
+        value = {**value, 'items': list(selected_items(value['items']))}
         return workbook_bytes(value, technical=technical)
     if '_table_review' in inputs:
         from app.services.table_review_service import summary
         from app.services.table_review_export_service import workbook_bytes
         value = summary(conn, run_id, user_id=user_id)
-        value['items'] = [i for i in value['items'] if i['item_index'] in allowed]
+        value = {**value, 'items': list(selected_items(value['items']))}
         return workbook_bytes(value, technical=technical)
     report = loads_json(run.get('output_object_json'), {}) or {}
     if report.get('schema_version') in ('check_items/v1', 'check_runner/v1'):

@@ -27,7 +27,8 @@ class BatchPageStateCopyTests(unittest.TestCase):
             status='cancelled', trace=dict(_cancelled=True, _cancel_source='time_budget'))
         summary = views.row_summary(dict(bucket='not_finished', is_check_result=True,
             result_completion=completion))
-        self.assertIn('32 项未完成：系统因检查时间已用完而停止', summary)
+        self.assertIn('32 项未完成：检查时间已用完', summary)
+        self.assertIn('系统因检查时间已用完而停止', completion['stop_reasons'])
         self.assertIn('1 项未完成：回答的出处说明不完整，未采用', summary)
         self.assertNotIn('尚未收到这项检查的结果', summary)
 

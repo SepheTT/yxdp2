@@ -145,11 +145,13 @@ class ResultViewTests(unittest.TestCase):
         self.assertEqual(values[1][5], '存在问题')
         self.assertEqual(values[3][1:3], ['待人工判断', '缺体重'])
         # The page and Excel now retain coverage alongside the manual reason.
-        explanation = views.attention_explanation(rows[2]['view'])
-        self.assertEqual(values[3][3], explanation)
-        self.assertIn('按记录或规则需人工判断', explanation)
-        self.assertIn('没有可核验的逐项检查结果，覆盖范围待核对', explanation)
-        self.assertIn('需要人工核对的问题', explanation)
+        note = views.attention_explanation(rows[2]['view'], include_coverage=False)
+        self.assertEqual(values[3][3], note)
+        self.assertIn('按记录或规则需人工判断', note)
+        coverage = '没有可核验的逐项检查结果，覆盖范围待核对'
+        self.assertIn(coverage, values[3][6])
+        self.assertNotIn(coverage, note)
+        self.assertIn('需要人工核对的问题', note)
         self.assertEqual(values[4][1], '运行中')
 
     def test_platform_state_wins_display_counts_and_export(self):

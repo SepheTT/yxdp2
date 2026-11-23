@@ -2475,7 +2475,7 @@ export type PatientRecordEncounter = {
   visit_summary?: PatientRecordVisitSummary;
   encounter_id: string; uploaded_by: string; hospital: string | null; source: string | null;
   uploader_name?: string | null;
-  hospital_values?: string[]; source_values?: string[];
+  hospital_values?: string[]; source_values?: string[]; header_location?: string;
   display_summary: string | null; encounter_time: string | null; default_visit_date?: string | null; created_at: string; revision: number;
   resolved_encounter_id?: string; redirect_required?: boolean; resolved_revision?: number;
   identifier_summary: { identifier_type: string; raw_value: string }[];

@@ -776,7 +776,6 @@ export default function FileDetailPanel({
     qaExplanation = limits.length
       ? `需要注意：${limits.join("；")}。使用这些内容时请对照原文。`
       : PARTIAL_QA_EXPLANATION;
-    if (tableUsageNotice) qaExplanation += tableUsageNotice;
   } else if (qaStatus.tone === "info") {
     qaExplanation = "正在识别，处理完就能问，不用刷新。";
   } else if (qaFailed) {
@@ -1160,7 +1159,7 @@ export default function FileDetailPanel({
       {/* ── 5. 资料信息 ─────────────────────────────────────────────── */}
       <details className="file-detail-metadata" open data-testid="file-detail-info">
         <summary className="file-detail-metadata-summary">资料信息</summary>
-        {identityView ? <DocumentIdentityFields view={identityView} /> : null}
+        {identityView ? <DocumentIdentityFields view={identityView} showMaintenance={isAdmin} /> : null}
         <dl className="file-detail-metadata-body grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
           <dt className="text-muted-foreground">所在目录</dt>
           <dd>{folderName}</dd>

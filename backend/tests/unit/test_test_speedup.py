@@ -100,6 +100,21 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(plan["frontend_commands"][0]["argv"],
                          ["node", "--import", "tsx", "src/unregistered.test.ts"])
 
+    def test_full_frontend_suite_includes_tests_no_script_names(self):
+        self.put("frontend/src/a.test.ts", "const x=1;")
+        self.put("frontend/src/unregistered.dom.test.tsx", "const x=1;")
+        self.put("frontend/src/e2e/flow.spec.ts", "const x=1;")
+        commands = selection.frontend_commands(self.root)
+        self.assertEqual(commands, {
+            "test:a": [["node", "--import", "tsx", "src/a.test.ts"]],
+            "direct:frontend/src/unregistered.dom.test.tsx": [
+                ["node", "--import", "tsx", "src/unregistered.dom.test.tsx"]],
+        })
+        # A shared-core change falls back to the full set, unregistered tests included.
+        plan = self.plan("frontend/package.json")
+        self.assertIn(["node", "--import", "tsx", "src/unregistered.dom.test.tsx"],
+                      [c["argv"] for c in plan["frontend_commands"]])
+
     def test_frontend_source_reads_select_python_contract_and_dom_wrappers(self):
         self.put("frontend/src/leaf.ts", "export const x=1;")
         self.put("frontend/src/parent.ts", "export {x} from '@/leaf';")

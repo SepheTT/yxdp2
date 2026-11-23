@@ -413,7 +413,7 @@ export default function UsersPage(): JSX.Element {
                     <TableRow>
                       <TableHead className="w-[160px]">用户名</TableHead>
                       <TableHead className="w-[160px]">显示名</TableHead>
-                      <TableHead className="w-[100px]">角色</TableHead>
+                      <TableHead className="w-[200px]">角色</TableHead>
                       <TableHead className="w-[120px]">部门</TableHead>
                       <TableHead className="w-[80px]">主管</TableHead>
                       <TableHead className="w-[100px]">临床审核</TableHead>
@@ -423,22 +423,23 @@ export default function UsersPage(): JSX.Element {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {items.map((user) => (
-                      <TableRow key={user.user_id}>
+                    {items.map((user) => {
+                      const profile = user.access_profile === "standard"
+                        ? undefined
+                        : ACCESS_PROFILE_OPTIONS.find((option) => option.value === user.access_profile);
+                      return <TableRow key={user.user_id}>
                         <TableCell className="font-medium">{user.username}</TableCell>
                         <TableCell>{user.display_name || "-"}</TableCell>
                         <TableCell>
-                          <div className="flex flex-col gap-1">
+                          <div className="min-w-[160px] max-w-[220px] space-y-2 whitespace-normal">
                             <div>
-                              <Badge variant={roleBadgeVariant(user.role)} title={user.role === "viewer" ? VIEWER_DESCRIPTION : undefined}>
-                                {ROLE_LABEL[user.role] ?? user.role}
-                              </Badge>
+                              <Badge variant={roleBadgeVariant(user.role)}>{ROLE_LABEL[user.role] ?? user.role}</Badge>
+                              {user.role === "viewer" ? <p className="mt-1 text-xs text-muted-foreground">{VIEWER_DESCRIPTION}</p> : null}
                             </div>
-                            {user.access_profile !== "standard" ? (
+                            {profile ? (
                               <div>
-                                <Badge variant="secondary" title={ACCESS_PROFILE_OPTIONS.find((option) => option.value === user.access_profile)?.description}>
-                                  {ACCESS_PROFILE_OPTIONS.find((option) => option.value === user.access_profile)?.label ?? user.access_profile}
-                                </Badge>
+                                <Badge variant="secondary">{profile.label}</Badge>
+                                <p className="mt-1 text-xs text-muted-foreground">{profile.description}</p>
                               </div>
                             ) : null}
                           </div>
@@ -474,8 +475,8 @@ export default function UsersPage(): JSX.Element {
                             </Button>
                           </div>
                         </TableCell>
-                      </TableRow>
-                    ))}
+                      </TableRow>;
+                    })}
                   </TableBody>
                 </Table>
               </div>

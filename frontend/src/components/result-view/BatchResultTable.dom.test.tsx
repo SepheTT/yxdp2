@@ -77,7 +77,8 @@ test('active objects are counted and filtered as running, then move to unfinishe
   assert.ok(screen.getByText('2 份：有问题 0、需人工 0、运行中 2、未完成 0、正常 0'));
   for (const row of document.querySelectorAll('tbody tr')) {
     assert.equal(row.children[1].textContent, '运行中');
-    assert.equal(row.children[2].textContent, '');
+    assert.equal(row.children[2].textContent, '运行中');
+    assert.equal(row.children[3].textContent, '');
   }
   fireEvent.click(screen.getByRole('button',{name:'运行中 2'}));
   await act(async()=>calls.at(-1)!.finish());

@@ -215,7 +215,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       </section> : null;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
     <div className={`min-w-0 space-y-5 ${writing ? "flex-[3_1_460px]" : "flex-[3_1_560px]"}`}>
-      <RuntimeLimitNotice technical={Array.isArray(view.attention_technical)} value={view.result_completion?.runtime_limits} />
+      <RuntimeLimitNotice technical={Array.isArray(view.attention_technical)} value={view.result_completion?.runtime_limits}
+        hideMessage={attention.some(item => item.sources.includes('runtime_limits'))} />
       {summary ? <p className="text-sm text-muted-foreground">{summary}</p> : null}
       {writing && view.result_completion?.scope_note ? <p className="text-sm text-muted-foreground">{view.result_completion.scope_note}</p> : null}
 

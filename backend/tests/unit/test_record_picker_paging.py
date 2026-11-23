@@ -1,5 +1,6 @@
 """Picker lists use persisted readiness and decode only visible run reports."""
 from tests.support import test_env  # noqa: F401
+import json
 import unittest
 from unittest.mock import patch
 
@@ -57,6 +58,35 @@ class RecordPickerPagingTests(unittest.TestCase):
             full.assert_not_called()
             self.assertFalse(records._encounter_view(None, row)['default_run_ready'])
             full.assert_called_once()
+
+    def test_detail_header_location_filters_imported_codes_by_source_only(self):
+        imported_ref = {'source': 'mda_medcase', 'locator': {'json_pointer': '/info/instid'}}
+        cases = [
+            ('4211', '4211', [], ''),
+            ('H-22', 'ABC2', [dict(field='hospital', value='ABC2', manual=False, source_ref=None)], 'ABC2'),
+            ('H-22', 'ABC2', [dict(field='source', value='C-99', manual=True, source_ref=imported_ref)],
+             'ABC2 / C-99'),
+            ('H-22', 'H-22', [dict(field='hospital', value='H-22', manual=True, source_ref=None)], 'H-22'),
+        ]
+        for code, hospital, other, header in cases:
+            with self.subTest(header=header):
+                values = [dict(field='source', value=code, manual=False, source_ref=imported_ref), *other]
+                row = dict(encounter_id='e', uploaded_by='u', hospital=hospital, source=code,
+                           display_summary=None, encounter_time=None, created_at='now', revision=1)
+                with patch.object(records.versioning, 'resolve', return_value='e'), \
+                     patch.object(records, 'fetch_one', return_value=row), \
+                     patch.object(records, 'fetch_all', return_value=[]), \
+                     patch.object(records.versioning, 'versions', return_value=[]), \
+                     patch.object(records.versioning, 'members', return_value=['e']), \
+                     patch.object(records.versioning, 'confirmations', return_value=[
+                         {'confirmed_values_json': json.dumps(values)}
+                     ]):
+                    detail = records._encounter_view(None, row)
+                    self.assertEqual(detail['header_location'], header)
+                    self.assertEqual(detail['source'], code)
+                    merge_locations = records._encounter_location_values(None, 'e', 'u')
+                    self.assertIn(code, merge_locations['source_values'])
+                    self.assertNotIn('header_location', merge_locations)
 
     def extended(self, **changes):
         views = [dict(encounter_id=str(i), default_run_ready=i != 1, default_readable_version_id='v'+str(i),

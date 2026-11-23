@@ -6,6 +6,7 @@ import { ApiRequestError, adoptRecordQuestionnaire, createAuthoringForm, generat
   confirmAuthoringQuestion, confirmAuthoringQuestionGroup, completeAuthoringQuestionnaire, confirmAuthoringShape } from "@/lib/api";
 import type { QuestionnaireEdit, AuthoringQuestion, AuthorShapeValue, QuestionGroup, ConfirmQuestionGroupRequest } from "@/lib/api";
 import type { AuthoringFormApplyResult, AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
+import { capabilityEditorBlockedLabel } from "@/lib/capability-editor";
 import { emptyForm } from "./form-content";
 import { emptyWorkflowForm } from "./workflow-cards/workflow-form-model";
 
@@ -52,9 +53,9 @@ export function formError(error: unknown) {
     if (hasTableChecksIssue(error)) return "表格检查项还没整理好，请回到 ② 重新整理，成功后再试跑。";
     const code = error.error_code || error.detail || error.message;
     const messages: Record<string, string> = {
+      content_release_managed: capabilityEditorBlockedLabel("content_release_managed")!,
       assist_edit_changed: "这段正文已变化。请直接编辑原文，或请助手重新核对。",
       workflow_return_batch_single_ineligible: "这个版本暂不能用于逐份汇总。请核对输入和结果样子，病历检查还需完成管理员批准。",
-      content_release_managed: "该能力由内容发布管理，请在来源环境修改后重新发布。",
       form_version_source_unavailable: "无法还原该版本的填写原稿，请返回能力详情核对版本。",
       form_preserved_body_required: "请填写正文。",
       form_preserved_assets_unsupported: "这个技能导入时只有正文、没有附件，沿用原设置时不能添加附件；请移除附件后重新核对。",
@@ -152,6 +153,7 @@ export function formError(error: unknown) {
       form_writing_runtime_not_ready: "要求已保存，生成与试跑暂未开放。",
       form_writing_sections_required: "请先填写章节和每节内容要求，再确认结果样子。",
       form_writing_requirements_invalid: "章节与内容要求尚未对应，请回②补充后再确认。",
+      shape_proposal_invalid: "这次没排出来，可以重试，也可以自己加项。",
       writing_intent_required: "请先核对这次想完成的工作，再确认成文要求。",
       writing_one_bound_record_required: "这次成文需要每次选择一份住院病历；其他材料或组合任务请先说明要写的内容。",
       writing_sections_shape_required: "请填写要写的章节；每节会保留出处，全部章节都显示。",

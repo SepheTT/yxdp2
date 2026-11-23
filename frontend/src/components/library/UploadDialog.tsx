@@ -154,7 +154,7 @@ function QueueStatus({ row, isAdmin }: { row: QueueRow; isAdmin: boolean }) {
         )}
         <span>{row.label}</span>
       </div>
-      <p className="mt-1 text-sm leading-5 text-muted-foreground">{row.helper}</p>
+      {row.helper ? <p className="mt-1 text-sm leading-5 text-muted-foreground">{row.helper}</p> : null}
       {row.detail?.doc_id && (row.kind === "success" || resolveAvailabilityState(row.detail) === "ready_with_warnings")
         ? <UploadedIdentity file={row.detail} isAdmin={isAdmin} /> : null}
     </div>
@@ -532,7 +532,7 @@ export default function UploadDialog({
           name: file.relativePath || file.name,
           size: file.size,
           label: "等待上传",
-          helper: "将在前一个文件上传后开始",
+          helper: index > progress.done ? "将在前一个文件上传后开始" : "",
           kind: "pending" as const,
         };
       });

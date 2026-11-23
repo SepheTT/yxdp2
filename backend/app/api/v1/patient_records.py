@@ -147,7 +147,7 @@ def _encounter_view(conn, row: dict, *, list_view=False, visit_date_versions=Non
     if not target or target['uploaded_by'] != row['uploaded_by']:
         raise HTTPException(409, 'ENCOUNTER_OWNER_CONFLICT')
     rows = versioning.versions(conn, resolved, row['uploaded_by'])
-    locations = {'hospital_values': [], 'source_values': []} if list_view else _encounter_location_values(conn, resolved, row['uploaded_by'])
+    locations = {'hospital_values': [], 'source_values': []} if list_view else _encounter_location_values(conn, resolved, row['uploaded_by'], header_from=target)
     identifiers = fetch_all(conn, """SELECT identifier_id,identifier_type,raw_value,encounter_id,source_version_id
         FROM encounter_identifiers WHERE encounter_id=ANY(%s) ORDER BY confirmed_at,identifier_id""",
         (versioning.members(conn, resolved),))
@@ -195,17 +195,41 @@ def _project_picker_visit_dates(conn, views, versions):
             view['default_visit_date'] = version_visit_date(conn, version)
 
 
-def _encounter_location_values(conn, encounter_id: str, owner: str) -> dict:
+def _encounter_location_values(conn, encounter_id: str, owner: str, *, header_from=None) -> dict:
     """Read confirmed locations from active versions across the merge family."""
     result = {'hospital_values': [], 'source_values': []}
+    imported_codes = set()
+    independently_confirmed = {key: set() for key in result}
     for confirmation in versioning.confirmations(conn, encounter_id, owner):
         for value in json.loads(confirmation['confirmed_values_json']):
             key = f"{value['field']}_values"
             if key not in result:
                 continue
             text = value['value'].strip()
-            if text and text not in result[key]:
+            if not text:
+                continue
+            if text not in result[key]:
                 result[key].append(text)
+            if header_from is None:
+                continue
+            source_ref = value.get('source_ref') or {}
+            locator = source_ref.get('locator') or {}
+            if (source_ref.get('source') == 'mda_medcase' and locator.get('json_pointer') == '/info/instid'
+                    and not value.get('manual')):
+                imported_codes.add(text)
+            elif value.get('manual') or source_ref:
+                independently_confirmed[key].add(text)
+    if header_from is not None:
+        # A fallback copy of an imported code carries no independent provenance.
+        visible = {}
+        for field in ('hospital', 'source'):
+            key = f'{field}_values'
+            raw = result[key] or [(header_from.get(field) or '').strip()]
+            visible[field] = [text for text in raw if text and
+                              (text not in imported_codes or text in independently_confirmed[key])]
+        hospitals = visible['hospital']
+        sources = [text for text in visible['source'] if text not in hospitals]
+        result['header_location'] = ' / '.join(filter(None, ('、'.join(hospitals), '、'.join(sources))))
     return result
 
 

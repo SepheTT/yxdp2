@@ -110,11 +110,13 @@ class AttentionPlainTextTests(unittest.TestCase):
         view = degraded_view()
         before = deepcopy(view)
         texts = self.texts(views.with_run_warnings(view, []))
-        self.assertIn('检查范围：收尾未形成可用报告，未完成检查，需人工复核（停止原因：本次检查已达到使用限额）；下一步：重试', texts)
+        self.assertIn('检查范围：这次没能生成可用的报告，未完成检查，需人工复核（停止原因：本次能处理的资料量已用完）；下一步：重试', texts)
         self.assertFalse(any('cumulative_input_cap' in t for t in texts))
         self.assertEqual(view, before)
         from app.services.runtime_limits import stop_label
         self.assertEqual(views.attention_text('收尾未形成可用报告（cumulative_input_cap）'),
+                         '这次没能生成可用的报告（本次能处理的资料量已用完）')
+        self.assertEqual(views.attention_text('收尾未形成可用报告（cumulative_input_cap）', reader=False),
                          f'收尾未形成可用报告（{stop_label("cumulative_input_cap")}）')
         # Not a stop code: an unrecognised token is not rewritten or guessed.
         self.assertEqual(views.attention_text('请核对（some_vendor_token）'), '请核对（some_vendor_token）')
@@ -163,7 +165,8 @@ class AttentionPlainTextTests(unittest.TestCase):
         projected = views.with_run_warnings(dict(state='done', reasons=[], notes=[]), raw)
         texts = self.texts(projected)
         self.assertFalse(any('未能说明具体原因' in t for t in texts))
-        self.assertIn('停止原因：' + stop_label('time_cap'), texts)
+        time_notice = '检查时间已用完，部分内容没查完，请人工核对。'
+        self.assertIn(time_notice, texts)
         self.assertIn('停止原因：' + stop_label('tool_call_repeated'), texts)
         self.assertIn(views.ATTENTION_WORDS['patient_record_note_fact_unverified'], texts)
         self.assertIn(views.ATTENTION_WORDS['patient_record_basis_unverified'], texts)
@@ -174,7 +177,7 @@ class AttentionPlainTextTests(unittest.TestCase):
         # A stop the page already states is not said twice; an explaining gap silences the kept-issue code.
         stated = dict(degraded_view(), result_completion=dict(degraded_view()['result_completion'], stop_reasons=[stop_label('time_cap')]))
         again = self.texts(views.with_run_warnings(stated, ['tool_loop_time_cap_reached', 'issue_kept_without_sourceless_fact']))
-        self.assertEqual(sum(stop_label('time_cap') in t for t in again), 1)
+        self.assertEqual(again.count(time_notice), 1)
         self.assertNotIn(views.REPORT_LEVEL_WORDS['issue_kept_without_sourceless_fact'], again)
         # Unknown stop names are not guessed.
         self.assertIn('未能说明具体原因', self.texts(views.with_run_warnings(dict(state='done', reasons=[], notes=[]),

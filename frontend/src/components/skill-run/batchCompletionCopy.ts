@@ -77,7 +77,7 @@ export function batchReportCompletionMessage(summary: BatchCompletionSummary, ca
     return '逐项检查进行中，结束后可重新生成汇总报告。';
   if (incomplete) {
     const reasons = [cancelled ? `已取消 ${cancelled} 份` : '', failed ? `失败 ${failed} 份` : ''].filter(Boolean);
-    return `有 ${incomplete} 份未完成${reasons.length ? `（${reasons.join('、')}）` : ''}。` + (canContinue
+    return `有 ${incomplete} 份未完成${reasons.length ? `（按执行状态：${reasons.join('、')}）` : ''}。` + (canContinue
       ? '可点击“补跑未完成的”，完成后重新生成汇总报告。'
       : '请查看每份结果中的未完成原因，补齐检查后重新生成汇总报告。');
   }

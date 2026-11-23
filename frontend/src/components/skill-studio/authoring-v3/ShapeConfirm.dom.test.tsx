@@ -7,16 +7,48 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputE
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true });
 const shape = { version: 1, kind: 'row', conclusion: { label: '结论', options: ['通过'] }, fields: [], sections: [], show: 'all' };
+const { ApiRequestError } = require('@/lib/api') as typeof import('@/lib/api');
+const proposalErrors: InstanceType<typeof ApiRequestError>[] = [];
 const apiId = require.resolve('@/lib/api');
 require.cache[apiId] = { id: apiId, filename: apiId, loaded: true, exports: {
-  proposeAuthoringShape: async () => ({ status: 'done', shape, batch_report_requirement: '按科室统计', suggestions: [], notes: [] }),
+  ApiRequestError,
+  proposeAuthoringShape: async () => {
+    const error = proposalErrors.shift();
+    if (error) throw error;
+    return { status: 'done', shape, batch_report_requirement: '按科室统计', suggestions: [], notes: [] };
+  },
 } } as any;
 const { ShapeConfirm } = require('./ShapeConfirm');
 const { render, screen, cleanup, fireEvent } = require('@testing-library/react');
-afterEach(cleanup);
+afterEach(() => { cleanup(); proposalErrors.length = 0; });
 const label = '批量跑完后的汇总报告要求（可不填，不填就出默认汇总）';
 const base = { formDraftId: 'd', revision: 0, dirty: false, disabled: false, confirmed: false, document: false,
   onSave: async () => undefined, onConfirmed: () => {} };
+
+test('D22 invalid shape proposal shows the existing retry message and can be retried', async () => {
+  proposalErrors.push(new ApiRequestError(422, 'shape_proposal_invalid'));
+  render(<ShapeConfirm {...base} />);
+  assert.equal((await screen.findByRole('alert')).textContent, '这次没排出来，可以重试，也可以自己加项。');
+  assert.equal(screen.queryByText(/shape_proposal_invalid/), null);
+  fireEvent.click(screen.getByRole('button', { name: '按描述排结果样子' }));
+  assert.ok(await screen.findByLabelText('结论叫什么'));
+  assert.equal(screen.queryByRole('alert'), null);
+});
+
+test('D22 shape proposal keeps distinct permission, revision, and missing-file guidance', async () => {
+  const cases = [
+    [403, 'shape_proposal_invalid', '你目前没有执行这项操作的权限。原文仍保留在本页。'],
+    [409, 'form_revision_conflict', '原流程的保存内容已变化，不能自动回填。新能力仍保留，请回原流程核对。'],
+    [422, 'form_asset_unavailable', '无法读取随附文件，请检查文件是否仍可用。'],
+  ] as const;
+  for (const [status, code, message] of cases) {
+    proposalErrors.push(new ApiRequestError(status, code));
+    const view = render(<ShapeConfirm {...base} />);
+    assert.equal((await screen.findByRole('alert')).textContent, message);
+    view.unmount();
+  }
+});
+
 test('assistant drafts the optional batch requirement, and the author can edit it', async () => {
   const values: string[] = [];
   render(<ShapeConfirm {...base} batchCapable reportRequirement="" onReportRequirement={(v: string) => values.push(v)} />);

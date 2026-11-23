@@ -3,9 +3,10 @@ import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { downloadBlob } from '@/lib/artifact-export';
 import { isTerminalSkillRunStatus } from './skillRunStatus';
 import { batchReportCompletionMessage, type BatchCompletionSummary } from './batchCompletionCopy';
-import { getBatchReport, regenerateBatchReport, confirmBatchReport, downloadChatArtifact, type BatchReport } from '@/lib/api';
+import { getBatchReport, regenerateBatchReport, confirmBatchReport, downloadChatArtifact, downloadResultView, type BatchReport } from '@/lib/api';
 
 export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, onDownloadDetails, onConfirmed }: {
   runId: string; runStatus?: string; canContinue?: boolean; batchSummary?: BatchCompletionSummary; onDownloadDetails?: () => Promise<void>; onConfirmed?: () => void;
@@ -40,9 +41,14 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
   async function download(kind: 'docx' | 'xlsx') {
     setBusy(true); setError('');
     try {
-      const path = kind === 'docx' ? report?.docx_path : report?.xlsx_path;
-      if (path) await downloadChatArtifact(runId, path, kind === 'docx' ? '汇总报告.docx' : '明细总表.xlsx');
-      else if (kind === 'xlsx') await onDownloadDetails?.();
+      if (kind === 'docx') {
+        if (report?.docx_path) await downloadChatArtifact(runId, report.docx_path, '汇总报告.docx');
+      } else if (onDownloadDetails) {
+        await onDownloadDetails();
+      } else {
+        const blob = await downloadResultView(runId);
+        downloadBlob(blob, blob.downloadFilename || '明细总表.xlsx');
+      }
     } catch { if (current.current === runId) setError('下载失败，请核对源资料查看权限后重试。'); }
     finally { if (current.current === runId) setBusy(false); }
   }

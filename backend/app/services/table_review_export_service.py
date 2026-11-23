@@ -47,10 +47,11 @@ def structured_workbook_bytes(table):
         append_row(status, ['整理状态', '已保存行数', '最后已核对依据页', '说明'])
         if table.get('sections'):
             # Sectioned document results are checks with a section denominator.
-            from app.services.runtime_limit_visibility import safe_derive as derive, safe_explanation as explanation
+            from app.services.runtime_limit_visibility import safe_derive as derive
+            from app.services.skill_result_view_service import completion_explanation
             derived = derive(table)
             append_row(status, [derived['label'] if derived else completion['status'],
-                completion['row_count'], completion['last_basis_page_no'], explanation(derived)])
+                completion['row_count'], completion['last_basis_page_no'], completion_explanation(derived)])
         else:
             append_row(status, ['未完成，需人工' if completion['status'] != 'complete' else '已完成整理',
                 completion['row_count'], completion['last_basis_page_no'], completion['notice']])
@@ -171,7 +172,8 @@ def append_check_items_sheets(book, report, *, prefix='', record_label='', techn
                 item[key] = reader_text(item[key])
     from app.services.check_items_contract import LABELS
     from app.services.runtime_limits import completion_summary, pending_reason, stop_label
-    from app.services.runtime_limit_visibility import safe_derive as derive, safe_explanation as explanation
+    from app.services.runtime_limit_visibility import safe_derive as derive
+    from app.services.skill_result_view_service import completion_explanation
     derived = report.get('result_completion') or derive({**report, 'schema_version':'check_items/v1'})
     table = report.get('table_review_contract') == 'frozen_table_items_v1'
     local = bool(report.get('coverage_snapshot', {}).get('local_rule_snapshot'))
@@ -226,7 +228,7 @@ def append_check_items_sheets(book, report, *, prefix='', record_label='', techn
             append_row(scope,['范围调用',usage['http_attempts'],'累计已知输入',usage['prompt_tokens'],'未知用量次数',usage['unknown_usage_attempts']])
         append_row(state,['范围已核对',c.get('scope_checked_pairs',0),'检查已执行',c.get('assessed_pairs',0),report.get('overall_verdict')])
     overview=book.create_sheet(prefix+'完成度', 0)
-    append_row(overview, [explanation(derived)])
+    append_row(overview, [completion_explanation(derived)])
     if report.get('object_scope'):
         append_row(overview,[report.get('overall_verdict') or '范围判断待药师核对'])
     append_row(overview,[completion_summary(report)])

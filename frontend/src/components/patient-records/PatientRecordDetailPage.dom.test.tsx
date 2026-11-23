@@ -179,6 +179,35 @@ async function run() {
 test("missing records render a clean state and version guidance needs multiple versions", run);
 
 
+test("record detail omits internal institution codes but keeps readable hospital names", async () => {
+  const { render, screen, cleanup } = await import("@testing-library/react");
+  const { default: Page } = await import("../../app/(reviewer)/patient-records/[encounterId]/page");
+  const original = { ...encounter };
+  scenario = "single";
+  try {
+    for (const location of [
+      { hospital: "ABC2", source: "H-22", header_location: "ABC2", expected: " · ABC2" },
+      { hospital: "4211", source: "4211", header_location: "", expected: "" },
+      { hospital: null, source: "H-22", header_location: "C-99", expected: " · C-99" },
+    ]) {
+      Object.assign(encounter, { hospital: location.hospital, source: location.source,
+        header_location: location.header_location });
+      render(<Page />);
+      const title = await screen.findByRole("heading", { level: 1 });
+      assert.equal(title.textContent, `病案号 124010052${location.expected}`);
+      cleanup();
+    }
+    Object.assign(encounter, { display_summary: "合成记录", hospital: "ABC2", source: "H-22", header_location: "ABC2" });
+    render(<Page />);
+    assert.ok(await screen.findByRole("heading", { name: "合成记录" }));
+    assert.ok(screen.getByText("病案号 124010052 · ABC2"));
+  } finally {
+    cleanup();
+    Object.assign(encounter, original);
+    delete encounter.header_location;
+  }
+});
+
 test("confirmed HIS version uses snapshot workspace and blocks unready skill entry",async()=>{
   const {render,screen,waitFor,fireEvent,cleanup}=await import("@testing-library/react");
   const {default:Page}=await import("../../app/(reviewer)/patient-records/[encounterId]/page");

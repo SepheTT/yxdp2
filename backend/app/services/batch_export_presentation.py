@@ -7,7 +7,8 @@ from openpyxl.styles import Alignment, Font
 
 def append_check_completion(book, projection):
     """The same derived contract as the page, with actionable per-item gaps."""
-    from app.services.runtime_limit_visibility import safe_derive as derive, safe_explanation as explanation, safe_batch_counts as batch_counts
+    from app.services.runtime_limit_visibility import safe_derive as derive, safe_batch_counts as batch_counts
+    from app.services.skill_result_view_service import completion_explanation
     sheet = book.create_sheet('检查完成情况')
     counts = projection.get('completion_counts')
     objects = projection.get('items') if not projection.get('schema_version') else None
@@ -25,10 +26,10 @@ def append_check_completion(book, projection):
     if objects is not None:
         for item, c in zip(objects, values):
             append_row(sheet, [item.get('record_label') or item.get('group_key') or str(item.get('item_index', 0) + 1),
-                c['label'] if c else state_label(item.get('status')), explanation(c)])
+                c['label'] if c else state_label(item.get('status')), completion_explanation(c, include_label=False)])
     else:
         c = projection.get('result_completion') or derive(projection, error_target=projection)
-        append_row(sheet, ['', c['label'] if c else state_label(projection.get('status')), explanation(c)])
+        append_row(sheet, ['', c['label'] if c else state_label(projection.get('status')), completion_explanation(c, include_label=False)])
     return sheet
 
 EXCEL_CELL_LIMIT = 32767

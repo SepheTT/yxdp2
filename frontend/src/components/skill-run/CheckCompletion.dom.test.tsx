@@ -88,6 +88,18 @@ function limitCompletion() {
   }};
 }
 
+test('结果说明复用已去重的一组原因并保留两份待查内容', () => {
+  const message='本次能处理的资料量已用完，部分内容没查完，请人工核对。';
+  const attention=[{text:message,sources:['runtime_limits','stop_reasons'],group:'coverage'},
+    {text:'费用明细：没找到所需资料',sources:['pending'],group:'coverage'},
+    {text:'检查报告：没找到所需资料',sources:['pending'],group:'coverage'}];
+  const completion={...limitCompletion(),reader_attention:attention};
+  const plain=render(<CheckCompletion value={completion} technical/>);
+  for (const {text} of attention) assert.equal(plain.getAllByText(text).length,1);
+  assert.equal(plain.queryByText(completion.runtime_limits.message),null);
+  assert.ok(plain.getByText('限额技术详情'));
+});
+
 test('限额先显示大白话，实际值与预留放技术折叠，未知范围没有假继续按钮', () => {
   const page = render(<CheckCompletion value={limitCompletion()} technical />);
   const notice = page.getByRole('region', {name:'运行限额说明'});

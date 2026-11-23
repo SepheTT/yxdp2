@@ -84,7 +84,10 @@ class ReferenceAvailabilityTests(unittest.TestCase):
                 self.assertTrue(set(gap['reason_codes']) <= tools.REFERENCE_PACKAGE_UNAVAILABLE)
                 self.assertEqual(set(built.executors), set(runtime._tool_names_from_schemas(built.schemas)))
                 self.assertEqual(meta, before)
-                self.assertTrue(any(text in w for w in tools.reference_package_warnings(meta)))
+                publishing = tools.reference_package_warnings(meta)
+                self.assertTrue(any(('说明书' if name == tools.DRUG_LABEL_TOOL else '相互作用') in w for w in publishing))
+                self.assertNotIn('不要再调用', '\n'.join(publishing))
+                self.assertIn('不要再调用', tools.reference_tools_prompt(ctx))
 
     def test_unloadable_packages_hide_tool_without_leaking_exception(self):
         for name, loader in [(tools.DRUG_LABEL_TOOL, 'app.services.label_library.load'),
@@ -259,8 +262,8 @@ class ReferenceAvailabilityLoopTests(unittest.TestCase):
 class ReferencePublishWarningsTests(unittest.TestCase):
     def test_publish_warns_without_blocking_or_mutating_version(self):
         for name, loader, text in [
-            (tools.DRUG_LABEL_TOOL, 'app.services.label_library.load', '已确认本院说明书'),
-            (tools.DRUG_INTERACTION_TOOL, 'app.services.ddi_library.load', '相互作用库未安装'),
+            (tools.DRUG_LABEL_TOOL, 'app.services.label_library.load', '说明书'),
+            (tools.DRUG_INTERACTION_TOOL, 'app.services.ddi_library.load', '相互作用'),
         ]:
             with self.subTest(tool=name), patch(loader, return_value=None), \
                     patch('app.services.material_blocks.label_catalog.inventory', return_value=[]):
@@ -275,6 +278,7 @@ class ReferencePublishWarningsTests(unittest.TestCase):
                     publish_fixture.TestPublishVersionGeneralFlexible._publish_with_rows(
                         self, version_row=meta, skill_row=skill))
                 self.assertTrue(any(text in w for w in warnings))
+                self.assertNotIn('不要再调用', '\n'.join(warnings))
                 preflight.assert_called_once()
                 gate.assert_called_once()
                 readiness.assert_called_once()

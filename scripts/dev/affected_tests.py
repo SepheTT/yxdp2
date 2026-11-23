@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = Path(__file__).with_name("test_policy.json")
+FRONTEND_TEST = re.compile(r"\.(?:test|spec)\.[cm]?[jt]sx?$")
 
 
 def git(*args: str, root: Path = ROOT) -> str:
@@ -135,7 +136,7 @@ def frontend_graph(root: Path = ROOT) -> dict[str, set[str]]:
         # Route/source paths in product registry JSON are metadata, not code
         # imports. Source-text assertions in tests/scripts really do read the
         # referenced files and must remain dependency edges.
-        if re.search(r"\.(?:test|spec)\.[cm]?[jt]sx?$", path) or path.startswith("frontend/scripts/"):
+        if FRONTEND_TEST.search(path) or path.startswith("frontend/scripts/"):
             strings = re.findall(r'''["']([^"'\n]{1,300})["']''', source)
             deps.update(_literal_edges(strings, by_tail))
         graph[path] = deps - {path}
@@ -177,8 +178,15 @@ def frontend_commands(root: Path = ROOT) -> dict[str, list[list[str]]]:
 
     # E2E needs a running product and separate browser authorization/data.
     # These commands retain the existing offline full-suite boundary.
-    return {name: expand(name) for name in sorted(scripts)
-            if name.startswith("test:") and not name.startswith("test:e2e")}
+    commands = {name: expand(name) for name in sorted(scripts)
+                if name.startswith("test:") and not name.startswith("test:e2e")}
+    # A test file that no npm script names still belongs to the offline suite,
+    # so full runs and full fallbacks execute it directly.
+    named = {"frontend/" + arg for values in commands.values() for argv in values for arg in argv}
+    for path in sorted(frontend_paths(root)):
+        if FRONTEND_TEST.search(path) and "/e2e/" not in path and path not in named:
+            commands["direct:" + path] = [["node", "--import", "tsx", path.removeprefix("frontend/")]]
+    return commands
 
 
 def build_plan(changed: list[str], root: Path = ROOT) -> dict:
@@ -229,7 +237,7 @@ def build_plan(changed: list[str], root: Path = ROOT) -> dict:
             frontend_reasons = {name: ["full fallback", *full_reasons] for name in scripts}
         else:
             chains = affected_paths(front_graph, frontend_changed)
-            impacted = {p for p in chains if re.search(r"\.(?:test|spec)\.[cm]?[jt]sx?$", p) and "/e2e/" not in p}
+            impacted = {p for p in chains if FRONTEND_TEST.search(p) and "/e2e/" not in p}
             candidates = {name: {"frontend/" + arg for argv in commands for arg in argv
                                   if "frontend/" + arg in impacted} for name, commands in scripts.items()}
             pending = set(impacted)

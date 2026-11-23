@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiRequestError, getSavedVersionPreview, getUnifiedSkillRunDetail, getResultViewItems, downloadResultView, type SkillRunDetail, type BatchResultRow, type BatchResultView } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ExternalLink } from "lucide-react";
 import { runDuration } from "@/components/skill-run/runProcess";
@@ -15,6 +16,7 @@ import { downloadBlob } from "@/lib/artifact-export";
 const PAGE = 50;
 const CHECK_BUCKETS = [['problem', '有问题'], ['manual', '需人工'], ['running', '运行中'], ['not_finished', '未完成'], ['clear', '正常']] as const;
 const WRITING_BUCKETS = [['clear', '已完成'], ['running', '进行中'], ['not_finished', '未完成']] as const;
+const CHECK_BUCKET_LABELS = Object.fromEntries(CHECK_BUCKETS);
 const WRITING_COLUMNS = [['character_count', '正文字数'], ['source_count', '出处数'], ['pending_sentence_count', '待核句数']] as const;
 
 function edited(row: BatchResultRow) {
@@ -104,6 +106,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
   const writing = data.result_kind === 'writing';
   const hasReviewCounts = !writing && data.rows.some(row => row.review_pending_count !== undefined);
   const openIndex = open ? data.rows.findIndex(row => row.item_index === open.item_index) : -1;
+  const openBucket = open && !writing ? CHECK_BUCKET_LABELS[open.bucket] : null;
   const verdictColor = {problem: 'bg-[#FEF2F2] text-[#B91C1C]', manual: 'bg-[#FFF7E8] text-[#B45309]',
     not_finished: 'bg-[#FFF7E8] text-[#B45309]', clear: 'bg-[#EFF8F2] text-[#15803D]', running: 'bg-[#EAF1FE] text-[#1B5FE0]'};
   async function exportRows() {
@@ -120,6 +123,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
         <thead><tr className="bg-secondary text-left">
           <th className="whitespace-nowrap px-3 py-2">对象</th>
           <th className="whitespace-nowrap px-3 py-2">{writing ? "状态" : shape?.conclusion?.label || "判断结论"}</th>
+          {!writing && <th className="whitespace-nowrap px-3 py-2">结果分类</th>}
           <th className="px-3 py-2">结果摘要</th>
           {writing && WRITING_COLUMNS.map(([key, label]) => <th key={key} className="whitespace-nowrap px-3 py-2">{label}</th>)}
           {hasReviewCounts && <th className="whitespace-nowrap px-3 py-2">未处理</th>}<th className="whitespace-nowrap px-3 py-2">用时</th><th className="px-3 py-2"><span className="sr-only">查看</span></th>
@@ -128,6 +132,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
             onClick={() => setOpen(row)} onKeyDown={e => { if (e.key === "Enter") setOpen(row); }}>
           <td className="whitespace-nowrap px-3 py-2">{row.label}</td>
           <td className="whitespace-nowrap px-3 py-2 font-medium">{row.display}</td>
+          {!writing && <td className="whitespace-nowrap px-3 py-2"><Badge variant="outline">{CHECK_BUCKET_LABELS[row.bucket]}</Badge></td>}
           <td className="px-3 py-2 leading-6">{row.summary}</td>
           {writing && WRITING_COLUMNS.map(([key]) => <td key={key} className="whitespace-nowrap px-3 py-2">{row.view?.writing_metrics?.[key] ?? "—"}</td>)}
           {hasReviewCounts && <td className="whitespace-nowrap px-3 py-2">{typeof row.review_pending_count === "number" ? `${row.review_pending_count} 条` : "—"}</td>}<td className="whitespace-nowrap px-3 py-2">{runDuration(row.duration_ms)}</td>
@@ -147,6 +152,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
         <SheetHeader className="shrink-0 flex-row flex-wrap items-center gap-3 border-b border-[#D3E0EE] pr-12">
           <SheetTitle className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left"><span className="break-words">{open?.label}</span>
             {open && <span className={`rounded px-2 py-0.5 text-xs font-medium ${verdictColor[open.bucket] || 'bg-secondary text-muted-foreground'}`}>{open.display}</span>}
+            {openBucket && openBucket !== open?.display && <Badge variant="outline">{openBucket}</Badge>}
           </SheetTitle>
           <div className="flex shrink-0 items-center gap-2">
             <Button type="button" variant="outline" size="sm" disabled={openIndex <= 0} onClick={() => setOpen(data.rows[openIndex - 1])}>‹ 上一份</Button>

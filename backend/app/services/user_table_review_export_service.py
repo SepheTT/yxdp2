@@ -59,11 +59,14 @@ def render_workbook(projection, *, technical=True):
     columns = source_columns(projection['items'])
     result_head = ['序号', '对象', '原行', '检查项', '结论状态', '结论', '原因', '建议动作', '依据核对', '缺口', '药师审核']
     overview_head = ['对象', '原行', '总体结论', '问题提示项', '需人工项', '执行状态', '未完成原因']
+    classified = any('result_classification' in item for item in projection['items'])
     taken = set(result_head) | set(overview_head)
     source_head = [('原表' + c) if c in taken else c for c in columns]
     append_row(results, result_head + source_head)
     overview = book.create_sheet('逐对象汇总')
-    append_row(overview, overview_head + source_head)
+    if classified:
+        source_head = ['原表结果分类' if c == '结果分类' else c for c in source_head]
+    append_row(overview, overview_head + source_head + (['结果分类'] if classified else []))
     sources = book.create_sheet('原文依据')
     append_row(sources, ['对象', '原行', '条目', '检查项', '依据角色', '文档', '物理页', '原文', '原页'])
     checks = book.create_sheet('检查状态')
@@ -111,7 +114,8 @@ def render_workbook(projection, *, technical=True):
             missing = '\n'.join(unresolved)
         issue_count = sum(i.get('conclusion_code') == 'issue' or i.get('verdict') == '不合理' for i in items)
         manual_count = sum(i.get('conclusion_code') in ('manual_required', 'not_checked') or i.get('verdict') == '需人工' for i in items)
-        append_row(overview, [name, rows, result.get('verdict') or report.get('overall_verdict'), issue_count, manual_count, execution, missing] + source_cells)
+        append_row(overview, [name, rows, result.get('verdict') or report.get('overall_verdict'), issue_count, manual_count, execution, missing]
+                   + source_cells + ([obj.get('result_classification')] if classified else []))
         audit(name, '对象执行与原表', {k: obj.get(k) for k in ('item_index', 'item_key', 'rows', 'execution_status', 'status', 'attempt', 'error_code', 'safe_reason')})
         if result:
             audit(name, '结果元信息（附注不参与总体结论）', {k:v for k,v in result.items() if k not in ('findings','check_items_report')})
@@ -184,8 +188,9 @@ def render_check_runner_workbook(projection):
             displayed_checks.update(c['check_id'] for c in (
                 visible_cells(value) if clear_count(value) else value.get('checks', [])))
         declarations = {key: label for key, label in declarations.items() if key in displayed_checks}
+    classified = any('result_classification' in item for item in projection['items'])
     append_row(results, ['对象', '原行', '总体结论', *declarations.values(), '执行状态', '未完成原因',
-                         *(['其余检查'] if has_counted else [])])
+                         *(['其余检查'] if has_counted else []), *(['结果分类'] if classified else [])])
     append_row(checklist, ['对象', '检查项', '条目', '结论', '说明', '缺口', '原表行', '依据标题', '依据原文', '资料缺口'])
     pair_sheets = {}
     for item in projection['items']:
@@ -198,7 +203,8 @@ def render_check_runner_workbook(projection):
         append_row(results, [name, '、'.join(map(str, item['row_indices'])), (item.get('result') or {}).get('verdict'),
             *['\n'.join(f"{c['target_label']}：{c['code_label']}" for c in cells if c['check_id'] == key) for key in declarations],
             EXECUTION_LABELS.get(state, '执行状态待核对'), missing,
-            *([f'其余 {clear_count(value)} 项未见问题' if clear_count(value) else ''] if has_counted else [])])
+            *([f'其余 {clear_count(value)} 项未见问题' if clear_count(value) else ''] if has_counted else []),
+            *([item.get('result_classification')] if classified else [])])
         checks = {c['check_id']: c['label'] for c in value.get('checks', [])}
         units = {u['unit_id']: u for u in value.get('units', [])}
         basis = {b['basis_id']: b for b in value.get('basis', [])}

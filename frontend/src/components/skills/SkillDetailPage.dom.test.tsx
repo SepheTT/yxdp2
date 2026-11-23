@@ -37,6 +37,7 @@ let editorOverride: any = null;
 let batchRetryFailure = false;
 let usageUnavailable = false;
 let usageRecord = false;
+let usageOverride: ((id: string) => object) | undefined;
 let batchStatus: 'ready' | 'unavailable' | 'error' = 'unavailable';
 const router = { replace: (href: string) => redirects.push(href) };
 mock("next/link", { __esModule: true, default: React.forwardRef(({ href, children, ...rest }: any, ref: any) => <a href={href} ref={ref} {...rest}>{children}</a>) });
@@ -55,6 +56,7 @@ mock("@/lib/api", { ...original,
   getSkillRunConfigV2: async (_skill: string, id: string) => {
     calls.push(['usage', id]);
     if (usageUnavailable) throw Error('network');
+    if (usageOverride) return usageOverride(id);
     return {selected_version_id: id, can_run: true, description: '使用说明示例',
       input_schema: {fields: [usageRecord ? {key: 'record', type: 'encounter', label: '病历', required: true}
         : {key: 'input', label: '检查材料', required: true}]}};
@@ -96,6 +98,7 @@ const Studio = require("@/app/(admin)/skill-studio/page").default;
 function reset() {
   usageUnavailable = false;
   usageRecord = false;
+  usageOverride = undefined;
   batchRetryFailure = false;
   batchStatus = 'unavailable';
   editorOverride = null;
@@ -294,6 +297,61 @@ for (const state of ['ready', 'unavailable', 'error'] as const) test(`固定版�
     '/skills/s/run?skill_version_id=v1&batch=1');
   assert.equal(screen.queryByRole('button', { name: '生成批量草稿' }), null);
 });
+for (const [kind, table] of [
+  ['直接表格', {table_review_profile: 'user_table_review/v1'}],
+  ['关联批量', {table_batch_entry: {skill_id: 'wrapper', skill_version_id: 'wv'}}],
+] as const) test(`固定版使用说明显示${kind}需要的表格、列与模板`, async () => {
+  reset(); role = 'member'; detail.owner_user_id = 'unrelated';
+  params = new URLSearchParams('version_id=v1&view=usage');
+  usageOverride = id => ({...table, skill_id: 's', selected_version_id: id, can_run: true,
+    input_schema: {fields: [{key: 'text', label: '本次输入文字', required: true}]},
+    table_columns: id === 'v1' ? [{label: '收费编号', required: true}, {label: '核对备注', required: false}]
+      : [{label: '其他版本列', required: true}]});
+  await act(async () => { render(<SkillDetailPage />); });
+  assert.ok(screen.getByText(/CSV.*XLSX/));
+  assert.ok(screen.getByText(/收费编号（必需）、核对备注（选填）/));
+  assert.equal(screen.queryByText(/本次输入文字|其他版本列/), null);
+  assert.deepEqual(calls.filter(call => call[0] === 'usage'), [['usage', 'v1']]);
+  const template = screen.getByRole('link', {name: '下载空白表格模板'});
+  assert.equal(decodeURIComponent(template.getAttribute('href')!.split(',')[1]), '\uFEFF"收费编号","核对备注"\r\n');
+});
+
+for (const state of ['未声明', '无权限', '读取失败'] as const) test(`表格说明区分${state}`, async () => {
+  reset(); role = 'member'; detail.owner_user_id = 'unrelated';
+  params = new URLSearchParams('version_id=v1&view=usage');
+  usageUnavailable = state === '读取失败';
+  usageOverride = id => ({skill_id: 's', selected_version_id: id, table_review_profile: 'user_table_review/v1',
+    can_run: state !== '无权限', block_message: '你暂时无法运行这个能力。', table_columns: [],
+    input_schema: {fields: [{key:'text', label:'本次输入文字', required:true}]}});
+  await act(async () => { render(<SkillDetailPage />); });
+  assert.equal(screen.queryByRole('link', {name: '下载空白表格模板'}), null);
+  if (state === '未声明') assert.ok(screen.getByText('这个能力还没有提供表格模板或必需列说明。'));
+  else {
+    assert.equal(screen.queryByText(/没有提供表格模板/), null);
+    if (state === '读取失败') assert.match(screen.getByRole('alert').textContent, /读取失败/);
+    else assert.ok(screen.getByText('你暂时无法运行这个能力。'));
+  }
+  assert.equal(screen.queryByText(/本次输入文字/), null);
+});
+
+for (const blocked of [true, false]) test(`关联表格入口状态与单对象材料一致 blocked=${blocked}`, async () => {
+  reset(); role = 'member'; detail.owner_user_id = 'unrelated';
+  params = new URLSearchParams('version_id=v1&view=usage');
+  usageOverride = id => ({skill_id: 's', selected_version_id: id, table_object_skill: true, table_batch_entry: null,
+    can_run: !blocked, block_reason: blocked ? 'table_batch_unavailable' : null,
+    block_message: blocked ? '当前版本的表格流程暂不可用，请联系创建者。' : null,
+    input_schema: {fields: [{key: 'text', label: '本次输入文字', required: true}]}});
+  await act(async () => { render(<SkillDetailPage />); });
+  if (blocked) {
+    assert.ok(screen.getByText('当前版本的表格流程暂不可用，请联系创建者。'));
+    assert.ok(!screen.queryByText('本次输入文字（必填）'), '关联批量不可用时应收起文字材料');
+    assert.equal(screen.queryByRole('link', {name: '打开运行页'}), null);
+  } else {
+    assert.ok(screen.getByText('本次输入文字（必填）'));
+    assert.ok(screen.getByRole('link', {name: '打开运行页'}));
+  }
+});
+
 test('安装私有能力的成员可以重试读取固定版使用说明和批量状态', async () => {
   reset();
   role = 'member'; detail.owner_user_id = 'unrelated';
@@ -319,7 +377,7 @@ test('form and managed detail entries consume the common backend contract', asyn
   await mount(); assert.match(screen.getByRole('link', { name: '继续编辑' }).getAttribute('href'), /^\/skill-studio\/create\?skill_id=s&version_id=v1&returnTo=/);
   assert.equal(screen.getByRole('link', { name: '继续编辑' }).title, '创建能力表单');
   cleanup(); reset(); editorOverride = { editor_kind: 'none', editor_url: null, blocked_reason: 'content_release_managed' };
-  await mount(); assert.ok(screen.getByText('该能力由内容发布管理，请在来源环境修改后重新发布。'));
+  await mount(); assert.ok(screen.getByText('这个能力由「内容发布」统一管理。请在最初创建它的平台修改，再发布新版。'));
   assert.equal(screen.queryByRole('link', { name: '继续编辑' }), null);
 });
 test('admin edits another authors published and draft forms through the latest form', async () => {
@@ -388,6 +446,14 @@ test("legacy edit forwards only version, supported tab and safe return for gener
   }
   cleanup(); reset(); params = new URLSearchParams("tab=product&version_id=v2&returnTo=https://evil.invalid"); render(<EditEntry />);
   await waitFor(() => assert.equal(redirects[0], "/skills/s?version_id=v2&returnTo=%2Fskill-studio"));
+});
+test("direct edit of a content-managed ability shows the shared message without redirecting", async () => {
+  reset();
+  params.set("version_id", "v2");
+  editorOverride = { editor_kind: "none", editor_url: null, blocked_reason: "content_release_managed" };
+  render(<EditEntry />);
+  assert.ok(await screen.findByText("这个能力由「内容发布」统一管理。请在最初创建它的平台修改，再发布新版。"));
+  assert.deepEqual(redirects, []);
 });
 test("studio has one new ability entry, secondary import and no separate workflow card", async () => {
   reset(); render(<Studio />); await act(async () => {});
