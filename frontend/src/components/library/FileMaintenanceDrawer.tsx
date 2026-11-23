@@ -1,5 +1,7 @@
 "use client";
 
+import { libraryTableUsageNotice } from "./LibraryDocumentQuality";
+
 import { Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -83,6 +85,7 @@ export function FileMaintenanceDrawer({
   const ingestWarnings = warningMessages(file);
   const storageMeta = getStorageStatusMeta(file);
   const structure = file.document_structure_summary;
+  const tableUsageNotice = libraryTableUsageNotice(file);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -96,163 +99,167 @@ export function FileMaintenanceDrawer({
           <SheetDescription className="truncate">{file.original_name}</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
-          {structure ? (
-            <section
-              data-testid="document-structure-summary"
-              className="space-y-1.5 text-xs text-muted-foreground"
-            >
-              <div className="file-detail-section-title">解析检查</div>
-              <div className="flex items-center justify-between gap-3">
-                <span>结构保真</span>
-                <Badge variant={structure.status === "ready" ? "success" : "warning"}>
-                  {structure.status === "ready" ? "已完成" : "暂不可用"}
-                </Badge>
+          {tableUsageNotice ? <p className="text-sm text-warning-fg">{tableUsageNotice}</p> : null}
+          <details className="space-y-3">
+            <summary className="cursor-pointer text-sm font-medium">技术信息</summary>
+            {structure ? (
+              <section
+                data-testid="document-structure-summary"
+                className="space-y-1.5 text-xs text-muted-foreground"
+              >
+                <div className="file-detail-section-title">解析检查</div>
+                <div className="flex items-center justify-between gap-3">
+                  <span>结构保真</span>
+                  <Badge variant={structure.status === "ready" ? "success" : "warning"}>
+                    {structure.status === "ready" ? "已完成" : "暂不可用"}
+                  </Badge>
+                </div>
+                {structure.status === "ready" ? (
+                  <>
+                    <div>
+                      {structure.block_count} 个内容块 · {structure.table_count} 张表格 ·{" "}
+                      {structure.table_cell_count} 个单元格
+                    </div>
+                    <div>
+                      来源定位：
+                      {structure.page_semantics === "logical_partition"
+                        ? "文档 / 逻辑分区"
+                        : "原始页码"}
+                    </div>
+                    {(structure.limited_table_count ?? 0) > 0 ? (
+                      <div>{structure.limited_table_count} 张表格需要限制性问答</div>
+                    ) : null}
+                    {(structure.untrusted_table_count ?? 0) > 0 ? (
+                      <div>{structure.untrusted_table_count} 张表格未通过完整矩阵校验</div>
+                    ) : null}
+                    {(structure.figure_count ?? 0) > 0 &&
+                    (structure.structured_figure_count ?? 0) === 0 ? (
+                      <div>{structure.figure_count} 个图形尚未具备结构问答资格</div>
+                    ) : null}
+                    {structure.warning_count > 0 ? (
+                      <div>另有 {structure.warning_count} 条处理提醒</div>
+                    ) : null}
+                  </>
+                ) : (
+                  <div>当前解析结果没通过完整性校验，暂不展示结构统计。</div>
+                )}
+              </section>
+            ) : null}
+
+            <section className="space-y-2" data-testid="file-maintenance-tech-info">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+                {showLibraryIndexFacts ? (
+                  <>
+                    <dt className="text-muted-foreground">解析状态</dt>
+                    <dd>
+                      {hasLibraryIndex ? rawStatusLabel(file.parse_status) : "未建立资料库索引"}
+                    </dd>
+
+                    <dt className="text-muted-foreground">索引状态</dt>
+                    <dd className="space-y-1">
+                      {hasLibraryIndex ? (
+                        <>
+                          {/* Driven by availability_state, never by index_status. */}
+                          <Badge
+                            variant={statusBadgeVariant(availability.tone)}
+                            className="text-badge h-5 px-1.5 py-0"
+                            data-testid="availability-badge"
+                          >
+                            {availability.label}
+                          </Badge>
+                          {availability.state === "deferred" ? (
+                            <div className="text-muted-foreground">
+                              {isActivationBlockedDeferred(file)
+                                ? activationBlockedReasonLabel(file.latest_ingest_failure_code)
+                                : "已接收，索引暂缓；恢复后会自动处理。"}
+                            </div>
+                          ) : null}
+                          {ingestWarnings.length > 0 ? (
+                            <ul className="list-disc pl-4 text-muted-foreground">
+                              {ingestWarnings.map((message) => (
+                                <li key={message}>{message}</li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </>
+                      ) : (
+                        "未建立资料库索引"
+                      )}
+                    </dd>
+
+                    <dt className="text-muted-foreground">解析方式</dt>
+                    <dd>
+                      {hasLibraryIndex && file.parse_strategy
+                        ? PARSE_STRATEGY_LABELS[file.parse_strategy] || file.parse_strategy
+                        : "无"}
+                    </dd>
+                  </>
+                ) : null}
+
+                <dt className="text-muted-foreground">存储位置</dt>
+                <dd>{getStorageBackendLabel(file.storage_backend)}</dd>
+
+                <dt className="text-muted-foreground">存储状态</dt>
+                <dd className="space-y-0.5">
+                  <div>{storageMeta.label}</div>
+                  <div className="text-muted-foreground">{storageMeta.detail}</div>
+                </dd>
+
+                {showLibraryIndexFacts ? (
+                  <>
+                    <dt className="text-muted-foreground">可检索</dt>
+                    <dd>
+                      {!hasLibraryIndex ? "未建立资料库索引" : file.is_searchable ? "是" : "否"}
+                    </dd>
+                  </>
+                ) : null}
+
+                <dt className="text-muted-foreground">图谱状态</dt>
+                <dd>{rawStatusLabel(file.graph_status)}</dd>
+
+                <dt className="text-muted-foreground">最近扫描</dt>
+                <dd>
+                  {file.storage_last_checked_at ? localTime(file.storage_last_checked_at) : "无"}
+                </dd>
+
+                <dt className="text-muted-foreground">发现缺失</dt>
+                <dd>
+                  {file.storage_missing_detected_at
+                    ? localTime(file.storage_missing_detected_at)
+                    : "无"}
+                </dd>
+              </dl>
+              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <span>所有者编号</span>
+                <CopyableId value={file.owner_user_id} className="text-[11px]" />
               </div>
-              {structure.status === "ready" ? (
-                <>
-                  <div>
-                    {structure.block_count} 个内容块 · {structure.table_count} 张表格 ·{" "}
-                    {structure.table_cell_count} 个单元格
-                  </div>
-                  <div>
-                    来源定位：
-                    {structure.page_semantics === "logical_partition"
-                      ? "文档 / 逻辑分区"
-                      : "原始页码"}
-                  </div>
-                  {(structure.limited_table_count ?? 0) > 0 ? (
-                    <div>{structure.limited_table_count} 张表格需要限制性问答</div>
-                  ) : null}
-                  {(structure.untrusted_table_count ?? 0) > 0 ? (
-                    <div>{structure.untrusted_table_count} 张表格未通过完整矩阵校验</div>
-                  ) : null}
-                  {(structure.figure_count ?? 0) > 0 &&
-                  (structure.structured_figure_count ?? 0) === 0 ? (
-                    <div>{structure.figure_count} 个图形尚未具备结构问答资格</div>
-                  ) : null}
-                  {structure.warning_count > 0 ? (
-                    <div>另有 {structure.warning_count} 条处理提醒</div>
-                  ) : null}
-                </>
+            </section>
+
+            <section className="space-y-2">
+              <div className="file-detail-section-title">引用统计</div>
+              {loadingRefs ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : refs ? (
+                <div className="flex flex-wrap gap-3 text-xs" data-testid="file-maintenance-refs">
+                  <span>
+                    技能 <strong>{refs.skill_count}</strong>
+                  </span>
+                  <span>
+                    对话 <strong>{refs.chat_count}</strong>
+                  </span>
+                  <span>
+                    分析 <strong>{refs.review_count}</strong>
+                  </span>
+                  <span>
+                    文档知识 <strong>{refs.document_knowledge_count ?? 0}</strong>
+                  </span>
+                </div>
               ) : (
-                <div>当前解析结果没通过完整性校验，暂不展示结构统计。</div>
+                <span className="text-xs text-muted-foreground">引用统计加载失败</span>
               )}
             </section>
-          ) : null}
 
-          <section className="space-y-2" data-testid="file-maintenance-tech-info">
-            <div className="file-detail-section-title">技术信息</div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
-              {showLibraryIndexFacts ? (
-                <>
-                  <dt className="text-muted-foreground">解析状态</dt>
-                  <dd>
-                    {hasLibraryIndex ? rawStatusLabel(file.parse_status) : "未建立资料库索引"}
-                  </dd>
-
-                  <dt className="text-muted-foreground">索引状态</dt>
-                  <dd className="space-y-1">
-                    {hasLibraryIndex ? (
-                      <>
-                        {/* Driven by availability_state, never by index_status. */}
-                        <Badge
-                          variant={statusBadgeVariant(availability.tone)}
-                          className="text-badge h-5 px-1.5 py-0"
-                          data-testid="availability-badge"
-                        >
-                          {availability.label}
-                        </Badge>
-                        {availability.state === "deferred" ? (
-                          <div className="text-muted-foreground">
-                            {isActivationBlockedDeferred(file)
-                              ? activationBlockedReasonLabel(file.latest_ingest_failure_code)
-                              : "已接收，索引暂缓；恢复后会自动处理。"}
-                          </div>
-                        ) : null}
-                        {ingestWarnings.length > 0 ? (
-                          <ul className="list-disc pl-4 text-muted-foreground">
-                            {ingestWarnings.map((message) => (
-                              <li key={message}>{message}</li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </>
-                    ) : (
-                      "未建立资料库索引"
-                    )}
-                  </dd>
-
-                  <dt className="text-muted-foreground">解析方式</dt>
-                  <dd>
-                    {hasLibraryIndex && file.parse_strategy
-                      ? PARSE_STRATEGY_LABELS[file.parse_strategy] || file.parse_strategy
-                      : "无"}
-                  </dd>
-                </>
-              ) : null}
-
-              <dt className="text-muted-foreground">存储位置</dt>
-              <dd>{getStorageBackendLabel(file.storage_backend)}</dd>
-
-              <dt className="text-muted-foreground">存储状态</dt>
-              <dd className="space-y-0.5">
-                <div>{storageMeta.label}</div>
-                <div className="text-muted-foreground">{storageMeta.detail}</div>
-              </dd>
-
-              {showLibraryIndexFacts ? (
-                <>
-                  <dt className="text-muted-foreground">可检索</dt>
-                  <dd>
-                    {!hasLibraryIndex ? "未建立资料库索引" : file.is_searchable ? "是" : "否"}
-                  </dd>
-                </>
-              ) : null}
-
-              <dt className="text-muted-foreground">图谱状态</dt>
-              <dd>{rawStatusLabel(file.graph_status)}</dd>
-
-              <dt className="text-muted-foreground">最近扫描</dt>
-              <dd>
-                {file.storage_last_checked_at ? localTime(file.storage_last_checked_at) : "无"}
-              </dd>
-
-              <dt className="text-muted-foreground">发现缺失</dt>
-              <dd>
-                {file.storage_missing_detected_at
-                  ? localTime(file.storage_missing_detected_at)
-                  : "无"}
-              </dd>
-            </dl>
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-              <span>所有者编号</span>
-              <CopyableId value={file.owner_user_id} className="text-[11px]" />
-            </div>
-          </section>
-
-          <section className="space-y-2">
-            <div className="file-detail-section-title">引用统计</div>
-            {loadingRefs ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : refs ? (
-              <div className="flex flex-wrap gap-3 text-xs" data-testid="file-maintenance-refs">
-                <span>
-                  技能 <strong>{refs.skill_count}</strong>
-                </span>
-                <span>
-                  对话 <strong>{refs.chat_count}</strong>
-                </span>
-                <span>
-                  分析 <strong>{refs.review_count}</strong>
-                </span>
-                <span>
-                  文档知识 <strong>{refs.document_knowledge_count ?? 0}</strong>
-                </span>
-              </div>
-            ) : (
-              <span className="text-xs text-muted-foreground">引用统计加载失败</span>
-            )}
-          </section>
+          </details>
 
           {showIndexDiagnostics || canReprocess || canMineruRebuild ? (
             <section className="space-y-2">

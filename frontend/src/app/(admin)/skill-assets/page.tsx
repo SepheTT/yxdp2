@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -43,6 +43,7 @@ import {
   exportContentRelease,
   getContentDeployment,
   getContentReleaseCandidates,
+  getCurrentContentRelease,
   importContentReceipt,
   installContentDeployment,
   preflightContentDeployment,
@@ -58,10 +59,64 @@ import {
   type ContentDeploymentItem,
   type ContentReleaseCandidates,
   type ContentReleaseRecord,
+  type CurrentContentRelease,
+  type ContentReleaseIdentity,
 } from "@/lib/api";
 
 const DEPLOYMENT_STORAGE_KEY = "yxdp2:last-content-deployment";
 const RELEASE_STORAGE_KEY = "yxdp2:last-content-release";
+const CHANGES_CURRENT_RELEASE = new Set(["install", "prepare-batch", "activate", "smoke", "restore-reconcile"]);
+const ACTIVATION_DECISION_ERRORS = new Set([
+  "managed_asset_removal_confirmation_required",
+  "managed_asset_removal_confirmation_mismatch",
+  "managed_asset_removal_blocked",
+  "content_replacement_blocked",
+  "managed_asset_retention_invalid",
+]);
+const CURRENT_RELEASE_LABELS = {
+  empty: "本环境尚无生效发布记录",
+  changing: "正在变更",
+  restore_required: "需要恢复",
+  check_failed: "启用后检查未通过",
+  unconfirmed: "暂时无法确认，请刷新",
+} as const;
+
+type CurrentReleaseView = CurrentContentRelease | "loading" | "error";
+
+function releaseTime(release: ContentReleaseIdentity) {
+  return new Date(release.receipt_kind === "restored" ? release.restored_at : release.activated_at)
+    .toLocaleString("zh-CN", { hour12: false });
+}
+
+function CurrentReleaseCard({ view, onRefresh }: { view: CurrentReleaseView; onRefresh: () => void }) {
+  const release = typeof view === "string" ? undefined : view.status === "confirmed" ? view.release : view.last_confirmed_release;
+  const confirmed = typeof view !== "string" && view.status === "confirmed";
+  const label = view === "loading" ? "正在读取生效发布" : view === "error" ? CURRENT_RELEASE_LABELS.unconfirmed
+    : view.status === "confirmed" ? view.release.receipt_kind === "restored" ? "已恢复并生效" : "已生效"
+    : CURRENT_RELEASE_LABELS[view.status];
+  return (
+    <section aria-labelledby="current-release-heading" className="rounded-lg border border-border bg-card px-5 py-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 id="current-release-heading" className="font-semibold">当前生效发布</h2>
+          {typeof view !== "string" ? <p className="mt-1 text-sm text-muted-foreground">本环境 · {view.target_environment_key}</p> : null}
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={onRefresh} disabled={view === "loading"} aria-label="刷新生效发布">
+          <RefreshCw className="mr-2 size-4" />刷新
+        </Button>
+      </div>
+      <div role="status" className="mt-2 text-sm">
+        <p className={confirmed ? "font-medium text-emerald-700" : "font-medium"}>{label}</p>
+        {release ? (
+          <p className="mt-1 break-all text-muted-foreground">
+            {confirmed ? "发布编号" : "上次确认的发布"} {release.release_id} · {releaseTime(release)}
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 const STEPS = ["上传发布包", "自动检查", "安装与建索引", "院内验证", "正式启用"];
 
 const FAMILY_LABELS: Record<string, string> = {
@@ -103,10 +158,27 @@ function shortHash(value?: string | null): string {
   return clean.length > 12 ? `${clean.slice(0, 12)}…` : clean;
 }
 
+function releaseErrorLabel(code?: string | null) {
+  if (code === "archive_expanded_size_exceeded" || code === "archive_too_large" || code === "archive_file_too_large") {
+    return "发布包超出大小限制，请缩小发布包。";
+  }
+  if (code && /^(archive_|manifest_)/.test(code)) return "发布包未通过检查，请重新导出后上传。";
+  return undefined;
+}
+
 function errorText(error: unknown): string {
-  const detail = (error as { raw_detail?: { detail?: unknown } } | null)?.raw_detail?.detail;
-  if (typeof detail === "string" && detail.trim()) return detail;
+  const detail = (error as { raw_detail?: { detail?: unknown }; error_code?: string } | null);
+  const label = releaseErrorLabel(detail?.error_code);
+  if (label) return label;
+  if (typeof detail?.raw_detail?.detail === "string" && detail.raw_detail.detail.trim()) return detail.raw_detail.detail;
   return error instanceof Error ? error.message : "操作未完成，请查看检查结论后重试";
+}
+
+function ReleaseTechnicalDetails({ children }: { children: React.ReactNode }) {
+  return <details className="mt-2 text-xs text-muted-foreground">
+    <summary className="cursor-pointer">技术详情</summary>
+    <div className="mt-1 break-all">{children}</div>
+  </details>;
 }
 
 async function readJsonFile(file: File): Promise<Record<string, unknown>> {
@@ -187,10 +259,10 @@ function PackageStrip({ deployment, onDetails }: { deployment: ContentDeployment
         <div className="grid size-11 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><FileArchive className="size-5" /></div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-base font-semibold">内容发布包 {deployment.release_id?.slice(0, 8)}</h2>
+            <h2 className="truncate text-base font-semibold">本次发布包 {deployment.release_id?.slice(0, 8)}</h2>
             <Badge variant="secondary">{deployment.items.length} 项资产</Badge>
           </div>
-          <p className="mt-1 truncate text-sm text-muted-foreground">目标环境 {deployment.target_environment_key} · 包哈希 {shortHash(deployment.archive_sha256)}</p>
+          <p className="mt-1 truncate text-sm text-muted-foreground">目标环境 {deployment.target_environment_key}</p>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-6">
@@ -207,6 +279,28 @@ export default function ContentReleasePage() {
   const [viewedStep, setViewedStep] = useState(1);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deploymentUnconfirmed, setDeploymentUnconfirmed] = useState(false);
+  const recoveryOperation = useRef(false);
+  const detailReadVersion = useRef(0);
+  const [technicalError, setTechnicalError] = useState<string | null>(null);
+  const [currentRelease, setCurrentRelease] = useState<CurrentReleaseView>("loading");
+  const currentReleaseRequest = useRef<AbortController | null>(null);
+  const refreshCurrentRelease = useCallback(async () => {
+    currentReleaseRequest.current?.abort();
+    const request = new AbortController();
+    currentReleaseRequest.current = request;
+    setCurrentRelease("loading");
+    try {
+      const result = await getCurrentContentRelease(request.signal);
+      if (!request.signal.aborted) setCurrentRelease(result);
+    } catch {
+      if (!request.signal.aborted) setCurrentRelease("error");
+    }
+  }, []);
+  useEffect(() => {
+    void refreshCurrentRelease();
+    return () => currentReleaseRequest.current?.abort();
+  }, [refreshCurrentRelease]);
   const [packageFile, setPackageFile] = useState<File | null>(null);
   const [backupReceipt, setBackupReceipt] = useState<Record<string, unknown> | null>(null);
   const [confirmedRemovals, setConfirmedRemovals] = useState<string[]>([]);
@@ -240,19 +334,38 @@ export default function ContentReleasePage() {
   const [sourceRelease, setSourceRelease] = useState<ContentReleaseRecord | null>(null);
   const [sourceReceiptFile, setSourceReceiptFile] = useState<File | null>(null);
 
-  const refreshDeployment = useCallback(async (id?: string) => {
+  const refreshDeployment = useCallback(async (id?: string, afterRecoveryOperation = false) => {
+    if (recoveryOperation.current && !afterRecoveryOperation) return;
+    const readVersion = detailReadVersion.current;
+    const confirmDeployment = afterRecoveryOperation || deploymentUnconfirmed;
     const deploymentId = id || deployment?.deployment_id || (typeof window !== "undefined" ? localStorage.getItem(DEPLOYMENT_STORAGE_KEY) : null);
     if (!deploymentId) return;
     try {
       const next = await getContentDeployment(deploymentId);
+      if (readVersion !== detailReadVersion.current) return;
       setDeployment(next);
-      setViewedStep((previous) => Math.min(previous, next.ui_step) || next.ui_step);
-      setError(null);
+      setDeploymentUnconfirmed(false);
+      if (!afterRecoveryOperation && deployment && (next.deployment_id !== deployment.deployment_id || next.status !== deployment.status)) {
+        void refreshCurrentRelease();
+      }
+      setViewedStep((previous) => confirmDeployment ? next.ui_step : Math.min(previous, next.ui_step) || next.ui_step);
+      if (!confirmDeployment) setError(null);
     } catch (caught) {
+      if (readVersion !== detailReadVersion.current || confirmDeployment) return;
       if (!deployment) localStorage.removeItem(DEPLOYMENT_STORAGE_KEY);
       setError(errorText(caught));
     }
-  }, [deployment]);
+  }, [deployment, deploymentUnconfirmed, refreshCurrentRelease]);
+
+  const startRecoverySensitiveOperation = useCallback(() => {
+    recoveryOperation.current = true;
+    detailReadVersion.current++;
+  }, []);
+
+  const rereadAfterRecoveryOperation = useCallback(async (deploymentId: string) => {
+    setDeploymentUnconfirmed(true);
+    await Promise.all([refreshDeployment(deploymentId, true), refreshCurrentRelease()]);
+  }, [refreshDeployment, refreshCurrentRelease]);
 
   async function loadCandidates() {
     setLoadingCandidates(true); setCandidateError("");
@@ -266,10 +379,27 @@ export default function ContentReleasePage() {
     } finally { setLoadingCandidates(false); }
   }
 
-  async function downloadAsset(path: string, filename: string, method?: "POST") {
+  async function downloadAsset(path: string, filename: string) {
     setError(null);
-    try { await downloadContentAsset(path, filename, method); }
+    try { await downloadContentAsset(path, filename); }
     catch { setError("下载文件失败，可能是权限已变化或网络异常，请点击原下载按钮重试。"); }
+  }
+
+  async function downloadRestoreHandoff(deploymentId: string) {
+    if (recoveryOperation.current || deploymentUnconfirmed) return;
+    startRecoverySensitiveOperation();
+    setBusy("restore-handoff");
+    setError(null);
+    setTechnicalError(null);
+    try {
+      await downloadContentAsset(`/skill-assets/content-deployments/${deploymentId}/restore-handoff`, "restore-handoff.json", "POST");
+    } catch {
+      setError("下载文件失败，可能是权限已变化或网络异常，请点击原下载按钮重试。");
+    } finally {
+      await rereadAfterRecoveryOperation(deploymentId);
+      recoveryOperation.current = false;
+      setBusy(null);
+    }
   }
 
   useEffect(() => {
@@ -311,8 +441,18 @@ export default function ContentReleasePage() {
   }, [candidates, selectedAssets, sourceQuery]);
 
   const run = useCallback(async (name: string, action: () => Promise<ContentDeployment>) => {
+    if (recoveryOperation.current || deploymentUnconfirmed) return null;
+    const activationId = name === "activate" ? deployment?.deployment_id : undefined;
+    if (activationId) startRecoverySensitiveOperation();
+    let rereadDeploymentAndSummary = false;
     setBusy(name);
     setError(null);
+    setTechnicalError(null);
+    const changesCurrentRelease = CHANGES_CURRENT_RELEASE.has(name);
+    if (changesCurrentRelease) {
+      currentReleaseRequest.current?.abort();
+      setCurrentRelease("loading");
+    }
     try {
       const next = await action();
       setDeployment(next);
@@ -331,12 +471,21 @@ export default function ContentReleasePage() {
       }
       const message = errorText(caught);
       setError(message);
+      if (failure?.error_code) setTechnicalError(failure.error_code);
       toast.error(message);
+      // These errors are definitive pre-activation rejections. Keep the new
+      // checklist from the error response so the user can confirm it again.
+      if (activationId && !ACTIVATION_DECISION_ERRORS.has(failure?.error_code || "")) {
+        rereadDeploymentAndSummary = true;
+        await rereadAfterRecoveryOperation(activationId);
+      }
       return null;
     } finally {
+      if (activationId) recoveryOperation.current = false;
       setBusy(null);
+      if (changesCurrentRelease && !rereadDeploymentAndSummary) void refreshCurrentRelease();
     }
-  }, []);
+  }, [deployment?.deployment_id, deploymentUnconfirmed, rereadAfterRecoveryOperation, refreshCurrentRelease, startRecoverySensitiveOperation]);
 
   async function uploadPackage() {
     if (!packageFile) return setError("请先选择内容发布 ZIP");
@@ -440,6 +589,7 @@ export default function ContentReleasePage() {
     await run("restore-reconcile", () => reconcileContentRestoreEvidence(deployment.target_environment_key, { handoff, backup_receipt, restore_result }));
   }
 
+  const deploymentActionsDisabled = Boolean(busy) || deploymentUnconfirmed;
   const currentAction = !deployment
     ? "upload"
     : deployment.allowed_actions.includes("preflight")
@@ -461,7 +611,7 @@ export default function ContentReleasePage() {
                   : "wait";
 
   const evidenceTitle = STEPS[viewedStep - 1];
-  const statusLabel = deployment ? STATUS_LABELS[deployment.error_code || ""] || STATUS_LABELS[deployment.status] || deployment.status : "尚未上传发布包";
+  const statusLabel = deployment ? STATUS_LABELS[deployment.error_code || ""] || STATUS_LABELS[deployment.status] || "发布状态待确认" : "尚未上传发布包";
   const isFailed = Boolean(deployment?.error_code) || Boolean(deployment?.blockers?.length) || ["install_failed", "validation_failed", "publish_failed", "batch_prepare_failed", "activated_degraded", "restore_required"].includes(deployment?.status || "");
   const isDone = deployment?.status === "activated";
 
@@ -480,7 +630,12 @@ export default function ContentReleasePage() {
           </div>
         </div>
 
-        {error ? <Alert variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>当前操作未完成</AlertTitle><AlertDescription className="break-words">{error}</AlertDescription></Alert> : null}
+        <CurrentReleaseCard view={currentRelease} onRefresh={() => void refreshCurrentRelease()} />
+
+        {deploymentUnconfirmed ? <p role="status" className="text-sm text-muted-foreground">
+          {busy ? "正在确认本次发布状态…" : "本次发布状态暂未确认，请在发布详情中刷新后再操作。"}
+        </p> : null}
+        {error ? <Alert variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>当前操作未完成</AlertTitle><AlertDescription className="break-words">{error}{technicalError ? <ReleaseTechnicalDetails>{technicalError}</ReleaseTechnicalDetails> : null}</AlertDescription></Alert> : null}
 
         {mode === "export" ? (
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -540,47 +695,47 @@ export default function ContentReleasePage() {
 
             <div className="grid min-h-[360px] gap-4 xl:grid-cols-[minmax(0,64fr)_minmax(320px,36fr)]">
               <section className="min-w-0 rounded-lg border border-border bg-card">
-                <div className="flex items-center justify-between border-b border-border px-5 py-4"><div><h2 className="font-semibold">{evidenceTitle}</h2><p className="mt-1 text-sm text-muted-foreground">这里始终展示当前步骤的证据，不改变页面结构。</p></div>{deployment ? <Button size="sm" variant="ghost" onClick={() => void refreshDeployment(deployment.deployment_id)}><RefreshCw className="mr-2 size-4" />刷新</Button> : null}</div>
+                <div className="flex items-center justify-between border-b border-border px-5 py-4"><div><h2 className="font-semibold">{evidenceTitle}</h2></div>{deployment ? <Button size="sm" variant="ghost" disabled={busy === "activate" || busy === "restore-handoff"} onClick={() => void refreshDeployment(deployment.deployment_id)}><RefreshCw className="mr-2 size-4" />刷新</Button> : null}</div>
                 <div className="max-h-[430px] space-y-4 overflow-y-auto p-5">
-                  {viewedStep === 1 ? <div className="space-y-3"><Label htmlFor="package-file">内容发布 ZIP</Label><Input id="package-file" type="file" accept="application/zip,.zip" onChange={(event) => setPackageFile(event.target.files?.[0] || null)} /><p className="text-sm text-muted-foreground">上传时会先检查路径穿越、压缩炸弹、清单和逐文件哈希；失败不会创建 Skill 或知识文档。</p></div> : null}
-                  {viewedStep === 2 ? <div className="space-y-3"><div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标环境</div><div className="mt-1 break-all text-sm font-medium">{deployment?.target_environment_key || "-"}</div></div><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标状态</div><div className="mt-1 font-mono text-sm">{shortHash(deployment?.desired_state_hash)}</div></div></div><div><Label htmlFor="backup-receipt">增量备份回执（首包无需）</Label><Input id="backup-receipt" className="mt-1.5" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then(setBackupReceipt).catch((caught) => setError(errorText(caught))); }} /></div>{currentAction === "install" ? <label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs text-muted-foreground">确认后才允许进入暂存安装。</span></span></label> : null}{deployment?.blockers.map((blocker) => <Alert key={blocker.code} variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>{blocker.code}</AlertTitle><AlertDescription>{blocker.detail}</AlertDescription></Alert>)}</div> : null}
+                  {viewedStep === 1 ? <div className="space-y-3"><Label htmlFor="package-file">内容发布 ZIP</Label><Input id="package-file" type="file" accept="application/zip,.zip" onChange={(event) => setPackageFile(event.target.files?.[0] || null)} /><p className="text-sm text-muted-foreground">上传后会检查发布包是否可用，检查通过后才能安装。</p><ReleaseTechnicalDetails>检查路径穿越、压缩炸弹、清单和逐文件哈希。</ReleaseTechnicalDetails></div> : null}
+                  {viewedStep === 2 ? <div className="space-y-3"><div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标环境</div><div className="mt-1 break-all text-sm font-medium">{deployment?.target_environment_key || "-"}</div></div><div className="rounded-md border p-3"><ReleaseTechnicalDetails>目标状态校验值 {shortHash(deployment?.desired_state_hash)}</ReleaseTechnicalDetails></div></div><div><Label htmlFor="backup-receipt">增量备份回执（首包无需）</Label><Input id="backup-receipt" className="mt-1.5" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then(setBackupReceipt).catch((caught) => setError(errorText(caught))); }} /></div>{currentAction === "install" ? <label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs text-muted-foreground">确认后才允许进入暂存安装。</span></span></label> : null}{deployment?.blockers.map((blocker) => <Alert key={blocker.code} variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>{releaseErrorLabel(blocker.code) || "自动检查未通过"}</AlertTitle><AlertDescription>{releaseErrorLabel(blocker.code) ? <ReleaseTechnicalDetails>{blocker.code} · {blocker.detail}</ReleaseTechnicalDetails> : <>{blocker.detail}<ReleaseTechnicalDetails>{blocker.code}</ReleaseTechnicalDetails></>}</AlertDescription></Alert>)}</div> : null}
                   {needsRemovalRecheck ? <Alert><AlertTriangle className="size-4" /><AlertTitle>请重新预检下线清单</AlertTitle>
                     <AlertDescription>此部署在升级前已完成预检，需要补查待下线资产；已安装内容和验证结果会保留。</AlertDescription>
-                    <Button variant="outline" disabled={Boolean(busy)} onClick={() => void preflight()}>重新预检下线清单</Button>
+                    <Button variant="outline" disabled={deploymentActionsDisabled} onClick={() => void preflight()}>重新预检下线清单</Button>
                   </Alert> : null}
                   {deployment && ([2, 5].includes(viewedStep) ||
                     (viewedStep === currentStep && ["install", "activate"].includes(currentAction || ""))) ? <ContentTargetDecisions
                     deployment={deployment} confirmedRemovals={confirmedRemovals} retainedRemovals={retainedRemovals} replacements={replacements}
-                    disabled={Boolean(busy) || !["preflight_passed", "preflight_failed", "install_failed", "ready_to_activate"].includes(deployment.status)}
+                    disabled={deploymentActionsDisabled || !["preflight_passed", "preflight_failed", "install_failed", "ready_to_activate"].includes(deployment.status)}
                     onConfirmedRemovalsChange={setConfirmedRemovals} onRetainedRemovalsChange={setRetainedRemovals}
                     onReplacementsChange={setReplacements} /> : null}
                   {viewedStep === 3 ? <div className="space-y-3"><label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">从安装开始阻断新的业务写入；知识索引完成前不会进入正式启用。</span></span></label>{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div> : null}
                   {viewedStep === 4 ? <div className="space-y-3">
                     {deployment?.items.map(item => <div key={`${deployment.deployment_id}:${item.asset_key}:${item.target_refs.skill_version_id || "pending"}`}><ItemStatus item={item} />
-                      {(item.family === "general_skill" || (item.family === "general_workflow_v2" && Boolean(item.target_refs.source_payload))) ? <ContentGeneralValidation deploymentId={deployment.deployment_id} item={item} disabled={Boolean(busy)} onChange={next => { setDeployment(next); setViewedStep(next.ui_step); }} /> : null}
+                      {(item.family === "general_skill" || (item.family === "general_workflow_v2" && Boolean(item.target_refs.source_payload))) ? <ContentGeneralValidation deploymentId={deployment.deployment_id} item={item} disabled={deploymentActionsDisabled} onChange={next => { setDeployment(next); setViewedStep(next.ui_step); }} /> : null}
                     </div>)}
                     {currentAction === "prepare_batch" ? <p className="rounded-md border p-3 text-sm">单对象验证已通过。下一步会正式发布该单对象版本，再生成绑定此版本的批量能力；批量验证通过后才能完成启用。</p> : null}
                   </div> : null}
-                  {viewedStep === 5 ? <div className="space-y-3">{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}{deployment?.receipt ? <div className="rounded-md border border-emerald-600/30 bg-emerald-500/5 p-4"><div className="flex items-center gap-2 text-sm font-medium text-emerald-700"><ShieldCheck className="size-4" />部署回执已生成</div><div className="mt-2 font-mono text-xs text-muted-foreground">{String(deployment.receipt.receipt_hash || "")}</div></div> : null}{deployment?.status === "restore_required" ? <div className="space-y-3 rounded-md border border-amber-500/35 bg-amber-500/5 p-4"><div className="text-sm font-medium">恢复后对账</div>{(["handoff", "backup_receipt", "restore_result"] as const).map((key) => <div key={key}><Label>{key === "handoff" ? "恢复交接" : key === "backup_receipt" ? "备份回执" : "宿主机恢复结果"}</Label><Input className="mt-1" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then((value) => setRecoveryFiles((previous) => ({ ...previous, [key]: value }))).catch((caught) => setError(errorText(caught))); }} /></div>)}<Button variant="outline" onClick={() => void reconcileRestore()} disabled={Boolean(busy)}>上传并验证恢复证据</Button></div> : null}</div> : null}
+                  {viewedStep === 5 ? <div className="space-y-3">{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}{deployment?.receipt ? <div className="rounded-md border border-emerald-600/30 bg-emerald-500/5 p-4"><div className="flex items-center gap-2 text-sm font-medium text-emerald-700"><ShieldCheck className="size-4" />部署回执已生成</div><ReleaseTechnicalDetails>回执校验值 {String(deployment.receipt.receipt_hash || "")}</ReleaseTechnicalDetails></div> : null}{deployment?.status === "restore_required" ? <div className="space-y-3 rounded-md border border-amber-500/35 bg-amber-500/5 p-4"><div className="text-sm font-medium">恢复后对账</div>{(["handoff", "backup_receipt", "restore_result"] as const).map((key) => <div key={key}><Label>{key === "handoff" ? "恢复交接" : key === "backup_receipt" ? "备份回执" : "宿主机恢复结果"}</Label><Input className="mt-1" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then((value) => setRecoveryFiles((previous) => ({ ...previous, [key]: value }))).catch((caught) => setError(errorText(caught))); }} /></div>)}<Button variant="outline" onClick={() => void reconcileRestore()} disabled={deploymentActionsDisabled}>上传并验证恢复证据</Button></div> : null}</div> : null}
                 </div>
               </section>
 
               <aside className="flex min-w-0 flex-col rounded-lg border border-border bg-card">
-                <div className="border-b border-border px-5 py-4"><h2 className="font-semibold">检查结论</h2><p className="mt-1 text-sm text-muted-foreground">服务端持久状态决定下一步。</p></div>
+                <div className="border-b border-border px-5 py-4"><h2 className="font-semibold">检查结论</h2></div>
                 <div className="flex flex-1 flex-col p-5">
                   <div className={`rounded-md border p-4 ${isFailed ? "border-destructive/35 bg-destructive/5" : isDone ? "border-emerald-600/35 bg-emerald-500/5" : "border-border bg-muted/35"}`}>
-                    <div className="flex items-start gap-3">{isFailed ? <AlertTriangle className="mt-0.5 size-5 text-destructive" /> : isDone ? <CheckCircle2 className="mt-0.5 size-5 text-emerald-600" /> : <ShieldCheck className="mt-0.5 size-5 text-primary" />}<div><div className="font-medium">{statusLabel}</div><p className="mt-1 break-words text-sm leading-6 text-muted-foreground">{deployment?.error_detail || (isDone ? "本次内容已启用，启用后检查与回执均已完成。" : deployment?.status === "activated_degraded" ? "可以重试启用后检查，或下载恢复交接文件退出维护窗口。" : "完成左侧证据要求后，系统只开放一个可执行的下一步。")}</p></div></div>
+                    <div className="flex items-start gap-3">{isFailed ? <AlertTriangle className="mt-0.5 size-5 text-destructive" /> : isDone ? <CheckCircle2 className="mt-0.5 size-5 text-emerald-600" /> : <ShieldCheck className="mt-0.5 size-5 text-primary" />}<div><div className="font-medium">{statusLabel}</div><p className="mt-1 break-words text-sm leading-6 text-muted-foreground">{releaseErrorLabel(deployment?.error_code) || deployment?.error_detail || (isDone ? "本次内容已启用，启用后检查与回执均已完成。" : deployment?.status === "activated_degraded" ? "可以重试启用后检查，或下载恢复交接文件退出维护窗口。" : "完成左侧证据要求后，系统只开放一个可执行的下一步。")}</p></div></div>
                   </div>
                   {viewedStep !== currentStep ? <Button className="mt-auto" onClick={() => setViewedStep(currentStep)}>回到当前第 {currentStep} 步</Button> : (
                     <div className="mt-auto space-y-2 pt-5">
-                      {currentAction === "upload" ? <Button className="w-full" onClick={() => void uploadPackage()} disabled={!packageFile || Boolean(busy)}>{busy === "upload" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Upload className="mr-2 size-4" />}上传并登记发布包</Button> : null}
-                      {currentAction === "preflight" ? <Button className="w-full" onClick={() => void preflight()} disabled={Boolean(busy)}>{busy === "preflight" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}开始自动检查</Button> : null}
-                      {currentAction === "install" ? <Button className="w-full" onClick={() => void install()} disabled={!maintenanceConfirmed || !removalsReady || Boolean(busy)}>{busy === "install" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <PackageOpen className="mr-2 size-4" />}安装到暂存区</Button> : null}
-                      {currentAction === "validate" ? <Button className="w-full" onClick={() => void validateAll()} disabled={Boolean(busy)}>{busy === "validate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}核对资料与临床验证</Button> : null}
-                      {currentAction === "prepare_batch" && deployment ? <Button className="w-full" disabled={Boolean(busy)} onClick={() => void run("prepare-batch", () => prepareContentGeneralBatch(deployment.deployment_id))}>发布单对象并准备批量</Button> : null}
-                      {currentAction === "activate" && deployment ? <Button className="w-full" onClick={() => void run("activate", () => activateContentDeployment(deployment.deployment_id, decisions))} disabled={!removalsReady || Boolean(busy)}>{busy === "activate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <CheckCircle2 className="mr-2 size-4" />}正式启用</Button> : null}
-                      {currentAction === "smoke" && deployment ? <Button className="w-full" onClick={() => void run("smoke", () => retryContentDeploymentSmoke(deployment.deployment_id))} disabled={Boolean(busy)}><RefreshCw className="mr-2 size-4" />重试启用后检查</Button> : null}
-                      {deployment?.allowed_actions.includes("restore_handoff") ? <Button className="w-full" variant="destructive" onClick={() => void downloadAsset(`/skill-assets/content-deployments/${deployment.deployment_id}/restore-handoff`, "restore-handoff.json", "POST")}><RotateCcw className="mr-2 size-4" />下载恢复交接文件</Button> : null}
+                      {currentAction === "upload" ? <Button className="w-full" onClick={() => void uploadPackage()} disabled={!packageFile || deploymentActionsDisabled}>{busy === "upload" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Upload className="mr-2 size-4" />}上传并登记发布包</Button> : null}
+                      {currentAction === "preflight" ? <Button className="w-full" onClick={() => void preflight()} disabled={deploymentActionsDisabled}>{busy === "preflight" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}开始自动检查</Button> : null}
+                      {currentAction === "install" ? <Button className="w-full" onClick={() => void install()} disabled={!maintenanceConfirmed || !removalsReady || deploymentActionsDisabled}>{busy === "install" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <PackageOpen className="mr-2 size-4" />}安装到暂存区</Button> : null}
+                      {currentAction === "validate" ? <Button className="w-full" onClick={() => void validateAll()} disabled={deploymentActionsDisabled}>{busy === "validate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}核对资料与临床验证</Button> : null}
+                      {currentAction === "prepare_batch" && deployment ? <Button className="w-full" disabled={deploymentActionsDisabled} onClick={() => void run("prepare-batch", () => prepareContentGeneralBatch(deployment.deployment_id))}>发布单对象并准备批量</Button> : null}
+                      {currentAction === "activate" && deployment ? <Button className="w-full" onClick={() => void run("activate", () => activateContentDeployment(deployment.deployment_id, decisions))} disabled={!removalsReady || deploymentActionsDisabled}>{busy === "activate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <CheckCircle2 className="mr-2 size-4" />}正式启用</Button> : null}
+                      {currentAction === "smoke" && deployment ? <Button className="w-full" onClick={() => void run("smoke", () => retryContentDeploymentSmoke(deployment.deployment_id))} disabled={deploymentActionsDisabled}><RefreshCw className="mr-2 size-4" />重试启用后检查</Button> : null}
+                      {deployment?.allowed_actions.includes("restore_handoff") ? <Button className="w-full" variant="destructive" disabled={deploymentActionsDisabled} onClick={() => void downloadRestoreHandoff(deployment.deployment_id)}><RotateCcw className="mr-2 size-4" />下载恢复交接文件</Button> : null}
                       {currentAction === "receipt" && deployment ? <><Button className="w-full" onClick={() => void downloadAsset(`/skill-assets/content-deployments/${deployment.deployment_id}/receipt`, "content-deployment-receipt.json")}><Download className="mr-2 size-4" />下载部署回执</Button><Button className="w-full" variant="outline" onClick={() => void downloadAsset(`/skill-assets/content-environments/${encodeURIComponent(deployment.target_environment_key)}/state-receipt`, "content-state-receipt.json")}><Download className="mr-2 size-4" />下载增量备份锚点</Button></> : null}
                       {currentAction === "wait" ? <Button className="w-full" variant="secondary" disabled><Loader2 className="mr-2 size-4 animate-spin" />等待后台任务完成</Button> : null}
                     </div>
@@ -593,7 +748,7 @@ export default function ContentReleasePage() {
       </Main>
 
       <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
-        <DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>发布包资产明细</DialogTitle><DialogDescription>这里只展示清单与目标映射，不改变部署状态。</DialogDescription></DialogHeader><div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div></DialogContent>
+        <DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>发布包资产明细</DialogTitle><DialogDescription>这里只展示清单与目标映射，不改变部署状态。</DialogDescription></DialogHeader><div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">{deployment?.archive_sha256 ? <ReleaseTechnicalDetails>发布包校验值 {deployment.archive_sha256}</ReleaseTechnicalDetails> : null}{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div></DialogContent>
       </Dialog>
     </>
   );

@@ -22,7 +22,7 @@ mock('@/components/ui/select',{
 const api=require('@/lib/api') as typeof import('@/lib/api');
 let versions:string[]=[];let errors:string[]=[];let downloads:any[]=[];
 mock('sonner',{toast:{error:(s:string)=>errors.push(s),success:()=>{}}});
-mock('@/lib/api',{...api,listSkills:async()=>[{skill_id:'synthetic-skill',skill_name:'合成能力'}],listSkillVersions:async(id:string)=>{versions.push(id);return [{skill_version_id:'synthetic-version',skill_id:id,version_label:'1',is_published:false,validation_result:'entry_shell_required',created_at:'2026-10-08T17:26:00Z'}];},getFeatureFlags:async()=>({scheduler:true}),listScheduledTasks:async()=>({items:[],total:0,distinct_skills:[]}),exportVocabulary:async(...args:any[])=>{downloads.push(args);return new Blob(['synthetic-template']);}});
+mock('@/lib/api',{...api,listSkills:async()=>[{skill_id:'synthetic-skill',skill_name:'合成能力'}],listSkillVersions:async(id:string)=>{versions.push(id);return [{skill_version_id:'synthetic-version',skill_id:id,version_label:'1',is_published:false,validation_result:'entry_shell_required',created_at:'2026-10-08T17:26:00Z'}];},getFeatureFlags:async()=>({scheduler:true}),listScheduledTasks:async()=>({items:[],total:0,distinct_skills:[]}),listSelectableScheduledSkills:async()=>[{skill_id:'synthetic',skill_name:'合成能力'}],exportVocabulary:async(...args:any[])=>{downloads.push(args);return new Blob(['synthetic-template']);}});
 Object.defineProperty(URL,'createObjectURL',{value:()=> 'blob:template',configurable:true});Object.defineProperty(URL,'revokeObjectURL',{value:()=>{},configurable:true});dom.window.HTMLAnchorElement.prototype.click=()=>{};
 async function main(){
  const {render,waitFor,fireEvent,cleanup}=await import('@testing-library/react');
@@ -35,17 +35,18 @@ async function main(){
  await waitFor(()=>assert.deepEqual(downloads,[['hospital','xlsx',true]]));assert.doesNotMatch(view.container.textContent||'',/含义标识决定对应含义/);cleanup();
  const {default:ScheduledTasksPage}=await import('@/app/(reviewer)/scheduled-tasks/page');view=render(<ScheduledTasksPage/>);
  await waitFor(()=>assert.ok(view.getByRole('heading',{name:'定时任务'})));
- assert.ok(view.getAllByRole('button',{name:'新建定时任务'}).length>=1);assert.match(view.container.textContent||'',/全部能力/);assert.doesNotMatch(view.container.textContent||'',/技能|定时执行|计划执行|定时任务中心/);cleanup();
+ await waitFor(()=>assert.equal(view.getAllByRole('button',{name:'新建定时任务'}).length,1));assert.match(view.container.textContent||'',/全部能力/);assert.doesNotMatch(view.container.textContent||'',/技能|定时执行|计划执行|定时任务中心/);cleanup();
  const {ChatLoadError}=await import('./chat/ChatLoadError');
  for(const status of [403,404]){
   globalThis.fetch=async()=>new Response(JSON.stringify({detail:status===403?'forbidden':'not found'}),{status});
   let error:any;try{await api.getChatSession('synthetic');}catch(e){error=e;}
   assert.equal(error.status,status);assert.match(error.message,status===403?/没有权限/:/不存在或已删除/);
-  view=render(<ChatLoadError message={error.message}/>);assert.equal(view.getByRole('link',{name:'返回任务列表'}).getAttribute('href'),'/chat');assert.equal(view.getByRole('link',{name:'新建任务'}).getAttribute('href'),'/chat');cleanup();
+  view=render(<ChatLoadError message={error.message}/>);assert.equal(view.getByRole('link',{name:'返回对话'}).getAttribute('href'),'/chat');assert.equal(view.getAllByRole('link').length,1);cleanup();
  }
  for(const fn of [api.clearChatMessages,api.deleteChatSession,()=>api.updateChatSession('s',{title:'合成标题'}),api.clearChatSessions]){
   globalThis.fetch=async()=>new Response('{}',{status:500});let error:any;try{await (fn as any)('s');}catch(e){error=e;}assert.match(error.message,/[\u3400-\u9fff]/);assert.doesNotMatch(error.message,/Failed/);
  }
+ await assert.rejects(() => api.clearChatSessions("synthetic-key"), { message: "清空全部对话记录失败，请重试。" });
  assert.match(new api.ApiRequestError(404,'Not Found').message,/不存在/);
  console.log('UI walkthrough DOM: releases empty selection/copy, vocabulary heading/template, scheduled task copy, 403/404 navigation and API errors passed');
 }

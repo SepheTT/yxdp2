@@ -2,7 +2,7 @@
 import React, {useEffect, useState} from 'react';
 import {getUnifiedSkillRunDetail, getSavedVersionPreview, type SkillRunDetail} from '@/lib/api';
 import {readWorkflowV2Trace, type WorkflowV2TraceNode} from '@/components/skill-editor/workflow-mode/v2/workflow-v2-run';
-import {checkCompletionLabel, type CheckCompletionValue} from '@/lib/check-result-completion';
+import {checkCompletionRank, checkCompletionLabel, type CheckCompletionValue} from '@/lib/check-result-completion';
 import {previewRunResultDetail} from './runResultDetail';
 import {CheckCompletion} from './CheckCompletion';
 import {PatientRecordReport, type PatientRecordReportValue} from './PatientRecordReport';
@@ -65,7 +65,7 @@ function Part({entry}: {entry: WorkflowV2TraceNode}) {
 export function WorkflowReportParts({trace, completion}: {trace: unknown; completion?: CheckCompletionValue}) {
   const parts = workflowReportParts(trace);
   // Unfinished parts precede clear ones; execution order stays stable within a group.
-  const rank = (p: WorkflowV2TraceNode) => ['没查完','覆盖范围待核对','需人工','有问题','完整无问题','没有符合的对象'].indexOf(checkCompletionLabel(p.result_completion as CheckCompletionValue));
+  const rank = (p: WorkflowV2TraceNode) => checkCompletionRank(p.result_completion as CheckCompletionValue);
   return <section className="space-y-5" aria-label="各部分检查结果">
     <CheckCompletion value={completion} summaryOnly />
     {[...parts].sort((a,b) => rank(a)-rank(b)).map(p => <Part key={`${p.node_id}:${p.iteration_index ?? ''}:${p.child_run_id || ''}`} entry={p} />)}

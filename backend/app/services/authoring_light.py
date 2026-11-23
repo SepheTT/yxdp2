@@ -231,6 +231,8 @@ def draft_from_text(conn, *, text, user_id, llm_client=None, suggest_standard_so
         evidence = _suggest_standard_sources(answers['C1']['aspects'], answers['C3']['standards'], text, answers['C2'])
         if evidence:
             sources['C3'] = '\n'.join(dict.fromkeys(evidence.values()))
+    # Keep the quote as context. The author chooses the judgment unit.
+    answers['C2']['unit'] = ''
     for key in ('C6', 'C9'):
         for i, difference in enumerate(answers[key]['diffs']):
             difference['id'] = f'suggested-{key}-difference-{i+1}'

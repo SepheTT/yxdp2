@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test,beforeEach,afterEach} from 'node:test';
 import React from 'react';
 import {JSDOM} from 'jsdom';
-import type {TrialConditions,TrialComparison} from '@/lib/api';
+import type {SkillRunDetail,TrialConditions,TrialComparison} from '@/lib/api';
 const dom=new JSDOM('<html><body></body></html>',{url:'http://localhost/',pretendToBeVisual:true});
 for(const key of ['window','document','navigator','HTMLElement','HTMLInputElement','HTMLTextAreaElement','Element','Node','NodeFilter','DocumentFragment','MutationObserver','Event','MouseEvent','CustomEvent','KeyboardEvent','FocusEvent'] as const)Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window),requestAnimationFrame:dom.window.requestAnimationFrame.bind(dom.window),cancelAnimationFrame:dom.window.cancelAnimationFrame.bind(dom.window)});
@@ -29,7 +29,8 @@ mock('@/components/skill-editor/TestRunner',{__esModule:true,default:(props:any)
 mock('./PublishControls',{PublishControls:()=>null});
 mock('./DecisionExamples',{DecisionExamples:()=>null});
 mock('@/components/decision-rules/DecisionResultView',{DecisionResultView:()=>null});
-mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:()=>null});
+let renderedResult:SkillRunDetail|undefined;
+mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:{detail:SkillRunDetail})=>{renderedResult=detail;return null;}});
 const {render,screen,fireEvent,cleanup,waitFor,act}=require('@testing-library/react');
 const {TrialCompare}=require('./TrialCompare');
 const {TrialRounds}=require('./TrialRounds');
@@ -42,11 +43,25 @@ const version={skill_id:'s',version_id:'version-1'};
 const noop=()=>{};
 const compareProps={version,form,files:{},formDraftId:'d',revision:1,stale:false,disabled:false,previewRunId:null,recordPreview:async()=>{},regenerate:{ready:true,blocked:false,run:async()=>{}},onTrialStarted:noop};
 beforeEach(()=>{
-  calls.length=0;starts.length=0;previewDetail=undefined;streamResponse=undefined;
+  calls.length=0;starts.length=0;previewDetail=undefined;streamResponse=undefined;renderedResult=undefined;
   comparison={status:'unknown',message:'无法确认同条件'};
   conditions={identity:'hash',matches:[{run_id:'old',status:'success',label:'已有材料'}],unknown:[]};
 });
 afterEach(cleanup);
+
+test('saved Studio comparison forwards administrator access and the separate patient display view',async()=>{
+  const original={encounter_ref:{encounter_id:'e',version_id:'v'},facts:[{fact_id:'original'}],issues:[]};
+  const view={...original,facts:[]};
+  previewDetail={run_id:'old',skill_id:'s',skill_version_id:'version-1',run_purpose:'studio_eval',
+    status:'success',result_view_source:'legacy',technical_access:true,output_object:original,
+    patient_record_report_view:view,item_review_report_hash:'synthetic-saved-report',artifacts:[]};
+  render(h(TrialCompare,{...compareProps,form:{...form,decision:undefined},previewRunId:'old'}));
+  await waitFor(()=>assert.ok(renderedResult));
+  assert.equal(renderedResult?.technical_access,true);
+  assert.equal(renderedResult?.item_review_report_hash,'synthetic-saved-report');
+  assert.equal(renderedResult?.analysis_result?.output_object,original);
+  assert.equal(renderedResult?.analysis_result?.patient_record_report_view,view);
+});
 
 test('same conditions prompt, viewing and intentional repeat; immediate double click creates one request',async()=>{
   render(h(TrialCompare,compareProps));fireEvent.change(screen.getByRole('textbox',{name:'本次输入文字'}),{target:{value:'合成材料'}});

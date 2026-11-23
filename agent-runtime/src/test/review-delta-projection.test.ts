@@ -7,7 +7,7 @@ import { buildTerminalInputBudgetContext } from "../providers/yxdp-python-tool-g
 import { canonicalSha256, validateContract } from "../contracts.js";
 
 // Use Python's actual installed executor schema and Host feedback, not a copy.
-const fixture = JSON.parse(execFileSync("../backend/.venv/bin/python", ["-c", `
+const fixture = JSON.parse(execFileSync(process.env.PYTHON_BIN ?? "../backend/.venv/bin/python", ["-c", `
 import json
 from app.services.agent_default_tool_spec_service import COMPOSABLE_QFO_EXECUTOR_SCHEMA
 from app.services.agent_controlled_excerpt_tool_service import candidate_revision_guidance
@@ -15,7 +15,7 @@ from app.services.agent_controlled_excerpt_contract_service import controlled_co
 state = {"rejected_explanation": {"candidate_hash": "sha256:" + "a" * 64,
     "segments": [{"segment_id": "segment-1"}, {"segment_id": "segment-2"}]}}
 print(json.dumps({"tool": COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"], "guidance": candidate_revision_guidance(
-    state, controlled_contract_policy("default-agent-composable-review-recovery/v23"))}))
+    state, controlled_contract_policy("default-agent-composable-review-recovery/v23"), evidence_lookup=None)}))
 `], { encoding: "utf8", env: { ...process.env, PYTHONPATH: "../backend", PYTHONPYCACHEPREFIX: "/tmp/pycache" } }));
 
 function request(version = "v23", allowed = ["revise", "stop"]) {

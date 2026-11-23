@@ -29,3 +29,18 @@ test('single material and document shapes have no batch requirement field', () =
   render(<ShapeConfirm {...base} document saved={shape} />);
   assert.equal(screen.queryByLabelText(label), null);
 });
+
+
+test("the example uses one pending scenario and an explicit not-applicable option", () => {
+  const saved = {...shape, show: "problems_only", fields: [
+    { key: "why", label: "原因", type: "text", options: [], multi: false },
+    { key: "fix", label: "修改建议", type: "text", options: [], multi: false },
+  ]};
+  render(<ShapeConfirm {...base} saved={saved} proposal={{ examples: { why: "作者要求，模型推理" } }} />);
+  assert.equal(screen.queryByText(/模型推理/), null);
+  assert.ok(screen.getByText("缺少本项所需资料，待人工核对"));
+  assert.ok(screen.getByText("补齐本项所需资料后再核对"));
+  fireEvent.click(screen.getByRole("button", { name: "加入不适用" }));
+  assert.ok(screen.getByRole("button", { name: "去掉选项 不适用" }));
+  assert.equal(screen.queryByRole("button", { name: "加入不适用" }), null);
+});

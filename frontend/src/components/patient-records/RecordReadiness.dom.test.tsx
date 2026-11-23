@@ -11,7 +11,7 @@ for (const name of ['window','document','navigator','HTMLElement','Element','Nod
 Object.assign(globalThis,{self:dom.window,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window),React,
   requestAnimationFrame:(callback:FrameRequestCallback)=>setTimeout(()=>callback(0),0),cancelAnimationFrame:clearTimeout,
   sessionStorage:dom.window.sessionStorage,localStorage:dom.window.localStorage});
-const record = {encounter_id:'e',uploaded_by:'u',display_summary:'合成病历',identifier_summary:[],revision:1,
+const record = {encounter_id:'e',uploaded_by:'u',display_summary:'合成病历',identifier_summary:[{identifier_type:'medical_record_no',raw_value:'SYN-1'}],revision:1,
   hospital:null,source:null,encounter_time:null,created_at:'2026-10-20',latest_active_version_id:'v1',
   default_readable_version_id:'v1',default_run_ready:false,version_count:2,active_version_count:2,voided_version_count:0,voided:false};
 const makeVersion = (id: string, ready: boolean) => ({version_id:id,encounter_id:'e',status:'active',uploaded_by:'u',
@@ -51,15 +51,15 @@ const {default:Centre}=require('../../app/(reviewer)/patient-records/page');
 test('centre disables unreadied default version and enables published version selection',async()=>{
   record.default_run_ready=false;versionList[0]=makeVersion('v1',false);
   render(<Centre/>);
-  await waitFor(()=>assert.ok(screen.getByRole('checkbox',{name:'选择病历 合成病历'})));
-  assert.equal((screen.getByRole('checkbox',{name:'选择病历 合成病历'}) as HTMLInputElement).disabled,true);
+  await waitFor(()=>assert.ok(screen.getByRole('checkbox',{name:'选择病历 病案号 SYN-1'})));
+  assert.equal((screen.getByRole('checkbox',{name:'选择病历 病案号 SYN-1'}) as HTMLInputElement).disabled,true);
   assert.ok(screen.getByText(message));
   assert.equal((screen.getByRole('button',{name:'批量检查'}) as HTMLButtonElement).disabled,true);
   cleanup();
   record.default_run_ready=true;versionList[0]=makeVersion('v1',true);
   render(<Centre/>);
-  await waitFor(()=>assert.equal((screen.getByRole('checkbox',{name:'选择病历 合成病历'}) as HTMLInputElement).disabled,false));
-  fireEvent.click(screen.getByRole('checkbox',{name:'选择病历 合成病历'}));
+  await waitFor(()=>assert.equal((screen.getByRole('checkbox',{name:'选择病历 病案号 SYN-1'}) as HTMLInputElement).disabled,false));
+  fireEvent.click(screen.getByRole('checkbox',{name:'选择病历 病案号 SYN-1'}));
   await waitFor(()=>assert.ok(screen.getByRole('option',{name:'通用检查 · 第 1 版'})));
   fireEvent.change(screen.getByLabelText('选择已发布的能力'),{target:{value:'s'}});
   assert.equal((screen.getByRole('button',{name:'批量检查'}) as HTMLButtonElement).disabled,false);
@@ -98,9 +98,9 @@ test('trial picker uses the shared search and versions, and only confirms a read
   const changes: unknown[]=[];
   render(<EncounterSelector skillId="s" onChange={(v:unknown)=>changes.push(v)}/>);
   fireEvent.click(screen.getByRole('button',{name:'选择病历'}));
-  assert.equal((screen.getByRole('searchbox',{name:'搜索病历'}) as HTMLInputElement).placeholder,'姓名、病案号');
-  assert.ok(screen.getByRole('columnheader',{name:'病案号'}));
-  fireEvent.click(await screen.findByRole('button',{name:'选择合成病历的版本'}));
+  assert.equal((screen.getByRole('searchbox',{name:'搜索病历'}) as HTMLInputElement).placeholder,'病案号或就诊号');
+  assert.ok(screen.getByRole('columnheader',{name:'就诊概要'}));
+  fireEvent.click(await screen.findByRole('button',{name:'选择病案号 SYN-1的版本'}));
   assert.equal((await screen.findByRole('button',{name:'选择此版'}) as HTMLButtonElement).disabled,true);
   assert.equal(changes.length,0);
   cleanup();
@@ -108,7 +108,7 @@ test('trial picker uses the shared search and versions, and only confirms a read
   record.default_run_ready=true;
   render(<EncounterSelector skillId="s" onChange={(v:unknown)=>changes.push(v)}/>);
   fireEvent.click(screen.getByRole('button',{name:'选择病历'}));
-  fireEvent.click(await screen.findByRole('checkbox',{name:'选择合成病历'}));
+  fireEvent.click(await screen.findByRole('checkbox',{name:'选择病案号 SYN-1'}));
   assert.equal(changes.length,0);
   fireEvent.click(screen.getByRole('button',{name:'确定（1 份）'}));
   assert.deepEqual(changes,[{encounter_id:'e',version_id:'v1'}]);

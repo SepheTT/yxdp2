@@ -40,18 +40,14 @@ export function publishError(error: unknown): string {
   if (error instanceof ApiRequestError && error.status === 403) return "你目前没有发布这项能力的权限，请联系管理员。";
   return `发布未完成：${raw}`;
 }
-function isEncounterReport(value: unknown): boolean {
-  const report = value as { encounter_ref?: unknown; facts?: unknown; issues?: unknown } | null | undefined;
-  return !!report && typeof report === "object" && !!report.encounter_ref && Array.isArray(report.facts) && Array.isArray(report.issues);
-}
 function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
   return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [], result_view: detail.result_view, result_view_source: detail.result_view_source,
+    technical_access: detail.technical_access, item_review_report_hash: detail.item_review_report_hash,
     error: detail.error_text ? savedVersionPreviewErrorMessage(detail.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null,
     knowledge_grounding: detail.knowledge_grounding, warnings: detail.warnings,
     analysis_result: detail.output || detail.output_object || detail.artifacts.length ? {
       output: detail.output, output_object: detail.output_object, artifacts: detail.artifacts,
-      // schema, and plain material runs may still carry an evidence object that must render as normal output.
-      ...(isEncounterReport(detail.output_object) ? { patient_record_report: {} } : {}),
+      patient_record_report_view: detail.patient_record_report_view,
     } : null };
 }
 const TEXT_SAMPLE = /\.(md|markdown|txt|csv|tsv|json|yaml|yml)$/i;
@@ -266,7 +262,18 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
       {published && publishWarnings.length > 0 && <p role="status" className="text-sm">{publishWarnings.join('；')}</p>}
       {!published && checklist.length > 0 && <section aria-label="发布前" className="space-y-1 rounded-md border border-faint p-3 text-sm">
         <h3 className="font-medium">发布前</h3>
-        {checklist.map(item => <p key={item} className={item.startsWith("!") ? "text-warning-fg" : ""}>{item.replace(/^[✓!]\s*/, "")}{item.startsWith("!") ? "（可以先发布，之后补）" : ""}</p>)}
+        {checklist.map(item => <p key={item} className={item.startsWith("!") ? "text-warning-fg" : ""}>{item.replace(/^[✓!]\s*/, "")}</p>)}
+        <p>{obsolete ? "填写内容或试跑输入已变化，请用当前版本重新试跑。"
+          : previewRunId && error && !detail ? "暂时无法核对当前版本的试跑，请重试。"
+          : active ? "试跑正在进行，完成后可核对结果。"
+          : form.processing === "encounter" && approval?.approved
+            ? detail?.run_id && approval.approval?.run_id && approval.approval.run_id !== detail.run_id
+              ? "当前版本已获批准，批准依据是本版本的另一次试跑。"
+              : "当前版本已有管理员批准记录。"
+          : form.processing === "encounter" && (approval?.trial_valid || trialCanPublish(detail, version)) ? "已有试跑结果，发布前需管理员核对事实和出处并批准。"
+          : form.processing === "encounter" && !approval ? "请在下方查看当前版本的试跑核对状态。"
+          : !trialCanPublish(detail, version) ? "发布前须用当前版本完成可核对的试跑。"
+          : "当前版本已有可核对的试跑结果。"}</p>
       </section>}
       {published && <PublishHandoff skillId={version.skill_id} versionId={version.version_id} processing={form.processing || "material"} />}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
@@ -370,7 +377,7 @@ function PublishHandoff({ skillId, versionId, processing }: { skillId: string; v
       <p>· 打开一份病历 → “运行能力”：<a className="underline" href="/patient-records">去病历中心</a></p>
       <p>· 病历中心勾选多份 → “批量检查”</p>
     </> : processing === "table" ? <>
-      <p>· 上传整张表格，逐张跑完再汇总：{batchRun ? <a className="underline" href={batchRun}>打开表格批量</a> : "表格批量入口正在生成，稍后在“我的能力”里找“·表格批量”"}</p>
+      <p>· 上传整张表格，逐张跑完再汇总：{batchRun ? <a className="underline" href={batchRun}>打开表格批量</a> : "表格批量入口正在生成，稍后在“能力”里找“·表格批量”"}</p>
       <p>· 只看一张：<a className="underline" href={run}>打开运行页</a></p>
     </>
       : <p>· 填写输入后运行：<a className="underline" href={run}>打开运行页</a></p>}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { listPatientRecordEncounterVersions, type PatientRecordVersion } from "@/lib/api";
 import { patientRecordRunReady, patientRecordUploadTime, versionStatusLabel } from "@/lib/patient-records";
+import { RecordVisitSummary, visitEvidenceHref } from "./RecordVisitSummary";
 
 export function RecordVersionChoices({ encounterId, requireReady, disabled = false, actionLabel, onChoose }: {
   encounterId: string; requireReady: boolean; disabled?: boolean; actionLabel: string;
@@ -25,6 +26,8 @@ export function RecordVersionChoices({ encounterId, requireReady, disabled = fal
     {!loading && !error && !versions.length && <p>没有可选择的版本。</p>}
     {versions.map(version => <div key={version.version_id} className="rounded border p-3">
       <p>第 {version.upload_sequence} 版 · {versionStatusLabel(version)} · {patientRecordUploadTime(version.created_at)} 上传</p>
+      <RecordVisitSummary summary={version.visit_summary}
+        evidenceHref={field => visitEvidenceHref(encounterId, version.version_id, field)} />
       <button type="button" className="underline" disabled={disabled || version.status !== "active" || requireReady && !patientRecordRunReady(version)}
         onClick={() => onChoose(version)}>{actionLabel}</button>
     </div>)}

@@ -528,9 +528,9 @@ class TableItemsFrontend(unittest.TestCase):
         frontend=Path(__file__).resolve().parents[3]/'frontend'
         deps=Path(os.environ.get('FRONTEND_TEST_NODE_MODULES') or frontend/'node_modules')
         env=dict(os.environ,NODE_PATH=str(deps))
-        runner=deps/'.bin'/'tsx'
         for script in ('skill-run/PatientRecordReport.items.dom.test.tsx',
                        'skill-run/UserTableReview.dom.test.tsx'):
-            result=subprocess.run(['node','--import','tsx','src/components/'+script],cwd=frontend,env=env,
-                capture_output=True,text=True,timeout=30)
-            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            with self.subTest(script=script):
+                result=subprocess.run(['node','--import','tsx','src/components/'+script],cwd=frontend,env=env,
+                    capture_output=True,text=True,timeout=30)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)

@@ -244,7 +244,7 @@ async function run() {
   await waitFor(() => assert.ok(attachments.getByTestId("library-file-row-legacy-attachment")));
   for (const id of ["new-attachment", "legacy-attachment"]) {
     const row = within(attachments.getByTestId(`library-file-row-${id}`));
-    assert.equal(row.getByTestId("library-file-status").textContent, "能力随附文件");
+    assert.equal(row.getByTestId("library-file-status").textContent, "随能力使用，不能在这里问答");
     assert.equal(row.queryByText(/处理失败|只存档|整理情况/), null);
   }
   assert.equal(within(attachments.getByTestId("library-file-row-missing-attachment"))
@@ -258,7 +258,7 @@ async function run() {
 
   {
     const cell = resolveLibraryDocumentKnowledgeCell({ ...base, availability: "none", projection: null });
-    assert.equal(cell.primary.label, "只存档，不参与问答");
+    assert.equal(cell.primary.label, "仅供查阅，不参与问答");
     assert.equal(cell.secondary.kind, "empty", "no document has no second line and no skeleton");
   }
   {

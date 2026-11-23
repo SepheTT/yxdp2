@@ -412,6 +412,9 @@ class GeneralLifecyclePGTests(unittest.TestCase):
     def baseline_release(self):
         dep,result=self.ready();result=service.activate_content_deployment(self.conn,dep);self.conn.commit()
         self.assertEqual(result['status'],'activated',result)
+        current = service.get_current_content_release(self.conn, self.target)
+        self.assertEqual(current["status"], "confirmed")
+        self.assertEqual(current["release"]["release_id"], result["release_id"])
         self.base=dict(desired_state_hash=result['desired_state_hash'],receipt_id=result['receipt']['receipt_id'])
         from app.services.content_release_contract import sha256_uri
         self.backup=dict(status='verified',target_environment_key=self.target,backup_id='fixture-backup',manifest_hash=sha256_uri(b'backup'),
@@ -451,9 +454,17 @@ class GeneralLifecyclePGTests(unittest.TestCase):
 
     def test_rollback_gate_rejection_retains_actual_publish_and_handoff(self):
         old,dep,result=self.upgrade_prepared();batch=self.batch(result);self.validate(dep,batch,self.proof(dep,batch,workflow=True))
+        changing = service.get_current_content_release(self.conn, self.target)
+        self.assertEqual(changing["status"], "changing")
+        self.assertEqual(changing["last_confirmed_release"]["release_id"], old["release_id"])
         with patch('app.services.skill_service.publish_version',side_effect=ValueError('final publish failed')),patch('app.services.skill_service.rollback_skill',side_effect=ValueError('original gate blocked')):
             result=service.activate_content_deployment(self.conn,dep)
         self.assertEqual(result['status'],'restore_required');self.assertEqual(service._published_versions(self.conn,self.single(result)['target_refs']['skill_id'])[0]['skill_version_id'],self.single(result)['target_refs']['skill_version_id'])
+        self.assertEqual(service.get_content_environment_state_receipt(self.conn, self.target), old["receipt"])
+        summary = service.get_current_content_release(self.conn, self.target)
+        self.assertEqual(summary["status"], "restore_required")
+        self.assertNotIn("release", summary)
+        self.assertEqual(summary["last_confirmed_release"]["release_id"], old["release_id"])
         path=service.prepare_content_restore_handoff(self.conn,dep);self.conn.commit()
         handoff=json.loads(path.read_text());self.assertEqual(handoff['to_receipt_id'],old['receipt']['receipt_id'])
         handoff['to_backup_id']='fake'
@@ -590,6 +601,38 @@ class GeneralLifecyclePGTests(unittest.TestCase):
             service.reconcile_content_restore_evidence(self.conn,target_environment_key=self.target,handoff=handoff,backup_receipt=backup,restore_result=restored)
         self.assertTrue(service.get_content_write_fence(self.conn)['active'])
 
+
+    def test_current_release_confirms_restored_backup_after_live_smoke(self):
+        old_id, old = self.baseline_release()
+        backup = dict(self.backup, schema_version="yxdp2_content_backup_receipt/v1")
+        backup["receipt_hash"] = service._evidence_hash(backup, "receipt_hash")
+        handoff = {
+            "schema_version": "yxdp2_content_restore_handoff/v1",
+            "target_environment_key": self.target,
+            "to_backup_id": backup["backup_id"],
+            "to_release_id": old["release_id"],
+            "to_desired_state_hash": old["desired_state_hash"],
+            "to_receipt_id": old["receipt"]["receipt_id"],
+            "backup_manifest_hash": backup["manifest_hash"],
+        }
+        handoff["handoff_hash"] = service._evidence_hash(handoff, "handoff_hash")
+        restore_result = {
+            "schema_version": "yxdp2_restore_result/v1", "status": "success",
+            "target_environment_key": self.target, "backup_id": backup["backup_id"],
+            "handoff_hash": handoff["handoff_hash"], "backup_manifest_hash": backup["manifest_hash"],
+        }
+        service._set_content_write_fence(self.conn, deployment_id=old_id, active=True)
+        restored = service.reconcile_content_restore_evidence(
+            self.conn, target_environment_key=self.target, handoff=handoff,
+            backup_receipt=backup, restore_result=restore_result,
+        )
+        self.conn.commit()
+        self.assertEqual(restored["receipt"]["receipt_kind"], "restored")
+        self.assertFalse(service.get_content_write_fence(self.conn)["active"])
+        summary = service.get_current_content_release(self.conn, self.target)
+        self.assertEqual(summary["status"], "confirmed")
+        self.assertEqual(summary["release"]["release_id"], old["release_id"])
+        self.assertEqual(summary["release"]["restored_at"], restored["receipt"]["restored_at"])
 
     def test_reconcile_failure_after_single_publish_keeps_fence_and_stage(self):
         dep,result=self.prepared();single=self.single(result)

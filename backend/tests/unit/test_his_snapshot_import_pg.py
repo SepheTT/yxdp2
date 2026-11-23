@@ -23,7 +23,7 @@ class SnapshotImportTests(SnapshotPGBase):
         response=self.client().post('/api/v1/patient-records/his-records/query',json={'mc_code':'00012345','visit_date':'2026-01-01'})
         self.assertEqual(response.status_code,200,response.text)
         row=next(r for r in response.json()['data']['items'] if r['source_record_id']==source)
-        self.assertEqual(set(row),{'source_record_id','mc_code','visit_type','visit_date','detail_count','last_read_at','last_version_id','last_encounter_id'})
+        self.assertEqual(set(row),{'source_record_id','mc_code','visit_type','visit_date','detail_count','last_read_at','last_version_id','last_encounter_id','read_state'})
         self.assertIsNone(row['last_version_id'])
         self.assertIsNone(row['last_encounter_id'])
         self.assertEqual(row['detail_count'],1)
@@ -63,6 +63,19 @@ class SnapshotImportTests(SnapshotPGBase):
         self.assertIsNone(self.listed(source)['last_version_id'])
         self.assertIsNone(self.listed(source)['last_encounter_id'])
 
+    def test_import_exists_without_disclosing_other_owner_or_unconfirmed_link(self):
+        source = self.seed()
+        result = self.read(source).json()['data']
+        self.freeze(result)
+        hidden = self.listed(source, self.client(self.other))
+        self.assertEqual(hidden['read_state'], 'restricted')
+        self.assertIsNone(hidden['last_version_id'])
+        self.assertIsNone(hidden['last_encounter_id'])
+        self.assertIsNone(hidden['last_read_at'])
+        admin = self.listed(source, self.client('admin', role='admin'))
+        self.assertEqual(admin['read_state'], 'readable')
+        self.assertEqual(admin['last_version_id'], result['version_id'])
+
     def test_list_voided_read_falls_back_to_active_then_removes_pointer(self):
         source=self.seed()
         first=self.read(source).json()['data']['version_id']
@@ -94,7 +107,8 @@ class SnapshotImportTests(SnapshotPGBase):
         other=self.read(source,client=self.client(self.other)).json()['data']
         self.assertNotEqual(other['version_id'],b['version_id'])
         base='/api/v1/patient-records/versions/'+a['version_id']
-        original=self.client().get(base+'/original')
+        self.assertEqual(self.client().get(base+'/original').status_code,403)
+        original=self.client('admin',role='admin').get(base+'/original')
         self.assertEqual(original.headers['content-type'],'application/json')
         self.assertEqual(original.json()['data'][0]['data_content'],'原文\n😀')
         self.assertEqual(original.headers['cache-control'],'private, no-store')
@@ -227,7 +241,7 @@ class SnapshotImportTests(SnapshotPGBase):
             response=self.read(source)
         self.assertEqual(response.status_code,200,response.text)
         version=response.json()['data']['version_id']
-        original=self.client().get('/api/v1/patient-records/versions/'+version+'/original').json()
+        original=self.client('admin',role='admin').get('/api/v1/patient-records/versions/'+version+'/original').json()
         self.assertEqual(original['data'][0]['data_content'],'before')
 
     def test_source_channel_pair_and_not_ready_binding(self):

@@ -58,7 +58,14 @@ async function run() {
   const { default: UploadDialog } = await import("./UploadDialog");
 
   // Closing is always available while the original file request is pending.
-  fetchImpl = () => new Promise<Response>(() => {});
+  let uploadPosts = 0;
+  fetchImpl = (_input, init) => {
+    if (init?.method === "POST") {
+      uploadPosts += 1;
+      assert.equal((init.body as FormData).get("doc_type"), "drug_label");
+    }
+    return new Promise<Response>(() => {});
+  };
   let closeCount = 0;
 
   let view = render(
@@ -76,7 +83,7 @@ async function run() {
   assert.ok(view.getByRole("button", { name: /^选择文件$/ }));
   assert.ok(view.getByRole("button", { name: "选择文件夹（仅目录）" }));
   for (const name of ["指南", "论文", "共识", "制度", "其他", "药品说明书"]) assert.ok(view.getByRole("button", { name }));
-  assert.equal(view.getByRole("button", { name: "其他" }).getAttribute("aria-pressed"), "true");
+  assert.equal(view.getByRole("button", { name: "其他" }).getAttribute("aria-pressed"), "false");
   // Every file-type option, including 药品说明书, must look selected when chosen.
   const typeButton = (name: string) => view.getByRole("button", { name });
   fireEvent.click(typeButton("药品说明书"));
@@ -95,6 +102,11 @@ async function run() {
     target: { files: [new dom.window.File(["test"], "slow.pdf", { type: "application/pdf" })] },
   });
 
+  assert.equal(uploadPosts, 0);
+  fireEvent.click(typeButton("药品说明书"));
+  fireEvent.click(view.getByRole("button", { name: "上传并解析" }));
+  assert.equal(uploadPosts, 1);
+
   await waitFor(() => assert.match(view.getByText(/正在上传 1 \/ 1 个文件/).textContent || "", /1 \/ 1/));
   assert.equal(view.queryByText("上传进度"), null, "the modal must not show a determinate background progress bar");
   assert.match(view.getByTestId("upload-queue-status").textContent || "", /正在上传/);
@@ -107,6 +119,7 @@ async function run() {
   fetchImpl = async (input, init) => {
     const url = String(input);
     if (init?.method === "POST" && url.includes("/library/files/upload")) {
+      assert.ok(["paper", "drug_label"].includes(String((init.body as FormData).get("doc_type"))));
       return new Response(JSON.stringify({
         summary: {
           received: 1,
@@ -176,6 +189,7 @@ async function run() {
     target: { files: [new dom.window.File(["x".repeat(1024)], "智慧药学服务平台.pdf", { type: "application/pdf" })] },
   });
 
+  fireEvent.click(view.getByRole("button", { name: "上传并解析" }));
   await waitFor(() => assert.match(view.getByTestId("upload-queue-status").textContent || "", /已接收，后台处理中/));
   assert.ok(view.getByText(/已接收 1 个文件/));
   assert.equal(view.queryByText("操作"), null);
@@ -212,6 +226,9 @@ async function run() {
     const input = document.querySelector('input[type="file"]:not([webkitdirectory])');
     assert.ok(input instanceof dom.window.HTMLInputElement);
     fireEvent.change(input, { target: { files: [new dom.window.File(["test"], "示例片.pdf", { type: "application/pdf" })] } });
+    assert.equal((view.getByRole("button", { name: "上传并解析" }) as HTMLButtonElement).disabled, true);
+    fireEvent.click(view.getByRole("button", { name: "药品说明书" }));
+    fireEvent.click(view.getByRole("button", { name: "上传并解析" }));
     await waitFor(() => assert.ok(view.getByRole("region", { name: "资料身份" })));
     const summary = view.getByRole("region", { name: "资料身份" });
     assert.match(summary.textContent || "", /修改中草稿/);
@@ -225,6 +242,63 @@ async function run() {
     assert.equal(view.queryByRole("button", { name: "发布新版" }), null);
     cleanup();
   }
+
+  // Folder selection and drag/drop are staged too, and duplicates display the saved type.
+  const requests: FormData[] = [];
+  fetchImpl = async (input, init) => {
+    if (init?.method === "POST") {
+      requests.push(init.body as FormData);
+      return Response.json({
+        files: [], failed: [],
+        skipped: [{ original_name: "duplicate.pdf", reason: "skipped_duplicate", existing_file_id: "existing" }],
+      });
+    }
+    assert.match(String(input), /\/library\/files\/existing/);
+    return Response.json({ file_id: "existing", original_name: "旧文件.pdf", doc_type: "drug_label" });
+  };
+  view = render(<UploadDialog open onClose={() => {}} onUploadComplete={() => {}}
+    targetScope="user" targetFolderId={null} />);
+  const directory = document.querySelector('input[webkitdirectory]');
+  assert.ok(directory instanceof dom.window.HTMLInputElement);
+  const nested = new dom.window.File(["x"], "duplicate.pdf");
+  Object.defineProperty(nested, "webkitRelativePath", { value: "目录/duplicate.pdf" });
+  fireEvent.click(view.getByRole("button", { name: "其他" }));
+  fireEvent.change(directory, { target: { files: [nested] } });
+  assert.equal(requests.length, 0);
+  fireEvent.click(view.getByRole("button", { name: "上传并解析" }));
+  await waitFor(() => assert.match(document.body.textContent || "", /已保留原有记录：旧文件\.pdf · 药品说明书/));
+  assert.equal(requests[0].get("relative_paths[]"), "目录/duplicate.pdf");
+  const dropZone = view.getByRole("button", { name: /^选择文件$/ }).closest("[aria-disabled]")!;
+  fireEvent.drop(dropZone, { dataTransfer: { files: [new dom.window.File(["y"], "new.pdf")] } });
+  assert.equal(requests.length, 1);
+  fireEvent.click(view.getByRole("button", { name: "清空待上传文件" }));
+  assert.equal(view.queryByRole("button", { name: "上传并解析" }), null);
+  cleanup();
+
+  let duplicateFollowups = 0;
+  fetchImpl = async (input, init) => {
+    if (init?.method === "POST") {
+      assert.equal((init.body as FormData).get("doc_type"), "drug_label");
+      return Response.json({ skipped: [], failed: [], files: [{
+        file_id: "existing-system", original_name: "原系统资料.pdf", doc_type: "other",
+        visibility_scope: "system", source_channel: "system_kb_upload", doc_id: "system-doc", dedup_hit: true,
+      }] });
+    }
+    assert.match(String(input), /existing-system/);
+    duplicateFollowups += 1;
+    return Response.json({});
+  };
+  view = render(<UploadDialog open onClose={() => {}} onUploadComplete={() => {}}
+    targetScope="system" targetFolderId={null} libraryCategory="system_knowledge_base" />);
+  const systemInput = document.querySelector('input[type="file"]:not([webkitdirectory])');
+  assert.ok(systemInput instanceof dom.window.HTMLInputElement);
+  fireEvent.click(view.getByRole("button", { name: "药品说明书" }));
+  fireEvent.change(systemInput, { target: { files: [new dom.window.File(["复制"], "再传.pdf")] } });
+  fireEvent.click(view.getByRole("button", { name: "上传并解析" }));
+  await waitFor(() => assert.match(view.getByTestId("upload-queue-row").textContent || "", /已保留原有记录：原系统资料\.pdf · 其他/));
+  assert.doesNotMatch(document.body.textContent || "", /药品说明书|后台处理中/);
+  assert.equal(duplicateFollowups, 0, "reused records must not be polled for the new upload");
+  cleanup();
 
   console.log("UploadDialog queue and close interaction contract: passed");
   cleanup();

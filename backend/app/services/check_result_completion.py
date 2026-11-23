@@ -79,6 +79,7 @@ def for_saved_run(row, *, read_writing_excerpt=None):
     from app.services.runtime_limit_visibility import build_visibility
     visibility = build_visibility(report=report, status=row.get('status'), trace=saved_trace(row),
         frozen=snapshot.get('_runtime_limits'), completion=c, run_id=row.get('run_id'), version=snapshot,
+        author=_object(row.get('author_result_json')) or _object(row.get('author_result')),
         frozen_ref=dict(run_id=row.get('run_id'), path='skill_version_snapshot_json._runtime_limits')
             if snapshot.get('_runtime_limits') else None)
     if visibility.get('runtime_limits_error'):

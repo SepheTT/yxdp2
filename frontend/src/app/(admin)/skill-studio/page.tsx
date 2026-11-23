@@ -58,7 +58,7 @@ export default function SkillStudioPage(): JSX.Element {
             <p className="mt-2 text-body text-muted-foreground">创建或导入能力与流程，所有新内容先保存为你的个人草稿。</p>
           </div>
           <Button asChild variant="outline" className="self-start sm:self-auto">
-            <Link href="/my-skills">返回我的能力<ArrowRight className="size-4" /></Link>
+            <Link href="/my-skills">返回能力<ArrowRight className="size-4" /></Link>
           </Button>
         </section>
 

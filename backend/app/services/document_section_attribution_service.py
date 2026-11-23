@@ -260,14 +260,14 @@ def enforce_review(review: dict, candidate: dict, attribution: list[dict]) -> di
         if reason:
             row['verdict'] = 'conflict'  # Existing publication path omits this entire unsafe segment.
             issues.append({'segment_id': row['segment_id'], 'verdict': 'conflict', 'reason': reason, 'section_attribution': True,
-                           'missing_evidence': '需读取并引用目标章节正文，或删除该断言。'})
+                           'missing_evidence': '现有引用未能支持该断言为目标章节正文。'})
     incomplete = any(not t['coverage']['complete'] for t in attribution)
     if incomplete:
         issues.append({'segment_id': None, 'verdict': 'partial', 'reason': '只交付了部分：本章尚未完整读取或结构覆盖未能确定。',
-                       'missing_evidence': '本章全部条目、列表、表注均读到并交代后，才可称为整章。'})
+                       'missing_evidence': '本章条目、列表或表注的覆盖尚未确认完整。'})
     if not incomplete and result.get('answer_support') == 'partial':
         issues.append({'segment_id': None, 'verdict': 'partial', 'reason': '只交付了部分：本章条目尚未全部交代。',
-                       'missing_evidence': '整章已读不等于整章已回答，需逐项交代。'})
+                       'missing_evidence': '本章正文已读全，回答尚未覆盖全部条目。'})
     if issues:
         result['section_attribution_issues'] = issues
         result['support_assessment'] = 'partial' if any(i['segment_id'] for i in issues) else result['support_assessment']

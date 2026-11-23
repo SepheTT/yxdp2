@@ -346,12 +346,12 @@ export default function GeneralTasksPage(): JSX.Element {
                     复制结果
                   </Button>
                   <Button asChild variant="outline" size="sm">
-                    <Link href="/skill-runs">返回任务看板</Link>
+                    <Link href="/skill-runs">返回运行记录</Link>
                   </Button>
                 </div>
               ) : null}
 
-              <DebugInfoPanel
+              {resultDetail?.technical_access && <DebugInfoPanel
                 title="运行信息"
                 items={[
                   { label: "Run ID", value: taskDetail.run_id, copyable: true },
@@ -365,7 +365,7 @@ export default function GeneralTasksPage(): JSX.Element {
                   { label: "workflow_trace", value: taskDetail.workflow_trace },
                   { label: "events", value: taskDetail.events },
                 ]}
-              />
+              />}
             </div>
           </PageSectionCard>
         ) : (

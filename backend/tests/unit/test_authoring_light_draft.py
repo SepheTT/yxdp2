@@ -45,6 +45,14 @@ class LightDraftTests(unittest.TestCase):
             result = light.draft_from_text(None, text=raw, user_id='synthetic-author', llm_client=client, **options)
         return result, client
 
+    def test_original_judgment_unit_is_only_shown_as_a_quote(self):
+        for words in ('判断单位：每次手术。', '不要逐一检查每次手术。'):
+            with self.subTest(words=words):
+                reply = dict(suggestions=[dict(answer=dict(key='C2', unit='每次手术'), quote=words)])
+                result, _ = self.draft(reply, raw=words, suggest_standard_sources=True)
+                self.assertEqual(result['answers'][1]['unit'], '')
+                self.assertEqual(result['sources']['C2'], words)
+
     def test_new_record_standard_sources_are_suggested_per_aspect_without_binding(self):
         fragments = ['每一条有没有写明用药目的', '剂量是否在说明书范围内', '疗程超过14天时病程里有没有说明理由']
         raw = '检查住院病历中的糖皮质激素医嘱，核对' + '，'.join(fragments) + '，有问题的列出来。'
@@ -86,6 +94,8 @@ class LightDraftTests(unittest.TestCase):
                     self.assertEqual(result['sources']['C3'], first + '\n' + subsequent)
                     saved = QuestionnaireState(schema_version='authoring_questions/v3', original_requirement=raw,
                         record_core_defaults=True).model_dump()
+                    self.assertEqual(answers['C2']['unit'], '')
+                    answers['C2'] = {**answers['C2'], 'unit': unit}  # The author fills this before confirming.
                     for key in ('C1', 'C2', 'C3'):
                         light.save_core(saved, answers[key])
                     projected = questions.projection('942db424-4f7f-41aa-8da7-ad3a45c040c3', saved, source_contexts={'_light_files': {}})
@@ -112,7 +122,7 @@ class LightDraftTests(unittest.TestCase):
         self.assertEqual(answers['C5'], light.DEFAULTS['C5'])
         self.assertEqual(answers['C9']['common']['mode'], '')
         self.assertTrue(result['missing']['C7'])
-        self.assertFalse(result['missing']['C2'])
+        self.assertEqual([item['field'] for item in result['missing']['C2']], ['unit'])
         self.assertEqual(set(answers), set(light.ORDER))
         self.assertNotIn('confirmations', result)
         client.call_structured_exact.assert_called_once()

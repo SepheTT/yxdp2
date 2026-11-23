@@ -1,7 +1,52 @@
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+from io import BytesIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
+from openpyxl import load_workbook
 from app.services import result_item_review_service as reviews
+
+
+class ResultExportTests(unittest.TestCase):
+    def test_result_view_export_passes_role_to_both_native_workbooks(self):
+        from app.api.v1.skill_runs import export_result_view_endpoint
+
+        table = dict(kind='user_table_review/v1', items=[dict(item_index=0, row_indices=[1],
+            tool_calls=[{'detail': 'synthetic-tool'}], deliveries=[{'detail': 'synthetic-delivery'}])])
+        packet = dict(schema_version='check_items/v1', items=[], completion=dict(
+            status='complete', expected_pairs=0, addressed_pairs=0, resolved_pairs=0,
+            model_submitted_pairs=0, host_missing_pairs=0, stop_reason=None))
+        for inputs, saved, technical_sheet, public_sheet in (
+            ({'_table_review': True}, {}, '技术明细', '逐对象汇总'),
+            ({}, packet, '技术详情', '原文依据'),
+        ):
+            for role in ('member', 'admin'):
+                with self.subTest(inputs=inputs, role=role), TemporaryDirectory() as out:
+                    path = Path(out) / 'export.xlsx'
+                    run = dict(inputs_json=json.dumps(inputs), output_object_json=json.dumps(saved))
+                    def register(conn, run_id, data, **kwargs):
+                        path.write_bytes(data)
+                        return path
+
+                    with patch('app.core.database.fetch_one', return_value=run), \
+                            patch.object(reviews, 'fetch_one', return_value=run), \
+                            patch.object(reviews, '_read_run'), \
+                            patch.object(reviews, 'export_groups', return_value=[]), \
+                            patch('app.services.table_review_service.summary', return_value=deepcopy(table)), \
+                            patch('app.services.skill_result_view_service.batch_rows', return_value=([{'item_index': 0}], None)), \
+                            patch('app.services.batch_export_presentation.register_export', side_effect=register):
+                        response = export_result_view_endpoint('r', conn=None,
+                            current_user=SimpleNamespace(user_id='u', role=role))
+                    book = load_workbook(BytesIO(Path(response.path).read_bytes()))
+                    self.assertIn(public_sheet, book.sheetnames)
+                    self.assertEqual(technical_sheet in book.sheetnames, role == 'admin')
+                    cells = repr([list(sheet.values) for sheet in book])
+                    self.assertEqual('synthetic-tool' in cells, role == 'admin' and bool(inputs))
+                    self.assertEqual('synthetic-delivery' in cells, role == 'admin' and bool(inputs))
 
 
 class ItemEnumerationTests(unittest.TestCase):

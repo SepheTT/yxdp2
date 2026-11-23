@@ -29,7 +29,7 @@ class TestSkillVersionsVisibilityFilter(unittest.TestCase):
             os.environ["LLM_MOCK_MODE"] = cls._orig_llm_mock_mode
         get_settings.cache_clear()
 
-    def test_non_owner_cannot_see_nl_authoring_draft(self) -> None:
+    def test_non_owner_sees_only_published_versions(self) -> None:
         with get_conn() as conn:
             skill_id = str(uuid.uuid4())
             now = utc_now_iso()
@@ -38,8 +38,8 @@ class TestSkillVersionsVisibilityFilter(unittest.TestCase):
                 """
                 INSERT INTO skills(
                   skill_id, skill_name, skill_code, skill_category, applicable_review_type,
-                  status, owner_user_id, updated_by, created_at, updated_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                  status, owner_user_id, updated_by, created_at, updated_at, visibility_scope
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     skill_id,
@@ -52,6 +52,7 @@ class TestSkillVersionsVisibilityFilter(unittest.TestCase):
                     "owner-1",
                     now,
                     now,
+                    "shared",
                 ),
             )
             rows = [
@@ -78,7 +79,7 @@ class TestSkillVersionsVisibilityFilter(unittest.TestCase):
             )
             visible_labels = [item["version_label"] for item in visible_to_viewer]
             self.assertIn("published", visible_labels)
-            self.assertIn("manual-draft", visible_labels)
+            self.assertNotIn("manual-draft", visible_labels)
             self.assertNotIn("nl-draft", visible_labels)
 
             visible_to_owner = list_skill_versions(
@@ -89,6 +90,25 @@ class TestSkillVersionsVisibilityFilter(unittest.TestCase):
             )
             owner_labels = [item["version_label"] for item in visible_to_owner]
             self.assertIn("nl-draft", owner_labels)
+
+            from fastapi import FastAPI
+            from fastapi.testclient import TestClient
+            from app.api.deps import get_current_user, get_db
+            from app.api.v1.skills import router
+            from app.schemas.auth import CurrentUser
+
+            app = FastAPI()
+            app.include_router(router, prefix="/api/v1")
+            app.dependency_overrides[get_db] = lambda: conn
+            app.dependency_overrides[get_current_user] = lambda: CurrentUser("viewer-1", "member", "Member", "test")
+            route = f"/api/v1/skills/{skill_id}/versions"
+            with TestClient(app) as client:
+                self.assertEqual(client.get(route, params={"version_id": rows[0][0]}).status_code, 200)
+                for entry in rows[1:]:
+                    self.assertEqual(client.get(route, params={"version_id": entry[0]}).status_code, 404)
+                for user_id, role in (("owner-1", "member"), ("administrator", "admin")):
+                    app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id, role, "Owner", "test")
+                    self.assertEqual(client.get(route, params={"version_id": rows[1][0]}).status_code, 200)
             conn.rollback()
 
 

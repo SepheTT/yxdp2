@@ -35,7 +35,7 @@ test("shared table, pagination, Enter/code and immediate/date filters; retry use
   const { render, screen, waitFor, fireEvent, cleanup } = await import("@testing-library/react");
   render(<Harness />);
   await waitFor(() => assert.ok(screen.getByText("synthetic")));
-  assert.ok(screen.getByText("7")); assert.ok(screen.getByText("尚未读入"));
+  assert.ok(screen.getByText("约 7 条明细")); assert.ok(screen.getByText("尚未读入"));
   assert.equal(screen.getByRole("table").getAttribute("data-slot"), "table");
   assert.ok(screen.getAllByRole("columnheader").every((head) => head.classList.contains("text-left")));
   assert.ok(screen.getByText("共 51 条 · 第 1 / 2 页"));
@@ -65,8 +65,8 @@ test("zero details use secondary explanation, disable read and explain on hover"
   const before = readKeys.length;
   render(<Harness />);
   await waitFor(() => assert.ok(screen.getByText("无明细")));
-  assert.ok(screen.getByText("0")); assert.ok(screen.getByText("无明细").classList.contains("text-muted-foreground"));
-  assert.ok(screen.getByText("10月9日 00:19"));
+  assert.ok(screen.getByText("约 0 条明细")); assert.ok(screen.getByText("无明细").classList.contains("text-muted-foreground"));
+  assert.ok(screen.getByText("最近读入 · 10月9日 00:19"));
   const button = screen.getByRole("button", { name: "读入：院内病案没有明细，无法读入。" });
   assert.ok(button.hasAttribute("disabled"));
   assert.equal(button.parentElement?.title, "院内病案没有明细，无法读入。");

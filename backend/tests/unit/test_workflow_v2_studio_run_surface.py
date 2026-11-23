@@ -70,7 +70,8 @@ class TestRunHistoryTests(unittest.TestCase):
             _run_row(run_id="r1"),
             _run_row(run_id="other", user_id="u2"),
         ]
-        with patch.object(projection, "fetch_all", return_value=rows):
+        with patch('app.services.skill_run_router_service.fetch_all', return_value=rows), \
+                patch('app.services.skill_run_router_service.check_object_read_access', return_value=None):
             result = projection.list_workflow_v2_test_runs(
                 MagicMock(), skill_id="s1", version_id="v1", user_id="u1", is_admin=False,
             )
@@ -83,14 +84,15 @@ class TestRunHistoryTests(unittest.TestCase):
 
     def test_an_admin_sees_every_run_for_the_version(self) -> None:
         rows = [_run_row(run_id="other", user_id="u2")]
-        with patch.object(projection, "fetch_all", return_value=rows):
+        with patch('app.services.skill_run_router_service.fetch_all', return_value=rows), \
+                patch('app.services.skill_run_router_service.check_object_read_access', return_value=None):
             result = projection.list_workflow_v2_test_runs(
                 MagicMock(), skill_id="s1", version_id="v1", user_id="u1", is_admin=True,
             )
         self.assertEqual([item["run_id"] for item in result["items"]], ["other"])
 
     def test_no_runs_means_nothing_to_recover(self) -> None:
-        with patch.object(projection, "fetch_all", return_value=[]):
+        with patch('app.services.skill_run_router_service.fetch_all', return_value=[]):
             result = projection.list_workflow_v2_test_runs(
                 MagicMock(), skill_id="s1", version_id="v1", user_id="u1", is_admin=False,
             )
@@ -105,6 +107,7 @@ class IncrementalEventTests(unittest.TestCase):
              "payload": {"node_id": "a"}, "label": "", "detail": "", "event_id": "e", "run_id": "r1", "created_at": ""},
         ]
         with patch.object(projection, "fetch_one", return_value=_run_row()), \
+                patch('app.services.skill_run_router_service.check_object_read_access', return_value=None), \
                 patch("app.services.general_run_event_service.list_general_run_events", return_value=events) as reader:
             page = projection.read_workflow_v2_run_events(
                 MagicMock(), run_id="r1", user_id="u1", is_admin=False, after_seq=3,
@@ -116,6 +119,7 @@ class IncrementalEventTests(unittest.TestCase):
 
     def test_an_empty_page_keeps_the_cursor_where_it_was(self) -> None:
         with patch.object(projection, "fetch_one", return_value=_run_row()), \
+                patch('app.services.skill_run_router_service.check_object_read_access', return_value=None), \
                 patch("app.services.general_run_event_service.list_general_run_events", return_value=[]):
             page = projection.read_workflow_v2_run_events(
                 MagicMock(), run_id="r1", user_id="u1", is_admin=False, after_seq=7,

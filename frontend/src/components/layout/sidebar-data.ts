@@ -24,7 +24,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import type { SidebarData } from './types'
-import { getProductCapability } from '@/lib/product-capabilities'
+import { canAccessProductCapability, getProductCapability } from '@/lib/product-capabilities'
 
 // Product copy and routes come from the canonical capability registry. Icons
 // remain a presentation concern here and are deliberately not part of the
@@ -120,17 +120,14 @@ export function getVisibleAdminItems(_flags: { productRegistryEnabled?: boolean 
 
 // ─── Member+ management items (visible to member and admin, not viewer) ──
 
-export const MEMBER_MGMT_ITEMS = [
-  KB_SUBMISSIONS_ITEM,
-  RULE_ASSETS_ITEM,
-]
+export const MEMBER_MGMT_ITEMS = [KB_SUBMISSIONS_ITEM]
 
 export const SETTINGS_ITEM = capabilityItem('people.personal_settings', Settings)
 
 export const HOME_ITEM = capabilityItem('home.dashboard', Home)
-export const PRODUCT_TASK_ITEM = capabilityItem('agents.chat', MessageSquare, '任务')
+export const PRODUCT_TASK_ITEM = capabilityItem('agents.chat', MessageSquare)
 export const PRODUCT_CAPABILITY_ITEM = {
-  ...capabilityItem('agents.my_skills', Briefcase, '能力'),
+  ...capabilityItem('agents.my_skills', Briefcase),
   activeMatch: 'capability_group' as const,
 }
 export const PRODUCT_KNOWLEDGE_ITEM = {
@@ -139,7 +136,7 @@ export const PRODUCT_KNOWLEDGE_ITEM = {
 }
 export const PRODUCT_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历')
 export const WORKSPACE_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历中心')
-export const PRODUCT_RUNS_ITEM = capabilityItem('tasks.runs', FileText, '运行记录')
+export const PRODUCT_RUNS_ITEM = capabilityItem('tasks.runs', FileText)
 export const MANAGEMENT_CENTER_ITEM = {
   ...capabilityItem('platform.directory', Settings, '管理中心'),
   activeMatch: 'management_group' as const,
@@ -175,6 +172,13 @@ export function buildSidebarData(flags: {
   const isMember = role === 'member' || isAdmin
   const vocabularyVisible = flags.accessProfile !== 'chat_first' && (isAdmin || (role === 'member' && flags.isClinicalReviewer === true))
 
+  const ruleAssets = getProductCapability('knowledge.rule_assets')
+  const ruleAssetsVisible = ruleAssets && canAccessProductCapability(ruleAssets, {
+    role: isAdmin ? 'admin' : isMember ? 'member' : 'viewer',
+    accessProfile: flags.accessProfile === 'chat_first' ? 'chat_first' : 'standard',
+    isClinicalReviewer: flags.isClinicalReviewer,
+  })
+
   if (flags.productShellEnabled && flags.accessProfile !== 'chat_first') {
     return {
       navGroups: [
@@ -207,7 +211,7 @@ export function buildSidebarData(flags: {
 
   const groups: SidebarData['navGroups'] = [
     {
-      title: '工作台',
+      title: '导航',
       items: workspaceItems,
     },
   ]
@@ -228,12 +232,12 @@ export function buildSidebarData(flags: {
   if (isMember) {
     groups.push({
       title: '职责与治理',
-      items: [...MEMBER_MGMT_ITEMS, ...(vocabularyVisible ? [VOCABULARY_ITEM] : [])],
+      items: [...MEMBER_MGMT_ITEMS, ...(vocabularyVisible ? [VOCABULARY_ITEM] : []), ...(ruleAssetsVisible ? [RULE_ASSETS_ITEM] : [])],
     })
   }
 
   if (isAdmin) {
-    const responsibilityRoutes = new Set([...MEMBER_MGMT_ITEMS, VOCABULARY_ITEM].map((item) => item.url))
+    const responsibilityRoutes = new Set([...MEMBER_MGMT_ITEMS, VOCABULARY_ITEM, RULE_ASSETS_ITEM].map((item) => item.url))
     groups.push({
       title: '管理',
       items: [

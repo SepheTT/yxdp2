@@ -17,6 +17,7 @@ from app.services.per_check_packet_contract import INTERNAL_KEY, validate_packet
 from app.services.per_check_packet_input import PacketInput, subset, staged_registry
 from app.services.packet_capacity import CONCURRENCY, PacketBudget, transport_slot
 from app.services.packet_v2_transport import PacketRunStopped
+from app.services.packet_layered_evidence import manifest_read_scope
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 from app.services.tool_runtime.document_delivery import DocumentDelivery
 from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
@@ -907,6 +908,7 @@ def _v2_shape_retry(response, parsed, round_index):
     return None
 
 
+@manifest_read_scope()
 def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
     """Same packet execution owner, with durable unique rows before one followup."""
     from app.services.packet_v2_codec import ANSWER_SHAPE_POLICY, parse as parse_json, submission
@@ -927,7 +929,7 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
         def check():
             authority(conn, host, resource)
             check_stop(conn, host.run_id)
-            store.packet_row(conn, item)
+            store.check_packet_claim(conn, item)
             if budget.remaining() <= 0:
                 raise ToolLoopBudgetExceeded('time_cap')
         def admit():
@@ -1045,6 +1047,7 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
             return dict(execution_state=reason)
 
 
+@manifest_read_scope()
 def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
     from app.services.common_result_exit_service import verify_submission
     resource = loads_json(item['frozen_input_json'], {})
@@ -1647,9 +1650,12 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
                     store.update_table(conn, row, status='failed', error_code='packet_attempt_outcome_unknown')
             pending = [r for r in store.packet_items(conn, run_id) if r['status'] == 'pending']
             if pending:
-                dispatch_items(pending, concurrency=frozen['runtime_config']['concurrency'], start=start, observe=observe,
-                    cancel=cancel, check=check, tick=lambda:progress(event_type='packet_progress', status='running',
-                        label='正在逐项检查', payload=dict(expected_pairs=len(expected)+len(host_pairs))))
+                # Packet counts come from the durable ledger. This notification
+                # marks entry into the stage instead of writing the same tick.
+                progress(event_type='packet_progress', status='running', label='正在逐项检查',
+                         payload=dict(expected_pairs=len(expected)+len(host_pairs)))
+                dispatch_items(pending, concurrency=frozen['runtime_config']['concurrency'], start=start,
+                               observe=observe, cancel=cancel, check=check)
         except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
             conn.rollback()
             current = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id,))
@@ -1657,11 +1663,11 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
                 or checked_stop_reason or ('cancelled' if isinstance(exc, InterruptedError) else exc.reason))
             store.cancel_packets(conn, run_id, reason=stopped)
             conn.commit()
-        for row in store.packet_items(conn, run_id):
+        ledger = store.packet_items(conn, run_id)
+        for row in ledger:
             consume(row)
         from app.services.packet_v2_progress import mark_stage
         mark_stage(conn, run_id, 'summarizing')
-        ledger = store.packet_items(conn, run_id)
         report, floor = _v2_report(snapshot, preparation, ledger, qualified, findings, gaps,
             stopped=stopped, blocked=blocked, background_deliveries=background_deliveries, classification_deliveries=classification_deliveries)
         return _seal_v2_result(host, version, snapshot, report, floor, original_input, stopped)

@@ -31,6 +31,7 @@ from app.services.external_operation_skill_tools import (
     build_external_operation_run_proof,
     resolve_eligible_version_bindings,
 )
+from app.services import skill_access_policy
 from app.services.skill_config_service import infer_skill_scope, normalize_capability_type, normalize_skill_config
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
 from app.services.skill_runtime_policy import resolve_runtime_policy
@@ -100,17 +101,104 @@ def _is_clinical_event_version(version: dict | None) -> bool:
     return str((version or {}).get("runtime_adapter") or "").strip() == CLINICAL_EVENT_RUNTIME_ADAPTER
 
 
-def _is_skill_visible_to_user(skill: dict, *, user_id: str, is_admin: bool) -> bool:
-    """Mirror skill detail visibility for public run endpoints."""
-    if is_admin:
-        return True
+def resolve_run_version(
+    conn: Any,
+    skill_id: str,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    version_id: str | None = None,
+    head_department: str | None = None,
+    allow_install: bool = True,
+    published_request_only: bool = False,
+    include_form_version: bool = False,
+) -> dict | None:
+    """Limit the version range first, then let runtime policy select within it."""
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        return None
+    requested = str(version_id or "").strip() or None
+    department_visible = bool(head_department and head_department == skill.get("department_id"))
+    is_owner_or_admin = is_admin or (skill.get("owner_user_id") or skill.get("updated_by")) == user_id
+    has_broad_version_access = is_owner_or_admin or skill.get("visibility_scope") in {"shared", "system"}
+    installed = None
+    if not has_broad_version_access:
+        if allow_install:
+            installed = skill_access_policy.installed_published_version_id(conn, skill_id, user_id=user_id)
+        if (installed and requested and requested != installed) or (not installed and not department_visible):
+            return None
 
-    owner_id = _resolve_skill_owner_id(skill)
-    if owner_id in (user_id, "default"):
-        return True
+    if not skill_access_policy.can_view_skill_detail(
+        is_owner_or_admin=is_owner_or_admin,
+        installed_version_id=installed,
+        get_published_version=lambda: (
+            skill_access_policy.latest_published_skill_version(conn, skill_id, fetch_one_fn=fetch_one) or {}
+        ).get("version_label"),
+    ):
+        return None
 
-    visibility_scope = str(skill.get("visibility_scope") or "user")
-    return visibility_scope in ("shared", "system")
+    # A visible draft or unknown ID is a 404 at the directory, even when the
+    # actor cannot run the skill. The regular form can show a blocked pin.
+    if published_request_only and requested and not installed and not fetch_one(
+        conn,
+        "SELECT 1 FROM skill_versions WHERE skill_version_id = %s AND skill_id = %s AND is_published = 1",
+        (requested, skill_id),
+    ):
+        return None
+
+    # Department visibility permits browsing but does not grant a runnable version.
+    if has_broad_version_access or installed:
+        decision = resolve_runtime_policy(
+            conn,
+            skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            purpose="public_run",
+            require_general=True,
+            explicit_version_id=requested or installed,
+            require_published_version=True,
+            prefetched_skill=skill,
+            fetch_one_fn=fetch_one,
+            fetch_all_fn=fetch_all,
+        )
+    else:
+        decision = {"skill": skill, "can_run": False, "reason": "install_required"}
+    decision["launch_version_id"] = requested or decision.get("version_id") or installed
+    decision["requested_version_id"] = requested
+    decision["installed_only_version_id"] = installed
+    if decision.get("reason") == "archived":
+        # Reuse the exact install grant. The runtime policy stops at archive
+        # status, so this is a notice version and never a runnable version.
+        if installed:
+            decision["archived_install_version"] = installed
+        if include_form_version:
+            archive_pin = requested or installed
+            form_version = fetch_one(conn, """SELECT skill_version_id FROM skill_versions
+                WHERE skill_id=%s AND is_published=1 AND (%s::text IS NULL OR skill_version_id=%s)
+                ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""", (skill_id, archive_pin, archive_pin))
+            if archive_pin and not form_version:
+                return None
+            decision["form_version"] = form_version
+        return decision
+    if include_form_version and not decision.get("can_run") and not requested:
+        if installed:
+            decision["form_version"] = fetch_one(
+                conn,
+                "SELECT * FROM skill_versions WHERE skill_version_id = %s AND skill_id = %s AND is_published = 1",
+                (installed, skill_id),
+            )
+        else:
+            decision["form_version"] = fetch_one(
+                conn,
+                """
+                SELECT * FROM skill_versions WHERE skill_id = %s
+                  AND (is_published = 1 OR %s)
+                ORDER BY (CASE WHEN is_published = 1 THEN 1 ELSE 0 END) DESC, created_at DESC, skill_version_id DESC
+                LIMIT 1
+                """,
+                (skill_id, bool(decision.get("is_owner"))),
+            )
+    return decision
 
 
 def resolve_public_run_target(
@@ -121,15 +209,19 @@ def resolve_public_run_target(
     is_admin: bool = False,
     version_id: str | None = None,
     record_version_ids: list[str] | None = None,
+    head_department: str | None = None,
+    allow_install: bool = True,
+    published_request_only: bool = False,
+    include_form_version: bool = False,
 ) -> dict:
     """Resolve run target for public run page.
 
     ``version_id`` is the exact published version the caller asked for — the
     publish handoff opens ``立即运行`` on a specific version, and a run entry
     that quietly executed "whatever is published now" would break that promise.
-    The pin is resolved by the shared runtime policy, which is what proves the
-    version belongs to this Skill and is published; an unusable pin is reported
-    as a block, never downgraded to the latest published version.
+    The shared selector applies the install grant and runtime policy before
+    this function checks execution prerequisites. An unusable explicit pin
+    is reported as a block without substituting another version.
 
     Returns dict with keys:
         skill, version, requested_version_id, is_owner, is_installed,
@@ -148,29 +240,24 @@ def resolve_public_run_target(
         "block_message": None,
     }
 
-    decision = resolve_runtime_policy(
-        conn,
-        skill_id,
-        user_id=user_id,
-        is_admin=is_admin,
-        purpose="public_run",
-        require_general=True,
-        explicit_version_id=requested_version_id,
-        require_published_version=True,
-        fetch_one_fn=fetch_one,
-        fetch_all_fn=fetch_all,
+    decision = resolve_run_version(
+        conn, skill_id, user_id=user_id, is_admin=is_admin, version_id=requested_version_id,
+        head_department=head_department, allow_install=allow_install,
+        published_request_only=published_request_only,
+        include_form_version=include_form_version,
     )
-    skill = decision.get("skill")
-    if not skill:
-        return result  # caller should raise 404
-    if not _is_skill_visible_to_user(skill, user_id=user_id, is_admin=is_admin):
-        # Installed private market skills are visible through the runtime policy.
-        if not decision.get("is_installed") and decision.get("relationship") != "user_install":
-            return result  # caller should raise 404
+    if decision is None:
+        return result
+    skill = decision["skill"]
+    archived_install_version = decision.get("archived_install_version")
 
     result["skill"] = skill
+    result["form_version"] = decision.get("form_version")
+    result["installed_only_version_id"] = decision.get("installed_only_version_id")
     result["is_owner"] = bool(decision.get("is_owner"))
-    result["is_installed"] = bool(decision.get("is_installed"))
+    result["is_installed"] = bool(archived_install_version or decision.get("is_installed"))
+    if archived_install_version:
+        result["archived_install_version"] = archived_install_version
     result["effective_install_source"] = decision.get("effective_install_source")
 
     reason = decision.get("reason")
@@ -180,7 +267,7 @@ def resolve_public_run_target(
             result["block_message"] = "该版本的执行配置已停用"
         elif reason == "archived":
             result["block_reason"] = "archived"
-            result["block_message"] = "该技能已下线，请联系管理员"
+            result["block_message"] = str(skill.get("archived_reason") or "该能力已下线，请联系管理员")
         elif reason == "drift_repair_required":
             result["block_reason"] = "drift_repair_required"
             result["block_message"] = "该技能状态异常，请联系管理员修复后再使用"
@@ -369,6 +456,33 @@ def _run_page_table_batch_entry(conn, version, *, user_id, is_admin):
     return None
 
 
+def _table_declared_columns(conn, version, table_profile, table_batch_entry):
+    """Expose only column labels on the authorized, exact table entry."""
+    if not version or not (table_profile or table_batch_entry):
+        return []
+    if table_profile:
+        from app.services.platform_batch_wrapper import platform_batch_wrapper_child
+        child = platform_batch_wrapper_child(conn, version)
+        if child:
+            version = fetch_one(conn, 'SELECT input_schema_json FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', child)
+    schema = loads_json((version or {}).get('input_schema_json'), {}) or {}
+    columns = schema.get('table_columns') if isinstance(schema, dict) else None
+    if not isinstance(columns, list) or not 0 < len(columns) <= 100:
+        return []
+    result = []
+    labels = set()
+    for column in columns:
+        if not isinstance(column, dict) or not isinstance(column.get('required'), bool):
+            return []
+        value = column.get('label')
+        label = value.strip() if isinstance(value, str) else ''
+        if not label or len(label) > 80 or label.casefold() in labels or any(c in label for c in ('\n', '\r', '\t')):
+            return []
+        labels.add(label.casefold())
+        result.append(dict(label=label, required=column['required']))
+    return result
+
+
 def get_run_config_v2(
     conn: Any,
     skill_id: str,
@@ -377,6 +491,9 @@ def get_run_config_v2(
     is_admin: bool = False,
     version_id: str | None = None,
     record_version_ids: list[str] | None = None,
+    head_department: str | None = None,
+    allow_install: bool = True,
+    published_request_only: bool = False,
 ) -> Optional[dict]:
     run_target = resolve_public_run_target(
         conn,
@@ -384,46 +501,30 @@ def get_run_config_v2(
         user_id=user_id,
         is_admin=is_admin,
         version_id=version_id,
+        include_form_version=not published_request_only,
+        head_department=head_department,
+        allow_install=allow_install,
+        published_request_only=published_request_only,
         **(dict(record_version_ids=record_version_ids) if record_version_ids else {}),
     )
     skill = run_target.get("skill")
     if not skill:
         return None
 
+    if run_target.get("block_reason") == "archived":
+        archived_version = run_target.get("form_version")
+        return dict(skill_id=skill_id, skill_name=skill.get('skill_name'), skill_code=skill.get('skill_code'),
+            skill_category=skill.get('skill_category'), skill_scope=skill.get('skill_scope') or 'general',
+            requested_version_id=run_target["requested_version_id"], selected_version_published=bool(archived_version),
+            selected_version_id=(archived_version or {}).get('skill_version_id'),
+            can_run=False, block_reason='archived', block_message=run_target['block_message'],
+            skill_config_json={}, output_schema_json={})
+
     owner_id = _resolve_skill_owner_id(skill)
     is_owner = (owner_id == user_id) or is_admin
 
     requested_version_id = run_target.get("requested_version_id")
-    version = run_target.get("version")
-    if version is None and requested_version_id:
-        # The caller pinned a version and it did not resolve. The fallbacks
-        # below deliberately do not run: showing the newest version's form
-        # under a pinned URL is what "the version only lives in the URL" means.
-        version = None
-    elif version is None:
-        version = fetch_one(
-            conn,
-            """
-            SELECT *
-            FROM skill_versions
-            WHERE skill_id = %s
-            ORDER BY (CASE WHEN is_published = 1 THEN 1 ELSE 0 END) DESC, created_at DESC, skill_version_id DESC
-            LIMIT 1
-            """,
-            (skill_id,),
-        )
-    if version and not is_owner and not version.get("is_published"):
-        version = fetch_one(
-            conn,
-            """
-            SELECT *
-            FROM skill_versions
-            WHERE skill_id = %s AND is_published = 1
-            ORDER BY created_at DESC, skill_version_id DESC
-            LIMIT 1
-            """,
-            (skill_id,),
-        )
+    version = run_target.get("version") or run_target.get("form_version")
 
     skill_scope = infer_skill_scope(
         skill.get("skill_scope"),
@@ -485,12 +586,13 @@ def get_run_config_v2(
         block_message = '这个能力的当前版本还没有可运行的表格流程，请联系创建者确认发布状态。'
 
     alternatives = []
-    if block_reason == 'PATIENT_RECORD_FACTS_PAUSED':
+    if block_reason == 'PATIENT_RECORD_FACTS_PAUSED' and not run_target.get('installed_only_version_id'):
         for candidate in fetch_all(conn, "SELECT * FROM skill_versions WHERE skill_id=%s AND is_published=1 ORDER BY created_at DESC", (skill_id,)):
             if candidate['skill_version_id'] == (version or {}).get('skill_version_id'):
                 continue
             alternative = resolve_public_run_target(conn, skill_id, user_id=user_id, is_admin=is_admin,
-                version_id=candidate['skill_version_id'], record_version_ids=record_version_ids)
+                version_id=candidate['skill_version_id'], record_version_ids=record_version_ids,
+                head_department=head_department, allow_install=allow_install)
             if alternative.get('can_run'):
                 alternatives.append(dict(version_id=candidate['skill_version_id'], label=candidate.get('version_label') or '其他已发布版本'))
     from app.services.published_version_display import published_version_numbers
@@ -500,6 +602,7 @@ def get_run_config_v2(
         "description": skill.get("description") or skill.get("clinical_intent") or (version or {}).get("clinical_intent"),
         "selected_version_published": bool((version or {}).get("is_published")),
         "table_batch_entry": table_batch_entry,
+        "table_columns": _table_declared_columns(conn, version, table_profile, table_batch_entry) if can_run else [],
         "skill_id": skill["skill_id"],
         "skill_name": skill.get("skill_name"),
         "skill_code": skill.get("skill_code"),
@@ -977,6 +1080,23 @@ async def stream_skill_run(
                     # demands. Sharing the request's connection across threads
                     # is not the alternative: that is what the workflow branch
                     # already refuses to do.
+                    from app.services.skill_run_router_service import progress_stage_code
+                    from app.services.general_run_event_service import append_general_run_event
+                    seen_stages = set()
+
+                    def progress(event):
+                        stage = progress_stage_code(event.get('event_type'), event.get('payload') or {})
+                        if stage is None or stage in seen_stages:
+                            return
+                        try:
+                            with get_conn() as event_conn:
+                                append_general_run_event(event_conn, run_id, event_type='preview_stage',
+                                                         status='running', payload={'stage': stage})
+                                event_conn.commit()
+                            seen_stages.add(stage)
+                        except Exception as exc:
+                            logger.warning('preview_stage_unavailable', extra={'exception_type': type(exc).__name__})
+
                     with get_conn() as agent_conn:
                         return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
                             run_id,
@@ -995,10 +1115,11 @@ async def stream_skill_run(
                             run_is_admin=is_admin,
                             run_department_id=_run_dept,
                             run_purpose=run_purpose,
+                            progress_callback=progress if run_purpose == "studio_eval" else None,
                         ), conn=agent_conn)
 
                 result = await asyncio.to_thread(_run_deep_agent_sync)
-                formatted = _format_result(result)
+                formatted = _format_result(result, technical=is_admin or run_purpose != "studio_eval")
                 if formatted:
                     yield format_text_delta(formatted)
                 streamed_result = result
@@ -1226,9 +1347,20 @@ def build_pinned_skill_input_text(
     return "\n\n".join(sections)
 
 
-def _format_result(result: dict) -> str:
+def _format_result(result: dict, *, technical=True) -> str:
     """Format deep_agent / tool-loop result for streaming output."""
     output = str(result.get("output") or "").strip()
+    if not technical:
+        report = result.get('output_object')
+        if isinstance(report, dict) and report.get('encounter_ref'):
+            if report.get('schema_version') == 'check_items/v1':
+                from app.services.check_items_contract import render
+                return render(report)
+            if all(key in report for key in ('facts', 'issues', 'gaps')):
+                from app.services.patient_record_result_contract import render_report
+                return render_report(report)
+            return ''
+        return output
     warnings = [str(item) for item in (result.get("warnings") or []) if str(item).strip()]
     artifacts = result.get("artifacts") or []
 

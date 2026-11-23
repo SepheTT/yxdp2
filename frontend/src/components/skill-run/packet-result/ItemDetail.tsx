@@ -20,7 +20,7 @@ function Warning({code}: {code: string}) {
   const text = evidenceWarningText(code);
   return text ? <p className="pr-evidence-warning">{text}</p> : null;
 }
-function SourceCard({basis, item, report}: {basis: Basis; item: CheckItem; report: CheckItemsReportValue}) {
+export function SourceCard({basis, item, report}: {basis: Basis; item: CheckItem; report: CheckItemsReportValue}) {
   const warnings = warningsFor(item, basis), role = roles[basis.role];
   const status = basis.record_evidence_status || (basis.role === 'object_original' ? item.basis_status.object_original
     : basis.role === 'reference_original' ? item.basis_status.reference_original : basis.role === 'local_rule_original' ? item.basis_status.local_rule_original : undefined);

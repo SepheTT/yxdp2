@@ -893,6 +893,7 @@
         "summary_requirement": "汇总问题及出处",
         "unsupported_reason": "",
         "original_text": "  合成工作要求\n否定、例外与空白保留。 ",
+        "confirmed_original_text": null,
         "child_skill_id": null,
         "child_version_id": null,
         "confirmed": false

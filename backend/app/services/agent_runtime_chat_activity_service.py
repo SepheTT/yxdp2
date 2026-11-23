@@ -318,6 +318,9 @@ def project_pi_chat_activity(
                 and ((row.get("result_json") or {}).get("publication_result", {}).get("publication", {}).get("publication_hash")
                      in (projection.get("composable_response_parts") or {}).get("publication_hashes", []))
                 for row in rows)
+             else "原文核验未完成" if (projection.get("composable_response_parts") or {}).get("answer_error_code") in {
+                "agent_controlled_reading_no_progress", "agent_controlled_reading_no_progress_after_delivery",
+            }
              else "资料处理执行失败，未取得可发布答案") if answer_failed
             else f"采用 {adopted_documents} 份文献 · 来源与发布校验完成"
             if qualified and adopted_documents > 0

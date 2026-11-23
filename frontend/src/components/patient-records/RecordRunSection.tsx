@@ -15,13 +15,12 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [skills, setSkills] = useState<SkillItem[]>([]);
-  const [selection, setSelection] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!open) return;
     let live = true;
-    setLoading(true); setError(""); setSkills([]); setSelection("");
+    setLoading(true); setError(""); setSkills([]);
     void listSkills({ active_published: true, encounter_input: true, record_version_ids: [versionId] }).then((items) => {
       if (live) setSkills(items);
     }).catch((reason) => { if (live) setError(patientRecordError(reason)); })
@@ -32,23 +31,21 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
     <Button variant="outline" disabled={disabled || Boolean(unavailableReason)} onClick={() => setOpen((value) => !value)}>运行能力</Button>
     {unavailableReason ? <p role="status" className="text-sm">{unavailableReason}</p> : null}
     {open ? <div className="space-y-2 rounded-md border border-border bg-card p-3">
-      <p className="text-sm">病历输入已固定为当前页面版本。</p>
       <select aria-label="选择病历能力" className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
-        value={selection} onChange={(event) => setSelection(event.target.value)}>
+        value="" disabled={disabled || Boolean(unavailableReason) || loading} onChange={(event) => {
+          const skill = skills.find((item) => item.skill_id === event.target.value);
+          if (!skill?.runnable_version_id || skill.run_available === false) return;
+          const query = new URLSearchParams({ skill_version_id: skill.runnable_version_id,
+            encounter_id: encounterId, record_version_id: versionId });
+          router.push(`/skills/${encodeURIComponent(skill.skill_id)}/run?${query}`);
+        }}>
         <option value="">请选择能力</option>
         {skills.map((skill) => <option key={skill.skill_id} value={skill.skill_id} disabled={skill.run_available === false}>
           {skill.skill_name}{skill.run_available === false ? "（暂不可用）" : ""} · {skill.runnable_version_number ? `第 ${skill.runnable_version_number} 版` : "已发布"}
         </option>)}
       </select>
-      <Button disabled={disabled || Boolean(unavailableReason) || loading || !selection} onClick={() => {
-        const skill = skills.find((item) => item.skill_id === selection);
-        if (!skill?.runnable_version_id || skill.run_available === false) return;
-        const query = new URLSearchParams({ skill_version_id: skill.runnable_version_id,
-          encounter_id: encounterId, record_version_id: versionId });
-        router.push(`/skills/${encodeURIComponent(skill.skill_id)}/run?${query}`);
-      }}>填写运行输入</Button>
       {loading ? <p role="status">正在读取可运行能力…</p> : !skills.length && !error ? <p>暂无可运行的病历能力。</p> : null}
-      {skills.filter(s => s.run_available === false).map(s => <p key={s.skill_id} role="status" className="text-sm">{s.skill_name}：{s.run_block_message} <a href={`/skills/${encodeURIComponent(s.skill_id)}`} className="underline">选择其他版本</a></p>)}
+      {skills.filter(s => s.run_available === false).map(s => <p key={s.skill_id} role="status" className="text-sm">{s.skill_name}：{s.run_block_message}</p>)}
     {error ? <p role="alert">{error}</p> : null}
     </div> : null}
   </div>;
@@ -57,7 +54,7 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
 function RunLine({ run }: { run: PatientRecordRun }) {
   return <div className="flex flex-wrap items-center gap-3">
     <span>{run.result_completion ? <Badge variant="outline">{run.result_completion.label}</Badge> : run.conclusion ? <Badge variant="outline">{run.conclusion}</Badge> : <span>{getSkillRunStatusMeta(run.status).label}{run.report_status === "partial" ? " · 部分结果" : ""}</span>}</span>
-    <span className="text-muted-foreground">{run.version_label} · 病历第 {run.upload_sequence} 版</span>
+    <span className="text-muted-foreground">{run.published_version_number ? `第 ${run.published_version_number} 版` : "历史版本"} · 病历第 {run.upload_sequence} 版</span>
     {run.record_version_status === "voided" ? <span className="text-warning-fg">引用的病历版本已作废</span> : null}
     <time dateTime={run.created_at}>{localTime(run.created_at)}</time>
     <a className="text-primary underline" href={`/skill-runs/${encodeURIComponent(run.run_id)}`}>查看结果</a>

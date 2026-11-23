@@ -27,16 +27,16 @@ const base = {
 };
 
 const viewer = buildSidebarData({ ...base, role: "viewer" });
-assert.deepEqual(viewer.navGroups[0].items.map((item) => item.title), ["任务", "能力", "知识", "病历", "运行记录"]);
+assert.deepEqual(viewer.navGroups[0].items.map((item) => item.title), ["对话", "能力", "知识", "病历", "运行记录"]);
 assert.equal(nestedUrls(viewer).includes("/scheduled-tasks"), false);
 assert.equal(nestedUrls(viewer).includes("/platform-config"), false);
 
 const member = buildSidebarData({ ...base, role: "member" });
-assert.deepEqual(member.navGroups[0].items.map((item) => item.title), ["任务", "能力", "知识", "病历", "定时任务", "运行记录"]);
+assert.deepEqual(member.navGroups[0].items.map((item) => item.title), ["对话", "能力", "知识", "病历", "定时任务", "运行记录"]);
 
 const admin = buildSidebarData({ ...base, role: "admin" });
 assert.deepEqual(admin.navGroups.map((group) => group.title), ["导航"]);
-assert.deepEqual(admin.navGroups[0].items.map((item) => item.title), ["任务", "能力", "知识", "病历", "定时任务", "运行记录", "用药写法词库", "管理中心"]);
+assert.deepEqual(admin.navGroups[0].items.map((item) => item.title), ["对话", "能力", "知识", "病历", "定时任务", "运行记录", "用药写法词库", "管理中心"]);
 assert.equal(admin.navGroups[0].items.every((item) => !("items" in item)), true);
 
 const schedulerOff = buildSidebarData({ ...base, schedulerEnabled: false, role: "admin" });

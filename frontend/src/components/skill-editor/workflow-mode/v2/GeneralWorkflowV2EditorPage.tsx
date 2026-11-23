@@ -774,7 +774,7 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
           data-testid="workflow-v2-toolbar"
           className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3 py-2"
         >
-          <Button size="icon" variant="ghost" asChild aria-label={searchParams.get("returnTo") ? "返回步骤填写" : "返回能力中心"}>
+          <Button size="icon" variant="ghost" asChild aria-label={searchParams.get("returnTo") ? "返回步骤填写" : "返回能力"}>
             <Link href={searchParams.get("returnTo") ? normalizeStudioReturnHref(searchParams.get("returnTo")) : "/my-skills"}><ArrowLeft className="size-4" aria-hidden="true" /></Link>
           </Button>
           <h1 className="min-w-0 truncate text-base font-semibold">{workflowName}</h1>

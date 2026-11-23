@@ -12002,6 +12002,19 @@
     },
     {
       "binding_scope": "support",
+      "canonical_ref": "source.policy_references/rule_asset_manager_owner_clinical_acl",
+      "decision_ref": "backend/app/api/v1/rule_assets.py::require_rule_asset_manager; fix59-WP-A-c58beb295",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "rule_asset_manager_owner_clinical_acl",
+        "source_id": "policy_references"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
       "canonical_ref": null,
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": "K：旧病例/质控/审方 graph 节点退休；新病历工具与事实存储使用不同身份、权限和出处契约。",
@@ -14128,6 +14141,9 @@
       "scope": "support"
     },
     "source.policy_references/public": {
+      "scope": "support"
+    },
+    "source.policy_references/rule_asset_manager_owner_clinical_acl": {
       "scope": "support"
     },
     "source.policy_references/terminology_admin_or_clinical_source_acl": {

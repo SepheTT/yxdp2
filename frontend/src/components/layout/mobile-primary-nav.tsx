@@ -7,7 +7,7 @@ import { Briefcase, FileText, FolderOpen, ListChecks } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const BASE_ITEMS = [
-  { label: "任务", href: "/chat", icon: ListChecks },
+  { label: "对话", href: "/chat", icon: ListChecks },
   { label: "能力", href: "/my-skills", icon: Briefcase },
   { label: "知识", href: "/library", icon: FolderOpen },
   { label: "运行记录", href: "/skill-runs", icon: FileText },

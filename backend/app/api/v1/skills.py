@@ -35,6 +35,7 @@ from app.services.agent_product_profile_service import (
     save_agent_product_profile,
 )
 from app.services.skill_access_policy import (
+    can_view_skill_detail,
     check_skill_export,
     check_skill_edit,
     filter_skill_version_fields,
@@ -616,7 +617,7 @@ def get_skill_package_item(
         package_id,
         owner_user_id=current_user.user_id,
         is_admin=current_user.role == "admin",
-        include_system=include_system,
+        include_system=include_system and current_user.is_admin,
     )
     if not item:
         raise HTTPException(status_code=404, detail="skill package not found")
@@ -636,7 +637,7 @@ def get_skill_package_files(
             package_id,
             owner_user_id=current_user.user_id,
             is_admin=current_user.role == "admin",
-            include_system=include_system,
+            include_system=include_system and current_user.is_admin,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -658,7 +659,7 @@ def get_skill_package_file_content(
             path=path,
             owner_user_id=current_user.user_id,
             is_admin=current_user.role == "admin",
-            include_system=include_system,
+            include_system=include_system and current_user.is_admin,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -874,6 +875,12 @@ def get_skill_resources_item(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
+    skill = get_skill_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    if check_skill_export(skill, current_user):
+        _skill_install_read_version(conn, skill, current_user)
+        raise HTTPException(403, "technical_skill_resources_owner_only")
     try:
         result = get_skill_resources(
             conn,
@@ -992,6 +999,13 @@ def get_skill_item(
     if not item:
         raise HTTPException(status_code=404, detail="skill not found")
     installed_version_id = _skill_install_read_version(conn, item, current_user)
+    from app.services.skill_access_policy import is_skill_owner_or_admin
+    if not can_view_skill_detail(
+        is_owner_or_admin=is_skill_owner_or_admin(item, current_user),
+        installed_version_id=installed_version_id,
+        get_published_version=lambda: item.get("published_version"),
+    ):
+        raise HTTPException(404, "skill not found")
     if installed_version_id:
         item = get_skill_detail(conn, skill_id, version_id=installed_version_id)
         if not item:
@@ -1002,7 +1016,7 @@ def get_skill_item(
             "visibility_scope", "skill_kind", "skill_category", "skill_scope", "capability_type",
             "execution_profile", "domain_engine", "capability_family", "current_version",
             "published_version", "launch_contract", "entry_shell_policy", "preferred_entry_shell",
-            "runtime_adapter", "output_object_types",
+            "archived_reason", "runtime_adapter", "output_object_types",
         }}
     return ok(item)
 
@@ -1096,18 +1110,22 @@ def get_skill_versions(
     skill_id: str,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
+    version_id: str | None = None,
 ):
     skill = get_skill_detail(conn, skill_id)
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
     installed_version_id = _skill_install_read_version(conn, skill, current_user)
+    if version_id and installed_version_id and version_id != installed_version_id:
+        raise HTTPException(404, "skill version not found")
+    selected_version_id = version_id or installed_version_id
     try:
         items = list_skill_versions(
             conn,
             skill_id,
             viewer_user_id=current_user.user_id,
             is_admin=current_user.role == "admin",
-            **({"version_id": installed_version_id} if installed_version_id else {}),
+            **({"version_id": selected_version_id} if selected_version_id else {}),
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -1115,6 +1133,8 @@ def get_skill_versions(
         from app.services.skill_access_policy import INSTALLED_VERSION_READ_FIELDS
         items = [{k: v for k, v in item.items() if k in INSTALLED_VERSION_READ_FIELDS}
                  for item in items if item.get("skill_version_id") == installed_version_id and item.get("is_published")]
+    if version_id and not items:
+        raise HTTPException(404, "skill version not found")
     items = [filter_skill_version_fields(v, current_user, skill) for v in items]
     return ok(items)
 

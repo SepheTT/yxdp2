@@ -668,7 +668,7 @@ function buildRunRequirements(config: SkillRunConfigV2): SkillOverviewViewModel[
 // patient-record skill keeps a chat-mode contract but cannot be started from chat.
 function launchEntryLabel(config: SkillRunConfigV2): string {
   if (config.preferred_entry_shell === "chat") return "对话入口";
-  if (config.preferred_entry_shell === "case_workspace" || config.launch_contract?.mode === "workspace") return "工作台入口";
+  if (config.preferred_entry_shell === "case_workspace" || config.launch_contract?.mode === "workspace") return "病历处理入口";
   return "任务运行入口";
 }
 

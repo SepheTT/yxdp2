@@ -11,6 +11,7 @@ import {
   FileSearch,
   KeyRound,
   Network,
+  PackageOpen,
   Plug,
   Settings,
   Share2,
@@ -45,6 +46,7 @@ const ENTRY_ICONS: Record<string, LucideIcon> = {
   "operations.api_readiness": Activity,
   "operations.offline_delivery": Download,
   "agent_admin.sandbox_settings": Box,
+  "agent_admin.assets": PackageOpen,
 };
 
 // Frozen IA order. Registry order is an implementation detail of the JSON file
@@ -79,8 +81,7 @@ const REGISTRY_GROUPS: { id: string; title: string; entryIds: string[] }[] = [
   },
 ];
 
-// The two cross-workspace jumps are not registry management entries: they lead
-// to the 能力 / 知识 workspaces, which own their own professional tools.
+// These links lead to the workspaces that own their governance tools.
 const BUSINESS_GOVERNANCE: ShelfItem[] = [
   { key: "governance.capabilities", label: "能力治理", description: "创建、发布、测试与资产", route: "/my-skills", icon: Building2 },
   { key: "governance.knowledge", label: "知识治理", description: "知识库、规则与文档", route: "/library", icon: BookOpen },
@@ -143,7 +144,10 @@ export function ManagementCenterSections({ capabilities }: { capabilities: Produ
       {REGISTRY_GROUPS.map((group) => (
         <ShelfSection key={group.id} title={group.title} items={toShelfItems(capabilities, group)} />
       ))}
-      <ShelfSection title="业务治理" items={BUSINESS_GOVERNANCE} />
+      <ShelfSection title="业务治理" items={[
+        ...BUSINESS_GOVERNANCE,
+        ...toShelfItems(capabilities, { id: "agent_admin", entryIds: ["agent_admin.assets"] }),
+      ]} />
     </div>
   );
 }

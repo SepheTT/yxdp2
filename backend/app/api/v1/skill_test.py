@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import AsyncGenerator, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -295,7 +295,7 @@ def _project_saved_version_preview(
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
                started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json,
-               author_result_json, inputs_json, options_json, process_cleared_at
+               author_result_json, inputs_json, input_files_json, options_json, process_cleared_at
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -308,12 +308,14 @@ def _project_saved_version_preview(
     ):
         raise HTTPException(status_code=404, detail="Preview run not found")
 
-    from app.services.patient_record_run_access import bound_run_read_access
-    _, bound_error = bound_run_read_access(conn, run_id, user_id)
-    if bound_error:
-        if str(bound_error).startswith("SUPPLEMENT_"): raise HTTPException(403, bound_error)
-        raise HTTPException(404, "Preview run not found")
+    from app.services.skill_run_router_service import studio_run_read_error
+    if error := studio_run_read_error(conn, row, user_id=user_id, role='admin' if is_admin else 'member'):
+        if str(error).startswith('SUPPLEMENT_'):
+            raise HTTPException(403, error)
+        raise HTTPException(404, 'Preview run not found')
     from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice, project_target_terminal_read
+    from app.services.author_result_edits import result_hash
+    saved_report = loads_json(row.get('output_object_json'), None)
     row=project_target_terminal_read(conn,row)
     schedule_terminal_packet_recovery(run_id, row=row)
     agent_trace, workflow_trace, trace_version, _convergence, grounding = parse_general_run_trace_view(dict(row))
@@ -354,6 +356,9 @@ def _project_saved_version_preview(
     packet_progress = read_progress(conn, dict(row))
     if packet_progress is not None:
         payload['packet_progress'] = packet_progress
+    else:
+        from app.services.skill_run_router_service import read_business_progress
+        payload['business_stages'] = read_business_progress(conn, run_id, payload['status'])
     if agent_trace is not None:
         payload["trace"] = agent_trace
     if workflow_trace is not None:
@@ -372,16 +377,32 @@ def _project_saved_version_preview(
     if completion:
         payload['result_completion'] = completion
     author_result = _loads('author_result_json', None)
-    from app.services.skill_result_view_service import result_view_source
+    from app.services.skill_result_view_service import result_view_source, result_reader_view
+    payload['technical_access'] = is_admin
+    if isinstance(saved_report, dict):
+        payload['item_review_report_hash'] = result_hash(saved_report)
     payload['result_view_source'] = result_view_source(row, author_result, conn)
     if isinstance(author_result, dict) and author_result.get('shape'):
         # A trial is shown exactly as the published result will be; the trial runner may edit it.
         from app.services.author_result_edits import run_edits
-        from app.services.skill_result_view_service import author_view, completion_view
+        from app.services.skill_result_view_service import author_view, completion_view, with_run_warnings
         payload['result_view'] = completion_view(
             author_view(author_result, run_edits(conn, run_id), editable=True,
                 run_id=run_id, version_id=row.get('skill_version_id'), read_writing_excerpt=read_excerpt),
             payload.get('output_object'), completion=completion)
+        payload['result_view'] = with_run_warnings(payload['result_view'], payload['warnings'], admin=is_admin)
+        if 'item_review_report_hash' in payload:
+            payload['result_view']['item_review_report_hash'] = payload['item_review_report_hash']
+    if isinstance(payload['output_object'], dict):
+        from app.services.patient_record_report_presentation import report_view
+        report = payload['output_object']
+        view = report_view(report, technical=is_admin)
+        if view is not report:
+            payload['patient_record_report_view'] = view
+            if not is_admin:
+                payload['output_object'] = view
+        if report.get('encounter_ref') and not is_admin:
+            payload['output'] = None
     snapshot = _loads('skill_version_snapshot_json', {}) or {}
     if isinstance(snapshot, dict):
         payload['skill_version_snapshot'] = {k: snapshot[k] for k in
@@ -393,7 +414,7 @@ def _project_saved_version_preview(
     validated = validate_knowledge_grounding(grounding)
     if validated is not None:
         payload["knowledge_grounding"] = validated
-    return payload
+    return result_reader_view(payload, role='admin' if is_admin else 'member')
 
 
 class CheckRunnerTrialInspectRequest(BaseModel):
@@ -713,6 +734,28 @@ async def api_preview_saved_version(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return StreamingResponse(stream, headers=_saved_version_preview_headers(run_id))
+
+
+@router.get('/{skill_id}/versions/{version_id}/previews', dependencies=[Depends(_require_saved_version_preview)])
+def api_list_saved_version_previews(
+    skill_id: str, version_id: str, page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100), conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('member')),
+):
+    from app.services.skill_access_policy import is_skill_owner_or_admin
+    from app.services.skill_run_router_service import studio_history_rows
+    skill = fetch_one(conn, """SELECT s.owner_user_id,s.updated_by FROM skills s
+        JOIN skill_versions v ON v.skill_id=s.skill_id
+        WHERE s.skill_id=%s AND v.skill_version_id=%s AND s.execution_profile='general_flexible'""",
+        (skill_id, version_id))
+    if not skill or not is_skill_owner_or_admin(skill, current_user):
+        raise HTTPException(404, 'Skill version not found')
+    rows = studio_history_rows(conn, skill_id=skill_id, version_id=version_id,
+                               user_id=current_user.user_id, role=current_user.role)
+    start = (page - 1) * page_size
+    fields = ('run_id', 'status', 'created_at', 'started_at', 'ended_at', 'duration_ms')
+    return dict(items=[{key: row[key] for key in fields} for row in rows[start:start+page_size]],
+                total=len(rows), page=page, page_size=page_size)
 
 
 @router.post(

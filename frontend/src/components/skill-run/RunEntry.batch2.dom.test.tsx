@@ -22,10 +22,10 @@ mock('@/lib/api',{...realApi,
  getSkillRunConfigV2:async(...args:any[])=>{calls.push({name:'config',args});return args[2]?.length && recordAvailability ? {...config,...recordAvailability} : config;},getSkillRunsMaintenanceStatus:async()=>null,
  listRunnableEncounters:async(filters:any,options:any={})=>{calls.push({name:'list',args:[filters,options]});
    if(filters.q==='defer')return new Promise(resolve=>{deferred=resolve;});
-   let filtered=rows.filter(row=>(!filters.ready_only||row.default_run_ready)&&(!filters.q||row.display_summary.includes(filters.q)||row.identifier_summary[0].raw_value.includes(filters.q))&&(!filters.location||filters.location==='合成医院')&&(!filters.ran||Boolean(row.latest_skill_run)===(filters.ran==='yes')));
+   let filtered=rows.filter(row=>(!filters.ready_only||row.default_run_ready)&&(!filters.q||row.identifier_summary[0].raw_value.includes(filters.q))&&(!filters.ran||Boolean(row.latest_skill_run)===(filters.ran==='yes')));
    const selectable=filtered.filter(row=>row.default_run_ready);
    const items=options.ids_only?selectable.slice(0,300).map(row=>({encounter_id:row.encounter_id,version_id:row.default_readable_version_id})):filtered.slice(options.offset||0,(options.offset||0)+(options.limit||50));
-   return {items,total:filtered.length,selectable_count:selectable.length,returned_count:items.length,location_options:['合成医院','合成来源'],organizing_count:1};},
+   return {items,total:filtered.length,selectable_count:selectable.length,returned_count:items.length,location_options:[],organizing_count:1};},
  getPatientRecordEncounter:async(id:string)=>rows.find(row=>row.encounter_id===id),
  listPatientRecordEncounterVersions:async(id:string)=>({items:[{version_id:`v${id.slice(1)}`,status:'active',processing:{classification:{run_ready:true}}}]}),
  refreshPatientRecordBeforeRun:async(version_id:string)=>{calls.push({name:'refresh',args:[version_id]});return {status:refreshUpdated?'updated':'not_needed',version_id,new_version_id:'updated'};},
@@ -70,8 +70,8 @@ test('row/group requirements reach both the formal page and the compact shared m
   config={...base,table_review_profile:'user_table_review/v1',batch_grouping:grouping,input_schema:{fields:[]}};
   function Harness(){const [draft,setDraft]=React.useState(()=>newSkillMaterialDraft(config));return <SkillRunMaterialForm config={config} draft={draft} onChange={setDraft} compact preselectedFileId="attached"/>;}
   render(compact?<Harness/>:<UnifiedSkillRunPage skillId="s" preselectedFileId="attached"/>);
-  await waitFor(()=>assert.ok(screen.getByLabelText('分组键列')));
-  const picker=screen.getByLabelText('分组键列') as HTMLSelectElement;
+  await waitFor(()=>assert.ok(screen.getByLabelText('用于合并的编号列')));
+  const picker=screen.getByLabelText('用于合并的编号列') as HTMLSelectElement;
   const preview=screen.getByRole('button',{name:'预览审核对象'}) as HTMLButtonElement;
   assert.equal(picker.disabled,grouping==='row');assert.equal(picker.value,'');
   assert.equal(preview.disabled,grouping==='group');assert.equal(preview.type,'button');
@@ -81,27 +81,27 @@ test('row/group requirements reach both the formal page and the compact shared m
  }
 });
 
-test('record picker: five filters, page selection, pagination, cancel and latest conclusion',async()=>{
+test('record picker: safe filters, page selection, pagination, cancel and latest conclusion',async()=>{
  let confirmed:any[]=[];let closed=false;
  render(<RecordPicker open skillId="s" value={[]} onOpenChange={(v:boolean)=>{closed=!v;}} onConfirm={(v:any[])=>{confirmed=v;}}/>);
- await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
+ await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
  await waitFor(()=>assert.ok(screen.getByText('另有 1 份病历尚未就绪，准备完成后才能选')));
- assert.equal(calls.filter(c=>c.name==='list').length,1); // options and counts arrive with the first page
+ assert.equal(calls.filter(c=>c.name==='list').length,1); // counts arrive with the first page
  assert.match(screen.getByRole('table').textContent||'',/这个能力最近一次：.*部分合理/);
  assert.match(screen.getByRole('table').textContent||'',/没跑过/);
  fireEvent.click(screen.getByLabelText('全选本页'));assert.ok(screen.getByRole('button',{name:'确定（50 份）'}));
- fireEvent.click(screen.getByRole('button',{name:'下一页'}));await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历51')));
- fireEvent.click(screen.getByRole('button',{name:'上一页'}));await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
- assert.equal((screen.getByLabelText('选择合成病历0') as HTMLInputElement).checked,true);
- fireEvent.click(screen.getByLabelText('只看能运行的'));await waitFor(()=>assert.ok(screen.getByLabelText('合成病历1 病历还在整理，完成后可运行')));
- assert.equal((screen.getByLabelText('合成病历1 病历还在整理，完成后可运行') as HTMLInputElement).disabled,true);
- fireEvent.change(screen.getByLabelText('医院或来源'),{target:{value:'合成医院'}});
+ fireEvent.click(screen.getByRole('button',{name:'下一页'}));await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-51')));
+ fireEvent.click(screen.getByRole('button',{name:'上一页'}));await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
+ assert.equal((screen.getByLabelText('选择病案号 SYN-0') as HTMLInputElement).checked,true);
+ fireEvent.click(screen.getByLabelText('只看能运行的'));await waitFor(()=>assert.ok(screen.getByLabelText('病案号 SYN-1 病历还在整理，完成后可运行')));
+ assert.equal((screen.getByLabelText('病案号 SYN-1 病历还在整理，完成后可运行') as HTMLInputElement).disabled,true);
+ assert.equal(screen.queryByLabelText('医院或来源'),null);
  fireEvent.change(screen.getByLabelText('就诊时间'),{target:{value:'custom'}});
  fireEvent.change(screen.getByLabelText('就诊开始日期'),{target:{value:'2026-01-01'}});fireEvent.change(screen.getByLabelText('就诊结束日期'),{target:{value:'2026-10-26'}});
  fireEvent.change(screen.getByLabelText('这个能力跑过没有'),{target:{value:'yes'}});
  fireEvent.change(screen.getByLabelText('搜索病历'),{target:{value:'SYN-0'}});
  await waitFor(()=>assert.equal(calls.filter(c=>c.name==='list').at(-1)?.args[0].q,'SYN-0'));
- const filters=calls.filter(c=>c.name==='list').at(-1)!.args[0];assert.deepEqual(filters,{skill_id:'s',q:'SYN-0',location:'合成医院',ready_only:false,ran:'yes',encounter_time_from:'2026-01-01',encounter_time_to:'2026-10-26'});
+ const filters=calls.filter(c=>c.name==='list').at(-1)!.args[0];assert.deepEqual(filters,{skill_id:'s',q:'SYN-0',ready_only:false,ran:'yes',encounter_time_from:'2026-01-01',encounter_time_to:'2026-10-26'});
  fireEvent.click(screen.getByRole('button',{name:'取消'}));assert.ok(screen.getByRole('alertdialog'));fireEvent.click(screen.getByRole('button',{name:'放弃选择'}));assert.equal(closed,true);assert.deepEqual(confirmed,[]);reset();
 });
 
@@ -114,14 +114,14 @@ for (const compact of [false, true]) for (const [type, multiple, single] of [
  let snapshot:any;
  function Harness(){const [draft,setDraft]=React.useState(()=>newSkillMaterialDraft(fieldConfig));snapshot=draft;return <SkillRunMaterialForm config={fieldConfig} draft={draft} onChange={setDraft} compact={compact}/>;}
  render(<Harness/>); fireEvent.click(screen.getByRole('button',{name:'选择病历'}));
- await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
+ await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
  assert.equal(Boolean(screen.queryByText('选择一份准备完成的病历。')),single);
  assert.equal(Boolean(screen.queryByText(/一次最多 300 份；只选择准备完成的病历/)),!single);
  assert.equal(Boolean(screen.queryByLabelText('全选本页')),!single);
  assert.equal(Boolean(screen.queryByRole('button',{name:/把筛选出来的.*份全部选上/})),!single);
- fireEvent.click(screen.getByLabelText('选择合成病历0')); fireEvent.click(screen.getByLabelText('选择合成病历2'));
- assert.equal((screen.getByLabelText('选择合成病历0') as HTMLInputElement).checked,!single);
- assert.equal((screen.getByLabelText('选择合成病历2') as HTMLInputElement).checked,true);
+ fireEvent.click(screen.getByLabelText('选择病案号 SYN-0')); fireEvent.click(screen.getByLabelText('选择病案号 SYN-2'));
+ assert.equal((screen.getByLabelText('选择病案号 SYN-0') as HTMLInputElement).checked,!single);
+ assert.equal((screen.getByLabelText('选择病案号 SYN-2') as HTMLInputElement).checked,true);
  fireEvent.click(screen.getByRole('button',{name:`确定（${single?1:2} 份）`}));
  assert.deepEqual(snapshot.recordsByField.record.map((r:any)=>r.encounter_id),single?['e2']:['e0','e2']);
  assert.equal(calls.filter(c=>['single','batch','table'].includes(c.name)).length,0);
@@ -130,11 +130,11 @@ for (const compact of [false, true]) for (const [type, multiple, single] of [
 test('single record picker also replaces the previous record when choosing an explicit version', async () => {
  let confirmed:any[]=[];
  render(<RecordPicker open skillId="s" max={1} value={[]} onOpenChange={()=>{}} onConfirm={(v:any[])=>{confirmed=v;}}/>);
- await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
- fireEvent.click(screen.getByLabelText('选择合成病历0'));
- fireEvent.click(screen.getByRole('button',{name:'选择合成病历2的版本'}));
+ await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
+ fireEvent.click(screen.getByLabelText('选择病案号 SYN-0'));
+ fireEvent.click(screen.getByRole('button',{name:'选择病案号 SYN-2的版本'}));
  fireEvent.click(await screen.findByRole('button',{name:'选择此版'}));
- assert.equal((screen.getByLabelText('选择合成病历0') as HTMLInputElement).checked,false);
+ assert.equal((screen.getByLabelText('选择病案号 SYN-0') as HTMLInputElement).checked,false);
  fireEvent.click(screen.getByRole('button',{name:'确定（1 份）'}));
  assert.deepEqual(confirmed.map(r=>[r.encounter_id,r.version_id]),[['e2','v2']]);
 });
@@ -150,7 +150,7 @@ test('ids_only selects 300 with truthful counts, summary stays compact, clear is
  fireEvent.click(screen.getByRole('button',{name:'确定（300 份）'}));assert.equal(selected.length,300);cleanup();
  const view=render(<RecordSelectionSummary records={selected} onEdit={()=>{}} onClear={()=>{}}/>);
  assert.match(view.container.textContent||'',/等 300 份/);assert.match(view.container.textContent||'',/其中 1 份这个能力已经跑过，会再跑一次/);
- assert.equal(view.container.querySelectorAll('.rounded-full').length,5);assert.match(view.container.textContent||'',/合成医院/);reset();
+ assert.equal(view.container.querySelectorAll('.rounded-full').length,5);assert.ok(view.getByText('病案号 SYN-0'));assert.doesNotMatch(view.container.textContent||'',/合成医院|合成病历/);reset();
 });
 
 test('single and 3-record handoffs keep versions, submit once and navigate; refresh update blocks rerun',async()=>{
@@ -241,13 +241,13 @@ test('decision fields render labels, retain false and zero, omit blanks and reac
 test('table child opens its registered wrapper, confirms hash, invalidates after edit and navigates',async()=>{
  config={...base,table_object_skill:true,table_batch_entry:{skill_id:'wrapper',skill_version_id:'wv'},input_schema:{fields:[{key:'text',label:'旧单张文本',type:'textarea'}]}};
  render(<UnifiedSkillRunPage skillId="s" preselectedFileId="attached"/>);
- await waitFor(()=>assert.ok(screen.getByLabelText('分组键列')));assert.equal(screen.queryByLabelText('旧单张文本'),null);
+ await waitFor(()=>assert.ok(screen.getByLabelText('用于合并的编号列')));assert.equal(screen.queryByLabelText('旧单张文本'),null);
  assert.deepEqual(calls.find(c=>c.name==='inspect')!.args[0],{skill_id:'wrapper',skill_version_id:'wv',file_id:'attached'});
- fireEvent.click(screen.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(screen.getByLabelText('我已核对列对应、分组键和完整审核对象')));
- fireEvent.click(screen.getByLabelText('我已核对列对应、分组键和完整审核对象'));
+ fireEvent.click(screen.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(screen.getByLabelText('我已核对列对应、合并方式和每份材料')));
+ fireEvent.click(screen.getByLabelText('我已核对列对应、合并方式和每份材料'));
  assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,false);
- fireEvent.change(screen.getByLabelText('分组键列'),{target:{value:'内容'}});assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,true);
- fireEvent.click(screen.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(screen.getByLabelText('我已核对列对应、分组键和完整审核对象')));fireEvent.click(screen.getByLabelText('我已核对列对应、分组键和完整审核对象'));fireEvent.click(screen.getByRole('button',{name:'开始运行'}));
+ fireEvent.change(screen.getByLabelText('用于合并的编号列'),{target:{value:'内容'}});assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,true);
+ fireEvent.click(screen.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(screen.getByLabelText('我已核对列对应、合并方式和每份材料')));fireEvent.click(screen.getByLabelText('我已核对列对应、合并方式和每份材料'));fireEvent.click(screen.getByRole('button',{name:'开始运行'}));
  await waitFor(()=>assert.deepEqual(pushes,['/skill-runs/table-run']));const payload=calls.find(c=>c.name==='table')!.args[0];assert.equal(payload.skill_id,'wrapper');assert.equal(payload.skill_version_id,'wv');assert.equal(payload.file_id,'attached');assert.equal(payload.material_hash,'frozen-hash');assert.equal(payload.mapping.group_key_field,'内容');reset();
 });
 
@@ -277,7 +277,7 @@ test('admin record-batch trial is available in the authoring surface and still u
  actor='admin';const {RecordBatchTrialPanel}=require('@/components/skill-editor/workflow-mode/v2/RecordBatchTrialPanel');
  render(<RecordBatchTrialPanel childHref="/skills/s/run?skill_version_id=sv&batch=1" wrapperVersionId="wv"/>);
  fireEvent.click(screen.getByRole('button',{name:'管理员试跑病历批量流程'}));fireEvent.click(screen.getByRole('button',{name:'选择病历'}));
- await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));fireEvent.click(screen.getByLabelText('选择合成病历0'));fireEvent.click(screen.getByRole('button',{name:'确定（1 份）'}));
+ await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));fireEvent.click(screen.getByLabelText('选择病案号 SYN-0'));fireEvent.click(screen.getByRole('button',{name:'确定（1 份）'}));
  fireEvent.click(screen.getByRole('button',{name:'开始试跑'}));await waitFor(()=>assert.ok(pushes.includes('/skill-runs/many')));assert.equal(calls.find(c=>c.name==='batch')!.args[0].trial,true);reset();
 });
 
@@ -342,12 +342,13 @@ test('picker and summary share date normalisation and retain unknown or invalid 
  dates.forEach((value,i)=>{rows[i].encounter_time=value;});
  try {
   render(<RecordPicker open skillId="s" value={[]} onOpenChange={()=>{}} onConfirm={()=>{}}/>);
-  await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
+  await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
   fireEvent.click(screen.getByLabelText('只看能运行的'));
-  await waitFor(()=>assert.ok(screen.getByLabelText('合成病历1 病历还在整理，完成后可运行')));
+  await waitFor(()=>assert.ok(screen.getByLabelText('病案号 SYN-1 病历还在整理，完成后可运行')));
+  const dateColumn=screen.getByRole<HTMLTableCellElement>('columnheader',{name:'就诊时间'}).cellIndex;
   for(const [i,expected] of ['2026-05-17','2026-01-29','2026-01-20','日期待核对'].entries()){
-   const row=screen.getByLabelText(i===1?'合成病历1 病历还在整理，完成后可运行':`选择合成病历${i}`).closest('tr')!;
-   assert.equal(row.querySelectorAll('td')[4].textContent,expected);
+   const row=screen.getByLabelText(i===1?'病案号 SYN-1 病历还在整理，完成后可运行':`选择病案号 SYN-${i}`).closest('tr')!;
+   assert.equal(row.cells[dateColumn].textContent,expected);
   }
   cleanup();
   render(<RecordSelectionSummary records={rows.slice(0,3).map(record=>({encounter_id:record.encounter_id,version_id:record.default_readable_version_id,record}))} onEdit={()=>{}} onClear={()=>{}}/>);
@@ -365,9 +366,10 @@ test('picker shows imported visit days and uses the pinned version in the summar
  Object.assign(other,{encounter_time:null});
  try {
   render(<RecordPicker open skillId="s" value={[]} onOpenChange={()=>{}} onConfirm={()=>{}}/>);
-  await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
-  assert.equal(screen.getByLabelText('选择合成病历0').closest('tr')!.querySelectorAll('td')[4].textContent,'2026-02-23');
-  assert.equal(screen.getByLabelText('选择合成病历2').closest('tr')!.querySelectorAll('td')[4].textContent,'未提供');
+  await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
+  const dateColumn=screen.getByRole<HTMLTableCellElement>('columnheader',{name:'就诊时间'}).cellIndex;
+  assert.equal(screen.getByLabelText('选择病案号 SYN-0').closest('tr')!.cells[dateColumn].textContent,'2026-02-23');
+  assert.equal(screen.getByLabelText('选择病案号 SYN-2').closest('tr')!.cells[dateColumn].textContent,'未提供');
   cleanup();
   const props={onEdit:()=>{},onClear:()=>{}};
   const current={encounter_id:row.encounter_id,version_id:row.default_readable_version_id,record:row};
@@ -391,24 +393,24 @@ test('picker shows imported visit days and uses the pinned version in the summar
 test('outside clicks preserve draft; Cancel, close and Escape confirm dirty selection',async()=>{
  let closed=0;let confirmed=0;
  render(<RecordPicker open skillId="s" value={[]} onOpenChange={(next:boolean)=>{if(!next)closed++;}} onConfirm={()=>{confirmed++;}}/>);
- await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
- fireEvent.click(screen.getByLabelText('选择合成病历0'));
+ await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
+ fireEvent.click(screen.getByLabelText('选择病案号 SYN-0'));
  // Radix listens for a pointerdown outside; the overlay must not dismiss.
  fireEvent.pointerDown(document.querySelector('[data-slot="dialog-overlay"]')!,{button:0,pointerType:'mouse'});
  assert.equal(closed,0);assert.equal(screen.queryByRole('alertdialog'),null);
- assert.equal((screen.getByLabelText('选择合成病历0') as HTMLInputElement).checked,true);
+ assert.equal((screen.getByLabelText('选择病案号 SYN-0') as HTMLInputElement).checked,true);
  for(const close of [()=>fireEvent.click(screen.getByRole('button',{name:'取消'})),()=>fireEvent.click(screen.getByRole('button',{name:'关闭'})),()=>fireEvent.keyDown(screen.getByRole('dialog'),{key:'Escape'})]){
   close();await waitFor(()=>assert.ok(screen.getByRole('alertdialog',{name:'放弃这次选择？'})));
   assert.equal(closed,0);fireEvent.click(screen.getByRole('button',{name:'继续选择'}));
   await waitFor(()=>assert.equal(screen.queryByRole('alertdialog'),null));
-  assert.equal((screen.getByLabelText('选择合成病历0') as HTMLInputElement).checked,true);
+  assert.equal((screen.getByLabelText('选择病案号 SYN-0') as HTMLInputElement).checked,true);
  }
  fireEvent.click(screen.getByRole('button',{name:'取消'}));fireEvent.click(screen.getByRole('button',{name:'放弃选择'}));
  assert.equal(closed,1);assert.equal(confirmed,0);
  cleanup();closed=0;
  render(<RecordPicker open skillId="s" value={[]} onOpenChange={(next:boolean)=>{if(!next)closed++;}} onConfirm={()=>{}}/>);
- await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
- fireEvent.click(screen.getByLabelText('选择合成病历0'));fireEvent.click(screen.getByLabelText('选择合成病历0'));
+ await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
+ fireEvent.click(screen.getByLabelText('选择病案号 SYN-0'));fireEvent.click(screen.getByLabelText('选择病案号 SYN-0'));
  fireEvent.click(screen.getByRole('button',{name:'取消'}));assert.equal(closed,1);assert.equal(screen.queryByRole('alertdialog'),null);
 });
 
@@ -442,8 +444,8 @@ test('replacing a single record preserves supplementary files and requires recon
  function Harness(){const [draft,setDraft]=React.useState(seed);current=draft;return <SkillRunMaterialForm config={base} draft={draft} onChange={setDraft}/>;}
  render(<Harness/>);
  fireEvent.click(screen.getByRole('button',{name:'查看和修改已选的病历'}));
- await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历2')));
- fireEvent.click(screen.getByLabelText('选择合成病历2'));
+ await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-2')));
+ fireEvent.click(screen.getByLabelText('选择病案号 SYN-2'));
  fireEvent.click(screen.getByRole('button',{name:'确定（1 份）'}));
  await waitFor(()=>assert.deepEqual(current.recordsByField.record.map((r:{encounter_id:string})=>r.encounter_id),['e2']));
  assert.equal(current.supplementary[0].file_id,'supp');

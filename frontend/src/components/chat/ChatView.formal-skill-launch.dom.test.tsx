@@ -54,12 +54,12 @@ async function chooseRecord() {
 }
 test('new task sends a material-only fixed record into a formal run, with no Pi first-turn', async () => {
   render(<NewTaskComposer />);
-  await waitFor(() => assert.equal(screen.getByRole('button', { name: '标准' }).getAttribute('aria-pressed'), 'true'));
+  await waitFor(() => assert.equal(screen.getByRole('button', { name: '查资料回答' }).getAttribute('aria-pressed'), 'true'));
   await waitFor(() => assert.equal((screen.getByRole('button', { name: '技能' }) as HTMLButtonElement).disabled, false));
   fireEvent.click(screen.getByRole('button', { name: '技能' }));
   fireEvent.click(await screen.findByText('固定病历检查'));
   await chooseRecord();
-  assert.equal(screen.queryByRole('button', { name: '标准' }), null);
+  assert.equal(screen.queryByRole('button', { name: '查资料回答' }), null);
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.deepEqual(nav, ['/chat/new-chat']));
   assert.equal(creates, 1); assert.equal(posts.length, 1); assert.equal(ordinary.length, 0);
@@ -109,12 +109,12 @@ test('ordinary task creation failure keeps an editable draft and retries below t
   fireEvent.change(input, { target: { value: '原始草稿' } });
   await waitFor(() => assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, false));
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
-  await waitFor(() => assert.ok(screen.getByText(/创建任务失败：数据库连接暂不可用/)));
+  await waitFor(() => assert.ok(screen.getByText(/创建对话失败：数据库连接暂不可用/)));
   assertRecoveryBelowComposer();
   assert.equal(input.disabled, false); assert.equal(input.value, '原始草稿');
   fireEvent.change(input, { target: { value: '修改后的草稿' } });
   failCreation = false;
-  fireEvent.click(screen.getByRole('button', { name: '重试新任务' }));
+  fireEvent.click(screen.getByRole('button', { name: '重试新对话' }));
   await waitFor(() => assert.deepEqual(nav, ['/chat/new-chat']));
   assert.equal(creates, 2);
   assert.equal(JSON.parse(sessionStorage.getItem('chat:first-turn:new-chat')!).content, '修改后的草稿');
@@ -133,12 +133,12 @@ for (const failure of ['storage', 'navigation'] as const) test(`${failure} hando
     fireEvent.change(input, { target: { value: '保留交接草稿' } });
     await waitFor(() => assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, false));
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
-    await waitFor(() => assert.ok(screen.getByText(/任务已创建，但进入失败/)));
+    await waitFor(() => assert.ok(screen.getByText(/对话已创建，但进入失败/)));
     assertRecoveryBelowComposer();
     assert.equal(input.disabled, false); assert.equal(input.value, '保留交接草稿');
     fireEvent.change(input, { target: { value: '保留交接后的编辑' } });
     window.Storage.prototype.setItem = original; failNavigation = false;
-    fireEvent.click(screen.getByRole('button', { name: '进入已创建任务' }));
+    fireEvent.click(screen.getByRole('button', { name: '进入已创建对话' }));
     await waitFor(() => assert.deepEqual(nav, ['/chat/new-chat']));
     assert.equal(creates, 1);
     assert.equal(input.value, '保留交接后的编辑');

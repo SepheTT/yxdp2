@@ -30,7 +30,7 @@ import {
 import { ComposerVerificationControl } from "./ComposerVerificationControl";
 import { composerCanSend, composerSourceQaMode, menuComposerSkill, type ComposerSkill } from "./composer-state";
 import { RunFailureMessage } from '@/components/skill-run/RunFailureMessage';
-import { SourceQaSources, isSourceQaInvocation } from "@/components/chat/SourceQaSources";
+import { SourceQaSources, isSourceQaInvocation, type SourceQaRetryScope } from "@/components/chat/SourceQaSources";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
@@ -226,6 +226,19 @@ import {
 } from "@/components/chat/kb-answer-routing";
 
 export type { KbAnswerMode } from "@/components/chat/kb-answer-routing";
+
+type EnhancedRetryScope = KbRequestScope & { referencedFileIds: string[] };
+
+const RETRY_REFERENCE_MISMATCH = "当前引用的资料和原回答用的不同。请移除不同的引用，或清空当前引用后再试。";
+
+function referencesMatchRetryScope(files: ReferencedFile[], scope: EnhancedRetryScope): boolean {
+  if (!files.length) return true;
+  // Older answers may only record the document IDs.
+  const matchByFile = scope.referencedFileIds.length > 0;
+  const expected = matchByFile ? scope.referencedFileIds : scope.selectedDocumentIds;
+  const current = new Set(files.map((file) => matchByFile ? file.file_id : file.doc_id));
+  return current.size === expected.length && expected.every((id) => current.has(id));
+}
 
 type PendingDeepAnalysis = KbRequestScope & {
   question: string;
@@ -717,6 +730,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   useEffect(() => {
     setSourceQaMode(initialSubmission?.sourceQaMode || (["source-qa/v1", "source-qa/v2"].includes(session.source_qa_preferences?.default || "") ? "source_qa" : "enhanced"));
   }, [sessionId, session.source_qa_preferences?.default]);
+  const [enhancedRetry, setEnhancedRetry] = useState<{ messageId: string; scope: EnhancedRetryScope } | null>(null);
   const [kbFastProgress, setKbAnswerProgress] = useState<KbAnswerProgress | null>(null);
   const [controlledOutputMode, setControlledOutputMode] = useState<"excerpt" | "explanation">(
     process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true"
@@ -1137,6 +1151,15 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       if (body.source_qa_mode === "source_qa") {
         body.selected_document_ids = activeKbScope.selectedDocumentIds;
         body.selected_collection_ids = activeKbScope.selectedCollectionIds;
+      } else if (requestQaMode === "enhanced" && Array.isArray(selectionBody.selected_document_ids)
+        && Array.isArray(selectionBody.selected_collection_ids)) {
+        body.selected_document_ids = selectionBody.selected_document_ids;
+        body.selected_collection_ids = selectionBody.selected_collection_ids;
+        if (Array.isArray(selectionBody.referenced_file_ids) && selectionBody.referenced_file_ids.length) {
+          body.referenced_file_ids = selectionBody.referenced_file_ids;
+        } else {
+          delete body.referenced_file_ids;
+        }
       }
       return body;
     },
@@ -1158,6 +1181,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         const submission = composerSubmissionRef.current;
         if (submission) {
           submission.accepted = true;
+          setEnhancedRetry(null);
           if (!submission.materialTask && composerInputRef.current === submission.draft) setInput("");
           setMenuSkill((selected) => selected?.skillId === submission.requestedSkillId ? null : selected);
         }
@@ -1221,21 +1245,6 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     initialDraftAppliedRef.current = true;
     setInput(initialDraft);
   }, [initialDraft, setInput]);
-
-  useEffect(() => {
-    const enhance = (event: Event) => {
-      const detail = (event as CustomEvent).detail;
-      if (detail?.sessionId !== sessionId || status === "submitted" || status === "streaming" || readOnly) return;
-      if (typeof detail.question !== "string" || !detail.scope) return;
-      setSourceQaMode("enhanced");
-      setActiveKbScope({selectedDocumentIds: stableUniqueScopeIds(detail.scope.doc_ids || []), selectedCollectionIds: stableUniqueScopeIds(detail.scope.collection_ids || [])});
-      setInput(detail.question);
-      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea")?.focus());
-    };
-    window.addEventListener("source-qa-enhance", enhance);
-    return () => window.removeEventListener("source-qa-enhance", enhance);
-  }, [sessionId, status, readOnly, setInput]);
-
 
   // Track chat status via ref to avoid stale closure in polling
   const statusRef = useRef(status);
@@ -1554,6 +1563,29 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   });
   const skillReady = session.chat_skill_launch_supported === true && Boolean(materials.config && !isDedicatedSkillRunEntry(materials.config)
     && validateSkillMaterials(materials.config, materials.draft).ready);
+  const canPrefillEnhanced = policyAllowsSend && !documentMode && session.session_type === "chat"
+    && session.source_qa_enabled && !session.default_skill_id && !controlledEvidence
+    && !submitBlockedReason && !lifecycleBusy && !menuSkill && !skillLaunch.busy && !skillLaunch.pending
+    && !pendingRecord && !materials.pendingRecords.length && !materials.extraFiles.length
+    && !attachedFiles.length && !modelGeneralSubmitting && !capabilitySelectionSubmitting
+    && status !== "submitted" && status !== "streaming"
+    && (!initialSubmissionRef.current || initialSubmissionAcceptedRef.current);
+  const prefillEnhanced = useCallback((messageId: string, question: string, scope: SourceQaRetryScope) => {
+    if (!canPrefillEnhanced || composerSubmissionRef.current || !question.trim()) return;
+    const retryScope = {
+      selectedDocumentIds: stableUniqueScopeIds(scope.doc_ids ?? []),
+      selectedCollectionIds: stableUniqueScopeIds(scope.collection_ids ?? []),
+      referencedFileIds: stableUniqueScopeIds(scope.file_ids ?? []),
+    };
+    if (!referencesMatchRetryScope(referencedFiles, retryScope)) {
+      toast.error(RETRY_REFERENCE_MISMATCH);
+      return;
+    }
+    setSourceQaMode("enhanced");
+    setEnhancedRetry({ messageId, scope: retryScope });
+    setInput(question);
+    requestAnimationFrame(() => scrollRef.current?.parentElement?.querySelector("textarea")?.focus());
+  }, [canPrefillEnhanced, referencedFiles, setInput]);
   const canSubmit = !skillLaunch.busy && policyAllowsSend && !lifecycleBusy && (skillLaunch.pending ? true : menuSkill ? skillReady && !materials.pendingRecords.length : !menuSkill && policyAllowsSend && !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0));
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
@@ -1879,6 +1911,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         );
         return;
       }
+      const retryScope = canPrefillEnhanced && sourceQaMode === "enhanced" ? enhancedRetry?.scope : undefined;
+      if (retryScope && !referencesMatchRetryScope(referencedFiles, retryScope)) {
+        toast.error(RETRY_REFERENCE_MISMATCH);
+        return;
+      }
       setStreamError(null);
       userStoppedRef.current = false;
       primaryArtifactAutoOpenBlockedRef.current = false;
@@ -1891,7 +1928,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       // a pending cancel from a prior run that we couldn't reach in time.
       updatePendingCancel({ kind: "none" });
       const selectedMenuSkillId: string | undefined = undefined;
-      const ordinalCandidate = selectedMenuSkillId ? null : capabilitySelectionCandidateForOrdinal(input, currentSelection);
+      const ordinalCandidate = selectedMenuSkillId || retryScope ? null : capabilitySelectionCandidateForOrdinal(input, currentSelection);
       if (ordinalCandidate) {
         e.preventDefault();
         selectCapability(ordinalCandidate, input);
@@ -1924,7 +1961,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       void append({ id: submission.id, role: "user", content: submission.content }, {
         ...(materialTask ? { body: { composer_intent: 'material_task', ...(record ? { composer_record: {
           encounter_id: record.encounterId, version_id: record.versionId, label: record.label,
-        } } : {}) } } : {}),
+        } } : {}) } } : retryScope ? { body: {
+          selected_document_ids: retryScope.selectedDocumentIds,
+          selected_collection_ids: retryScope.selectedCollectionIds,
+          referenced_file_ids: retryScope.referencedFileIds,
+        } } : {}),
       }).then(() => {
         if (!submission.accepted && !submission.failed && !userStoppedRef.current) {
           setStreamError("消息未发送，输入和附件已保留，请重试。");
@@ -1946,6 +1987,9 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       beginActiveRequest,
       configuredRequestTransport,
       currentSelection,
+      canPrefillEnhanced,
+      enhancedRetry,
+      sourceQaMode,
       finishActiveRequest,
       hasParsingFiles,
       hasUploadingFiles,
@@ -2638,6 +2682,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                         knowledgeGrounding={knowledgeGrounding}
                         documentFeedbackHrefBase={documentFeedbackHrefBase}
                         sessionId={sessionId}
+                        onPrefillEnhanced={canPrefillEnhanced ? prefillEnhanced : undefined}
+                        enhancedRetryPrefilled={enhancedRetry?.messageId === message.id && sourceQaMode === "enhanced" && Boolean(input.trim())}
                         onSelectCapability={selectCapability}
                         onDeclineCapability={declineCapability}
                         capabilitySelectionSubmitting={capabilitySelectionSubmitting}
@@ -2769,7 +2815,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
             <ChatInputArea
               onOpenPatientRecordPicker={!documentMode && recordUser?.access_profile !== "chat_first" && session.session_type === "chat" ? () => setPatientPicker(true) : undefined}
               input={input}
-              onInputChange={handleInputChange}
+              onInputChange={(event) => {
+                if (!event.target.value.trim()) setEnhancedRetry(null);
+                handleInputChange(event);
+              }}
               onSubmit={wrappedHandleSubmit}
               onKeyDown={handleKeyDown}
               onStop={async (event) => {
@@ -2798,7 +2847,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               materialChecklist={<>{skillLaunch.error ? <p role="alert" className="text-sm text-destructive">{skillLaunch.error}</p> : null}{skillLaunch.pending ? <Button type="button" disabled={skillLaunch.busy || lifecycleBusy} onClick={() => wrappedHandleSubmit({ preventDefault() {} } as React.FormEvent)}>重试原任务</Button> : null}{menuSkill ? <SkillMaterialChecklist key={menuSkill.skillId} skill={menuSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => { setMenuSkill(null); setDismissDefault(true); }} disabled={lifecycleBusy || skillLaunch.busy || Boolean(skillLaunch.pending) || status === 'submitted' || status === 'streaming'} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}</>}
               selectedSkill={menuSkill}
               onClearSkill={() => { setMenuSkill(null); setDismissDefault(true); }}
-              verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || session.default_skill_id || controlledEvidence ? 'skill' : pendingRecord || attachedFiles.length || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
+              verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl expanded={recordUser?.role === "admin"} mode={sourceQaMode} onChange={(mode) => { setEnhancedRetry(null); setSourceQaMode(mode); }} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || session.default_skill_id || controlledEvidence ? 'skill' : pendingRecord || attachedFiles.length || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
               scopeTags={documentMode ? <span className="rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs text-muted-foreground">范围：{scopeLabel || '当前资料'}（固定版本）</span> : !menuSkill ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={lifecycleBusy} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} onRemove={() => setPendingRecord(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} /> : null}</> : null}
               skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : skills}
               skillsLoading={!isKnowledgeQuery && session.session_type !== "pinned_skill" && skillsLoading}
@@ -3184,6 +3233,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   knowledgeSourceOwner = null,
   documentFeedbackHrefBase,
   sessionId,
+  onPrefillEnhanced,
+  enhancedRetryPrefilled,
   onSelectCapability,
   onDeclineCapability,
   capabilitySelectionSubmitting = false,
@@ -3224,6 +3275,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   knowledgeSourceOwner?: KnowledgeSourceOwner | null;
   documentFeedbackHrefBase?: string;
   sessionId: string;
+  onPrefillEnhanced?: (messageId: string, question: string, scope: SourceQaRetryScope) => void;
+  enhancedRetryPrefilled?: boolean;
   onSelectCapability?: CapabilitySelectionHandler;
   onDeclineCapability?: (selectionSourceTurnId: string) => void;
   capabilitySelectionSubmitting?: boolean;
@@ -3578,7 +3631,9 @@ export const MessageBubble = React.memo(function MessageBubble({
           <div className="min-w-0">
             {!isUser && <RuntimeLimitNotice value={answerDisplay?.runtime_limits} />}
             {!isUser && ((message as any).answerMode === "enhanced" || answerDisplay?.mode === "enhanced") && <EnhancedVerificationStatus verification={answerDisplay?.verification} />}
-            {!isUser && sourceQa ? <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""} /> : !isUser && documentAnswerEnvelope ? (
+            {!isUser && sourceQa ? <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""}
+              onPrefillEnhanced={onPrefillEnhanced && ((question, scope) => onPrefillEnhanced(message.id, question, scope))}
+              retryPrefilled={enhancedRetryPrefilled} /> : !isUser && documentAnswerEnvelope ? (
               <div
                 data-assistant-primary-surface="true"
                 data-assistant-primary-kind="grounded_answer"

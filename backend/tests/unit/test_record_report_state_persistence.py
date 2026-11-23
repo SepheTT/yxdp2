@@ -22,6 +22,22 @@ from tests.unit import test_skill_run_controls_pg as fixture
 from tests.unit.test_patient_record_material_blocks import declaration, plan
 
 
+def assert_member_readback(self, body, saved):
+    from app.services.author_result_edits import result_hash
+    analysis = body['analysis_result']
+    presented = analysis.get('output_object')
+    if not isinstance(saved, dict) or not all(key in saved for key in ('encounter_ref', 'facts', 'issues')):
+        test.assertEqual(presented, saved)
+        return
+    self.assertFalse(analysis['output'])
+    self.assertNotIn('patient_record_report', analysis)
+    self.assertEqual(body['item_review_report_hash'], result_hash(saved))
+    self.assertEqual(presented, analysis['patient_record_report_view'])
+    self.assertEqual(presented['encounter_ref'], saved['encounter_ref'])
+    self.assertEqual([i.get('issue_id') for i in presented['issues']], [i.get('issue_id') for i in saved['issues']])
+    self.assertEqual([g['code'] for g in presented['gaps']], [g['code'] for g in saved['gaps']])
+
+
 class RecordReportStatePersistencePG(unittest.TestCase):
     setUpClass = classmethod(fixture.RunControlsPG.setUpClass.__func__)
     tearDownClass = classmethod(fixture.RunControlsPG.tearDownClass.__func__)
@@ -130,7 +146,7 @@ class RecordReportStatePersistencePG(unittest.TestCase):
         body = detail.json()['data']
         self.assertEqual(body['status'], status)
         self.assertEqual(body['result_completion']['state'], completion)
-        self.assertEqual(body['analysis_result']['output_object'], json.loads(row['output_object_json']))
+        assert_member_readback(self, body, json.loads(row['output_object_json']))
         view = self.client.get('/api/v1/skill-runs/' + rid + '/result-view')
         self.assertEqual(view.status_code, 200, view.text)
         display = view.json()['data']
@@ -701,8 +717,7 @@ class RecordReportLastReviewCancellationPG(unittest.TestCase):
             self.assertNotIn('success',[e['status'] for e in events])
             self.assertEqual(events[-1],dict(event_type='run_progress',status='cancelled'))
             self.assertEqual(detail['status'],'cancelled')
-            self.assertEqual(detail['analysis_result']['output'],result['output'])
-            self.assertEqual(detail['analysis_result']['output_object'],report)
+            assert_member_readback(self, detail, report)
             self.assertEqual(detail['result_completion']['state'],'incomplete')
             self.assertIs(detail['result_completion']['can_claim_clear'],False)
             self.assertTrue(detail['result_completion']['pending'])

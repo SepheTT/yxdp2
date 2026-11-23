@@ -25,19 +25,18 @@ const report: PatientRecordReportValue = { ...status, encounter_ref: { encounter
     { text: "  " },
   ] };
 
-for (const expected_count of [0, 3]) {
-  const unread = render(<PatientRecordReport report={{ ...report, material_coverage: {
-    expected_count, delivered_count: 0, pending_count: expected_count, question_scoped: true, original_read_count: 0,
-  } }} />);
-  assert.match(unread.container.textContent, /未读取病历原文/);
-  assert.doesNotMatch(unread.container.textContent, /已全部读取/);
-  cleanup();
-}
-const historical = render(<PatientRecordReport report={{ ...report, material_coverage: {
+// The reading notice text is built by the backend projection (reading_notice in
+// patient_record_report_presentation.py, applied on every result read); the
+// component shows it verbatim and no longer derives it from material_coverage.
+const unread = render(<PatientRecordReport report={{ ...report, reading_notice: "未读取病历原文。预整理条目 3 条，本次交付 0 条，还有 3 条未交付。",
+  material_coverage: { expected_count: 3, delivered_count: 0, pending_count: 3, question_scoped: true, original_read_count: 0 } }} />);
+assert.match(unread.container.textContent, /未读取病历原文。预整理条目 3 条，本次交付 0 条，还有 3 条未交付。/);
+assert.doesNotMatch(unread.container.textContent, /已全部读取/);
+cleanup();
+const noNotice = render(<PatientRecordReport report={{ ...report, material_coverage: {
   expected_count: 0, delivered_count: 0, pending_count: 0, question_scoped: true,
 } }} />);
-assert.match(historical.container.textContent, /原文读取情况未确认/);
-assert.doesNotMatch(historical.container.textContent, /未读取病历原文|已全部读取/);
+assert.doesNotMatch(noNotice.container.textContent, /病历条目：预先整理|已全部读取/);
 cleanup();
 
 // Model explanations are explicitly non-evidence; older and host gaps keep their labels.

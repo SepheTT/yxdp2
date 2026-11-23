@@ -236,11 +236,35 @@ class ResultContract(BaseModel):
         return self
 
 
+class AuthoringTableColumn(BaseModel):
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+
+    label: str = Field(strict=True, min_length=1, max_length=80, pattern=r"^[^\x00\t\r\n]+$")
+    required: bool = Field(strict=True)
+
+
+def _unique_table_columns(columns: list[AuthoringTableColumn]) -> list[AuthoringTableColumn]:
+    if len({column.label.casefold() for column in columns}) != len(columns):
+        raise ValueError("表格列名不能重复")
+    return columns
+
+
+AuthoringTableColumns = Annotated[list[AuthoringTableColumn], Field(max_length=100), AfterValidator(_unique_table_columns)]
+
+
 class AuthoringInputSchema(BaseModel):
     model_config = {"extra": "forbid"}
 
     source: Literal["prompt_editor"] = "prompt_editor"
     fields: list[AuthoringField] = Field(min_length=1)
+    table_columns: AuthoringTableColumns | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if not value.get('table_columns'):
+            value.pop('table_columns', None)
+        return value
 
     @model_validator(mode="after")
     def validate_fields(self) -> "AuthoringInputSchema":

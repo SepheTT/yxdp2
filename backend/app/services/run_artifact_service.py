@@ -5,7 +5,9 @@ import html
 import os
 import re
 from pathlib import Path
-from typing import Optional
+from typing import BinaryIO, Optional
+from xml.etree import ElementTree
+from zipfile import BadZipFile, ZipFile
 
 from app.core.config import get_settings
 from app.core.database import fetch_one
@@ -17,6 +19,17 @@ _STYLESHEET_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 _HTML_SUFFIXES = {".html", ".htm"}
+_WORKBOOK_SHEET = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}sheet'
+
+
+def _legacy_workbook_has_diagnostics(path: Path | BinaryIO) -> bool:
+    """Older exports did not record which role produced their workbook."""
+    try:
+        with ZipFile(path) as book, book.open('xl/workbook.xml') as manifest:
+            names = [entry.get('name', '') for entry in ElementTree.parse(manifest).iter(_WORKBOOK_SHEET)]
+    except (OSError, BadZipFile, KeyError, ElementTree.ParseError):
+        return True
+    return any(name in ('技术明细', '工具与引用') or name.endswith('技术详情') for name in names)
 
 
 def ensure_run_read_access(
@@ -61,7 +74,10 @@ def resolve_accessible_artifact_path(
     ):
         raise ValueError("INVALID_ARTIFACT_PATH")
 
-    if artifact_path.startswith('exports/batch-'):
+    if requested_rel.as_posix().startswith('exports/batch-admin-') and role != 'admin':
+        raise ValueError('ARTIFACT_ACCESS_DENIED')
+
+    if requested_rel.as_posix().startswith('exports/batch-'):
         # Generated batch snapshots inherit the live material ACL used by the
         # summary/export routes. Parent ownership alone cannot bypass revoked
         # encounter/table/child-source access on a later artifact download.
@@ -88,6 +104,9 @@ def resolve_accessible_artifact_path(
         raise ValueError("INVALID_ARTIFACT_PATH")
     if not file_path.is_file():
         raise ValueError("ARTIFACT_NOT_FOUND")
+    if (role != 'admin' and requested_rel.as_posix().startswith('exports/batch-')
+            and requested_rel.suffix == '.xlsx' and _legacy_workbook_has_diagnostics(file_path)):
+        raise ValueError('ARTIFACT_ACCESS_DENIED')
     return file_path
 
 

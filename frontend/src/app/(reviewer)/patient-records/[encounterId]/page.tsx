@@ -10,6 +10,7 @@ import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { RecordWorkspace } from "@/components/patient-records/RecordWorkspace";
+import { RecordVisitSummary, visitEvidenceHref } from "@/components/patient-records/RecordVisitSummary";
 import { RecordAskEntry } from "@/components/patient-records/RecordAskEntry";
 import { RecordProgress } from "@/components/patient-records/RecordProgress";
 import { RecordStatusBanner } from "@/components/patient-records/RecordStatusBanner";
@@ -247,6 +248,8 @@ export default function PatientRecordDetailPage() {
                 ) : null}
               </div>
             </div>
+            <RecordVisitSummary summary={version.visit_summary}
+              evidenceHref={field => visitEvidenceHref(encounter.encounter_id, version.version_id, field)} />
             {notice ? <p role="status" className="rounded-md border border-border p-3 text-sm">{notice}</p> : null}
             {switchError ? <p role="alert" className="rounded-md border border-destructive p-3 text-sm">{switchError}</p> : null}
             {switchingId ? <p role="status" className="text-sm">正在切换版本，当前内容仍为第 {version.upload_sequence} 版。</p> : null}
@@ -291,6 +294,7 @@ export default function PatientRecordDetailPage() {
               key={version.version_id}
               versionId={version.version_id}
               sourceKind={version.source_kind}
+              canReadRaw={user?.role === "admin"}
               showEmptySourceMessage={!emptySource}
               detailId={params.get("detail")}
               highlightStart={Number(params.get("start"))}
@@ -304,7 +308,7 @@ export default function PatientRecordDetailPage() {
               filter={filter}
               onFilter={setFilter}
               canRetry={canManage && version.status === "active"}
-              refreshKey={`${readingRefresh}:${progressStamp}`}
+              refreshKey={`${readingRefresh}:${version.source_kind === "mda_medcase" ? progressStamp.split(":").at(-2) || "" : progressStamp}`}
               originalRequest={originalRequest}
               onRetry={() => setReadingRefresh((value) => value + 1)}
             />

@@ -154,13 +154,19 @@ def _check_items(obj, refs, *, problems_only=False):
                 record_title='逐项检查记录（方面｜状态｜结论｜原因｜建议｜依据）', **_coverage(unchecked, 'issue' in codes))
 
 
-def _record_report(obj, refs):
+def _record_report(obj, refs, *, include_identity=False):
     facts, fact_refs = [], {}
+    from app.services.patient_record_report_presentation import identity_only
     for fact in obj.get('facts') or []:
+        if not include_identity and identity_only(fact):
+            continue
         cited = []
         for ref in fact.get('record_refs') or []:
             source = dict(_basis_source(ref), source_kind='record', quote=str(ref.get('excerpt') or '')[:600], locator=ref.get('locator'))
-            identity = {k: v for k, v in source.items() if k != 'quote'}
+            if (source.get('quote_delivery') and ref.get('returned') is True
+                    and ref.get('citation_eligible') is True):
+                source['delivered_record_quote'] = True
+            identity = {k: v for k, v in source.items() if k not in ('quote', 'delivered_record_quote')}
             cited.append(refs.add('R', ('R', json.dumps(identity, sort_keys=True, ensure_ascii=False), source['quote']), source))
         fact_id = fact.get('fact_id')
         ref_id = refs.add('F', ('F', fact_id), dict(_basis_source(fact), source_kind='record_fact', fact_id=fact_id, refs=cited,
@@ -238,7 +244,7 @@ def _text(output, refs, delivered=()):
                 record_title='本次结果原文（方括号里是已核对出处的编号）')
 
 
-def materials(result, *, problems_only=False) -> tuple[dict, _Refs] | tuple[None, None]:
+def materials(result, *, problems_only=False, include_identity=False) -> tuple[dict, _Refs] | tuple[None, None]:
     refs = _Refs()
     obj = result.get('output_object') if isinstance(result.get('output_object'), dict) else None
     if obj and obj.get('schema_version') == 'check_items/v1' and isinstance(obj.get('items'), list):
@@ -250,7 +256,7 @@ def materials(result, *, problems_only=False) -> tuple[dict, _Refs] | tuple[None
                 mats['notes'].append('仅计数，不逐条展开：' + '、'.join(f'{k}{v}项' for k,v in counts.items() if v))
         return mats, refs
     if obj and isinstance(obj.get('facts'), list) and isinstance(obj.get('issues'), list):
-        return _record_report(obj, refs), refs
+        return _record_report(obj, refs, include_identity=include_identity), refs
     # A text result audited by the platform carries that audit as its object; the result itself is still the text.
     floor = obj is not None and obj.get('schema_version') == 'evidence_floor/v1'
     if (obj is None or floor) and isinstance(result.get('output'), str):
@@ -456,14 +462,19 @@ def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
     used = {r for ids in cited.values() for r in ids}
     # Prose that names a real source by its id (“F1显示…”) keeps that source so the page can open it.
     for text in [*values.values(), *sections.values()]:
-        if isinstance(text, str):
-            used.update(i for i in re.findall(r'(?<![A-Za-z0-9])(' + _ID + r')(?![0-9])', text) if i in refs.sources)
+        used.update(prose_source_ids(text, refs.sources))
     for ref_id in list(used):
         used.update(refs.sources[ref_id].get('refs') or [])
     state = 'manual_required' if reasons else 'done'
     return dict(state=state, reasons=list(dict.fromkeys(reasons)), notes=list(mats['notes']), conclusion=conclusion,
                 values=values, sections=sections, sources=cited, unverified=unverified,
                 refs={k: v for k, v in refs.sources.items() if k in used})
+
+
+def prose_source_ids(text, refs):
+    if not isinstance(text, str):
+        return set()
+    return {i for i in re.findall(r'(?<![A-Za-z0-9])(' + _ID + r')(?![0-9])', text) if i in refs}
 
 
 def _base(shape: AuthorShape) -> dict:
@@ -541,8 +552,8 @@ def _material_limit_hits(refs):
             effective_value=delivered, used=delivered, unit='chars', measurement='actual', source='platform_default',
             effect='incomplete', unfinished=[dict(kind='unorganized', known=True,
                 scope_ref=dict(ref_id=ref), expected=count, delivered=delivered, remaining=count-delivered)])
-        if entry.get('next_step'):
-            entry['next_step']['text'] = '请查看原始执行结果；本次整理仅使用材料前缀，尚未核对全部依据。'
+        if source.get('delivered_record_quote') and not source.get('object_delivery'):
+            entry['evidence_refs'] = ['delivered_record_quote']
         entries.append(entry)
     return entries
 
@@ -551,6 +562,9 @@ def _mark_organize_continued(result):
     for entry in (result.get('trace') or {}).get('limit_hits') or []:
         if entry.get('phase') == 'organize' and str(entry.get('limit_key', '')).startswith('author_result.'):
             entry.update(effect='continued', unfinished=[])
+        if entry.get('evidence_refs') == ['delivered_record_quote']:
+            entry.update(effect='quote_preview')
+            entry['next_step']['text'] = '此处展示引文节选，可打开出处查看原文。'
 
 
 def project_record_writing(version, report) -> dict | None:

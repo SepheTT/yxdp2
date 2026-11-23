@@ -21,12 +21,14 @@ class SnapshotContractTests(unittest.TestCase):
     def test_list_serializes_nullable_read_links_and_binds_current_actor(self):
         from datetime import date
         from uuid import UUID
+        from app.services.patient_record_access import read_where
         version=UUID('00000000-0000-0000-0000-000000000001')
         encounter=UUID('00000000-0000-0000-0000-000000000002')
         rows=[dict(source_record_id='s',mc_code='00012345',visit_type=2,visit_date=date(2026,1,1),
-                   detail_count=1,last_read_at='historical',last_version_id=version,last_encounter_id=encounter),
+                   detail_count=1,last_read_at='historical',last_version_id=version,last_encounter_id=encounter,
+                   read_state='readable'),
               dict(source_record_id='empty',mc_code=None,visit_type=1,visit_date=None,
-                   detail_count=0,last_read_at=None,last_version_id=None,last_encounter_id=None)]
+                   detail_count=0,last_read_at=None,last_version_id=None,last_encounter_id=None,read_state='unread')]
         with patch.object(service,'fetch_one',return_value={'n':2}), patch.object(service,'fetch_all',return_value=rows) as query:
             result=service.list_source_records(None,'current-user',mc_code='00012345',visit_date='2026-01-01',limit=50,offset=50)
         self.assertEqual(result['total'],2)
@@ -35,7 +37,14 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertEqual(result['items'][0]['visit_date'],'2026-01-01')
         self.assertIsNone(result['items'][1]['last_version_id'])
         self.assertIsNone(result['items'][1]['last_encounter_id'])
-        self.assertEqual(query.call_args.args[2],('current-user','current-user','00012345','2026-01-01',50,50))
+        self.assertEqual([row['read_state'] for row in result['items']], ['readable', 'unread'])
+        sql, parameters = query.call_args.args[1:]
+        version_acl, version_args = read_where(user_id='current-user', role='member', table_alias='v')
+        encounter_acl, encounter_args = read_where(user_id='current-user', role='member', table_alias='e')
+        self.assertIn(version_acl, sql)
+        self.assertIn(encounter_acl, sql)
+        self.assertEqual(parameters, ('current-user', 'current-user', *version_args, False, 'current-user',
+                                      *encounter_args, 'current-user', '00012345', '2026-01-01', 50, 50))
 
     def payload(self,value=None):
         return service.normalize_payload(value or raw(),'2026-01-01T00:00:00Z','2026-01-01T00:00:01Z')

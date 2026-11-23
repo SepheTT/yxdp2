@@ -58,14 +58,24 @@ const version: PatientRecordVersion = {
   page_count: 49,
 };
 let scenario: "missing" | "forbidden" | "single" | "multiple" = "missing";
+let skillQuery: unknown;
 const apiPath = require.resolve("@/lib/api");
 require.cache[apiPath] = {
   id: apiPath,
   filename: apiPath,
   loaded: true,
   exports: {
+    BATCH_OBJECT_MAX: 100,
     getFeatureFlagsResult: async () => ({ flags: { chat: false } }),
     listPatientRecordRuns: async () => ({ items: [], total: 0 }),
+    listSkills: async (args: unknown) => {
+      skillQuery = args;
+      return [
+        { skill_id: "ready-skill", runnable_version_id: "ready-version", skill_name: "可用能力", run_available: true },
+        { skill_id: "blocked-skill", runnable_version_id: "blocked-version", skill_name: "需要整理的能力",
+          run_available: false, run_block_message: "这份病历尚缺少整理结果" },
+      ];
+    },
     getPatientRecordEncounter: async () => {
       if (scenario === "missing") throw { status: 404 };
       if (scenario === "forbidden") throw { status: 403 };
@@ -187,4 +197,46 @@ test("confirmed HIS version uses snapshot workspace and blocks unready skill ent
     fireEvent.click(screen.getByRole('button',{name:/返回病历中心/}));
     assert.equal(routes.at(-1),'/patient-records?tab=his&hisPage=2');
   } finally {cleanup();Object.assign(version,old);delete version.source_kind;user.role="viewer";searchParams.delete('version');searchParams.delete('from');}
+});
+
+test("record entry disables unavailable choices and opens the exact run on selection", async () => {
+  const { render, screen, fireEvent, cleanup } = await import("@testing-library/react");
+  const { RecordRunEntry } = await import("./RecordRunSection");
+  try {
+    render(<RecordRunEntry encounterId="encounter-1" versionId="version-1" disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "运行能力" }));
+    const blocked = await screen.findByRole<HTMLOptionElement>("option", { name: /需要整理的能力（暂不可用）/ });
+    assert.equal(blocked.disabled, true);
+    assert.match(screen.getByRole("status").textContent || "", /这份病历尚缺少整理结果/);
+    assert.deepEqual(skillQuery, { active_published: true, encounter_input: true, record_version_ids: ["version-1"] });
+    fireEvent.change(screen.getByLabelText("选择病历能力"), { target: { value: "ready-skill" } });
+    const destination = new URL(routes.at(-1)!, "http://local");
+    assert.equal(destination.pathname, "/skills/ready-skill/run");
+    assert.equal(destination.searchParams.get("skill_version_id"), "ready-version");
+    assert.equal(destination.searchParams.get("record_version_id"), "version-1");
+    assert.equal(screen.queryByRole("button", { name: "填写运行输入" }), null);
+  } finally {
+    cleanup();
+  }
+});
+
+test("batch controls keep selection and fixed notice space while the set of records changes", async () => {
+  const { render, screen, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
+  const { BatchRecordLaunch } = await import("./BatchRecordLaunch");
+  try {
+    const view = render(<BatchRecordLaunch resources={[]} />);
+    const option = await screen.findByRole<HTMLOptionElement>("option", { name: /需要整理的能力/ });
+    assert.equal(option.disabled, false);
+    const control = screen.getByLabelText<HTMLSelectElement>("选择已发布的能力");
+    fireEvent.change(control, { target: { value: "blocked-skill" } });
+    const notice = screen.getByRole("status");
+    assert.match(notice.className, /\bh-6\b/);
+    view.rerender(<BatchRecordLaunch resources={[{ encounter_id: "encounter-1", version_id: "version-1" }]} />);
+    await waitFor(() => assert.match(notice.textContent || "", /这份病历尚缺少整理结果/));
+    assert.equal(control.value, "blocked-skill");
+    assert.equal(screen.getByRole("status"), notice);
+    assert.equal(screen.getByRole<HTMLButtonElement>("button", { name: "批量检查" }).disabled, true);
+  } finally {
+    cleanup();
+  }
 });

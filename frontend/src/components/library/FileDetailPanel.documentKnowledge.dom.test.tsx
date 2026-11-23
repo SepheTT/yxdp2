@@ -68,19 +68,25 @@ let referencesFailure = false;
 let currentRole = "admin";
 let parsedTableDetailMode: "empty" | "known_cell" | "unknown_dimensions" = "empty";
 const parsedContentUrls: string[] = [];
+const structureUrls: string[] = [];
+let sectionLabel = "1.1 用药原则";
+let rawText = "原文正文";
 let identityResponse: Record<string, unknown> = {};
 let identityRequests = 0;
+let supplementRequests = 0;
 const askedFileIds: string[] = [];
 
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown) => {
     const url = String(input);
+    if (url.includes("/text-supplements") || url.includes("/body-versions")) supplementRequests += 1;
     if (url.includes("/identity")) {
       identityRequests += 1;
       return { ok: true, status: 200, json: async () => ({ success: true, data: identityResponse, error: null }) } as unknown as Response;
     }
     if (referencesFailure && url.includes("/references")) return { ok: false, status: 403, statusText: "Forbidden", json: async () => ({ detail: "FORBIDDEN" }) } as Response;
     if (url.includes("/parsed-content")) parsedContentUrls.push(url);
+    if (url.includes("/document-structure")) structureUrls.push(url);
     const body = url.includes("/document-structure")
       ? {
           source_document_id: "doc-1", parse_run_id: "parse-1", annotation_id: "ann-1", projection_id: "proj-1",
@@ -89,7 +95,7 @@ Object.defineProperty(globalThis, "fetch", {
           metrics: { structure_resolved_coverage: 0.95, unresolved_unit_count: 3 }, total_nodes: 1, total_units: 4,
           evidence_state: "partial_with_limits",
           projection_summary: { child_chunk_count: 12, semantic_parent_count: 3, returned_unit_count: 3, excluded_unit_count: 1, partial_source_unit_count: 1, chunk_policy: { child_max_tokens: 384 }, lexical_analyzer_version: "cjk_lexical_analyzer/v1" },
-          nodes: [{ display_type: "node", structure_node_id: "node-1", node_kind: "section", label: "1.1 用药原则", path: ["1", "1.1 用药原则"], eligibility: "parent_expandable", child_count: 0, span_conflicts: [], start_page_no: 2, end_page_no: 2 }],
+          nodes: [{ display_type: "node", structure_node_id: "node-1", node_kind: "section", label: sectionLabel, path: ["1", sectionLabel], eligibility: "parent_expandable", child_count: 0, span_conflicts: [], start_page_no: 2, end_page_no: 2 }],
           units: [{ display_type: "unit", source_unit_id: "block:b1", unit_kind: "block", unit_id: "b1", unit_order: 0, path: ["1", "1.1 用药原则"], resolution_status: "resolved", page_no: 2, source_boundary_status: "verified", source_fragment_coverage_status: "partial", retrieval_status: "returned", retrieval_chunk_count: 2, text_preview: "检索证据正文" }],
           unresolved: [], next_cursor: null, generated_at: "2026-08-16T00:00:00Z",
         }
@@ -135,7 +141,7 @@ Object.defineProperty(globalThis, "fetch", {
               limitations: ["table_structure_untrusted", "figure_structure_unavailable"],
               total: 3,
               items: [
-                { kind: "text", id: "b1", text: "原文正文", page_no: 1, source_kind: "canonical_ir" },
+                { kind: "text", id: "b1", text: rawText, page_no: 1, source_kind: "canonical_ir" },
                 {
                   kind: "table", id: "t1", page_no: 2, caption: ["表 1"], structure_status: "structured",
                   footnote: ["注：低危≤7分；肝脏相关疾病包括急性和慢性肝炎。"],
@@ -334,7 +340,7 @@ async function run() {
     assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /左侧选择章节，右侧查看层级、页码和完整性状态/);
     assert.ok(view.getByText("检索证据正文"));
     assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /结构覆盖.*95%/);
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /3 处边界限制/);
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /3 处内容的章节范围或原文位置待核对/);
     assert.equal(parsedContentUrls.length, 0);
     assert.ok(view.getByTestId("parsed-content-ask-document"));
     fireEvent.click(view.getByTestId("parsed-content-ask-document"));
@@ -352,10 +358,10 @@ async function run() {
     const tableCard = view.getByTestId("parsed-content-table");
     assert.match(tableCard.textContent || "", /结构不可信/);
     assert.match(tableCard.textContent || "", /表注.*低危≤7分.*急性和慢性肝炎/);
-    const matrixStatusButton = view.getByRole("button", { name: "查看矩阵状态" });
+    const matrixStatusButton = view.getByRole("button", { name: "查看表格识别结果" });
     fireEvent.click(matrixStatusButton);
     await waitFor(() => assert.equal(view.getAllByText("[未知]").length, 4));
-    assert.match(tableCard.textContent || "", /已展开矩阵状态/);
+    assert.match(tableCard.textContent || "", /已展开表格识别结果/);
     assert.match(tableCard.textContent || "", /表注.*低危≤7分.*急性和慢性肝炎/);
     assert.equal(parsedContentUrls.length, 2);
     assert.match(parsedContentUrls[1], /\/parsed-content\/tables\/t1$/);
@@ -379,7 +385,7 @@ async function run() {
     fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     const tableCard = view.getByTestId("parsed-content-table");
-    fireEvent.click(view.getByRole("button", { name: "查看矩阵状态" }));
+    fireEvent.click(view.getByRole("button", { name: "查看表格识别结果" }));
     await waitFor(() => assert.ok(view.getByText("[未验证] 已知旧值")));
     assert.equal(view.getAllByText("[未知]").length, 3);
     assert.equal(tableCard.querySelectorAll("td").length, 4);
@@ -398,8 +404,8 @@ async function run() {
     fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     const tableCard = view.getByTestId("parsed-content-table");
-    fireEvent.click(view.getByRole("button", { name: "查看矩阵状态" }));
-    await waitFor(() => assert.match(tableCard.textContent || "", /矩阵维度未知.*matrix_dimensions_missing/));
+    fireEvent.click(view.getByRole("button", { name: "查看表格识别结果" }));
+    await waitFor(() => assert.match(tableCard.textContent || "", /表格行列待核对.*matrix_dimensions_missing/));
     assert.equal(tableCard.querySelector("table"), null);
     cleanup();
     parsedTableDetailMode = "empty";
@@ -454,7 +460,7 @@ async function run() {
   // A file without a document or active parse cannot open an empty drawer.
   {
     const view = await mount(makeFile(), NO_KNOWLEDGE);
-    assert.equal(view.getByTestId("file-availability-badge").textContent, "只存档，不参与问答");
+    assert.equal(view.getByTestId("file-availability-badge").textContent, "仅供查阅，不参与问答");
     assert.match(view.getByTestId("file-detail-tags").textContent || "", /仅自己可见/);
     assert.equal(view.queryByTestId("file-detail-source-tag"), null);
     // Normal or archive-only: no extra explanation, no 需要注意 block.
@@ -469,8 +475,16 @@ async function run() {
   // a member still gets the unified content view when a generic doc exists.
   {
     currentRole = "member";
+    supplementRequests = 0;
     const view = await mount(
-      makeFile({ source_channel: "library_upload", doc_id: "kb-1", document_source_qa_summary: { state: "available", limitations: [] } }),
+      makeFile({
+        source_channel: "library_upload", doc_id: "kb-1", active_parse_run_id: "parse-1",
+        document_source_qa_summary: { state: "available", limitations: [] },
+        document_structure_summary: {
+          status: "ready", block_count: 25, table_count: 17, table_cell_count: 70,
+          untrusted_table_count: 17, warning_count: 0,
+        },
+      }),
       NO_KNOWLEDGE,
     );
     // Every role that can see the file can ask its 原文.
@@ -484,7 +498,46 @@ async function run() {
     assert.equal(view.queryByTestId("document-knowledge-new-target"), null);
     // Owner of the file: the edit group is offered.
     assert.ok(view.getByRole("menuitem", { name: "重命名…" }));
+    assert.match(view.getByTestId("library-document-quality").textContent || "", /17 张表格识别结果尚未核准/);
+    fireEvent.click(view.getByTestId("document-parsed-content-action"));
+    await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
+    assert.equal(view.queryByText("显示补录痕迹"), null);
+    assert.equal(view.queryByText("正文版本记录"), null);
+    assert.equal(view.queryByText("高级信息（技术）"), null);
+    assert.equal(supplementRequests, 0);
     cleanup();
+    currentRole = "admin";
+  }
+
+  // A still-open drawer reads the new source from page one, even if only projection changes.
+  {
+    currentRole = "member";
+    const { DocumentParsedContentDrawer } = await import("./DocumentParsedContentDrawer");
+    const file = makeFile({ doc_id: "doc-1", active_parse_run_id: "parse-1", active_retrieval_projection_id: "proj-1" });
+    const drawer = (parse: string, projection: string) => <DocumentParsedContentDrawer open onOpenChange={() => {}}
+      file={{ ...file, active_parse_run_id: parse, active_retrieval_projection_id: projection }} />;
+    const view = render(drawer("parse-1", "proj-1"));
+    await waitFor(() => assert.ok(view.getByRole("treeitem", { name: /用药原则/ })));
+    fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
+    await waitFor(() => assert.ok(view.getByText("原文正文")));
+    for (const [parse, projection, title, text, previousTitle, previousText] of [
+      ["parse-1", "proj-2", "新版章节", "新版正文", "用药原则", "原文正文"],
+      ["parse-2", "proj-2", "重新识别章节", "重新识别正文", "新版章节", "新版正文"],
+    ]) {
+      sectionLabel = title;
+      rawText = text;
+      view.rerender(drawer(parse, projection));
+      assert.equal(Boolean(view.queryByText(previousText)), false);
+      await waitFor(() => assert.ok(view.getByRole("treeitem", { name: new RegExp(title) })));
+      assert.equal(Boolean(view.queryByRole("treeitem", { name: new RegExp(previousTitle) })), false);
+      assert.doesNotMatch(structureUrls.at(-1) || "", /cursor=/);
+      fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
+      await waitFor(() => assert.ok(view.getByText(text)));
+      assert.doesNotMatch(parsedContentUrls.at(-1) || "", /cursor=/);
+    }
+    cleanup();
+    sectionLabel = "1.1 用药原则";
+    rawText = "原文正文";
     currentRole = "admin";
   }
 

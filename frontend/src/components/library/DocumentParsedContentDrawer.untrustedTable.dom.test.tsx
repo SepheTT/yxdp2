@@ -114,7 +114,7 @@ async function run() {
     const blocked=render(<><CapabilitySummary page={{...page,items:[item],review_items:[item]} as never} canRepairStructure={allowed} onJump={()=>{}} /><ParsedItem fileId="file" item={item as never} canRepairStructure={allowed} /></>);
     assert.equal(blocked.queryByText("部分内容需核对"),null);
     assert.equal(blocked.queryByRole("button",{name:"核对并修复"}),null);
-    assert.ok(blocked.getByRole("button",{name:"查看矩阵状态"}));
+    assert.ok(blocked.getByRole("button",{name:"查看表格识别结果"}));
     cleanup();
   }
   const file = {file_id:"file",original_name:"fixture.pdf"};

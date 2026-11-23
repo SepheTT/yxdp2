@@ -18,9 +18,21 @@ const target:any={...current,doc_id:'old',doc_title:'旧指南',revision:4,forma
 const posts:Array<{body:any,headers:any}>=[];
 let reject=false;
 Object.defineProperty(globalThis,'fetch',{value:async(input:unknown,init?:RequestInit)=>{
+  const url = new URL(String(input), 'http://localhost');
+  if (url.pathname.endsWith('/library/files') && url.searchParams.get('q')) {
+    assert.equal(url.searchParams.get('q'), '指南');
+    return Response.json({ success: true, data: { items: [
+      { file_id: 'new-file', doc_id: 'new', original_name: '新指南.pdf' },
+      { file_id: 'old-file', doc_id: 'old', original_name: '旧指南.pdf', doc_type: 'guideline', created_at: '2021-02-01' },
+      { file_id: 'other-file', doc_id: 'other', original_name: '旧指南.pdf', doc_type: 'guideline', created_at: '2022-01-01' },
+    ], total: 3 } });
+  }
   if(init?.method==='POST') {
     const body=JSON.parse(String(init.body));posts.push({body,headers:init.headers});
-    if(reject) return new Response(JSON.stringify({detail:'VERSION_TARGET_REVISION_CONFLICT'}),{status:409});
+    if (reject) {
+      current = { ...current, revision: 8 };
+      return Response.json({ detail: 'IDENTITY_REVISION_CONFLICT' }, { status: 409 });
+    }
     current={...current,revision:current.revision+1};target.revision++;
     if(body.action==='stage') current={...current,source_version_state:'staged',replacement_target_doc_id:'old'};
     if(body.action==='publish') current={...current,source_version_state:'current'};
@@ -40,11 +52,15 @@ async function main(){
   }
   const r=render(<Harness/>);
   await waitFor(()=>assert.ok(r.getByTestId('source-version-status')));
-  assert.match(r.getByTestId('version-tech-info').textContent||'',/文档系列编号：new/);
+  assert.doesNotMatch(document.body.textContent || '', /文档系列编号/);
   assert.ok((r.getByRole('button',{name:'设为新版，替代它…'}) as HTMLButtonElement).disabled);
   fireEvent.change(r.getByLabelText('核对说明'),{target:{value:'核对同一系列与适用范围'}});
-  fireEvent.change(r.getByLabelText('替代目标文件编号'),{target:{value:'old-file'}});
-  fireEvent.click(r.getByRole('button',{name:'核对这份文件'}));
+  fireEvent.change(r.getByLabelText('搜索另一份文件'), { target: { value: '指南' } });
+  const selectOld = async () => {
+    const candidate = await r.findByRole('button', { name: /旧指南\.pdf.*2021/ });
+    fireEvent.click(candidate);
+  };
+  await selectOld();
   await waitFor(()=>assert.ok(r.getByTestId('version-target').textContent?.includes('旧指南')));
   assert.ok(r.getByTestId('version-target').textContent?.includes('同一学会'));
   // Plain words, not raw state or type codes.
@@ -54,7 +70,7 @@ async function main(){
   assert.equal(posts[0].body.target_revision,4);assert.equal(posts[0].body.target_file_id,'old-file');assert.equal(posts[0].headers['If-Match'],'2');
   assert.equal(changed,1);
   assert.ok((r.getByRole('button',{name:'发布新版并替代旧版'}) as HTMLButtonElement).disabled);
-  fireEvent.click(r.getByRole('button',{name:'核对这份文件'}));
+  await selectOld();
   await waitFor(()=>assert.ok(!(r.getByRole('button',{name:'发布新版并替代旧版'}) as HTMLButtonElement).disabled));
   assert.ok(r.getByTestId('version-impact').textContent?.includes('旧文档 1 篇退出'));
   assert.ok(r.getByTestId('version-impact').textContent?.includes('新文档 1 篇进入'));
@@ -62,9 +78,13 @@ async function main(){
   fireEvent.click(r.getByRole('button',{name:'发布新版并替代旧版'}));
   await waitFor(()=>assert.ok(r.getByRole('alert')));
   assert.ok(r.getByTestId('source-version-status').textContent?.includes('待发布新版'));
-  assert.equal(changed,1,'a rejected publish changes nothing');
+  assert.equal(changed,2,'a conflict refreshes the selected version');
+  assert.equal(r.queryByTestId('version-target'), null);
   reject=false;
+  await selectOld();
+  await waitFor(() => assert.ok(r.getByTestId('version-target')));
   fireEvent.click(r.getByRole('button',{name:'发布新版并替代旧版'}));
+  await waitFor(() => assert.equal(posts[2]?.headers['If-Match'], '8'));
   await waitFor(()=>assert.ok(r.getByTestId('source-version-status').textContent?.includes('当前原文')));
   fireEvent.click(r.getByRole('button',{name:'不参与默认检索'}));
   await waitFor(()=>assert.ok(r.getByTestId('source-version-status').textContent?.includes('不参与默认检索')));

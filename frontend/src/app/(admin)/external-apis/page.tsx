@@ -386,7 +386,7 @@ export default function ExternalApisPage(): JSX.Element {
   async function handleRotateExposureKey(exposure: AdminExternalExposure): Promise<void> {
     if (
       !window.confirm(
-        `确认轮换 API 调用方“${exposure.tenant_id || "-"}”的密钥？这会撤销该调用方当前所有开放配置正在使用的密钥。`,
+        `确认轮换 外部系统访问账号“${exposure.tenant_id || "-"}”的密钥？这会撤销该调用方当前所有开放配置正在使用的密钥。`,
       )
     ) return;
     setRotatingExposureId(exposure.exposure_id);
@@ -394,7 +394,7 @@ export default function ExternalApisPage(): JSX.Element {
       const result = await rotateAdminExternalExposureKey(exposure.exposure_id);
       setRotatedKey(result.api_key.plain_key || null);
       await loadExposures();
-      toast.success("API 调用方密钥已轮换");
+      toast.success("外部系统访问账号密钥已轮换");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "轮换 API 密钥失败");
     } finally {
@@ -486,11 +486,11 @@ export default function ExternalApisPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "外部 API" }]} />
+      <Header breadcrumbs={[{ label: "管理中心", href: "/platform-config" }, { label: "向外部系统开放能力" }]} />
       <Main>
         <div className="flex flex-col gap-6">
           <PageSectionCard
-            title="外部 API"
+            title="向外部系统开放能力"
             description="集中查看可开放技能版本、推荐外部接口、阻断原因和已开放配置。"
             headerClassName="py-3"
             action={
@@ -577,7 +577,7 @@ export default function ExternalApisPage(): JSX.Element {
           <PageSectionCard title="候选与阻断" description="展示可开放的技能版本，以及当前还需要补齐的配置。">
             <ListToolbar>
               <div className="space-y-1.5">
-                    <div className="text-badge text-muted-foreground">API 调用方</div>
+                    <div className="text-badge text-muted-foreground">外部系统访问账号</div>
                     <Input
                       className="w-56"
                       placeholder="hospital-a"
@@ -759,7 +759,7 @@ export default function ExternalApisPage(): JSX.Element {
             </ListToolbar>
             {rotatedKey ? (
               <div className="mx-6 mt-4 rounded-md border border-warning-border bg-warning-bg p-3 text-xs text-warning-fg">
-                <div className="font-semibold">新的 API 调用方密钥仅显示一次</div>
+                <div className="font-semibold">新的 外部系统访问账号密钥仅显示一次</div>
                 <code className="mt-2 block break-all rounded bg-background px-2 py-2 text-xs">{rotatedKey}</code>
               </div>
             ) : null}
@@ -1066,7 +1066,7 @@ export default function ExternalApisPage(): JSX.Element {
                       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">运行摘要</h4>
                       <div className="mt-2 grid gap-2 text-xs">
                         <div className="break-all"><span className="text-muted-foreground">调用记录 ID: </span>{selectedRun.run.external_run_id}</div>
-                        <div><span className="text-muted-foreground">API 调用方: </span>{selectedRun.run.tenant_id || "-"} · {selectedRun.run.tenant_name || "-"}</div>
+                        <div><span className="text-muted-foreground">外部系统访问账号: </span>{selectedRun.run.tenant_id || "-"} · {selectedRun.run.tenant_name || "-"}</div>
                         <div><span className="text-muted-foreground">外部技能标识: </span>{selectedRun.run.external_skill_id || "-"}</div>
                         <div><span className="text-muted-foreground">状态: </span>{getStatusLabel(selectedRun.run.status)}</div>
                         <div><span className="text-muted-foreground">创建时间: </span>{selectedRun.run.created_at || "-"}</div>

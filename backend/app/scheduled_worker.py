@@ -7,7 +7,7 @@ Start: arq app.scheduled_worker.ScheduledWorkerSettings
 """
 from __future__ import annotations
 
-from app.services.general_run_persistence import execute_run_write as execute
+from app.services.general_run_persistence import execute_run_write as execute, fetch_one_run_write
 
 
 import asyncio
@@ -45,9 +45,10 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
     """Synchronous execution wrapper (runs in thread pool)."""
     from app.services.scheduled_task_service import (
         _try_acquire_lease,
-        _check_task_config,
-        release_lease,
+        config_error_message,
         get_scheduled_task_raw,
+        release_lease,
+        resolve_scheduled_task_version,
     )
 
     settings = get_settings()
@@ -83,33 +84,32 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
         # Check active AFTER lease acquisition (manual trigger acquires lease
         # before enqueue; task may be paused between enqueue and execution)
         if not task.get("is_active"):
-            if task.get('trigger_type') == 'run_at' and attempt > 0:
-                # This one-shot already ran and failed. Dropping only its lease
-                # would let the original future date create a second execution.
-                logger.info('One-shot task %s paused; ending its failed retry chain', task_id)
-                _update_run_failed(conn, run_id, '任务已暂停，后续重试已停止', commit=False)
-                release_lease(conn, task_id, run_id, 'failed')
+            if attempt > 0:
+                logger.info("Task %s is paused; ending its queued retry", task_id)
+                _finish_blocked_retry(conn, task_id, run_id, "任务已暂停，后续重试已停止")
                 return
             logger.info("Task %s is paused, clearing lease without recording failure", task_id)
-            # Clear lease only — don't increment total_runs/total_failures
-            execute(conn,
-                "UPDATE scheduled_tasks SET current_run_id = NULL, lease_acquired_at = NULL, updated_at = %s WHERE task_id = %s",
-                (utc_now_iso(), task_id))
-            conn.commit()
+            _clear_lease(conn, task_id, run_id)
             return
 
-        # Step 3: Check config
-        config_error = _check_task_config(conn, task)
-        if config_error:
-            logger.warning("Task %s config error: %s", task_id, config_error)
-            release_lease(conn, task_id, run_id, "failed")
-            _notify_if_needed(task, {"status": "failed", "error": f"配置异常: {config_error}"})
+        # Step 3: Resolve and validate the version for this attempt.
+        version, config_error = resolve_scheduled_task_version(conn, task)
+        if config_error or version is None:
+            error_code = config_error or "version_unavailable"
+            message = config_error_message(error_code)
+            logger.warning("Task %s config error: %s", task_id, error_code)
+            if attempt > 0:
+                if not _finish_blocked_retry(conn, task_id, run_id, message):
+                    return
+            else:
+                release_lease(conn, task_id, run_id, "failed")
+            _notify_if_needed(task, {"status": "failed", "error": message})
             return
 
     # Step 4-6: Create run + execute
     actual_run_id = run_id
     try:
-        result = _run_skill(task, run_id, attempt)
+        result = _run_skill(task, run_id, attempt, version)
         actual_run_id = result.get("run_id", run_id)
 
         # Step 7: Update stats
@@ -178,19 +178,30 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
             _notify_if_needed(task, {"status": "failed", "error": str(exc)[:500]})
 
 
-def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
+def _run_skill(task: dict, run_id: str, attempt: int, version: dict) -> dict:
     """Execute the skill via run_skill_sync.
 
     run_skill_sync creates its own general_runs record internally.
     We then stamp scheduled_task_id onto it for correlation.
     """
     from app.services.general_task_service import run_skill_sync
+    from app.services.scheduled_task_service import _scheduled_text_contract
 
     with get_conn() as conn:
-        # Step 5: Inject previous result
+        # A declared workflow field decodes the original input, including JSON objects.
         input_text = task.get("input_text", "")
-        if task.get("last_run_id"):
-            last_run = fetch_one(conn, "SELECT output FROM general_runs WHERE run_id = %s", (task["last_run_id"],))
+        has_workflow_text_field = (
+            version.get("runtime_mode") == "workflow" and _scheduled_text_contract(version)[2] is not None
+        )
+        if task.get("last_run_id") and not has_workflow_text_field:
+            last_run = fetch_one(
+                conn,
+                """SELECT output FROM general_runs
+                   WHERE run_id = %s AND scheduled_task_id = %s AND user_id = %s
+                     AND skill_id = %s AND skill_version_id = %s""",
+                (task["last_run_id"], task["task_id"], task["user_id"], task["skill_id"],
+                 version["skill_version_id"]),
+            )
             if last_run and last_run.get("output"):
                 input_text = (
                     f"[上次执行结果（{task.get('last_run_at', '')}）]\n"
@@ -199,37 +210,8 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
                     f"{input_text}"
                 )
 
-        # Step 6: Resolve version through the shared runtime policy.
-        skill_id = task["skill_id"]
-        user_id = task["user_id"]
-        from app.services.scheduled_task_service import pinned_task_version_id
-        from app.services.skill_runtime_policy import resolve_runtime_policy
-
-        # A task created from the publish handoff carries the exact published
-        # version it was configured against. Resolving "whatever is published
-        # now" instead would silently change what the schedule executes.
-        pinned_version_id = pinned_task_version_id(task.get("input_config_json"))
-        decision = resolve_runtime_policy(
-            conn,
-            skill_id,
-            user_id=user_id,
-            is_admin=False,
-            purpose="scheduled_worker",
-            explicit_version_id=pinned_version_id,
-            require_published_version=True,
-        )
-        if not decision.get("can_run"):
-            raise RuntimeError(f"Skill {skill_id} not runnable for user {user_id}: {decision.get('reason')}")
-        version = decision.get("version")
-        if not version:
-            raise RuntimeError(f"No published version found for skill {skill_id}")
-        if pinned_version_id and str(version.get("skill_version_id") or "") != pinned_version_id:
-            raise RuntimeError(
-                f"Scheduled task pinned version {pinned_version_id} is not runnable for skill {skill_id}"
-            )
-        version = dict(version)  # make mutable
-
         # Inject task-level network + timeout into agent_policy
+        version = dict(version)
         import json as _json
         policy = {}
         if version.get("agent_policy_json"):
@@ -301,20 +283,51 @@ def _update_run_retry(conn, run_id: str, attempt: int, error: str) -> None:
     conn.commit()
 
 
-def _update_run_failed(conn, run_id: str, error: str, *, commit: bool = True) -> None:
-    now = utc_now_iso()
+def _clear_lease(conn, task_id: str, run_id: str) -> None:
     execute(
+        conn,
+        """UPDATE scheduled_tasks
+           SET current_run_id = NULL, lease_acquired_at = NULL, updated_at = %s
+           WHERE task_id = %s AND current_run_id = %s""",
+        (utc_now_iso(), task_id, run_id),
+    )
+    conn.commit()
+
+
+def _finish_blocked_retry(conn, task_id: str, run_id: str, reason: str) -> bool:
+    """Release the retry lease and indicate whether to send a failure notification."""
+    from app.services.scheduled_task_service import release_lease
+
+    updated = _update_run_failed(conn, run_id, reason, commit=False, queued_only=True)
+    if not updated:
+        existing = fetch_one(conn, "SELECT ended_at FROM general_runs WHERE run_id = %s", (run_id,))
+        if existing is not None:
+            if existing["ended_at"] is not None:
+                _clear_lease(conn, task_id, run_id)
+            return False
+
+    release_lease(conn, task_id, run_id, "failed")
+    return True
+
+
+def _update_run_failed(
+    conn, run_id: str, error: str, *, commit: bool = True, queued_only: bool = False,
+) -> bool:
+    now = utc_now_iso()
+    updated = fetch_one_run_write(
         conn,
         """UPDATE general_runs
            SET status = 'failed',
                error_text = %s,
                ended_at = %s,
                error_stage = COALESCE(error_stage, 'execution')
-           WHERE run_id = %s""",
-        (error[:500], now, run_id),
+           WHERE run_id = %s AND (NOT %s OR status = 'queued')
+           RETURNING run_id""",
+        (error[:500], now, run_id, queued_only),
     )
     if commit:
         conn.commit()
+    return updated is not None
 
 
 async def _enqueue_retry(task_id: str, run_id: str, attempt: int, delay_seconds: int) -> None:

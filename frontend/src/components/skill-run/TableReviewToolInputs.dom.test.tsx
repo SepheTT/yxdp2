@@ -60,8 +60,8 @@ void(async()=>{
     fireEvent.change(view.getByLabelText('模块一 · 输入值'),{target:{value:'编号'}});
    }
    fireEvent.click(view.getByRole('button',{name:'预览审核对象'}));
-   await waitFor(()=>assert.ok(view.getByText('我已核对列对应、分组键和完整审核对象')));
-   fireEvent.click(view.getByText('我已核对列对应、分组键和完整审核对象'));
+   await waitFor(()=>assert.ok(view.getByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'})));
+   fireEvent.click(view.getByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'}));
    await waitFor(()=>assert.equal((view.getByRole('button',{name:host==='run'?'开始运行':'确认测试输入'}) as HTMLButtonElement).disabled,false));
    fireEvent.click(view.getByRole('button',{name:host==='run'?'开始运行':'确认测试输入'}));
    if(host==='run'){

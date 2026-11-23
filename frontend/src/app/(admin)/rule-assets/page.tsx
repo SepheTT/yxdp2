@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -74,6 +75,15 @@ function formatTime(value: string | null | undefined): string {
   return date.toLocaleString();
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  draft: "草稿", pending: "待审核", in_review: "审核中", approved: "已通过",
+  signed: "已签署", published: "已发布", rejected: "已拒绝", deprecated: "已停用",
+};
+
+function statusLabel(status: string | null | undefined) {
+  return status ? STATUS_LABELS[status] || "状态待确认" : "未选择";
+}
+
 function statusVariant(status: string | null | undefined): BadgeVariant {
   if (status === "published" || status === "approved" || status === "signed") return "success";
   if (status === "pending" || status === "in_review") return "warning";
@@ -110,11 +120,9 @@ function preflightMarker(row: RuleAssetCandidateRow): string {
   const mapped = candidateMapped(row);
   const trace = asRecord(mapped.source_trace);
   const ref = candidateSourceRef(row);
-  return (
-    textValue(trace.preflight_status)
-    || textValue(mapped.preflight_status)
-    || (textValue(ref.quote_hash) ? `hash ${shortText(textValue(ref.quote_hash), 8)}` : "-")
-  );
+  const status = textValue(trace.preflight_status) || textValue(mapped.preflight_status);
+  if (status) return STATUS_LABELS[status] || ({ ok: "通过", matched: "已匹配", failed: "未通过" } as Record<string, string>)[status] || "待核对";
+  return textValue(ref.quote_hash) ? "已记录原文" : "暂无记录";
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -131,6 +139,7 @@ function Metric({ label, value }: { label: string; value: string | number }) {
 }
 
 export default function RuleAssetsPage(): JSX.Element {
+  const { user } = useAuth();
   const [collections, setCollections] = useState<RuleCollectionOption[]>([]);
   const [selectedCollectionId, setSelectedCollectionId] = useState<string>("");
   const [detail, setDetail] = useState<RuleCollectionDetail | null>(null);
@@ -192,7 +201,7 @@ export default function RuleAssetsPage(): JSX.Element {
   }, [detail]);
 
   const collectionStatus = textValue(detail?.collection.status);
-  const canSign = Boolean(detail && counts.pending === 0 && collectionStatus !== "signed" && collectionStatus !== "published");
+  const canSign = Boolean(user?.is_clinical_reviewer && detail && counts.pending === 0 && collectionStatus !== "signed" && collectionStatus !== "published");
   const canPublish = Boolean(detail && collectionStatus === "signed" && counts.approved > 0);
 
   async function refreshCurrent(): Promise<void> {
@@ -261,9 +270,9 @@ export default function RuleAssetsPage(): JSX.Element {
       <Main>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-normal text-foreground">知识资产审核</h1>
+            <h1 className="text-2xl font-semibold tracking-normal text-foreground">规则审核</h1>
             <div className="mt-2 flex flex-wrap gap-2">
-              <Badge variant={statusVariant(collectionStatus)}>{collectionStatus || "未选择"}</Badge>
+              <Badge variant={statusVariant(collectionStatus)}>{statusLabel(collectionStatus)}</Badge>
               <Badge variant="secondary">候选 {counts.total}</Badge>
               <Badge variant="warning">待审 {counts.pending}</Badge>
               <Badge variant="success">通过 {counts.approved}</Badge>
@@ -291,7 +300,7 @@ export default function RuleAssetsPage(): JSX.Element {
                 ))}
               </SelectContent>
             </Select>
-            <Button type="button" variant="outline" onClick={() => setSignOpen(true)} disabled={!canSign || collectionBusy !== null}>
+            <Button type="button" variant="outline" onClick={() => setSignOpen(true)} title={!user?.is_clinical_reviewer ? "签署需要临床审核资格" : undefined} disabled={!canSign || collectionBusy !== null}>
               <ShieldCheck className="size-4" />
               签核
             </Button>
@@ -347,8 +356,8 @@ export default function RuleAssetsPage(): JSX.Element {
                     <TableHead className="w-[90px]">严重度</TableHead>
                     <TableHead className="w-[90px]">警示</TableHead>
                     <TableHead className="w-[90px]">证据</TableHead>
-                    <TableHead>quote 摘要</TableHead>
-                    <TableHead className="w-[120px]">预检</TableHead>
+                    <TableHead>原文摘录</TableHead>
+                    <TableHead className="w-[120px]">原文核对</TableHead>
                     <TableHead className="w-[105px]">状态</TableHead>
                     <TableHead className="w-[210px]">备注</TableHead>
                     <TableHead className="w-[180px] text-right">操作</TableHead>
@@ -373,10 +382,10 @@ export default function RuleAssetsPage(): JSX.Element {
                           <div className="mt-1 text-xs text-muted-foreground">{textValue(candidateSourceRef(row).doc_id) || "-"}</div>
                         </TableCell>
                         <TableCell>
-                          <code className="text-xs text-muted-foreground">{preflightMarker(row)}</code>
+                          <span className="text-xs text-muted-foreground">{preflightMarker(row)}</span>
                         </TableCell>
                         <TableCell>
-                          <Badge variant={statusVariant(row.review_status)}>{row.review_status}</Badge>
+                          <Badge variant={statusVariant(row.review_status)}>{statusLabel(row.review_status)}</Badge>
                         </TableCell>
                         <TableCell>
                           <Textarea

@@ -115,6 +115,8 @@ for (const history of [false, true]) {
     ["agent_review_incomplete:json_format_invalid", "切换后再发送"],
     ["agent_runtime_run_lost", "这次运行已中断，请重新发送"],
     ["agent_tool_deadline_expired_after_dispatch", "查资料超时"],
+    ["agent_controlled_reading_no_progress_after_delivery", "已读取资料"],
+    ["agent_controlled_reading_no_progress", "未能完成原文核验"],
     ["agent_source_read_consumption_unknown", "资料读取未完成"],
     ["agent_finalizer_host_state_invalid", "资料读取未完成"],
     ["completion_default_tasks_open", "任务未能正常收尾"],

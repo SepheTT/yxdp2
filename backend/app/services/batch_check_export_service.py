@@ -18,13 +18,14 @@ def completion_label(item):
     return STATUS_LABELS[item['status']] if not c or (c['state'] == 'complete' and not c['manual_count']) else c['label']
 
 
-def workbook_bytes(projection):
+def workbook_bytes(projection, *, technical=True):
     book = Workbook()
     from app.services.table_review_export_service import append_check_items_sheets
     for item in projection['items']:
         if item.get('schema_version') == 'check_items/v1':
             report=dict(items=item['check_items'],completion=item['completion'],object_scope=item.get('object_scope'),overall_verdict=item.get('overall_verdict'))
-            append_check_items_sheets(book,report,prefix=str(item['item_index']+1)+'-',record_label=str(item.get('record_label') or ''))
+            append_check_items_sheets(book, report, prefix=str(item['item_index']+1)+'-',
+                                      record_label=str(item.get('record_label') or ''), technical=technical)
     records = book.active
     records.title = '逐份汇总'
     records.append(['序号', '就诊', '入院日期', '医院', '状态', '执行状态', '子报告链接',
@@ -77,26 +78,23 @@ def workbook_bytes(projection):
             append_row(sheet, [item['record_label'], issue.get('problem'), issue.get('reasoning'),
                 '；'.join(issue.get('evidence_floor_reasons') or []) or '部分出处不足，需人工核对',
                 issue.get('recommendation'), '\n'.join(ref.get('excerpt') or '' for ref in issue.get('original_sources') or [])])
-    append_audit_scope(book, projection)
+    append_audit_scope(book, projection, technical=technical)
     from app.services.batch_export_presentation import append_check_completion
     append_check_completion(book, projection)
     return finish_workbook(book)
 
 
-def export_batch(conn, run_id, *, user_id):
+def export_batch(conn, run_id, *, user_id, role=None):
     from app.services.batch_check_service import authorized_parent, require_preparation_ready
+    from app.services.patient_record_run_context import load_user
+    from app.services.skill_result_view_service import batch_rows
     _, marker = authorized_parent(conn, run_id, user_id, lock=False)
     require_preparation_ready(marker)
     projection = summary(conn, run_id, user_id=user_id)
-    if projection.get('decision_projection') is not None:
-        from app.services.skill_result_view_service import batch_rows
-        from app.services.decision_result_presentation import decision_xlsx, batch_rules
-        from app.services.patient_record_run_context import load_user
-        rows, _ = batch_rows(conn, run_id, user_id=user_id, role=load_user(conn, user_id).role)
-        return decision_xlsx(rows, rules=batch_rules(conn, run_id, rows, required=True))
-    from app.services.skill_result_view_service import batch_rows
-    from app.services.patient_record_run_context import load_user
-    from app.services.result_item_review_service import with_export_reviews
-    role = load_user(conn, user_id).role
+    role = role if role is not None else load_user(conn, user_id).role
     rows, _ = batch_rows(conn, run_id, user_id=user_id, role=role)
-    return with_export_reviews(workbook_bytes(projection), conn, run_id, user_id=user_id, role=role, rows=rows)
+    if projection.get('decision_projection') is not None:
+        from app.services.decision_result_presentation import decision_xlsx, batch_rules
+        return decision_xlsx(rows, rules=batch_rules(conn, run_id, rows, required=True))
+    from app.services.result_item_review_service import with_export_reviews
+    return with_export_reviews(workbook_bytes(projection, technical=role == 'admin'), conn, run_id, user_id=user_id, role=role, rows=rows)

@@ -184,7 +184,7 @@ test('new repeated tool calls pair by ID and group pages, queries, rejection cou
  {...event(3,'tool_call_started',undefined,'b'),args:{page_no:4}},event(4,'tool_call_failed',undefined,'b'),
  {...event(5,'tool_call_started','patient_record_search','c'),args:{keywords:['甲泼尼龙']}},event(6,'tool_call_finished','patient_record_search','c'),
  {...event(7,'tool_call_started','search_skill_kb','d'),args:{query:'合成指南查询'}},event(8,'tool_call_finished','search_skill_kb','d')];
- const page=render(<RunExecutionLog runId="r" events={events} runStatus="success"/>);
+ const page=render(<RunExecutionLog runId="r" events={events} runStatus="success" technicalAccess/>);
  assert.equal(page.container.querySelectorAll('[data-testid="process-call"]').length,4);
  const group=page.container.querySelector('[data-phase="读病历原文"]')!;
  assert.match(group.textContent||'',/2 次/);assert.match(group.textContent||'',/第 3 页/);assert.match(group.textContent||'',/第 4 页/);assert.match(group.textContent||'',/1 次被退回/);assert.match(group.textContent||'',/—/);
@@ -193,8 +193,19 @@ test('new repeated tool calls pair by ID and group pages, queries, rejection cou
 });
 
 for(const status of ['success','failed','cancelled'])test(`terminal ${status} has no spinner or false completion for unfinished calls`,()=>{
- const events=[event(1,'tool_call_started',undefined,'pending')];const page=render(<RunExecutionLog runId="r" events={events} runStatus={status}/>);
+ const events=[event(1,'tool_call_started',undefined,'pending')];const page=render(<RunExecutionLog runId="r" events={events} runStatus={status} technicalAccess/>);
  assert.equal(page.container.querySelectorAll('.animate-spin').length,0);assert.match(page.container.textContent||'',/未确认完成/);assert.equal(page.queryByLabelText('已完成'),null);
+});
+
+test('cancelled packet progress counts responses without counting the unsent group', () => {
+ const page=render(<RunExecutionLog runId="r" events={[]} runStatus="cancelled" packetProgress={{
+   schema_version:'packet-progress/v1',basis:'persisted_execution_ledger',run_status:'cancelled',stage:'stopped',
+   label:'本次执行已停止',notice:'',result_saved:true,stages:[
+    {code:'judgement',label:'逐项判断',state:'stopped',response_pages:1,pages:{total:3,completed:1,failed:2,running:0,pending:0}},
+    {code:'followup',label:'补问缺失项',state:'stopped',requested_pages:1,response_pages:0},
+   ]}} />);
+ assert.match(page.container.textContent || '', /逐项判断 · 已停止 · 已收到 1 \/ 3 组结果/);
+ assert.doesNotMatch(page.container.textContent || '', /已处理 3 \/ 3|补问缺失项 · 已结束/);
 });
 
 test('historical pairing is bounded by round and 64 events, ambiguous and orphan ends remain unknown; no page numbers invented',()=>{
@@ -370,16 +381,16 @@ test('phase spans include gaps between calls; thinking subtracts execution durat
  {...event(3,'tool_call_started',undefined,'b'),created_at:'2026-10-27T00:00:40Z'},
  {...event(4,'tool_call_finished',undefined,'b'),created_at:'2026-10-27T00:00:42Z',duration_ms:2000}];
  const calls=pairProcessCalls(events,'success');assert.equal(phaseElapsed(calls),32000);assert.equal(modelElapsed(calls,126000),123000);
- let page=render(<RunExecutionLog runId="r" events={events} runStatus="success" durationMs={126000}/>);
+ let page=render(<RunExecutionLog runId="r" events={events} runStatus="success" durationMs={126000} technicalAccess/>);
  assert.match(page.container.querySelector('[data-phase="读病历原文"]')!.textContent||'',/32 秒/);
  assert.ok(screen.getByText('共用时 2 分 6 秒，其中分析和整理约 2 分 3 秒'));page.unmount();
  const missing=events.map(e=>e.seq===4?{...e,created_at:undefined,duration_ms:null}:e);
  assert.equal(phaseElapsed(pairProcessCalls(missing,'success')),null);assert.equal(modelElapsed(pairProcessCalls(missing,'success'),126000),null);
  assert.equal(modelElapsed(calls,1000),null);
  assert.equal(phaseElapsed(pairProcessCalls(events.map(e=>e.seq===4?{...e,created_at:'2026-10-27T00:00:01Z'}:e),'success')),null);
- page=render(<RunExecutionLog runId="r" events={missing} runStatus="success" durationMs={126000}/>);
+ page=render(<RunExecutionLog runId="r" events={missing} runStatus="success" durationMs={126000} technicalAccess/>);
  assert.doesNotMatch(page.container.textContent||'',/模型思考\/整理/);assert.match(page.container.querySelector('[data-phase="读病历原文"]')!.textContent||'',/—/);page.unmount();
- page=render(<RunExecutionLog runId="r" events={events} eventCount={5} runStatus="success" durationMs={126000}/>);
+ page=render(<RunExecutionLog runId="r" events={events} eventCount={5} runStatus="success" durationMs={126000} technicalAccess/>);
  assert.doesNotMatch(page.container.textContent||'',/模型思考\/整理/);assert.match(page.container.querySelector('[data-phase="读病历原文"]')!.textContent||'',/—/);
 });
 
@@ -459,23 +470,258 @@ test('author sections use arranged prose while the marked output stays in the or
  assert.ok(within(original).getByText('【需人工】'+text));
 });
 
-test('explicit legacy shows only the retirement sentence and downloads authorized text or JSON', async()=>{
+function legacyDownloadDetail(outputObject?: unknown, output?: string, technicalAccess = false): SkillRunDetail {
+ return {...run(),run_id:'history-42',technical_access:technicalAccess,result_view:null,result_view_source:'legacy',
+   analysis_result:{output,output_object:outputObject}};
+}
+
+function legacyStructuredResults() {
+ const {report}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support') as typeof import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+ return [
+   ['check_items/v1', report('success')],
+   ['check_runner/v1', {schema_version:'check_runner/v1',kind:'object',group:{label:'合成组',context:'合成上下文'},
+     checks:[],units:[],cells:[],basis:[],pairs:[],completion:{technical_incomplete:false}}],
+   ['document_sections/v1', {kind:'document_sections/v1',columns:['结论'],sections:[],
+     rows:[{cells:{结论:'合成文档结论'},status:'需人工',review_reasons:['合成待核理由'],
+       basis:[{document_name:'合成文档',page_no:2,quote:'合成文档引文'}]}]}],
+   ['旧病历报告', legacyPatientReport()],
+ ] as const;
+}
+
+for (const [schema, object] of legacyStructuredResults()) test(`member legacy structured result hides download for ${schema}`, ()=>{
  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
- author=result();
- for(const [output,object,ext,expected] of [
-   ['完整的原始文字',undefined,'txt','完整的原始文字'],
-   ['完整的原始文字',{},'txt','完整的原始文字'],
-   [undefined,{kind:'document_sections/v1',sections:[{title:'不再渲染',content:'原始内容'}]},'json',JSON.stringify({kind:'document_sections/v1',sections:[{title:'不再渲染',content:'原始内容'}]},null,2)],
- ] as const){
-   const page=render(<RunResultRenderer detail={{...run(),run_id:'history-42',result_view:null,result_view_source:'legacy',analysis_result:{output,output_object:object}}}/>);
-   assert.ok(screen.getByText('这是旧版本的结果，已不再显示。可点“用这份材料再跑一次”。'));
-   assert.equal(screen.queryByText('完整的原始文字'),null);assert.equal(screen.queryByText('不再渲染'),null);
-   assert.equal(screen.queryByTestId('original-record'),null);
+ const before=downloads.length;
+ render(<RunResultRenderer detail={legacyDownloadDetail(object,'合成结构化报告的文字摘要')}/>);
+ assert.ok(!screen.queryByTestId('legacy-run-result'));
+ assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
+ assert.equal(downloads.length,before);
+});
+
+test('administrator legacy structured download preserves the original JSON for all four report shapes', async()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ for (const [schema, object] of legacyStructuredResults()) {
+   const page=render(<RunResultRenderer detail={legacyDownloadDetail(object,'合成文字摘要',true)}/>);
+   const before=downloads.length;
    fireEvent.click(screen.getByRole('button',{name:'下载原始结果'}));
-   assert.equal(downloads.at(-1)?.name,`原始结果-history-42.${ext}`);
-   assert.equal(await downloads.at(-1)!.blob.text(),expected);
-   assert.equal(exportsCalled.length,0);page.unmount();
+   assert.equal(downloads.length,before+1,schema);
+   const {name,blob}=downloads.at(-1)!;
+   assert.equal(name,'原始结果-history-42.json',schema);
+   assert.equal(blob.type,'application/json;charset=utf-8',schema);
+   assert.equal(await blob.text(),JSON.stringify(object,null,2),schema);
+   page.unmount();
  }
+});
+
+test('administrator legacy result with a text evidence floor downloads the baseline JSON', async()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const floor={schema_version:'evidence_floor/v1',findings:[{reason:'合成引文核对提示'}]};
+ render(<RunResultRenderer detail={legacyDownloadDetail(floor,'合成已保存正文',true)}/>);
+ const before=downloads.length;
+ fireEvent.click(screen.getByRole('button',{name:'下载原始结果'}));
+ assert.equal(downloads.length,before+1);
+ assert.equal(downloads.at(-1)?.name,'原始结果-history-42.json');
+ assert.equal(downloads.at(-1)?.blob.type,'application/json;charset=utf-8');
+ assert.equal(await downloads.at(-1)?.blob.text(),JSON.stringify(floor,null,2));
+});
+
+test('administrator legacy saved preview displays the reader view and downloads the untouched original', async()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const {previewRunResultDetail}=require('./runResultDetail') as typeof import('./runResultDetail');
+ const view=legacyPatientReport();
+ const original={...view,facts:[],issues:[]};
+ render(<RunResultRenderer detail={previewRunResultDetail({
+   run_id:'saved-preview',skill_id:'s',skill_version_id:'v',status:'success',runtime_mode:'deep_agent',
+   run_purpose:'studio_eval',result_view_source:'legacy',technical_access:true,output_object:original,
+   patient_record_report_view:view,artifacts:[],warnings:[],
+ })}/>);
+ assert.ok(screen.getByText('合成事实'));
+ fireEvent.click(screen.getByRole('button',{name:'下载原始结果'}));
+ assert.equal(downloads.at(-1)?.name,'原始结果-saved-preview.json');
+ assert.equal(await downloads.at(-1)?.blob.text(),JSON.stringify(original,null,2));
+});
+
+test('legacy report without gaps renders and downloads the saved 390-byte original', async()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ // Astra's frozen synthetic legacy result, before computing the display projection.
+ const original={
+   encounter_ref:{version_id:'v'},
+   facts:[{fact_id:'F1',assertion:'年龄：40岁',record_refs:[{source_ref:'R1',excerpt:'合成出处'}]}],
+   issues:[{issue_id:'I1',problem:'合成问题',fact_ids:[],basis_refs:[]}],
+ };
+ const savedBytes=Buffer.from(JSON.stringify(original,null,2));
+ assert.equal(savedBytes.length,390);
+ render(<RunResultRenderer detail={{
+   ...legacyDownloadDetail(original,undefined,true),run_id:'synthetic',
+   analysis_result:{output_object:original,patient_record_report_view:{...original,facts:[]}},
+ }}/>);
+ assert.ok(within(screen.getByTestId('patient-record-report')).getByText('合成问题'));
+ fireEvent.click(screen.getByRole('button',{name:'下载原始结果'}));
+ const {name,blob}=downloads.at(-1)!;
+ assert.equal(name,'原始结果-synthetic.json');
+ assert.equal(blob.type,'application/json;charset=utf-8');
+ assert.deepEqual(Buffer.from(await blob.arrayBuffer()),savedBytes);
+});
+
+test('legacy report render failure leaves the placeholder and only administrators can download the original', async()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ for (const original of [
+   {schema_version:'check_items/v1',items:[]},
+   {schema_version:'check_runner/v1',kind:'object',group:{label:'合成组'}},
+ ]) {
+   const text='合成结构化报告的文字摘要';
+   const admin=render(<RunResultRenderer detail={legacyDownloadDetail(original,text,true)}/>);
+   const fallback=screen.getByTestId('legacy-run-result');
+   assert.ok(within(fallback).getByText(/这是旧版本的结果/));
+   fireEvent.click(within(fallback).getByRole('button',{name:'下载原始结果'}));
+   const {name,blob}=downloads.at(-1)!;
+   assert.equal(name,'原始结果-history-42.json');
+   assert.equal(blob.type,'application/json;charset=utf-8');
+   assert.deepEqual(Buffer.from(await blob.arrayBuffer()),Buffer.from(JSON.stringify(original,null,2)));
+   admin.unmount();
+
+   const member=render(<RunResultRenderer detail={legacyDownloadDetail(original,text)}/>);
+   assert.ok(within(screen.getByTestId('legacy-run-result')).getByText(/这是旧版本的结果/));
+   assert.equal(screen.queryByRole('button',{name:'下载原始结果'}),null);
+   member.unmount();
+ }
+ assert.equal(downloads.length,2);
+});
+
+test('legacy report render failure keeps independently stored sources visible for both roles', ()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const source={source_kind:'kb' as const,source_ref:'fallback-src',document_id:'label:pkg-v1:fallback:1',
+  document_name:'合成参考资料',chunk_id:'fallback:1#用法用量',locator_kind:'chunk' as const,excerpt:'合成参考原文',usage:'citation' as const};
+ for (const original of [
+   {schema_version:'check_items/v1',items:[]},
+   {schema_version:'check_runner/v1',kind:'object',group:{label:'合成组'}},
+ ]) {
+   for (const technical of [true, false]) {
+     const page=render(<RunResultRenderer detail={{...legacyDownloadDetail(original,'合成摘要',technical),
+       knowledge_grounding:{status:'used',scope:'skill_kb',sources:[source]}} as SkillRunDetail}/>);
+     assert.ok(screen.getByTestId('legacy-run-result'));
+     assert.equal(screen.getAllByTestId('answer-source-chip').length, 1);
+     page.unmount();
+   }
+ }
+});
+
+test('member legacy document result shows its result, citation and review reason without download',()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const object=legacyStructuredResults()[2][1];
+ render(<RunResultRenderer detail={legacyDownloadDetail(object)}/>);
+ const results=screen.getByRole('table',{name:'整理结果'});
+ for (const text of ['合成文档结论','合成待核理由','《合成文档》第2页：合成文档引文']) assert.ok(within(results).getByText(text));
+ assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
+});
+
+test('member legacy text remains downloadable as text with or without a text audit', async()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ for (const object of [undefined,{}, {schema_version:'evidence_floor/v1',findings:[]}]) {
+   const output='完整的原始文字';
+   const page=render(<RunResultRenderer detail={legacyDownloadDetail(object,output)}/>);
+   assert.equal(screen.queryByText(output),null);
+   const before=downloads.length;
+   fireEvent.click(screen.getByRole('button',{name:'下载原始结果'}));
+   assert.equal(downloads.length,before+1);
+   const {name,blob}=downloads.at(-1)!;
+   assert.equal(name,'原始结果-history-42.txt');
+   assert.equal(blob.type,'text/plain;charset=utf-8');
+   assert.equal(await blob.text(),output);
+   page.unmount();
+ }
+ assert.equal(exportsCalled.length,0);
+});
+
+test('diagnostics alone cannot produce an empty legacy result download', () => {
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const before=downloads.length;
+ render(<RunResultRenderer detail={legacyDownloadDetail({schema_version:'evidence_floor/v1',findings:[]},'')}/>);
+ const button=screen.getByRole('button',{name:'下载原始结果'}) as HTMLButtonElement;
+ assert.equal(button.disabled,true);
+ assert.ok(screen.getByText('这次没有可下载的结果。'));
+ fireEvent.click(button);
+ assert.equal(downloads.length,before);
+});
+
+test('member legacy serialized JSON has no download or text fallback', ()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const before=downloads.length;
+ for (const output of ['{"endpoint_fingerprint":"synthetic-endpoint"}','[{"kind":"structured"}]',
+   ' \ufeff {"schema_version":"check_runner/v1"} \n','\ufeff[{"kind":"structured"}]']) {
+   const page=render(<RunResultRenderer detail={legacyDownloadDetail(undefined,output)}/>);
+   assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
+   assert.equal(downloads.length,before);
+   page.unmount();
+ }
+});
+
+function memberEvidenceDetail(outputObject: unknown): SkillRunDetail {
+ return {...run(),technical_access:false,result_view:null,result_view_source:'legacy',
+   analysis_result:{output_object:outputObject,patient_record_report_view:outputObject}};
+}
+
+test('member details show citation-specific warnings and the warning derived from an unverified source', ()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const {report,item}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support') as typeof import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+ const row=item(1,'issue');
+ const packet={...report('success'),items:[{...row,basis:[
+   {...row.basis[0],wire_ref:'E1',quote:'合成未逐字找到的引文'},
+   {...row.basis[0],source_ref:'R2',wire_ref:'E2',role:'reference_original',quote:'合成其他出处'},
+   {...row.basis[0],source_ref:'R4',wire_ref:'E4',role:'reference_original',quote:'合成仅标记待核的出处',record_evidence_status:'unverified'},
+ ],evidence_warnings:[{code:'literal_quote_unverified',ref:'E1'},{code:'evidence_bound_to_other_check',ref:'R2'}]}]};
+ render(<RunResultRenderer detail={memberEvidenceDetail(packet)}/>);
+ for (const [quote,notice] of [
+   ['合成未逐字找到的引文','这段引文没能在原文中逐字找到，请打开原文核对。'],
+   ['合成其他出处','这段依据原本用于其他方面的判断，请结合原文核对。'],
+   ['合成仅标记待核的出处','这段引用文字尚未与原文对应，请打开原文核对。'],
+ ]) {
+   const card=screen.getByText(quote).closest<HTMLElement>('.pr-source');
+   assert.ok(card,quote);
+   assert.deepEqual([...card.querySelectorAll('.pr-evidence-warning')].map(warning=>warning.textContent),[notice]);
+ }
+ assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
+});
+
+function legacyPatientReport() {
+ const statuses={record_evidence_status:'partial',basis_status:'unverified',clinical_review_status:'pending_pharmacist_review'};
+ return {...statuses,encounter_ref:{encounter_id:'synthetic-e',version_id:'synthetic-v'},
+   facts:[{...statuses,fact_id:'F1',dimension:'合成方面',assertion:'合成事实',raw_fields:{},
+     record_evidence_status:'verified',model_text_status:'unverified',
+     record_refs:[{source_ref:'R4',document_name:'合成记录',excerpt:'系统补齐的合成原文',page_no:3,unit_id:'u4'}]}],
+   gaps:[],issues:[{...statuses,issue_id:'I1',problem:'合成问题',trigger:'合成条件',reasoning:'合成原因',
+     recommendation:'请核对',fact_ids:[],basis_refs:[],unreferenced_mentions:[],evidence_floor_verdict:'需人工',
+     evidence_floor_reasons:['本条需核对原页摘录。'],
+     display_fields:{problem:'合成问题',trigger:'合成条件',reasoning:'合成原因',recommendation:'请核对',
+       original_sources:[{source_ref:'R3',document_name:'合成记录',excerpt:'只存在于展示字段中的待核原文',
+         record_evidence_status:'unverified',page_no:2,unit_id:'u3'}]}}]};
+}
+
+test('member legacy patient result shows pending issue excerpts and the notice for a source restored from the material', ()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ render(<RunResultRenderer detail={memberEvidenceDetail(legacyPatientReport())}/>);
+ const issue=screen.getByRole('region',{name:'待人工核对的问题'});
+ fireEvent.click(within(issue).getByText('查看出处'));
+ fireEvent.click(within(issue).getByText('原文出处（1）'));
+ const source=within(issue).getByTitle('R3');
+ assert.ok(within(source).getByText('只存在于展示字段中的待核原文'));
+ assert.ok(within(source).getByText('此出处未通过核实'));
+ assert.ok(within(issue).getByText(/本条需核对原页摘录/));
+ const facts=screen.getByText('查看出处（已核实原文事实 1 项）');
+ fireEvent.click(facts);
+ const fact=screen.getByText('合成事实').closest('article');
+ assert.ok(fact);
+ assert.ok(within(fact).getByText('系统补齐的合成原文'));
+ assert.ok(within(fact).getByText('回答中所写的原文未能核实；这里展示从材料中补齐的原文。'));
+ assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
+});
+
+test('member legacy unknown result uses the existing placeholder',()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const detail=legacyDownloadDetail({kind:'synthetic-unknown',value:'合成不支持的对象'});
+ render(<RunResultRenderer detail={{...detail,analysis_result:{...detail.analysis_result,patient_record_report:{step:'analysis'}}}}/>);
+ assert.ok(screen.getByTestId('legacy-run-result'));
+ assert.ok(!screen.queryByText('合成不支持的对象'));
+ assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
 });
 
 test('missing view, running, failed, and failed author organization are never inferred as history',()=>{
@@ -493,17 +739,19 @@ test('missing view, running, failed, and failed author organization are never in
  }
 });
 
-test('legacy batch drawer reads child detail and downloads its raw output without invoking old detail',async()=>{
+test('legacy member batch drawer hides the structured child download without invoking old detail',async()=>{
  rows=batchRows();rows.rows=[{...rows.rows[0],child_run_id:'old-child'}];rows.total=1;
- detail={run_id:'old-child',runner_scope:'general',status:'success',events:[],result_view_source:'legacy',analysis_result:{output_object:{saved:'授权子运行结果'}}};
+ const result=legacyStructuredResults()[0][1];
+ detail={...legacyDownloadDetail(result,'合成结构化子运行摘要'),run_id:'old-child'};
  let legacyCalls=0;
  render(<BatchResultTable runId="batch" legacyDetail={()=>{legacyCalls++;return <p>旧报告不应显示</p>;}}/>);
+ const before=downloads.length;
  fireEvent.click(await screen.findByText('病历 A'));
- await screen.findByTestId('legacy-run-result');assert.equal(legacyCalls,0);
- fireEvent.click(screen.getByRole('button',{name:'下载原始结果'}));
- assert.equal(downloads.at(-1)?.name,'原始结果-old-child.json');assert.deepEqual(JSON.parse(await downloads.at(-1)!.blob.text()),{saved:'授权子运行结果'});
+ await screen.findByTestId('packet-check-items-report');
+ assert.equal(legacyCalls,0);
+ assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
+ assert.equal(downloads.length,before);
 });
-
 
 test('batch trial child uses the existing authorized Studio detail after production returns 404', async()=>{
  rows=batchRows();rows.rows=[{...rows.rows[0],child_run_id:'trial-child'}];rows.total=1;

@@ -80,6 +80,8 @@ const found: PatientRecordIdentityState = {
 let identityRequests = 0;
 let matchMode: "none" | "unconfirmed" | "date" | "both" | "conflict" = "none";
 let appendCalls = 0;
+const identitySourceReads: [string, string][] = [];
+const originalDownloads: string[] = [];
 const apiPath = require.resolve("@/lib/api");
 require.cache[apiPath] = {
   id: apiPath,
@@ -87,7 +89,11 @@ require.cache[apiPath] = {
   loaded: true,
   exports: {
     getPatientRecordVersion: async () => version,
-    getPatientRecordIdentitySource: async () => ({version_id:"upload-1",json_pointer:"/info/mc_code",value:"1217263",voided:false}),
+    getPatientRecordIdentitySource: async (versionId: string, candidateId: string) => {
+      identitySourceReads.push([versionId, candidateId]);
+      return {version_id:versionId,json_pointer:"/info/mc_code",value:"1217263",voided:false};
+    },
+    downloadPatientRecordOriginal: async (versionId: string) => { originalDownloads.push(versionId); },
     getPatientRecordIdentity: async () => (++identityRequests === 1 ? pending : found),
     matchPatientRecordIdentity: async () => ({ items: matchMode === "none" ? [] : [{
       encounter_id: "existing", revision: 2,
@@ -245,22 +251,40 @@ test("admission-date append requires one in-app check for one or both warnings",
 
 
 test("HIS identity confirmation replays JSON fields without a PDF reader or fake page", async () => {
-  const {render,screen,waitFor,fireEvent,cleanup}=await import("@testing-library/react");
+  const {render,screen,within,waitFor,fireEvent,cleanup}=await import("@testing-library/react");
   const {default:Page}=await import("../../app/(reviewer)/patient-records/uploads/[uploadId]/page");
   const original={...version}; const oldCandidate={...found.candidates[0]};
   version.source_kind="mda_medcase";version.page_count=null;version.original_name="hospital-record.json";version.read_at="2026-10-08T12:00:00Z";
   found.candidates[0]={...oldCandidate,page_no:null,locator:{kind:"snapshot_field",version_id:"upload-1",snapshot_sha256:"a".repeat(64),json_pointer:"/info/mc_code"}};
-  identityRequests=1;
   try {
-    render(<Page />);
-    await waitFor(()=>assert.ok(screen.getByText("1217263")));
-    assert.equal(screen.queryByText(/第 1 页/),null);
-    assert.ok(screen.getByText(/读取时间：10月8日 20:00/));
-    fireEvent.click(screen.getByRole("button",{name:"查看原始字段"}));
-    await waitFor(()=>assert.ok(screen.getByText(/\/info\/mc_code/)));
-    assert.ok(screen.getByRole("button",{name:"下载 JSON 原件"}));
-    assert.equal(document.querySelectorAll("img").length,0);
-  } finally {cleanup();Object.assign(version,original);delete version.source_kind;delete version.read_at;found.candidates[0]=oldCandidate;}
+    for (const role of ["member", "admin"]) {
+      user.role = role;
+      identityRequests = 1;
+      identitySourceReads.length = 0;
+      originalDownloads.length = 0;
+      render(<Page />);
+      await screen.findByText("1217263");
+      assert.equal(screen.queryByText(/第 1 页/),null);
+      assert.ok(screen.getByText(/读取时间：10月8日 20:00/));
+      fireEvent.click(screen.getByRole("button",{name:"查看原始字段"}));
+      const panel = screen.getByRole("region",{name:"院内病案原件核对"});
+      await within(panel).findByText("1217263");
+      assert.deepEqual(identitySourceReads, [["upload-1", oldCandidate.candidate_id]]);
+      assert.doesNotMatch(panel.textContent ?? "", /\/info\/mc_code/);
+      if (role === "admin") {
+        fireEvent.click(within(panel).getByRole("button",{name:"下载 JSON 原件"}));
+        await waitFor(()=>assert.deepEqual(originalDownloads,["upload-1"]));
+      } else {
+        assert.equal(within(panel).queryByRole("button",{name:"下载 JSON 原件"}),null);
+      }
+      assert.equal(document.querySelectorAll("img").length,0);
+      cleanup();
+    }
+  } finally {
+    cleanup(); user.role = "member";
+    Object.assign(version,original); delete version.source_kind; delete version.read_at;
+    found.candidates[0]=oldCandidate;
+  }
 });
 
 test('two unchanged recognized candidates can be confirmed without a modification basis', async () => {

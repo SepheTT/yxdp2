@@ -111,15 +111,15 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(docs['本院激素管理规定']['status'], 'missing')
         self.assertEqual(set(docs), {'糖皮质激素类药物临床应用指导原则（2023年版）', '本院激素管理规定'})
 
-    def test_a_named_document_is_never_reported_missing_by_the_model(self):
+    def test_unselected_search_candidates_do_not_remove_missing_source_warnings(self):
         issues = [dict(kind='引用了没给出的内容', quote='糖皮质激素类药物临床应用指导原则',
                        problem='这份指南并未上传到知识库，平台检索不到', suggestion='s'),
                   dict(kind='引用了没给出的内容', quote='本院激素管理规定', problem='没有给出', suggestion='s'),
                   dict(kind='引用了没给出的内容', quote='每份病历一个结论', problem='结果模板没给出', suggestion='s')]
         client = FakeClient(review_output(issues=issues))
         out = assist.review_requirement(object(), FORM, user_id='u', is_admin=False, llm_client=client)
-        # The library lookup answers for both named documents (found or missing); only the template stays.
-        self.assertEqual([i['quote'] for i in out['issues']], ['每份病历一个结论'])
+        self.assertEqual([i['quote'] for i in out['issues']],
+                         ['糖皮质激素类药物临床应用指导原则', '本院激素管理规定', '每份病历一个结论'])
         self.assertIn('以平台查资料库的结果为准', client.contexts[0]['instruction'])
 
     def test_the_model_is_told_what_the_library_holds_for_the_named_documents(self):
@@ -137,6 +137,34 @@ class ReviewTests(unittest.TestCase):
             dict(name='中国医疗机构药品评价与遴选快速指南(第三版)_赵志刚.pdf', status='资料库已有，可检索'),
             dict(name='本院抗菌药物分级管理规定.docx', status='资料库已有，尚未完成索引'),
             dict(name='国家医保目录2025年', status='资料库里没有')])
+
+    def test_selected_origin_is_visible_without_erasing_a_missing_appendix(self):
+        title = '糖皮质激素类药物临床应用指导原则(2023年版).pdf'
+        self.rows = [dict(file_id='f1', original_name=title, searchable=True)]
+        form = FORM.model_copy(update={'basis_file_ids': ['f1']})
+        quote = '糖皮质激素类药物临床应用指导原则（2023年版）'
+        client = FakeClient(review_output(issues=[
+            dict(kind='引用了没给出的内容', quote=quote, problem='未提供指南全文供检索'),
+            dict(kind='引用了没给出的内容', quote=quote, problem='指定附表尚未核实'),
+        ]))
+        result = assist.review_requirement(object(), form, user_id='u', is_admin=False, llm_client=client)
+        self.assertIn(dict(name=title, status='资料库已有，可检索', selected=True, searchable=True, read=False),
+                      client.contexts[0]['library_documents'])
+        candidates = [c for doc in result['documents'] for c in doc['candidates']]
+        self.assertTrue(any(c['file_id'] == 'f1' and c['selected'] and c['searchable'] for c in candidates))
+        self.assertEqual([item['problem'] for item in result['issues']], ['未提供指南全文供检索', '指定附表尚未核实'])
+
+    def test_selecting_one_edition_does_not_hide_a_missing_other_edition(self):
+        self.rows = [dict(file_id='f1', original_name='项目检查管理指南.pdf', searchable=True)]
+        requested = '项目检查管理指南'
+        form = FORM.model_copy(update={'basis': '依据《项目检查管理指南_2025年版》。', 'basis_file_ids': ['f1']})
+        client = FakeClient(review_output(issues=[
+            dict(kind='引用了没给出的内容', quote=requested, problem='未提供指南全文供检索'),
+            dict(kind='引用了没给出的内容', quote=requested, problem='2025年版及指定附表尚未核实'),
+        ]))
+        result = assist.review_requirement(object(), form, user_id='u', is_admin=False, llm_client=client)
+        self.assertEqual([item['problem'] for item in result['issues']],
+                         ['未提供指南全文供检索', '2025年版及指定附表尚未核实'])
 
     def test_a_quoted_title_found_from_the_library_side_is_listed_once(self):
         client = FakeClient(review_output())
@@ -157,18 +185,17 @@ class ShapeTests(unittest.TestCase):
         definition = dict(tables=[dict(title='药物清单总览', row_unit='一种药', columns=[
             dict(name='药名', example='阿托伐他汀钙片'), dict(name='什么时候吃', example='每晚睡前')])],
             sections=[dict(title='需要特别注意的药物', example='华法林：……'), dict(title='免责声明')])
-        shape, notes, examples = assist.shape_from_definition(definition, one_object=True)
+        shape, notes = assist.shape_from_definition(definition, one_object=True)
         self.assertEqual(shape.kind, 'sections')
         self.assertEqual(shape.show, 'all')
         self.assertEqual([x.title for x in shape.sections], ['药物清单总览', '需要特别注意的药物', '免责声明'])
         self.assertEqual(notes, [])
-        self.assertEqual(examples[shape.sections[0].key], '药名：阿托伐他汀钙片；什么时候吃：每晚睡前')
         # A batch keeps one row per object.
-        shape, _, _ = assist.shape_from_definition(definition)
+        shape, _ = assist.shape_from_definition(definition)
         self.assertEqual(shape.kind, 'row')
 
     def test_batch_table_becomes_a_row_shape_with_its_conclusion(self):
-        shape, notes, _ = assist.shape_from_definition(dict(tables=[dict(title='点评表', row_unit='一张处方', columns=[
+        shape, notes = assist.shape_from_definition(dict(tables=[dict(title='点评表', row_unit='一张处方', columns=[
             dict(name='点评结论', options=['合理', '不适宜处方', '超常处方', '待人工判断']),
             dict(name='存在问题'), dict(name='问题类别', options=['剂量', '疗程'], multi=True), dict(name='截图')])]))
         self.assertEqual(shape.kind, 'row')
@@ -178,7 +205,7 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(notes, [])
 
     def test_single_material_with_sections_becomes_a_document(self):
-        shape, _, _ = assist.shape_from_definition(dict(
+        shape, _ = assist.shape_from_definition(dict(
             tables=[dict(title='结论', row_unit='本份材料', columns=[dict(name='申诉结论', options=['成立', '不成立'])])],
             sections=[dict(title='申诉理由'), dict(title='附件说明')]))
         self.assertEqual(shape.kind, 'sections')
@@ -187,7 +214,7 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual([s.title for s in shape.sections], ['申诉理由', '附件说明'])
 
     def test_batch_with_sections_folds_them_into_columns_and_says_so(self):
-        shape, notes, _ = assist.shape_from_definition(dict(
+        shape, notes = assist.shape_from_definition(dict(
             tables=[dict(title='表', row_unit='一份病历', columns=[dict(name='结论', options=['合理', '不合理'])])],
             sections=[dict(title='分析')]))
         self.assertEqual((shape.kind, [f.label for f in shape.fields]), ('row', ['分析']))
@@ -196,34 +223,33 @@ class ShapeTests(unittest.TestCase):
 
     def test_a_check_per_row_table_keeps_its_verdict_and_folds_the_checks_into_problems(self):
         # The proposal behind the glucocorticoid draft: one check per row, plus a section restating the conclusion.
-        shape, notes, examples = assist.shape_from_definition(dict(
+        shape, notes = assist.shape_from_definition(dict(
             tables=[dict(title='合理性判定表', row_unit='本份材料', columns=[
                 dict(name='检查项'), dict(name='结论', options=['合理', '部分合理', '不合理'], example='部分合理'),
                 dict(name='理由')])],
             sections=[dict(title='点评结论'), dict(title='改进方案及用药建议', example='冲击结束后逐步减量。')]))
         self.assertEqual((shape.kind, shape.conclusion.label, shape.conclusion.options), ('sections', '结论', ['合理', '部分合理', '不合理']))
         self.assertEqual([(s.title, s.cited) for s in shape.sections], [('存在问题', True), ('改进方案及用药建议', True)])
-        self.assertEqual(list(examples.values()), ['冲击结束后逐步减量。'])
         self.assertEqual(notes, [])
 
     def test_ordinary_columns_and_changes_are_never_folded(self):
         # A business column called “项目” with a reason is not a per-check list.
-        shape, _, _ = assist.shape_from_definition(dict(tables=[dict(title='费用', row_unit='一张处方', columns=[
+        shape, _ = assist.shape_from_definition(dict(tables=[dict(title='费用', row_unit='一张处方', columns=[
             dict(name='结论', options=['合理', '不合理']), dict(name='项目', options=['门诊', '住院']), dict(name='理由')])]))
         self.assertEqual([f.label for f in shape.fields], ['项目', '理由'])
         # Each check as its own column with a verdict, as an author may ask, stays as written.
-        shape, _, _ = assist.shape_from_definition(dict(tables=[dict(title='点评', row_unit='本份材料', columns=[
+        shape, _ = assist.shape_from_definition(dict(tables=[dict(title='点评', row_unit='本份材料', columns=[
             dict(name='结论', options=['合理', '不合理']), dict(name='适应证', options=['合理', '不合理']), dict(name='剂量', options=['合理', '不合理'])])]))
         self.assertEqual([f.label for f in shape.fields], ['适应证', '剂量'])
         # A change of an existing shape keeps the author's own items.
-        shape, _, _ = assist.shape_from_definition(dict(tables=[dict(title='点评', row_unit='本份材料', columns=[
+        shape, _ = assist.shape_from_definition(dict(tables=[dict(title='点评', row_unit='本份材料', columns=[
             dict(name='结论', options=['合理', '不合理'], conclusion=True), dict(name='检查项'), dict(name='理由')])]), marked=True)
         self.assertEqual([f.label for f in shape.fields], ['检查项', '理由'])
 
     def test_a_check_list_without_a_verdict_column_is_left_as_written(self):
         for name in ('检查项', '评价项'):
             with self.subTest(name=name):
-                shape, _, _ = assist.shape_from_definition(dict(tables=[dict(title='点评', row_unit='本份材料', columns=[
+                shape, _ = assist.shape_from_definition(dict(tables=[dict(title='点评', row_unit='本份材料', columns=[
                     dict(name=name, options=['适应证', '剂量']), dict(name='理由')])]))
                 self.assertEqual(sorted(f.label for f in shape.fields), sorted([name, '理由']))
 
@@ -232,7 +258,7 @@ class ShapeTests(unittest.TestCase):
         self.assertNotEqual(item_key('issue', 'k', 'q', 'checks', 'replace', 'A B', 'x'), item_key('issue', 'k', 'q', 'checks', 'replace', 'AB', 'x'))
 
     def test_more_than_one_table_is_described_as_the_assistants_layout(self):
-        _, notes, _ = assist.shape_from_definition(dict(tables=[
+        _, notes = assist.shape_from_definition(dict(tables=[
             dict(title='判定', row_unit='本份材料', columns=[dict(name='结论', options=['合理', '不合理'])]),
             dict(title='PPI药品信息表', row_unit='一个PPI药品', columns=[dict(name='PPI药品名')])]))
         self.assertEqual(notes, ['助手按描述排出了不止一张表，这里先按第一张出结果；其余的可以用一句话合并进来。'])

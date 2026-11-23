@@ -35,6 +35,9 @@ let failure: Error | null = null;
 let redirects: string[] = [];
 let editorOverride: any = null;
 let batchRetryFailure = false;
+let usageUnavailable = false;
+let usageRecord = false;
+let batchStatus: 'ready' | 'unavailable' | 'error' = 'unavailable';
 const router = { replace: (href: string) => redirects.push(href) };
 mock("next/link", { __esModule: true, default: React.forwardRef(({ href, children, ...rest }: any, ref: any) => <a href={href} ref={ref} {...rest}>{children}</a>) });
 mock("next/navigation", { useParams: () => ({ skillId: "s" }), useSearchParams: () => params, useRouter: () => router });
@@ -49,6 +52,18 @@ const resource = (id: string) => ({ skill_id: "s", version: { skill_version_id: 
 ] }] });
 const runs = (query: any) => ({ items: [{ run_id: "r-" + query.skill_version_id + "-" + query.page, display_title: "正式-" + query.skill_version_id + "-" + query.page, status: query.page === 1 ? "success" : "failed", created_at: "2026-10-09", case_name: "运行" }], total: 11, page: query.page, page_size: 10 });
 mock("@/lib/api", { ...original,
+  getSkillRunConfigV2: async (_skill: string, id: string) => {
+    calls.push(['usage', id]);
+    if (usageUnavailable) throw Error('network');
+    return {selected_version_id: id, can_run: true, description: '使用说明示例',
+      input_schema: {fields: [usageRecord ? {key: 'record', type: 'encounter', label: '病历', required: true}
+        : {key: 'input', label: '检查材料', required: true}]}};
+  },
+  getBatchCheckReadiness: async (s: string, v: string) => {
+    calls.push(['batch-status', s, v]);
+    if (batchStatus === 'error') throw Error('network');
+    return {ready: batchStatus === 'ready'};
+  },
   getEncounterTrialReadiness: async () => ({ trial_valid: true, approved: true, can_approve: false }),
   createRecordBatchDraft: async (...args: any[]) => { calls.push(['batch-retry', ...args]); return batchRetryFailure
     ? {record_batch_entry:null,record_batch_message:'批量草稿暂未生成：生成服务暂时不可用，可在能力详情点「生成批量草稿」重试'}
@@ -67,7 +82,7 @@ mock("@/lib/api", { ...original,
   listWorkflowV2TestRuns: async (s: string, v: string) => { calls.push(['workflow-trials',s,v]); return { skill_id:s, version_id:v, items: [{ run_id:'preview',skill_id:s,skill_version_id:v,status:'failed',test_scope:'full_workflow',started_at:'fixture' }], total:1 }; },
   downloadSkillVersionBundle: async (...args: any[]) => { calls.push(["download", ...args]); },
   diffSkillVersionSnapshots: async (...args: any[]) => { calls.push(["compare", ...args]); return { added_files: ["README.md"], removed_files: [], changed_files: [] }; },
-  getAuthoringForm: async () => ({ generation: { apply_result: { skill_id: "s", version_id: trialVersion }, preview_run_id: "preview" } }),
+  listSavedVersionPreviews: async (_skillId: string, versionId: string) => ({items: versionId === trialVersion ? [{run_id:"preview",status:"failed",created_at:"2026-11-22"}] : [], total: versionId === trialVersion ? 1 : 0, page_size:20}),
   getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (previewDelay) return previewDelay(); if (trialFailure) throw new Error("403"); return { result_view: trialView, result_view_source: trialView ? "author" : null, run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
   rollbackSkillVersion: async (...args: any[]) => { calls.push(['rollback', ...args]); if (failure) throw failure; versions = versions.map(v => ({...v,is_published:v.skill_version_id===args[1]})); },
   updateDefaultAgentAutoSelect: async (...args: any[]) => { calls.push(['auto',...args]); versions = versions.map(v=>v.skill_version_id===args[1]?{...v,default_agent_auto_select_enabled:args[2]}:v); },
@@ -79,7 +94,10 @@ const { SkillDetailPage } = require("./SkillDetailPage");
 const EditEntry = require("@/app/skills/[skillId]/edit/page").default;
 const Studio = require("@/app/(admin)/skill-studio/page").default;
 function reset() {
+  usageUnavailable = false;
+  usageRecord = false;
   batchRetryFailure = false;
+  batchStatus = 'unavailable';
   editorOverride = null;
   params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; trialView = null; previewDelay = null; trialVersion = "v1"; failure = null;
   detail = { skill_id: "s", skill_name: "能力名称", skill_category: "prompt", owner_user_id: "owner", domain_engine: "general", execution_profile: "general_flexible", runnable_version_id: "v1" };
@@ -253,12 +271,48 @@ test('empty sample group is collapsed and version attachments stay in the tree',
   assert.equal(screen.getByRole('link', { name: '查看资料' }).getAttribute('href'), '/library?file_id=f');
 });
 
-test('all detail readers see resource groups without acquiring file-content access', async () => {
-  reset(); role = 'viewer'; detail.owner_user_id = 'other'; await mount();
-  assert.ok(screen.getByRole('list', { name: '能力资源目录' }));
-  assert.ok(screen.getByText('绑定资料（0）'));
-  assert.equal(screen.queryByRole('button', { name: '查看' }), null);
+test('viewers see user instructions without fetching technical resources', async () => {
+  reset(); role = 'viewer'; detail.owner_user_id = 'other';
+  await act(async () => { render(<SkillDetailPage />); });
+  assert.ok(screen.getByText('使用说明示例'));
+  assert.ok(screen.getByText('检查材料（必填）'));
+  assert.equal(screen.queryByRole('list', { name: '能力资源目录' }), null);
+  assert.equal(calls.some(call => call[0] === 'resources'), false);
   assert.equal(screen.queryByRole('button', { name: '下载目录包' }), null);
+});
+for (const state of ['ready', 'unavailable', 'error'] as const) test(`固定版本的使用说明区分批量状态 ${state}`, async () => {
+  reset(); batchStatus = state;
+  params = new URLSearchParams('version_id=v1&view=usage');
+  role = 'member'; detail.owner_user_id = 'unrelated';
+  versions[0].input_schema = { fields: [{ key: 'record', type: 'encounter' }] };
+  await act(async () => { render(<SkillDetailPage />); });
+  const status = state === 'ready' ? /已发布，可在运行页选择多份病历/ : state === 'error'
+    ? /暂时无法读取批量状态/ : /当前没有可运行的病历批量版本/;
+  assert.ok(await screen.findByText(status));
+  assert.ok(calls.some(call => JSON.stringify(call) === JSON.stringify(['batch-status', 's', 'v1'])));
+  if (state === 'ready') assert.equal(screen.getByRole('link', { name: '开始批量运行' }).getAttribute('href'),
+    '/skills/s/run?skill_version_id=v1&batch=1');
+  assert.equal(screen.queryByRole('button', { name: '生成批量草稿' }), null);
+});
+test('安装私有能力的成员可以重试读取固定版使用说明和批量状态', async () => {
+  reset();
+  role = 'member'; detail.owner_user_id = 'unrelated';
+  usageUnavailable = true; usageRecord = true; batchStatus = 'ready';
+  params = new URLSearchParams('version_id=v1&view=usage');
+  assert.equal(versions[0].input_schema, undefined);
+  await act(async () => { render(<SkillDetailPage />); });
+  assert.match(screen.getByRole('alert').textContent, /读取失败/);
+  assert.equal(screen.queryByRole('link', { name: '打开运行页' }), null);
+  assert.deepEqual(calls.filter(call => call[0] === 'batch-status'), []);
+
+  usageUnavailable = false;
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重试读取说明' })); });
+  assert.equal(screen.queryByRole('alert'), null);
+  assert.deepEqual(calls.filter(call => call[0] === 'usage'), [['usage','v1'], ['usage','v1']]);
+  assert.deepEqual(calls.filter(call => call[0] === 'batch-status'), [['batch-status','s','v1']]);
+  assert.equal(screen.getByRole('link', { name: '开始批量运行' }).getAttribute('href'),
+    '/skills/s/run?skill_version_id=v1&batch=1');
+  assert.equal(screen.queryByRole('button', { name: '生成批量草稿' }), null);
 });
 test('form and managed detail entries consume the common backend contract', async () => {
   reset(); editorOverride = { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=s&version_id=v1', blocked_reason: null };
@@ -279,7 +333,7 @@ test('admin edits another authors published and draft forms through the latest f
   }
 });
 test("nonowner summary has no text preview or export; runs retain permission error", async () => {
-  reset(); role = "member"; detail.owner_user_id = "other"; await mount();
+  reset(); role = "member"; detail.owner_user_id = "other"; await act(async () => { render(<SkillDetailPage />); });
   assert.equal(screen.queryByRole("button", { name: "查看" }), null); assert.equal(screen.queryByRole("button", { name: "下载目录包" }), null);
   runDelay = async () => { throw new Error("没有运行记录访问权限"); }; await tab("运行记录"); await waitFor(() => assert.ok(screen.queryByRole("alert")));
 });
@@ -296,7 +350,7 @@ test("production requests filter exact IDs with pagination and result links pres
   assert.equal(screen.getByRole("link", { name: "能力" }).getAttribute("href"), "/my-skills?relation=created");
 });
 test("trial is separate, exact, owner-bound and renders the persisted failure", async () => {
-  reset(); await mount(); await tab("运行记录"); await tab("发布前试跑"); await waitFor(() => assert.ok(screen.queryByText("试跑原结果"))); assert.ok(screen.getByText("运行失败：缺少输入"));
+  reset(); await mount(); await tab("运行记录"); await tab("发布前试跑"); fireEvent.click(await screen.findByRole("button", {name:"查看这次试跑"})); await waitFor(() => assert.ok(screen.queryByText("试跑原结果"))); assert.ok(screen.getByText("运行失败：缺少输入"));
   select("v2"); await waitFor(() => assert.ok(screen.queryByText("暂无可查看的发布前试跑"))); assert.equal(screen.queryByText("试跑原结果"), null);
 });
 test("trial permission failure and missing files are explicit empty states", async () => {
@@ -314,6 +368,7 @@ test("trial permission failure and missing files are explicit empty states", asy
   await act(async () => resolveFiles(resource("v1")));
   assert.ok(screen.getByText("暂时没有可查看的文件"));
   await tab("运行记录"); await tab("发布前试跑");
+  fireEvent.click(await screen.findByRole("button", {name:"查看这次试跑"}));
   assert.deepEqual(calls.find(call => call[0] === "preview"), ["preview", "preview"]);
   await act(async () => rejectPreview(new Error("403")));
   assert.match(screen.getByRole("alert").textContent || "", /没有访问权限/);
@@ -377,15 +432,15 @@ test('published record detail retries without republishing and displays the exis
   batchRetryFailure = false;
   fireEvent.click(screen.getByRole('button', {name:'生成批量草稿'})); await act(async () => {});
   assert.deepEqual(calls.filter(c => c[0] === 'batch-retry'), [['batch-retry','s','v1'],['batch-retry','s','v1']]);
-  assert.equal(screen.getByRole('link', {name:'打开病历批量草稿'}).getAttribute('href'), '/skill-studio/flow/batch?version_id=bv1');
+  assert.equal(screen.getByRole('link', {name:'查看批量设置'}).getAttribute('href'), '/skill-studio/flow/batch?version_id=bv1');
   select('v2'); await act(async () => {});
   assert.equal(screen.queryByRole('button', {name:'生成批量草稿'}), null);
-  assert.equal(screen.queryByRole('link', {name:'打开病历批量草稿'}), null);
+  assert.equal(screen.queryByRole('link', {name:'查看批量设置'}), null);
   cleanup(); reset();
   versions[0].input_schema = {fields:[{key:'record',type:'encounter'}]};
   versions[0].authoring_meta.record_batch_entry = {skill_id:'existing',version_id:'old',editor_url:'/existing-draft'};
   await mount();
-  assert.equal(screen.getByRole('link', {name:'打开病历批量草稿'}).getAttribute('href'), '/existing-draft');
+  assert.equal(screen.getByRole('link', {name:'查看批量设置'}).getAttribute('href'), '/existing-draft');
   assert.equal(screen.queryByRole('button', {name:'生成批量草稿'}), null);
   assert.equal(calls.some(c => c[0] === 'batch-retry'), false);
 });
@@ -508,5 +563,6 @@ test("ordinary skills have no scoring-rules tab", async () => {
 
 test('trial entry forwards the persisted author result to the unified renderer', async()=>{
  reset();trialView={fields:[{value:'技能详情作者视图'}]};await mount();await tab('运行记录');await tab('发布前试跑');
+ fireEvent.click(await screen.findByRole('button',{name:'查看这次试跑'}));
  await screen.findByText('统一作者结果：技能详情作者视图');
 });

@@ -33,7 +33,7 @@ ApiRequestError,
 createUnifiedSkillRun,
 getSkillRunConfigV2,
 getUnifiedSkillRunDetail,
-listRuleCollections,
+listRuntimeRuleCollections,
 listSkillBindings,
 listSkillDataTables,
 listSkills,
@@ -460,9 +460,11 @@ export function CaseSkillRunPage({
   const [workflowValues, setWorkflowValues] = useState<WorkflowV2FormValues>({});
   const [workflowResources, setWorkflowResources] = useState<WorkflowV2Resources>({});
   const [workflowFiles, setWorkflowFiles] = useState<WorkflowV2FileSelection>({});
-  const [ruleCollections, setRuleCollections] = useState<RuleCollectionOption[]>([]);
-  const [ruleCollectionsLoading, setRuleCollectionsLoading] = useState(false);
-  const [ruleCollectionsError, setRuleCollectionsError] = useState<string | null>(null);
+  const [ruleDirectoryResult, setRuleDirectoryResult] = useState<{
+    config: SkillRunConfigV2;
+    items?: RuleCollectionOption[];
+    error?: string;
+  } | null>(null);
   const [selectedRuleCollectionIds, setSelectedRuleCollectionIds] = useState<string[]>([]);
   const [ruleIdsText, setRuleIdsText] = useState("");
   const [kbBindings, setKbBindings] = useState<KbBinding[]>([]);
@@ -498,7 +500,9 @@ export function CaseSkillRunPage({
   // Only a version the host actually resolved may be submitted. If the pin did
   // not resolve, `can_run` is already false and the page shows the host's block
   // message instead of silently running the currently published version.
-  const pinnedVersionId = config?.version_pinned ? config.selected_version_id ?? null : null;
+  const selectedVersionId = config?.skill_id === skillId
+    && (versionId ? config.selected_version_id === versionId : !config.version_pinned)
+    ? config.selected_version_id : null;
 
   // A flow is a flow because the host said so, and it brings its own run form:
   // the start step's fields. None of the generic Skill surfaces below apply to
@@ -580,6 +584,11 @@ export function CaseSkillRunPage({
       ? true
       : (needsRuleSelector || requiredAssets.includes("rule_assets"))
   );
+  const ruleDirectoryVersionId = supportsRuleScope && currentUserCanCreateRun && config?.can_run === true
+    ? selectedVersionId : null;
+  const ruleDirectory = ruleDirectoryVersionId && ruleDirectoryResult?.config === config
+    ? ruleDirectoryResult : null;
+  const ruleCollectionsLoading = Boolean(ruleDirectoryVersionId && !ruleDirectory);
   const supportsKbScope = !isWorkflowRun && Boolean(config) && (
     config?.skill_scope === "general"
       ? true
@@ -607,11 +616,11 @@ export function CaseSkillRunPage({
     [generalFields, generalInputSatisfiedByFile, generalInputs],
   );
   const matchingRuleCollections = useMemo(
-    () => filterRuleCollectionsForSkill(ruleCollections, {
+    () => filterRuleCollectionsForSkill(ruleDirectory?.items ?? [], {
       capabilityFamily: config?.capability_family,
       capabilityType: config?.capability_type,
     }),
-    [config?.capability_family, config?.capability_type, ruleCollections],
+    [config?.capability_family, config?.capability_type, ruleDirectory?.items],
   );
   const selectableKbBindings = useMemo(
     () => kbBindings.filter((item) => item.enabled !== false),
@@ -630,7 +639,11 @@ export function CaseSkillRunPage({
         ? (config.block_message || config.block_reason || "当前能力还没有满足运行条件。")
         : maintenanceStatus?.create_accept === false
           ? "当前处于运行维护状态，暂不接受新运行。"
-          : "";
+          : supportsRuleScope && !ruleDirectory?.items
+            ? ruleDirectory?.error ?? (ruleCollectionsLoading
+              ? "正在确认当前版本是否可用。"
+              : "无法确认当前技能版本，请重新加载配置。")
+            : "";
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -681,42 +694,23 @@ export function CaseSkillRunPage({
   }, [loadConfig]);
 
   useEffect(() => {
-    if (!supportsRuleScope) {
-      setRuleCollections([]);
-      setRuleCollectionsError(null);
-      setRuleCollectionsLoading(false);
-      setSelectedRuleCollectionIds([]);
-      return;
-    }
+    setRuleDirectoryResult(null);
+    setSelectedRuleCollectionIds([]);
+    setRuleIdsText("");
+    if (!ruleDirectoryVersionId || !config) return;
 
     let cancelled = false;
-    const loadRuleCollections = async () => {
-      setRuleCollectionsLoading(true);
-      setRuleCollectionsError(null);
-      try {
-        const items = await listRuleCollections();
-        if (cancelled) {
-          return;
-        }
-        setRuleCollections(items);
-      } catch (error) {
-        if (cancelled) {
-          return;
-        }
-        setRuleCollections([]);
-        setRuleCollectionsError(error instanceof Error ? error.message : "加载规则集失败");
-      } finally {
-        if (!cancelled) {
-          setRuleCollectionsLoading(false);
-        }
-      }
-    };
-
-    void loadRuleCollections();
-    return () => {
-      cancelled = true;
-    };
-  }, [supportsRuleScope]);
+    void listRuntimeRuleCollections(skillId, ruleDirectoryVersionId).then(items => {
+      if (!cancelled) setRuleDirectoryResult({ config, items });
+    }).catch(error => {
+      if (cancelled) return;
+      const unavailable = error instanceof ApiRequestError && [403, 404].includes(error.status);
+      setRuleDirectoryResult({ config, error: unavailable
+        ? "当前技能版本无法使用，请选择可用版本后再试。"
+        : "暂时无法确认当前版本是否可用，请重新加载配置。" });
+    });
+    return () => { cancelled = true; };
+  }, [config, skillId, ruleDirectoryVersionId, versionId]);
 
   useEffect(() => {
     if (!supportsRuleScope) {
@@ -955,6 +949,7 @@ export function CaseSkillRunPage({
   }, []);
 
   const buildCasePayload = useCallback(async () => {
+    if (!selectedVersionId) throw new Error("请重新加载运行配置后再试。");
     const normalizedInputs = supportsInlineCaseInput
       ? normalizeFieldInputs(generalFields, generalInputs)
       : {};
@@ -979,6 +974,7 @@ export function CaseSkillRunPage({
 
     return {
       skill_id: skillId,
+      skill_version_id: selectedVersionId,
       skill_ids: supportsInlineCaseInput ? [] : selectedCompanionSkillIds,
       case_id: hasExistingCase ? caseId.trim() : undefined,
       input_files: !hasExistingCase ? uploadedFileIds : undefined,
@@ -1039,6 +1035,7 @@ export function CaseSkillRunPage({
     selectedFiles,
     selectedTableIds,
     skillId,
+    selectedVersionId,
     sourceType,
     supportsInlineCaseInput,
     validateFilesForLaunchContract,
@@ -1052,12 +1049,8 @@ export function CaseSkillRunPage({
     if (!config) {
       return;
     }
-    if (!currentUserCanCreateRun) {
-      toast.error("当前用户没有运行权限，需要 member 或 admin 权限。");
-      return;
-    }
-    if (config.can_run === false) {
-      toast.error(config.block_message || config.block_reason || "当前能力还没有满足运行条件。");
+    if (createRunBlockedMessage) {
+      toast.error(createRunBlockedMessage);
       return;
     }
 
@@ -1096,7 +1089,7 @@ export function CaseSkillRunPage({
   }, [
     buildCasePayload,
     config,
-    currentUserCanCreateRun,
+    createRunBlockedMessage,
     isWorkflowRun,
     router,
   ]);
@@ -1108,7 +1101,7 @@ export function CaseSkillRunPage({
     setRefreshTick((current) => current + 1);
   }, [activeRunId]);
 
-  const ruleScopeCard = supportsRuleScope ? (
+  const ruleScopeCard = ruleDirectoryVersionId ? (
     <div className="space-y-2 rounded-md border border-faint bg-surface-subtle px-4 py-4">
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -1128,8 +1121,8 @@ export function CaseSkillRunPage({
           <Loader2 className="h-4 w-4 animate-spin" />
           加载规则集中...
         </div>
-      ) : ruleCollectionsError ? (
-        <p className="text-sm text-destructive">{ruleCollectionsError}</p>
+      ) : ruleDirectory?.error ? (
+        null
       ) : matchingRuleCollections.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           当前没有可用的已发布规则集。

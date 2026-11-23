@@ -25,10 +25,13 @@ afterEach(() => { cleanup(); hasRun = true; role = "admin"; chat = false; });
 for (const currentRole of ["admin", "member", "viewer"]) {
   for (const enabled of [false, true]) test(`B15 ${currentRole} chat=${enabled}: all home chat entries follow the same gate`, async () => {
     role = currentRole; chat = enabled; const v = render(<Home />);
-    await waitFor(() => assert.ok(v.getByText("还没有最近任务")));
+    await waitFor(() => assert.ok(v.getByText("还没有运行记录")));
     const expected = enabled && role !== "viewer";
     await waitFor(() => assert.equal(v.container.querySelectorAll('a[href="/chat"]').length > 0, expected));
-    if (!expected) assert.equal(v.queryByText("直接说需求"), null);
+    if (!expected) assert.equal(v.queryByText("新建对话"), null);
+    const topics = expected ? "查看对话、能力、运行记录与知识" : "查看能力、运行记录与知识";
+    const description = topics + (role === "admin" ? "，也可进入管理中心。" : "。");
+    assert.ok(v.getByText(description));
   });
 }
 test("B17 home content publication uses the actual destination title and is admin only", async () => {

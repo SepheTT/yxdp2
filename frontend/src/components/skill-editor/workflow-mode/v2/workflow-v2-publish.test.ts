@@ -143,7 +143,7 @@ assert.deepEqual(entries.map((entry) => entry.key), [
   "run_now", "use_in_chat", "schedule", "developer_api", "capability_centre",
 ]);
 assert.deepEqual(entries.map((entry) => entry.label), [
-  "立即运行", "在对话中使用", "创建定时任务", "通过接口调用（开发者）", "返回能力中心",
+  "立即运行", "在对话中使用", "创建定时任务", "通过接口调用（开发者）", "返回能力",
 ]);
 assert.equal(entries[0].primary, true);
 // Every version-bound entry names the exact published version — including

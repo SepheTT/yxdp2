@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, require_role
 from app.api.v1.general_tasks import _resolve_knowledge_source
+from app.services.skill_run_service import resolve_run_version
 from app.core.config import get_settings
 from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
@@ -96,6 +97,21 @@ async def create_skill_run_endpoint(
 ):
     if not get_settings().skill_runs_create_accept:
         _raise_skill_runs_maintenance_http_error()
+    # Chat launch validates its own explicit-version token. Keep an absent
+    # version absent so validation can reject it with the chat-specific code.
+    if payload.chat_origin is None or (payload.skill_version_id or "").strip():
+        selection = resolve_run_version(
+            conn, payload.skill_id, user_id=current_user.user_id, is_admin=current_user.role == "admin",
+            version_id=payload.skill_version_id,
+            head_department=current_user.department if current_user.is_department_head else None,
+        )
+        if selection is None:
+            raise HTTPException(404, "skill version not found")
+        if selection.get("reason") == "install_required":
+            raise HTTPException(403, "请先安装该技能后再运行")
+        run_version = selection["launch_version_id"]
+        if run_version != payload.skill_version_id:
+            payload = payload.model_copy(update={"skill_version_id": run_version})
     try:
         if payload.chat_origin and payload.runtime_options.stream:
             raise HTTPException(422, "chat_skill_run_general_nonstream_required")
@@ -130,6 +146,15 @@ def batch_check_readiness(skill_id: str, skill_version_id: str, trial: bool = Fa
     try:
         wrapper = available_wrapper(conn, skill_id=skill_id, version_id=skill_version_id, user_id=current_user.user_id, trial=trial)
         result = {'ready': True, 'wrapper_version_id': wrapper['skill_version_id']}
+        from app.core.database import loads_json
+        definition = loads_json(wrapper.get('compiled_dsl_json'), {})
+        for node in definition.get('nodes', []):
+            if node.get('id') == 'check_records':
+                mapping = node['config']['body']['nodes'][0]['config']['input_mapping']
+                key = next((key for key, ref in mapping.items()
+                            if ref.get('node_id') == 'start' and ref.get('output_key') == 'focus'), None)
+                if key:
+                    result['focus_field_key'] = key
     except (HTTPException, ValueError):
         result = {'ready': False, 'reason': '需已发布的检查能力及匹配的已发布批量流程；发布前须由管理员人工事实验收。'}
     return JSONResponse(ok(result), headers={'Cache-Control': 'private, no-store'})
@@ -145,15 +170,18 @@ def create_batch_check(payload: BatchCheckCreateRequest, conn=Depends(get_db),
 @router.get("/{run_id}/batch-check")
 def read_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('viewer'))):
     from app.services.batch_check_service import summary
-    return JSONResponse(ok(summary(conn, run_id, user_id=current_user.user_id)), headers={'Cache-Control': 'private, no-store'})
+    from app.services.skill_result_view_service import result_reader_view
+    value = summary(conn, run_id, user_id=current_user.user_id)
+    return JSONResponse(ok(result_reader_view(value, role=current_user.role)), headers={'Cache-Control': 'private, no-store'})
 
 
 @router.get("/{run_id}/batch-check/export")
 def export_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('viewer'))):
     from app.services.batch_check_export_service import export_batch
     from app.services.batch_export_presentation import register_export
-    path = register_export(conn, run_id, export_batch(conn, run_id, user_id=current_user.user_id),
-                           user_id=current_user.user_id, role=current_user.role)
+    data = export_batch(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+    path = register_export(conn, run_id, data,
+                           user_id=current_user.user_id, role=current_user.role, technical=current_user.role == 'admin')
     return FileResponse(path,
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Cache-Control': 'private, no-store',
@@ -175,6 +203,7 @@ def list_skill_runs_endpoint(
     edited: bool = Query(default=False),
     completion: Optional[str] = Query(default=None),
     limit_code: Optional[str] = Query(default=None),
+    archived: bool = Query(default=False),
     date_from: Optional[str] = Query(default=None),
     date_to: Optional[str] = Query(default=None),
     keyword: Optional[str] = Query(default=None),
@@ -193,6 +222,7 @@ def list_skill_runs_endpoint(
             edited=edited,
             completion=completion,
             limit_code=limit_code,
+            archived=archived,
             date_from=date_from,
             date_to=date_to,
             keyword=keyword,
@@ -222,6 +252,21 @@ def export_skill_runs_endpoint(skill_id: str, date_from: Optional[str] = None, d
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return Response(data, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('运行记录结果.xlsx')})
+
+
+class RunArchiveRequest(BaseModel):
+    archived: bool
+
+
+@router.patch('/{run_id}/archive')
+def set_run_archive_endpoint(run_id: str, body: RunArchiveRequest, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('admin'))):
+    from app.services.skill_run_router_service import set_run_archived
+    try:
+        return ok(set_run_archived(conn, run_id, archived=body.archived, user_id=current_user.user_id,
+                                   role=current_user.role))
+    except SkillRunRouteError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
 
 
 @router.get("/{run_id}")
@@ -673,14 +718,17 @@ def download_supplement_source(run_id: str, source_ref: str, conn=Depends(get_db
 def get_table_review_summary_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.table_review_service import summary, summary_view
-    return ok(summary_view(summary(conn, run_id, user_id=current_user.user_id)))
+    from app.services.skill_result_view_service import result_reader_view
+    return ok(result_reader_view(summary_view(summary(conn, run_id, user_id=current_user.user_id)), role=current_user.role))
 
 
 @router.get("/{run_id}/table-review/items/{item_index}")
 def get_table_review_item_endpoint(run_id: str, item_index: int, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.table_review_service import summary_item
-    return ok(summary_item(conn, run_id, item_index, user_id=current_user.user_id))
+    from app.services.skill_result_view_service import result_reader_view
+    item = summary_item(conn, run_id, item_index, user_id=current_user.user_id)
+    return ok(result_reader_view(item, role=current_user.role))
 
 
 class TableReviewInspectRequest(BaseModel):
@@ -778,7 +826,7 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     from app.services.table_review_service import summary
     from app.services.batch_export_presentation import register_export
     projection = summary(conn, run_id, user_id=current_user.user_id)
-    data = workbook_bytes(projection)
+    data = workbook_bytes(projection, technical=current_user.role == 'admin')
     if conn is not None:
         from app.services.result_item_review_service import with_export_reviews
         from app.services.skill_result_view_service import batch_rows
@@ -786,7 +834,7 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
         data = with_export_reviews(data, conn, run_id,
             user_id=current_user.user_id, role=current_user.role, rows=rows if projection.get('kind') == 'user_table_review/v1' else None)
     path = register_export(conn, run_id, data,
-                            user_id=current_user.user_id, role=current_user.role)
+                            user_id=current_user.user_id, role=current_user.role, technical=current_user.role == 'admin')
     filename = 'ppi-review.xlsx'
     if projection.get('kind') == 'user_table_review/v1':
         from datetime import datetime

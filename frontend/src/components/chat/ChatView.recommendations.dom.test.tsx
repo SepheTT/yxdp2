@@ -206,7 +206,7 @@ test('restored recommendation preserves text and exact version; sending uses C f
   fireEvent.change(input, { target: { value: '  原有补充要求  ' } });
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
   await waitFor(() => assert.ok(screen.getByTestId('skill-run-material-form')));
-  assert.ok(screen.getByText('本次按技能要求处理材料'));
+  assert.ok(screen.getByText('这次按技能要求处理材料'));
   assert.equal(input.value, '  原有补充要求  '); assert.equal(posts.length, 0);
   assert.ok(reads.every(([id, version]) => id === 'material' && version === 'fixed-v1'));
   assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, true);
@@ -249,10 +249,10 @@ async function chooseMaterialRecord() {
   fireEvent.click(screen.getByRole('button', { name: '确认材料病历' }));
 }
 test('record shortcut sends only material intent and keeps its fixed identity in the draft', async () => {
-  show(); assert.equal(screen.getByRole('button', { name: '标准' }).getAttribute('aria-pressed'), 'true');
+  show(); assert.equal(screen.getByRole('button', { name: '查资料回答' }).getAttribute('aria-pressed'), 'true');
   await chooseMaterialRecord();
-  assert.equal(screen.queryByRole('button', { name: '标准' }), null);
-  assert.ok(screen.getByText('材料任务按技能要求处理，核验开关不适用'));
+  assert.equal(screen.queryByRole('button', { name: '查资料回答' }), null);
+  assert.ok(screen.getByText('这次按技能要求处理材料'));
   const input = screen.getByRole('textbox', { name: '消息' }) as HTMLTextAreaElement;
   assert.equal(input.value, '请推荐能处理所选病历的技能');
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
@@ -268,11 +268,11 @@ for (const mode of ['source_qa', 'enhanced'] as const) test(`new-task record sho
   const { NewTaskComposer } = require('./NewTaskComposer') as typeof import('./NewTaskComposer');
   const { parsePendingFirstTurn, pendingFirstTurnRequestBody } = require('./first-turn') as typeof import('./first-turn');
   render(<NewTaskComposer />);
-  await waitFor(() => assert.ok(screen.getByRole('button', { name: '标准' })));
-  fireEvent.click(screen.getByRole('button', { name: mode === 'source_qa' ? '标准' : '加强' }));
+  await waitFor(() => assert.ok(screen.getByRole('button', { name: '查资料回答' })));
+  fireEvent.click(screen.getByRole('button', { name: mode === 'source_qa' ? '查资料回答' : '尝试核对后回答' }));
   await chooseMaterialRecord();
   fireEvent.change(screen.getByRole('textbox', { name: '消息' }), { target: { value: '帮我检查这份病历围手术期抗菌药物预防用药是否合理' } });
-  assert.equal(screen.queryByRole('button', { name: '标准' }), null);
+  assert.equal(screen.queryByRole('button', { name: '查资料回答' }), null);
   await waitFor(() => assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, false));
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.ok(sessionStorage.getItem('chat:first-turn:new-material-chat')));
@@ -309,8 +309,8 @@ test('cancelling a skill with unassigned records keeps task verification and rec
   await waitFor(() => assert.ok(screen.getByText(/1 份病历尚未分配/)));
   fireEvent.click(screen.getByRole('button', { name: '取消技能 材料整理' }));
   await waitFor(() => assert.ok(screen.getByText(/已选 1 份固定版本病历/)));
-  assert.equal(screen.queryByRole('button', { name: '标准' }), null);
-  assert.ok(screen.getByText('材料任务按技能要求处理，核验开关不适用'));
+  assert.equal(screen.queryByRole('button', { name: '查资料回答' }), null);
+  assert.ok(screen.getByText('这次按技能要求处理材料'));
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.equal(posts.length, 1));
   assert.equal(posts[0].composer_intent, 'material_task');

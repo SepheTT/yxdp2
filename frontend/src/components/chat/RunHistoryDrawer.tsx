@@ -192,7 +192,7 @@ export function RunHistoryDrawer({
     <div className="fixed inset-y-0 right-0 z-40 w-[360px] border-l border-faint bg-white shadow-xl flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-faint px-4 py-3">
-        <h2 className="text-sm font-semibold">执行记录</h2>
+        <h2 className="text-sm font-semibold">本次对话的运行记录</h2>
         <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onClose}>
           <X className="h-4 w-4" />
         </Button>
@@ -209,7 +209,7 @@ export function RunHistoryDrawer({
           <div className="p-4 text-sm text-destructive">{error}</div>
         ) : !data || data.runs.length === 0 ? (
           <div className="p-4 text-sm text-muted-foreground text-center py-12">
-            暂无执行记录
+            暂无运行记录
           </div>
         ) : (
           <div className="divide-y divide-faint">

@@ -392,7 +392,7 @@ def document_content(conn,version,run,document_id):
     if version.get('source_kind')=='mda_medcase':
         from app.services.patient_record_snapshots import load_snapshot,snapshot_directory
         from app.services.patient_record_reading import snapshot_reading_view
-        snap=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snap,include_display=True)
+        snap=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snap)
         node=next((n for n in directory['items'] if n['document_id']==document_id),None)
         if not node: raise LookupError('PATIENT_DOCUMENT_NOT_FOUND')
         lookup={u['unit_id']:u for u in snap['units']}

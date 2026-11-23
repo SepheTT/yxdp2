@@ -69,10 +69,10 @@ export default function SkillRunsMaintenanceStatusPage(): JSX.Element {
               )}
               <div className="flex flex-wrap gap-3">
                 <Button asChild>
-                  <Link href="/my-skills">回到我的技能</Link>
+                  <Link href="/my-skills">返回能力</Link>
                 </Button>
                 <Button variant="outline" asChild>
-                  <Link href="/skill-runs">查看任务看板</Link>
+                  <Link href="/skill-runs">查看运行记录</Link>
                 </Button>
                 <Button variant="outline" asChild>
                   <Link href="/chat">打开 AI 对话</Link>

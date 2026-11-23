@@ -69,7 +69,8 @@ class AttachedRunReadsPG(unittest.TestCase):
             conn.execute('UPDATE skills SET owner_user_id=%s WHERE skill_id=%s', (self.other,self.sid))
         for run_id in (self.run_id, self.partial):
             for path in self.paths(run_id)[:5]:
-                with self.subTest(path=path): self.assertEqual(client.get('/api/v1' + path).status_code, 200)
+                expected = 403 if path.endswith('/events') else 200
+                with self.subTest(path=path): self.assertEqual(client.get('/api/v1' + path).status_code, expected)
 
     def test_skill_run_list_projects_only_page_subjects(self):
         with self.connection() as conn:
@@ -121,7 +122,8 @@ class AttachedRunReadsPG(unittest.TestCase):
         for actor, role in ((self.owner,'member'),(self.admin,'admin')):
             client = self.client(actor, role)
             for path in self.paths(self.run_id)[:5]:
-                with self.subTest(actor=actor,path=path): self.assertEqual(client.get('/api/v1' + path).status_code, 200)
+                expected = 403 if path.endswith('/events') and role != 'admin' else 200
+                with self.subTest(actor=actor,path=path): self.assertEqual(client.get('/api/v1' + path).status_code, expected)
             for path in self.paths(self.run_id)[5:]:
                 self.assertEqual(client.get('/api/v1' + path).status_code, 404)  # forged source stays absent
             detail = client.get(f'/api/v1/skill-runs/{self.run_id}').json()['data']
@@ -162,6 +164,9 @@ class AttachedRunReadsPG(unittest.TestCase):
         self.assertEqual(other.get(f'/api/v1/skill-runs/{self.ordinary}').status_code, 200)
         self.assertEqual(owner.get(f'/api/v1/skill-runs/{self.ordinary}').status_code, 403)
         self.assertEqual(other.get(f'/api/v1/skill-runs/{self.ordinary}/events').status_code, 403)  # existing technical gate
+        self.assertEqual(other.get('/api/v1/skill-runs?limit_code=invalid').status_code, 403)
+        self.assertEqual(other.get('/api/v1/skill-runs?archived=true').status_code, 403)
+        self.assertEqual(other.patch(f'/api/v1/skill-runs/{self.ordinary}/archive', json={'archived': True}).status_code, 403)
 
     def test_sources_and_artifact_download_check_current_record_acl_and_scope(self):
         from app.services.run_artifact_service import resolve_accessible_artifact_path

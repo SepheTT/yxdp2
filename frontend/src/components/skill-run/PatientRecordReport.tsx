@@ -15,7 +15,7 @@ type Statuses = { record_evidence_status: string; basis_status: string; clinical
 type RecordRef = OriginalSource & Partial<SupplementSource> & { source_ref: string; excerpt: string; page_no: number|null; unit_id: string;
   start?: number; end?: number;
   physical_spans?: { unit_id: string; chunk_start: number; chunk_end: number }[];
-  quality?: string | Record<string, unknown>; recognition?: string; scan_origin?: boolean; page_handwriting_signal?: boolean };
+  quality?: string | Record<string, unknown>; recognition?: string; recognition_notice?: string; scan_origin?: boolean; page_handwriting_signal?: boolean };
 type Fact = Statuses & { fact_id: string; dimension: string; assertion: string; raw_fields: Record<string, string>; record_refs: RecordRef[]; model_text_status?: string; source_type?: string };
 type BasisRef = Partial<SupplementSource> & { source_ref: string; document_name: string; page_no: number; excerpt: string };
 type Mention = { field: string; start: number; end: number; text: string };
@@ -23,12 +23,14 @@ type Issue = Statuses & { issue_id?: string; problem: string; trigger: string; r
   display_fields?: { problem: string; trigger: string; reasoning: string; recommendation: string; original_sources: OriginalSource[] };
   evidence_floor_verdict?: string; evidence_floor_reasons?: string[];
   fact_ids: string[]; basis_refs: BasisRef[]; unreferenced_mentions: Mention[] };
+type Gap = { code: string; fact_ids: string[]; detail?: string; detail_origin?: string; citation_eligible?: boolean; entry_ids?: string[] };
 export type PatientRecordReportValue = Statuses & {
   result_completion?: CheckCompletionValue;
+  reading_notice?: string;
   display?: ResultDisplay;
   record_identity?: { label: string };
   encounter_ref: { encounter_id: string; version_id: string };
-  facts: Fact[]; issues: Issue[]; gaps: { code: string; fact_ids: string[]; detail?: string; detail_origin?: string; citation_eligible?: boolean; entry_ids?: string[] }[];
+  facts: Fact[]; issues: Issue[]; gaps?: Gap[];
   summary_notes?: ({ text: string; fact_ids?: string[]; unverified_fact_ids?: string[] } | { issue: Issue })[];
   supplement_conflicts?: {field: string; record_fact_id: string; record_value: string; supplement_fact_id: string; supplement_value: string}[];
   ledger_status?: string;
@@ -44,7 +46,7 @@ const MODEL_GAP_DETAILS: Record<string, string> = {
   recognition_uncertain: "本次回答提示：原文识别存疑，需人工核对",
 };
 
-function gapText(gap: PatientRecordReportValue['gaps'][number]) {
+function gapText(gap: Gap) {
   if (gap.detail && gap.detail_origin === 'model') {
     return `${gap.code === 'record_evidence_missing' ? '病历未记载：' : ''}${gap.detail}（回答自述，不能作为引用依据）`;
   }
@@ -84,12 +86,9 @@ function StatusLine({ value }: { value: Statuses }) {
 
 function issueText(report: PatientRecordReportValue, issue: Issue, field: "problem" | "trigger" | "reasoning" | "recommendation") {
   if (issue.display_fields) return issue.display_fields[field];
-  // S3 offsets count Unicode code points (Python), not JavaScript UTF-16 units.
-  const chars = Array.from(issue[field]);
-  for (const mention of [...(issue.unreferenced_mentions || [])].filter((m) => m.field === field).sort((a, b) => b.start - a.start)) {
-    chars.splice(mention.start, 0, "【未核实】");
-  }
-  return chars.join("").replace(/\{(fact|basis):([^{}]+)\}/g, (_match, kind: string, id: string) => {
+  // Older reports may lack the service's display projection.
+  const suffix = issue.unreferenced_mentions?.some(mention => mention.field === field) ? '（本段部分内容未核实）' : '';
+  return (issue[field] + suffix).replace(/\{(fact|basis):([^{}]+)\}/g, (_match, kind: string, id: string) => {
     if (kind === "fact") {
       const fact = report.facts.find((f) => f.fact_id === id && f.record_evidence_status === "verified");
       return fact ? "（见原文出处）" : "【未核实】";
@@ -99,14 +98,15 @@ function issueText(report: PatientRecordReportValue, issue: Issue, field: "probl
   });
 }
 
-export function PatientRecordReport({ report }: { report: PatientRecordReportValue | CheckItemsReportValue }) {
+export function PatientRecordReport({ report, technical }: { report: PatientRecordReportValue | CheckItemsReportValue; technical?: boolean }) {
   if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={report} />;
-  return <LegacyPatientRecordReport report={report as PatientRecordReportValue} />;
+  return <LegacyPatientRecordReport report={report as PatientRecordReportValue} technical={technical} />;
 }
 
-function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValue }) {
+function LegacyPatientRecordReport({ report, technical }: { report: PatientRecordReportValue; technical?: boolean }) {
+  const gaps = report.gaps ?? [];
   const {shown: ledger, counts} = resultVisibility(report.ledger || [], report.display);
-  const notice = (report.ledger_missing_entries || []).length ? `没查成 ${(report.ledger_missing_entries || []).length} 项（缺失台账）` : report.issues.length || report.gaps.length || !report.result_completion?.can_claim_clear ? '' : resultVisibilityNotice(counts, (report.ledger || []).length);
+  const notice = (report.ledger_missing_entries || []).length ? `没查成 ${(report.ledger_missing_entries || []).length} 项（缺失台账）` : report.issues.length || gaps.length || !report.result_completion?.can_claim_clear ? '' : resultVisibilityNotice(counts, (report.ledger || []).length);
   const verified = report.facts.filter((f) => f.record_evidence_status === "verified");
   const issues = report.issues.filter((i) => i.record_evidence_status !== "blocked");
   const blocked = report.facts.length - verified.length + report.issues.length - issues.length;
@@ -122,8 +122,8 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
     if (!verdict.startsWith('issue:') && !ledgerGroups.some(([code]) => code === verdict)) ledgerGroups.push([verdict, verdict]);
   }
   return <div className="space-y-5" data-testid="patient-record-report">
-    <p className="font-medium">{report.record_identity?.label || "病案号未确认"}</p>
-    <CheckCompletion value={report.result_completion} />
+    <p className="font-medium">{report.record_identity?.label || "病历"}</p>
+    <CheckCompletion technical={technical} value={report.result_completion} />
     <StatusLine value={report} />
     <details className="space-y-3" aria-label="已核实原文事实"><summary>查看出处（已核实原文事实 {verified.length} 项）</summary>
       <h2 className="text-base font-semibold text-primary">已核实原文事实</h2>
@@ -152,7 +152,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
               </a>;
             })}
             <blockquote className="whitespace-pre-wrap border-l-2 border-border pl-3">{ref.excerpt}</blockquote>
-            {ref.quality || ref.recognition ? <p className="text-muted-foreground">识别质量：{typeof ref.quality === "object" ? JSON.stringify(ref.quality) : ref.quality} {ref.recognition}</p> : null}
+            {ref.recognition_notice && <p className="text-muted-foreground">{ref.recognition_notice}</p>}
             {ref.scan_origin ? <p>扫描来源，请核对原页。</p> : null}
             {ref.page_handwriting_signal ? <p>含手写内容，请人工核对。</p> : null}
           </div>;
@@ -171,7 +171,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
       {!group.length ? <p>{manual ? (report.result_completion?.manual.length ? '仍有内容需人工核对，详见检查完成情况。' : '暂无待人工问题。')
         : report.result_completion?.state === 'incomplete' || report.result_completion?.pending.length
           ? '本次没查完，已核结果保留；未完成范围和原因见检查完成情况。'
-          : report.gaps.length || report.result_completion?.manual_count
+          : gaps.length || report.result_completion?.manual_count
             ? '仍有未完成或需人工核对的内容，请查看下方说明。'
             : report.result_completion?.can_claim_clear ? '完整检查后未发现问题。' : '覆盖范围尚未确认，不能据此认定没有问题。'}</p> : group.map(({issue, index}) => <article key={index} id={`patient-record-issue-${issue.issue_id || `I${index + 1}`}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <p className="font-medium">{issue.evidence_floor_verdict === "需人工" ? "待人工核对 · " : ""}问题 {issue.issue_id || `I${index + 1}`}</p>
@@ -195,7 +195,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
         <p>缺失台账条目，报告仅部分覆盖：</p>
         <ul>{report.ledger_missing_entries!.map((entry) => <li key={entry.entry_id}><span title={entry.entry_id}>{entry.name}</span></li>)}</ul>
       </div> : null}
-      {!report.ledger_status || report.ledger_status === "not_applicable" ? <p>台账不适用（N/A）</p> :
+      {!report.ledger_status || report.ledger_status === "not_applicable" ? null :
         ledgerGroups.map(([group, label]) => {
           const rows = ledger.filter((row) => group === 'issue' ? row.verdict.startsWith('issue:') : row.verdict === group);
           if (!rows.length && (group === 'no_concern' || group === 'not_applicable' || group === 'out_of_scope')) return <p key={group}>{label}（{counts[group] || 0}）</p>;
@@ -211,8 +211,8 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
         })}
     </section>
     {blocked ? <p role="status">有 {blocked} 项已被拦下，未作为已核实事实或分析结果展示。</p> : null}
-    {report.gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gapText(gap)}</p>)}
-    {report.material_coverage?.question_scoped ? <p className="text-sm">病历条目：预先整理 {report.material_coverage.expected_count} 条，本次按问题读取 {report.material_coverage.delivered_count} 条{report.material_coverage.original_read_count === 0 ? "，未读取病历原文。" : report.material_coverage.original_read_count === undefined && report.material_coverage.delivered_count === 0 ? "，原文读取情况未确认。" : report.material_coverage.pending_count ? "，其余未读取。" : report.material_coverage.expected_count > 0 ? "，已全部读取。" : "。"}</p> : null}
+    {gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gapText(gap)}</p>)}
+    {report.reading_notice && <p className="text-sm">{report.reading_notice}</p>}
   </div>;
 }
 

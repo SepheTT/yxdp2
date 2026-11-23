@@ -14,22 +14,28 @@ class RecordPickerPagingTests(unittest.TestCase):
         self.user = CurrentUser(user_id='u', role='member', display_name='user', auth_method='test')
 
     def listing(self, **changes):
-        args = dict(status='active', uploaded_by=None, limit=50, offset=0, q='', location=None,
+        args = dict(status='active', uploaded_by=None, limit=50, offset=0, q='',
                     encounter_time_from=None, encounter_time_to=None, ready_only=False,
                     skill_id=None, ran=None, ids_only=False, user=self.user, conn=None)
         args.update(changes)
-        return records.list_encounters(**args)['data']
+        with patch('app.services.patient_record_visit_summary.for_versions', return_value={}):
+            return records.list_encounters(**args)['data']
 
     def test_simple_list_pages_in_sql_and_escapes_server_search(self):
         with patch.object(records, 'fetch_one', return_value={'n': 214}), \
              patch.object(records, 'fetch_all', return_value=[{'encounter_id': 'e'}]) as fetch, \
-             patch.object(records, '_encounter_view', return_value={'encounter_id': 'e'}) as view:
+             patch.object(records, '_encounter_view', return_value={'encounter_id': 'e', 'display_summary': 'identity', 'hospital': 'private hospital'}) as view:
             result = self.listing(q='  A%_  ', offset=50)
         self.assertEqual((result['total'], len(result['items'])), (214, 1))
         sql, params = fetch.call_args.args[1:]
         self.assertIn('LIMIT %s OFFSET %s', sql)
         self.assertIn('i.raw_value ILIKE %s', sql)
-        self.assertEqual(params, ('u', 'u', '%A\\%\\_%', '%A\\%\\_%', '%A\\%\\_%', 50, 50))
+        self.assertNotIn('e.display_summary ILIKE', sql)
+        self.assertNotIn('e.hospital ILIKE', sql)
+        self.assertIn("identifier_type IN ('medical_record_no','inpatient_no','outpatient_no')", sql)
+        self.assertEqual(params, ('u', 'u', '%A\\%\\_%', 50, 50))
+        self.assertIsNone(result['items'][0]['display_summary'])
+        self.assertIsNone(result['items'][0]['hospital'])
         view.assert_called_once_with(None, {'encounter_id': 'e'}, list_view=True)
 
     def test_list_readiness_skips_runtime_snapshot_validation_but_detail_keeps_it(self):
@@ -69,10 +75,11 @@ class RecordPickerPagingTests(unittest.TestCase):
             for call in view.call_args_list))
         return result, fetch_runs, present
 
-    def test_extended_decodes_only_visible_page_and_returns_options_without_extra_scan(self):
+    def test_extended_decodes_only_visible_page_without_exposing_locations(self):
         result, latest, present = self.extended(offset=50)
         self.assertEqual((result['total'], result['returned_count'], present.call_count), (213, 50, 50))
-        self.assertEqual(result['location_options'], ['hospital', 'source'])
+        self.assertNotIn('location_options', result)
+        self.assertTrue(all(row['hospital'] is None and row['source'] is None for row in result['items']))
         self.assertEqual(result['organizing_count'], 1)
         self.assertEqual(latest.call_count, 1)
         self.assertEqual(latest.call_args.args[1], [str(i) for i in range(51, 101)])

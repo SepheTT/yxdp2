@@ -3,8 +3,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { type PatientRecordEncounter, type PatientRecordVersion } from '@/lib/api';
 import { bindPatientRecord, newPatientRecordChat } from '@/lib/patient-record-chat';
-import { EMPTY_HIS_MESSAGE, patientRecordEncounterLabel, patientRecordRunReady } from '@/lib/patient-records';
+import { EMPTY_HIS_MESSAGE, patientRecordRunReady } from '@/lib/patient-records';
 import { ENCOUNTER_PAGE_SIZE, useEncounterPage } from '@/components/patient-records/useEncounterPage';
+import { safeVisitTitle, RecordVisitSummary, visitEvidenceHref } from '@/components/patient-records/RecordVisitSummary';
 import { RecordVersionChoices } from '@/components/patient-records/RecordVersionChoices';
 import { Input } from '@/components/ui/input';
 import { Files, X } from 'lucide-react';
@@ -26,23 +27,27 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
   async function choose(version:PatientRecordVersion) {
     if(!selected || mode==='select_material' && !patientRecordRunReady(version))return;setBusy(true);setError('');
     try {
-      if(mode==='select_material') {onSelect?.({encounterId:selected.encounter_id,versionId:version.version_id,label:`${patientRecordEncounterLabel(selected)} · 第 ${version.upload_sequence} 版`});}
+      if(mode==='select_material') {onSelect?.({encounterId:selected.encounter_id,versionId:version.version_id,label:`${safeVisitTitle(selected)} · 第 ${version.upload_sequence} 版`});}
       else if(sessionId){await bindPatientRecord(sessionId,selected.encounter_id,version.version_id,revision);onBound?.();}
       else {const id=await newPatientRecordChat(selected.encounter_id,version.version_id);router.push(`/chat/${id}`);}
       onClose();
     }catch(e){setError(e instanceof Error?e.message:'绑定失败');}finally{setBusy(false);}
   }
-  return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent aria-describedby={undefined} className="max-h-[85vh] overflow-y-auto">
+  return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent aria-describedby={undefined} className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
     <DialogHeader><DialogTitle>{title||'选择病历'}</DialogTitle></DialogHeader>
     <p>{description||(mode==='select_material'?'选择固定版本。确认后保留在草稿中，不会自动运行或切换会话。':'固定本次就诊的一个版本。病历会话只读取病历；有新版时可另开对话。')}</p>
     {error?<p role="alert">{error}</p>:null}{busy?<p role="status">正在读取…</p>:null}
     {!selected?<>
-    <Input type="search" aria-label="搜索病历" placeholder="姓名、病案号" value={q} onChange={event=>{setPage(0);setQ(event.target.value);}} />
+    <Input type="search" aria-label="搜索病历" placeholder="病案号或就诊号" value={q} onChange={event=>{setPage(0);setQ(event.target.value);}} />
     {loadError?<p role="alert">{loadError} <button type="button" onClick={retry}>重试</button></p>:null}
     {loading?<p role="status">正在读取…</p>:null}
-    {encounters.map(e=><button type="button" className="block w-full rounded border p-3 text-left" key={e.encounter_id} onClick={()=>{setError('');setSelected(e);}}>
-      {patientRecordEncounterLabel(e)} · {e.version_count} 个版本 · {e.default_empty_source ? EMPTY_HIS_MESSAGE : e.default_readable_version_id ? '可查阅' : '处理中'}
-    </button>)}
+    {encounters.map(e=><div className="rounded border p-3" key={e.encounter_id}>
+      <button type="button" className="mb-2 w-full text-left font-medium" onClick={()=>{setError('');setSelected(e);}}>
+        {safeVisitTitle(e)} · {e.version_count} 个版本 · {e.default_empty_source ? EMPTY_HIS_MESSAGE : e.default_readable_version_id ? '可查阅' : '处理中'}
+      </button>
+      <RecordVisitSummary summary={e.visit_summary}
+        evidenceHref={field => e.default_readable_version_id ? visitEvidenceHref(e.encounter_id, e.default_readable_version_id, field) : undefined} />
+    </div>)}
     {!loading&&!loadError&&!encounters.length?<p>没有可读取的就诊。</p>:null}
     {result&&(page+1)*ENCOUNTER_PAGE_SIZE<result.total?<button type="button" disabled={loading||Boolean(loadError)} onClick={()=>setPage(p=>p+1)}>加载更多</button>:null}
     </>:<><button type="button" className="underline" disabled={busy} onClick={()=>{setError('');setSelected(null);}}>返回就诊列表</button>

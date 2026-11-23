@@ -248,7 +248,7 @@ test("the publish success page renders server facts only", () => {
   );
   assert.match(publishSuccess, /UNPROVEN_FIELD_TEXT/);
   assert.match(publishSuccess, /publishedRunEntries/);
-  for (const label of ["立即运行", "在对话中使用", "创建定时任务", "通过接口调用（开发者）", "返回能力中心"]) {
+  for (const label of ["立即运行", "在对话中使用", "创建定时任务", "通过接口调用（开发者）", "返回能力"]) {
     assert.ok(publishSuccess.includes(label) || read("workflow-v2-publish.ts").includes(label), label);
   }
   assert.match(publishSuccess, /继续编辑会创建新的未发布草稿|后续修改将保存为新草稿/);

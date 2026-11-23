@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { useAuth, canExecuteOwnedRun } from "@/lib/auth-context";
 import {
   type ReviewListItem,
+  setSkillRunArchived,
   type ReviewListResponse,
   type ReviewQuery,
   type RunStatus,
@@ -118,6 +119,7 @@ function readRunBoardQuery(search: string): ReviewQuery {
     if (value && options.some(([option]) => option === value)) result[key] = value;
   }
   if (params.get("edited") === "true") result.edited = true;
+  if (params.get("archived") === "true") result.archived = true;
   for (const key of ["date_from", "date_to"] as const) {
     const value = params.get(key);
     if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -130,7 +132,7 @@ function readRunBoardQuery(search: string): ReviewQuery {
 
 function runBoardHref(pathname: string, search: string, query: ReviewQuery): string {
   const params = new URLSearchParams(search);
-  for (const key of ["keyword", "skill_id", "status", "completion", "limit_code", "conclusion", "edited", "date_from", "date_to", "page", "page_size"] as const) {
+  for (const key of ["keyword", "skill_id", "status", "completion", "limit_code", "conclusion", "edited", "archived", "date_from", "date_to", "page", "page_size"] as const) {
     const value = query[key];
     if (!value || (key === "page" && value === 1) || (key === "page_size" && value === 10)) params.delete(key);
     else params.set(key, String(value));
@@ -157,6 +159,7 @@ function getActiveFilterCount(query: ReviewQuery): number {
   return [
     query.completion,
     query.limit_code,
+    query.archived,
     query.status,
     query.skill_id,
     query.conclusion,
@@ -252,8 +255,9 @@ function RunConclusion({ record, className }: { record: ReviewListItem; classNam
   return (
     <div className={cn("flex flex-col items-start gap-1", className)}>
       {record.result_completion ? (
-        <Badge variant="outline">{record.result_completion.state === 'coverage_unknown' && record.result_completion.label !== '未知'
-          ? '尚未确认是否查完' : record.result_completion.label}</Badge>
+        <Badge variant="outline">{record.result_completion.state === 'coverage_unknown' && record.status === 'success'
+          ? record.result_completion.label === '未知' ? '已有结果，完成情况未记录' : '已有结果，检查范围待核对'
+          : record.result_completion.label}</Badge>
       ) : outcomeMeta ? (
         <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
       ) : record.final_outcome ? (
@@ -269,16 +273,18 @@ function RunConclusion({ record, className }: { record: ReviewListItem; classNam
 function RunActionsMenu({
   record,
   canCancel,
+  onArchive,
   onView,
   onCancel,
 }: {
   record: ReviewListItem;
   canCancel: boolean;
+  onArchive?: () => void;
   onView: () => void;
   onCancel: (runId: string) => void;
 }) {
   const cancelRequested = record.status === "cancel_requested";
-  if (!canCancel) return null;
+  if (!canCancel && !onArchive) return null;
 
   return (
     <DropdownMenu>
@@ -297,10 +303,7 @@ function RunActionsMenu({
           <Search className="size-4" />
           查看详情
         </DropdownMenuItem>
-        {null}
-        {null}
-        {null}
-        {null}
+        {onArchive && <DropdownMenuItem onSelect={onArchive}>{record.archived_at ? "恢复到运行记录" : "归档运行"}</DropdownMenuItem>}
         {canCancel ? (
           <DropdownMenuItem
             disabled={cancelRequested}
@@ -323,9 +326,17 @@ export function SkillRunsBoardPage(): JSX.Element {
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams().toString();
-  const query = useMemo(() => readRunBoardQuery(search), [search]);
-  const returnHref = runBoardHref(pathname, search, query);
   const { user: authUser } = useAuth();
+  const isAdmin = authUser?.role === "admin";
+  const query = useMemo(() => {
+    const next = readRunBoardQuery(search);
+    if (!isAdmin) {
+      delete next.limit_code;
+      delete next.archived;
+    }
+    return next;
+  }, [search, isAdmin]);
+  const returnHref = runBoardHref(pathname, search, query);
   const [items, setItems] = useState<ReviewListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -333,6 +344,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   const [keywordInput, setKeywordInput] = useState(query.keyword ?? "");
   const [statusInput, setStatusInput] = useState<string>(query.status || ALL_VALUE);
   const [completionInput, setCompletionInput] = useState<string>(query.completion || ALL_VALUE);
+  const [archiveInput, setArchiveInput] = useState(query.archived === true);
   const [limitInput, setLimitInput] = useState<string>(query.limit_code || ALL_VALUE);
   const [skillInput, setSkillInput] = useState<string>(query.skill_id || ALL_VALUE);
   const [conclusionInput, setConclusionInput] = useState<string>(query.conclusion || ALL_VALUE);
@@ -352,6 +364,7 @@ export function SkillRunsBoardPage(): JSX.Element {
     setStatusInput(query.status || ALL_VALUE);
     setCompletionInput(query.completion || ALL_VALUE);
     setLimitInput(query.limit_code || ALL_VALUE);
+    setArchiveInput(query.archived === true);
     setSkillInput(query.skill_id || ALL_VALUE);
     setConclusionInput(query.conclusion || ALL_VALUE);
     setEditedInput(query.edited ?? false);
@@ -420,7 +433,8 @@ export function SkillRunsBoardPage(): JSX.Element {
       ...prev,
       status: (statusInput === ALL_VALUE ? "" : statusInput) as RunStatus | "",
       completion: completionInput === ALL_VALUE ? undefined : completionInput,
-      limit_code: limitInput === ALL_VALUE ? undefined : limitInput,
+      limit_code: !isAdmin || limitInput === ALL_VALUE ? undefined : limitInput,
+      archived: isAdmin && archiveInput || undefined,
       skill_id: skillInput === ALL_VALUE ? undefined : skillInput,
       conclusion: conclusionInput === ALL_VALUE ? undefined : conclusionInput,
       edited: editedInput || undefined,
@@ -436,6 +450,7 @@ export function SkillRunsBoardPage(): JSX.Element {
     setStatusInput(ALL_VALUE);
     setCompletionInput(ALL_VALUE);
     setLimitInput(ALL_VALUE);
+    setArchiveInput(false);
     setSkillInput(ALL_VALUE);
     setConclusionInput(ALL_VALUE);
     setEditedInput(false);
@@ -446,6 +461,7 @@ export function SkillRunsBoardPage(): JSX.Element {
       status: "",
       completion: undefined,
       limit_code: undefined,
+      archived: undefined,
       skill_id: undefined,
       conclusion: undefined,
       edited: undefined,
@@ -454,6 +470,17 @@ export function SkillRunsBoardPage(): JSX.Element {
       date_to: undefined,
       page: 1,
     }));
+  }
+
+  async function onArchive(record: ReviewListItem) {
+    try {
+      await setSkillRunArchived(record.run_id, !record.archived_at);
+      toast.success(record.archived_at ? "已恢复到运行记录" : "运行已归档，可在已归档记录中恢复");
+      if (items.length === 1 && (query.page ?? 1) > 1) setQuery(previous => ({...previous, page: (previous.page ?? 1) - 1}));
+      else await load();
+    } catch {
+      toast.error("暂时无法更新这条运行的归档状态");
+    }
   }
 
   async function exportSkillResults(): Promise<void> {
@@ -497,7 +524,7 @@ export function SkillRunsBoardPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "任务看板" }]}>
+      <Header breadcrumbs={[{ label: "运行记录" }]}>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
             {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
@@ -547,7 +574,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                     variant="outline"
                     size="sm"
                     onClick={() => void exportSkillResults()}
-                    disabled={!query.skill_id || exporting}
+                    disabled={!query.skill_id || exporting || query.archived}
                     title={query.skill_id ? undefined : "先在“能力”里选一个能力并点查询"}
                   >
                     {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
@@ -579,13 +606,19 @@ export function SkillRunsBoardPage(): JSX.Element {
                     <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                 </Select>
               </ToolbarField>
-              <ToolbarField label="限额原因">
+              {isAdmin && <ToolbarField label="限额原因">
                 <Select value={limitInput} onValueChange={setLimitInput}>
                   <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
                   <SelectContent>{[[ALL_VALUE,'全部限额原因'],...LIMIT_OPTIONS].map(([value,label]) =>
                     <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                 </Select>
-              </ToolbarField>
+              </ToolbarField>}
+              {isAdmin && <ToolbarField label="归档状态">
+                <Select value={archiveInput ? "archived" : "current"} onValueChange={v => setArchiveInput(v === "archived")}>
+                  <SelectTrigger className="w-[145px]" aria-label="归档状态"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="current">当前记录</SelectItem><SelectItem value="archived">已归档</SelectItem></SelectContent>
+                </Select>
+              </ToolbarField>}
               <ToolbarField label="能力">
                 <Select
                   value={skillInput}
@@ -750,6 +783,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                           <RunActionsMenu
                             record={record}
                             canCancel={canCancel}
+                            onArchive={isAdmin && record.can_archive && ["success", "failed", "cancelled", "partial_failed"].includes(record.status) ? () => void onArchive(record) : undefined}
                             onView={() => router.push(skillRunDetailHref(record.run_id, returnHref))}
                             onCancel={(runId) => void onCancel(runId)}
                           />
@@ -871,6 +905,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                                 <RunActionsMenu
                                   record={record}
                                   canCancel={canCancel}
+                            onArchive={isAdmin && record.can_archive && ["success", "failed", "cancelled", "partial_failed"].includes(record.status) ? () => void onArchive(record) : undefined}
                                   onView={() => router.push(skillRunDetailHref(record.run_id, returnHref))}
                                   onCancel={(runId) => void onCancel(runId)}
                                 />

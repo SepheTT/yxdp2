@@ -39,7 +39,14 @@ function runBreadcrumbs() {
   const query = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const href = normalizeRunReturnHref(query.get('returnTo') || query.get('return_to'));
   const path = href.split('?')[0];
-  const label = path.startsWith('/my-skills') ? '我的能力' : path.startsWith('/chat') ? '任务' : path.startsWith('/scheduled-tasks') ? '定时任务' : path.startsWith('/patient-records') ? '病历中心' : path.startsWith('/skill-studio') ? '创建能力' : path.startsWith('/skills') ? '能力' : '运行记录';
+  const label = path === '/' ? '首页'
+    : path.startsWith('/chat') ? '对话'
+    : /^\/(my-skills|skills|agents)(\/|$)/.test(path) ? '能力'
+    : path.startsWith('/scheduled-tasks') ? '定时任务'
+    : path.startsWith('/patient-records') ? '病历中心'
+    : path.startsWith('/skill-studio') ? '创建能力'
+    : path.startsWith('/external-apis') ? '向外部系统开放能力'
+    : '运行记录';
   return [{ label, href }, { label: '运行详情' }];
 }
 function RunDetailHeader() {
@@ -58,6 +65,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   const [exportError, setExportError] = useState("");
   const [detail, setDetail] = useState<SkillRunDetail | null>(null);
   const [events, setEvents] = useState<SkillRunProgressEvent[]>([]);
+  const [runStages, setRunStages] = useState<Pick<import('@/lib/api').SkillRunProgressResponse, 'packet_progress' | 'business_stages'>>({});
   const [eventCount, setEventCount] = useState(0);
   const [technicalAccess, setTechnicalAccess] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -79,6 +87,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
       setDetail(detailResult);
       setEvents(progressResult.events || []);
       setEventCount(progressResult.event_count || 0);
+      setRunStages({packet_progress: progressResult.packet_progress, business_stages: progressResult.business_stages});
       setTechnicalAccess(Boolean(progressResult.technical_access));
     } catch (err) {
       setError(err instanceof Error ? err.message : "加载运行详情失败");
@@ -175,7 +184,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
         startedLabel={batchKind ? '本轮开始' : '开始时间'}
         startedAt={start ? new Date(start).toLocaleString('zh-CN', {hour12: false}) : null}
         operatorLabel={detail.operator_display_name} durationLabel={runDuration(elapsed)} active={active}
-        statusSummary={batchKind ? '正在逐份处理材料' : current ? `正在${current.phase}` : events[events.length-1]?.title || '正在准备材料'}
+        statusSummary={batchKind ? '正在逐份处理材料' : runStages.packet_progress?.label || runStages.business_stages?.find(stage => stage.state === 'running')?.label || (current ? `正在${current.phase}` : events[events.length-1]?.title) || '正在准备材料'}
         actions={<>
           {(detail.result_view || batchKind) ? <Button variant="outline" disabled={exporting || !!batchKind && !batchReady} onClick={() => void excel()}>导出 Excel</Button> : null}
           {detail.result_view?.kind === 'sections' ? <Button variant="outline" onClick={() => downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(detail.result_view!))], {type: 'application/msword'}), '结果.doc')}>导出 Word</Button> : null}
@@ -186,7 +195,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
           <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} stopOnly={!interrupted} preparationRetry="hide" />
         </>}
         workspace={<><RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} preparationRetry="only" /><RunResultRenderer detail={detail} headerExports onBatchReadyChange={setBatchReady} onBatchSummaryChange={updateBatchSummary} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
-        records={<RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed} eventCount={eventCount} technicalAccess={technicalAccess} batchParent={!!batchKind} />}
+        records={<RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed} eventCount={eventCount} technicalAccess={technicalAccess} batchParent={!!batchKind} packetProgress={runStages.packet_progress} businessStages={runStages.business_stages} />}
       />
     </div></Main>
   </>;

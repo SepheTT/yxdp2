@@ -61,10 +61,11 @@ function ReferencePicker({open,selected,onClose,onConfirm}: {open:boolean;select
   </DialogContent></Dialog>;
 }
 
-export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=false,onReviseRequirement}: {state:State;returnTo:string;onLoad:(id:string)=>void;recordOnly?:boolean;onReviseRequirement?:()=>Promise<void>}) {
+export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=false,onReviseRequirement,onBatch,onSingle}: {state:State;returnTo:string;onLoad:(id:string)=>void;recordOnly?:boolean;onReviseRequirement?:()=>Promise<void>;onBatch?:()=>Promise<void>;onSingle?:()=>Promise<void>}) {
   const initial=state.form as AbilityAuthoringFormInput;
+  const defaultMaterial=recordOnly?'record':'';
   const [page,setPage]=useState(hasCompleteCheckpoint(state.draft)?4:state.draft&&initial.name.trim()&&initial.name!=='未命名能力'&&initial.authoring_questions?.original_requirement.trim()&&state.draft.questionnaire?.light_material?2:1),[current,setCurrent]=useState<CoreKey>('C1');
-  const [name,setName]=useState(suggestedName(initial,recordOnly)),[requirement,setRequirement]=useState(initial.authoring_questions?.original_requirement||''),[material,setMaterial]=useState(state.draft?.questionnaire?.light_material||(recordOnly?'record':'')),[selected,setSelected]=useState(initial.basis_file_ids);
+  const [name,setName]=useState(suggestedName(initial,recordOnly)),[requirement,setRequirement]=useState(initial.authoring_questions?.original_requirement||''),[material,setMaterial]=useState(state.draft?.questionnaire?.light_material||defaultMaterial),[selected,setSelected]=useState(initial.basis_file_ids);
   const [suggestion,setSuggestion]=useState<AuthoringLightDraft|null>(null),[suggesting,setSuggesting]=useState(false),[suggestError,setSuggestError]=useState(''),[suggestRetry,setSuggestRetry]=useState(0);
   const [batch,setBatch]=useState<{id:string;requirement:string;serial:number;rows:{key:CoreKey;answer:CoreAnswer;readback:string;source:string;missing:{field:string;message:string}[]}[]}|null>(null);
   const suggestionAttempts=useRef(new Set<string>()),suggestionGeneration=useRef(0),requirementRef=useRef(requirement);requirementRef.current=requirement;
@@ -72,6 +73,8 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
   const [local,setLocal]=useState<Answers>({}),[extra,setExtra]=useState<Partial<Record<Topic,string>>>({}),[references,setReferences]=useState<MethodReference[]>(state.draft?.questionnaire?.reference_options||[]);
   const [picker,setPicker]=useState(false),[viewing,setViewing]=useState<MethodReference|null>(null),[resume,setResume]=useState(false),[adopting,setAdopting]=useState<Topic|null>(null);
   const [attempted,setAttempted]=useState<string[]>([]),[fieldErrors,setFieldErrors]=useState<{field:string;message:string}[]>([]),[notice,setNotice]=useState(false),[feedback,setFeedback]=useState(''),[working,setWorking]=useState(false),[tablesOpen,setTablesOpen]=useState(false),[outputOpen,setOutputOpen]=useState(false);
+  const [saveFailed,setSaveFailed]=useState(false),[leaveBlocked,setLeaveBlocked]=useState(false),[leaving,setLeaving]=useState(false);
+  const [stagedInput,setStagedInput]=useState(false);
   const [tablesDirty,setTablesDirty]=useState(false),[outputDirty,setOutputDirty]=useState(false),[registrationDirty,setRegistrationDirty]=useState(false),[shapeDirty,setShapeDirty]=useState(false);
   const serial=useRef(0),localRef=useRef(local),extraRef=useRef(extra),host=useRef(state.draft),operation=useRef(false),alive=useRef(true),identity=useRef(state.draft?.form_draft_id);
   const mainRef=useRef<HTMLElement>(null);
@@ -80,10 +83,14 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
     measure();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);observer?.observe(main);window.addEventListener('resize',measure);
     return()=>{observer?.disconnect();window.removeEventListener('resize',measure);};},[]);
   localRef.current=local;extraRef.current=extra;host.current=state.draft;
-  const tableSave=useRef<()=>Promise<unknown>>(async()=>{}),outputSave=useRef<()=>Promise<unknown>>(async()=>{}),registrationSave=useRef<()=>Promise<unknown>>(async()=>{});
-  const registerTable=useCallback((fn:()=>Promise<unknown>)=>{tableSave.current=fn;},[]),registerOutput=useCallback((fn:()=>Promise<unknown>)=>{outputSave.current=fn;},[]),registerRegistration=useCallback((fn:()=>Promise<unknown>)=>{registrationSave.current=fn;},[]);
+  const tableSave=useRef<()=>Promise<boolean>>(async()=>true),outputSave=useRef<()=>Promise<boolean>>(async()=>true),registrationSave=useRef<()=>Promise<boolean>>(async()=>true);
+  const registerTable=useCallback((fn:()=>Promise<boolean>)=>{tableSave.current=fn;},[]),registerOutput=useCallback((fn:()=>Promise<boolean>)=>{outputSave.current=fn;},[]),registerRegistration=useCallback((fn:()=>Promise<boolean>)=>{registrationSave.current=fn;},[]);
+  const shapeDirtyRef=useRef(false);
+  const reportShapeDirty=useCallback((dirty:boolean)=>{
+    shapeDirtyRef.current=dirty;setShapeDirty(dirty);
+  },[]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
-  useEffect(()=>{const d=state.draft;if(!d)return;if(identity.current&&identity.current!==d.form_draft_id){serial.current++;suggestionGeneration.current++;setMetadataIdentity(d.form_draft_id);setSuggestion(null);setSuggestError('');setSuggesting(false);setBatch(null);const f=d.form as AbilityAuthoringFormInput;setName(suggestedName(f,recordOnly));setRequirement(f.authoring_questions?.original_requirement||'');setMaterial(d.questionnaire?.light_material||'');setSelected(f.basis_file_ids);setLocal({});setExtra({});setNotice(false);setFieldErrors([]);setPage(hasCompleteCheckpoint(d)?4:2);setCurrent('C1');setTablesOpen(false);setOutputOpen(false);setTablesDirty(false);setOutputDirty(false);setRegistrationDirty(false);}if(!identity.current)setMetadataIdentity(d.form_draft_id);identity.current=d.form_draft_id;setReferences(d.questionnaire?.reference_options||[]);},[state.draft?.form_draft_id,state.draft?.revision]);
+  useEffect(()=>{const d=state.draft;if(!d)return;if(identity.current&&identity.current!==d.form_draft_id){serial.current++;suggestionGeneration.current++;setMetadataIdentity(d.form_draft_id);setSuggestion(null);setSuggestError('');setSuggesting(false);setBatch(null);const f=d.form as AbilityAuthoringFormInput;setName(suggestedName(f,recordOnly));setRequirement(f.authoring_questions?.original_requirement||'');setMaterial(d.questionnaire?.light_material||defaultMaterial);setSelected(f.basis_file_ids);setLocal({});setExtra({});setNotice(false);setFieldErrors([]);setPage(hasCompleteCheckpoint(d)?4:2);setCurrent('C1');setTablesOpen(false);setOutputOpen(false);setTablesDirty(false);setOutputDirty(false);setRegistrationDirty(false);}if(!identity.current)setMetadataIdentity(d.form_draft_id);identity.current=d.form_draft_id;setReferences(d.questionnaire?.reference_options||[]);},[state.draft?.form_draft_id,state.draft?.revision,recordOnly,defaultMaterial]);
   useEffect(()=>{if(!feedback)return;const timer=setTimeout(()=>setFeedback(''),3200);return()=>clearTimeout(timer);},[feedback]);
   const draft=state.draft,q=draft?.questionnaire;
   const simplified=q?.record_core_defaults??(recordOnly&&!draft);
@@ -99,12 +106,14 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
   function value(key:CoreKey):CoreAnswer {return syncGapScope(raw(key),aspects,simplified);}
   const values=Object.fromEntries(coreOrder.map(k=>[k,value(k)])) as Record<CoreKey,CoreAnswer>;
   const valuesRef=useRef(values);valuesRef.current=values;
-  const metadataDirty=name!==(initial.name==='未命名能力'?'':initial.name)||requirement!==(initial.authoring_questions?.original_requirement||'')||material!==(q?.light_material||'')||lightSignature(selected)!==lightSignature(initial.basis_file_ids);
+  const materialDirty=material!==(q?.light_material||defaultMaterial);
+  const metadataDirty=name!==suggestedName(initial,recordOnly)||requirement!==(initial.authoring_questions?.original_requirement||'')||materialDirty||lightSignature(selected)!==lightSignature(initial.basis_file_ids);
+  const coreInputChanged=(key:CoreKey)=>lightSignature(raw(key))!==lightSignature(q?.core_questions?.find(x=>x.key===key)?.core_answer||blankCore(key));
   function directlyChanged(key:CoreKey):boolean {
     const a=raw(key);
-    return lightSignature(a)!==lightSignature(q?.core_questions?.find(x=>x.key===key)?.core_answer||blankCore(key))
+    return coreInputChanged(key)
       ||((key==='C1'||key==='C2')&&requirement!==(initial.authoring_questions?.original_requirement||''))
-      ||(key==='C2'&&material!==(q?.light_material||''))
+      ||(key==='C2'&&materialDirty)
       ||(a.key==='C3'&&a.standards.some(s=>aspects.some(x=>x.id===s.aspect_id)&&(s.mode==='reference'||s.mode==='combined'&&s.parts.includes('reference'))&&s.file_ids.some(id=>!selected.includes(id))));
   }
   function changed(key:CoreKey,seen:CoreKey[]=[]):boolean {
@@ -123,14 +132,27 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
     ? `核心 ${confirmed}/${requiredCount} 已确认，${defaultCount===optionalRecordKeys.length?'其余按默认':'其余见进阶'}`
     : `已确认 ${confirmed}/${requiredCount}`;
   const extraChanged=Object.entries(extra).some(([t,text])=>text!==(q?.supplements?.find(s=>s.topic===t)?.text||''));
-  const dirty=metadataDirty||coreOrder.some(k=>changed(k))||extraChanged||tablesDirty||outputDirty||registrationDirty||shapeDirty||state.dirty;
-  useAuthoringLeaveGuard(dirty);
-  const locked=working||state.busy||state.loading||state.conflict||!!state.loadFailedId;
+  const dirty=metadataDirty||coreOrder.some(coreInputChanged)||extraChanged||tablesDirty||outputDirty||registrationDirty||shapeDirty||state.dirty||stagedInput;
+  const hasStagedInput=useCallback(()=>!!mainRef.current?.querySelector('[data-authoring-staged="pending"]'),[]);
+  const editing=page!==4;
+  useLayoutEffect(()=>{
+    const main=mainRef.current;
+    if(!main)return;
+    const sync=()=>setStagedInput(hasStagedInput());
+    sync();
+    const observer=new MutationObserver(sync);
+    observer.observe(main,{subtree:true,childList:true,attributes:true,attributeFilter:['data-authoring-staged']});
+    return ()=>observer.disconnect();
+  },[editing,hasStagedInput]);
+  useEffect(()=>{if(!dirty)setLeaveBlocked(false);},[dirty]);
+  // Input events invalidate in-flight previews. Saved comparisons determine dirtiness.
+  function trackInput(){serial.current++;}
+  const locked=working||state.busy||state.loading||state.conflict||state.currentLoadFailed;
   const canOpenTrial=savedComplete&&!dirty&&!locked;
   // One automatic attempt per original description in this mounted workspace.
   // Existing writing and confirmations never trigger a new model call.
   useEffect(()=>{
-    if(!recordOnly||page!==2||!draft||metadataIdentity!==draft.form_draft_id||!q||locked||!requirement.trim()||draft.authoring_checkpoint)return;
+    if(!recordOnly||page!==2||!draft||metadataIdentity!==draft.form_draft_id||!q||locked||!requirement.trim()||draft.authoring_checkpoint||draft.creation_seed?.entry.original_text===requirement)return;
     const token=draft.form_draft_id+'\n'+requirement;
     if(suggestionAttempts.current.has(token)||requiredKeys.some(k=>{
       const row=q.core_questions?.find(r=>r.key===k);
@@ -157,20 +179,39 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
     for(let node:HTMLElement|null=target;node;node=node.parentElement)if(node.tagName==='DETAILS')(node as HTMLDetailsElement).open=true;
     target.focus();},[focusRequest]);
   const focus=(id:string)=>setFocusRequest({id});
+  const canLeave=useCallback(()=>{
+    if(!dirty&&!hasStagedInput()&&!shapeDirtyRef.current)return true;
+    setLeaveBlocked(true);
+    setFocusRequest({id:'light-leave-warning'});
+    return false;
+  },[dirty,hasStagedInput]);
+  useAuthoringLeaveGuard(dirty,canLeave);
+  function leave(action:()=>Promise<void>){
+    if(!canLeave())return;
+    void act(async()=>{
+      setLeaving(true);
+      try{await action();}finally{if(alive.current)setLeaving(false);}
+    });
+  }
+  function selectDraft(id:string){
+    setResume(false);
+    if(canLeave())onLoad(id);
+  }
   function edit(a:CoreAnswer){serial.current++;localRef.current={...localRef.current,[a.key]:a};setLocal(localRef.current);setFieldErrors([]);setFeedback('');}
+  function editExtra(topic:Topic,text:string){serial.current++;extraRef.current={...extraRef.current,[topic]:text};setExtra(extraRef.current);}
   function meta(fn:()=>void){serial.current++;fn();setAttempted([]);}
   async function reload(id:string){
     const d=await state.load(id);if(!d||!alive.current)return;
     const f=d.form as AbilityAuthoringFormInput;
     serial.current++;suggestionGeneration.current++;setMetadataIdentity(d.form_draft_id);setSuggesting(false);setSuggestion(null);setSuggestError('');setBatch(null);
     setName(suggestedName(f,recordOnly));setRequirement(f.authoring_questions?.original_requirement||'');
-    setMaterial(d.questionnaire?.light_material||'');setSelected(f.basis_file_ids);
-    localRef.current={};extraRef.current={};setLocal({});setExtra({});setNotice(false);setFieldErrors([]);setAttempted([]);
-    setTablesOpen(false);setOutputOpen(false);setTablesDirty(false);setOutputDirty(false);setRegistrationDirty(false);setShapeDirty(false);
+    setMaterial(d.questionnaire?.light_material||defaultMaterial);setSelected(f.basis_file_ids);
+    localRef.current={};extraRef.current={};setLocal({});setExtra({});setNotice(false);setFieldErrors([]);setAttempted([]);setLeaveBlocked(false);
+    setTablesOpen(false);setOutputOpen(false);setTablesDirty(false);setOutputDirty(false);setRegistrationDirty(false);reportShapeDirty(false);
   }
   function go(key:CoreKey){setCurrent(key);setPage(2);setFieldErrors([]);setNotice(false);focus('light-question-title');}
   async function flush():Promise<AuthoringFormDraft|undefined> {
-    const capturedLocal=structuredClone(localRef.current),capturedExtra={...extraRef.current},seq=serial.current;
+    const capturedLocal=structuredClone(localRef.current),capturedExtra={...extraRef.current};
     const captured={...structuredClone(valuesRef.current),...capturedLocal};
     const scope=captured.C1;
     if(scope.key==='C1')captured.C9=syncGapScope(captured.C9,scope.aspects,simplified);
@@ -183,20 +224,29 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
     if(material!==(host.current?.questionnaire?.light_material||''))edits.push({action:'light_material',text:material});
     for(const key of coreOrder){const server=host.current?.questionnaire?.core_questions?.find(r=>r.key===key)?.core_answer||blankCore(key);if(lightSignature(captured[key])!==lightSignature(server))edits.push({action:'core_answer',core_answer:captured[key]});}
     for(const [topic,text] of Object.entries(capturedExtra))if(text!==(host.current?.questionnaire?.supplements?.find(s=>s.topic===topic)?.text||''))edits.push({action:'supplement',topic:topic as Topic,text});
-    if(!edits.length&&host.current&&lightSignature(next)===lightSignature(base))return host.current;
+    if(!edits.length&&host.current&&lightSignature(next)===lightSignature(base)){
+      setSaveFailed(false);return host.current;
+    }
     const result=await state.editQuestions(edits);
     if(!result||!alive.current)return;
-    host.current=result;
+    host.current=result;setSaveFailed(false);
     // Only clear inputs that are exactly the submitted values. A late response
     // cannot replace typing made while the request was in flight.
-    setLocal(current=>Object.fromEntries(Object.entries(current).filter(([key,a])=>lightSignature(a)!==lightSignature(capturedLocal[key as CoreKey]))));
-    setExtra(current=>Object.fromEntries(Object.entries(current).filter(([t,text])=>text!==capturedExtra[t as Topic])));
-    if(seq!==serial.current)return result;
+    localRef.current=Object.fromEntries(Object.entries(localRef.current).filter(([key,a])=>lightSignature(a)!==lightSignature(capturedLocal[key as CoreKey])));
+    extraRef.current=Object.fromEntries(Object.entries(extraRef.current).filter(([t,text])=>text!==capturedExtra[t as Topic]));
+    setLocal(localRef.current);setExtra(extraRef.current);
     return result;
   }
-  async function act(fn:()=>Promise<void>){if(operation.current||state.conflict||state.loadFailedId)return;operation.current=true;setWorking(true);try{await fn();}finally{operation.current=false;if(alive.current)setWorking(false);}}
-  async function saveDraft(){await act(async()=>{const d=await flush();if(!d)return;await registrationSave.current();await tableSave.current();await outputSave.current();if(alive.current)setFeedback('草稿已保存；未确认的内容仍需逐题确认。');});}
-  async function reviseRequirement(){await act(async()=>{const seq=serial.current,d=await flush();if(!d||!alive.current||seq!==serial.current)return;await registrationSave.current();await tableSave.current();await outputSave.current();if(alive.current&&seq===serial.current)await onReviseRequirement?.();});}
+  async function act(fn:()=>Promise<void>){if(operation.current||state.conflict||state.currentLoadFailed)return;operation.current=true;setWorking(true);try{await fn();}finally{operation.current=false;if(alive.current)setWorking(false);}}
+  async function saveDraft(){await act(async()=>{
+    const saved=await flush();
+    if(!saved||!await registrationSave.current()||!await tableSave.current()||!await outputSave.current()){
+      if(alive.current)setSaveFailed(true);
+      return;
+    }
+    if(!alive.current)return;
+    setFeedback('草稿已保存；未确认的内容仍需逐题确认。');
+  });}
   function checkIntro(){const errors=[];if(!name.trim()||name==='未命名能力')errors.push('name');if(!requirement.trim())errors.push('requirement');if(!material)errors.push('material');setAttempted(errors);if(errors.length){focus('light-intro-'+errors[0]);return false;}return true;}
   async function confirmCurrent(){await act(async()=>{const seq=serial.current,result=await flush();if(!result||seq!==serial.current)return;const row=result.questionnaire?.core_questions?.find(r=>r.key===current);if(!row)return;
     if(row.errors.length){setFieldErrors(row.errors);return;}const saved=await state.confirmQuestion(row);if(!saved||!alive.current||seq!==serial.current)return;
@@ -223,7 +273,7 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
     if(alive.current){setBatch(null);setFeedback(`已确认 ${count} 项；原话没说清的部分仍需补充和确认。`);}
   });}
   async function finish(){await act(async()=>{const seq=serial.current,result=await flush();if(!result||seq!==serial.current)return;if(!result.questionnaire?.requirements_complete){if(result.questionnaire?.metadata_errors?.length){setPage(1);checkIntro();}else{setNotice(true);setPage(2);}return;}const saved=await state.completeQuestions();if(hasCompleteCheckpoint(saved)&&alive.current&&seq===serial.current){setPage(5);setFeedback('完整草稿已保存。');focus('light-page-title');}});}
-  function openPage(next:number){if(next>1&&(!name.trim()||!requirement.trim()||!material)){setPage(1);checkIntro();return;}if(next===4&&!canOpenTrial)return;if(next===3&&confirmed<requiredCount){setPage(2);setNotice(true);return;}setNotice(false);setFieldErrors([]);setPage(next);focus('light-page-title');}
+  function openPage(next:number){if(next>1&&(!name.trim()||!requirement.trim()||!material)){setPage(1);checkIntro();return;}if(next===4&&(!canLeave()||!canOpenTrial))return;if(next===3&&confirmed<requiredCount){setPage(2);setNotice(true);return;}setNotice(false);setFieldErrors([]);setPage(next);focus('light-page-title');}
   const available=references.filter(f=>selected.includes(f.file_id)).map(f=>({...f,category:documentTypeLabel(f.category),version_label:referenceVersionLabel(f.version_label)}));
   const readback=renderCore(values[current],aspects,labels,available,simplified);
   const activeRow=q?.core_questions?.find(r=>r.key===current);
@@ -233,29 +283,47 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
   const detailDirty=tablesDirty||outputDirty||registrationDirty;
   // Confirmations already account for changed core answers and dependencies.
   // Complete saves current metadata itself; an unsaved name is not a blocker.
-  const completeReady=coreComplete&&metadataComplete&&!detailDirty;
-  const completionReason=state.conflict?'这份草稿在别处改过了，请先重新读取并比较。':state.loadFailedId?'草稿没有读取成功，请先重新读取。':locked?'正在保存，请稍候。':!metadataComplete?'名称、检查需求或材料类型还没填完整。':pending.length?`还有 ${pending.length} 件事需要确认。`:detailDirty?'进阶中还有未保存的填写内容，请先保存草稿或回去补全。':'';
-  function handleCompletionIssue(){if(state.conflict||state.loadFailedId){focus('light-save-error');setNotice(false);return;}if(!metadataComplete){setPage(1);checkIntro();return;}if(detailDirty){setPage(2);setTablesOpen(true);setOutputOpen(outputDirty);focus('light-advanced-details');return;}go(pending[0]||'C1');setNotice(true);}
-  function completionHelp(){return completionReason?<div className="bl-completion-help"><p>{completionReason}</p>{!working&&!state.busy&&<Button variant="ghost" onClick={handleCompletionIssue}>去处理</Button>}</div>:null;}
-  const saveState=locked?'正在保存…':dirty?'有更改未保存':draft?'已保存':'尚未保存';
   const extraText=(t:Topic)=>extra[t]??q?.supplements?.find(s=>s.topic===t)?.text??'';
   const extraEffective=(t:Topic)=>{const s=q?.supplements?.find(s=>s.topic===t);return s?.status==='confirmed_author'&&extraText(t)===s.text;};
+  const outputPending=!!draft?.creation_seed?.sections.output&&!!extraText("T8").trim()&&
+    (q?.output_confirmation_required===true||!extraEffective("T8"));
+  const completeReady=coreComplete&&metadataComplete&&!detailDirty&&!outputPending;
+  const completionReason=state.conflict?'这份草稿在别处改过了，请先重新读取并比较。':state.currentLoadFailed?'草稿没有读取成功，请先重新读取。':locked?'正在保存，请稍候。':!metadataComplete?'名称、检查需求或材料类型还没填完整。':pending.length?`还有 ${pending.length} 件事需要确认。`:outputPending?'请先确认输出要求。':detailDirty?'进阶中还有未保存的填写内容，请先保存草稿或回去补全。':'';
+  function handleCompletionIssue(){if(state.conflict||state.currentLoadFailed){focus('light-save-error');setNotice(false);return;}if(!metadataComplete){setPage(1);checkIntro();return;}if(outputPending&&!pending.length){openPage(3);focus('light-output-requirement');return;}if(detailDirty){setPage(2);setTablesOpen(true);setOutputOpen(outputDirty);focus('light-advanced-details');return;}go(pending[0]||'C1');setNotice(true);}
+  function completionHelp(){return completionReason?<div className="bl-completion-help"><p>{completionReason}</p>{!working&&!state.busy&&<Button variant="ghost" onClick={handleCompletionIssue}>去处理</Button>}</div>:null;}
+  const saveState=locked?'正在保存…':dirty?'有更改未保存':draft?'已保存':'尚未保存';
   const extraCount=(Object.keys(topics) as Topic[]).filter(extraEffective).length;
   const adoptedRows=q?.advanced_readback||[];
-
-  if(page===4&&draft&&savedComplete)return <BridgeWorkspace key={draft.form_draft_id} draft={draft} returnTo={returnTo}
+  if(page===4&&draft&&savedComplete)return <><BridgeWorkspace key={draft.form_draft_id} draft={draft} returnTo={returnTo}
     onDraft={state.receiveSaved} onRecordPreview={state.recordPreview} onNavigate={target=>setPage(target===1?1:target===2?2:5)}
-    onEdit={key=>{setPage(2);if(key)setCurrent(key);focus('light-question-title');}}/>;
+    onEdit={key=>{setPage(2);if(key)setCurrent(key);focus('light-question-title');}}/></>;
 
   return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'创建能力'}]}/><style>{lightAuthoringStyles}</style><a className="bl-skip" href="#light-filling">跳到填写区域</a>
-    <main ref={mainRef} className="b1-light" id="light-filling"><div className="bl-page-head"><div><h1 id="light-page-title" tabIndex={-1}>{page===1?'先说说，你想检查什么':page===2?'核对与补充':page===3?'系统会这样理解你的要求':page===5?'看结果样子':'创建完成'}</h1>
-      <p>{page===1?'一句话写清需求，再选需要参考的资料。':page===2?'把主要做法说清楚，就可以保存完整草稿。':page===3?'下面逐条列出你确认的检查要求，保存前再看一遍。':page===5?'下面是样式示例，还没有开始检查。':'主要要求已经保存，你可以随时回来修改。'}</p></div><div className="bl-row">{onReviseRequirement&&<Button variant="ghost" disabled={locked} onClick={()=>void reviseRequirement()}>修改我的要求</Button>}<Button variant="ghost" asChild><a href={returnTo}>返回</a></Button><Button variant="outline" disabled={locked} onClick={()=>setResume(true)}>继续填写</Button></div></div>
+    <main ref={mainRef} className="b1-light" id="light-filling" onInputCapture={trackInput} onChangeCapture={trackInput}><div className="bl-page-head"><div><h1 id="light-page-title" tabIndex={-1}>{page===1?'先说说，你想检查什么':page===2?'核对与补充':page===3?'系统会这样理解你的要求':page===5?'看结果样子':'创建完成'}</h1>
+      <p>{page===1?'一句话写清需求，再选需要参考的资料。':page===2?'把主要做法说清楚，就可以保存完整草稿。':page===3?'下面逐条列出你确认的检查要求，保存前再看一遍。':page===5?'下面是样式示例，还没有开始检查。':'主要要求已经保存，你可以随时回来修改。'}</p></div><div className="bl-row">{onReviseRequirement&&<Button variant="ghost" disabled={locked} onClick={()=>leave(onReviseRequirement)}>修改我的要求</Button>}<Button variant="ghost" asChild><a href={returnTo}>返回</a></Button><Button variant="outline" disabled={locked} onClick={()=>{if(canLeave())setResume(true);}}>继续填写</Button></div></div>
       <StepNav step={page===1?1:page===5?3:2} states={{1:draft?'done':'todo',2:coreComplete?'done':'todo',3:savedComplete?'done':'todo',4:'todo'}} notes={{}} onOpen={target=>{if(target===3)setPage(5);else openPage(target===4?4:target);}} />
+      {page===2&&(recordOnly&&onBatch||onSingle)&&<div className="bl-row">
+        {recordOnly&&onBatch&&<Button variant="outline" size="sm" disabled={locked} onClick={()=>leave(onBatch)}>改做批量</Button>}
+        {onSingle&&<Button variant="outline" size="sm" disabled={locked} onClick={()=>leave(onSingle)}>改做单份</Button>}
+        <span>会另建一份草稿，当前问卷保留在草稿列表。</span>
+      </div>}
       <div role="status" aria-live="polite" className="sr-only">{saveState}</div>{feedback&&<div className="bl-toast" role="status">{feedback}</div>}
       {!!q?.upgrade_notices?.length&&<div className="bl-callout bl-warning" role="status">{q.upgrade_notices.map(text=><p key={text}>{text}</p>)}</div>}
-      {state.error&&<div id="light-save-error" ref={errorRef} tabIndex={-1} role="alert" className="bl-callout bl-error bl-notice"><p>{state.error}</p>{state.conflict&&<p>保存内容已变化，当前填写仍保留。请先复制要保留的文字，再重新读取比较。<Button variant="outline" disabled={state.loading} onClick={()=>{if(draft&&window.confirm('重新读取会替换当前填写。请先复制要保留的文字。'))void reload(draft.form_draft_id);}}>读取服务器内容以比较</Button></p>}{state.loadFailedId&&<Button variant="outline" disabled={state.loading} onClick={()=>void reload(state.loadFailedId!)}>重新读取草稿</Button>}</div>}
+      {leaveBlocked&&dirty&&<p id="light-leave-warning" tabIndex={-1} role="alert" className="bl-callout bl-warning">
+        {shapeDirty?'结果样式还有未保存的填写。请补全后点“采用结果样式”，再离开。':
+          stagedInput?'还有条款说明未放入本题候选。请放入本题候选后保存草稿，或清空暂存输入。':'还有未保存的填写。请先保存草稿，再离开。'}
+      </p>}
+      {saveFailed&&<p role="alert" className="bl-callout bl-error">当前填写没有保存成功，仍在这份问卷里。请重试。</p>}
+      {state.error&&<div id="light-save-error" ref={errorRef} tabIndex={-1} role="alert" className="bl-callout bl-error bl-notice"><p>{state.error}</p>{state.conflict&&<p>保存内容已变化，当前填写仍保留。请先复制要保留的文字，再重新读取比较。<Button variant="outline" disabled={state.loading} onClick={()=>{if(draft&&window.confirm('重新读取会替换当前填写。请先复制要保留的文字。'))void reload(draft.form_draft_id);}}>读取服务器内容以比较</Button></p>}{state.loadFailedId&&<Button variant="outline" disabled={state.loading} onClick={()=>{const id=state.loadFailedId!;if(draft&&id!==draft.form_draft_id)selectDraft(id);else void reload(id);}}>重新读取草稿</Button>}</div>}
+      {page===2&&draft?.creation_seed&&<details className="bl-callout"><summary>查看原话和已整理的内容</summary>
+        <p className="whitespace-pre-wrap">{draft.creation_seed.entry.original_text}</p>
+        <dl>{Object.entries({purpose:'用途',input:'输入说明',checks:'检查内容',steps:'步骤',output:'输出要求',basis:'依据',notes:'其他'}).map(([key,label])=>
+          <div key={key}><dt>{label}</dt><dd className="whitespace-pre-wrap">{draft.creation_seed?.sections[key as keyof typeof draft.creation_seed.sections] || "待补充"}</dd></div>)}</dl>
+        {extraText("T8").trim()&&!extraEffective("T8")&&<p>输出要求仍待确认。先核对前三项，再确认输出要求。</p>}
+      </details>}
       {notice&&<div ref={noticeRef} tabIndex={-1} role="status" className="bl-callout bl-warning bl-notice"><div className="bl-between"><strong>还有 {pending.length} 件事没确认</strong><div className="bl-row"><Button variant="outline" onClick={()=>go(pending[0]||'C1')}>去第一件</Button><Button variant="ghost" disabled={locked} onClick={()=>void saveDraft()}>先保存草稿</Button></div></div><details><summary>展开查看明细</summary>{pending.map(k=><button type="button" key={k} onClick={()=>go(k)}>{coreCopy[k].title} · {status(k)==='需要重新确认'?'需要重新确认':'待确认'}</button>)}</details></div>}
       {page===5&&<><AuthoringResultPreview/><div className="bl-footer"><Button variant="outline" onClick={()=>openPage(2)}>返回核对做法</Button><Button disabled={!canOpenTrial} onClick={()=>openPage(4)}>下一步：试一试并发布</Button></div>{!savedComplete&&<p>请回到核对做法，完成确认并保存草稿。</p>}{savedComplete&&dirty&&<p>有更改尚未保存，请回到核对做法保存草稿。</p>}</>}
+      <fieldset disabled={leaving||state.loading} className="contents">
       {page===1&&<><div className="bl-intro"><section className="bl-card"><div className="bl-card-head"><h2>把工作要求写下来</h2><p>{simplified?'后面只需确认检查方面、范围和判断标准。':'不必一次写全，后面会分成 10 件事核对。'}</p></div><div className="bl-card-body">
         <LightText id="light-intro-name" area={false} label="给这项工作起个名字" placeholder="填写便于辨认的名称" value={name} invalid={attempted.includes('name')} errorId="intro-name-error" onChange={v=>meta(()=>setName(v))}/>{recordOnly&&!initial.name.trim()&&name&&<p className="bl-help-text">名称根据原话建议，可以直接修改。</p>}{attempted.includes('name')&&<p id="intro-name-error" className="text-danger-fg">请给这项工作起个名字。</p>}
         <LightText id="light-intro-requirement" label="你希望完成什么检查？" placeholder="写清要查什么、希望得到什么结果。" value={requirement} invalid={attempted.includes('requirement')} errorId="intro-requirement-error" onChange={v=>meta(()=>setRequirement(v))}/>{attempted.includes('requirement')&&<p id="intro-requirement-error" className="text-danger-fg">请先写一句你希望完成的检查。</p>}
@@ -277,6 +345,7 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
             <div className="bl-card-body">
               {recordOnly&&!editingOptional&&!['已确认','不涉及'].includes(status(current))&&<div className="bl-callout">
                 {suggestionSource&&<><strong>助手建议，待你确认</strong><p className="whitespace-pre-wrap">对应原话：{suggestionSource}</p></>}
+                {current==='C2'&&!suggestionSource&&<details><summary>查看原话</summary><p className="whitespace-pre-wrap">{requirement}</p></details>}
                 {!suggestionSource&&lightSignature(values[current])!==lightSignature(blankCore(current))&&<strong>待确认内容</strong>}
                 {suggestion?.missing[current]?.length&&lightSignature(raw(current))===lightSignature(suggestion.answers.find(a=>a.key===current)||blankCore(current))? <><p>{suggestion.sources?.[current]?'原话已提到这部分，还有内容需要你补充或确认。':['C5','C6','C7','C8'].includes(current)?'原话没提到，需要你补充或选“没有”':'原话没提到，需要你补充。'}</p><ul>{suggestion.missing[current].map((e,i)=><li key={i}>{e.message}</li>)}</ul>{['C5','C6','C7','C8'].includes(current)&&<p className="bl-help-text">如本项确实没有额外要求，可选择题目中的“不涉及”；仍需你确认。</p>}{current==='C3'&&<p className="bl-help-text">请补充判断依据，或选择要使用的依据资料。</p>}</>:null}
               </div>}
@@ -300,19 +369,28 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
                   {(directlyChanged(key)||row?.stale_reason)&&<small>有修改待确认</small>}</div>
                   <Button variant="outline" aria-label={'修改'+coreCopy[key].title} onClick={()=>go(key)}>修改</Button></div>;
               })}</div>}
-              {(Object.keys(topics) as Topic[]).map(t=><details className="bl-help" key={t}><summary>{topics[t]} <small>{extraEffective(t)?'已采用补充':extraText(t)?'有修改，当前按通常的判断方法':'按通常的判断方法'}</small></summary><div><LightText label="只补充这次需要明确的做法" optional value={extraText(t)} onChange={text=>{serial.current++;setExtra(v=>({...v,[t]:text}));}} help="可以只写一条；不需要把这一类全部填完。补充不能改变前面已确认的范围与结论。"/>
+              {(Object.keys(topics) as Topic[]).filter(t=>t!=="T8"||!draft?.creation_seed?.sections.output).map(t=><details className="bl-help" key={t}><summary>{topics[t]} <small>{extraEffective(t)?'已采用补充':extraText(t)?'有修改，当前按通常的判断方法':'按通常的判断方法'}</small></summary><div><LightText label="只补充这次需要明确的做法" optional value={extraText(t)} onChange={text=>editExtra(t,text)} help="可以只写一条；不需要把这一类全部填完。补充不能改变前面已确认的范围与结论。"/>
                 {q?.supplements?.find(s=>s.topic===t)?.status==='stale'&&<p className="bl-callout bl-warning">原补充已改动，当前不采用；未重新采用前，这部分按通常的判断方法。</p>}<p className="bl-help-text">适用于当前检查方面；确认采用后会出现在最后的内容页。</p><Button variant="outline" disabled={locked} onClick={()=>{if(!extraText(t).trim()){setFeedback('先写一条补充做法；不填写也可以继续完成。');return;}setAdopting(t);}}>采用这条补充</Button></div></details>)}
-              {draft&&<details id="light-advanced-details" tabIndex={-1} onToggle={e=>{if(e.currentTarget.open)setTablesOpen(true);}}><summary>按表格补充细节</summary>{tablesOpen&&<div className="space-y-4"><QuestionRegistration draft={draft} busy={locked} actions={state} onDirty={setRegistrationDirty} registerSave={registerRegistration}/><QuestionGroupChecklist draft={draft} names={Object.fromEntries(references.map(f=>[f.file_id,f.name]))} busy={locked} actions={state} onShape={()=>setOutputOpen(true)} onDirty={setTablesDirty} registerSave={registerTable}/>
-                <details open={outputOpen} onToggle={e=>setOutputOpen(e.currentTarget.open)}><summary>结果栏目与排序</summary>{<QuestionGroupChecklist output draft={draft} names={Object.fromEntries(references.map(f=>[f.file_id,f.name]))} busy={locked} actions={state} onShape={()=>{}} onDirty={setOutputDirty} registerSave={registerOutput}/>}<ManualQuestionShape state={state} onDirty={setShapeDirty} outputPreview={null} outputDirty={false}/></details></div>}</details>}
+              {draft&&<details id="light-advanced-details" tabIndex={-1} onToggle={e=>{if(e.currentTarget.open)setTablesOpen(true);}}><summary>按表格补充细节</summary>{tablesOpen&&<div className="space-y-4"><QuestionRegistration draft={draft} busy={locked} actions={state} onDirty={setRegistrationDirty} registerSave={registerRegistration}/><QuestionGroupChecklist draft={draft} names={Object.fromEntries(references.map(f=>[f.file_id,f.name]))} busy={locked} actions={state} onShape={()=>setOutputOpen(true)} onDirty={setTablesDirty} registerSave={registerTable} canLeave={canLeave}/>
+                <details open={outputOpen} onToggle={e=>setOutputOpen(e.currentTarget.open)}><summary>结果栏目与排序</summary>{<QuestionGroupChecklist output draft={draft} names={Object.fromEntries(references.map(f=>[f.file_id,f.name]))} busy={locked} actions={state} onShape={()=>{}} onDirty={setOutputDirty} registerSave={registerOutput} canLeave={canLeave}/>}<ManualQuestionShape state={state} onDirty={reportShapeDirty} outputPreview={null} outputDirty={false}/></details></div>}</details>}
             </div></details><details className="bl-optional"><summary>系统统一处理（无需填写） <small>无需填写、无需确认</small></summary><div><Platform/></div></details>
           </div></div><div className="bl-footer"><div className="bl-footer-navigation"><Button variant="outline" disabled={visibleKeys.indexOf(current)===0||locked} onClick={()=>go(visibleKeys[visibleKeys.indexOf(current)-1])}>上一题</Button><Button variant="outline" disabled={visibleKeys.indexOf(current)===visibleKeys.length-1||locked} onClick={()=>go(visibleKeys[visibleKeys.indexOf(current)+1])}>下一题</Button><p>{editingOptional?'进阶（可选）':`第 ${visibleKeys.indexOf(current)+1} / ${requiredCount} 件`}</p></div><div className="bl-footer-actions"><span className="bl-help-text">{saveState}</span><Button variant="outline" disabled={locked} onClick={()=>void saveDraft()}>保存草稿</Button><Button disabled={locked||['已确认','不涉及'].includes(status(current))||editingOptional&&lightSignature(raw(current))===lightSignature(blankCore(current))} onClick={()=>void confirmCurrent()}>{editingOptional?'采用此项设置':'确认这一题'}</Button></div></div></div>
       {page===3&&<><div className="bl-summary"><div><section className="bl-card bl-summary-card"><div className="bl-between"><h2>任务概述</h2><Button variant="ghost" onClick={()=>openPage(1)}>修改需求</Button></div><h3>{name}</h3><p>{requirement}</p><div className="bl-divider"/><h3>已选择的资料</h3>{available.length?available.map(f=><p key={f.file_id}>{f.name}（{f.version_label}）</p>):<p className="bl-muted">未选择外部依据资料；判断标准按下方确认内容执行。</p>}</section>
         <section className="bl-card bl-summary-card"><h2>{simplified?'已确认的 3 件事和进阶做法':'已确认的 10 件事'}</h2><p className="bl-help-text">{simplified?'进阶中沿用通用做法的项目已标明。':'这里只写入当前有效的确认内容。'}</p>{q?.core_questions?.filter(r=>r.status.startsWith('confirmed')).map(r=><div className="bl-summary-item" key={r.key}><div className="bl-between"><h3>{r.title} <span className={'bl-status '+(r.status==='confirmed_not_applicable'&&!r.using_general_default?'na':'confirmed')}>{r.using_general_default?defaultAppliedLabel:r.status==='confirmed_not_applicable'?'不涉及':'已确认'}</span></h3><Button variant="ghost" aria-label={'修改'+r.title} onClick={()=>go(r.key)}>修改</Button></div><p>{r.confirmation?.adopted_text||r.readback}</p></div>)}</section>
+        {draft?.creation_seed?.sections.output&&<section className="bl-card bl-summary-card">
+          <h2 id="light-output-requirement" tabIndex={-1}>输出要求</h2>
+          <LightText label="希望在结果里看到什么" optional value={extraText("T8")}
+            onChange={text=>editExtra('T8',text)}/>
+          {extraEffective("T8")?<p>输出要求已确认。</p>:<p>请核对这段输出要求。确认后会写入试跑版本。</p>}
+          <Button variant="outline" disabled={locked||!extraText("T8").trim()||extraEffective("T8")}
+            onClick={()=>setAdopting("T8")}>核对并采用输出要求</Button>
+        </section>}
         <section className="bl-card bl-summary-card"><h2>补充做法与未定细节</h2><h3>已采用的补充</h3>{!extraCount&&!adoptedRows.length&&<p className="bl-muted">暂未补充，不影响保存完整草稿。</p>}{q?.supplements?.filter(s=>extraEffective(s.topic)).map(s=><div className="bl-summary-item" key={s.topic}><h3>{s.title}</h3><p>{s.confirmation?.adopted_text}</p></div>)}{adoptedRows.map(r=><div className="bl-summary-item" key={r.id}><h3>{r.title}</h3><p>{r.text}</p><p>适用范围：{r.scope.join('；')}</p></div>)}
           <div className="bl-divider"/><h3>以下细节按已选标准和通常的判断方法</h3><p className="bl-help-text">适用于本次全部检查方面，遵守上面已确认的范围和处理办法。</p><p>{(Object.keys(topics) as Topic[]).filter(t=>!extraEffective(t)).map(t=>topics[t]).join('、')}</p><p>已补充主题中未明确的其他细节</p>{q?.supplements?.some(s=>s.status==='stale'||!!s.text&&s.status!=='confirmed_author')&&<p className="bl-callout bl-warning">有补充改动后未重新采用，本次按通常的判断方法处理；修改文字仍留在草稿中。</p>}
           <p className="bl-callout">结果会标明：{generalNotice}。<br/>信息不足仍按你确认的办法处理，不据此补造事实或默认判正常。</p></section><section className="bl-card bl-summary-card"><h2>系统统一处理（无需填写）</h2><Platform/></section></div>
         <aside className="bl-card bl-aside bl-summary-aside"><strong>{confirmed} / {requiredCount}</strong><h3>主要要求已确认</h3><p className="bl-muted">进阶内容可以以后再补，不增加必须回答的问题。</p><div className="bl-divider"/><h3>本次保存完成后</h3><p>获得一份完整草稿，保留你确认的范围、标准和处理办法。</p><p className="bl-muted">尚未试用，也未发布使用。</p><div className="bl-divider"/><p className="bl-help-text">要改某一项，点击该项右侧的“修改”。有关联的题目会提示重新确认。</p></aside></div>
         <div className="bl-footer"><Button className="bl-footer-back" variant="outline" onClick={()=>openPage(2)}>返回核对</Button><div className="bl-footer-actions">{completionHelp()||<span className="bl-help-text">{saveState}</span>}<Button variant="outline" disabled={locked} onClick={()=>void saveDraft()}>保存草稿</Button><Button disabled={locked||!completeReady} onClick={()=>void finish()}>完成并保存</Button></div></div></>}
+      </fieldset>
     </main>
     <Dialog open={!!batch} onOpenChange={v=>{if(!v)setBatch(null);}}><DialogContent className="b1-light" style={{maxWidth:760,maxHeight:'85vh',overflowY:'auto'}}><DialogHeader><DialogTitle>核对这批建议</DialogTitle><DialogDescription>下面列出尚未确认的内容。只确认已写完整、且与你原意一致的部分；空着的内容继续保留。</DialogDescription></DialogHeader>
       <p className="bl-help-text">你的原话：{batch?.requirement}</p>
@@ -322,6 +400,6 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
     <ReferencePicker open={picker} selected={selected} onClose={()=>setPicker(false)} onConfirm={files=>{meta(()=>{setSelected(files.map(f=>f.file_id));setReferences(files.map(fileOption));});setPicker(false);}}/>
     <Dialog open={!!viewing} onOpenChange={v=>{if(!v)setViewing(null);}}><DialogContent><DialogHeader><DialogTitle>资料说明</DialogTitle><DialogDescription>{viewing?.name}</DialogDescription></DialogHeader><p>{viewing?.version_label} · {viewing?.category}</p><p>是否作为标准、用于哪里，以“判断标准”一项为准。</p><DialogFooter><Button variant="outline" onClick={()=>setViewing(null)}>关闭</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={!!adopting} onOpenChange={v=>{if(!v)setAdopting(null);}}><DialogContent><DialogHeader><DialogTitle>采用这条补充做法</DialogTitle><DialogDescription>{adopting?topics[adopting]:''} · 用于当前全部检查方面</DialogDescription></DialogHeader><p className="whitespace-pre-wrap break-words">{adopting?extraText(adopting):''}</p><p>这条补充只细化已确认的做法。如果要改变检查范围或结论，请回对应题目修改。</p><DialogFooter><Button variant="outline" onClick={()=>setAdopting(null)}>返回修改</Button><Button disabled={locked} onClick={()=>void act(async()=>{const topic=adopting,seq=serial.current,d=await flush();if(!d||!topic||seq!==serial.current)return;const s=d.questionnaire?.supplements?.find(s=>s.topic===topic);if(!s)return;const saved=await state.confirmQuestion(s);if(saved&&alive.current){setAdopting(null);setFeedback('补充做法已采用，会列入最后的内容页。');}})}>确认采用</Button></DialogFooter></DialogContent></Dialog>
-    <ResumeFormsDialog open={resume} onClose={()=>setResume(false)} onSelect={id=>{if(dirty&&!window.confirm('还有未保存的填写内容。请先保存或复制，再载入其他草稿。继续载入？'))return;setResume(false);onLoad(id);}}/>
+    <ResumeFormsDialog open={resume} onClose={()=>setResume(false)} onSelect={selectDraft}/>
   </>;
 }

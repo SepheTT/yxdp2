@@ -86,7 +86,7 @@ def _normalize_ability_kind(skill: dict[str, Any] | None) -> str:
     return "skill"
 
 
-def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
+def _load_skill_route_meta(conn: Any, skill_id: str, *, version_id: str | None = None) -> dict[str, Any] | None:
     row = fetch_one(
         conn,
         """
@@ -112,12 +112,13 @@ def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
             FROM skill_versions
             WHERE skill_id = s.skill_id
               AND is_published = 1
+              AND (%s::text IS NULL OR skill_version_id = %s)
             ORDER BY created_at DESC, skill_version_id DESC
             LIMIT 1
         ) AS latest ON TRUE
         WHERE s.skill_id = %s
         """,
-        (skill_id,),
+        (version_id, version_id, skill_id),
     )
     if not row:
         return None
@@ -481,7 +482,7 @@ async def create_skill_run_stream(
     is_admin: bool,
     role: str = "",
 ):
-    skill = _load_skill_route_meta(conn, payload.skill_id)
+    skill = _load_skill_route_meta(conn, payload.skill_id, version_id=payload.skill_version_id)
     if not skill:
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
 
@@ -566,7 +567,7 @@ async def create_skill_run(
     role: str = "",
     chat_launch=None,
 ) -> dict[str, Any]:
-    skill = _load_skill_route_meta(conn, payload.skill_id)
+    skill = _load_skill_route_meta(conn, payload.skill_id, version_id=payload.skill_version_id)
     if not skill:
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
 
@@ -624,8 +625,10 @@ RUN_CONCLUSION_CATEGORY_SQL = category_sql(RUN_CONCLUSION_SQL)
 
 def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_version_id=None, status=None,
                     date_from=None, date_to=None, keyword=None, conclusion=None, edited=False,
-                    completion=None, limit_code=None):
+                    completion=None, limit_code=None, archived=False):
     """The top-level runs a reader may list; shared by the list page and its export."""
+    if (limit_code is not None or archived) and role != 'admin':
+        raise SkillRunRouteError(403, 'admin_filter_required')
     from app.services.object_access_policy import build_object_read_where
     from app.services.patient_record_run_access import bound_run_read_where
     visible, params = build_object_read_where(user_id=user_id, role=role, department=department,
@@ -635,6 +638,7 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
         "(srv.run_purpose='production_review' OR (srv.run_purpose='pinned_skill_chat' AND gr.runtime_origin='internal'))",
         f"((NOT EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id) AND {visible}) OR {record_sql})",
         "(NOT EXISTS (SELECT 1 FROM workflow_v2_iteration_items bi WHERE bi.parent_run_id=gr.run_id) OR gr.user_id=%s OR %s='admin')"]
+    clauses.append('gr.archived_at IS NOT NULL' if archived else 'gr.archived_at IS NULL')
     params = [*params, *record_params, user_id, role]
     for column, value in (("srv.skill_id",skill_id),("srv.skill_version_id",skill_version_id),("srv.status",status)):
         if value:
@@ -689,7 +693,7 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
         expr = RUN_LIST_COMPLETION_STATE_SQL
         clauses.append(f"({expr}=%s OR {expr} IS NULL)" if completion == 'coverage_unknown' else f'{expr}=%s')
         params.append('incomplete' if completion == 'success_incomplete' else completion)
-    if limit_code:
+    if limit_code is not None:
         from app.services.runtime_limit_visibility import LIMITS
         if limit_code not in LIMITS:
             raise SkillRunRouteError(422, 'limit_code_filter_invalid')
@@ -761,6 +765,7 @@ def list_skill_runs(
     edited: bool = False,
     completion: str | None = None,
     limit_code: str | None = None,
+    archived: bool = False,
     date_from: str | None = None,
     date_to: str | None = None,
     keyword: str | None = None,
@@ -775,7 +780,7 @@ def list_skill_runs(
 ) -> dict[str, Any]:
     where, params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword,
-        conclusion=conclusion, edited=edited, completion=completion, limit_code=limit_code)
+        conclusion=conclusion, edited=edited, completion=completion, limit_code=limit_code, archived=archived)
     base = RUN_LIST_FROM
     total = fetch_one(conn, "SELECT COUNT(1) AS total "+base+where, tuple(params))
     rows = fetch_all(conn, """SELECT srv.run_id,srv.runner_scope,srv.skill_id AS primary_skill_id,
@@ -787,7 +792,7 @@ def list_skill_runs(
         EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id
                 WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id) AS edited,srv.created_at,srv.duration_ms,
         COALESCE(gr.user_id,'system') AS operator, gr.completion_summary_json, """+RUN_LIST_COMPLETION_STATE_SQL+"""
-        AS display_completion_state """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
+        AS display_completion_state, gr.archived_at, (srv.run_purpose='production_review') AS can_archive """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
         tuple([*params,page_size,max(page-1,0)*page_size]))
     subjects = _run_list_subjects(conn, [row['run_id'] for row in rows])
     for row in rows:
@@ -806,11 +811,11 @@ def list_skill_runs(
             row['runtime_limits_error'] = summary['runtime_limits_error']
     # Filter choices follow the data the reader can see: skills over every visible run, conclusions
     # over the runs of the chosen skill (an author's options differ from skill to skill).
-    every, every_params = _run_list_where(conn, user_id=user_id, role=role, department=department)
+    every, every_params = _run_list_where(conn, user_id=user_id, role=role, department=department, archived=archived)
     skills = fetch_all(conn, "SELECT DISTINCT srv.skill_id, COALESCE(NULLIF(s.skill_name,''),srv.skill_id) AS skill_name "
                        + base + every + " ORDER BY skill_name", tuple(every_params))
     scoped, scoped_params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
-        skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword)
+        skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword, archived=archived)
     present = {r['c'] for r in fetch_all(conn, f"SELECT DISTINCT ({RUN_CONCLUSION_CATEGORY_SQL}) AS c " + base + scoped
         + f" AND ({RUN_CONCLUSION_SQL}) IS NOT NULL AND ({RUN_CONCLUSION_SQL}) <> ''", tuple(scoped_params))}
     conclusions = [key for key, label in CONCLUSION_CATEGORIES.items() if label in present]
@@ -818,7 +823,34 @@ def list_skill_runs(
                 skills=skills, conclusions=conclusions)
 
 
-def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, Any] | None) -> dict[str, Any]:
+def set_run_archived(conn, run_id, *, archived, user_id, role):
+    from app.services.general_run_event_service import append_general_run_event
+    if role != 'admin':
+        raise SkillRunRouteError(403, 'admin_required')
+    error = check_object_read_access(conn, table_name='general_runs', id_column='run_id',
+                                     id_value=run_id, user_id=user_id, role=role, owner_column='user_id')
+    if error:
+        raise SkillRunRouteError(404 if error == 'not_found' else 403, 'run_unavailable')
+    row = fetch_one(conn, """SELECT run_purpose, status, parent_run_id, external_run_id, runtime_origin, archived_at
+                            FROM general_runs WHERE run_id=%s FOR UPDATE""", (run_id,))
+    if not row:
+        raise SkillRunRouteError(404, 'run_unavailable')
+    if (row['run_purpose'] != 'production_review' or row['parent_run_id'] is not None
+            or row['external_run_id'] is not None or row['runtime_origin'] != 'internal'
+            or row['status'] not in ('success', 'failed', 'cancelled', 'partial_failed')):
+        raise SkillRunRouteError(409, 'run_archive_not_available')
+    result = {'run_id': run_id, 'archived_at': row['archived_at']}
+    if (row['archived_at'] is not None) != archived:
+        result = fetch_one(conn, """UPDATE general_runs SET archived_at=CASE WHEN %s THEN now() ELSE NULL END
+                                 WHERE run_id=%s RETURNING run_id,archived_at""", (archived, run_id))
+        append_general_run_event(conn, run_id, event_type='run_archive_changed', status='done',
+            label='已归档' if archived else '已恢复', payload={'actor_id': user_id, 'archived': archived})
+    conn.commit()
+    return result
+
+
+def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, Any] | None,
+                                  *, technical=True) -> dict[str, Any]:
     from app.services.chat_artifact_service import validate_knowledge_grounding
     grounding = validate_knowledge_grounding(detail.get("knowledge_grounding"))
     analysis_result: dict[str, Any] = {
@@ -835,7 +867,7 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
         analysis_result["evidence_floor"] = detail["output_object"]["evidence_floor"]
     elif isinstance(detail.get("output_object"), dict) and detail["output_object"].get("schema_version") == "evidence_floor/v1":
         analysis_result["evidence_floor"] = detail["output_object"]
-    if isinstance(trace, dict) and trace.get("patient_record_report") is not None:
+    if technical and isinstance(trace, dict) and trace.get("patient_record_report") is not None:
         analysis_result["patient_record_report"] = trace["patient_record_report"]
     if detail.get("output_file") is not None:
         analysis_result["output_file"] = detail.get("output_file")
@@ -983,10 +1015,47 @@ def _studio_read_base(conn, run_id, *, user_id, role):
     # Match preview's owner/admin rule before the usual bound-record ACL.
     # This is read selection only; trial runs stay out of production lists and
     # production control/retry paths.
-    return fetch_one(conn, """SELECT run_id, 'general' AS runner_scope, skill_id, status, run_purpose
+    return fetch_one(conn, """SELECT run_id, 'general' AS runner_scope, skill_id, status, run_purpose,
+           user_id,input_files_json,inputs_json AS studio_inputs_json
         FROM general_runs WHERE run_id=%s AND run_purpose='studio_eval'
           AND runtime_origin='internal' AND external_run_id IS NULL
           AND (user_id=%s OR %s)""", (run_id, user_id, role == 'admin'))
+
+
+def studio_run_read_error(conn, row, *, user_id, role):
+    if (not row or row.get('run_purpose') != 'studio_eval'
+            or (role != 'admin' and row.get('user_id') != user_id)):
+        return 'not_found'
+    run_id = row['run_id']
+    error = check_object_read_access(conn, table_name='general_runs', id_column='run_id',
+                                     id_value=run_id, user_id=user_id, role=role, owner_column='user_id')
+    if error:
+        return error
+    inputs = loads_json(row.get('inputs_json') or row.get('studio_inputs_json'), {}) or {}
+    files = loads_json(row.get('input_files_json'), []) or inputs.get('input_files') or ()
+    for file in files:
+        file_id = file.get('file_id') if isinstance(file, dict) else file
+        if isinstance(file_id, str) and check_object_read_access(conn, table_name='files',
+                id_column='file_id', id_value=file_id, user_id=user_id, role=role):
+            return 'access_denied'
+    return None
+
+
+def _run_reader_error(conn, base, *, user_id, role):
+    if base.get('run_purpose') == 'studio_eval':
+        return studio_run_read_error(conn, base, user_id=user_id, role=role)
+    return check_object_read_access(conn, table_name='general_runs', id_column='run_id',
+        id_value=base['run_id'], user_id=user_id, role=role, owner_column='user_id')
+
+
+def studio_history_rows(conn, *, skill_id, version_id, user_id, role):
+    rows = fetch_all(conn, """SELECT run_id, user_id, run_purpose, inputs_json, input_files_json, status, started_at,
+            ended_at, duration_ms, created_at, skill_version_snapshot_json
+        FROM general_runs WHERE skill_id=%s AND skill_version_id=%s
+          AND run_purpose='studio_eval' AND parent_run_id IS NULL AND external_run_id IS NULL
+          AND (user_id=%s OR %s) ORDER BY created_at DESC, run_id DESC""",
+        (skill_id, version_id, user_id, role == 'admin'))
+    return [row for row in rows if not studio_run_read_error(conn, row, user_id=user_id, role=role)]
 
 
 def _scheduled_read_base(conn: Any, run_id: str) -> dict[str, Any] | None:
@@ -1118,15 +1187,7 @@ def get_skill_run_detail(
         raise SkillRunRouteError(404, "skill run not found")
 
     _ensure_general_engine_enabled()
-    acl_error = check_object_read_access(
-        conn,
-        table_name="general_runs",
-        id_column="run_id",
-        id_value=run_id,
-        user_id=user_id,
-        role=role,
-        owner_column="user_id",
-    )
+    acl_error = _run_reader_error(conn, base_row, user_id=user_id, role=role)
     if acl_error == "not_found":
         raise SkillRunRouteError(404, "skill run not found")
     if acl_error:
@@ -1143,7 +1204,7 @@ def get_skill_run_detail(
     if not detail:
         raise SkillRunRouteError(404, "skill run not found")
     skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
-    normalized = _normalize_general_run_detail(detail, skill_meta)
+    normalized = _normalize_general_run_detail(detail, skill_meta, technical=role == 'admin')
     normalized.update(_run_display_metadata(conn, run_id, detail))
     if (detail.get('inputs') or {}).get('_document_sections'):
         from app.services.document_section_organize import original_material_notice
@@ -1168,15 +1229,13 @@ def get_skill_run_detail(
         else:
             view['record_identity']=record_identity(conn,report['encounter_ref']['version_id'])
             normalized['analysis_result']['patient_record_report_view']=view
-            normalized['analysis_result']['patient_record_report']={'step':'check_items_contract','status':'success'}
+            if role == 'admin':
+                normalized['analysis_result']['patient_record_report']={'step':'check_items_contract','status':'success'}
     elif isinstance(report, dict) and report.get('encounter_ref') and 'facts' in report and 'issues' in report:
-        from copy import deepcopy
-        report = deepcopy(report)
-        from app.services.patient_record_report_presentation import record_identity, issue_fields
-        report['record_identity'] = record_identity(conn, report['encounter_ref']['version_id'])
-        for issue in report['issues']:
-            issue['display_fields'] = issue_fields(report, issue)
-        normalized['analysis_result']['patient_record_report_view'] = report
+        from app.services.patient_record_report_presentation import record_identity, report_view
+        view = report_view(report, technical=role == 'admin')
+        view['record_identity'] = record_identity(conn, report['encounter_ref']['version_id'])
+        normalized['analysis_result']['patient_record_report_view'] = view
     if (detail.get('inputs') or {}).get('_batch_check'):
         from app.services.batch_check_service import summary
         normalized['analysis_result'] = {'batch_check_summary': summary(conn, run_id, user_id=user_id)}
@@ -1238,7 +1297,15 @@ def get_skill_run_detail(
             analysis['patient_record_report_view'] = {**analysis['patient_record_report_view'], 'result_completion': c}
         if normalized.get('result_view'):
             normalized['result_view']['result_completion'] = c
-    return normalized
+    from app.services.skill_result_view_service import result_reader_view
+    normalized['technical_access'] = role == 'admin'
+    if role != 'admin':
+        analysis = normalized['analysis_result']
+        if isinstance(analysis.get('patient_record_report_view'), dict):
+            analysis['output_object'] = analysis['patient_record_report_view']
+            analysis.pop('evidence_floor', None)
+            analysis['output'] = None
+    return result_reader_view(normalized, role=role)
 
 
 def get_skill_run_events(
@@ -1270,15 +1337,7 @@ def get_skill_run_events(
         raise SkillRunRouteError(404, "skill run not found")
 
     _ensure_general_engine_enabled()
-    acl_error = check_object_read_access(
-        conn,
-        table_name="general_runs",
-        id_column="run_id",
-        id_value=run_id,
-        user_id=user_id,
-        role=role,
-        owner_column="user_id",
-    )
+    acl_error = _run_reader_error(conn, base_row, user_id=user_id, role=role)
     if acl_error == "not_found":
         raise SkillRunRouteError(404, "skill run not found")
     if acl_error:
@@ -1286,7 +1345,7 @@ def get_skill_run_events(
     if not check_run_technical_access(
         conn, base_row=base_row, user_id=user_id, role=role
     ):
-        raise SkillRunRouteError(403, "technical run events require ability author or admin")
+        raise SkillRunRouteError(403, "technical run events require admin")
     return {
         "runner_scope": "general",
         "technical_access": True,
@@ -1301,27 +1360,8 @@ def check_run_technical_access(
     user_id: str,
     role: str,
 ) -> bool:
-    """Second gate applied only after the run resource ACL has passed."""
-    if base_row.get('runner_scope') == 'general':
-        from app.services.patient_record_run_access import bound_run_read_access
-        bound, error = bound_run_read_access(conn, base_row['run_id'], user_id)
-        if bound:
-            from app.services.patient_record_run_access import bound_run_technical_access
-            return bound_run_technical_access(conn, base_row['run_id'], user_id)
-    if str(role or "") == "admin":
-        return True
-    skill_id = str(base_row.get("skill_id") or "").strip()
-    if not skill_id:
-        return False
-    owner = fetch_one(
-        conn,
-        "SELECT owner_user_id, updated_by FROM skills WHERE skill_id = %s",
-        (skill_id,),
-    )
-    if not owner:
-        return False
-    owner_id = str(owner.get("owner_user_id") or owner.get("updated_by") or "").strip()
-    return bool(owner_id and owner_id == str(user_id or ""))
+    """The resource ACL is checked first; diagnostics require an administrator."""
+    return role == 'admin'
 
 
 _PROGRESS_TERMINAL_STATUSES = {"done", "success", "succeeded", "failed", "error", "cancelled", "blocked"}
@@ -1530,6 +1570,56 @@ def _pick_current_progress_step(items: list[dict[str, Any]], run_status: str | N
     )
 
 
+def progress_stage_code(event_type, payload):
+    if event_type == 'patient_record_materials':
+        return 'materials'
+    if event_type == 'llm_round_started':
+        return 'assess'
+    if event_type != 'tool_call_started':
+        return None
+    tool = payload.get('tool')
+    if tool == 'patient_record_read_original':
+        return 'record_read'
+    if tool in ('finish_findings', 'submit_result', 'submit_check_result'):
+        return 'summary'
+    return 'assess'
+
+
+_BUSINESS_STAGE_LABELS = {'materials': '准备材料', 'record_read': '读取病历原文',
+                          'assess': '分析与检查', 'summary': '整理结果'}
+
+
+def read_business_progress(conn, run_id, status):
+    """One row per real stage; neither tool parameters nor model text leave this projection."""
+    rows = fetch_all(conn, """WITH stages AS (
+        SELECT seq, CASE
+          WHEN event_type='preview_stage' THEN payload_json::jsonb->>'stage'
+          WHEN event_type='patient_record_materials' THEN 'materials'
+          WHEN event_type='tool_call_started' AND payload_json::jsonb->>'tool'='patient_record_read_original' THEN 'record_read'
+          WHEN event_type='tool_call_started' AND payload_json::jsonb->>'tool' IN ('finish_findings','submit_result','submit_check_result') THEN 'summary'
+          ELSE 'assess' END AS code
+        FROM general_run_events WHERE run_id=%s
+          AND event_type IN ('preview_stage','patient_record_materials','llm_round_started','tool_call_started'))
+        SELECT code,count(*) AS count,min(seq) AS first_seq,max(seq) AS last_seq
+        FROM stages GROUP BY code ORDER BY first_seq""", (run_id,))
+    rows = [row for row in rows if row.get('code') in _BUSINESS_STAGE_LABELS]
+    latest = max(rows, key=lambda row: row['last_seq'], default=None)
+    return [dict(code=row['code'], label=_BUSINESS_STAGE_LABELS[row['code']], count=row['count'],
+                 state=('started' if row is not latest or status not in _PROGRESS_ACTIVE_STATUSES else 'running'))
+            for row in rows]
+
+
+def _public_progress_event(event, normalized):
+    category = normalized['category']
+    if category in ('llm', 'tool') or normalized['event_type'] in ('packet_progress', 'packet_stage', 'preview_stage',
+                                                                    'run_archive_changed'):
+        return None
+    if category not in ('system', 'workflow', 'artifact', 'validation'):
+        return None
+    return {**normalized, 'title': _progress_default_title(event), 'summary': None,
+            'tool': None, 'args': None, 'tool_call_id': None}
+
+
 def get_skill_run_progress(
     conn: Any,
     run_id: str,
@@ -1564,33 +1654,30 @@ def get_skill_run_progress(
     run_status = str(base_row.get("status") or "")
 
     _ensure_general_engine_enabled()
-    acl_error = check_object_read_access(
-        conn,
-        table_name="general_runs",
-        id_column="run_id",
-        id_value=run_id,
-        user_id=user_id,
-        role=role,
-        owner_column="user_id",
-    )
+    acl_error = _run_reader_error(conn, base_row, user_id=user_id, role=role)
     if acl_error == "not_found":
         raise SkillRunRouteError(404, "skill run not found")
     if acl_error:
         raise SkillRunRouteError(403, "access denied")
     raw_items = list_general_run_events(conn, run_id, after_seq=after_seq)
     summary = summarize_general_run_events(conn, run_id, run_status=run_status)
-    visible_items = [_normalize_progress_event(item) for item in raw_items]
-    current_raw = summary.get("current_event")
-    current_step = _normalize_progress_event(current_raw) if isinstance(current_raw, dict) else None
-    # Advance only through rows returned by this read. A later summary can
-    # observe a concurrently inserted event that was not in raw_items; if
-    # its MAX(seq) moved the cursor, the client would skip that event.
-    next_after_seq = max([after_seq] + [int(item.get("seq") or 0) for item in raw_items])
-    event_count = int(summary.get("event_count") or 0)
-
-    technical_access = check_run_technical_access(
-        conn, base_row=base_row, user_id=user_id, role=role
-    )
+    technical_access = check_run_technical_access(conn, base_row=base_row, user_id=user_id, role=role)
+    from app.services.packet_v2_progress import read_progress
+    row = fetch_one(conn, """SELECT run_id,status,skill_version_snapshot_json,options_json,
+        CASE WHEN status IN ('success','failed','cancelled') THEN output_object_json END AS output_object_json
+        FROM general_runs WHERE run_id=%s""", (run_id,))
+    packet = read_progress(conn, row) if row and row.get('skill_version_snapshot_json') else None
+    business = read_business_progress(conn, run_id, run_status) if not packet else []
+    def visible(event):
+        normalized = _normalize_progress_event(event)
+        if normalized['event_type'] == 'run_archive_changed' or packet and normalized['event_type'] in ('packet_progress', 'packet_stage'):
+            return None
+        return normalized if technical_access else _public_progress_event(event, normalized)
+    visible_items = [projected for event in raw_items if (projected := visible(event))]
+    current_raw = summary.get('current_event')
+    current_step = visible(current_raw) if isinstance(current_raw, dict) else None
+    next_after_seq = max([after_seq] + [int(item.get('seq') or 0) for item in raw_items])
+    event_count = int(summary.get('event_count') or 0)
 
     return {
         "run_id": run_id,
@@ -1599,6 +1686,8 @@ def get_skill_run_progress(
         "technical_access": technical_access,
         "current_step": current_step,
         "events": visible_items,
+        "packet_progress": packet,
+        "business_stages": business,
         "next_after_seq": next_after_seq,
         "event_count": event_count,
     }

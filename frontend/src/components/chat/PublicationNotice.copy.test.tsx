@@ -13,8 +13,9 @@ for (const verification of ['performed','incomplete','unknown',undefined]) {
         issues={outcome==='published_with_notice'?[{segment_id:'segment-1',verdict:'unknown',reason:'缺原文',missing_evidence:'原文'}]:[]}/></>);
       assert.ok(!html.includes('未经独立核验'));
       assert.ok(!html.includes('模型核查'));
-      if(verification==='performed') assert.ok(html.includes('已做额外内容核查，具体核实范围见回答标记'));
-      else assert.ok(html.includes('请核对原文'));
+      if(verification==='performed') assert.ok(html.includes('已额外核对，范围见回答中的标记'));
+      else if(verification==='incomplete') assert.ok(html.includes('额外核对未完成，请查看原文'));
+      else assert.ok(html.includes('尚未确认是否额外核对，请查看原文'));
       if(outcome==='published_with_notice') assert.ok(html.includes('部分内容未核实（1 处），请核对原文'));
       else if(outcome==='verified') assert.ok(html.includes('回答与所引原文已核对'));
       else if(outcome==='withheld') assert.ok(html.includes('内容未发布'));

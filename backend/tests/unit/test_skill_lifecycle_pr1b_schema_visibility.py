@@ -10,11 +10,12 @@ from fastapi import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from app.api.v1 import skill_run as skill_run_api
 from app.api.v1 import skills as skills_api
 from app.api.v1 import skills_from_blueprint
 from app.core import database_pg
 from app.schemas.auth import CurrentUser
-from app.services import bootstrap, github_import_service, skill_run_service
+from app.services import bootstrap, github_import_service
 from app.services.skill_resources_service import SkillResourcesError, get_skill_resources
 
 
@@ -94,18 +95,20 @@ class SkillLifecyclePr1BSchemaVisibilityTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.code, "skill_not_found")
 
-    def test_public_run_missing_visibility_is_not_public(self):
-        self.assertFalse(
-            skill_run_service._is_skill_visible_to_user(
-                {
-                    "skill_id": "skill-1",
-                    "owner_user_id": "owner-1",
-                    "updated_by": "owner-1",
-                },
-                user_id="viewer-1",
-                is_admin=False,
-            )
-        )
+    @patch("app.services.skill_run_service.fetch_one")
+    def test_public_run_missing_visibility_is_not_public(self, mock_fetch_one):
+        mock_fetch_one.return_value = {
+            "skill_id": "skill-1",
+            "owner_user_id": "owner-1",
+            "updated_by": "owner-1",
+        }
+        conn = object()
+
+        with self.assertRaises(HTTPException) as raised:
+            skill_run_api.api_run_config_v2("skill-1", conn=conn, current_user=_viewer())
+
+        self.assertEqual(raised.exception.status_code, 404)
+        mock_fetch_one.assert_called_once_with(conn, "SELECT * FROM skills WHERE skill_id = %s", ("skill-1",))
 
 
 if __name__ == "__main__":

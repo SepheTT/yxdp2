@@ -89,7 +89,7 @@ assert.equal(changed,4);
 cleanup();
 
 const {default:FileTable}=await import('./FileTable');
-const table=render(<FileTable category="my_files" folderId={null} scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
+const table=render(<FileTable isAdmin category="my_files" folderId={null} scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
 await waitFor(()=>assert.ok(urls.some(u=>u.includes('/library/files?'))));
 fireEvent.click(table.getByRole('button',{name:'更多筛选'}));
 await waitFor(()=>assert.ok(table.getByRole('group',{name:'文档身份'})));
@@ -101,6 +101,16 @@ fireEvent.keyDown(table.getByTestId('library-doc-type-filter'),{key:'ArrowDown'}
 await waitFor(()=>assert.ok(table.getByRole('option',{name:'药品说明书（含候选）'})));
 fireEvent.click(table.getByRole('option',{name:'药品说明书（含候选）'}));
 await waitFor(()=>assert.ok(urls.some(u=>u.includes('doc_type=drug_label') && u.includes('identity_state=awaiting_review'))));
+cleanup();
+// Ordinary members keep the document-type filter; only the governance filters are admin-only.
+urls.length=0;
+const memberTable=render(<FileTable category="my_files" folderId={null} scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
+await waitFor(()=>assert.ok(urls.some(u=>u.includes('/library/files?'))));
+fireEvent.keyDown(memberTable.getByTestId('library-doc-type-filter'),{key:'ArrowDown'});
+await waitFor(()=>assert.ok(memberTable.getByRole('option',{name:'药品说明书（含候选）'})));
+fireEvent.click(memberTable.getByRole('option',{name:'药品说明书（含候选）'}));
+await waitFor(()=>assert.ok(urls.some(u=>u.includes('/library/files?') && u.includes('doc_type=drug_label'))));
+assert.ok(urls.filter(u=>u.includes('/library/files?')).every(u=>!u.includes('identity_state=')));
 cleanup();
 current={...current,source_snapshot:{...card.source_snapshot,projection_id:'changed'}};
 const stale=render(<Harness/>);

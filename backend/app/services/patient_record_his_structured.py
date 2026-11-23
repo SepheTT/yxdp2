@@ -13,7 +13,7 @@ def span(text, start, end, pointer=None):
     return dict(detail_start=start, detail_end=end, excerpt=text[start:end], raw_value=text[start:end], json_pointer=pointer)
 
 
-def labelled(detail, label):
+def labelled(detail, label, *, keep_placeholders=False):
     text=detail['data_content']
     # Cover templates put several labelled columns on one line.
     ending=r'(?=\n|$)' if detail['data_source']=='LABORATORY_REPORT' else r'(?=\s+[A-Za-z\u4e00-\u9fff][^\s:：]{0,14}[:：]|\n|$)'
@@ -21,14 +21,15 @@ def labelled(detail, label):
     matches=list(re.finditer(pattern,text,re.M))
     if len(matches)!=1: return None
     m=matches[0]; value=m[1].strip()
-    if value in MISSING: return None
+    if not value or (not keep_placeholders and value in MISSING): return None
     start=m.start(1)+len(m[1])-len(m[1].lstrip())
     return value,span(text,start,start+len(value))
 
 
-def json_field(detail, key, labels=(), *, container=None):
+def json_field(detail, key, labels=(), *, container=None, keep_placeholders=False):
     raw=detail.get('data_json') or {}; value=raw.get(key)
-    if value is None or str(value).strip() in MISSING or isinstance(value,(dict,list,bool)): return None
+    if value is None or isinstance(value,(dict,list,bool)): return None
+    if not str(value).strip() or (not keep_placeholders and str(value).strip() in MISSING): return None
     value=str(value); text=detail['data_content']
     # SUMMARY's body is the original JSON, including numeric weight/height.
     pattern=r'"'+re.escape(key)+r'"\s*:\s*(?:"(?P<string>[^"\n]*)"|(?P<number>-?\d+(?:\.\d+)?))'
@@ -37,7 +38,7 @@ def json_field(detail, key, labels=(), *, container=None):
         m=matches[0]; group='string' if m['string'] is not None else 'number'
         if m[group]==value:return value,span(text,m.start(group),m.end(group),'/'+key)
     for label in labels:
-        found=labelled(detail,label)
+        found=labelled(detail,label,keep_placeholders=keep_placeholders)
         if not found:continue
         body,binding=found
         if container:

@@ -58,7 +58,7 @@ test("launch contract fallback resolves non-case skills to run and case skills t
 
 test("entry shell label normalizes legacy shell and can fall back to launch contract", () => {
   assert(getSkillEntryShellLabel("chat") === null);
-  assert(getSkillEntryShellLabel("case_workspace") === "工作台");
+  assert(getSkillEntryShellLabel("case_workspace") === "病历处理");
   assert(getSkillEntryShellLabel("general_run") === null);
   assert(
     getSkillEntryShellLabel(

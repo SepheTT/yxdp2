@@ -12,6 +12,8 @@ import { formError } from "./use-authoring-form";
 
 type Field = AuthorShapeValue["fields"][number] & { allow_empty?: boolean };
 type Section = AuthorShapeValue["sections"][number];
+const MAX_CONCLUSIONS = 12;
+const NOT_APPLICABLE = "不适用";
 const PENDING = "待人工判断";
 const RESERVED = [PENDING, "没查成"];
 const TYPE_LABEL: Record<string, string> = { choice: "从固定选项里选", text: "文字", cited_text: "文字 · 每句带出处" };
@@ -36,8 +38,7 @@ function DescriptionShapeConfirm({ formDraftId, revision, dirty, disabled, saved
   onSave: () => Promise<AuthoringFormDraft | undefined>; onConfirmed: (draft: AuthoringFormDraft) => Promise<void> | void;
 }) {
   const [shape, setShape] = useState<AuthorShapeValue | null>(saved || proposal?.shape || null);
-  const [hints, setHints] = useState<string[]>(saved ? [] : [...(proposal?.notes || []), ...(proposal?.suggestions || [])]);
-  const [examples, setExamples] = useState<Record<string, string>>(proposal?.examples || {});
+  const [hints, setHints] = useState<string[]>(saved ? [] : proposal?.notes || []);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [request, setRequest] = useState("");
@@ -55,8 +56,7 @@ function DescriptionShapeConfirm({ formDraftId, revision, dirty, disabled, saved
       if (value.status !== "done" || !value.shape) { setError("这次没排出来，可以重试，也可以自己加项。"); return; }
       setShape(value.shape);
       if (batchCapable && !reportRequirement && value.batch_report_requirement) onReportRequirement?.(value.batch_report_requirement);
-      setHints([...(value.notes || []), ...(value.suggestions || [])]);
-      setExamples(value.examples || {});
+      setHints(value.notes || []);
       if (value.assist) onProposal?.(value.assist);
       if (change) setRequest("");
     } catch (err) { setError(formError(err)); }
@@ -88,6 +88,14 @@ function DescriptionShapeConfirm({ formDraftId, revision, dirty, disabled, saved
   const edit = (next: AuthorShapeValue) => setShape(next);
   const isConfirmed = confirmed && sameShape(shape, saved);
   const conclusion = shape?.conclusion || null;
+  const previewRows = shape?.show === "all" && conclusion ? [conclusion.options[0], PENDING] : [PENDING];
+  const exampleText = (label: string, value: string, choice: boolean) => {
+    if (choice) return "按本栏选项填写";
+    if (value !== PENDING) return "按作者要求填写";
+    if (/建议|处理/.test(label)) return "补齐本项所需资料后再核对";
+    if (/问题|理由|原因|说明/.test(label)) return "缺少本项所需资料，待人工核对";
+    return "按作者要求填写";
+  };
   return <Card className="min-w-0" data-testid="shape-confirm"><CardHeader>
     <CardTitle className="text-base">确认结果样子</CardTitle>
     <p className="text-sm text-muted-foreground">以后每跑完一份，结果就长这样。这是按 ② 改好的描述排的，你只需看一眼、改掉不对的地方；确认后才能生成和试跑。</p>
@@ -115,8 +123,10 @@ function DescriptionShapeConfirm({ formDraftId, revision, dirty, disabled, saved
               <Badge variant="secondary">{PENDING} · 平台固定加</Badge>
             </div>
             <div className="flex gap-2"><Input aria-label="加一种结论" placeholder="加一种结论" value={newOption} disabled={disabled} onChange={e => setNewOption(e.target.value)} />
-              <Button size="sm" variant="outline" disabled={disabled || !newOption.trim() || conclusion.options.includes(newOption.trim()) || RESERVED.includes(newOption.trim())}
+              <Button size="sm" variant="outline" disabled={disabled || conclusion.options.length >= MAX_CONCLUSIONS || !newOption.trim() || conclusion.options.includes(newOption.trim()) || RESERVED.includes(newOption.trim())}
                 onClick={() => { edit({ ...shape, conclusion: { ...conclusion, options: [...conclusion.options, newOption.trim()] } }); setNewOption(""); }}>加一种</Button></div>
+            {!conclusion.options.includes(NOT_APPLICABLE) && <Button size="sm" variant="outline" disabled={disabled || conclusion.options.length >= MAX_CONCLUSIONS}
+              onClick={() => edit({ ...shape, conclusion: { ...conclusion, options: [...conclusion.options, NOT_APPLICABLE] } })}>加入不适用</Button>}
             <p className="text-xs text-muted-foreground">“待人工判断”：拿不准、材料缺信息或出处核对不上时平台自动用，不用你写规则。</p>
             <Button size="sm" variant="ghost" disabled={disabled} onClick={() => edit({ ...shape, conclusion: null })}>这个结果不需要结论</Button>
           </> : <Button size="sm" variant="outline" disabled={disabled} onClick={() => edit({ ...shape, conclusion: { label: "结论", options: ["合理", "不合理"] } })}>加一个结论</Button>}
@@ -168,16 +178,16 @@ function DescriptionShapeConfirm({ formDraftId, revision, dirty, disabled, saved
         <p className="rounded bg-warning-bg px-2 py-1 text-xs text-warning-fg">示意，不是真结果：只看样子</p>
         {shape.kind === "row" && preview === "many" ? <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="bg-secondary text-left">
           <th className="px-2 py-1">对象</th>{conclusion ? <th className="px-2 py-1">{conclusion.label}</th> : null}{shape.fields.map(f => <th key={f.key} className="px-2 py-1">{f.label}</th>)}</tr></thead>
-          <tbody>{[0, 1, 2].map(n => <tr key={n} className="border-t border-faint"><td className="px-2 py-1">示例-{n + 1}</td>
-            {conclusion ? <td className="px-2 py-1">{n === 2 ? PENDING : conclusion.options[n % conclusion.options.length]}</td> : null}
-            {shape.fields.map(f => <td key={f.key} className="px-2 py-1 text-muted-foreground">{f.type === "choice" ? f.options[0] : "……"}</td>)}</tr>)}</tbody></table>
+          <tbody>{previewRows.map((value, n) => <tr key={n} className="border-t border-faint"><td className="px-2 py-1">示例-{n + 1}</td>
+            {conclusion ? <td className="px-2 py-1">{value}</td> : null}
+            {shape.fields.map(f => <td key={f.key} className="px-2 py-1 text-muted-foreground">{exampleText(f.label, value, f.type === "choice")}</td>)}</tr>)}</tbody></table>
           <p className="mt-2 text-xs text-muted-foreground">表头上方有按结论的计数，点数字就筛选；明细 Excel 还会带上原表或病历属性。</p></div>
           : <div className="space-y-2">
-            {conclusion ? <p><span className="text-muted-foreground">{conclusion.label}：</span><span className="rounded-full bg-secondary px-3 py-0.5 font-medium">{conclusion.options[0]}</span></p> : null}
-            {(shape.kind === "row" ? shape.fields.map(f => ({ key: f.key, title: f.label, cited: f.type === "cited_text", choice: f.type === "choice" ? f.options[0] : null }))
-              : shape.sections.map(s => ({ key: s.key, title: s.title, cited: s.cited, choice: null }))).map(part =>
+            {conclusion ? <p><span className="text-muted-foreground">{conclusion.label}：</span><span className="rounded-full bg-secondary px-3 py-0.5 font-medium">{previewRows[0]}</span></p> : null}
+            {(shape.kind === "row" ? shape.fields.map(f => ({ key: f.key, title: f.label, cited: f.type === "cited_text", choice: f.type === "choice" }))
+              : shape.sections.map(s => ({ key: s.key, title: s.title, cited: s.cited, choice: false }))).map(part =>
               <div key={part.key}><p className="text-xs text-muted-foreground">{part.title}</p>
-                <p>{part.choice ?? (examples[part.key] || "这里是按你的规则写出的内容……")}{part.cited ? <span className="ml-1 rounded bg-secondary px-1 text-xs text-primary">出处</span> : null}</p></div>)}
+                <p>{exampleText(part.title, previewRows[0], part.choice)}{part.cited ? <span className="ml-1 rounded bg-secondary px-1 text-xs text-primary">出处</span> : null}</p></div>)}
           </div>}
       </aside>
     </div> : null}

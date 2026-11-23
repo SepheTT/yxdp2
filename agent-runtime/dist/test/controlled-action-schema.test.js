@@ -51,7 +51,7 @@ for (const version of ["v14", "v15", "v22", "v23", "v24"]) {
 // Load the real descriptors and run the real Python argument boundary, including
 // Query preprocessing and v23 dispatch binding. Stop before budget/execution;
 // mocks supply only Host state, so this cannot touch a DB, model or publication.
-const fixture = JSON.parse(execFileSync("../backend/.venv/bin/python", ["-c", `
+const fixture = JSON.parse(execFileSync(process.env.PYTHON_BIN || "../backend/.venv/bin/python", ["-c", `
 import json, sys
 from contextlib import ExitStack
 from unittest.mock import patch
@@ -106,7 +106,7 @@ print(json.dumps({
     "tools": {"v14": CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA["function"],
               **{v: COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"] for v in ("v15", "v22", "v23", "v24")}},
     "guidance": service.candidate_revision_guidance({"rejected_explanation": rejected},
-        controlled_contract_policy(versions["v23"])),
+        controlled_contract_policy(versions["v23"]), evidence_lookup=None),
     "accepted": [host_accepts(case) for case in data["cases"]],
 }))
 `], {
@@ -138,6 +138,36 @@ test("candidate arrays remain typed at wire and Pi execution boundaries", () => 
     }
     const check = new Ajv({ strict: false }).compile(projected.parameters);
     assert.equal(check({ ...valid, explanation_segments: [{ text: "text", evidence_refs: ["unit:unissued"] }] }), false);
+});
+test("active v24 Explain omits request_part, and independent tasks use the exact Host span", () => {
+    const active = modelTool("v24", ["explain", "stop"]);
+    assert.equal(active.parameters.properties.request_part, undefined);
+    const acceptsActive = new Ajv({ strict: false }).compile(active.parameters);
+    assert.equal(acceptsActive({ action: "explain", explanation_segments: segments }), true);
+    assert.equal(acceptsActive({ action: "explain", request_part: "改写", explanation_segments: segments }), false);
+    const next = request("v24", ["stop"]);
+    const text = next.context.messages[0].content[0];
+    const receipt = JSON.parse(text.text);
+    text.text = JSON.stringify({
+        ...receipt, local_completion: true, next_task_actions: ["query", "explain"], next_request_parts: ["独立原问"],
+    });
+    const tool = projectControlledGeneratorRequest(next).context.tools[0];
+    const acceptsNext = new Ajv({ strict: false }).compile(tool.parameters);
+    assert.equal(acceptsNext({ action: "explain", request_part: "独立原问", explanation_segments: segments }), true);
+    assert.equal(acceptsNext({ action: "explain", request_part: "改写", explanation_segments: segments }), false);
+    text.text = JSON.stringify({ ...receipt, local_completion: true, next_task_actions: ["query", "explain"], next_request_parts: [] });
+    const empty = projectControlledGeneratorRequest(next).context.tools[0];
+    assert.deepEqual(empty.parameters.properties.action.enum, ["stop"]);
+});
+test("v24 tool text only describes available reading actions", () => {
+    const complete = modelTool("v24", ["explain", "find", "read", "stop"]);
+    assert.match(complete.description, /Find.window_read_ref/);
+    const readOnly = modelTool("v24", ["read", "stop"]);
+    assert.match(readOnly.description, /Read accepts an issued read_ref/);
+    assert.doesNotMatch(JSON.stringify(readOnly), /Find.window_read_ref|Find\/Read must/i);
+    assert.deepEqual(readOnly.parameters.properties.read_ref.enum, ["read:next"]);
+    const closed = modelTool("v24", ["revise", "stop"]);
+    assert.doesNotMatch(JSON.stringify(closed), /Find.window_read_ref|Find\/Read must|Read accepts an issued/i);
 });
 test("Explain rejects the evidence_gap field shared with Find/Read in the same request", () => {
     const tool = modelTool("v22", ["explain", "find", "read", "select", "stop"]);

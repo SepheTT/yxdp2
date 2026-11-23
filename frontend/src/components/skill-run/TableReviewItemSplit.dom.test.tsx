@@ -36,9 +36,9 @@ void (async () => {
   assert.match(view.getByRole('alert').textContent || '', /一次只能从同一列识别条目/);
   fireEvent.change(view.getByLabelText('零件资料 · 规格'), {target: {value: bindingOption({extract_from: '清单'})}});
   fireEvent.click(view.getByRole('button', {name: '预览审核对象'}));
-  await waitFor(() => assert.ok(view.getByText('我已核对列对应、分组键和完整审核对象')));
+  await waitFor(() => assert.ok(view.getByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'})));
   assert.deepEqual(previews.at(-1)?.mapping.tool_inputs, {parts: {name: {extract_from: '清单'}, spec: {extract_from: '清单'}}});
-  fireEvent.click(view.getByText('我已核对列对应、分组键和完整审核对象'));
+  fireEvent.click(view.getByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'}));
   fireEvent.click(view.getByRole('button', {name: '确认测试输入'}));
   await waitFor(() => assert.deepEqual(prepared?.mapping.tool_inputs, previews.at(-1)?.mapping.tool_inputs));
   const restoredMapping = previews.at(-1)!.mapping;
@@ -54,8 +54,8 @@ void (async () => {
   const run = render(<TableReviewPrepare {...props} onPrepared={undefined}/>);
   await waitFor(() => assert.equal((run.getByLabelText('零件资料 · 名称') as HTMLSelectElement).value, bindingOption({extract_from: '清单'})));
   fireEvent.click(run.getByRole('button', {name: '预览审核对象'}));
-  await waitFor(() => assert.ok(run.getByText('我已核对列对应、分组键和完整审核对象')));
-  fireEvent.click(run.getByText('我已核对列对应、分组键和完整审核对象'));
+  await waitFor(() => assert.ok(run.getByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'})));
+  fireEvent.click(run.getByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'}));
   fireEvent.click(run.getByRole('button', {name: '开始审核'}));
   await waitFor(() => assert.deepEqual(starts.at(-1)?.mapping.tool_inputs, {parts: {name: {extract_from: '清单'}, spec: '规格列'}}));
   cleanup();

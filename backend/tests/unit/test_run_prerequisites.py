@@ -15,7 +15,8 @@ class RunPrerequisites(unittest.TestCase):
 
     def target(self, version, enabled):
         decision = dict(skill=dict(skill_id='s',visibility_scope='system'), version=version,can_run=True)
-        with patch('app.services.skill_run_service.resolve_runtime_policy', return_value=decision), \
+        with patch('app.services.skill_run_service.fetch_one', side_effect=[decision['skill'], {'version_label': 'v1'}]), \
+             patch('app.services.skill_run_service.resolve_runtime_policy', return_value=decision), \
              patch('app.services.patient_record_facts_storage.facts_enabled', return_value=enabled):
             return resolve_public_run_target(MagicMock(), 's', user_id='u')
 
@@ -38,13 +39,18 @@ class RunPrerequisites(unittest.TestCase):
              patch.object(contexts.access,'version',return_value=selected), \
              patch.object(contexts,'authorized_version',return_value=(selected,{'parse_run_id':'parse'})), \
              patch.object(contexts.facts,'facts_enabled',return_value=False), \
-             patch.object(contexts.facts,'current_for_run',return_value={'generation_id':'ready'}) as facts:
-            self.assertIsNone(contexts.version_prerequisite(self.version(),conn=object(),record_version_ids=['record-v1'],user_id='u'))
-            facts.return_value=None
+             patch.object(contexts.facts,'current_selection',return_value={'generation': {'generation_id':'ready'}}) as facts:
+            conn = object()
+            self.assertIsNone(contexts.version_prerequisite(self.version(),conn=conn,record_version_ids=['record-v1'],user_id='u'))
+            facts.assert_called_once_with(conn, selected, {'parse_run_id':'parse'}, light=True)
+            facts.return_value={'generation': None}
             block=contexts.version_prerequisite(self.version(),conn=object(),record_version_ids=['record-v1'],user_id='u')
             self.assertEqual(block['code'],'PATIENT_RECORD_FACTS_PAUSED')
             contexts.facts.facts_enabled.return_value=True
             self.assertEqual(contexts.version_prerequisite(self.version(),conn=object(),record_version_ids=['record-v1'],user_id='u')['code'],'PATIENT_RECORD_FACTS_NOT_READY')
+            facts.side_effect = ValueError('medication_generation_scope_mismatch')
+            self.assertEqual(contexts.version_prerequisite(self.version(),conn=object(),record_version_ids=['record-v1'],user_id='u')['code'],
+                             'PATIENT_RECORD_FACTS_SCOPE_MISMATCH')
 
 
 class SourceRequirement(unittest.TestCase):

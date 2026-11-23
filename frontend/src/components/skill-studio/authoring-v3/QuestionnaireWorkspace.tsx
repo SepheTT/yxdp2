@@ -1,12 +1,12 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AbilityAuthoringFormInput, AuthorShapeValue, AuthoringFormDraft, QuestionGroup } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { StepNav, type AbilityStep, type StepState } from "./AbilitySteps";
 import { QuestionChecklist, QuestionRegistration } from "./QuestionChecklist";
-import { questionResolved } from "./questionnaire-model";
+import { answerSignature, questionResolved } from "./questionnaire-model";
 import { useAuthoringLeaveGuard, type useAuthoringForm } from "./use-authoring-form";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import {resolvedQuestion} from './QuestionGroupEditor';
@@ -14,13 +14,15 @@ import {resolvedQuestion} from './QuestionGroupEditor';
 type State = ReturnType<typeof useAuthoringForm>;
 const cls = "mt-1 w-full rounded border bg-background p-2";
 export function ManualQuestionShape({state, onDirty, outputPreview, outputDirty}: {state: State; onDirty: (v: boolean) => void; outputPreview:QuestionGroup|null;outputDirty:boolean}) {
-  const form = state.form as AbilityAuthoringFormInput;
-  const [kind, setKind] = useState(form.author_shape?.kind || '');
-  const [show, setShow] = useState(form.author_shape?.show || '');
-  const [fields, setFields] = useState<AuthorShapeValue['fields']>(form.author_shape?.fields || []);
-  const [sections, setSections] = useState<AuthorShapeValue['sections']>(form.author_shape?.sections || []);
-  const [conclusion, setConclusion] = useState(form.author_shape?.conclusion || null);
-  const [changed, setChanged] = useState(!form.author_shape);
+  const savedShape = ((state.draft?.form ?? state.form) as AbilityAuthoringFormInput).author_shape;
+  const [kind, setKind] = useState(savedShape?.kind || '');
+  const [show, setShow] = useState(savedShape?.show || '');
+  const [fields, setFields] = useState<AuthorShapeValue['fields']>(savedShape?.fields || []);
+  const [sections, setSections] = useState<AuthorShapeValue['sections']>(savedShape?.sections || []);
+  const [conclusion, setConclusion] = useState(savedShape?.conclusion || null);
+  const changed = answerSignature({kind,show,fields,sections,conclusion}) !== answerSignature({
+    kind:savedShape?.kind,show:savedShape?.show,fields:savedShape?.fields,sections:savedShape?.sections,conclusion:savedShape?.conclusion,
+  });
   const serial = useRef(0);
   const light=state.draft?.questionnaire?.authoring_profile==='b1_light/v1';
   const coreLabels=state.draft?.questionnaire?.core_questions?.find(q=>q.key==='C10'&&questionResolved(q.status))?.core_answer;
@@ -29,9 +31,9 @@ export function ManualQuestionShape({state, onDirty, outputPreview, outputDirty}
   const outputGroup=state.draft?.questionnaire?.groups?.find(g=>g.group_id==='G8.shape');
   const outputReady=light||!grouped||!!(outputPreview&&outputGroup?.group_readback_hash===outputPreview.group_readback_hash&&outputPreview.can_confirm&&!outputDirty);
   const ready = !!kind && !!show && (kind === 'row' ? fields.length > 0 || !!conclusion : sections.length > 0);
-  function edit(fn: () => void) { serial.current++; setChanged(true); fn(); }
-  useAuthoringLeaveGuard(changed && !!kind);
-  useEffect(()=>{onDirty(changed && !!kind);},[changed,kind,onDirty]);
+  function edit(fn: () => void) { serial.current++; fn(); }
+  useLayoutEffect(()=>onDirty(changed),[changed,onDirty]);
+  useAuthoringLeaveGuard(changed);
   function choice(options: string[], change: (v:string[])=>void) {
     return <fieldset><legend>{light?'仅选择“结果用词”中已确认的词':'仅选择②已确认的业务结论词'}</legend>{labels.map(v=><label className="mr-3 inline-flex gap-1" key={v}><input type="checkbox" checked={options.includes(v)} onChange={e=>edit(()=>change(e.target.checked?[...options,v]:options.filter(x=>x!==v)))}/>{v}</label>)}
       {!labels.length && <p>{light?'请先确认“结果用词”。':'尚无有效确认的结论词，请回②核对。'}</p>}</fieldset>;
@@ -68,12 +70,15 @@ export function ManualQuestionShape({state, onDirty, outputPreview, outputDirty}
       {kind==='row'?<div className="overflow-x-auto"><table><thead><tr>{[...(conclusion?[conclusion.label]:[]),...fields.map(f=>f.label)].map((v,i)=><th className="border p-2" key={i}>{v||'未命名栏目'}</th>)}</tr></thead><tbody><tr>{[...(conclusion?[conclusion.label]:[]),...fields].map((_,i)=><td className="border p-2" key={i}>（留空）</td>)}</tr></tbody></table></div>
         : sections.map(s=><div key={s.key}><h3>{s.title||'未命名章节'}</h3><p>（留空）</p></div>)}
     </div>
-    <p role="status">{changed ? '样式更改尚未确认' : (light?state.draft?.questionnaire?.optional_shape_valid:state.draft?.questionnaire?.shape_valid) ? '输出结构已独立确认' : '相关业务决定已变化，须重新确认样式'}</p>
+    <p role="status">{changed ? '样式更改尚未确认' : !savedShape ? '尚未选择结果样式' : (light?state.draft?.questionnaire?.optional_shape_valid:state.draft?.questionnaire?.shape_valid) ? '输出结构已独立确认' : '相关业务决定已变化，须重新确认样式'}</p>
     {grouped&&!outputReady&&<p>先保存输出表候选并展开完整回读与名单，再在此一并确认样式。</p>}
     <Button disabled={state.busy || state.conflict || !ready || !outputReady || outputDirty} onClick={async()=>{
       const seq=serial.current;
       const result=await state.confirmQuestionShape({kind:kind as 'row'|'sections',show,fields:kind==='row'?fields:[],sections:kind==='sections'?sections:[],conclusion},light?undefined:outputPreview||undefined);
-      if(result && serial.current===seq)setChanged(false);
+      const adopted=(result?.form as AbilityAuthoringFormInput|undefined)?.author_shape;
+      if(adopted && serial.current===seq){
+        setKind(adopted.kind);setShow(adopted.show);setFields(adopted.fields);setSections(adopted.sections);setConclusion(adopted.conclusion);
+      }
     }}>{light?'采用结果样式':grouped?'我确认输出表回答、出处适用范围、完整名单与样式':'确认输出结构与已保存的输出问题'}</Button>
   </section>;
 }

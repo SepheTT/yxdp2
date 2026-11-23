@@ -66,7 +66,7 @@ export function getSkillEntryShellLabel(
     return null;
   }
   if (resolvedShell === "case_workspace") {
-    return "工作台";
+    return "病历处理";
   }
   return null;
 }

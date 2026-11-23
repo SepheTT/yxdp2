@@ -84,7 +84,7 @@ class PlainLanguageTests(unittest.TestCase):
     def test_known_warning_explains_action_unknown_warning_retains_exact_diagnostics(self):
         view = dict(state='done', reasons=[], notes=[])
         raw = ['tool_runtime_required_coverage_failed:missing_section', 'unknown_copy_test_warning']
-        projected = views.with_run_warnings(view, raw)
+        projected = views.with_run_warnings(view, raw, admin=True)
         self.assertIn('没有查完全部必需内容', projected['attention'][0]['text'])
         self.assertIn('联系管理员', projected['attention'][1]['text'])
         self.assertEqual(projected['attention'][1]['originals'], [raw[1]])
@@ -152,7 +152,7 @@ class AttentionPlainTextTests(unittest.TestCase):
         texts = self.texts(projected)
         self.assertIn('有一条说明不符合格式，已省略；请以列出的结论和原文为准。', texts)
         self.assertEqual(sum('未能说明具体原因' in t for t in texts), 1)
-        self.assertEqual([m['originals'] for m in projected['attention'] if '未能说明具体原因' in m['text']], [['brand_new_unmapped_code']])
+        self.assertTrue(all('originals' not in m for m in projected['attention']))
         self.assertEqual(views.with_run_warnings(dict(state='done', reasons=[], notes=[]), raw, admin=True)['attention_technical'], raw)
 
     def test_remaining_run_codes_use_existing_words_or_stay_silent(self):
@@ -169,7 +169,7 @@ class AttentionPlainTextTests(unittest.TestCase):
         self.assertIn(views.ATTENTION_WORDS['patient_record_basis_unverified'], texts)
         self.assertIn(views.REPORT_LEVEL_WORDS['issue_kept_without_sourceless_fact'], texts)
         self.assertEqual(len(texts), 5)
-        self.assertEqual(projected['attention_technical'], [])
+        self.assertNotIn('attention_technical', projected)
         self.assertEqual(views.with_run_warnings(dict(state='done', reasons=[], notes=[]), raw, admin=True)['attention_technical'], raw)
         # A stop the page already states is not said twice; an explaining gap silences the kept-issue code.
         stated = dict(degraded_view(), result_completion=dict(degraded_view()['result_completion'], stop_reasons=[stop_label('time_cap')]))

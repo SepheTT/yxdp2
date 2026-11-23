@@ -144,7 +144,8 @@ class BatchSummaryPG(unittest.TestCase):
             self.assertEqual(excel['逐份汇总']['Q2'].value.count('blocked detail'), 1)
             with patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
                 detail = get_skill_run_detail(conn, self.parent, user_id=self.owner, role='member', department=None, is_department_head=False)
-            self.assertEqual(detail['analysis_result']['batch_check_summary'], projection)
+            from app.services.skill_result_view_service import result_reader_view
+            self.assertEqual(detail['analysis_result']['batch_check_summary'], result_reader_view(projection, role='member'))
 
     def test_historical_na_report_counts_separately_from_real_unchecked_report(self):
         rows = self.save_reports()

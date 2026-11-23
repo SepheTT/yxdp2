@@ -163,7 +163,7 @@ export default function SkillStudioImportPage(): JSX.Element {
                 </p>
                 <div className="mt-6 flex flex-wrap justify-center gap-2">
                   <Button asChild><Link href={finalEditorHref}>继续编辑<ArrowRight className="size-4" /></Link></Button>
-                  <Button variant="ghost" asChild><Link href="/my-skills">回到我的能力</Link></Button>
+                  <Button variant="ghost" asChild><Link href="/my-skills">返回能力</Link></Button>
                 </div>
               </div>
             ) : null}

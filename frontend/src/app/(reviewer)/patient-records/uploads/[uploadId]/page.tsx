@@ -751,7 +751,7 @@ export default function PatientRecordUploadPage() {
               </section>
               <div className="min-w-0">
                 <h2 className="mb-3 text-lg font-semibold">原件核对</h2>
-                {version.source_kind === "mda_medcase" ? <SnapshotIdentityOriginal versionId={version.version_id} candidate={highlight} /> : <RecordReader
+                {version.source_kind === "mda_medcase" ? <SnapshotIdentityOriginal versionId={version.version_id} candidate={highlight} canReadRaw={user?.role === "admin"} /> : <RecordReader
                   versionId={version.version_id}
                   page={Math.min(page, version.page_count ?? 1)}
                   pageCount={version.page_count ?? 1}

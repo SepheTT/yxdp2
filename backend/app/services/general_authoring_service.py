@@ -573,10 +573,13 @@ def _find_existing_revise_apply(
 
 def _input_schema(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
-        return {
+        result = {
             "source": "prompt_editor",
             "fields": list(value.get("fields") or []),
         }
+        if value.get("table_columns"):
+            result["table_columns"] = list(value["table_columns"])
+        return result
     return {"source": "prompt_editor", "fields": list(value or [])}
 
 

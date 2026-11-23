@@ -328,7 +328,7 @@ export default function SandboxSettingsPage() {
   if (loading) {
     return (
       <>
-        <Header fixed breadcrumbs={[{ label: "沙箱环境管理" }]} />
+        <Header fixed breadcrumbs={[{ label: "能力运行环境" }]} />
         <Main>
           <div className="mx-auto max-w-5xl space-y-4">
             <Skeleton className="h-24 w-full" />
@@ -342,7 +342,7 @@ export default function SandboxSettingsPage() {
   if (!state) {
     return (
       <>
-        <Header fixed breadcrumbs={[{ label: "沙箱环境管理" }]} />
+        <Header fixed breadcrumbs={[{ label: "能力运行环境" }]} />
         <Main>
           <div className="mx-auto max-w-5xl">
             <div className="rounded-lg border border-danger-border bg-danger-bg p-4 text-sm text-danger-fg">
@@ -368,7 +368,7 @@ export default function SandboxSettingsPage() {
 
   return (
     <>
-      <Header fixed breadcrumbs={[{ label: "沙箱环境管理" }]} />
+      <Header fixed breadcrumbs={[{ label: "能力运行环境" }]} />
       <Main>
         <div className="mx-auto max-w-5xl space-y-6">
           <Alert className="border-warning-border bg-warning-bg text-warning-fg">
@@ -392,7 +392,7 @@ export default function SandboxSettingsPage() {
                   ) : null}
                 </div>
                 <div className="space-y-2">
-                  <h1 className="text-3xl font-semibold tracking-tight text-foreground">沙箱环境管理</h1>
+                  <h1 className="text-3xl font-semibold tracking-tight text-foreground">能力运行环境</h1>
                   <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
                     管理 Python / npm 包列表、触发镜像重建，并查看构建历史与日志。
                   </p>

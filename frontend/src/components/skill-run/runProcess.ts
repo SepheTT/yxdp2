@@ -62,7 +62,8 @@ export function groupBusinessProgressEvents(events: SkillRunProgressEvent[]): Sk
   const projected: SkillRunProgressEvent[] = [];
   const indices = new Map<string, number>();
   for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
-    const mergeable = event.category === 'workflow' && event.group.startsWith('workflow_step:');
+    const mergeable = event.event_type === 'packet_progress'
+      || event.category === 'workflow' && event.group.startsWith('workflow_step:');
     const index = mergeable ? indices.get(event.group) : undefined;
     if (index === undefined) { projected.push(event); if (mergeable) indices.set(event.group, projected.length - 1); }
     else projected[index] = { ...event, seq: projected[index].seq, created_at: projected[index].created_at };

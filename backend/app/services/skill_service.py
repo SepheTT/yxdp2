@@ -17,6 +17,7 @@ from app.core.storage import (
     get_storage,
     resolve_legacy_stored_path,
 )
+from app.services.skill_access_policy import latest_published_skill_version
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 from app.services.skill_config_service import (
     infer_skill_scope,
@@ -1595,17 +1596,7 @@ def get_skill_detail(conn, skill_id: str, *, version_id: str | None = None) -> O
     if version_id:
         published = latest = best_version
     else:
-        published = fetch_one(
-            conn,
-            """
-            SELECT version_label
-            FROM skill_versions
-            WHERE skill_id = %s AND is_published = 1
-            ORDER BY created_at DESC
-            LIMIT 1
-            """,
-            (skill_id,),
-        )
+        published = latest_published_skill_version(conn, skill_id, fetch_one_fn=fetch_one)
         latest = fetch_one(
             conn,
             """
@@ -1656,10 +1647,18 @@ def list_skill_versions(
     is_admin: bool = False,
     version_id: str | None = None,
 ) -> list[dict]:
-    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
+    skill = fetch_one(conn, "SELECT skill_id, owner_user_id, updated_by FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
         raise ValueError("skill not found")
 
-    version_clause = " AND sv.skill_version_id = %s AND sv.is_published = 1" if version_id else ""
+    owner = skill.get("owner_user_id") or skill.get("updated_by")
+    published_only = (
+        (bool(viewer_user_id) and not is_admin and owner != viewer_user_id)
+        or (bool(version_id) and not (viewer_user_id or is_admin))
+    )
+    version_clause = " AND sv.skill_version_id = %s" if version_id else ""
+    if published_only:
+        version_clause += " AND sv.is_published = 1"
     rows = fetch_all(
         conn,
         f"""
@@ -1688,24 +1687,7 @@ def list_skill_versions(
         """,
         (skill_id, version_id) if version_id else (skill_id,),
     )
-    items = [_hydrate_version(row, conn=conn) for row in rows]
-    if is_admin or not viewer_user_id:
-        return items
-
-    skill = fetch_one(
-        conn,
-        "SELECT owner_user_id, updated_by FROM skills WHERE skill_id = %s",
-        (skill_id,),
-    ) or {}
-    owner = skill.get("owner_user_id") or skill.get("updated_by")
-    if owner == viewer_user_id:
-        return items
-
-    return [
-        item
-        for item in items
-        if bool(item.get("is_published")) or str(item.get("authoring_source") or "manual") == "manual"
-    ]
+    return [_hydrate_version(row, conn=conn) for row in rows]
 
 
 def set_default_agent_auto_select(

@@ -668,6 +668,10 @@ export function projectControlledGeneratorRequest(
   if (!Array.isArray(context.tools)) throw new Error("agent_controlled_gateway_tools_invalid");
   const active = activeControlledGeneratorState(request);
   const v24 = (active?.contractVersion ?? currentToolContractVersion) === "default-agent-controlled-excerpt-tool/v24";
+  const hasNextRequestParts = (active?.nextRequestParts?.length ?? 0) > 0;
+  const nextActions = v24 && !hasNextRequestParts ? [] : (active?.nextTaskActions ?? []);
+  const startsNextTask = (action: unknown) => typeof action === "string"
+    && nextActions.includes(action) && !active?.allowedActions.includes(action);
   const deltaRevision = (active?.revisionSegmentIds?.length ?? 0) > 0;
   const v17 = ["default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23", "default-agent-controlled-excerpt-tool/v24"].includes(active?.contractVersion ?? "");
   const v16 = v17 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v16";
@@ -686,7 +690,7 @@ export function projectControlledGeneratorRequest(
     changed = true;
     const generatorActions = actionEnum.filter((name) => name !== "review" && name !== "completion_review");
     const allowedActions = v14
-      ? (active === undefined ? ["query"] : [...new Set([...active.allowedActions, ...(active.nextTaskActions ?? [])])])
+      ? (active === undefined ? ["query"] : [...new Set([...active.allowedActions, ...nextActions])])
         .filter((name) => generatorActions.includes(name))
       : generatorActions;
     const actionFieldVariants = allowedActions.flatMap((name) => {
@@ -699,7 +703,11 @@ export function projectControlledGeneratorRequest(
           : name === "explain" && active?.tableResult
           ? [["explanation_segments", "request_part"], ["table_filter", "request_part"]]
           : [GENERATOR_FIELDS_BY_ACTION[name] ?? []];
-      return variants.map((fields) => ({ name, fields: fields.filter((field) => field !== "request_part" || v24) }));
+      return variants.map((fields) => ({
+        name,
+        fields: fields.filter((field) => field !== "request_part"
+          || (v24 && (name !== "explain" || startsNextTask(name)))),
+      }));
     });
     const allowedFields = new Set(actionFieldVariants.flatMap(({ fields }) => fields));
     const projectedProperties = Object.fromEntries(Object.entries(properties)
@@ -780,9 +788,18 @@ export function projectControlledGeneratorRequest(
         }];
         return [key, item];
       }));
+    const canFind = active?.allowedActions.includes("find");
+    const canRead = active?.allowedActions.includes("read");
+    const canOpen = active?.allowedActions.includes("open");
+    const narrowedReading = canRead ? "Read accepts an issued read_ref. Use read_kind, page and locator to read a concrete unresolved fact or necessary source condition."
+      : canOpen ? "Open accepts an issued open_ref for a concrete unresolved fact or necessary source condition."
+      : canFind ? "Find accepts a short literal phrase for a concrete unresolved fact or necessary source condition. Find previews are not evidence."
+      : "The delivered source units can be submitted for Review.";
     return {
       ...tool,
-      description: v24
+      description: v24 && active && !(canFind && canRead)
+        ? narrowedReading + " Use only the listed actions and the issued evidence refs. State unsupported gaps; Stop if the sources cannot support an answer."
+        : v24
         ? "Submit one Host-allowed QFO action. Read accepts an issued read_ref. Use read_kind/page/locator: exact_unit is one hit; anchor_window includes nearby full units, previous_window/next_window continue at that location. Find.window_read_ref selects the anchor window. With relevant source units delivered, use Explain to submit explanation_segments with text and evidence_refs copied verbatim from each supporting unit's unit_ref. Do not end with ordinary source-answer prose before source verification and publication. For candidate_ref_not_issued, correct invalid_refs in the same candidate and resubmit Explain (Revise after a rejected review); do not Query just to repair identifiers. Find/Read must address a concrete unresolved requested fact or necessary source condition; do not keep searching for optional detail. Preserve necessary cross-page or second-source reading. New navigation is not new evidence. Submit supported partial answers through the same Review, keeping unsupported gaps as 本轮未核实 with the Host bounded_read_result_text."
         : v16
         ? "Submit one Host-allowed QFO action. Read accepts an issued read_ref. Use read_kind/page/locator: exact_unit is one hit; anchor_window includes nearby full units, previous_window/next_window continue at that location. Find.window_read_ref selects the anchor window. Read only for a concrete evidence_gap; once all requested parts are supported, Explain the complete answer."
@@ -799,10 +816,10 @@ export function projectControlledGeneratorRequest(
           oneOf: actionFieldVariants.map(({ name, fields }) => ({
             type: "object",
             properties: { action: { const: name }, ...Object.fromEntries(fields.map((field) => [field,
-              field === "request_part" && active?.nextTaskActions?.includes(name) && !active.allowedActions.includes(name)
-                ? { enum: active.nextRequestParts } : {}])) },
+              field === "request_part" && startsNextTask(name)
+                ? { enum: active?.nextRequestParts } : {}])) },
             required: ["action", ...fields.filter((field) => field !== "query_text" && (field !== "request_part"
-              || (active?.nextTaskActions?.includes(name) && !active.allowedActions.includes(name))))],
+              || startsNextTask(name)))],
             additionalProperties: false,
           })),
         } : {}),
@@ -813,7 +830,7 @@ export function projectControlledGeneratorRequest(
   return {
     ...request,
     context: { ...context, tools: tools.filter((tool) => !(
-      v15 && active?.allowedActions.length === 0 && !active.nextTaskActions?.length && tool.name === "document_source_quote"
+      v15 && active?.allowedActions.length === 0 && !nextActions.length && tool.name === "document_source_quote"
     )) },
   } as JsonValue;
 }

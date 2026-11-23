@@ -12,9 +12,10 @@ function lines(file: string, pattern: RegExp): string[] {
 }
 for (const name of ["external-apis", "external-tenants", "kb"]) {
   test(`B14 ${name} management breadcrumbs return to management center`, () => {
-    const matches = lines(`app/(admin)/${name}/page.tsx`, /label: "管理"/);
+    const label = name === "kb" ? "管理" : "管理中心";
+    const matches = lines(`app/(admin)/${name}/page.tsx`, new RegExp(`label: "${label}"`));
     assert.ok(matches.length > 0);
-    for (const line of matches) assert.match(line, /label: "管理", href: "\/platform-config"/);
+    for (const line of matches) assert.ok(line.includes(`label: "${label}", href: "/platform-config"`));
     const entry = matchProductCapability(`/${name}`)!;
     assert.ok(entry);
     assert.equal(canAccessProductCapability(entry, { role: "viewer" }), false);

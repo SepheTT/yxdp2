@@ -11,6 +11,7 @@ from app.schemas.decision import Decision
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape, ShapeConfirmation
 from app.schemas.authoring_assist import ManualMaterialItem
 from app.schemas.authoring_questions import QuestionnaireMarker, QuestionnaireState, QuestionnaireEdit
+from app.schemas.general_authoring import AuthoringTableColumns
 from app.schemas.authoring_writing import (
     CreationIntent, INVALID_WRITING_SOURCE_PRIORITIES, TaskIntentSuggestion, WritingRequirements,
     WritingSectionSuggestion, WritingSourcePriorities, normalize_writing_section_source_priorities,
@@ -156,6 +157,7 @@ class AuthoringFormInput(CommonFormInput):
     processing: Literal['material', 'table', 'encounter', 'document'] = 'material'
     record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
     focus_scope_label: str = Field(default='', strict=True, max_length=100, pattern=r'^[^\r\n\x00]*$')
+    table_columns: AuthoringTableColumns | None = None
     asset_operations: list[FormAssetOperation] = Field(default_factory=list, max_length=256)
     operation: FormExternalOperation | None = None
     # The whole prose of a version the form did not build, edited as one text.
@@ -250,6 +252,8 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('show_normal_items', None)
         if not self.focus_scope_label:
             data.pop('focus_scope_label', None)
+        if not self.table_columns:
+            data.pop('table_columns', None)
         for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions', 'creation_intent',
                     'writing_section_requirements', 'writing_section_source_priorities'):
             if getattr(self, key) is None:
@@ -280,10 +284,18 @@ class BatchFlowSuggestion(BaseModel):
 
 class BatchFlowPlan(BatchFlowSuggestion):
     original_text: RawText
+    confirmed_original_text: RawText | None = None
     child_skill_id: FileId | None = None
     child_version_id: FileId | None = None
     confirmed: bool = False
 
+
+    @model_validator(mode='before')
+    @classmethod
+    def ignore_retired_summary_fields(cls, value):
+        if isinstance(value, dict):
+            return {key: item for key, item in value.items() if key not in {'summary_scope', 'single_section_edits'}}
+        return value
 
 class EntrySuggestion(BaseModel):
     """Saved UI suggestion, never an execution or confirmation declaration."""

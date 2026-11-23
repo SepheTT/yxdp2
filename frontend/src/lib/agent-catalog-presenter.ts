@@ -49,7 +49,7 @@ export function agentOutputSummary(item: AgentCatalogItem): string {
 
 export function agentUseModeLabel(contract?: LaunchContract | null): string {
   if (contract?.mode === "chat") return "对话";
-  if (contract?.mode === "workspace") return "工作台";
+  if (contract?.mode === "workspace") return "病历处理";
   return "任务";
 }
 

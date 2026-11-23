@@ -265,7 +265,7 @@ async function mockStoredGeneralRun(page: Page, options: { technicalAccess?: boo
 test("member sees one unified Skill and Workflow library with owner drafts", async ({ page }) => {
   await mockProduct(page);
   await page.goto("/my-skills");
-  await expect(page.getByRole("heading", { name: "我的能力" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "能力", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "全部：4 个能力" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Skill：2 个能力" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Workflow：2 个能力" })).toBeVisible();
@@ -415,7 +415,7 @@ test("member runs a published Workflow in the modular workbench with a text exec
 test("viewer browses published abilities but cannot create, edit, run, or enter Studio", async ({ page }) => {
   await mockProduct(page, "viewer");
   await page.goto("/my-skills");
-  await expect(page.getByRole("heading", { name: "可用能力" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "能力", exact: true })).toBeVisible();
   await expect(page.getByText("已发布 Workflow", { exact: true })).toBeVisible();
   await expect(page.getByText("我的审核 Workflow", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "运行", exact: true })).toHaveCount(0);

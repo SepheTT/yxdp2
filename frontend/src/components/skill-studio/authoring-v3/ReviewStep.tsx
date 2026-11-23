@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { materialCopy } from "./form-content";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { confirmAssistUnderstanding, reviewAuthoringRequirement, setAssistChoice,
   type AbilityAuthoringFormInput, type AssistChoice, type AuthoringAssist, type AuthoringFormDraft, type AuthoringFormPrepared,
-  type AuthoringFormSectionKey, type PrepareAuthoringFormRequest, type ReferenceDataTool, type ReviewEdit, type ReviewIssue, type ReviewQuestion } from "@/lib/api";
+  type AuthoringFormSectionKey, type LibraryFile, type PrepareAuthoringFormRequest, type ReferenceDataTool, type ReviewEdit, type ReviewIssue, type ReviewQuestion } from "@/lib/api";
 import { processingOptions, sections } from "./form-content";
 import { formError } from "./use-authoring-form";
 
@@ -18,13 +18,13 @@ const REFERENCE_TOOLS: [ReferenceDataTool, string][] = [["check_drug_interaction
 const title = (key: AuthoringFormSectionKey) => sections.find(item => item.key === key)?.title.split(" · ")[0] || key;
 
 export type ReviewItem = { key: string; no: number; kind: "blocking" | "advice" | "question"; tag: string; text: string; why?: string;
-  quote?: string; quote2?: string; edit?: ReviewEdit | null; skip: string; section?: AuthoringFormSectionKey; suggestion?: string };
+  quote?: string; quote2?: string; edit?: ReviewEdit | null; skip: string; section?: AuthoringFormSectionKey; suggestion?: string; missingSource?: boolean };
 
 /** One ordered list of what the author has to decide: what breaks the result first, then what to add, then advice. */
 export function reviewItems(issues: ReviewIssue[] = [], questions: ReviewQuestion[] = []): ReviewItem[] {
-  const blocking = issues.filter(i => BLOCKING.has(i.kind)), advice = issues.filter(i => !BLOCKING.has(i.kind));
+  const blocking = issues.filter(i => BLOCKING.has(i.kind)), advice = issues.filter(i => !BLOCKING.has(i.kind) && i.kind !== "应由程序计算");
   const asIssue = (i: ReviewIssue, kind: "blocking" | "advice"): Omit<ReviewItem, "no"> => ({ key: i.key, kind, tag: kind === "blocking" ? "会让结果出错" : "建议",
-    text: i.problem, why: i.suggestion, quote: i.quote, quote2: i.quote2, edit: i.edit, skip: i.skip_effect || "" });
+    text: i.problem, missingSource: i.kind === "引用了没给出的内容", why: i.suggestion, quote: i.quote, quote2: i.quote2, edit: i.edit, skip: i.skip_effect || "" });
   const asQuestion = (q: ReviewQuestion): Omit<ReviewItem, "no"> => ({ key: q.key, kind: "question", tag: "要你补一句", text: q.question, why: q.why,
     edit: q.edit, skip: q.skip_effect || "", section: q.section, suggestion: q.suggestion });
   return [...blocking.map(i => asIssue(i, "blocking")), ...questions.map(asQuestion), ...advice.map(i => asIssue(i, "advice"))]
@@ -37,14 +37,6 @@ export function applyEdit(current: string, edit: ReviewEdit): string | null {
   const at = current.indexOf(edit.find);
   return at < 0 || current.indexOf(edit.find, at + 1) >= 0 ? null : current.slice(0, at) + edit.text + current.slice(at + edit.find.length);
 }
-/** Undoing a taken edit, when its text is still there exactly once. */
-export function revertEdit(current: string, edit: ReviewEdit): string | null {
-  if (edit.op === "replace") return applyEdit(current, { ...edit, find: edit.text, text: edit.find });
-  // An appended sentence went in on its own line (or alone in an empty section).
-  return applyEdit(current, { ...edit, op: "replace", find: `\n${edit.text}`, text: "" })
-    ?? applyEdit(current, { ...edit, op: "replace", find: edit.text, text: "" });
-}
-
 function Marked({ text, marks }: { text: string; marks: { quote: string; no: number; done: boolean }[] }) {
   const found = marks.map(m => ({ ...m, at: m.quote ? text.indexOf(m.quote) : -1 })).filter(m => m.at >= 0).sort((a, b) => a.at - b.at);
   const parts: React.ReactNode[] = [];
@@ -66,11 +58,13 @@ function checksErrorMessage(value?: string | null) {
     || "这次没能整理出完整的检查项，请重新整理；仍失败请把检查要点逐条写明。";
 }
 
-export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disabled, basisNames, onAssist, onChange, onPrepare, onOpenPicker, onSelectBasis, onBack, onNext, hasRules = false, retryChecksOnOpen = false }: {
+export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disabled, basisFiles, suggestionFor, onAssist, onAdopt, onChange, onPrepare, onOpenPicker, onSelectBasis, onBack, onNext, hasRules = false, retryChecksOnOpen = false }: {
   hasRules?: boolean;
   retryChecksOnOpen?: boolean;
   draft: AuthoringFormDraft | null; form: AbilityAuthoringFormInput; prepared: AuthoringFormPrepared | null; assist: AuthoringAssist;
-  dirty: boolean; busy: boolean; disabled: boolean; basisNames: Record<string, string>;
+  dirty: boolean; busy: boolean; disabled: boolean; basisFiles: Record<string, LibraryFile>;
+  suggestionFor?: (key: AuthoringFormSectionKey) => ReactNode;
+  onAdopt: (key: string, choice: "apply" | null, reviewAt: string, text?: string) => Promise<AuthoringAssist | undefined>;
   onAssist: (next: AuthoringAssist) => void; onChange: (next: Partial<AbilityAuthoringFormInput>) => void;
   onPrepare: (options?: Omit<PrepareAuthoringFormRequest, "expected_revision">) => Promise<unknown>; onOpenPicker: () => void; onSelectBasis: (ids: string[]) => void;
   onBack: () => void; onNext: () => void;
@@ -121,26 +115,19 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
   useEffect(() => { if (editing) editor.current?.focus(); }, [editing]);
 
   async function choose(item: ReviewItem, choice: AssistChoice | null) {
-    if (!draft || !reviewAt) return;
-    try { onAssist((await setAssistChoice(draft.form_draft_id, item.key, choice, reviewAt)).assist); }
+    if (!draft || !reviewAt || dirty || busy) return;
+    try { onAssist((await setAssistChoice(draft.form_draft_id, item.key, choice, reviewAt, draft.revision)).assist); }
     catch (err) { setError(formError(err)); }
   }
-  // A question's change is the author's answer appended to its section; an issue's is the assistant's edit.
-  const editOf = (item: ReviewItem) => item.kind === "question" && item.section
-    ? { section: item.section, op: "append" as const, find: "", text: (answers[item.key] ?? item.suggestion ?? "").trim() } : item.edit;
-  function take(item: ReviewItem) {
-    const edit = editOf(item);
-    if (!edit || !edit.text) return;
-    const next = applyEdit(form[edit.section] || "", edit);
-    if (next === null) { setError("原文已经改过，这条改法对不上了。请点“我自己改”，或让助手再看一遍。"); return; }
-    onChange({ [edit.section]: next });
-    void choose(item, "apply");
+  async function take(item: ReviewItem) {
+    const text = item.kind === "question" ? (answers[item.key] || "").trim() : undefined;
+    if (item.kind === "question" ? !text : !item.edit) return;
+    const next = await onAdopt(item.key, "apply", reviewAt, text);
+    if (next) onAssist(next);
   }
-  function untake(item: ReviewItem) {
-    const edit = editOf(item);
-    const back = edit ? revertEdit(form[edit.section] || "", edit) : null;
-    if (edit && back !== null) onChange({ [edit.section]: back });
-    void choose(item, null);
+  async function untake(item: ReviewItem) {
+    const next = await onAdopt(item.key, null, reviewAt);
+    if (next) onAssist(next);
   }
   function writeMyself(item: ReviewItem) {
     const key = item.section || item.edit?.section || sections.find(s => item.quote && (form[s.key] || "").includes(item.quote))?.key || "notes";
@@ -165,6 +152,7 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
   const conclusion = review?.written?.["结论选项"];
   const checks = preparedNow && prepared?.checks_status === "organized" ? prepared.checks : null;
   const documents = review?.documents || [];
+  const selectedFiles = form.basis_file_ids.map(id => basisFiles[id]).filter(file => file?.lifecycle_status === "active");
   const missingRequired = sections.filter(s => ["purpose", "input", "output"].includes(s.key) && !form[s.key].trim());
   const ready = !missingRequired.length && !tableChecksFailed && (review?.status === "failed" ? understood : !!review && open === 0 && understood);
 
@@ -211,8 +199,8 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
                 须先查过{label}</label>)}
             </li>)}</ul></details>}</div>
         <div className="md:col-span-2"><span className="text-muted-foreground">依据资料　</span>
-          {form.basis_file_ids.map(id => basisNames[id] || "已选资料").join("、") || "还没选"}
-          {documents.filter(d => !d.candidates.some(c => c.selected || form.basis_file_ids.includes(c.file_id))).map(doc => <span key={doc.name} className="ml-2">
+          {form.basis_file_ids.map(id => basisFiles[id]?.lifecycle_status === "active" ? basisFiles[id].original_name : "已选资料").join("、") || "还没选"}
+          {documents.filter(d => !d.candidates.some(c => form.basis_file_ids.includes(c.file_id))).map(doc => <span key={doc.name} className="ml-2">
             ·《{doc.name.replace(/[《》]/g, "")}》{doc.status === "missing" ? <><span className="text-warning-fg">资料库里没有</span>
               <button type="button" className="ml-1 underline" onClick={onOpenPicker}>从资料库选</button>
               <a className="ml-1 underline" href="/library" target="_blank" rel="noreferrer">去上传</a></>
@@ -230,17 +218,18 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
           {sections.map(section => {
             const text = form[section.key] || "";
             const label = section.title.split(" · ")[0];
+            const suggestion = suggestionFor?.(section.key);
             if (editing === section.key) return <div key={section.key} className="space-y-2">
               <label htmlFor={`doc-${section.key}`} className="text-xs text-muted-foreground">{label}</label>
               <Textarea id={`doc-${section.key}`} ref={editor} rows={Math.min(16, Math.max(4, text.split("\n").length + 1))} value={text}
                 disabled={disabled} onChange={event => { setHandEdited(true); onChange({ [section.key]: event.target.value }); }} />
-              <Button size="sm" variant="outline" onClick={() => setEditing(null)}>改好了</Button></div>;
-            if (!text.trim()) return null;
+              <Button size="sm" variant="outline" onClick={() => setEditing(null)}>改好了</Button>{suggestion}</div>;
+            if (!text.trim() && !suggestion) return null;
             return <section key={section.key} className="group space-y-1">
               <div className="flex items-center justify-between gap-2"><h3 className="text-xs text-muted-foreground">{label}</h3>
                 <button type="button" className="text-xs underline opacity-70 group-hover:opacity-100" disabled={disabled}
                   onClick={() => setEditing(section.key)}>改这一段</button></div>
-              <Marked text={text} marks={marksFor(section.key)} /></section>;
+              {text.trim() && <Marked text={text} marks={marksFor(section.key)} />}{suggestion}</section>;
           })}
           {sections.some(s => !(form[s.key] || "").trim()) && <p className="text-xs text-muted-foreground">还没写的：
             {sections.filter(s => !(form[s.key] || "").trim()).map(s => <button key={s.key} type="button" className="ml-2 underline"
@@ -263,6 +252,9 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
               <span className={`rounded-full px-2 text-xs ${item.kind === "blocking" ? "bg-danger-bg text-danger-fg" : item.kind === "question" ? "bg-warning-bg text-warning-fg" : "bg-secondary"}`}>{item.tag}</span>
               {choice && <span className="text-xs text-muted-foreground">{choice === "apply" ? "已照着改" : choice === "self" ? "你自己改" : "先不管"}</span>}</div>
             <p className="leading-6">{item.text}</p>
+            {item.missingSource && selectedFiles.length > 0 && <ul className="rounded-md bg-secondary p-2 text-xs leading-5">
+              {selectedFiles.map(file => <li key={file.file_id}>{file.original_name}：已选，{file.is_searchable ? "可检索" : "还不能检索"}，本次助手未读正文。</li>)}
+            </ul>}
             {item.kind === "question" && item.why && <p className="text-xs text-muted-foreground">{item.why}</p>}
             {edit && <div className="space-y-1 rounded-md bg-secondary p-2 text-xs leading-5">
               <p className="text-muted-foreground">改“{title(edit.section)}”：</p>
@@ -270,15 +262,20 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
               <p><span className="text-muted-foreground">{edit.op === "replace" ? "改后　" : "加一句　"}</span><ins className="no-underline">{edit.text}</ins></p></div>}
             {!edit && item.kind !== "question" && item.why && <p className="text-xs text-muted-foreground">{item.why}</p>}
             {item.kind === "question" && !choice && <label className="block space-y-1 text-xs text-muted-foreground">你的回答会加在“{title(item.section!)}”末尾
-              <Textarea rows={2} value={answers[item.key] ?? item.suggestion ?? ""} placeholder="用你的话写一句规则"
+              <Textarea rows={2} value={answers[item.key] ?? ""} placeholder="用你的话写一句规则"
                 onChange={event => setAnswers(value => ({ ...value, [item.key]: event.target.value }))} /></label>}
+            {item.kind === "question" && !choice && item.suggestion && <div className="space-y-1">
+              <p>可参考：{item.suggestion}</p>
+              <Button size="sm" variant="outline" disabled={disabled || busy}
+                onClick={() => setAnswers(value => ({ ...value, [item.key]: item.suggestion! }))}>采用这句</Button>
+            </div>}
             {item.skip && <p className="text-xs text-warning-fg">不管会怎样：{item.skip}</p>}
             <div className="flex flex-wrap gap-2">
-              {choice === "apply" ? <Button size="sm" variant="outline" disabled={disabled} onClick={() => untake(item)}>撤回这条改动</Button>
+              {choice === "apply" ? <Button size="sm" variant="outline" disabled={disabled || busy || dirty} onClick={() => void untake(item)}>撤回这条改动</Button>
                 : choice ? <Button size="sm" variant="outline" disabled={disabled} onClick={() => void choose(item, null)}>重新选</Button>
                 : <>
-                  {(edit || item.kind === "question") && <Button size="sm" disabled={disabled || (item.kind === "question" && !(answers[item.key] ?? item.suggestion ?? "").trim())}
-                    onClick={() => take(item)}>{item.kind === "question" ? `写进“${title(item.section!)}”` : "照这样改"}</Button>}
+                  {(edit || item.kind === "question") && <Button size="sm" disabled={disabled || busy || dirty || (item.kind === "question" && !answers[item.key]?.trim())}
+                    onClick={() => void take(item)}>{item.kind === "question" ? `写进“${title(item.section!)}”` : "照这样改"}</Button>}
                   {item.kind !== "question" && <Button size="sm" variant="outline" disabled={disabled} onClick={() => writeMyself(item)}>我自己改</Button>}
                   <Button size="sm" variant="ghost" disabled={disabled} onClick={() => void choose(item, "skip")}>先不管</Button></>}
             </div>

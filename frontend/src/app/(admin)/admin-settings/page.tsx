@@ -634,7 +634,7 @@ export default function AdminSettingsPage() {
                   模型设置
                 </TabsTrigger>
                 <TabsTrigger value="reranker">检索重排</TabsTrigger>
-                <TabsTrigger value="retention">运行记录</TabsTrigger>
+                <TabsTrigger value="retention">运行过程保留</TabsTrigger>
                 <TabsTrigger value="internet">
                   <Globe2 className="mr-2 size-4" />
                   互联网

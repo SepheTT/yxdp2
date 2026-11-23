@@ -75,7 +75,7 @@ export default function AgentDetailPage() {
         <Header fixed breadcrumbs={[{ label: "智能体", href: returnTo }, { label: "详情" }]} />
         <Main>
           <Alert variant="destructive"><AlertTitle>无法打开智能体</AlertTitle><AlertDescription>{error || "该智能体当前不可用或你没有浏览权限。"}</AlertDescription></Alert>
-          <Button asChild variant="outline"><Link href={returnTo}><ArrowLeft className="size-4" />返回能力中心</Link></Button>
+          <Button asChild variant="outline"><Link href={returnTo}><ArrowLeft className="size-4" />返回能力</Link></Button>
         </Main>
       </>
     );
@@ -92,8 +92,8 @@ export default function AgentDetailPage() {
       <Header fixed breadcrumbs={[{ label: "智能体", href: returnTo }, { label: profile.display_name || "详情" }]} />
       <Main>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button asChild variant="ghost" size="sm"><Link href={returnTo}><ArrowLeft className="size-4" />返回能力中心</Link></Button>
-          {canManageAbilities ? <Button asChild variant="outline" size="sm"><Link href="/my-skills"><Briefcase className="size-4" />我的能力</Link></Button> : null}
+          <Button asChild variant="ghost" size="sm"><Link href={returnTo}><ArrowLeft className="size-4" />返回能力</Link></Button>
+          {canManageAbilities ? <Button asChild variant="outline" size="sm"><Link href="/my-skills"><Briefcase className="size-4" />能力</Link></Button> : null}
         </div>
         <section className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="flex min-w-0 gap-4">
@@ -154,7 +154,7 @@ export default function AgentDetailPage() {
                   <div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">当前状态</dt><dd><Badge variant={item.availability.can_launch ? "success" : "secondary"}>{item.availability.can_launch ? "可使用" : "只读"}</Badge></dd></div>
                 </dl>
                 {item.availability.can_launch ? <Button asChild className="w-full"><Link href={getSkillPrimaryRunHref(item.agent_key, contract)}>开始使用</Link></Button> : <Alert><AlertDescription>你可以查看该智能体，但当前账号不能启动任务。</AlertDescription></Alert>}
-                <Button asChild variant="outline" className="w-full"><Link href="/skill-runs"><History className="size-4" />查看任务记录</Link></Button>
+                <Button asChild variant="outline" className="w-full"><Link href="/skill-runs"><History className="size-4" />查看运行记录</Link></Button>
               </CardContent>
             </Card>
 

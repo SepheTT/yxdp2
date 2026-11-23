@@ -64,6 +64,7 @@ type PendingFile = {
 
 type FileWithPath = LibraryUploadResponse["files"][number] & {
   _relative_path?: string;
+  _submitted_name?: string;
   _file_size_bytes?: number;
 };
 
@@ -87,6 +88,11 @@ function formatBytes(bytes?: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function reusedRecordLabel(file: { original_name: string; doc_type?: string | null }): string {
+  return "已保留原有记录：" + file.original_name
+    + (file.doc_type ? " · " + documentTypeLabel(file.doc_type) : "");
 }
 
 function skippedLabel(reason: string): string {
@@ -164,7 +170,9 @@ export default function UploadDialog({
   libraryCategory,
   canReviewIdentity = false,
 }: UploadDialogProps) {
-  const [docType, setDocType] = useState<DocumentType>("other");
+  const [docType, setDocType] = useState<DocumentType | null>(null);
+  const [selection, setSelection] = useState<{ files: File[]; relativePaths?: string[] } | null>(null);
+  const uploadInFlight = useRef(false);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [result, setResult] = useState<LibraryUploadResponse | null>(null);
@@ -201,19 +209,20 @@ export default function UploadDialog({
   const resetBatch = useCallback(() => {
     setResult(null);
     setPendingFiles([]);
+    setSelection(null);
     setFileStatuses({});
     allFilesRef.current = [];
     setProgress({ done: 0, total: 0 });
   }, []);
 
   useEffect(() => {
-    if (!open || !result || allFilesRef.current.length === 0) return;
+    if (!open || !result?.summary.uploaded) return;
 
     let cancelled = false;
     let timer: number | undefined;
 
     async function refreshStages() {
-      const files = allFilesRef.current;
+      const files = allFilesRef.current.filter(file => !file.dedup_hit);
       const settled = await Promise.allSettled(files.map((file) => getLibraryFile(file.file_id)));
       if (cancelled) return;
 
@@ -273,7 +282,7 @@ export default function UploadDialog({
 
   const doUpload = useCallback(
     async (files: File[], relativePaths?: string[]) => {
-      if (files.length === 0) return;
+      if (!docType || uploadInFlight.current || files.length === 0) return;
       if (files.length > MAX_FILES) {
         toast.error(`单批最多 ${MAX_FILES} 个文件`);
         return;
@@ -289,7 +298,9 @@ export default function UploadDialog({
         return;
       }
 
+      uploadInFlight.current = true;
       setUploading(true);
+      setSelection(null);
       setResult(null);
       setFileStatuses({});
       allFilesRef.current = [];
@@ -321,6 +332,7 @@ export default function UploadDialog({
               allFiles.push({
                 ...file,
                 _relative_path: relativePaths?.[index],
+                _submitted_name: files[index].name,
                 _file_size_bytes: files[index].size,
               });
             }
@@ -353,32 +365,51 @@ export default function UploadDialog({
         };
         allFilesRef.current = allFiles;
         setResult(combined);
+        const existingIds = [...new Set(allSkipped.flatMap(item => item.existing_file_id ? [item.existing_file_id] : []))];
+        const existing = await Promise.allSettled(existingIds.map(id => getLibraryFile(id)));
+        const reused: Record<string, LibraryFile> = {};
+        existing.forEach((entry, index) => {
+          if (entry.status === "fulfilled") reused[existingIds[index]] = entry.value;
+        });
+        setFileStatuses(current => ({ ...current, ...reused }));
 
-        if (allFiles.length > 0) {
-          toast.success("已接收，后台处理中");
-          onUploadComplete();
+        if (allFiles.length > 0) onUploadComplete();
+        if (combined.summary.uploaded > 0) {
+          toast.success("新文件已接收，后台处理中");
+        } else if ((combined.summary.deduped ?? 0) > 0 || combined.summary.skipped_duplicate > 0) {
+          toast.info("已保留相同文件的原有记录");
         } else if (allSkipped.length > 0) {
-          toast.info("所有文件已跳过（重复或不支持）");
+          toast.info("上传已结束，请查看文件结果");
         } else {
           toast.error("上传失败");
         }
       } catch (error: unknown) {
         toast.error(error instanceof Error ? error.message : "上传失败");
       } finally {
+        uploadInFlight.current = false;
         setUploading(false);
       }
     },
     [targetScope, targetFolderId, libraryCategory, docType, onUploadComplete],
   );
 
+  const stage = useCallback((files: File[], relativePaths?: string[]) => {
+    if (uploadInFlight.current || files.length === 0) return;
+    resetBatch();
+    setSelection({ files, relativePaths });
+    setPendingFiles(files.map((file, index) => ({
+      name: file.name, size: file.size, relativePath: relativePaths?.[index],
+    })));
+  }, [resetBatch]);
+
   const handleFileSelect = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       const fileList = event.target.files;
       if (!fileList || fileList.length === 0) return;
-      void doUpload(Array.from(fileList));
+      stage(Array.from(fileList));
       event.target.value = "";
     },
-    [doUpload],
+    [stage],
   );
 
   const handleFolderSelect = useCallback(
@@ -390,10 +421,10 @@ export default function UploadDialog({
         const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
         return path || file.name;
       });
-      void doUpload(files, relativePaths);
+      stage(files, relativePaths);
       event.target.value = "";
     },
-    [doUpload],
+    [stage],
   );
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -401,11 +432,14 @@ export default function UploadDialog({
     setDragActive(false);
     if (uploading) return;
     const files = Array.from(event.dataTransfer.files);
-    if (files.length > 0) void doUpload(files);
+    stage(files);
   };
 
   const handleClose = () => {
-    if (!uploading) resetBatch();
+    if (!uploading) {
+      resetBatch();
+      setDocType(null);
+    }
     // Closing remains a UI action while the request continues in the mounted
     // component. Completion still refreshes the library in the background.
     onClose();
@@ -417,7 +451,18 @@ export default function UploadDialog({
 
   const queueRows: QueueRow[] = result
     ? [
-        ...allFilesRef.current.map((file) => {
+        ...allFilesRef.current.map((file, index) => {
+          const key = `returned-${index}-${file.file_id}`;
+          if (file.dedup_hit) {
+            return {
+              key,
+              name: file._relative_path || file._submitted_name || file.original_name,
+              size: file._file_size_bytes,
+              label: "已保留原有文件",
+              helper: reusedRecordLabel(file),
+              kind: "warning" as const,
+            };
+          }
           const detail = fileStatuses[file.file_id];
           const state = detail ? resolveAvailabilityState(detail) : "processing";
           const presentation = detail ? ingestStageBadge(detail) : null;
@@ -429,7 +474,7 @@ export default function UploadDialog({
                 ? "failed"
                 : "processing";
           return {
-            key: `uploaded-${file.file_id}`,
+            key,
             name: file._relative_path || file.original_name,
             size: file._file_size_bytes,
             label: state === "processing" ? "已接收，后台处理中" : presentation?.label || "已接收",
@@ -443,7 +488,13 @@ export default function UploadDialog({
           name: item.relative_path || item.original_name,
           size: pendingSize(item.original_name, item.relative_path),
           label: skippedLabel(item.reason),
-          helper: "原文件未进入后台处理",
+          helper: (() => {
+            const existing = item.existing_file_id ? fileStatuses[item.existing_file_id] : undefined;
+            if (item.reason === "skipped_duplicate") {
+              return existing ? reusedRecordLabel(existing) : "已保留原有记录";
+            }
+            return "原文件未进入后台处理";
+          })(),
           kind: "warning" as const,
         })),
         ...result.failed.map((item, index) => ({
@@ -486,10 +537,10 @@ export default function UploadDialog({
         };
       });
 
-  const acceptedCount = result?.summary.accepted ?? allFilesRef.current.length;
+  const uploadedCount = result?.summary.uploaded ?? 0;
   const subtitle = result
-    ? acceptedCount > 0 && result.summary.failed === 0 && result.skipped.length === 0
-      ? `已接收 ${acceptedCount} 个文件，进度见处理队列`
+    ? uploadedCount > 0 && result.summary.failed === 0 && result.skipped.length === 0 && !result.summary.deduped
+      ? `已接收 ${uploadedCount} 个文件，进度见处理队列`
       : "上传已结束，请查看处理队列"
     : uploading
       ? `正在上传 ${progress.done + 1 > progress.total ? progress.total : progress.done + 1} / ${progress.total} 个文件`
@@ -520,9 +571,9 @@ export default function UploadDialog({
             </div>
 
             {result ? (
-              <Badge variant="outline" className="h-8 rounded-sm bg-surface px-3 text-sm text-foreground">
-                {documentTypeLabel(docType)}
-              </Badge>
+              uploadedCount > 0 && docType ? <Badge variant="outline" className="h-8 rounded-sm bg-surface px-3 text-sm text-foreground">
+                {result.summary.deduped || result.summary.skipped_duplicate ? "新上传：" : ""}{documentTypeLabel(docType)}
+              </Badge> : null
             ) : (
               <div>
                 <p className="mb-2 text-sm font-medium">资料类型（应用于本次全部文件）</p>
@@ -534,7 +585,7 @@ export default function UploadDialog({
                     {type.label}
                   </button>)}
                 </div>
-                <p className="mt-2 text-xs text-muted-foreground">默认“其他”；指南、说明书等请选择对应类型，之后才能选作依据资料。</p>
+                <p className="mt-2 text-xs text-muted-foreground">请选择资料类型，再确认上传。指南、说明书等请选择对应类型，之后才能选作依据资料。</p>
               </div>
             )}
           </div>
@@ -642,9 +693,12 @@ export default function UploadDialog({
           <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-faint px-8 py-5 sm:flex-row sm:justify-end sm:px-10">
             <Button type="button" size="lg" variant="outline" className="bg-surface" onClick={resetBatch} disabled={uploading}>
               <Upload className="size-4" aria-hidden="true" />
-              继续上传
+              {selection ? "清空待上传文件" : "继续上传"}
             </Button>
-            <Button type="button" size="lg" onClick={handleClose}>关闭窗口</Button>
+            {selection ? <Button type="button" size="lg" disabled={!docType || uploading}
+              onClick={() => void doUpload(selection.files, selection.relativePaths)}>
+              上传并解析
+            </Button> : <Button type="button" size="lg" onClick={handleClose}>关闭窗口</Button>}
           </div>
         ) : null}
       </DialogContent>

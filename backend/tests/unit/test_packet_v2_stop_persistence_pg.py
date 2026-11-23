@@ -127,7 +127,8 @@ class PacketStopPersistencePG(unittest.TestCase):
 
     def test_cancel_intent_and_budget_terminal_do_not_wait_for_material_work(self):
         for operation in ('checkpoint', 'progress', 'finish'):
-            for function, stopping in (('hydrate_row', 'cancel'), ('pack_attempts', 'terminal')):
+            pack = 'pack_attempts' if operation == 'checkpoint' else 'pack_result'
+            for function, stopping in (('hydrate_row', 'cancel'), (pack, 'terminal')):
                 with self.subTest(operation=operation, function=function, stopping=stopping):
                     item = self.seed()
                     finish, outcome = self.paused_write(item, operation, function)

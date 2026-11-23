@@ -159,6 +159,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
   const counted = (state: ReadProgress["state"]) => states.filter((item) => item.state === state).length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   return <section aria-label="院内病案列表" className="space-y-5">
+    <p className="text-sm text-muted-foreground">读入后，你、同科室同事和管理员可按权限查看。没有设置科室时，只有你和管理员可查看。明细较多时，读入和后续检查可能较久。</p>
     <form className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4"
       onSubmit={(event) => { event.preventDefault(); applyCode(); }}>
       <label className="min-w-56 flex-1 text-sm">
@@ -210,7 +211,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
         <TableHeader><TableRow>
           <TableHead className="w-12">选择</TableHead>
           <TableHead>病案号</TableHead><TableHead>就诊类型</TableHead><TableHead>就诊日期</TableHead>
-          <TableHead>明细条数</TableHead><TableHead>最近读入时间</TableHead><TableHead>本次读入</TableHead>
+          <TableHead>预计读入规模</TableHead><TableHead>读入情况</TableHead><TableHead>本次读入</TableHead>
           <TableHead className="w-32">操作</TableHead>
         </TableRow></TableHeader>
         <TableBody>{rows.map((row) => <TableRow key={row.source_record_id}>
@@ -222,9 +223,11 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
           <TableCell className="font-medium">{row.mc_code ?? "未提供"}</TableCell>
           <TableCell>{row.visit_type === 2 ? "住院" : row.visit_type === 1 ? "门诊" : "未知"}</TableCell>
           <TableCell>{row.visit_date ?? "未提供"}</TableCell>
-          <TableCell><div>{row.detail_count}</div>{row.detail_count === 0 ?
+          <TableCell><div>约 {new Intl.NumberFormat('zh-CN').format(row.detail_count)} 条明细</div>{row.detail_count === 0 ?
             <div className="text-xs font-normal text-muted-foreground">无明细</div> : null}</TableCell>
-          <TableCell>{row.last_read_at ? patientRecordReadTime(row.last_read_at) : "尚未读入"}</TableCell>
+          <TableCell>{row.read_state === "restricted" ? "同事已读入，你暂无权限查看" : row.last_version_id
+            ? row.last_read_at ? `已读入 · ${patientRecordReadTime(row.last_read_at)}` : "已读入"
+            : row.last_read_at ? "最近读入 · " + patientRecordReadTime(row.last_read_at) : "尚未读入"}</TableCell>
           <TableCell><ReadStatus item={progress[row.source_record_id]} /></TableCell>
           <TableCell><div className="flex items-center gap-1">
             {row.last_version_id ? <>
@@ -249,7 +252,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
               <Button variant="link" size="sm" disabled={Boolean(busy) || batchReading || row.detail_count === 0}
                 aria-label={row.detail_count === 0 ? `读入：${NO_DETAILS}` : undefined}
                 onClick={() => void read(row.source_record_id)}>
-                {busy === row.source_record_id ? "正在读入…" : "读入"}
+                {busy === row.source_record_id ? "正在读入…" : row.read_state === "restricted" ? "按当前权限读入" : "读入"}
               </Button>
             </span>}
           </div></TableCell>

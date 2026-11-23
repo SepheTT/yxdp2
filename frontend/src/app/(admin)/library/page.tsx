@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FolderKanban, Loader2, Search, Upload as UploadIcon } from "lucide-react";
@@ -154,7 +156,7 @@ export default function LibraryPage() {
     if (!fileId) return;
     let cancelled = false;
     const request = ++fileEntryRequest.current;
-    void getLibraryFile(fileId, { includeTextSupplementSummary: true })
+    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin })
       .then((detail) => {
         if (cancelled || request !== fileEntryRequest.current) return;
         setFileEntryNotice("");
@@ -184,7 +186,7 @@ export default function LibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [searchParamString, fileEntryRetry]);
+  }, [searchParamString, fileEntryRetry, isAdmin]);
 
   useEffect(() => {
     let cancelled = false;
@@ -257,8 +259,14 @@ export default function LibraryPage() {
   }
 
   const refreshSelectedFile = useCallback((next: LibraryFile) => {
-    setSelectedFileState((current) => current?.file_id === next.file_id
-      ? { ...current, ...next } : current);
+    setSelectedFileState(current => {
+      if (current?.file_id !== next.file_id) return current;
+      if (current.active_parse_run_id !== next.active_parse_run_id
+          || current.active_retrieval_projection_id !== next.active_retrieval_projection_id) {
+        return { ...current, document_structure_summary: undefined, text_supplement_summary: undefined, ...next };
+      }
+      return { ...current, ...next };
+    });
   }, []);
 
   function handleFileSelect(file: LibraryFile) {
@@ -269,13 +277,17 @@ export default function LibraryPage() {
   useEffect(() => {
     const fileId = selectedFile?.file_id;
     if (!fileId) return;
+    const requestedParse = selectedFile?.active_parse_run_id;
+    const requestedProjection = selectedFile?.active_retrieval_projection_id;
     const request = ++selectedDetailRequest.current;
     let cancelled = false;
-    void getLibraryFile(fileId, { includeTextSupplementSummary: true })
+    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin })
       .then((detail) => {
         if (cancelled || selectedDetailRequest.current !== request) return;
         // Same file, fuller record: the selected id does not change.
-        setSelectedFileState((current) => (current?.file_id === fileId ? detail : current));
+        setSelectedFileState(current => current?.file_id === fileId
+          && current.active_parse_run_id === requestedParse
+          && current.active_retrieval_projection_id === requestedProjection ? detail : current);
       })
       .catch(() => {
         // Keep the lightweight row if detail hydration fails; download/preview
@@ -284,7 +296,7 @@ export default function LibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedFile?.file_id]);
+  }, [selectedFile?.file_id, selectedFile?.active_parse_run_id, selectedFile?.active_retrieval_projection_id, isAdmin]);
 
   function handleOpenDocumentKnowledge(
     action: DocumentKnowledgeFileAction,
@@ -463,7 +475,7 @@ export default function LibraryPage() {
     setRefreshKey((k) => k + 1);
     const fileId = selectedFileIdRef.current;
     if (!fileId) return;
-    void getLibraryFile(fileId, { includeTextSupplementSummary: true })
+    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin })
       .then((detail) => {
         if (selectedFileIdRef.current !== fileId || selectedDetailRequest.current !== request) return;
         setSelectedFileState((current) => (current?.file_id === fileId ? detail : current));
@@ -471,7 +483,7 @@ export default function LibraryPage() {
       .catch(() => {
         // Keep the current record; the list refresh still shows the change.
       });
-  }, []);
+  }, [isAdmin]);
 
   // Upload is enabled when a scope or folder is selected,
   // but not for foreign personal folders (user scope where owner != current user)
@@ -584,11 +596,18 @@ export default function LibraryPage() {
                 ? "医学资料问答"
                 : "知识库快速查证"}
             </Button>
+            {canManage ? <Button asChild variant="outline" size="sm">
+              <Link href="/kb-submissions">资料提交与审批</Link>
+            </Button> : null}
+            {canManage && isMyFilesTab ? <Button variant="ghost" size="sm" onClick={() => setDuplicateManagerOpen(true)}>
+              整理相同文件
+            </Button> : null}
             <LibraryManagementMenu
               role={user?.role}
+              accessProfile={user?.access_profile}
+              isClinicalReviewer={user?.is_clinical_reviewer}
               taskActivity={taskActivity}
               onOpenStorageIntegrity={() => setStorageManagerOpen(true)}
-              onOpenDuplicateManager={() => setDuplicateManagerOpen(true)}
               onOpenDocumentTasks={(tab) => router.push(`/document-distillation?tab=${tab}`)}
             />
             {canManage ? (
@@ -597,12 +616,16 @@ export default function LibraryPage() {
                 disabled={!canUpload}
                 onClick={() => setUploadOpen(true)}
                 data-testid="library-upload-action"
-                title={canUpload ? uploadLabel : isSystemKbTab ? "只有系统管理员可以上传系统知识库文件" : "请先选择目录"}
+                aria-describedby={isSystemKbTab && !isAdmin ? "system-upload-permission" : undefined}
+                title={canUpload ? uploadLabel : undefined}
               >
                 <UploadIcon className="mr-2 h-4 w-4" />
                 {uploadLabel}
               </Button>
             ) : null}
+            {canManage && isSystemKbTab && !isAdmin ? <p id="system-upload-permission" className="text-xs text-muted-foreground">
+              仅管理员可以上传系统资料
+            </p> : null}
           </div> : null}
         </section>
 

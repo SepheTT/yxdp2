@@ -132,9 +132,23 @@ class SnapshotReadingPGTests(SnapshotPGBase):
         hit=next(h for h in hits if h['locator']['detail_id']=='0100' and h['locator']['segment_index']>0)
         detail=self.client().get(base+'/snapshot/details/0100').json()['data']
         text=detail['data_content'];loc=hit['locator'];a=loc['detail_start']+hit['match_start'];b=loc['detail_start']+hit['match_end']
-        self.assertEqual(text[a:b],'目标');self.assertEqual(detail['raw']['data_content'],text)
+        self.assertEqual(text[a:b],'目标')
+        self.assertNotIn('raw', detail)
+        self.assertNotIn('data_json', detail)
+        admin = self.client('admin',role='admin')
+        self.assertEqual(admin.get(base+'/snapshot/details/0100').json()['data']['raw']['data_content'],text)
+        doc_path = base + '/documents/' + hit['locator']['record_document_id']
+        self.assertEqual(self.client().get(doc_path).status_code, 200)
+        self.assertEqual(self.client(self.other).get(doc_path).status_code, 404)
+        for payload in (detail, self.client().get(doc_path).json()['data']):
+            for item in payload['units']:
+                self.assertFalse({'raw_metadata','data_json'} & item['content'].keys())
         unit=self.client().get(base+'/units/'+hit['unit_id']+'/content').json()['data']
         self.assertEqual(unit['units'][0]['source']['locator'],loc)
+        self.assertFalse({'raw_metadata','data_json'} & unit['units'][0]['content'].keys())
+        with patch.object(s, 'detail_label', side_effect=AssertionError('ordinary reads do not regenerate directory labels')):
+            self.assertEqual(self.client().get(base+'/snapshot/details/0100').status_code,200)
+            self.assertEqual(self.client().get(doc_path).status_code,200)
         empty=self.client().get(base+'/snapshot/details/0003').json()['data'];self.assertEqual(empty['status'],'empty')
         unknown=self.client().get(base+'/snapshot/details/0004').json()['data'];self.assertEqual(unknown['document']['document_type'],'未识别')
         for suffix in ('/documents','/snapshot/details/0100','/units/'+hit['unit_id']+'/content','/search?q=目标'):
@@ -146,6 +160,34 @@ class SnapshotReadingPGTests(SnapshotPGBase):
         self.assertEqual(self.client().get(base+'/documents',params={'parse_run_id':'another'}).status_code,404)
         self.assertEqual(self.client().get(base+'/pages/1.png').status_code,422)
         self.assertEqual(self.client().get(base+'/pages/1/crop.png',params={'unit_id':hit['unit_id']}).status_code,422)
+
+    def test_browse_summary_uses_exact_frozen_details_and_safe_identity(self):
+        source = self.seed(empty=True)
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,visit_date,data_content,data_json)
+                VALUES('demo-summary',%s,'SUMMARY','CASE_INFO','2026-01-01',%s,%s::jsonb),
+                      ('demo-cover',%s,'CASE_COVER','BASIC_INFO','2026-01-01',%s,'{}'::jsonb)""",
+                (source, '{"admission_date":"2026-01-01","department":"合成科室","diagnosis":"摘要文字"}',
+                 '{"admission_date":"2026-01-01","department":"合成科室","diagnosis":"摘要文字"}',
+                 source, '# 手术及操作名称\n护理操作\n手术名称：（未行手术）'))
+        v = self.freeze(self.read(source))
+        eid = self.confirm(v['version_id'])
+        path = '/api/v1/patient-records/encounters'
+        payload = self.client().get(path).json()['data']
+        row = next(item for item in payload['items'] if item['encounter_id'] == eid)
+        self.assertIsNone(row['display_summary'])
+        self.assertIsNone(row['hospital'])
+        legacy_request = self.client().get(path, params={'safe_browse': False}).json()['data']
+        legacy = next(item for item in legacy_request['items'] if item['encounter_id'] == eid)
+        self.assertEqual(legacy['visit_summary'], row['visit_summary'])
+        self.assertIsNone(legacy['display_summary'])
+        self.assertEqual(row['visit_summary']['diagnosis']['label'], '摘要诊断')
+        self.assertEqual(row['visit_summary']['department']['value'], '合成科室')
+        for field, expected in (('diagnosis', '摘要文字'), ('surgery', '（未行手术）')):
+            location = row['visit_summary'][field]
+            detail = self.client().get('/api/v1/patient-records/versions/'+v['version_id']+'/snapshot/details/'+location['detail_id']).json()['data']
+            self.assertEqual(location['value'], expected)
+            self.assertEqual(detail['data_content'][location['start']:location['end']], expected)
 
     def test_corrupt_missing_unit_and_original_or_directory_hash_fail_closed(self):
         r=self.read(self.seed());v=self.freeze(r);base='/api/v1/patient-records/versions/'+v['version_id']
@@ -181,7 +223,8 @@ class SnapshotReadingPGTests(SnapshotPGBase):
 
     def test_empty_source_keeps_original_not_readable_and_expired_final_lease_rolls_back(self):
         r=self.read(self.seed(empty=True));v=self.freeze(r);base='/api/v1/patient-records/versions/'+v['version_id']
-        self.assertEqual(self.client().get(base+'/original').status_code,200)
+        self.assertEqual(self.client().get(base+'/original').status_code,403)
+        self.assertEqual(self.client('admin',role='admin').get(base+'/original').status_code,200)
         self.assertEqual(self.client().get(base+'/progress').json()['data']['stage'],'empty')
         self.assertFalse(self.client().get(base).json()['data']['is_readable'])
         self.assertEqual(self.client().get(base+'/search',params={'q':'anything'}).json()['data']['completeness']['status'],'empty')

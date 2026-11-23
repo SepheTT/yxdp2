@@ -45,7 +45,7 @@ def label(value):
             'issue': '问题提示', 'no_concern': '未见可疑', 'out_of_scope': '范围外'}.get(value, value or '')
 
 
-def render_workbook(projection):
+def render_workbook(projection, *, technical=True):
     if projection.get('check_runner_summary') is not None or any(
             (i.get('result') or {}).get('check_runner_report') for i in projection['items']):
         return render_check_runner_workbook(projection)
@@ -70,14 +70,17 @@ def render_workbook(projection):
     append_row(checks, ['对象', '完成状态', '停止原因', '药师审核'])
     completion = book.create_sheet('完成度')
     append_row(completion, ['对象', '检查项', '完成状态', '需人工/未检查原因'])
-    technical = book.create_sheet('技术明细')
-    append_row(technical, ['对象', '类别', '运行编号', '明细'])
+    audit_sheet = book.create_sheet('技术明细') if technical else None
+    if audit_sheet is not None:
+        append_row(audit_sheet, ['对象', '类别', '运行编号', '明细'])
 
     def audit(name, kind, value, run_id=None):
+        if audit_sheet is None:
+            return
         # Chunk rather than truncate audit JSON; technical details stay on one tab.
         content = json.dumps(value, ensure_ascii=False, default=str)
         for offset in range(0, max(1, len(content)), 30000):
-            append_row(technical, [name, kind, run_id or projection.get('run_id'), content[offset:offset+30000]])
+            append_row(audit_sheet, [name, kind, run_id or projection.get('run_id'), content[offset:offset+30000]])
 
     number = 0
     identities = {}
@@ -97,7 +100,7 @@ def render_workbook(projection):
             execution = '已停止'
         missing = readable_value(obj.get('unfinished_scope')) or obj.get('safe_reason') or {
             '排队中': '尚未开始审核', '审核中': '审核进行中，尚未交付完整结果',
-            '技术失败': '执行失败，请查看技术明细或重跑失败对象', '已停止': '审核已停止，尚未交付完整结果',
+            '技术失败': '执行失败，请重跑失败对象', '已停止': '审核已停止，尚未交付完整结果',
         }.get(execution, '')
         if not missing and report:
             unresolved = [f"{i.get('check_label') or i.get('check_id')}：{i.get('reason') or '尚未形成检查结论'}"

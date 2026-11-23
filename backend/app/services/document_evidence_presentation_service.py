@@ -18,13 +18,17 @@ SECTION_POLICY = (
     "separate follow-up situations as exhaustive exceptions, or include every read "
     "unit and research background merely because it is related."
 )
-REFERENCE_POLICY = (
+_REFERENCE_RULES = (
     "evidence_refs selects exact units[].unit_ref values only. read_ref and "
     "window_read_ref are navigation capabilities, never evidence refs. Never change "
     "a sha256: navigation prefix to unit: or otherwise derive an evidence ref. "
-    "If a preview supplies a needed claim, Read its handle first, then select the "
-    "returned unit_ref. Invalid refs are rejected, never guessed or repaired."
 )
+_REFERENCE_NAVIGATION = (
+    "If a preview supplies a needed claim, Read its handle first, then select the "
+    "returned unit_ref. "
+)
+_INVALID_REFERENCE_RULE = "Invalid refs are rejected, never guessed or repaired."
+REFERENCE_POLICY = _REFERENCE_RULES + _REFERENCE_NAVIGATION + _INVALID_REFERENCE_RULE
 
 
 def enabled(context: dict[str, Any]) -> bool:
@@ -83,13 +87,19 @@ def compact_source_coverage(payload: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def generator_view(payload: dict[str, Any], version: str = VERSION) -> dict[str, Any]:
+def generator_view(
+    payload: dict[str, Any], version: str = VERSION, *, navigation_allowed: bool = True,
+) -> dict[str, Any]:
     result = compact_source_coverage(payload)
     result[CONTEXT_KEY] = version
     result["section_context_policy"] = SECTION_POLICY
-    result["evidence_reference_policy"] = REFERENCE_POLICY
+    result["evidence_reference_policy"] = (
+        REFERENCE_POLICY if navigation_allowed else _REFERENCE_RULES + _INVALID_REFERENCE_RULE
+    )
     if version in {VERIFIED_TEXT_VERSION, CURRENT_VERSION}:
-        result["section_context_policy"] = VERIFIED_TEXT_POLICY
+        result["section_context_policy"] = (
+            VERIFIED_TEXT_POLICY if navigation_allowed else _VERIFIED_TEXT_SCOPE + _VERIFIED_TEXT_FACTS
+        )
     units = result.get("units") or []
     if version in {VERIFIED_TEXT_VERSION, CURRENT_VERSION}:
         for unit in units:
@@ -104,15 +114,20 @@ def generator_view(payload: dict[str, Any], version: str = VERSION) -> dict[str,
     return result
 
 
-VERIFIED_TEXT_POLICY = (
+_VERIFIED_TEXT_SCOPE = (
     "Only formally Read, source-verified units supply evidence text. Organization paths "
     "are retained by the Host and omitted here: their headings are not implicitly read. "
+)
+_VERIFIED_TEXT_NAVIGATION = (
     "Use normal navigation and Read to obtain a canonical heading or verified complete "
     "reading unit when necessary context is missing, then cite its actual unit_ref. "
+)
+_VERIFIED_TEXT_FACTS = (
     "Never infer scope or conditions from a child paragraph alone. A fully read heading "
     "and verified table context remain legitimate evidence. Preserve materially relevant "
     "conditions; independent follow-up recommendations are not exhaustive prerequisites."
 )
+VERIFIED_TEXT_POLICY = _VERIFIED_TEXT_SCOPE + _VERIFIED_TEXT_NAVIGATION + _VERIFIED_TEXT_FACTS
 
 SEGMENT_REVIEW_POLICY = (
     "For each frozen segment, resolve ONLY that segment's evidence_refs to the supplied "

@@ -46,7 +46,7 @@ export type ApiError = {
 // so callers can branch on error_code (e.g. "runtime_upgrade_required")
 export function userFacingApiMessage(message: string, status: number): string {
   if (/[\u3400-\u9fff]/.test(message)) return message;
-  const known: Record<string,string> = { 'entry_shell_required': '请先补全能力入口，再发布版本。', 'Failed to clear messages': '清空对话消息失败，请重试。', 'Failed to update session': '更新对话失败，请重试。', 'Failed to delete session': '删除对话失败，请重试。', 'Failed to clear sessions': '清空任务失败，请重试。' };
+  const known: Record<string,string> = { 'entry_shell_required': '请先补全能力入口，再发布版本。', 'Failed to clear messages': '清空对话消息失败，请重试。', 'Failed to update session': '更新对话失败，请重试。', 'Failed to delete session': '删除对话失败，请重试。', 'Failed to clear sessions': '清空全部对话记录失败，请重试。' };
   if (known[message]) return known[message];
   return status === 403 ? '你没有权限执行此操作。' : status === 404 ? '内容不存在、已删除或当前账号无权查看。' : status === 401 ? '登录已失效，请重新登录。' : status === 409 ? '当前状态不允许此操作，请刷新后重试。' : status === 422 ? '填写的信息不符合要求，请核对后重试。' : '操作未完成，请稍后重试。';
 }
@@ -225,6 +225,8 @@ export type ReviewListItem = {
   final_outcome: string;
   /** Someone edited this run's result or one of its batch objects. */
   edited?: boolean;
+  archived_at?: string | null;
+  can_archive?: boolean;
   created_at: string;
   duration_ms?: number | null;
   operator: string;
@@ -249,6 +251,7 @@ export type ReviewListResponse = {
 };
 
 export type ReviewQuery = {
+  archived?: boolean;
   completion?: string;
   limit_code?: string;
   status?: RunStatus | "";
@@ -978,7 +981,9 @@ export function preferredEntryShellFromLaunchContract(
   return null;
 }
 
+export type SkillTableColumn = { label: string; required: boolean };
 export type SkillRunConfigV2 = {
+  table_columns?: SkillTableColumn[];
   batch_grouping?: "row" | "group" | null;
   description?: string | null;
   selected_version_published?: boolean;
@@ -1201,6 +1206,8 @@ export type SkillRunProgressEvent = {
   created_at?: string | null;
 };
 
+export type BusinessRunStage = { code: string; label: string; count: number; state: "started" | "running" };
+
 export type SkillRunProgressResponse = {
   run_id: string;
   runner_scope: SkillScope;
@@ -1208,11 +1215,16 @@ export type SkillRunProgressResponse = {
   current_step?: SkillRunProgressEvent | null;
   events: SkillRunProgressEvent[];
   next_after_seq: number;
+  packet_progress?: PacketTrialProgress | null;
+  business_stages?: BusinessRunStage[];
   event_count: number;
   technical_access: boolean;
 };
 
 export type SkillRunDetail = {
+  technical_access?: boolean;
+  business_stages?: BusinessRunStage[];
+  packet_progress?: PacketTrialProgress | null;
   item_review_report_hash?: string;
   capability_name?: string | null;
   capability_skill_id?: string | null;
@@ -2441,7 +2453,10 @@ export function userHeaders(): Record<string, string> {
   return headers;
 }
 
+export type PatientRecordVisitField = { value: string; label: string; detail_id?: string; unit_id?: string; start?: number; end?: number; page?: number };
+export type PatientRecordVisitSummary = Partial<Record<"admission_date" | "discharge_date" | "department" | "diagnosis" | "surgery", PatientRecordVisitField>>;
 export type PatientRecordVersion = {
+  visit_summary?: PatientRecordVisitSummary;
   version_id: string; encounter_id: string | null; uploaded_by: string; uploader_name?: string | null; upload_sequence: number;
   original_name: string; file_size_bytes: number; created_at: string; status: RecordStatus;
   revision: number; processing_status: string; voided?: boolean; is_valid?: boolean; is_readable?: boolean;
@@ -2457,6 +2472,7 @@ export type PatientRecordVersion = {
   identity_candidates?: PatientRecordIdentityState;
 };
 export type PatientRecordEncounter = {
+  visit_summary?: PatientRecordVisitSummary;
   encounter_id: string; uploaded_by: string; hospital: string | null; source: string | null;
   uploader_name?: string | null;
   hospital_values?: string[]; source_values?: string[];
@@ -2502,12 +2518,12 @@ export type PatientRecordFactsProgress = {
   notice?: string;
 };
 export type PatientRecordFactSource = {
-  source_id: string; version_id: string; parse_run_id: string;
-  unit_id: string; page_no: number | null; row_no: number | null;
+  source_id?: string; version_id: string; parse_run_id: string; generation_id?: string;
+  unit_id: string | null; page_no: number | null; row_no?: number | null;
   locator?: SnapshotLocator; json_pointer?: string | null; raw_value?: string | null;
-  detail_id?: string; raw_only?: boolean; date_raw?: string | null; detail_no?: number | null;
+  detail_id?: string; raw_only?: boolean; citation_eligible?: boolean; date_raw?: string | null; detail_no?: number | null;
   document_type?: string; source_role?: string; extraction_method?: "narrative_model";
-  excerpt: string; can_highlight: boolean; recognition?: "ocr"; scan_origin?: boolean;
+  excerpt?: string; can_highlight?: boolean; recognition?: "ocr"; scan_origin?: boolean;
   page_handwriting_signal?: boolean;
 };
 export type PatientRecordFact = {
@@ -2540,6 +2556,7 @@ export type PatientRecordFactsSummary = {
 export type PatientRecordHisMedication = {
   item_id: string; name?: string | null; name_raw?: string | null; source_role: string;
   quality: string; issues: string[]; catalog_gap_note?: string | null;
+  dose?: string | null; unit?: string | null; route?: string | null; frequency?: string | null;
   sources: PatientRecordFactSource[]; field_sources: Record<string, PatientRecordFactSource[]>;
   daily_expansions: { detail_id: string; status: string; sources?: PatientRecordFactSource[] }[];
 };
@@ -2697,10 +2714,10 @@ export function retryPatientRecordPages(id: string, pageNumbers: number[]) {
   });
 }
 export type EncounterRunFilters = {
-  q?: string; location?: string; encounter_time_from?: string; encounter_time_to?: string;
+  q?: string; encounter_time_from?: string; encounter_time_to?: string;
   ready_only?: boolean; skill_id?: string; ran?: "yes" | "no";
 };
-export type EncounterSelectionResult<T> = { items: T[]; total: number; selectable_count: number; returned_count: number; location_options?: string[]; organizing_count?: number };
+export type EncounterSelectionResult<T> = { items: T[]; total: number; selectable_count: number; returned_count: number; organizing_count?: number };
 export function listRunnableEncounters(filters: EncounterRunFilters, options: { ids_only: true }): Promise<EncounterSelectionResult<{encounter_id: string; version_id: string}>>;
 export function listRunnableEncounters(filters: EncounterRunFilters, options?: { limit?: number; offset?: number; ids_only?: false }): Promise<EncounterSelectionResult<PatientRecordEncounter>>;
 export function listRunnableEncounters(filters: EncounterRunFilters, options: { limit?: number; offset?: number; ids_only?: boolean } = {}) {
@@ -2756,7 +2773,7 @@ export type PatientRecordRun = {
   result_completion?: import("./check-result-completion").CheckCompletionValue;
   record_version_status: "active" | "voided";
   run_id: string; skill_id: string; skill_version_id: string; skill_name: string;
-  version_label: string; encounter_id: string; version_id: string; upload_sequence: number;
+  version_label: string; published_version_number?: number | null; encounter_id: string; version_id: string; upload_sequence: number;
   status: string; report_status: string; created_at: string; ended_at: string | null;
   record_evidence_status: string | null; basis_status: string | null;
   clinical_review_status: string | null;
@@ -3192,6 +3209,7 @@ export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: st
       edited: query.edited ? "true" : undefined,
       completion: query.completion,
       limit_code: query.limit_code,
+      archived: query.archived ? "true" : undefined,
       date_from: query.date_from,
       date_to: query.date_to,
       keyword: query.keyword,
@@ -3203,6 +3221,12 @@ export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: st
     { signal },
   );
 }
+
+export function setSkillRunArchived(runId: string, archived: boolean) {
+  return requestJson<{run_id: string; archived_at: string | null}>(`/skill-runs/${encodeURIComponent(runId)}/archive`,
+    { method: "PATCH", body: JSON.stringify({archived}) });
+}
+
 
 export async function saveDecisionTreeVersion(
   skillId: string,
@@ -3906,6 +3930,7 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   processing?: "material" | "table" | "encounter" | "document";
   record_variant?: "general_record_check" | "medication_review";
   focus_scope_label?: string;
+  table_columns?: SkillTableColumn[];
   asset_operations?: FormAssetOperation[];
   operation?: { connection_id: string; operation_id: string } | null;
   /** Whole prose of a skill the form did not build (e.g. imported); absent on ordinary forms. */
@@ -3922,7 +3947,8 @@ export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
   batch_plan?: BatchFlowPlan | null;
 };
 export type BatchFlowSuggestion = { object_kind: 'table' | 'encounter'; grouping: 'row' | 'group' | 'unspecified'; child_query: string; summary_requirement: string; unsupported_reason: string };
-export type BatchFlowPlan = BatchFlowSuggestion & { original_text: string; child_skill_id?: string | null; child_version_id?: string | null; confirmed: boolean };
+export type BatchFlowPlan = BatchFlowSuggestion & { original_text: string; confirmed_original_text?: string | null;
+  child_skill_id?: string | null; child_version_id?: string | null; confirmed: boolean };
 export type BatchFlowOption = { skill_id: string; version_id: string; object_kind: 'table' | 'encounter'; name: string; version_label: string; description: string };
 export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/general-authoring/batch-flow/options');
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
@@ -3945,6 +3971,9 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  creation_notices?: { questionnaire_source_draft_id?: string; batch_summary_kept?: boolean; batch_summary_candidate?: string;
+    retained_author_text?: { label: string; text: string }[] };
+  creation_seed?: { entry: AuthoringEntry; sections: Record<AuthoringFormSectionKey, string> };
   writing_source_options?: {id: string; label: string}[];
   questionnaire?: AuthoringQuestionnaire;
   confirmed_body?: string;
@@ -4212,7 +4241,7 @@ export type AuthoringQuestionnaire = {questions: AuthoringQuestion[]; total: num
   groups?: QuestionGroup[]; shared_decisions?: Record<string, SharedQuestionDecision>; registration_scopes?: Record<string, RegistrationScope>;
   table_progress?: {total: number; confirmed: number; pending: number; stale: number}; confirmation_count?: number; independent_answer_count?: number;
   legacy_confirmation_receipt_count?:number;
-  unresolved_question_ids: string[]; requirements_complete: boolean; shape_valid: boolean; readback_hash: string;
+  unresolved_question_ids: string[]; requirements_complete: boolean; output_confirmation_required?: boolean; shape_valid: boolean; readback_hash: string;
   body_hash: string; sections: Record<string, string>};
 export type AuthoringCheckpoint = {checkpoint_id: string; source_revision: number; created_at: string; valid: boolean;
   body?: Record<string, string>;
@@ -4277,6 +4306,11 @@ export function getAuthoringForm(formDraftId: string): Promise<AuthoringFormDraf
 export function adoptRecordQuestionnaire(formDraftId: string, expectedRevision: number): Promise<AuthoringFormDraft> {
   return requestJson(formPath(formDraftId, 'record-questionnaire'), {
     method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision }),
+  });
+}
+export function switchAuthoringCreationRoute(formDraftId: string, expectedRevision: number, route: "single" | "batch"): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(formDraftId, "creation-route"), {
+    method: "POST", body: JSON.stringify({ expected_revision: expectedRevision, route }),
   });
 }
 export function reopenAuthoringForm(payload: { skill_id: string; version_id: string; create_request_id: string }): Promise<AuthoringFormDraft> {
@@ -4402,8 +4436,13 @@ export function getDecisionPublishGate(skillId: string, versionId: string): Prom
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision/publish-gate`, { cache: 'no-store' });
 }
 /** reviewAt names the look the choice answers; a newer look in between refuses it. */
-export function setAssistChoice(formDraftId: string, key: string, choice: AssistChoice | null, reviewAt: string): Promise<{ assist: AuthoringAssist }> {
-  return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT', body: JSON.stringify({ key, choice, review_at: reviewAt }) });
+export function setAssistChoice(formDraftId: string, key: string, choice: AssistChoice | null, reviewAt: string, expectedRevision: number): Promise<{ assist: AuthoringAssist }> {
+  return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT', body: JSON.stringify({ key, choice, review_at: reviewAt, expected_revision: expectedRevision }) });
+}
+export function saveAuthoringAssistEdit(formDraftId: string, key: string, choice: "apply" | null,
+  reviewAt: string, expectedRevision: number, text?: string): Promise<{ draft: AuthoringFormDraft; assist: AuthoringAssist }> {
+  return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT',
+    body: JSON.stringify({ key, choice, review_at: reviewAt, expected_revision: expectedRevision, text, ...(choice === null ? { revert_text: true } : {}) }) });
 }
 /** The platform records its own checklist hash for this revision as what the author confirmed. */
 export function confirmAssistUnderstanding(formDraftId: string, expectedRevision: number): Promise<{ assist: AuthoringAssist }> {
@@ -5298,6 +5337,19 @@ export async function uploadContentDeployment(file: File, idempotencyKey?: strin
     body,
     idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
   );
+}
+
+export type ContentReleaseIdentity = {
+  release_id: string;
+} & ({ receipt_kind: "activated"; activated_at: string } | { receipt_kind: "restored"; restored_at: string });
+
+export type CurrentContentRelease = { target_environment_key: string } & (
+  | { status: "confirmed"; release: ContentReleaseIdentity }
+  | { status: "empty" | "changing" | "restore_required" | "check_failed" | "unconfirmed"; last_confirmed_release?: ContentReleaseIdentity }
+);
+
+export function getCurrentContentRelease(signal?: AbortSignal): Promise<CurrentContentRelease> {
+  return requestJson("/skill-assets/content-environment/current-release", { cache: "no-store", signal });
 }
 
 export async function getContentDeployment(deploymentId: string): Promise<ContentDeployment> {
@@ -6421,7 +6473,7 @@ export type LlmRegistryInfo = {
   models: LlmRegistryModelRow[];
   task_routing: LlmTaskRouteRow[];
   model_health: LlmModelHealthRow[];
-  authoring_model_checks: Array<{ model_id: string; total_cases: number; passed_cases: number; checked_at?: string | null }>;
+  authoring_model_checks: Array<{ model_id: string; total_cases: number; passed_cases: number; checked_at?: string | null; matches_current_config?: boolean }>;
   phase0_startup_check_passed: boolean;
   phase0_runtime_check_passed: boolean;
   settings_encryption_key_present: boolean;
@@ -7206,9 +7258,13 @@ export type PacketTrialStage = {
 export type PacketTrialProgress = {
   schema_version: 'packet-progress/v1'; basis: 'persisted_execution_ledger'; run_status: RunStatus;
   stage: PacketTrialStageCode | 'waiting' | 'finished' | 'stopped'; label: string; stages: PacketTrialStage[];
-  completion?: unknown; notice: string;
+  completion?: unknown; result_saved?: boolean; notice: string;
 };
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
+  technical_access?: boolean;
+  patient_record_report_view?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;
+  item_review_report_hash?: string;
+  business_stages?: BusinessRunStage[];
   result_completion?: import('./check-result-completion').CheckCompletionValue;
   result_view_source?: 'author' | 'legacy' | null;
   result_view?: AuthorResultView | null;
@@ -7239,6 +7295,12 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   cancel_requested_at?: string | null;
   knowledge_grounding?: GeneralTaskDetail["knowledge_grounding"];
 };
+
+export type SavedVersionPreviewHistoryItem = Pick<SavedVersionPreviewDetail, "run_id" | "status" | "started_at" | "created_at">;
+export function listSavedVersionPreviews(skillId: string, versionId: string, page = 1, signal?: AbortSignal) {
+  return requestJson<{items: SavedVersionPreviewHistoryItem[]; total: number; page_size: number}>(withQuery(
+    `/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/previews`, {page}), {signal});
+}
 
 export async function getSavedVersionPreview(runId: string, signal?: AbortSignal): Promise<SavedVersionPreviewDetail> {
   return requestJson<SavedVersionPreviewDetail>(
@@ -7368,21 +7430,7 @@ export type FeatureFlagsFetchResult = {
   source: "fresh" | "last_known_good" | "safe_default";
 };
 
-type ChatFeatureUnavailableContext = "login" | "enter";
-
-const CHAT_FEATURE_UNAVAILABLE_MESSAGES: Record<
-  ChatFeatureUnavailableContext,
-  { available: string; unavailable: string }
-> = {
-  login: {
-    available: "聊天功能暂未启用，已进入标准工作台。",
-    unavailable: "聊天功能暂时不可用，已进入标准工作台。",
-  },
-  enter: {
-    available: "聊天功能暂未启用，已返回工作台。",
-    unavailable: "聊天功能暂时不可用，已返回工作台。",
-  },
-};
+export const CHAT_FEATURE_UNAVAILABLE_MESSAGE = "对话暂不可用";
 
 async function fetchFeatureFlagsFromApi(): Promise<FeatureFlags> {
   const resp = await fetch(`${API_BASE}/features`, { cache: "no-store" });
@@ -7459,15 +7507,6 @@ export function peekFeatureFlagsResult(): FeatureFlagsFetchResult | null {
 export async function getFeatureFlags(): Promise<FeatureFlags> {
   const result = await getFeatureFlagsResult();
   return result.flags;
-}
-
-export function getChatFeatureUnavailableMessage(
-  result: FeatureFlagsFetchResult,
-  context: ChatFeatureUnavailableContext,
-): string {
-  return result.available
-    ? CHAT_FEATURE_UNAVAILABLE_MESSAGES[context].available
-    : CHAT_FEATURE_UNAVAILABLE_MESSAGES[context].unavailable;
 }
 
 /** Server-side feature flag fetch (no auth needed, no-store cache). Fail-closed on error. */
@@ -9544,14 +9583,14 @@ export type MeProfile = {
 const ACCESS_PROFILE_OPTION_CATALOG = [
   {
     value: "standard",
-    label: "标准工作台",
-    description: "登录后进入工作台首页。",
+    label: "标准模式",
+    description: "显示账号有权使用的平台入口。",
     enabled: true,
   },
   {
     value: "chat_first",
     label: "聊天优先",
-    description: "登录后进入 Chat，保留原业务权限。",
+    description: "主要使用对话及其中获准的功能。其他页面受工作模式限制。",
     enabled: true,
   },
   {
@@ -9651,7 +9690,7 @@ export type ScheduledTask = {
   current_run_id: string | null;
   config_error_reason: string | null;
   last_run_id: string | null;
-  last_run_status: "success" | "failed" | null;
+  last_run_status: RunStatus | null;
   last_run_at: string | null;
   last_skip_at: string | null;
   last_skip_reason: string | null;
@@ -9662,6 +9701,7 @@ export type ScheduledTask = {
 };
 
 export type ScheduledTaskDetail = ScheduledTask & {
+  supports_sandbox_settings?: boolean;
   recent_runs: Array<{
     run_id: string;
     status: string;
@@ -9770,10 +9810,18 @@ export async function resumeScheduledTask(
   return requestJson(`/scheduled-tasks/${taskId}/resume`, { method: "POST" });
 }
 
-export async function listSelectableScheduledSkills(): Promise<
-  Array<{ skill_id: string; skill_name: string }>
-> {
-  return requestJson("/scheduled-tasks/selectable-skills");
+export type SelectableScheduledSkill = {
+  skill_id: string;
+  skill_name: string;
+  skill_version_id: string;
+  requires_input_text: boolean;
+  supports_sandbox_settings: boolean;
+};
+
+export async function listSelectableScheduledSkills(
+  target?: { skill_id: string; skill_version_id: string },
+): Promise<SelectableScheduledSkill[]> {
+  return requestJson(withQuery("/scheduled-tasks/selectable-skills", target ?? {}));
 }
 
 export async function previewCron(
@@ -9879,6 +9927,13 @@ export async function getSkillRunConfigV2(
     version_id: String(versionId ?? "").trim() || undefined,
     record_version_ids: recordVersionIds?.join(","),
   }));
+}
+
+export async function listRuntimeRuleCollections(skillId: string, versionId: string): Promise<RuleCollectionOption[]> {
+  const response = await requestJson<{ items: RuleCollectionOption[] }>(
+    withQuery(`/skills/${encodeURIComponent(skillId)}/run-rule-collections`, { version_id: versionId }),
+  );
+  return response.items;
 }
 
 export async function listRuleCollections(): Promise<RuleCollectionOption[]> {
@@ -11735,7 +11790,7 @@ export function getRuntimeCapabilityCatalog(): Promise<RuntimeCapabilityCatalog>
 
 // Fixed encounter batch: the server owns wrapper selection and all ACL checks.
 export function getBatchCheckReadiness(skillId: string, versionId: string, trial = false) {
-  return requestJson<{ ready: boolean; reason?: string; wrapper_version_id?: string }>(
+  return requestJson<{ ready: boolean; focus_field_key?: string; reason?: string; wrapper_version_id?: string }>(
     withQuery('/skill-runs/batch-check/readiness', { skill_id: skillId, skill_version_id: versionId, trial: String(trial) }));
 }
 // Mirrors backend BATCH_OBJECT_MAX (schemas/skill_runs.py): objects per table or record batch.
@@ -11822,7 +11877,8 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
   multi: boolean; value: string | string[]; sources: string[]; unverified: boolean; edit?: ResultEditMark | null };
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null };
-export type AuthorResultView = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
+export type AuthorResultView = {
+  item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
   writing_metrics?: { section_count: number; character_count: number; source_count: number; pending_sentence_count: number };
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
   conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;
@@ -11957,7 +12013,7 @@ export function mutateDocumentSourceVersion(fileId: string, revision: number, bo
 
 export type HisSourceRecord = {
   source_record_id: string; mc_code: string | null; visit_type: number; visit_date: string | null;
-  detail_count: number; last_read_at: string | null;
+  detail_count: number; last_read_at: string | null; read_state?: 'readable' | 'restricted' | 'unread';
   last_version_id: string | null; last_encounter_id: string | null;
 };
 export function listHisSourceRecords(mcCode = "", visitDate = "", offset = 0) {
@@ -12175,7 +12231,7 @@ export function createRecordBatchDraft(skillId: string, versionId: string): Prom
 export type EncounterTrialReadiness = {
   run_id: string | null; trial_valid: boolean; reason: string | null; message_zh: string | null;
   publish_reason: string | null; publish_message_zh: string | null;
-  can_approve: boolean; approved: boolean; approval?: { note?: string | null } | null;
+  can_approve: boolean; approved: boolean; approval?: { run_id?: string; note?: string | null } | null;
 };
 export function getEncounterTrialReadiness(skillId: string, versionId: string, runId?: string | null): Promise<EncounterTrialReadiness> {
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-readiness${runId ? `?run_id=${encodeURIComponent(runId)}` : ''}`);

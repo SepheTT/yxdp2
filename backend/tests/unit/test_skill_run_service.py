@@ -35,6 +35,40 @@ class _RunId(str):
         return "0" * 32
 
 
+class TestBatchReadiness(unittest.TestCase):
+    def test_readiness_requires_matching_child_fingerprint_and_reports_shared_focus(self):
+        from app.api.v1.skill_runs import batch_check_readiness
+        from app.services import batch_check_service as batch
+        from app.services.encounter_batch_workflow import fixed_batch_definition
+
+        child = dict(skill_id='single', skill_version_id='child-version', input_schema={'fields': [
+            {'key': 'record', 'type': 'encounter'}, {'key': 'focus_scope', 'type': 'textarea'},
+        ]})
+        wrapper = dict(skill_id='wrapper', skill_version_id='batch-version',
+                       compiled_dsl_json=json.dumps(fixed_batch_definition(child)))
+        pin = {**child, 'content_hash': 'frozen'}
+        with patch('app.core.database.fetch_all', return_value=[wrapper]), \
+             patch('app.services.patient_record_run_context.load_user', return_value=_mock_member()), \
+             patch.object(batch.launch, 'eligible_child', return_value=child), \
+             patch.object(batch, 'fetch_one', return_value={}), \
+             patch.object(batch, 'fixed_batch_child', return_value=pin), \
+             patch('app.services.patient_record_publish_service.version_fingerprint', return_value='changed') as digest, \
+             patch('app.services.skill_runtime_policy.resolve_runtime_policy', return_value={'can_run': True}) as policy:
+            def read():
+                result = batch_check_readiness('single', 'child-version', conn=MagicMock(), current_user=_mock_member())
+                self.assertEqual(result.status_code, 200)
+                return json.loads(result.body)['data']
+
+            rejected = read()
+            self.assertFalse(rejected['ready'])
+            self.assertNotIn('wrapper_version_id', rejected)
+            policy.assert_not_called()
+            digest.return_value = 'frozen'
+            self.assertEqual(read(), {'ready': True, 'wrapper_version_id': 'batch-version', 'focus_field_key': 'focus_scope'})
+            policy.return_value = {'can_run': False}
+            self.assertFalse(read()['ready'])
+
+
 class TestResolvePublicRunTarget(unittest.TestCase):
     def test_private_skill_hidden_from_non_owner(self):
         conn = MagicMock()
@@ -54,6 +88,51 @@ class TestResolvePublicRunTarget(unittest.TestCase):
 
         self.assertIsNone(result["skill"])
         self.assertFalse(result["can_run"])
+
+    def test_archived_private_install_keeps_exact_notice_without_run_material(self):
+        skill = dict(skill_id='sk-private', skill_name='Archived', owner_user_id='another',
+            visibility_scope='user', status='archived', archived_reason='已停止提供，旧结果仍可查看。')
+        with patch('app.services.skill_run_service.resolve_runtime_policy',
+                   return_value=dict(skill=skill, reason='archived')), \
+             patch('app.services.skill_access_policy.installed_published_version_id', return_value='pinned') as installed, \
+             patch('app.services.skill_run_service.fetch_one', return_value={'skill_version_id':'pinned'}) as query:
+            config = get_run_config_v2(MagicMock(), 'sk-private', user_id=_TEST_USER_ID, version_id='pinned')
+            self.assertEqual(config['selected_version_id'], 'pinned')
+            self.assertFalse(config['can_run'])
+            self.assertEqual(config['block_message'], skill['archived_reason'])
+            self.assertEqual(config['skill_config_json'], {})
+            self.assertEqual(query.call_args.args[-1], ('sk-private', 'pinned', 'pinned'))
+            self.assertIsNone(get_run_config_v2(MagicMock(), 'sk-private', user_id=_TEST_USER_ID, version_id='other'))
+            installed.return_value = None
+            self.assertIsNone(get_run_config_v2(MagicMock(), 'sk-private', user_id=_TEST_USER_ID, version_id='pinned'))
+
+    def test_table_wrapper_reveals_only_its_frozen_author_column_labels(self):
+        from app.services.skill_run_service import _table_declared_columns
+        version = {'skill_id': 'wrapper', 'skill_version_id': 'wrapped'}
+        schema = {'input_schema_json': json.dumps({'table_columns': [
+            {'label': '编号', 'required': True, 'internal': 'hidden'},
+            {'label': '附注', 'required': False},
+        ]})}
+        with patch('app.services.platform_batch_wrapper.platform_batch_wrapper_child',
+                   return_value=('author', 'sealed')), \
+             patch('app.services.skill_run_service.fetch_one', return_value=schema) as fetch:
+            self.assertEqual(_table_declared_columns(None, version, 'profile', None), [
+                {'label': '编号', 'required': True}, {'label': '附注', 'required': False}])
+            self.assertEqual(fetch.call_args.args[-1], ('author', 'sealed'))
+
+    def test_table_columns_round_trip_through_author_form_and_compiled_schema(self):
+        from app.schemas.authoring_form import AuthoringFormInput
+        from app.schemas.general_authoring import AuthoringInputSchema
+        from app.services.authoring_form_assembler import form_input_schema
+        from app.services.general_authoring_service import _input_schema
+
+        columns = [{'label': '单号', 'required': True}, {'label': '附注', 'required': False}]
+        saved = AuthoringFormInput(name='合成表格', processing='table', table_columns=columns).model_dump()
+        self.assertEqual(saved['table_columns'], columns)
+        schema = form_input_schema(AuthoringFormInput.model_validate(saved))
+        validated = AuthoringInputSchema.model_validate(schema).model_dump()
+        self.assertEqual(_input_schema(validated)['table_columns'], columns)
+        self.assertNotIn('table_columns', _input_schema({'fields': []}))
 
     def test_system_skill_can_run_without_install(self):
         conn = MagicMock()
@@ -75,7 +154,7 @@ class TestResolvePublicRunTarget(unittest.TestCase):
 
         with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, version],
+            side_effect=[skill, {"version_label": "v1"}, version],
         ):
             result = resolve_public_run_target(conn, "sk-system", user_id=_TEST_USER_ID, is_admin=False)
 
@@ -104,7 +183,7 @@ class TestResolvePublicRunTarget(unittest.TestCase):
 
         with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, version],
+            side_effect=[skill, {"version_label": "v1"}, version],
         ):
             result = resolve_public_run_target(conn, "sk-event", user_id=_TEST_USER_ID, is_admin=False)
 
@@ -127,7 +206,7 @@ class TestResolvePublicRunTarget(unittest.TestCase):
 
         with patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, {"runtime_adapter": None}],
+            side_effect=[skill, {"version_label": "v1"}],
         ):
             result = resolve_public_run_target(conn, "sk-drift", user_id=_TEST_USER_ID, is_admin=False)
 
@@ -165,7 +244,7 @@ class TestRunConfigV2(unittest.TestCase):
             "output_schema_json": '{"type":"object"}',
         }
 
-        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, version, version]):
+        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, {"version_label": "v1"}, version, version]):
             result = get_run_config_v2(conn, "sk-case", user_id=_TEST_USER_ID, is_admin=False)
 
         self.assertIsNotNone(result)
@@ -223,7 +302,7 @@ class TestRunConfigV2(unittest.TestCase):
 
         with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, version, package],
+            side_effect=[skill, {"version_label": "v3"}, version, package],
         ):
             result = get_run_config_v2(conn, "sk-general", user_id=_TEST_USER_ID, is_admin=False)
 
@@ -242,7 +321,7 @@ class TestRunConfigV2(unittest.TestCase):
         version["authoring_meta_json"] = '{"table_batch_intent":{"draft_id":"d_table"}}'
         with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, version, package],
+            side_effect=[skill, {"version_label": "v3"}, version, package],
         ):
             result = get_run_config_v2(conn, "sk-general", user_id=_TEST_USER_ID, is_admin=False)
         assert result is not None
@@ -713,6 +792,7 @@ class TestSkillRunApiVisibility(unittest.TestCase):
                 "owner_user_id": "owner-1",
                 "updated_by": "owner-1",
             },
+            {"version_label": "v2"},
             {
                 "skill_version_id": "v-general",
                 "version_label": "v2",
@@ -763,6 +843,7 @@ class TestSkillRunApiVisibility(unittest.TestCase):
                 "owner_user_id": "owner-1",
                 "updated_by": "owner-1",
             },
+            {"version_label": "v3"},
             {
                 "skill_version_id": "v-general-chat",
                 "version_label": "v3",
@@ -1012,7 +1093,9 @@ class TestSavedVersionPreviewProjection(unittest.TestCase):
     def _project(self, row, *, user_id=_TEST_USER_ID, is_admin=False):
         from app.api.v1 import skill_test
 
-        with patch.object(skill_test, "fetch_one", return_value=row):
+        with patch.object(skill_test, "fetch_one", return_value=row), \
+                patch('app.services.skill_run_router_service.check_object_read_access', return_value=None), \
+                patch('app.services.skill_run_router_service.read_business_progress', return_value=[]):
             return skill_test._project_saved_version_preview(
                 MagicMock(), "run-preview-1", user_id=user_id, is_admin=is_admin
             )
@@ -1023,9 +1106,9 @@ class TestSavedVersionPreviewProjection(unittest.TestCase):
         self.assertEqual(payload["run_purpose"], "studio_eval")
         self.assertEqual(payload["error_text"], "authoring_result_json_missing_keys:summary")
         self.assertEqual(payload["error_stage"], "execution")
-        self.assertEqual(payload["warnings"], ["w1"])
+        self.assertNotIn("w1", payload["warnings"])
         self.assertEqual(payload["artifacts"], [{"name": "a.md"}])
-        self.assertEqual(payload["trace"], {"steps": []})
+        self.assertNotIn("trace", payload)
         self.assertEqual(payload["duration_ms"], 5000)
         self.assertIn("knowledge_grounding", payload)
         self.assertEqual(payload["knowledge_grounding"]["sources"][0]["document_id"], "d1")
@@ -1037,6 +1120,26 @@ class TestSavedVersionPreviewProjection(unittest.TestCase):
             self._project(self._row(run_purpose="production_review"))
         self.assertEqual(ctx.exception.status_code, 404)
 
+    def test_patient_report_keeps_admin_original_separate_from_reader_view(self):
+        report = {
+            'encounter_ref': {'encounter_id': 'e', 'version_id': 'v'},
+            'facts': [
+                {'fact_id': 'identity', 'assertion': '年龄：70岁', 'record_refs': []},
+                {'fact_id': 'clinical', 'assertion': '合成检查条件', 'record_refs': []},
+            ],
+            'issues': [],
+            'gaps': [],
+        }
+        row = self._row(status='success', error_text=None, output_object_json=json.dumps(report, ensure_ascii=False))
+        admin = self._project(row, is_admin=True)
+        self.assertEqual(json.dumps(admin['output_object'], ensure_ascii=False, indent=2),
+                         json.dumps(report, ensure_ascii=False, indent=2))
+        self.assertEqual([fact['fact_id'] for fact in admin['patient_record_report_view']['facts']], ['clinical'])
+        member = self._project(row)
+        self.assertEqual(member['output_object'], member['patient_record_report_view'])
+        self.assertEqual([fact['fact_id'] for fact in member['output_object']['facts']], ['clinical'])
+        self.assertIsNone(member['output'])
+
     def test_rejects_other_users_but_allows_admin(self):
         from fastapi import HTTPException
 
@@ -1045,6 +1148,8 @@ class TestSavedVersionPreviewProjection(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 404)
         payload = self._project(self._row(), user_id="someone-else", is_admin=True)
         self.assertEqual(payload["run_id"], "run-preview-1")
+        self.assertEqual(payload["warnings"], ["w1"])
+        self.assertEqual(payload["trace"], {"steps": []})
 
     def test_missing_run_is_404(self):
         from fastapi import HTTPException

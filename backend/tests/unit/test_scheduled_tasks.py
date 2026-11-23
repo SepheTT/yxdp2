@@ -4,7 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -90,19 +90,28 @@ class TestConfigErrorDetection(unittest.TestCase):
         result = _check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"})
         self.assertEqual(result, "runtime_not_ready")
 
+    @patch(f"{_SVC}.fetch_one", return_value={"visible": 1})
     @patch(f"{_SVC}.resolve_runtime_policy")
-    def test_healthy(self, mock_policy):
+    def test_healthy_text_version(self, mock_policy, _visible):
         from app.services.scheduled_task_service import _check_task_config
-        mock_policy.return_value = {"can_run": True, "reason": None}
-        result = _check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"})
-        self.assertIsNone(result)
+        mock_policy.return_value = {"can_run": True, "version": {"skill_id": "s1", "runtime_mode": "default"}}
+        self.assertIsNone(_check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"}))
 
+    @patch(f"{_SVC}.fetch_one", return_value={"visible": 1})
     @patch(f"{_SVC}.resolve_runtime_policy")
-    def test_deep_agent_ready(self, mock_policy):
+    def test_typed_workflow_checks_the_value_that_the_start_node_receives(self, policy, _visible):
         from app.services.scheduled_task_service import _check_task_config
-        mock_policy.return_value = {"can_run": True, "reason": None}
-        result = _check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"})
-        self.assertIsNone(result)
+        workflow = {"format": "general_workflow_v2", "nodes": [{"type": "start_input", "id": "start",
+                    "config": {"fields": [{"key": "text", "type": "text", "required": True}]}}]}
+        policy.return_value = {"can_run": True, "version": {
+            "skill_id": "s1", "runtime_mode": "workflow", "compiled_dsl_json": json.dumps(workflow),
+        }}
+        for value, expected in [
+            ("固定要求", None), ('{"text":"固定要求"}', None), ('{"other":"固定要求"}', "scheduled_input_required"),
+            ('{"text":1}', "scheduled_input_invalid"), ("  ", "scheduled_input_required"),
+        ]:
+            with self.subTest(value=value):
+                self.assertEqual(_check_task_config(MagicMock(), {"skill_id": "s1", "input_text": value}), expected)
 
 
 class TestLeaseManagement(unittest.TestCase):
@@ -198,21 +207,48 @@ class TestOwnershipCheck(unittest.TestCase):
 
 class TestSelectableSkills(unittest.TestCase):
 
+    @patch(f"{_SVC}.batch_resolve_runtime_policies")
     @patch(f"{_SVC}.fetch_all")
-    def test_selectable_query_rejects_invalid_pinned_versions(self, mock_fetch_all):
+    def test_shared_catalog_uses_the_resolved_versions_once(self, rows, policy):
         from app.services.scheduled_task_service import list_selectable_skills
+        rows.return_value = [{"skill_id": skill, "skill_name": skill} for skill in ("text", "record", "broken")]
+        policy.return_value = {
+            "text": {"can_run": True, "version": {"skill_version_id": "v-text", "skill_id": "text",
+                     "launch_contract_json": {"requires_upload": False, "accepts_file_types": ["pdf"]}}},
+            "record": {"can_run": True, "version": {"skill_id": "record", "input_schema_json": {
+                       "fields": [{"type": "encounter", "required": False}]}}},
+            "broken": {"can_run": False, "reason": "no_published_version"},
+        }
+        items = list_selectable_skills(MagicMock(), "member")
+        self.assertEqual([(i["skill_id"], i["skill_version_id"]) for i in items], [("text", "v-text")])
+        self.assertIn("'shared'", rows.call_args.args[1])
+        policy.assert_called_once()
 
-        mock_fetch_all.return_value = []
-        result = list_selectable_skills(MagicMock(), "user-1")
+    def test_sandbox_settings_support_code_block_but_not_plain_workflow(self):
+        from app.services.scheduled_task_service import _supports_sandbox_settings
 
-        self.assertEqual(result, [])
-        sql = mock_fetch_all.call_args.args[1]
-        self.assertIn("WHEN si.pin_version", sql)
-        self.assertIn("THEN si.installed_version_id", sql)
-        self.assertIn("NOT EXISTS", sql)
-        self.assertIn("sv_pin.is_published = 1", sql)
-        self.assertIn("sv_pin.runtime_status = 'ready'", sql)
-        self.assertIn("AND sv.is_published = 1", sql)
+        self.assertTrue(_supports_sandbox_settings({"runtime_mode": "deep_agent", "execution_protocol": "code_block_v1"}))
+        self.assertFalse(_supports_sandbox_settings({"runtime_mode": "workflow", "execution_protocol": "code_block_v1"}))
+
+    def test_input_contract_checks_saved_declarations_and_raw_workflow_start(self):
+        from app.services.scheduled_task_service import _scheduled_text_contract
+        for fields in ([], [{"type": "unknown", "key": "x", "required": True}],
+                       [{"type": "text", "key": "x", "required": True}] * 2):
+            workflow = {"format": "general_workflow_v2", "nodes": [
+                {"type": "start_input", "id": "start", "config": {"fields": fields}}]}
+            self.assertEqual(_scheduled_text_contract({"runtime_mode": "workflow", "compiled_dsl_json": workflow})[0],
+                             "scheduled_input_unsupported")
+        for version in (
+            {"authoring_meta_json": {"table_batch_intent": {"kind": "batch"}}},
+            {"authoring_meta_json": {"document_batch_entry": {"kind": "batch"}}},
+            {"launch_contract_json": {"requires_upload": True}},
+            {"input_schema_json": {"fields": [{"type": "text", "decision_input": "answer"}]}},
+        ):
+            self.assertEqual(_scheduled_text_contract(version)[0], "scheduled_input_unsupported")
+        for fmt, node_type, expected in (("general_workflow_v1", "start_input", (None, True, "text")),
+                                         ("workflow_v1", "start", (None, False, None))):
+            definition = {"format": fmt, "nodes": [{"type": node_type, "id": "start"}], "frozen_versions": {}}
+            self.assertEqual(_scheduled_text_contract({"runtime_mode": "workflow", "compiled_dsl_json": definition}), expected)
 
 
 class TestCreateValidation(unittest.TestCase):
@@ -318,6 +354,106 @@ class TestRunSkillSync(unittest.TestCase):
 
 class TestScheduledWorker(unittest.TestCase):
 
+    def test_each_attempt_executes_the_version_that_passed_admission(self):
+        from app import scheduled_worker as worker
+        from app.services import general_task_service, scheduled_task_service, skill_runtime_policy
+
+        task = {"task_id": "task", "user_id": "owner", "skill_id": "skill", "is_active": True}
+        text_versions = [{"skill_id": "skill", "skill_version_id": version, "runtime_mode": "default"}
+                         for version in ("text-v1", "text-v2")]
+        material = {"skill_id": "skill", "skill_version_id": "material-v3", "runtime_mode": "default",
+                    "input_schema_json": {"fields": [{"type": "encounter"}]}}
+        connection = MagicMock()
+        with (
+            patch.object(worker, "get_conn", side_effect=lambda: _ConnCtx(connection)),
+            patch.object(scheduled_task_service, "get_scheduled_task_raw",
+                         side_effect=[{**task, "current_run_id": f"run-{i}"} for i in (1, 2)]),
+            patch.object(scheduled_task_service, "fetch_one", return_value={"visible": 1}),
+            patch.object(scheduled_task_service, "resolve_runtime_policy",
+                         side_effect=[{"can_run": True, "version": version} for version in text_versions]),
+            patch.object(skill_runtime_policy, "resolve_runtime_policy",
+                         return_value={"can_run": True, "version": material}),
+            patch.object(general_task_service, "run_skill_sync", side_effect=lambda *args, **kwargs: {}) as run,
+            patch.object(worker, "_sync_lease_and_stamp"),
+            patch.object(scheduled_task_service, "release_lease"),
+            patch.object(worker, "_notify_if_needed"),
+        ):
+            worker._execute_sync("task", "run-1", 0)
+            worker._execute_sync("task", "run-2", 0)
+        self.assertEqual([call.kwargs["version"]["skill_version_id"] for call in run.call_args_list],
+                         ["text-v1", "text-v2"])
+
+    def test_denied_retry_writes_terminal_state_before_releasing_and_notifying(self):
+        from app import scheduled_worker as worker
+        from app.services import scheduled_task_service as service
+
+        connection = MagicMock()
+        actions = MagicMock()
+        actions.mark_failed.return_value = True
+        task = {"task_id": "task", "user_id": "owner", "skill_id": "skill", "is_active": True,
+                "current_run_id": "retry", "trigger_type": "interval"}
+        with (
+            patch.object(worker, "get_conn", side_effect=lambda: _ConnCtx(connection)),
+            patch.object(service, "get_scheduled_task_raw", return_value=task),
+            patch.object(service, "resolve_runtime_policy", return_value={"can_run": False, "reason": "archived"}),
+            patch.object(worker, "_run_skill") as run,
+            patch.object(worker, "_update_run_failed", actions.mark_failed),
+            patch.object(service, "release_lease", actions.release_lease),
+            patch.object(worker, "_notify_if_needed", actions.notify),
+        ):
+            worker._execute_sync("task", "retry", 1)
+        run.assert_not_called()
+        reason = "这个能力已下线，请另选一个能力。"
+        self.assertEqual(actions.mock_calls, [
+            call.mark_failed(connection, "retry", reason, commit=False, queued_only=True),
+            call.release_lease(connection, "task", "retry", "failed"),
+            call.notify(task, {"status": "failed", "error": reason}),
+        ])
+
+    def test_workflow_text_field_receives_same_value_on_first_and_later_runs(self):
+        from app import scheduled_worker as worker
+        from app.services import general_task_service, scheduled_task_service, skill_runtime_policy
+        from app.services.general_workflow_runtime import _coerce_start_inputs
+        from app.services.general_workflow_v2_executors import exec_start_input
+
+        field = {"key": "text", "type": "text", "required": True}
+        input_text = '{"text":"固定要求"}'
+        for workflow_format, options in (("general_workflow_v1", "data"), ("general_workflow_v2", "config")):
+            with self.subTest(workflow_format=workflow_format):
+                start = {"type": "start_input", "id": "start", options: {"fields": [field]}}
+                version = {
+                    "skill_id": "skill", "skill_version_id": "text-v1", "runtime_mode": "workflow",
+                    "compiled_dsl_json": {"format": workflow_format, "nodes": [start], "frozen_versions": {}},
+                }
+                decision = {"can_run": True, "version": version}
+                task = {"task_id": "task", "user_id": "owner", "skill_id": "skill", "is_active": True,
+                        "input_text": input_text, "current_run_id": "first"}
+                connection = MagicMock()
+                with (
+                    patch.object(worker, "get_conn", side_effect=lambda: _ConnCtx(connection)),
+                    patch.object(scheduled_task_service, "get_scheduled_task_raw",
+                                 side_effect=[task, {**task, "current_run_id": "second", "last_run_id": "first"}]),
+                    patch.object(scheduled_task_service, "fetch_one", return_value={"visible": 1}),
+                    patch.object(scheduled_task_service, "resolve_runtime_policy", return_value=decision),
+                    patch.object(skill_runtime_policy, "resolve_runtime_policy", return_value=decision),
+                    patch.object(worker, "fetch_one", return_value={"output": "上次输出"}),
+                    patch.object(general_task_service, "run_skill_sync", side_effect=lambda *args, **kwargs: {}) as run,
+                    patch.object(worker, "_sync_lease_and_stamp"),
+                    patch.object(scheduled_task_service, "release_lease"),
+                    patch.object(worker, "_notify_if_needed"),
+                ):
+                    worker._execute_sync("task", "first", 0)
+                    worker._execute_sync("task", "second", 0)
+                actual = [call.kwargs["input_text"] for call in run.call_args_list]
+                if options == "data":
+                    values = [_coerce_start_inputs([field], input_text=value, workflow_inputs=None,
+                                                   runtime_file_ids=[])["text"] for value in actual]
+                else:
+                    values = [exec_start_input(MagicMock(workflow_inputs=None, input_text=value, runtime_file_ids=[]),
+                                               start, MagicMock()).outputs["text"].value for value in actual]
+                self.assertEqual(values, ["固定要求", "固定要求"])
+                self.assertEqual(actual, [input_text, input_text])
+
     @patch("app.services.scheduled_task_service.release_lease")
     @patch("app.scheduled_worker.execute")
     @patch("app.scheduled_worker.get_conn")
@@ -351,12 +487,12 @@ class TestScheduledWorker(unittest.TestCase):
     @patch("app.scheduled_worker._run_skill", side_effect=ValueError("SERVICE_UNAVAILABLE"))
     @patch("app.scheduled_worker.execute")
     @patch("app.scheduled_worker.get_conn")
-    @patch("app.services.scheduled_task_service._check_task_config")
+    @patch("app.services.scheduled_task_service.resolve_scheduled_task_version")
     @patch("app.services.scheduled_task_service.get_scheduled_task_raw")
     def test_maintenance_window_clears_lease_without_retry_or_failure(
         self,
         mock_get_task,
-        mock_check_config,
+        mock_resolve_version,
         mock_get_conn,
         mock_execute,
         _mock_run_skill,
@@ -379,7 +515,7 @@ class TestScheduledWorker(unittest.TestCase):
             "max_retries": 1,
             "retry_delay_seconds": 30,
         }
-        mock_check_config.return_value = None
+        mock_resolve_version.return_value = ({"skill_version_id": "text-v1"}, None)
 
         _execute_sync("task-1", "run-1", 0)
 
@@ -402,12 +538,12 @@ class TestScheduledWorker(unittest.TestCase):
     @patch("app.scheduled_worker._sync_lease_and_stamp")
     @patch("app.scheduled_worker._run_skill")
     @patch("app.scheduled_worker.get_conn")
-    @patch("app.services.scheduled_task_service._check_task_config")
+    @patch("app.services.scheduled_task_service.resolve_scheduled_task_version")
     @patch("app.services.scheduled_task_service.get_scheduled_task_raw")
     def test_retry_marks_same_run_as_queued(
         self,
         mock_get_task,
-        mock_check_config,
+        mock_resolve_version,
         mock_get_conn,
         mock_run_skill,
         mock_sync,
@@ -428,7 +564,7 @@ class TestScheduledWorker(unittest.TestCase):
             "max_retries": 1,
             "retry_delay_seconds": 30,
         }
-        mock_check_config.return_value = None
+        mock_resolve_version.return_value = ({"skill_version_id": "text-v1"}, None)
         mock_run_skill.side_effect = RuntimeError("boom")
 
         _execute_sync("task-1", "run-1", 0)
@@ -458,7 +594,7 @@ class TestScheduledTaskDetail(unittest.TestCase):
 
     @patch(f"{_SVC}.fetch_all")
     @patch(f"{_SVC}.fetch_one")
-    @patch(f"{_SVC}._check_task_config")
+    @patch(f"{_SVC}.resolve_scheduled_task_version")
     @patch(f"{_SVC}._require_owner")
     def test_detail_includes_recent_run_runtime_mode(
         self,
@@ -477,7 +613,7 @@ class TestScheduledTaskDetail(unittest.TestCase):
             "last_skip_at": "2026-04-16T10:00:00Z",
             "last_skip_reason": "maintenance_window",
         }
-        mock_check_config.return_value = None
+        mock_check_config.return_value = (None, None)
         mock_fetch_one.return_value = {"skill_name": "Workflow Skill"}
         mock_fetch_all.return_value = [
             {

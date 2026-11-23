@@ -26,7 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
 import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
 import { getSkillRunDisplaySubtitle, getSkillRunDisplayTitle } from "@/lib/skill-run-display";
-import { buildHomeCapabilityLinks, type HomeFeatureFlags } from "@/lib/home-capability-links";
+import { buildHomeCapabilityLinks, describeHomeCapabilityLinks, type HomeFeatureFlags } from "@/lib/home-capability-links";
 
 type AppRole = "viewer" | "member" | "admin";
 
@@ -34,12 +34,6 @@ const ROLE_LEVELS: Record<AppRole, number> = {
   viewer: 0,
   member: 1,
   admin: 2,
-};
-
-const ROLE_LABEL: Record<AppRole, string> = {
-  viewer: "只读用户",
-  member: "成员",
-  admin: "管理员",
 };
 
 const QUICK_LINK_ICONS = {
@@ -94,7 +88,7 @@ export default function HomePage() {
         if (!active) {
           return;
         }
-        setRecentError(error instanceof Error ? error.message : "加载最近任务失败");
+        setRecentError(error instanceof Error ? error.message : "加载最近运行失败");
       } finally {
         if (active) {
           setLoadingRecent(false);
@@ -139,7 +133,7 @@ export default function HomePage() {
               <Button size="sm" asChild>
                 <Link href="/chat">
                   <MessageSquare className="size-4" />
-                  直接说需求
+                  新建对话
                 </Link>
               </Button>
             ) : null}
@@ -147,14 +141,14 @@ export default function HomePage() {
               <Link href="/my-skills">选择能力</Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
-              <Link href="/skill-runs">查看任务</Link>
+              <Link href="/skill-runs">查看运行记录</Link>
             </Button>
           </div>
         </div>
 
         <PageSectionCard
           title="常用入口"
-          description={`${ROLE_LABEL[role]}当前可达的能力、任务、知识与管理入口。`}
+          description={describeHomeCapabilityLinks(visibleQuickLinks)}
           contentClassName="divide-y divide-faint"
         >
           {visibleQuickLinks.map((item) => (
@@ -168,8 +162,8 @@ export default function HomePage() {
 
         {/* Recent tasks */}
         <PageSectionCard
-          title="最近任务"
-          description="最近 5 条任务记录，方便快速回到工作流。"
+          title="最近运行"
+          description="最近 5 次运行的结果与状态。"
           action={
             <Button variant="ghost" size="sm" asChild>
               <Link href="/skill-runs">查看全部</Link>
@@ -181,11 +175,11 @@ export default function HomePage() {
           ) : recentError ? (
             <div className="px-[20px] py-[20px]">
               <EmptyState
-                title="最近任务加载失败"
+                title="最近运行加载失败"
                 description={recentError}
                 action={
                   <Button variant="outline" size="sm" asChild>
-                    <Link href="/skill-runs">去任务看板</Link>
+                    <Link href="/skill-runs">查看运行记录</Link>
                   </Button>
                 }
               />
@@ -193,12 +187,12 @@ export default function HomePage() {
           ) : recentItems.length === 0 ? (
             <div className="px-[20px] py-[20px]">
               <EmptyState
-                title="还没有最近任务"
-                description="创建首个任务后，这里会展示最近的运行记录。"
+                title="还没有运行记录"
+                description="运行能力后，可以在这里查看结果。"
                 action={
                   ROLE_LEVELS[role] >= ROLE_LEVELS.member && featureFlags.chat ? (
                       <Button variant="accent" size="sm" asChild>
-                      <Link href="/chat">直接说需求</Link>
+                      <Link href="/chat">新建对话</Link>
                     </Button>
                   ) : null
                 }

@@ -50,7 +50,7 @@ void(async()=>{
   const patient=render(<AuthProvider><AuthGuard><p>protected content</p></AuthGuard></AuthProvider>);
   await waitFor(()=>assert.ok(patient.getByRole('heading',{name:'无权访问病历'})));assert.deepEqual(redirects,[]);cleanup();
   path='/library';const offChat=render(<AuthProvider><AuthGuard><p>protected content</p></AuthGuard></AuthProvider>);
-  await waitFor(()=>assert.ok(offChat.getByRole('link',{name:'返回任务'})));assert.equal(offChat.queryByText('protected content'),null);cleanup();
+  await waitFor(()=>assert.ok(offChat.getByRole('link',{name:'返回对话'})));assert.equal(offChat.queryByText('protected content'),null);cleanup();
   flags={chat:false};path='/chat';
   const noReturn=render(<AuthProvider><AuthGuard><p>protected content</p></AuthGuard></AuthProvider>);
   await waitFor(()=>assert.ok(noReturn.getByRole('heading',{name:'功能未开启'})));
@@ -61,12 +61,12 @@ void(async()=>{
     await act(async()=>{});await act(async()=>window.dispatchEvent(new dom.window.Event(OPEN_GLOBAL_SEARCH_EVENT)));
     // jsdom requires its own Event constructor.
     if(profile==='standard'){
-      assert.equal(search.queryByRole('button',{name:'开始新任务'}),null);
+      assert.equal(search.queryByRole('button',{name:'新建对话'}),null);
       assert.ok(search.getByRole('button',{name:/打开资料库/}));assert.ok(search.getByRole('button',{name:/打开完整搜索页/}));
     }else{
       assert.equal(search.queryByRole('button',{name:/打开资料库/}),null);
       assert.equal(search.queryByRole('button',{name:/打开完整搜索页/}),null);
-      assert.equal(!!search.queryByRole('button',{name:'开始新任务'}),chat);
+      assert.equal(!!search.queryByRole('button',{name:'新建对话'}),chat);
     }
     cleanup();
   }

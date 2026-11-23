@@ -331,7 +331,8 @@ def pending_encounter_trials(conn):
     """Admin-only caller: list latest unpublished record trials using the same gate."""
     rows = fetch_all(conn, """SELECT sv.*,s.skill_name FROM skill_versions sv
         JOIN skills s ON s.skill_id=sv.skill_id
-        WHERE sv.is_published=0 AND EXISTS (SELECT 1 FROM general_runs r
+        WHERE sv.is_published=0 AND s.status IS DISTINCT FROM 'archived'
+          AND EXISTS (SELECT 1 FROM general_runs r
             WHERE r.skill_id=sv.skill_id AND r.skill_version_id=sv.skill_version_id AND r.run_purpose='studio_eval')
         ORDER BY sv.created_at DESC,sv.skill_version_id DESC""")
     items = []

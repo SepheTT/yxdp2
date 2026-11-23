@@ -90,7 +90,11 @@ class WorkflowDetailRunsPG(unittest.TestCase):
                 self.assertEqual(error.exception.status_code,403)
             self.assertEqual(runs.get_skill_run_progress(conn,'pinned',after_seq=0,user_id='owner',role='member',
                 department=None,is_department_head=False)['run_id'],'pinned')
-            events=runs.get_skill_run_events(conn,'pinned',after_seq=0,user_id='owner',role='member',
+            with self.assertRaises(runs.SkillRunRouteError) as error:
+                runs.get_skill_run_events(conn,'pinned',after_seq=0,user_id='owner',role='member',
+                    department=None,is_department_head=False)
+            self.assertEqual(error.exception.status_code,403)
+            events=runs.get_skill_run_events(conn,'pinned',after_seq=0,user_id='admin',role='admin',
                 department=None,is_department_head=False)
             self.assertTrue(events['technical_access'])
             self.assertEqual(events['items'],[])

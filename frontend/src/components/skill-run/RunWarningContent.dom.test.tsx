@@ -22,12 +22,15 @@ try {
     ["completion_contract_failed:missing_file", "本次结果未满足完成要求。"],
     [{ code: "patient_record_items_repaired_or_omitted", count: 2 }, "部分病历报告条目已修正或省略，请结合原文核对。"],
   ] as const) {
-    const view = render(<RunWarningContent warning={warning} />);
+    const view = render(<RunWarningContent warning={warning} technicalAccess />);
     assert.ok(view.getByText(expected));
     const details = view.container.querySelector("details")!;
     assert.equal(details.open, false);
     assert.equal(details.querySelector("summary")?.textContent, "技术详情");
     assert.equal(details.querySelector("pre")?.textContent, typeof warning === "string" ? warning : JSON.stringify(warning));
+    cleanup();
+    const member = render(<RunWarningContent warning={warning} />);
+    assert.equal(member.container.querySelector('details'), null);
     cleanup();
   }
   const chinese = render(<RunWarningContent warning={{ message: "已删除 2 个未核实条目", code: "unknown" }} />);
@@ -36,7 +39,7 @@ try {
   const original = "病历分析报告\n病历引用状态：not_found\n问题提示；病历引用状态：partial；依据状态：source_verified\n原文：病历引用状态：not_found";
   assert.equal(patientRecordReportText(original), "病历分析报告\n病历引用状态：未找到\n问题提示；病历引用状态：部分未核实；依据状态：来源已核实\n原文：病历引用状态：not_found");
   assert.equal(patientRecordReportText("普通模型输出 病历引用状态：not_found"), "普通模型输出 病历引用状态：not_found");
-  const result = render(<RunResultRenderer detail={{ run_id: "run", status: "success", runner_scope: "general", events: [],
+  const result = render(<RunResultRenderer detail={{ run_id: "run", status: "success", runner_scope: "general", events: [], technical_access:true,
     warnings: ["tool_runtime_file_operations_unavailable"], analysis_result: { output: original,
       warnings: [{ code: "patient_record_items_repaired_or_omitted", count: 2 }] } }} />);
   assert.ok(result.getByText("本次运行无法使用文件操作工具。"));

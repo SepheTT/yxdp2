@@ -8,9 +8,10 @@ mock('next/navigation',{useRouter:()=>({push:(path:string)=>navigations.push(pat
 mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'member',access_profile:'full'}})});
 const api=require('../../lib/api');
 let creates=0, patches:unknown[]=[];
+let models = [{id:"a",name:"模型甲",default:true},{id:"b",name:"模型乙",default:false}];
 let releaseCreate:((value:any)=>void)|undefined, rejectCreate:((error:Error)=>void)|undefined;
 mock('../../lib/api',{...api,
-  listChatModels:async()=>({models:[{id:'a',name:'模型甲',default:true},{id:'b',name:'模型乙'}],source_qa_enabled:true}),
+  listChatModels:async()=>({models,source_qa_enabled:true}),
   listSkills:async()=>[skill('one')],listDistilledDocuments:async()=>({documents:[]}),
   createChatSession:async()=>{creates++;return new Promise((resolve,reject)=>{releaseCreate=resolve;rejectCreate=reject;});},
   uploadChatFiles:async()=>[{file_id:'upload1',is_ready:true}],
@@ -58,6 +59,20 @@ async function main(){
   if(retry){assert.equal((retry as HTMLButtonElement).disabled,true);fireEvent.click(retry);}
   fireEvent.keyDown(input,{key:'Enter',code:'Enter'});fireEvent.submit(form);
   await act(async()=>{});assert.equal(requests.length,1,'retry, stale click and Enter cannot bypass updated policy');cleanup();
+
+  for (const count of [0, 1]) {
+    models = [{id:"a",name:"模型甲",default:true}].slice(0, count);
+    render(<NewTaskComposer/>);
+    const answerMethod = await screen.findByText(/回答方式/);
+    const disclosure = answerMethod.closest('details')!;
+    assert.equal(disclosure.open, false);
+    assert.equal(screen.queryByRole('combobox',{name:'对话模型'}), null);
+    disclosure.open = true;
+    fireEvent.click(screen.getByRole('button',{name:'查资料回答'}));
+    assert.equal(screen.getByRole('button',{name:'查资料回答'}).getAttribute('aria-pressed'), 'true');
+    cleanup();
+  }
+  models = [{id:"a",name:"模型甲",default:true},{id:"b",name:"模型乙",default:false}];
 
   // A slow create disables every control; rejection retains exact draft/selection.
   const fresh=render(<NewTaskComposer/>);

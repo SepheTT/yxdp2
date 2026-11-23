@@ -20,7 +20,7 @@ class AttentionProjectionTests(unittest.TestCase):
 
     def test_unknown_warning_and_equivalent_reasons_share_one_message_and_keep_details(self):
         projected = views.with_run_warnings(dict(state='manual_required', notes=['缺少原文。'],
-            reasons=['缺少原文', '缺少原文（模型说明，不可引用）']), ['unknown_warning', 'another_warning'])
+            reasons=['缺少原文', '缺少原文（模型说明，不可引用）']), ['unknown_warning', 'another_warning'], admin=True)
         self.assertEqual([m['text'] for m in projected['attention']], ['缺少原文。', '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。'])
         self.assertEqual(projected['attention_technical'], ['unknown_warning', 'another_warning'])
         self.assertEqual(projected['attention'][1]['originals'], ['unknown_warning', 'another_warning'])
@@ -130,7 +130,7 @@ class BrowserRecheckProjectionTests(unittest.TestCase):
                 scope_note='这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围',
                 stop_reasons=[],pending=[],manual=[dict(label='问题一',reason='病历事实部分未完整核对，需人工核实。；独立复核发现结论与技能规则或所引原文矛盾，需按规则重判或改判需人工。',next_step='人工核对'),dict(label='依据缺口',reason='病历缺少所需记载',next_step='人工核对')]))
         warnings=['patient_record_unreferenced_mentions','平台底线规则变化：缺少本次已核对依据的判断改为需人工。']
-        got=views.with_run_warnings(v,warnings)
+        got=views.with_run_warnings(v,warnings,admin=True)
         items=got['attention']
         self.assertEqual(len(items),6)
         self.assertEqual({g['group'] for g in items},{'coverage','manual'})
@@ -143,7 +143,7 @@ class BrowserRecheckProjectionTests(unittest.TestCase):
         self.assertEqual(len(originals),9)
         for raw in v['notes']+warnings+[v['result_completion']['label'],v['result_completion']['scope_note']]:
             self.assertIn(raw,originals)
-        self.assertEqual(got['attention_technical'],[])
+        self.assertNotIn('attention_technical', views.with_run_warnings(v,warnings))
         self.assertEqual(views.with_run_warnings(v,warnings,admin=True)['attention_technical'],warnings)
         self.assertEqual(views.attention_explanation(got).count('需要人工核对的问题'),1)
 
@@ -152,7 +152,7 @@ class BrowserRecheckProjectionTests(unittest.TestCase):
         quiet=['tool_runtime_protocol_error:tool_call_incomplete_finish_reason','tool_call_protocol_recovered','tool_loop_cumulative_input_cap_reached']
         self.assertEqual(views.with_run_warnings(v,quiet)['attention'],[])
         self.assertEqual(views.with_run_warnings(v,quiet,admin=True)['attention_technical'],quiet)
-        unrecovered=views.with_run_warnings(v,['tool_runtime_protocol_error:tool_call_incomplete_finish_reason'])
+        unrecovered=views.with_run_warnings(v,['tool_runtime_protocol_error:tool_call_incomplete_finish_reason'],admin=True)
         self.assertEqual([m['text'] for m in unrecovered['attention']],['本次回答格式异常，结果可能不完整，请核对结果或重新运行。'])
         self.assertEqual(unrecovered['attention_technical'], ['tool_runtime_protocol_error:tool_call_incomplete_finish_reason'])
         no_docs=views.with_run_warnings(v,['tool_runtime_search_skill_kb_no_readable_docs'])
