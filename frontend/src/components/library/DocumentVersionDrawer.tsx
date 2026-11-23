@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLibrarySearch } from "@/hooks/use-library-search";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +16,8 @@ import {
 import { documentTypeLabel } from "@/lib/document-types";
 import {
   getDocumentIdentity,
+  listLibraryFiles,
+  type LibraryFile,
   mutateDocumentSourceVersion,
   type DocumentIdentityCard,
   type DocumentIdentityView,
@@ -63,26 +66,79 @@ export function DocumentVersionDrawer({
   onChanged?: () => void;
 }) {
   const [reason, setReason] = useState("");
-  const [targetFile, setTargetFile] = useState("");
-  const [targetView, setTargetView] = useState<DocumentIdentityView | null>(null);
+  const [target, setTarget] = useState<{ fileId: string; view: DocumentIdentityView } | null>(null);
+  const targetView = target?.view;
+  const search = useLibrarySearch();
+  const [candidatePage, setCandidatePage] = useState(1);
+  const [candidates, setCandidates] = useState<LibraryFile[]>([]);
+  const [total, setTotal] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [archived, setArchived] = useState(false);
+  const targetRequest = useRef(0);
+  const matchScope = view?.access_scope?.kb_tier === "system" || view?.access_scope?.visibility_scope === "system"
+    ? "system" : "user";
+
+  useEffect(() => {
+    if (!open || search.pending || !search.query) return;
+    let live = true;
+    setSearching(true);
+    setCandidates([]);
+    void listLibraryFiles({
+      q: search.query, scope: matchScope, page: candidatePage, page_size: 12,
+      lifecycle_status: archived ? "archived" : "active",
+      ...(matchScope === "system" ? { category: "system_knowledge_base" as const } : {}),
+    }).then(result => {
+      if (!live) return;
+      setCandidates(result.items.filter(file => file.file_id !== fileId && file.doc_id));
+      setTotal(result.total);
+    }).catch(() => { if (live) setError("无法查找文件，请重新搜索。"); })
+      .finally(() => { if (live) setSearching(false); });
+    return () => { live = false; };
+  }, [open, fileId, search.query, search.pending, matchScope, candidatePage, archived]);
+
+  useEffect(() => {
+    if (open) return;
+    targetRequest.current += 1;
+    setTarget(null);
+    setReason("");
+    setError("");
+    setCandidates([]);
+    setTotal(0);
+    setSearching(false);
+    setCandidatePage(1);
+    setArchived(false);
+    search.setSearchText("");
+  }, [open, search.setSearchText]);
   const [busy, setBusy] = useState(false);
+  const [revisionNeedsRefresh, setRevisionNeedsRefresh] = useState(false);
   const [error, setError] = useState("");
 
-  async function checkTarget() {
-    setBusy(true);
+  async function checkTarget(fileId: string) {
+    const request = ++targetRequest.current;
     setError("");
-    setTargetView(null);
+    setTarget(null);
     try {
-      setTargetView(await getDocumentIdentity(targetFile.trim()));
+      const detail = await getDocumentIdentity(fileId);
+      if (request === targetRequest.current) setTarget({ fileId, view: detail });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "另一份文件加载失败");
-    } finally {
-      setBusy(false);
+      if (request === targetRequest.current) setError(e instanceof Error ? e.message : "另一份文件加载失败");
+    }
+  }
+
+  async function refreshSourceRevision() {
+    try {
+      const current = await getDocumentIdentity(fileId);
+      onApply(fileId, current);
+      setRevisionNeedsRefresh(false);
+      onChanged?.();
+      setError("资料有更新，请重新核对后再操作。");
+    } catch {
+      setError("暂时无法读取最新资料，请重试。");
     }
   }
 
   async function versionAct(action: SourceVersionMutation["action"], enabled = true) {
-    if (!view || busy) return;
+    if (!view || busy || revisionNeedsRefresh) return;
     setBusy(true);
     setError("");
     try {
@@ -91,19 +147,27 @@ export function DocumentVersionDrawer({
         enabled,
         operation_id: crypto.randomUUID(),
         reason,
-        ...(action !== "exclude" && targetView ? { target_file_id: targetFile.trim(), target_revision: targetView.revision } : {}),
+        ...(action !== "exclude" && target ? { target_file_id: target.fileId, target_revision: target.view.revision } : {}),
       });
       onApply(fileId, result);
-      setTargetView(null);
+      setTarget(null);
       onChanged?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "版本操作失败，请重新核对");
+      if ((e as { status?: number }).status === 409) {
+        targetRequest.current += 1;
+        setTarget(null);
+        setRevisionNeedsRefresh(true);
+        await refreshSourceRevision();
+      } else {
+        setError(e instanceof Error ? e.message : "版本操作失败，请重新核对");
+      }
     } finally {
       setBusy(false);
     }
   }
 
   const sourceChanged = identitySourceChanged(currentIdentityCard(view), view);
+  const isReplacementTarget = targetView?.doc_id === view?.replacement_target_doc_id;
   const targetCard = targetView ? targetView.card ?? targetView.draft : null;
 
   return (
@@ -115,6 +179,11 @@ export function DocumentVersionDrawer({
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
           {error || loadError ? <p role="alert" className="text-danger-fg">{error || loadError}</p> : null}
+          {revisionNeedsRefresh && !busy ? <Button variant="outline" size="sm" onClick={async () => {
+            setBusy(true);
+            try { await refreshSourceRevision(); }
+            finally { setBusy(false); }
+          }}>重新读取资料</Button> : null}
           {!view && !loadError ? <p className="text-muted-foreground">正在加载版本信息…</p> : null}
           {view ? (
             <>
@@ -133,21 +202,41 @@ export function DocumentVersionDrawer({
 
               <section className="space-y-2">
                 <div className="file-detail-section-title">和另一份文件比对</div>
-                <p className="text-xs text-muted-foreground">
-                  填入旧版或主副本的文件编号，先核对双方的发行者、系列、产品、适用范围和版次。
-                </p>
-                <div className="flex gap-2">
-                  <Input
-                    aria-label="替代目标文件编号"
-                    placeholder="另一份文件的编号"
-                    value={targetFile}
-                    disabled={busy}
-                    onChange={(e) => { setTargetFile(e.target.value); setTargetView(null); }}
-                  />
-                  <Button size="sm" variant="outline" disabled={busy || !targetFile.trim()} onClick={() => void checkTarget()}>
-                    核对这份文件
-                  </Button>
-                </div>
+                <p className="text-xs text-muted-foreground">按名称查找，然后核对发行者、适用范围和版次。</p>
+                <Input {...search.inputProps} aria-label="搜索另一份文件" placeholder="输入文件名称"
+                  disabled={busy} onChange={(event) => {
+                    search.inputProps.onChange(event);
+                    targetRequest.current += 1;
+                    setTarget(null);
+                    setError("");
+                    setCandidatePage(1);
+                  }} />
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={archived} disabled={busy} onChange={event => {
+                    targetRequest.current += 1;
+                    setTarget(null);
+                    setCandidatePage(1);
+                    setArchived(event.target.checked);
+                  }} />
+                  查找已归档文件
+                </label>
+                {!search.pending && search.query ? (
+                  <div aria-label="候选文件" className="space-y-2">
+                    {searching ? <p role="status">正在查找文件…</p> : candidates.length === 0 ? <p>本页没有可选的文件</p> : null}
+                    {candidates.map(file => <Button key={file.file_id} type="button" variant="outline"
+                      className="w-full justify-start h-auto whitespace-normal text-left" disabled={busy}
+                      aria-pressed={target?.fileId === file.file_id}
+                      onClick={() => void checkTarget(file.file_id)}>
+                      {file.original_name} · {documentTypeLabel(file.doc_type || "other")} · {file.created_at?.slice(0, 10) || "日期未知"}
+                    </Button>)}
+                    {candidatePage > 1 || candidatePage * 12 < total ? (
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="outline" disabled={searching || candidatePage === 1} onClick={() => setCandidatePage(page => page - 1)}>上一页</Button>
+                        <Button size="sm" variant="outline" disabled={searching || candidatePage * 12 >= total} onClick={() => setCandidatePage(page => page + 1)}>下一页</Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {targetView ? (
                   <p data-testid="version-target" className="rounded-md border border-faint bg-surface-subtle px-3 py-2 text-xs leading-5">
                     {targetView.doc_title || "未命名文档"} · {sourceVersionLabel(targetView.source_version_state)} · {documentTypeLabel(targetView.formal.doc_type)}
@@ -173,29 +262,29 @@ export function DocumentVersionDrawer({
                   onChange={(e) => setReason(e.target.value)}
                 />
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" disabled={busy || !reason.trim() || !targetView || view.source_version_state !== "current"} onClick={() => void versionAct("stage")}>
+                  <Button size="sm" disabled={busy || revisionNeedsRefresh || !reason.trim() || !targetView || view.source_version_state !== "current"} onClick={() => void versionAct("stage")}>
                     设为新版，替代它…
                   </Button>
-                  <Button size="sm" disabled={busy || !reason.trim() || !targetView || view.source_version_state !== "staged" || view.state !== "confirmed" || sourceChanged} onClick={() => void versionAct("publish")}>
+                  <Button size="sm" disabled={busy || revisionNeedsRefresh || !reason.trim() || !targetView || !isReplacementTarget || view.source_version_state !== "staged" || view.state !== "confirmed" || sourceChanged} onClick={() => void versionAct("publish")}>
                     发布新版并替代旧版
                   </Button>
-                  <Button size="sm" variant="outline" disabled={busy || !reason.trim() || !targetView || !view.replacement_target_doc_id || view.source_version_state !== "current"} onClick={() => void versionAct("undo")}>
+                  <Button size="sm" variant="outline" disabled={busy || revisionNeedsRefresh || !reason.trim() || !targetView || !isReplacementTarget || !view.replacement_target_doc_id || view.source_version_state !== "current"} onClick={() => void versionAct("undo")}>
                     撤销替代
                   </Button>
-                  <Button size="sm" variant="outline" disabled={busy || !reason.trim() || !targetView || view.source_version_state !== "current"} onClick={() => void versionAct("family")}>
+                  <Button size="sm" variant="outline" disabled={busy || revisionNeedsRefresh || !reason.trim() || !targetView || view.source_version_state !== "current"} onClick={() => void versionAct("family")}>
                     设为重复副本
                   </Button>
-                  <Button size="sm" variant="outline" disabled={busy || !reason.trim() || view.source_version_state !== "current"} onClick={() => void versionAct("exclude", !view.default_retrieval_excluded)}>
+                  <Button size="sm" variant="outline" disabled={busy || revisionNeedsRefresh || !reason.trim() || view.source_version_state !== "current"} onClick={() => void versionAct("exclude", !view.default_retrieval_excluded)}>
                     {view.default_retrieval_excluded ? "恢复默认检索" : "不参与默认检索"}
                   </Button>
                 </div>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  设为新版后，新版先不参与默认检索，旧版照常可用；发布时会再核对一次。原文都会保留，重复副本默认不检索。每次操作都记下核对说明，可在“校对身份”的核对记录里查看。
+                  设为新版先登记，发布后才替换旧版。设为重复副本会保留这份原件，但默认问答跳过它。“不参与默认检索”同样保留原件和历史引用，可以恢复。
                 </p>
               </section>
 
-              <p className="text-[11px] text-muted-foreground" data-testid="version-tech-info">
-                文档系列编号：{view.document_family_key} · 可见范围：{accessLabel(view.access_scope)}
+              <p className="text-[11px] text-muted-foreground">
+                可见范围：{accessLabel(view.access_scope)}
               </p>
             </>
           ) : null}

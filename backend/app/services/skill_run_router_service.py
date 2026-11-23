@@ -86,7 +86,7 @@ def _normalize_ability_kind(skill: dict[str, Any] | None) -> str:
     return "skill"
 
 
-def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
+def _load_skill_route_meta(conn: Any, skill_id: str, *, version_id: str | None = None) -> dict[str, Any] | None:
     row = fetch_one(
         conn,
         """
@@ -112,12 +112,13 @@ def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
             FROM skill_versions
             WHERE skill_id = s.skill_id
               AND is_published = 1
+              AND (%s::text IS NULL OR skill_version_id = %s)
             ORDER BY created_at DESC, skill_version_id DESC
             LIMIT 1
         ) AS latest ON TRUE
         WHERE s.skill_id = %s
         """,
-        (skill_id,),
+        (version_id, version_id, skill_id),
     )
     if not row:
         return None
@@ -481,7 +482,7 @@ async def create_skill_run_stream(
     is_admin: bool,
     role: str = "",
 ):
-    skill = _load_skill_route_meta(conn, payload.skill_id)
+    skill = _load_skill_route_meta(conn, payload.skill_id, version_id=payload.skill_version_id)
     if not skill:
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
 
@@ -566,7 +567,7 @@ async def create_skill_run(
     role: str = "",
     chat_launch=None,
 ) -> dict[str, Any]:
-    skill = _load_skill_route_meta(conn, payload.skill_id)
+    skill = _load_skill_route_meta(conn, payload.skill_id, version_id=payload.skill_version_id)
     if not skill:
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
 

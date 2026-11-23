@@ -625,7 +625,7 @@
     },
     {
       "id": "knowledge.rule_assets",
-      "label": "规则工作台",
+      "label": "规则审核",
       "description": "管理有权访问的规则集合并执行临床签署",
       "route": "/rule-assets",
       "sourceFile": "src/app/(admin)/rule-assets/page.tsx",
@@ -648,7 +648,7 @@
       "managementGroup": "knowledge_admin",
       "showInGlobalSearch": true,
       "entrySurface": "header",
-      "backendPolicyRef": "member_owner_clinical_acl"
+      "backendPolicyRef": "rule_asset_manager_owner_clinical_acl"
     },
     {
       "id": "knowledge_admin.vocabulary",

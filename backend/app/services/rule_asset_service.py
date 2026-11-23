@@ -354,6 +354,17 @@ def list_rule_collections(conn: Any, *, user_id: str, is_admin: bool) -> list[di
     return [dict(row) for row in rows]
 
 
+def list_runtime_rule_collections(conn: Any, *, user_id: str, is_admin: bool) -> list[dict[str, Any]]:
+    owner_filter = "" if is_admin else " AND owner_user_id = %s"
+    return fetch_all(
+        conn,
+        f"""SELECT collection_id, collection_name, capability_type, scope, description, status
+            FROM rule_collections WHERE scope = 'case' AND status = 'published'{owner_filter}
+            ORDER BY created_at DESC, collection_id""",
+        () if is_admin else (user_id,),
+    )
+
+
 def get_rule_collection_detail(conn: Any, collection_id: str, *, user_id: str, is_admin: bool) -> dict[str, Any]:
     collection = fetch_one(conn, "SELECT * FROM rule_collections WHERE collection_id = %s", (collection_id,))
     _require_owner(collection, user_id=user_id, is_admin=is_admin)

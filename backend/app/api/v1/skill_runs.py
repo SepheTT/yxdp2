@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, require_role
 from app.api.v1.general_tasks import _resolve_knowledge_source
+from app.services.skill_run_service import resolve_run_version
 from app.core.config import get_settings
 from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
@@ -96,6 +97,21 @@ async def create_skill_run_endpoint(
 ):
     if not get_settings().skill_runs_create_accept:
         _raise_skill_runs_maintenance_http_error()
+    # Chat launch validates its own explicit-version token. Keep an absent
+    # version absent so validation can reject it with the chat-specific code.
+    if payload.chat_origin is None or (payload.skill_version_id or "").strip():
+        selection = resolve_run_version(
+            conn, payload.skill_id, user_id=current_user.user_id, is_admin=current_user.role == "admin",
+            version_id=payload.skill_version_id,
+            head_department=current_user.department if current_user.is_department_head else None,
+        )
+        if selection is None:
+            raise HTTPException(404, "skill version not found")
+        if selection.get("reason") == "install_required":
+            raise HTTPException(403, "请先安装该技能后再运行")
+        run_version = selection["launch_version_id"]
+        if run_version != payload.skill_version_id:
+            payload = payload.model_copy(update={"skill_version_id": run_version})
     try:
         if payload.chat_origin and payload.runtime_options.stream:
             raise HTTPException(422, "chat_skill_run_general_nonstream_required")

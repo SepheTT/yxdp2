@@ -50,7 +50,7 @@ import {
   LibraryPageSupplementPanel,
 } from "./text-supplement/LibrarySupplements";
 import { DocumentParsedContentDrawer } from "@/components/library/DocumentParsedContentDrawer";
-import { LibraryDocumentQuality } from "./LibraryDocumentQuality";
+import { LibraryDocumentQuality, libraryTableUsageNotice } from "./LibraryDocumentQuality";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { DocumentIdentityDrawer } from "@/components/library/DocumentIdentityDrawer";
 import { DocumentVersionDrawer } from "@/components/library/DocumentVersionDrawer";
@@ -762,25 +762,21 @@ export default function FileDetailPanel({
     : "";
 
   const identityView = identity.view;
-  const structure = file.document_structure_summary;
-  const limitedTables = structure?.status === "ready" ? structure.limited_table_count ?? 0 : 0;
-  const untrustedTables = structure?.status === "ready" ? structure.untrusted_table_count ?? 0 : 0;
+  const tableUsageNotice = libraryTableUsageNotice(file);
+  const missingBody = file.document_quality?.issues.some(issue => issue.code === "missing_body");
   const qaFailed = qaStatus.tone === "danger";
   const showReprocessPrimary = qaFailed && supportsReprocess && canWriteFile;
 
   let qaExplanation: string | null = null;
   if (qaStatus.detail && sourceQaState !== 'available' && sourceQaState !== 'available_with_limits') {
     qaExplanation = qaStatus.detail;
-  } else if (qaLimited) {
+  } else if (!qaFailed && (qaLimited || tableUsageNotice || missingBody)) {
     const warnings = actionableWarningMessages(file);
-    const tableNotes = [
-      limitedTables > 0 ? `${limitedTables} 张表格只能有限问答` : "",
-      untrustedTables > 0 ? `${untrustedTables} 张表格识别不可靠` : "",
-    ].filter(Boolean);
-    qaExplanation = warnings.length
-      ? `正文都能问到。需要注意：${warnings.join("；")}。回答引用到这些内容时请对照原文。`
+    const limits = [...new Set([...warnings, ...(missingBody ? ["正文有缺页"] : [])])];
+    qaExplanation = limits.length
+      ? `需要注意：${limits.join("；")}。使用这些内容时请对照原文。`
       : PARTIAL_QA_EXPLANATION;
-    if (tableNotes.length) qaExplanation += `其中${tableNotes.join("、")}。`;
+    if (tableUsageNotice) qaExplanation += tableUsageNotice;
   } else if (qaStatus.tone === "info") {
     qaExplanation = "正在识别，处理完就能问，不用刷新。";
   } else if (qaFailed) {
@@ -1125,13 +1121,14 @@ export default function FileDetailPanel({
 
       {/* ── 3. 需要注意：只在有事时出现 ─────────────────────────────── */}
       <LibraryDocumentQuality key={file.file_id} fileId={file.file_id} summary={file.document_quality}
+        useNotice={tableUsageNotice} showMaintenance={isAdmin}
         canWrite={isAdmin || canWriteFile} canOpenIdentity={isAdmin} canReprocess={supportsReprocess && canWriteFile}
         onChanged={onFileUpdated} onAction={action => {
           if (action === "identity") setIdentityOpen(true);
           else if (action === "reprocess") { if (supportsReprocess) void handleReprocess(); }
           else setParsedContentOpen(true);
         }} />
-      <TextSupplementAttention file={file} onChanged={onFileUpdated}>
+      <TextSupplementAttention file={file} onChanged={onFileUpdated} showMaintenance={isAdmin}>
         {attention.length > 0 ? <ul className="space-y-1.5 text-xs leading-5 text-warning-fg">
           {attention.map(item=><li key={item.key}>{item.node}</li>)}
         </ul> : null}
@@ -1362,7 +1359,7 @@ export default function FileDetailPanel({
         open={previewOpen}
         onOpenChange={setPreviewOpen}
         file={file}
-        sidebar={(page) => <LibraryPageSupplementPanel file={file} page={page} />}
+        sidebar={isAdmin ? page => <LibraryPageSupplementPanel file={file} page={page} /> : undefined}
       />
       <KbPreviewDrawer
         open={indexDiagnosticsOpen}

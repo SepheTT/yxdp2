@@ -355,7 +355,7 @@ def list_library_files(
                kd.last_parse_error_text,
                kd.is_searchable, kd.graph_status,
                kd.availability_state, kd.ingest_warning_codes_json,
-               kd.active_parse_run_id, kd.latest_parse_run_id,
+               kd.active_parse_run_id, kd.latest_parse_run_id, kd.active_retrieval_projection_id,
                arp.status AS active_projection_status,
                arp.stats_json AS active_projection_stats_json,
                kd.graph_domain, kd.graph_domain_stale, kd.graph_entity_count
@@ -674,6 +674,7 @@ def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = Tr
         "ingest_warning_codes": _warning_codes(row.get("ingest_warning_codes_json")),
         "excluded_page_numbers": _active_excluded_page_numbers(row),
         "active_parse_run_id": row.get("active_parse_run_id"),
+        "active_retrieval_projection_id": row.get("active_retrieval_projection_id"),
         "latest_parse_run_id": row.get("latest_parse_run_id"),
         # True when a newer attempt exists that has not become the served
         # version — the UI shows "新版本处理失败；当前仍使用上一可用版本".

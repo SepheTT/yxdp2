@@ -24,7 +24,9 @@ const chatFirst = { role: "member" as const, accessProfile: "chat_first" as cons
 
 assert.equal(canAccessProductCapability(matchProductCapability("/users")!, admin), true);
 assert.equal(canAccessProductCapability(matchProductCapability("/users")!, member), false);
-assert.equal(canAccessProductCapability(matchProductCapability("/rule-assets")!, member), true);
+assert.equal(canAccessProductCapability(matchProductCapability("/rule-assets")!, member), false);
+assert.equal(canAccessProductCapability(matchProductCapability("/rule-assets")!, { ...member, isClinicalReviewer: true }), true);
+assert.equal(canAccessProductCapability(matchProductCapability("/rule-assets")!, { ...member, role: "admin" }), true);
 assert.equal(matchProductCapability("/writing"), undefined);
 assert.equal(canAccessProductCapability(matchProductCapability("/chat/session-1")!, chatFirst), true);
 assert.equal(canAccessProductCapability(matchProductCapability("/skill-runs")!, chatFirst), false);

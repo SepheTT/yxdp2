@@ -13,9 +13,13 @@ class EntryAuditPermissionsTests(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(':memory:')
         self.conn.row_factory = sqlite3.Row
-        self.conn.executescript('''CREATE TABLE skill_versions(skill_version_id TEXT, skill_id TEXT, is_published INT);
+        self.conn.executescript('''CREATE TABLE skill_versions(
+                skill_version_id TEXT, skill_id TEXT, is_published INT, version_label TEXT,
+                created_at TEXT DEFAULT '2026-10-13');
             CREATE TABLE skill_installs(installed_skill_id TEXT, installed_version_id TEXT, user_id TEXT, status TEXT, installed_at TEXT);
-            INSERT INTO skill_versions VALUES ('installed','private',1),('other','private',1),('draft','private',0),('foreign','another',1);
+            INSERT INTO skill_versions (skill_version_id, skill_id, is_published, version_label)
+            VALUES ('installed','private',1,'installed'),('other','private',1,'other'),
+                   ('draft','private',0,'draft'),('foreign','another',1,'foreign');
             INSERT INTO skill_installs VALUES ('private','installed','installer','active','2026-10-13');''')
         self.skill = {'skill_id': 'private', 'owner_user_id': 'owner', 'updated_by': 'editor', 'visibility_scope': 'user'}
         self.actor = CurrentUser(user_id='installer', role='member', display_name='synthetic', auth_method='test')
@@ -89,6 +93,75 @@ class EntryAuditPermissionsTests(unittest.TestCase):
             self.assertEqual(skill_service.list_skill_versions(self.conn, 'private', viewer_user_id='installer', version_id='installed'), [])
         self.assertEqual(listing.call_args.args[-1], ('private', 'installed'))
         self.assertIn('sv.skill_version_id = %s AND sv.is_published = 1', listing.call_args.args[1])
+
+    def test_published_department_version_is_visible_but_not_runnable(self):
+        from app.api.v1 import skill_run
+        from app.services import rule_asset_service, skill_run_service
+
+        skill = {**self.skill, "department_id": "pharmacy", "status": "published", "skill_scope": "case",
+                 "execution_profile": "general_flexible", "published_version": "installed"}
+        head = CurrentUser(user_id="head", role="member", display_name="synthetic", auth_method="test",
+                           department="pharmacy", is_department_head=True)
+
+        def read_one(conn, query, params):
+            return skill if "FROM skills " in query else self.fetch(conn, query, params)
+
+        with (
+            patch("app.api.v1.skills.get_skill_detail", return_value=skill),
+            patch.object(skill_run_service, "fetch_one", side_effect=read_one),
+            patch.object(skill_run_service, "fetch_all", return_value=[]),
+            patch.object(rule_asset_service, "list_runtime_rule_collections") as list_rules,
+        ):
+            self.assertEqual("installed", get_skill_item("private", self.conn, head)["data"]["published_version"])
+            self.assertIsNone(skill_run_service.get_run_config_v2(
+                self.conn, "private", user_id=head.user_id, version_id="installed",
+            ))
+            for version, status in (("installed", 403), ("draft", 404)):
+                with self.subTest(version=version), self.assertRaises(HTTPException) as denied:
+                    skill_run.api_run_rule_collections("private", version, self.conn, head)
+                self.assertEqual(status, denied.exception.status_code)
+            list_rules.assert_not_called()
+
+    def test_runtime_rule_directory_grants_only_the_installed_private_version(self):
+        from app.api.v1 import skill_run
+        from app.services import skill_run_service
+        from app.services import rule_asset_service
+
+        skill = {**self.skill, "status": "published", "execution_profile": "general_flexible",
+                 "skill_scope": "case", "capability_type": "chart_qc", "skill_name": "合成审核"}
+        def read_one(conn, query, params):
+            if 'FROM skills' in query:
+                return skill if params == ('private',) else None
+            if 'FROM skill_versions' in query and 'SELECT *' in query:
+                row = self.fetch(conn, """SELECT * FROM skill_versions
+                    WHERE skill_version_id=%s AND skill_id=%s AND is_published=1""", params)
+                if row:
+                    row["skill_config_json"] = '{"run_contract":{"needs_rule_selector":true}}'
+                return row
+            return self.fetch(conn, query, params)
+
+        with (
+            patch.object(skill_run_service, "fetch_one", side_effect=read_one),
+            patch.object(skill_run_service, "fetch_all", return_value=[
+                {"install_user_id": "installer", "installed_version_id": "installed", "pin_version": True},
+            ]),
+            patch("app.services.published_version_display.published_version_numbers", return_value={}),
+            patch.object(rule_asset_service, "list_runtime_rule_collections", return_value=[{"collection_id": "own"}]) as list_rules,
+        ):
+            config = skill_run_service.get_run_config_v2(
+                self.conn, "private", user_id="installer", version_id="installed",
+            )
+            self.assertTrue(config["can_run"])
+            self.assertEqual("installed", config["selected_version_id"])
+            self.assertIsNone(skill_run_service.get_run_config_v2(
+                self.conn, "private", user_id="installer", version_id="other",
+            ))
+            response = skill_run.api_run_rule_collections("private", "installed", self.conn, self.actor)
+            self.assertEqual([{"collection_id": "own"}], response["data"]["items"])
+            with self.assertRaises(HTTPException) as caught:
+                skill_run.api_run_rule_collections("private", "other", self.conn, self.actor)
+            self.assertEqual(404, caught.exception.status_code)
+            list_rules.assert_called_once_with(self.conn, user_id="installer", is_admin=False)
 
     def test_resources_reject_draft_and_other_version_before_reading_files(self):
         with patch.object(resources, '_load_skill', return_value=self.skill), patch.object(resources, '_exact_file_group') as files:

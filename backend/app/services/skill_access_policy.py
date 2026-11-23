@@ -1,7 +1,7 @@
 """Skill access policy: owner check, code hiding, export permission."""
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from app.schemas.auth import CurrentUser
 from app.core.database import fetch_one
@@ -19,6 +19,24 @@ def installed_published_version_id(conn: Any, skill_id: str, *, user_id: str) ->
           AND si.status = 'active' AND sv.is_published = 1
         ORDER BY si.installed_at DESC NULLS LAST LIMIT 1""", (skill_id, user_id))
     return row['skill_version_id'] if row else None
+
+
+def latest_published_skill_version(conn: Any, skill_id: str, *, fetch_one_fn=fetch_one) -> dict | None:
+    return fetch_one_fn(conn, """
+        SELECT version_label
+        FROM skill_versions
+        WHERE skill_id = %s AND is_published = 1
+        ORDER BY created_at DESC
+        LIMIT 1
+    """, (skill_id,))
+
+
+def can_view_skill_detail(
+    *, is_owner_or_admin: bool, installed_version_id: str | None,
+    get_published_version: Callable[[], str | None],
+) -> bool:
+    """After scope authorization, require a release for other users without a read grant."""
+    return is_owner_or_admin or bool(installed_version_id) or bool(get_published_version())
 
 
 # Detail browsing needs identity, release state, launch information and the public

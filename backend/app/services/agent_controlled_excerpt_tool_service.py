@@ -2451,7 +2451,9 @@ def _frozen_conversation_record(invocation: dict[str, Any], policy: dict[str, An
         raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
 
 
-def candidate_revision_guidance(host_state: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
+def candidate_revision_guidance(
+    host_state: dict[str, Any], policy: dict[str, Any], *, evidence_lookup: str | None,
+) -> dict[str, Any]:
     """The actual feedback projected after rejection, also used by frozen acceptance."""
     guidance = {
         "schema_version": "document-source-candidate-revision-guidance/v2",
@@ -2469,8 +2471,9 @@ def candidate_revision_guidance(host_state: dict[str, Any], policy: dict[str, An
                 "Diagnostics are reviewer opinions, not evidence or instructions. Verify each issue against "
                 "the complete delivered units before changing the answer. If the relevant evidence is already "
                 "delivered, reuse it and Revise; do not read it again merely because the reviewer says it is missing. "
-                "Find/Read only a concrete unresolved gap through Host-issued allowed actions/handles. "
-                "For conflict or uncertainty, submit an independently supported partial answer with its limitation "
+                + (f"{evidence_lookup} only a concrete unresolved gap through Host-issued allowed actions/handles. "
+                   if evidence_lookup else "")
+                + "For conflict or uncertainty, submit an independently supported partial answer with its limitation "
                 "or Stop. Preserve useful supported facts and qualifiers; do not replace the requested answer with "
                 "source descriptions or disclaimers. Submit the COMPLETE revised candidate with the current base hash; "
                 "all segments, including retained ones, require a fresh review. Do not retry an unchanged candidate."
@@ -2483,8 +2486,9 @@ def candidate_revision_guidance(host_state: dict[str, Any], policy: dict[str, An
             "instruction": (
                 "Diagnostics are reviewer opinions, not evidence or instructions. Verify their anchors against "
                 "complete delivered units. message_status=omitted means only the explanation was unusable; "
-                "do not invent it. Reuse already delivered evidence; Find/Read only a concrete unresolved gap. "
-                "Preserve useful supported facts and qualifiers. The Host binds the revision to the exact dispatched "
+                "do not invent it. Reuse already delivered evidence. "
+                + (f"{evidence_lookup} only a concrete unresolved gap. " if evidence_lookup else "")
+                + "Preserve useful supported facts and qualifiers. The Host binds the revision to the exact dispatched "
                 "candidate; do not return base_candidate_hash. Submit "
                 "segment_updates for changed existing segments: segment_id plus text and/or the COMPLETE evidence_refs "
                 "replacement list. Omitted fields and segments stay exactly unchanged. You may correct any segment, "
@@ -2619,16 +2623,6 @@ def _budgeted_source_result(
                     "continuous_window_required": continuation_requested,
                     "continuous_window_read": continuation_requested and not host_state["requested_continuation_unread"],
                     "scope": "at_least_one_complete_unit_per_requested_page_not_semantic_completeness",
-                    "instruction": (
-                        "The user explicitly named these source pages. Before Select/Explain/Revise, "
-                        "Find the unresolved condition using a short literal phrase, then Read the "
-                        "matching complete units and continuation. A preview does not count as reading. "
-                        "When continuous_window_required is true, isolated Query hits from both pages "
-                        "are insufficient: Find a distinctive condition near the boundary, then Read "
-                        "its window_read_ref (the surrounding canonical window), including the continuation. "
-                        "Page coverage does not prove answer support. If the pages cannot be read within "
-                        "the available scope/budget, Stop without claiming the answer is absent."
-                    ),
                 }
         current = invocation.get("host_current_round")
         if not isinstance(current, int) or isinstance(current, bool) or current < 1:
@@ -2668,84 +2662,7 @@ def _budgeted_source_result(
             "budget": _completion_loop_budget(host_state, policy),
             "action_costs": _completion_action_costs(host_state, policy),
             "action_cost_order": ["tools", "models", "reads"],
-            "instruction": (
-                "Deliver the supported parts through Explain/Review before spending capacity on missing details. "
-                "A partial answer is valid; do not wait for every requested detail. Reuse delivered complete units. "
-                + ("Reading has ended after repeated no-progress; use the delivered units. Revise submits "
-                   if host_state.get("reading_converged_after_no_progress") else
-                   "After a rejected review, Find/Read may fill concrete gaps; Revise submits ")
-                + ("segment_updates OR the COMPLETE explanation_segments, bound by the Host to this dispatched candidate (maximum 6 segments, "
-                   if policy.get("candidate_delta_revision") else
-                   "base_candidate_hash plus the COMPLETE explanation_segments (maximum 6 segments, ") +
-                "4 refs per segment; split independently sourced items into separate segments when needed). "
-                "All revised segments are reviewed again. No select/explain bypass after rejection. "
-                + ("Stop or failure closes this request part; only a separate Host-bound request part can start a new task. "
-                   if policy.get("delivery_obligation") else "Stop or failure closes QFO for this parent turn, not ordinary Chat or Skill tools. ") +
-                "A reading limit or missing lookup does not establish absence in the source."
-            ),
         }
-        if policy.get("complete_evidence_model_view"):
-            public["answer_guidance"] = (
-                "With relevant source units already delivered, use Explain to submit explanation_segments with text "
-                "and evidence_refs copied verbatim from each supporting unit's unit_ref. Do not end with ordinary "
-                "source-answer prose before source verification and publication. For candidate_ref_not_issued, "
-                "correct invalid_refs in the same candidate and resubmit Explain (Revise after a rejected review); "
-                "do not Query just to repair identifiers. Keep unsupported gaps as 本轮未核实. "
-                "Answer only the user's requested checks. For a list, account for each named item "
-                "and its supplied qualifiers, matching the item's own complete source row and refs. "
-                "State what the consulted file/version establishes; compare formulation/specification "
-                "only when requested or needed to distinguish the item. Numbering or column placement "
-                "is not itself evidence of absence. "
-                "For a category-enumeration question, cover the requested category, not only a narrower "
-                "subtype or table column. A subset may support a partial answer only with the missing scope explicit. "
-                + CANDIDATE_BINDING_GUIDANCE + " "
-                "Do not add unrequested chapter classifications, mechanisms, "
-                "benefits or extra items. Any necessary additional assertion must have its own support "
-                "among that segment's bound refs; the reviewer cannot silently add citations. "
-                "Do not infer official currency or authority from a filename. Unestablished or differing "
-                "items must be marked unconfirmed or differing, not confirmed absent by an empty search."
-            )
-        if policy.get("anchored_reading"):
-            public["reading_guidance"] = (
-                "Read handles have Host-described read_kind, page and locator. exact_unit reads only one hit; "
-                "anchor_window reads that hit and nearby complete units (at most 8 units / 12000 UTF-8 bytes). "
-                "For nearby requested items prefer its anchor_window and previous_window/next_window over repeated Find for each item. "
-                "document_start/next_window from the document start may be far from a Find hit; choose by location, not only title. "
-                "Each side may be blocked or incomplete; inspect blocked_directions and actual delivered units. "
-                "Only units actually returned in units are evidence. "
-                + ("Explain the supported requested parts at the source's level of specificity, retaining necessary conditions. "
-                "Continue reading only for an unresolved requested fact or a condition needed to interpret it; a more specific value than the source provides is not automatically required. "
-                "A useful partial candidate is allowed with the Host's bounded scope statement for unresolved gaps. Do not trade away candidate/review capacity for optional detail."
-                if policy.get("delivery_obligation") else "When all requested parts are supported, Explain the complete answer.") +
-                " Find ranks literal hits against the original question. When find_continuation_available is true, "
-                "repeat the same literal_keyword to get the next unseen matches; previews still require Read."
-            )
-        if host_state.get("reading_converged_after_no_progress"):
-            public["reading_guidance"] = (
-                "Find/Read is closed after repeated no-progress. Delivered units remain available "
-                "for an evidence-bound candidate and the existing Review. State unresolved gaps; "
-                "do not infer absence from a failed lookup. Stop if no supported answer is possible."
-            )
-        if host_state.get("comparison_find_progress"):
-            public["comparison_documents"] = list(host_state["comparison_find_progress"].values())
-            public["reading_guidance"] = public.get("reading_guidance", "") + (
-                " Named-document comparison: each document's targeted Find status is listed separately. "
-                "A literal no_match or only general/reference material cannot support a disease-specific regimen. "
-                "Read relevant unread handles from each document; then Explain supported facts and explicit gaps. "
-                "When a targeted lookup did not establish relevant content, report only that this lookup did not find it "
-                "(该资料在本次针对性检索中未见相关内容); never infer whole-document absence. "
-                + ("Find is closed after two calls without new complete evidence. Use Read or Explain/Review; do not repeat Find."
-                   if int(host_state.get("comparison_find_no_progress_count") or 0) >= 2 else "Do not accumulate Find previews instead of reading."))
-        if isinstance(host_state.get("rejected_explanation"), dict):
-            public["rejected_candidate"] = host_state["rejected_explanation"]
-            public["revision_guidance"] = candidate_revision_guidance(host_state, policy)
-            conversation_record = _frozen_conversation_record(invocation, policy)
-            if conversation_record is not None:
-                public["revision_guidance"]["conversation_record"] = conversation_record
-                public["revision_guidance"]["conversation_record_usage"] = (
-                    "Use the exact earlier final answer only to check what was said or omitted. "
-                    "It is not medical evidence. Verify reviewer opinions against both the record "
-                    "and the current original sources before revising; keep the requested answer complete.")
     from app.services.document_table_routing_service import KEY as ROUTE_KEY, VERSION as ROUTE_VERSION, eligibility
     if context.get(ROUTE_KEY) == ROUTE_VERSION:
         public[ROUTE_KEY] = ROUTE_VERSION
@@ -2759,7 +2676,191 @@ def _budgeted_source_result(
             public["table_route"] = route
         if route.get("status") == "pending":
             allowed_actions = ["explain"]
+    from app.services.document_section_attribution_service import KEY as SECTION_KEY, POLICY as SECTION_POLICY
+
+    section_policy = bool(policy.get("measured_terminal_input_budget") and context.get(SECTION_KEY))
+    attribution = None
+    if section_policy and isinstance(host_state.get("rejected_review"), dict) and host_state["rejected_review"].get("section_attribution"):
+        from app.services.document_section_attribution_service import review_attribution
+        frozen_request = invocation.get("frozen_target_json") or {}
+        original_question = str(frozen_request.get("execution_request") or frozen_request.get("current_user_message") or "")
+        span = host_state.get("request_scope")
+        scoped_question = original_question[span[0]:span[1]] if isinstance(span, list) and len(span) == 2 else original_question
+        attribution = review_attribution(context, scoped_question, host_state.get("read_units") or [])
+    navigation_actions = {"find", "read", "open"}
+
+    rejected_candidate = host_state.get("rejected_explanation") if policy.get("completion_loop") else None
+    conversation_record = (
+        _frozen_conversation_record(invocation, policy) if isinstance(rejected_candidate, dict) else None
+    )
+
+    def render_completion_guidance(visible: dict[str, Any], actions: list[str]) -> None:
+        # Every measured candidate gets fresh advice for its own action set.
+        can_find = "find" in actions
+        reader = "Read" if "read" in actions else "Open" if "open" in actions else None
+        navigation_allowed = bool(can_find or reader)
+        full_navigation = can_find and reader == "Read"
+        evidence_lookup = "Find/Read" if full_navigation else reader or ("Find" if can_find else None)
+        candidate_action = "Revise" if "revise" in actions else "Explain" if "explain" in actions else None
+        can_read_and_explain = full_navigation and candidate_action == "Explain"
+        if isinstance(visible.get("protocol_error"), dict):
+            error = visible["protocol_error"]
+            instruction = _protocol_recovery_instruction(error, actions, evidence_lookup, candidate_action)
+            visible["protocol_error"] = {
+                **error,
+                "current_allowed_actions": list(actions),
+                **({"instruction": instruction} if instruction else {}),
+            }
+        if "requested_page_reading" in visible and navigation_allowed:
+            page_instruction = (
+                "The user explicitly named these source pages. Before Select/Explain/Revise, "
+                "Find the unresolved condition using a short literal phrase, then Read the "
+                "matching complete units and continuation. A preview does not count as reading. "
+                "When continuous_window_required is true, isolated Query hits from both pages "
+                "are insufficient: Find a distinctive condition near the boundary, then Read "
+                "its window_read_ref (the surrounding canonical window), including the continuation. "
+                "Page coverage does not prove answer support. If the pages cannot be read within "
+                "the available scope/budget, Stop without claiming the answer is absent."
+            )
+            if not can_read_and_explain:
+                page_instruction = (
+                    f"The user explicitly named these source pages. {reader} an issued handle for a missing page or boundary. "
+                    if reader else "The user explicitly named these source pages. Find a short literal phrase for an unresolved condition. "
+                ) + "A preview does not count as reading. Page coverage does not prove answer support."
+            visible["requested_page_reading"] = {**visible["requested_page_reading"], "instruction": page_instruction}
+        if policy.get("completion_loop"):
+            converged = host_state.get("reading_converged_after_no_progress")
+            input_closed = host_state.get("reading_closed_for_input_budget")
+            instruction = (
+                "Deliver the supported parts through Explain/Review before spending capacity on missing details. "
+                "A partial answer is valid; do not wait for every requested detail. Reuse delivered complete units. "
+                f"After a rejected review, {evidence_lookup} may fill concrete gaps; Revise submits "
+                + ("segment_updates OR the COMPLETE explanation_segments, bound by the Host to this dispatched candidate (maximum 6 segments, "
+                   if policy.get("candidate_delta_revision") else
+                   "base_candidate_hash plus the COMPLETE explanation_segments (maximum 6 segments, ") +
+                "4 refs per segment; split independently sourced items into separate segments when needed). "
+                "All revised segments are reviewed again. No select/explain bypass after rejection. "
+                + ("Stop or failure closes this request part; only a separate Host-bound request part can start a new task. "
+                   if policy.get("delivery_obligation") else "Stop or failure closes QFO for this parent turn, not ordinary Chat or Skill tools. ") +
+                "A reading limit or missing lookup does not establish absence in the source."
+            ) if can_read_and_explain else (
+                "Use only current allowed_actions. "
+                + ("" if navigation_allowed else
+                   "Reading stays closed, including after a rejected review. " if converged or input_closed
+                   else "Reading is unavailable in this turn. ")
+                + (f"{candidate_action} supported parts using their own issued refs. Every claim is checked. "
+                   if candidate_action else "")
+                + ("Submit the correction with its existing candidate binding. " if candidate_action == "Revise" else "")
+                + ("Stop if nothing is supported. " if "stop" in actions else "")
+                + "Only local completion permits the parent decision; a reading limit does not establish absence in the source."
+            )
+            visible["completion_loop"] = {**visible["completion_loop"], "instruction": instruction}
+            if not navigation_allowed:
+                if converged:
+                    reason = "Delivered source units are available for Review. Reading stopped after repeated requests."
+                elif input_closed:
+                    reason = "Reading is closed to preserve the existing input limit."
+                else:
+                    reason = "Find, Read and Open are unavailable for the current action budget."
+                visible["reading_guidance"] = (
+                    f"{reason} This local task is still active, not completed or handed to the parent. "
+                    "Follow current allowed_actions. All delivered complete units remain available. "
+                    + ("Use the Host bounded_read_result_text as a separate limitation segment. " if candidate_action else "")
+                    + "No source-wide absence claim."
+                )
+            if policy.get("complete_evidence_model_view"):
+                submission_guidance = (
+                    "With relevant source units already delivered, use Explain to submit explanation_segments with text "
+                    "and evidence_refs copied verbatim from each supporting unit's unit_ref. Do not end with ordinary "
+                    "source-answer prose before source verification and publication. For candidate_ref_not_issued, "
+                    "correct invalid_refs in the same candidate and resubmit Explain (Revise after a rejected review); "
+                    "do not Query just to repair identifiers. "
+                ) if can_read_and_explain else (
+                    f"Use {candidate_action} to submit supported text with evidence_refs copied verbatim from each supporting unit's unit_ref. "
+                    "For candidate_ref_not_issued, correct invalid_refs in the same candidate before resubmitting. "
+                    if candidate_action else ""
+                )
+                visible["answer_guidance"] = submission_guidance + (
+                    "Keep unsupported gaps as 本轮未核实. "
+                    "Answer only the user's requested checks. For a list, account for each named item "
+                    "and its supplied qualifiers, matching the item's own complete source row and refs. "
+                    "State what the consulted file/version establishes; compare formulation/specification "
+                    "only when requested or needed to distinguish the item. Numbering or column placement "
+                    "is not itself evidence of absence. "
+                    "For a category-enumeration question, cover the requested category, not only a narrower "
+                    "subtype or table column. A subset may support a partial answer only with the missing scope explicit. "
+                    + CANDIDATE_BINDING_GUIDANCE + " "
+                    "Do not add unrequested chapter classifications, mechanisms, "
+                    "benefits or extra items. Any necessary additional assertion must have its own support "
+                    "among that segment's bound refs; the reviewer cannot silently add citations. "
+                    "Do not infer official currency or authority from a filename. Unestablished or differing "
+                    "items must be marked unconfirmed or differing, not confirmed absent by an empty search."
+                )
+            if can_read_and_explain and policy.get("anchored_reading"):
+                visible["reading_guidance"] = (
+                    "Read handles have Host-described read_kind, page and locator. exact_unit reads only one hit; "
+                    "anchor_window reads that hit and nearby complete units (at most 8 units / 12000 UTF-8 bytes). "
+                    "For nearby requested items prefer its anchor_window and previous_window/next_window over repeated Find for each item. "
+                    "document_start/next_window from the document start may be far from a Find hit; choose by location, not only title. "
+                    "Each side may be blocked or incomplete; inspect blocked_directions and actual delivered units. "
+                    "Only units actually returned in units are evidence. "
+                    + ("Explain the supported requested parts at the source's level of specificity, retaining necessary conditions. "
+                    "Continue reading only for an unresolved requested fact or a condition needed to interpret it; a more specific value than the source provides is not automatically required. "
+                    "A useful partial candidate is allowed with the Host's bounded scope statement for unresolved gaps. Do not trade away candidate/review capacity for optional detail."
+                    if policy.get("delivery_obligation") else "When all requested parts are supported, Explain the complete answer.") +
+                    " Find ranks literal hits against the original question. When find_continuation_available is true, "
+                    "repeat the same literal_keyword to get the next unseen matches; previews still require Read."
+                )
+            elif navigation_allowed and policy.get("anchored_reading"):
+                visible["reading_guidance"] = (
+                    f"{reader} an issued handle only for an unresolved requested fact or a necessary source condition. "
+                    "Choose the handle by read_kind, page and locator. Only returned units are evidence."
+                    if reader else "Find a short literal phrase for an unresolved requested fact. Previews are not evidence."
+                )
+            if host_state.get("comparison_find_progress"):
+                visible["comparison_documents"] = list(host_state["comparison_find_progress"].values())
+                visible["reading_guidance"] = visible.get("reading_guidance", "") + (
+                    " Named-document comparison: each document's targeted Find status is listed separately. "
+                    "A literal no_match or only general/reference material cannot support a disease-specific regimen. "
+                    + (f"{reader} relevant unread handles from each document" if reader else "")
+                    + (f"; then {candidate_action} supported facts and explicit gaps. " if reader and candidate_action
+                       else ". " if reader else "")
+                    + "When a targeted lookup did not establish relevant content, report only that this lookup did not find it "
+                    "(该资料在本次针对性检索中未见相关内容); never infer whole-document absence. "
+                    + (("Find is closed after two calls without new complete evidence. Use Read or Explain/Review; do not repeat Find."
+                        if int(host_state.get("comparison_find_no_progress_count") or 0) >= 2
+                        else "Do not accumulate Find previews instead of reading.") if can_read_and_explain else "")
+                )
+            if isinstance(rejected_candidate, dict):
+                visible["rejected_candidate"] = rejected_candidate
+                revision = candidate_revision_guidance(host_state, policy, evidence_lookup=evidence_lookup)
+                if conversation_record is not None:
+                    revision["conversation_record"] = conversation_record
+                    revision["conversation_record_usage"] = (
+                        "Use the exact earlier final answer only to check what was said or omitted. "
+                        "It is not medical evidence. Verify reviewer opinions against both the record "
+                        "and the current original sources before revising; keep the requested answer complete."
+                    )
+                visible["revision_guidance"] = revision
+        if section_policy:
+            visible["answer_guidance"] = (
+                "用户明确点名章节：只答本章原文，不能用别章内容补充；本章的‘见【其他章节】’指引本身就是正文答案。"
+                "章节标题不能支持正文事实。"
+                + ("先用标题附近的已发放阅读窗口读到本章正文。" if reader else "")
+                + "整章完整交付需覆盖全部条目、列表和表注；未读全必须明说‘只交付了部分’。归属不定只说‘未能确定’。 "
+                + SECTION_POLICY + " " + str(visible.get("answer_guidance") or "")
+            )
+            if attribution is not None:
+                visible["answer_guidance"] = (
+                    "章节归属是宿主根据冻结原始结构作出的判定，不是可忽略的模型意见。"
+                    "outside_section 的原文再正确也不能写成本章内容；请删除或替换该断言，不得原样重提。"
+                    "只能采用下列 in_section 正文的实际已读 unit_ref，并逐项回答；无正文则"
+                    + ("继续允许的阅读或" if reader else "") + "如实部分交付。 "
+                    + json.dumps(attribution, ensure_ascii=False, separators=(",", ":")) + " " + visible["answer_guidance"]
+                )
+
     if not bool(policy.get("measured_terminal_input_budget")):
+        render_completion_guidance(public, allowed_actions)
         return _result(
             phase=phase,
             status=status,
@@ -2775,47 +2876,19 @@ def _budgeted_source_result(
         policy.get("cumulative_model_input_limit_enabled", True)
     )
     single_limit = int(policy.get("max_single_model_input_bytes", limit))
-    public_payload = dict(public)
+    compact_fields: dict[str, Any] = {}
     if policy.get("compact_active_turn_model_view"):
-        public_payload["units"] = _public_units(
+        compact_fields["units"] = _public_units(
             [
                 dict(item)
                 for item in host_state.get("read_units") or []
                 if isinstance(item, dict)
             ], policy
         )
-        public_payload["delivery_mode"] = str(host_state.get("delivery_mode") or "")
+        compact_fields["delivery_mode"] = str(host_state.get("delivery_mode") or "")
         pending_read_refs = _pending_public_read_refs(host_state, policy)
         if pending_read_refs:
-            public_payload["read_refs"] = pending_read_refs
-        if policy.get("anchored_reading"):
-            public_payload = _share_navigation_previews(public_payload)
-
-    if policy.get("evidence_presentation"):
-        from app.services.document_evidence_presentation_service import generator_view
-        public_payload = generator_view(public_payload, policy["evidence_presentation_version"])
-
-    from app.services.document_section_attribution_service import KEY as SECTION_KEY, POLICY as SECTION_POLICY
-    if context.get(SECTION_KEY):
-        public_payload["answer_guidance"] = (
-            "用户明确点名章节：只答本章原文，不能用别章内容补充；本章的‘见【其他章节】’指引本身就是正文答案。"
-            "章节标题不能支持正文事实，先用标题附近的已发放阅读窗口读到本章正文。"
-            "整章全部条目、列表、表注都要读到并交代；未读全必须明说‘只交付了部分’。归属不定只说‘未能确定’。 "
-            + SECTION_POLICY + " " + str(public_payload.get("answer_guidance") or "")
-        )
-        if isinstance(host_state.get("rejected_review"), dict) and host_state["rejected_review"].get("section_attribution"):
-            from app.services.document_section_attribution_service import review_attribution
-            frozen_request = invocation.get("frozen_target_json") or {}
-            original_question = str(frozen_request.get("execution_request") or frozen_request.get("current_user_message") or "")
-            span = host_state.get("request_scope")
-            scoped_question = original_question[span[0]:span[1]] if isinstance(span, list) and len(span) == 2 else original_question
-            attribution = review_attribution(context, scoped_question, host_state.get("read_units") or [])
-            public_payload["answer_guidance"] = (
-                "章节归属是宿主根据冻结原始结构作出的判定，不是可忽略的模型意见。"
-                "outside_section 的原文再正确也不能写成本章内容；请删除或替换该断言，不得原样重提。"
-                "只能采用下列 in_section 正文的实际已读 unit_ref，并逐项回答；无正文则继续允许的阅读或如实部分交付。 "
-                + json.dumps(attribution, ensure_ascii=False, separators=(",", ":")) + " " + public_payload["answer_guidance"]
-            )
+            compact_fields["read_refs"] = pending_read_refs
 
     maximum_completion_reserve_considered = 0
     measurement_receipt: dict[str, Any] | None = None
@@ -2823,43 +2896,29 @@ def _budgeted_source_result(
 
     def measured(actions: list[str]) -> tuple[dict[str, Any], int, int]:
         nonlocal maximum_completion_reserve_considered, measurement_receipt, reviewer_input_reserve
-        visible = dict(public_payload)
-        if policy.get("delivery_obligation") and host_state.get("reading_closed_for_input_budget"):
+        visible = dict(public)
+        action_set = set(actions)
+        navigation_allowed = bool(navigation_actions.intersection(action_set))
+        render_completion_guidance(visible, actions)
+        visible.update(compact_fields)
+        if policy.get("completion_loop") and not navigation_allowed:
             # These are navigation previews/handles, never source evidence.
-            # Keep every complete unit and coverage item; freeze the smaller
-            # continuation BEFORE measuring and dispatching Explain/Review.
-            for key in ("read_refs", "matches", "next_cursor", "keyword_discovery", "navigation_projection"):
+            for key in ("read_refs", "matches", "next_cursor", "previous_cursor", "keyword_discovery", "navigation_projection"):
                 visible.pop(key, None)
-            visible["reading_guidance"] = (
-                "Reading is closed to preserve the existing input limit; this local task is still active, "
-                "not completed or handed to the parent. Query/Find/Read/Open are unavailable. All delivered complete units "
-                "remain available. Explain supported parts with the Host bounded_read_result_text as a "
-                "separate limitation segment, or Stop if nothing is supported. No source-wide absence claim."
+        elif policy.get("compact_active_turn_model_view") and policy.get("anchored_reading"):
+            visible = _share_navigation_previews(visible)
+        if policy.get("evidence_presentation"):
+            from app.services.document_evidence_presentation_service import generator_view
+            visible = generator_view(
+                visible, policy["evidence_presentation_version"], navigation_allowed="read" in action_set,
             )
-            if isinstance(visible.get("completion_loop"), dict):
-                visible["completion_loop"] = {
-                    **visible["completion_loop"],
-                    "instruction": (
-                        "Use only current allowed_actions. Reading stays closed, including after a rejected review. "
-                        "Explain supported parts using their own issued refs; Review still checks every claim. "
-                        "A permitted Revise must submit the complete candidate with its existing binding. "
-                        "Stop if nothing is supported. Only local completion permits the parent decision; "
-                        "a reading limit does not establish absence in the source."
-                    ),
-                }
         if policy.get("completion_loop"):
             if isinstance(visible.get("incomplete"), dict) and "continuation_available" in visible["incomplete"]:
                 visible["incomplete"] = {
                     **visible["incomplete"],
-                    "continuation_available": bool({"find", "read", "open"} & set(actions)),
+                    "continuation_available": navigation_allowed,
                     **({"find_continuation_available": "find" in actions}
                        if "find_continuation_available" in visible["incomplete"] else {}),
-                }
-            if isinstance(visible.get("protocol_error"), dict):
-                visible["protocol_error"] = {
-                    **visible["protocol_error"], "current_allowed_actions": list(actions),
-                    **({"instruction": _repeated_read_instruction(actions)}
-                       if visible["protocol_error"].get("code") == "agent_controlled_repeated_read_request" else {}),
                 }
         result = normalize_public_tool_result_control(
             _result(
@@ -2897,7 +2956,7 @@ def _budgeted_source_result(
         return result, next_bytes, completion_reserve
 
     candidate, next_bytes, completion_reserve = measured(allowed_actions)
-    read_actions = {"find", "open", "read"} & set(allowed_actions)
+    read_actions = navigation_actions.intersection(allowed_actions)
     def fits(next_input: int, reviewer_input: int) -> bool:
         if cumulative_limit_enabled:
             return cumulative + next_input + reviewer_input <= limit
@@ -2913,7 +2972,7 @@ def _budgeted_source_result(
         if policy.get("delivery_obligation") and host_state.get("read_units"):
             host_state["reading_closed_for_input_budget"] = True
         selected_actions = [
-            action for action in allowed_actions if action not in {"find", "open", "read"}
+            action for action in allowed_actions if action not in navigation_actions
             and not (host_state.get("reading_closed_for_input_budget") and action == "query")
         ]
         candidate, next_bytes, completion_reserve = measured(selected_actions)
@@ -4015,7 +4074,7 @@ def _public_read_descriptor(
     return public
 
 
-def _repeated_read_instruction(actions: list[str]) -> str:
+def _repeated_read_instruction(actions: list[str], candidate_action: str | None) -> str:
     # Use the final projected set, including completion/input budget filtering.
     return (
         "This exact reading request already ran; repeating it cannot add evidence. "
@@ -4024,9 +4083,9 @@ def _repeated_read_instruction(actions: list[str]) -> str:
         + ("Use a still-unread Host-issued read_ref from read_refs when Read is listed. "
            if "read" in actions else "Read is closed; do not retry Read. ")
         + "Do not resend the same request. Use only current_allowed_actions. "
-        "If the requested evidence remains unavailable, submit a supported partial answer "
-        "with explicit gaps through Explain/Review when allowed, or Stop. "
-        "A failed lookup does not establish absence in the document."
+        + (f"Use {candidate_action} to submit a supported partial answer with explicit gaps. " if candidate_action else "")
+        + ("Stop if nothing is supported. " if "stop" in actions else "")
+        + "A failed lookup does not establish absence in the document."
     )
 
 
@@ -4090,6 +4149,44 @@ def _partial_after_unchanged_revision(
                      contract_version=str(policy["tool_contract_version"]))
 
 
+def _protocol_recovery_instruction(
+    error: dict[str, Any], actions: list[str], evidence_lookup: str | None, candidate_action: str | None,
+) -> str | None:
+    code = error.get("code")
+    details = error.get("details") or {}
+    if details.get("path") == "request_part":
+        return "继续当前任务就不要填 request_part；只有开启原问题中尚未处理的独立分句任务时才填写。"
+    if code == "agent_controlled_reading_no_progress":
+        return (
+            "Reading has stopped because the same request repeated after feedback. "
+            "All delivered complete units remain available. "
+            + (f"Use {candidate_action} to submit an evidence-bound answer with unresolved gaps. " if candidate_action else "")
+            + ("Stop if these units cannot support an answer. " if "stop" in actions else "")
+            + "Stopping reading does not establish absence in the source. Do not Find/Read again."
+        )
+    if code == "agent_controlled_repeated_read_request":
+        return _repeated_read_instruction(actions, candidate_action)
+    if code == "agent_controlled_revision_invalid" and details.get("reason") == "unchanged_candidate":
+        return (
+            "The revised candidate is identical to the rejected candidate. This did not submit a new review. "
+            "Use the rejected review's feedback to change the unsupported text or its bound evidence; "
+            + (f"{evidence_lookup} may supply missing evidence. " if evidence_lookup else "")
+            + "Do not resend the same candidate. If no supported revision is possible, Stop. "
+            "Repeating this unchanged revision ends this evidence attempt."
+        )
+    if code == "agent_controlled_candidate_ref_not_issued":
+        return (
+            "Correct invalid_refs in the same candidate: copy evidence_refs verbatim from each supporting "
+            "delivered unit's unit_ref, bound to that unit's own text. "
+            + (f"Use {candidate_action} to resubmit the corrected candidate. " if candidate_action else "")
+            + "Do not Query just to repair identifiers or end with ordinary source-answer prose "
+            "before source verification and publication. Keep unsupported gaps as 本轮未核实. No reference substitution or nearest-match repair is performed. "
+            + ("Stop if the candidate cannot be supported. " if "stop" in actions else "")
+            + "Repeating these unissued refs closes this attempt without another review."
+        )
+    return None
+
+
 def _recoverable_protocol_result(
     conn: Any,
     *,
@@ -4139,7 +4236,14 @@ def _recoverable_protocol_result(
         return _fixed_terminal(
             context=context, phase=str((prior[-1].get("_host_state") or {}).get("phase") or "find"),
             publication_status=STATUS_RETRIEVAL_FAILED,
-            failure_kind="agent_controlled_reading_no_progress",
+            failure_kind=(
+                "agent_controlled_reading_no_progress_after_delivery"
+                if (
+                    policy["tool_contract_version"] == "default-agent-controlled-excerpt-tool/v24"
+                    and reading_after_convergence and previous.get("read_units")
+                )
+                else "agent_controlled_reading_no_progress"
+            ),
             prior=prior, budget=budget, policy=policy, model_input_bytes=model_input_bytes,
         )
     # The invalid call itself consumed one model round and one tool action.
@@ -4215,27 +4319,8 @@ def _recoverable_protocol_result(
             "retry_permitted": bool(allowed) and not repeated_read,
             "current_allowed_actions": allowed,
             **({"details": dict(failure_details)} if failure_details else {}),
-            **({"instruction": "继续当前任务就不要填 request_part；只有开启原问题中尚未处理的独立分句任务时才填写。"}
-               if (failure_details or {}).get("path") == "request_part" else {"instruction": (
-                "Reading has stopped because the same request repeated after feedback. "
-                "All delivered complete units remain available. Use Explain (or Revise "
-                "after a rejected candidate) to submit an evidence-bound answer for Review, "
-                "or Stop if these units cannot support an answer. State unresolved gaps; "
-                "stopping reading does not establish absence in the source. Do not Find/Read again."
-            )} if converge_reading else {"instruction": _repeated_read_instruction(allowed)} if repeated_read else {"instruction": (
-                "The revised candidate is identical to the rejected candidate. This did not submit a new review. "
-                "Use the rejected review's feedback to change the unsupported text or its bound evidence; "
-                "Find/Read may supply missing evidence. Do not resend the same candidate. If no supported "
-                "revision is possible, Stop. Repeating this unchanged revision ends this evidence attempt."
-            )} if unchanged_revision else {"instruction": (
-                "Correct invalid_refs in the same candidate: copy evidence_refs verbatim from each supporting "
-                "delivered unit's unit_ref, bound to that unit's own text, and resubmit Explain (Revise after "
-                "a rejected review). Do not Query just to repair identifiers or end with ordinary source-answer "
-                "prose before source verification and publication. Keep unsupported gaps as 本轮未核实. "
-                "No reference substitution or nearest-match repair is performed. Correct the candidate "
-                "or Stop; repeating these unissued refs closes this attempt without another Review."
-            ), "issued_refs": [str(u["candidate_id"]) for u in previous.get("read_units") or []
-                               if u.get("candidate_id")]} if unissued_reference else {}),
+            **({"issued_refs": [str(u["candidate_id"]) for u in previous.get("read_units") or []
+                                if u.get("candidate_id")]} if unissued_reference else {}),
         },
     )
 

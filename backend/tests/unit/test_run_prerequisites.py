@@ -15,7 +15,8 @@ class RunPrerequisites(unittest.TestCase):
 
     def target(self, version, enabled):
         decision = dict(skill=dict(skill_id='s',visibility_scope='system'), version=version,can_run=True)
-        with patch('app.services.skill_run_service.resolve_runtime_policy', return_value=decision), \
+        with patch('app.services.skill_run_service.fetch_one', side_effect=[decision['skill'], {'version_label': 'v1'}]), \
+             patch('app.services.skill_run_service.resolve_runtime_policy', return_value=decision), \
              patch('app.services.patient_record_facts_storage.facts_enabled', return_value=enabled):
             return resolve_public_run_target(MagicMock(), 's', user_id='u')
 

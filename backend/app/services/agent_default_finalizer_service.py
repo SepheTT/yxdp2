@@ -57,6 +57,7 @@ _COMPOSABLE_ANSWER_FAILURE_CODES = frozenset({
     "agent_controlled_protocol_retry_budget_exhausted",
     "agent_controlled_read_ref_not_issued",
     "agent_controlled_reading_no_progress",
+    "agent_controlled_reading_no_progress_after_delivery",
     "agent_controlled_repeated_query_no_progress",
     "publication_commit_validation_failed",
     "commit_source_revalidation_failed",
