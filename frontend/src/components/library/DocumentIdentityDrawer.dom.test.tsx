@@ -89,7 +89,7 @@ assert.equal(changed,4);
 cleanup();
 
 const {default:FileTable}=await import('./FileTable');
-const table=render(<FileTable category="my_files" folderId={null} scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
+const table=render(<FileTable isAdmin category="my_files" folderId={null} scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
 await waitFor(()=>assert.ok(urls.some(u=>u.includes('/library/files?'))));
 fireEvent.click(table.getByRole('button',{name:'更多筛选'}));
 await waitFor(()=>assert.ok(table.getByRole('group',{name:'文档身份'})));

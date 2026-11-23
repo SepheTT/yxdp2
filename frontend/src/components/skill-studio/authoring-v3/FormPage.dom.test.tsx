@@ -1373,7 +1373,7 @@ test("walkthrough: generating moves to the trial; uploaded runtime file and Mark
   }); await settle();
   await startTrial();
   assert.deepEqual(runnerProps.inputFiles, ["uploaded"]);
-  preview = trial({ output: "# 合成结果\n\n**已读取**\n\n|栏目|内容|\n|---|---|\n|来源|合成病例|" });
+  preview = trial({ technical_access: true, output: "# 合成结果\n\n**已读取**\n\n|栏目|内容|\n|---|---|\n|来源|合成病例|" });
   await React.act(async () => { runnerProps.onSavedVersionRunChange({ runId: preview.run_id, running: false, detail: preview }); });
   assert.ok(screen.getByRole("heading", { name: "合成结果" }));
   assert.equal(screen.getByText("已读取").tagName, "STRONG");
@@ -1395,6 +1395,10 @@ test('members retain trial and publishing without the retired editor', async () 
   trialRole = 'member'; await generate();
   assert.equal(!!screen.queryByRole('link', { name: /专业编辑器/ }), false);
   assert.ok(screen.getByRole('button', { name: '开始试跑' }));
+  preview = trial({ technical_access: false, output: '# 合成结果' });
+  await startTrial();
+  assert.ok(screen.getByRole('heading', { name: '合成结果' }));
+  assert.equal(screen.queryByText('查看原文'), null);
 });
 
 test('F06 failed professional route read cannot expose an unchecked editor link', async () => {
