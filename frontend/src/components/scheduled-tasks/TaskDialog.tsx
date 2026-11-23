@@ -6,9 +6,9 @@ import {
   ApiRequestError,
   createScheduledTask,
   updateScheduledTask,
-  listSelectableScheduledSkills,
   previewCron,
   type ScheduledTask,
+  type SelectableScheduledSkill,
 } from "@/lib/api";
 import {
   Dialog,
@@ -29,14 +29,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { useSelectableScheduledSkills, type SelectableScheduledSkills } from "./selectable";
+import { scheduleConfigError } from "./presentation";
 import { Switch } from "@/components/ui/switch";
 import { Loader2 } from "lucide-react";
-import { oneShotInputValue, oneShotInstant } from './one-shot';
+import { oneShotInputValue, oneShotInstant, shanghaiDateTime } from './one-shot';
 
 const CRON_PRESETS: { label: string; template: string }[] = [
   { label: "每天", template: "{MM} {HH} * * *" },
-  { label: "每周一", template: "{MM} {HH} * * 1" },
-  { label: "工作日", template: "{MM} {HH} * * 1-5" },
+  { label: "每周一", template: "{MM} {HH} * * mon" },
+  { label: "工作日", template: "{MM} {HH} * * mon-fri" },
   { label: "每月1日", template: "{MM} {HH} 1 * *" },
   { label: "自定义", template: "" },
 ];
@@ -46,14 +49,8 @@ interface TaskDialogProps {
   onOpenChange: (open: boolean) => void;
   task: ScheduledTask | null;
   onSuccess: () => void;
-  /**
-   * Pre-selection handed over by 「创建定时任务」 on the publish success page.
-   * `versionId` is an exact published version: it is submitted with the task and
-   * the scheduler runs that version, instead of re-resolving "whatever is
-   * published" at fire time.
-   */
-  presetSkillId?: string | null;
-  presetSkillVersionId?: string | null;
+  catalog: SelectableScheduledSkills;
+  handoff?: SelectableScheduledSkill | null;
 }
 
 export function TaskDialog({
@@ -61,8 +58,8 @@ export function TaskDialog({
   onOpenChange,
   task,
   onSuccess,
-  presetSkillId = null,
-  presetSkillVersionId = null,
+  catalog,
+  handoff = null,
 }: TaskDialogProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -71,7 +68,6 @@ export function TaskDialog({
   // Form state
   const [taskName, setTaskName] = useState("");
   const [skillId, setSkillId] = useState("");
-  const [skillVersionId, setSkillVersionId] = useState<string | null>(null);
   const [inputText, setInputText] = useState("");
   const [triggerType, setTriggerType] = useState<ScheduledTask['trigger_type']>("cron");
   const [runAt, setRunAt] = useState('');
@@ -79,7 +75,7 @@ export function TaskDialog({
   const [cronTime, setCronTime] = useState("08:00");
   const [cronExpression, setCronExpression] = useState("0 8 * * *");
   const [intervalSeconds, setIntervalSeconds] = useState(3600);
-  const [intervalUnit, setIntervalUnit] = useState<"minutes" | "hours">("hours");
+  const [intervalUnit, setIntervalUnit] = useState<"seconds" | "minutes" | "hours">("hours");
   const [intervalValue, setIntervalValue] = useState(1);
   const [maxRetries, setMaxRetries] = useState(0);
   const [retryDelay, setRetryDelay] = useState(60);
@@ -87,33 +83,21 @@ export function TaskDialog({
   const [networkEnabled, setNetworkEnabled] = useState(false);
   const [notifyOn, setNotifyOn] = useState<"always" | "failure" | "never">("failure");
 
-  // Skills list
-  const [skills, setSkills] = useState<Array<{ skill_id: string; skill_name: string }>>([]);
+  const pin = task?.skill_version_id;
+  const exact = useSelectableScheduledSkills(user?.user_id, open && Boolean(pin), task?.skill_id, pin ?? undefined);
+  const exactOption = pin ? exact.items[0] : handoff;
+  const exactSkillId = pin ? task?.skill_id : handoff?.skill_id;
+  const skills = exactSkillId
+    ? [...(exactOption ? [exactOption] : []), ...catalog.items.filter((item) => item.skill_id !== exactSkillId)]
+    : catalog.items;
+  const selected = skills.find((item) => item.skill_id === skillId);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
-  // Cron preview
   const [cronPreviewRuns, setCronPreviewRuns] = useState<string[]>([]);
   const [cronError, setCronError] = useState("");
   const [cronRetry, setCronRetry] = useState(0);
-  const [skillsError, setSkillsError] = useState("");
-  const [skillsLoading, setSkillsLoading] = useState(false);
-  const [skillsRetry, setSkillsRetry] = useState(0);
-
-  // UI state
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-
-  // Load skills
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    setSkills([]); setSkillsLoading(true); setSkillsError("");
-    void listSelectableScheduledSkills().then((items) => {
-      if (!cancelled) setSkills(items);
-    }).catch(() => {
-      if (!cancelled) setSkillsError("加载能力列表失败，可能是权限已变化或网络异常，请重试。");
-    }).finally(() => { if (!cancelled) setSkillsLoading(false); });
-    return () => { cancelled = true; };
-  }, [open, skillsRetry]);
 
   // Reset form when dialog opens
   useEffect(() => {
@@ -121,7 +105,6 @@ export function TaskDialog({
       if (task) {
         setTaskName(task.task_name);
         setSkillId(task.skill_id);
-        setSkillVersionId(task.skill_version_id ?? null);
         setInputText(task.input_text || "");
         setTriggerType(task.trigger_type);
         setRunAt(oneShotInputValue(task.run_at));
@@ -131,20 +114,22 @@ export function TaskDialog({
         if (secs >= 3600 && secs % 3600 === 0) {
           setIntervalUnit("hours");
           setIntervalValue(secs / 3600);
-        } else {
+        } else if (secs % 60 === 0) {
           setIntervalUnit("minutes");
-          setIntervalValue(Math.round(secs / 60));
+          setIntervalValue(secs / 60);
+        } else {
+          setIntervalUnit("seconds");
+          setIntervalValue(secs);
         }
-        setMaxRetries(task.max_retries);
-        setRetryDelay(task.retry_delay_seconds);
-        setTimeoutSeconds(task.timeout_seconds);
-        setNetworkEnabled(task.network_enabled);
-        setNotifyOn(task.notify_on as "always" | "failure" | "never");
+        setMaxRetries(task.max_retries ?? 0);
+        setRetryDelay(task.retry_delay_seconds ?? 60);
+        setTimeoutSeconds(task.timeout_seconds ?? 600);
+        setNetworkEnabled(task.network_enabled ?? false);
+        setNotifyOn(task.notify_on ?? "failure");
         setCronPreset("自定义");
       } else {
         setTaskName("");
-        setSkillId(presetSkillId ?? "");
-        setSkillVersionId(presetSkillId ? presetSkillVersionId ?? null : null);
+        setSkillId(handoff?.skill_id ?? "");
         setInputText("");
         setTriggerType("cron");
         setRunAt('');
@@ -161,9 +146,10 @@ export function TaskDialog({
         setNotifyOn("failure");
       }
       setError("");
+      setAdvancedOpen(false);
       setCronPreviewRuns([]);
     }
-  }, [open, presetSkillId, presetSkillVersionId, task]);
+  }, [open, handoff, task]);
 
   // Auto-build cron from preset + time
   useEffect(() => {
@@ -175,11 +161,11 @@ export function TaskDialog({
     setCronExpression(expr);
   }, [cronPreset, cronTime, triggerType]);
 
-  // Auto-calc interval seconds
-  useEffect(() => {
-    const secs = intervalUnit === "hours" ? intervalValue * 3600 : intervalValue * 60;
-    setIntervalSeconds(secs);
-  }, [intervalValue, intervalUnit]);
+  function changeInterval(value: number, unit: typeof intervalUnit) {
+    setIntervalValue(value);
+    setIntervalUnit(unit);
+    setIntervalSeconds(value * (unit === "hours" ? 3600 : unit === "minutes" ? 60 : 1));
+  }
 
   // Preview cron (debounced)
   useEffect(() => {
@@ -206,7 +192,21 @@ export function TaskDialog({
   const handleSubmit = async () => {
     setError("");
     if (!taskName.trim()) { setError("请输入任务名称"); return; }
-    if (!skillId) { setError("请选择能力"); return; }
+    if (!selected) { setError("请选择可用于定时任务的能力"); return; }
+    if (selected.requires_input_text && !inputText.trim()) {
+      setError("请填写每次执行的内容。");
+      return;
+    }
+    if (selected.supports_sandbox_settings && (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600)) {
+      setAdvancedOpen(true);
+      setError("一次代码运行最长时间须为 1 到 3600 秒。");
+      return;
+    }
+    if (!Number.isInteger(maxRetries) || !Number.isInteger(retryDelay) || maxRetries < 0 || maxRetries > 5 || retryDelay < 10 || retryDelay > 600) {
+      setAdvancedOpen(true);
+      setError("再试次数须为 0 到 5 次，等待时间须为 10 到 600 秒。");
+      return;
+    }
     const instant = triggerType === 'run_at' ? oneShotInstant(runAt) : undefined;
     if (triggerType === 'run_at' && !instant) { setError('请选择晚于当前时间的执行日期和时间'); return; }
 
@@ -215,15 +215,13 @@ export function TaskDialog({
       const payload = {
         task_name: taskName.trim(),
         skill_id: skillId,
-        // Only kept while the user stays on the pre-selected capability. Picking
-        // a different skill drops the pin, and the host drops it too.
-        skill_version_id: skillVersionId ?? undefined,
+        skill_version_id: handoff?.skill_id === skillId ? handoff.skill_version_id : undefined,
         input_text: inputText,
         trigger_type: triggerType,
         run_at: instant,
         cron_expression: triggerType === "cron" ? cronExpression : undefined,
         interval_seconds: triggerType === "interval" ? intervalSeconds : undefined,
-        network_enabled: networkEnabled,
+        network_enabled: isAdmin && selected.supports_sandbox_settings ? networkEnabled : undefined,
         timeout_seconds: timeoutSeconds,
         max_retries: maxRetries,
         retry_delay_seconds: retryDelay,
@@ -236,8 +234,13 @@ export function TaskDialog({
         await createScheduledTask(payload);
       }
       onSuccess();
-    } catch (exc: any) {
-      setError(exc?.detail || exc?.message || "操作失败");
+    } catch (exc: unknown) {
+      const detail = exc instanceof ApiRequestError && typeof exc.detail === "string" ? exc.detail : "";
+      if (detail.startsWith("skill_not_runnable:")) {
+        setError(scheduleConfigError(detail.slice("skill_not_runnable:".length).trim()).alert);
+      } else {
+        setError(detail || "暂时无法保存定时任务，请稍后再试。");
+      }
     } finally {
       setLoading(false);
     }
@@ -245,7 +248,7 @@ export function TaskDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+      <DialogContent aria-describedby={undefined} className="max-w-lg max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? "编辑定时任务" : "新建定时任务"}</DialogTitle>
         </DialogHeader>
@@ -253,39 +256,43 @@ export function TaskDialog({
         <div className="space-y-4 py-2">
           {/* Task Name */}
           <div>
-            <Label>任务名称 *</Label>
-            <Input value={taskName} onChange={(e) => setTaskName(e.target.value)} placeholder="如：每日药品价格采集" maxLength={100} />
+            <Label htmlFor="schedule-name">任务名称 *</Label>
+            <Input id="schedule-name" value={taskName} onChange={(e) => setTaskName(e.target.value)} placeholder="例如：药事制度重点提示" maxLength={100} />
           </div>
 
           {/* Skill */}
           <div>
-            <Label>选择能力 *</Label>
-            <Select
-              value={skillId}
-              onValueChange={(value) => {
-                setSkillId(value);
-                setSkillVersionId(value === presetSkillId ? presetSkillVersionId ?? null : null);
-              }}
-            >
-              <SelectTrigger><SelectValue placeholder="选择一个能力" /></SelectTrigger>
+            <Label id="schedule-skill-label">选择能力 *</Label>
+            <Select value={selected?.skill_id ?? ""} onValueChange={setSkillId}>
+              <SelectTrigger aria-labelledby="schedule-skill-label"><SelectValue placeholder="选择一个能力" /></SelectTrigger>
               <SelectContent>
-                {skills.map((s) => (
-                  <SelectItem key={s.skill_id} value={s.skill_id}>{s.skill_name}</SelectItem>
+                {skills.map((skill) => (
+                  <SelectItem key={skill.skill_id} value={skill.skill_id}>{skill.skill_name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            {skillsLoading ? <p role="status" className="text-sm text-muted-foreground">正在加载能力列表…</p> : skillsError ? <div role="alert" className="text-sm text-danger-fg">{skillsError}<Button variant="outline" size="sm" onClick={() => setSkillsRetry((value) => value + 1)}>重试加载能力</Button></div> : !skills.length ? <p className="text-sm text-muted-foreground">暂无可选能力，请先发布可用于定时任务的能力，或联系管理员确认权限。</p> : null}
+            {catalog.status === "loading" && <p role="status">正在加载可选能力…</p>}
+            {catalog.status === "error" && <div role="alert">加载能力列表失败。<Button variant="outline" size="sm" onClick={catalog.retry}>重试加载能力</Button></div>}
+            {pin && exact.status === "loading" && <p role="status">正在确认当前能力版本…</p>}
+            {pin && exact.status === "error" && <div role="alert">暂时无法确认已选版本。<Button variant="outline" size="sm" onClick={exact.retry}>重试确认版本</Button></div>}
+            {pin && exact.status === "ready" && !exactOption && <p role="alert">原版本已无法定时运行，请另选一个能力。</p>}
+            {catalog.status === "ready" && !skills.length && !pin && (
+              <p className="text-sm text-muted-foreground">暂无可选能力，请联系平台管理员开通。</p>
+            )}
+            <p className="text-sm text-muted-foreground">需要手动选择病历、表格或上传文件的能力，请在能力页面运行。</p>
           </div>
 
-          {/* Input Text */}
           <div>
-            <Label>输入内容</Label>
-            <Textarea value={inputText} onChange={(e) => setInputText(e.target.value)} placeholder="能力的输入参数..." rows={3} />
+            <Label htmlFor="schedule-input">每次执行的内容{selected?.requires_input_text ? " *" : ""}</Label>
+            <Textarea id="schedule-input" aria-describedby="schedule-input-help" aria-required={selected?.requires_input_text}
+              value={inputText} onChange={(e) => setInputText(e.target.value)}
+              placeholder="例如：从已绑定的院内药事制度中整理交接班注意事项。" rows={3} />
+            <p id="schedule-input-help" className="text-sm text-muted-foreground">写下每次都要做的事和希望得到的结果。任务每次都会收到同一段文字。</p>
           </div>
 
           {/* Schedule Config */}
           <div className="border-t border-faint pt-4">
-            <Label className="text-caption font-semibold">调度配置</Label>
+            <Label className="text-caption font-semibold">什么时候执行</Label>
             <RadioGroup value={triggerType} onValueChange={(v) => setTriggerType(v as ScheduledTask['trigger_type'])} className="flex gap-4 mt-2">
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="run_at" id="run_at" />
@@ -293,11 +300,11 @@ export function TaskDialog({
               </div>
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="cron" id="cron" />
-                <Label htmlFor="cron" className="font-normal">按规则重复（高级）</Label>
+                <Label htmlFor="cron" className="font-normal">按日历重复</Label>
               </div>
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="interval" id="interval" />
-                <Label htmlFor="interval" className="font-normal">固定间隔</Label>
+                <Label htmlFor="interval" className="font-normal">每隔一段时间</Label>
               </div>
             </RadioGroup>
 
@@ -325,12 +332,12 @@ export function TaskDialog({
                 </div>
                 {cronPreset === "自定义" && (
                   <div className="space-y-1"><Input aria-label="自定义重复规则" value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} placeholder="0 8 * * *" className="h-9" />
-                    <p className="text-xs text-muted-foreground">按“分 时 日 月 星期”填写，例如 0 8 * * 1-5 表示每周一至周五早上 8 点执行。</p></div>
+                    <p className="text-xs text-muted-foreground">按“分 时 日 月 星期”填写，例如 0 8 * * mon-fri 表示每周一至周五早上 8 点执行。</p></div>
                 )}
                 {cronError ? <div role="alert" className="text-sm text-danger-fg">{cronError}<Button size="sm" variant="outline" onClick={() => setCronRetry((value) => value + 1)}>重试执行时间预览</Button></div> : null}
                 {cronPreviewRuns.length > 0 && (
                   <p className="text-xs text-muted-foreground">
-                    接下来：{cronPreviewRuns.map((r) => new Date(r).toLocaleString("zh-CN")).join("、")}
+                    接下来：{cronPreviewRuns.map((r) => shanghaiDateTime(r)).join("、")}
                   </p>
                 )}
               </div>
@@ -339,10 +346,11 @@ export function TaskDialog({
             {triggerType === "interval" && (
               <div className="mt-3 flex items-center gap-2">
                 <span className="text-sm">每</span>
-                <Input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(Number(e.target.value) || 1)} className="w-[80px] h-9" />
-                <Select value={intervalUnit} onValueChange={(v) => setIntervalUnit(v as "minutes" | "hours")}>
+                <Input type="number" min={1} value={intervalValue} onChange={(e) => changeInterval(Number(e.target.value) || 1, intervalUnit)} className="w-[80px] h-9" />
+                <Select value={intervalUnit} onValueChange={(v) => changeInterval(intervalValue, v as typeof intervalUnit)}>
                   <SelectTrigger className="w-[80px] h-9"><SelectValue /></SelectTrigger>
                   <SelectContent>
+                    {task?.interval_seconds && task.interval_seconds % 60 !== 0 ? <SelectItem value="seconds">秒</SelectItem> : null}
                     <SelectItem value="minutes">分钟</SelectItem>
                     <SelectItem value="hours">小时</SelectItem>
                   </SelectContent>
@@ -352,30 +360,39 @@ export function TaskDialog({
             )}
           </div>
 
-          {/* Execution Policy */}
-          <div className="border-t border-faint pt-4 space-y-3">
-            <Label className="text-caption font-semibold">执行策略</Label>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label className="text-xs">失败重试</Label>
-                <Input type="number" min={0} max={5} value={maxRetries} onChange={(e) => setMaxRetries(Number(e.target.value))} className="h-9" />
+          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="rounded-md border border-faint">
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" className="w-full justify-start">高级设置</Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="space-y-3 px-3 pb-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="schedule-retries">失败后再试几次</Label>
+                  <Input id="schedule-retries" type="number" min={0} max={5} value={maxRetries} onChange={(e) => setMaxRetries(Number(e.target.value))} />
+                  <p className="text-xs text-muted-foreground">填 0 时，失败后就结束这次执行。</p>
+                </div>
+                <div>
+                  <Label htmlFor="schedule-retry-delay">再试前等多久（秒）</Label>
+                  <Input id="schedule-retry-delay" type="number" min={10} max={600} value={retryDelay} onChange={(e) => setRetryDelay(Number(e.target.value))} />
+                  <p className="text-xs text-muted-foreground">设置了再试次数时才生效。</p>
+                </div>
               </div>
-              <div>
-                <Label className="text-xs">重试间隔（秒）</Label>
-                <Input type="number" min={10} max={600} value={retryDelay} onChange={(e) => setRetryDelay(Number(e.target.value))} className="h-9" />
-              </div>
-            </div>
-            <div>
-              <Label className="text-xs">执行超时（秒）</Label>
-              <Input type="number" min={1} max={3600} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(Number(e.target.value))} className="h-9 w-[120px]" />
-            </div>
-            {isAdmin && (
-              <div className="flex items-center gap-2">
-                <Switch checked={networkEnabled} onCheckedChange={setNetworkEnabled} />
-                <Label className="text-sm font-normal">允许联网</Label>
-              </div>
-            )}
-          </div>
+              {selected?.supports_sandbox_settings && (
+                <div>
+                  <Label htmlFor="schedule-timeout">一次代码运行最长时间（秒）</Label>
+                  <Input id="schedule-timeout" type="number" min={1} max={3600} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(Number(e.target.value))} className="w-[120px]" />
+                  <p className="text-xs text-muted-foreground">默认 10 分钟，适用于能力执行中的代码运行。</p>
+                  {isAdmin && <div className="mt-3">
+                    <div className="flex items-center gap-2">
+                      <Switch id="schedule-network" checked={networkEnabled} onCheckedChange={setNetworkEnabled} />
+                      <Label htmlFor="schedule-network">为本任务额外开启联网</Label>
+                    </div>
+                    <p className="text-xs text-muted-foreground">实际访问仍受能力和系统权限限制。</p>
+                  </div>}
+                </div>
+              )}
+            </CollapsibleContent>
+          </Collapsible>
 
           {/* Notification */}
           <div className="border-t border-faint pt-4">
@@ -401,9 +418,9 @@ export function TaskDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
-          <Button onClick={handleSubmit} disabled={loading || skillsLoading || Boolean(skillsError) || !skills.length}>
+          <Button onClick={handleSubmit} disabled={loading || !selected}>
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {isEdit ? "保存" : "创建定时任务"}
+            {isEdit ? "保存" : "创建任务"}
           </Button>
         </DialogFooter>
       </DialogContent>

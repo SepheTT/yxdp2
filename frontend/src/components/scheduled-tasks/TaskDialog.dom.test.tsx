@@ -13,7 +13,7 @@ function mock(path: string, exports: object) {
   const id = require.resolve(path); require.cache[id] = { id, filename: id, loaded: true, exports } as never;
 }
 const created: Record<string, unknown>[] = [];
-mock('@/lib/auth-context', { useAuth: () => ({ user: { role: 'member' } }) });
+mock('@/lib/auth-context', { useAuth: () => ({ user: { role: 'member', user_id: 'synthetic-member' } }) });
 mock('@/lib/api', { ...require('@/lib/api'),
   listSelectableScheduledSkills: async () => [{ skill_id: 'synthetic', skill_name: '合成技能' }],
   previewCron: async () => ({ next_runs: [] }),
@@ -22,21 +22,25 @@ const { render, fireEvent, waitFor, cleanup } = require('@testing-library/react'
 const { TaskDialog } = require('./TaskDialog');
 
 void (async () => {
-  const view = render(<TaskDialog open task={null} presetSkillId="synthetic" onOpenChange={() => {}} onSuccess={() => {}} />);
-  fireEvent.click(view.getByRole('radio', { name: '按规则重复（高级）' }));
+  const skill = { skill_id: 'synthetic', skill_name: '合成技能', skill_version_id: 'exact-1',
+    requires_input_text: false, supports_sandbox_settings: false };
+  const view = render(<TaskDialog open task={null} handoff={skill}
+    catalog={{ status: 'ready', items: [], retry() {} }} onOpenChange={() => {}} onSuccess={() => {}} />);
+  fireEvent.click(view.getByRole('radio', { name: '按日历重复' }));
   assert.ok(view.getByText(/例如：每天早上 8 点执行/));
   assert.doesNotMatch(view.container.textContent || '', /Cron/);
-  await waitFor(() => assert.equal((view.getByRole('button', { name: '创建定时任务' }) as HTMLButtonElement).disabled, false));
-  fireEvent.change(view.getByPlaceholderText('如：每日药品价格采集'), { target: { value: '合成一次性任务' } });
+  await waitFor(() => assert.equal((view.getByRole('button', { name: '创建任务' }) as HTMLButtonElement).disabled, false));
+  fireEvent.change(view.getByPlaceholderText('例如：药事制度重点提示'), { target: { value: '合成一次性任务' } });
   fireEvent.click(view.getByRole('radio', { name: '只执行一次' }));
   assert.match(view.getByText(/执行结束后自动完成/).textContent || '', /错过指定时间不补跑/);
   fireEvent.change(view.getByLabelText('执行日期和时间（北京时间）'), { target: { value: '2020-01-01T08:00' } });
-  fireEvent.click(view.getByRole('button', { name: '创建定时任务' }));
+  fireEvent.click(view.getByRole('button', { name: '创建任务' }));
   assert.equal(created.length, 0);
   assert.ok(view.getByText('请选择晚于当前时间的执行日期和时间'));
   fireEvent.change(view.getByLabelText('执行日期和时间（北京时间）'), { target: { value: '2099-01-01T08:00' } });
-  fireEvent.click(view.getByRole('button', { name: '创建定时任务' }));
+  fireEvent.click(view.getByRole('button', { name: '创建任务' }));
   await waitFor(() => assert.equal(created.length, 1));
+  assert.equal(created[0].skill_version_id, 'exact-1');
   assert.equal(created[0].trigger_type, 'run_at');
   assert.equal(created[0].run_at, '2099-01-01T00:00:00.000Z');
   assert.equal(created[0].cron_expression, undefined);

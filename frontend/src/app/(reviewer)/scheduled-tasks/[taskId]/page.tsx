@@ -54,15 +54,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { useSelectableScheduledSkills } from "@/components/scheduled-tasks/selectable";
+import { scheduleConfigError, scheduleLabel, scheduleTimezone } from "@/components/scheduled-tasks/presentation";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
 import { toast } from "sonner";
-
-const CONFIG_ERROR_COPY: Record<string, { badge: string; alert: string }> = {
-  skill_missing: { badge: "技能不存在", alert: "关联技能不存在或已被删除，任务无法继续执行。请编辑任务更换技能或删除任务。" },
-  skill_archived: { badge: "技能已下线", alert: "关联技能已被管理员下线，任务已自动暂停。恢复上线后可重新启用任务。" },
-  version_unavailable: { badge: "无可用版本", alert: "技能无已发布版本，任务无法执行。请联系技能发布者。" },
-  runtime_not_ready: { badge: "运行时未就绪", alert: "技能运行时未就绪（deep_agent 模式）。请等待 preflight 完成或联系管理员。" },
-};
 
 const SKIP_REASON_COPY: Record<string, { title: string; alert: string }> = {
   missed_schedule: { title: '已错过，未执行', alert: '错过了指定执行时间，沿用不补跑规则；本次未执行，不会再次调度。' },
@@ -105,21 +100,6 @@ function relativeTime(iso: string | null): string {
 function formatDateTime(iso: string | null): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleString("zh-CN", { hour12: false });
-}
-
-function formatSchedule(task: ScheduledTaskDetail): string {
-  if (task.trigger_type === 'run_at') return `只执行一次 · ${shanghaiDateTime(task.run_at)}（北京时间）`;
-  if (task.trigger_type === "cron") {
-    return task.cron_expression || "—";
-  }
-  const intervalSeconds = task.interval_seconds || 0;
-  if (intervalSeconds >= 3600 && intervalSeconds % 3600 === 0) {
-    return `每 ${intervalSeconds / 3600} 小时执行一次`;
-  }
-  if (intervalSeconds >= 60 && intervalSeconds % 60 === 0) {
-    return `每 ${intervalSeconds / 60} 分钟执行一次`;
-  }
-  return `每 ${intervalSeconds} 秒执行一次`;
 }
 
 function StatCard({
@@ -263,7 +243,8 @@ export default function ScheduledTaskDetailPage() {
     }
   };
 
-  const configErr = task?.config_error_reason ? CONFIG_ERROR_COPY[task.config_error_reason] : null;
+  const catalog = useSelectableScheduledSkills(user?.user_id, dialogOpen);
+  const configErr = task?.config_error_reason ? scheduleConfigError(task.config_error_reason) : null;
   const skipInfo = task?.last_skip_reason ? SKIP_REASON_COPY[task.last_skip_reason] : null;
 
   if (loading) {
@@ -368,7 +349,7 @@ export default function ScheduledTaskDetailPage() {
                     技能 {task.skill_name || "已下线"}
                   </Badge>
                   <Badge variant="secondary" className="bg-background/80">
-                    调度 {formatSchedule(task)}
+                    调度 {scheduleLabel(task)}
                   </Badge>
                   <Badge variant="secondary" className="bg-background/80">
                     最近创建于 {formatDateTime(task.created_at)}
@@ -422,9 +403,9 @@ export default function ScheduledTaskDetailPage() {
                 hint={task.current_run_id ? "已有实例在执行，详情见下方最近执行列表" : "当前没有运行中的实例"}
               />
               <StatCard
-                label="联网与通知"
-                value={task.network_enabled ? "联网开启" : "离线模式"}
-                hint={task.notify_on === "always" ? "每次执行都通知" : task.notify_on === "failure" ? "仅失败时通知" : "当前不通知"}
+                label="执行通知"
+                value={task.notify_on === "always" ? "每次执行后" : task.notify_on === "failure" ? "仅失败时" : "无需通知"}
+                hint=""
                 tone={configErr ? "danger" : "default"}
               />
             </div>
@@ -552,7 +533,7 @@ export default function ScheduledTaskDetailPage() {
           <div className="space-y-6">
             <PageSectionCard
               title="任务配置"
-              description="查看调度、超时、重叠控制和通知等配置字段。"
+              description="查看执行时间、失败后的处理和通知。"
             >
               <div className="space-y-4 px-6 py-5 text-sm">
                 <div className="space-y-1">
@@ -564,8 +545,8 @@ export default function ScheduledTaskDetailPage() {
                 </div>
                 <div className="space-y-1">
                   <div className="text-xs font-medium text-muted-foreground">调度规则</div>
-                  <div className="font-medium text-foreground">{formatSchedule(task)}</div>
-                  <div className="text-xs text-muted-foreground">时区 {task.timezone || "UTC"}</div>
+                  <div className="font-medium text-foreground">{scheduleLabel(task)}</div>
+                  <div className="text-xs text-muted-foreground">{scheduleTimezone(task.timezone)}</div>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1">
@@ -573,13 +554,13 @@ export default function ScheduledTaskDetailPage() {
                     <div className="font-medium text-foreground">{task.max_retries} 次</div>
                     <div className="text-xs text-muted-foreground">重试间隔 {task.retry_delay_seconds} 秒</div>
                   </div>
-                  <div className="space-y-1">
-                    <div className="text-xs font-medium text-muted-foreground">执行超时</div>
+                  {task.supports_sandbox_settings && <div className="space-y-1">
+                    <div className="text-xs font-medium text-muted-foreground">一次代码运行最长时间</div>
                     <div className="font-medium text-foreground">{task.timeout_seconds} 秒</div>
                     <div className="text-xs text-muted-foreground">
-                      {task.network_enabled ? "允许联网执行" : "保持离线执行"}
+                      {task.network_enabled ? "任务已额外开启联网" : "任务未额外开启联网"}
                     </div>
-                  </div>
+                  </div>}
                 </div>
                 <div className="space-y-1">
                   <div className="text-xs font-medium text-muted-foreground">通知策略</div>
@@ -649,7 +630,7 @@ export default function ScheduledTaskDetailPage() {
         </div>
       </Main>
 
-      <TaskDialog open={dialogOpen} onOpenChange={setDialogOpen} task={task} onSuccess={() => { setDialogOpen(false); fetchTask(); }} />
+      <TaskDialog open={dialogOpen} onOpenChange={setDialogOpen} task={task} catalog={catalog} onSuccess={() => { setDialogOpen(false); fetchTask(); }} />
 
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
