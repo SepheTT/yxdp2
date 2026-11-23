@@ -60,18 +60,18 @@ for (const shell of [false, true]) test(`rerun restores complete mapping through
   await screen.findByText('已带入上次运行的设置，可直接预览，也可修改');
   assert.deepEqual(reads, ['prior']);
   assert.deepEqual(inspections[0], {skill_id: shell ? 'wrapper' : 'skill', skill_version_id: shell ? 'wv1' : 'v1', file_id: 'file', sheet: '原表'});
-  for (const [label, value] of [['工作表', '原表'], ['表头行', '2,3'], ['数据起始行', '4'], ['分组键列', '序号'], ['列对应：序号', 'B'], ['计算列：数量', '数量'], ['计算列：名称', '名称']]) {
+  for (const [label, value] of [['工作表', '原表'], ['表头行', '2,3'], ['数据起始行', '4'], ['用于合并的编号列', '序号'], ['列对应：序号', 'B'], ['计算列：数量', '数量'], ['计算列：名称', '名称']]) {
     assert.equal((screen.getByLabelText(label) as HTMLInputElement).value, value);
   }
-  assert.equal((screen.getByLabelText('分组列为空的行并入上一行所在组') as HTMLInputElement).checked, true);
+  assert.equal((screen.getByLabelText('编号为空的行接在上一条有编号的材料后') as HTMLInputElement).checked, true);
   assert.equal(screen.queryByLabelText('之前的运行ID'), null);
   assert.equal(screen.queryByRole('button', {name: '复用列对应'}), null);
   assert.equal((screen.getByRole('button', {name: '开始运行'}) as HTMLButtonElement).disabled, true);
   fireEvent.click(screen.getByRole('button', {name: '预览审核对象'}));
-  await screen.findByText('我已核对列对应、分组键和完整审核对象');
+  await screen.findByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'});
   assert.deepEqual(previews[0].mapping, original);
   assert.equal((screen.getByRole('button', {name: '开始运行'}) as HTMLButtonElement).disabled, true);
-  fireEvent.click(screen.getByText('我已核对列对应、分组键和完整审核对象'));
+  fireEvent.click(screen.getByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'}));
   await waitFor(() => assert.equal((screen.getByRole('button', {name: '开始运行'}) as HTMLButtonElement).disabled, false));
   fireEvent.click(screen.getByRole('button', {name: '开始运行'}));
   await waitFor(() => assert.deepEqual(pushes, ['/skill-runs/new-run']));
@@ -83,20 +83,20 @@ test('editing restored settings invalidates preview and confirmation without mut
   render(<Entry params={{skillId: 'skill'}}/>);
   await screen.findByText('已带入上次运行的设置，可直接预览，也可修改');
   fireEvent.click(screen.getByRole('button', {name: '预览审核对象'}));
-  await screen.findByText('我已核对列对应、分组键和完整审核对象');
-  fireEvent.click(screen.getByText('我已核对列对应、分组键和完整审核对象'));
-  fireEvent.click(screen.getByLabelText('分组列为空的行并入上一行所在组'));
-  assert.equal((screen.getByLabelText('分组列为空的行并入上一行所在组') as HTMLInputElement).checked, false);
-  for (const [label, value] of [['分组键列', ''], ['计算列：数量', ''], ['列对应：名称', 'C'], ['表头行', '1'], ['数据起始行', '2'], ['名称资料 · 名称', '数量']]) {
+  await screen.findByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'});
+  fireEvent.click(screen.getByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'}));
+  fireEvent.click(screen.getByLabelText('编号为空的行接在上一条有编号的材料后'));
+  assert.equal((screen.getByLabelText('编号为空的行接在上一条有编号的材料后') as HTMLInputElement).checked, false);
+  for (const [label, value] of [['用于合并的编号列', ''], ['计算列：数量', ''], ['列对应：名称', 'C'], ['表头行', '1'], ['数据起始行', '2'], ['名称资料 · 名称', '数量']]) {
     fireEvent.change(screen.getByLabelText(label), {target: {value}});
     assert.equal((screen.getByLabelText(label) as HTMLInputElement).value, value);
   }
-  assert.equal(screen.queryByText('我已核对列对应、分组键和完整审核对象'), null);
+  assert.equal(screen.queryByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'}), null);
   assert.equal(screen.queryByText('已带入上次运行的设置，可直接预览，也可修改'), null);
   assert.equal((screen.getByRole('button', {name: '开始运行'}) as HTMLButtonElement).disabled, true);
   fireEvent.click(screen.getByRole('button', {name: '预览审核对象'}));
-  await screen.findByText('我已核对列对应、分组键和完整审核对象');
-  assert.equal((screen.getByText('我已核对列对应、分组键和完整审核对象').querySelector('input') as HTMLInputElement).checked, false);
+  await screen.findByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'});
+  assert.equal((screen.getByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'}) as HTMLInputElement).checked, false);
   assert.deepEqual(previews.at(-1).mapping, {...original, group_key_field: null, group_continuation: undefined,
     supply_days_mapping: {raw_name: '名称'}, column_mapping: {...original.column_mapping, 名称: 'C'}, header_rows: [1], data_start_row: 2,
     tool_inputs: {lookup: {name: '数量'}}});
@@ -108,12 +108,12 @@ for (const denied of [true, false]) test(`unavailable mapping falls back to edit
   restoreError = denied; restored = null;
   render(<Entry params={{skillId: 'skill'}}/>);
   await screen.findByText(/未能带入上次运行的设置/);
-  await screen.findByLabelText('分组键列');
+  await screen.findByLabelText('用于合并的编号列');
   assert.equal(screen.queryByRole('alert'), null);
   assert.equal(inspections[0].file_id, 'file');
   assert.equal(inspections[0].sheet, undefined);
   fireEvent.click(screen.getByRole('button', {name: '预览审核对象'}));
-  await screen.findByText('我已核对列对应、分组键和完整审核对象');
+  await screen.findByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'});
   assert.equal(previews[0].mapping.group_key_field, '序号');
 });
 
@@ -123,10 +123,10 @@ for (const continuation of [false, true]) test(`first upload selects suggested g
   fireEvent.change(await screen.findByLabelText('上传审核表'), {target: {files: [new File(['synthetic'], 'synthetic.csv')]}});
   await screen.findByText('已按「序号」分组（识别到同一编号连续多行），可改回不分组');
   assert.deepEqual(reads, []);
-  assert.equal((screen.getByLabelText('分组键列') as HTMLSelectElement).value, '序号');
-  assert.equal((screen.getByLabelText('分组列为空的行并入上一行所在组') as HTMLInputElement).checked, continuation);
-  fireEvent.change(screen.getByLabelText('分组键列'), {target: {value: ''}});
-  assert.equal((screen.getByLabelText('分组键列') as HTMLSelectElement).value, '');
+  assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '序号');
+  assert.equal((screen.getByLabelText('编号为空的行接在上一条有编号的材料后') as HTMLInputElement).checked, continuation);
+  fireEvent.change(screen.getByLabelText('用于合并的编号列'), {target: {value: ''}});
+  assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '');
   assert.equal(screen.queryByText(/已按「序号」分组/), null);
 });
 
@@ -134,22 +134,22 @@ test('no suggestion stays ungrouped; restored ungrouped mapping takes priority o
   inspection.group_suggestion = null;
   const view = render(<TableReviewPrepare skillId="skill" versionId="v1"/>);
   fireEvent.change(screen.getByLabelText('上传审核表'), {target: {files: [new File(['synthetic'], 'synthetic.csv')]}});
-  await screen.findByLabelText('分组键列');
-  assert.equal((screen.getByLabelText('分组键列') as HTMLSelectElement).value, '');
+  await screen.findByLabelText('用于合并的编号列');
+  assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '');
   assert.equal(screen.queryByText(/已按/), null);
   view.unmount(); inspection = structuredClone(base);
   render(<TableReviewPrepare skillId="skill" versionId="v1" preselectedFileId="file" restoredMapping={inspection.mapping}/>);
   await screen.findByText('已带入上次运行的设置，可直接预览，也可修改');
-  assert.equal((screen.getByLabelText('分组键列') as HTMLSelectElement).value, '');
+  assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '');
 });
 
 test('trial applies grouping defaults but retains its confirmed mapping on restoration', async () => {
   const props = {skillId: 'skill', versionId: 'v1', preselectedFileId: 'file', trial: true};
   const view = render(<TableReviewPrepare {...props}/>);
   await screen.findByText(/已按「序号」分组/);
-  assert.equal((screen.getByLabelText('分组键列') as HTMLSelectElement).value, '序号');
+  assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '序号');
   view.unmount();
   render(<TableReviewPrepare {...props} restoredMapping={inspection.mapping}/>);
   await screen.findByText(/已沿用最近一次试做/);
-  assert.equal((screen.getByLabelText('分组键列') as HTMLSelectElement).value, '');
+  assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '');
 });

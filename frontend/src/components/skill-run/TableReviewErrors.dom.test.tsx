@@ -27,7 +27,7 @@ test('EX-013 empty rows explains how to correct the file or starting row',async(
  await waitFor(()=>assert.ok(view.getByLabelText('工作表')));
  fireEvent.click(view.getByRole('button',{name:'预览审核对象'}));
  await waitFor(()=>assert.match(view.getByRole('alert').textContent,/没有数据行.*起始行/));
- assert.equal(view.queryByText('我已核对列对应、分组键和完整审核对象'),null);
+ assert.equal(view.queryByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'}),null);
 });
 test('supported table uploads use the shared case-material upload before inspection',async()=>{
  const view=render(<TableReviewPrepare skillId="s" versionId="v"/>);

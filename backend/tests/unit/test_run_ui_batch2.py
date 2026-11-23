@@ -55,9 +55,10 @@ class RunUiBatch2(unittest.TestCase):
         # The normal environment already points at the worktree's read-only dependency link.
         env = dict(os.environ)
         for name in ('RunEntry.batch2.dom.test.tsx', 'UnifiedSkillRunPage.result-surface.test.ts'):
-            result = subprocess.run(['node', '--import', 'tsx', 'src/components/skill-run/' + name],
-                cwd=root, env=env, text=True, capture_output=True, timeout=60)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            with self.subTest(script=name):
+                result = subprocess.run(['node', '--import', 'tsx', 'src/components/skill-run/' + name],
+                    cwd=root, env=env, text=True, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_table_shell_resolution_keeps_exact_child_and_handles_legacy_registration(self):
         from app.services import skill_run_service as service

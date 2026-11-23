@@ -189,7 +189,7 @@ async function run() {
   await waitFor(() => assert.ok(screen.getByRole("option", { name: "用药点评 · 第 3 版" })));
   assert.deepEqual(calls.find((c) => c.name === "skills")!.args[0], { active_published: true, encounter_input: true, record_version_ids: ["v1"] });
   fireEvent.change(screen.getByLabelText("选择病历能力"), { target: { value: "skill_1" } });
-  fireEvent.click(screen.getByRole("button", { name: "填写运行输入" }));
+  await waitFor(() => assert.equal(pushes.length, 1));
   query = new URLSearchParams(pushes[0].split("?")[1]);
   assert.equal(query.get("record_version_id"), "v1");
   assert.equal(query.get("skill_version_id"), "sv1");
@@ -330,10 +330,15 @@ async function run() {
   fireEvent.change(screen.getByLabelText('选择已发布的能力'), {target:{value:'skill_1'}});
   assert.equal((screen.getByRole('button', {name:'批量检查'}) as HTMLButtonElement).disabled, false);
   skillAvailable = false;
+  const navigationCount = pushes.length;
   batch.rerender(React.createElement(BatchRecordLaunch, {resources:[{encounter_id:'e2',version_id:'v2'}]}));
   await waitFor(() => assert.ok(screen.getByText(/分类信息已暂停整理/)));
   assert.equal((screen.getByRole('button', {name:'批量检查'}) as HTMLButtonElement).disabled, true);
-  assert.equal((screen.getByLabelText('选择已发布的能力') as HTMLSelectElement).value, '');
+  assert.equal((screen.getByLabelText('选择已发布的能力') as HTMLSelectElement).value, 'skill_1');
+  const unavailable = screen.getByRole('option', {name:'用药点评（暂不可用） · 第 3 版'}) as HTMLOptionElement;
+  assert.equal(unavailable.disabled, true);
+  fireEvent.click(screen.getByRole('button', {name:'批量检查'}));
+  assert.equal(pushes.length, navigationCount);
   cleanup();
   runConfig = {...base, can_run:false,block_message:"分类信息已暂停整理，请改用只读原文的版本。",
     alternative_versions:[{version_id:"original-v2",label:"只读原文版"}]};

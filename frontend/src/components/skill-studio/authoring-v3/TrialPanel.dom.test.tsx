@@ -78,8 +78,8 @@ test('real column UI inspects preselected sample, binds platform columns and use
  await view.findByLabelText('列对应：名称');assert.equal(inspectCalls[0].file_id,'file1');assert.ok(view.getByText('平台能力需要的列'));
  fireEvent.change(view.getByLabelText('模块一 · 名称'),{target:{value:'名称'}});
  assert.equal(invalidated,1);fireEvent.click(view.getByText('预览审核对象'));
- await view.findByText('审核对象 1 个 · 数据 1 行 · 空分组键 0 个');
- fireEvent.click(view.getByLabelText('我已核对列对应、分组键和完整审核对象'));fireEvent.click(view.getByText('确认测试输入'));
+ await view.findByText('审核对象 1 个 · 数据 1 行 · 缺编号 0 行');
+ fireEvent.click(view.getByLabelText('我已核对列对应、合并方式和每份材料'));fireEvent.click(view.getByText('确认测试输入'));
  await waitFor(()=>assert.equal(value?.mappingHash,'mapping1'));assert.equal(value.fileId,'file1');assert.equal(previewCalls[0].mapping.tool_inputs.module1.name,'名称');
 });
 test('late preselected inspection cannot replace the next sample',async()=>{
@@ -136,10 +136,10 @@ test('real column UI shows the restored grouping, continuation and module column
  const values:any[]=[];let invalidated=0;
  const view=render(<RealPrepare skillId="skill1" versionId="version1" preselectedFileId="file1" generic trial restoredMapping={grouped} onMappingChange={()=>invalidated++} onPrepared={(v:any)=>values.push(v)}/>);
  await view.findByLabelText('列对应：名称');assert.equal(inspectCalls[0].sheet,'表1');
- assert.equal((view.getByLabelText('分组键列') as HTMLSelectElement).value,'名称');
- assert.equal((view.getByLabelText('分组列为空的行并入上一行所在组') as HTMLInputElement).checked,true);
+ assert.equal((view.getByLabelText('用于合并的编号列') as HTMLSelectElement).value,'名称');
+ assert.equal((view.getByLabelText('编号为空的行接在上一条有编号的材料后') as HTMLInputElement).checked,true);
  assert.equal((view.getByLabelText('模块一 · 名称') as HTMLSelectElement).value,'名称');
  assert.ok(view.getByText(/已沿用最近一次试做的列对应/));assert.deepEqual(values,[]);
- fireEvent.change(view.getByLabelText('分组键列'),{target:{value:''}});
+ fireEvent.change(view.getByLabelText('用于合并的编号列'),{target:{value:''}});
  assert.equal(invalidated,1);assert.deepEqual(values,[null]);assert.equal(view.queryByText(/已沿用最近一次试做的列对应/),null);
 });
