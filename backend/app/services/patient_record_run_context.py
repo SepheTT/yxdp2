@@ -15,7 +15,8 @@ FACTS_PAUSED = facts.PAUSED
 FACTS_PAUSED_MESSAGE = '分类信息已暂停整理，此技能需要分类信息，请改用只读原文的版本'
 SOURCE_UNSUPPORTED = 'PATIENT_RECORD_SOURCE_UNSUPPORTED'
 # Selected records do not meet the skill's input need: reject before any run starts.
-RECORD_INPUT_BLOCKS = (FACTS_NOT_READY, FACTS_PAUSED, SOURCE_UNSUPPORTED)
+FACTS_SCOPE_MISMATCH = 'PATIENT_RECORD_FACTS_SCOPE_MISMATCH'
+RECORD_INPUT_BLOCKS = (FACTS_NOT_READY, FACTS_PAUSED, FACTS_SCOPE_MISMATCH, SOURCE_UNSUPPORTED)
 NAMED_RECORD_LIMIT = 20
 
 
@@ -208,8 +209,13 @@ def version_prerequisite(version, *, conn=None, record_version_ids=None, user_id
                 if error.status_code != 409:
                     raise
                 return dict(code=FACTS_NOT_READY, message='所选病历的原文还没准备好，请等待处理完成，或选择其他病历。')
-            if not facts.current_for_run(conn, selected, run):
-                availability=facts.current_selection(conn,selected,run,light=True)
+            try:
+                availability = facts.current_selection(conn, selected, run, light=True)
+            except ValueError as error:
+                if str(error) != 'medication_generation_scope_mismatch':
+                    raise
+                return dict(code=FACTS_SCOPE_MISMATCH, message='这份病历的分类资料与所选版本不一致，请选择其他病历，或联系管理员。')
+            if not availability['generation']:
                 return dict(code=FACTS_NOT_READY if facts.facts_enabled() else FACTS_PAUSED,
                     message=availability.get('notice') or (FACTS_NOT_READY_MESSAGE if facts.facts_enabled() else FACTS_PAUSED_MESSAGE + '。也可先打开病历原文或在病历详情中提问；没有合适版本时，请联系创建者。'))
         return None  # Pausing generation never invalidates an existing usable snapshot.

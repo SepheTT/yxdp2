@@ -14,7 +14,7 @@ let user: { role: string; access_profile: string; user_id?: string } = { role: "
 const routes: string[] = [];
 let ownLoads = 0;
 let versions: PatientRecordVersion[] = [];
-let encounters = [{ encounter_id: "own", uploaded_by: "owner", uploader_name: "本人", display_summary: "本人演示", created_at: "2026", identifier_summary: [], version_count: 1 }];
+let encounters = [{ encounter_id: "own", uploaded_by: "owner", uploader_name: "本人", display_summary: "本人演示", created_at: "2026", identifier_summary: [{identifier_type: "medical_record_no", raw_value: "自身-001"}], version_count: 1 }];
 const router = { push: (url: string) => { routes.push(url); params = new URL(url, "http://local").searchParams; },
   replace: (url: string) => { routes.push(url); params = new URL(url, "http://local").searchParams; } };
 for (const [path, exports] of [
@@ -48,7 +48,7 @@ test("tabs replace the table, keep URL through refresh/history and scope upload 
   await waitFor(() => assert.ok(screen.getByText("synthetic")));
   assert.equal(screen.getAllByRole("table").length, 1);
   assert.equal(screen.queryByText("批量运行"), null);
-  assert.equal(screen.queryByLabelText("搜索姓名、医院或号码"), null);
+  assert.equal(screen.queryByLabelText("搜索病案号、就诊号、科室或诊断"), null);
   assert.equal(screen.queryByRole("button", { name: "上传病历" }), null);
   cleanup();
   const before = ownLoads;
@@ -75,12 +75,12 @@ test("department records show uploader and keep selection while hiding record ma
   user = { user_id: "owner", role: "member", access_profile: "standard" };
   params = new URLSearchParams();
   encounters = [previous[0], { ...previous[0], encounter_id: "peer-record", uploaded_by: "peer",
-    uploader_name: "同科室医生", display_summary: "同科室演示" }];
+    uploader_name: "同科室医生", display_summary: "同科室演示", identifier_summary: [{identifier_type: "medical_record_no", raw_value: "同科室-002"}] }];
   try {
     render(<Page />);
     await waitFor(() => assert.ok(screen.getByText("上传人：同科室医生")));
-    const own = screen.getByText("本人演示").closest("tr")!;
-    const peer = screen.getByText("同科室演示").closest("tr")!;
+    const own = screen.getByText("病案号 自身-001").closest("tr")!;
+    const peer = screen.getByText("病案号 同科室-002").closest("tr")!;
     assert.equal(within(own).queryByText("上传人：本人"), null);
     assert.ok(within(own).getByRole("button", { name: /更多操作/ }));
     assert.equal(within(peer).queryByRole("button", { name: /更多操作/ }), null);
@@ -100,11 +100,11 @@ test("an empty HIS encounter shows its source and reason once", async () => {
   encounters = [empty];
   try {
     render(<Page />);
-    const row = (await screen.findByText("本人演示")).closest("tr")!;
-    assert.equal((row.textContent?.match(/H2000/g) || []).length, 1);
+    const row = (await screen.findByText("病案号 自身-001")).closest("tr")!;
+    assert.doesNotMatch(row.textContent || "", /H2000|本人演示/);
     assert.equal(within(row).getAllByText("HIS 中这次就诊没有病历内容").length, 1);
     assert.doesNotMatch(row.textContent || "", /分类信息还在整理/);
-    assert.ok(screen.getByRole("columnheader", { name: "医院 / 数据来源及就诊号码" }));
+    assert.ok(screen.getByRole("columnheader", { name: "就诊概要" }));
   } finally {
     cleanup(); encounters = previous;
   }
@@ -142,7 +142,7 @@ test("read permission hides HIS tab even when URL requests it", async () => {
   }
 });
 
-test("pending HIS rows display frozen source number or HIS fallback while PDF retains filename", async () => {
+test("pending HIS rows display frozen source number or HIS fallback while PDF filenames are omitted from the list", async () => {
   const { render, screen, waitFor, cleanup, fireEvent } = await import("@testing-library/react");
   const { default: Page } = await import("../../app/(reviewer)/patient-records/page");
   user = { role: "member", access_profile: "standard" }; params = new URLSearchParams();
@@ -157,9 +157,10 @@ test("pending HIS rows display frozen source number or HIS fallback while PDF re
     render(<Page />);
     await waitFor(() => assert.ok(screen.getByText("院内病案 · 病案号 00012345")));
     assert.ok(screen.getAllByText("院内病案").some(node => node.closest("tbody")));
-    assert.ok(screen.getByText("上传病历.pdf"));
+    assert.equal(screen.queryByText("上传病历.pdf"), null);
+    assert.ok(screen.getAllByText("上传病历").some(node => node.closest("tbody")));
     assert.equal(screen.queryByText("hospital-record.json"), null);
-    fireEvent.change(screen.getByLabelText("搜索姓名、医院或号码"), { target: { value: "00012345" } });
+    fireEvent.change(screen.getByLabelText("搜索病案号、就诊号、科室或诊断"), { target: { value: "00012345" } });
     await waitFor(() => assert.equal(screen.queryByText("上传病历.pdf"), null));
     assert.ok(screen.getByText("院内病案 · 病案号 00012345"));
     assert.equal(versions[0].encounter_id, null);

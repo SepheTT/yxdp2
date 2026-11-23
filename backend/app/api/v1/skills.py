@@ -616,7 +616,7 @@ def get_skill_package_item(
         package_id,
         owner_user_id=current_user.user_id,
         is_admin=current_user.role == "admin",
-        include_system=include_system,
+        include_system=include_system and current_user.is_admin,
     )
     if not item:
         raise HTTPException(status_code=404, detail="skill package not found")
@@ -636,7 +636,7 @@ def get_skill_package_files(
             package_id,
             owner_user_id=current_user.user_id,
             is_admin=current_user.role == "admin",
-            include_system=include_system,
+            include_system=include_system and current_user.is_admin,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -658,7 +658,7 @@ def get_skill_package_file_content(
             path=path,
             owner_user_id=current_user.user_id,
             is_admin=current_user.role == "admin",
-            include_system=include_system,
+            include_system=include_system and current_user.is_admin,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -874,6 +874,12 @@ def get_skill_resources_item(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
+    skill = get_skill_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    if check_skill_export(skill, current_user):
+        _skill_install_read_version(conn, skill, current_user)
+        raise HTTPException(403, "technical_skill_resources_owner_only")
     try:
         result = get_skill_resources(
             conn,
@@ -1002,7 +1008,7 @@ def get_skill_item(
             "visibility_scope", "skill_kind", "skill_category", "skill_scope", "capability_type",
             "execution_profile", "domain_engine", "capability_family", "current_version",
             "published_version", "launch_contract", "entry_shell_policy", "preferred_entry_shell",
-            "runtime_adapter", "output_object_types",
+            "archived_reason", "runtime_adapter", "output_object_types",
         }}
     return ok(item)
 

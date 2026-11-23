@@ -4,8 +4,11 @@ import copy
 import json
 import unittest
 from unittest.mock import patch
+from app.services import patient_record_identity as identity
 from app.services import patient_record_snapshots as s
 from app.services import patient_record_structure as structure
+from app.services import patient_record_visit_summary as visit_summary
+from app.services.patient_record_reading import public_snapshot_reading
 from app.services.patient_record_search import find_matches, find_snapshot_matches, completeness
 
 
@@ -23,6 +26,92 @@ V={'version_id':'v','parse_run_id':'p','file_sha256':'a'*64,'source_kind':'mda_m
 
 
 class SnapshotReadingTests(unittest.TestCase):
+    def test_visit_summary_bounds_identity_and_preserves_fields_with_many_details(self):
+        text = '主要诊断：合成诊断   姓名：合成身份'
+        cover = dict(version_id='v', source_code='CASE_COVER', data_type='BASIC_INFO', data_json={},
+                     full_text=text, locator=dict(detail_id='cover', unit_id='unit', detail_start=7))
+        unrelated = {**cover, 'full_text': '其他记录：合成内容'}
+        with patch.object(visit_summary, 'fetch_all', side_effect=[[cover], [], []]):
+            summary = visit_summary.for_versions(None, ['v'])['v']
+        self.assertEqual(summary['diagnosis']['value'], '合成诊断')
+        self.assertNotIn('surgery', summary)
+        evidence = summary['diagnosis']
+        self.assertEqual(text[evidence['start'] - 7:evidence['end'] - 7], '合成诊断')
+        with patch.object(visit_summary, 'fetch_all', side_effect=[[cover, *([unrelated] * 15)], [], []]):
+            summary = visit_summary.for_versions(None, ['v'])['v']
+        self.assertEqual(summary['diagnosis']['value'], '合成诊断')
+
+    def test_pdf_summary_reads_confirmed_date_and_never_limits_before_checking_conflicts(self):
+        def fact(dimension, excerpt, **fields):
+            return dict(version_id='v', dimension=dimension, page_no=1, unit_id='unit', excerpt=excerpt,
+                        payload_json={'fields': fields})
+
+        diagnosis = fact('diagnosis', '合成诊断甲', category='主要诊断', name='合成诊断甲')
+        conflict = fact('diagnosis', '合成诊断乙', category='主要诊断', name='合成诊断乙')
+        department = fact('basic_info', '合成科室', name='科室', value='合成科室')
+        date = dict(version_id='v', raw_value='2026年1月2日', source_ref_json={
+            'field': 'admission_date', 'value': '2026年1月2日', 'page_no': 2, 'snippet': '入院日期 2026年1月2日'})
+        with patch.object(visit_summary, 'fetch_all', side_effect=[[], [*([diagnosis] * 26), conflict, department], [date]]) as query:
+            result = visit_summary.for_versions(None, ['v'])['v']
+        self.assertNotIn('diagnosis', result)
+        self.assertEqual(result['department']['value'], '合成科室')
+        self.assertEqual(result['admission_date']['page'], 2)
+        self.assertNotIn('LIMIT', query.call_args_list[1].args[1])
+
+    def test_visit_summary_uses_exact_diagnosis_and_ignores_unlabelled_surgery(self):
+        fields = {'department': '合成科室', 'diagnosis': '摘要文字'}
+        raw = json.dumps(fields, ensure_ascii=False)
+        binding = {'detail_id': 'summary', 'unit_id': 'summary-unit', 'detail_start': 5}
+        summary_row = dict(version_id='v', source_code='SUMMARY', data_type='CASE_INFO',
+                           full_text=raw, data_json=fields, locator=binding)
+        cover_row = dict(version_id='v', source_code='CASE_COVER', data_type='BASIC_INFO', data_json={},
+                         full_text='手术及操作名称\n护理操作',
+                         locator={**binding, 'detail_id': 'cover', 'unit_id': 'cover-unit'})
+        with patch.object(visit_summary, 'fetch_all', side_effect=[[summary_row, cover_row], [], []]):
+            result = visit_summary.for_versions(None, ['v', 'other'])
+        self.assertEqual(result['other'], {})
+        self.assertNotIn('surgery', result['v'])
+        diagnosis = result['v']['diagnosis']
+        self.assertEqual(diagnosis['label'], '摘要诊断')
+        self.assertEqual(diagnosis['detail_id'], 'summary')
+        self.assertEqual(raw[diagnosis['start'] - 5:diagnosis['end'] - 5], diagnosis['value'])
+
+    def test_visit_summary_preserves_literal_surgery_values_and_source_offsets(self):
+        for value in ('不适用', '（未行手术）', '--', '合成手术'):
+            with self.subTest(value=value):
+                text = f'手术名称： {value}   其他字段：合成其他值'
+                cover = dict(version_id='v', source_code='CASE_COVER', data_type='BASIC_INFO', data_json={},
+                             full_text=text, locator=dict(detail_id='cover', unit_id='unit', detail_start=7))
+                with patch.object(visit_summary, 'fetch_all', side_effect=[[cover], [], []]):
+                    surgery = visit_summary.for_versions(None, ['v'])['v'].get('surgery')
+                self.assertIsNotNone(surgery)
+                self.assertEqual(surgery['label'], '手术名称')
+                self.assertEqual(surgery['value'], value)
+                self.assertEqual(surgery['detail_id'], 'cover')
+                self.assertEqual(text[surgery['start'] - 7:surgery['end'] - 7], value)
+
+    def test_pdf_summary_reads_the_same_admission_date_spellings_as_identity_candidates(self):
+        for value in ('2026 年 1 月 2 日', '2026/01/02', '2026年1月2日'):
+            with self.subTest(value=value):
+                candidate, = identity.extract_rules({'page_no': 2, 'text': f'入院日期：{value}'})
+                self.assertEqual(candidate['value'], value)
+                confirmed = dict(version_id='v', raw_value=candidate['value'], source_ref_json=candidate)
+                with patch.object(visit_summary, 'fetch_all', side_effect=[[], [], [confirmed]]):
+                    summary = visit_summary.for_versions(None, ['v'])['v']
+                self.assertEqual(summary.get('admission_date'), dict(value=value, label='入院日期', page=2))
+
+    def test_public_snapshot_projection_removes_raw_fields_without_changing_original(self):
+        payload = dict(source_kind='mda_medcase', raw={'original': True}, data_json={'field': '原件'},
+                       data_content='药品频次：qd', units=[dict(full_text='药品频次：qd',
+                       content={'data_type': 'MEDICATION', 'data_json': {'field': '原件'}, 'raw_metadata': {'a': 1}})])
+        public = public_snapshot_reading(payload, is_admin=False)
+        self.assertNotIn('raw', public)
+        self.assertNotIn('data_json', public)
+        self.assertEqual(public['data_content'], payload['data_content'])
+        self.assertEqual(public['units'][0]['content'], {'data_type': 'MEDICATION'})
+        self.assertIn('data_json', payload['units'][0]['content'])
+        self.assertEqual(public_snapshot_reading(payload, is_admin=True), payload)
+
     def test_all_200_details_exact_segments_unique_directory_and_unknown_empty(self):
         p=payload()
         with patch.object(structure,'call_model',side_effect=AssertionError('model forbidden')):

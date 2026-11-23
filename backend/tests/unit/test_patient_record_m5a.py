@@ -37,17 +37,21 @@ class M5ATests(fixtures.FactStorageTests):
         body.update(overrides)
         return (client or self.client()).post(ROOT+f'/encounters/{source}/merge', json=body)
 
-    def test_appended_confirmation_hospital_and_source_appear_in_all_encounter_reads(self):
+    def test_appended_confirmation_locations_remain_in_detail_but_are_hidden_in_browse(self):
         encounter, _ = self.new_encounter(hospital=None, source=None)
         version = self.upload().json()['data']['version_id']
         self.confirm_version(version, target=encounter, hospital='济南市儿童医院', source='门诊转入')
         detail = self.detail(encounter)
         listed = self.client().get(ROOT+'/encounters').json()['data']['items'][0]
-        for view in (detail, listed):
-            self.assertEqual(view['hospital_values'], ['济南市儿童医院'])
-            self.assertEqual(view['source_values'], ['门诊转入'])
-            self.assertEqual(view['hospital'], '济南市儿童医院')
-            self.assertEqual(view['source'], '门诊转入')
+        self.assertEqual(detail['hospital_values'], ['济南市儿童医院'])
+        self.assertEqual(detail['source_values'], ['门诊转入'])
+        self.assertEqual(detail['hospital'], '济南市儿童医院')
+        self.assertEqual(detail['source'], '门诊转入')
+        self.assertEqual(listed['encounter_id'], encounter)
+        self.assertEqual(listed['hospital_values'], [])
+        self.assertEqual(listed['source_values'], [])
+        self.assertIsNone(listed['hospital'])
+        self.assertIsNone(listed['source'])
 
     def test_merged_confirmation_hospital_appears_in_target_and_candidate(self):
         target, _ = self.new_encounter(hospital=None, source=None)

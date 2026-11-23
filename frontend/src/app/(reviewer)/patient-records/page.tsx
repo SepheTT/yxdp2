@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { RecordActionDialog } from "@/components/patient-records/RecordActionDialog";
 import { RecordAskEntry } from "@/components/patient-records/RecordAskEntry";
+import { RecordVisitSummary, safeVisitTitle, visitEvidenceHref } from "@/components/patient-records/RecordVisitSummary";
 import { BatchRecordLaunch } from '@/components/patient-records/BatchRecordLaunch';
 import type { BatchResource } from '@/components/skill-run/batch-check-types';
 import {
@@ -45,10 +46,8 @@ import {
   ONLY_ACTIVE_VERSION_VOID_DESCRIPTION,
   canWritePatientRecords,
   canManagePatientRecord,
-  encounterLocationDisplay,
   identifierExcerpt,
   parseRecordFilters,
-  patientRecordDisplay,
   patientRecordError,
   patientRecordHasEmptySource,
   recordFilterUrl,
@@ -78,12 +77,12 @@ function summary(row: Row): string {
       const number = row.version.source_record_number?.trim();
       return number ? `院内病案 · 病案号 ${number}` : "院内病案";
     }
-    return row.version.original_name || "待确认身份";
+    return "上传病历";
   }
   const encounter = row.kind === "encounter" ? row.encounter : row.encounter!;
   return [
-    encounterLocationDisplay(encounter),
     ...uniqueIdentifiers(encounter.identifier_summary)
+      .filter(item => ["inpatient_no", "outpatient_no"].includes(item.identifier_type))
       .slice(0, 2)
       .map(
         (item) =>
@@ -94,8 +93,8 @@ function summary(row: Row): string {
     .join(" · ");
 }
 function rowName(row: Row): string {
-  if (row.kind === "version" && !row.encounter) return "待确认身份";
-  return patientRecordDisplay(row.kind === "encounter" ? row.encounter : row.encounter!, false).title;
+  if (row.kind === "version" && !row.encounter) return summary(row);
+  return safeVisitTitle(row.kind === "encounter" ? row.encounter : row.encounter!);
 }
 
 export default function PatientRecordsPage() {
@@ -203,8 +202,8 @@ export default function PatientRecordsPage() {
     const haystack = [
       rowName(row),
       summary(row),
-      row.encounter?.identifier_summary.map((item) => item.raw_value).join(" ") ?? "",
-      row.kind === "version" ? row.version.original_name : "",
+      ...Object.values(row.kind === "encounter" ? row.encounter.visit_summary || {} : row.version.visit_summary || {})
+        .map(field => field.value),
       row.kind === "version" && row.version.source_kind === "mda_medcase" ? row.version.source_record_number : "",
     ]
       .join(" ")
@@ -278,7 +277,7 @@ export default function PatientRecordsPage() {
           unavailableReason={patientRecordNotReadyReason(versionsById.get(batchResources.find(v => !readyVersionIds.has(v.version_id))?.version_id || ''))} /> : null}
         <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4">
           <label className="min-w-56 flex-1 text-sm">
-            搜索姓名、医院或号码
+            搜索病案号、就诊号、科室或诊断
             <Input
               className="mt-1"
               value={query}
@@ -344,13 +343,14 @@ export default function PatientRecordsPage() {
               {visible.length === 0 && rows.length > 0
                 ? "没有符合当前条件的病历。"
                 : canWrite
-                  ? "还没有病历。上传一份 PDF，先确认是哪次就诊。"
+                  ? "还没有可查看的病历。请先到院内病案读入这次就诊。"
                   : "还没有可查看的病历。"}
             </p>
             {canWrite && rows.length === 0 && filters.status === "active" ? (
-              <Button className="mt-4" onClick={() => router.push("/patient-records/uploads/new")}>
-                上传病历
-              </Button>
+              <div className="mt-4 flex justify-center gap-3">
+                <Button onClick={() => update({ tab: "his" })}>去院内病案</Button>
+                <Button variant="outline" onClick={() => router.push("/patient-records/uploads/new")}>上传病历 PDF</Button>
+              </div>
             ) : null}
           </div>
         ) : null}
@@ -360,8 +360,8 @@ export default function PatientRecordsPage() {
               <TableHeader>
                 <TableRow>
                   {canWrite ? <TableHead>选择</TableHead> : null}
-                  <TableHead>患者</TableHead>
-                  <TableHead>医院 / 数据来源及就诊号码</TableHead>
+                  <TableHead>病历</TableHead>
+                  <TableHead>就诊概要</TableHead>
                   <TableHead>处理情况</TableHead>
                   <TableHead className="w-80">操作</TableHead>
                 </TableRow>
@@ -396,7 +396,14 @@ export default function PatientRecordsPage() {
                           <div className="text-xs font-normal text-muted-foreground">上传人：{record.uploader_name || "未填写姓名"}</div>
                         ) : null}
                       </TableCell>
-                      <TableCell className="max-w-md break-words">{summary(row)}</TableCell>
+                      <TableCell className="max-w-md break-words">
+                        <RecordVisitSummary summary={row.kind === "encounter" ? row.encounter.visit_summary : row.version.visit_summary}
+                          evidenceHref={field => {
+                            const encounterId = row.encounter?.encounter_id || shownVersion?.encounter_id;
+                            const versionId = row.kind === "encounter" ? row.encounter.default_readable_version_id : row.version.version_id;
+                            return encounterId && versionId ? visitEvidenceHref(encounterId, versionId, field) : undefined;
+                          }} />
+                      </TableCell>
                       <TableCell>
                         {filters.status === "voided"
                           ? "已作废"

@@ -35,6 +35,40 @@ class _RunId(str):
         return "0" * 32
 
 
+class TestBatchReadiness(unittest.TestCase):
+    def test_readiness_requires_matching_child_fingerprint_and_reports_shared_focus(self):
+        from app.api.v1.skill_runs import batch_check_readiness
+        from app.services import batch_check_service as batch
+        from app.services.encounter_batch_workflow import fixed_batch_definition
+
+        child = dict(skill_id='single', skill_version_id='child-version', input_schema={'fields': [
+            {'key': 'record', 'type': 'encounter'}, {'key': 'focus_scope', 'type': 'textarea'},
+        ]})
+        wrapper = dict(skill_id='wrapper', skill_version_id='batch-version',
+                       compiled_dsl_json=json.dumps(fixed_batch_definition(child)))
+        pin = {**child, 'content_hash': 'frozen'}
+        with patch('app.core.database.fetch_all', return_value=[wrapper]), \
+             patch('app.services.patient_record_run_context.load_user', return_value=_mock_member()), \
+             patch.object(batch.launch, 'eligible_child', return_value=child), \
+             patch.object(batch, 'fetch_one', return_value={}), \
+             patch.object(batch, 'fixed_batch_child', return_value=pin), \
+             patch('app.services.patient_record_publish_service.version_fingerprint', return_value='changed') as digest, \
+             patch('app.services.skill_runtime_policy.resolve_runtime_policy', return_value={'can_run': True}) as policy:
+            def read():
+                result = batch_check_readiness('single', 'child-version', conn=MagicMock(), current_user=_mock_member())
+                self.assertEqual(result.status_code, 200)
+                return json.loads(result.body)['data']
+
+            rejected = read()
+            self.assertFalse(rejected['ready'])
+            self.assertNotIn('wrapper_version_id', rejected)
+            policy.assert_not_called()
+            digest.return_value = 'frozen'
+            self.assertEqual(read(), {'ready': True, 'wrapper_version_id': 'batch-version', 'focus_field_key': 'focus_scope'})
+            policy.return_value = {'can_run': False}
+            self.assertFalse(read()['ready'])
+
+
 class TestResolvePublicRunTarget(unittest.TestCase):
     def test_private_skill_hidden_from_non_owner(self):
         conn = MagicMock()
@@ -54,6 +88,51 @@ class TestResolvePublicRunTarget(unittest.TestCase):
 
         self.assertIsNone(result["skill"])
         self.assertFalse(result["can_run"])
+
+    def test_archived_private_install_keeps_exact_notice_without_run_material(self):
+        skill = dict(skill_id='sk-private', skill_name='Archived', owner_user_id='another',
+            visibility_scope='user', status='archived', archived_reason='已停止提供，旧结果仍可查看。')
+        with patch('app.services.skill_run_service.resolve_runtime_policy',
+                   return_value=dict(skill=skill, reason='archived')), \
+             patch('app.services.skill_access_policy.installed_published_version_id', return_value='pinned') as installed, \
+             patch('app.services.skill_run_service.fetch_one', return_value={'skill_version_id':'pinned'}) as query:
+            config = get_run_config_v2(MagicMock(), 'sk-private', user_id=_TEST_USER_ID, version_id='pinned')
+            self.assertEqual(config['selected_version_id'], 'pinned')
+            self.assertFalse(config['can_run'])
+            self.assertEqual(config['block_message'], skill['archived_reason'])
+            self.assertEqual(config['skill_config_json'], {})
+            self.assertEqual(query.call_args.args[-1], ('sk-private', 'pinned', 'pinned'))
+            self.assertIsNone(get_run_config_v2(MagicMock(), 'sk-private', user_id=_TEST_USER_ID, version_id='other'))
+            installed.return_value = None
+            self.assertIsNone(get_run_config_v2(MagicMock(), 'sk-private', user_id=_TEST_USER_ID, version_id='pinned'))
+
+    def test_table_wrapper_reveals_only_its_frozen_author_column_labels(self):
+        from app.services.skill_run_service import _table_declared_columns
+        version = {'skill_id': 'wrapper', 'skill_version_id': 'wrapped'}
+        schema = {'input_schema_json': json.dumps({'table_columns': [
+            {'label': '编号', 'required': True, 'internal': 'hidden'},
+            {'label': '附注', 'required': False},
+        ]})}
+        with patch('app.services.platform_batch_wrapper.platform_batch_wrapper_child',
+                   return_value=('author', 'sealed')), \
+             patch('app.services.skill_run_service.fetch_one', return_value=schema) as fetch:
+            self.assertEqual(_table_declared_columns(None, version, 'profile', None), [
+                {'label': '编号', 'required': True}, {'label': '附注', 'required': False}])
+            self.assertEqual(fetch.call_args.args[-1], ('author', 'sealed'))
+
+    def test_table_columns_round_trip_through_author_form_and_compiled_schema(self):
+        from app.schemas.authoring_form import AuthoringFormInput
+        from app.schemas.general_authoring import AuthoringInputSchema
+        from app.services.authoring_form_assembler import form_input_schema
+        from app.services.general_authoring_service import _input_schema
+
+        columns = [{'label': '单号', 'required': True}, {'label': '附注', 'required': False}]
+        saved = AuthoringFormInput(name='合成表格', processing='table', table_columns=columns).model_dump()
+        self.assertEqual(saved['table_columns'], columns)
+        schema = form_input_schema(AuthoringFormInput.model_validate(saved))
+        validated = AuthoringInputSchema.model_validate(schema).model_dump()
+        self.assertEqual(_input_schema(validated)['table_columns'], columns)
+        self.assertNotIn('table_columns', _input_schema({'fields': []}))
 
     def test_system_skill_can_run_without_install(self):
         conn = MagicMock()

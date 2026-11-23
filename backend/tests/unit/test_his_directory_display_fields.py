@@ -95,7 +95,10 @@ class FrozenDirectoryTests(fpg.HisFactsPGTests):
                        '/units/' + doc['unit_ids'][0] + '/content'):
             response = client.get(base + suffix)
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json()['data']['document']['detail_labels'], doc['detail_labels'])
+            projected = response.json()['data']['document']
+            self.assertEqual(projected['document_id'], doc['document_id'])
+            self.assertEqual(projected['detail_ids'], doc['detail_ids'])
+            self.assertNotIn('detail_labels', projected)
         response = client.get(base + '/search', params={'q': '甲药'})
         self.assertEqual(response.status_code, 200)
         hit = response.json()['data']['items'][0]

@@ -283,6 +283,7 @@ mock("@/lib/api", { ...api,
       : stored.form.mode !== "workflow" && stored.form.processing === "encounter" ? {record_batch_entry:{skill_id:"batch",version_id:"batch-v1",editor_url:"/skill-studio/flow/batch?version=batch-v1"}} : {}) };
   },
   createRecordBatchDraft: async (...args: any[]) => { calls.push({ name: 'batch-retry', args }); return {record_batch_entry:{skill_id:'batch',version_id:'batch-v1',editor_url:'/skill-studio/flow/batch?version=batch-v1'}}; },
+  getBatchCheckReadiness: async () => ({ready: false}),
   listAuthoringForms: async (...args: any[]) => { calls.push({ name: "list", args }); return { items: [{ ...stored, name: stored.form.name, processing: stored.form.mode === "workflow" ? undefined : stored.form.processing }], total: 1, page: 1, page_size: 10 }; },
   getLibraryFile: async (id: string) => file(id, id === "uploaded" ? "sample.md" : id === "binary" ? "报告.xlsx" : id === "guide" ? "指南.pdf" : `${id}.md`),
   uploadChatFiles: async (...args: any[]) => { calls.push({ name: "chat-upload", args }); return [{ file_id: "uploaded", is_ready: chatUploadReady }]; },
@@ -1583,6 +1584,19 @@ for (const processing of ["material", "table", "encounter"] as const) {
   });
 }
 
+test("table authors save columns in their entered order with required and optional states", async () => {
+  fakeTimers(); await openStepOne();
+  fireEvent.click(screen.getByRole("radio", { name: /表格逐行或分组/ })); await advance(1600);
+  for (const label of ["单号", "附注"]) {
+    fireEvent.change(screen.getByRole("textbox", { name: "表格列名" }), { target: { value: label } });
+    await click("添加列");
+  }
+  fireEvent.click(screen.getByRole("checkbox", { name: "附注为必需列" }));
+  await advance(1600);
+  assert.deepEqual(calls.filter(c => c.name === "update").at(-1)!.args[1].form.table_columns,
+    [{ label: "单号", required: true }, { label: "附注", required: false }]);
+});
+
 test("empty source catalog disables selection and explains administrator configuration", async () => {
   fakeTimers();
   await openStepOne();
@@ -1665,8 +1679,8 @@ test('encounter approval unlocks publication and the generated batch draft link 
   fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'})); await settle();
   await click('确认发布');
   assert.equal(calls.filter(call=>call.name==='approve-record').length,1);
-  assert.ok(screen.getByText(/已生成批量草稿，由管理员试跑后发布/));
-  assert.equal(screen.getByRole('link',{name:'打开病历批量草稿'}).getAttribute('href'),'/skill-studio/flow/batch?version=batch-v1');
+  assert.ok(screen.getByText(/当前没有可运行的病历批量版本/));
+  assert.equal(screen.getByRole('link',{name:'查看批量设置'}).getAttribute('href'),'/skill-studio/flow/batch?version=batch-v1');
   // A record skill is used from the record centre, not from a run page.
   const used = within(screen.getByRole('region', { name: '发布后怎么用' }));
   assert.equal(used.getByRole('link', { name: '去病历中心' }).getAttribute('href'), '/patient-records');
@@ -1691,7 +1705,7 @@ test('record publication stays successful with a readable batch failure and can 
   await click('生成批量草稿');
   assert.deepEqual(calls.find(call => call.name === 'batch-retry')?.args, ['skill-one','version-one']);
   assert.equal(calls.filter(call => call.name === 'publish').length, 1);
-  assert.ok(screen.getByRole('link', {name:'打开病历批量草稿'}));
+  assert.ok(screen.getByRole('link', {name:'查看批量设置'}));
   assert.equal(!!screen.queryByText(/批量草稿暂未生成/), false);
 });
 

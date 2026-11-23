@@ -88,7 +88,9 @@ def snapshot_visit_date(payload):
         and isinstance(detail.get('data_json'), dict))
 
 
-def list_source_records(conn, actor_id, *, mc_code=None, visit_date=None, limit=50, offset=0):
+def list_source_records(conn, actor_id, *, role='member', mc_code=None, visit_date=None, limit=50, offset=0):
+    from app.services.patient_record_access import read_where
+
     where, params = [], []
     if mc_code:
         where.append('i.mc_code=%s'); params.append(mc_code)
@@ -96,29 +98,46 @@ def list_source_records(conn, actor_id, *, mc_code=None, visit_date=None, limit=
         where.append('i.visit_date=%s'); params.append(visit_date)
     predicate = ' AND '.join(where) or 'TRUE'
     total = fetch_one(conn, 'SELECT count(*) AS n FROM mda_medcase_info i WHERE '+predicate, tuple(params))['n']
+    version_acl, version_args = read_where(user_id=actor_id, role=role, table_alias='v')
+    encounter_acl, encounter_args = read_where(user_id=actor_id, role=role, table_alias='e')
     rows = fetch_all(conn, f"""SELECT i.id AS source_record_id,i.mc_code,i.visit_type,i.visit_date,
         (SELECT count(*) FROM mda_medcase_data d WHERE d.mcid=i.id) AS detail_count,
-        (SELECT max(s.source_identity_json->>'read_completed_at') FROM patient_record_snapshot_imports s
-         WHERE s.actor_id=%s AND s.version_id IS NOT NULL AND s.source_identity_json->>'source_record_key'=i.id
-           AND s.source_identity_json->>'inst_id'=i.instid) AS last_read_at,
-        latest.version_id AS last_version_id,latest.encounter_id AS last_encounter_id
+        COALESCE((SELECT max(s.source_identity_json->>'read_completed_at')
+            FROM patient_record_snapshot_imports s WHERE s.actor_id=%s AND s.version_id IS NOT NULL
+            AND s.source_identity_json->>'source_record_key'=i.id
+            AND s.source_identity_json->>'inst_id'=i.instid),latest.read_at) AS last_read_at,
+        latest.version_id AS last_version_id, latest.encounter_id AS last_encounter_id,
+        CASE WHEN latest.version_id IS NOT NULL THEN 'readable'
+             WHEN EXISTS (
+                SELECT 1 FROM patient_record_snapshot_imports s
+                JOIN encounter_versions v ON v.version_id=s.version_id AND v.uploaded_by=s.actor_id
+                JOIN documents doc ON doc.document_id=v.document_id AND doc.owner_kind='encounter'
+                JOIN files f ON f.file_id=v.file_id AND f.source_channel='patient_record_snapshot'
+                LEFT JOIN encounters e ON e.encounter_id=v.encounter_id AND e.uploaded_by=s.actor_id
+                WHERE (v.encounter_id IS NULL OR e.encounter_id IS NOT NULL) AND s.status='succeeded' AND v.status='active' AND v.source_kind='mda_medcase'
+                  AND s.source_identity_json->>'inst_id'=i.instid
+                  AND s.source_identity_json->>'source_record_key'=i.id
+             ) THEN 'restricted' ELSE 'unread' END AS read_state
         FROM mda_medcase_info i
         LEFT JOIN LATERAL (
-            SELECT v.version_id,v.encounter_id FROM patient_record_snapshot_imports s
-            JOIN encounter_versions v ON v.version_id=s.version_id
+            SELECT v.version_id,v.encounter_id,s.source_identity_json->>'read_completed_at' AS read_at
+            FROM patient_record_snapshot_imports s
+            JOIN encounter_versions v ON v.version_id=s.version_id AND v.uploaded_by=s.actor_id
             JOIN documents doc ON doc.document_id=v.document_id AND doc.owner_kind='encounter'
             JOIN files f ON f.file_id=v.file_id AND f.source_channel='patient_record_snapshot'
-            LEFT JOIN encounters e ON e.encounter_id=v.encounter_id
-            WHERE s.actor_id=%s AND v.uploaded_by=s.actor_id AND v.status='active'
-              AND v.source_kind='mda_medcase'
+            LEFT JOIN encounters e ON e.encounter_id=v.encounter_id AND e.uploaded_by=s.actor_id
+            WHERE v.status='active' AND v.source_kind='mda_medcase'
               AND s.source_identity_json->>'source_record_key'=i.id
               AND s.source_identity_json->>'inst_id'=i.instid
-              AND (v.encounter_id IS NULL OR e.uploaded_by=s.actor_id)
-            ORDER BY s.source_identity_json->>'read_completed_at' DESC NULLS LAST,
-                     s.started_at DESC,s.operation_id DESC LIMIT 1
+              AND (v.uploaded_by=%s OR s.status='succeeded')
+              AND {version_acl}
+              AND ((v.encounter_id IS NULL AND (%s OR v.uploaded_by=%s))
+                   OR (e.encounter_id IS NOT NULL AND {encounter_acl}))
+            ORDER BY (v.uploaded_by=%s) DESC, read_at DESC NULLS LAST, s.started_at DESC,s.operation_id DESC LIMIT 1
         ) latest ON TRUE
         WHERE {predicate}
-        ORDER BY i.visit_date DESC NULLS LAST,i.id LIMIT %s OFFSET %s""", (actor_id,actor_id,*params,limit,offset))
+        ORDER BY i.visit_date DESC NULLS LAST,i.id LIMIT %s OFFSET %s""",
+        (actor_id, actor_id, *version_args, role=='admin', actor_id, *encounter_args, actor_id, *params, limit, offset))
     return {'items':json_rows(rows),'total':total}
 
 
@@ -895,7 +914,7 @@ def detail_label(detail):
     if not title:
         title=next((line.strip().lstrip('- ').strip() for line in detail['data_content'].splitlines() if line.strip()),'空明细')
     date=detail.get('visit_date') or fields.get('execution_date') or fields.get('order_start_date')
-    return dict(title=title[:80],date=str(date) if date else None)
+    return dict(title=title.strip().lstrip('#').strip()[:80],date=str(date) if date else None)
 
 
 def canonical_directory_items(items):
@@ -952,7 +971,7 @@ def unit_content(conn, version, unit_id):
     session = active()
     if session is not None:
         return session.unit_content(conn, version, unit_id)
-    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot,include_display=True)
+    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot)
     unit=next((u for u in snapshot['units'] if u['unit_id']==unit_id),None)
     if not unit: raise LookupError('SNAPSHOT_UNIT_NOT_FOUND')
     node=next((n for n in directory['items'] if unit_id in n['unit_ids']),None)
@@ -962,7 +981,7 @@ def unit_content(conn, version, unit_id):
 
 
 def detail_original(conn, version, detail_id):
-    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot,include_display=True)
+    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot)
     detail=next((d for d in snapshot['payload'].data if d['id']==detail_id),None)
     if not detail: raise LookupError('SNAPSHOT_DETAIL_NOT_FOUND')
     node=next((n for n in directory['items'] if detail_id in n['detail_ids']),None)

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
-import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type AuthoringFormAssetRole } from "@/lib/api";
+import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type AuthoringFormAssetRole, type SkillTableColumn } from "@/lib/api";
 import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, type UploadedAsset } from "./AssetRoleDialog";
 import { AttachedMaterials } from "./AttachedMaterials";
@@ -236,7 +236,7 @@ function FormEntryPage() {
       ...(formRef.current.authoring_entry ? {authoring_entry: {...formRef.current.authoring_entry, route: 'workflow' as const}} : {})});
     setDescribing(false); setStep(2); void state.save();
   }
-  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "focus_scope_label" | "body" | "show_normal_items" | "batch_report">>) {
+  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "focus_scope_label" | "body" | "show_normal_items" | "batch_report" | "table_columns">>) {
     const merged = { ...formRef.current, ...next, ...(next.processing === "document" ? { operation: undefined } : {}),
       ...(next.processing && formRef.current.authoring_entry ? {authoring_entry: {...formRef.current.authoring_entry, route: next.processing}} : {}) };
     // A confirmed result shape belongs to the output text it was confirmed with.
@@ -509,6 +509,8 @@ function FormEntryPage() {
             <Input id="focus-scope-label" maxLength={100} value={form.focus_scope_label || ""} disabled={disabled}
               onChange={event => update({ focus_scope_label: event.target.value })} />
           </div>}
+          {form.processing === "table" && <AuthorTableColumns columns={form.table_columns || []} disabled={disabled || busy}
+            onChange={table_columns => update({table_columns: table_columns.length ? table_columns : undefined})} />}
           {form.authoring_questions ? <p className="text-sm">这里只登记材料形态；来源角色和字段由你在②确认，运行接线尚未开放。</p> : form.processing === "document" ? <p className="text-sm">资料从哪来：使用下方依据资料中选定的文档，运行时只补充说明。</p> : <ExternalOperationSource form={form} disabled={disabled || busy} onChange={operation => {
             const { operation: previous, ...rest } = form;
             state.change(operation ? { ...rest, operation } : rest);
@@ -758,4 +760,35 @@ function FormEntryPage() {
       </DialogContent>
     </Dialog>
   </>;
+}
+
+function AuthorTableColumns({ columns, onChange, disabled }: {
+  columns: SkillTableColumn[]; onChange: (columns: SkillTableColumn[]) => void; disabled: boolean;
+}) {
+  const [name, setName] = useState("");
+  const duplicate = columns.some(column => column.label.toLowerCase() === name.trim().toLowerCase());
+  const add = () => {
+    if (!name.trim() || duplicate || columns.length >= 100) return;
+    onChange([...columns, { label: name.trim(), required: true }]);
+    setName("");
+  };
+  return <fieldset className="space-y-2 text-sm" disabled={disabled}>
+    <legend>表格列（选填）</legend>
+    <p className="text-muted-foreground">按模板中出现的顺序添加列，并勾选必须提供的列。</p>
+    {columns.length > 0 && <ol className="space-y-1">
+      {columns.map((column, index) => <li key={column.label} className="flex flex-wrap items-center gap-3">
+        <span>{column.label}</span>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={column.required}
+          aria-label={column.label + "为必需列"}
+          onChange={event => onChange(columns.map((item, i) => i === index ? {...item, required: event.target.checked} : item))} />必需</label>
+        <Button type="button" size="sm" variant="ghost" aria-label={"移除列 " + column.label}
+          onClick={() => onChange(columns.filter((_, i) => i !== index))}>移除</Button>
+      </li>)}
+    </ol>}
+    <div className="flex max-w-md gap-2">
+      <Input aria-label="表格列名" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
+      <Button type="button" variant="outline" disabled={!name.trim() || duplicate || columns.length >= 100} onClick={add}>添加列</Button>
+    </div>
+    {duplicate && <p role="status">已有同名的表格列。</p>}
+  </fieldset>;
 }

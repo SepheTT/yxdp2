@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import html
 import json
@@ -118,12 +118,13 @@ def ground_candidates(page: dict, proposals: list[dict], *, method: str) -> list
 
 
 # Horizontal whitespace only: OCR text rules must never jump to another line.
+ADMISSION_DATE_PATTERN = r'([0-9]{4})[ \t]*(?:年|[-/.])[ \t]*([0-9]{1,2})[ \t]*(?:月|[-/.])[ \t]*([0-9]{1,2})[ \t]*日?'
 VALUE_PATTERNS = {
     'medical_record_no': r'[A-Za-z0-9][A-Za-z0-9._/-]*(?![^\s\u4e00-\u9fff])',
     'inpatient_no': r'[A-Za-z0-9][A-Za-z0-9._/-]*(?![^\s\u4e00-\u9fff])',
     'outpatient_no': r'[A-Za-z0-9][A-Za-z0-9._/-]*(?![^\s\u4e00-\u9fff])',
     'national_id': r'(?:[0-9]{17}[0-9Xx]|[0-9]{15})(?![A-Za-z0-9])',
-    'admission_date': r'[0-9]{4}[ \t]*(?:年|[-/.])[ \t]*[0-9]{1,2}[ \t]*(?:月|[-/.])[ \t]*[0-9]{1,2}[ \t]*日?',
+    'admission_date': ADMISSION_DATE_PATTERN,
 }
 LABELS = {
     'medical_record_no': r'病案号', 'inpatient_no': r'住院号',
@@ -138,7 +139,19 @@ def _hospital_heading(line: str) -> bool:
     return bool(re.fullmatch(r'[\u4e00-\u9fff]{2,35}医院', line.strip()))
 
 
+def parse_admission_date(value: str) -> date | None:
+    match = re.fullmatch(ADMISSION_DATE_PATTERN, value)
+    if not match:
+        return None
+    try:
+        return date(*map(int, match.groups()))
+    except ValueError:
+        return None
+
+
 def _valid_value(field: str, value: str) -> bool:
+    if field == 'admission_date':
+        return parse_admission_date(value) is not None
     if field in {'medical_record_no', 'inpatient_no', 'outpatient_no'}:
         return bool(re.fullmatch(VALUE_PATTERNS[field], value)) and len(re.findall(r'[0-9]', value)) >= 4
     if field in VALUE_PATTERNS:

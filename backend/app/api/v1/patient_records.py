@@ -147,7 +147,7 @@ def _encounter_view(conn, row: dict, *, list_view=False, visit_date_versions=Non
     if not target or target['uploaded_by'] != row['uploaded_by']:
         raise HTTPException(409, 'ENCOUNTER_OWNER_CONFLICT')
     rows = versioning.versions(conn, resolved, row['uploaded_by'])
-    locations = _encounter_location_values(conn, resolved, row['uploaded_by'])
+    locations = {'hospital_values': [], 'source_values': []} if list_view else _encounter_location_values(conn, resolved, row['uploaded_by'])
     identifiers = fetch_all(conn, """SELECT identifier_id,identifier_type,raw_value,encounter_id,source_version_id
         FROM encounter_identifiers WHERE encounter_id=ANY(%s) ORDER BY confirmed_at,identifier_id""",
         (versioning.members(conn, resolved),))
@@ -310,8 +310,12 @@ def list_versions(
 
 @router.get("/versions/{version_id}")
 def get_version(version_id: str, user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
+    from app.services.patient_record_visit_summary import for_versions
+
     row = _version(conn, version_id, user)
-    return ok(_version_view(row, conn=conn, page_count=_page_count(_path(row)) if row.get("source_kind","pdf")=="pdf" else None))
+    view = _version_view(row, conn=conn, page_count=_page_count(_path(row)) if row.get("source_kind","pdf")=="pdf" else None)
+    view['visit_summary'] = for_versions(conn, [version_id]).get(version_id, {})
+    return ok(view)
 
 
 @router.get("/versions/{version_id}/original")
@@ -319,6 +323,8 @@ def download_original(version_id: str, user: CurrentUser = Depends(_reader), con
     row = _version(conn, version_id, user)
     headers = {**PRIVATE_HEADERS, "X-Patient-Record-Voided": str(row["status"] == "voided").lower()}
     if row.get('source_kind')=='mda_medcase':
+        if not user.is_admin:
+            raise HTTPException(403, 'PATIENT_RECORD_ORIGINAL_ADMIN_ONLY')
         from app.services.patient_record_snapshots import read_original
         try: read_original(row)
         except (OSError,ValueError): raise HTTPException(409,'SNAPSHOT_ORIGINAL_CORRUPT')
@@ -350,7 +356,6 @@ def list_encounters(
     status: Literal["active", "voided"] = "active", uploaded_by: str | None = None,
     limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
     q: str = Query('', max_length=200),
-    location: str | None = Query(None, max_length=200),
     encounter_time_from: date | None = None, encounter_time_to: date | None = None,
     ready_only: bool = False, skill_id: str | None = None,
     ran: Literal['yes', 'no'] | None = None, ids_only: bool = False,
@@ -375,12 +380,12 @@ def list_encounters(
         params.append(owner)
     if q.strip():
         literal = '%' + q.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
-        condition += """ AND (e.display_summary ILIKE %s OR e.hospital ILIKE %s OR EXISTS (
+        condition += """ AND EXISTS (
             WITH RECURSIVE family(encounter_id) AS (SELECT e.encounter_id UNION
                 SELECT m.source_encounter_id FROM encounter_merges m JOIN family f ON m.target_encounter_id=f.encounter_id)
             SELECT 1 FROM encounter_identifiers i WHERE i.encounter_id IN (SELECT encounter_id FROM family)
-            AND i.raw_value ILIKE %s))"""
-        params.extend([literal, literal, literal])
+            AND i.raw_value ILIKE %s AND i.identifier_type IN ('medical_record_no','inpatient_no','outpatient_no'))"""
+        params.append(literal)
     filter_by_visit_date = bool(skill_id and (encounter_time_from or encounter_time_to))
     if (encounter_time_from or encounter_time_to) and not filter_by_visit_date:
         # Text dates include ISO dates and historical Chinese dates. Validate the
@@ -397,15 +402,17 @@ def list_encounters(
             if value:
                 condition += f" AND {normalized_date} {operator} %s::date"
                 params.append(value.isoformat())
-    extended = bool(location or ready_only or skill_id or ids_only)
+    extended = bool(ready_only or skill_id or ids_only)
     if not extended:
         total = fetch_one(conn, "SELECT count(*) AS n FROM encounters e WHERE " + condition, tuple(params))["n"]
         rows = fetch_all(conn, "SELECT e.*,COALESCE(NULLIF(uploader.display_name,''),uploader.username,e.uploaded_by) AS uploader_name "
                          "FROM encounters e LEFT JOIN users uploader ON uploader.user_id=e.uploaded_by WHERE " + condition +
                          " ORDER BY e.created_at DESC,e.encounter_id DESC LIMIT %s OFFSET %s",
                          tuple(params + [limit, offset]))
-        return ok({"items": [_encounter_view(conn, row, list_view=True) for row in rows], "total": total})
-    # Readiness and confirmed locations use the same projection as the record centre.
+        items = [_encounter_view(conn, row, list_view=True) for row in rows]
+        _project_browse_summaries(conn, items)
+        return ok({"items": items, "total": total})
+    # Readiness uses the same projection as the record centre.
     # Apply them before paging/capping, otherwise “all” silently misses records.
     rows = fetch_all(conn, "SELECT e.*,COALESCE(NULLIF(uploader.display_name,''),uploader.username,e.uploaded_by) AS uploader_name "
                          "FROM encounters e LEFT JOIN users uploader ON uploader.user_id=e.uploaded_by WHERE " + condition +
@@ -427,7 +434,7 @@ def list_encounters(
             skill_id=skill_id, user_id=user.user_id, include_reports=False)
         for view in views:
             view['latest_skill_run'] = membership.get(view['encounter_id'])
-    result = _select_encounters(views, location=location, ready_only=ready_only, ran=ran,
+    result = _select_encounters(views, ready_only=ready_only, ran=ran,
                                 ids_only=ids_only, limit=limit, offset=offset)
     # Filters/counts need existence only. Decode saved reports for the visible page,
     # never for every matching encounter (or for an ids-only selection).
@@ -442,10 +449,23 @@ def list_encounters(
             if latest_run:
                 _present_encounter_run(latest_run)
             view['latest_skill_run'] = latest_run
-    result['location_options'] = sorted({str(value) for view in views for value in
-        [view.get('hospital'), view.get('source'), *view.get('hospital_values', []), *view.get('source_values', [])] if value})
     result['organizing_count'] = sum(not view['default_run_ready'] for view in views)
+    if not ids_only:
+        _project_browse_summaries(conn, result['items'])
     return ok(result)
+
+
+def _project_browse_summaries(conn, items):
+    from app.services.patient_record_visit_summary import for_versions
+
+    summaries = for_versions(conn, [item.get('default_readable_version_id') for item in items])
+    for item in items:
+        item.update(display_summary=None, hospital=None, source=None, hospital_values=[], source_values=[],
+                    visit_summary=summaries.get(item.get('default_readable_version_id'), {}))
+        item['identifier_summary'] = [
+            value for value in item.get('identifier_summary', [])
+            if value['identifier_type'] in {'medical_record_no', 'inpatient_no', 'outpatient_no'}
+        ]
 
 
 @router.get("/encounters/{encounter_id}")
@@ -465,8 +485,12 @@ def encounter_versions(
     default = versioning.selection(rows)['default_readable_version_id']
     rows = [r for r in rows if status is None or r['status'] == status]
     from app.services.patient_record_snapshots import version_visit_date
+    from app.services.patient_record_visit_summary import for_versions
+
+    summaries = for_versions(conn, [row['version_id'] for row in rows])
     items = [_version_view(row, conn=conn, default_id=default) for row in rows]
     for item, row in zip(items, rows):
+        item['visit_summary'] = summaries.get(row['version_id'], {})
         if row.get('source_kind') == 'mda_medcase' and row['status'] == 'active':
             item['visit_date'] = version_visit_date(conn, row)
     return ok({'items': items,
@@ -536,7 +560,10 @@ def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: s
         rows = fetch_all(conn, f'''SELECT {columns}
             {base} WHERE {condition} ORDER BY gr.created_at DESC,gr.run_id DESC LIMIT %s OFFSET %s''',
             tuple([*params, limit, offset]))
+    from app.services.published_version_display import published_version_numbers
+    numbers = published_version_numbers(conn, list({row['skill_id'] for row in rows}))
     for row in rows:
+        row['published_version_number'] = numbers.get(row['skill_version_id'])
         _present_encounter_run(row)
     return ok({'items': rows, 'total': total})
 
@@ -964,9 +991,10 @@ def document_directory(version_id: str, parse_run_id: str | None = None,
 def read_patient_document(version_id: str, document_id: str, parse_run_id: str | None = None,
                           user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     from app.services import patient_record_structure_storage as structures
+    from app.services.patient_record_reading import public_snapshot_reading
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
     try:
-        result = structures.document_content(conn, version, run, document_id)
+        result = public_snapshot_reading(structures.document_content(conn, version, run, document_id), is_admin=user.is_admin)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except (OSError,ValueError,KeyError,TypeError) as exc:
@@ -1060,7 +1088,7 @@ class HisRecordReadBody(BaseModel):
 def list_his_records(body: HisRecordsQueryBody,
                      user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
     from app.services.patient_record_snapshots import list_source_records
-    return ok(list_source_records(conn,user.user_id,mc_code=body.mc_code,visit_date=body.visit_date,
+    return ok(list_source_records(conn,user.user_id,role=user.role,mc_code=body.mc_code,visit_date=body.visit_date,
                                   limit=body.limit,offset=body.offset))
 
 
@@ -1117,10 +1145,11 @@ def snapshot_identity_source(version_id: str,candidate_id: str,
 @router.get('/versions/{version_id}/snapshot/details/{detail_id:path}')
 def snapshot_detail(version_id: str, detail_id: str, parse_run_id: str | None = None,
                     user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
+    from app.services.patient_record_reading import public_snapshot_reading
     from app.services.patient_record_snapshots import detail_original
     version,run=_parse_binding(conn,version_id,user,parse_run_id)
     if version.get('source_kind')!='mda_medcase': raise HTTPException(422,'PATIENT_RECORD_SOURCE_UNSUPPORTED')
-    try: return ok(detail_original(conn,version,detail_id))
+    try: return ok(public_snapshot_reading(detail_original(conn,version,detail_id), is_admin=user.is_admin))
     except LookupError as exc: raise HTTPException(404,'SNAPSHOT_DETAIL_NOT_FOUND') from exc
     except (OSError,ValueError,KeyError,TypeError) as exc: raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT') from exc
 
@@ -1137,7 +1166,8 @@ def unit_content(version_id: str, unit_id: str, parse_run_id: str | None = None,
             raise HTTPException(422, 'PATIENT_RECORD_EXCERPT_PARSE_REQUIRED')
         return ok(snapshot_unit_excerpt(conn, version, run, unit_id,
             start=excerpt_start, end=excerpt_end, sha256=excerpt_sha256))
-    return ok(read_unit(conn,version,run,unit_id))
+    from app.services.patient_record_reading import public_snapshot_reading
+    return ok(public_snapshot_reading(read_unit(conn,version,run,unit_id), is_admin=user.is_admin))
 
 
 def _present_encounter_run(row):
@@ -1158,12 +1188,9 @@ def _present_encounter_run(row):
         row['result_completion'] = list_summary(c)
 
 
-def _select_encounters(views, *, location, ready_only, ran, ids_only, limit, offset):
+def _select_encounters(views, *, ready_only, ran, ids_only, limit, offset):
     def matches(view):
-        locations = [view.get('hospital'), view.get('source'),
-                     *view.get('hospital_values', []), *view.get('source_values', [])]
-        return (not location or any(location.strip().casefold() in str(v or '').casefold() for v in locations)) and (
-            not ready_only or view['default_run_ready']) and (
+        return (not ready_only or view['default_run_ready']) and (
             not ran or bool(view.get('latest_skill_run')) == (ran == 'yes'))
     matches = [view for view in views if matches(view)]
     selectable = [view for view in matches if view['default_run_ready'] and view.get('default_readable_version_id')]

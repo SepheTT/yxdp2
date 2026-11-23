@@ -159,3 +159,32 @@ test('表格必须确认 material_hash；目标是固定的 table_batch_entry', 
   assert.doesNotMatch(status, /必填已齐|准备好/);
   assert.deepEqual(await prepareSkillLaunch(c, d, dependencies), { kind: 'table', requestedSkill: { skill_id: 'skill', skill_version_id: 'pinned-v1' }, payload: { skill_id: 'table-wrapper', skill_version_id: 'wrapper-v1', file_id: 'existing', mapping: { sheet: 'Sheet1' }, material_hash: 'hash' } });
 });
+
+test('all-optional declarations show a truthful empty state without altering submission', async () => {
+  const c = config([{ key: 'notes', type: 'textarea' }, { key: 'flag', type: 'switch' }], {
+    launch_contract: { accepts_file_types: ['pdf'] } as never,
+  });
+  const empty = draft(c, { values: { notes: '  ' } });
+  const validation = validateSkillMaterials(c, empty);
+  assert.equal(validation.ready, true);
+  assert.equal(materialStatus(validation), '尚未填写选填材料');
+  const withFalse = draft(c, { values: { notes: '', flag: false } });
+  assert.equal(materialStatus(validateSkillMaterials(c, withFalse)), '运行材料已就绪');
+  const withFile = draft(c, { files: [stored()] });
+  assert.equal(materialStatus(validateSkillMaterials(c, withFile)), '输入文件已就绪');
+  assert.equal((await prepareSkillLaunch(c, empty, dependencies)).kind, 'general');
+});
+
+test('the published wrapper determines the one shared focus field', async () => {
+  const c = config([{ key: 'encounter', type: 'encounter', required: true }, { key: 'focus_scope', type: 'textarea' }]);
+  const ready = { ready: true, focus_field_key: 'focus_scope' };
+  const d = draft(c, { recordsByField: { encounter: [record('first'), record('second')] },
+    values: { focus_scope: '共享合成疑点' }, batchReadiness: ready });
+  const launch = await prepareSkillLaunch(c, d, { ...dependencies, getBatchCheckReadiness: async () => ready });
+  assert.equal(launch.kind, 'record_batch');
+  if (launch.kind === 'record_batch') {
+    assert.equal(launch.payload.focus, '共享合成疑点');
+    assert.deepEqual(launch.payload.encounters.map(row => row.version_id), ['first-fixed', 'second-fixed']);
+  }
+  assert.equal(validateSkillMaterials(c, { ...d, batchReadiness: { ready: true } }).ready, false);
+});

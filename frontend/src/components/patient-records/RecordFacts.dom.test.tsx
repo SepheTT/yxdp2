@@ -88,6 +88,35 @@ require.cache[apiPath] = {
   },
 } as never;
 
+test("a member can check the structured-only dose against the medication detail identifier", async () => {
+  const { cleanup, fireEvent, render, screen, within } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  data = {};
+  currentSummary = { ...baseSummary, source_kind: "mda_medcase", narrative_status: "complete",
+    medications: {
+      generation_id: "generation",
+      items: [], excluded_items: [], detail_decisions: [],
+      coverage: { expected_detail_count: 1, base_medication_count: 1, daily_medication_count: 0 },
+      unresolved_items: [{
+        item_id: "order", name: "合成药品", dose: "2.5 mg", unit: null, source_role: "order", quality: "needs_review",
+        issues: [], field_sources: {}, daily_expansions: [],
+        sources: [{ version_id: "v", parse_run_id: "parse", generation_id: "generation",
+          unit_id: null, page_no: null, detail_id: "demo-order-7", raw_only: true, citation_eligible: false }],
+      }],
+    } };
+  try {
+    render(<RecordFacts versionId="v" onLocate={() => { throw Error("不可跳到空明细"); }} onPage={() => {}} />);
+    const section = await screen.findByText(/完整用药来源与缺口/);
+    fireEvent.click(section);
+    const medication = within(section.closest("details")!);
+    assert.ok(medication.getByText(/医嘱明细.*demo-order-7.*剂量：2\.5 mg/));
+    assert.equal(medication.queryByRole("button", { name: "原始 JSON 待核对" }), null);
+  } finally {
+    cleanup();
+    currentSummary = baseSummary;
+  }
+});
+
 test("stale facts remove old classifications and poll the maintenance receipt", async () => {
   const { act, cleanup, render, screen, waitFor } = await import("@testing-library/react");
   const { RecordFacts } = await import("./RecordFacts");

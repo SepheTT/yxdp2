@@ -130,6 +130,15 @@ def batch_check_readiness(skill_id: str, skill_version_id: str, trial: bool = Fa
     try:
         wrapper = available_wrapper(conn, skill_id=skill_id, version_id=skill_version_id, user_id=current_user.user_id, trial=trial)
         result = {'ready': True, 'wrapper_version_id': wrapper['skill_version_id']}
+        from app.core.database import loads_json
+        definition = loads_json(wrapper.get('compiled_dsl_json'), {})
+        for node in definition.get('nodes', []):
+            if node.get('id') == 'check_records':
+                mapping = node['config']['body']['nodes'][0]['config']['input_mapping']
+                key = next((key for key, ref in mapping.items()
+                            if ref.get('node_id') == 'start' and ref.get('output_key') == 'focus'), None)
+                if key:
+                    result['focus_field_key'] = key
     except (HTTPException, ValueError):
         result = {'ready': False, 'reason': '需已发布的检查能力及匹配的已发布批量流程；发布前须由管理员人工事实验收。'}
     return JSONResponse(ok(result), headers={'Cache-Control': 'private, no-store'})

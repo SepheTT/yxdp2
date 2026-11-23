@@ -99,13 +99,30 @@ class AbilityDetailsTests(unittest.TestCase):
         app.dependency_overrides[get_current_user] = lambda: CurrentUser('owner', 'member', 'Owner', 'test', 'standard')
         app.dependency_overrides[get_db] = lambda: None
         client = TestClient(app)
-        with patch.object(skills, 'get_skill_resources', return_value={'groups': []}) as service:
-            self.assertEqual(client.get('/skills/s/resources?version_id=v').status_code, 200)
-            self.assertEqual(service.call_args.kwargs['version_id'], 'v')
-            self.assertEqual(client.get('/skills/s/resources').status_code, 200)
-            self.assertIsNone(service.call_args.kwargs['version_id'])
-        with patch.object(skills, 'get_skill_resources', side_effect=resources.SkillResourcesError('skill_version_not_found')):
-            self.assertEqual(client.get('/skills/s/resources?version_id=foreign').status_code, 404)
+        with patch.object(skills, 'get_skill_detail', return_value=self.skill):
+            with patch.object(skills, 'get_skill_resources', return_value={'groups': []}) as service:
+                self.assertEqual(client.get('/skills/s/resources?version_id=v').status_code, 200)
+                self.assertEqual(service.call_args.kwargs['version_id'], 'v')
+                self.assertEqual(client.get('/skills/s/resources').status_code, 200)
+                self.assertIsNone(service.call_args.kwargs['version_id'])
+            with patch.object(skills, 'get_skill_resources', side_effect=resources.SkillResourcesError('skill_version_not_found')):
+                self.assertEqual(client.get('/skills/s/resources?version_id=foreign').status_code, 404)
+            app.dependency_overrides[get_current_user] = lambda: CurrentUser('other', 'member', 'Reader', 'test', 'standard')
+            with patch.object(skills, 'get_skill_resources') as service:
+                self.assertEqual(client.get('/skills/s/resources?version_id=v').status_code, 403)
+                service.assert_not_called()
+
+    def test_public_package_endpoints_do_not_pass_system_visibility_for_members(self):
+        app = FastAPI(); app.include_router(skills.router)
+        app.dependency_overrides[get_db] = lambda: None
+        client = TestClient(app)
+        for role in ('member', 'admin'):
+            app.dependency_overrides[get_current_user] = lambda: CurrentUser('tester', role, 'Reader', 'test', 'standard')
+            for suffix, method in (('', 'get_skill_package'), ('/files', 'list_skill_package_files'),
+                                   ('/files/content?path=SKILL.md', 'read_skill_package_file')):
+                with patch.object(skills, method, return_value={'items':[]}) as service:
+                    self.assertEqual(client.get('/skills/packages/example' + suffix).status_code, 200)
+                    self.assertIs(service.call_args.kwargs['include_system'], role == 'admin')
 
     def test_run_api_forwards_filters_and_viewer_identity(self):
         app = FastAPI(); app.include_router(skill_runs.router)

@@ -188,6 +188,12 @@ class FormCompilePGTests(unittest.TestCase):
 
     def test_table_contract_and_publish_materializes_existing_batch_owner(self):
         draft = self.create('table')
+        columns = [{'label': '单号', 'required': True}, {'label': '附注', 'required': False}]
+        form = AuthoringFormInput.model_validate({**draft['form'], 'table_columns': columns})
+        with self.connection() as conn:
+            draft = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+                form=form, user_id=self.user, is_admin=True)
+        self.assertEqual(draft['form']['table_columns'], columns)
         prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
         self.assertFalse(prepared['issues'], prepared)
         result = self.generate(draft, prepared)
@@ -198,6 +204,7 @@ class FormCompilePGTests(unittest.TestCase):
         self.assertEqual(contract['checks'][0]['no_concern_basis_roles'], ['object_original', 'reference_original'])
         self.assertEqual(json.loads(row['skill_config_json'])['table_review_contract'], 'frozen_table_items_v1')
         self.assertIn('table_batch_intent', json.loads(row['authoring_meta_json']))
+        self.assertEqual(json.loads(row['input_schema_json'])['table_columns'], columns)
         # Publish only inside the isolated test schema through the unchanged gate.
         from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
         with self.connection() as conn:
@@ -209,6 +216,11 @@ class FormCompilePGTests(unittest.TestCase):
             self.assertEqual(batch['runtime_mode'], 'workflow')
             # The platform's own first shell around a published single version follows it.
             self.assertTrue(batch['is_published'])
+            reopened = forms.reopen_version_form(conn, skill_id=result['skill_id'], version_id=result['version_id'],
+                create_request_id=str(uuid4()), user_id=self.user, is_admin=True)
+            self.assertEqual(reopened['form']['table_columns'], columns)
+            from app.services.skill_run_service import _table_declared_columns
+            self.assertEqual(_table_declared_columns(conn, batch, 'table', None), columns)
 
     def test_reorganize_keeps_final_choices_by_exact_quote_across_revisions(self):
         suggestion = dict(label='年龄', instruction='核对年龄', source_quote='核对年龄',
