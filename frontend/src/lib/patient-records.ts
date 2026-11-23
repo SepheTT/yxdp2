@@ -159,11 +159,12 @@ export function patientRecordEncounterLabel(record: {
   return [location, ...numbers, date ? `${date} 入院` : ""].filter(Boolean).join(" · ") || "病历记录";
 }
 
-export function patientRecordDisplay(encounter: PatientRecordEncounter, showLocation = true): {
+export function patientRecordDisplay(encounter: PatientRecordEncounter, showLocation: boolean | "header" = true): {
   title: string;
   subtitle: string;
 } {
-  const hospital = showLocation ? encounterLocationDisplay(encounter) : "";
+  const hospital = showLocation === "header" ? encounter.header_location ?? encounterLocationDisplay(encounter)
+    : showLocation ? encounterLocationDisplay(encounter) : "";
   const medicalRecordNo = encounter.identifier_summary.find(
     (item) => item.identifier_type === "medical_record_no",
   )?.raw_value;

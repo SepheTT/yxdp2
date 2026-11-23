@@ -58,6 +58,7 @@ const encounterCalls = () => calls.filter(url => url.pathname.endsWith('/encount
 test('formal picker uses a safe title and links the version summary without hospital filters', async () => {
   intercept = () => pageResponse([{ ...rows[0], visit_summary: {
     diagnosis: { value: '合成诊断', detail_id: 'visit-detail', start: 2, end: 6 },
+    surgery: { value: '合成甲术；合成乙术', detail_id: 'visit-detail', unit_id: 'first-unit', start: 26, end: 30 },
   } } as typeof rows[number]]);
   mount('run');
   await screen.findByRole('checkbox', { name: '选择病案号 CASE-0' });
@@ -65,6 +66,9 @@ test('formal picker uses a safe title and links the version summary without hosp
   assert.equal(screen.queryByText('患者0'), null);
   assert.equal(screen.getByRole('link', { name: '合成诊断' }).getAttribute('href'),
     '/patient-records/e0?version=v0&detail=visit-detail&start=2&end=6');
+  assert.equal(screen.getByRole('link', { name: '合成甲术；合成乙术' }).getAttribute('href'),
+    '/patient-records/e0?version=v0&detail=visit-detail&start=26&end=30&unit=first-unit');
+  assert.equal(screen.queryByText('手术：未记录'), null);
 });
 async function ready(kind: 'chat' | 'run') {
   await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0/ }) : screen.getByLabelText('选择病案号 CASE-0')));

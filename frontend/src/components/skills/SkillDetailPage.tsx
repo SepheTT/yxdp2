@@ -1,5 +1,7 @@
 "use client";
 import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
+import { tableTarget } from "@/components/skill-run/skill-run-launch";
+import { tableTemplateHelp } from "@/components/skill-run/TableReviewPrepare";
 
 import { DecisionRulesView } from "@/components/decision-rules/DecisionRulesView";
 import type { DecisionRules } from "@/components/decision-rules/types";
@@ -110,7 +112,9 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const canOpenRun = Boolean(user && user.role !== 'viewer' && version?.is_published && usageConfig?.can_run);
   const savedFields = Array.isArray(version?.input_schema?.fields) ? version.input_schema.fields as Array<Record<string, unknown>> : [];
   const usageFields = usageConfig?.input_schema?.fields || savedFields;
-  const describesRecordBatch = version?.is_published && [...usageFields, ...savedFields].some(field => field.type === 'encounter');
+  const table = usageConfig && tableTarget(usageConfig);
+  const tableBatchUnavailable = usageConfig?.can_run === false && usageConfig.block_reason === 'table_batch_unavailable';
+  const describesRecordBatch = !table && version?.is_published && [...usageFields, ...savedFields].some(field => field.type === 'encounter');
 
   useEffect(() => {
     let active = true;
@@ -299,7 +303,10 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
           <TabsContent value="usage"><Card className="space-y-3 p-4">
             {skill.status === 'archived' ? <p role="status">{skill.archived_reason || '这个能力已下线，请在「能力」选择可用能力。'}</p> : <>
               <p className="whitespace-pre-wrap text-sm">{usageConfig?.description || skill.description || '请按运行页提示准备本次材料。'}</p>
-              {usageFields.length > 0 && <><h2 className="font-medium">需要准备的材料</h2>
+              {table ? <><h2 className="font-medium">需要准备的材料</h2>
+                <p className="text-sm">请准备 CSV 或 XLSX 表格，在运行页上传。</p>
+                {usageConfig?.can_run && user?.role !== 'viewer' && tableTemplateHelp(usageConfig.table_columns ?? [])}
+              </> : usageConfig && !tableBatchUnavailable && usageFields.length > 0 && <><h2 className="font-medium">需要准备的材料</h2>
                 <ul className="list-disc space-y-1 pl-5 text-sm">{usageFields.map((field, index) =>
                   <li key={String(field.key ?? index)}>{String(field.label || '运行材料')}{field.required ? '（必填）' : '（选填）'}
                     {typeof field.description === 'string' && <>。{field.description}</>}

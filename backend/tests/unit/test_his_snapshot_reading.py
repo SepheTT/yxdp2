@@ -90,6 +90,81 @@ class SnapshotReadingTests(unittest.TestCase):
                 self.assertEqual(surgery['detail_id'], 'cover')
                 self.assertEqual(text[surgery['start'] - 7:surgery['end'] - 7], value)
 
+    def cover_summary(self, text):
+        row = dict(version_id='v', source_code='CASE_COVER', data_type='BASIC_INFO', data_json={},
+                   full_text=text, locator=dict(detail_id='cover', unit_id='unit', detail_start=7))
+        with patch.object(visit_summary, 'fetch_all', side_effect=[[row], [], []]) as query:
+            summary = visit_summary.for_versions(None, ['v'])['v']
+        return summary, query.call_args_list[0].args[1]
+
+    def test_cover_summary_binds_only_diagnosis_name_before_condition_and_code(self):
+        for adjacent in ('有', '临床未确定'):
+            with self.subTest(adjacent=adjacent):
+                text = f'主要诊断：合成诊断 B12.3  {adjacent}'
+                summary, _ = self.cover_summary(text)
+                diagnosis = summary['diagnosis']
+                self.assertEqual(diagnosis['value'], '合成诊断')
+                self.assertEqual(text[diagnosis['start'] - 7:diagnosis['end'] - 7], '合成诊断')
+
+    def test_cover_summary_reads_the_explicit_surgery_table_with_original_offsets(self):
+        for name, row, anchor in (
+            ('合成术式', '2026-01-02 合成术式 2级 择期 手术', '合成术式'),
+            ('合成一期续术', '2026-01-02 合成一期 2级 择期\n# 续术 手术', '合成一期'),
+        ):
+            with self.subTest(name=name):
+                text = '手术及操作名称\n' + row
+                summary, sql = self.cover_summary(text)
+                surgery = summary.get('surgery')
+                self.assertIsNotNone(surgery)
+                self.assertEqual(surgery['value'], name)
+                self.assertEqual(surgery['detail_id'], 'cover')
+                self.assertEqual(text[surgery['start'] - 7:surgery['end'] - 7], anchor)
+                self.assertIn("OR u.content_json::jsonb->>'data_source' = 'CASE_COVER'", sql)
+                self.assertIn("'{locator,snapshot_sha256}'=v.file_sha256", sql)
+
+    def test_cover_summary_collects_both_logical_rows_in_cover_order(self):
+        text = (
+            '手术及操作名称  等级  类型\n\n日期\n\n'
+            '2026-01-03 合成术名 2级 择期\n\n# 甲 手术\n\n'
+            '2026-01-02 合成乙术 二级 择期\n\n# 手术\n'
+            '其他事项：\n2026-01-04 合成其他事项 2级 择期 手术'
+        )
+        summary, _ = self.cover_summary(text)
+        surgery = summary['surgery']
+        self.assertEqual(surgery['value'], '合成术名甲；合成乙术')
+        self.assertEqual(surgery['unit_id'], 'unit')
+        self.assertEqual(text[surgery['start'] - 7:surgery['end'] - 7], '合成术名')
+
+    def test_cover_summary_optional_level_and_section_boundary(self):
+        header = '手术及操作名称\n'
+        for row in ('2026-01-02 合成术式 手术', '2026-01-02 合成术式 二级 择期 手术',
+                    '2026-01-02 合成术式 择期\n# 手术'):
+            with self.subTest(row=row):
+                self.assertEqual(self.cover_summary(header + row)[0]['surgery']['value'], '合成术式')
+        for body in ('', '护理操作', '2026-01-02 护理操作 2级 择期 操作',
+                     '2026-02-31 合成术式 2级 择期 手术',
+                     '其他事项：\n2026-01-04 合成其他事项 2级 择期 手术',
+                     '2026-01-02 合成操作 二级 择期\n下一节：\n# 手术'):
+            with self.subTest(body=body):
+                self.assertNotIn('surgery', self.cover_summary(header + body)[0])
+
+    def test_cover_summary_uses_first_surgery_fragment_unit_across_content_units(self):
+        before = '手术及操作名称\n日期\n'
+        first = '2026-01-02 合成甲术 2级 择期\n'
+        last = '# 手术\n2026-01-03 合成乙术 手术\n'
+        def unit(value, uid, start):
+            return dict(full_text=value, locator=dict(detail_id='cover', unit_id=uid,
+                        detail_start=start, detail_end=start + len(value)))
+        row = dict(version_id='v', source_code='CASE_COVER', data_type='BASIC_INFO', data_json={},
+                   **unit(before, 'header-unit', 0))
+        row['cover_units'] = [unit(before, 'header-unit', 0), unit(first, 'first-unit', len(before)),
+                              unit(last, 'last-unit', len(before + first))]
+        with patch.object(visit_summary, 'fetch_all', side_effect=[[row], [], []]):
+            surgery = visit_summary.for_versions(None, ['v'])['v']['surgery']
+        self.assertEqual(surgery['value'], '合成甲术；合成乙术')
+        self.assertEqual(surgery['unit_id'], 'first-unit')
+        self.assertEqual((before + first + last)[surgery['start']:surgery['end']], '合成甲术')
+
     def test_pdf_summary_reads_the_same_admission_date_spellings_as_identity_candidates(self):
         for value in ('2026 年 1 月 2 日', '2026/01/02', '2026年1月2日'):
             with self.subTest(value=value):

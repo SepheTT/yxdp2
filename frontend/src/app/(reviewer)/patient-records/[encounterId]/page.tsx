@@ -170,7 +170,7 @@ export default function PatientRecordDetailPage() {
     .map((item) =>
       `${FIELD_LABEL[item.identifier_type as keyof typeof FIELD_LABEL] ?? "号码"} ${identifierExcerpt(item.raw_value, item.identifier_type)}`)
     .join(" · ");
-  const display = encounter ? patientRecordDisplay(encounter) : null;
+  const display = encounter ? patientRecordDisplay(encounter, "header") : null;
   const subtitle = display?.subtitle || otherIdentifiers;
   const emptySource = version?.status === "active" && patientRecordHasEmptySource(version);
   const wholeVoidDescription =

@@ -4,17 +4,21 @@ from __future__ import annotations
 import re
 
 from app.core.database import fetch_all, loads_json
-from app.services.patient_record_his_structured import MISSING, json_field, labelled
+from app.services.patient_record_his_structured import MISSING, cover_diagnosis_bindings, json_field, labelled
 from app.services.patient_record_identity import parse_admission_date
 from app.services.patient_record_snapshots import visit_calendar_date
 
 
 _HIS_LITERAL_FIELDS = {'主要诊断': 'primary_diagnosis', '手术名称': 'surgery', '手术情况': 'surgery'}
-_LITERAL_FIELDS = {'diagnosis', *_HIS_LITERAL_FIELDS.values()}
+_LITERAL_FIELDS = {'diagnosis', 'cover_surgery', *_HIS_LITERAL_FIELDS.values()}
+_COVER_PROCEDURE_HEADING = re.compile(r'^手术及操作名称(?:[ \t]|$)')
+_COVER_PROCEDURE_ROW = re.compile(r'^(20[0-9]{2}-[0-9]{2}-[0-9]{2})[ \t]+(.+)$')
+_COVER_PROCEDURE_TYPE = re.compile(r'(?:^|[ \t]+)(手术|操作)$')
+_COVER_PROCEDURE_METADATA = re.compile(r'[ \t]+(?:[一二三四ⅠⅡⅢⅣ1-4]级|择期|急诊)(?=[ \t]|$)')
 
 
 def _collect(result, version_id, key, value, **source):
-    if not isinstance(value, str) or len(value) > 160:
+    if not isinstance(value, str) or (len(value) > 160 and key != 'cover_surgery'):
         return
     if key not in _LITERAL_FIELDS:
         value = value.strip()
@@ -30,6 +34,63 @@ def _collect(result, version_id, key, value, **source):
         return
     values = result[version_id].setdefault(key, {})
     values.setdefault(distinct, dict(value=value, **source))
+
+
+def _cover_surgery_fields(text):
+    # Each dated row can carry its type on the same or the next non-empty line.
+    lines = []
+    for line in re.finditer(r'[^\r\n]+', text):
+        value = line[0].strip(' #\t')
+        if value:
+            lines.append((line.start() + len(line[0]) - len(line[0].lstrip(' #\t')), value))
+    heading = next((i for i, (_, line) in enumerate(lines) if _COVER_PROCEDURE_HEADING.match(line)), None)
+    if heading is None:
+        return
+    index = heading + 1
+    while index < len(lines) and lines[index][1] in {'日期', '手术日期', '手术及操作日期'}:
+        index += 1
+    while index < len(lines):
+        offset, line = lines[index]
+        row = _COVER_PROCEDURE_ROW.fullmatch(line)
+        if not row:
+            break  # A non-table line closes the section.
+        index += 1
+        cells = row[2]
+        kind = _COVER_PROCEDURE_TYPE.search(cells)
+        continuation = ''
+        if kind is not None:
+            cells = cells[:kind.start()]
+        elif index < len(lines):
+            following = lines[index][1]
+            follow_kind = _COVER_PROCEDURE_TYPE.search(following)
+            if follow_kind and not re.search(r'[:：]', following) and not _COVER_PROCEDURE_ROW.fullmatch(following):
+                kind = follow_kind
+                continuation = following[:kind.start()].rstrip()
+                index += 1
+        if kind is None or kind[1] != '手术' or visit_calendar_date(row[1]) is None:
+            continue
+        name = _COVER_PROCEDURE_METADATA.split(cells, maxsplit=1)[0].rstrip()
+        if name in MISSING:
+            continue
+        start = offset + row.start(2)
+        yield name + continuation, start, start + len(name)
+
+
+def _cover_text(row, locator):
+    parts = loads_json(row.get('cover_units'), []) or []
+    if not parts:
+        return row['full_text'], [locator]
+    texts, locators = [], []
+    end = locator['detail_start']
+    for part in parts:
+        text, part_locator = part['full_text'], part['locator']
+        if (part_locator['detail_start'] != end or part_locator['detail_id'] != locator['detail_id']
+                or part_locator['detail_end'] - end != len(text)):
+            break
+        texts.append(text)
+        locators.append(part_locator)
+        end = part_locator['detail_end']
+    return (''.join(texts), locators) if texts else (row['full_text'], [locator])
 
 
 def _his_item(result, row):
@@ -63,9 +124,24 @@ def _his_item(result, row):
             # common parser. Do not publish any part of that ambiguous field.
             if re.search(r'[:：]', value):
                 continue
+            if row['source_code'] == 'CASE_COVER' and key == 'primary_diagnosis':
+                bindings = cover_diagnosis_bindings(detail['data_content'], field_span['detail_start'],
+                                                     field_span['detail_end'], keep_placeholders=True)
+                if not bindings:
+                    continue
+                value, field_span = bindings['name']
             _collect(result, identity, key, value, label=label, **origin,
                      start=locator['detail_start'] + field_span['detail_start'],
                      end=locator['detail_start'] + field_span['detail_end'])
+        if row['source_code'] == 'CASE_COVER':
+            text, locators = _cover_text(row, locator)
+            base = locators[0]['detail_start']
+            for name, start, end in _cover_surgery_fields(text):
+                start, end = base + start, base + end
+                anchor = next(part for part in locators if start < part.get('detail_end', end))
+                # The outline links to the first literal fragment in the original detail.
+                _collect(result, identity, 'cover_surgery', name, label='手术名称',
+                         detail_id=anchor['detail_id'], unit_id=anchor['unit_id'], start=start, end=end)
 
 
 def for_versions(conn, version_ids):
@@ -83,21 +159,34 @@ def for_versions(conn, version_ids):
             ORDER BY dir.updated_at DESC, dir.structure_id LIMIT 1
         ) dir ON TRUE
         JOIN LATERAL (
-            SELECT u.full_text, u.content_json::jsonb->>'data_source' AS source_code,
+            SELECT items.item_order, u.full_text, cover.cover_units, u.content_json::jsonb->>'data_source' AS source_code,
                    u.content_json::jsonb->>'data_type' AS data_type,
                    u.content_json::jsonb->'data_json' AS data_json,
                    u.source_json::jsonb->'locator' AS locator
-            FROM jsonb_array_elements(dir.result_json::jsonb->'items') item
+            FROM jsonb_array_elements(dir.result_json::jsonb->'items') WITH ORDINALITY AS items(item, item_order)
             JOIN document_content_units u ON u.parse_run_id=v.parse_run_id AND u.unit_id=item->>'start_unit_id'
+            LEFT JOIN LATERAL (
+                SELECT jsonb_agg(jsonb_build_object('full_text', part.full_text, 'locator',
+                    part.source_json::jsonb->'locator') ORDER BY members.unit_order) AS cover_units
+                FROM jsonb_array_elements_text(item->'unit_ids') WITH ORDINALITY AS members(unit_id, unit_order)
+                JOIN document_content_units part ON part.parse_run_id=v.parse_run_id AND part.unit_id=members.unit_id
+                WHERE item->>'source_code'='CASE_COVER'
+                    AND part.source_json::jsonb#>>'{locator,detail_id}'=u.source_json::jsonb#>>'{locator,detail_id}'
+                    AND part.source_json::jsonb#>>'{locator,version_id}'=v.version_id
+                    AND part.source_json::jsonb#>>'{locator,snapshot_sha256}'=v.file_sha256
+                    AND part.source_json::jsonb#>>'{locator,manifest_sha256}'=r.artifact_paths_json::jsonb#>>'{manifest,sha256}'
+            ) cover ON u.content_json::jsonb->>'data_source'='CASE_COVER'
             WHERE item->>'source_code' IN ('SUMMARY','CASE_COVER','DISCHARGE_RECORD')
               AND ((u.content_json::jsonb->>'data_source' = 'SUMMARY' AND u.content_json::jsonb->>'data_type'='CASE_INFO')
+                   OR u.content_json::jsonb->>'data_source' = 'CASE_COVER'
                    OR (u.content_json::jsonb->>'data_source' <> 'SUMMARY'
                        AND u.full_text ~ '(主要诊断|手术名称|手术情况)[[:space:]]*[:：]'))
               AND u.source_json::jsonb#>>'{locator,version_id}'=v.version_id
               AND u.source_json::jsonb#>>'{locator,snapshot_sha256}'=v.file_sha256
               AND u.source_json::jsonb#>>'{locator,manifest_sha256}'=r.artifact_paths_json::jsonb#>>'{manifest,sha256}'
         ) detail ON TRUE
-        WHERE v.version_id=ANY(%s) AND v.source_kind='mda_medcase'""",
+        WHERE v.version_id=ANY(%s) AND v.source_kind='mda_medcase'
+        ORDER BY v.version_id, detail.item_order""",
         (ids,))
     for row in his:
         _his_item(result, row)
@@ -143,10 +232,13 @@ def for_versions(conn, version_ids):
 
     summaries = {}
     for identity, candidates in result.items():
+        surgeries = candidates.pop('cover_surgery', {})
         summary = {key: next(iter(values.values())) for key, values in candidates.items() if len(values) == 1}
         if 'primary_diagnosis' in candidates:
             summary.pop('diagnosis', None)
             if primary := summary.pop('primary_diagnosis', None):
                 summary['diagnosis'] = primary
+        if surgeries:
+            summary['surgery'] = {**next(iter(surgeries.values())), 'value': '；'.join(surgeries)}
         summaries[identity] = summary
     return summaries

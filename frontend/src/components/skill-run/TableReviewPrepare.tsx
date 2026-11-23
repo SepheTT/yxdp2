@@ -9,6 +9,16 @@ import { bindingColumn, bindingOption, toolBindingsValid } from './table-tool-bi
 import { tablePreparationError } from './table-review-errors';
 import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
 
+export function tableTemplateHelp(declaredColumns: SkillTableColumn[]) {
+  const template = declaredColumns.length ? "data:text/csv;charset=utf-8," + encodeURIComponent(
+    "\uFEFF" + declaredColumns.map(({ label }) => '"' + (/^\s*[=+@-]/.test(label) ? "'" : "") + label.replace(/"/g, '""') + '"').join(",") + "\r\n"
+  ) : undefined;
+  return template ? <div className="space-y-1 text-sm">
+      <p>表格第一行请填写列名。{declaredColumns.map(column => column.label + (column.required ? "（必需）" : "（选填）")).join("、")}</p>
+      <a className="text-primary underline underline-offset-2" href={template} download="表格模板.csv">下载空白表格模板</a>
+    </div> : <p className="text-sm text-muted-foreground">这个能力还没有提供表格模板或必需列说明。</p>;
+}
+
 export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping, declaredColumns = [] }: { declaredColumns?: SkillTableColumn[]; requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void }) {
   const router = useRouter();
   const [fileId, setFileId] = useState(preselectedFileId || '');
@@ -78,16 +88,11 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     try { await fn(); } catch (reason) { if (source !== epoch.current) return; onPrepared?.(null); setPreview(null); setConfirmed(false); setError(tablePreparationError(reason)); }
     finally { if(source === epoch.current) setBusy(false); }
   }
-  const template = declaredColumns.length ? "data:text/csv;charset=utf-8," + encodeURIComponent(
-    "\uFEFF" + declaredColumns.map(({ label }) => '"' + (/^\s*[=+@-]/.test(label) ? "'" : "") + label.replace(/"/g, '""') + '"').join(",") + "\r\n"
-  ) : undefined;
+  const hasTemplate = declaredColumns.length > 0;
   return <section className="space-y-4 rounded-md border border-border bg-card p-5" data-testid="table-review-prepare">
     <h2 className="font-semibold">{trial ? "确认列对应" : preparationOnly ? "选择文件并确认列对应" : "表格逐对象审核"}</h2>
     <p className="text-sm text-muted-foreground">{trial ? "选择样例，核对列对应和分组后试做。" : `上传CSV/XLSX，确认每一列的内容，再选择每行查一份或按同一编号合并多行。一次最多检查 ${BATCH_OBJECT_MAX} 份。`}</p>
-    {!trial ? template ? <div className="space-y-1 text-sm">
-      <p>表格第一行请填写列名。{declaredColumns.map(column => column.label + (column.required ? "（必需）" : "（选填）")).join("、")}</p>
-      <a className="text-primary underline underline-offset-2" href={template} download="表格模板.csv">下载空白表格模板</a>
-    </div> : <p className="text-sm text-muted-foreground">这个能力还没有提供表格模板或必需列说明。</p> : null}
+    {!trial ? tableTemplateHelp(declaredColumns) : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {trial && reused ? <p role="note" className="text-sm text-muted-foreground">已沿用最近一次试做的列对应、分组和平台能力列；改动后需重新预览并确认。</p> : null}
     {!trial && reused ? <p role="note" className="text-sm text-muted-foreground">已带入上次运行的设置，可直接预览，也可修改</p> : null}
@@ -140,7 +145,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     </> : null}
     {preview ? <>
       {<p>审核对象 {preview.counts.objects} 个 · 数据 {preview.counts.rows} 行 · 缺编号 {preview.counts.missing_group_keys} 行</p>}
-      {!trial && <p role="note" className="text-sm text-warning-fg">{template ? '表格结构已核对，请对照前面的列说明检查信息是否齐全。' : preview.input_completeness_notice || '本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。'}</p>}
+      {!trial && <p role="note" className="text-sm text-warning-fg">{hasTemplate ? '表格结构已核对，请对照前面的列说明检查信息是否齐全。' : preview.input_completeness_notice || '本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。'}</p>}
       {!preview.ready ? <p role="alert">{trial ? "请核对数据行和列对应后重新预览。" : `须为1至${BATCH_OBJECT_MAX}个审核对象且无结构阻断，请重新预览。`}</p> : null}
       {preview.samples.map((p,n)=><details key={n} className="rounded-md border p-3"><summary>{n+1}. 分组 {p.fields["分组键"] || "逐行"} · 原行 {p.rows.join(",")}</summary>
         {(p.object_rows || []).map(row => <table key={row.row} aria-label={`原行 ${row.row}`} className="mt-3 w-full text-sm"><caption className="text-left">原行 {row.row}</caption><tbody>
