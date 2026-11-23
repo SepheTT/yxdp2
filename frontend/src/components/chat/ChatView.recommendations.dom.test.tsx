@@ -36,7 +36,8 @@ mock('@/lib/api', { ...api,
   listChatModels: async () => ({ models: [], chat_skill_launch_supported: true, source_qa_enabled: true, source_qa_default_enabled: true }),
   createChatSession: async () => ({ session_id: 'new-material-chat' }),
   listRunnableEncounters: async () => ({ items: recordDenied ? [] : ['LOCAL_ONLY_RECORD', 'SENT_RECORD'].map(id => ({ encounter_id: id,
-    display_summary: id === 'SENT_RECORD' ? '发送时的病历' : '当前明确选择的病历', identifier_summary: [], default_readable_version_id: 'NEWER_VERSION', default_run_ready: true })), total: recordDenied ? 0 : 2 }),
+    display_summary: id === 'SENT_RECORD' ? '发送时的病历' : '当前明确选择的病历',
+    identifier_summary: [{ identifier_type: 'medical_record_no', raw_value: id === 'SENT_RECORD' ? 'SENT-001' : 'LOCAL-002' }], default_readable_version_id: 'NEWER_VERSION', default_run_ready: true })), total: recordDenied ? 0 : 2 }),
   getPatientRecordEncounter: async () => { throw Error('无权访问所选病历'); },
   listPatientRecordEncounterVersions: async (id: string) => { recordChecks.push(id); if (recordDenied) throw Error('无权访问所选病历');
     return { items: (fixedVersionMissing ? ['NEWER_VERSION'] : ['LOCAL_ONLY_VERSION', 'SENT_FIXED_VERSION', 'NEWER_VERSION']).map(version_id => ({ version_id, status: 'active', processing: { classification: { run_ready: true } } })) }; },
@@ -130,7 +131,7 @@ test('refresh restores only the recommendation turn record; use-this revalidates
   show(recordHistory());
   assert.equal(recordChecks.length, 0); assert.equal(posts.length, 0);
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText('发送时的病历 · 固定版本 · 可处理')));
+  await waitFor(() => assert.ok(screen.getByText('病案号 SENT-001 · 固定版本 · 可处理')));
   assert.deepEqual(recordChecks, ['SENT_RECORD']);
   assert.equal(screen.queryByText(/还缺：一次就诊/), null);
   assert.equal(posts.length, 0);
@@ -148,9 +149,9 @@ test('restored record without current access stays missing and never POSTs', asy
 test('the current explicitly chosen record wins over the recommendation snapshot', async () => {
   recordRequired = true; show(recordHistory()); await chooseMaterialRecord();
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText('当前明确选择的病历 · 固定版本 · 可处理')));
+  await waitFor(() => assert.ok(screen.getByText('病案号 LOCAL-002 · 固定版本 · 可处理')));
   assert.deepEqual(recordChecks, ['LOCAL_ONLY_RECORD']);
-  assert.equal(screen.queryByText('发送时的病历 · 固定版本 · 可处理'), null);
+  assert.equal(screen.queryByText('病案号 SENT-001 · 固定版本 · 可处理'), null);
   assert.equal(posts.length, 0);
 });
 
@@ -165,12 +166,12 @@ test('a missing fixed version stays missing even when a newer runnable version e
 test('a newly chosen record replaces the record retained by cancelling the checklist', async () => {
   recordRequired = true; show(recordHistory());
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText('发送时的病历 · 固定版本 · 可处理')));
+  await waitFor(() => assert.ok(screen.getByText('病案号 SENT-001 · 固定版本 · 可处理')));
   fireEvent.click(screen.getByRole('button', { name: '取消技能 材料整理' }));
   await chooseMaterialRecord();
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText('当前明确选择的病历 · 固定版本 · 可处理')));
-  assert.equal(screen.queryByText('发送时的病历 · 固定版本 · 可处理'), null);
+  await waitFor(() => assert.ok(screen.getByText('病案号 LOCAL-002 · 固定版本 · 可处理')));
+  assert.equal(screen.queryByText('病案号 SENT-001 · 固定版本 · 可处理'), null);
   assert.equal(screen.queryByText(/份病历将逐份检查/), null);
   assert.equal(posts.length, 0);
 });
