@@ -524,7 +524,7 @@ export function SkillRunsBoardPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "任务看板" }]}>
+      <Header breadcrumbs={[{ label: "运行记录" }]}>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
             {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}

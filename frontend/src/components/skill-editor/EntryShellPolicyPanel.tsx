@@ -31,7 +31,7 @@ const POLICY_LABELS: Record<EntryShellPolicy, string> = {
 
 const RESOLVED_LABELS = {
   chat: "对话壳",
-  case_workspace: "病例工作台",
+  case_workspace: "病历处理",
 } as const;
 
 export function EntryShellPolicyPanel({

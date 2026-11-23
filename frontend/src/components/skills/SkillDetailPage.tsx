@@ -297,7 +297,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
             <TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger>
           </TabsList>
           <TabsContent value="usage"><Card className="space-y-3 p-4">
-            {skill.status === 'archived' ? <p role="status">{skill.archived_reason || '这个能力已下线，请在「我的能力」选择可用能力。'}</p> : <>
+            {skill.status === 'archived' ? <p role="status">{skill.archived_reason || '这个能力已下线，请在「能力」选择可用能力。'}</p> : <>
               <p className="whitespace-pre-wrap text-sm">{usageConfig?.description || skill.description || '请按运行页提示准备本次材料。'}</p>
               {usageFields.length > 0 && <><h2 className="font-medium">需要准备的材料</h2>
                 <ul className="list-disc space-y-1 pl-5 text-sm">{usageFields.map((field, index) =>

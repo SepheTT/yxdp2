@@ -39,7 +39,14 @@ function runBreadcrumbs() {
   const query = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const href = normalizeRunReturnHref(query.get('returnTo') || query.get('return_to'));
   const path = href.split('?')[0];
-  const label = path.startsWith('/my-skills') ? '我的能力' : path.startsWith('/chat') ? '任务' : path.startsWith('/scheduled-tasks') ? '定时任务' : path.startsWith('/patient-records') ? '病历中心' : path.startsWith('/skill-studio') ? '创建能力' : path.startsWith('/skills') ? '能力' : '运行记录';
+  const label = path === '/' ? '首页'
+    : path.startsWith('/chat') ? '对话'
+    : /^\/(my-skills|skills|agents)(\/|$)/.test(path) ? '能力'
+    : path.startsWith('/scheduled-tasks') ? '定时任务'
+    : path.startsWith('/patient-records') ? '病历中心'
+    : path.startsWith('/skill-studio') ? '创建能力'
+    : path.startsWith('/external-apis') ? '向外部系统开放能力'
+    : '运行记录';
   return [{ label, href }, { label: '运行详情' }];
 }
 function RunDetailHeader() {

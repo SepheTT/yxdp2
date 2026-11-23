@@ -808,7 +808,7 @@
     {
       "id": "agent_admin.studio",
       "label": "创作中心",
-      "description": "进入完整 Skill 创作与发布工作台",
+      "description": "创建、编辑并发布能力",
       "route": "/skill-studio",
       "sourceFile": "src/app/(admin)/skill-studio/page.tsx",
       "ownerDomain": "agent_admin",

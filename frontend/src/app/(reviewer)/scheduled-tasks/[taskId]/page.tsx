@@ -251,7 +251,7 @@ export default function ScheduledTaskDetailPage() {
     return (
       <>
         <Header breadcrumbs={[
-          { label: "工作台" },
+          { label: "首页" },
           { label: "定时任务", href: "/scheduled-tasks" },
           { label: "任务详情" },
         ]} />
@@ -284,7 +284,7 @@ export default function ScheduledTaskDetailPage() {
     return (
       <>
         <Header breadcrumbs={[
-          { label: "工作台" },
+          { label: "首页" },
           { label: "定时任务", href: "/scheduled-tasks" },
           { label: "任务详情" },
         ]} />
@@ -320,7 +320,7 @@ export default function ScheduledTaskDetailPage() {
   return (
     <>
       <Header breadcrumbs={[
-        { label: "工作台" },
+        { label: "首页" },
         { label: "定时任务", href: "/scheduled-tasks" },
         { label: task.task_name },
       ]} />

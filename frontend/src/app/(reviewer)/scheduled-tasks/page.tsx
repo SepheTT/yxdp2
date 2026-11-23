@@ -346,7 +346,7 @@ export default function ScheduledTasksPage() {
   if (featureOk === null) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "工作台" }, { label: "定时任务" }]} />
+        <Header breadcrumbs={[{ label: "首页" }, { label: "定时任务" }]} />
         <Main className="space-y-6">
           <section className="rounded-2xl border border-faint px-5 py-4 shadow-sm">
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
@@ -420,7 +420,7 @@ export default function ScheduledTasksPage() {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "工作台" }, { label: "定时任务" }]}>
+      <Header breadcrumbs={[{ label: "首页" }, { label: "定时任务" }]}>
         {catalog.status === "ready" && availableCount > 0 && (
           <Button size="sm" onClick={() => openTaskDialog(null)}>
             <Plus className="h-4 w-4 mr-1" /> 新建定时任务

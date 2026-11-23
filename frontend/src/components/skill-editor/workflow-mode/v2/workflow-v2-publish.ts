@@ -169,7 +169,7 @@ export type RunEntry = {
 /**
  * The five entries the publish success page must offer.
  *
- * Every href except 返回能力中心 carries the exact published version, and each
+ * Every href except 返回能力 carries the exact published version, and each
  * target really reads it: the run form asks the host for that version's config
  * and submits `skill_version_id`; the chat handoff pre-selects the capability
  * and sends `requested_skill_version_id` on the first turn; the scheduled-task
@@ -211,7 +211,7 @@ export function publishedRunEntries(input: {
     },
     {
       key: "capability_centre",
-      label: "返回能力中心",
+      label: "返回能力",
       description: "回到能力目录",
       href: "/my-skills",
     },
