@@ -329,6 +329,37 @@ test('save incomplete permits blank input and creates explicit light marker with
 
 test('core readback in the UI equals the real backend readback for all ten authored requirements',()=>{const p=snapshots.populated.questionnaire,aspects=p.core_questions.find((r:any)=>r.key==='C1').core_answer.aspects,labels=p.core_questions.find((r:any)=>r.key==='C10').core_answer.labels;for(const row of p.core_questions)assert.equal(model.renderCore(row.core_answer,aspects,labels,p.reference_options),row.readback,row.key);});
 
+test('D22 check-aspect readback joins the phrases without changing the input or save payload',async()=>{
+  await mount();await go('C1');
+  const labels=['核对收费项目、日期。再核对数量。','核对检验值 1.5。。'];
+  labels.forEach((label,index)=>change('检查方面 '+(index+1),label));
+  const readback=screen.getByRole('heading',{name:'系统会这样理解你的要求'}).parentElement!;
+  assert.equal(within(readback).getByRole('paragraph').textContent,'本次检查：核对收费项目、日期。再核对数量、核对检验值 1.5。');
+  await click('保存草稿');
+  assert.deepEqual(lastSavedAnswer('C1').aspects.map((aspect:{label:string})=>aspect.label),labels);
+  assert.deepEqual(labels.map((_,index)=>(screen.getByLabelText('检查方面 '+(index+1)) as HTMLInputElement).value),labels);
+});
+
+test('D22 shared aspect lists use the same display punctuation in C5 and C9',()=>{
+  const aspects=[{id:'a',label:'格式、单位。'},{id:'b',label:'项目名称、'},{id:'c',label:'审核记录。'}];
+  const render=(answer:CoreAnswer)=>model.renderCore(answer,aspects,[],[]);
+  assert.equal(render({key:'C5',advanced_question_ids:[],mode:'partial',aspect_ids:['a','b'],note:''}),
+    '一次性记录检查：格式、单位、项目名称；其余已选方面在此情形下不评：审核记录。其他对象仍按各自适用方面检查。');
+  assert.match(render({key:'C9',advanced_question_ids:[],aspect_ids:['a','c'],common:model.blankGap(),diffs:[]}),
+    /^共同办法用于：格式、单位、审核记录。\n/);
+});
+
+test('D22 readback preserves the U.S. abbreviation and a literal semicolon from the author',async()=>{
+  await mount();await go('C1');
+  const labels=['核对 U.S.。','核对字段分隔符是否为;'];
+  labels.forEach((label,index)=>change('检查方面 '+(index+1),label));
+  const readback=screen.getByRole('heading',{name:'系统会这样理解你的要求'}).parentElement!;
+  assert.equal(within(readback).getByRole('paragraph').textContent,'本次检查：核对 U.S.、核对字段分隔符是否为;。');
+  await click('保存草稿');
+  assert.deepEqual(lastSavedAnswer('C1').aspects.map((aspect:{label:string})=>aspect.label),labels);
+  assert.deepEqual(labels.map((_,index)=>(screen.getByLabelText('检查方面 '+(index+1)) as HTMLInputElement).value),labels);
+});
+
 test('help never fills input; ten navigation items and progress are independent from optional ledgers',async()=>{await mount('empty');change('以后会用到什么材料？','other');await click('下一步：核对与补充');calls.length=0;assert.equal(progress(),0);assert.equal(screen.getAllByRole('button',{name:/，待填写$/}).length,10);fireEvent.click(screen.getByText('写法提示'));await settle();assert.equal(document.getElementById('light-question-title')!.closest('section')!.querySelectorAll('input,textarea,select').length,0);assert.ok(screen.queryAllByRole('textbox').every(x=>!(x as HTMLTextAreaElement).value));assert.equal(calls.length,0);assert.equal(screen.getByText('进阶（可选）').closest('details')?.open,false);assert.equal(screen.getByText('系统统一处理（无需填写）').closest('details')?.open,false);});
 
 test('moving between questions retains unconfirmed writing and saving never confirms it',async()=>{await mount();await go('C2');change('哪些记录在这次检查范围内？','作者新写的范围原话');await go('C7');await go('C2');assert.equal((screen.getByLabelText('哪些记录在这次检查范围内？') as HTMLTextAreaElement).value,'作者新写的范围原话');await click('保存草稿');assert.equal(progress(),0);assert.equal(calls.filter(c=>c.name==='confirm').length,0);assert.ok(calls.some(c=>c.name==='update'&&c.args[1].questionnaire_edits.some((e:any)=>e.action==='core_answer'&&e.core_answer.range==='作者新写的范围原话')));});

@@ -152,6 +152,7 @@ export function formError(error: unknown) {
       form_writing_runtime_not_ready: "要求已保存，生成与试跑暂未开放。",
       form_writing_sections_required: "请先填写章节和每节内容要求，再确认结果样子。",
       form_writing_requirements_invalid: "章节与内容要求尚未对应，请回②补充后再确认。",
+      shape_proposal_invalid: "这次没排出来，可以重试，也可以自己加项。",
       writing_intent_required: "请先核对这次想完成的工作，再确认成文要求。",
       writing_one_bound_record_required: "这次成文需要每次选择一份住院病历；其他材料或组合任务请先说明要写的内容。",
       writing_sections_shape_required: "请填写要写的章节；每节会保留出处，全部章节都显示。",
