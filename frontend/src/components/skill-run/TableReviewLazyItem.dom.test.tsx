@@ -20,7 +20,8 @@ const {UserTableReviewSummary}=require('./UserTableReviewSummary');
 void(async()=>{
   const view=render(<UserTableReviewSummary runId="run1"/>);
   await waitFor(()=>assert.ok(view.getByText('组1')));
-  assert.equal(view.getByText('组1').closest('tr')?.textContent,'组1不合理—查看');
+  const row=view.getByText('组1').closest('tr') as HTMLTableRowElement;
+  assert.deepEqual(Array.from(row.cells).slice(0,3).map(cell=>cell.textContent),['组1','不合理','有问题']);
   assert.ok(view.getByRole('button',{name:'有问题 1'}));
   assert.deepEqual(itemReads,[]);
   assert.doesNotMatch(document.body.textContent || '',/合成疗程原因/);

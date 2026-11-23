@@ -281,9 +281,12 @@ class BatchAdmissionAndStopPG(unittest.TestCase):
             with patch.object(audits, 'normalized_limit_statistics', side_effect=statistics):
                 audits.build_runtime_execution_budget_baseline(conn)
         for entry in ('run_view', 'detail', 'patient_records_latest_False', 'patient_records_latest_True',
-                'latest_encounter_runs', 'export', 'workflow', 'audit'):
+                'latest_encounter_runs', 'workflow', 'audit'):
             with self.subTest(entry=entry):
                 self.assertIn(expected, ' '.join(observed.get(entry) or []))
+        export = ' '.join(observed['export'])
+        self.assertEqual(export.count('检查时间已用完，部分内容没查完，请人工核对。'), 1)
+        self.assertNotIn(expected, export)
 
     def test_packet_frozen_time_updates_child_parent_and_resumption_without_new_clock(self):
         with patch.object(batch, 'child_wait_budget', return_value=.08):

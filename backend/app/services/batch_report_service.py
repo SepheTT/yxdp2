@@ -56,11 +56,11 @@ def report_matches(conn, run_id, *, user_id, role, require_confirmation=True, lo
         # Result edits take each child run's UPDATE lock; continuation changes
         # the parent. Keep those snapshots stable until publication commits.
         fetch_all(conn, 'SELECT run_id FROM general_runs WHERE parent_run_id=%s ORDER BY run_id FOR SHARE', (run_id,))
-    rows, shape = batch_rows(conn, run_id, user_id=user_id, role=role)
+    rows, shape = batch_rows(conn, run_id, user_id=user_id, role=role, reader=False)
     count = fetch_one(conn, 'SELECT count(*) AS n FROM workflow_v2_iteration_items WHERE parent_run_id=%s', (run_id,))
     if not rows or len(rows) != report.get('row_count') or len(rows) != (count or {}).get('n'):
         return False
-    if cells_hash(author_rows_xlsx(schema.get('author_shape') or shape, rows)) != report.get('snapshot_hash'):
+    if cells_hash(author_rows_xlsx(schema.get('author_shape') or shape, rows, reader=False)) != report.get('snapshot_hash'):
         return False
     from app.services.patient_record_publish_service import _timestamp
     if row.get('ended_at') and _timestamp(report.get('started_at')) < _timestamp(row['ended_at']):
@@ -425,7 +425,7 @@ def run_report(run_id):
                     from app.services.patient_record_run_context import load_user
                     owner = load_user(conn, parent['user_id'])
                     _, schema = _parent(conn, run_id, user_id=owner.user_id, role=owner.role)
-                    rows, shape = batch_rows(conn, run_id, user_id=owner.user_id, role=owner.role)
+                    rows, shape = batch_rows(conn, run_id, user_id=owner.user_id, role=owner.role, reader=False)
                     # Cancellation can finish the wrapper before an in-flight child settles.
                     # Do not pay to summarize a transient snapshot; a later click can retry.
                     if any(r.get('state') == 'running' or r.get('execution_status') in ('queued', 'running', 'cancel_requested') for r in rows):
@@ -434,7 +434,7 @@ def run_report(run_id):
                     shape = schema.get('author_shape') or shape
                     if not shape and not schema.get('decision_rules'):
                         raise ValueError('report_shape_missing')
-                    data = author_rows_xlsx(shape, rows)
+                    data = author_rows_xlsx(shape, rows, reader=False)
                     projection = None
                     if schema.get('decision_rules'):
                         from app.services.batch_check_service import summary

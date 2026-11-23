@@ -30,7 +30,11 @@ mock('./PublishControls',{PublishControls:()=>null});
 mock('./DecisionExamples',{DecisionExamples:()=>null});
 mock('@/components/decision-rules/DecisionResultView',{DecisionResultView:()=>null});
 let renderedResult:SkillRunDetail|undefined;
-mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:{detail:SkillRunDetail})=>{renderedResult=detail;return null;}});
+const {RunStageSummary}=require('@/components/skill-run/RunStageSummary');
+mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:{detail:SkillRunDetail})=>{
+  renderedResult=detail;
+  return detail.status==='running'?<RunStageSummary packet={detail.packet_progress} stages={detail.business_stages}/>:null;
+}});
 const {render,screen,fireEvent,cleanup,waitFor,act}=require('@testing-library/react');
 const {TrialCompare}=require('./TrialCompare');
 const {TrialRounds}=require('./TrialRounds');
@@ -61,6 +65,22 @@ test('saved Studio comparison forwards administrator access and the separate pat
   assert.equal(renderedResult?.item_review_report_hash,'synthetic-saved-report');
   assert.equal(renderedResult?.analysis_result?.output_object,original);
   assert.equal(renderedResult?.analysis_result?.patient_record_report_view,view);
+});
+
+test('running Studio trial shows its stages before any output is saved',async()=>{
+  conditions={identity:'h',matches:[],unknown:[]};
+  previewDetail={run_id:'old',skill_id:'s',skill_version_id:'version-1',run_purpose:'studio_eval',status:'running',
+    business_stages:[{code:'analyze',label:'分析与检查',state:'running'}],artifacts:[],warnings:[]};
+  render(h(TrialCompare,{...compareProps,form:{...form,decision:undefined}}));
+  fireEvent.change(screen.getByRole('textbox',{name:'本次输入文字'}),{target:{value:'合成材料'}});
+  fireEvent.click(screen.getByRole('button',{name:'开始试跑'}));
+  await waitFor(()=>assert.equal(starts.length,1));
+  await act(async()=>starts[0].onSavedVersionRunChange({runId:'old',running:true,detail:previewDetail}));
+  await screen.findByText('分析与检查 · 进行中');
+  await act(async()=>starts[0].onSavedVersionRunChange({runId:'old',running:true,detail:{
+    ...previewDetail,business_stages:[{code:'read',label:'读取材料原文',state:'running'}],
+  }}));
+  await screen.findByText('读取材料原文 · 进行中');
 });
 
 test('same conditions prompt, viewing and intentional repeat; immediate double click creates one request',async()=>{

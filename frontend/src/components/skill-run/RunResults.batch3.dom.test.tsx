@@ -82,6 +82,17 @@ test('unavailable input notice leaves saved output visible',()=>{
  assert.ok(screen.getByText('原始表格文件已不可用'));
  assert.ok(!screen.queryByText('你没有权限执行此操作。'));
 });
+
+test('old unshaped results show the reader reference notice',()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer');
+ const raw='本环境无可读资料；本次运行药品说明书库不可用，不要再调用，相关内容请标为需人工核对。';
+ const shown='本次无法查阅药品说明书，涉及这类资料的内容请人工核对。';
+ render(<RunResultRenderer detail={{...legacyDownloadDetail(undefined,'保存的文字',true),
+   warnings:[raw],reader_warnings:[shown]}}/>);
+ assert.ok(screen.getByText(shown));
+ assert.equal(screen.queryByText(/不要再调用/),null);
+ assert.ok(screen.getByRole('button',{name:'下载原始结果'}));
+});
 afterEach(()=>{reportState={status:'not_supported',can_generate:false};cleanup();downloads.length=0;exportsCalled.length=0;retries.length=0;labelReads.length=0;filters.length=0;progress=[];cancelCount=0;detailFailure=null;previewDetail=null;});
 
 test('病历准备中断后即使子记录都已排队仍可在原批次继续准备',async()=>{
@@ -254,13 +265,21 @@ test('batch notice separates manual conclusions from decided objects that still 
  assert.ok(screen.getByText('3 份：有问题 1、需人工 1、未完成 1、正常 0'));
 });
 test('batch table has server conclusion counts/filtering, separate manual and coverage counts, one problem summary and child timing',async()=>{
- rows=batchRows();render(<BatchResultTable runId="batch" legacyDetail={()=>null}/>);await screen.findByText('病历 A');
+ rows=batchRows();rows.rows[0].display='待人工判断';
+ render(<BatchResultTable runId="batch" legacyDetail={()=>null}/>);await screen.findByText('病历 A');
  for(const name of ['有问题 1','需人工 1','未完成 1','正常 0'])assert.ok(screen.getByRole('button',{name}));
+ assert.ok(screen.getByRole('columnheader',{name:'结果分类'}));
+ const problemRow=screen.getByText('病历 A').closest('tr')!;
+ assert.ok(within(problemRow).getByText('有问题'));
+ assert.ok(within(problemRow).getByText('待人工判断'));
  assert.ok(screen.getByText('3 份：有问题 1、需人工 1、未完成 1、正常 0'));assert.ok(screen.getByRole('columnheader',{name:'用时'}));assert.ok(screen.getByText('2 分 10 秒'));
  assert.equal(document.querySelectorAll('tbody tr').length,3);
  fireEvent.click(screen.getByRole('button',{name:'需人工 1'}));await waitFor(()=>assert.equal(document.querySelectorAll('tbody tr').length,1));assert.equal(filters.at(-1),'manual');
  assert.equal(document.querySelector('tbody tr')?.firstElementChild?.textContent,'病历 B');
- fireEvent.click(screen.getByRole('button',{name:'查看'}));assert.ok(await screen.findByRole('dialog'));
+ fireEvent.click(screen.getByRole('button',{name:'查看'}));
+ const drawer=await screen.findByRole('dialog');
+ assert.ok(within(drawer).getByText('需人工'));
+ assert.ok(within(drawer).getByText('待人工判断'));
 });
 
 test('writing batch page filters by writing status and shows body totals instead of annotation text', async () => {
@@ -788,7 +807,7 @@ for (const kind of ['record', 'table'] as const) test(`${kind} ended batch shows
  await waitFor(()=>assert.ok(within(screen.getByTestId('run-result-header')).getByText('部分完成 · 7 份未完成')));
  assert.equal(within(screen.getByTestId('run-result-header')).queryByText('已完成'),null);
  const card=screen.getByRole('region',{name:'汇总报告'});
- assert.match(card.textContent||'',/有 7 份未完成（已取消 6 份、失败 1 份）/);
+ assert.match(card.textContent||'',/有 7 份未完成（按执行状态：已取消 6 份、失败 1 份）/);
  assert.match(card.textContent||'',/点击“补跑未完成的”/);
  assert.doesNotMatch(card.textContent||'',/还有检查正在结束|仍有.*检查在运行/);
  assert.equal((screen.getByRole('button',{name:'补跑未完成的（7）'}) as HTMLButtonElement).disabled,false);

@@ -64,6 +64,13 @@ def unavailable_notice(name, reasons):
     return f'本环境{detail}；本次运行{library}不可用，不要再调用，相关内容请标为需人工核对。'
 
 
+def reference_reader_notice(name, *, publishing=False):
+    material = '药品说明书' if name == DRUG_LABEL_TOOL else '药物相互作用资料'
+    if publishing:
+        return f'当前无法查阅{material}。如需这类依据，请先补充资料并重新试跑。'
+    return f'本次无法查阅{material}，涉及这类资料的内容请人工核对。'
+
+
 def hospital_labels_available(conn=None, actor=None, run_id=None):
     from app.services.material_blocks import label_catalog as cards
     if conn is None or not hasattr(conn, 'execute') or not actor:
@@ -131,8 +138,8 @@ def reference_package_warnings(version, *, conn=None, actor=None):
     if version.get('execution_protocol') != 'tool_runtime_v1':
         return []
     declaration = load_tool_runtime_tools(version.get('tool_runtime_tools_json')) or {}
-    return [unavailable_notice(name, reasons) for name, reasons in
-            unavailable_reference_tools(declaration.get('enabled_tools', []), conn=conn, actor=actor).items()]
+    return [reference_reader_notice(name, publishing=True) for name in
+            unavailable_reference_tools(declaration.get('enabled_tools', []), conn=conn, actor=actor)]
 
 
 def _mint(registry, *, document_id, document_name, chunk_id, text, channel):

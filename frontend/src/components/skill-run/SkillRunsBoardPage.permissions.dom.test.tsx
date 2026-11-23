@@ -68,6 +68,8 @@ void(async()=>{
    assert.equal(view.getAllByText('病案号 001234-2',{exact:false}).length,2);
    assert.equal(view.queryByRole('button',{name:'导出完整报告'}),null);
   assert.equal(view.queryByText('分析类型'),null);
+  assert.equal(Boolean(view.queryByText('运行中遇到的限制')),role==='admin');
+  assert.equal(Boolean(view.queryByRole('option',{name:'全部限制'})),role==='admin');
   assert.equal(!!view.queryByRole('link',{name:'定时任务'}),role!=='viewer');
   assert.equal(view.queryAllByRole('button',{name:'取消运行'}).length,role==='viewer'?0:role==='member'?2:4);
   assert.equal(view.queryAllByRole('button',{name:'重跑'}).length,0);
@@ -163,7 +165,7 @@ void(async()=>{
   const select=(label:string)=>Array.from(document.querySelectorAll('select')).find(el=>el.textContent?.includes(label))!;
   assert.equal(keyword().value,expected.keyword);assert.equal(select('全部状态').value,'success');
   assert.equal(select('全部能力').value,'skill-a');assert.equal(select('全部结论').value,'合理');
-  assert.equal(select('全部完成情况').value,'incomplete');assert.equal(select('全部限额原因'),undefined);
+  assert.equal(select('全部完成情况').value,'incomplete');assert.equal(select('全部限制'),undefined);
   assert.equal(view.getByRole('checkbox').getAttribute('aria-checked'),'true');
   assert.deepEqual(Array.from(document.querySelectorAll('input[type=date]')).map((el:any)=>el.value),['2026-10-01','2026-10-31']);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));

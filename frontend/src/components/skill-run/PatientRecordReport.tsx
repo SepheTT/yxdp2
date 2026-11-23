@@ -211,7 +211,10 @@ function LegacyPatientRecordReport({ report, technical }: { report: PatientRecor
         })}
     </section>
     {blocked ? <p role="status">有 {blocked} 项已被拦下，未作为已核实事实或分析结果展示。</p> : null}
-    {gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gapText(gap)}</p>)}
+    {gaps.filter(gap => !(gap.code === 'coverage_incomplete'
+      && gap.detail?.startsWith('存在未交付原文、未完成检查或预算收尾，需人工复核')
+      && report.result_completion?.reader_attention?.some(item => item.sources.includes('coverage_gap'))))
+      .map((gap, index) => <p key={index} className="text-sm">信息缺口：{gapText(gap)}</p>)}
     {report.reading_notice && <p className="text-sm">{report.reading_notice}</p>}
   </div>;
 }
