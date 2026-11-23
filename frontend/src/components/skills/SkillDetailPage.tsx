@@ -6,7 +6,7 @@ import type { DecisionRules } from "@/components/decision-rules/types";
 import { getDecisionRules } from "@/lib/api";
 import Link from "next/link";
 import { EncounterTrialReview } from "./EncounterTrialReview";
-import { RecordBatchDraft } from "./RecordBatchDraft";
+import { RecordBatchDraft, RecordBatchStatus } from "./RecordBatchDraft";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { SkillResourceTree } from "./SkillResourceTree";
@@ -30,8 +30,8 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { useAuth } from "@/lib/auth-context";
 import {
   rollbackSkillVersion, updateDefaultAgentAutoSelect, ApiRequestError, diffSkillVersionSnapshots, downloadSkillVersionBundle, getSavedVersionPreview, listSavedVersionPreviews, type SavedVersionPreviewHistoryItem,
-  getFeatureFlagsResult, getSkillDetail, getSkillResources, getCapabilityEditor, listSkillRuns, listSkillVersions,
-  type ReviewListResponse, type SavedVersionPreviewDetail, type SkillItem, type SkillResourceItem,
+  getFeatureFlagsResult, getSkillDetail, getSkillResources, getCapabilityEditor, getSkillRunConfigV2, listSkillRuns, listSkillVersions,
+  type SkillRunConfigV2, type ReviewListResponse, type SavedVersionPreviewDetail, type SkillItem, type SkillResourceItem,
   type SkillResourcesResponse, type SkillVersion, type SnapshotDiff, type CapabilityLibraryItem,
 } from "@/lib/api";
 import { normalizeStudioReturnHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
@@ -60,7 +60,9 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const [versionId, setVersionId] = useState("");
   const [editor, setEditor] = useState<{ versionId: string; contract: CapabilityLibraryItem['authoring'] } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
-  const [tab, setTab] = useState(["runs", "decision"].includes(query.get("tab") || "") ? query.get("tab")! : "files");
+  const [tabChoice, setTab] = useState(["runs", "decision", "files", "versions"].includes(query.get("tab") || "") ? query.get("tab")! : "");
+  const [usageResult, setUsageResult] = useState<{ key: string; config: SkillRunConfigV2 | null } | null>(null);
+  const [usageAttempt, setUsageAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [decision, setDecision] = useState<DecisionRules | null>(null);
@@ -98,7 +100,29 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const editorEntry = editorContract?.editor_url ? matchProductCapability(editorContract.editor_url.split('?')[0]) : undefined;
   const canEdit = !readOnly && canAuthor && studioEnabled && !!editorEntry && !!user && canAccessProductCapability(editorEntry, { role: user.role === "admin" ? "admin" : "member", accessProfile: user.access_profile, featureFlags: { skill_studio: studioEnabled } });
   const canExport = !!skill && (user?.role === "admin" || (skill.owner_user_id || skill.updated_by) === user?.user_id);
-  const canRead = !!skill && (user?.role === "admin" || (skill.updated_by || skill.owner_user_id) === user?.user_id);
+  const canRead = !!skill && !!user && (user.role === "admin" || (skill.owner_user_id || skill.updated_by) === user.user_id);
+
+  const tab = tabChoice === 'runs' || tabChoice === 'decision' ? tabChoice
+    : !canRead || (query.get('view') === 'usage' && !tabChoice) ? 'usage' : tabChoice || 'files';
+  const usageKey = JSON.stringify([user?.user_id, user?.role, skillId, versionId, usageAttempt]);
+  const currentUsage = usageResult?.key === usageKey ? usageResult : null;
+  const usageConfig = currentUsage?.config;
+  const canOpenRun = Boolean(user && user.role !== 'viewer' && version?.is_published && usageConfig?.can_run);
+  const savedFields = Array.isArray(version?.input_schema?.fields) ? version.input_schema.fields as Array<Record<string, unknown>> : [];
+  const usageFields = usageConfig?.input_schema?.fields || savedFields;
+  const describesRecordBatch = version?.is_published && [...usageFields, ...savedFields].some(field => field.type === 'encounter');
+
+  useEffect(() => {
+    let active = true;
+    if (tab === 'usage' && versionId && user?.user_id) {
+      void getSkillRunConfigV2(skillId, versionId)
+        .then(config => {
+          if (active) setUsageResult({ key: usageKey, config: config.selected_version_id === versionId ? config : null });
+        })
+        .catch(() => { if (active) setUsageResult({ key: usageKey, config: null }); });
+    }
+    return () => { active = false; };
+  }, [tab, skillId, versionId, usageKey, user?.user_id]);
 
   useEffect(() => {
     let active = true;
@@ -128,13 +152,13 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
     let active = true;
     epoch.current += 1;
     setResources(null); setResourceError(null); setPreview(null); setDiff(null); setActionError(null);
-    if (versionId && !isWorkflow) void getSkillResources(skillId, versionId).then(value => { if (active) setResources(value); })
+    if (canRead && tab === 'files' && versionId && !isWorkflow) void getSkillResources(skillId, versionId).then(value => { if (active) setResources(value); })
       .catch(err => { if (active) setResourceError(message(err)); });
     return () => { active = false; };
-  }, [skillId, versionId, retry, isWorkflow]);
+  }, [skillId, versionId, retry, isWorkflow, canRead, tab]);
 
   const hasDecision = !!version?.output_schema?.decision_rules;
-  useEffect(() => { if(versionId && !hasDecision && tab === 'decision') setTab('files'); }, [versionId, hasDecision, tab]);
+  useEffect(() => { if(versionId && !hasDecision && tab === 'decision') setTab('usage'); }, [versionId, hasDecision, tab]);
   useEffect(() => {
     let active = true; setDecision(null); setDecisionError('');
     if (versionId && hasDecision) void getDecisionRules(skillId, versionId).then(value => {if(active) setDecision(value.decision);}).catch(() => {if(active) setDecisionError('无法读取所选版本的评分规则，请重试。');});
@@ -230,23 +254,23 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
       {error ? <Card role="alert" className="p-5"><p>{error}</p><Button variant="outline" onClick={() => setRetry(value => value + 1)}>重新加载</Button></Card>
         : !skill ? <Card className="p-6" role="status">正在加载能力…</Card> : <>
         <section className="flex min-w-0 flex-col gap-4 sm:flex-row sm:justify-between">
-          <div className="min-w-0"><h1 className="break-words text-page-title">{skill.skill_name}</h1><p className="mt-2 text-sm text-muted-foreground">{isWorkflow ? '查看流程步骤、固定版本与运行记录。' : '查看能力文件、版本与运行记录。'}</p></div>
+          <div className="min-w-0"><h1 className="break-words text-page-title">{skill.skill_name}</h1><p className="mt-2 text-sm text-muted-foreground">{tab === 'usage' ? '查看适用范围和需要准备的材料。' : isWorkflow ? '查看流程步骤、固定版本与运行记录。' : '查看能力文件、版本与运行记录。'}</p></div>
           <div className="flex flex-wrap items-start gap-2">
-            {user && user.role !== "viewer" && (isWorkflow ? version?.is_published : versions.some(item => item.is_published)) && <Button asChild><Link href={isWorkflow ? `/skills/${encodeURIComponent(skillId)}/run?skill_version_id=${encodeURIComponent(versionId)}` : getSkillPrimaryRunHref(skillId, skill.preferred_entry_shell, skill.launch_contract)}>运行已发布能力</Link></Button>}
+            {tab !== "usage" && user && user.role !== "viewer" && skill.status !== "archived" && (isWorkflow ? version?.is_published : versions.some(item => item.is_published)) && <Button asChild><Link href={isWorkflow ? `/skills/${encodeURIComponent(skillId)}/run?skill_version_id=${encodeURIComponent(versionId)}` : getSkillPrimaryRunHref(skillId, skill.preferred_entry_shell, skill.launch_contract)}>运行已发布能力</Link></Button>}
             {canEdit && editorContract?.editor_url && <Button asChild variant="outline"><Link title={capabilityEditorLabel(editorContract)} href={withStudioReturnTo(editorContract.editor_url, selfHref)}>{editorContract.editor_kind === 'form' ? '继续编辑' : '专业编辑'}</Link></Button>}
           </div>
         </section>
         {user?.role === "viewer" && <p role="status" className="text-sm">当前账号只能查看，不能运行能力。</p>}
         {editorError && <p role="alert" className="text-sm">{editorError}</p>}
         {capabilityEditorBlockedLabel(editorContract?.blocked_reason) && <p role="status" className="text-sm">{capabilityEditorBlockedLabel(editorContract?.blocked_reason)}</p>}
-        <div className="flex flex-wrap items-center gap-3">
+        {canRead && tab !== "usage" && <div className="flex flex-wrap items-center gap-3">
           <label htmlFor="ability-version" className="text-sm">当前版本</label>
           <select id="ability-version" aria-label="当前版本" className="h-9 max-w-full min-w-0 rounded-md border bg-surface px-3 text-sm" value={versionId} onChange={event => selectVersion(event.target.value)}>
             {versions.map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOptionLabel(item)}</option>)}
           </select>
           {canExport && versionId && skill.execution_profile === "general_flexible" && !isWorkflow && <Button variant="outline" disabled={downloading || !version?.snapshot_digest} title={!version?.snapshot_digest ? "发布并保存目录后可下载" : undefined} onClick={() => void download()}>{downloading ? "正在下载…" : "下载目录包"}</Button>}
-        </div>
-        {!readOnly && canAuthor && version && <Card className="space-y-3 p-4">
+        </div>}
+        {tab !== "usage" && !readOnly && canAuthor && version && <Card className="space-y-3 p-4">
           <h2 className="font-medium">发布设置</h2>
           <label className="flex items-center gap-2"><input type="checkbox" aria-label="对话自动选用" checked={Boolean(version.default_agent_auto_select_enabled)}
             disabled={user?.role !== "admin" || releaseBusy || !version.is_published || (!version.default_agent_auto_select_enabled && !version.default_agent_auto_select_eligible)}
@@ -259,24 +283,49 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
           </div>}
         </Card>}
         {actionError && <p role="alert" className="break-words text-sm text-danger-fg">{actionError}</p>}
-        {!readOnly && canAuthor && version?.is_published && ((version.input_schema?.fields || []) as {type?: string}[]).some(field => field.type === 'encounter') &&
+        {tab !== "usage" && !readOnly && canAuthor && version?.is_published && ((version.input_schema?.fields || []) as {type?: string}[]).some(field => field.type === 'encounter') &&
           <RecordBatchDraft key={`${skillId}:${versionId}`} skillId={skillId} versionId={versionId}
             entry={version.authoring_meta?.record_batch_entry as import('@/lib/api').RecordBatchEntry | undefined} />}
-        {versionId && canAuthor && ((version?.input_schema?.fields || []) as {type?: string}[]).some(field => field.type === 'encounter') &&
+        {tab !== "usage" && versionId && canAuthor && ((version?.input_schema?.fields || []) as {type?: string}[]).some(field => field.type === 'encounter') &&
           <EncounterTrialReview key={versionId} skillId={skillId} versionId={versionId} showResult disabled={readOnly} />}
         {!versionId ? <EmptyState title="还没有保存的版本" description="保存版本后可查看能力文件与运行记录。" /> : <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="w-full sm:w-fit"><TabsTrigger className="flex-1" value="files">{isWorkflow ? '流程步骤' : '能力文件'}</TabsTrigger>{hasDecision && <TabsTrigger className="flex-1" value="decision">评分规则</TabsTrigger>}<TabsTrigger className="flex-1" value="versions">版本</TabsTrigger><TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger></TabsList>
-          <TabsContent value="files"><Card className="min-w-0 gap-3 p-4">
-            {isWorkflow ? <><p className="mb-3 text-sm text-muted-foreground">流程按已保存的步骤调用固定版本能力，不使用能力目录包。</p><WorkflowCardDetail snapshot={version?.workflow_cards_display_snapshot} definition={canAuthor ? version?.compiled_dsl : undefined} /></> : resourceError ? <p role="alert">{resourceError}</p> : !resources ? <p role="status">正在加载文件…</p> : <SkillResourceTree key={versionId} skillName={skill.skill_name} versionLabel={version ? versionOptionLabel(version) : versionId} resources={resources} onOpenFile={openFile} />}
+          <TabsList className="w-full sm:w-fit">
+            <TabsTrigger className="flex-1" value="usage">使用说明</TabsTrigger>
+            {canRead && <TabsTrigger className="flex-1" value="files">{isWorkflow ? '流程步骤' : '能力文件'}</TabsTrigger>}
+            {hasDecision && <TabsTrigger className="flex-1" value="decision">评分规则</TabsTrigger>}
+            {canRead && <TabsTrigger className="flex-1" value="versions">版本</TabsTrigger>}
+            <TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger>
+          </TabsList>
+          <TabsContent value="usage"><Card className="space-y-3 p-4">
+            {skill.status === 'archived' ? <p role="status">{skill.archived_reason || '这个能力已下线，请在「我的能力」选择可用能力。'}</p> : <>
+              <p className="whitespace-pre-wrap text-sm">{usageConfig?.description || skill.description || '请按运行页提示准备本次材料。'}</p>
+              {usageFields.length > 0 && <><h2 className="font-medium">需要准备的材料</h2>
+                <ul className="list-disc space-y-1 pl-5 text-sm">{usageFields.map((field, index) =>
+                  <li key={String(field.key ?? index)}>{String(field.label || '运行材料')}{field.required ? '（必填）' : '（选填）'}
+                    {typeof field.description === 'string' && <>。{field.description}</>}
+                    {typeof field.example === 'string' && <>。示例：{field.example}</>}
+                  </li>)}</ul></>}
+              {currentUsage && !usageConfig && <div className="flex items-center gap-3">
+                <p role="alert" className="text-sm text-destructive">使用说明读取失败，可以重试。</p>
+                <Button size="sm" variant="outline" onClick={() => setUsageAttempt(attempt => attempt + 1)}>重试读取说明</Button>
+              </div>}
+              {canOpenRun && <Button asChild><Link href={"/skills/" + encodeURIComponent(skillId) + "/run?skill_version_id=" + encodeURIComponent(versionId)}>打开运行页</Link></Button>}
+              {describesRecordBatch && user && user.role !== 'viewer' &&
+                <RecordBatchStatus key={`${user.user_id}:${versionId}`} skillId={skillId} versionId={versionId} />}
+              {usageConfig?.can_run === false && usageConfig.block_message && <p role="status" className="text-sm">{usageConfig.block_message}</p>}
+            </>}
           </Card></TabsContent>
+          {canRead && <TabsContent value="files"><Card className="min-w-0 gap-3 p-4">
+            {isWorkflow ? <><p className="mb-3 text-sm text-muted-foreground">流程按已保存的步骤调用固定版本能力，不使用能力目录包。</p><WorkflowCardDetail snapshot={version?.workflow_cards_display_snapshot} definition={canAuthor ? version?.compiled_dsl : undefined} /></> : resourceError ? <p role="alert">{resourceError}</p> : !resources ? <p role="status">正在加载文件…</p> : <SkillResourceTree key={versionId} skillName={skill.skill_name} versionLabel={version ? versionOptionLabel(version) : versionId} resources={resources} onOpenFile={openFile} />}
+          </Card></TabsContent>}
           {hasDecision && <TabsContent value="decision"><Card className="p-4 space-y-3">
             {version && !version.is_published && version.snapshot_digest && versions.some(v => v.is_published) && <p role="status">正在查看历史版本，现在使用的是 {String(versions.find(v => v.is_published)?.published_at || versions.find(v => v.is_published)?.created_at).slice(0, 10)} 发布的版本</p>}
             {decisionError ? <p role="alert">{decisionError}</p> : decision ? <DecisionRulesView key={versionId} rules={decision} /> : <p role="status">正在读取评分规则…</p>}
           </Card></TabsContent>}
-          <TabsContent value="versions"><Card className="min-w-0 p-4">
+          {canRead && <TabsContent value="versions"><Card className="min-w-0 p-4">
             <div className="mb-4 flex flex-wrap gap-2"><select aria-label="对比版本" className="max-w-full rounded-md border bg-surface px-3 text-sm" value={compareId} onChange={event => setCompareId(event.target.value)}><option value="">选择已发布版本</option>{versions.filter(item => item.snapshot_digest && item.skill_version_id !== versionId).map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOptionLabel(item)}</option>)}</select><Button variant="outline" disabled={!compareId || !version?.snapshot_digest || compareId === versionId || user?.role === "viewer" || !canRead} onClick={() => void compare()}>对比当前版本</Button></div>
             <Table className="table-fixed"><TableHeader><TableRow><TableHead>版本</TableHead><TableHead className="w-28 text-right">操作</TableHead></TableRow></TableHeader><TableBody>{versions.map(item => <TableRow key={item.skill_version_id}><TableCell className="min-w-0"><p className="break-words text-sm font-medium">{item.version_label}</p><Badge variant={item.is_published ? "success" : "secondary"}>{versionState(item)}</Badge><p className="mt-1 break-words text-xs text-muted-foreground">{versionDate(item.created_at)}{item.release_note ? ` · ${item.release_note}` : ""}</p></TableCell><TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => { selectVersion(item.skill_version_id); setTab("files"); }}>{isWorkflow ? '查看步骤' : '查看文件'}</Button></TableCell></TableRow>)}</TableBody></Table>
-          </Card></TabsContent>
+          </Card></TabsContent>}
           <TabsContent value="runs"><Tabs defaultValue="production">
             <TabsList className="max-w-full"><TabsTrigger value="production">正式运行</TabsTrigger><TabsTrigger value="trial">发布前试跑</TabsTrigger></TabsList>
             <TabsContent value="production"><Card className="min-w-0 p-4">

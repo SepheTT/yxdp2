@@ -185,7 +185,7 @@ class EncounterListTests(unittest.TestCase):
             hospital='主院',source_values=['合并来源'],latest_skill_run={'status':'failed'} if i%3==0 else None) for i in range(n)]
 
     def select(self,views=None,**kwargs):
-        args=dict(location=None,ready_only=False,ran=None,ids_only=False,limit=20,offset=0);args.update(kwargs)
+        args=dict(ready_only=False,ran=None,ids_only=False,limit=20,offset=0);args.update(kwargs)
         return records._select_encounters(views or self.views(),**args)
 
     def test_ids_total_selectable_and_cap_use_full_same_scope(self):
@@ -194,13 +194,12 @@ class EncounterListTests(unittest.TestCase):
         self.assertEqual((result['total'],result['selectable_count'],result['returned_count']),(701,351,300))
         self.assertEqual(result['items'][-1],dict(encounter_id='598',version_id='v598'))
 
-    def test_confirmed_merged_location_readiness_and_failed_ran_count_before_pagination(self):
-        result=self.select(location='合并来源',ready_only=True,ran='yes',offset=2,limit=3)
+    def test_readiness_and_failed_ran_count_before_pagination(self):
+        result=self.select(ready_only=True,ran='yes',offset=2,limit=3)
         self.assertEqual((result['total'],result['selectable_count'],result['returned_count']),(51,51,3))
         self.assertEqual(result['items'][0]['encounter_id'],'12')
-        ids=self.select(location='合并来源',ready_only=True,ran='yes',ids_only=True)
+        ids=self.select(ready_only=True,ran='yes',ids_only=True)
         self.assertEqual(ids['total'],result['total'])
-        self.assertEqual(self.select(location='不存在')['total'],0)
         self.assertEqual(self.select(ran='no')['total'],203)
 
     def test_latest_query_batches_merges_acl_formal_and_batch_children(self):
@@ -217,7 +216,7 @@ class EncounterListTests(unittest.TestCase):
         from datetime import date
         user=CurrentUser(user_id='u',role='member',display_name='成员',auth_method='test')
         with patch.object(records,'fetch_all',return_value=[]) as fetch:
-            result=records.list_encounters(status='active',uploaded_by=None,limit=20,offset=0,q='',location=None,
+            result=records.list_encounters(status='active',uploaded_by=None,limit=20,offset=0,q='',
                 encounter_time_from=date(2026,1,1),encounter_time_to=date(2026,1,31),ready_only=False,skill_id=None,
                 ran=None,ids_only=True,user=user,conn=None)
         self.assertEqual(result['data']['total'],0)
@@ -394,9 +393,10 @@ class WrapperAndDatePGTests(unittest.TestCase):
         user = CurrentUser(user_id='u', role='member', display_name='成员', auth_method='test')
         def listing(start=None, end=None, ids=True):
             with patch.object(records, '_encounter_view', side_effect=lambda _c, row, **_kw: dict(row,
-                    default_run_ready=True, default_readable_version_id='v'+row['encounter_id'])):
+                    default_run_ready=True, default_readable_version_id='v'+row['encounter_id'])), \
+                 patch('app.services.patient_record_visit_summary.for_versions', return_value={}):
                 return records.list_encounters(status='active', uploaded_by=None, limit=200, offset=0, q='',
-                    location=None, encounter_time_from=start, encounter_time_to=end, ready_only=False,
+                    encounter_time_from=start, encounter_time_to=end, ready_only=False,
                     skill_id=None, ran=None, ids_only=ids, user=user, conn=self.conn)['data']
         quarter = listing(date(2026,1,1), date(2026,3,31))
         self.assertEqual({row['encounter_id'] for row in quarter['items']}, {'0','1','2','3','4'})

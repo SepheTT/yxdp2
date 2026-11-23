@@ -981,7 +981,9 @@ export function preferredEntryShellFromLaunchContract(
   return null;
 }
 
+export type SkillTableColumn = { label: string; required: boolean };
 export type SkillRunConfigV2 = {
+  table_columns?: SkillTableColumn[];
   batch_grouping?: "row" | "group" | null;
   description?: string | null;
   selected_version_published?: boolean;
@@ -2451,7 +2453,10 @@ export function userHeaders(): Record<string, string> {
   return headers;
 }
 
+export type PatientRecordVisitField = { value: string; label: string; detail_id?: string; unit_id?: string; start?: number; end?: number; page?: number };
+export type PatientRecordVisitSummary = Partial<Record<"admission_date" | "discharge_date" | "department" | "diagnosis" | "surgery", PatientRecordVisitField>>;
 export type PatientRecordVersion = {
+  visit_summary?: PatientRecordVisitSummary;
   version_id: string; encounter_id: string | null; uploaded_by: string; uploader_name?: string | null; upload_sequence: number;
   original_name: string; file_size_bytes: number; created_at: string; status: RecordStatus;
   revision: number; processing_status: string; voided?: boolean; is_valid?: boolean; is_readable?: boolean;
@@ -2467,6 +2472,7 @@ export type PatientRecordVersion = {
   identity_candidates?: PatientRecordIdentityState;
 };
 export type PatientRecordEncounter = {
+  visit_summary?: PatientRecordVisitSummary;
   encounter_id: string; uploaded_by: string; hospital: string | null; source: string | null;
   uploader_name?: string | null;
   hospital_values?: string[]; source_values?: string[];
@@ -2512,12 +2518,12 @@ export type PatientRecordFactsProgress = {
   notice?: string;
 };
 export type PatientRecordFactSource = {
-  source_id: string; version_id: string; parse_run_id: string;
-  unit_id: string; page_no: number | null; row_no: number | null;
+  source_id?: string; version_id: string; parse_run_id: string; generation_id?: string;
+  unit_id: string | null; page_no: number | null; row_no?: number | null;
   locator?: SnapshotLocator; json_pointer?: string | null; raw_value?: string | null;
-  detail_id?: string; raw_only?: boolean; date_raw?: string | null; detail_no?: number | null;
+  detail_id?: string; raw_only?: boolean; citation_eligible?: boolean; date_raw?: string | null; detail_no?: number | null;
   document_type?: string; source_role?: string; extraction_method?: "narrative_model";
-  excerpt: string; can_highlight: boolean; recognition?: "ocr"; scan_origin?: boolean;
+  excerpt?: string; can_highlight?: boolean; recognition?: "ocr"; scan_origin?: boolean;
   page_handwriting_signal?: boolean;
 };
 export type PatientRecordFact = {
@@ -2550,6 +2556,7 @@ export type PatientRecordFactsSummary = {
 export type PatientRecordHisMedication = {
   item_id: string; name?: string | null; name_raw?: string | null; source_role: string;
   quality: string; issues: string[]; catalog_gap_note?: string | null;
+  dose?: string | null; unit?: string | null; route?: string | null; frequency?: string | null;
   sources: PatientRecordFactSource[]; field_sources: Record<string, PatientRecordFactSource[]>;
   daily_expansions: { detail_id: string; status: string; sources?: PatientRecordFactSource[] }[];
 };
@@ -2707,10 +2714,10 @@ export function retryPatientRecordPages(id: string, pageNumbers: number[]) {
   });
 }
 export type EncounterRunFilters = {
-  q?: string; location?: string; encounter_time_from?: string; encounter_time_to?: string;
+  q?: string; encounter_time_from?: string; encounter_time_to?: string;
   ready_only?: boolean; skill_id?: string; ran?: "yes" | "no";
 };
-export type EncounterSelectionResult<T> = { items: T[]; total: number; selectable_count: number; returned_count: number; location_options?: string[]; organizing_count?: number };
+export type EncounterSelectionResult<T> = { items: T[]; total: number; selectable_count: number; returned_count: number; organizing_count?: number };
 export function listRunnableEncounters(filters: EncounterRunFilters, options: { ids_only: true }): Promise<EncounterSelectionResult<{encounter_id: string; version_id: string}>>;
 export function listRunnableEncounters(filters: EncounterRunFilters, options?: { limit?: number; offset?: number; ids_only?: false }): Promise<EncounterSelectionResult<PatientRecordEncounter>>;
 export function listRunnableEncounters(filters: EncounterRunFilters, options: { limit?: number; offset?: number; ids_only?: boolean } = {}) {
@@ -2766,7 +2773,7 @@ export type PatientRecordRun = {
   result_completion?: import("./check-result-completion").CheckCompletionValue;
   record_version_status: "active" | "voided";
   run_id: string; skill_id: string; skill_version_id: string; skill_name: string;
-  version_label: string; encounter_id: string; version_id: string; upload_sequence: number;
+  version_label: string; published_version_number?: number | null; encounter_id: string; version_id: string; upload_sequence: number;
   status: string; report_status: string; created_at: string; ended_at: string | null;
   record_evidence_status: string | null; basis_status: string | null;
   clinical_review_status: string | null;
@@ -3923,6 +3930,7 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   processing?: "material" | "table" | "encounter" | "document";
   record_variant?: "general_record_check" | "medication_review";
   focus_scope_label?: string;
+  table_columns?: SkillTableColumn[];
   asset_operations?: FormAssetOperation[];
   operation?: { connection_id: string; operation_id: string } | null;
   /** Whole prose of a skill the form did not build (e.g. imported); absent on ordinary forms. */
@@ -11771,7 +11779,7 @@ export function getRuntimeCapabilityCatalog(): Promise<RuntimeCapabilityCatalog>
 
 // Fixed encounter batch: the server owns wrapper selection and all ACL checks.
 export function getBatchCheckReadiness(skillId: string, versionId: string, trial = false) {
-  return requestJson<{ ready: boolean; reason?: string; wrapper_version_id?: string }>(
+  return requestJson<{ ready: boolean; focus_field_key?: string; reason?: string; wrapper_version_id?: string }>(
     withQuery('/skill-runs/batch-check/readiness', { skill_id: skillId, skill_version_id: versionId, trial: String(trial) }));
 }
 // Mirrors backend BATCH_OBJECT_MAX (schemas/skill_runs.py): objects per table or record batch.
@@ -11994,7 +12002,7 @@ export function mutateDocumentSourceVersion(fileId: string, revision: number, bo
 
 export type HisSourceRecord = {
   source_record_id: string; mc_code: string | null; visit_type: number; visit_date: string | null;
-  detail_count: number; last_read_at: string | null;
+  detail_count: number; last_read_at: string | null; read_state?: 'readable' | 'restricted' | 'unread';
   last_version_id: string | null; last_encounter_id: string | null;
 };
 export function listHisSourceRecords(mcCode = "", visitDate = "", offset = 0) {

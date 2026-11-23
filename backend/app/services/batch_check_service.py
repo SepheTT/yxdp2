@@ -1138,9 +1138,11 @@ def available_wrapper(conn, *, skill_id, version_id, user_id, trial=False):
     from app.core.database import fetch_all
     from app.services.skill_runtime_policy import resolve_runtime_policy
     from app.services.patient_record_run_context import load_user
+    from app.services.patient_record_publish_service import version_fingerprint
     actor = load_user(conn, user_id)
     try:
-        launch.eligible_child(conn, skill_id=skill_id, version_id=version_id, user_id=user_id)
+        child = launch.eligible_child(conn, skill_id=skill_id, version_id=version_id, user_id=user_id)
+        fingerprint = version_fingerprint(child)
     except ValueError as exc:
         raise HTTPException(409, 'BATCH_PUBLISHED_CHILD_REQUIRED') from exc
     condition = "s.status<>'archived'" if trial else "sv.is_published=1 AND s.status='published'"
@@ -1157,7 +1159,8 @@ def available_wrapper(conn, *, skill_id, version_id, user_id, trial=False):
         if (loads_json(candidate.get('output_schema_json'), {}) or {}).get('batch_report') is not None:
             continue
         frozen = fixed_batch_child(conn, definition)
-        if not frozen or (frozen['skill_id'], frozen['skill_version_id']) != (skill_id, version_id):
+        if (not frozen or (frozen['skill_id'], frozen['skill_version_id']) != (skill_id, version_id)
+                or frozen['content_hash'] != fingerprint):
             continue
         if trial:
             from app.services.fixed_batch_authoring import assert_record_version_author

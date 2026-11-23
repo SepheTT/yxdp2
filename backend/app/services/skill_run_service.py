@@ -163,14 +163,22 @@ def resolve_public_run_target(
     skill = decision.get("skill")
     if not skill:
         return result  # caller should raise 404
+    archived_install_version = None
     if not _is_skill_visible_to_user(skill, user_id=user_id, is_admin=is_admin):
-        # Installed private market skills are visible through the runtime policy.
-        if not decision.get("is_installed") and decision.get("relationship") != "user_install":
-            return result  # caller should raise 404
+        # Archived assets still allow the former install's exact release to show its notice.
+        if decision.get("reason") == "archived":
+            from app.services.skill_access_policy import installed_published_version_id
+            archived_install_version = installed_published_version_id(conn, skill_id, user_id=user_id)
+            if archived_install_version and requested_version_id and archived_install_version != requested_version_id:
+                return result
+        if not archived_install_version and not decision.get("is_installed") and decision.get("relationship") != "user_install":
+            return result
 
     result["skill"] = skill
     result["is_owner"] = bool(decision.get("is_owner"))
-    result["is_installed"] = bool(decision.get("is_installed"))
+    result["is_installed"] = bool(archived_install_version or decision.get("is_installed"))
+    if archived_install_version:
+        result["archived_install_version"] = archived_install_version
     result["effective_install_source"] = decision.get("effective_install_source")
 
     reason = decision.get("reason")
@@ -180,7 +188,7 @@ def resolve_public_run_target(
             result["block_message"] = "该版本的执行配置已停用"
         elif reason == "archived":
             result["block_reason"] = "archived"
-            result["block_message"] = "该技能已下线，请联系管理员"
+            result["block_message"] = str(skill.get("archived_reason") or "该能力已下线，请联系管理员")
         elif reason == "drift_repair_required":
             result["block_reason"] = "drift_repair_required"
             result["block_message"] = "该技能状态异常，请联系管理员修复后再使用"
@@ -369,6 +377,33 @@ def _run_page_table_batch_entry(conn, version, *, user_id, is_admin):
     return None
 
 
+def _table_declared_columns(conn, version, table_profile, table_batch_entry):
+    """Expose only column labels on the authorized, exact table entry."""
+    if not version or not (table_profile or table_batch_entry):
+        return []
+    if table_profile:
+        from app.services.platform_batch_wrapper import platform_batch_wrapper_child
+        child = platform_batch_wrapper_child(conn, version)
+        if child:
+            version = fetch_one(conn, 'SELECT input_schema_json FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', child)
+    schema = loads_json((version or {}).get('input_schema_json'), {}) or {}
+    columns = schema.get('table_columns') if isinstance(schema, dict) else None
+    if not isinstance(columns, list) or not 0 < len(columns) <= 100:
+        return []
+    result = []
+    labels = set()
+    for column in columns:
+        if not isinstance(column, dict) or not isinstance(column.get('required'), bool):
+            return []
+        value = column.get('label')
+        label = value.strip() if isinstance(value, str) else ''
+        if not label or len(label) > 80 or label.casefold() in labels or any(c in label for c in ('\n', '\r', '\t')):
+            return []
+        labels.add(label.casefold())
+        result.append(dict(label=label, required=column['required']))
+    return result
+
+
 def get_run_config_v2(
     conn: Any,
     skill_id: str,
@@ -389,6 +424,20 @@ def get_run_config_v2(
     skill = run_target.get("skill")
     if not skill:
         return None
+
+    if run_target.get("block_reason") == "archived":
+        archive_pin = version_id or run_target.get("archived_install_version")
+        archived_version = fetch_one(conn, """SELECT skill_version_id FROM skill_versions
+            WHERE skill_id=%s AND is_published=1 AND (%s::text IS NULL OR skill_version_id=%s)
+            ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""", (skill_id, archive_pin, archive_pin))
+        if archive_pin and not archived_version:
+            return None
+        return dict(skill_id=skill_id, skill_name=skill.get('skill_name'), skill_code=skill.get('skill_code'),
+            skill_category=skill.get('skill_category'), skill_scope=skill.get('skill_scope') or 'general',
+            requested_version_id=version_id, selected_version_published=bool(archived_version),
+            selected_version_id=(archived_version or {}).get('skill_version_id'),
+            can_run=False, block_reason='archived', block_message=run_target['block_message'],
+            skill_config_json={}, output_schema_json={})
 
     owner_id = _resolve_skill_owner_id(skill)
     is_owner = (owner_id == user_id) or is_admin
@@ -500,6 +549,7 @@ def get_run_config_v2(
         "description": skill.get("description") or skill.get("clinical_intent") or (version or {}).get("clinical_intent"),
         "selected_version_published": bool((version or {}).get("is_published")),
         "table_batch_entry": table_batch_entry,
+        "table_columns": _table_declared_columns(conn, version, table_profile, table_batch_entry) if can_run else [],
         "skill_id": skill["skill_id"],
         "skill_name": skill.get("skill_name"),
         "skill_code": skill.get("skill_code"),

@@ -55,13 +55,24 @@ function mount(kind: 'chat' | 'run', onSelect: (value: any) => void = () => {}, 
   return render(strict ? <React.StrictMode>{picker}</React.StrictMode> : picker);
 }
 const encounterCalls = () => calls.filter(url => url.pathname.endsWith('/encounters'));
+test('formal picker uses a safe title and links the version summary without hospital filters', async () => {
+  intercept = () => pageResponse([{ ...rows[0], visit_summary: {
+    diagnosis: { value: '合成诊断', detail_id: 'visit-detail', start: 2, end: 6 },
+  } } as typeof rows[number]]);
+  mount('run');
+  await screen.findByRole('checkbox', { name: '选择病案号 CASE-0' });
+  assert.equal(screen.queryByLabelText('医院或来源'), null);
+  assert.equal(screen.queryByText('患者0'), null);
+  assert.equal(screen.getByRole('link', { name: '合成诊断' }).getAttribute('href'),
+    '/patient-records/e0?version=v0&detail=visit-detail&start=2&end=6');
+});
 async function ready(kind: 'chat' | 'run') {
-  await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0/ }) : screen.getByLabelText('选择患者0')));
+  await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0/ }) : screen.getByLabelText('选择病案号 CASE-0')));
 }
 function choices(kind: 'chat' | 'run', index: number) {
   return kind === 'chat'
     ? screen.queryAllByRole('button', { name: new RegExp(`CASE-${index} `) })
-    : screen.queryAllByLabelText(`选择患者${index}`);
+    : screen.queryAllByLabelText(`选择病案号 CASE-${index}`);
 }
 function pageResponse(items: typeof rows, total = items.length) {
   return response({ items, total, selectable_count: total, returned_count: items.length });
@@ -165,28 +176,28 @@ for (const kind of ['chat', 'run'] as const) {
     assert.equal(encounterCalls()[0].searchParams.get('limit'), '50');
     assert.equal(encounterCalls()[0].searchParams.get('offset'), '0');
     assert.equal(screen.queryByText('患者100'), null);
-    if (kind === 'run') assert.ok(screen.getByRole('option', { name: '第二院' }));
+    if (kind === 'run') assert.equal(screen.queryByRole('option', { name: '第二院' }), null);
   });
 
   test(`${kind}: paging is explicit, search uses backend q and resets the page`, async () => {
     mount(kind); await ready(kind);
     fireEvent.click(screen.getByRole('button', { name: kind === 'chat' ? '加载更多' : '下一页' }));
-    await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-50 / }) : screen.getByLabelText('选择患者50')));
+    await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-50 / }) : screen.getByLabelText('选择病案号 CASE-50')));
     assert.equal(encounterCalls().length, 2);
     assert.equal(encounterCalls()[1].searchParams.get('offset'), '50');
     if (kind === 'chat') assert.ok(screen.getByRole('button', { name: /CASE-0 / }));
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索病历' }), { target: { value: ' CASE-114 ' } });
-    await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-114/ }) : screen.getByLabelText('选择患者114')));
+    await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-114/ }) : screen.getByLabelText('选择病案号 CASE-114')));
     const search = encounterCalls().at(-1)!;
     assert.equal(search.searchParams.get('q'), 'CASE-114'); assert.equal(search.searchParams.get('offset'), '0');
-    assert.equal(kind === 'chat' ? screen.queryByRole('button', { name: /CASE-0 / }) : screen.queryByLabelText('选择患者0'), null);
+    assert.equal(kind === 'chat' ? screen.queryByRole('button', { name: /CASE-0 / }) : screen.queryByLabelText('选择病案号 CASE-0'), null);
     if (kind === 'chat') assert.ok(!screen.queryByRole('button', { name: '加载更多' }));
   });
 
   test(`${kind}: explicit older version stays fixed and unavailable versions cannot be chosen`, async () => {
     let selected: any;
     mount(kind, value => { selected = value; }); await ready(kind);
-    fireEvent.click(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0 / }) : screen.getByRole('button', { name: '选择患者0的版本' }));
+    fireEvent.click(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0 / }) : screen.getByRole('button', { name: '选择病案号 CASE-0的版本' }));
     await waitFor(() => assert.equal(screen.getAllByRole('button', { name: '选择此版' }).length, 3));
     const buttons = screen.getAllByRole('button', { name: '选择此版' }) as HTMLButtonElement[];
     assert.deepEqual(buttons.map(button => button.disabled), [false, true, true]);
@@ -202,9 +213,9 @@ for (const kind of ['chat', 'run'] as const) {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'held' } });
     await waitFor(() => assert.ok(held));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'CASE-114' } });
-    await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-114/ }) : screen.getByLabelText('选择患者114')));
+    await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-114/ }) : screen.getByLabelText('选择病案号 CASE-114')));
     await act(async () => { held!.resolve(response({ items: [rows[0]], total: 1, selectable_count: 1, returned_count: 1 })); });
-    assert.equal(kind === 'chat' ? screen.queryByRole('button', { name: /CASE-0 / }) : screen.queryByLabelText('选择患者0'), null);
+    assert.equal(kind === 'chat' ? screen.queryByRole('button', { name: /CASE-0 / }) : screen.queryByLabelText('选择病案号 CASE-0'), null);
   });
 }
 
@@ -233,18 +244,18 @@ test('run: chosen old version survives paging and can be deselected when the def
   try {
     let selected: any;
     mount('run', value => { selected = value; });
-    await waitFor(() => assert.ok(screen.getByRole('button', { name: '选择患者0的版本' })));
-    fireEvent.click(screen.getByRole('button', { name: '选择患者0的版本' }));
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: '选择病案号 CASE-0的版本' })));
+    fireEvent.click(screen.getByRole('button', { name: '选择病案号 CASE-0的版本' }));
     await waitFor(() => assert.equal(screen.getAllByRole('button', { name: '选择此版' }).length, 3));
     fireEvent.click(screen.getAllByRole('button', { name: '选择此版' })[0]);
     assert.ok(screen.getByText('已固定第 1 版'));
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    await waitFor(() => assert.ok(screen.getByLabelText('选择患者50')));
+    await waitFor(() => assert.ok(screen.getByLabelText('选择病案号 CASE-50')));
     fireEvent.click(screen.getByRole('button', { name: '上一页' })); await ready('run');
-    assert.equal((screen.getByLabelText('选择患者0') as HTMLInputElement).checked, true);
+    assert.equal((screen.getByLabelText('选择病案号 CASE-0') as HTMLInputElement).checked, true);
     fireEvent.click(screen.getByRole('button', { name: '确定（1 份）' }));
     assert.equal(selected[0].version_id, 'old-fixed');
-    fireEvent.click(screen.getByLabelText('选择患者0'));
+    fireEvent.click(screen.getByLabelText('选择病案号 CASE-0'));
     assert.ok(screen.getByRole('button', { name: '确定（0 份）' }));
   } finally { rows[0].default_run_ready = true; }
 });

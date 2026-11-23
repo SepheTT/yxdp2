@@ -214,3 +214,16 @@ def snapshot_reading_view(version, snapshot, units, document):
             'parse_run_id':version['parse_run_id'],'voided':version['status']=='voided',
             'document':document,'units':[{**u,'source':{**u['source'],'locator':{
                 **u['source']['locator'],'record_document_id':document['document_id']}}} for u in units]}
+
+
+def public_snapshot_reading(value, *, is_admin):
+    """Keep raw snapshot fields inside trusted readers or the admin UI."""
+    if is_admin or value.get('source_kind') != 'mda_medcase':
+        return value
+    result = {key: item for key, item in value.items() if key not in {'raw', 'data_json'}}
+    result['units'] = [
+        {**unit, 'content': {key: item for key, item in (unit.get('content') or {}).items()
+                             if key not in {'data_json', 'raw_metadata'}}}
+        for unit in value.get('units', [])
+    ]
+    return result

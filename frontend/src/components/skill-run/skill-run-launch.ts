@@ -21,9 +21,9 @@ export type SkillMaterialDraft = {
   preparedTable: { fileId: string; mapping: TableReviewStartPayload['mapping']; materialHash: string } | null;
   supplementary: SupplementarySelection[]; supplementaryBusy?: boolean;
   preparing?: boolean; preparationError?: string; refreshResults?: PatientRecordRefresh[];
-  batchReadiness?: { ready: boolean; reason?: string };
+  batchReadiness?: { ready: boolean; reason?: string; focus_field_key?: string };
 };
-export type MaterialValidation = { missing: string[]; errors: string[]; ready: boolean; tableStructureOnly?: boolean };
+export type MaterialValidation = { missing: string[]; errors: string[]; ready: boolean; tableStructureOnly?: boolean; hasTableColumns?: boolean; materialLabel?: string };
 export type PreparedLaunch = (
   | { kind: 'general'; payload: SkillRunCreatePayload }
   | { kind: 'record_batch'; payload: BatchCheckCreatePayload }
@@ -51,7 +51,8 @@ export function batchRecords(config: SkillRunConfigV2, draft: SkillMaterialDraft
 export function newSkillMaterialDraft(config: SkillRunConfigV2): SkillMaterialDraft {
   const fields = materialFields(config);
   const values = isWorkflowV2RunConfig(config) ? workflowV2DefaultValues(workflowV2RunFields(config))
-    : Object.fromEntries(fields.map(f => [String(f.key), f.type === 'switch' ? Boolean(f.defaultValue) : String(f.defaultValue ?? '')]));
+    : Object.fromEntries(fields.filter(f => f.type !== 'switch' || typeof f.defaultValue === 'boolean')
+      .map(f => [String(f.key), f.type === 'switch' ? Boolean(f.defaultValue) : String(f.defaultValue ?? '')]));
   return { values, files: [], recordsByField: {}, preparedTable: null, supplementary: [] };
 }
 /** Type/slot matching only; never infer a file's purpose from its name or content. */
@@ -118,7 +119,7 @@ export function validateSkillMaterials(config: SkillRunConfigV2, draft: SkillMat
     if (!fields.length && !flow && !String(draft.values._text || '').trim() && !files.length) missing.push('运行内容或输入文件');
     if (config.launch_contract?.requires_upload && !files.length) missing.push('输入文件');
     if (batch) {
-      if (draft.supplementary.length || files.length || fields.some(f => !['encounter', 'list<encounter>'].includes(String(f.type)) && f.key !== 'focus' && !f.decision_input && (f.required || String(draft.values[String(f.key)] ?? '').trim())))
+      if (draft.supplementary.length || files.length || fields.some(f => !['encounter', 'list<encounter>'].includes(String(f.type)) && (f.key !== (draft.batchReadiness?.focus_field_key || 'focus') || f.required) && !f.decision_input && (f.required || String(draft.values[String(f.key)] ?? '').trim())))
         errors.push('多份病历只支持逐份使用病历本身的材料；请清空补充资料，或选择一份病历填写其它输入');
       if (!draft.batchReadiness?.ready) errors.push(draft.batchReadiness?.reason || '正在核对批量运行是否可用');
     }
@@ -135,12 +136,22 @@ export function validateSkillMaterials(config: SkillRunConfigV2, draft: SkillMat
     if (contract?.max_file_size_mb && (file.sizeBytes ?? file.localFile?.size ?? 0) > contract.max_file_size_mb * 1024 * 1024) errors.push(`${file.name}不能超过 ${contract.max_file_size_mb} MB`);
   }
   if (config.launch_contract?.max_files_per_run && files.length > config.launch_contract.max_files_per_run) errors.push(`最多上传 ${config.launch_contract.max_files_per_run} 个文件`);
+  const inputFields = fields.filter(f => !['file', 'list<file>', 'encounter', 'list<encounter>'].includes(String(f.type)));
+  const hasRequired = [...fields, ...slots].some(field => field.required) || Boolean(config.launch_contract?.requires_upload);
+  const hasValues = inputFields.some(f => {
+    const value = draft.values[String(f.key)];
+    return typeof value === 'boolean' || Boolean(value?.trim());
+  });
+  const materialLabel = hasRequired ? undefined
+    : files.length ? '输入文件已就绪' : hasValues || Object.values(draft.recordsByField).some(rows => rows.length)
+      ? '运行材料已就绪' : fields.length || slots.length ? '尚未填写选填材料' : '可以开始运行';
   return { missing: [...new Set(missing)], errors: [...new Set(errors)], ready: !missing.length && !errors.length,
-    ...(table ? { tableStructureOnly: true } : {}) };
+    materialLabel, ...(table ? { tableStructureOnly: true, hasTableColumns: Boolean(config.table_columns?.length) } : {}) };
 }
 export function materialStatus(validation: MaterialValidation, count = 0) {
-  return validation.ready && validation.tableStructureOnly ? '表格结构已核对；本技能未声明必要列，尚未核对所需信息是否齐全。'
-    : validation.ready ? `✓ 必填已齐${count > 1 ? ` · ${count} 份病历将逐份检查` : ''}`
+  return validation.ready && validation.tableStructureOnly ? (validation.hasTableColumns
+    ? '表格结构已核对；请对照用法说明确认所需信息。' : '表格结构已核对；本技能未声明必要列，尚未核对所需信息是否齐全。')
+    : validation.ready ? `${validation.materialLabel || '✓ 必填已齐'}${count > 1 ? ` · ${count} 份病历将逐份检查` : ''}`
     : [validation.missing.length ? `还缺：${validation.missing.join('、')}` : '', ...validation.errors].filter(Boolean).join('；');
 }
 export class MaterialPreparationError extends Error {
@@ -169,7 +180,7 @@ export async function prepareSkillLaunch(config: SkillRunConfigV2, draft: SkillM
     if (results.some(r => r.status === 'updated')) throw new MaterialPreparationError('病历有更新，请重新核对版本', results);
     return results;
   };
-  if (records.length > 1) return { kind: 'record_batch', payload: { skill_id: config.skill_id, skill_version_id: config.selected_version_id!, encounters: records.map(resourceOnly), focus: String(checked.values.focus || ''), general_input: Object.fromEntries(decisionUserFields(fields).filter(f => String(checked.values[String(f.key)] ?? '').trim()).map(f => [String(f.key), checked.values[String(f.key)]])) }, refreshResults: [] };
+  if (records.length > 1) return { kind: 'record_batch', payload: { skill_id: config.skill_id, skill_version_id: config.selected_version_id!, encounters: records.map(resourceOnly), focus: String(checked.values[checked.batchReadiness?.focus_field_key || 'focus'] || ''), general_input: Object.fromEntries(decisionUserFields(fields).filter(f => String(checked.values[String(f.key)] ?? '').trim()).map(f => [String(f.key), checked.values[String(f.key)]])) }, refreshResults: [] };
   const files = assignMaterialFiles(config, checked.files);
   const uploaded = new Map<MaterialFile, string>();
   let general: Record<string, unknown> = {};

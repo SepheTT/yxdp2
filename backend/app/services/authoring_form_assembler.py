@@ -90,8 +90,12 @@ def form_input_schema(form):
                 field['label'] = form.focus_scope_label.strip() or '关注范围'
         return schema
     from app.services.general_authoring_service import _input_schema
-    return _input_schema(dict(fields=[dict(key='input', label='本次输入文字',
-        type='text' if form.processing == 'table' else 'textarea', required=form.processing == 'table')]))
+    table = form.processing == 'table'
+    schema = {'fields': [dict(key='input', label='本次输入文字',
+                            type='text' if table else 'textarea', required=table)]}
+    if table and form.table_columns:
+        schema['table_columns'] = [column.model_dump() for column in form.table_columns]
+    return _input_schema(schema)
 
 
 def form_shape(form: AuthoringFormInput):

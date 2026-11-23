@@ -9,9 +9,10 @@ Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:d
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 let storage:'available'|'missing'|'404'='available';
 let reads=0;
+let wrapperReady=false;
 mock('next/navigation',{useRouter:()=>({push(){}})});
 const api=require('@/lib/api');
-mock('@/lib/api',{...api,getLibraryFile:async(id:string)=>{
+mock('@/lib/api',{...api,getBatchCheckReadiness:async()=>({ready:wrapperReady,focus_field_key:'focus_scope'}),getLibraryFile:async(id:string)=>{
   reads++;if(storage==='404')throw Error('404');return {file_id:id,original_name:'已存.pdf',file_size_bytes:20,lifecycle_status:'active',storage_status:storage,stored_file_exists:storage==='available'};
 }});
 const { render, screen, fireEvent, waitFor, cleanup } = require('@testing-library/react') as typeof import('@testing-library/react');
@@ -22,7 +23,7 @@ function Harness({config, initial={}}:{config:SkillRunConfigV2;initial?:Partial<
   const [draft,setDraft]=useState(()=>({...newSkillMaterialDraft(config),...initial}));
   return <><SkillRunMaterialForm config={config} draft={draft} onChange={setDraft}/><button disabled={!validateSkillMaterials(config,draft).ready}>正式运行</button></>;
 }
-afterEach(()=>{cleanup();storage='available';reads=0;});
+afterEach(()=>{cleanup();storage='available';reads=0;wrapperReady=false;});
 for(const state of ['404','missing'] as const)test(`已有文件 ${state} 阻断、重试成功后才 ready、状态再次变化重试继续阻断`,async()=>{
   storage=state;
   render(<Harness config={c([{key:'doc',label:'文件',type:'file',required:true}])} initial={{files:[{fileId:'old',name:'old.pdf',status:'readable',source:'library'}]}}/>);
@@ -49,4 +50,40 @@ test('字段必填/枚举/数字与状态同源，disabled 阻止所有输入',(
   assert.equal((screen.getByRole('button',{name:'正式运行'}) as HTMLButtonElement).disabled,false);
   view.unmount();render(<SkillRunMaterialForm config={config} draft={newSkillMaterialDraft(config)} onChange={()=>{throw Error('disabled');}} disabled/>);
   for(const element of document.querySelectorAll('input,select,textarea'))assert.equal((element as HTMLInputElement).disabled,true);
+});
+
+test('只在批量包装可运行时显示显式多选动作', async () => {
+  const config = c([{key:'encounter',label:'一次就诊',type:'encounter',required:true}]);
+  const first = render(<Harness config={config}/>);
+  await waitFor(() => assert.equal(screen.queryByRole('button',{name:'选择多份病历'}), null));
+  first.unmount();
+  wrapperReady = true;
+  render(<Harness config={config}/>);
+  await waitFor(() => assert.ok(screen.getByRole('button',{name:'选择多份病历'})));
+});
+
+test('表格材料从发布版读取列和必需性，下载保留顺序并安全转义表头', () => {
+  const config = { ...c([{ key: 'file', label: '表格', type: 'file', required: true }]),
+    table_batch_entry: { skill_id: 'batch', skill_version_id: 'published' }, table_columns: [
+      { label: '必需列', required: true }, { label: '带"引号"', required: false }, { label: '=原样文本', required: false },
+    ] };
+  render(<Harness config={config} />);
+  const template = screen.getByRole('link', { name: '下载空白表格模板' });
+  const contents = decodeURIComponent(template.getAttribute('href')!.split(',').slice(1).join(','));
+  assert.equal(contents.charCodeAt(0), 0xfeff);
+  assert.ok(contents.startsWith(`\uFEFF"必需列","带""引号""","'=原样文本"`));
+  assert.ok(screen.getByText(/必需列（必需）.*带"引号"（选填）/));
+});
+
+test('疑点展示通用示例并说明文字会用于所有已选病历', async () => {
+  const config = c([{key:'encounter',label:'病历',type:'encounter'}, {key:'focus_scope',label:'疑点原文',type:'textarea'}]);
+  wrapperReady = true;
+  const records = ['1', '2'].map(id => ({ encounter_id: id, version_id: 'v' + id,
+    record: { encounter_id: id, uploaded_by: 'owner', identifier_summary: [], hospital: null, source: null,
+      display_summary: null, encounter_time: null, created_at: '2026-01-01', revision: 1,
+      latest_active_version_id: 'v' + id, default_readable_version_id: 'v' + id, default_run_ready: true, version_count: 1, active_version_count: 1,
+      voided_version_count: 0, voided: false } }));
+  render(<Harness config={config} initial={{recordsByField: {encounter: records}}} />);
+  assert.ok(screen.getByText(/示例：同一项目出现了两次/));
+  assert.ok(await screen.findByText(/这段疑点用于所有所选病历/));
 });

@@ -19,11 +19,22 @@ require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports
     data_content: "前😀目标\n后", raw: { data_content: "前😀目标\n后", data_json: "{\"x\":1}" }, status: id === "empty:2" ? "empty" : "transcribed" }; },
   getPatientRecordUnitContent: async (v: string, u: string) => { calls.push(`unit:${v}:${u}`); return { units: [{ source: { locator: { detail_id: "detail:1" } } }] }; },
   downloadPatientRecordOriginal: async (v: string) => { calls.push(`download:${v}`); },
+  getPatientRecordIdentitySource: async () => ({ json_pointer: "/info/example", value: "合成原始字段" }),
   searchPatientRecord: async () => { throw new Error("search not requested"); },
   listPatientRecordPages: async () => { throw new Error("PDF pages forbidden"); },
   getPatientRecordPageContent: async () => { throw new Error("PDF content forbidden"); },
   getPatientRecordPageImage: () => { throw new Error("PNG forbidden"); },
 } } as never;
+
+test("member identity verification shows the source field without a JSON download", async () => {
+ const { render, screen, cleanup } = await import("@testing-library/react");
+ const { SnapshotIdentityOriginal } = await import("./SnapshotIdentityOriginal");
+ render(<SnapshotIdentityOriginal versionId="v" canReadRaw={false}
+   candidate={{candidate_id:"candidate"} as import("@/lib/patient-records").IdentityCandidate} />);
+ await screen.findByText("合成原始字段");
+ assert.equal(screen.queryByRole("button", { name:"下载 JSON 原件" }), null);
+ cleanup();
+});
 
 for (const name of ["RecordReader", "RecordTranscript", "RecordTableViewer", "RecordFacts"]) {
  const path = require.resolve(`./${name}`);
@@ -34,7 +45,7 @@ test("snapshot workspace reads exact version text/raw JSON, highlights code poin
  const { render, screen, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
  const { RecordWorkspace } = await import("./RecordWorkspace");
  calls = [];
- const props = { versionId: "old:v", sourceKind: "mda_medcase" as const, page: 1, pageCount: 1, filter: "all" as const,
+ const props = { canReadRaw: true, versionId: "old:v", sourceKind: "mda_medcase" as const, page: 1, pageCount: 1, filter: "all" as const,
   onFilter() {}, onPage() {}, canRetry: false, detailId: "detail:1", highlightStart: 2, highlightEnd: 4 };
  const view = render(<RecordWorkspace {...props} />);
  await waitFor(() => assert.equal(screen.getByLabelText("冻结原文").textContent, "前😀目标\n后"));
@@ -50,6 +61,7 @@ test("snapshot workspace reads exact version text/raw JSON, highlights code poin
  await waitFor(() => assert.ok(calls.includes("download:old:v")));
  fireEvent.click(screen.getByRole("button", { name: /明细 2 · 空明细/ }));
  await waitFor(() => assert.ok(screen.getByText("这条明细原文为空，原始 JSON 仍可查看。")));
+ assert.equal(calls.filter(c => c === "directory:old:v").length, 1);
  view.rerender(<RecordWorkspace {...props} versionId="new:v" detailId={null} initialUnitId="unit:1" />);
  await waitFor(() => assert.ok(calls.includes("unit:new:v:unit:1")));
  await waitFor(() => assert.ok(calls.includes("detail:new:v:detail:1")));
@@ -62,6 +74,7 @@ test("empty snapshot is explicit; stale detail URL does not jump to first detail
  const { RecordSnapshotReader } = await import("./RecordSnapshotReader");
  empty = true;
  render(<RecordSnapshotReader versionId="empty" />);
+ assert.equal(screen.queryByRole("button", { name: "下载 JSON 原件" }), null);
  await waitFor(() => assert.ok(screen.getByText("HIS 中这次就诊没有病历内容")));
  cleanup(); empty = false; calls = [];
  render(<RecordSnapshotReader versionId="old:v" detailId="other-version-detail" />);

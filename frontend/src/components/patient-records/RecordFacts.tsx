@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import {
   getPatientRecordFactsSummary, getPatientRecordProgress, listPatientRecordFacts, organizePatientRecordNarrative,
   type PatientRecordDimension, type PatientRecordFact, type PatientRecordFactSource,
-  type PatientRecordFactsSummary, type PatientRecordDocumentStructure,
+  type PatientRecordFactsSummary, type PatientRecordDocumentStructure, type PatientRecordHisMedication,
 } from "@/lib/api";
 import { patientRecordError, PATIENT_RECORD_FACTS_PAUSED_STATUS } from "@/lib/patient-records";
 import { HIS_FIELD_LABELS } from "@/lib/record-field-labels";
@@ -29,6 +29,11 @@ function gapLabel(issue: string): string {
   return (labels[code] || "来源待核对") + (field ? `：${HIS_FIELD_LABELS[field] || "字段"}` : "");
 }
 
+const MEDICATION_USAGE_COLUMNS = [
+  { key: "dose", label: "剂量" }, { key: "unit", label: "单位" },
+  { key: "route", label: "途径" }, { key: "frequency", label: "频次" },
+] as const;
+
 const COLUMNS: Record<Exclude<PatientRecordDimension, "lab_result">, { key: string; label: string }[]> = {
   basic_info: [{ key: "date", label: "时间" }, { key: "name", label: "项目" }, { key: "value", label: "原值" }],
   diagnosis: [
@@ -37,9 +42,8 @@ const COLUMNS: Record<Exclude<PatientRecordDimension, "lab_result">, { key: stri
   ],
   medication_order: [
     { key: "start_time", label: "开始时间" }, { key: "stop_time", label: "结束时间" },
-    { key: "name", label: "原文名称" }, { key: "dose", label: "剂量" },
-    { key: "unit", label: "单位" }, { key: "route", label: "途径" },
-    { key: "frequency", label: "频次" }, { key: "order_type", label: "长期／临时" },
+    { key: "name", label: "原文名称" }, ...MEDICATION_USAGE_COLUMNS,
+    { key: "order_type", label: "长期／临时" },
   ],
   exam_report: [
     { key: "time", label: "时间" }, { key: "name", label: "检查" },
@@ -60,21 +64,34 @@ const COLUMNS: Record<Exclude<PatientRecordDimension, "lab_result">, { key: stri
   ],
 };
 
-function SourceLinks({ sources, onLocate, narrativeOnly = false }: {
+function SourceLinks({ sources, onLocate, narrativeOnly = false, canReadRaw = false, medication }: {
+  canReadRaw?: boolean;
   sources: PatientRecordFactSource[];
   onLocate: (source: PatientRecordFactSource) => void;
   narrativeOnly?: boolean;
+  medication?: PatientRecordHisMedication;
 }) {
   const first = sources[0];
   if (!first) return <span className="text-muted-foreground">出处暂不可用</span>;
-  const link = (source: PatientRecordFactSource, index: number) => (
+  const link = (source: PatientRecordFactSource, index: number) => {
+    if (source.raw_only && !source.locator && !source.page_no && !canReadRaw) {
+      const label = medication?.source_role === "order" ? "医嘱明细" : "病案明细";
+      const identifier = source.detail_id ? `${label} ${source.detail_id}` : label;
+      const values = medication ? MEDICATION_USAGE_COLUMNS.flatMap(({ key, label }) =>
+        medication[key] ? [`${label}：${medication[key]}`] : []) : [];
+      return <p key={source.source_id || index} className="break-words text-muted-foreground">
+        {[identifier, ...values].join(" · ")}
+      </p>;
+    }
+    return (
     <button key={source.source_id || `${source.page_no}-${index}`} type="button"
       onClick={() => onLocate(source)}
       className="rounded text-left text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
       {source.locator ? `${source.document_type ?? "来源文书"} · 明细${source.detail_no ?? ""} · 第 ${source.locator.segment_index + 1} 段` : source.page_no ? `第 ${source.page_no} 页${!source.can_highlight ? " · 只能定位到页" : ""}` : "原始 JSON 待核对"}
       {source.date_raw ? ` · ${source.date_raw}` : ""}
     </button>
-  );
+    );
+  };
   return (
     <div className="space-y-1 text-sm">
       {first.locator ? <p className="text-muted-foreground">{narrativeOnly ? "原文片段" : first.extraction_method === "narrative_model" || first.source_role === "narrative_mention" ? "文书提取" : "结构化字段"}</p> : null}
@@ -114,7 +131,8 @@ function ReviewNote({ fact }: { fact: PatientRecordFact }) {
     : null;
 }
 
-function FactTable({ dimension, items, onLocate }: {
+function FactTable({ dimension, items, onLocate, canReadRaw }: {
+  canReadRaw: boolean;
   dimension: Exclude<PatientRecordDimension, "lab_result">;
   items: PatientRecordFact[]; onLocate: (source: PatientRecordFactSource) => void;
 }) {
@@ -140,7 +158,7 @@ function FactTable({ dimension, items, onLocate }: {
                     </p>
                   ) : null}</> : null}
               </td>)}
-              <td className="whitespace-nowrap px-3 py-3"><SourceLinks sources={fact.sources} onLocate={onLocate} narrativeOnly={fact.his_metadata?.narrative_only === true} /></td>
+              <td className="whitespace-nowrap px-3 py-3"><SourceLinks sources={fact.sources} onLocate={onLocate} canReadRaw={canReadRaw} narrativeOnly={fact.his_metadata?.narrative_only === true} /></td>
             </tr>
           ))}
         </tbody>
@@ -149,7 +167,8 @@ function FactTable({ dimension, items, onLocate }: {
   );
 }
 
-function LabTable({ items, onLocate }: {
+function LabTable({ items, onLocate, canReadRaw }: {
+  canReadRaw: boolean;
   items: PatientRecordFact[]; onLocate: (source: PatientRecordFactSource) => void;
 }) {
   const timeKey = (item: PatientRecordFact) => item.timeline?.unknown_time
@@ -204,7 +223,7 @@ function LabTable({ items, onLocate }: {
                   {typeof item.his_metadata?.test_time === "string" ? <span className="block text-xs text-muted-foreground">检验时间：{item.his_metadata.test_time}</span> : null}
                   <ReviewNote fact={item} /><MissingNote fact={item} /><UnboundNote fact={item} />
                 </div>
-                <SourceLinks sources={item.sources} onLocate={onLocate} />
+                <SourceLinks sources={item.sources} onLocate={onLocate} canReadRaw={canReadRaw} />
               </div>)}</div>
             </td>)}
           </tr>)}
@@ -214,7 +233,8 @@ function LabTable({ items, onLocate }: {
   );
 }
 
-export function RecordFacts({ versionId, onLocate, onPage }: {
+export function RecordFacts({ versionId, onLocate, onPage, canReadRaw = false }: {
+  canReadRaw?: boolean;
   versionId: string;
   onLocate: (source: PatientRecordFactSource) => void;
   onPage: (page: number) => void;
@@ -339,10 +359,10 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
             <span>{item.name || item.name_raw || "名称缺失"} · {item.source_role === "order" ? "医嘱" : item.source_role === "narrative_mention" ? "叙述提及，仅供参考" : "治疗医嘱／计划"}</span>
             {item.issues.length ? <p>待核对：{item.issues.map(gapLabel).join("、")}</p> : null}
             {item.catalog_gap_note ? <p>{item.catalog_gap_note}</p> : null}
-            <SourceLinks sources={item.sources} onLocate={onLocate} />
+            <SourceLinks sources={item.sources} onLocate={onLocate} canReadRaw={canReadRaw} medication={item} />
             <details><summary>各字段来源与每日展开 {item.daily_expansions.length}</summary>
-              {Object.entries(item.field_sources).map(([key,sources]) => <div key={key}>{HIS_FIELD_LABELS[key] || "来源字段"}<SourceLinks sources={sources} onLocate={onLocate} /></div>)}
-              {item.daily_expansions.map(daily => <div key={daily.detail_id}>每日展开（不证明给药）<SourceLinks sources={daily.sources || []} onLocate={onLocate} /></div>)}
+              {Object.entries(item.field_sources).map(([key,sources]) => <div key={key}>{HIS_FIELD_LABELS[key] || "来源字段"}<SourceLinks sources={sources} onLocate={onLocate} canReadRaw={canReadRaw} /></div>)}
+              {item.daily_expansions.map(daily => <div key={daily.detail_id}>每日展开（不证明给药）<SourceLinks sources={daily.sources || []} onLocate={onLocate} canReadRaw={canReadRaw} /></div>)}
             </details>
           </li>)}</ul>
         </div>)}
@@ -363,8 +383,8 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
       {summary?.has_published && !listError ? items === null ? <p role="status">正在读取{label}…</p> : shown.length ? (
         <div className="space-y-1">
           <p className="text-xs text-muted-foreground sm:hidden">表格可左右滑动查看全部列。</p>
-          {dimension === "lab_result" ? <LabTable items={shown} onLocate={onLocate} />
-            : <FactTable dimension={dimension} items={shown} onLocate={onLocate} />}
+          {dimension === "lab_result" ? <LabTable items={shown} onLocate={onLocate} canReadRaw={canReadRaw} />
+            : <FactTable dimension={dimension} items={shown} onLocate={onLocate} canReadRaw={canReadRaw} />}
         </div>
       ) : <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">
         {nameFilter || reviewOnly ? "没有符合筛选条件的记录。" : `这份病历中暂未整理到${label}记录。`}
