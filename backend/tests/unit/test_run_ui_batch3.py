@@ -157,7 +157,7 @@ class BrowserRecheckProjectionTests(unittest.TestCase):
         self.assertEqual([m['text'] for m in unrecovered['attention']],['本次回答格式异常，结果可能不完整，请核对结果或重新运行。'])
         self.assertEqual(unrecovered['attention_technical'], ['tool_runtime_protocol_error:tool_call_incomplete_finish_reason'])
         no_docs=views.with_run_warnings(v,['tool_runtime_search_skill_kb_no_readable_docs'])
-        self.assertIn('还没有可查的依据资料',no_docs['attention'][0]['text'])
+        self.assertEqual(no_docs['attention'][0]['text'], '本次没有可读取的参考资料，未进行参考资料检索。')
 
     def test_normal_completion_is_not_presented_as_an_unchecked_gap(self):
         v=dict(state='done',notes=[],reasons=[],result_completion=dict(state='complete',label='已完成',scope_note=None,pending=[],manual=[],stop_reasons=[]))

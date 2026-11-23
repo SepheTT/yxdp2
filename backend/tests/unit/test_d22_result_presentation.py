@@ -1,4 +1,4 @@
-"""D21 result replay with synthetic material and no real service calls."""
+"""D21 result replay with synthetic material and no real service calls, including D23 reader notices."""
 from copy import deepcopy
 from io import BytesIO
 import json
@@ -281,3 +281,83 @@ class ResultPresentationTests(unittest.TestCase):
         self.assertEqual(cells.count(TIME), 1)
         for line in lines:
             self.assertIn(line, cells)
+
+
+    def test_d23_reference_search_notices_describe_only_this_run_for_all_readers(self):
+        cases = {
+            'tool_runtime_search_skill_kb_no_readable_docs': '本次没有可读取的参考资料，未进行参考资料检索。',
+            'tool_runtime_search_skill_kb_document_context_unmapped': '本次无法从当前文档中检索原文。',
+            'tool_runtime_network_tools_disabled': '本次未开放联网查询。',
+        }
+        for code, expected in cases.items():
+            for role in ('member', 'admin'):
+                with self.subTest(code=code, role=role):
+                    result = views.with_run_warnings({}, [code], admin=role == 'admin')
+                    self.assertEqual([m['text'] for m in result['attention']], [expected])
+                    self.assertEqual(result['warning_messages'], [expected])
+                    if role == 'admin':
+                        self.assertEqual(result['attention_technical'], [code])
+                        self.assertEqual(result['warning_originals'], [code])
+                    else:
+                        detail = views.result_reader_view(dict(warnings=[code]), role=role)
+                        self.assertEqual(detail['warnings'], [expected])
+
+    def test_d23_author_manual_items_show_reason_without_repeating_body(self):
+        from app.services.author_result_service import organize
+        from app.services.check_result_completion import derive
+
+        # Production writes the duplicate from the raw issue into author_result.notes.
+        # The finish projection also carries the same issue's concise review reason.
+        finding = '建议继续人工审核。合成材料有一项需补核，请检查相应原文位置。'
+        title = '处理结论'
+        shape = dict(kind='row', fields=[dict(key='f1', label=title, type='text')])
+        issue = dict(problem=f'{title}：{finding}', evidence_floor_verdict='需人工',
+                     evidence_floor_reasons=['引用的依据未全部核实'], basis_status='not_found',
+                     record_evidence_status='verified')
+        other = dict(issue, problem='处理时限：建议核对生效日期。', evidence_floor_reasons=['日期出处尚未核实'])
+        for issues in ([issue], [issue, other]):
+            with self.subTest(issue_count=len(issues)):
+                report = dict(encounter_ref=dict(encounter_id='synthetic', version_id='v'),
+                              facts=[], issues=issues, ledger_status='not_applicable',
+                              analysis_completion='completed')
+                raw = organize(dict(output_schema=dict(author_shape=shape)),
+                    dict(status='success', output_object=report),
+                    call_model=lambda *_: dict(tool_calls=[dict(
+                        function=dict(name='submit_result', arguments={title: finding}))]))
+                saved = deepcopy(raw)
+                c = derive(report, status='success')
+                before_completion = deepcopy(c)
+                baseline = views.author_view(raw)
+                raw_note = next(note for note in raw['notes'] if finding in note)
+                self.assertIn(f'{title}：{finding}', raw_note)
+                view = views.completion_view(baseline, report, completion=c)
+                view = views.with_run_warnings(view, [])
+                attention = views.attention_explanation(view)
+                self.assertIn(f'{title}：引用的依据未全部核实', attention)
+                self.assertNotIn(finding, attention)
+                if len(issues) == 2:
+                    self.assertIn('处理时限：日期出处尚未核实', attention)
+                self.assertEqual(view['fields'], baseline['fields'])
+                self.assertEqual(view['fields'][0]['value'], finding)
+                self.assertEqual((view['state'], view['conclusion']), (baseline['state'], baseline['conclusion']))
+                self.assertEqual(view['result_completion'], before_completion)
+                self.assertEqual(c['pending'], [])
+                self.assertEqual(c['manual_count'], len(issues))
+                self.assertEqual(raw, saved)
+                row = views.project_batch_row(dict(
+                    label='合成对象', state=view['state'], display=view['state_label'], view=view, result_completion=c))
+                old_row = views.project_batch_row(dict(
+                    label='合成对象', state=baseline['state'], display=baseline['state_label'], view=baseline, result_completion=c))
+                self.assertEqual(row['bucket'], old_row['bucket'])
+                sheet = load_workbook(BytesIO(views.author_rows_xlsx(shape, [row]))).active
+                headers, cells = list(sheet.values)
+                data = dict(zip(headers, cells))
+                self.assertEqual(data[title], finding)
+                self.assertNotIn(finding, data['说明'])
+                self.assertIn(f'{title}：引用的依据未全部核实', data['说明'])
+                # A note is only redundant when every one of its issues has a structured reason.
+                fallback = views.completion_view(baseline, report, completion=dict(c, manual=c['manual'][:-1]))
+                self.assertIn(finding, views.attention_explanation(fallback))
+                canonical = views.completion_view(baseline, report, completion=c, reader=False)
+                self.assertEqual(canonical['notes'], baseline['notes'])
+                self.assertIn(finding, views.attention_explanation(canonical, reader=False))
