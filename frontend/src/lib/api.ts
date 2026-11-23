@@ -11848,10 +11848,13 @@ export async function downloadTableReview(runId: string): Promise<Blob & { downl
   if (encoded) { try { filename = decodeURIComponent(encoded); } catch { /* Use plain filename if malformed. */ } }
   return Object.assign(blob, { downloadFilename: filename?.split(/[\\/]/).pop() });
 }
-/** One skill's results in a period as .xlsx; the thrown error carries `status` (404 = nothing to export). */
+/** One skill's author-shaped results in a period as .xlsx. */
 export async function downloadSkillRunsExport(query: { skill_id: string; date_from?: string; date_to?: string }): Promise<Blob & { downloadFilename?: string }> {
   const response = await fetch(`${API_BASE}${withQuery('/skill-runs/export', query)}`, { headers: userHeaders(), cache: 'no-store' });
-  if (!response.ok) throw Object.assign(new Error('导出失败'), { status: response.status });
+  if (!response.ok) {
+    const error = getApiErrorInfo(await response.json().catch(() => null));
+    throw new ApiRequestError(response.status, error.detail || '导出失败', error.error_code, error.detail, error.raw_detail);
+  }
   const blob = await response.blob();
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') || '')?.[1];
   let filename = '运行记录结果.xlsx';
@@ -11878,6 +11881,7 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null };
 export type AuthorResultView = {
+  supplementary_notes?: string[];
   item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
   writing_metrics?: { section_count: number; character_count: number; source_count: number; pending_sentence_count: number };
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];

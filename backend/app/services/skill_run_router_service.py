@@ -1711,6 +1711,8 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
         WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL
         ORDER BY gr.created_at""", (ids, ids))
     runs = _batch_children_as_shown(conn, runs, user_id=user_id, role=role)
+    if not runs:
+        raise SkillRunRouteError(404, 'no_author_results_to_export')
     edits = {}
     for edit in fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id = ANY(%s) ORDER BY revision', ([r['run_id'] for r in runs],)):
         edits.setdefault(edit['run_id'], []).append(edit)

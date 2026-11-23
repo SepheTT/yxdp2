@@ -386,3 +386,29 @@ test("text floor reasons are shown in a separate manual review footer", () => {
   assert.ok(footer.textContent!.includes("缺少原文依据"));
   assert.equal(footer.textContent!.includes("有效性"), false);
 });
+
+test("supplementary notes appear in results and Word under a neutral heading", () => {
+  const note = "合成记录另附一份材料。";
+  const result = {...written(), supplementary_notes: [note]};
+  render(<AuthorResult runId="synthetic" view={result} />);
+  const supplement = screen.getByRole("region", {name: "补充说明"});
+  const review = screen.getByRole("region", {name: "需人工核实"});
+  assert.ok(within(supplement).getByText(note));
+  assert.equal(within(review).queryByText(note), null);
+  assert.ok(within(review).getByText(result.attention[0].text));
+  const { sectionsWordHtml } = require("@/components/result-view/AuthorResult");
+  const html = new JSDOM(sectionsWordHtml(result)).window.document;
+  assert.ok(html.body.lastElementChild?.textContent?.includes(note));
+  assert.equal(html.querySelector("h2:last-of-type")?.textContent, "补充说明");
+});
+
+test("administrator technical details stay available when a model summary supplied the only attention item", () => {
+  const result = {...written(), attention: [], supplementary_notes: [],
+    attention_technical: ["tool_call_protocol_recovered"]};
+  render(<AuthorResult runId="synthetic" view={result} />);
+  const details = screen.getByText("技术详情").closest("details")!;
+  assert.equal(details.open, false);
+  assert.match(details.textContent || "", /tool_call_protocol_recovered/);
+  assert.equal(screen.queryByRole("region", {name: "需人工核实"}), null);
+  assert.equal(screen.queryByRole("region", {name: "补充说明"}), null);
+});
