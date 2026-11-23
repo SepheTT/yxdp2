@@ -24,8 +24,14 @@ export function chatReviewFailureMessage(code: unknown, inputCapacityChars?: unk
     "kb_current_run_evidence_required", "kb_evidence_binding_failed"].includes(code)) {
     return "本轮未能核验答案所依据的原文，请重新查阅资料。";
   }
-  if (["agent_controlled_reading_no_progress", "agent_controlled_repeated_query_no_progress"].includes(code)) {
-    return "本轮未能完成资料读取，请调整问题后重试。";
+  if (code === "agent_controlled_reading_no_progress_after_delivery") {
+    return "已读取资料，本次未能完成答案核验。请重新发送原问题。";
+  }
+  if (code === "agent_controlled_reading_no_progress") {
+    return "本次未能完成原文核验，请重新发送原问题。";
+  }
+  if (code === "agent_controlled_repeated_query_no_progress") {
+    return "本次未能从查找结果取得可核验的原文，请重新发送问题。";
   }
   if (["agent_controlled_terminal_input_budget_exhausted", "agent_controlled_completion_chain_budget_exhausted",
     "agent_controlled_parent_completion_reserve_exhausted"].includes(code)) {

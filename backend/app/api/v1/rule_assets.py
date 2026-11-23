@@ -27,10 +27,18 @@ from app.services.rule_asset_service import (
 router = APIRouter(prefix="/rule-assets", tags=["rule-assets"])
 
 
+def require_rule_asset_manager(
+    current_user: CurrentUser = Depends(require_role("member")),
+) -> CurrentUser:
+    if current_user.role != "admin" and not current_user.is_clinical_reviewer:
+        raise HTTPException(403, "需要规则审核权限")
+    return current_user
+
+
 @router.get("/collections")
 def api_list_rule_collections(
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_rule_asset_manager),
 ):
     items = list_rule_collections(
         conn,
@@ -44,7 +52,7 @@ def api_list_rule_collections(
 def api_create_rule_collection(
     payload: CreateRuleCollectionRequest,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_rule_asset_manager),
 ):
     try:
         result = create_rule_collection(
@@ -64,7 +72,7 @@ def api_create_rule_collection(
 def api_get_rule_collection_detail(
     collection_id: str,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_rule_asset_manager),
 ):
     try:
         detail = get_rule_collection_detail(
@@ -84,7 +92,7 @@ def api_get_rule_collection_detail(
 def api_list_rule_candidate_rows(
     collection_id: str,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_rule_asset_manager),
 ):
     try:
         items = list_rule_candidate_rows(
@@ -104,7 +112,7 @@ def api_list_rule_candidate_rows(
 def api_list_rule_assets(
     collection_id: str,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_rule_asset_manager),
 ):
     try:
         items = list_rule_assets(
@@ -125,7 +133,7 @@ def api_import_rule_candidate_file(
     collection_id: str,
     payload: ImportRuleCandidateFileRequest,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_rule_asset_manager),
 ):
     try:
         result = import_rule_candidate_file(
@@ -152,7 +160,7 @@ def api_review_rule_candidate_rows(
     collection_id: str,
     payload: ReviewRuleCandidateRowsRequest,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_rule_asset_manager),
 ):
     try:
         result = review_rule_candidate_rows(
@@ -179,7 +187,7 @@ def api_sign_rule_collection(
     collection_id: str,
     payload: SignRuleCollectionRequest,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_rule_asset_manager),
 ):
     try:
         result = sign_rule_collection(
@@ -204,7 +212,7 @@ def api_publish_rule_candidates(
     collection_id: str,
     payload: PublishRuleCandidatesRequest,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_rule_asset_manager),
 ):
     try:
         result = publish_rule_candidates(

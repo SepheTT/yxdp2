@@ -9925,6 +9925,13 @@ export async function getSkillRunConfigV2(
   }));
 }
 
+export async function listRuntimeRuleCollections(skillId: string, versionId: string): Promise<RuleCollectionOption[]> {
+  const response = await requestJson<{ items: RuleCollectionOption[] }>(
+    withQuery(`/skills/${encodeURIComponent(skillId)}/run-rule-collections`, { version_id: versionId }),
+  );
+  return response.items;
+}
+
 export async function listRuleCollections(): Promise<RuleCollectionOption[]> {
   const resp = await requestJson<{ items: RuleCollectionOption[] }>("/rule-assets/collections");
   return resp.items ?? [];

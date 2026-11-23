@@ -6,14 +6,8 @@
  * layout change; *losing* an entry for a role would be a permission change, so
  * visibility is still asserted per role against the real component:
  *
- * * 资料提交与审批 and 规则工作台 are member-visible in the capability registry.
- *   An admin-only menu would have silently taken them away from member.
- * * 文档知识任务 and 存储完整性 stay admin-only; 重复文件管理 stays admin/member.
- * * viewer manages nothing and must not get an empty trigger.
- *
- * The unfinished-task count moved onto the trigger as a badge. It has to link to
- * the tab that actually has rows — a fixed `tab=running` shows an empty table
- * whenever the outstanding work is review or attention.
+ * The menu omits ordinary members, offers rule review to clinical reviewers,
+ * and keeps document tasks and storage management available to admins.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -85,22 +79,21 @@ async function run() {
 
   const taskOpens: string[] = [];
   let storageOpens = 0;
-  let duplicateOpens = 0;
 
-  function mount(role: string, taskActivity: Record<string, number> | null = null) {
+  function mount(role: string, taskActivity: Record<string, number> | null = null, isClinicalReviewer = false) {
     return render(
       <LibraryManagementMenu
         role={role}
+        isClinicalReviewer={isClinicalReviewer}
         taskActivity={taskActivity as never}
         onOpenStorageIntegrity={() => { storageOpens += 1; }}
-        onOpenDuplicateManager={() => { duplicateOpens += 1; }}
         onOpenDocumentTasks={(tab: string) => { taskOpens.push(tab); }}
       />,
     );
   }
 
-  async function openMenu(role: string, taskActivity: Record<string, number> | null = null) {
-    const view = mount(role, taskActivity);
+  async function openMenu(role: string, taskActivity: Record<string, number> | null = null, isClinicalReviewer = false) {
+    const view = mount(role, taskActivity, isClinicalReviewer);
     const trigger = view.queryByLabelText("管理");
     if (!trigger) return { view, items: null as string[] | null };
     fireEvent.pointerDown(trigger, { button: 0, buttons: 1, ctrlKey: false, pointerType: "mouse" });
@@ -125,15 +118,12 @@ async function run() {
     cleanup();
   }
 
-  // member: keeps its two registry-audience governance entries and 重复文件管理,
-  // and must not be shown the two admin-only ones.
   {
-    const { items } = await openMenu("member");
-    assert.deepEqual(items, [
-      "资料提交与审批 /kb-submissions",
-      "规则工作台 /rule-assets",
-      "重复文件管理",
-    ]);
+    const ordinary = await openMenu("member");
+    assert.equal(ordinary.items, null);
+    cleanup();
+    const reviewer = await openMenu("member", null, true);
+    assert.deepEqual(reviewer.items, ["规则审核 /rule-assets"]);
     cleanup();
   }
 
@@ -143,11 +133,9 @@ async function run() {
     assert.deepEqual(items, [
       "文档知识任务",
       "正文补录待确认",
-      "资料提交与审批 /kb-submissions",
-      "规则工作台 /rule-assets",
+      "规则审核 /rule-assets",
       "知识库管理 /kb",
       "存储完整性",
-      "重复文件管理",
     ]);
     cleanup();
   }

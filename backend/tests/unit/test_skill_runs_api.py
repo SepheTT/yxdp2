@@ -45,6 +45,14 @@ class _SkillRunsApiBase(unittest.TestCase):
 
 
 class TestCreateSkillRuns(_SkillRunsApiBase):
+    def setUp(self):
+        super().setUp()
+        self.mock_conn.execute.return_value.fetchone.return_value = {
+            "visibility_scope": "shared", "status": "published", "execution_profile": "general_flexible",
+            "version_label": "v1",
+        }
+
+
     @patch("app.services.skill_run_router_service.create_general_task")
     @patch("app.services.skill_run_router_service.fetch_one")
     @patch("app.services.skill_run_router_service.get_settings")
@@ -674,6 +682,14 @@ if __name__ == "__main__":
 
 
 class TestEncounterRequestTransport(_SkillRunsApiBase):
+    def setUp(self):
+        super().setUp()
+        self.mock_conn.execute.return_value.fetchone.return_value = {
+            "visibility_scope": "shared", "status": "published", "execution_profile": "general_flexible",
+            "version_label": "v1",
+        }
+
+
     def test_ordinary_empty_input_still_rejected_before_queuing(self):
         from app.services import skill_run_router_service as routing
         skill = {'skill_id': 'sk-text', 'skill_scope': 'general', 'execution_profile': 'general_flexible'}

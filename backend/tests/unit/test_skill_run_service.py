@@ -154,7 +154,7 @@ class TestResolvePublicRunTarget(unittest.TestCase):
 
         with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, version],
+            side_effect=[skill, {"version_label": "v1"}, version],
         ):
             result = resolve_public_run_target(conn, "sk-system", user_id=_TEST_USER_ID, is_admin=False)
 
@@ -183,7 +183,7 @@ class TestResolvePublicRunTarget(unittest.TestCase):
 
         with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, version],
+            side_effect=[skill, {"version_label": "v1"}, version],
         ):
             result = resolve_public_run_target(conn, "sk-event", user_id=_TEST_USER_ID, is_admin=False)
 
@@ -206,7 +206,7 @@ class TestResolvePublicRunTarget(unittest.TestCase):
 
         with patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, {"runtime_adapter": None}],
+            side_effect=[skill, {"version_label": "v1"}],
         ):
             result = resolve_public_run_target(conn, "sk-drift", user_id=_TEST_USER_ID, is_admin=False)
 
@@ -244,7 +244,7 @@ class TestRunConfigV2(unittest.TestCase):
             "output_schema_json": '{"type":"object"}',
         }
 
-        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, version, version]):
+        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, {"version_label": "v1"}, version, version]):
             result = get_run_config_v2(conn, "sk-case", user_id=_TEST_USER_ID, is_admin=False)
 
         self.assertIsNotNone(result)
@@ -302,7 +302,7 @@ class TestRunConfigV2(unittest.TestCase):
 
         with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, version, package],
+            side_effect=[skill, {"version_label": "v3"}, version, package],
         ):
             result = get_run_config_v2(conn, "sk-general", user_id=_TEST_USER_ID, is_admin=False)
 
@@ -321,7 +321,7 @@ class TestRunConfigV2(unittest.TestCase):
         version["authoring_meta_json"] = '{"table_batch_intent":{"draft_id":"d_table"}}'
         with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, version, package],
+            side_effect=[skill, {"version_label": "v3"}, version, package],
         ):
             result = get_run_config_v2(conn, "sk-general", user_id=_TEST_USER_ID, is_admin=False)
         assert result is not None
@@ -792,6 +792,7 @@ class TestSkillRunApiVisibility(unittest.TestCase):
                 "owner_user_id": "owner-1",
                 "updated_by": "owner-1",
             },
+            {"version_label": "v2"},
             {
                 "skill_version_id": "v-general",
                 "version_label": "v2",
@@ -842,6 +843,7 @@ class TestSkillRunApiVisibility(unittest.TestCase):
                 "owner_user_id": "owner-1",
                 "updated_by": "owner-1",
             },
+            {"version_label": "v3"},
             {
                 "skill_version_id": "v-general-chat",
                 "version_label": "v3",

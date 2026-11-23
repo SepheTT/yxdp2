@@ -24,7 +24,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import type { SidebarData } from './types'
-import { getProductCapability } from '@/lib/product-capabilities'
+import { canAccessProductCapability, getProductCapability } from '@/lib/product-capabilities'
 
 // Product copy and routes come from the canonical capability registry. Icons
 // remain a presentation concern here and are deliberately not part of the
@@ -120,10 +120,7 @@ export function getVisibleAdminItems(_flags: { productRegistryEnabled?: boolean 
 
 // ─── Member+ management items (visible to member and admin, not viewer) ──
 
-export const MEMBER_MGMT_ITEMS = [
-  KB_SUBMISSIONS_ITEM,
-  RULE_ASSETS_ITEM,
-]
+export const MEMBER_MGMT_ITEMS = [KB_SUBMISSIONS_ITEM]
 
 export const SETTINGS_ITEM = capabilityItem('people.personal_settings', Settings)
 
@@ -174,6 +171,13 @@ export function buildSidebarData(flags: {
   const isAdmin = role === 'admin'
   const isMember = role === 'member' || isAdmin
   const vocabularyVisible = flags.accessProfile !== 'chat_first' && (isAdmin || (role === 'member' && flags.isClinicalReviewer === true))
+
+  const ruleAssets = getProductCapability('knowledge.rule_assets')
+  const ruleAssetsVisible = ruleAssets && canAccessProductCapability(ruleAssets, {
+    role: isAdmin ? 'admin' : isMember ? 'member' : 'viewer',
+    accessProfile: flags.accessProfile === 'chat_first' ? 'chat_first' : 'standard',
+    isClinicalReviewer: flags.isClinicalReviewer,
+  })
 
   if (flags.productShellEnabled && flags.accessProfile !== 'chat_first') {
     return {
@@ -228,12 +232,12 @@ export function buildSidebarData(flags: {
   if (isMember) {
     groups.push({
       title: '职责与治理',
-      items: [...MEMBER_MGMT_ITEMS, ...(vocabularyVisible ? [VOCABULARY_ITEM] : [])],
+      items: [...MEMBER_MGMT_ITEMS, ...(vocabularyVisible ? [VOCABULARY_ITEM] : []), ...(ruleAssetsVisible ? [RULE_ASSETS_ITEM] : [])],
     })
   }
 
   if (isAdmin) {
-    const responsibilityRoutes = new Set([...MEMBER_MGMT_ITEMS, VOCABULARY_ITEM].map((item) => item.url))
+    const responsibilityRoutes = new Set([...MEMBER_MGMT_ITEMS, VOCABULARY_ITEM, RULE_ASSETS_ITEM].map((item) => item.url))
     groups.push({
       title: '管理',
       items: [

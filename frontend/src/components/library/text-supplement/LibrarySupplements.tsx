@@ -289,7 +289,22 @@ export function LibraryPageSupplementPanel({ file, page }: { file: LibraryFile; 
     </aside>
   );
 }
-export function TextSupplementAttention({
+export function TextSupplementAttention({ showMaintenance = true, ...props }: {
+  file: LibraryFile;
+  onChanged: () => void;
+  children?: ReactNode;
+  showMaintenance?: boolean;
+}) {
+  if (!showMaintenance) {
+    return props.children ? <section data-testid="file-detail-attention"
+      className="file-detail-section rounded-lg border border-warning-border bg-warning-bg p-3 text-sm">
+      {props.children}
+    </section> : null;
+  }
+  return <EditableSupplementAttention {...props} />;
+}
+
+function EditableSupplementAttention({
   file,
   onChanged,
   children,

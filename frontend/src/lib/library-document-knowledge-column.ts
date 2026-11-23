@@ -183,7 +183,7 @@ function unknownSecondary(state: TargetState): LibraryDocumentKnowledgeSecondary
 }
 
 /** A file that is kept but never parsed for 问答. */
-export const ARCHIVE_ONLY_LABEL = "只存档，不参与问答";
+export const ARCHIVE_ONLY_LABEL = "仅供查阅，不参与问答";
 
 export function resolveLibraryDocumentKnowledgeCell(
   input: LibraryDocumentKnowledgeInput,
@@ -352,7 +352,7 @@ export function resolveLibraryQaStatus(
   cell: LibraryDocumentKnowledgeCell | null,
 ): LibraryQaStatus {
   if (file.is_authoring_attachment) {
-    return { label: "能力随附文件", tone: "secondary", progressPercent: null, detail: null, limited: false };
+    return { label: "随能力使用，不能在这里问答", tone: "secondary", progressPercent: null, detail: null, limited: false };
   }
   const qa = file.document_source_qa_summary;
   if (qa) {

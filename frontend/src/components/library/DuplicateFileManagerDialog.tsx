@@ -138,9 +138,9 @@ export default function DuplicateFileManagerDialog({
         <DialogHeader className="shrink-0 border-b border-border px-5 py-3.5 pr-14 text-left sm:pr-16">
           <div className="flex flex-col gap-3 pr-2 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <DialogTitle>重复文件管理</DialogTitle>
+              <DialogTitle>整理相同文件</DialogTitle>
               <DialogDescription className="mt-1">
-                这里会把资料库里同一 SHA 的个人文件合并视图展示出来。清理时会保留建议版本，其余重复项改为归档，历史引用不会断开。
+                这里列出你保存的相同文件。整理时保留建议版本，其余文件归档，原有引用仍可使用。
               </DialogDescription>
             </div>
             <Badge variant="outline" className="shrink-0 text-xs">

@@ -68,7 +68,7 @@ async function main() {
   const { UNFILED_FOLDER_ID } = await import("../../lib/library-file-navigation");
 
   const view = render(
-    <FileTable category="system_knowledge_base" folderId={UNFILED_FOLDER_ID} scope="system"
+    <FileTable isAdmin category="system_knowledge_base" folderId={UNFILED_FOLDER_ID} scope="system"
       selectedFileId={null} onSelectFile={() => {}} refreshKey={0} locationTitle="未归类" />,
   );
   await waitFor(() => assert.ok(view.getByTestId("library-file-row-upload")));
@@ -86,11 +86,11 @@ async function main() {
   assert.equal(within(view.getByTestId("library-file-row-release")).getByTestId("library-file-source").textContent, "随内容发布导入");
   assert.equal(within(view.getByTestId("library-file-row-legacy")).getByTestId("library-file-source").textContent, "早期导入");
   assert.equal(within(view.getByTestId("library-file-row-upload")).queryByText("系统"), null);
-  assert.equal(within(view.getByTestId("library-file-row-upload")).getByTestId("library-file-status").textContent, "只存档，不参与问答");
+  assert.equal(within(view.getByTestId("library-file-row-upload")).getByTestId("library-file-status").textContent, "仅供查阅，不参与问答");
 
   // Toolbar triggers carry their current value.
   assert.match(view.getByTestId("library-doc-type-filter").textContent || "", /资料类型：全部/);
-  assert.match(view.getByTestId("library-index-filter").textContent || "", /能否问答：全部/);
+  assert.match(view.getByTestId("library-index-filter").textContent || "", /索引处理：全部/);
 
   // Defaults show no chips.
   assert.equal(view.queryByTestId("library-filter-chips"), null);
@@ -139,6 +139,17 @@ async function main() {
   assert.equal(view.getByTestId("library-filter-chip-quality").textContent, "待处理质量问题");
   fireEvent.click(view.getByRole("button", { name: "移除筛选 待处理质量问题" }));
   await waitFor(() => assert.doesNotMatch(lastList(), /quality_state=/));
+  cleanup();
+
+  const member = render(<FileTable category="system_knowledge_base" folderId={null} scope="system"
+    selectedFileId={null} onSelectFile={() => {}} refreshKey={0} initialDocumentKnowledge="available" />);
+  await waitFor(() => assert.ok(member.getByTestId("library-file-row-upload")));
+  assert.doesNotMatch(lastList(), /document_knowledge=|quality_state=|identity_state=/);
+  assert.equal(member.queryByTestId("library-quality-filter"), null);
+  fireEvent.click(member.getByRole("button", { name: "更多筛选" }));
+  for (const name of ["资料核对", "文档身份", "整理成果"]) {
+    assert.equal(member.queryByRole("group", { name }), null);
+  }
   cleanup();
 
   console.log("FileTable filters DOM test: passed");

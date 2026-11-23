@@ -50,7 +50,7 @@ import { getFileAvailabilityLabel } from "@/components/library/storage-status";
 import { resolveAvailabilityState } from "@/lib/document-availability";
 import { UNFILED_FOLDER_ID, systemSourceLabel } from "@/lib/library-file-navigation";
 import BatchFileActions from "./BatchFileActions";
-import { qualityStateLabel } from "./LibraryDocumentQuality";
+import { qualityStateLabel, isLibraryUsageIssue } from "./LibraryDocumentQuality";
 import { useLibrarySearch, useLatestLibraryRequest } from "@/hooks/use-library-search";
 
 type FileTableProps = {
@@ -108,9 +108,9 @@ const QA_TONE_VARIANT = {
 
 type FilterOption = { value: string; label: string };
 
-/** 能否问答 → the existing server-side index_status filter. */
+/** The index filter reports processing, independently of actual question availability. */
 const QA_FILTER_OPTIONS: FilterOption[] = [
-  { value: "success", label: "可以问答" },
+  { value: "success", label: "索引已完成" },
   { value: "pending", label: "正在处理" },
   { value: "failed", label: "处理失败" },
 ];
@@ -325,7 +325,7 @@ export default function FileTable({
   const [fileLoadToken, setFileLoadToken] = useState(0);
   const beginFileRequest = useLatestLibraryRequest([page, pageSize, category, folderId, scope,
     searchText.trim(), searchPending, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter,
-    identityFilter, qualityFilter, documentKnowledgeFilter, refreshKey]);
+    identityFilter, qualityFilter, documentKnowledgeFilter, isAdmin, refreshKey]);
 
   useEffect(() => {
     setChecked(new Map()); setTypeEditorOpen(false); setBatchResult(null); setBatchError("");
@@ -368,12 +368,12 @@ export default function FileTable({
       if (indexFilter) {
         query.index_status = indexFilter;
       }
-      if (identityFilter) query.identity_state = identityFilter;
-      if (qualityFilter) query.quality_state = qualityFilter;
+      if (isAdmin && identityFilter) query.identity_state = identityFilter;
+      if (isAdmin && qualityFilter) query.quality_state = qualityFilter;
       if (docTypeFilter) {
         query.doc_type = docTypeFilter;
       }
-      if (documentKnowledgeFilter) {
+      if (isAdmin && documentKnowledgeFilter) {
         query.document_knowledge = documentKnowledgeFilter;
       }
       const res = await listLibraryFiles(query);
@@ -390,7 +390,7 @@ export default function FileTable({
         if (!background) setFileLoadToken((token) => token + 1);
       }
     }
-  }, [page, pageSize, category, folderId, scope, searchQuery, searchPending, beginFileRequest, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, qualityFilter, documentKnowledgeFilter, refreshKey]);
+  }, [page, pageSize, category, folderId, scope, searchQuery, searchPending, beginFileRequest, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, qualityFilter, documentKnowledgeFilter, isAdmin, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
@@ -523,7 +523,7 @@ export default function FileTable({
   // Every non-default filter (search text excluded) is visible and removable, so
   // a narrowed list never silently looks like the whole directory.
   const filterChips: Array<{ key: string; label: string; clear: () => void }> = [];
-  if (qualityFilter) {
+  if (isAdmin && qualityFilter) {
     filterChips.push({ key: "quality", label: qualityStateLabel(qualityFilter), clear: () => setQualityFilter(undefined) });
   }
   if (docTypeFilter) {
@@ -538,10 +538,10 @@ export default function FileTable({
   if (storageStatusFilter !== DEFAULT_STORAGE) {
     filterChips.push({ key: "storage", label: `原文件：${optionLabel(STORAGE_OPTIONS, storageStatusFilter)}`, clear: () => setStorageStatusFilter(DEFAULT_STORAGE) });
   }
-  if (identityFilter) {
+  if (isAdmin && identityFilter) {
     filterChips.push({ key: "identity", label: `身份：${optionLabel(IDENTITY_OPTIONS, identityFilter)}`, clear: () => setIdentityFilter(undefined) });
   }
-  if (documentKnowledgeFilter) {
+  if (isAdmin && documentKnowledgeFilter) {
     filterChips.push({ key: "knowledge", label: `整理成果：${optionLabel(KNOWLEDGE_OPTIONS, documentKnowledgeFilter)}`, clear: () => setDocumentKnowledgeFilter(undefined) });
   }
   const isSystemKb = category === "system_knowledge_base";
@@ -623,9 +623,9 @@ export default function FileTable({
           <SelectTrigger
             className="h-8 w-auto min-w-[136px] text-caption-light"
             data-testid="library-index-filter"
-            aria-label="能否问答"
+            aria-label="索引处理"
           >
-            <span>能否问答：{indexFilter ? optionLabel(QA_FILTER_OPTIONS, indexFilter) : "全部"}</span>
+            <span>索引处理：{indexFilter ? optionLabel(QA_FILTER_OPTIONS, indexFilter) : "全部"}</span>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>全部</SelectItem>
@@ -634,11 +634,11 @@ export default function FileTable({
             ))}
           </SelectContent>
         </Select>
-        <Button variant={qualityFilter === "needs_attention" ? "default" : "outline"} size="sm" className="h-8 whitespace-nowrap"
+        {isAdmin ? <Button variant={qualityFilter === "needs_attention" ? "default" : "outline"} size="sm" className="h-8 whitespace-nowrap"
           aria-pressed={qualityFilter === "needs_attention"} data-testid="library-quality-filter"
           onClick={() => { setPage(1); setQualityFilter(qualityFilter === "needs_attention" ? undefined : "needs_attention"); }}>
           待处理质量问题
-        </Button>
+        </Button> : null}
         <Popover open={moreFiltersOpen} onOpenChange={setMoreFiltersOpen}>
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="h-8" data-testid="library-more-filters">
@@ -650,10 +650,11 @@ export default function FileTable({
             onOpenAutoFocus={(event) => event.preventDefault()}>
             <FilterPills title="文件状态" options={LIFECYCLE_OPTIONS} value={lifecycleFilter} onChange={setLifecycleFilter} />
             <FilterPills title="原文件" options={STORAGE_OPTIONS} value={storageStatusFilter} onChange={setStorageStatusFilter} />
-            <FilterPills title="质量核对" options={[
+            {isAdmin ? <>
+            <FilterPills title="资料核对" options={[
               { value: ALL, label: "全部" }, { value: "needs_attention", label: "待处理" },
               { value: "reviewed_with_limits", label: "已核对，仍有限制" },
-              { value: "clear", label: "未发现已有问题" },
+              { value: "clear", label: "暂无维护待办" },
             ]} value={qualityFilter ?? ALL} onChange={v => { setPage(1); setQualityFilter(v === ALL ? undefined : v as LibraryFileQuery["quality_state"]); }} />
             <FilterPills
               title="文档身份"
@@ -667,6 +668,7 @@ export default function FileTable({
               value={documentKnowledgeFilter ?? ALL}
               onChange={(v) => setDocumentKnowledgeFilter(v === ALL ? undefined : v as DocumentKnowledgeFilter)}
             />
+            </> : null}
             <div className="flex items-center justify-between border-t pt-3">
               <Button variant="ghost" size="sm" className="h-7 px-2" onClick={resetMoreFilters}>
                 恢复默认
@@ -733,7 +735,7 @@ export default function FileTable({
                   <TableHead className="w-[92px]">类型</TableHead>
                   {isSystemKb ? <TableHead className="w-[112px] whitespace-nowrap">来源</TableHead> : null}
                   <TableHead className="w-[176px] whitespace-nowrap">能否问答</TableHead>
-                  <TableHead className="w-[200px] whitespace-nowrap">质量核对</TableHead>
+                  <TableHead className="w-[200px] whitespace-nowrap">{isAdmin ? "资料核对" : "使用提示"}</TableHead>
                   <TableHead className="w-[104px] whitespace-nowrap">上传时间</TableHead>
                 </TableRow>
               </TableHeader>
@@ -751,6 +753,9 @@ export default function FileTable({
                     hasDocument: Boolean(documentId),
                   });
                   const qaStatus = resolveLibraryQaStatus(file, cell);
+                  const memberUsage = file.document_quality?.state === "not_applicable"
+                    ? qualityStateLabel("not_applicable")
+                    : file.document_quality?.issues.filter(isLibraryUsageIssue).map(issue => issue.title).join("；");
                   const qaTitle = file.doc_id && !file.is_authoring_attachment
                     ? `原文件已上传；${qaStatus.detail ?? qaStatus.label}`
                     : sourceAvailability.detail;
@@ -803,7 +808,9 @@ export default function FileTable({
                       />
                     </TableCell>
                     <TableCell data-testid="library-file-quality" className="text-xs">
-                      {file.document_quality ? <div className="space-y-1">
+                      {!isAdmin
+                        ? (memberUsage || "—")
+                        : file.document_quality ? <div className="space-y-1">
                         <span className={file.document_quality.state === "needs_attention" ? "text-warning-fg" : "text-muted-foreground"}>
                           {qualityStateLabel(file.document_quality.state)}
                         </span>
