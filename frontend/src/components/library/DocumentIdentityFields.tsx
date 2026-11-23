@@ -19,11 +19,23 @@ export function DocumentIdentityFields({
   view,
   conflict,
   review,
+  showMaintenance = true,
 }: {
   view: DocumentIdentityView;
   conflict?: string;
   review?: { href: string };
+  showMaintenance?: boolean;
 }) {
+  if (!showMaintenance) {
+    const isFormalLabel = (view.formal?.doc_type ?? view.card?.proposed_changes?.doc_type) === "drug_label";
+    const isDraftLabel = view.draft?.proposed_changes?.doc_type === "drug_label";
+    if (!isFormalLabel && !isDraftLabel) return null;
+    const approvalNumber = view.card?.product.approval_number;
+    if (isFormalLabel && view.state === "confirmed" && typeof approvalNumber === "string" && approvalNumber.trim()
+        && !view.stale_filename_fields?.includes("product.approval_number")) return null;
+    return <p className="px-3 pt-2 text-xs leading-5 text-warning-fg">批准文号尚未确认，请核对原件。</p>;
+  }
+
   const card = currentIdentityCard(view);
   const isLabel = (card?.proposed_changes?.doc_type ?? view.formal?.doc_type) === "drug_label";
   if (!isLabel && !conflict) return null;

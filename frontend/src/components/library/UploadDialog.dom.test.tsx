@@ -102,6 +102,18 @@ async function run() {
     target: { files: [new dom.window.File(["test"], "slow.pdf", { type: "application/pdf" })] },
   });
 
+  const waitHint = "将在前一个文件上传后开始";
+  const slowFile = new dom.window.File(["test"], "slow.pdf", { type: "application/pdf" });
+  const nextFile = new dom.window.File(["next"], "next.pdf", { type: "application/pdf" });
+  const rows = () => view.getAllByTestId("upload-queue-row");
+  assert.match(rows()[0].textContent || "", /等待上传/);
+  assert.doesNotMatch(rows()[0].textContent || "", new RegExp(waitHint), "the only pending file has no predecessor");
+  fireEvent.change(fileInput, { target: { files: [slowFile, nextFile] } });
+  assert.equal(rows().length, 2);
+  assert.doesNotMatch(rows()[0].textContent || "", new RegExp(waitHint), "the first in a batch has no predecessor");
+  assert.match(rows()[1].textContent || "", new RegExp(waitHint), "a later file actually waits for its predecessor");
+  fireEvent.change(fileInput, { target: { files: [slowFile] } });
+
   assert.equal(uploadPosts, 0);
   fireEvent.click(typeButton("药品说明书"));
   fireEvent.click(view.getByRole("button", { name: "上传并解析" }));

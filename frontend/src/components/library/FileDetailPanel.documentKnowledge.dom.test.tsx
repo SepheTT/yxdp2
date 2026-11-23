@@ -3,6 +3,7 @@
  * Run with: npx tsx src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx
  */
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
 
@@ -213,31 +214,32 @@ const READY_KNOWLEDGE: Refs = {
   document_knowledge_run_state: null,
 };
 
+async function mount(
+  file: ReturnType<typeof makeFile>,
+  refs: Refs,
+  category = "my_files",
+  projection: Record<string, unknown> | null = null,
+) {
+  const { render, waitFor } = await import("@testing-library/react");
+  const { default: FileDetailPanel } = await import("./FileDetailPanel");
+  currentRefs = refs;
+  const view = render(
+    <FileDetailPanel
+      file={file as never}
+      category={category}
+      onClose={() => {}}
+      onFileChanged={() => {}}
+      onFileUpdated={() => {}}
+      onAskDocument={(fileId) => askedFileIds.push(fileId)}
+      documentKnowledgeProjection={projection as never}
+    />,
+  );
+  await waitFor(() => assert.ok(view.container.querySelector(".file-detail-panel")));
+  return view;
+}
+
 async function run() {
   const { cleanup, render, waitFor, fireEvent } = await import("@testing-library/react");
-  const { default: FileDetailPanel } = await import("./FileDetailPanel");
-
-  async function mount(
-    file: ReturnType<typeof makeFile>,
-    refs: Refs,
-    category = "my_files",
-    projection: Record<string, unknown> | null = null,
-  ) {
-    currentRefs = refs;
-    const view = render(
-      <FileDetailPanel
-        file={file as never}
-        category={category}
-        onClose={() => {}}
-        onFileChanged={() => {}}
-        onFileUpdated={() => {}}
-        onAskDocument={(fileId) => askedFileIds.push(fileId)}
-        documentKnowledgeProjection={projection as never}
-      />,
-    );
-    await waitFor(() => assert.ok(view.container.querySelector(".file-detail-panel")));
-    return view;
-  }
 
   /** Download / 查看系统识别的内容 / 按目标整理 live in the ⋯ menu. */
   function openMenu(view: Awaited<ReturnType<typeof mount>>) {
@@ -663,7 +665,83 @@ async function run() {
   console.log("FileDetailPanel document-content DOM test: passed");
 }
 
-void run().catch((error) => {
-  console.error(error);
-  process.exit(1);
+test("file detail document and knowledge actions", run);
+
+test("file detail shows unconfirmed tables only in the use notice and keeps the missing-page warning", async () => {
+  const { cleanup, within } = await import("@testing-library/react");
+  try {
+    for (const role of ["admin", "member"]) {
+      currentRole = role;
+      const view = await mount(
+        makeFile({
+          source_channel: "library_upload", doc_id: "doc-1", active_parse_run_id: "parse-1",
+          document_source_qa_summary: { state: "available_with_limits", limitations: [] },
+          document_structure_summary: { status: "ready", untrusted_table_count: 4 },
+          document_quality: { state: "needs_attention", issues: [
+            { code: "missing_body", title: "正文有缺页", description: "使用时请查看原件。", action: "supplement" },
+          ] },
+        }),
+        NO_KNOWLEDGE,
+      );
+      const notice = /4 张表格识别结果尚未核准/;
+      const quality = within(view.getByTestId("library-document-quality"));
+      assert.ok(quality.getByText("使用提示"));
+      assert.ok(quality.getByText(notice));
+      assert.equal(view.getAllByText(notice).length, 1, role);
+      assert.match(view.getByTestId("file-detail-qa-explanation").textContent || "", /正文有缺页/);
+      cleanup();
+    }
+  } finally {
+    cleanup();
+    currentRole = "admin";
+  }
+});
+
+test("file identity shows members only the reader warning and preserves the admin maintenance card", async () => {
+  const { cleanup, within } = await import("@testing-library/react");
+  const formal = { doc_type: "drug_label", version_label: null, effective_date: null };
+  const card = {
+    schema_version: 1, source_snapshot: {}, proposed_changes: formal,
+    publication_year: null, publisher: null, authority_level: "unknown",
+    applicable_departments: [], diseases: [], drugs: [], sections: [],
+    product: { generic_name: "合成测试名称", approval_number: null },
+    issues: ["ambiguous_approval_number"],
+  };
+  const fileFields = { source_channel: "library_upload", doc_id: "doc-1" };
+  const file = makeFile({ ...fileFields, doc_type: formal.doc_type });
+  const readerNotice = "批准文号尚未确认，请核对原件。";
+  try {
+    identityResponse = {
+      doc_id: "doc-1", revision: 1, source_snapshot: {}, formal, card: null, draft: card,
+      state: "needs_review", source_version_state: "current", default_retrieval_excluded: true,
+      events: [], preferences: { revision: 0, products: {} },
+    };
+    currentRole = "admin";
+    const adminView = await mount(file, NO_KNOWLEDGE);
+    const admin = within(await adminView.findByRole("region", { name: "资料身份" }));
+    assert.ok(admin.getByText("待核对"));
+    assert.ok(admin.getByText("批准文号有多个候选，需核对"));
+    cleanup();
+
+    currentRole = "member";
+    for (const docType of ["drug_label", "paper"]) {
+      identityResponse = { ...identityResponse, formal: { ...formal, doc_type: docType } };
+      const memberView = await mount(makeFile({ ...fileFields, doc_type: docType }), NO_KNOWLEDGE);
+      await memberView.findByTestId("file-detail-retrieval-excluded");
+      const info = memberView.getByTestId("file-detail-info");
+      assert.doesNotMatch(info.textContent || "", /资料身份|待核对|有多个候选|合成测试名称/);
+      assert.ok(within(info).queryByText(readerNotice), `reader notice when the formal type is ${docType}`);
+      cleanup();
+    }
+
+    identityResponse = { ...identityResponse, formal, draft: null, state: "confirmed",
+      card: { ...card, issues: [], product: { approval_number: "合成测试批准号" } } };
+    const confirmedView = await mount(file, NO_KNOWLEDGE);
+    await confirmedView.findByTestId("file-detail-retrieval-excluded");
+    assert.equal(confirmedView.queryByText(readerNotice), null, "confirmed approval numbers need no warning");
+  } finally {
+    cleanup();
+    identityResponse = {};
+    currentRole = "admin";
+  }
 });

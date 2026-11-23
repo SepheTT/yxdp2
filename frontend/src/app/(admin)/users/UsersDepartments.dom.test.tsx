@@ -74,6 +74,18 @@ test("the users list resolves departments and retains an unlisted ID on unrelate
   assert.equal(departmentCalls, 1);
 });
 
+test("the users list shows viewer and chat-first explanations next to their badges", async () => {
+  const view = render(<Page />);
+  const row = within(await view.findByRole("row", { name: /matched/ }));
+  for (const [badge, description] of [
+    ["只读用户", "可查看有权访问的内容，不能管理用户或发布内容。"],
+    ["聊天优先", "主要使用对话及其中获准的功能。其他页面受工作模式限制。"],
+  ]) {
+    const cell = row.getByText(badge).closest("td")!;
+    assert.ok(within(cell).getByText(description), description);
+  }
+});
+
 test("the department selector disables during a failed read and recovers after retry", async () => {
   departmentFailed = true;
   const view = render(<Page />);
