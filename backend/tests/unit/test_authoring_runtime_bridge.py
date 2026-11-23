@@ -2,15 +2,19 @@
 from tests.support import test_env  # noqa: F401
 from contextlib import contextmanager
 from copy import deepcopy
+from datetime import datetime, timezone
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from app.services import authoring_light as light, authoring_runtime_bridge as bridge
-from backend.tests.unit.test_authoring_light import state, confirm, project
+from app.services import authoring_bridge_generation_service as jobs
+from app.services import authoring_form_service as forms
+from backend.tests.unit.test_authoring_light import DRAFT, state, confirm, project
 from app.services.authoring_form_assembler import render_confirmed_draft
 from app.services.authoring_form_service import AuthoringFormError
+from app.services.general_authoring_session_service import AuthoringError
 
 ROOT=Path(__file__).resolve().parents[3]
 from tests.support.authoring_bridge import answers, capabilities
@@ -48,7 +52,111 @@ def runtime_reference():
     yield
 
 
+class BridgeGenerationFailureTests(unittest.TestCase):
+    def fail_generation(self, error, role='member'):
+        conn = MagicMock()
+        job = dict(job_id='job', status='queued', source_revision=2, checkpoint_hash='checkpoint', confirmation_hash='confirmation')
+        row = dict(job=job, revision=2, checkpoint_hash='checkpoint', confirmation_hash='confirmation')
+        with patch.object(jobs, 'fetch_one', return_value=dict(job=job, role=role, is_active=True)), \
+             patch.object(jobs, '_load', return_value=row), patch.object(jobs, '_completed', return_value=None), \
+             patch.object(jobs, '_phase', return_value=True) as phase, \
+             patch.object(bridge, 'prepare_bridge', side_effect=error), self.assertLogs(jobs.logger) as logs:
+            jobs._execute_owned(conn, 'draft', 'job', 'author')
+            saved = phase.call_args.kwargs
+            public = jobs._project(conn, {**row, 'job': {**job, **saved}}, 'draft', user_id='author', is_admin=role == 'admin')
+        conn.rollback.assert_called_once()
+        return saved, public, logs.output
+
+    def test_d23_member_trial_capabilities_have_public_code_and_keep_underlying_reason(self):
+        details = '; '.join([
+            'packet_v2_capability_unavailable:input.record_source_rows',
+            'packet_v2_capability_unavailable:guarantee.per_check_packet',
+            'packet_v2_capability_unavailable:material.record.fact_preparation',
+            'packet_v2_capability_unavailable:material.record.background_source_rows',
+            'material_block_unavailable:record.original_pages',
+        ])
+        for role, reason, detail, expected in (
+            ('member', 'candidate_invalid', details, 'capability_admin_trial_only'),
+            ('admin', 'candidate_invalid', details, 'candidate_invalid'),
+            ('member', 'candidate_invalid', details + '; invalid author declaration', 'candidate_invalid'),
+            ('member', 'route_unavailable', 'private draft text', 'route_unavailable'),
+        ):
+            with self.subTest(role=role, reason=reason, expected=expected):
+                saved, public, logs = self.fail_generation(AuthoringError(reason, detail), role)
+                self.assertEqual(saved['reason_code'], reason)
+                self.assertEqual(public, dict(status='failed', source_revision=2, error_code=expected))
+                self.assertNotIn(detail, '\n'.join(logs))
+
+    def test_d23_unknown_generation_failure_logs_type_and_stack_without_payload(self):
+        private = 'synthetic draft or record text'
+        saved, public, logs = self.fail_generation(RuntimeError(private))
+        self.assertEqual(saved['error_code'], 'bridge_generation_failed')
+        self.assertEqual(public['error_code'], 'bridge_generation_failed')
+        text = '\n'.join(logs)
+        self.assertIn('RuntimeError', text)
+        self.assertIn('Traceback (most recent call last)', text)
+        self.assertNotIn(private, text)
+
+
 class BridgeCompilerTests(unittest.TestCase):
+    def test_d23_pre_upgrade_record_checkpoint_opens_with_same_effective_hash(self):
+        s = {**state(), 'record_core_defaults': True, 'light_material': 'record'}
+        answers = FIX['answers']('laboratory')
+        answers['C1']['aspects'][0]['label'] = '核对 U.S.。'
+        answers['C1']['aspects'][1]['label'] = '核对日期。'
+        for key in light.REQUIRED:
+            light.save_core(s, answers[key])
+        form = forms.parse_form(dict(mode='ability', name='核对合成记录', processing='encounter',
+                                    authoring_questions=s)).model_dump()
+        # Use the normalized state that would have been saved by the form API.
+        s = form['authoring_questions']
+        now = datetime(2026, 11, 23, tzinfo=timezone.utc)
+        row = dict(form_draft_id=DRAFT, revision=3, schema_version='authoring_form_v1',
+                   state='editing', form_json=form, generation_json={}, created_at=now, updated_at=now)
+        frozen_readbacks = {
+            'C1': '本次检查：核对 U.S.。、核对日期。。',
+            'C9': ('共同办法用于：核对 U.S.。、核对日期。。\n'
+                   '按已确认的标准核对已有记录；证据不足或有矛盾而无法判断时，说明缺口并列为需人工核对。\n'
+                   '没有单独差异，全部沿用这份共同办法。'),
+        }
+        render = light.render
+
+        def render_before_upgrade(state, key, files):
+            if key == 'C1' or key == 'C9' and light.answer(state, key)['aspect_ids']:
+                return frozen_readbacks[key]
+            return render(state, key, files)
+
+        def save_checkpoint(_conn, _sql, params):
+            row.update(generation_json=params[0].obj, form_json=params[1].obj)
+            return row
+
+        with patch.object(forms, '_owned', return_value=row), \
+             patch.object(bridge, 'load_capabilities', return_value=FIX['capabilities']()):
+            # Simulate a checkpoint generated with the exact baseline C1/C9 text.
+            with patch.object(light, 'render', side_effect=render_before_upgrade), \
+                 patch.object(forms, 'fetch_one', side_effect=save_checkpoint):
+                for key in light.REQUIRED:
+                    projected, _, _ = forms._question_projection(None, row, user_id='synthetic-member', is_admin=False)
+                    question = next(q for q in projected['core_questions'] if q['key'] == key)
+                    payload = {name: question[name] for name in
+                               ('answer_hash', 'readback_hash', 'source_hash', 'target_before_hash')}
+                    payload.update(request_id=str(uuid4()), disposition='author')
+                    forms._confirm_question_state(row, projected, s, question['question_id'], payload, user_id='synthetic-member')
+                projected, _, _ = forms._question_projection(None, row, user_id='synthetic-member', is_admin=False)
+                saved = forms.complete_question_form(None, form_draft_id=DRAFT, user_id='synthetic-member',
+                    payload=dict(request_id=str(uuid4()), expected_revision=3, readback_hash=projected['readback_hash']))
+
+            checkpoint = saved['authoring_checkpoint']
+            self.assertTrue(checkpoint['valid'])
+            old_hash = bridge.effective_checkpoint_hash(checkpoint)
+            recovered = forms.question_project(None, row, user_id='synthetic-member')
+            self.assertTrue(recovered['authoring_checkpoints'][0]['valid'])
+            self.assertEqual(recovered['authoring_status'], 'complete')
+            self.assertEqual(recovered['questionnaire']['body_hash'], checkpoint['body_hash'])
+            self.assertEqual(bridge.effective_checkpoint_hash(recovered['authoring_checkpoint']), old_hash)
+            opened = bridge.get_bridge(None, form_draft_id=DRAFT, user_id='synthetic-member')
+            self.assertEqual(opened['checkpoint_id'], checkpoint['checkpoint_id'])
+
     def test_three_core_confirmations_compile_with_existing_packet_definition(self):
         from app.services.general_authoring_service import _draft_skill_config
         from app.services.per_check_packet_contract import validate_packet_declaration

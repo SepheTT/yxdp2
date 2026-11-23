@@ -18,13 +18,13 @@ VIEW_SCHEMA = 'result_view/v1'
 STATE_LABEL = dict(done='', manual_required=PENDING, not_checked=NOT_CHECKED)
 
 
-def completion_view(view, report, *, status=None, trace=None, completion=None):
+def completion_view(view, report, *, status=None, trace=None, completion=None, reader=True):
     from app.services.runtime_limit_visibility import safe_projection
     return safe_projection(_completion_view, view, report, status=status, trace=trace,
-        completion=completion, fallback=view, error_code='completion_projection_failed')
+        completion=completion, reader=reader, fallback=view, error_code='completion_projection_failed')
 
 
-def _completion_view(view, report, *, status=None, trace=None, completion=None):
+def _completion_view(view, report, *, status=None, trace=None, completion=None, reader=True):
     """Attach scope beside the author's fields and human edit marks, never save it."""
     from app.services.check_result_completion import is_check_result
     from app.services.runtime_limit_visibility import safe_derive as derive
@@ -45,6 +45,8 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None):
                 and author_reading.get('range_encoding') != CHECKPOINT_VERSION):
             c = author_completion
     view = {**view, 'result_completion': c}
+    if reader and view.get('notes'):
+        view['notes'] = _reader_notes(view['notes'], report, c)
     if isinstance(report.get('record_writing'), dict):
         view.update(record_writing=c.get('record_writing') or report['record_writing'],
             state='done' if c['state'] == 'complete' else 'not_checked',
@@ -53,6 +55,26 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None):
     if view.get('conclusion') and c['state'] == 'incomplete':
         view['conclusion'] = {**view['conclusion'], 'display': c['label']}
     return with_attention(view)
+
+
+def _reader_notes(notes, report, completion):
+    reviews = completion.get('manual') or []
+    if not (notes and reviews and isinstance(report, dict) and report.get('encounter_ref')):
+        return notes
+    from app.services.author_result_service import FLOOR_MANUAL, record_manual_issue_note
+    from app.services.check_result_completion import record_issue_review_item
+
+    issues = [issue for issue in report.get('issues') or [] if issue.get('evidence_floor_verdict') == FLOOR_MANUAL]
+    if not issues or any(issue.get('record_evidence_status') == 'blocked' for issue in issues):
+        return notes
+    note = record_manual_issue_note(issues)
+    if note not in notes:
+        return notes
+    # Every affected issue must already have its own reason in the reader view.
+    entries = [record_issue_review_item(issue) for issue in issues]
+    if any(entries.count(entry) != 1 or entry not in reviews for entry in entries):
+        return notes
+    return [text for text in notes if text != note]
 
 
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
@@ -80,6 +102,12 @@ ATTENTION_WORDS = {
     'patient_record_note_omitted': '有一条说明不符合格式，已省略；请以列出的结论和原文为准。',
     'patient_record_note_fact_unverified': '有说明引用的病历内容未核实到原文，请以原文为准。',
     'patient_record_basis_unverified': '部分问题引用的依据资料未能全部核实到原文，请人工核对依据。',
+}
+# The reviewed snapshot retains its original wording. Reader copy describes what this run could do.
+_READER_SEARCH_WARNINGS = {
+    'tool_runtime_search_skill_kb_no_readable_docs': '本次没有可读取的参考资料，未进行参考资料检索。',
+    'tool_runtime_search_skill_kb_document_context_unmapped': '本次无法从当前文档中检索原文。',
+    'tool_runtime_network_tools_disabled': '本次未开放联网查询。',
 }
 # Report-level degradations: the pending/gap lines already say what happened; these only speak when nothing else does.
 REPORT_LEVEL_WORDS = {
@@ -129,8 +157,11 @@ def attention_text(text, *, reader=True):
     import re
     text = str(text or '').strip()
     text = text.replace('（模型说明，不可引用）', '')
-    if text in ATTENTION_WORDS or text.split(':', 1)[0] in ATTENTION_WORDS:
-        return ATTENTION_WORDS.get(text) or ATTENTION_WORDS[text.split(':', 1)[0]]
+    code = text.split(':', 1)[0]
+    if reader and code in _READER_SEARCH_WARNINGS:
+        return _READER_SEARCH_WARNINGS[code]
+    if text in ATTENTION_WORDS or code in ATTENTION_WORDS:
+        return ATTENTION_WORDS.get(text) or ATTENTION_WORDS[code]
     if text.startswith('tool_runtime_protocol_error:'):
         return '本次回答格式异常，结果可能不完整，请核对结果或重新运行。'
     if reader:
@@ -705,7 +736,7 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None, techni
         item = {**item, 'status': 'stopped', 'safe_reason': known_stop_reason or '本批次已结束，这一份尚未完成'}
         child = {**child, 'status': 'stopped'} if child else None
     row = _row_without_limits(item, child, edits, label=label, readable=readable, parent_status=parent_status,
-                              technical=technical)
+                              technical=technical, reader=reader)
     if readable and child:
         from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
         version = loads_json(child.get('skill_version_snapshot_json'), {}) or {}
@@ -729,7 +760,7 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None, techni
     return row
 
 
-def _row_without_limits(item, child, edits, *, label, readable=True, parent_status=None, technical=False) -> dict:
+def _row_without_limits(item, child, edits, *, label, readable=True, parent_status=None, technical=False, reader=True) -> dict:
     from app.services.runtime_limit_visibility import safe_projection
     row = _raw_row(item, child, edits, label=label, readable=readable, technical=technical)
     report = loads_json((child or {}).get('output_object_json'), {}) if readable else {}
@@ -754,10 +785,10 @@ def _row_without_limits(item, child, edits, *, label, readable=True, parent_stat
         return row
     # The decision seal/access gates above retain their original authority.
     return safe_projection(_decorate_row_completion, dict(row), item, child, report,
-        readable=readable, parent_status=parent_status, fallback=row, error_code='completion_projection_failed')
+        readable=readable, parent_status=parent_status, reader=reader, fallback=row, error_code='completion_projection_failed')
 
 
-def _decorate_row_completion(row, item, child, report, *, readable=True, parent_status=None):
+def _decorate_row_completion(row, item, child, report, *, readable=True, parent_status=None, reader=True):
     from app.services.check_result_completion import is_check_result, question_report
     from app.services.runtime_limit_visibility import safe_derive as derive
     # Old table batches store their check contract on the iteration item.
@@ -796,8 +827,7 @@ def _decorate_row_completion(row, item, child, report, *, readable=True, parent_
             if question_report(report, version):
                 row['display'] = '已完成'
         if row.get('view'):
-            row['view'] = completion_view(row['view'], report,
-                completion=c)
+            row['view'] = completion_view(row['view'], report, completion=c, reader=reader)
     return row
 
 

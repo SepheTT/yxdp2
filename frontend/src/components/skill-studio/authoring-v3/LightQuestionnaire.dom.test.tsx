@@ -349,6 +349,38 @@ test('D22 shared aspect lists use the same display punctuation in C5 and C9',()=
     /^共同办法用于：格式、单位、审核记录。\n/);
 });
 
+test('D23 summary displays both legacy and clean server readbacks without changing author input',async()=>{
+  const example=JSON.parse(readFileSync(resolve(process.cwd(),'../tasks/b1-authoring/d23-readback-fixture.json'),'utf8'));
+  for(const readbacks of [example.baseline_readbacks,example.display_readbacks]){
+    stored=clone(snapshots.confirmations[9]);
+    for(const key of ['C1','C5','C9'] as const){
+      const row=stored.questionnaire!.core_questions!.find(q=>q.key===key)!;
+      const fields=key==='C1'?{aspects:example.aspects}:example.answers[key];
+      row.core_answer={...model.blankCore(key),...fields};
+      row.readback=readbacks[key];
+      row.confirmation=key==='C5'?{...row.confirmation,adopted_text:''}:{...row.confirmation,adopted_text:readbacks[key]};
+    }
+    window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);
+    render(<Harness/>);await settle();
+    await click('查看已确认内容');
+    for(const key of ['C1','C5','C9'] as const){
+      const item=screen.getByRole('heading',{name:new RegExp('^'+model.coreCopy[key].title)}).closest('.bl-summary-item')!;
+      assert.equal(within(item as HTMLElement).getByRole('paragraph').textContent,example.display_readbacks[key],key);
+    }
+    await click('修改检查方面');
+    const labels=example.aspects.map((aspect:{label:string})=>aspect.label);
+    const inputs=()=>labels.map((_:string,index:number)=>(screen.getByLabelText('检查方面 '+(index+1)) as HTMLInputElement).value);
+    assert.deepEqual(inputs(),labels);
+    labels[2]+='。';
+    change('检查方面 3',labels[2]);
+    await click('保存草稿');
+    assert.deepEqual(lastSavedAnswer('C1').aspects.map((aspect:{label:string})=>aspect.label),labels);
+    assert.deepEqual(inputs(),labels);
+    cleanup();
+    calls.length=0;
+  }
+});
+
 test('D22 readback preserves the U.S. abbreviation and a literal semicolon from the author',async()=>{
   await mount();await go('C1');
   const labels=['核对 U.S.。','核对字段分隔符是否为;'];

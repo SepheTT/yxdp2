@@ -447,7 +447,8 @@ def errors(state, key, files, valid=None, *, result_labels=None):
         entries = {s['aspect_id']: s for s in a['standards']}
         need(len(entries) == len(a['standards']) and set(entries) <= set(aspect_ids), 'standards', '检查方面有变化，请核对各方面使用的标准。')
         for aspect in aspects(state):
-            s, label = entries.get(aspect['id']), aspect['label']
+            s = entries.get(aspect['id'])
+            label = re.sub(r'。+(?=\s*$)', '', aspect['label'])
             if not s or not s['mode']:
                 need(False, 'standards', f'请为“{label}”选择标准从哪来。')
                 continue

@@ -36,6 +36,12 @@ def _title(problem):
     return (head[:30] + '…') if len(head) > 30 else (head or '问题提示')
 
 
+def record_issue_review_item(issue):
+    return _pending(_title(issue.get('problem')),
+                    '；'.join(issue.get('evidence_floor_reasons') or []) or '问题的部分出处尚未核实',
+                    manual=True)
+
+
 def _object(raw):
     if isinstance(raw, dict):
         return raw
@@ -753,7 +759,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
             if i.get('record_evidence_status') == 'blocked':
                 continue
             if i.get('evidence_floor_verdict') == '需人工' or i.get('record_evidence_status') != 'verified' or i.get('basis_status') not in ('verified', 'source_verified'):
-                manual.append(_pending(_title(i.get('problem')), '；'.join(i.get('evidence_floor_reasons') or []) or '问题的部分出处尚未核实', manual=True))
+                manual.append(record_issue_review_item(i))
             else:
                 issue_count += 1
         # Causes that mean "every item concluded, some on short evidence".

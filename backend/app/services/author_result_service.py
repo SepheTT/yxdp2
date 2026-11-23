@@ -154,6 +154,13 @@ def _check_items(obj, refs, *, problems_only=False):
                 record_title='逐项检查记录（方面｜状态｜结论｜原因｜建议｜依据）', **_coverage(unchecked, 'issue' in codes))
 
 
+def record_manual_issue_note(issues):
+    """The saved note mirrors the first part of each issue's problem text."""
+    descriptions = [_clean(issue.get('problem')) for issue in issues]
+    return (f'经平台核对需人工确认的问题（{len(descriptions)} 条）：'
+            + '；'.join(f'{n}. {text[:80]}{"…" if len(text) > 80 else ""}' for n, text in enumerate(descriptions, 1)))
+
+
 def _record_report(obj, refs, *, include_identity=False):
     facts, fact_refs = [], {}
     from app.services.patient_record_report_presentation import identity_only
@@ -205,7 +212,7 @@ def _record_report(obj, refs, *, include_identity=False):
         lines.append('- 记录里没有发现问题或附注。')
     unchecked = int(obj.get('analysis_completion') not in (None, 'completed') or bool(gaps))
     issues = obj.get('issues') or []
-    manual = [_clean(issue.get('problem')) for issue in issues if issue.get('evidence_floor_verdict') == FLOOR_MANUAL]
+    manual = [issue for issue in issues if issue.get('evidence_floor_verdict') == FLOOR_MANUAL]
     mats = dict(objects=facts, records=lines, basis=[b[1] for b in basis_lines],
                 record_title='病历检查记录（问题｜触发｜理由｜建议｜平台核对｜事实｜依据）',
                 object_title='病历事实（F 开头，括号里是病历原文编号）', rules=RECORD_RULES,
@@ -219,8 +226,7 @@ def _record_report(obj, refs, *, include_identity=False):
     if manual:
         # Which problems wait for a person is the platform's to say, item by item in the record's own words;
         # the arranged text may or may not carry the mark.
-        mats['notes'].append(f'经平台核对需人工确认的问题（{len(manual)} 条）：'
-                             + '；'.join(f'{n}. {text[:80]}{"…" if len(text) > 80 else ""}' for n, text in enumerate(manual, 1)))
+        mats['notes'].append(record_manual_issue_note(manual))
     if not issues:
         # A clean result says why: e.g. the drug was never used, so no check applied.
         mats['notes'] += [text for text in (_clean(n.get('text')) for n in obj.get('summary_notes') or []) if text]

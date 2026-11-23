@@ -164,6 +164,8 @@ export function bridgeMaterialView(data:AuthoringBridge,value:BridgeConfirmation
       originals:item.author_spans.map(span=>({...bridgeMaterialOriginal(span),...((sharedCounts.get(spanKey(span))||0)>1?{shared:true}:{})})),references:item.guidelines.map(guideline=>({title:guideline.document_name,location:`${guideline.title}${guideline.pages.length?` · 第 ${guideline.pages.join('、')} 页`:''}`,text:data.reference_scope_proposal?.entries.find(entry=>entry.id===guideline.id)?.text||''})),
     }))};
 }
+export const BRIDGE_ADMIN_TRIAL_ONLY='capability_admin_trial_only';
+
 export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitionBasis) {
   if(error instanceof ApiRequestError){
     if(error.status===410)return '生成准备已过期，请重新查看后生成。你的选择已保留。';
@@ -213,6 +215,7 @@ export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitio
     if(Array.isArray(blocking)&&blocking.includes('material_block_unavailable:record.original_pages'))return '这类检查需要的病历读取能力还没有对普通成员开放，请联系管理员。草稿和选择已保留。';
     if(Array.isArray(blocking)&&blocking.some(b=>typeof b==='string'&&/^(material_block_unavailable|packet_v2_capability_unavailable):[a-z0-9_./]+$/.test(b)))return '这类检查需要的能力暂未开放，请联系管理员。草稿和选择已保留。';
     const messages:Record<string,string>={
+      [BRIDGE_ADMIN_TRIAL_ONLY]:'这类病历检查能力目前只开放给管理员试用，你可以先保存草稿，请管理员生成版本。',
       bridge_source_descriptor_unavailable:'当前来源还没有可核准的逐条记录描述，草稿已保留。',
       bridge_runtime_unavailable:'当前还不能生成试跑版本，草稿和选择已保留。请联系管理员处理。',
       bridge_runtime_profile_unavailable:'当前还不能生成试跑版本，草稿和选择已保留。请联系管理员处理。',

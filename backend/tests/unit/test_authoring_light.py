@@ -39,6 +39,38 @@ def full():
 
 
 class AuthoringLightTests(unittest.TestCase):
+    def test_d23_confirmations_keep_pre_d23_readback(self):
+        path = Path(__file__).resolve().parents[3] / 'tasks/b1-authoring/d23-readback-fixture.json'
+        example = json.loads(path.read_text())
+        answers = fixtures['answers']()
+        answers['C1']['aspects'] = example['aspects']
+        answers['C3']['standards'].append({**answers['C3']['standards'][0], 'aspect_id': 'aspect-c'})
+        for key, fields in example['answers'].items():
+            answers[key].update(fields)
+        s = state()
+        for value in answers.values():
+            light.save_core(s, value)
+        for key in light.ORDER:
+            confirm(s, key)
+        draft = project(s)
+        self.assertTrue(draft['requirements_complete'])
+        rows = {row['key']: row for row in draft['core_questions']}
+        for key, readback in example['baseline_readbacks'].items():
+            with self.subTest(key=key):
+                self.assertEqual(rows[key]['readback'], readback)
+                self.assertEqual(rows[key]['confirmation']['adopted_text'], readback)
+        self.assertEqual(rows['C1']['confirmation']['core_answer']['aspects'], example['aspects'])
+
+    def test_d23_missing_method_quotes_aspect_without_its_trailing_stop(self):
+        s = state()
+        answers = fixtures['answers']()
+        answers['C1']['aspects'][0]['label'] = '核对 U.S.。'
+        answers['C3']['standards'][0]['method'] = ''
+        for key in ('C1', 'C3'):
+            light.save_core(s, answers[key])
+        self.assertIn(dict(field='standards', message='请写清“核对 U.S.”具体怎样判断。'), light.errors(s, 'C3', {}))
+        self.assertEqual(light.aspects(s)[0]['label'], '核对 U.S.。')
+
     def test_new_record_draft_completes_after_three_receipts(self):
         s = state()
         s['record_core_defaults'] = True

@@ -3,6 +3,7 @@ import {afterEach,test} from 'node:test';
 import React,{useEffect} from 'react';
 import {JSDOM} from 'jsdom';
 import {webcrypto} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import type {AuthoringBridge,AuthoringFormDraft,BridgeCandidates,BridgeGenerationStatus,BridgePreview,SavedVersionPreviewDetail} from '@/lib/api';
 import {blankCore,lightSignature} from '@/lib/authoring-light';
 import {bridge,scopeBridge,completeBridge,materialBridge,savedBridge,draft,generated,skillVersion,detail,clone,trialProgress} from './bridge-fixtures.test-support';
@@ -95,6 +96,21 @@ async function settle(ms=20){for(const style of document.querySelectorAll('style
 const onDraft=(_d:AuthoringFormDraft)=>{};const onRecordPreview=async(id:string)=>{calls.push({name:'attach',payload:id});};
 async function mount(step='draft',data:AuthoringBridge=bridge(),savedDraft=draft()){stored=clone(data);window.history.replaceState(null,'',`/skill-studio/create?draft_id=draft-synthetic&bridge_step=${step}`);render(<BridgeWorkspace draft={savedDraft} returnTo="/skill-studio" onEdit={key=>edited.push(key)} onDraft={onDraft} onRecordPreview={onRecordPreview}/>);await settle();}
 async function click(name:string|RegExp){fireEvent.click(screen.getByRole('button',{name}));await settle();}
+test('D23 completed draft card displays both legacy and clean server readbacks',async()=>{
+  const example=JSON.parse(readFileSync('../tasks/b1-authoring/d23-readback-fixture.json','utf8'));
+  for(const readback of [example.baseline_readbacks.C1,example.display_readbacks.C1]){
+    const savedDraft=draft();
+    const coreQuestions=[{key:'C1',readback,core_answer:{...blankCore('C1'),aspects:example.aspects}}];
+    savedDraft.questionnaire={core_questions:coreQuestions} as AuthoringFormDraft['questionnaire'];
+    const savedQuestions=clone(savedDraft.questionnaire);
+    await mount('draft',bridge(),savedDraft);
+    assert.equal(screen.getByText('检查方面',{selector:'dt'}).nextElementSibling?.textContent,example.display_readbacks.C1);
+    assert.deepEqual(savedDraft.questionnaire,savedQuestions);
+    assert.equal(calls.some(call=>call.name==='save'),false);
+    cleanup();
+    calls.length=0;
+  }
+});
 async function adopt(){if(screen.queryByRole('button',{name:'已采用这个范围'}))return;if(!screen.queryByRole('button',{name:'采用这个范围'}))await click('理解检查范围');await click('采用这个范围');}
 async function fill(){await adopt();if(screen.queryByText('还没有选择样例')){await click('选择样例');await click('使用样例甲');}for(const [word,category] of [['符合','正常'],['需处理','有问题'],['待核','需人工']]){const group=screen.getByRole('group',{name:`“${word}”`});fireEvent.click(within(group).getByRole('radio',{name:category}));}await settle();}
 function controlled(data=bridge()){function Harness(){const [value,setValue]=React.useState(clone(data.suggestions));return <BridgeGeneratePanel draftId="draft-synthetic" data={data} value={value} disabled={false} attempted={false} onChange={setValue} onSuggestTarget={async()=>{}} onEditTarget={()=>{}} onEditWords={()=>{}} onSample={()=>{}}/>;}return render(<Harness/>);}
@@ -968,12 +984,27 @@ test('rapid repeated clicks submit once; only failed backend state offers genera
   assert.equal((screen.getByRole('button',{name:'正在生成第 1 版…'}) as HTMLButtonElement).disabled,true);
   generationStatus={status:'failed',error_code:'generation_failed'};
   await act(async()=>{release();});await settle();
-  assert.ok(screen.getByText(/这次未能生成版本，你的选择已保留/));
+  assert.equal(screen.getByRole('alert').querySelector('p')?.textContent,'操作未完成，草稿和选择已保留，请稍后重试。');
   assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));assert.ok(screen.getByRole('button',{name:'重试生成'}));
   generationStatus=undefined;await click('重试生成');
   assert.equal(calls.filter(call=>call.name==='save').length,1);
   assert.equal(calls.filter(call=>call.name==='generate').length,2);
   assert.ok(screen.getByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}));
+});
+test('D23 a member blocked by the trial capability can save and sees no generation retry',async()=>{
+  await mount('generate');await fill();
+  generationStatus={status:'failed',source_revision:7,error_code:'capability_admin_trial_only'};
+  await click('确认并生成第 1 版');
+  const message='这类病历检查能力目前只开放给管理员试用，你可以先保存草稿，请管理员生成版本。';
+  assert.equal(screen.getByRole('alert').textContent,message);
+  assert.equal(screen.queryByRole('button',{name:/重试生成|确认并生成/}),null);
+  assert.equal(stored.confirmation!.target.mode,'author_scope');
+  await click('保存，稍后继续');
+  assert.ok(screen.getByRole('alert').textContent?.includes(message));
+  assert.equal(calls.filter(call=>call.name==='generate').length,1);
+  cleanup();await mount('generate',stored);
+  assert.ok(screen.getByRole('alert').textContent?.includes(message));
+  assert.equal(screen.queryByRole('button',{name:/重试生成|确认并生成/}),null);
 });
 test('refresh reads queued state, reconnects through a read failure and opens the finished version',async()=>{
   generationStatus={status:'queued'};await mount('generate',completeBridge());

@@ -86,6 +86,9 @@ export function renderGap(r:GapRule,labels:{id:string;word:string}[]) {
     case 'excluded':return `按“${r.ref?coreCopy[r.ref].title:'尚未选择范围约定'}”处理：${r.condition}`;
     case 'other':return r.condition||'尚未写明具体处理办法。';default:return '尚未选择处理方式';}
 }
+export function formatReadbackForDisplay(text='') {
+  return text.replace(/。+、/gu,'、').replace(/。{2,}/gu,'。');
+}
 export function renderCore(a:CoreAnswer,aspects:Aspect[],labels:{id:string;word:string}[],files:MethodReference[],plainRecordSources=false) {
   const joinAspects=(names:string[])=>names.map(name=>name.replace(/[。、]+(?=\s*$)/u,'')).join('、');
   const listed=(ids:string[])=>joinAspects(ids.map(id=>aspects.find(x=>x.id===id)?.label||'已移除的方面'));
