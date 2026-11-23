@@ -15,6 +15,7 @@ import { useState } from 'react';
 import {UnfinishedCheckItems} from './UnfinishedCheckItems';
 import {unfinishedExplanation} from './packet-result-presentation';
 import {PacketCheckItemsReport} from './PacketCheckItemsReport';
+import {CheckedRecords} from './packet-result/CheckedRecords';
 
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
@@ -40,7 +41,7 @@ export type CheckItemsReportValue = {
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
   evidence_policy?: string;
   coverage_snapshot?: {local_rule_snapshot?: {skill_rule_basis?: string}; object_ids?: string[]; check_ids?: string[];
-    objects?: {object_id: string; name?: string; members?: {sources?: {source_date?: string | null}[]}[]}[];
+    objects?: {object_id: string; name?: string; members?: {data_type?: string; sources?: {source_date?: string | null}[]}[]}[];
     packet_v2?: {answer_contract?: {label_aliases: Record<string, string>}; [key: string]: unknown}};
   preparation_coverage?: {target_selection?: {counts?: {candidate:number;included:number;excluded:number;unknown:number}}; narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
     background_delivery?: {referenced_count:number;not_used_count:number;unread_count:number;all_retained_fallback:boolean;
@@ -144,5 +145,6 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
       </article>)}
       <UnfinishedCheckItems items={visibleItems.filter(i=>completionState(i)==='not_checked')} renderSources={item=>item.basis.length?itemSources(item):null}/>
     </section>
+    {!inProgress && <CheckedRecords report={report}/>}
   </div>;
 }

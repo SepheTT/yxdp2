@@ -1,7 +1,8 @@
 "use client";
 
 import { AlertCircle, CheckCircle2, Clock3, Loader2 } from 'lucide-react';
-import type { SkillRunProgressEvent } from '@/lib/api';
+import type { BusinessRunStage, PacketTrialProgress, SkillRunProgressEvent } from '@/lib/api';
+import {RunStageSummary} from './RunStageSummary';
 import { isTerminalSkillRunStatus } from './skillRunStatus';
 import { callParameters, phaseElapsed, modelElapsed, groupBusinessProgressEvents, pairProcessCalls, PROCESS_PHASES, runDuration, type ProcessCall } from './runProcess';
 export { groupBusinessProgressEvents } from './runProcess';
@@ -13,24 +14,29 @@ function Icon({ state }: { state: ProcessCall['state'] }) {
   if (state === 'rejected') return <AlertCircle className="size-4 text-warning-fg" />;
   return <Clock3 className="size-4 text-muted-foreground" />;
 }
-export function RunExecutionLog({ events, runStatus, durationMs, eventCount, batchParent = false }: {
+export function RunExecutionLog({ events, runStatus, durationMs, eventCount, batchParent = false, technicalAccess = false, packetProgress, businessStages }: {
   runId: string; events: SkillRunProgressEvent[]; runStatus?: string | null;
-  durationMs?: number | null; eventCount?: number; technicalAccess?: boolean; batchParent?: boolean;
+  durationMs?: number | null; eventCount?: number; technicalAccess?: boolean; batchParent?: boolean; packetProgress?: PacketTrialProgress | null; businessStages?: BusinessRunStage[];
 }) {
   const terminal = isTerminalSkillRunStatus(runStatus);
   // Parent authorization does not grant access to individual records or queries.
-  const visible = batchParent ? events.filter(e => ['workflow', 'system'].includes(e.category)) : events;
-  const calls = pairProcessCalls(visible, runStatus);
+  const visible = (batchParent ? events.filter(e => ['workflow', 'system'].includes(e.category)) : events)
+    .filter(event => !packetProgress || !['packet_progress', 'packet_stage'].includes(event.event_type));
+  const calls = technicalAccess ? pairProcessCalls(visible, runStatus) : [];
   const completeEvents = eventCount == null || eventCount === events.length;
   const thinking = terminal && !batchParent && completeEvents ? modelElapsed(calls, durationMs) : null;
   const stages = PROCESS_PHASES.map(phase => ({ phase, calls: calls.filter(c => c.phase === phase) })).filter(s => s.calls.length);
   const business = groupBusinessProgressEvents(visible.filter(e => !['tool', 'llm'].includes(e.category) && (!calls.length || e.category !== 'system')));
+  const stageCount = packetProgress
+    ? packetProgress.stages.filter(stage => !['pending', 'not_required'].includes(stage.state)).length
+    : businessStages?.length || stages.length;
   const activePhase = [...calls].reverse().find(c => c.state === 'active')?.phase;
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="run-execution-log">
     <div className="flex justify-between gap-3"><h2 className="font-semibold">做了哪些事</h2>
-      <span className="text-sm text-muted-foreground">{batchParent ? '批量进度' : `共 ${stages.length} 个阶段 · ${calls.length} 次处理`}</span></div>
+      <span className="text-sm text-muted-foreground">{batchParent ? '批量进度' : stageCount ? `已记录 ${stageCount} 个阶段` : '执行记录'}</span></div>
     {durationMs != null ? <p className="text-sm text-muted-foreground">共用时 {runDuration(durationMs)}{thinking != null ? `，其中分析和整理约 ${runDuration(thinking)}` : ''}</p> : null}
-    {stages.map(stage => {
+    {!batchParent && <RunStageSummary packet={packetProgress} stages={businessStages}/>}
+    {!packetProgress && !businessStages?.length && stages.map(stage => {
       const unknown = stage.calls.some(c => c.state === 'unknown' || (c.state === 'active' && terminal));
       const rejected = stage.calls.filter(c => c.state === 'rejected').length;
       const state = !terminal && stage.phase === activePhase ? 'active' : unknown || stage.calls.some(c => c.state === 'active') ? 'unknown' : rejected ? 'rejected' : 'done';
@@ -51,8 +57,8 @@ export function RunExecutionLog({ events, runStatus, durationMs, eventCount, bat
         <div><h3 className="text-sm font-medium">{e.title}</h3>{e.summary ? <p className="text-sm text-muted-foreground">{e.summary}</p> : null}{state === 'unknown' ? <p className="text-xs">未确认完成</p> : null}</div>
       </article>;
     })}
-    {!visible.length ? <p className="text-sm text-muted-foreground">暂时没有保存的执行过程。</p> : null}
-    {!batchParent && <details className="border-t border-faint pt-3">
+    {!visible.length && !packetProgress && !businessStages?.length ? <p className="text-sm text-muted-foreground">暂时没有保存的执行过程。</p> : null}
+    {!batchParent && technicalAccess && <details className="border-t border-faint pt-3">
       <summary className="cursor-pointer text-sm text-muted-foreground">查看每一步的详细记录（{calls.length} 次，含每轮分析说明）</summary>
       <div className="mt-3 space-y-3">{[...calls.map(c => ({ seq: c.start?.seq || c.event.seq, call: c })), ...visible.filter(e => e.category === 'llm').map(event => ({ seq: event.seq, thought: event }))].sort((a,b) => a.seq-b.seq).map(item => 'call' in item ?
         <div key={`call-${item.seq}`} className="border-b border-faint pb-2 text-sm" data-testid="process-call">

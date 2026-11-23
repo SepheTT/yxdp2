@@ -1012,7 +1012,9 @@ class TestSavedVersionPreviewProjection(unittest.TestCase):
     def _project(self, row, *, user_id=_TEST_USER_ID, is_admin=False):
         from app.api.v1 import skill_test
 
-        with patch.object(skill_test, "fetch_one", return_value=row):
+        with patch.object(skill_test, "fetch_one", return_value=row), \
+                patch('app.services.skill_run_router_service.check_object_read_access', return_value=None), \
+                patch('app.services.skill_run_router_service.read_business_progress', return_value=[]):
             return skill_test._project_saved_version_preview(
                 MagicMock(), "run-preview-1", user_id=user_id, is_admin=is_admin
             )
@@ -1023,9 +1025,9 @@ class TestSavedVersionPreviewProjection(unittest.TestCase):
         self.assertEqual(payload["run_purpose"], "studio_eval")
         self.assertEqual(payload["error_text"], "authoring_result_json_missing_keys:summary")
         self.assertEqual(payload["error_stage"], "execution")
-        self.assertEqual(payload["warnings"], ["w1"])
+        self.assertNotIn("w1", payload["warnings"])
         self.assertEqual(payload["artifacts"], [{"name": "a.md"}])
-        self.assertEqual(payload["trace"], {"steps": []})
+        self.assertNotIn("trace", payload)
         self.assertEqual(payload["duration_ms"], 5000)
         self.assertIn("knowledge_grounding", payload)
         self.assertEqual(payload["knowledge_grounding"]["sources"][0]["document_id"], "d1")
@@ -1037,6 +1039,26 @@ class TestSavedVersionPreviewProjection(unittest.TestCase):
             self._project(self._row(run_purpose="production_review"))
         self.assertEqual(ctx.exception.status_code, 404)
 
+    def test_patient_report_keeps_admin_original_separate_from_reader_view(self):
+        report = {
+            'encounter_ref': {'encounter_id': 'e', 'version_id': 'v'},
+            'facts': [
+                {'fact_id': 'identity', 'assertion': '年龄：70岁', 'record_refs': []},
+                {'fact_id': 'clinical', 'assertion': '合成检查条件', 'record_refs': []},
+            ],
+            'issues': [],
+            'gaps': [],
+        }
+        row = self._row(status='success', error_text=None, output_object_json=json.dumps(report, ensure_ascii=False))
+        admin = self._project(row, is_admin=True)
+        self.assertEqual(json.dumps(admin['output_object'], ensure_ascii=False, indent=2),
+                         json.dumps(report, ensure_ascii=False, indent=2))
+        self.assertEqual([fact['fact_id'] for fact in admin['patient_record_report_view']['facts']], ['clinical'])
+        member = self._project(row)
+        self.assertEqual(member['output_object'], member['patient_record_report_view'])
+        self.assertEqual([fact['fact_id'] for fact in member['output_object']['facts']], ['clinical'])
+        self.assertIsNone(member['output'])
+
     def test_rejects_other_users_but_allows_admin(self):
         from fastapi import HTTPException
 
@@ -1045,6 +1067,8 @@ class TestSavedVersionPreviewProjection(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 404)
         payload = self._project(self._row(), user_id="someone-else", is_admin=True)
         self.assertEqual(payload["run_id"], "run-preview-1")
+        self.assertEqual(payload["warnings"], ["w1"])
+        self.assertEqual(payload["trace"], {"steps": []})
 
     def test_missing_run_is_404(self):
         from fastapi import HTTPException

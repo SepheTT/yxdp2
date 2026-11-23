@@ -249,7 +249,7 @@ async function run() {
   assert.ok(screen.getByText("引用的病历版本已作废"));
   assert.ok(screen.getByRole("heading", { name: "已核实原文事实" }));
   assert.ok(screen.getByRole("heading", { name: "分析结果（待人工审核）" }));
-  assert.match(document.body.textContent || "", /💊【未核实】阿司匹林【未核实】100mg/);
+  assert.match(document.body.textContent || "", /💊阿司匹林100mg（本段部分内容未核实）/);
   assert.equal(screen.queryByText("被阻断的伪造事实"), null);
   assert.equal(screen.queryByText("未经投影的正文"), null);
   assert.equal(screen.getByRole("link", { name: "原文 · 第 3 页" }).getAttribute("href"), "/patient-records/e1?version=v1&page=3&unit=unit-3");
@@ -295,11 +295,12 @@ async function run() {
   assert.match(document.body.textContent || "", /逐药检查未完整覆盖/);
   cleanup();
   const scopedReport = { ...report, gaps: [{ code: "coverage_incomplete", fact_ids: [] }],
+    reading_notice: "已读取病历原文 63 条。预整理条目 242 条，本次交付 16 条，还有 226 条未交付。",
     material_coverage: { expected_count: 242, delivered_count: 16, pending_count: 226, question_scoped: true } };
   render(React.createElement(RunResultRenderer, { detail: { run_id: "scoped", status: "success", runner_scope: "general", events: [], analysis_result: { output_object: scopedReport, patient_record_report: {} } } }));
   assert.match(document.body.textContent || "", /信息缺口：本次回答提示：部分内容未能完成核查，需人工复核/);
   assert.equal(document.body.textContent?.includes("信息缺口：coverage_incomplete"), false);
-  assert.match(document.body.textContent || "", /病历条目：预先整理 242 条，本次按问题读取 16 条，其余未读取。/);
+  assert.match(document.body.textContent || "", /已读取病历原文 63 条。预整理条目 242 条，本次交付 16 条，还有 226 条未交付。/);
   cleanup();
   const supplementReport = {...report, facts:[{...report.facts[0],source_type:"supplemental_patient_data",record_refs:[{
     source_ref:"sup_1",excerpt:"体重60 kg",general_run_id:"supplement_run",channel:"supplemental_patient_data",document_name:"化验单.csv",location:{sheet:"Sheet1",row:2,cell:"B2"},page_no:null,

@@ -169,6 +169,7 @@ class TerminalReadbackTests(unittest.TestCase):
             stack.enter_context(patch.object(packet_v2_transport, 'check_stop'))
             stack.enter_context(patch.object(packets.store, 'claim_packet', return_value=ledger_item))
             stack.enter_context(patch.object(packets.store, 'packet_row', return_value=ledger_item))
+            stack.enter_context(patch.object(packets.store, 'check_packet_claim'))
             stack.enter_context(patch.object(packets.store, 'begin_packet_call', side_effect=range(2)))
             stack.enter_context(patch.object(packets.store, 'save_packet_attempt', side_effect=save_attempt))
             stack.enter_context(patch.object(packets.store, 'save_packet_progress', side_effect=save_progress))
@@ -491,8 +492,8 @@ class TerminalReadbackTests(unittest.TestCase):
         self.assertIn('正在保存', detail['warnings'][-1])
         self.parent['run_purpose'] = 'studio_eval'
         with patch.object(skill_test, 'fetch_one', return_value=self.parent), \
-                patch('app.services.patient_record_run_access.bound_run_read_access', return_value=(True, None)), \
-                patch('app.services.patient_record_run_context.load_user', return_value=SimpleNamespace(role='admin')), \
+                patch('app.services.skill_run_router_service.studio_run_read_error', return_value=None), \
+                patch('app.services.skill_run_router_service.read_business_progress', return_value=[]), \
                 patch('app.services.packet_v2_progress.read_progress', return_value=None), \
                 patch('app.services.workflow_result_completion.project_saved', return_value=None):
             preview = skill_test._project_saved_version_preview(self.conn, self.f['run_id'],

@@ -157,7 +157,7 @@ def attention_messages(view):
     elif not writing and (scope or c.get('state') not in ('complete', 'processing')):
         add(scope or label, 'coverage', 'coverage', [v for v in (label, scope) if v])
     limits = c.get('runtime_limits') or {}
-    if limits.get('message') and any(hit.get('effect') not in ('continued', 'complete_before_stop') for hit in limits.get('hits') or []):
+    if limits.get('message') and any(hit.get('effect') not in ('continued', 'complete_before_stop', 'quote_preview') for hit in limits.get('hits') or []):
         add(limits['message'], 'runtime_limits', 'coverage')
     from app.services.runtime_limits import stop_label
     for reason in c.get('stop_reasons') or []:
@@ -263,16 +263,76 @@ def with_run_warnings(view, warnings, *, admin=False, uses_files=None, empty_kno
                   for w in shown]
     plain = [w if re.search(r'[\u3400-\u9fff]', w)
              else '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。' for w in translated]
-    worded = set(ATTENTION_WORDS) | set(REPORT_LEVEL_WORDS)
-    return with_attention({**view, 'warning_messages': plain, 'warning_originals': shown,
-                           'attention_technical': warnings if admin else [w for w in shown if w not in worded and not _stop_reached(w)
-                                                                          and not re.search(r'[\u3400-\u9fff]', w)]})
+    value = with_attention({**view, 'warning_messages': plain, 'warning_originals': shown})
+    if admin:
+        return {**value, 'attention_technical': warnings}
+    value.pop('warning_originals', None)
+    for item in value['attention']:
+        item.pop('originals', None)
+    return value
 
 
 class ResultViewError(ValueError):
     def __init__(self, code, status=400):
         super().__init__(code)
         self.code, self.status = code, status
+
+
+def _source_closure(refs, roots):
+    pending, seen = list(roots), set()
+    while pending:
+        key = pending.pop()
+        if key in refs and key not in seen:
+            seen.add(key)
+            pending.extend(refs[key].get('refs') or [])
+    return seen
+
+
+def _clip_identity_sources(refs, blocks, supplementary):
+    from app.services.author_result_service import prose_source_ids
+    from app.services.patient_record_report_presentation import identity_only
+
+    identity = {key for key, source in refs.items() if source.get('source_kind') in ('record_fact', 'record')
+                and identity_only({'assertion': source.get('quote')})}
+    if not identity:
+        return refs
+    candidates = _source_closure(refs, identity)
+    literals = {refs[key]['quote'].strip() for key in identity}
+    # A non-identity fact still owns its evidence, including when its original
+    # excerpt is also an exact match for an identity field.
+    used = {key for key, source in refs.items() if key not in identity and source.get('source_kind') == 'record_fact'}
+    for section in supplementary:
+        if section.get('text'):
+            used.update(section.get('sources') or [])
+            used.update(prose_source_ids(section['text'], refs))
+    for block, content_key in blocks:
+        value = block[content_key]
+        linked = candidates.intersection(block['sources'])
+        label = block.get('label') or block.get('title')
+
+        def hidden(text):
+            return isinstance(text, str) and (text.strip() in literals or identity_only({'assertion': text})
+                or bool(linked and identity_only({'assertion': f'{label}：{text}'})))
+
+        if isinstance(value, list):
+            block[content_key] = [part for part in value if not hidden(part)]
+        elif hidden(value):
+            block[content_key] = ''
+        if isinstance(block['edit'], dict) and hidden(block['edit'].get('original')):
+            block['edit'] = {**block['edit'], 'original': ''}
+        visible = block[content_key]
+        if visible:
+            used.update(block['sources'])
+            for part in visible if isinstance(visible, list) else [visible]:
+                used.update(prose_source_ids(part, refs))
+        elif visible != value:
+            block['sources'] = [key for key in block['sources'] if key not in candidates]
+    removed = candidates - _source_closure(refs, used)
+    for block, _ in blocks:
+        block['sources'] = [key for key in block['sources'] if key not in removed]
+    return {key: ({**source, 'refs': [alias for alias in source.get('refs') or [] if alias not in removed]}
+                  if 'refs' in source else source)
+            for key, source in refs.items() if key not in removed}
 
 
 def author_view(author_result, edits=(), *, editable=False, run_id=None, version_id=None, read_writing_excerpt=None) -> dict:
@@ -302,15 +362,18 @@ def author_view(author_result, edits=(), *, editable=False, run_id=None, version
     sections = [dict(key=s.key, title=s.title, cited=s.cited, text=(view.get('sections') or {}).get(s.key, ''),
                      sources=(view.get('sources') or {}).get(s.key, []), unverified=s.key in (view.get('unverified') or []),
                      edit=view['edits'].get('sections.' + s.key)) for s in shape.sections]
+    supplementary = [dict(s, text=(view.get('sections') or {}).get(s['key'], s['text']),
+                          edit=view['edits'].get('sections.' + s['key'])) for s in view.get('supplementary_sections') or []]
+    blocks = [(field, 'value') for field in fields] + [(section, 'text') for section in sections]
+    refs = _clip_identity_sources(view.get('refs') or {}, blocks, supplementary)
     writing = isinstance(view.get('record_writing'), dict)
     completion_label = (view.get('result_completion') or {}).get('label')
     return with_attention(dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
                 state_label=((completion_label or '未完成') if writing and state == 'not_checked' else STATE_LABEL.get(state, '')),
                 **({k: view[k] for k in ('record_writing', 'result_completion', 'writing_metrics') if k in view} if writing else {}),
                 reasons=list(view.get('reasons') or []),
-                notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=[dict(s, text=(view.get('sections') or {}).get(s['key'], s['text']),
-                    edit=view['edits'].get('sections.' + s['key'])) for s in view.get('supplementary_sections') or []],
-                fields=fields, sections=sections, refs=view.get('refs') or {}, revision=view['revision'],
+                notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=supplementary,
+                fields=fields, sections=sections, refs=refs, revision=view['revision'],
                 stale_edits=view['stale_edits'], editable=editable, organized=view.get('organized') is not False))
 
 
@@ -346,6 +409,37 @@ def result_view_source(run, author_result=None, conn=None):
     return 'legacy' if migrated else None
 
 
+_DIAGNOSTIC_FIELDS = {
+    'trace', 'trace_version', 'agent_trace', 'attention_technical', 'warning_originals',
+    'tool_calls', 'deliveries', 'runtime_limits_error', 'raw_codes', 'frozen_ref',
+    'consistency_review', 'process_retention', 'raw', 'originals', 'child_run',
+    'delivered_record_quote', 'quote_delivery', 'object_delivery',
+}
+
+
+def member_result_view(value):
+    """Strip known diagnostic channels after computing business and evidence projections."""
+    if isinstance(value, list):
+        return [member_result_view(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    cleaned = {k: member_result_view(v) for k, v in value.items() if k not in _DIAGNOSTIC_FIELDS}
+    if isinstance(value.get('raw_answer'), dict):
+        cleaned['raw_answer'] = {key: value['raw_answer'][key] for key in
+                                 ('label', 'reason', 'recommendation') if key in value['raw_answer']}
+    if isinstance(value.get('runtime_limits'), dict):
+        limits = value['runtime_limits']
+        cleaned['runtime_limits'] = {k: limits[k] for k in
+            ('visibility_version', 'message', 'info_messages', 'organization_completion') if k in limits}
+    if 'warnings' in value and isinstance(value['warnings'], list):
+        cleaned['warnings'] = with_run_warnings({}, value['warnings'])['warning_messages']
+    return cleaned
+
+
+def result_reader_view(value, *, role):
+    return value if role == 'admin' else member_result_view(value)
+
+
 def run_view(conn, run_id, *, user_id, role) -> dict:
     """Read access is the run's own; edit rights are the runner's or an admin's."""
     from app.services.object_access_policy import check_object_read_access
@@ -372,15 +466,17 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
             run_id=run_id, version_id=run['skill_version_id'], read_writing_excerpt=read_excerpt),
             report, completion=for_saved_run(run, read_writing_excerpt=read_excerpt))
         from app.services.decision_result_presentation import review_fingerprint
-        return dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin',
+        payload = dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin',
             uses_files=run_uses_files(run), empty_knowledge_scope=run_without_knowledge_scope(run)), header=header,
             **({'review_hash': review_fingerprint(run, view['revision'])} if view.get('decision') else {}))
+        return result_reader_view(payload, role=role)
     output_object = loads_json(run.get('output_object_json'), {})
     decision = output_object.get('decision') if isinstance(output_object, dict) else None
     from app.services.decision_result_presentation import review_fingerprint
     revision = max((int(e['revision']) for e in run_edits(conn, run_id)), default=0) if decision else 0
-    return dict(schema=VIEW_SCHEMA, source=result_view_source(run, conn=conn), header=header, state=None, editable=False,
-        **({'decision': decision, 'review_hash': review_fingerprint(run, revision)} if decision else {}))
+    return result_reader_view(dict(schema=VIEW_SCHEMA, source=result_view_source(run, conn=conn),
+        header=header, state=None, editable=False,
+        **({'decision': decision, 'review_hash': review_fingerprint(run, revision)} if decision else {})), role=role)
 
 
 BATCH_PROFILES = ('user_table_review/v1', 'encounter_batch_v1')
@@ -421,7 +517,7 @@ def _legacy_summary(item, child) -> tuple[str | None, str]:
     return '未见问题', text
 
 
-def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dict:
+def _row(item, child, edits, *, label, readable=True, parent_status=None, technical=False) -> dict:
     known_stop_reason = None
     if readable and item.get('profile') == 'encounter_batch_v1':
         from app.services.batch_check_service import timeout_child_state, child_stop_reason, batch_child_trace
@@ -437,14 +533,16 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
     if closed_active:
         item = {**item, 'status': 'stopped', 'safe_reason': known_stop_reason or '本批次已结束，这一份尚未完成'}
         child = {**child, 'status': 'stopped'} if child else None
-    row = _row_without_limits(item, child, edits, label=label, readable=readable, parent_status=parent_status)
+    row = _row_without_limits(item, child, edits, label=label, readable=readable, parent_status=parent_status,
+                              technical=technical)
     if readable and child:
         from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
         version = loads_json(child.get('skill_version_snapshot_json'), {}) or {}
         visibility = build_visibility(report=lambda: loads_json(child.get('output_object_json'), {}),
             status=child.get('status'), trace=lambda: completion_trace(child), frozen=lambda: version.get('_runtime_limits'),
             error_target=row,
-            completion=row.get('result_completion'), run_id=child.get('run_id'))
+            completion=row.get('result_completion'), run_id=child.get('run_id'),
+            author=loads_json(child.get('author_result_json'), {}))
         if visibility.get('hits'):
             row['result_completion'] = {**visibility['result_completion'], 'runtime_limits': visibility}
             if row.get('view'):
@@ -458,9 +556,9 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
     return row
 
 
-def _row_without_limits(item, child, edits, *, label, readable=True, parent_status=None) -> dict:
+def _row_without_limits(item, child, edits, *, label, readable=True, parent_status=None, technical=False) -> dict:
     from app.services.runtime_limit_visibility import safe_projection
-    row = _raw_row(item, child, edits, label=label, readable=readable)
+    row = _raw_row(item, child, edits, label=label, readable=readable, technical=technical)
     report = loads_json((child or {}).get('output_object_json'), {}) if readable else {}
     if readable and isinstance(report, dict) and isinstance(report.get('decision'), dict):
         from app.services.common_result_exit_service import verify_submission
@@ -530,14 +628,14 @@ def _decorate_row_completion(row, item, child, report, *, readable=True, parent_
     return row
 
 
-def _raw_row(item, child, edits, *, label, readable=True) -> dict:
+def _raw_row(item, child, edits, *, label, readable=True, technical=False) -> dict:
     row = dict(item_index=item['item_index'], label=label, child_run_id=item.get('child_id'),
                execution_status=(child or {}).get('status') or item.get('status'))
     row.update({key: (child or {}).get(key) if readable else None for key in ('started_at', 'ended_at', 'duration_ms')})
     author_result = loads_json((child or {}).get('author_result_json'), None) if readable else None
     if isinstance(author_result, dict) and author_result.get('shape'):
         view = with_run_warnings(author_view(author_result, edits, run_id=child.get('run_id') or item.get('child_id'),
-            version_id=child.get('skill_version_id')), loads_json(child.get('warnings_json'), []),
+            version_id=child.get('skill_version_id')), loads_json(child.get('warnings_json'), []), admin=technical,
                                  uses_files=run_uses_files(child), empty_knowledge_scope=run_without_knowledge_scope(child))
         conclusion = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')
         if view['state'] != 'done':
@@ -654,7 +752,8 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
             label = identity.get('label', '病历不可查看')
         else:
             readable, label = True, _object_label(item)
-        row = _row(item, child, edits.get(item['child_id'], []), label=label, readable=readable, parent_status=parent_status)
+        row = _row(item, child, edits.get(item['child_id'], []), label=label, readable=readable,
+                   parent_status=parent_status, technical=role == 'admin')
         row['object_attributes'] = (
             {label: _cell(identity.get(key)) for key, label in [('record_number', '病案号'), ('admission_date', '入院日期'), ('hospital', '医院')]}
             if item['profile'] == 'encounter_batch_v1' and readable else
@@ -673,7 +772,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         project_batch_row(row, writing_batch=writing_batch)
     from app.services.result_item_review_service import batch_counts
     batch_counts(conn, parent_run_id, rows, items, children)
-    return rows, shape
+    return result_reader_view(rows, role=role), shape
 
 
 BUCKET_LABELS = dict(problem='有问题', manual='需人工', running='运行中', not_finished='未完成', clear='正常')

@@ -305,7 +305,9 @@ class Junction1PG(unittest.TestCase):
             self.assert_frozen(json.loads(parent['options_json'])['_packet_execution'],'persisted_admission')
             self.assert_frozen(report['coverage_snapshot']['packet_v2'],'persisted_report')
             detail=self.http.get('/api/v1/skill-editor/previews/'+run_id)
-            self.assertEqual(detail.status_code,200,detail.text);self.assertEqual(detail.json()['output_object'],report)
+            from app.services.skill_result_view_service import result_reader_view
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(detail.json()['output_object'], result_reader_view(report, role='admin' if detail.json()['technical_access'] else 'member'))
             self.assert_frozen(detail.json()['output_object']['coverage_snapshot']['packet_v2'],'history')
             self.assertTrue({'admission','bind','request','adoption','persisted_admission','persisted_report','history'}<=set(self.seen))
             self.assertEqual(len(ledger),1)

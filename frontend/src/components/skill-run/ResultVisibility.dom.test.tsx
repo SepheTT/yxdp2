@@ -42,7 +42,7 @@ for(const [format,Component] of Object.entries(components)) {
  test(format+' missing completion projection never claims all clear',()=>{
   const view=render(<Component report={report(format,['no_concern'])}/>);
   assert.equal(view.queryByText('未发现问题（共 1 项）'),null);
-  assert.ok(view.getByText('覆盖未确认/历史结果'));
+  assert.ok(view.getByText('检查范围待核对'));
  });
  test(format+' explicit policy lists normal items',()=>{
   const view=render(<Component report={report(format,['no_concern'],true)}/>);

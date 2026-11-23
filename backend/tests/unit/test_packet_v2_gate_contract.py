@@ -20,6 +20,21 @@ class GateContractTests(unittest.TestCase):
         self.acc.item_rows = {}
         self.acc.item_findings = {}
 
+    def test_saved_manifest_is_verified_once_per_packet_read_and_not_reused_on_next_read(self):
+        self.add_materials()
+        manifest = self.req['manifest']
+        with patch.object(layered, 'validate_manifest', wraps=layered.validate_manifest) as validate:
+            with layered.manifest_read_scope():
+                first = layered.evidence(self.acc, [], 'o1', 'c1', self.req)
+                self.assertEqual(layered.evidence(self.acc, [], 'o1', 'c2', self.req), first)
+                verified = layered._manifest_for_evidence(manifest)
+                refs = set(verified['host_map'])
+                manifest['host_map'].clear()
+                self.assertEqual(set(layered._manifest_for_evidence(manifest)['host_map']), refs)
+            self.assertEqual(validate.call_count, 1)
+        with layered.manifest_read_scope(), self.assertRaisesRegex(ValueError, 'packet_sent_manifest_hash_invalid'):
+            layered.evidence(self.acc, [], 'o1', 'c1', self.req)
+
     def add_materials(self):
         reference = dict(kind='reference', text='合成规范原文', object_ids=[], check_ids=['c1'],
             source=dict(deepcopy(self.p['materials'][0]['source']), source_ref='reference-window',

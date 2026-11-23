@@ -977,6 +977,23 @@ async def stream_skill_run(
                     # demands. Sharing the request's connection across threads
                     # is not the alternative: that is what the workflow branch
                     # already refuses to do.
+                    from app.services.skill_run_router_service import progress_stage_code
+                    from app.services.general_run_event_service import append_general_run_event
+                    seen_stages = set()
+
+                    def progress(event):
+                        stage = progress_stage_code(event.get('event_type'), event.get('payload') or {})
+                        if stage is None or stage in seen_stages:
+                            return
+                        try:
+                            with get_conn() as event_conn:
+                                append_general_run_event(event_conn, run_id, event_type='preview_stage',
+                                                         status='running', payload={'stage': stage})
+                                event_conn.commit()
+                            seen_stages.add(stage)
+                        except Exception as exc:
+                            logger.warning('preview_stage_unavailable', extra={'exception_type': type(exc).__name__})
+
                     with get_conn() as agent_conn:
                         return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
                             run_id,
@@ -995,10 +1012,11 @@ async def stream_skill_run(
                             run_is_admin=is_admin,
                             run_department_id=_run_dept,
                             run_purpose=run_purpose,
+                            progress_callback=progress if run_purpose == "studio_eval" else None,
                         ), conn=agent_conn)
 
                 result = await asyncio.to_thread(_run_deep_agent_sync)
-                formatted = _format_result(result)
+                formatted = _format_result(result, technical=is_admin or run_purpose != "studio_eval")
                 if formatted:
                     yield format_text_delta(formatted)
                 streamed_result = result
@@ -1226,9 +1244,20 @@ def build_pinned_skill_input_text(
     return "\n\n".join(sections)
 
 
-def _format_result(result: dict) -> str:
+def _format_result(result: dict, *, technical=True) -> str:
     """Format deep_agent / tool-loop result for streaming output."""
     output = str(result.get("output") or "").strip()
+    if not technical:
+        report = result.get('output_object')
+        if isinstance(report, dict) and report.get('encounter_ref'):
+            if report.get('schema_version') == 'check_items/v1':
+                from app.services.check_items_contract import render
+                return render(report)
+            if all(key in report for key in ('facts', 'issues', 'gaps')):
+                from app.services.patient_record_result_contract import render_report
+                return render_report(report)
+            return ''
+        return output
     warnings = [str(item) for item in (result.get("warnings") or []) if str(item).strip()]
     artifacts = result.get("artifacts") or []
 

@@ -146,8 +146,15 @@ class PatientReportSavingPG(unittest.TestCase):
             with patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
                 normalized=get_skill_run_detail(conn,run_id,user_id=self.owner,role='member',
                     department=None,is_department_head=False)
-            self.assertEqual(normalized['analysis_result']['output_object'],expected['output_object'])
-            self.assertEqual(normalized['analysis_result']['patient_record_report'],expected['trace']['patient_record_report'])
+            report = normalized['analysis_result']['output_object']
+            self.assertEqual(report['encounter_ref'], expected['output_object']['encounter_ref'])
+            self.assertEqual(len(report['issues']), len(expected['output_object']['issues']))
+            from app.services.author_result_edits import result_hash
+            self.assertEqual(normalized['item_review_report_hash'], result_hash(expected['output_object']))
+            self.assertNotIn('trace', normalized)
+            for fact in report['facts']:
+                self.assertTrue(all('quality' not in ref for ref in fact['record_refs']))
+            self.assertNotIn('patient_record_report', normalized['analysis_result'])
             return row
 
     def test_stream_save_reopen_success_and_failed_without_raw_draft(self):
@@ -171,7 +178,7 @@ class PatientReportSavingPG(unittest.TestCase):
                     output=self.consume(generator)
                 if invalid == 'partial':
                     stream_text=''.join(json.loads(line[2:]) for line in output.splitlines() if line.startswith('0:'))
-                    self.assertIn('【未核实】999摄氏度',stream_text)
+                    self.assertIn('999摄氏度【未核实】',stream_text)
                     self.assertEqual(expected['output_object']['issues'][0]['record_evidence_status'],'partial')
                 else:
                     # Random page-link UUIDs may contain 999; they are source
@@ -199,7 +206,7 @@ class PatientReportSavingPG(unittest.TestCase):
                 tasks._run_task(run_id,{'skill_id':self.sid,'input_text':'分析'},self.version)
             row=self.reopen(run_id,expected)
             if invalid == 'partial':
-                self.assertIn('【未核实】999mg',row['output'])
+                self.assertIn('999mg【未核实】',row['output'])
                 self.assertEqual(expected['output_object']['record_evidence_status'],'partial')
                 self.assertEqual(row['status'],'success')
             else:

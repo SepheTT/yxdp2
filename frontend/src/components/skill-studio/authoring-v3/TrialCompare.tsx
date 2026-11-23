@@ -40,18 +40,14 @@ export function publishError(error: unknown): string {
   if (error instanceof ApiRequestError && error.status === 403) return "你目前没有发布这项能力的权限，请联系管理员。";
   return `发布未完成：${raw}`;
 }
-function isEncounterReport(value: unknown): boolean {
-  const report = value as { encounter_ref?: unknown; facts?: unknown; issues?: unknown } | null | undefined;
-  return !!report && typeof report === "object" && !!report.encounter_ref && Array.isArray(report.facts) && Array.isArray(report.issues);
-}
 function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
   return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [], result_view: detail.result_view, result_view_source: detail.result_view_source,
+    technical_access: detail.technical_access, item_review_report_hash: detail.item_review_report_hash,
     error: detail.error_text ? savedVersionPreviewErrorMessage(detail.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null,
     knowledge_grounding: detail.knowledge_grounding, warnings: detail.warnings,
     analysis_result: detail.output || detail.output_object || detail.artifacts.length ? {
       output: detail.output, output_object: detail.output_object, artifacts: detail.artifacts,
-      // schema, and plain material runs may still carry an evidence object that must render as normal output.
-      ...(isEncounterReport(detail.output_object) ? { patient_record_report: {} } : {}),
+      patient_record_report_view: detail.patient_record_report_view,
     } : null };
 }
 const TEXT_SAMPLE = /\.(md|markdown|txt|csv|tsv|json|yaml|yml)$/i;

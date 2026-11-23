@@ -412,7 +412,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["analysis_result"]["output"], "护士站电话：12345")
         self.assertEqual(data["derived_views_status"], "skipped")
         self.assertEqual(data["warnings"], [])
-        self.assertIsNone(data["trace"])
+        self.assertNotIn("trace", data)
         self.assertIsNone(data["workflow_trace"])
 
 
@@ -561,12 +561,10 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["next_after_seq"], 2)
         self.assertEqual(data["event_count"], 2)
         self.assertEqual(data["current_step"]["title"], "运行完成")
-        self.assertEqual(data["events"][0]["title"], "解析 PPI 处方表")
-        self.assertEqual(data["events"][0]["summary"], "source.xlsx → result.json")
-        self.assertNotIn("payload", data["events"][0])
-        self.assertNotIn("detail", data["events"][0])
-        self.assertNotIn("/input", str(data["events"][0]))
-        self.assertEqual(data["events"][0]["group"], "tool_activity")
+        self.assertEqual([event['title'] for event in data['events']], ['运行完成'])
+        self.assertNotIn('source.xlsx', str(data))
+        self.assertNotIn('execute_command', str(data))
+        self.assertIsNone(data["events"][0]["summary"])
         self.assertFalse(data["technical_access"])
         mock_list_general_run_events.assert_called_once_with(self.mock_conn, "run-general-progress", after_seq=0)
 

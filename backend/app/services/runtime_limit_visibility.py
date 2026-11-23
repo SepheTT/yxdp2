@@ -221,7 +221,7 @@ LIMITS = {
     'result_projection_cap': ('result.window', 'chars', '本次预览或复核只使用了部分内容，完整原文仍需核对'),
 }
 SOURCES = {'platform_default', 'skill_declared', 'frozen', 'environment', 'model_registry', 'unknown'}
-EFFECTS = {'continued', 'incomplete', 'complete_before_stop', 'unknown'}
+EFFECTS = {'continued', 'incomplete', 'complete_before_stop', 'unknown', 'quote_preview'}
 
 
 def hit(raw_code, *, limit_key=None, unit=None, phase='assess', owner=None,
@@ -327,8 +327,33 @@ def _legacy_hit(code, frozen, trace):
     return entry
 
 
+def _mark_saved_quote_previews(entries, report, author):
+    if (not isinstance(author, dict) or not author.get('shape') or author.get('organized') is False
+            or not isinstance(report.get('facts'), list) or not isinstance(report.get('issues'), list)):
+        return
+    candidates = [entry for entry in entries if entry.get('effect') == 'incomplete'
+                  and entry.get('phase') == 'organize'
+                  and entry.get('limit_key') == 'author_material.prefix_chars']
+    if not candidates:
+        return
+    from app.services.author_result_service import materials
+    _, refs = materials({'output_object': report}, include_identity=True)
+    for entry in candidates:
+        scopes = entry.get('unfinished') or []
+        if len(scopes) != 1:
+            continue
+        scope = scopes[0]
+        source = refs.sources.get((scope.get('scope_ref') or {}).get('ref_id')) or {}
+        delivery = source.get('quote_delivery')
+        if (source.get('delivered_record_quote') and not source.get('object_delivery')
+                and delivery == dict(original_chars=scope.get('expected'), delivered_chars=scope.get('delivered'))):
+            entry['effect'] = 'quote_preview'
+            entry['next_step'] = dict(action='manual_review', available=False,
+                                      text='此处展示引文节选，可打开出处查看原文。')
+
+
 def build_visibility(*, report=None, status=None, trace=None, frozen=None,
-                     frozen_ref=None, completion=None, version=None, run_id=None):
+                     frozen_ref=None, completion=None, version=None, run_id=None, author=None):
     """One normalizer for persisted terminal traces and read-only detail views."""
     from app.services.check_result_completion import derive, is_check_result, completion_blockers, required_material_coverage, ACTIVE
     report, trace, frozen = _object(report), _object(trace), _object(frozen)
@@ -344,6 +369,7 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
     diagnostic = next((e['runtime_limits_error'] for e in observed if e.get('runtime_limits_error')), None)
     entries = [deepcopy(e) for e in observed
                if e.get('enforced') is True and e.get('code') in LIMITS]
+    _mark_saved_quote_previews(entries, report, author)
     explicit_codes = {raw for e in entries for raw in [e['code'], *(e.get('raw_codes') or [])]}
     for raw in _stops(report, trace):
         if raw and ALIASES.get(raw, raw) in LIMITS and raw not in explicit_codes and ALIASES.get(raw, raw) not in explicit_codes:
@@ -412,7 +438,10 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
         label = completion['label'] if (completion.get('record_writing') or {}).get('partial_delivery') is True else '未完成'
         completion.update(state='incomplete', label=label, can_claim_clear=False)
     safe_completion = {k: v for k, v in completion.items() if k != 'runtime_limits'}
-    text = message(entries, report=report, completion=completion, version=version)
+    info = ['此处展示引文节选，可打开出处查看原文。'] if any(
+        e['effect'] == 'quote_preview' for e in entries) else []
+    text = message([e for e in entries if e['effect'] != 'quote_preview'],
+                   report=report, completion=completion, version=version)
     unavailable = (version or {}).get('_unavailable_references') or []
     if unavailable:
         from app.services.reference_readiness_service import notice
@@ -421,7 +450,7 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
         visibility_version=1, frozen_ref=frozen_ref, hits=entries,
         result_completion=safe_completion,
         organization_completion='incomplete' if any(e.get('phase') == 'organize' and e['effect'] == 'incomplete' for e in entries) else None,
-        message=text)
+        message=text, **({'info_messages': info} if info else {}))
 
 
 def message(entries, *, report=None, completion=None, version=None):
@@ -496,7 +525,9 @@ def message(entries, *, report=None, completion=None, version=None):
         if model_gap:
             text += '；另有要求未检查'
         text += '；请按列出的未读或未查范围补查，或缩小范围重新运行。'
-    pending = sum(e['effect'] in ('incomplete', 'unknown') for e in entries)
+    pending_keys = [e.get('limit_key', '') for e in entries if e['effect'] in ('incomplete', 'unknown')]
+    pending = sum(not key.startswith('consistency_review.') for key in pending_keys) + any(
+        key.startswith('consistency_review.') for key in pending_keys)
     return text + (f'另有 {pending - 1} 处需要核对。' if pending > 1 else '')
 
 

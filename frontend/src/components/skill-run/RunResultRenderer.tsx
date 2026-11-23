@@ -4,11 +4,11 @@ import { LegacyRunResult } from "./LegacyRunResult";
 import { RunFailureMessage } from './RunFailureMessage';
 import { DecisionResultView } from "@/components/decision-rules/DecisionResultView";
 import type { DecisionResult } from "@/components/decision-rules/types";
-import { useState } from "react";
+import { Component, type ReactNode, useState } from "react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { RunWarningContent } from "./RunWarningContent";
 import { WorkflowCardRunResults } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults';
-import { patientRecordReportText } from "@/lib/patient-record-report";
+import { isPatientRecordReport, patientRecordReportText } from "@/lib/patient-record-report";
 
 import type { CheckItemsReportValue } from "./CheckItemsReport";
 import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
@@ -33,6 +33,7 @@ import { RunArtifactDownload } from './RunArtifactDownload';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
 import { DocumentSectionResult } from './DocumentSectionResult';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
+import {RunStageSummary} from './RunStageSummary';
 import {WorkflowReportParts, workflowReportParts} from './WorkflowReportParts';
 import {AnswerSources} from '@/components/knowledge-sources/AnswerSources';
 import {SourcePanel} from '@/components/result-view/SourcePanel';
@@ -41,10 +42,22 @@ import {answerSourceSelections, knowledgeSourceForRef} from '@/lib/knowledge-gro
 
 import {ItemReviewProvider, hasReviewableReport} from '@/components/result-view/ItemReviews';
 
+class LegacyReportBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
 export function RunResultRenderer(props: Parameters<typeof RunResultContent>[0]) {
   const analysis = getSkillRunAnalysisResult(props.detail);
   const enabled = hasReviewableReport(analysis.output_object);
-  return <ItemReviewProvider runId={props.detail.run_id} enabled={enabled} reportHash={props.detail.item_review_report_hash} fallback={!!props.detail.result_view}>
+  return <ItemReviewProvider runId={props.detail.run_id} enabled={enabled} reportHash={props.detail.item_review_report_hash ?? props.detail.result_view?.item_review_report_hash} fallback={!!props.detail.result_view}>
     <RunResultContent {...props}/>
   </ItemReviewProvider>;
 }
@@ -85,22 +98,24 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
   const runnerReport = (analysis.output_object as {schema_version?: string; kind?: string} | undefined)?.schema_version === 'check_runner/v1'
     && (analysis.output_object as {kind?: string}).kind === 'object' ? analysis.output_object as CheckRunnerReportValue : null;
   const documentSections = (analysis.output_object as {kind?: string} | undefined)?.kind === "document_sections/v1" ? analysis.output_object : null;
-  const patientReport = (analysis.patient_record_report || (analysis.output_object as {schema_version?: string} | undefined)?.schema_version === "check_items/v1") && analysis.output_object
-    ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
+  const recordReport = analysis.patient_record_report_view || analysis.output_object;
+  const patientReport = isPatientRecordReport(recordReport)
+    || (recordReport as {schema_version?: string} | undefined)?.schema_version === "check_items/v1"
+    ? recordReport as PatientRecordReportValue | CheckItemsReportValue : null;
   const composite = !documentSections && !analysis.table_review_summary && !analysis.batch_check_summary && workflowReportParts(detail.workflow_trace).length > 0;
 
   const evidenceFloor = analysis.evidence_floor || ((analysis.output_object as { schema_version?: string } | undefined)?.schema_version === 'evidence_floor/v1' ? analysis.output_object : undefined);
-  const original = <>
+  const reportBody = <>
       {composite ? <WorkflowReportParts trace={detail.workflow_trace} completion={detail.result_completion} />
         : documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
         : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
-        : patientReport ? <PatientRecordReport report={{...patientReport,result_completion:detail.result_completion || patientReport.result_completion}} /> : hasOutput ? (
+        : patientReport ? <PatientRecordReport technical={detail.technical_access} report={{...patientReport,result_completion:detail.result_completion || patientReport.result_completion}} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果{(evidenceFloor as { needs_manual?: boolean } | undefined)?.needs_manual ? <Badge variant="warning" className="ml-2">待人工判断</Badge> : null}</h2>
           {typeof output === "string" ? (
             <div className="whitespace-pre-wrap rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
               {markdownOutput ? <><MarkdownRenderer content={patientRecordReportText(output)} />
-                <details className="mt-3" onToggle={event => setRawOpen(event.currentTarget.open)}><summary className="cursor-pointer text-xs">查看原文</summary>{rawOpen && <pre className="whitespace-pre-wrap break-words">{output}</pre>}</details></>
+                {detail.technical_access && <details className="mt-3" onToggle={event => setRawOpen(event.currentTarget.open)}><summary className="cursor-pointer text-xs">查看原文</summary>{rawOpen && <pre className="whitespace-pre-wrap break-words">{output}</pre>}</details>}</>
                 : patientRecordReportText(output)}
             </div>
           ) : (
@@ -113,9 +128,10 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
           <StructuredResultPreview value={detail.analysis_result} label="分析结果" />
         </section>
       ) : null}
-
-
-
+  </>;
+  // Sources stay outside the legacy report boundary: a report that fails to
+  // render must not hide independently stored, still-valid sources.
+  const sources = <>
       {!composite && !runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor} />}
 
       {labelSources ? <>
@@ -134,6 +150,7 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
         owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
       />}
   </>;
+  const original = <>{reportBody}{sources}</>;
 
   if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} onSummaryChange={onBatchSummaryChange} />;
 
@@ -142,15 +159,17 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
     return <BatchCheckSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} onSummaryChange={onBatchSummaryChange} />;
   }
 
-  if (!composite && detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision) {
-    return <><RuntimeLimitNotice value={detail.result_completion?.runtime_limits} />
-      <LegacyRunResult runId={detail.run_id} output={output} outputObject={analysis.output_object} /></>;
+  const legacy = !composite && detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision;
+  const legacyResultProps = { runId: detail.run_id, output, outputObject: analysis.output_object, technicalAccess: detail.technical_access };
+  if (legacy && !patientReport && !runnerReport && !documentSections) {
+    return <><RuntimeLimitNotice technical={detail.technical_access} value={detail.result_completion?.runtime_limits} />
+      <LegacyRunResult {...legacyResultProps} /></>;
   }
 
   return (
     <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
       {(decision || !authorView && !runnerReport && !patientReport && !documentSections) &&
-        <RuntimeLimitNotice value={detail.result_completion?.runtime_limits} />}
+        <RuntimeLimitNotice technical={detail.technical_access} value={detail.result_completion?.runtime_limits} />}
       {detail.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
       {detail.error ? (
         <Alert variant="destructive">
@@ -169,11 +188,21 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
         <div className="rounded-[10px] border border-dashed border-faint px-4 py-10 text-center">
           <Badge variant={statusMeta.badge}>{statusMeta.label}</Badge>
           <p className="mt-3 text-sm text-muted-foreground">运行结果将在完成后显示在这里。</p>
+          {(detail.packet_progress || !!detail.business_stages?.length) &&
+            <RunStageSummary packet={detail.packet_progress} stages={detail.business_stages} />}
         </div>
       ) : null}
 
       {composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
         <AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
+      </> : legacy ? <>
+        <LegacyReportBoundary key={detail.run_id} fallback={
+          <LegacyRunResult {...legacyResultProps} showDownload={Boolean(detail.technical_access)} />
+        }>
+          {reportBody}
+          {detail.technical_access && <LegacyRunResult {...legacyResultProps} showLegacyNotice={false} />}
+        </LegacyReportBoundary>
+        {sources}
       </> : original}
 
       {!authorView && warnings.length > 0 ? (
@@ -184,7 +213,7 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
           </h2>
           {warnings.map((warning, index) => (
             <Alert key={`${warning}-${index}`}>
-              <AlertDescription><RunWarningContent warning={warning} /></AlertDescription>
+              <AlertDescription><RunWarningContent warning={warning} technicalAccess={detail.technical_access} /></AlertDescription>
             </Alert>
           ))}
         </section>

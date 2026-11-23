@@ -37,6 +37,9 @@ def enumerate_items(report, *, prefix=''):
     digest = result_hash(report)
     result = []
     def add(part, index, item):
+        if part == 'issues':
+            from app.services.patient_record_report_presentation import issue_fields
+            item = {**item, **issue_fields(report, item)}
         key = prefix + f'{part}/{index}'
         check_label = next((c.get('label') for c in report.get('checks') or [] if c.get('check_id') == item.get('check_id')), None)
         title = item.get('check_label') or check_label or item.get('problem') or item.get('name') or '检查项'
@@ -222,33 +225,36 @@ def result_workbook(conn, run_id, *, user_id, role, rows):
     run = fetch_one(conn, 'SELECT inputs_json,output_object_json FROM general_runs WHERE run_id=%s', (run_id,))
     inputs = loads_json(run.get('inputs_json'), {}) or {}
     allowed = {r['item_index'] for r in rows}
+    technical = role == 'admin'
     if '_batch_check' in inputs:
         from app.services.batch_check_service import summary
         from app.services.batch_check_export_service import workbook_bytes
         value = summary(conn, run_id, user_id=user_id)
         value['items'] = [i for i in value['items'] if i['item_index'] in allowed]
-        return workbook_bytes(value)
+        return workbook_bytes(value, technical=technical)
     if '_table_review' in inputs:
         from app.services.table_review_service import summary
         from app.services.table_review_export_service import workbook_bytes
         value = summary(conn, run_id, user_id=user_id)
         value['items'] = [i for i in value['items'] if i['item_index'] in allowed]
-        return workbook_bytes(value)
+        return workbook_bytes(value, technical=technical)
     report = loads_json(run.get('output_object_json'), {}) or {}
     if report.get('schema_version') in ('check_items/v1', 'check_runner/v1'):
         from app.services.table_review_export_service import workbook_bytes
-        return workbook_bytes(report)
+        return workbook_bytes(report, technical=technical)
     if report.get('encounter_ref') and 'issues' in report:
         from openpyxl import Workbook
         from app.services.batch_export_presentation import append_row, finish_workbook
+        from app.services.patient_record_report_presentation import issue_fields, visible_facts
         book = Workbook(); sheet = book.active; sheet.title = '原检查结果'
         append_row(sheet, ['问题点', '触发条件', '原因', '建议'])
         for issue in report.get('issues') or []:
             if issue.get('record_evidence_status') != 'blocked':
-                append_row(sheet, [issue.get(k) for k in ('problem', 'trigger', 'reasoning', 'recommendation')])
+                fields = issue_fields(report, issue)
+                append_row(sheet, [fields[k] for k in ('problem', 'trigger', 'reasoning', 'recommendation')])
         source = book.create_sheet('原文出处')
         append_row(source, ['内容', '原文'])
-        for fact in report.get('facts') or []:
+        for fact in visible_facts(report):
             if fact.get('record_evidence_status') != 'verified':
                 continue
             for ref in fact.get('record_refs') or []:

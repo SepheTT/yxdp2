@@ -145,15 +145,18 @@ def create_batch_check(payload: BatchCheckCreateRequest, conn=Depends(get_db),
 @router.get("/{run_id}/batch-check")
 def read_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('viewer'))):
     from app.services.batch_check_service import summary
-    return JSONResponse(ok(summary(conn, run_id, user_id=current_user.user_id)), headers={'Cache-Control': 'private, no-store'})
+    from app.services.skill_result_view_service import result_reader_view
+    value = summary(conn, run_id, user_id=current_user.user_id)
+    return JSONResponse(ok(result_reader_view(value, role=current_user.role)), headers={'Cache-Control': 'private, no-store'})
 
 
 @router.get("/{run_id}/batch-check/export")
 def export_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('viewer'))):
     from app.services.batch_check_export_service import export_batch
     from app.services.batch_export_presentation import register_export
-    path = register_export(conn, run_id, export_batch(conn, run_id, user_id=current_user.user_id),
-                           user_id=current_user.user_id, role=current_user.role)
+    data = export_batch(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+    path = register_export(conn, run_id, data,
+                           user_id=current_user.user_id, role=current_user.role, technical=current_user.role == 'admin')
     return FileResponse(path,
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Cache-Control': 'private, no-store',
@@ -175,6 +178,7 @@ def list_skill_runs_endpoint(
     edited: bool = Query(default=False),
     completion: Optional[str] = Query(default=None),
     limit_code: Optional[str] = Query(default=None),
+    archived: bool = Query(default=False),
     date_from: Optional[str] = Query(default=None),
     date_to: Optional[str] = Query(default=None),
     keyword: Optional[str] = Query(default=None),
@@ -193,6 +197,7 @@ def list_skill_runs_endpoint(
             edited=edited,
             completion=completion,
             limit_code=limit_code,
+            archived=archived,
             date_from=date_from,
             date_to=date_to,
             keyword=keyword,
@@ -222,6 +227,21 @@ def export_skill_runs_endpoint(skill_id: str, date_from: Optional[str] = None, d
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return Response(data, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('运行记录结果.xlsx')})
+
+
+class RunArchiveRequest(BaseModel):
+    archived: bool
+
+
+@router.patch('/{run_id}/archive')
+def set_run_archive_endpoint(run_id: str, body: RunArchiveRequest, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('admin'))):
+    from app.services.skill_run_router_service import set_run_archived
+    try:
+        return ok(set_run_archived(conn, run_id, archived=body.archived, user_id=current_user.user_id,
+                                   role=current_user.role))
+    except SkillRunRouteError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
 
 
 @router.get("/{run_id}")
@@ -673,14 +693,17 @@ def download_supplement_source(run_id: str, source_ref: str, conn=Depends(get_db
 def get_table_review_summary_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.table_review_service import summary, summary_view
-    return ok(summary_view(summary(conn, run_id, user_id=current_user.user_id)))
+    from app.services.skill_result_view_service import result_reader_view
+    return ok(result_reader_view(summary_view(summary(conn, run_id, user_id=current_user.user_id)), role=current_user.role))
 
 
 @router.get("/{run_id}/table-review/items/{item_index}")
 def get_table_review_item_endpoint(run_id: str, item_index: int, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.table_review_service import summary_item
-    return ok(summary_item(conn, run_id, item_index, user_id=current_user.user_id))
+    from app.services.skill_result_view_service import result_reader_view
+    item = summary_item(conn, run_id, item_index, user_id=current_user.user_id)
+    return ok(result_reader_view(item, role=current_user.role))
 
 
 class TableReviewInspectRequest(BaseModel):
@@ -778,7 +801,7 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     from app.services.table_review_service import summary
     from app.services.batch_export_presentation import register_export
     projection = summary(conn, run_id, user_id=current_user.user_id)
-    data = workbook_bytes(projection)
+    data = workbook_bytes(projection, technical=current_user.role == 'admin')
     if conn is not None:
         from app.services.result_item_review_service import with_export_reviews
         from app.services.skill_result_view_service import batch_rows
@@ -786,7 +809,7 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
         data = with_export_reviews(data, conn, run_id,
             user_id=current_user.user_id, role=current_user.role, rows=rows if projection.get('kind') == 'user_table_review/v1' else None)
     path = register_export(conn, run_id, data,
-                            user_id=current_user.user_id, role=current_user.role)
+                            user_id=current_user.user_id, role=current_user.role, technical=current_user.role == 'admin')
     filename = 'ppi-review.xlsx'
     if projection.get('kind') == 'user_table_review/v1':
         from datetime import datetime

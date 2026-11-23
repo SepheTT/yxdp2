@@ -3404,6 +3404,7 @@ general_runs = Table(
     Column("visibility_scope", String, server_default="user"),
     Column("external_run_id", String),
     Column("runtime_origin", Text, nullable=False, server_default="internal"),
+    Column("archived_at", DateTime(timezone=True)),
     # The run's result arranged into the author's confirmed shape; kept apart from
     # the sealed output_object_json so the original result and its seal never change.
     Column("author_result_json", Text),
@@ -6191,6 +6192,7 @@ def init_pg_tables() -> None:
            ON skill_regression_suites(skill_id, archetype, LOWER(suite_name))""",
         """CREATE INDEX IF NOT EXISTS idx_skill_regression_suites_name
            ON skill_regression_suites(skill_id, archetype, suite_name)""",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ",
         # Small persisted list projection. Historical rows remain unknown until
         # scripts/ops/backfill_run_completion.py is explicitly run.
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS completion_state VARCHAR",

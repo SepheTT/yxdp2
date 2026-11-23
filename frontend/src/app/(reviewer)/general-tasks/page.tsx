@@ -351,7 +351,7 @@ export default function GeneralTasksPage(): JSX.Element {
                 </div>
               ) : null}
 
-              <DebugInfoPanel
+              {resultDetail?.technical_access && <DebugInfoPanel
                 title="运行信息"
                 items={[
                   { label: "Run ID", value: taskDetail.run_id, copyable: true },
@@ -365,7 +365,7 @@ export default function GeneralTasksPage(): JSX.Element {
                   { label: "workflow_trace", value: taskDetail.workflow_trace },
                   { label: "events", value: taskDetail.events },
                 ]}
-              />
+              />}
             </div>
           </PageSectionCard>
         ) : (

@@ -894,8 +894,8 @@ class QuestionScopedCompletionTests(unittest.TestCase):
         self.assertIs(coverage['question_scoped'], True)
         self.assertEqual(report['analysis_completion'], 'completed')
         self.assertNotIn('coverage_incomplete', [g['code'] for g in report['gaps']])
-        self.assertIn(f"病历条目：预先整理 {coverage['expected_count']} 条，本次按问题读取 "
-                      f"{coverage['delivered_count']} 条，其余未读取。", result['output'])
+        self.assertIn(f"已读取病历原文 {coverage['original_read_count']} 条", result['output'])
+        self.assertIn(f"预整理条目 {coverage['expected_count']} 条，本次交付 {coverage['delivered_count']} 条", result['output'])
 
     def test_question_without_findings_normal_report_completes(self):
         report = self.finish(record=False)['output_object']

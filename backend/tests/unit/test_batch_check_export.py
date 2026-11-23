@@ -1,6 +1,7 @@
 """S5 model-free summary/XLSX contracts, with no services or model calls."""
 from tests.support import test_env  # noqa: F401
 import unittest
+from unittest.mock import patch
 import copy
 from io import BytesIO
 from openpyxl import load_workbook
@@ -27,6 +28,38 @@ def item(status='success'):
 
 
 class BatchSummaryContracts(unittest.TestCase):
+    def test_role_reaches_packet_and_legacy_excel_cells(self):
+        from app.services.table_review_export_service import workbook_bytes as table_workbook
+        packet = dict(schema_version='check_items/v1', items=[], completion=dict(
+            status='complete', expected_pairs=0, addressed_pairs=0, resolved_pairs=0,
+            model_submitted_pairs=0, host_missing_pairs=0, stop_reason=None))
+        member = load_workbook(BytesIO(table_workbook(packet, technical=False)))
+        admin = load_workbook(BytesIO(table_workbook(packet, technical=True)))
+        self.assertIn('原文依据', member.sheetnames)
+        self.assertNotIn('技术详情', member.sheetnames)
+        self.assertIn('技术详情', admin.sheetnames)
+        record = project_item(item(), {'run_id': 'c', 'status': 'success'}, report())
+        record.update(schema_version='check_items/v1', check_items=[], completion=packet['completion'])
+        member_batch = load_workbook(BytesIO(workbook_bytes(dict(items=[record], counts={}, status='success',
+                                                                 unfinished=False), technical=False)))
+        self.assertTrue(any(name.endswith('原文依据') for name in member_batch.sheetnames))
+        self.assertFalse(any('技术详情' in name for name in member_batch.sheetnames))
+        legacy = dict(kind='user_table_review/v1', items=[dict(item_index=0, row_indices=[1],
+            tool_calls=[{'secret': 'synthetic-tool'}], deliveries=[{'secret': 'synthetic-delivery'}])])
+        member = load_workbook(BytesIO(table_workbook(legacy, technical=False)))
+        admin = load_workbook(BytesIO(table_workbook(legacy, technical=True)))
+        self.assertNotIn('技术明细', member.sheetnames)
+        self.assertNotIn('synthetic-tool', repr([list(sheet.values) for sheet in member]))
+        self.assertIn('synthetic-delivery', repr(list(admin['技术明细'].values)))
+        from app.services.run_artifact_service import _legacy_workbook_has_diagnostics, resolve_accessible_artifact_path
+        member_file = BytesIO(table_workbook(legacy, technical=False))
+        admin_file = BytesIO(table_workbook(legacy, technical=True))
+        self.assertFalse(_legacy_workbook_has_diagnostics(member_file))
+        self.assertTrue(_legacy_workbook_has_diagnostics(admin_file))
+        with patch('app.services.run_artifact_service.ensure_run_read_access'):
+            with self.assertRaisesRegex(ValueError, 'ARTIFACT_ACCESS_DENIED'):
+                resolve_accessible_artifact_path(None, run_id='r', user_id='m', role='member',
+                                                 artifact_path='exports//batch-admin-sample.xlsx')
     def test_notes_do_not_change_counts_and_are_exported_separately(self):
         saved = report()
         baseline = project_item(item(), {'run_id': 'c', 'status': 'success'}, saved)

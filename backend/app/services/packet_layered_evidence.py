@@ -3,6 +3,8 @@
 Identity failures reject only the affected item. Literal support remains a
 warning, never a fabricated clinical decision. ACL/snapshot failures stay fatal.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
 
 from app.services.check_items_contract import digest, ItemIdentityError
@@ -13,6 +15,33 @@ from app.services.packet_v2_codec import refs
 LABELS = dict(issue='有问题', no_concern='正常', manual_required='待人工',
     not_applicable='不适用', out_of_scope='范围外', not_checked='未完成')
 ROLES = ('object_original', 'background', 'reference_original', 'local_rule_original', 'calculation')
+_READ_MANIFESTS = ContextVar('packet_read_manifests', default=None)
+
+
+@contextmanager
+def manifest_read_scope():
+    """Give one packet's local processing a cache of verified source maps."""
+    token = _READ_MANIFESTS.set({})
+    try:
+        yield
+    finally:
+        _READ_MANIFESTS.reset(token)
+
+
+def _manifest_for_evidence(manifest):
+    cache = _READ_MANIFESTS.get()
+    if cache is None:
+        validate_manifest(manifest)
+        return manifest
+    entry = cache.get(id(manifest))
+    if entry is None:
+        validate_manifest(manifest)
+        # Read a private copy for this packet. External mutation of the input
+        # cannot introduce citations into the already-verified map.
+        snapshot = deepcopy({key: manifest[key] for key in
+                             ('host_map', 'input_projection', 'citation_role_policy') if key in manifest})
+        entry = cache[id(manifest)] = (manifest, snapshot)
+    return entry[1]
 
 
 def mark_sent(acc, request, actual_messages):
@@ -27,14 +56,14 @@ def mark_sent(acc, request, actual_messages):
 
 def evidence(acc, raw, oid, cid, request):
     from app.services.check_items_contract import authorize_source, item_quote_supported
-    validate_manifest(request['manifest'])
+    manifest = _manifest_for_evidence(request['manifest'])
     if request['request_id'] not in acc.item_input.packet_sent_requests:
         raise ItemIdentityError('packet_request_not_sent')
-    mapping = request['manifest']['host_map']
+    mapping = manifest['host_map']
     from app.services.packet_v2_contract import CITATION_ROLE_POLICY
     frozen = acc.item_snapshot['packet_v2']
     for key in ('input_projection', 'citation_role_policy'):
-        if frozen.get(key) != request['manifest'].get(key):
+        if frozen.get(key) != manifest.get(key):
             raise ItemIdentityError('packet_projection_contract_mismatch')
     host_roles = frozen.get('citation_role_policy') == CITATION_ROLE_POLICY
     basis, rejected, warnings = [], [], []

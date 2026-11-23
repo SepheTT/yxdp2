@@ -29,14 +29,19 @@ def project(row, *, events=(), narrative=(), packets=(), selection=(), classific
     # logical_calls is committed BEFORE each HTTP call; 2 means the one allowed
     # missing-item followup was entered, not that a second answer was received.
     rounds = [(p, (loads_json(p.get('attempts_json'), []) or [{}])[-1]) for p in packets]
+    sent = [(p, a) for p, a in rounds if (a.get('logical_calls') or 0) > 0]
     followups = [(p, a) for p, a in rounds if (a.get('logical_calls') or 0) >= 2]
-    waiting_followup = any(p['status'] == 'running' and (a.get('logical_calls') or 0) >= 2
-                          and not any(r.get('round') == 1 for r in (a.get('packet_responses') or []))
-                          for p, a in followups)
-    if final:
+    def has_response(attempt, round_index):
+        return any(response.get('round') == round_index for response in attempt.get('packet_responses') or [])
+
+    waiting_followup = any(p['status'] == 'running' and not has_response(a, 1) for p, a in followups)
+    judgement_received = sum(has_response(a, 0) for _, a in rounds)
+    if terminal and row.get('status') != 'success':
+        current, label = 'stopped', '本次执行已停止'
+    elif final:
         current, label = 'finished', '结果已保存'
     elif terminal:
-        current, label = 'stopped', '本次执行已停止'
+        current, label = 'stopped', '本次执行已结束'
     elif last_stage == 'summarizing':
         current, label = 'summarizing', LABELS['summarizing']
     elif waiting_followup:
@@ -63,7 +68,7 @@ def project(row, *, events=(), narrative=(), packets=(), selection=(), classific
                     pending=sum(p['status'] == 'pending' for p in items))
 
     stages = []
-    reached_source = bool(cached or packets or narrative or last_stage or final)
+    reached_source = bool(cached or packets or narrative or last_stage)
     needs_narrative = bool(((options.get('_packet_execution') or {}).get('fact_preparation') or {}).get('columns'))
     # Do not reconstruct a missing historical declaration from today's skill.
     if '_packet_execution' not in options:
@@ -77,43 +82,43 @@ def project(row, *, events=(), narrative=(), packets=(), selection=(), classific
                 continue
         state = 'pending'
         if code == 'background_select':
-            if cached or packets or final or last_stage in ('source_read','narrative','classification','summarizing'):
+            if cached or packets or last_stage in ('source_read','narrative','classification','summarizing'):
                 state = 'completed'
             elif selection or last_stage == code:
                 state = 'running'
         elif code == 'source_read':
-            if cached or packets or narrative or classification or last_stage in ('narrative', 'classification', 'summarizing') or final:
+            if cached or packets or narrative or classification or last_stage in ('narrative', 'classification', 'summarizing'):
                 state = 'completed'
             elif reached_source:
                 state = 'running'
         elif code == 'narrative':
             if needs_narrative is False:
                 state = 'not_required'
-            elif cached or packets or classification or last_stage == 'classification' or final:
+            elif cached or packets or classification or last_stage == 'classification':
                 state = 'completed'
             elif narrative or last_stage == 'narrative':
                 state = 'running'
         elif code == 'classification':
-            if cached or packets or final:
+            if cached or packets:
                 state = 'completed'
             elif classification or last_stage == 'classification':
                 state = 'running'
         elif code == 'judgement':
-            if final or last_stage == 'summarizing':
+            if packets and judgement_received == len(packets):
                 state = 'completed'
-            elif packets or cached:
+            elif sent:
                 state = 'running'
         elif code == 'followup':
             if followups:
-                state = 'running' if waiting_followup else 'completed'
-            elif final or last_stage == 'summarizing':
+                state = 'completed' if all(has_response(a, 1) for _, a in followups) else 'running'
+            elif last_stage == 'summarizing' and packets:
                 state = 'not_required'
         elif code == 'summarizing':
-            if final:
+            if final and last_stage == code and row.get('status') == 'success':
                 state = 'completed'
             elif last_stage == code:
                 state = 'running'
-        if terminal and not final and state == 'running':
+        if terminal and state == 'running':
             state = 'stopped'
         item = dict(code=code, label=LABELS[code], state=state)
         if code == 'narrative':
@@ -122,14 +127,17 @@ def project(row, *, events=(), narrative=(), packets=(), selection=(), classific
             item['segments'] = counts(classification) if classification else None
         if code == 'judgement':
             item['pages'] = counts(packets) if packets else None
+            item['response_pages'] = judgement_received
         if code == 'followup':
             item['requested_pages'] = len(followups)
-            item['response_pages'] = sum(any(r.get('round') == 1 for r in (a.get('packet_responses') or []))
-                                         for _, a in followups)
+            item['response_pages'] = sum(has_response(a, 1) for _, a in followups)
         stages.append(item)
     return dict(schema_version='packet-progress/v1', stage=current, label=label,
                 run_status=row.get('status'), stages=stages,
-                completion=report.get('completion') if final else None,
+                result_saved=final,
+                completion={k: report['completion'][k] for k in ('status', 'expected_pairs', 'resolved_pairs',
+                            'model_pairs', 'host_pairs', 'uncompleted_pairs', 'clinical_manual_pairs')
+                            if k in report.get('completion', {})} if final else None,
                 basis='persisted_execution_ledger',
                 notice='阶段结束表示该步骤已返回；检查完成程度以最终报告为准。')
 
@@ -142,11 +150,13 @@ def read_progress(conn, row):
     # JSON projections keep raw messages/responses out of this polling read.
     events = fetch_all(conn, '''SELECT payload_json FROM general_run_events
         WHERE run_id=%s AND event_type='packet_stage' ORDER BY seq''', (row['run_id'],))
-    items = fetch_all(conn, '''SELECT profile,status,frozen_input_json::jsonb->'segment'->>'preparation_kind' AS preparation_kind,
-        jsonb_build_array(jsonb_build_object(
+    items = fetch_all(conn, '''SELECT profile,status,
+        CASE WHEN profile='narrative_prepare/v1'
+          THEN frozen_input_json::jsonb->'segment'->>'preparation_kind' END AS preparation_kind,
+        CASE WHEN profile='per_check_packet/v2' THEN jsonb_build_array(jsonb_build_object(
             'logical_calls',attempts_json::jsonb->-1->'logical_calls','packet_responses',
             (SELECT jsonb_agg(jsonb_build_object('round',r->'round'))
-             FROM jsonb_array_elements(COALESCE(attempts_json::jsonb->-1->'packet_responses','[]'::jsonb)) r))) AS attempts_json
+             FROM jsonb_array_elements(COALESCE(attempts_json::jsonb->-1->'packet_responses','[]'::jsonb)) r))) END AS attempts_json
         FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND
           ((profile='per_check_packet/v2' AND iteration_node_id='check_packets') OR

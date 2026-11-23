@@ -65,7 +65,7 @@ async function main() {
     next_step:{action:'manual_review',available:false,text:'请补查原文。'},evidence_refs:[]}]};
   render(<SourceQaSources sessionId="s" value={{version:'source-qa/v2',turn_id:'t',status:'failed',sources:{},runtime_limits:limits}} body="尚未完成"/>);
   assert.ok(screen.getByRole('region',{name:'运行限额说明'}));
-  assert.equal(screen.getByText('限额技术详情').closest('details')?.open,false);
+  assert.equal(screen.queryByText('限额技术详情'),null);
   assert.equal(screen.queryByRole('button',{name:'继续'}),null);cleanup();
   renderMessage(<MessageBubble message={{id:'ordinary',role:'assistant',content:'已保存的答复',
     answerDisplay:{mode:'ordinary',runtime_limits:limits}} as never} sessionId="s" artifactPanelState={{isOpen:false}}/>);

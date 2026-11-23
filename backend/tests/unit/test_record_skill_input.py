@@ -30,7 +30,7 @@ class RecordSkillInputTests(unittest.TestCase):
         self.assertIn('未读取病历原文', gate.render_report(report))
         report['material_coverage'].pop('original_read_count')
         report['gaps'] = []
-        self.assertIn('原文读取情况未确认', gate.render_report(report))
+        self.assertIn('未保存病历原文读取数量', gate.render_report(report))
         self.assertNotIn('未读取病历原文', gate.render_report(report))
 
     def test_zero_original_delivery_is_explicitly_unfinished(self):

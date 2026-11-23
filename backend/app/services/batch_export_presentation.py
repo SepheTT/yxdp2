@@ -97,10 +97,11 @@ def tool_returns(call):
     return '未记录', '未记录（完整结果见运行详情）'
 
 
-def append_audit_scope(book, projection):
+def append_audit_scope(book, projection, *, technical=True):
     scope = book.create_sheet('未完成范围')
-    scope.append(['对象序号', '执行状态', '未完成范围或原因', '技术错误', '完整结果链接'])
-    audit = None if '工具与引用' in book.sheetnames else book.create_sheet('工具与引用')
+    scope.append(['对象序号', '执行状态', '未完成范围或原因', *(['技术错误'] if technical else []), '完整结果链接'])
+    audit = book.create_sheet('工具与引用') if technical and '工具与引用' not in book.sheetnames else None
+    link_column = 5 if technical else 4
     if audit is not None:
         audit.append(['对象序号', '工具', '查询内容', '返回条数', '返回的资料标题与页码'])
     for item in projection['items']:
@@ -112,9 +113,9 @@ def append_audit_scope(book, projection):
         missing += [reason for f in result.get('findings', []) for reason in f.get('review_reasons', [])]
         append_row(scope, [index, state_label(item.get('execution_status') or item.get('status')),
             readable_value(missing) or item.get('safe_reason') or ('未完成，请查看运行详情' if item.get('execution_status') in ('pending','running','failed') else '无已记录的未完成项'),
-            item.get('error_code'), link])
+            *([item.get('error_code')] if technical else []), link])
         if link:
-            scope.cell(scope.max_row, 5).hyperlink = link
+            scope.cell(scope.max_row, link_column).hyperlink = link
         if audit is not None:
             for call in item.get('tool_calls', []):
                 args = call.get('args') or {}
@@ -123,7 +124,7 @@ def append_audit_scope(book, projection):
                 from app.services.tool_runtime.patient_record_tool_catalog import CATALOG
                 label = CATALOG[tool].label if tool in CATALOG else USER_TOOL_LABELS.get(tool, tool)
                 append_row(audit, [index, label, call.get('query') or args.get('query') or readable_value(args), count, sources])
-    scope.append(['批次', state_label(projection.get('status')), '尚未完成' if projection.get('unfinished') else '已保存当前结果', None,
+    scope.append(['批次', state_label(projection.get('status')), '尚未完成' if projection.get('unfinished') else '已保存当前结果', *([None] if technical else []),
                   '/skill-runs/' + projection['run_id'] if projection.get('run_id') else None])
 
 
@@ -173,7 +174,7 @@ def finish_workbook(book, *, last_sheet=None):
     return stream.getvalue()
 
 
-def register_export(conn, run_id, data, *, user_id, role, filename='明细总表.xlsx',
+def register_export(conn, run_id, data, *, user_id, role, filename='明细总表.xlsx', technical=False,
                     mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'):
     """Use the existing artifact validate/persist and run download gates.
 
@@ -192,7 +193,9 @@ def register_export(conn, run_id, data, *, user_id, role, filename='明细总表
     suffix = Path(filename).suffix
     if suffix not in ('.xlsx', '.docx'):
         raise ValueError('batch_export_format_invalid')
-    relative = 'exports/batch-' + hashlib.sha256(data).hexdigest()[:24] + suffix
+    if technical and role != 'admin':
+        raise ValueError('ARTIFACT_ACCESS_DENIED')
+    relative = ('exports/batch-admin-' if technical else 'exports/batch-') + hashlib.sha256(data).hexdigest()[:24] + suffix
     candidate = {'path': relative, 'name': filename, 'type': 'file',
                  'mime_type': mime_type}
     with TemporaryDirectory(prefix='batch-export-') as tmp:

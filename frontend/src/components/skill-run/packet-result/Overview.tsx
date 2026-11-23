@@ -16,17 +16,19 @@ export function Overview({model, report, filter, onFilter, inProgress}: {
     const words = Object.keys(aliases).filter(word => aliases[word] === category);
     return category !== 'not_checked' && category !== 'not_applicable' && words.length === 1 ? words[0] : packetLabels[category];
   };
+  const complete = report.completion.status === 'complete'
+    && (!report.result_completion || report.result_completion.state === 'complete');
   const heading = inProgress ? '正在检查' : zero ? '本次没有符合所选范围的记录'
     : excluded ? '按已确认范围，本次没有需要继续检查的项目' : pending ? `需要处理 ${pending} 项`
-      : unfinished ? unfinished === total ? '本次检查没有完成' : `有 ${unfinished} 项未完成` : '未见需要处理的问题';
-  const clear = !inProgress && !zero && !excluded && !pending && !unfinished;
+      : unfinished ? unfinished === total ? '本次检查没有完成' : `有 ${unfinished} 项未完成` : complete ? '未见需要处理的问题' : '检查范围待核对';
+  const clear = complete && !inProgress && !zero && !excluded && !pending && !unfinished;
   const width = (n: number) => `${total ? n / total * 100 : 0}%`;
   return <section className="pr-overview" aria-label="检查概览">
     <div className="pr-headline">
       <h2 className={unfinished && !pending && !inProgress ? 'pr-amber' : clear ? 'pr-green' : ''}>{heading}</h2>
-      {pending > 0 && <p className="pr-subcounts">{counts.issue > 0 && <span><i className="pr-dot" data-category="issue"/>{label('issue')} {counts.issue}</span>}{counts.manual_required > 0 && <span><i className="pr-dot" data-category="manual_required"/>{label('manual_required')} {counts.manual_required}</span>}</p>}
+      {pending > 0 && <p className="pr-subcounts">{counts.issue > 0 && <span><i className="pr-dot" data-category="issue"/>{label('issue')} {counts.issue}</span>}{counts.manual_required > 0 && <span><i className="pr-dot" data-category="manual_required"/>{counts.manual_required} 项结果需人工复核</span>}</p>}
       {unfinished > 0 && (pending > 0 ? <p className="pr-unfinished-note">另有 {unfinished} 项未完成，不算正常</p> : <p className="pr-muted">未完成的项不算正常</p>)}
-      {clear && <p className="pr-muted">共检查 {total} 项，都无需处理</p>}
+      {clear && <p className="pr-muted">检查已完成</p>}
     </div>
     <div className="pr-composition" aria-label="结果构成">
       <p className="pr-composition-title">共检查 {total} 项（{model.objectCount} 条记录 × {model.checkCount} 个方面）</p>

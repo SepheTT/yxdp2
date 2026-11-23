@@ -57,7 +57,7 @@ export function batchCompletionStatus(runStatus: string, summary?: BatchCompleti
   if (counts && counts.total > 0 && counts.completed === counts.total && !counts.coverage_unknown)
     return { ...status, badge: 'success' as const, label: '已完成' };
   if (!counts && (summary?.status || runStatus) !== 'success') return status;
-  return { ...status, badge: 'warning' as const, label: '尚未确认是否查完' };
+  return { ...status, badge: 'warning' as const, label: '检查范围待核对' };
 }
 
 export function batchReportCompletionMessage(summary: BatchCompletionSummary, canContinue?: boolean) {
@@ -81,6 +81,6 @@ export function batchReportCompletionMessage(summary: BatchCompletionSummary, ca
       ? '可点击“补跑未完成的”，完成后重新生成汇总报告。'
       : '请查看每份结果中的未完成原因，补齐检查后重新生成汇总报告。');
   }
-  if (counts?.coverage_unknown) return '已有结果，尚未确认是否查完。';
+  if (counts?.coverage_unknown) return '已有结果，检查范围待核对。';
   return '检查已结束，可重新生成汇总报告。';
 }
