@@ -11,10 +11,9 @@ Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true, React});
 const {render, cleanup} = require('@testing-library/react');
 const {RunWarningContent} = require('./RunWarningContent');
 
-test('missing reference notice describes this run and allows the supplied original', () => {
+test('missing reference notice describes this run without directing the reader to configure the skill', () => {
   const view = render(<RunWarningContent warning="tool_runtime_search_skill_kb_no_readable_docs" />);
-  assert.match(view.container.textContent || '', /本次运行没有可读取的依据资料/);
-  assert.match(view.container.textContent || '', /可核对你提供的材料原文/);
+  assert.equal(view.container.textContent, '本次没有可读取的参考资料，未进行参考资料检索。');
   assert.doesNotMatch(view.container.textContent || '', /当前知识库没有可读取的文档/);
   assert.doesNotMatch(view.container.textContent || '', /tool_runtime_search_skill_kb_no_readable_docs/);
   view.rerender(<RunWarningContent warning="tool_runtime_search_skill_kb_no_readable_docs" technicalAccess />);
