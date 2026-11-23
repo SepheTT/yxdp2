@@ -14,7 +14,7 @@ import {ApiRequestError,previewAuthoringBridge,getAuthoringBridge,saveAuthoringB
 import {patientRecordEncounterLabel,patientRecordRunReady} from '@/lib/patient-records';
 import type {CoreKey} from '@/lib/authoring-light';
 import type {PendingRecordSelection} from '@/components/chat/PatientRecordPicker';
-import {lightSignature} from '@/lib/authoring-light';
+import {formatReadbackForDisplay,lightSignature} from '@/lib/authoring-light';
 import {useAuthoringLeaveGuard} from './use-authoring-form';
 import {lightAuthoringStyles} from './light-authoring-styles';
 import {bridgeStyles} from './bridge-styles';
@@ -23,7 +23,7 @@ import {bridgeColumnDocumentTypeError} from './BridgeColumnDocumentTypes';
 import {BridgeTrialPanel,matchesBridgeTrial} from './BridgeTrialPanel';
 import {BridgePublishPanel} from './BridgePublishPanel';
 import {StepNav,type AbilityStep} from './AbilitySteps';
-import {bridgeCategoryLabels,bridgeTargetSummary,bridgeTargetCategoryPending,bridgeTargetSamplePending,bridgeError,bridgeBackgroundPending,bridgePreviewIdentity,bridgeRetainScopeReceipts,bridgeSampleRecheckReason,focusBridgeSection,bridgeMaterialChange,bridgeRecoveryNotice,bridgeMissing,bridgeRequiresRefresh,bridgeStepFromUrl,rebaseBridgeChoices,setBridgeUrl,type BridgeStep} from './bridge-model';
+import {BRIDGE_ADMIN_TRIAL_ONLY,bridgeCategoryLabels,bridgeTargetSummary,bridgeTargetCategoryPending,bridgeTargetSamplePending,bridgeError,bridgeBackgroundPending,bridgePreviewIdentity,bridgeRetainScopeReceipts,bridgeSampleRecheckReason,focusBridgeSection,bridgeMaterialChange,bridgeRecoveryNotice,bridgeMissing,bridgeRequiresRefresh,bridgeStepFromUrl,rebaseBridgeChoices,setBridgeUrl,type BridgeStep} from './bridge-model';
 import {suggestAuthoringBridgeReferences,suggestAuthoringBridgeTarget,type BridgeManualMaterialItem,type BridgeManualTargetScope,type SuggestAuthoringBridgeTargetRequest} from '@/lib/api';
 
 type Detail=SavedVersionPreviewDetail<unknown>;
@@ -45,6 +45,7 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
   const [step,setStep]=useState<BridgeStep>(bridgeStepFromUrl),[data,setData]=useState<AuthoringBridge|null>(null),[value,setValue]=useState<BridgeConfirmation|null>(null);
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[operation,setOperation]=useState<'saving'|'generating'|'suggesting'|'organizing'|'target-suggesting'|'previewing'|null>(null),[trialBusy,setTrialBusy]=useState(false),[publishBusy,setPublishBusy]=useState(false);
   const [generationProgress,setGenerationProgress]=useState<GenerationProgress|null>('checking'),[generationLookup,setGenerationLookup]=useState(0);
+  const [blockedGeneration,setBlockedGeneration]=useState('');
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[stale,setStale]=useState(false),[attempted,setAttempted]=useState(false),[replacement,setReplacement]=useState<AuthoringBridge|null>(null);
   const [materialSuggestionError,setMaterialSuggestionError]=useState(''),[sampleRecheckReason,setSampleRecheckReason]=useState('');
   const [selected,setSelected]=useState<AuthoringFormApplyResult|null>(null),[versions,setVersions]=useState<SkillVersion[]>([]),[versionError,setVersionError]=useState(''),[versionRetry,setVersionRetry]=useState(0);
@@ -102,6 +103,12 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     finally{if(alive.current)setLoading(false);}
   }
   useEffect(()=>{void read(true);},[draft.form_draft_id]);
+  function showGenerationError(reason:unknown){
+    const message=bridgeError(reason);
+    if(reason instanceof ApiRequestError&&reason.error_code===BRIDGE_ADMIN_TRIAL_ONLY)setBlockedGeneration(message);
+    else setError(message);
+    if(bridgeRequiresRefresh(reason))setStale(true);
+  }
   useEffect(()=>{
     const draftId=draft.form_draft_id;
     const params=new URL(window.location.href).searchParams;
@@ -141,10 +148,9 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
           return;
         }else if(status?.status==='failed'){
           unconfirmedGeneration.current=null;setGenerationProgress(null);
-          if(generationLookup||sawActive||openingStep==='generate'){
+          if(generationLookup||sawActive||openingStep==='generate'||status.error_code===BRIDGE_ADMIN_TRIAL_ONLY){
             const reason=new ApiRequestError(422,'',status.error_code,undefined,{message:status.message});
-            setError('这次未能生成版本，你的选择已保留。'+bridgeError(reason));
-            if(bridgeRequiresRefresh(reason))setStale(true);
+            showGenerationError(reason);
           }
           return;
         }else{
@@ -398,8 +404,7 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
       if(!alive.current)return;
       if(reason instanceof ApiRequestError&&reason.status>=400&&reason.status<500&&![408,429].includes(reason.status)){
         unconfirmedGeneration.current=null;setGenerationProgress(null);
-        setError('这次未能生成版本，你的选择已保留。'+bridgeError(reason));
-        if(bridgeRequiresRefresh(reason))setStale(true);
+        showGenerationError(reason);
         return;
       }
       unconfirmedGeneration.current=request;setGenerationProgress('disconnected');
@@ -407,7 +412,7 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     setGenerationLookup(count=>count+1);
   }
   async function generate() {
-    if(lock.current)return;
+    if(lock.current||blockedGeneration)return;
     if(generationProgress==='unsubmitted'&&unconfirmedGeneration.current){
       const request=unconfirmedGeneration.current;
       lock.current=true;setOperation('generating');
@@ -432,7 +437,7 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
         const existing=stored.generation.apply_result;setSelected(existing);selection.current=existing;setStep('version');setBridgeUrl('version',existing);return;
       }
       await submitGeneration({expected_revision:stored.source_revision,expected_bridge_revision:stored.bridge_revision});
-    }catch(reason){if(alive.current){setError('这次未能生成版本，你的选择已保留。'+bridgeError(reason));if(bridgeRequiresRefresh(reason))setStale(true);}}
+    }catch(reason){if(alive.current)showGenerationError(reason);}
     finally{lock.current=false;if(alive.current)setOperation(null);}
   }
   async function edit(key?:CoreKey) {
@@ -510,9 +515,10 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     <StepNav step={4} states={{1:'done',2:'done',3:'done',4:isPublished?'done':'todo'}} notes={{}} onOpen={target=>{if(target!==4&&!earlierStepsLocked&&!runtimeActive)void (async()=>{if(dirty&&!await manualSave())return;onNavigate?onNavigate(target):onEdit();})();}} />
     <Button variant="outline" disabled={locked||runtimeActive} onClick={()=>go('generate')}>修改生成选择</Button>
     {error&&<div role="alert" className="bl-callout bl-error bl-notice"><p>{error}</p>{stale&&<p>请重新查看保存内容，再核对需要修改的选择。</p>}<Button variant="outline" disabled={locked||loading} onClick={()=>void read()}>重新查看</Button></div>}
+    {step==='generate'&&blockedGeneration&&<p role="alert" className="bl-callout bl-error bl-notice">{blockedGeneration}</p>}
     {versionError&&<div role="alert" className="bl-callout bl-error"><p>{versionError}</p><Button variant="outline" onClick={()=>setVersionRetry(n=>n+1)}>重新读取版本</Button></div>}
     {notice&&<p role="status" className="bl-callout bl-notice">{notice}</p>}
-    {step==='draft'&&<section className="bl-card bl-success"><div className="bl-success-icon"><Check size={28}/></div><h2>主要要求已经保存</h2><dl><dt>草稿名称</dt><dd>{draft.form.name}</dd><dt>检查方面</dt><dd>{draft.questionnaire?.core_questions?.find(q=>q.key==='C1')?.readback}</dd><dt>检查单位</dt><dd>{data?.object_requirement.unit||draft.questionnaire?.core_questions?.find(q=>q.key==='C2')?.readback}</dd><dt>完成情况</dt><dd>{confirmedRequirements}</dd></dl><p className="bl-muted">未补充的细节按已选标准和通常的判断方法处理，结果中会说明。</p><div className="bl-row mt-6"><Button variant="outline" onClick={()=>setViewContent('draft')}>查看已保存内容</Button><Button variant="outline" onClick={()=>void edit()}>继续修改</Button></div><div className="bl-divider"/><h3>再确认一次，就能试跑</h3><p className="bl-muted">下一步只需确认检查对象、参考材料和结果用词，就能试跑。</p></section>}
+    {step==='draft'&&<section className="bl-card bl-success"><div className="bl-success-icon"><Check size={28}/></div><h2>主要要求已经保存</h2><dl><dt>草稿名称</dt><dd>{draft.form.name}</dd><dt>检查方面</dt><dd>{formatReadbackForDisplay(draft.questionnaire?.core_questions?.find(q=>q.key==='C1')?.readback)}</dd><dt>检查单位</dt><dd>{data?.object_requirement.unit||draft.questionnaire?.core_questions?.find(q=>q.key==='C2')?.readback}</dd><dt>完成情况</dt><dd>{confirmedRequirements}</dd></dl><p className="bl-muted">未补充的细节按已选标准和通常的判断方法处理，结果中会说明。</p><div className="bl-row mt-6"><Button variant="outline" onClick={()=>setViewContent('draft')}>查看已保存内容</Button><Button variant="outline" onClick={()=>void edit()}>继续修改</Button></div><div className="bl-divider"/><h3>再确认一次，就能试跑</h3><p className="bl-muted">下一步只需确认检查对象、参考材料和结果用词，就能试跑。</p></section>}
     {step==='generate'&&(loading&&!value?<p role="status">正在读取保存内容…</p>:displayData&&value?<BridgeGeneratePanel draftId={draft.form_draft_id} data={displayData} materialChangeReason={materialChange||undefined} sampleRecheckReason={sampleRecheckReason} value={value} disabled={locked||stale} attempted={attempted} onChange={change} onPreview={previewSample} onSuggestTarget={async()=>{await suggestTarget();}} onSourcePreferenceChange={chooseTargetSource} onManualTarget={suggestTarget} targetSuggesting={operation==='target-suggesting'} onEditTarget={()=>void edit('C2')} onEditWords={()=>void edit('C10')} onSample={chooseRecord} onSuggest={suggestReferences} suggesting={operation==='suggesting'} onSuggestMaterials={async()=>{await suggestMaterials();}} onManualMaterial={suggestMaterials} materialSuggestionError={materialSuggestionError} suggestingMaterials={operation==='organizing'} onEditRequirement={key=>void edit(key)} statusText={generateState} alreadyGenerated={currentSame}/>:<div className="bl-empty"><h2>暂时无法读取生成所需的内容</h2><p>草稿已保留，请稍后重新查看。</p><Button variant="outline" disabled={loading} onClick={()=>void read()}>重新查看</Button></div>)}
     {step==='version'&&selected&&<div className="b2-generate-grid"><section className="bl-card"><div className="bl-card-body"><div className="b2-version-heading"><span className="b2-version-icon"><FileCheck2 size={22}/></span><div><h2>{versionHeading}</h2><p className="bl-help-text">{savedVersion?`生成于 ${new Date(selected.created_at||activeGeneration?.created_at||savedVersion.created_at).toLocaleString('zh-CN')}`:'正在读取已保存版本…'} · {versionState}{savedVersion&&!isPublished?' · 尚未发布':''}</p></div></div>
       {data&&selectedConfirmation&&<dl className="b2-version-summary"><dt>检查对象</dt><dd>{activeGeneration?.summary.target_label} · {bridgeTargetSummary(selectedConfirmation,activeGeneration?.summary||{})}</dd><dt>检查方面</dt><dd>{selectedChecks?.map(c=>c.label).join('、')||'正在读取已保存的检查方面…'}</dd><dt>参考背景</dt><dd>{activeGeneration?.summary.background_labels.length?selectedConfirmation.background_mode==='author_relevant'?`按你的要求挑相关的：${activeGeneration.summary.background_labels.filter(Boolean).join('、')}。`:`同一病历的全部${activeGeneration.summary.background_labels.filter(Boolean).join('、')}作为参考背景。`:'不额外参考其他记录。'}</dd><dt>病程栏目</dt><dd>{selectedConfirmation.columns?.length?selectedConfirmation.columns.map(c=>c.title).join('、'):'本版不整理病程'}</dd><dt>结果用词</dt><dd>{Object.entries(activeGeneration?.summary.labels||{}).map(([word,code])=>`${word} → ${bridgeCategoryLabels[code]}`).join('；')}</dd><dt>资料用法</dt><dd>{selectedConfirmation.reference_roles.length?`作为判断标准 ${selectedConfirmation.reference_roles.filter(r=>r.role==='standard').length} 处；作为补充说明 ${selectedConfirmation.reference_roles.filter(r=>r.role==='supplement').length} 处`:'沿用已确认的要求'}</dd></dl>}
@@ -526,7 +532,7 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     {step==='publish'&&selected&&<BridgePublishPanel key={runIdentity} version={selected} versionNumber={versionNumber} name={draft.form.name} detail={detail} stale={selectedStale} disabled={locked||runtimeActive||restoring} onBusyChange={busyPublish} onResult={()=>go('result')} onTrial={()=>go('trial')} onReloadTrial={recoverRuns} onPublished={()=>setPublished(true)} published={published}/>}
     <div className="bl-footer">{step!=='draft'&&<Button variant="outline" disabled={locked||runtimeActive} onClick={()=>go(step==='generate'?'draft':step==='trial'?'version':step==='publish'?'result':'generate')}>{step==='generate'?'返回完整草稿':step==='trial'?'返回这一版':step==='publish'?'返回结果':'返回修改'}</Button>}<div className="b2-footer-status" role="status" aria-live="polite"><p>{operation==='saving'?'正在保存选择…':operation==='generating'?`正在生成第 ${nextNumber} 版…`:generationStatusText|| (operation==='target-suggesting'?'正在理解检查范围…':operation==='previewing'?'正在读取样例…':saving?'正在保存选择…':data&&value&&bridgeBackgroundPending(data,value)?'参考记录待确认':dirty?'有更改，尚未保存':value?'已保存':'主要要求已经保存')}</p><p>{step==='generate'?'有修改时需另生成新版本；旧版本和结果保持原样。':runtimeActive?'试跑中；已完成的结果会保留。':''}</p></div>
       {step==='draft'&&<Button disabled={loading||locked||!data} onClick={()=>go(selected?'version':'generate')}>{selected?`查看第 ${versionNumber} 版`:'生成可试跑的版本'}</Button>}
-      {step==='generate'&&<><Button variant="outline" disabled={locked||!value||stale} onClick={()=>void manualSave()}>保存，稍后继续</Button><Button disabled={generationProgress==='unsubmitted'?busy||stale:locked||!value||stale||loading||!currentSame&&!numberingReady} onClick={()=>void generate()}>{generationAction}</Button></>}
+      {step==='generate'&&<><Button variant="outline" disabled={locked||!value||stale} onClick={()=>void manualSave()}>保存，稍后继续</Button>{!blockedGeneration&&<Button disabled={generationProgress==='unsubmitted'?busy||stale:locked||!value||stale||loading||!currentSame&&!numberingReady} onClick={()=>void generate()}>{generationAction}</Button>}</>}
       {step==='result'&&<Button disabled={!detail||locked||runtimeActive||restoring} onClick={()=>go('publish')}>查看发布前核对</Button>}
     </div>
     <Dialog open={!!viewContent} onOpenChange={open=>{if(!open)setViewContent(null);}}><DialogContent className="b1-light b2-dialog b2-source-dialog"><DialogHeader><DialogTitle>{viewContent==='draft'?'查看已保存内容':`查看第 ${versionNumber} 版内容`}</DialogTitle><DialogDescription>{viewContent==='draft'?'以下是这份完整草稿的主要要求；生成页将沿用这些内容。':'以下是这一版已经保存的内容，后续编辑不会改变它。'}</DialogDescription></DialogHeader><div className="b2-dialog-scroll">{viewContent==='draft'?draft.questionnaire?.core_questions?.map(q=><section key={q.key}><h3>{q.title}</h3><p className="whitespace-pre-wrap break-words">{q.readback}</p></section>):<p className="whitespace-pre-wrap break-words">{savedVersion?.logic_notes||'暂时无法读取这一版内容，请稍后重新查看。'}</p>}</div><DialogFooter><Button variant="outline" onClick={()=>setViewContent(null)}>关闭</Button></DialogFooter></DialogContent></Dialog>
