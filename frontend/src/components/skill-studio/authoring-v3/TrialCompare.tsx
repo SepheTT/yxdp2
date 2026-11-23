@@ -377,7 +377,7 @@ function PublishHandoff({ skillId, versionId, processing }: { skillId: string; v
       <p>· 打开一份病历 → “运行能力”：<a className="underline" href="/patient-records">去病历中心</a></p>
       <p>· 病历中心勾选多份 → “批量检查”</p>
     </> : processing === "table" ? <>
-      <p>· 上传整张表格，逐张跑完再汇总：{batchRun ? <a className="underline" href={batchRun}>打开表格批量</a> : "表格批量入口正在生成，稍后在“我的能力”里找“·表格批量”"}</p>
+      <p>· 上传整张表格，逐张跑完再汇总：{batchRun ? <a className="underline" href={batchRun}>打开表格批量</a> : "表格批量入口正在生成，稍后在“能力”里找“·表格批量”"}</p>
       <p>· 只看一张：<a className="underline" href={run}>打开运行页</a></p>
     </>
       : <p>· 填写输入后运行：<a className="underline" href={run}>打开运行页</a></p>}
