@@ -234,14 +234,20 @@ def packet_items(conn, run_id):
     return [packet_storage.hydrate_row(conn, r, shared) for r in rows]
 
 
-def _raw_packet_row(conn, item, *, lock=False):
-    row = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
-        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND profile=%s'''
+def _raw_packet_row(conn, item, *, lock=False, columns='*'):
+    row = fetch_one(conn, f"""SELECT {columns} FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND profile=%s"""
         + (' FOR UPDATE' if lock else ''),
         (item['parent_run_id'], PACKET_NODE, item['item_index'], item['profile']))
     if not row or row['attempt'] != item['attempt'] or row['status'] != item['status']:
         raise RuntimeError('packet_attempt_conflict')
     return row
+
+
+def check_packet_claim(conn, item, *, lock=False):
+    # Stop/admission checks need only the claim. The worker already validated
+    # its frozen input; the submission path still verifies the persisted seals.
+    _raw_packet_row(conn, item, lock=lock, columns='attempt,status')
 
 
 def packet_row(conn, item, *, lock=False):
@@ -256,18 +262,17 @@ def _save_packet_v2(conn, item, *, status=None, result=None, error_code=None,
     Diagnostics can arrive during preparation. Release both locks before a
     reload, and check the parent's stop latch before doing that work again.
     """
-    compared = ('frozen_input_json', 'attempts_json', 'result_json', 'cost_json',
-                'child_run_id', 'status', 'attempt')
     try:
         while True:
             _parent_for_submission(conn, item['parent_run_id'], lock=False)
-            raw = _raw_packet_row(conn, item)
+            raw = _raw_packet_row(conn, item, columns="*, ctid::text AS row_location, xmin::text AS row_version")
             shared_raw = fetch_one(conn, 'SELECT run_id,packet_shared_json,options_json FROM general_runs WHERE run_id=%s',
                 (item['parent_run_id'],))
             shared = packet_storage.expand_shared(shared_raw or {}, conn=conn)
             live = packet_storage.hydrate_row(conn, raw, shared)
             history = loads_json(live['attempts_json'], [])
             prepared_result = result
+            packed_history = None
             if status is None:
                 if not history or history[-1].get('logical_calls') != round_index + 1:
                     raise RuntimeError('packet_attempt_conflict')
@@ -278,19 +283,26 @@ def _save_packet_v2(conn, item, *, status=None, result=None, error_code=None,
                     cost=loads_json(live['cost_json'], {}))
                 if result is not None and 'model_response' in history[-1]:
                     prepared_result = {**result, 'model_response':history[-1]['model_response']}
+                # The input and the existing responses did not change. Preserve
+                # their packed references when touching attempt status and cost.
+                packed_history = loads_json(raw['attempts_json'], [])
+                packed_history[-1].update(status=status, error_code=error_code,
+                                          cost=history[-1]['cost'])
             if shared:
                 resource = loads_json(live['frozen_input_json'], {})
                 if prepared_result is not None:
                     prepared_result = packet_storage.pack_result(prepared_result, resource, history)
-                history = packet_storage.pack_attempts(history, resource)
-            history_json = dumps_json(history)
+                if packed_history is None:
+                    packed_history = packet_storage.pack_attempts(history, resource)
+            history_json = dumps_json(packed_history if packed_history is not None else history)
             result_json = dumps_json(prepared_result) if prepared_result is not None else None
 
             lock_parent_for_submission(conn, item['parent_run_id'])
-            current = _raw_packet_row(conn, item, lock=True)
+            current = _raw_packet_row(conn, item, lock=True,
+                columns="attempt,status,ctid::text AS row_location,xmin::text AS row_version")
             current_shared = fetch_one(conn, 'SELECT run_id,packet_shared_json,options_json FROM general_runs WHERE run_id=%s',
                 (item['parent_run_id'],))
-            if current_shared != shared_raw or any(current.get(key) != raw.get(key) for key in compared):
+            if current_shared != shared_raw or any(current[key] != raw[key] for key in ('row_location', 'row_version')):
                 conn.rollback()  # Never rehydrate/repack while holding either lock.
                 continue
             if status is None:
@@ -325,14 +337,12 @@ def claim_packet(conn, item):
 
 def begin_packet_call(conn, item):
     """Persist before transport. Unknown outcomes are never replayed on recovery."""
-    live = packet_row(conn, item, lock=True)
+    live = _raw_packet_row(conn, item, lock=True, columns='attempt,status,attempts_json')
     history = loads_json(live['attempts_json'], [])
     round_index = history[-1].get('logical_calls', 0)
     if round_index >= 2:
         raise RuntimeError('packet_correction_exhausted')
     history[-1]['logical_calls'] = round_index + 1
-    if item['profile'] == 'per_check_packet/v2' and packet_storage.load_shared(conn, item['parent_run_id']):
-        history = packet_storage.pack_attempts(history, loads_json(live['frozen_input_json'], {}))
     execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
         WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
         AND profile=%s AND attempt=%s AND status='running' ''',

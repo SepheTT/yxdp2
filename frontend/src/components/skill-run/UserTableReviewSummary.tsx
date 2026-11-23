@@ -140,11 +140,11 @@ function TableObjectReport({ runId, item, active }: { runId: string; item: Item;
       <ItemReviewProvider runId={runId} itemIndex={item.item_index} reportHash={i.item_review_report_hash}>
       {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} showDiagnostics={false} inProgress={active} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
       </ItemReviewProvider>
-      <details><summary>技术详情（排查用）</summary>
+      {(i.tool_calls || i.deliveries || i.child_run) && <details><summary>技术详情（排查用）</summary>
         {i.child_run ? <p>子运行：<a className="underline" href={`/skill-runs/${i.child_run.run_id}`}>{i.child_run.run_id}</a> · 版本 {i.child_run.skill_version_id}</p> : null}
         {i.error_code ? <p>技术失败：{i.error_code}</p> : null}
         <pre className="whitespace-pre-wrap text-xs">{JSON.stringify({tools:i.tool_calls,deliveries:i.deliveries,child_run:i.child_run,completion:i.result?.check_runner_report?.completion || i.result?.check_items_report?.completion},null,2)}</pre>
-      </details>
+      </details>}
     </>}
   </div>;
 }

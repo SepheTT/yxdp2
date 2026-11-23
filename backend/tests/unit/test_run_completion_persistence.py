@@ -167,9 +167,12 @@ class CompletionPersistencePG(unittest.TestCase):
         self.update("UPDATE general_runs SET trace_json=%s WHERE run_id=%s",(json.dumps(dict(
             agent_trace=dict(steps=[dict(tool='tool_loop_finalize',reason='report_output_truncated')]))),self.rid))
         response=self.client.get('/api/v1/skill-runs',params=dict(skill_id=self.sid,limit_code='output_cap',page_size=1))
-        self.assertEqual(response.status_code,200,response.text)
-        self.assertEqual(response.json()['data']['total'],1)
-        self.assertEqual(response.json()['data']['items'][0]['result_completion']['limit_codes'],['output_cap'])
+        self.assertEqual(response.status_code, 403)
+        fixture.RunControlsPG.set_actor(self, self.admin, 'admin')
+        response = self.client.get('/api/v1/skill-runs', params=dict(skill_id=self.sid, limit_code='output_cap', page_size=1))
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['data']['total'], 1)
+        self.assertEqual(response.json()['data']['items'][0]['result_completion']['limit_codes'], ['output_cap'])
 
     def test_projection_failure_keeps_list_total_detail_body_and_saved_completion(self):
         ledger = dict(schema_version='check_items/v1', table_ref='synthetic', items=[dict(object_id='o', check_id='c')],
@@ -198,9 +201,9 @@ class CompletionPersistencePG(unittest.TestCase):
                 value = detail.json()['data']
                 self.assertEqual(value['status'], 'success')
                 self.assertEqual(value['result_completion']['state'], completed['state'])
-                self.assertIn('runtime_limits_error', value)
+                self.assertNotIn('runtime_limits_error', value)
                 self.assertEqual(value['analysis_result']['output_object'], report)
-                self.assertEqual(value['trace'], agent)
+                self.assertNotIn('trace', value)
                 self.assertNotIn('PRIVATE_MATERIAL', detail.text)
 
     def test_every_status_and_source_update_refreshes_atomically(self):
@@ -256,7 +259,7 @@ class CompletionPersistencePG(unittest.TestCase):
     def test_count_and_page_plans_do_not_touch_large_json(self):
         from app.services.skill_run_router_service import _run_list_where, RUN_LIST_FROM
         with self.connection() as conn:
-            where,params = _run_list_where(conn,user_id=self.owner,role='member',department='synthetic-dept',
+            where,params = _run_list_where(conn,user_id=self.admin,role='admin',department='synthetic-dept',
                 completion='incomplete',limit_code='time_cap')
             plan = conn.execute('EXPLAIN (FORMAT JSON, VERBOSE) SELECT count(*) '+RUN_LIST_FROM+where,params).fetchone()
             serialized=json.dumps(plan)

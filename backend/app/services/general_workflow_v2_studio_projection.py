@@ -497,25 +497,12 @@ def list_workflow_v2_test_runs(
     which is what the workbench resubscribes to.
     """
 
-    rows = fetch_all(
-        conn,
-        """
-        SELECT r.run_id, r.status, r.started_at, r.ended_at, r.duration_ms, r.created_at,
-               r.error_text, r.skill_version_snapshot_json, r.user_id
-          FROM general_runs r
-          JOIN skills s ON s.skill_id = r.skill_id
-         WHERE r.skill_id = %s
-           AND r.skill_version_id = %s
-           AND r.run_purpose = 'studio_eval'
-         ORDER BY r.created_at DESC
-         LIMIT %s
-        """,
-        (skill_id, version_id, max(1, min(int(limit or MAX_TEST_RUN_HISTORY), MAX_TEST_RUN_HISTORY))),
-    )
+    from app.services.skill_run_router_service import studio_history_rows
+    rows = studio_history_rows(conn, skill_id=skill_id, version_id=version_id,
+                               user_id=user_id, role='admin' if is_admin else 'member')
+    limit = max(1, min(int(limit or MAX_TEST_RUN_HISTORY), MAX_TEST_RUN_HISTORY))
     items: list[dict[str, Any]] = []
-    for row in rows:
-        if not is_admin and str(row.get("user_id") or "") != user_id:
-            continue
+    for row in rows[:limit]:
         scope = _run_scope(row.get("skill_version_snapshot_json"))
         items.append(
             {
@@ -560,25 +547,27 @@ def read_workflow_v2_run_events(
     row = fetch_one(
         conn,
         """
-        SELECT run_id, user_id, status, run_purpose, duration_ms, ended_at, error_text
+        SELECT run_id, user_id, status, run_purpose, duration_ms, ended_at, inputs_json, input_files_json
           FROM general_runs
          WHERE run_id = %s
         """,
         (run_id,),
     )
-    if (
-        not row
-        or str(row.get("run_purpose") or "") != "studio_eval"
-        or (not is_admin and str(row.get("user_id") or "") != user_id)
-    ):
+    from app.services.skill_run_router_service import studio_run_read_error
+    if studio_run_read_error(conn, row, user_id=user_id, role='admin' if is_admin else 'member'):
         raise LookupError("run_not_found")
+    business_fields = {'node_id', 'node_type', 'iteration_index', 'status', 'active_ports',
+                       'started_at', 'ended_at', 'duration_ms', 'child_run_id'}
+    def event_payload(event):
+        payload = event.get('payload') or {}
+        return payload if is_admin else {key: value for key, value in payload.items() if key in business_fields}
 
     events = [
         {
             "seq": int(event.get("seq") or 0),
             "event_type": event.get("event_type"),
             "status": event.get("status"),
-            "payload": event.get("payload") or {},
+            "payload": event_payload(event),
         }
         for event in list_general_run_events(conn, run_id, after_seq=int(after_seq or 0))
     ]

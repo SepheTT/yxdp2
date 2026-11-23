@@ -50,7 +50,7 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(saved['basis_status'], 'source_verified')
         self.assertEqual(saved['clinical_review_status'], gate.CLINICAL_STATUS)
         self.assertIn('未使用阿司匹林', result['output'])
-        self.assertIn('page_handwriting_signal：True', result['output'])
+        self.assertIn('含手写内容，请核对原页。', result['output'])
         self.assertEqual(saved['issues'][0]['basis_refs'][0]['document_id'], 'kb')
         self.assertEqual(saved['facts'][0]['record_refs'][0]['quality'], 'needs_review')
         self.assertEqual(self.report['facts'][0]['record_refs'][0], {'source_ref':'record','excerpt':self.source['excerpt']})
@@ -339,7 +339,7 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.report['issues'][0]['problem'] = '琥珀，需核对'
         saved = self.validate()
         self.assertEqual(saved['output_object']['issues'][0]['record_evidence_status'], 'partial')
-        self.assertIn('【未核实】琥珀', saved['output'])
+        self.assertIn('琥珀【未核实】', saved['output'])
 
     def test_unreferenced_mentions_keep_text_with_original_positions(self):
         self.set_fact_text('头孢噻肟钠2g。')
@@ -357,8 +357,8 @@ class PatientRecordResultContracts(unittest.TestCase):
             for mention in issue['unreferenced_mentions']:
                 self.assertEqual(mention['field'],field)
                 self.assertEqual(prose[mention['start']:mention['end']],mention['text'])
-            self.assertIn('【未核实】阿司匹林',result['output'])
-            self.assertIn('【未核实】１００ 毫克',result['output'])
+            self.assertIn('阿司匹林【未核实】',result['output'])
+            self.assertIn('１００ 毫克【未核实】',result['output'])
 
     def test_report_gate_accepts_observed_exclusion_and_retains_other_gaps(self):
         from app.services.material_blocks.assembly import DeliverySet
@@ -585,8 +585,8 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual({m['type'] for m in issue['unreferenced_mentions']},{'date','time','quantity'})
         for m in issue['unreferenced_mentions']:
             self.assertEqual(issue['problem'][m['start']:m['end']],m['text'])
-        self.assertIn('【未核实】2026年10月2日',result['output'])
-        self.assertIn('【未核实】08:31:15',result['output'])
+        self.assertIn('2026年10月2日【未核实】',result['output'])
+        self.assertIn('08:31:15【未核实】',result['output'])
 
     def test_uncited_or_foreign_basis_rejected_literal_basis_drug_matches(self):
         self.set_fact_text('阿司匹林100mg。', {'name':'阿司匹林'})
@@ -722,7 +722,7 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
         self.assertEqual(result['output_object']['facts'][0]['model_text_status'], 'unverified')
         self.assertEqual([m['text'] for m in result['output_object']['issues'][0]['unreferenced_mentions']], ['999mg'])
-        self.assertIn('【未核实】999mg', result['output'])
+        self.assertIn('999mg【未核实】', result['output'])
 
     def test_ledger_exact_coverage_across_pages_and_repeat_calls(self):
         draft = self.id_only()

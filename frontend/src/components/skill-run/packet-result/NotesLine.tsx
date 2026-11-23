@@ -10,19 +10,18 @@ export function NotesLine({report}: {report: CheckItemsReportValue}) {
   return <div className="pr-notes">
     <div className="pr-notes-line">
       <div className="pr-notes-text">
-        {notices.generalCount > 0 && <span>{notices.generalAspects.join('、')} 按通用标准判断（未设定本院标准）</span>}
+        {notices.generalCount > 0 && <span>{notices.generalAspects.join('、')} 按通用标准判断</span>}
         {background && <span>{background.all_retained_fallback && background.unread_count === 0 ? '这次没能完成挑选，其他记录已全部参考' : `参考了 ${background.referenced_count} 条其他记录`}</span>}
         {background && background.unread_count > 0 && <span className="pr-amber">还有 {background.unread_count} 条其他记录没看完，相关判断未完成</span>}
         {preparation && <span className="pr-amber">有整理提醒</span>}
-        <span>结果需人工复核</span>
+
       </div>
       <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收起说明 ▴' : '更多说明 ▾'}</Button>
     </div>
     {open && <div className="pr-notes-panel">
       <section><h3>判断标准</h3>{notices.generalCount > 0 ? <>
-        <p>有 {notices.generalCount} 项按通用标准判断（未设定本院标准）。</p><p>涉及方面：{notices.generalAspects.join('、')}。</p>
-        {notices.generalNormalCount > 0 && <p>其中包括只计数量的正常项；提醒在这里保留。</p>}
-        <p>仅对实际采用通用标准的已完成项标注。</p>
+        <p>有 {notices.generalCount} 项按通用标准判断。</p><p>涉及方面：{notices.generalAspects.join('、')}。</p>
+
       </> : <p>本次没有按通用标准判断的项目。</p>}</section>
       {background && <section><h3>参考的记录</h3>
         <p>本次参考了 {background.referenced_count} 条其他记录，另有 {background.not_used_count} 条没用上。</p>
@@ -33,11 +32,11 @@ export function NotesLine({report}: {report: CheckItemsReportValue}) {
         </section>)}</div>
       </section>}
       {preparation && <section><h3>整理提醒</h3>
-        {notices.discardedCount > 0 && <><p>整理提醒：有 {notices.discardedCount} 条要点找不回原文，已丢弃。</p><p>整理时有 {notices.discardedCount} 条要点无法对应到原文，已忽略。这不代表原文没有相关记载。</p></>}
-        <p>{notices.preparationAspects.length > 0 ? `涉及方面：${notices.preparationAspects.join('、')}。` : ''}数量已按要点去重，正常项涉及的提醒也保留。请结合原文核对。</p>
+        {notices.discardedCount > 0 && <p>有 {notices.discardedCount} 条要点未找到对应原文，请结合原文核对。</p>}
+        <p>{notices.preparationAspects.length > 0 ? `涉及方面：${notices.preparationAspects.join('、')}。` : ''}请结合原文核对。</p>
         {notices.preparationMessages.map(text => <p key={text}>{text}</p>)}
       </section>}
-      <section><h3>关于结果</h3><p>正常和不涉及的项只计数量，不逐条列出；未完成的项单独标出，不算正常。</p></section>
+      <section><h3>关于结果</h3><p>正常和不涉及的项默认计数，可展开已检记录抽查。未完成的项单独标出。</p></section>
     </div>}
   </div>;
 }

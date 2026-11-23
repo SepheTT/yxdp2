@@ -7,6 +7,7 @@ import {Overview} from './packet-result/Overview';
 import {NotesLine} from './packet-result/NotesLine';
 import {PendingList} from './packet-result/PendingList';
 import {ItemDetail} from './packet-result/ItemDetail';
+import {CheckedRecords} from './packet-result/CheckedRecords';
 
 export function PacketCheckItemsReport({report, inProgress = false}: {report: CheckItemsReportValue; inProgress?: boolean}) {
   const root = useRef<HTMLDivElement>(null);
@@ -27,7 +28,9 @@ export function PacketCheckItemsReport({report, inProgress = false}: {report: Ch
   }
   const zero = report.completion.expected_pairs === 0;
   const excluded = !zero && model.counts.not_applicable === report.completion.expected_pairs;
-  const clear = !model.pending && !model.counts.not_checked;
+  const clear = report.completion.status === 'complete'
+    && (!report.result_completion || report.result_completion.state === 'complete')
+    && !model.pending && !model.counts.not_checked;
   const aliases = report.coverage_snapshot?.packet_v2?.answer_contract?.label_aliases || {};
   const filterWords = Object.keys(aliases).filter(word => aliases[word] === filter);
   const filterLabel = filter ? filter !== 'not_checked' && filterWords.length === 1 ? filterWords[0] : packetLabels[filter] : '';
@@ -43,12 +46,13 @@ export function PacketCheckItemsReport({report, inProgress = false}: {report: Ch
       <p>{zero ? '可以更换一份病历试跑，或返回修改检查对象。没有符合的记录，不等于全部正常。' : '这些记录按已确认范围不需继续检查；不等于它们全部正常。'}</p>
     </section> : clear ? <section className="pr-empty">
       {!inProgress && <><div className="pr-empty-check" aria-hidden="true">✓</div><h3>这份记录没有需要处理的项目</h3></>}
-      <p>共检查 {model.total} 项：未见问题 {model.counts.no_concern} · 不涉及 {model.counts.not_applicable}</p><p>正常项只计数量，不逐条列出。</p>
+      <p>共检查 {model.total} 项：未见问题 {model.counts.no_concern} · 不涉及 {model.counts.not_applicable}</p>
     </section> : <div className="pr-columns">
       <PendingList groups={groups} report={report} selectedKey={selectedKey} filter={filter} filterLabel={filterLabel} onClear={() => setFilter(null)} onSelect={setSelection}/>
       {selected ? <ItemDetail key={selected.row.key} group={selected.group} row={selected.row} report={report} index={index} total={rows.length} onStep={step}/>
         : <div className="pr-empty"><h3>这一类暂时没有结果</h3><p>可以切换其他类别查看；正常项只在上方计数。</p></div>}
     </div>}
+    {!inProgress && <CheckedRecords report={report}/>}
   </div>;
 }
 

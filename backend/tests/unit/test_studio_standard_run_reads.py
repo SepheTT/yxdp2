@@ -9,7 +9,8 @@ from app.services import skill_run_router_service as runs
 class StudioReadTests(unittest.TestCase):
     def setUp(self):
         self.stack=ExitStack(); self.addCleanup(self.stack.close)
-        self.saved=dict(run_id='trial',skill_id='unpublished',status='success',run_purpose='studio_eval',runner_scope='general')
+        self.saved=dict(run_id='trial',skill_id='unpublished',status='success',run_purpose='studio_eval',
+                        runner_scope='general',user_id='owner')
         self.sql=[]
         def fetch(conn, query, params=()):
             self.sql.append((query,params))
@@ -30,7 +31,7 @@ class StudioReadTests(unittest.TestCase):
         self.stack.enter_context(patch('app.services.check_result_completion.for_saved_run',return_value=None))
         self.stack.enter_context(patch.object(runs,'list_general_run_events',return_value=[]))
         self.stack.enter_context(patch.object(runs,'summarize_general_run_events',return_value={}))
-        self.technical=self.stack.enter_context(patch.object(runs,'check_run_technical_access',return_value=True))
+        self.stack.enter_context(patch.object(runs,'read_business_progress',return_value=[]))
 
     def call(self, kind, user='owner', role='member'):
         fn=getattr(runs,'get_skill_run_'+kind)
@@ -45,7 +46,12 @@ class StudioReadTests(unittest.TestCase):
                 self.assertEqual(detail['skill_version_snapshot']['version_label'],'未发布草稿')
                 self.task.assert_called_with(None,'trial',include_studio=True)
                 self.assertEqual(self.call('progress',user,role)['status'],'success')
-                self.assertEqual(self.call('events',user,role)['items'],[])
+                if role == 'admin':
+                    self.assertEqual(self.call('events',user,role)['items'],[])
+                else:
+                    with self.assertRaises(runs.SkillRunRouteError) as error:
+                        self.call('events',user,role)
+                    self.assertEqual(error.exception.status_code,403)
         self.assertTrue(all("runtime_origin='internal' AND external_run_id IS NULL" in q
             for q,p in self.sql if 'AND (user_id=%s OR %s)' in q))
 
@@ -62,7 +68,16 @@ class StudioReadTests(unittest.TestCase):
         with self.assertRaises(runs.SkillRunRouteError) as error:
             self.call('detail')
         self.assertEqual(error.exception.status_code,404)
-        self.acl.return_value=None;self.technical.return_value=False
+        self.acl.return_value=None
         with self.assertRaises(runs.SkillRunRouteError) as error:
             self.call('events')
         self.assertEqual(error.exception.status_code,403)
+
+    def test_studio_standard_readers_check_frozen_attachment_access(self):
+        self.saved['input_files_json'] = '[{"file_id":"private-file"}]'
+        self.acl.side_effect = lambda _conn, **opts: 'access_denied' if opts['table_name'] == 'files' else None
+        for kind in ('detail', 'progress', 'events'):
+            with self.subTest(kind=kind), self.assertRaises(runs.SkillRunRouteError) as error:
+                self.call(kind, 'admin', 'admin')
+            self.assertEqual(error.exception.status_code, 403)
+        self.task.assert_not_called()

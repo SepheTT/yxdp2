@@ -25,7 +25,7 @@ test('headline counts pending as issue plus manual and shows the composition',()
   render(<CheckItemsReport report={merged()}/>);
   assert.ok(screen.getByRole('heading',{name:'需要处理 8 项'}));assert.ok(screen.getByText('需要处理 8'));assert.ok(screen.getByText('无需处理 8'));
   assert.ok(screen.getByText('共检查 16 项（4 条记录 × 4 个方面）'));assert.ok(screen.getByRole('button',{name:'只看有问题 4 项'}));
-  assert.equal(screen.getAllByText('结果需人工复核').length,1);assert.equal(document.querySelectorAll('.b2-counts,.b2-filters,.b2-result-item,.b2-general').length,0);
+  assert.equal(screen.queryByText('结果需人工复核'),null);assert.equal(document.querySelectorAll('.b2-counts,.b2-filters,.b2-result-item,.b2-general').length,0);
 });
 test('F4 partial: outer success cannot erase unfinished pairs; normal has a count and no item detail',()=>{
   render(<CheckItemsReport report={report('partial')}/>);
@@ -50,7 +50,7 @@ test('all-clear report shows the empty state with counts and no list',()=>{
   render(<CheckItemsReport report={value([item(1,'no_concern'),item(2,'not_applicable'),item(3,'not_applicable'),item(4,'not_applicable')])}/>);
   assert.ok(screen.getByText('未见需要处理的问题'));assert.ok(screen.getByText('这份记录没有需要处理的项目'));
   assert.ok(screen.getByText('共检查 4 项：未见问题 1 · 不涉及 3'));assert.equal(screen.queryByRole('navigation',{name:'需要处理的项'}),null);
-  assert.ok(screen.getByText('正常项只计数量，不逐条列出。'));
+  assert.ok(screen.getByText('检查已完成'));
 });
 test('clicking a bar segment filters the list and the chip clears it',()=>{
   render(<CheckItemsReport report={merged()}/>);fireEvent.click(screen.getByRole('button',{name:'只看待人工 4 项'}));
@@ -147,8 +147,8 @@ test('manual conclusions without an author word use the plain fallback heading',
 });
 test('F4 general judgement on hidden normal items stays in the notes, never on unfinished/scope items',()=>{
   const v=report('partial');for(const i of [v.items[0],v.items[3]]){i.policy_notice='notice';i.policy_applied=true;}
-  render(<CheckItemsReport report={v}/>);assert.ok(screen.getByText('方面甲 按通用标准判断（未设定本院标准）'));notes();
-  assert.ok(screen.getByText('有 1 项按通用标准判断（未设定本院标准）。'));assert.ok(screen.getByText('其中包括只计数量的正常项；提醒在这里保留。'));
+  render(<CheckItemsReport report={v}/>);assert.ok(screen.getByText('方面甲 按通用标准判断'));notes();
+  assert.ok(screen.getByText('有 1 项按通用标准判断。'));assert.equal(screen.queryByText('仅对实际采用通用标准的已完成项标注。'),null);
   assert.equal(within(detail()).queryByText(/判断标准：通用标准/),null);
 });
 test('reason prose shows readable evidence names and author words instead of internal numbers and codes (three object kinds)',()=>{
@@ -177,17 +177,17 @@ test('general policy notice requires that adopted citations used neither an auth
   const v=value(modes.map(([label,mode],i)=>{const it={...item(i+1,'issue'),object_name:label,check_label:label,policy_applied:true,policy_notice:'notice'} as CheckItem;if(mode)(it as CheckItem&{basis_mode?:string}).basis_mode=mode;return it;}));
   render(<CheckItemsReport report={v}/>);
   for(const [label,,shown] of modes){pick(label);assert.equal(!!within(detail()).queryByText(`判断标准：通用标准（未设定本院“${label}”的标准）`),shown,label);}
-  notes();assert.ok(screen.getByText('有 4 项按通用标准判断（未设定本院标准）。'));
+  notes();assert.ok(screen.getByText('有 4 项按通用标准判断。'));
   assert.ok(screen.getByText('涉及方面：合成用药model_general、合成收费项model_general、合成检验model_general、旧结果无字段。'));
 });
 test('F4 preparation warnings deduplicate identities and retain hidden normal warnings',()=>{
   const v=report('success');const warning={code:'narrative_proposals_discarded',notice:'保留整理提醒原文。',discarded_count:2,discarded:[{segment_id:'segment-a',proposal_index:1},{segment_id:'segment-a',proposal_index:2}]};
   v.items.forEach(i=>i.preparation_warnings=[warning]);render(<CheckItemsReport report={v}/>);assert.ok(screen.getByText('有整理提醒'));notes();
-  assert.ok(screen.getByText('整理提醒：有 2 条要点找不回原文，已丢弃。'));assert.ok(screen.getByText('整理时有 2 条要点无法对应到原文，已忽略。这不代表原文没有相关记载。'));
+  assert.ok(screen.getByText('有 2 条要点未找到对应原文，请结合原文核对。'));assert.equal(screen.queryByText(/整理时有 2 条要点/),null);
   assert.ok(screen.getByText('保留整理提醒原文。'));
 });
 test('F4 authoritative unique rejected count is not summed from per-item counts',()=>{
-  const v=report('success');v.preparation_coverage={narrative:{counts:{rejected:3}}};render(<CheckItemsReport report={v}/>);notes();assert.ok(screen.getByText('整理提醒：有 3 条要点找不回原文，已丢弃。'));
+  const v=report('success');v.preparation_coverage={narrative:{counts:{rejected:3}}};render(<CheckItemsReport report={v}/>);notes();assert.ok(screen.getByText('有 3 条要点未找到对应原文，请结合原文核对。'));
 });
 test('F4 accepted manual stays completed and warnings do not change its category',()=>{
   const v=report('success');v.items[2].evidence_warnings=[{code:'literal_claim_unverified'}];render(<CheckItemsReport report={v}/>);pick('记录3');
@@ -288,4 +288,30 @@ test('generic check reports also group unfinished items and retain the original 
   assert.ok(screen.getByText(/回答的出处说明不完整，未采用/).closest('details'));
   assert.doesNotMatch(screen.getByRole('heading',{name:/2 项未完成/}).textContent||'',/模型|token|JSON|manifest|v2|_mismatch/);
   assert.equal(screen.getAllByText('原回答的说明留在详情中').every(node=>!!node.closest('details')),true);
+});
+
+test('已检用药按日期分开，并按方面打开已存理由与出处', () => {
+  const rows = [
+    {...item(1, 'no_concern'), object_name:'合成药', check_id:'indication', check_label:'使用目的', reason:'目的理由甲'},
+    {...item(1, 'not_applicable'), object_name:'合成药', check_id:'duration', check_label:'疗程', reason:'疗程理由乙', basis:[]},
+    {...item(2, 'no_concern'), object_name:'合成药', check_id:'indication', check_label:'使用目的', reason:'目的理由丙'},
+  ];
+  rows[0].basis[0].quote = '第一条使用目的原文';
+  const v = value(rows);
+  v.coverage_snapshot!.objects = [1,2].map(i => ({object_id:`object-${i}`, members:[
+    {data_type:'MEDICATION',sources:[{source_date:`2026-05-2${i}`}]},
+  ]}));
+  render(<CheckItemsReport report={v}/>);
+  const summary = screen.getByText(/本次检查了哪些用药/);
+  assert.equal(summary.closest('details')?.open, false);
+  fireEvent.click(summary);
+  assert.equal(summary.closest('details')?.querySelectorAll('tbody tr').length, 2);
+  fireEvent.click(screen.getByLabelText('查看合成药 2026-05-21 使用目的的原因和出处'));
+  assert.ok(within(screen.getByRole('dialog')).getByText('目的理由甲'));
+  assert.ok(within(screen.getByRole('dialog')).getByText('第一条使用目的原文'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'关闭'}));
+  fireEvent.click(screen.getByLabelText('查看合成药 2026-05-21 疗程的原因和出处'));
+  assert.ok(within(screen.getByRole('dialog')).getByText('疗程理由乙'));
+  assert.ok(within(screen.getByRole('dialog')).getByText('该项无已存出处。'));
+  assert.equal(within(screen.getByRole('dialog')).queryByText('第一条使用目的原文'),null);
 });

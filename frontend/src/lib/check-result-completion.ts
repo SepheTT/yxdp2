@@ -14,7 +14,7 @@ export type CheckCompletionCounts = {total: number; completed: number; manual: n
   processing: number; coverage_unknown: number; label: string; manual_conclusion?: number};
 
 export function completionText(value?: CheckCompletionValue): string {
-  if (!value) return '覆盖未确认/历史结果';
+  if (!value) return '检查范围待核对';
   return [value.label, ...(value.scope_note ? [value.scope_note] : []), ...[...value.pending, ...value.manual].map(i =>
     `${i.label}：${i.reason}；下一步：${i.next_step}`)].join('；');
 }
@@ -23,22 +23,31 @@ export function isPartialWritingCompletion(value?: CheckCompletionValue): boolea
   return value?.state === 'incomplete' && value.record_writing?.partial_delivery === true;
 }
 
-/** Lifecycle success proves only that execution stopped normally. */
-export function checkCompletionLabel(value?: CheckCompletionValue): string {
-  if (!value || value.state === 'coverage_unknown') return '覆盖范围待核对';
-  if (value.state === 'incomplete') return '没查完';
-  if (value.state === 'processing') return '运行中';
-  const parts = value.parts?.map(p => p.result_completion).filter((c): c is CheckCompletionValue => !!c);
-  if (parts?.length) {
-    const labels = parts.map(checkCompletionLabel);
-    if (labels.includes('没查完')) return '没查完';
-    if (labels.includes('覆盖范围待核对')) return '覆盖范围待核对';
-    if (labels.includes('需人工')) return '需人工';
-    if (labels.includes('有问题')) return '有问题';
-    if (labels.every(l => l === '没有符合的对象')) return '没有符合的对象';
+const completionLabels = {
+  incomplete: '没查完', unknown: '检查范围待核对', manual: '需人工', issue: '有问题',
+  clear: '未见需要处理的问题', empty: '没有符合的对象', processing: '运行中',
+} as const;
+type CompletionKind = keyof typeof completionLabels;
+const completionOrder: CompletionKind[] = ['incomplete', 'unknown', 'manual', 'issue', 'clear', 'empty', 'processing'];
+
+function completionKind(value?: CheckCompletionValue): CompletionKind {
+  if (!value || value.state === 'coverage_unknown') return 'unknown';
+  if (value.state === 'incomplete' || value.state === 'processing') return value.state;
+  const parts = (value.parts || []).flatMap(part => part.result_completion ? [completionKind(part.result_completion)] : []);
+  for (const kind of ['incomplete', 'unknown', 'manual', 'issue'] as const) {
+    if (parts.includes(kind)) return kind;
   }
-  if (value.manual_count || value.manual?.length) return '需人工';
-  if (value.issue_count) return '有问题';
-  if (value.can_claim_clear && value.expected === 0) return '没有符合的对象';
-  return value.can_claim_clear ? '完整无问题' : '覆盖范围待核对';
+  if (value.manual_count || value.manual?.length) return 'manual';
+  if (value.issue_count) return 'issue';
+  if (!value.can_claim_clear) return 'unknown';
+  return value.expected === 0 || parts.length > 0 && parts.every(kind => kind === 'empty') ? 'empty' : 'clear';
+}
+
+export function checkCompletionRank(value?: CheckCompletionValue): number {
+  return completionOrder.indexOf(completionKind(value));
+}
+
+/** Execution success is separate from the recorded check conclusions. */
+export function checkCompletionLabel(value?: CheckCompletionValue): string {
+  return completionLabels[completionKind(value)];
 }

@@ -900,7 +900,7 @@ def render_report(report):
         lines.append('【需人工】' + report['report_degradation']['detail'])
     if report.get('scope_summary'):
         lines.append('需求范围结论：' + report['scope_summary']['text'])
-    from app.services.patient_record_report_presentation import summary_note_text
+    from app.services.patient_record_report_presentation import summary_note_text, visible_facts, reading_notice, recognition_notice
     for note in report.get('summary_notes', []):
         lines.append('摘要说明（待药师审核，不计问题）：' + summary_note_text(report, note))
     if 'removed_issue_count' in report:
@@ -909,7 +909,7 @@ def render_report(report):
                      and gap.get('detail', '').startswith('已删除 '))
     if report.get('record_identity'): lines.append(report['record_identity']['label'])
     lines.append('已核实原文事实（仅字面来源校验）')
-    for fact in report['facts']:
+    for fact in visible_facts(report):
         if fact['record_evidence_status'] != 'verified':
             continue
         if fact.get('review_status') == 'needs_manual':
@@ -921,9 +921,8 @@ def render_report(report):
             locator = ref.get('location')
             label = ('补充病人资料 ' + ref['document_name'] + ' ' + json.dumps(locator,ensure_ascii=False)) if locator else location_text(ref)
             lines.append(f"原文：{label} {ref.get('original_source_url') or ref['original_page_url']}\n引文：{ref['excerpt']}")
-            for key in ('quality', 'recognition', 'scan_origin', 'page_handwriting_signal'):
-                if ref.get(key) is not None:
-                    lines.append(f"{key}：{ref[key]}")
+            if notice := recognition_notice(ref):
+                lines.append(notice)
     for conflict in report.get('supplement_conflicts', []):
         lines.append(f"冲突待人工核对：{conflict['field']}；病历中心 [{conflict['record_fact_id']}] {conflict['record_value']}；补充资料 [{conflict['supplement_fact_id']}] {conflict['supplement_value']}")
     lines.append('模型分析（待药师审核）')
@@ -977,15 +976,8 @@ def render_report(report):
             lines.append(f"其余检查：已检查未见可疑 {checked} 项 · 不适用 {exempt} 项")
     for gap in report['gaps']:
         lines.append('信息缺口：' + (gap_detail(gap) or MODEL_GAP_DETAILS.get(gap['code'], gap['code'])))
-    coverage = report.get('material_coverage') or {}
-    if coverage.get('question_scoped'):
-        read_count = coverage.get('original_read_count')
-        reading = ('，未读取病历原文。' if read_count == 0 else
-            '，原文读取情况未确认。' if read_count is None and not coverage['delivered_count'] else
-            '，其余未读取。' if coverage['pending_count'] else
-            '，已全部读取。' if coverage['expected_count'] else '。')
-        lines.append(f"病历条目：预先整理 {coverage['expected_count']} 条，本次按问题读取 {coverage['delivered_count']} 条"
-            + reading)
+    if notice := reading_notice(report.get('material_coverage')):
+        lines.append(notice)
     return '\n\n'.join(lines)
 
 

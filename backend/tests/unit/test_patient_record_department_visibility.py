@@ -161,7 +161,7 @@ class DepartmentVisibilityPGTests(unittest.TestCase):
         with self.connection() as conn:
             base = dict(run_id=self.run_id, runner_scope='general', skill_id=self.sid)
             self.assertFalse(routes.check_run_technical_access(conn, base_row=base, user_id=self.other, role='member'))
-            self.assertTrue(routes.check_run_technical_access(conn, base_row=base, user_id=self.owner, role='member'))
+            self.assertFalse(routes.check_run_technical_access(conn, base_row=base, user_id=self.owner, role='member'))
             self.assertTrue(routes.check_run_technical_access(conn, base_row=base, user_id=self.admin, role='admin'))
 
     def test_viewer_can_read_but_cannot_start_and_admin_can_still_manage(self):
@@ -208,7 +208,10 @@ class DepartmentVisibilityPGTests(unittest.TestCase):
         client = self.client(self.other)
         self.assertEqual(client.get(f'/api/v1/skill-runs/{self.run_id}').status_code, 200)
         self.assertEqual(client.get(f'/api/v1/skill-runs/{self.run_id}/events').status_code, 403)
-        self.assertEqual(client.get(f'/api/v1/general-tasks/{self.run_id}').status_code, 403)
+        legacy = client.get(f'/api/v1/general-tasks/{self.run_id}')
+        self.assertEqual(legacy.status_code, 200)
+        self.assertNotIn('events', legacy.json()['data'])
+        self.assertNotIn('trace', legacy.json()['data'])
         self.assertEqual(client.get(f'/api/v1/general-tasks/{self.run_id}/events').status_code, 403)
         self.assertEqual(client.get(f'/api/v1/patient-records/runs/{self.run_id}/drafts').status_code, 403)
 
@@ -239,7 +242,7 @@ class DepartmentVisibilityPGTests(unittest.TestCase):
     def test_shared_record_count_plan_keeps_large_report_fields_out(self):
         with self.connection() as conn:
             where, params = routes._run_list_where(conn, user_id=self.other, role='member', department=self.department,
-                completion='incomplete', limit_code='time_cap')
+                completion='incomplete')
             plan = conn.execute('EXPLAIN (FORMAT JSON, VERBOSE) SELECT count(*) ' + routes.RUN_LIST_FROM + where,
                                 params).fetchone()
             serialized = json.dumps(plan)

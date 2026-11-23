@@ -66,6 +66,32 @@ class ItemReviewPersistenceTests(unittest.TestCase):
             self.assertEqual(fresh['pending_count'],1)
             self.assertFalse(fresh['items'][0]['history'][0]['current_result'])
 
+    def test_archive_is_idempotent_and_only_filters_product_lists(self):
+        from app.services.skill_run_router_service import SkillRunRouteError, export_skill_runs, list_skill_runs, set_run_archived
+        actor = dict(user_id='review-owner', role='admin')
+        def listing(conn, **filters):
+            return list_skill_runs(conn, skill_id=self.skill_id, department=None, is_department_head=False,
+                                   **actor, **filters)
+        with get_conn() as conn:
+            self.assertEqual(listing(conn)['total'], 1)
+            with self.assertRaises(SkillRunRouteError) as caught:
+                set_run_archived(conn, self.run_id, archived=True, user_id='review-owner', role='member')
+            self.assertEqual(caught.exception.status_code, 403)
+            archived = set_run_archived(conn, self.run_id, archived=True, **actor)
+            self.assertIsNotNone(archived['archived_at'])
+            self.assertEqual(set_run_archived(conn, self.run_id, archived=True, **actor), archived)
+            self.assertEqual(listing(conn)['total'], 0)
+            self.assertEqual(listing(conn, archived=True)['total'], 1)
+            self.assertEqual(self.read(conn)['total'], 1)
+            with self.assertRaises(SkillRunRouteError) as caught:
+                export_skill_runs(conn, skill_id=self.skill_id, department=None, **actor)
+            self.assertEqual(caught.exception.status_code, 404)
+            self.assertIsNone(set_run_archived(conn, self.run_id, archived=False, **actor)['archived_at'])
+            self.assertEqual(listing(conn)['total'], 1)
+            events = conn.execute("""SELECT payload_json FROM general_run_events
+                WHERE run_id=%s AND event_type='run_archive_changed' ORDER BY seq""", (self.run_id,)).fetchall()
+            self.assertEqual([json.loads(row['payload_json'])['archived'] for row in events], [True, False])
+
     def test_read_acl_precedes_write_and_owner_viewer_cannot_write(self):
         with get_conn() as conn:
             item = self.read(conn)['items'][0]

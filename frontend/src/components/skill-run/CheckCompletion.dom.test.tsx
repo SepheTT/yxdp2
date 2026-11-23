@@ -36,7 +36,7 @@ test('限额投影只有错误回执或技术字段损坏时仍显示原回答�
   try {
     for (const value of [{runtime_limits_error:{code:'projection_failed',exception_type:'ValueError'}},
       {message:'限额说明',hits:[{code:'input_cap',unfinished:null}]}]) {
-      const page=render(<article><p>原回答</p><p>已完成</p><RuntimeLimitNotice value={value}/></article>);
+      const page=render(<article><p>原回答</p><p>已完成</p><RuntimeLimitNotice value={value} technical/></article>);
       assert.ok(page.getByText('原回答'));
       assert.ok(page.getByText('已完成'));
       assert.equal(page.queryByRole('status'),null);
@@ -67,7 +67,7 @@ test('三条历史运行的一句话与空材料清单可见，缺口不冒充�
   for (const sample of history) {
     const c={...cases.find((s:any)=>s.name==='incomplete').completion,runtime_limits:{
       visibility_version:1,frozen_ref:null,hits:[],message:sample.expected_message}};
-    const page=render(<CheckCompletion value={c}/>);
+    const page=render(<CheckCompletion value={c} technical/>);
     assert.ok(page.getByText(sample.expected_message));
     assert.equal(page.queryByRole('button',{name:'继续'}),null);
     cleanup();
@@ -89,7 +89,7 @@ function limitCompletion() {
 }
 
 test('限额先显示大白话，实际值与预留放技术折叠，未知范围没有假继续按钮', () => {
-  const page = render(<CheckCompletion value={limitCompletion()} />);
+  const page = render(<CheckCompletion value={limitCompletion()} technical />);
   const notice = page.getByRole('region', {name:'运行限额说明'});
   assert.ok(within(notice).getByText('部分资料尚未读完，请按未完成范围补查。'));
   const details = notice.querySelector('details')!;
@@ -105,7 +105,7 @@ test('60次门禁显示实际值、来源、未完成范围与下一步', () => 
   c.runtime_limits.message='本次检查的处理次数上限为60次（平台规则），剩余次数不足以继续；尚有8条材料未完成；请缩小范围重新运行。';
   Object.assign(c.runtime_limits.hits[0],{code:'model_attempt_cap',raw_codes:['model_attempt_cap'],
     limit_key:'max_attempts',effective_value:60,unit:'calls',source:'platform_default'});
-  const page=render(<CheckCompletion value={c}/>);
+  const page=render(<CheckCompletion value={c} technical/>);
   const notice=page.getByRole('region',{name:'运行限额说明'});
   assert.match(within(notice).getByRole('status').textContent || '',/60次.*平台规则.*8条材料.*缩小范围/);
   assert.match(notice.querySelector('details')!.textContent || '',/实际上限：60 次/);
@@ -116,7 +116,7 @@ test('全文退回章节和抽样范围显示宿主说明，缺失的真实上�
   c.runtime_limits.message='目标资料全文超过本次容量，已退回相关章节读取；全文尚未完整交付，请按未读范围拆分提问或核对原文。';
   Object.assign(c.runtime_limits.hits[0], {code:'read_total_cap',limit_key:'source_qa.whole_document.max_units',
     effective_value:null,used:0,attempted:601,unit:'units',source:'unknown',effect:'unknown'});
-  const page=render(<CheckCompletion value={c}/>);
+  const page=render(<CheckCompletion value={c} technical/>);
   const notice=page.getByRole('region',{name:'运行限额说明'});
   assert.match(within(notice).getByRole('status').textContent || '',/退回相关章节.*尚未完整交付/);
   assert.match(notice.querySelector('details')!.textContent || '',/实际上限：未知 单元/);
@@ -189,5 +189,5 @@ test('未完成项显示原因与下一步，缺旧投影也不声称完成', ()
   assert.match(page.container.textContent || '', /未完成/);
   assert.match(page.container.textContent || '', /下一步：重试/);
   cleanup();
-  assert.ok(render(<CheckCompletion />).getByText('覆盖未确认/历史结果'));
+  assert.ok(render(<CheckCompletion />).getByText('检查范围待核对'));
 });

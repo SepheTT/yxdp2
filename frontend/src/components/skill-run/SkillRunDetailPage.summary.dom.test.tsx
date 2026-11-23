@@ -214,9 +214,9 @@ void (async () => {
   await waitFor(() => assert.ok(warningsView.getByText("本次运行无法使用文件操作工具。")));
   assert.ok(warningsView.getByText("部分病历报告条目已修正或省略，请结合原文核对。"));
   assert.match(warningsView.container.textContent || "", /病历引用状态：未找到/);
-  assert.equal(warningsView.container.querySelectorAll("details:not([open])").length >= 2, true);
+  assert.equal(warningsView.queryByText(/技术详情/), null);
   cleanup();
-  console.log("PASS result-page Chinese warnings and historical report status with closed technical details");
+  console.log("PASS result-page Chinese warnings and historical report status without member technical details");
   artifactDownloads.length = 0;
   detail = { ...batchDetail, analysis_result: { output: { rows: [{ status: "已核对依据" }],
     completion: { status: "partial", reason: "output_truncated" } },

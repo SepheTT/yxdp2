@@ -288,10 +288,11 @@ class WritingPresentationTests(unittest.TestCase):
         clean = with_run_warnings(view, [NO_KNOWLEDGE_DOCS], admin=True, empty_knowledge_scope=True)
         self.assertNotIn(NO_KNOWLEDGE_DOCS, clean['warning_originals'])
         self.assertIn(NO_KNOWLEDGE_DOCS, clean['attention_technical'])
-        self.assertIn(NO_KNOWLEDGE_DOCS, with_run_warnings(view, [NO_KNOWLEDGE_DOCS])['warning_originals'])
+        self.assertIn(NO_KNOWLEDGE_DOCS, with_run_warnings(view, [NO_KNOWLEDGE_DOCS], admin=True)['warning_originals'])
         view.pop('writing_metrics')
-        self.assertIn(NO_KNOWLEDGE_DOCS, with_run_warnings(view, [NO_KNOWLEDGE_DOCS],
-            empty_knowledge_scope=True)['warning_originals'])
+        member = with_run_warnings(view, [NO_KNOWLEDGE_DOCS], empty_knowledge_scope=True)
+        self.assertIn('这个技能还没有可查的依据资料', member['warning_messages'][0])
+        self.assertNotIn('warning_originals', member)
 
     def test_old_heading_with_nonmissing_diagnostic_or_bad_receipt_stays_claim(self):
         version, report = saved_report()

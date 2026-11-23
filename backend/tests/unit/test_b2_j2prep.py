@@ -152,7 +152,8 @@ class PhaseProjectionTests(unittest.TestCase):
         self.assertEqual(value['stage'], 'finished')
         self.assertEqual(value['completion'], completion)
         self.assertNotIn('percent', value)
-        self.assertEqual(value['stages'][3]['state'], 'not_required')
+        self.assertEqual(value['stages'][3]['state'], 'pending')
+        self.assertEqual(value['stages'][3]['response_pages'], 0)
 
     def test_summarizing_requires_actual_marker_and_failure_keeps_counts(self):
         row = self.row()

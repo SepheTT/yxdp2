@@ -67,7 +67,7 @@ mock("@/lib/api", { ...original,
   listWorkflowV2TestRuns: async (s: string, v: string) => { calls.push(['workflow-trials',s,v]); return { skill_id:s, version_id:v, items: [{ run_id:'preview',skill_id:s,skill_version_id:v,status:'failed',test_scope:'full_workflow',started_at:'fixture' }], total:1 }; },
   downloadSkillVersionBundle: async (...args: any[]) => { calls.push(["download", ...args]); },
   diffSkillVersionSnapshots: async (...args: any[]) => { calls.push(["compare", ...args]); return { added_files: ["README.md"], removed_files: [], changed_files: [] }; },
-  getAuthoringForm: async () => ({ generation: { apply_result: { skill_id: "s", version_id: trialVersion }, preview_run_id: "preview" } }),
+  listSavedVersionPreviews: async (_skillId: string, versionId: string) => ({items: versionId === trialVersion ? [{run_id:"preview",status:"failed",created_at:"2026-11-22"}] : [], total: versionId === trialVersion ? 1 : 0, page_size:20}),
   getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (previewDelay) return previewDelay(); if (trialFailure) throw new Error("403"); return { result_view: trialView, result_view_source: trialView ? "author" : null, run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
   rollbackSkillVersion: async (...args: any[]) => { calls.push(['rollback', ...args]); if (failure) throw failure; versions = versions.map(v => ({...v,is_published:v.skill_version_id===args[1]})); },
   updateDefaultAgentAutoSelect: async (...args: any[]) => { calls.push(['auto',...args]); versions = versions.map(v=>v.skill_version_id===args[1]?{...v,default_agent_auto_select_enabled:args[2]}:v); },
@@ -296,7 +296,7 @@ test("production requests filter exact IDs with pagination and result links pres
   assert.equal(screen.getByRole("link", { name: "能力" }).getAttribute("href"), "/my-skills?relation=created");
 });
 test("trial is separate, exact, owner-bound and renders the persisted failure", async () => {
-  reset(); await mount(); await tab("运行记录"); await tab("发布前试跑"); await waitFor(() => assert.ok(screen.queryByText("试跑原结果"))); assert.ok(screen.getByText("运行失败：缺少输入"));
+  reset(); await mount(); await tab("运行记录"); await tab("发布前试跑"); fireEvent.click(await screen.findByRole("button", {name:"查看这次试跑"})); await waitFor(() => assert.ok(screen.queryByText("试跑原结果"))); assert.ok(screen.getByText("运行失败：缺少输入"));
   select("v2"); await waitFor(() => assert.ok(screen.queryByText("暂无可查看的发布前试跑"))); assert.equal(screen.queryByText("试跑原结果"), null);
 });
 test("trial permission failure and missing files are explicit empty states", async () => {
@@ -314,6 +314,7 @@ test("trial permission failure and missing files are explicit empty states", asy
   await act(async () => resolveFiles(resource("v1")));
   assert.ok(screen.getByText("暂时没有可查看的文件"));
   await tab("运行记录"); await tab("发布前试跑");
+  fireEvent.click(await screen.findByRole("button", {name:"查看这次试跑"}));
   assert.deepEqual(calls.find(call => call[0] === "preview"), ["preview", "preview"]);
   await act(async () => rejectPreview(new Error("403")));
   assert.match(screen.getByRole("alert").textContent || "", /没有访问权限/);
@@ -508,5 +509,6 @@ test("ordinary skills have no scoring-rules tab", async () => {
 
 test('trial entry forwards the persisted author result to the unified renderer', async()=>{
  reset();trialView={fields:[{value:'技能详情作者视图'}]};await mount();await tab('运行记录');await tab('发布前试跑');
+ fireEvent.click(await screen.findByRole('button',{name:'查看这次试跑'}));
  await screen.findByText('统一作者结果：技能详情作者视图');
 });

@@ -157,22 +157,24 @@ void(async()=>{
   totalOverride=100;
   const before=listQueries.length;let view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.ok(listQueries.length>before));
-  assert.deepEqual(listQueries[before],expected,'first load must use the shared URL, without a default unfiltered request');
+  const {limit_code: _technicalFilter, ...publicFilters}=expected;
+  assert.deepEqual(listQueries[before],publicFilters,'member keeps business filters but drops technical filters');
   const keyword=()=>view.getByPlaceholderText(/文件名/) as HTMLInputElement;
   const select=(label:string)=>Array.from(document.querySelectorAll('select')).find(el=>el.textContent?.includes(label))!;
   assert.equal(keyword().value,expected.keyword);assert.equal(select('全部状态').value,'success');
   assert.equal(select('全部能力').value,'skill-a');assert.equal(select('全部结论').value,'合理');
-  assert.equal(select('全部完成情况').value,'incomplete');assert.equal(select('全部限额原因').value,'time_cap');
+  assert.equal(select('全部完成情况').value,'incomplete');assert.equal(select('全部限额原因'),undefined);
   assert.equal(view.getByRole('checkbox').getAttribute('aria-checked'),'true');
   assert.deepEqual(Array.from(document.querySelectorAll('input[type=date]')).map((el:any)=>el.value),['2026-10-01','2026-10-31']);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
   const detailHref=view.getAllByRole('link',{name:'查看'})[0].getAttribute('href')!;
   const returnTo=new URL(detailHref,'http://localhost').searchParams.get('returnTo')!;
-  assert.equal(returnTo,window.location.pathname+window.location.search);
+  params.delete("limit_code");
+  assert.equal(returnTo,`/skill-runs?${params}`);
   // Refresh and the existing detail breadcrumb both remount using the same complete filter URL.
   cleanup();navigate(detailHref);navigate(returnTo);view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.equal(keyword().value,expected.keyword));
-  assert.deepEqual(listQueries.at(-1),expected);
+  assert.deepEqual(listQueries.at(-1),publicFilters);
   fireEvent.change(keyword(),{target:{value:'  下一份.pdf  '}});fireEvent.click(view.getByRole('button',{name:/查询/}));
   await waitFor(()=>assert.equal(new URLSearchParams(window.location.search).get('keyword'),'下一份.pdf'));
   assert.equal(new URLSearchParams(window.location.search).get('page'),null,'query resets to the default first page');
@@ -192,7 +194,7 @@ void(async()=>{
   const {act}=require('@testing-library/react');
   await act(async()=>navigate(returnTo));
   await waitFor(()=>assert.equal(keyword().value,expected.keyword));
-  assert.deepEqual(listQueries.at(-1),expected);
+  assert.deepEqual(listQueries.at(-1),publicFilters);
   if(process.env.RUNSBOARD_EVIDENCE_DIR){
    const snapshot=document.documentElement.cloneNode(true) as HTMLElement;
    const liveOptions=document.querySelectorAll('option');

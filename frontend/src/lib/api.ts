@@ -225,6 +225,8 @@ export type ReviewListItem = {
   final_outcome: string;
   /** Someone edited this run's result or one of its batch objects. */
   edited?: boolean;
+  archived_at?: string | null;
+  can_archive?: boolean;
   created_at: string;
   duration_ms?: number | null;
   operator: string;
@@ -249,6 +251,7 @@ export type ReviewListResponse = {
 };
 
 export type ReviewQuery = {
+  archived?: boolean;
   completion?: string;
   limit_code?: string;
   status?: RunStatus | "";
@@ -1201,6 +1204,8 @@ export type SkillRunProgressEvent = {
   created_at?: string | null;
 };
 
+export type BusinessRunStage = { code: string; label: string; count: number; state: "started" | "running" };
+
 export type SkillRunProgressResponse = {
   run_id: string;
   runner_scope: SkillScope;
@@ -1208,11 +1213,16 @@ export type SkillRunProgressResponse = {
   current_step?: SkillRunProgressEvent | null;
   events: SkillRunProgressEvent[];
   next_after_seq: number;
+  packet_progress?: PacketTrialProgress | null;
+  business_stages?: BusinessRunStage[];
   event_count: number;
   technical_access: boolean;
 };
 
 export type SkillRunDetail = {
+  technical_access?: boolean;
+  business_stages?: BusinessRunStage[];
+  packet_progress?: PacketTrialProgress | null;
   item_review_report_hash?: string;
   capability_name?: string | null;
   capability_skill_id?: string | null;
@@ -3192,6 +3202,7 @@ export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: st
       edited: query.edited ? "true" : undefined,
       completion: query.completion,
       limit_code: query.limit_code,
+      archived: query.archived ? "true" : undefined,
       date_from: query.date_from,
       date_to: query.date_to,
       keyword: query.keyword,
@@ -3203,6 +3214,12 @@ export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: st
     { signal },
   );
 }
+
+export function setSkillRunArchived(runId: string, archived: boolean) {
+  return requestJson<{run_id: string; archived_at: string | null}>(`/skill-runs/${encodeURIComponent(runId)}/archive`,
+    { method: "PATCH", body: JSON.stringify({archived}) });
+}
+
 
 export async function saveDecisionTreeVersion(
   skillId: string,
@@ -7206,9 +7223,13 @@ export type PacketTrialStage = {
 export type PacketTrialProgress = {
   schema_version: 'packet-progress/v1'; basis: 'persisted_execution_ledger'; run_status: RunStatus;
   stage: PacketTrialStageCode | 'waiting' | 'finished' | 'stopped'; label: string; stages: PacketTrialStage[];
-  completion?: unknown; notice: string;
+  completion?: unknown; result_saved?: boolean; notice: string;
 };
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
+  technical_access?: boolean;
+  patient_record_report_view?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;
+  item_review_report_hash?: string;
+  business_stages?: BusinessRunStage[];
   result_completion?: import('./check-result-completion').CheckCompletionValue;
   result_view_source?: 'author' | 'legacy' | null;
   result_view?: AuthorResultView | null;
@@ -7239,6 +7260,12 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   cancel_requested_at?: string | null;
   knowledge_grounding?: GeneralTaskDetail["knowledge_grounding"];
 };
+
+export type SavedVersionPreviewHistoryItem = Pick<SavedVersionPreviewDetail, "run_id" | "status" | "started_at" | "created_at">;
+export function listSavedVersionPreviews(skillId: string, versionId: string, page = 1, signal?: AbortSignal) {
+  return requestJson<{items: SavedVersionPreviewHistoryItem[]; total: number; page_size: number}>(withQuery(
+    `/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/previews`, {page}), {signal});
+}
 
 export async function getSavedVersionPreview(runId: string, signal?: AbortSignal): Promise<SavedVersionPreviewDetail> {
   return requestJson<SavedVersionPreviewDetail>(
@@ -11822,7 +11849,8 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
   multi: boolean; value: string | string[]; sources: string[]; unverified: boolean; edit?: ResultEditMark | null };
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null };
-export type AuthorResultView = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
+export type AuthorResultView = {
+  item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
   writing_metrics?: { section_count: number; character_count: number; source_count: number; pending_sentence_count: number };
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
   conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;

@@ -9,7 +9,7 @@ from app.services.batch_export_presentation import (text_cell, finish_workbook, 
 from app.services.table_review_service import summary
 from app.services.evidence_floor_service import REASONS
 
-def workbook_bytes(projection):
+def workbook_bytes(projection, *, technical=True):
     if projection.get('schema_version') == 'check_runner/v1' and projection.get('kind') == 'object':
         from app.services.user_table_review_export_service import render_check_runner_workbook
         ref = projection['binding']['table_ref']
@@ -18,16 +18,17 @@ def workbook_bytes(projection):
             execution_status='failed' if projection['completion']['technical_incomplete'] else 'success',
             result=dict(verdict=projection['verdict'], check_runner_report=projection))]))
     if projection.get('schema_version') == 'check_items/v1':
-        return check_items_workbook_bytes(projection)
+        return check_items_workbook_bytes(projection, technical=technical)
     if 'columns' in projection and 'rows' in projection:
         return structured_workbook_bytes(projection)
     if projection.get('kind')=='user_table_review/v1':
-        return user_workbook_bytes(projection)
+        return user_workbook_bytes(projection, technical=technical)
     raise ValueError('table_review_projection_invalid')
 
 
 def export_table(conn, run_id, *, user_id):
-    return workbook_bytes(summary(conn, run_id, user_id=user_id))
+    from app.services.patient_record_run_context import load_user
+    return workbook_bytes(summary(conn, run_id, user_id=user_id), technical=load_user(conn, user_id).role == 'admin')
 
 
 def structured_workbook_bytes(table):
@@ -141,9 +142,9 @@ def _rejected_text(rejected):
     return '\n'.join(lines)
 
 
-def user_workbook_bytes(projection):
+def user_workbook_bytes(projection, *, technical=True):
     from app.services.user_table_review_export_service import render_workbook
-    return render_workbook(projection)
+    return render_workbook(projection, technical=technical)
 
 
 def append_completion_sheet(book,projection):
@@ -158,7 +159,7 @@ def append_completion_sheet(book,projection):
         append_row(sheet,[item['object_id'],item['label'],labels[item['status']],item['reason']])
 
 
-def append_check_items_sheets(book, report, *, prefix='', record_label=''):
+def append_check_items_sheets(book, report, *, prefix='', record_label='', technical=True):
     from copy import deepcopy
     from app.services.result_display import object_label, reader_text
     report = deepcopy(report)
@@ -180,11 +181,13 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     append_row(sheet,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
     public_sources=book.create_sheet(prefix+'原文依据')
     append_row(public_sources,['对象','检查项','文档','物理页','原文','原页'])
-    sources=book.create_sheet(prefix+'技术详情')
-    append_row(sources,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
+    sources=book.create_sheet(prefix+'技术详情') if technical else None
+    if sources is not None:
+        append_row(sources,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
     if local:
         sheet.cell(1,15,'技能规则依据' if skill_policy else '本院规则依据')
-        sources.cell(1,13,'规则ID'); sources.cell(1,14,'技能版本')
+        if sources is not None:
+            sources.cell(1,13,'规则ID'); sources.cell(1,14,'技能版本')
         for index, label in enumerate(('依据类型', '规则ID', '技能版本', '来源位置'), 7):
             public_sources.cell(1,index,label)
     for item in report['items']:
@@ -200,6 +203,8 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
                 append_row(public_sources,[item['object_name'],item['check_label'],source.get('document_name'),source.get('page_no'),source['quote'][offset:offset+30000],source.get('original_page_url')]
                     + ([rule_label if source['role']=='local_rule_original' else '对象原文' if source['role']=='object_original' else '规范资料原文',
                         source.get('rule_id'),source.get('skill_version_id'),source_position] if local else []))
+                if sources is None:
+                    continue
                 append_row(sources,[record_label,item['object_name'],item['check_label'],
                     (rule_label if source['role']=='local_rule_original' else '对象原文' if source['role']=='object_original' else '指南·说明书原文') if local else
                     ('表格对象原文' if table else '病历对象原文') if source['role']=='object_original' else '规范资料原文',source.get('document_name'),None if source['role']=='local_rule_original' else source.get('page_no'),
@@ -217,7 +222,7 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
                     append_row(scope,[str(report['object_scope']['decisions'].index(d)+1)+' · '+d['items'][0]['object_name'],b['quote'],f"{b.get('page_no')} / {b.get('unit_id')} / {b.get('start')}–{b.get('end')}",
                         d['scope_quote'],d['reason'],'、'.join(d['check_ids']),'待药师审核'])
         usage=report['object_scope'].get('call_usage')
-        if usage:
+        if technical and usage:
             append_row(scope,['范围调用',usage['http_attempts'],'累计已知输入',usage['prompt_tokens'],'未知用量次数',usage['unknown_usage_attempts']])
         append_row(state,['范围已核对',c.get('scope_checked_pairs',0),'检查已执行',c.get('assessed_pairs',0),report.get('overall_verdict')])
     overview=book.create_sheet(prefix+'完成度', 0)
@@ -232,7 +237,7 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     append_row(state,[record_label,derived['label'] if derived else c.get('status'),*[c[k] for k in ('expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
 
 
-def check_items_workbook_bytes(report):
+def check_items_workbook_bytes(report, *, technical=True):
     book=Workbook();book.remove(book.active)
-    append_check_items_sheets(book,report)
+    append_check_items_sheets(book, report, technical=technical)
     return finish_workbook(book)

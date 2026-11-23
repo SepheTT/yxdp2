@@ -1052,23 +1052,8 @@ def _project_item(item, child, report, *, record_label=None):
 
 
 def issue_detail(report, issue, field):
-    """Resolve saved placeholders only, with the single-report verification labels."""
-    from app.services.patient_record_result_contract import TOKEN
-    facts = {fact['fact_id']: fact for fact in report.get('facts', [])}
-    basis = {ref['source_ref']: ref for ref in issue.get('basis_refs', [])}
-    def replace(match):
-        kind, identity = match.groups()
-        if kind == 'fact':
-            fact = facts.get(identity)
-            return f"[{identity}] {fact.get('assertion', '')}" if fact and fact.get('record_evidence_status') == 'verified' else '【未核实】'
-        ref = basis.get(identity)
-        return (f"{ref.get('document_name', '')}（第{ref.get('page_no', '?')}页）：{ref.get('excerpt', '')}"
-                if ref else '【依据未核实】')
-    text = issue.get(field) or ''
-    for mention in sorted((m for m in issue.get('unreferenced_mentions', []) if m.get('field') == field),
-                          key=lambda m: m['start'], reverse=True):
-        text = text[:mention['start']] + '【未核实】' + text[mention['start']:]
-    return TOKEN.sub(replace, text)
+    from app.services.patient_record_report_presentation import issue_fields
+    return issue_fields(report, issue)[field]
 
 
 def summary(conn, run_id, *, user_id):

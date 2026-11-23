@@ -106,7 +106,8 @@ void(async()=>{
  // An object's report opens in the side sheet with its technical details collapsed.
  fireEvent.click(view.getByText('SYN-001'));
  const sheet=await screen.findByRole('dialog');
- assert.equal(within(sheet).getByRole('button',{name:'下载原始结果'}).getAttribute('title'),'未记录子运行编号，无法读取原始结果。');
+ assert.equal((within(sheet).getByRole('button',{name:'下载原始结果'}) as HTMLButtonElement).disabled,true);
+ assert.ok(within(sheet).getByText('未记录子运行编号，无法读取原始结果。'));
  cleanup();
   currentStatus='queued'; const unmount=render(<UserTableReviewSummary runId="other"/>);
   await waitFor(()=>assert.equal(timers.size,1));unmount.unmount();assert.equal(timers.size,0);

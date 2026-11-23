@@ -200,6 +200,9 @@ class TestGetTask(_GeneralTestBase):
             "status": "success",
             "engine_profile": "general_flexible",
             "output": "result text",
+            "events": [{"payload": {"raw": "synthetic diagnostics"}}],
+            "trace": {"steps": []},
+            "output_file": {"file_id": "f", "storage_key": "internal/path"},
             "error": None,
             "started_at": "2026-03-01T00:00:00Z",
             "ended_at": "2026-03-01T00:00:01Z",
@@ -215,6 +218,9 @@ class TestGetTask(_GeneralTestBase):
         self.assertEqual(data["status"], "success")
         self.assertEqual(data["output"], "result text")
         self.assertEqual(data["engine_profile"], "general_flexible")
+        self.assertNotIn("events", data)
+        self.assertNotIn("trace", data)
+        self.assertEqual(data["output_file"], {"file_id": "f"})
 
 
 # ─── Service Tests ───────────────────────────────────────────────────

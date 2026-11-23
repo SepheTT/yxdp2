@@ -213,8 +213,15 @@ class StreamCancelledRecordPG(unittest.TestCase):
         self.assertNotIn('completed', [e['event_type'] for e in events])
         self.assertNotIn('success', [e['status'] for e in events])
         self.assertEqual(detail['status'], 'cancelled')
-        self.assertEqual(detail['analysis_result']['output'], expected['output'])
-        self.assertEqual(detail['analysis_result']['output_object'], saved)
+        from app.services.author_result_edits import result_hash
+        analysis = detail['analysis_result']
+        self.assertIsNone(analysis['output'])
+        self.assertNotIn('patient_record_report', analysis)
+        self.assertEqual(detail['item_review_report_hash'], result_hash(saved))
+        displayed = analysis['patient_record_report_view']
+        self.assertEqual(displayed, analysis['output_object'])
+        self.assertEqual([r['excerpt'] for f in displayed['facts'] for r in f['record_refs']],
+                         [r['excerpt'] for r in refs])
         self.assertEqual(detail['result_completion']['state'], 'incomplete')
         self.assertIs(detail['result_completion']['can_claim_clear'], False)
         self.assertTrue(detail['result_completion']['pending'])
