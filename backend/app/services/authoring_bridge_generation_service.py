@@ -17,6 +17,8 @@ from app.services import authoring_form_compile_service as compiler
 from app.services import authoring_form_service as forms
 from app.services import authoring_runtime_bridge as bridge
 from app.services.general_authoring_draft_store import DraftConflict
+from app.services.general_authoring_session_service import AuthoringError
+from app.services.runtime_capability_catalog_service import public_capability_blocking
 
 logger = logging.getLogger(__name__)
 ACTIVE = ('queued', 'running')
@@ -207,8 +209,21 @@ def _execute_owned(conn, draft_id, job_id, user_id):
             # A replaced worker can leave the existing Redis apply lease behind.
             # Dispatch will replay this same anchor after the lease expires.
             return
+        if isinstance(exc, AuthoringError):
+            code = exc.reason_code
+            if not is_admin and code == 'candidate_invalid':
+                blocking = public_capability_blocking(exc.detail)
+                if (blocking and set(exc.detail.split('; ')) == set(blocking)
+                        and all(reason == 'material_block_unavailable:record.original_pages'
+                                or reason.startswith('packet_v2_capability_unavailable:') for reason in blocking)):
+                    code = 'capability_admin_trial_only'
+            logger.warning('Authoring bridge generation failed (%s)', exc.reason_code)
+            _phase(conn, draft_id, job, status='failed', error_code=code, reason_code=exc.reason_code)
+            return
         code = exc.code if isinstance(exc, forms.AuthoringFormError) else 'bridge_generation_failed'
-        logger.warning('Authoring bridge generation failed (%s)', code)
+        # The exception message and chained causes may contain author or record text.
+        logger.exception('Authoring bridge generation failed (type=%s)', type(exc).__name__,
+                         exc_info=(Exception, Exception(), exc.__traceback__))
         _phase(conn, draft_id, job, status='failed', error_code=code)
 
 
