@@ -178,8 +178,13 @@ class Junction1PG(unittest.TestCase):
                     VALUES(%s,%s,%s,%s,%s,%s::jsonb,'2026-01-01')''',(uuid4().hex,source,code,typ,text,json.dumps(fields,ensure_ascii=False)))
         record=self.freeze_record(self.read(source));self.vid=record['version_id'];self.eid=self.confirm_record(self.vid)
 
-    def assert_frozen(self,value,stage):
+    def assert_frozen(self,value,stage,*,technical=True):
         for key,want in self.expected.items():
+            if not technical and key == 'runtime_config':
+                self.assertNotIn(key, value, stage)
+                continue
+            if not technical and key == 'route_identity':
+                want = {k: v for k, v in want.items() if k != 'api_base_fingerprint'}
             if key=='runtime_config' and stage=='preparation_request':
                 want=deepcopy(want)
                 for field in ('thinking','thinking_budget','max_tokens','output_reserve_tokens'):
@@ -308,7 +313,11 @@ class Junction1PG(unittest.TestCase):
             from app.services.skill_result_view_service import result_reader_view
             self.assertEqual(detail.status_code, 200, detail.text)
             self.assertEqual(detail.json()['output_object'], result_reader_view(report, role='admin' if detail.json()['technical_access'] else 'member'))
-            self.assert_frozen(detail.json()['output_object']['coverage_snapshot']['packet_v2'],'history')
+            historical = detail.json()['output_object']['coverage_snapshot']['packet_v2']
+            technical = detail.json()['technical_access']
+            if not technical:
+                self.assertNotIn('api_base_fingerprint', json.dumps(historical))
+            self.assert_frozen(historical,'history',technical=technical)
             self.assertTrue({'admission','bind','request','adoption','persisted_admission','persisted_report','history'}<=set(self.seen))
             self.assertEqual(len(ledger),1)
             request=json.loads(ledger[0]['frozen_input_json'])['request']

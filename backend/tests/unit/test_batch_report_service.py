@@ -240,7 +240,7 @@ class BatchReportTests(unittest.TestCase):
             self.request(role='admin', user=self.admin); reports.run_report(self.parent)
             first = self.get()
             self.assertEqual(first['status'], 'done'); self.assertEqual(first['row_count'], 1)
-            self.assertEqual(projection.call_args.kwargs, dict(user_id=self.owner, role='member'))
+            self.assertEqual(projection.call_args.kwargs, dict(user_id=self.owner, role='member', reader=False))
             self.assertEqual(generate.call_args.args[2], '按结论统计')
             self.assertTrue(first['docx_path'].startswith('exports/batch-')); self.assertTrue(first['xlsx_path'].endswith('.xlsx'))
             self.assertEqual(first['model_name'], 'test-model')

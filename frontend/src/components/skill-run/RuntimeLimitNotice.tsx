@@ -9,9 +9,11 @@ const effects: Record<string, string> = {continued: '已补齐', incomplete: '�
   complete_before_stop: '全部交齐后收尾', unknown: '覆盖范围待核对', quote_preview: '引文节选'};
 const number = (value: number | null | undefined) => value == null ? '未知' : String(value);
 
-export function RuntimeLimitNotice({value,simple=false, technical=false}: {value?: RuntimeLimitVisibility;simple?:boolean;technical?:boolean}) {
+export function RuntimeLimitNotice({value,simple=false, technical=false, hideMessage=false}: {
+  value?: RuntimeLimitVisibility;simple?:boolean;technical?:boolean;hideMessage?:boolean;
+}) {
   try {
-    return renderNotice(value,simple,technical);
+    return renderNotice(value,simple,technical,hideMessage);
   } catch (error) {
     console.warn('runtime_limits_error', {code: 'runtime_limit_notice_failed',
       exception_type: error instanceof Error ? error.constructor.name : 'Error'});
@@ -19,14 +21,16 @@ export function RuntimeLimitNotice({value,simple=false, technical=false}: {value
   }
 }
 
-function renderNotice(value?: RuntimeLimitVisibility,simple=false,technical=false) {
-  if (!value?.message && !value?.info_messages?.length && !(technical && value?.hits?.length)) return null;
+function renderNotice(value?: RuntimeLimitVisibility,simple=false,technical=false,hideMessage=false) {
+  const message = hideMessage ? null : value?.message;
+  const showDetails = !simple && technical && !!value?.hits?.length;
+  if (!value || (!message && !value.info_messages?.length && !showDetails)) return null;
   return <div className="space-y-2">
     {value.info_messages?.map(text => <p key={text} role="status" className="text-sm text-muted-foreground">{text}</p>)}
-    {(value.message || technical && value.hits?.length) ? <section aria-label="运行限额说明" className="space-y-2 rounded-lg border border-warning-border bg-warning-bg p-3 text-sm">
-    {value.message && <p role="status">{value.message}</p>}
-    {!simple&&technical&&!!value.hits?.length&&<details><summary className="cursor-pointer text-xs">限额技术详情</summary>
-      {value.hits.map((entry, index) => <div key={index} className="mt-3 space-y-1 break-words text-xs">
+    {(message || showDetails) ? <section aria-label="运行限额说明" className="space-y-2 rounded-lg border border-warning-border bg-warning-bg p-3 text-sm">
+    {message && <p role="status">{message}</p>}
+    {showDetails&&<details><summary className="cursor-pointer text-xs">限额技术详情</summary>
+      {value.hits?.map((entry, index) => <div key={index} className="mt-3 space-y-1 break-words text-xs">
         <p>{entry.limit_key} · {entry.code} · {entry.phase} · {effects[entry.effect]}</p>
         <p>实际上限：{number(entry.effective_value)} {units[entry.unit] || entry.unit}；已用：{number(entry.used)}；下一次申请：{number(entry.attempted)}；收尾预留：{number(entry.reserved)}</p>
         <p>数值来源：{sources[entry.source] || '未知'}；原始来源：{sources[entry.origin] || '未知'}；计量：{entry.measurement}</p>

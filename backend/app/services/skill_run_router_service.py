@@ -1267,8 +1267,6 @@ def get_skill_run_detail(
             run_id=run_id, version_id=detail.get('skill_version_id'), read_writing_excerpt=read_excerpt),
             detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized,
                 read_writing_excerpt=read_excerpt))
-        normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'), admin=role == 'admin',
-            uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
     from app.services.skill_result_view_service import result_view_source
     normalized['result_view_source'] = result_view_source({**detail, **author}, author_result, conn)
     from app.services.patient_record_run_access import bound_run_version_status
@@ -1297,6 +1295,9 @@ def get_skill_run_detail(
             analysis['patient_record_report_view'] = {**analysis['patient_record_report_view'], 'result_completion': c}
         if normalized.get('result_view'):
             normalized['result_view']['result_completion'] = c
+    if normalized.get('result_view'):
+        normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'),
+            admin=role == 'admin', uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
     from app.services.skill_result_view_service import result_reader_view
     normalized['technical_access'] = role == 'admin'
     if role != 'admin':
@@ -1704,6 +1705,7 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
         raise SkillRunRouteError(404, 'no_runs_to_export')
     runs = fetch_all(conn, """SELECT gr.run_id, gr.parent_run_id, gr.created_at, gr.skill_version_id, gr.author_result_json,
         gr.output_object_json, gr.status, gr.options_json, gr.skill_version_snapshot_json, gr.cancel_requested_at,
+        gr.warnings_json, gr.trace_json, gr.agent_trace_json, gr.input_files_json, gr.output_artifacts_json, gr.output_file_id,
         COALESCE(sv.version_label, gr.skill_version_id) AS version_label
         FROM general_runs gr LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
         WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL
@@ -1712,7 +1714,7 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
     edits = {}
     for edit in fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id = ANY(%s) ORDER BY revision', ([r['run_id'] for r in runs],)):
         edits.setdefault(edit['run_id'], []).append(edit)
-    return author_runs_workbook(runs, edits)
+    return author_runs_workbook(runs, edits, role=role)
 
 
 def _batch_children_as_shown(conn, runs, *, user_id, role) -> list[dict]:
@@ -1731,6 +1733,6 @@ def _batch_children_as_shown(conn, runs, *, user_id, role) -> list[dict]:
         row = shown.get(run['run_id'])
         if row is None:
             continue  # a run under this parent that is not one of its objects
-        kept.append(dict(run, object_label=row['label'], result_completion=row.get('result_completion'),
+        kept.append(dict(run, object_label=row['label'], result_completion=row.get('result_completion'), reader_view=row.get('view'),
             **({} if row['view'] else dict(hidden_reasons=row.get('reasons') or []))))
     return kept

@@ -66,7 +66,7 @@ function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
-function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
+function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail & {reader_warnings?: unknown[]}; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const [rawOpen, setRawOpen] = useState(false);
   const [selectedSource, setSelectedSource] = useState<{runId: string; ref: string} | null>(null);
   const sourceRunId = sourceOwner?.runtime === 'skill_run' ? sourceOwner.runId : detail.run_id;
@@ -85,7 +85,7 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
   const decision = (analysis.output_object as {decision?: DecisionResult} | undefined)?.decision || authorView?.decision;
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
-  const warnings = Array.from(new Set([
+  const warnings = detail.reader_warnings ?? Array.from(new Set([
     ...(Array.isArray(detail.warnings) ? detail.warnings : []),
     ...(Array.isArray(analysis.warnings) ? analysis.warnings : []),
   ].filter(Boolean)));
@@ -161,9 +161,22 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
 
   const legacy = !composite && detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision;
   const legacyResultProps = { runId: detail.run_id, output, outputObject: analysis.output_object, technicalAccess: detail.technical_access };
+  const reminders = !authorView && warnings.length > 0 ? (
+    <section className="space-y-2">
+      <h2 className="flex items-center gap-2 text-base font-semibold text-warning-fg">
+        <AlertTriangle className="size-4" />
+        提醒
+      </h2>
+      {warnings.map((warning, index) => (
+        <Alert key={index}>
+          <AlertDescription><RunWarningContent warning={warning} technicalAccess={detail.technical_access} /></AlertDescription>
+        </Alert>
+      ))}
+    </section>
+  ) : null;
   if (legacy && !patientReport && !runnerReport && !documentSections) {
     return <><RuntimeLimitNotice technical={detail.technical_access} value={detail.result_completion?.runtime_limits} />
-      <LegacyRunResult {...legacyResultProps} /></>;
+      <LegacyRunResult {...legacyResultProps} />{reminders}</>;
   }
 
   return (
@@ -205,19 +218,7 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
         {sources}
       </> : original}
 
-      {!authorView && warnings.length > 0 ? (
-        <section className="space-y-2">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-warning-fg">
-            <AlertTriangle className="size-4" />
-            提醒
-          </h2>
-          {warnings.map((warning, index) => (
-            <Alert key={`${warning}-${index}`}>
-              <AlertDescription><RunWarningContent warning={warning} technicalAccess={detail.technical_access} /></AlertDescription>
-            </Alert>
-          ))}
-        </section>
-      ) : null}
+      {reminders}
 
       {artifacts.length > 0 ? (
         <section className="space-y-3">

@@ -17,6 +17,7 @@ require.cache[apiId] = { id: apiId, filename: apiId, loaded: true, exports: {
   getBatchReport: async () => { if(notPrepared) throw {error_code:'batch_report_not_batch'}; return { parent_run_id: 'r', ...state }; },
   regenerateBatchReport: async () => { requested++; return { parent_run_id: 'r', status: 'pending', can_generate: true }; },
   downloadChatArtifact: async (...args: any[]) => { downloads.push(args); },
+  downloadResultView: async (runId: string) => { downloads.push([runId, 'live']); return new Blob(); },
 } } as any;
 const { BatchReportCard } = require('./BatchReportCard');
 const { render, cleanup, screen, fireEvent, waitFor } = require('@testing-library/react');
@@ -31,7 +32,7 @@ test('a newly launched batch waits for preparation instead of showing a report e
   await React.act(async()=>{tick?.();});
   await screen.findByText('批量跑完后自动生成。');
 });
-test('pending/running poll to done; both downloads refer to the saved snapshot', async () => {
+test('completed summary keeps its Word snapshot and uses the live reader Excel', async () => {
   state = { status: 'pending', can_generate: true };
   render(<BatchReportCard runId="r" onDownloadDetails={async () => { details++; }} />);
   await screen.findByText('生成中，完成后可下载。');
@@ -42,8 +43,18 @@ test('pending/running poll to done; both downloads refer to the saved snapshot',
   fireEvent.click(screen.getByRole('button', { name: '下载汇总 Word' }));
   await waitFor(() => assert.equal(downloads.length, 1));
   fireEvent.click(screen.getByRole('button', { name: '导出全部明细 Excel' }));
-  await waitFor(() => assert.equal(downloads.length, 2));
-  assert.deepEqual(downloads.map(d => d[1]), ['exports/batch-a.docx', 'exports/batch-b.xlsx']); assert.equal(details, 0);
+  await waitFor(() => assert.equal(details, 1));
+  assert.deepEqual(downloads.map(d => d[1]), ['exports/batch-a.docx']);
+});
+test('authoring without a supplied downloader uses the same live Excel and keeps the publish confirmation', async () => {
+  state = { status: 'done', xlsx_path: 'exports/private-snapshot.xlsx' };
+  URL.createObjectURL = () => 'blob:synthetic';
+  URL.revokeObjectURL = () => {};
+  Object.defineProperty(window.HTMLAnchorElement.prototype, 'click', { configurable: true, value: () => {} });
+  render(<BatchReportCard runId="trial" onConfirmed={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: '导出全部明细 Excel' }));
+  await waitFor(() => assert.deepEqual(downloads, [['trial', 'live']]));
+  assert.ok(screen.getByRole('button', { name: '我已核对汇总与明细一致' }));
 });
 test('ended batches explain a missing report and stop waiting polls; retry advice follows permission', async () => {
   for (const runStatus of ['failed', 'cancelled']) {
@@ -101,7 +112,7 @@ for(const canContinue of [true,false]) test(`stale children-running reason uses 
  state={status:'failed',can_generate:true,failure_code:'batch_report_children_running',reason:'还有检查正在结束，请稍后重新生成汇总报告。'};
  render(<BatchReportCard runId="r" runStatus="success" canContinue={canContinue} batchSummary={endedSummary()}/>);
  const alert=await screen.findByRole('alert');
- assert.match(alert.textContent||'',/有 7 份未完成（已取消 6 份、失败 1 份）/);
+ assert.match(alert.textContent||'',/有 7 份未完成（按执行状态：已取消 6 份、失败 1 份）/);
  assert.equal(alert.textContent?.includes('点击“补跑未完成的”'),canContinue);
  assert.doesNotMatch(alert.textContent||'',/还有检查正在结束/);
 });

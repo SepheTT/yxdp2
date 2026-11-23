@@ -1,5 +1,6 @@
 // Backend-derived display contract. Do not reconstruct coverage from lifecycle or issue count.
 export type CheckCompletionValue = {
+  reader_attention?: import('@/components/result-view/resultAttention').AttentionMessage[];
   runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   limit_codes?: string[]; limit_message?: string;
   state: 'complete' | 'incomplete' | 'coverage_unknown' | 'processing'; label: string;
@@ -15,6 +16,8 @@ export type CheckCompletionCounts = {total: number; completed: number; manual: n
 
 export function completionText(value?: CheckCompletionValue): string {
   if (!value) return '检查范围待核对';
+  if (value.reader_attention) return [value.label, ...value.reader_attention
+    .filter(item => item.text !== value.label).map(item => item.text)].join('；');
   return [value.label, ...(value.scope_note ? [value.scope_note] : []), ...[...value.pending, ...value.manual].map(i =>
     `${i.label}：${i.reason}；下一步：${i.next_step}`)].join('；');
 }

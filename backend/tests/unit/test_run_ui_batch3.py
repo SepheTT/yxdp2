@@ -54,10 +54,11 @@ class AttentionProjectionTests(unittest.TestCase):
         book = load_workbook(io.BytesIO(views.author_rows_xlsx(shape, [dict(label='合成病历',display='待人工判断',view=projected)])))
         rows=list(book.active.values)
         note=rows[1][rows[0].index('说明')]
-        for message in projected['attention']:
-            self.assertIn(message['text'], note)
-        self.assertEqual(note.count('缺少出院小结'),1)
         coverage=rows[1][rows[0].index('检查完成情况')]
+        for message in projected['attention']:
+            cell = coverage if message['group']=='coverage' else note
+            self.assertIn(message['text'], cell)
+        self.assertEqual((note+coverage).count('缺少出院小结'),1)
         self.assertEqual(coverage,'未完成检查；缺少出院小结；停止原因：时间已到；疗程：缺医嘱；下一步：补材料')
         self.assertNotIn('下一步：人工核对',coverage)
         self.assertTrue(projected['fields'][0]['unverified'])

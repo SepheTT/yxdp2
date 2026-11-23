@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import TestRunner from "@/components/skill-editor/TestRunner";
 import { EncounterSelector, type EncounterInput } from "@/components/skill-run/EncounterSelector";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
+import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
@@ -41,14 +42,8 @@ export function publishError(error: unknown): string {
   return `发布未完成：${raw}`;
 }
 function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
-  return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [], result_view: detail.result_view, result_view_source: detail.result_view_source,
-    technical_access: detail.technical_access, item_review_report_hash: detail.item_review_report_hash,
-    error: detail.error_text ? savedVersionPreviewErrorMessage(detail.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null,
-    knowledge_grounding: detail.knowledge_grounding, warnings: detail.warnings,
-    analysis_result: detail.output || detail.output_object || detail.artifacts.length ? {
-      output: detail.output, output_object: detail.output_object, artifacts: detail.artifacts,
-      patient_record_report_view: detail.patient_record_report_view,
-    } : null };
+  return { ...previewRunResultDetail(detail),
+    error: detail.error_text ? savedVersionPreviewErrorMessage(detail.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null };
 }
 const TEXT_SAMPLE = /\.(md|markdown|txt|csv|tsv|json|yaml|yml)$/i;
 export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {

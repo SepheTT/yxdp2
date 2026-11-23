@@ -97,10 +97,10 @@ const CONCLUSION_LABELS: Record<string, string> = {
 };
 const COMPLETION_OPTIONS = [['complete','已完成'],['incomplete','未完成'],
   ['coverage_unknown','完成情况未确认'],['processing','处理中'],['success_incomplete','已结束但有未完成项']];
-const LIMIT_OPTIONS = [['input_cap','单次输入容量'],['cumulative_input_cap','累计输入额度'],
-  ['output_cap','输出上限'],['model_attempt_cap','模型调用次数'],['max_steps','工具次数'],['max_rounds','模型轮次'],
-  ['time_cap','运行时间'],['node_time_cap','对象或步骤时间'],['read_window_cap','读取窗口'],['read_total_cap','读取总量'],
-  ['object_count_cap','对象数'],['tool_result_cap','工具返回内容'],['retry_cap','恢复次数']];
+const LIMIT_OPTIONS = [['input_cap','一次能处理的资料量'],['cumulative_input_cap','累计处理的资料量'],
+  ['output_cap','结果篇幅'],['model_attempt_cap','处理尝试次数'],['max_steps','可执行步骤数'],['max_rounds','可处理轮数'],
+  ['time_cap','整次运行时间'],['node_time_cap','单份资料或单步用时'],['read_window_cap','一次能读取的资料量'],['read_total_cap','累计读取的资料量'],
+  ['object_count_cap','可检查的份数'],['tool_result_cap','单步返回的资料量'],['retry_cap','可重试次数']];
 
 function readRunBoardQuery(search: string): ReviewQuery {
   const params = new URLSearchParams(search);
@@ -606,10 +606,10 @@ export function SkillRunsBoardPage(): JSX.Element {
                     <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                 </Select>
               </ToolbarField>
-              {isAdmin && <ToolbarField label="限额原因">
+              {isAdmin && <ToolbarField label="运行中遇到的限制">
                 <Select value={limitInput} onValueChange={setLimitInput}>
-                  <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
-                  <SelectContent>{[[ALL_VALUE,'全部限额原因'],...LIMIT_OPTIONS].map(([value,label]) =>
+                  <SelectTrigger className="w-[180px]" aria-label="运行中遇到的限制"><SelectValue /></SelectTrigger>
+                  <SelectContent>{[[ALL_VALUE,'全部限制'],...LIMIT_OPTIONS].map(([value,label]) =>
                     <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                 </Select>
               </ToolbarField>}

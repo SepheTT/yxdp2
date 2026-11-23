@@ -89,8 +89,43 @@ REPORT_LEVEL_WORDS = {
     'issue_kept_without_sourceless_fact': '部分问题去掉了未对上原文的病历内容，只保留已核实的部分，请人工核对。',
 }
 
+_TIME_STOP_TEXT = '检查时间已用完，部分内容没查完，请人工核对。'
+_STOP_COPY = {
+    **dict.fromkeys(('time_cap', 'node_time_cap', 'system_time_budget', 'object_timeout',
+                     'record_object_parent_budget_exhausted'), _TIME_STOP_TEXT),
+    'input_cap': '资料太多，部分内容没查完，请人工核对。',
+    'cumulative_input_cap': '本次能处理的资料量已用完，部分内容没查完，请人工核对。',
+    **dict.fromkeys(('max_steps', 'max_rounds', 'model_attempt_cap'),
+                    '本次可处理的次数已用完，部分内容没查完，请人工核对。'),
+    'prefetch_time_cap': '资料准备时间已用完，部分资料还没读到，请人工核对。',
+}
+_OPEN_GAP_TEXT = '部分内容没查完，请人工核对。'
+_OLD_GAP = '存在未交付原文、未完成检查或预算收尾，需人工复核'
+_OLD_SCOPE_RULE = '完成判断另以明确缺口、执行中断及实际提交为准。'
 
-def attention_text(text):
+
+def _reader_stop(reason):
+    from app.services.runtime_limits import STOP_LABELS
+    reason = (reason or '').rstrip('。')
+    return _STOP_COPY.get(reason) or next(
+        (text for code, text in _STOP_COPY.items() if STOP_LABELS.get(code) == reason), None)
+
+
+def _reader_material_words(text):
+    return text.replace('实际交付', '已提供').replace('已交付', '已提供').replace('未交付', '未提供')
+
+
+def _reference_warning(text):
+    if '不要再调用' not in text:
+        return text
+    from app.services.tool_runtime.reference_data_tools import DRUG_LABEL_TOOL, DRUG_INTERACTION_TOOL, reference_reader_notice
+    for tool, library in ((DRUG_LABEL_TOOL, '药品说明书库'), (DRUG_INTERACTION_TOOL, '药物相互作用库')):
+        if f'本次运行{library}不可用，不要再调用' in text:
+            return reference_reader_notice(tool)
+    return text
+
+
+def attention_text(text, *, reader=True):
     import re
     text = str(text or '').strip()
     text = text.replace('（模型说明，不可引用）', '')
@@ -98,12 +133,18 @@ def attention_text(text):
         return ATTENTION_WORDS.get(text) or ATTENTION_WORDS[text.split(':', 1)[0]]
     if text.startswith('tool_runtime_protocol_error:'):
         return '本次回答格式异常，结果可能不完整，请核对结果或重新运行。'
+    if reader:
+        text = _reference_warning(text)
     text = text.replace('病历事实部分未完整核对，需人工核实。', '部分病历内容还没核实清楚')
     text = re.sub(r'独立复核发现结论与技能规则或所引原文矛盾，需按规则重判或改判(?:需人工|人工)。?',
                   '再次核对时发现判断与检查要求或所引原文不一致，需要重新判断。', text)
     text = re.sub(r'^经平台核对需人工确认的问题（(\d+) 条）：', r'以下 \1 条问题待核对：', text)
     text = text.removeprefix('没查全的地方：')
-    return _plain_internal_ids(text)
+    text = _plain_internal_ids(text)
+    if reader:
+        text = text.replace('收尾未形成可用报告', '这次没能生成可用的报告').replace(
+            '本次检查已达到使用限额', '本次能处理的资料量已用完')
+    return text
 
 
 def _plain_internal_ids(text):
@@ -126,24 +167,63 @@ def _plain_internal_ids(text):
     return re.sub(r'问题 ?I\d+ ?', '一个问题', text)
 
 
-def attention_messages(view):
+def _material_shortfall(text):
+    match = re.search(r'尚有\s*(\d+)\s*条(?:原文)?未交付', text)
+    return ('material_shortfall', int(match[1])) if match else None
+
+
+def attention_messages(view, *, reader=True):
     """Group plain-language reasons; keep source categories and every original for review."""
     messages = {}
-    def add(text, source, group=None, originals=None):
+    c = view.get('result_completion') or {}
+    stops = c.get('stop_reasons') or []
+    stops_by_text = {reason.rstrip('。'): reason for reason in stops}
+    limits = c.get('runtime_limits') or {}
+    writing = c.get('record_writing')
+    active_limits = [hit for hit in limits.get('hits') or []
+                     if hit.get('effect') not in ('continued', 'complete_before_stop', 'quote_preview')]
+    explicit_limits = [hit for hit in active_limits if reader and not writing and hit.get('code') in _STOP_COPY
+                       and hit.get('effect') == 'incomplete' and hit.get('phase') != 'organize']
+    identified_stops = [_STOP_COPY[hit['code']] for hit in explicit_limits]
+    if reader and not writing:
+        identified_stops.extend(text for reason in stops if (text := _reader_stop(reason)))
+    def add(text, source, group=None, originals=None, cause=None):
         original = str(text or '').strip()
-        text = attention_text(original)
+        text = attention_text(original, reader=reader)
         if not text:
             return
-        key = ' '.join(text.split()).rstrip('。；;')
+        key = cause or ' '.join(text.split()).rstrip('。；;')
         item = messages.setdefault(key, dict(text=text, sources=[], group=group or 'manual', originals=[]))
         for value in originals or [original]:
             if value not in item['originals']:
                 item['originals'].append(value)
         if source not in item['sources']:
             item['sources'].append(source)
-    c = view.get('result_completion') or {}
-    writing = c.get('record_writing')
     label, scope = c.get('label'), c.get('scope_note')
+    original_scope = scope
+    limit_message = limits.get('message') or ''
+    shortfalls = {}
+    if reader and not writing:
+        for item in c.get('pending') or []:
+            if item['label'] == '材料交付范围' and (cause := _material_shortfall(item['reason'])):
+                detail = _reader_material_words(item['reason'])
+                step = item.get('next_step')
+                shortfalls[cause] = '资料提供情况：' + detail + ('；下一步：' + step if step else '')
+        if not active_limits and (cause := _material_shortfall(limit_message)):
+            shortfalls[cause] = _reader_material_words(limit_message)
+            add(shortfalls[cause], 'runtime_limits', 'coverage', [limit_message], cause=cause)
+    writing_time_limit = reader and writing and any(
+        _STOP_COPY.get(hit.get('code')) == _TIME_STOP_TEXT for hit in active_limits)
+    if writing_time_limit:
+        reason = next((reason for reason in stops if _reader_stop(reason) == _TIME_STOP_TEXT),
+                      '本次写作时间已用完')
+        text = '停止原因：' + reason
+        add(text, 'runtime_limits', 'coverage', [limit_message or text])
+    if reader and scope and _OLD_SCOPE_RULE in scope:
+        scope = '本次按问题读取资料，其他内容是否需要检查尚未确认。'
+        if not active_limits and '本次按问题读取，覆盖范围待核对；' in limit_message:
+            scope = _reader_material_words(limit_message)
+            add(scope, 'runtime_limits', 'coverage', [limit_message])
     if scope == '此技能无逐项清单，覆盖范围由技能自述':
         scope = None
     if writing and c.get('state') == 'incomplete':
@@ -155,23 +235,53 @@ def attention_messages(view):
         if writing['segments'].get('unreviewed'):
             add('有些句子的出处尚未核对完。', 'pending', 'coverage')
     elif not writing and (scope or c.get('state') not in ('complete', 'processing')):
-        add(scope or label, 'coverage', 'coverage', [v for v in (label, scope) if v])
-    limits = c.get('runtime_limits') or {}
-    if limits.get('message') and any(hit.get('effect') not in ('continued', 'complete_before_stop', 'quote_preview') for hit in limits.get('hits') or []):
-        add(limits['message'], 'runtime_limits', 'coverage')
+        add(scope or label, 'coverage', 'coverage', [v for v in (label, original_scope) if v])
+    for hit in explicit_limits:
+        notice = _STOP_COPY[hit['code']]
+        remaining = next((item['remaining'] for item in hit.get('unfinished') or []
+                          if item.get('known') and type(item.get('remaining')) is int and item['remaining'] > 0), None)
+        add(notice + (f'还有 {remaining} 项待处理。' if remaining else ''), 'runtime_limits', 'coverage',
+            [limits.get('message') or notice], cause=notice)
+    if limit_message and len(active_limits) > len(explicit_limits) and not writing_time_limit:
+        limit = limits['message']
+        if reader:
+            if limit.rstrip('。') in stops_by_text:
+                limit = '停止原因：' + stops_by_text[limit.rstrip('。')]
+            else:
+                limit = _reader_material_words(limit)
+        add(limit, 'runtime_limits', 'coverage', [limits['message']])
     from app.services.runtime_limits import stop_label
-    for reason in c.get('stop_reasons') or []:
+    for reason in stops:
         if writing and reason == stop_label(None):
             continue  # The run banner carries the error, and the coverage summary shows what is missing.
-        add('停止原因：' + reason, 'coverage', 'coverage')
+        notice = _reader_stop(reason) if reader and not writing else None
+        add(notice or '停止原因：' + reason, 'stop_reasons' if reader else 'coverage',
+            'coverage', ['停止原因：' + reason], cause=notice)
     for category in (('manual',) if writing else ('pending', 'manual')):
         for item in c.get(category) or []:
-            text = f"{item['label']}：{item['reason']}"
+            item_label, reason = item['label'], item['reason']
+            text = f'{item_label}：{reason}'
+            originals = [f"{text}；下一步：{item.get('next_step')}"]
+            if reader and category == 'pending' and item_label in ('本次检查', '检查范围'):
+                # These are whole-run reasons, while distinct pending objects keep their own labels.
+                if stop := stops_by_text.get(reason.rstrip('。')):
+                    notice = _reader_stop(stop)
+                    add(notice or '停止原因：' + stop, category, 'coverage', originals, cause=notice)
+                    continue
+                if reason.startswith(_OLD_GAP):
+                    cause = next(iter(identified_stops), None)
+                    add(cause or _OPEN_GAP_TEXT, 'coverage_gap', 'coverage', originals, cause=cause)
+                    continue
+            cause = None
+            if reader and category == 'pending':
+                if item_label in ('所需材料', '材料交付范围'):
+                    cause = _material_shortfall(reason)
+                text = _reader_material_words(text)
             step = item.get('next_step')
-            if step and step != '人工核对':
+            if step and (step != '人工核对' or (category == 'pending' and shortfalls)):
                 text += '；下一步：' + step
-            add(text, category, 'coverage' if category == 'pending' else 'manual',
-                [f"{item['label']}：{item['reason']}；下一步：{step}"])
+            add(shortfalls.get(cause, text), category, 'coverage' if category == 'pending' else 'manual',
+                originals, cause=cause)
     notes = view.get('notes') or []
     generic = '有方面没查成，已查出的问题照常列出'
     gaps = [n for n in notes if n.startswith('没查全的地方：')]
@@ -179,7 +289,7 @@ def attention_messages(view):
         if note == generic and gaps:
             continue
         coverage = note.startswith('没查全的地方：') or note == generic
-        text = attention_text(note)
+        text = attention_text(note, reader=reader)
         if gaps and note == gaps[0] and generic in notes and '已查出的问题仍保留' not in text:
             text += '；已查出的问题仍保留。'
         add(text, 'notes', 'coverage' if coverage else 'manual', [note] + ([generic] if gaps and note == gaps[0] and generic in notes else []))
@@ -188,7 +298,10 @@ def attention_messages(view):
             add(reason, 'reasons')
     for i, warning in enumerate(view.get('warning_messages') or []):
         raw = (view.get('warning_originals') or [])[i:i+1]
-        add(warning, 'warnings', 'coverage' if warning == ATTENTION_WORDS['patient_record_unreferenced_mentions'] else 'manual', raw)
+        stop = _reader_stop(warning.removeprefix('停止原因：')) if reader and not writing else None
+        add(stop or warning, 'warnings',
+            'coverage' if warning == ATTENTION_WORDS['patient_record_unreferenced_mentions'] or stop else 'manual',
+            raw, cause=stop)
     if view.get('kind') == 'sections':
         for section in view.get('sections') or []:
             if section.get('unverified'):
@@ -202,8 +315,62 @@ def attention_messages(view):
     return list(messages.values())
 
 
-def with_attention(view):
-    return {**view, 'attention': attention_messages(view)}
+def with_attention(view, *, reader=True):
+    return {**view, 'attention': attention_messages(view, reader=reader)}
+
+
+def completion_reader_view(completion):
+    if 'reader_attention' in completion or completion.get('record_writing'):
+        return completion
+    from app.services.runtime_limit_visibility import safe_projection
+    messages = safe_projection(attention_messages, {'result_completion': completion}, fallback=None)
+    if messages is None:
+        return completion
+    return {**completion, 'reader_attention': messages,
+            **({'parts': [reader_explanations(part) for part in completion['parts']]} if completion.get('parts') else {})}
+
+
+def completion_explanation(completion, *, include_label=True):
+    if not completion:
+        return ''
+    messages = completion.get('reader_attention')
+    if messages is None:
+        messages = completion_reader_view(completion).get('reader_attention')
+    if messages is None:
+        from app.services.runtime_limit_visibility import safe_explanation
+        return safe_explanation(completion)
+    label = completion['label']
+    return '；'.join([*([label] if include_label else []), *[msg['text'] for msg in messages if msg['text'] != label]])
+
+
+def reader_explanations(value):
+    """Attach display fields beside saved results, leaving the original objects intact."""
+    if isinstance(value, list):
+        return [reader_explanations(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    value = dict(value)
+    c = value.get('result_completion')
+    if isinstance(c, dict) and 'state' in c:
+        value['result_completion'] = completion_reader_view(c)
+    for key in ('result_view', 'view', 'items'):
+        if value.get(key) is not None:
+            value[key] = reader_explanations(value[key])
+    analysis = value.get('analysis_result')
+    if isinstance(analysis, dict):
+        summaries = {key: reader_explanations(analysis[key]) for key in ('batch_check_summary', 'table_review_summary')
+                     if isinstance(analysis.get(key), dict)}
+        if summaries:
+            value['analysis_result'] = {**analysis, **summaries}
+    raw = [w for warnings in (value.get('warnings'), analysis.get('warnings') if isinstance(analysis, dict) else None)
+           if isinstance(warnings, list) for w in warnings]
+    messages = [_reference_warning(warning) if isinstance(warning, str) else warning for warning in raw]
+    if messages != raw:
+        value['reader_warnings'] = []
+        for message in messages:
+            if message not in value['reader_warnings']:
+                value['reader_warnings'].append(message)
+    return value
 
 
 # Run events the user needs no word for: a recovered model-protocol slip, and a spent input
@@ -250,20 +417,20 @@ def run_without_knowledge_scope(run):
         and isinstance(snapshot, dict) and '_unavailable_references' in snapshot and not snapshot['_unavailable_references'])
 
 
-def with_run_warnings(view, warnings, *, admin=False, uses_files=None, empty_knowledge_scope=False):
+def with_run_warnings(view, warnings, *, admin=False, uses_files=None, empty_knowledge_scope=False, reader=True):
     warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
-    existing = attention_messages(view)
-    explained = any({'pending', 'notes'} & set(m['sources']) for m in existing)
+    existing = attention_messages(view, reader=reader)
+    explained = any({'pending', 'notes', 'coverage_gap'} & set(m['sources']) for m in existing)
     said = ' '.join(m['text'] for m in existing)
     shown = [w for w in warnings if not silent_warning(w, warnings)
              and not (w in REPORT_LEVEL_WORDS and explained) and not (w == FILE_NOTICE and uses_files is False)
              and not (w == NO_KNOWLEDGE_DOCS and view.get('writing_metrics') is not None and empty_knowledge_scope)
              and not (_stop_reached(w) and _stop_reached(w) in said)]
-    translated = [REPORT_LEVEL_WORDS.get(w) or (f'停止原因：{label}' if (label := _stop_reached(w)) else attention_text(w))
+    translated = [REPORT_LEVEL_WORDS.get(w) or (f'停止原因：{label}' if (label := _stop_reached(w)) else attention_text(w, reader=reader))
                   for w in shown]
     plain = [w if re.search(r'[\u3400-\u9fff]', w)
              else '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。' for w in translated]
-    value = with_attention({**view, 'warning_messages': plain, 'warning_originals': shown})
+    value = with_attention({**view, 'warning_messages': plain, 'warning_originals': shown}, reader=reader)
     if admin:
         return {**value, 'attention_technical': warnings}
     value.pop('warning_originals', None)
@@ -414,6 +581,7 @@ _DIAGNOSTIC_FIELDS = {
     'tool_calls', 'deliveries', 'runtime_limits_error', 'raw_codes', 'frozen_ref',
     'consistency_review', 'process_retention', 'raw', 'originals', 'child_run',
     'delivered_record_quote', 'quote_delivery', 'object_delivery',
+    'runtime_config', 'api_base_fingerprint',
 }
 
 
@@ -431,12 +599,15 @@ def member_result_view(value):
         limits = value['runtime_limits']
         cleaned['runtime_limits'] = {k: limits[k] for k in
             ('visibility_version', 'message', 'info_messages', 'organization_completion') if k in limits}
-    if 'warnings' in value and isinstance(value['warnings'], list):
-        cleaned['warnings'] = with_run_warnings({}, value['warnings'])['warning_messages']
+    for key in ('warnings', 'reader_warnings'):
+        if isinstance(value.get(key), list):
+            cleaned[key] = with_run_warnings({}, value[key])['warning_messages']
     return cleaned
 
 
-def result_reader_view(value, *, role):
+def result_reader_view(value, *, role, reader=True):
+    if reader:
+        value = reader_explanations(value)
     return value if role == 'admin' else member_result_view(value)
 
 
@@ -517,7 +688,7 @@ def _legacy_summary(item, child) -> tuple[str | None, str]:
     return '未见问题', text
 
 
-def _row(item, child, edits, *, label, readable=True, parent_status=None, technical=False) -> dict:
+def _row(item, child, edits, *, label, readable=True, parent_status=None, technical=False, reader=True) -> dict:
     known_stop_reason = None
     if readable and item.get('profile') == 'encounter_batch_v1':
         from app.services.batch_check_service import timeout_child_state, child_stop_reason, batch_child_trace
@@ -542,13 +713,15 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None, techni
             status=child.get('status'), trace=lambda: completion_trace(child), frozen=lambda: version.get('_runtime_limits'),
             error_target=row,
             completion=row.get('result_completion'), run_id=child.get('run_id'),
-            author=loads_json(child.get('author_result_json'), {}))
+            version=version if reader else None, author=loads_json(child.get('author_result_json'), {}))
         if visibility.get('hits'):
             row['result_completion'] = {**visibility['result_completion'], 'runtime_limits': visibility}
             if row.get('view'):
                 row['view'] = {**row['view'], 'result_completion': row['result_completion']}
             if row['result_completion']['state'] == 'incomplete':
                 row['display'] = '未完成'
+        elif reader and (row.get('result_completion') or {}).get('scope_note') and visibility.get('message'):
+            row['_reader_runtime_limits'] = visibility
     if closed_active:
         row['execution_status'] = execution_status
     elif readable and execution_status in RUNNING:
@@ -600,7 +773,7 @@ def _decorate_row_completion(row, item, child, report, *, readable=True, parent_
             trace = batch_child_trace(item, child)
         c = derive(report, status=(child or {}).get('status') or item.get('status'), version=version, error_target=row,
             trace=trace, run_id=(child or {}).get('run_id'), version_id=(child or {}).get('skill_version_id'),
-            reason='病历不可查看' if not readable else None if report else attention_text(item.get('safe_reason')))
+            reason='病历不可查看' if not readable else None if report else attention_text(item.get('safe_reason'), reader=False))
         if readable and item['profile'] == 'user_table_review/v1':
             from app.services.runtime_limit_visibility import safe_table_item_completion as table_item_completion
             frozen = loads_json(item.get('frozen_input_json'), {}) or {}
@@ -636,7 +809,8 @@ def _raw_row(item, child, edits, *, label, readable=True, technical=False) -> di
     if isinstance(author_result, dict) and author_result.get('shape'):
         view = with_run_warnings(author_view(author_result, edits, run_id=child.get('run_id') or item.get('child_id'),
             version_id=child.get('skill_version_id')), loads_json(child.get('warnings_json'), []), admin=technical,
-                                 uses_files=run_uses_files(child), empty_knowledge_scope=run_without_knowledge_scope(child))
+                                 uses_files=run_uses_files(child), empty_knowledge_scope=run_without_knowledge_scope(child),
+                                 reader=False)
         conclusion = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')
         if view['state'] != 'done':
             conclusion = view['state_label'] or PENDING
@@ -650,7 +824,7 @@ def _raw_row(item, child, edits, *, label, readable=True, technical=False) -> di
         display, summary = _legacy_summary(item, child)
         return dict(row, state='legacy', display=display or '完成', summary=summary, view=None)
     reason = item.get('safe_reason') or (child or {}).get('error_text') or '这一份没有完成'
-    return dict(row, state='not_checked', display=NOT_CHECKED, reasons=[attention_text(reason)], view=None)
+    return dict(row, state='not_checked', display=NOT_CHECKED, reasons=[attention_text(reason, reader=False)], view=None)
 
 
 # Where a batch wrapper freezes the one skill version its objects run on.
@@ -680,7 +854,7 @@ def _child_matches(item, child, bound_version, parent_run_id, child_version) -> 
             and child.get('bound_parent_run_id') == parent_run_id)
 
 
-def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict | None]:
+def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list[dict], dict | None]:
     """Every object of a table or record batch, in order, each in its own author shape when it has one."""
     from app.services.object_access_policy import check_object_read_access
     error = check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=parent_run_id,
@@ -753,7 +927,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         else:
             readable, label = True, _object_label(item)
         row = _row(item, child, edits.get(item['child_id'], []), label=label, readable=readable,
-                   parent_status=parent_status, technical=role == 'admin')
+                   parent_status=parent_status, technical=role == 'admin', reader=reader)
         row['object_attributes'] = (
             {label: _cell(identity.get(key)) for key, label in [('record_number', '病案号'), ('admission_date', '入院日期'), ('hospital', '医院')]}
             if item['profile'] == 'encounter_batch_v1' and readable else
@@ -769,10 +943,14 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
     writing_batch = writing_batch or (has_records and not decision_batch and any(
         (row.get('view') or {}).get('writing_metrics') is not None for row in rows))
     for row in rows:
-        project_batch_row(row, writing_batch=writing_batch)
+        project_batch_row(row, writing_batch=writing_batch, reader=reader)
+        if reader and row.get('view'):
+            child = children[row['child_run_id']]
+            row['view'] = with_run_warnings(row['view'], loads_json(child.get('warnings_json'), []), admin=role == 'admin',
+                uses_files=run_uses_files(child), empty_knowledge_scope=run_without_knowledge_scope(child))
     from app.services.result_item_review_service import batch_counts
     batch_counts(conn, parent_run_id, rows, items, children)
-    return result_reader_view(rows, role=role), shape
+    return result_reader_view(rows, role=role, reader=reader), shape
 
 
 BUCKET_LABELS = dict(problem='有问题', manual='需人工', running='运行中', not_finished='未完成', clear='正常')
@@ -807,7 +985,7 @@ def row_bucket(row):
     if (row.get('state') == 'manual_required' or row.get('display') == PENDING or c.get('manual_count', 0) or c.get('state') == 'coverage_unknown'
             or any(v.get('unknown_count') != 0 for v in (decision.get('checks') or {}).values())):
         return 'manual'
-    if any(m['group'] == 'coverage' for m in attention_messages(view)):
+    if any(m['group'] == 'coverage' for m in attention_messages(view, reader=False)):
         return 'manual'
     return 'clear'
 
@@ -822,7 +1000,7 @@ def _sentence(value):
     return re.split(r'[。；;]', text, maxsplit=1)[0].strip()
 
 
-def row_summary(row):
+def row_summary(row, *, reader=True):
     """A bounded first sentence from the saved conclusion and first populated problem field."""
     view, c = row.get('view') or {}, row.get('result_completion') or {}
     conclusion = _sentence(row.get('display'))
@@ -831,7 +1009,9 @@ def row_summary(row):
     if row.get('is_check_result'):
         from app.services.runtime_limits import UNFINISHED_REASONS
 
-        stop = _sentence(next(iter(c.get('stop_reasons') or []), ''))
+        reason = next(iter(c.get('stop_reasons') or []), '')
+        notice = _reader_stop(reason) if reader else None
+        stop = _sentence(notice.split('，', 1)[0] if notice else reason)
         generic_reason = UNFINISHED_REASONS['result_not_submitted']
         groups = c.get('unfinished_reasons') or []
         unfinished = '；'.join(f"{g['count']} 项未完成：{stop if stop and g['reason'] == generic_reason else g['reason']}"
@@ -850,7 +1030,9 @@ def row_summary(row):
         reasons = (row.get('reasons') or view.get('reasons') or c.get('stop_reasons')
                    or [p.get('reason') for p in c.get('pending') or []] or ['这一份尚未完成'])
         status = '运行失败' if row.get('execution_status') == 'failed' else '未完成'
-        return (status + '：' + _sentence(reasons[0]))[:60]
+        notice = _reader_stop(reasons[0]) if reader else None
+        reason = notice.split('，', 1)[0] if notice else reasons[0]
+        return (status + '：' + _sentence(reason))[:60]
     problem = ''
     if row['bucket'] != 'clear':
         blocks = [*(view.get('fields') or []), *(view.get('sections') or [])]
@@ -875,12 +1057,18 @@ def row_summary(row):
     return (problem if problem and problem != conclusion else '')[:60]
 
 
-def project_batch_row(row, *, writing_batch=False):
+def project_batch_row(row, *, writing_batch=False, reader=True):
     metrics = (row.get('view') or {}).get('writing_metrics')
     writing_batch = writing_batch or metrics is not None
     if writing_batch:
         row['result_kind'] = 'writing'
     row['bucket'] = row_bucket(row)
+    # An explanation without a limit hit describes scope, and cannot change the classified result.
+    runtime_limits = row.pop('_reader_runtime_limits', None)
+    if reader and runtime_limits:
+        row['result_completion'] = {**row['result_completion'], 'runtime_limits': runtime_limits}
+        if row.get('view'):
+            row['view'] = {**row['view'], 'result_completion': row['result_completion']}
     if writing_batch:
         completion = row.get('result_completion') or {}
         partial = (completion.get('record_writing') or {}).get('partial_delivery') is True
@@ -889,7 +1077,7 @@ def project_batch_row(row, *, writing_batch=False):
         return row
     if row.get('is_check_result') or row['bucket'] == 'running':
         row['display'] = BUCKET_LABELS[row['bucket']]
-    row['summary'] = row_summary(row)
+    row['summary'] = row_summary(row, reader=reader)
     return row
 
 
@@ -971,15 +1159,19 @@ def _field_source_text(view, values, parts):
     return '\n'.join('、'.join(e['labels']) + '：' + _source_text(view, [e['ref']]) for e in grouped.values())
 
 
-def attention_explanation(view):
+def attention_explanation(view, *, include_coverage=True, reader=True):
     titles = {'coverage': '没查全的地方（需要人工核对）', 'manual': '需要人工核对的问题'}
-    messages = attention_messages(view)
+    if not include_coverage:
+        del titles['coverage']
+    messages = view.get('attention') if reader else None
+    if messages is None:
+        messages = attention_messages(view, reader=reader)
     parts = [titles[group] + '：' + '；'.join(m['text'] for m in messages if m['group'] == group)
              for group in titles if any(m['group'] == group for m in messages)]
     return '\n'.join(parts)
 
 
-def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:
+def author_rows_xlsx(shape: dict, rows: list[dict], *, reader=True) -> bytes:
     """One row per object; the author's columns in order, edited values, sources last."""
     if any(r.get('decision') or r.get('decision_batch') for r in rows):
         from app.services.decision_result_presentation import decision_xlsx
@@ -988,11 +1180,11 @@ def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:
     from app.services.batch_export_presentation import finish_workbook
     book = Workbook()
     book.remove(book.active)
-    _author_sheet(book, '明细', shape, rows, with_bucket=True)
+    _author_sheet(book, '明细', shape, rows, with_bucket=True, reader=reader)
     return finish_workbook(book)
 
 
-def _author_sheet(book, title, shape, rows, *, with_bucket=False):
+def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
     from app.services.batch_export_presentation import append_row
     shape = AuthorShape.model_validate(shape)
     sheet = book.create_sheet(title)
@@ -1008,22 +1200,26 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False):
         attribute_values = [_cell(row.get('object_attributes', {}).get(key)) for key in attributes]
         from app.services.runtime_limit_visibility import safe_explanation as explanation
         c = row.get('result_completion') or (view or {}).get('result_completion')
-        completion_text = explanation(c) if c else ''
+        completion_text = (completion_explanation(c) if reader else explanation(c)) if c else ''
         # Use the page's exclusive buckets; a review limit can coexist with a found problem.
         bucket_labels = WRITING_BUCKET_LABELS if row.get('result_kind') == 'writing' else BUCKET_LABELS
-        bucket_cells = [bucket_labels[row_bucket(row)]] if with_bucket else []
+        bucket_cells = [bucket_labels[(row.get('bucket') if reader else None) or row_bucket(row)]] if with_bucket else []
         if not view:
             append_row(sheet, [row['label'], row['display']] + [''] * len(parts) + ['；'.join(row.get('reasons') or []), '', '']
                 + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
             continue
         if c:
-            completion_text = '；'.join([c['label'], *[m['text'] for m in attention_messages(view) if m['group'] == 'coverage']])
+            messages = view.get('attention') if reader else None
+            if messages is None:
+                messages = attention_messages(view, reader=reader)
+            completion_text = '；'.join([c['label'], *[m['text'] for m in messages
+                if m['group'] == 'coverage' and (not reader or m['text'] != c['label'])]])
         values = {f['key']: f for f in view['fields']} if view['fields'] else {s['key']: s for s in view['sections']}
         cells = [_cell(values[key].get('value', values[key].get('text'))) for key, _ in parts]
         sources = _field_source_text(view, values, parts)
         edited = [p for p, e in ((('conclusion', (view['conclusion'] or {}).get('edit')),) + tuple(
             (v.get('label') or v.get('title'), v.get('edit')) for v in values.values())) if e]
-        note = attention_explanation(view)
+        note = attention_explanation(view, include_coverage=not (reader and c), reader=reader)
         conclusion = view.get('conclusion') or {}
         if conclusion.get('edit') and conclusion.get('value') != conclusion.get('display'):
             note += '；人工修改结论：' + str(conclusion.get('value') or '') + '（覆盖情况另列）'
@@ -1033,7 +1229,7 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False):
 
 
 
-def author_runs_workbook(runs, edits) -> bytes:
+def author_runs_workbook(runs, edits, *, role='admin') -> bytes:
     """Export of many runs: a sheet per skill version (its shape may differ), rows in time order."""
     from openpyxl import Workbook
     from app.services.batch_export_presentation import finish_workbook
@@ -1051,10 +1247,15 @@ def author_runs_workbook(runs, edits) -> bytes:
             if 'hidden_reasons' in run:
                 rows.append(dict(label=row_label, display='不可查看', reasons=run['hidden_reasons'], view=None))
                 continue
-            view = completion_view(author_view(loads_json(run['author_result_json'], {}), edits.get(run['run_id'], []),
-                run_id=run['run_id'], version_id=run.get('skill_version_id')),
-                loads_json(run.get('output_object_json'), {}), status=run.get('status'), trace=completion_trace(run),
-                completion=run.get('result_completion') or for_saved_run(run))
+            view = run.get('reader_view')
+            if view is None:
+                view = completion_view(author_view(loads_json(run['author_result_json'], {}), edits.get(run['run_id'], []),
+                    run_id=run['run_id'], version_id=run.get('skill_version_id')),
+                    loads_json(run.get('output_object_json'), {}), status=run.get('status'), trace=completion_trace(run),
+                    completion=run.get('result_completion') or for_saved_run(run))
+                view = with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin',
+                    uses_files=run_uses_files(run), empty_knowledge_scope=run_without_knowledge_scope(run))
+                view = result_reader_view(view, role=role)
             display = view['conclusion']['display'] if view['conclusion'] else (view['state_label'] or '完成')
             rows.append(dict(label=row_label, display=display, state=view['state'], view=view))
         _author_sheet(book, f'版本 {label}'[:31], shape, rows)

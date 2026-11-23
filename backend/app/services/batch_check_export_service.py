@@ -28,9 +28,11 @@ def workbook_bytes(projection, *, technical=True):
                                       record_label=str(item.get('record_label') or ''), technical=technical)
     records = book.active
     records.title = '逐份汇总'
+    classified = any('result_classification' in item for item in projection['items'])
     records.append(['序号', '就诊', '入院日期', '医院', '状态', '执行状态', '子报告链接',
         '问题提示数', '阻断问题数', '未检查数', '台账状态', '范围是否确定', '病历引用状态',
-        '依据状态', '药师审核状态', '安全原因', '问题点', '触发条件', '推理链路', '建议动作', '不适用条目数', '未见可疑条目数', '需人工确认药物类别条目数', '摘要说明（不计问题）'])
+        '依据状态', '药师审核状态', '安全原因', '问题点', '触发条件', '推理链路', '建议动作', '不适用条目数', '未见可疑条目数', '需人工确认药物类别条目数', '摘要说明（不计问题）',
+        *(['结果分类'] if classified else [])])
     for item in projection['items']:
         def issue_text(key):
             return '\n\n'.join(f"{i['issue_id']} [{state_label(i['record_evidence_status'])} / {state_label(i['basis_status'])}]\n{i.get(key) or ''}"
@@ -44,6 +46,8 @@ def workbook_bytes(projection, *, technical=True):
             *[issue_text(key) for key in ('problem', 'trigger', 'reasoning', 'recommendation')],
             item.get('not_applicable_count'), item.get('checked_ok_count'), item.get('class_confirmation_count'),
             '\n\n'.join(item.get('summary_notes', []))]
+        if classified:
+            values.append(item.get('result_classification'))
         append_row(records, values)
     totals = book.create_sheet('总体计数')
     totals.append(['统计项', '数量'])
