@@ -9651,7 +9651,7 @@ export type ScheduledTask = {
   current_run_id: string | null;
   config_error_reason: string | null;
   last_run_id: string | null;
-  last_run_status: "success" | "failed" | null;
+  last_run_status: RunStatus | null;
   last_run_at: string | null;
   last_skip_at: string | null;
   last_skip_reason: string | null;
@@ -9662,6 +9662,7 @@ export type ScheduledTask = {
 };
 
 export type ScheduledTaskDetail = ScheduledTask & {
+  supports_sandbox_settings?: boolean;
   recent_runs: Array<{
     run_id: string;
     status: string;
@@ -9770,10 +9771,18 @@ export async function resumeScheduledTask(
   return requestJson(`/scheduled-tasks/${taskId}/resume`, { method: "POST" });
 }
 
-export async function listSelectableScheduledSkills(): Promise<
-  Array<{ skill_id: string; skill_name: string }>
-> {
-  return requestJson("/scheduled-tasks/selectable-skills");
+export type SelectableScheduledSkill = {
+  skill_id: string;
+  skill_name: string;
+  skill_version_id: string;
+  requires_input_text: boolean;
+  supports_sandbox_settings: boolean;
+};
+
+export async function listSelectableScheduledSkills(
+  target?: { skill_id: string; skill_version_id: string },
+): Promise<SelectableScheduledSkill[]> {
+  return requestJson(withQuery("/scheduled-tasks/selectable-skills", target ?? {}));
 }
 
 export async function previewCron(

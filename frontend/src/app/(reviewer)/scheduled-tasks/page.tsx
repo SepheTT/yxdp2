@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -24,6 +24,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
+import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
 import {
   getFeatureFlags,
   listScheduledTasks,
@@ -33,6 +34,7 @@ import {
   deleteScheduledTask,
   type ScheduledTask,
   type ScheduledTaskListResponse,
+  type SelectableScheduledSkill,
 } from "@/lib/api";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -71,6 +73,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useSelectableScheduledSkills } from "@/components/scheduled-tasks/selectable";
+import { scheduleConfigError, scheduleLabel, scheduleTimezone } from "@/components/scheduled-tasks/presentation";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
 import { oneShotEndLabel, shanghaiDateTime } from '@/components/scheduled-tasks/one-shot';
 import { toast } from "sonner";
@@ -111,16 +115,6 @@ const RUN_LABEL: Record<string, string> = {
   failed: "失败",
   running: "执行中",
 };
-
-function cronToHuman(task: ScheduledTask): string {
-  if (task.trigger_type === 'run_at') return `只执行一次 · ${shanghaiDateTime(task.run_at)}`;
-  if (task.trigger_type === "interval" && task.interval_seconds) {
-    const mins = task.interval_seconds / 60;
-    if (mins >= 60) return `每 ${Math.round(mins / 60)} 小时`;
-    return `每 ${mins} 分钟`;
-  }
-  return task.cron_expression || "—";
-}
 
 function relativeTime(iso: string | null): string {
   if (!iso) return "—";
@@ -219,9 +213,11 @@ export default function ScheduledTasksPage() {
   const [data, setData] = useState<ScheduledTaskListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const latestListRequest = useRef(0);
 
   // Filters
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState("current");
+  const [showHistory, setShowHistory] = useState(false);
   const [skillFilter, setSkillFilter] = useState<string>("all");
   const [keyword, setKeyword] = useState("");
   const [page, setPage] = useState(0);
@@ -230,46 +226,110 @@ export default function ScheduledTasksPage() {
   // Dialog
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<ScheduledTask | null>(null);
-  const [handoffConsumed, setHandoffConsumed] = useState(false);
+  const actorId = user?.user_id;
+  const canLoad = featureOk === true && user?.role !== "viewer";
+  const catalog = useSelectableScheduledSkills(actorId, canLoad);
+  const handoffKey = presetSkillId && presetSkillVersionId
+    ? JSON.stringify([presetSkillId, presetSkillVersionId]) : undefined;
+  const consumed = useRef<string>();
+  const handoffPending = Boolean(handoffKey && consumed.current !== handoffKey);
+  const handoffLookup = useSelectableScheduledSkills(
+    actorId, canLoad && handoffPending,
+    presetSkillId ?? undefined, presetSkillVersionId ?? undefined,
+  );
+  const [activeHandoff, setActiveHandoff] = useState<SelectableScheduledSkill | null>(null);
+  const [handoffUnavailable, setHandoffUnavailable] = useState(false);
 
-  // Open the creation dialog once when arriving from the publish handoff.
   useEffect(() => {
-    if (!presetSkillId || handoffConsumed) return;
+    setDialogOpen(false);
     setEditingTask(null);
+    setActiveHandoff(null);
+    setHandoffUnavailable(false);
+  }, [actorId]);
+
+  const consumeHandoff = useCallback(() => {
+    if (!handoffKey || consumed.current === handoffKey) return false;
+    consumed.current = handoffKey;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("skill_id");
+    params.delete("skill_version_id");
+    const query = params.toString();
+    router.replace(query ? `/scheduled-tasks?${query}` : "/scheduled-tasks", { scroll: false });
+    return true;
+  }, [handoffKey, router, searchParams]);
+
+  useEffect(() => {
+    if (!handoffKey) {
+      consumed.current = undefined;
+      return;
+    }
+    if (!actorId || !canLoad || catalog.status !== "ready"
+        || handoffLookup.status !== "ready" || !consumeHandoff()) return;
+    const item = handoffLookup.items[0];
+    if (item) {
+      setActiveHandoff(item);
+      setEditingTask(null);
+      setDialogOpen(true);
+    } else {
+      setHandoffUnavailable(true);
+    }
+  }, [actorId, canLoad, catalog.status, consumeHandoff, handoffKey, handoffLookup.items, handoffLookup.status]);
+
+  function openTaskDialog(task: ScheduledTask | null) {
+    consumeHandoff();
+    setActiveHandoff(null);
+    setHandoffUnavailable(false);
+    setEditingTask(task);
     setDialogOpen(true);
-    setHandoffConsumed(true);
-  }, [handoffConsumed, presetSkillId]);
+  }
+
+  function closeDialog(open: boolean) {
+    setDialogOpen(open);
+    if (!open) setActiveHandoff(null);
+  }
+
+  const availableCount = catalog.items.length + Number(
+    Boolean(activeHandoff && !catalog.items.some((skill) => skill.skill_id === activeHandoff.skill_id)),
+  );
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<ScheduledTask | null>(null);
 
+  const listQuery = useMemo(() => ({
+    status: showHistory ? "history" as const : statusFilter,
+    skill_id: skillFilter === "all" ? undefined : skillFilter,
+    keyword: keyword || undefined,
+    limit: pageSize,
+    offset: page * pageSize,
+  }), [showHistory, statusFilter, skillFilter, keyword, page, pageSize]);
+  const latestListQuery = useRef(listQuery);
+  useLayoutEffect(() => {
+    latestListQuery.current = listQuery;
+  }, [listQuery]);
+
   const fetchData = useCallback(async () => {
+    const request = ++latestListRequest.current;
     setLoading(true);
     setError("");
     try {
-      const res = await listScheduledTasks({
-        status: statusFilter === "all" ? undefined : statusFilter,
-        skill_id: skillFilter === "all" ? undefined : skillFilter,
-        keyword: keyword || undefined,
-        limit: pageSize,
-        offset: page * pageSize,
-      });
-      setData(res);
+      const res = await listScheduledTasks(latestListQuery.current);
+      if (request === latestListRequest.current) setData(res);
     } catch {
-      setError("加载失败，请稍后重试");
+      if (request === latestListRequest.current) setError("加载失败，请稍后重试");
     } finally {
-      setLoading(false);
+      if (request === latestListRequest.current) setLoading(false);
     }
-  }, [statusFilter, skillFilter, keyword, page, pageSize]);
+  }, []);
 
   useEffect(() => {
-    if (featureOk) fetchData();
-  }, [featureOk, fetchData]);
+    if (canLoad && actorId) void fetchData();
+    return () => { latestListRequest.current++; };
+  }, [actorId, canLoad, fetchData, listQuery]);
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
   const distinctSkills = data?.distinct_skills ?? [];
-  const activeFilterCount = Number(statusFilter !== "all")
+  const activeFilterCount = Number(!showHistory && statusFilter !== "current")
     + Number(skillFilter !== "all")
     + Number(keyword.trim().length > 0);
   const pageStats = useMemo(() => {
@@ -286,12 +346,7 @@ export default function ScheduledTasksPage() {
   if (featureOk === null) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "工作台" }, { label: "定时任务" }]}>
-          <Button size="sm" disabled>
-            <Plus className="mr-1 h-4 w-4" />
-            新建定时任务
-          </Button>
-        </Header>
+        <Header breadcrumbs={[{ label: "工作台" }, { label: "定时任务" }]} />
         <Main className="space-y-6">
           <section className="rounded-2xl border border-faint px-5 py-4 shadow-sm">
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
@@ -366,9 +421,11 @@ export default function ScheduledTasksPage() {
   return (
     <>
       <Header breadcrumbs={[{ label: "工作台" }, { label: "定时任务" }]}>
-        <Button size="sm" onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
-          <Plus className="h-4 w-4 mr-1" /> 新建定时任务
-        </Button>
+        {catalog.status === "ready" && availableCount > 0 && (
+          <Button size="sm" onClick={() => openTaskDialog(null)}>
+            <Plus className="h-4 w-4 mr-1" /> 新建定时任务
+          </Button>
+        )}
       </Header>
       <Main className="space-y-6">
         <section className="rounded-2xl border border-faint px-5 py-4 shadow-sm">
@@ -384,9 +441,10 @@ export default function ScheduledTasksPage() {
                 <Badge variant="secondary" className="bg-background/80">
                   本页运行中 {pageStats.active + pageStats.executing} 条
                 </Badge>
-                <Badge variant="secondary" className="bg-background/80">
-                  可选能力 {distinctSkills.length} 项
-                </Badge>
+                {catalog.status === "ready" && <Badge variant="secondary" className="bg-background/80">
+                  可选能力 {availableCount} 项
+                </Badge>}
+                {catalog.status === "loading" && <span role="status">正在加载可选能力…</span>}
                 {activeFilterCount > 0 ? (
                   <Badge variant="warning" className="bg-background/80">
                     已启用 {activeFilterCount} 个筛选条件
@@ -422,13 +480,37 @@ export default function ScheduledTasksPage() {
           </div>
         </section>
 
+        {catalog.status === "error" && <Alert variant="destructive">
+          <AlertTitle>暂时无法加载可选能力</AlertTitle>
+          <AlertDescription><Button variant="outline" size="sm" onClick={catalog.retry}>重试加载能力</Button></AlertDescription>
+        </Alert>}
+        {catalog.status === "ready" && availableCount === 0 && <Alert>
+          <AlertTitle>当前没有可以定时运行的能力</AlertTitle>
+          <AlertDescription>
+            定时任务只能发送文字。需要手动选择病历、表格或上传文件的能力，请在能力页面运行。
+            请联系平台管理员，为你开通支持定时运行的能力。
+          </AlertDescription>
+        </Alert>}
+        {handoffUnavailable && <Alert>
+          <AlertTitle>这个版本目前无法定时运行</AlertTitle>
+          <AlertDescription>请在能力页面运行，或另选支持定时的能力。</AlertDescription>
+        </Alert>}
+        {handoffPending && handoffLookup.status === "error" && <Alert variant="destructive">
+          <AlertTitle>暂时无法确认指定版本</AlertTitle>
+          <AlertDescription><Button variant="outline" size="sm" onClick={handoffLookup.retry}>重试确认版本</Button></AlertDescription>
+        </Alert>}
         <PageSectionCard
-          title="定时任务列表"
+          title={showHistory ? "已下线任务历史" : "定时任务列表"}
           action={(
-            <Button variant="outline" size="sm" onClick={() => void fetchData()} disabled={loading}>
-              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
-              刷新
-            </Button>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => { setShowHistory(!showHistory); setPage(0); }}>
+                {showHistory ? "返回当前任务" : "查看已下线任务历史"}
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => { void fetchData(); catalog.retry(); }} disabled={loading}>
+                {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
+                刷新
+              </Button>
+            </div>
           )}
         >
           <ListToolbar
@@ -438,7 +520,7 @@ export default function ScheduledTasksPage() {
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    setStatusFilter("all");
+                    setStatusFilter("current");
                     setSkillFilter("all");
                     setKeyword("");
                     setPage(0);
@@ -447,10 +529,7 @@ export default function ScheduledTasksPage() {
                   <TimerReset className="mr-2 h-4 w-4" />
                   重置筛选
                 </Button>
-                <Button size="sm" onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  新建定时任务
-                </Button>
+
               </>
             )}
           >
@@ -467,13 +546,13 @@ export default function ScheduledTasksPage() {
               </div>
             </ToolbarField>
 
-            <ToolbarField label="状态">
-              <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(0); }}>
+            {!showHistory && <ToolbarField label="状态">
+              <Select value={statusFilter} onValueChange={(v) => { if (v) { setStatusFilter(v); setPage(0); } }}>
                 <SelectTrigger className="h-10 w-[150px]">
                   <SelectValue placeholder="状态" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">全部状态</SelectItem>
+                  <SelectItem value="current">当前任务</SelectItem>
                   <SelectItem value="active">已启用</SelectItem>
                   <SelectItem value="executing">本次执行中</SelectItem>
                   <SelectItem value="paused">已暂停</SelectItem>
@@ -481,7 +560,7 @@ export default function ScheduledTasksPage() {
                   <SelectItem value="error">配置异常</SelectItem>
                 </SelectContent>
               </Select>
-            </ToolbarField>
+            </ToolbarField>}
 
             <ToolbarField label="能力">
               <Select value={skillFilter} onValueChange={(v) => { setSkillFilter(v); setPage(0); }}>
@@ -521,14 +600,8 @@ export default function ScheduledTasksPage() {
             <div className="px-6 py-6">
               <EmptyState
                 icon={<CalendarClock className="h-10 w-10" />}
-                title="还没有定时任务"
-                description="创建后可以在这里统一查看启停状态、调度频率和最近执行结果。"
-                action={(
-                  <Button onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    创建第一个定时任务
-                  </Button>
-                )}
+                title={activeFilterCount ? "没有符合筛选条件的任务" : showHistory ? "还没有已下线任务" : "还没有定时任务"}
+                description={activeFilterCount ? "请调整筛选条件。" : !showHistory && availableCount > 0 ? "新建任务后，可以在这里查看执行记录。" : ""}
               />
             </div>
           ) : (
@@ -572,10 +645,10 @@ export default function ScheduledTasksPage() {
                           <TableCell>
                             <div className="space-y-2">
                               <Badge variant={statusMeta.variant}>
-                                {oneShotEndLabel(task) || (task.config_error_reason === "skill_archived" ? "能力已下线" : statusMeta.label)}
+                                {oneShotEndLabel(task) || (task.config_error_reason ? scheduleConfigError(task.config_error_reason).badge : statusMeta.label)}
                               </Badge>
                               <p className="text-badge leading-relaxed text-muted-foreground">
-                                {task.completed_at ? statusMeta.description : task.config_error_reason === "skill_archived" ? "关联的能力已被管理员下线" : task.trigger_type === 'run_at' && displayStatus === 'active' ? '将在指定时间执行一次' : statusMeta.description}
+                                {task.completed_at ? statusMeta.description : task.config_error_reason ? scheduleConfigError(task.config_error_reason).alert : task.trigger_type === 'run_at' && displayStatus === 'active' ? '将在指定时间执行一次' : statusMeta.description}
                               </p>
                             </div>
                           </TableCell>
@@ -585,19 +658,12 @@ export default function ScheduledTasksPage() {
                                 {task.skill_name || "能力已下线"}
                               </div>
                               <div className="text-badge text-muted-foreground">
-                                时区 {task.timezone || "UTC"}
+                                {scheduleTimezone(task.timezone)}
                               </div>
                             </div>
                           </TableCell>
                           <TableCell>
-                            <div className="space-y-2">
-                              <div className="text-caption font-medium text-foreground">{cronToHuman(task)}</div>
-                              <div className="text-badge text-muted-foreground">
-                                {task.trigger_type === 'run_at' ? '北京时间；执行结束后自动完成' : task.trigger_type === "cron"
-                                  ? task.cron_expression || "—"
-                                  : `固定间隔 ${task.interval_seconds || 0} 秒`}
-                              </div>
-                            </div>
+                            <div className="text-caption font-medium text-foreground">{scheduleLabel(task)}</div>
                           </TableCell>
                           <TableCell>
                             <div className="space-y-2">
@@ -620,7 +686,7 @@ export default function ScheduledTasksPage() {
                                   {task.last_run_status === "success"
                                     ? <CheckCircle2 className="h-3 w-3" />
                                     : <XCircle className="h-3 w-3" />}
-                                  {RUN_LABEL[task.last_run_status] || task.last_run_status}
+                                  {RUN_LABEL[task.last_run_status] || getSkillRunStatusMeta(task.last_run_status).label}
                                 </Badge>
                               ) : (
                                 <span className="text-caption-light text-muted-foreground">暂无执行记录</span>
@@ -653,7 +719,7 @@ export default function ScheduledTasksPage() {
                                 >
                                   手动触发
                                 </DropdownMenuItem>
-                                <DropdownMenuItem disabled={Boolean(task.completed_at) || (task.trigger_type === 'run_at' && Boolean(task.current_run_id))} onClick={() => { setEditingTask(task); setDialogOpen(true); }}>
+                                <DropdownMenuItem disabled={Boolean(task.completed_at) || (task.trigger_type === 'run_at' && Boolean(task.current_run_id))} onClick={() => openTaskDialog(task)}>
                                   编辑
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
@@ -693,11 +759,11 @@ export default function ScheduledTasksPage() {
 
       <TaskDialog
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={closeDialog}
         task={editingTask}
-        presetSkillId={presetSkillId}
-        presetSkillVersionId={presetSkillVersionId}
-        onSuccess={() => { setDialogOpen(false); fetchData(); }}
+        catalog={catalog}
+        handoff={activeHandoff}
+        onSuccess={() => { closeDialog(false); void fetchData(); }}
       />
 
       <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>

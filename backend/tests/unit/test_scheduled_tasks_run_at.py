@@ -109,9 +109,10 @@ class RunAtTests(unittest.TestCase):
         from app.scheduled_worker import _execute_sync
         conn = MagicMock()
         get_conn.return_value.__enter__.return_value = conn
+        failed.return_value = True
         get_task.return_value = dict(task_id='t', trigger_type='run_at', is_active=False, current_run_id='run')
         _execute_sync('t', 'run', 1)
-        failed.assert_called_once_with(conn, 'run', '任务已暂停，后续重试已停止', commit=False)
+        failed.assert_called_once_with(conn, 'run', '任务已暂停，后续重试已停止', commit=False, queued_only=True)
         release.assert_called_once_with(conn, 't', 'run', 'failed')
         run.assert_not_called()
         execute.assert_not_called()
@@ -187,3 +188,29 @@ class RunAtTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WeekdayPresetTests(unittest.TestCase):
+
+    def test_preset_dates_match_preview_and_scheduler_registration(self):
+        from datetime import datetime, timezone
+        from unittest.mock import MagicMock, patch
+        from app.scheduler_main import _register_job
+        from app.services.scheduled_task_service import preview_cron
+
+        base = datetime(2026, 11, 20, 1, tzinfo=timezone.utc)  # 周五 09:00 北京时间
+        for rule, expected in (("0 8 * * mon", [23, 30]), ("0 8 * * mon-fri", [23, 24])):
+            with self.subTest(rule=rule), patch("datetime.datetime", wraps=datetime) as clock:
+                clock.now.return_value = base
+                preview = preview_cron(rule)["next_runs"]
+                scheduler = MagicMock()
+                scheduler.get_job.return_value = None
+                _register_job(scheduler, {
+                    "task_id": "calendar-test", "trigger_type": "cron", "cron_expression": rule,
+                    "timezone": "Asia/Shanghai",
+                })
+                trigger = scheduler.add_job.call_args.kwargs["trigger"]
+                first = trigger.get_next_fire_time(None, base)
+                second = trigger.get_next_fire_time(first, first)
+                self.assertEqual([first.day, second.day], expected)
+                self.assertEqual(preview[:2], [value.isoformat() for value in (first, second)])

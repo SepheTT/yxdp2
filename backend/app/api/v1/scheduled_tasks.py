@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_current_user, get_is_admin, require_role
+from app.api.deps import get_is_admin, require_role
 from app.core.database import get_conn
 from app.schemas.auth import CurrentUser
 
@@ -112,10 +112,16 @@ def api_list_tasks(
 
 
 @router.get("/selectable-skills")
-def api_selectable_skills(current_user: CurrentUser = Depends(get_current_user)):
+def api_selectable_skills(
+    skill_id: Optional[str] = None,
+    skill_version_id: Optional[str] = None,
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    if (skill_id is None) != (skill_version_id is None) or skill_id == "" or skill_version_id == "":
+        raise HTTPException(422, "请同时指定能力及其版本。")
     from app.services.scheduled_task_service import list_selectable_skills
     with get_conn() as conn:
-        return list_selectable_skills(conn, current_user.user_id)
+        return list_selectable_skills(conn, current_user.user_id, skill_id=skill_id, skill_version_id=skill_version_id)
 
 
 @router.post("/preview-cron")

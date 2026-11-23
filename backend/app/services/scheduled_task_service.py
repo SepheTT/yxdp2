@@ -7,16 +7,17 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
-from app.services.skill_predicates import is_skill_drift
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.services.default_agent_substrate_marker import default_agent_substrate_exclusion_sql
+from app.services.patient_record_skill_input import schema_fields
 from app.services.skill_runtime_policy import (
-    invalid_pinned_install_exclusion_sql,
-    published_ready_pin_version_sql,
+    batch_resolve_runtime_policies,
     resolve_runtime_policy,
 )
 
@@ -149,10 +150,11 @@ def create_scheduled_task(
             "skill_id": skill_id,
             "user_id": user_id,
             "input_config_json": input_config_json,
+            "input_text": input_text,
         },
     )
     if config_error:
-        raise ValueError(f"skill_not_runnable: {config_error}")
+        raise ValueError(config_error_message(config_error))
 
     task_id = str(uuid.uuid4())
     now = utc_now_iso()
@@ -247,22 +249,14 @@ def update_scheduled_task(
         if effective_trigger != 'run_at':
             updates['run_at'] = None
 
-    if "skill_id" in updates:
-        # Changing the Skill drops any version pin that belonged to the old one:
-        # a pin is only meaningful for the Skill it was created against.
-        updates["input_config_json"] = _merge_task_version_pin(
-            updates.get("input_config_json", task.get("input_config_json")), None
-        )
-        config_error = _check_task_config(
-            conn,
-            {
-                "skill_id": updates["skill_id"],
-                "user_id": user_id,
-                "input_config_json": updates["input_config_json"],
-            },
-        )
+    if updates.keys() & {"skill_id", "input_text", "input_config_json"}:
+        if updates.get("skill_id", task["skill_id"]) != task["skill_id"]:
+            updates["input_config_json"] = _merge_task_version_pin(
+                updates.get("input_config_json", task.get("input_config_json")), None
+            )
+        config_error = _check_task_config(conn, {**task, **updates})
         if config_error:
-            raise ValueError(f"skill_not_runnable: {config_error}")
+            raise ValueError(config_error_message(config_error))
 
     now = utc_now_iso()
     updates["updated_at"] = now
@@ -353,7 +347,9 @@ def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
     task["skill_name"] = skill["skill_name"] if skill else None
 
     # Config error detection (same logic as execution step 3)
-    task["config_error_reason"] = _check_task_config(conn, task)
+    version, reason = resolve_scheduled_task_version(conn, task)
+    task["config_error_reason"] = reason
+    task["supports_sandbox_settings"] = _supports_sandbox_settings(version)
     task["skill_version_id"] = pinned_task_version_id(task.get("input_config_json"))
 
     # Recent runs (last 20)
@@ -402,6 +398,10 @@ def list_scheduled_tasks(
     where = ["user_id = %s"]
     params: list = [user_id]
 
+    history = """is_active = FALSE AND completed_at IS NULL AND current_run_id IS NULL
+        AND EXISTS (SELECT 1 FROM skills history_skill
+                    WHERE history_skill.skill_id = scheduled_tasks.skill_id
+                      AND history_skill.status = 'archived')"""
     filter_error = False
     filter_active = False
     if status == "active":
@@ -428,11 +428,15 @@ def list_scheduled_tasks(
 
     where_sql = " AND ".join(where)
 
+    if status in {"current", "history"}:
+        table_history = history if status == "history" else f"NOT ({history})"
+        where_sql += f" AND ({table_history})"
     total_row = fetch_one(conn, f"SELECT COUNT(*) AS cnt FROM scheduled_tasks WHERE {where_sql}", tuple(params))
     total = total_row["cnt"] if total_row else 0
 
     # For error filter: fetch all rows (paginate in Python after config check)
     qualified_where = where_sql.replace('user_id', 'st.user_id').replace('skill_id = %s', 'st.skill_id = %s').replace('is_active', 'st.is_active').replace('current_run_id', 'st.current_run_id').replace('task_name', 'st.task_name')
+    qualified_where = qualified_where.replace("scheduled_tasks.skill_id", "st.skill_id")
     if filter_error or filter_active:
         rows = fetch_all(
             conn,
@@ -492,40 +496,48 @@ def list_scheduled_tasks(
     }
 
 
-def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
-    """List installed + runnable skills for the task creation form."""
+def list_selectable_skills(
+    conn: Any, user_id: str, *, skill_id: Optional[str] = None, skill_version_id: Optional[str] = None
+) -> list[dict]:
+    """List the exact versions the scheduling entry can accept."""
+    selection = "AND s.skill_id = %s" if skill_id else ""
+    params = (user_id, user_id, skill_id) if skill_id else (user_id, user_id)
     rows = fetch_all(
         conn,
-        f"""SELECT DISTINCT ON (s.skill_id) s.skill_id, s.skill_name
-           FROM skills s
-           LEFT JOIN skill_installs si ON si.installed_skill_id = s.skill_id
-             AND (
-                  si.user_id = %s
-                  OR (s.visibility_scope = 'system' AND si.user_id IN ('system', 'default'))
-             )
-             AND si.status = 'active'
-           JOIN skill_versions sv ON sv.skill_version_id = COALESCE(
-               {published_ready_pin_version_sql()},
-               (SELECT skill_version_id FROM skill_versions
-                WHERE skill_id = s.skill_id AND is_published = 1
-                ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
-           )
-           WHERE s.execution_profile = 'general_flexible'
-             AND s.status = 'published'
-             AND NULLIF(BTRIM(s.archived_at), '') IS NULL
-             AND (
-                  COALESCE(s.owner_user_id, s.updated_by, '') = %s
-                  OR s.visibility_scope = 'system'
-                  OR si.user_id = %s
-             )
-             AND {invalid_pinned_install_exclusion_sql()}
-             AND sv.is_published = 1
-             AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
-             AND (sv.runtime_mode != 'deep_agent' OR sv.runtime_status = 'ready')
-           ORDER BY s.skill_id, (si.user_id = %s) DESC""",
-        (user_id, user_id, user_id, user_id, user_id),
+        f"""SELECT s.* FROM skills s
+            WHERE s.execution_profile = 'general_flexible'
+              AND s.status = 'published' AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+              AND {_schedule_visible_sql()}
+              AND (COALESCE(NULLIF(BTRIM(s.owner_user_id), ''),
+                            NULLIF(BTRIM(s.updated_by), ''), 'system') = %s
+                   OR s.visibility_scope IN ('system', 'shared')
+                   OR EXISTS (SELECT 1 FROM skill_installs si WHERE si.installed_skill_id = s.skill_id
+                              AND si.user_id = %s AND si.status = 'active'))
+              {selection}
+            ORDER BY s.skill_name, s.skill_id""",
+        params,
     )
-    return [{"skill_id": r["skill_id"], "skill_name": r["skill_name"]} for r in rows]
+    skills = {row["skill_id"]: row for row in rows}
+    if skill_version_id and skill_id in skills:
+        decisions = {skill_id: _resolve_policy(conn, skill_id, user_id, skill_version_id,
+                                               prefetched_skill=skills[skill_id])}
+    else:
+        decisions = batch_resolve_runtime_policies(
+            conn, list(skills), user_id=user_id, purpose="scheduled_task_config",
+            require_general=True, prefetched_skills=skills, fetch_all_fn=fetch_all,
+        )
+    items = []
+    for key, decision in decisions.items():
+        version, reason = _scheduled_candidate(conn, decision, user_id)
+        if reason:
+            continue
+        items.append({
+            "skill_id": key, "skill_name": skills[key]["skill_name"],
+            "skill_version_id": version["skill_version_id"],
+            "requires_input_text": _scheduled_text_contract(version)[1],
+            "supports_sandbox_settings": _supports_sandbox_settings(version),
+        })
+    return items
 
 
 def preview_cron(cron_expression: str) -> dict:
@@ -610,40 +622,170 @@ def release_lease(conn: Any, task_id: str, run_id: str, status: str) -> None:
 # ─── Config error detection ────────────────────────────────────────
 
 
-def _check_task_config(conn: Any, task: dict) -> Optional[str]:
-    """Check task config health. Uses installed version resolution (same as execution)."""
-    user_id = task.get("user_id", "system")
-    decision = resolve_runtime_policy(
-        conn,
-        task["skill_id"],
-        user_id=user_id,
-        is_admin=False,
-        purpose="scheduled_task_config",
-        require_general=True,
-        # The health check must ask about the same version the worker will run,
-        # or a task pinned to a version that stopped being publishable would
-        # keep reporting healthy.
-        explicit_version_id=pinned_task_version_id(task.get("input_config_json")),
-        require_published_version=True,
-        fetch_one_fn=fetch_one,
-        fetch_all_fn=fetch_all,
-    )
-    if decision.get("reason") == "skill_not_found":
-        return "skill_missing"
-    if decision.get("reason") == "archived":
-        return "skill_archived"
-    if decision.get("reason") == "drift_repair_required":
-        return "skill_drift_repair_required"
-    if decision.get("reason") == "not_published":
-        return "skill_missing"
-    if decision.get("reason") in {"not_general_flexible", "install_required"}:
-        return "version_unavailable"
-    if decision.get("reason") == "runtime_not_ready":
-        return "runtime_not_ready"
-    if not decision.get("can_run"):
-        return "version_unavailable"
+_CONFIG_ERROR_MESSAGES = {
+    "skill_missing": "这个能力已不存在或未发布，请另选一个能力。",
+    "skill_archived": "这个能力已下线，请另选一个能力。",
+    "skill_drift_repair_required": "这个能力暂时不可用，请联系平台管理员。",
+    "version_unavailable": "这个能力或版本目前不可用，请另选一个能力。",
+    "runtime_not_ready": "这个能力尚未准备好，请稍后再试或联系平台管理员。",
+    "scheduled_input_unsupported": "这个能力需要在运行时填写专用表单或选择材料，请到能力页面运行。",
+    "scheduled_input_required": "请填写每次执行的内容。",
+    "scheduled_input_invalid": "请填写一段普通文字，或按能力要求补齐文字内容。",
+    "scheduled_workflow_disabled": "流程运行暂时关闭，请稍后再试或另选能力。",
+}
 
-    return None
+
+def config_error_message(reason: str) -> str:
+    return _CONFIG_ERROR_MESSAGES.get(reason, "任务配置暂时不可用，请重新选择能力。")
+
+
+def _schedule_visible_sql() -> str:
+    return ("NULLIF(BTRIM(s.replaced_by_skill_id), '') IS NULL AND "
+            f"{default_agent_substrate_exclusion_sql()}")
+
+
+def _resolve_policy(conn, skill_id, user_id, pin, *, prefetched_skill=None):
+    return resolve_runtime_policy(
+        conn, skill_id, user_id=user_id, is_admin=False, purpose="scheduled_task_config",
+        require_general=True, explicit_version_id=pin, require_published_version=True,
+        prefetched_skill=prefetched_skill, fetch_one_fn=fetch_one, fetch_all_fn=fetch_all,
+    )
+
+
+def _supports_sandbox_settings(version: Optional[dict]) -> bool:
+    if not version or version.get("runtime_mode") != "deep_agent":
+        return False
+    from app.services.general_task_service import _resolve_execution_protocol
+
+    return _resolve_execution_protocol(version) in {"tool_runtime_v1", "code_block_v1"}
+
+
+def _scheduled_text_contract(version: dict) -> tuple[Optional[str], bool, Optional[str]]:
+    """Return support error, text required, and the typed workflow text key."""
+    unavailable = ("scheduled_input_unsupported", False, None)
+    fields = schema_fields(version)
+    contract = loads_json(version.get("launch_contract_json"), {}) or {}
+    meta = loads_json(version.get("authoring_meta_json"), {}) or {}
+    if not isinstance(contract, dict) or not isinstance(meta, dict):
+        return unavailable
+    if contract.get("requires_upload") is True or any(meta.get(key) for key in (
+        "table_batch_entry", "table_batch_intent", "document_batch_entry", "document_batch_intent",
+    )):
+        return unavailable
+    if any(field.get("type") in ("encounter", "list<encounter>") or field.get("decision_input")
+           for field in fields):
+        return unavailable
+
+    mode = version.get("runtime_mode") or "default"
+    if mode in {"default", "deep_agent"}:
+        required = [field for field in fields if field.get("required")]
+        if len(required) > 1 or any(field.get("type") not in {"text", "textarea", "string"}
+                                    for field in required):
+            return unavailable
+        return None, bool(required), None
+    if mode != "workflow":
+        return unavailable
+
+    definition = loads_json(version.get("compiled_dsl_json"), None)
+    if not isinstance(definition, dict) or not isinstance(definition.get("nodes"), list):
+        return unavailable
+    workflow_format = definition.get("format")
+    if workflow_format not in {"workflow_v1", "general_workflow_v1", "general_workflow_v2"}:
+        return unavailable
+    start_type = "start" if workflow_format == "workflow_v1" else "start_input"
+    starts = [node for node in definition["nodes"]
+              if isinstance(node, dict) and node.get("type") == start_type]
+    if len(starts) != 1 or not starts[0].get("id"):
+        return unavailable
+    if workflow_format == "general_workflow_v2":
+        from app.services.general_workflow_v2_service import workflow_v2_enabled
+
+        if not workflow_v2_enabled():
+            return "scheduled_workflow_disabled", False, None
+        config = starts[0].get("config")
+        fields = config.get("fields") if isinstance(config, dict) else None
+    else:
+        if not isinstance(definition.get("frozen_versions"), dict):
+            return unavailable
+        if workflow_format == "workflow_v1":
+            if any(field.get("required") and field.get("type") not in {"text", "textarea", "string"}
+                   for field in fields):
+                return unavailable
+            return None, any(field.get("required") for field in fields), None
+        data = starts[0].get("data")
+        fields = (data.get("fields") or []) if isinstance(data, dict) else []
+        if fields == []:
+            return None, True, "text"
+
+    if not isinstance(fields, list) or len(fields) != 1 or not isinstance(fields[0], dict):
+        return unavailable
+    field = fields[0]
+    key = field.get("key")
+    if field.get("type") != "text" or not isinstance(key, str) or not key.strip():
+        return unavailable
+    if workflow_format == "general_workflow_v2" and (
+        not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", key)
+        or not isinstance(field.get("required"), bool)
+        or set(field) - {"key", "label", "type", "required", "description", "options"}
+        or field.get("options") not in (None, [])
+        or "description" in field and not isinstance(field["description"], str)
+    ):
+        return unavailable
+    return None, bool(field.get("required")), key
+
+
+def _scheduled_candidate(conn, decision, user_id):
+    reason = decision.get("reason")
+    if not decision.get("can_run"):
+        return None, {
+            "skill_not_found": "skill_missing", "not_published": "skill_missing",
+            "archived": "skill_archived", "drift_repair_required": "skill_drift_repair_required",
+            "runtime_not_ready": "runtime_not_ready",
+        }.get(reason, "version_unavailable")
+    version = decision.get("version")
+    if not version or decision.get("relationship") == "legacy_system_install":
+        return None, "version_unavailable"
+    error, _, _ = _scheduled_text_contract(version)
+    if error:
+        return version, error
+    if version.get("runtime_mode") == "deep_agent":
+        from app.services.skill_run_service import _has_deep_agent_resources
+
+        if not _has_deep_agent_resources(conn, version["skill_id"], version,
+                                         user_id=user_id, is_admin=False):
+            return version, "runtime_not_ready"
+    return version, None
+
+
+def resolve_scheduled_task_version(conn: Any, task: dict) -> tuple[Optional[dict], Optional[str]]:
+    """Resolve the version and check the effective task input for that version."""
+    user_id = task.get("user_id", "system")
+    skill_id = task["skill_id"]
+    decision = _resolve_policy(conn, skill_id, user_id, pinned_task_version_id(task.get("input_config_json")))
+    if decision.get("can_run") and not fetch_one(
+        conn, f"SELECT 1 FROM skills s WHERE s.skill_id = %s AND s.execution_profile = 'general_flexible' AND {_schedule_visible_sql()}",
+        (skill_id,),
+    ):
+        return None, "version_unavailable"
+    version, error = _scheduled_candidate(conn, decision, user_id)
+    if error:
+        return version, error
+
+    _, required, key = _scheduled_text_contract(version)
+    value = task.get("input_text") or ""
+    if key:
+        decoded = loads_json(value, None)
+        if isinstance(decoded, dict):
+            value = decoded.get(key)
+            if value is not None and not isinstance(value, str):
+                return version, "scheduled_input_invalid"
+    if required and not (value or "").strip():
+        return version, "scheduled_input_required"
+    return version, None
+
+
+def _check_task_config(conn: Any, task: dict) -> Optional[str]:
+    return resolve_scheduled_task_version(conn, task)[1]
 
 
 # ─── Helpers ────────────────────────────────────────────────────────
