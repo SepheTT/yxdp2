@@ -3742,17 +3742,122 @@ def reconcile_content_restore_evidence(
     return get_content_deployment(conn, str(current["import_id"]))
 
 
+def _verified_state_receipt(result: Mapping[str, Any]) -> dict[str, Any]:
+    receipt = result.get("receipt")
+    if not isinstance(receipt, dict) or receipt.get("receipt_hash") != _receipt_hash(receipt):
+        raise ContentReleaseError("target_state_receipt_not_ready")
+    return receipt
+
+
 def get_content_environment_state_receipt(conn: Any, target_environment_key: str) -> dict[str, Any]:
     row = fetch_one(
         conn,
-        """SELECT * FROM skill_asset_imports
+        """SELECT result_json FROM skill_asset_imports
            WHERE target_environment_key=%s AND is_current IS TRUE""",
         (target_environment_key,),
     )
     if not row:
         raise ContentReleaseError("content_environment_state_missing")
+    return _verified_state_receipt(loads_json(row.get("result_json"), {}) or {})
+
+
+def _release_receipt_summary(row: Mapping[str, Any], result: Mapping[str, Any]) -> dict[str, Any] | None:
+    try:
+        receipt = _verified_state_receipt(result)
+    except ContentReleaseError:
+        return None
+
+    kind = receipt.get("receipt_kind")
+    time_field = {"activated": "activated_at", "restored": "restored_at"}.get(kind)
+    if (
+        not time_field
+        or not row.get("release_id")
+        or not row.get("desired_state_hash")
+        or receipt.get("target_environment_key") != row.get("target_environment_key")
+        or receipt.get("deployment_id") != row.get("import_id")
+        or receipt.get("release_id") != row["release_id"]
+        or receipt.get("desired_state_hash") != row["desired_state_hash"]
+        or not isinstance(receipt.get("smoke"), dict)
+        or receipt["smoke"].get("status") != "pass"
+    ):
+        return None
+
+    timestamp = receipt.get(time_field)
+    if not isinstance(timestamp, str):
+        return None
+    try:
+        if datetime.fromisoformat(timestamp.replace("Z", "+00:00")).tzinfo is None:
+            return None
+    except ValueError:
+        return None
+    return {"release_id": row["release_id"], "receipt_kind": kind, time_field: timestamp}
+
+
+def get_current_content_release(conn: Any, target_environment_key: str) -> dict[str, Any]:
+    """Read the release pointer and maintenance state in the same statement snapshot."""
+    rows = fetch_all(
+        conn,
+        """WITH current_rows AS (
+               SELECT import_id, target_environment_key, release_id, desired_state_hash,
+                      status, result_json, activation_snapshot_json
+               FROM skill_asset_imports
+               WHERE target_environment_key=%s AND is_current IS TRUE
+               LIMIT 2
+           ), fence AS (
+               SELECT COALESCE((
+                   SELECT setting_value_json::jsonb FROM system_settings
+                   WHERE setting_key='content_release_write_fence'
+               ), '{}'::jsonb) AS value
+           )
+           SELECT current_rows.*, fence.value->'active' = 'true'::jsonb AS fence_active,
+                  owner.status AS fence_status, owner.target_environment_key AS fence_environment,
+                  previous.import_id AS previous_id, previous.release_id AS previous_release_id,
+                  previous.desired_state_hash AS previous_state_hash, previous.result_json AS previous_result
+           FROM fence
+           LEFT JOIN current_rows ON TRUE
+           LEFT JOIN skill_asset_imports AS owner ON owner.import_id=fence.value->>'deployment_id'
+           LEFT JOIN skill_asset_imports AS previous
+               ON previous.import_id=(current_rows.activation_snapshot_json::jsonb #>> '{before,deployment_id}')
+               AND previous.target_environment_key=current_rows.target_environment_key""",
+        (target_environment_key,),
+    )
+    summary = {"target_environment_key": target_environment_key, "status": "unconfirmed"}
+    if len(rows) != 1:
+        return summary
+
+    row = rows[0]
     result = loads_json(row.get("result_json"), {}) or {}
-    receipt = result.get("receipt") if isinstance(result.get("receipt"), dict) else None
-    if not receipt or receipt.get("receipt_hash") != _receipt_hash(receipt):
-        raise ContentReleaseError("target_state_receipt_not_ready")
-    return receipt
+    receipt = _release_receipt_summary(row, result)
+    last_confirmed = receipt
+    if last_confirmed is None and row.get("previous_id"):
+        previous = {
+            "import_id": row["previous_id"],
+            "target_environment_key": target_environment_key,
+            "release_id": row["previous_release_id"],
+            "desired_state_hash": row["previous_state_hash"],
+        }
+        last_confirmed = _release_receipt_summary(previous, loads_json(row["previous_result"], {}) or {})
+
+    status = row.get("status")
+    fence_status = row.get("fence_status") if row.get("fence_active") else None
+    if row.get("fence_active") and row.get("fence_environment") != target_environment_key:
+        return summary
+    if "restore_required" in (status, fence_status):
+        summary["status"] = "restore_required"
+    elif "activated_degraded" in (status, fence_status):
+        summary["status"] = "check_failed"
+    elif row.get("fence_active") or status == "activated_pending_smoke":
+        summary["status"] = "changing"
+    elif not row.get("import_id"):
+        summary["status"] = "empty"
+    elif status == "activated" and receipt:
+        after_activation = result.get("post_activation_smoke")
+        if receipt["receipt_kind"] == "restored" or after_activation is None or (
+            isinstance(after_activation, dict) and after_activation.get("status") == "pass"
+        ):
+            return {**summary, "status": "confirmed", "release": receipt}
+        summary["status"] = "check_failed"
+
+    if last_confirmed:
+        summary["last_confirmed_release"] = last_confirmed
+    return summary

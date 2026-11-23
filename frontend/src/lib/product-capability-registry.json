@@ -97,8 +97,8 @@
     },
     {
       "id": "agents.chat",
-      "label": "任务",
-      "description": "进入任务工作区，开始或继续任务",
+      "label": "对话",
+      "description": "开始或继续对话",
       "route": "/chat",
       "sourceFile": "src/app/(reviewer)/chat/page.tsx",
       "ownerDomain": "agents",
@@ -127,8 +127,8 @@
     },
     {
       "id": "agents.chat_session",
-      "label": "历史任务",
-      "description": "继续、重命名或删除已有任务",
+      "label": "历史对话",
+      "description": "继续、重命名或删除已有对话",
       "route": "/chat/[sessionId]",
       "sourceFile": "src/app/(reviewer)/chat/[sessionId]/page.tsx",
       "ownerDomain": "agents",
@@ -187,7 +187,7 @@
     {
       "id": "agents.my_skills",
       "label": "能力",
-      "description": "统一浏览智能体和技能，并按当前用户授权启动能力",
+      "description": "查看你有权访问的能力",
       "route": "/my-skills",
       "sourceFile": "src/app/my-skills/page.tsx",
       "ownerDomain": "agents",
@@ -391,7 +391,7 @@
     },
     {
       "id": "tasks.run_detail",
-      "label": "任务详情",
+      "label": "运行详情",
       "description": "查看运行进度、结果、证据和产物",
       "route": "/skill-runs/[runId]",
       "sourceFile": "src/app/skill-runs/[runId]/page.tsx",
@@ -949,7 +949,7 @@
     {
       "id": "agent_admin.assets",
       "label": "内容发布",
-      "description": "导出、导入并部署能力内容（内容发布）",
+      "description": "打包、安装和启用能力与资料",
       "route": "/skill-assets",
       "sourceFile": "src/app/(admin)/skill-assets/page.tsx",
       "ownerDomain": "agent_admin",
@@ -965,10 +965,10 @@
         "Skill资产"
       ],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": false,
+      "showInManagementDirectory": true,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "header",
+      "entrySurface": "management_directory",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -997,8 +997,8 @@
     },
     {
       "id": "agent_admin.sandbox_settings",
-      "label": "运行时镜像",
-      "description": "管理沙箱镜像、构建、日志和回滚",
+      "label": "能力运行环境",
+      "description": "管理能力运行所需的工具与环境",
       "route": "/sandbox-settings",
       "sourceFile": "src/app/(admin)/sandbox-settings/page.tsx",
       "ownerDomain": "agent_admin",
@@ -1199,8 +1199,8 @@
     },
     {
       "id": "platform.external_apis",
-      "label": "外部 API",
-      "description": "管理对外 API 暴露和访问配置",
+      "label": "向外部系统开放能力",
+      "description": "选择外部系统可以调用的能力",
       "route": "/external-apis",
       "sourceFile": "src/app/(admin)/external-apis/page.tsx",
       "ownerDomain": "platform",
@@ -1212,6 +1212,7 @@
       ],
       "searchableKeywords": [
         "外部API",
+        "外部 API",
         "接口"
       ],
       "showInPrimaryNav": false,
@@ -1223,8 +1224,8 @@
     },
     {
       "id": "platform.external_tenants",
-      "label": "API 调用方",
-      "description": "管理外部 API 调用方及隔离配置",
+      "label": "外部系统访问账号",
+      "description": "管理外部系统的访问账号和权限",
       "route": "/external-tenants",
       "sourceFile": "src/app/(admin)/external-tenants/page.tsx",
       "ownerDomain": "platform",
@@ -1236,6 +1237,7 @@
       ],
       "searchableKeywords": [
         "API调用方",
+        "API 调用方",
         "外部接入方",
         "租户"
       ],
@@ -1298,8 +1300,8 @@
     },
     {
       "id": "operations.api_readiness",
-      "label": "API 可调用状态",
-      "description": "查看外部 API 就绪性和 Smoke 回执",
+      "label": "外部调用检查",
+      "description": "查看对外开放情况和试调用结果",
       "route": "/platform-config/api-readiness",
       "sourceFile": "src/app/(admin)/platform-config/api-readiness/page.tsx",
       "ownerDomain": "operations",
@@ -1323,8 +1325,8 @@
     },
     {
       "id": "operations.offline_delivery",
-      "label": "离线交付状态",
-      "description": "查看离线部署回执和验证状态",
+      "label": "离线安装检查",
+      "description": "查看离线安装和检查结果",
       "route": "/platform-config/offline-delivery",
       "sourceFile": "src/app/(admin)/platform-config/offline-delivery/page.tsx",
       "ownerDomain": "operations",

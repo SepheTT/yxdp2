@@ -31,13 +31,9 @@ export default function PlatformConfigPage() {
 
   return (
     <>
-      <Header fixed>
-        <div className="flex min-w-0 items-center gap-3">
-          <h1 className="shrink-0 whitespace-nowrap text-page-title">管理中心</h1>
-          <span className="hidden whitespace-nowrap text-caption text-muted-foreground lg:inline">组织、平台与运行管理</span>
-        </div>
-      </Header>
+      <Header fixed breadcrumbs={[{ label: "管理中心" }]} />
       <Main>
+        <h1 className="text-page-title">管理中心</h1>
         <ManagementCenterSections capabilities={capabilities} />
         <PendingEncounterTrials />
         <details className="mt-6">

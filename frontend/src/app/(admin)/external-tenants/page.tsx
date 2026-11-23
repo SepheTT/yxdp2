@@ -158,7 +158,7 @@ export default function ExternalTenantsPage(): JSX.Element {
       });
       setTenants(response.tenants ?? []);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 API 调用方失败");
+      toast.error(error instanceof Error ? error.message : "加载 外部系统访问账号失败");
     } finally {
       setLoading(false);
     }
@@ -173,7 +173,7 @@ export default function ExternalTenantsPage(): JSX.Element {
     try {
       setDetail(await getAdminExternalTenant(tenantId));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 API 调用方详情失败");
+      toast.error(error instanceof Error ? error.message : "加载 外部系统访问账号详情失败");
       setDetail(null);
     } finally {
       setDetailLoading(false);
@@ -218,9 +218,9 @@ export default function ExternalTenantsPage(): JSX.Element {
       setSelectedTenant(response.tenant.tenant_id, { preserveRevealedKey: true });
       await loadTenants();
       await loadDetail(response.tenant.tenant_id);
-      toast.success("API 调用方已创建");
+      toast.success("外部系统访问账号已创建");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "创建 API 调用方失败");
+      toast.error(error instanceof Error ? error.message : "创建 外部系统访问账号失败");
     } finally {
       setBusyAction(null);
     }
@@ -249,9 +249,9 @@ export default function ExternalTenantsPage(): JSX.Element {
       await updateAdminExternalTenant(selectedTenant.tenant_id, { status: nextStatus });
       await loadTenants();
       await loadDetail(selectedTenant.tenant_id);
-      toast.success(nextStatus === "active" ? "API 调用方已启用" : "API 调用方已禁用");
+      toast.success(nextStatus === "active" ? "外部系统访问账号已启用" : "外部系统访问账号已禁用");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "更新 API 调用方状态失败");
+      toast.error(error instanceof Error ? error.message : "更新 外部系统访问账号状态失败");
     } finally {
       setBusyAction(null);
     }
@@ -281,12 +281,12 @@ export default function ExternalTenantsPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "API 调用方" }]} />
+      <Header breadcrumbs={[{ label: "管理中心", href: "/platform-config" }, { label: "外部系统访问账号" }]} />
       <Main>
         <div className="flex flex-col gap-6">
           <PageSectionCard
-            title="API 调用方"
-            description="管理外部 API 调用方的访问身份、API key、已开放能力和调用记录。"
+            title="外部系统访问账号"
+            description="管理外部系统的访问账号、密钥、已开放能力和调用记录。"
             headerClassName="py-3"
             action={
               <div className="flex items-center gap-2">
@@ -576,7 +576,7 @@ export default function ExternalTenantsPage(): JSX.Element {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-[560px]">
           <DialogHeader>
-            <DialogTitle>新建 API 调用方</DialogTitle>
+            <DialogTitle>新建 外部系统访问账号</DialogTitle>
             <DialogDescription>创建调用方访问身份和第一把 API key；已有调用方不会被覆盖。</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">

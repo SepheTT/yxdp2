@@ -41,11 +41,12 @@ async function main(){
   globalThis.fetch=async()=>new Response(JSON.stringify({detail:status===403?'forbidden':'not found'}),{status});
   let error:any;try{await api.getChatSession('synthetic');}catch(e){error=e;}
   assert.equal(error.status,status);assert.match(error.message,status===403?/没有权限/:/不存在或已删除/);
-  view=render(<ChatLoadError message={error.message}/>);assert.equal(view.getByRole('link',{name:'返回任务列表'}).getAttribute('href'),'/chat');assert.equal(view.getByRole('link',{name:'新建任务'}).getAttribute('href'),'/chat');cleanup();
+  view=render(<ChatLoadError message={error.message}/>);assert.equal(view.getByRole('link',{name:'返回对话'}).getAttribute('href'),'/chat');assert.equal(view.getAllByRole('link').length,1);cleanup();
  }
  for(const fn of [api.clearChatMessages,api.deleteChatSession,()=>api.updateChatSession('s',{title:'合成标题'}),api.clearChatSessions]){
   globalThis.fetch=async()=>new Response('{}',{status:500});let error:any;try{await (fn as any)('s');}catch(e){error=e;}assert.match(error.message,/[\u3400-\u9fff]/);assert.doesNotMatch(error.message,/Failed/);
  }
+ await assert.rejects(() => api.clearChatSessions("synthetic-key"), { message: "清空全部对话记录失败，请重试。" });
  assert.match(new api.ApiRequestError(404,'Not Found').message,/不存在/);
  console.log('UI walkthrough DOM: releases empty selection/copy, vocabulary heading/template, scheduled task copy, 403/404 navigation and API errors passed');
 }

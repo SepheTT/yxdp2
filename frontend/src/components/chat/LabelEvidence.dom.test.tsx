@@ -14,9 +14,9 @@ async function main() {
   const { render, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
   const { DocumentGroundedAnswerCard } = await import("./DocumentGroundedAnswer");
   const { ComposerVerificationControl } = await import("./ComposerVerificationControl");
-  const scope = render(<ComposerVerificationControl mode="enhanced" onChange={() => {}}/>);
+  const scope = render(<ComposerVerificationControl expanded mode="enhanced" onChange={() => {}}/>);
   assert.equal(scope.queryByRole("checkbox"), null);
-  assert.equal(scope.getByRole("button", {name: "加强"}).getAttribute("aria-pressed"), "true");
+  assert.equal(scope.getByRole("button", {name: "尝试核对后回答"}).getAttribute("aria-pressed"), "true");
   cleanup();
   const metadata = {match_label: "通用名一致", package_version: "test-v1", data_license: "测试授权",
     label_id: "1", section: "药物相互作用", item_no: 0, sqlite_sha256: "a".repeat(64)};

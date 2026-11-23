@@ -256,8 +256,8 @@ test("sidebar exposes the external api management page", () => {
   assert.match(source, /platform\.external_apis/);
   assert.match(source, /platform\.external_tenants/);
   const registrySource = readFileSync(new URL("./product-capability-registry.json", import.meta.url), "utf8");
-  assert.match(registrySource, /外部 API/);
-  assert.match(registrySource, /API 调用方/);
+  assert.match(registrySource, /向外部系统开放能力/);
+  assert.match(registrySource, /外部系统访问账号/);
   assert.match(registrySource, /"\/external-apis"/);
   assert.match(registrySource, /"\/external-tenants"/);
 });

@@ -19,7 +19,7 @@ class EntryAuditChatFrontendTests(unittest.TestCase):
         self.assertIn(f"{count} passed, 0 failed", result.stdout)
 
     def test_capability_menus_model_and_reply_copy(self):
-        self.run_frontend("EntryCapabilityMenus.dom.test.tsx", 8)
+        self.run_frontend("EntryCapabilityMenus.dom.test.tsx", 10)
 
     def test_artifact_versions_and_copy(self):
         self.run_frontend("ArtifactPanel.entry-audit.dom.test.tsx", 5)

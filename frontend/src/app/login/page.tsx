@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { useBranding } from "@/lib/branding-context";
 import {
-  getChatFeatureUnavailableMessage,
+  CHAT_FEATURE_UNAVAILABLE_MESSAGE,
   getFeatureFlagsResult,
   normalizeAccessProfile,
 } from "@/lib/api";
@@ -83,7 +83,9 @@ function LoginPageInner() {
         defaultRoute = "/chat";
       }
       if (!result.flags.chat) {
-        toast.error(getChatFeatureUnavailableMessage(result, "login"));
+        toast.error(defaultRoute === "/"
+          ? `${CHAT_FEATURE_UNAVAILABLE_MESSAGE}，正在进入首页`
+          : CHAT_FEATURE_UNAVAILABLE_MESSAGE);
       }
       router.replace(defaultRoute);
     } catch {

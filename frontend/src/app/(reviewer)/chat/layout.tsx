@@ -6,7 +6,7 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { ChatSessionSidebarNav } from "@/components/chat/ChatSessionSidebarNav";
 import { ChatShellHeader } from "@/components/chat/ChatShellHeader";
 import {
-  getChatFeatureUnavailableMessage,
+  CHAT_FEATURE_UNAVAILABLE_MESSAGE,
   getFeatureFlagsResult,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -21,7 +21,6 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   const [chatEnabled, setChatEnabled] = useState(false);
   const [productShellEnabled, setProductShellEnabled] = useState(false);
   const [checkingChatFeature, setCheckingChatFeature] = useState(true);
-  const [chatUnavailableMessage, setChatUnavailableMessage] = useState("任务功能当前不可用");
 
   useEffect(() => {
     let cancelled = false;
@@ -32,11 +31,10 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
       setProductShellEnabled(result.flags.product_shell_v1);
       if (!result.flags.chat) {
         setChatEnabled(false);
-        setChatUnavailableMessage(getChatFeatureUnavailableMessage(result, "enter"));
         setCheckingChatFeature(false);
-        toast.error(getChatFeatureUnavailableMessage(result, "enter"));
         if (!isChatFirst) {
           router.replace("/");
+          toast.error(`${CHAT_FEATURE_UNAVAILABLE_MESSAGE}，正在返回首页`);
         }
         return;
       }
@@ -56,7 +54,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
       <div className="flex h-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground">
           <Loader2 className="h-6 w-6 animate-spin text-primary" />
-          <span>正在检查任务功能…</span>
+          <span>正在检查对话功能…</span>
         </div>
       </div>
     );
@@ -66,8 +64,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
     const unavailableState = (
       <div className="flex min-h-0 flex-1 items-center justify-center bg-background px-6">
         <div className="max-w-md text-center">
-          <h1 className="text-lg font-semibold text-foreground">任务功能当前不可用</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">{chatUnavailableMessage}</p>
+          <h1 className="text-lg font-semibold text-foreground">{CHAT_FEATURE_UNAVAILABLE_MESSAGE}</h1>
           <Button className="mt-5" variant="outline" onClick={() => window.location.reload()}>
             <RefreshCw className="size-4" aria-hidden="true" />
             刷新

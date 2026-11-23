@@ -142,7 +142,7 @@ test("simple direct answer stays compact and does not invent tasks", () => {
   assert(view.compact, "expected compact direct-answer state");
   assert(view.tasks.length === 0, `expected no tasks, got ${view.tasks.length}`);
   assert(view.skillCalls.length === 0, `expected no skill calls, got ${view.skillCalls.length}`);
-  assert(agentActivityModeLabel(view) === "增强核验", "a plain answer keeps the enhanced-verification label");
+  assert(agentActivityModeLabel(view) === "回答与核对", "a plain answer keeps the enhanced-verification label");
   assert(agentActivityModeLabel(view, "source_qa") === "资料问答", "source QA keeps its label");
 });
 

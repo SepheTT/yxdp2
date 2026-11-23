@@ -74,7 +74,7 @@ async function main() {
   let mode: string | undefined;
   render(<ComposerVerificationControl mode="source_qa" onChange={value => {mode = value;}} />);
   assert.equal(screen.queryByRole("checkbox"), null);
-  fireEvent.click(screen.getByRole("button", {name: "加强"}));
+  fireEvent.click(screen.getByRole("button", {name: "尝试核对后回答"}));
   assert.equal(mode, "enhanced");
   cleanup();
   const labelSource = {title: "甲药片（某甲公司，H00000001）（说明书数据包版本）", locator: "【儿童用药】 · 第 1 条",
@@ -144,18 +144,14 @@ async function main() {
   await waitFor(()=>assert.ok(screen.getByText(/精确原文/)));
   assert.ok(screen.getByText("程序识别；人工核验状态未确认"));
   assert.equal(sent,1);
-  let enhanced: any;
-  const listener=(event: Event)=>{enhanced=(event as CustomEvent).detail;};
-  window.addEventListener("source-qa-enhance",listener);
-  fireEvent.click(screen.getByRole("button",{name:"用增强核验重新回答"}));
-  assert.deepEqual(enhanced,{sessionId:"s",question:"原问题",scope:{doc_ids:["d"]}});
-  assert.equal(sent,1); // prefilling does not dispatch a hidden model request
-  window.removeEventListener("source-qa-enhance",listener);
+  assert.equal(screen.queryByRole("button",{name:"重新回答并尝试核对"}),null);
+  assert.equal(screen.queryByText(/已预填原问题/),null);
+  assert.equal(sent,1);
   cleanup();
   const host={origin:"host",turn_id:"t",allowed_effect:"read_text",external_operations:"not_executed",text:"本次仅生成文本，未执行外部操作。"};
   render(<SourceQaSources sessionId="s" value={{...value,display:{operation_notice:host}}} body="涉密档案不提供复印[S1]" />);
   assert.equal(screen.queryByLabelText("本次操作状态"),null);
-  assert.equal(screen.getAllByText(/本回答未经额外模型复核/).length,1);
+  assert.equal(screen.getAllByText(/回答生成后未再用模型核对/).length,1);
   assert.ok(screen.getByRole("button",{name:"查看来源S1"}));cleanup();
   const executed = {...host,external_operations:"executed",text:"已执行外部操作。"};
   render(<SourceQaSources sessionId="s" value={{...value,display:{operation_notice:executed}}} body="结果[S1]" />);

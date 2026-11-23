@@ -167,22 +167,22 @@ async function main() {
   assert.equal(view.queryByText(/当前搜索范围/), null);
   assert.equal(view.container.textContent?.includes("共 70 条会话"), false);
 
-  fireEvent.click(view.getByRole("button", { name: "新建任务" }));
+  fireEvent.click(view.getByRole("button", { name: "新建对话" }));
   assert.equal(records.newCount, 1);
 
-  fireEvent.change(view.getByRole("searchbox", { name: "搜索任务" }), {
+  fireEvent.change(view.getByRole("searchbox", { name: "搜索对话" }), {
     target: { value: "病例" },
   });
   assert.ok(view.getByRole("link", { name: /病例\s*复盘/ }));
   assert.equal((view.getByRole("link", { name: /病例\s*复盘/ }).textContent?.match(/(?:\d{4}\/)?\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}(?::\d{2})?/g) ?? []).length, 1, "搜索结果只显示一处时间");
-  assert.ok(view.getByText("搜索全部可见任务的标题和消息，最多显示 50 条。"));
+  assert.ok(view.getByText("搜索全部可见对话的标题和消息，最多显示 50 条。"));
   assert.ok(view.getByText("搜索结果（1）"));
   assert.equal(view.queryByText("资料整理"), null);
 
-  fireEvent.change(view.getByRole("searchbox", { name: "搜索任务" }), {
+  fireEvent.change(view.getByRole("searchbox", { name: "搜索对话" }), {
     target: { value: "" },
   });
-  fireEvent.keyDown(view.getByRole("button", { name: "任务操作 病例复盘" }), {
+  fireEvent.keyDown(view.getByRole("button", { name: "对话操作 病例复盘" }), {
     key: "Enter",
   });
   fireEvent.click(await view.findByRole("menuitem", { name: "重命名 病例复盘" }));
@@ -191,7 +191,7 @@ async function main() {
   fireEvent.keyDown(renameInput, { key: "Enter" });
   assert.deepEqual(records.renameIds, ["session-4"]);
 
-  fireEvent.keyDown(view.getByRole("button", { name: "任务操作 资料整理" }), {
+  fireEvent.keyDown(view.getByRole("button", { name: "对话操作 资料整理" }), {
     key: "Enter",
   });
   fireEvent.click(await view.findByRole("menuitem", { name: "删除 资料整理" }));
@@ -201,10 +201,10 @@ async function main() {
   fireEvent.click(view.getByRole("button", { name: "加载更多" }));
   assert.equal(records.loadMoreCount, 1);
 
-  fireEvent.keyDown(view.getByRole("button", { name: "最近任务操作" }), {
+  fireEvent.keyDown(view.getByRole("button", { name: "最近对话操作" }), {
     key: "Enter",
   });
-  fireEvent.click(await view.findByRole("menuitem", { name: "清空最近任务" }));
+  fireEvent.click(await view.findByRole("menuitem", { name: "清空全部对话记录" }));
   assert.equal(records.clearAllCount, 1);
 
   fireEvent.click(view.getByRole("link", { name: /药物咨询/ }));
@@ -212,7 +212,7 @@ async function main() {
   cleanup();
 
   const embeddedView = render(<Harness embedded />);
-  const embeddedSearch = embeddedView.getByRole("searchbox", { name: "搜索任务" });
+  const embeddedSearch = embeddedView.getByRole("searchbox", { name: "搜索对话" });
   const embeddedActiveTask = embeddedView.getByRole("link", { name: /病例复盘/ });
   assert.match(embeddedSearch.className, /bg-transparent/);
   assert.match(embeddedActiveTask.className, /bg-sidebar-accent/);
@@ -232,11 +232,12 @@ async function main() {
     new URL("./ChatSessionSidebarNav.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(source, /aria-label="打开任务列表"/);
+  assert.match(source, /aria-label="打开对话列表"/);
   assert.match(source, /<Sheet open=\{mobileOpen\} onOpenChange=\{setMobileOpen\}>/);
   assert.match(source, /onNavigate: \(\) => setMobileOpen\(false\)/);
   assert.match(source, /w-\[236px\]/);
-  assert.match(source, /<AlertDialogTitle>清空所有最近任务？<\/AlertDialogTitle>/);
+  assert.match(source, /<AlertDialogTitle>清空全部对话记录？<\/AlertDialogTitle>/);
+  assert.match(source, /包括较早、未加载和当前搜索未显示的记录/);
   assert.match(source, /clearChatSessions\(\)/);
   assert.match(source, /<DropdownMenuContent align="end" className="w-44">/);
   assert.match(source, /className="whitespace-nowrap text-red-600/);

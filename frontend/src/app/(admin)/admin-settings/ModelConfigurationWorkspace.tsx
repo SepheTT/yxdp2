@@ -29,6 +29,7 @@ import {
   type LlmProviderRow,
   type LlmRegistryInfo,
   type LlmRegistryModelRow,
+  type LlmTaskRouteRow,
   type Qwen36ThinkingMode,
   connectLlmProvider,
   createRegistryModel,
@@ -56,6 +57,12 @@ import { PageSectionCard } from "@/components/shared/PageSectionCard";
 
 const DOCUMENT_TASK = "document_distillation_extract";
 const AUTHORING_TASK = "general_capability_authoring_v1";
+
+const UNSUPPORTED_CAPABILITY: Record<LlmTaskRouteRow["capability"], string> = {
+  chat: "模型不支持对话",
+  reasoning: "模型不支持推理",
+  vision: "模型不支持图片识别",
+};
 
 const ERROR_MESSAGES: Record<string, string> = {
   provider_api_base_required: "请填写服务地址",
@@ -119,13 +126,23 @@ function modelSelectClassName() {
   return "h-11 w-full rounded-md border border-input bg-surface-raised px-3 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15";
 }
 
-function friendlyModelName(model: LlmRegistryModelRow | undefined, usage: UsageDraft) {
-  if (!model) return "尚未设置";
-  if (model.model_id === usage.authoring_model_id || model.model_id === usage.document_model_id) {
-    return "高质量模型";
-  }
-  if (model.model_id === usage.daily_chat_model_id) return "快速模型";
-  return model.capabilities.includes("reasoning") ? "平衡模型" : "通用模型";
+function modelDisplayNames(models: LlmRegistryModelRow[], providers: LlmProviderRow[]) {
+  const services = new Map(providers.map((provider) => [provider.provider_id, friendlyProviderName(provider)]));
+  const baseNames = models.map((model) => model.display_name?.trim() || model.model_name || model.model_alias);
+  const serviceNames = models.map((model, index) =>
+    `${baseNames[index]} · ${services.get(model.provider_id) || "模型服务"}`);
+  const duplicates = (values: string[]) =>
+    new Set(values.filter((value, index) => values.lastIndexOf(value) !== index));
+  const duplicateBase = duplicates(baseNames);
+  const duplicateService = duplicates(serviceNames);
+  return new Map(models.map((model, index) => [
+    model.model_id,
+    !duplicateBase.has(baseNames[index])
+      ? baseNames[index]
+      : duplicateService.has(serviceNames[index])
+        ? `${serviceNames[index]} · ${model.model_alias}`
+        : serviceNames[index],
+  ]));
 }
 
 function friendlyProviderName(provider: LlmProviderRow | undefined) {
@@ -217,6 +234,20 @@ export function ModelConfigurationWorkspace({
     () => (registry?.models ?? []).filter((model) => model.status !== "archived"),
     [registry?.models]
   );
+  const displayNames = useMemo(
+    () => modelDisplayNames(registry?.models ?? [], registry?.providers ?? []),
+    [registry?.models, registry?.providers],
+  );
+  function modelUnavailableReason(model: LlmRegistryModelRow | undefined, capability: LlmTaskRouteRow["capability"]) {
+    if (!model || model.status === "archived") return "所选模型不可用";
+    if (model.status !== "enabled") return "模型已停用";
+    if (!enabledProviders.has(model.provider_id)) return "模型服务已停用";
+    return model.capabilities.includes(capability) ? "" : UNSUPPORTED_CAPABILITY[capability];
+  }
+  function modelChoiceLabel(id: string, reason: string) {
+    const name = displayNames.get(id);
+    return name && reason ? `${name}（${reason}）` : name || reason;
+  }
   const selectedModel = visibleModels.find((model) => model.model_id === selectedModelId) || visibleModels[0];
   const providerById = useMemo(
     () => new Map((registry?.providers ?? []).map((provider) => [provider.provider_id, provider])),
@@ -238,7 +269,9 @@ export function ModelConfigurationWorkspace({
   );
   const previewRoute = changedRoutes[0] || registry?.task_routing[0];
   const previewModelId = previewRoute ? (routeDrafts[previewRoute.task_name] || previewRoute.model_id) : usageDraft.daily_chat_model_id;
-  const previewModel = usableModels.find((model) => model.model_id === previewModelId);
+  const previewModel = visibleModels.find((model) => model.model_id === previewModelId);
+  const previewUnavailable = previewModelId ? modelUnavailableReason(previewModel, previewRoute?.capability ?? "chat") : "";
+  const previewReady = registryMode === "true" && !registryForcedDisabled && !changedRoutes.length && !previewUnavailable;
 
   const handleError = useCallback(async (error: unknown, fallback: string) => {
     if (error instanceof ApiRequestError && error.status === 412) {
@@ -536,13 +569,12 @@ export function ModelConfigurationWorkspace({
             {usageRows.map((row) => {
               const Icon = row.icon;
               const model = visibleModels.find((item) => item.model_id === usageDraft[row.key]);
-              const providerEnabled = model ? enabledProviders.has(model.provider_id) : false;
-              const unavailableLabel = model
-                ? model.status !== "enabled" ? "模型已停用" : !providerEnabled ? "模型服务已停用" : ""
-                : "";
+              const unavailableLabel = usageDraft[row.key] ? modelUnavailableReason(model, "chat") : "";
               const health = model && !unavailableLabel ? healthByModel.get(model.model_id) : undefined;
               const authoringCheck = model ? authoringChecks.get(model.model_id) : undefined;
-              const authoringLabel = authoringCheck ? `最近检测：${authoringCheck.total_cases} 题过 ${authoringCheck.passed_cases} 题` : "尚未检测";
+              const authoringLabel = !authoringCheck ? "尚未检测" : authoringCheck.matches_current_config
+                ? `上次制作检测：${authoringCheck.passed_cases}/${authoringCheck.total_cases} 题通过`
+                : "历史检测，当前配置未确认";
               return (
                 <div key={row.key} className="grid gap-5 p-5 lg:grid-cols-[minmax(260px,1.15fr)_minmax(250px,0.9fr)_minmax(190px,0.65fr)] lg:items-center">
                   <div className="flex items-start gap-4">
@@ -563,18 +595,13 @@ export function ModelConfigurationWorkspace({
                       onChange={(event) => setUsageDraft((current) => ({ ...current, [row.key]: event.target.value }))}
                     >
                       <option value="">请选择模型</option>
-                      {model && unavailableLabel ? (
-                        <option value={model.model_id} disabled>{friendlyModelName(model, usageDraft)} · {model.model_name}（{unavailableLabel}）</option>
+                      {unavailableLabel ? (
+                        <option value={usageDraft[row.key]} disabled>{modelChoiceLabel(usageDraft[row.key], unavailableLabel)}</option>
                       ) : null}
-                      {usableModels.filter((item) => row.key !== "authoring_model_id" || item.capabilities.includes("chat")).map((item) => {
-                        const check = row.key === "authoring_model_id" ? authoringChecks.get(item.model_id) : undefined;
-                        return <option key={item.model_id} value={item.model_id}>
-                          {friendlyModelName(item, usageDraft)} · {item.model_name}
-                          {check ? `（最近检测：${check.total_cases} 题过 ${check.passed_cases} 题）` : ""}
-                        </option>;
-                      })}
+                      {visibleModels.filter((item) => !modelUnavailableReason(item, "chat")).map((item) => (
+                        <option key={item.model_id} value={item.model_id}>{displayNames.get(item.model_id)}</option>
+                      ))}
                     </select>
-                    {model ? <div className="truncate text-xs text-muted-foreground">{model.model_name}</div> : null}
                   </label>
                   <div className="space-y-1.5">
                     <span className="text-xs font-medium text-muted-foreground">状态</span>
@@ -583,13 +610,13 @@ export function ModelConfigurationWorkspace({
                         variant={unavailableLabel ? "secondary" : row.key === "authoring_model_id" ? "outline" : health ? (health.passed ? "success" : "destructive") : "outline"}
                         className="gap-1.5"
                       >
-                        {!unavailableLabel && (row.key === "authoring_model_id" ? authoringCheck && authoringCheck.passed_cases === authoringCheck.total_cases : health?.passed) ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
+                        {!unavailableLabel && (row.key === "authoring_model_id" ? authoringCheck?.matches_current_config && authoringCheck.passed_cases === authoringCheck.total_cases : health?.passed) ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
                         {unavailableLabel || (row.key === "authoring_model_id"
                           ? authoringLabel
                           : health ? health.passed ? (row.key === "daily_chat_model_id" ? "可正常使用" : "最近验证通过") : "验证未通过" : "尚未验证")}
                       </Badge>
                     </div>
-                    <div className="text-xs text-muted-foreground">{unavailableLabel ? "请先在模型服务或可用模型中启用" : row.key === "authoring_model_id" ? authoringCheck ? formatCheckedAt(authoringCheck.checked_at ?? undefined) : "检测结果仅供参考，不影响选择和使用" : health ? formatCheckedAt(health.created_at) : "可在“可用模型”中验证"}</div>
+                    <div className="text-xs text-muted-foreground">{unavailableLabel ? "请重新选择可用模型" : row.key === "authoring_model_id" ? authoringCheck ? formatCheckedAt(authoringCheck.checked_at ?? undefined) : "检测结果仅供参考，不影响选择和使用" : health ? formatCheckedAt(health.created_at) : "可在“可用模型”中验证"}</div>
                   </div>
                 </div>
               );
@@ -660,7 +687,7 @@ export function ModelConfigurationWorkspace({
           </div>
 
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(330px,0.9fr)]">
-            <PageSectionCard title={`${usableModels.length} 个可用模型`} description={`${visibleModels.length - usableModels.length > 0 ? `另有 ${visibleModels.length - usableModels.length} 个模型未启用。 ` : ""}友好名称用于帮助选择，真实模型 ID 保留在下一行。`} contentClassName="p-0">
+            <PageSectionCard title={`${usableModels.length} 个可用模型`} description={`${visibleModels.length - usableModels.length > 0 ? `另有 ${visibleModels.length - usableModels.length} 个模型未启用。 ` : ""}选择模型后可在技术信息中查看配置名称。`} contentClassName="p-0">
               {visibleModels.length === 0 ? (
                 <div className="px-5 py-12 text-center text-sm text-muted-foreground">连接模型服务后，模型会自动显示在这里。</div>
               ) : (
@@ -686,8 +713,7 @@ export function ModelConfigurationWorkspace({
                         <div className="flex min-w-0 items-center gap-3">
                           <span className={`size-3 shrink-0 rounded-full border-2 ${selected ? "border-primary bg-primary ring-2 ring-primary/15" : "border-muted-foreground/35"}`} />
                           <span className="min-w-0">
-                            <span className="block font-medium">{friendlyModelName(model, usageDraft)}</span>
-                            <span className="mt-0.5 block truncate text-xs text-muted-foreground">{model.model_name}</span>
+                            <span className="block font-medium">{displayNames.get(model.model_id)}</span>
                           </span>
                         </div>
                         <span className="truncate text-sm text-muted-foreground">{friendlyProviderName(providerById.get(model.provider_id))}</span>
@@ -700,7 +726,7 @@ export function ModelConfigurationWorkspace({
               )}
             </PageSectionCard>
 
-            <PageSectionCard title={selectedModel ? friendlyModelName(selectedModel, usageDraft) : "模型详情"} description={selectedModel?.model_name || "选择左侧模型查看详情"} contentClassName="p-5">
+            <PageSectionCard title={(selectedModel && displayNames.get(selectedModel.model_id)) || "模型详情"} description={selectedModel ? undefined : "选择左侧模型查看详情"} contentClassName="p-5">
               {selectedModel ? (
                 <div className="space-y-5">
                   <div>
@@ -783,7 +809,8 @@ export function ModelConfigurationWorkspace({
                 <div className="divide-y divide-border">
                   {registry.task_routing.map((route) => {
                     const chosenId = routeDrafts[route.task_name] || route.model_id;
-                    const chosenModel = usableModels.find((model) => model.model_id === chosenId);
+                    const chosenModel = visibleModels.find((model) => model.model_id === chosenId);
+                    const unavailableLabel = chosenId ? modelUnavailableReason(chosenModel, route.capability) : "";
                     const followsUsage = route.is_bootstrap && chosenId === route.model_id;
                     return (
                       <div key={route.task_name} className="grid gap-4 px-5 py-4 lg:grid-cols-[minmax(210px,1fr)_minmax(230px,0.9fr)_150px] lg:items-center">
@@ -799,17 +826,13 @@ export function ModelConfigurationWorkspace({
                             value={chosenId}
                             onChange={(event) => setRouteDrafts((current) => ({ ...current, [route.task_name]: event.target.value }))}
                           >
-                            {usableModels.filter((model) => route.task_name !== AUTHORING_TASK || model.capabilities.includes("chat")).map((model) => {
-                              const check = route.task_name === AUTHORING_TASK ? authoringChecks.get(model.model_id) : undefined;
-                              return (
-                                <option key={model.model_id} value={model.model_id}>
-                                  {friendlyModelName(model, usageDraft)} · {model.model_name}
-                                  {check ? ` · 最近检测：${check.total_cases} 题过 ${check.passed_cases} 题` : ""}
-                                </option>
-                              );
-                            })}
+                            {unavailableLabel ? (
+                              <option value={chosenId} disabled>{modelChoiceLabel(chosenId, unavailableLabel)}</option>
+                            ) : null}
+                            {visibleModels.filter((model) => !modelUnavailableReason(model, route.capability)).map((model) => (
+                              <option key={model.model_id} value={model.model_id}>{displayNames.get(model.model_id)}</option>
+                            ))}
                           </select>
-                          <div className="truncate text-xs text-muted-foreground">{chosenModel?.model_name || chosenId}</div>
                         </label>
                         <Badge variant={followsUsage ? "secondary" : "success"} className="w-fit">{followsUsage ? "跟随用途设置" : "固定使用此模型"}</Badge>
                       </div>
@@ -836,12 +859,11 @@ export function ModelConfigurationWorkspace({
                 </div>
                 <div className="rounded-md border border-faint bg-surface-subtle p-4">
                   <div className="text-xs text-muted-foreground">{changedRoutes.length ? "保存后使用" : "当前使用"}</div>
-                  <div className="mt-2 font-medium">{friendlyModelName(previewModel || usableModels[0], usageDraft)}</div>
-                  <div className="mt-1 break-all text-xs text-muted-foreground">{previewModel?.model_name || "尚未设置"}</div>
+                  <div className="mt-2 font-medium">{previewModelId ? modelChoiceLabel(previewModelId, previewUnavailable) : "尚未设置"}</div>
                 </div>
-                <Badge variant={registryMode === "true" && !registryForcedDisabled && !changedRoutes.length ? "success" : "secondary"} className="gap-1.5">
-                  {registryMode === "true" && !registryForcedDisabled && !changedRoutes.length ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
-                  {changedRoutes.length ? `${changedRoutes.length} 项待保存` : registryMode === "true" && !registryForcedDisabled ? "设置有效" : "设置待启用"}
+                <Badge variant={previewReady ? "success" : "secondary"} className="gap-1.5">
+                  {previewReady ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
+                  {changedRoutes.length ? `${changedRoutes.length} 项待保存` : previewUnavailable ? "请重新选择模型" : previewReady ? "设置有效" : "设置待启用"}
                 </Badge>
                 <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
                   更换模型后，未开始的任务会使用新设置；正在运行的任务不受影响。

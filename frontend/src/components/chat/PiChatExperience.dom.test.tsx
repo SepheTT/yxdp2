@@ -211,9 +211,9 @@ async function main() {
     return text;
   };
   assert.match(label({ activity: { ...activity, actions: [{ ...activity.actions[0], kind: "skill_call" }] } }), /任务处理/);
-  assert.match(label({ activity: { ...activity, actions: [{ ...activity.actions[0], kind: "knowledge_search" }] } }), /增强核验/);
+  assert.match(label({ activity: { ...activity, actions: [{ ...activity.actions[0], kind: "knowledge_search" }] } }), /回答与核对/);
   assert.match(label({ pendingKind: "task" }), /任务处理/);
-  assert.match(label({}), /增强核验/);
+  assert.match(label({}), /回答与核对/);
 }
 
 main().catch((error) => {

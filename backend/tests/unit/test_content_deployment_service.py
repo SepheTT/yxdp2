@@ -45,6 +45,73 @@ class ContentDeploymentServiceTests(unittest.TestCase):
         validate.assert_called_once_with(conn, 'dep', asset_key='skill:s', proof_run_id='target-run',
                 actor_user_id='reviewing-admin', result_correct=False, reviewed_version_id=None, reviewed_basis_hash=None)
 
+    def test_current_release_distinguishes_recovery_and_latest_smoke(self):
+        from app.services import content_deployment_service as service
+
+        row = dict(import_id="import", target_environment_key="target", release_id="release",
+                   desired_state_hash="state", status="activated")
+        receipt = dict(deployment_id="import", target_environment_key="target", release_id="release",
+                       desired_state_hash="state", receipt_kind="activated", smoke={"status": "pass"},
+                       activated_at="2026-11-22T04:12:00+08:00")
+        restored = {**receipt, "receipt_kind": "restored", "restored_at": "2026-11-22T09:34:00+08:00"}
+        for evidence, changes, final_check, status in (
+            (receipt, {}, "pass", "confirmed"),
+            (receipt, {}, "fail", "check_failed"),
+            (receipt, {"status": "activated_degraded"}, "fail", "check_failed"),
+            (receipt, {"status": "activated_pending_smoke"}, "pass", "changing"),
+            (restored, {}, "fail", "confirmed"),
+            ({**receipt, "desired_state_hash": "another"}, {}, "pass", "unconfirmed"),
+            (receipt, {"fence_active": True, "fence_environment": "target", "fence_status": "restore_required"}, "pass", "restore_required"),
+            (receipt, {"fence_active": True, "fence_environment": None}, "pass", "unconfirmed"),
+        ):
+            with self.subTest(status=status, kind=evidence["receipt_kind"]):
+                result = {"receipt": {**evidence, "receipt_hash": service._receipt_hash(evidence)}, "post_activation_smoke": {"status": final_check}}
+                with patch.object(service, "fetch_all", return_value=[{**row, **changes, "result_json": result}]) as fetch:
+                    actual = service.get_current_content_release(object(), "target")
+                fetch.assert_called_once()
+                self.assertEqual(actual["status"], status)
+                self.assertEqual("release" in actual, status == "confirmed")
+                if status == "confirmed":
+                    self.assertEqual(actual["release"]["receipt_kind"], evidence["receipt_kind"])
+
+    def test_current_release_refuses_missing_broken_or_duplicate_evidence(self):
+        from app.services import content_deployment_service as service
+
+        cases = [
+            ([{"import_id": None}], "empty"),
+            ([{"import_id": "present", "status": "activated", "result_json": {"receipt": {"receipt_hash": "broken"}}}], "unconfirmed"),
+            ([{"import_id": "one"}, {"import_id": "two"}], "unconfirmed"),
+        ]
+        for rows, status in cases:
+            with self.subTest(status=status), patch.object(service, "fetch_all", return_value=rows):
+                self.assertEqual(service.get_current_content_release(object(), "target"), {
+                    "target_environment_key": "target", "status": status,
+                })
+
+    def test_current_release_endpoint_requires_admin(self):
+        from types import SimpleNamespace
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.api.deps import get_current_user, get_db
+        from app.api.v1 import skill_assets as api
+
+        app = FastAPI()
+        app.include_router(api.router)
+        app.dependency_overrides[get_db] = lambda: object()
+        client = TestClient(app)
+        url = "/skill-assets/content-environment/current-release"
+        self.assertEqual(client.get(url).status_code, 401)
+        for role in ("viewer", "member", "admin"):
+            app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role=role)
+            with patch.object(api, "get_current_content_release", return_value={"status": "empty"}) as read:
+                response = client.get(url)
+            self.assertEqual(response.status_code, 200 if role == "admin" else 403)
+            if role == "admin":
+                self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+                read.assert_called_once()
+            else:
+                read.assert_not_called()
+
     def test_rollback_requires_this_deployment_generation_and_actual_publication(self):
         from app.services import content_deployment_service as service
         row = dict(import_id='current', job_generation=2, result_json='{}')

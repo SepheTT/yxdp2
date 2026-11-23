@@ -59,10 +59,7 @@ const ROLE_LABEL: Record<string, string> = {
   viewer: "只读用户",
 };
 
-const ACCESS_PROFILE_BADGE_LABEL: Record<string, string> = {
-  standard: "标准工作台",
-  chat_first: "聊天优先",
-};
+const VIEWER_DESCRIPTION = "可查看有权访问的内容，不能管理用户或发布内容。";
 
 function formatDateTime(value?: string | null): string {
   if (!value) return "-";
@@ -109,7 +106,16 @@ export default function UsersPage(): JSX.Element {
   const [roleFilter, setRoleFilter] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 15;
-  const [departments, setDepartments] = useState<DepartmentItem[]>([]);
+  const [departments, setDepartments] = useState<DepartmentItem[] | null>(null);
+  const [departmentError, setDepartmentError] = useState(false);
+  const activeDepartments = departments?.filter((department) => department.is_active) ?? [];
+
+  function departmentLabel(id: string | null | undefined) {
+    if (!id?.trim()) return "未设置";
+    if (!departments) return departmentError ? "部门暂不可读取" : "正在读取部门";
+    const department = departments.find((item) => item.department_id === id);
+    return department ? department.name + (department.is_active ? "" : "（已停用）") : "部门名称未找到";
+  }
 
   // Create dialog
   const [createOpen, setCreateOpen] = useState(false);
@@ -142,8 +148,18 @@ export default function UsersPage(): JSX.Element {
 
   useEffect(() => {
     void load();
-    void listDepartments().then(setDepartments).catch(() => {});
   }, [page, roleFilter]);
+
+  useEffect(() => { void loadDepartments(); }, []);
+
+  async function loadDepartments(): Promise<void> {
+    setDepartmentError(false);
+    try {
+      setDepartments(await listDepartments({ include_inactive: true }));
+    } catch {
+      setDepartmentError(true);
+    }
+  }
 
   async function load(): Promise<void> {
     setLoading(true);
@@ -211,7 +227,6 @@ export default function UsersPage(): JSX.Element {
       access_profile: user.access_profile,
       display_name: user.display_name || "",
       email: user.email || "",
-      department: user.department || "",
       is_active: user.is_active,
       is_department_head: user.is_department_head,
     });
@@ -243,7 +258,7 @@ export default function UsersPage(): JSX.Element {
     try {
       const updatedUser = await applyClinicalReviewerUserUpdate({
         userId: editUser.user_id,
-        updatePayload: editForm,
+        updatePayload: { ...editForm, department: departments ? editForm.department : undefined },
         wasClinicalReviewer: editUser.is_clinical_reviewer,
         willBeClinicalReviewer: editClinicalReviewer,
         reason: clinicalReviewerReason.trim(),
@@ -251,7 +266,7 @@ export default function UsersPage(): JSX.Element {
       });
       toast.success("用户信息已更新");
       if (updatedUser.access_profile_repaired) {
-        toast.info("系统已将该用户的工作模式自动修正为标准工作台。");
+        toast.info("系统已将该用户的工作模式自动修正为标准模式。");
       }
       setEditOpen(false);
       setEditUser(null);
@@ -299,6 +314,12 @@ export default function UsersPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "用户管理" }]} />
       <Main className="space-y-6">
+        {departmentError ? (
+          <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            部门暂不可读取
+            <Button variant="outline" size="sm" onClick={() => void loadDepartments()}>重试读取部门</Button>
+          </div>
+        ) : null}
         <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
           <div className="bg-card px-4 py-3">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
@@ -409,20 +430,20 @@ export default function UsersPage(): JSX.Element {
                         <TableCell>
                           <div className="flex flex-col gap-1">
                             <div>
-                              <Badge variant={roleBadgeVariant(user.role)}>
+                              <Badge variant={roleBadgeVariant(user.role)} title={user.role === "viewer" ? VIEWER_DESCRIPTION : undefined}>
                                 {ROLE_LABEL[user.role] ?? user.role}
                               </Badge>
                             </div>
                             {user.access_profile !== "standard" ? (
                               <div>
-                                <Badge variant="secondary">
-                                  {ACCESS_PROFILE_BADGE_LABEL[user.access_profile] ?? user.access_profile}
+                                <Badge variant="secondary" title={ACCESS_PROFILE_OPTIONS.find((option) => option.value === user.access_profile)?.description}>
+                                  {ACCESS_PROFILE_OPTIONS.find((option) => option.value === user.access_profile)?.label ?? user.access_profile}
                                 </Badge>
                               </div>
                             ) : null}
                           </div>
                         </TableCell>
-                        <TableCell>{user.department || "-"}</TableCell>
+                        <TableCell>{departmentLabel(user.department)}</TableCell>
                         <TableCell>
                           {user.is_department_head ? (
                             <Badge variant="default">是</Badge>
@@ -543,6 +564,7 @@ export default function UsersPage(): JSX.Element {
                     <SelectItem value="viewer">只读用户</SelectItem>
                   </SelectContent>
                 </Select>
+                {createForm.role === "viewer" ? <p className="text-xs text-muted-foreground">{VIEWER_DESCRIPTION}</p> : null}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="create-access-profile">工作模式</Label>
@@ -565,9 +587,7 @@ export default function UsersPage(): JSX.Element {
                   </SelectContent>
                 </Select>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  {createForm.role === "admin"
-                    ? "管理员首期固定为标准工作台；如需使用 Chat，可登录后手动进入 /chat。"
-                    : ACCESS_PROFILE_OPTIONS.find((option) => option.value === (createForm.access_profile || "standard"))?.description}
+                  {ACCESS_PROFILE_OPTIONS.find((option) => option.value === (createForm.access_profile || "standard"))?.description}
                 </p>
               </div>
               <div className="space-y-2">
@@ -597,16 +617,17 @@ export default function UsersPage(): JSX.Element {
                 <Label htmlFor="create-department">部门</Label>
                 <Select
                   value={createForm.department || "__none__"}
+                  disabled={!departments}
                   onValueChange={(v) =>
                     setCreateForm((f) => ({ ...f, department: v === "__none__" ? "" : v }))
                   }
                 >
                   <SelectTrigger id="create-department">
-                    <SelectValue placeholder="未分配" />
+                    <SelectValue placeholder="未设置" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__none__">未分配</SelectItem>
-                    {departments.map((d) => (
+                    <SelectItem value="__none__">未设置</SelectItem>
+                    {activeDepartments.map((d) => (
                       <SelectItem key={d.department_id} value={d.department_id}>
                         {d.name}
                       </SelectItem>
@@ -697,6 +718,7 @@ export default function UsersPage(): JSX.Element {
                     <SelectItem value="viewer">只读用户</SelectItem>
                   </SelectContent>
                 </Select>
+                {editForm.role === "viewer" ? <p className="text-xs text-muted-foreground">{VIEWER_DESCRIPTION}</p> : null}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="edit-access-profile">工作模式</Label>
@@ -719,9 +741,7 @@ export default function UsersPage(): JSX.Element {
                   </SelectContent>
                 </Select>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  {editForm.role === "admin"
-                    ? "管理员首期固定为标准工作台；如需使用 Chat，可登录后手动进入 /chat。"
-                    : ACCESS_PROFILE_OPTIONS.find((option) => option.value === (editForm.access_profile || "standard"))?.description}
+                  {ACCESS_PROFILE_OPTIONS.find((option) => option.value === (editForm.access_profile || "standard"))?.description}
                 </p>
               </div>
               <div className="space-y-2">
@@ -748,17 +768,18 @@ export default function UsersPage(): JSX.Element {
               <div className="space-y-2">
                 <Label htmlFor="edit-department">部门</Label>
                 <Select
-                  value={editForm.department || "__none__"}
+                  value={(editForm.department ?? editUser?.department) || "__none__"}
+                  disabled={!departments}
                   onValueChange={(v) =>
                     setEditForm((f) => ({ ...f, department: v === "__none__" ? "" : v }))
                   }
                 >
                   <SelectTrigger id="edit-department">
-                    <SelectValue placeholder="未分配" />
+                    <SelectValue>{departmentLabel(editForm.department ?? editUser?.department)}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__none__">未分配</SelectItem>
-                    {departments.map((d) => (
+                    <SelectItem value="__none__">未设置</SelectItem>
+                    {activeDepartments.map((d) => (
                       <SelectItem key={d.department_id} value={d.department_id}>
                         {d.name}
                       </SelectItem>

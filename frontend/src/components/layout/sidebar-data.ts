@@ -125,9 +125,9 @@ export const MEMBER_MGMT_ITEMS = [KB_SUBMISSIONS_ITEM]
 export const SETTINGS_ITEM = capabilityItem('people.personal_settings', Settings)
 
 export const HOME_ITEM = capabilityItem('home.dashboard', Home)
-export const PRODUCT_TASK_ITEM = capabilityItem('agents.chat', MessageSquare, '任务')
+export const PRODUCT_TASK_ITEM = capabilityItem('agents.chat', MessageSquare)
 export const PRODUCT_CAPABILITY_ITEM = {
-  ...capabilityItem('agents.my_skills', Briefcase, '能力'),
+  ...capabilityItem('agents.my_skills', Briefcase),
   activeMatch: 'capability_group' as const,
 }
 export const PRODUCT_KNOWLEDGE_ITEM = {
@@ -136,7 +136,7 @@ export const PRODUCT_KNOWLEDGE_ITEM = {
 }
 export const PRODUCT_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历')
 export const WORKSPACE_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历中心')
-export const PRODUCT_RUNS_ITEM = capabilityItem('tasks.runs', FileText, '运行记录')
+export const PRODUCT_RUNS_ITEM = capabilityItem('tasks.runs', FileText)
 export const MANAGEMENT_CENTER_ITEM = {
   ...capabilityItem('platform.directory', Settings, '管理中心'),
   activeMatch: 'management_group' as const,
@@ -211,7 +211,7 @@ export function buildSidebarData(flags: {
 
   const groups: SidebarData['navGroups'] = [
     {
-      title: '工作台',
+      title: '导航',
       items: workspaceItems,
     },
   ]

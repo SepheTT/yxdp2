@@ -40,10 +40,17 @@ export function sourceCitationPlugin(allowed: Set<string>) {
 type Source = {text: string; title?: string; page?: number; locator?: string;
   source_type?: string; match_label?: string; package_version?: string; data_license?: string};
 type Loaded = {state: "loading" | "error" | "ready"; message?: string; value?: Source};
-export function SourceQaSources({ value, sessionId, body }: {value: any; sessionId: string; body: string}) {
+export type SourceQaRetryScope = { doc_ids?: string[]; collection_ids?: string[]; file_ids?: string[] };
+
+export function SourceQaSources({ value, sessionId, body, onPrefillEnhanced, retryPrefilled }: {
+  value: any;
+  sessionId: string;
+  body: string;
+  onPrefillEnhanced?: (question: string, scope: SourceQaRetryScope) => void;
+  retryPrefilled?: boolean;
+}) {
   const [active, setActive] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [retryNotice, setRetryNotice] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const serial = useRef(0);
   useEffect(() => { if (active) panel.current?.focus(); }, [active]);
@@ -78,7 +85,7 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
   return <section className="min-w-0 my-2" data-testid="source-qa-result">
     <RuntimeLimitNotice value={value.runtime_limits} />
     <p className="mb-3 text-xs text-muted-foreground">资料问答 · {label[execution] || "状态未知"}
-      {execution === "generated" ? " · 本回答未经额外模型复核" : ""}
+      {execution === "generated" ? " · 回答生成后未再用模型核对" : ""}
     </p>
     <div className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto">
       <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkPlainLatex, sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{
@@ -114,9 +121,9 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
         {loaded?.state === "loading" ? "正在读取并核对来源…" : loaded?.state === "error" ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => open(active)}>重试加载来源</button></> : <p className="whitespace-pre-wrap break-words">{plainLatex(loaded?.value?.text ?? "")}</p>}
       </div>
     </div>}
-    {value.question && value.scope && <div className="mt-4 text-sm">
-      <button type="button" className="rounded border px-3 py-1.5 focus-visible:outline focus-visible:outline-2" onClick={() => {window.dispatchEvent(new CustomEvent("source-qa-enhance", {detail: {sessionId, question: value.question, scope: value.scope}})); setRetryNotice(true);}}>用增强核验重新回答</button>
-      {retryNotice && <p className="mt-2 text-xs text-muted-foreground">已预填原问题和资料范围，请确认后发送新请求。原答案保持不变；来源按当前权限和版本重新读取，可能与原回答不同。</p>}
+    {typeof value.question === "string" && value.question.trim() && value.scope && (onPrefillEnhanced || retryPrefilled) && <div className="mt-4 text-sm">
+      {onPrefillEnhanced && <button type="button" className="rounded border px-3 py-1.5 focus-visible:outline focus-visible:outline-2" onClick={() => onPrefillEnhanced(value.question, value.scope)}>重新回答并尝试核对</button>}
+      {retryPrefilled && <p className="mt-2 text-xs text-muted-foreground">已预填原问题和资料范围，请确认后发送新请求。原答案保持不变；来源按当前权限和版本重新读取，可能与原回答不同。</p>}
     </div>}
   </section>;
 }

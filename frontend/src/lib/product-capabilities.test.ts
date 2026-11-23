@@ -12,6 +12,7 @@ import {
 
 assert.equal(matchProductCapability("/releases"), undefined);
 assert.equal(matchProductCapability("/chat/session-1")?.id, "agents.chat_session");
+assert.equal(matchProductCapability("/skill-runs/test-1")?.label, "运行详情");
 assert.equal(matchProductCapability("/skills/skill-1/run")?.id, "agents.skill_run");
 assert.notEqual(matchProductCapability("/skills/type-registry")?.id, "agent_admin.type_registry");
 assert.equal(matchProductCapability("/agents/skill-1")?.id, "agents.detail");
@@ -37,7 +38,7 @@ assert.equal(canAccessProductCapability(matchProductCapability("/skill-studio/im
 
 // The management directory is the organisation / platform / operations
 // directory only. Capability and knowledge professional pages moved to their
-// own workspace headers and must not come back here.
+// own workspace headers. Content release is also a management entry.
 const managementRoutes = new Set(getManagementCapabilities(admin).map((entry) => entry.route));
 assert.deepEqual([...managementRoutes].sort(), [
   "/admin-settings",
@@ -51,6 +52,7 @@ assert.deepEqual([...managementRoutes].sort(), [
   "/platform-config/offline-delivery",
   "/platform-config/runtime-diagnostics",
   "/sandbox-settings",
+  "/skill-assets",
   "/users",
   "/vocabulary",
 ].sort());
@@ -63,7 +65,6 @@ for (const route of [
   "/skill-studio",
   "/skill-studio/prompt",
   "/skill-packages",
-  "/skill-assets",
   "/skill-platform/capabilities",
   "/admin-market",
   "/sandbox",
@@ -81,7 +82,7 @@ for (const [id, surface] of [
   ["agent_admin.exposure", "header"],
   ["agent_admin.studio", "header"],
   ["agent_admin.flow", "contextual"],
-  ["agent_admin.assets", "header"],
+  ["agent_admin.assets", "management_directory"],
   ["agent_admin.market", "header"],
   ["agent_admin.sandbox_settings", "management_directory"],
   ["knowledge.rule_assets", "header"],
@@ -107,17 +108,19 @@ for (const id of [
 }
 assert.equal(PRODUCT_CAPABILITIES.some((entry) => entry.id === "agent_admin.capability_matrix"), false);
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
+assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-assets"), false);
+assert.ok(getSearchableProductCapabilities("任务看板", member).some((entry) => entry.route === "/skill-runs"));
 assert.deepEqual(
   PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route).sort(),
   ["/chat", "/my-skills", "/library", "/patient-records", "/scheduled-tasks", "/skill-runs", "/platform-config"].sort(),
 );
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "home.dashboard")?.showInGlobalSearch, false);
-assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "agents.chat")?.label, "任务");
+assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "agents.chat")?.label, "对话");
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.scheduled")?.label, "定时任务");
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.runs")?.label, "运行记录");
 assert.deepEqual(
   [...new Set(getManagementCapabilities(admin).map((entry) => entry.managementGroup))].sort(),
-  ["knowledge_admin", "operations", "people", "platform"],
+  ["agent_admin", "knowledge_admin", "operations", "people", "platform"],
 );
 assert.equal(
   PRODUCT_CAPABILITIES.find((entry) => entry.id === "agent_admin.sandbox_settings")?.managementGroup,
