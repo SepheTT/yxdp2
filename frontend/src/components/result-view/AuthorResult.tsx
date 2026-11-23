@@ -147,6 +147,9 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   }
 
   if (attention.length) parts.push(`<h2>需人工核实</h2>${attentionGroups(attention, !!view.writing_metrics).map(g => `<h3>${escapeHtml(g.title)}</h3><ul>${g.items.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul>`).join("")}`);
+  if (view.supplementary_notes?.length) {
+    parts.push("<h2>补充说明</h2>", `<ul>${view.supplementary_notes.map(note => `<li>${escapeHtml(note).replace(/\n/g, '<br>')}</li>`).join("")}</ul>`);
+  }
   if (groups.size) {
     parts.push("<h2>出处</h2>");
     for (const [index, {anchor, ids}] of [...groups.values()].entries()) {
@@ -206,13 +209,16 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   const attentionBeforeBody = view.kind === "row" || !!view.writing_metrics && view.state === "not_checked";
   const stateBadge = view.state === "done" ? null
     : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
+  const technicalDetails = view.attention_technical?.length
+    ? <details className="mt-3 border-t border-warning-border pt-2 text-xs"><summary className="cursor-pointer">技术详情</summary><pre className="whitespace-pre-wrap break-all">{view.attention_technical.join('\n')}</pre></details>
+    : null;
   const attentionPanel = attention.length ? <section aria-label={view.kind === "sections" ? "需人工核实" : "需要你看一下的"} className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm leading-7">
         <h2 className="font-semibold">{view.kind === "sections" ? "需人工核实" : "需要你看一下的"}</h2>
         {attentionGroups(attention, !!view.writing_metrics).map(group => <div key={group.title} className="mt-2">
           <h3 className="font-medium">{group.title}</h3><ul className="list-disc pl-5">{group.items.map((item, i) => <li key={i} data-sources={item.sources.join(',')}>{item.text}</li>)}</ul>
         </div>)}
-        {view.attention_technical?.length ? <details className="mt-3 border-t border-warning-border pt-2 text-xs"><summary className="cursor-pointer">技术详情</summary><pre className="whitespace-pre-wrap break-all">{view.attention_technical.join('\n')}</pre></details> : null}
-      </section> : null;
+        {technicalDetails}
+      </section> : view.supplementary_notes !== undefined ? technicalDetails : null;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
     <div className={`min-w-0 space-y-5 ${writing ? "flex-[3_1_460px]" : "flex-[3_1_560px]"}`}>
       <RuntimeLimitNotice technical={Array.isArray(view.attention_technical)} value={view.result_completion?.runtime_limits}
@@ -268,6 +274,11 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         </section>;
       })}
       {!attentionBeforeBody ? attentionPanel : null}
+      {view.supplementary_notes?.length ? <section aria-label="补充说明" className="space-y-2">
+        <h2 className="text-base font-semibold">补充说明</h2>
+        <ul className="list-disc space-y-1 pl-5 text-sm">{view.supplementary_notes.map((note, i) =>
+          <li className="whitespace-pre-wrap break-words" key={i}>{note}</li>)}</ul>
+      </section> : null}
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {edited ? <p className="text-xs text-muted-foreground">有人工修改；导出和计数都用改后的内容。</p> : null}
