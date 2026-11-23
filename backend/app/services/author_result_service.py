@@ -154,6 +154,10 @@ def _check_items(obj, refs, *, problems_only=False):
                 record_title='逐项检查记录（方面｜状态｜结论｜原因｜建议｜依据）', **_coverage(unchecked, 'issue' in codes))
 
 
+def record_summary_notes(report):
+    return [text for note in report.get('summary_notes') or [] if (text := _clean(note.get('text')))]
+
+
 def record_manual_issue_note(issues):
     """The saved note mirrors the first part of each issue's problem text."""
     descriptions = [_clean(issue.get('problem')) for issue in issues]
@@ -229,7 +233,7 @@ def _record_report(obj, refs, *, include_identity=False):
         mats['notes'].append(record_manual_issue_note(manual))
     if not issues:
         # A clean result says why: e.g. the drug was never used, so no check applied.
-        mats['notes'] += [text for text in (_clean(n.get('text')) for n in obj.get('summary_notes') or []) if text]
+        mats['notes'].extend(record_summary_notes(obj))
     return mats
 
 

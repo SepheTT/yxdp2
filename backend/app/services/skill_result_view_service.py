@@ -54,6 +54,8 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None, 
     # The author's conclusion stays; only an unfinished check may not wear it.
     if view.get('conclusion') and c['state'] == 'incomplete':
         view['conclusion'] = {**view['conclusion'], 'display': c['label']}
+    if reader:
+        view = _reader_summary_notes(view, report)
     return with_attention(view)
 
 
@@ -75,6 +77,55 @@ def _reader_notes(notes, report, completion):
     if any(entries.count(entry) != 1 or entry not in reviews for entry in entries):
         return notes
     return [text for text in notes if text != note]
+
+
+_SUMMARY_SOURCE_LABELS = {'病历', '病历原文', '原表', '原文', '依据', '依据资料', '参考资料'}
+
+
+def _summary_compare_text(text, refs):
+    def source_label(match):
+        label = match[1].strip()
+        if label in _SUMMARY_SOURCE_LABELS:
+            return ''
+        ids = re.split(r'\s*[、,，;；]\s*', re.sub(r'^(?:出处|依据|来源|见)\s*[:：]?\s*', '', label))
+        return '' if all(id_ in refs for id_ in ids) else match[0]
+
+    text = re.sub(r'[（(]([^（）()]+)[）)]', source_label, text)
+    # Keep punctuation between digits: a decimal, ratio or numbered list can change the meaning.
+    return re.sub(r'[\s“”‘’"（）()]|(?<!\d)[,，.。:：;；、!?！？…]|[,，.。:：;；、!?！？…](?!\d)', '', text)
+
+
+def _reader_summary_notes(view, report):
+    notes = view.get('notes')
+    if not (notes and isinstance(report, dict) and isinstance(report.get('facts'), list) and report.get('issues') == []):
+        return view
+    from app.services.author_result_service import record_summary_notes
+
+    summaries = record_summary_notes(report)
+    # The organizer appends these after host notes. Match that suffix so a host note with the same text stays put.
+    if not summaries or notes[-len(summaries):] != summaries:
+        return view
+
+    conclusion = view.get('conclusion') or {}
+    fields = view.get('fields') or []
+    sections = view.get('sections') or []
+    labels = {conclusion.get('label'), *(field['label'] for field in fields), *(section['title'] for section in sections)}
+    values = [conclusion.get('display')]
+    for field in fields:
+        value = field.get('value')
+        values.extend(value if isinstance(value, list) else [value])
+    values.extend(section['text'] for section in sections)
+    refs = view.get('refs') or {}
+    visible = ''.join(_summary_compare_text(value, refs) for value in values if value)
+
+    supplements = []
+    for note in dict.fromkeys(summaries):
+        head = re.split(r'[:：]', note, maxsplit=1)
+        body = head[1] if len(head) == 2 and head[0].strip() in labels else note
+        normalized = _summary_compare_text(body, refs)
+        if not normalized or normalized not in visible:
+            supplements.append(note)
+    return {**view, 'notes': notes[:-len(summaries)], 'supplementary_notes': supplements}
 
 
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
@@ -1198,6 +1249,8 @@ def attention_explanation(view, *, include_coverage=True, reader=True):
         messages = attention_messages(view, reader=reader)
     parts = [titles[group] + '：' + '；'.join(m['text'] for m in messages if m['group'] == group)
              for group in titles if any(m['group'] == group for m in messages)]
+    if reader and view.get('supplementary_notes'):
+        parts.append('补充说明：' + '；'.join(view['supplementary_notes']))
     return '\n'.join(parts)
 
 

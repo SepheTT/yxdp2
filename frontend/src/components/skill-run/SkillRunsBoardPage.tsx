@@ -21,6 +21,7 @@ import {
 import { toast } from "sonner";
 import { useAuth, canExecuteOwnedRun } from "@/lib/auth-context";
 import {
+  ApiRequestError,
   type ReviewListItem,
   setSkillRunArchived,
   type ReviewListResponse,
@@ -494,11 +495,12 @@ export function SkillRunsBoardPage(): JSX.Element {
       });
       downloadBlob(blob, blob.downloadFilename || "运行记录结果.xlsx");
     } catch (error) {
-      toast.error(
-        (error as { status?: number } | null)?.status === 404
-          ? "这个能力在所选时间内没有可导出的结果"
-          : "导出失败，请稍后重试",
-      );
+      const failure = error instanceof ApiRequestError ? error : null;
+      if (failure?.error_code === "no_author_results_to_export") {
+        toast.error("这个能力的结果暂不支持按能力汇总导出，请在每次运行的结果页导出 Excel");
+      } else {
+        toast.error(failure?.status === 404 ? "这个能力在所选时间内没有可导出的结果" : "导出失败，请稍后重试");
+      }
     } finally {
       setExporting(false);
     }

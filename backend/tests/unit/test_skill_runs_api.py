@@ -332,6 +332,47 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         self.assertEqual(payload["message"], "技能运行入口正在维护中，请稍后重试。")
 
 
+class TestSkillRunsExport(_SkillRunsApiBase):
+    @patch("app.services.skill_run_router_service.fetch_all")
+    def test_export_with_runs_but_no_author_shaped_results_returns_business_404(self, fetch_all):
+        fetch_all.side_effect = [[dict(run_id="synthetic")], []]
+        response = self.client.get("/api/v1/skill-runs/export", params={"skill_id": "synthetic-skill"})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"detail": "no_author_results_to_export"})
+        self.assertEqual(fetch_all.call_count, 2)
+        self.assertIn("gr.author_result_json IS NOT NULL", fetch_all.call_args_list[1].args[1])
+
+    @patch("app.services.skill_run_router_service.fetch_all", return_value=[])
+    def test_export_no_runs_keeps_existing_404(self, fetch_all):
+        response = self.client.get("/api/v1/skill-runs/export", params={"skill_id": "synthetic-skill"})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"detail": "no_runs_to_export"})
+        fetch_all.assert_called_once()
+
+    @patch("app.services.skill_run_router_service.fetch_all")
+    def test_export_author_shaped_result_keeps_workbook(self, fetch_all):
+        from io import BytesIO
+        import json
+        from openpyxl import load_workbook
+
+        author = dict(shape=dict(kind="row", fields=[dict(key="reason", label="核对理由", type="text")]),
+                      state="done", values=dict(reason="合成结果正文"))
+        run = dict(run_id="synthetic", parent_run_id=None, created_at="2026-11-24T01:02:03Z",
+                   skill_version_id="v1", version_label="初版", status="success",
+                   author_result_json=json.dumps(author))
+        fetch_all.side_effect = [[dict(run_id=run["run_id"])], [run], []]
+        response = self.client.get("/api/v1/skill-runs/export", params={"skill_id": "synthetic-skill"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        book = load_workbook(BytesIO(response.content))
+        self.assertEqual(book.sheetnames, ["版本 初版"])
+        self.assertEqual(list(book.active.values), [
+            ("对象", "状态", "核对理由", "说明", "出处", "人工修改"),
+            ("2026-11-24 01:02", "完成", "合成结果正文", None, None, None),
+        ])
+
+
 class TestGetSkillRuns(_SkillRunsApiBase):
     @patch("app.api.v1.skill_runs.list_skill_runs")
     def test_list_skill_runs_endpoint(self, mock_list_skill_runs):

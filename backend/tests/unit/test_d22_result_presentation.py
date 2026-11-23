@@ -358,6 +358,82 @@ class ResultPresentationTests(unittest.TestCase):
                 # A note is only redundant when every one of its issues has a structured reason.
                 fallback = views.completion_view(baseline, report, completion=dict(c, manual=c['manual'][:-1]))
                 self.assertIn(finding, views.attention_explanation(fallback))
+                self.assertTrue(any(finding in item['text'] and item['group'] == 'manual' for item in fallback['attention']))
+                self.assertNotIn('supplementary_notes', fallback)
                 canonical = views.completion_view(baseline, report, completion=c, reader=False)
                 self.assertEqual(canonical['notes'], baseline['notes'])
                 self.assertIn(finding, views.attention_explanation(canonical, reader=False))
+
+    def test_d24_model_summary_notes_match_visible_fields_or_stay_as_supplements(self):
+        from app.services.author_result_service import organize
+
+        conclusion = '建议补核'
+        reason = '费用记录（病历）载明数量1.5条，已有原始凭据。'
+        duplicate = '核对结论：建议补核。费用记录载明数量1.5条，已有原始凭据。'
+        new_notes = [
+            duplicate + '另外还有一张合成附件。',
+            duplicate.replace('已有原始凭据', '已有原始凭据（仅限前一日）'),
+            duplicate.replace('数量1.5条', '数量15条'),
+        ]
+        shape = dict(kind='row', fields=[
+            dict(key='f1', label='核对结论', type='text'),
+            dict(key='f2', label='核对理由', type='text'),
+        ])
+        version = dict(output_schema=dict(author_shape=shape))
+        for model_note, supplements in [(duplicate, []), *[(note, [note]) for note in new_notes]]:
+            with self.subTest(supplement=bool(supplements), note=model_note):
+                report = dict(encounter_ref=dict(encounter_id='synthetic', version_id='v'),
+                              facts=[], issues=[], ledger_status='not_applicable', analysis_completion='completed',
+                              material_coverage=dict(expected_count=5, delivered_count=2, pending_count=3, question_scoped=True),
+                              summary_notes=[dict(text=model_note, fact_ids=[])])
+                raw = organize(version, dict(status='success', output_object=report),
+                    call_model=lambda *_: dict(tool_calls=[dict(function=dict(name='submit_result',
+                        arguments={'核对结论': conclusion, '核对理由': reason}))]))
+                self.assertEqual(raw['notes'], [model_note])
+                saved = deepcopy((raw, report))
+                c = views.for_saved_run(dict(status='success', output_object=report))
+                base = views.author_view(raw)
+                canonical = views.completion_view(base, report, completion=c, reader=False)
+                reader = views.completion_view(base, report, completion=c)
+                member = views.result_reader_view(
+                    views.with_run_warnings(reader, [views.NO_KNOWLEDGE_DOCS]), role='member')
+                self.assertEqual([item['sources'] for item in member['attention']],
+                                 [['runtime_limits', 'coverage'], ['warnings']])
+                self.assertIn('已提供2条', member['attention'][0]['text'])
+                self.assertEqual(member['attention'][1]['text'], '本次没有可读取的参考资料，未进行参考资料检索。')
+                self.assertEqual(member.get('supplementary_notes', []), supplements)
+                self.assertEqual(member['fields'], base['fields'])
+                self.assertEqual((member['state'], c['manual_count'], c['issue_count'], c['pending']),
+                                 (base['state'], 0, 0, []))
+                self.assertEqual((raw, report), saved)
+                self.assertEqual(canonical['notes'], [model_note])
+                self.assertNotIn('supplementary_notes', canonical)
+                self.assertIn(model_note, views.attention_explanation(canonical, reader=False))
+                admin = views.with_run_warnings(reader, [views.NO_KNOWLEDGE_DOCS], admin=True)
+                self.assertEqual(admin['attention_technical'], [views.NO_KNOWLEDGE_DOCS])
+                self.assertEqual(admin['warning_originals'], [views.NO_KNOWLEDGE_DOCS])
+                row = dict(label='合成对象', display='完成', state=member['state'], view=member, result_completion=c)
+                self.assertEqual(views.row_bucket(row), views.row_bucket(dict(row, view=canonical)))
+                headers, cells = list(load_workbook(BytesIO(views.author_rows_xlsx(shape, [row]))).active.values)
+                data = dict(zip(headers, cells))
+                self.assertEqual([data['核对结论'], data['核对理由']], [conclusion, reason])
+                self.assertNotIn('需要人工核对的问题：' + model_note, data['说明'])
+                if supplements:
+                    self.assertIn('补充说明：' + model_note, data['说明'])
+                else:
+                    self.assertNotIn(model_note, data['说明'])
+                    self.assertNotIn('补充说明', data['说明'])
+
+    def test_d24_only_model_summary_copies_move_out_of_attention(self):
+        from app.services.check_result_completion import derive
+
+        model_note = '合成备注，原始记录还包含一张附件。'
+        report = dict(encounter_ref=dict(encounter_id='synthetic', version_id='v'), facts=[], issues=[],
+                      analysis_completion='completed', summary_notes=[dict(text=model_note)])
+        host_note = '独立核对来源仍需复核。'
+        view = views.completion_view(views.author_view(dict(author(), notes=[host_note, model_note])), report,
+                                     completion=derive(report, status='success'))
+        self.assertIn(dict(text=host_note, sources=['notes'], group='manual', originals=[host_note]),
+                      view['attention'])
+        self.assertNotIn(model_note, [item['text'] for item in view['attention']])
+        self.assertEqual(view['supplementary_notes'], [model_note])

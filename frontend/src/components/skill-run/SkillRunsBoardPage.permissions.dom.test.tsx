@@ -3,7 +3,7 @@ import React from 'react';
 import { JSDOM } from 'jsdom';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
 for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,
- DocumentFragment:dom.window.DocumentFragment, HTMLElement:dom.window.HTMLElement,Element:dom.window.Element,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,
+ DocumentFragment:dom.window.DocumentFragment,localStorage:dom.window.localStorage,HTMLElement:dom.window.HTMLElement,Element:dom.window.Element,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,
  getComputedStyle:dom.window.getComputedStyle.bind(dom.window)}))Object.defineProperty(globalThis,key,{value,configurable:true});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
@@ -35,7 +35,7 @@ const toastErrors:string[]=[];mock('sonner',{toast:{error:(m:string)=>toastError
 const downloads:string[]=[];mock('@/lib/artifact-export',{downloadBlob:(_blob:Blob,name:string)=>downloads.push(name)});
 const realApi=require('@/lib/api');let enabled=true,unknown=false;
 const records=['owner','other'].map((operator,index)=>({run_id:`run-${index}`,runner_scope:'general',case_name:`合成运行 ${index}`,patient_id_masked:'',review_types:[],status:'running',final_outcome:index===0?'超常处方':'',edited:index===0,created_at:'2026-10-13T01:00:00Z',operator,duration_ms:index===0?2432800:3725000,display_subtitle:index===0?'病案号 001234-2':'检验记录.xlsx'}));
-const listQueries:any[]=[];const exportQueries:any[]=[];let exportStatus=200; let listFailure=false, listHang=false;
+const listQueries:any[]=[];const exportQueries:any[]=[];let exportStatus=200, exportErrorCode='no_runs_to_export'; let listFailure=false, listHang=false;
 let totalOverride:number|undefined;
 let pendingList:Promise<void> | undefined;
 mock('@/lib/api',{...realApi,
@@ -44,7 +44,17 @@ mock('@/lib/api',{...realApi,
  if(listHang)return new Promise((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new Error('aborted'))));
  await pendingList;
  return {items:totalOverride===0?[]:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['category:issue','category:manual','category:clear','category:incomplete','category:batch','category:other']};},
- downloadSkillRunsExport:async(q:any)=>{exportQueries.push(q);if(exportStatus!==200)throw Object.assign(new Error('导出失败'),{status:exportStatus});return Object.assign(new Blob(['xlsx']),{downloadFilename:'合成能力甲.xlsx'});},
+ downloadSkillRunsExport:async(q:any)=>{
+  exportQueries.push(q);
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async(url)=>{
+   assert.match(String(url), /\/skill-runs\/export\?/);
+   if(exportStatus===404)return Response.json({detail:exportErrorCode},{status:404});
+   if(exportStatus!==200)return new Response('Internal Server Error',{status:exportStatus});
+   return new Response('xlsx',{headers:{'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('合成能力甲.xlsx')}});
+  };
+  try{return await realApi.downloadSkillRunsExport(q);}finally{globalThis.fetch=originalFetch;}
+ },
  getFeatureFlagsResult:async()=>({flags:{scheduler:enabled},statusUnknown:unknown})});
 const {SkillRunsBoardPage}=require('./SkillRunsBoardPage');
 const {render,waitFor,cleanup,fireEvent}=require('@testing-library/react') as typeof import('@testing-library/react');
@@ -113,6 +123,10 @@ void(async()=>{
   assert.deepEqual(exportQueries.at(-1),{skill_id:'skill-a',date_from:'2026-10-01',date_to:undefined});
   exportStatus=404;fireEvent.click(exportButton());
   await waitFor(()=>assert.deepEqual(toastErrors,['这个能力在所选时间内没有可导出的结果']));
+  exportErrorCode='no_author_results_to_export';
+  await waitFor(()=>assert.equal(exportButton().disabled,false));fireEvent.click(exportButton());
+  await waitFor(()=>assert.equal(toastErrors.at(-1),'这个能力的结果暂不支持按能力汇总导出，请在每次运行的结果页导出 Excel'));
+  assert.deepEqual(downloads,['合成能力甲.xlsx']);
   exportStatus=500;await waitFor(()=>assert.equal(exportButton().disabled,false));fireEvent.click(exportButton());
   await waitFor(()=>assert.equal(toastErrors.at(-1),'导出失败，请稍后重试'));
   fireEvent.click(view.getByRole('button',{name:/重置/}));
