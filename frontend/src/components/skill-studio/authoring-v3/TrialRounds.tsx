@@ -329,8 +329,8 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
 
 /** What the trials say, for the checklist before publishing. */
 export function trialChecklist(assist: AuthoringAssist, versionId: string | undefined): string[] {
-  const round = (assist.trial_rounds || []).at(-1);
-  if (!round || round.version_id !== versionId) return ["! 这个版本还没有试跑记录"];
+  const round = (assist.trial_rounds || []).filter(item => item.version_id === versionId).at(-1);
+  if (!round?.runs.length) return [];
   const wrong = round.runs.filter(r => r.verdict === "wrong").length;
-  return [`${wrong ? "!" : "✓"} 试跑了 ${round.runs.length} 份${wrong ? `，${wrong} 份你标了“不对”` : ""}`];
+  return [`${wrong ? "!" : "✓"} 草稿登记了 ${round.runs.length} 次试跑${wrong ? `，${wrong} 份你标了“不对”` : ""}`];
 }

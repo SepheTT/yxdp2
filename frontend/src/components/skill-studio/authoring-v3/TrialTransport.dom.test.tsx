@@ -35,15 +35,19 @@ globalThis.fetch = async (url: any, init: any) => {
     } }) },
   } as any;
 };
-const { render, cleanup } = require("@testing-library/react");
+const { render, cleanup, waitFor } = require("@testing-library/react");
 const { default: TestRunner } = require("@/components/skill-editor/TestRunner");
 async function run(strict = false) {
   const runner = <TestRunner promptTemplate="" inputs={{ input: "  原文\n " }} inputFiles={["sample"]}
     modelConfig={{ model: "", temperature: 0, max_tokens: 0 }} skillId="skill" skillVersionId="version"
     savedVersionPreview hideControls suppressDetailPolling autoRunToken={1} onSavedVersionRunChange={(s: unknown) => snapshots.push(s)} />;
   render(strict ? <React.StrictMode>{runner}</React.StrictMode> : runner);
-  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
-  return snapshots.at(-1);
+  return waitFor(() => {
+    const final = snapshots.at(-1);
+    assert.equal(final?.running, false);
+    assert.ok(final?.error || ["success", "failed"].includes(final?.detail?.status));
+    return final;
+  });
 }
 afterEach(() => { cleanup(); requests.length = 0; snapshots.length = 0; mode = "success"; });
 test("real saved-version transport uses exact version, input body and file ID without model overrides", async () => {

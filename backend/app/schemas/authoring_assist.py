@@ -222,9 +222,8 @@ class RequirementReviewOutput(Tolerant):
             return handler(data)
         data = _unstring(data)
         discarded = dict(job=0, split=0, written=0, issues=0, questions=0, documents=0, response=0)
-        if not isinstance(data, dict):
-            discarded['response'] = 1
-            data = {}
+        if not isinstance(data, dict) or not data.keys() & cls.model_fields.keys():
+            raise ValueError('requirement_review_object_required')
 
         def keep(model, value, category, default):
             try:
@@ -258,6 +257,9 @@ class RequirementReviewOutput(Tolerant):
                     if item is not None:
                         items.append(item)
             clean[key] = items
+        if (discarded['job'] and discarded['split'] and discarded['written'] == len(Inventory.model_fields)
+                and not any(clean[key] for key in ('issues', 'questions', 'documents'))):
+            raise ValueError('requirement_review_object_required')
         result = handler(clean)
         result._discarded_items = discarded
         return result
@@ -276,7 +278,6 @@ class DefinitionColumn(Tolerant):
     conclusion: bool = Field(default=False, description='只在修改已有样子时使用：previous_definition 里标了 true 的那一列是结论，'
                              '改名、改选项都保持 true；作者没要求就不要把别的列标成结论，也不要去掉标记。第一次排样子时一律 false')
     what: str = Field(default='', description='这一列写什么，一句话；作者对这一列的要求（如没有就写“未记载”）写在这里')
-    example: str = Field(default='', description='给作者看的示意内容：按作者的描述编一个像样的例子，一句话以内；不是真结果，有固定选项的写其中一个选项')
 
 
 class DefinitionTable(Tolerant):
@@ -288,15 +289,13 @@ class DefinitionTable(Tolerant):
 class DefinitionSection(Tolerant):
     title: str = Field(description='这一节的标题，用作者原词')
     what: str = Field(default='', description='这一节写什么，一句话')
-    example: str = Field(default='', description='给作者看的示意内容：按作者的描述编一个像样的例子，一两句；不是真结果')
 
 
 class OutputDefinitionDraft(Tolerant):
     batch_report_requirement: str = Field(default='', max_length=262144, description='批量汇总报告要求；不预设业务结论')
     tables: list[DefinitionTable] = Field(default_factory=list)
     sections: list[DefinitionSection] = Field(default_factory=list, description='成文的部分，按出现顺序')
-    suggestions: list[str] = Field(default_factory=list,
-        description='只在说明有明显问题时给作者的大白话提醒，最多 3 条；没有就留空')
+
 
 
 # Why a trial went wrong, in the author's words, and the code each one maps to.

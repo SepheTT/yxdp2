@@ -32,9 +32,19 @@ class BatchFlowSchemaTests(unittest.TestCase):
             object_kind='table', grouping='row', child_query='已发布技能', summary_requirement='按科室统计'))
         self.assertEqual(suggestion.batch_plan.summary_requirement, '按科室统计')
 
+    def test_legacy_summary_fields_are_read_without_affecting_author_content(self):
+        form = batch_form().model_dump()
+        form['output'] = '作者写的每份输出'
+        form['batch_plan'].update(summary_scope='batch_only', single_section_edits={'output': '旧副本'})
+        reread = parse_form(form).model_dump()
+        self.assertEqual(reread['output'], '作者写的每份输出')
+        self.assertNotIn('summary_scope', reread['batch_plan'])
+        self.assertNotIn('single_section_edits', reread['batch_plan'])
+
     def test_scope_and_missing_dependency_fail_before_construction(self):
         for patch_value, code in [({'unsupported_reason':'需要发消息'},'batch_flow_out_of_scope'),
-            ({'confirmed':False},'batch_flow_confirm_single_required'), ({'grouping':'unspecified'},'batch_flow_grouping_required')]:
+            ({'confirmed':False},'batch_flow_confirm_single_required'),
+            ({'grouping':'unspecified'},'batch_flow_grouping_required')]:
             f = batch_form(); f.batch_plan = f.batch_plan.model_copy(update=patch_value)
             with self.subTest(code=code), self.assertRaisesRegex(ValueError, code):
                 flow.assemble(None, f, user_id='u', is_admin=False)

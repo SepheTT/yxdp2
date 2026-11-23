@@ -74,13 +74,13 @@ REVIEW_INSTRUCTION = (
     '5. issues：只在作者原文里能找到依据时才提，quote 必须逐字摘录作者原文（不得改字）。'
     '前后矛盾：摘出两处互相冲突的原文（quote 和 quote2），两处要求不可能同时做到才算；只是写得不够细不算矛盾。'
     '复制残留：文字里的对象和内容对不上，像从别的技能复制没改干净。'
-    '应由程序计算：打分求和、按表查结果、按公式算剂量或比值，应交给程序算，不让模型估。'
+    '涉及计算时，只问作者能明确填写的输入字段、计算条件或判断标准。已有规则包定义的计算无需重新确认。'
     '每次运行会变的内容：作者说明会定期更新的名单或参数写死在需求里，应改成每次运行时提供。'
     '平台做不到：只有作者原文明确要求了 platform_capability“做不到”里的某项（如弹窗、开医嘱时触发、实时抓取、每天自动运行、读取上一次或另一个智能体的结果、联网查文献、上报或写回）才提，并给出替代办法；不要猜作者可能需要什么。'
     '需要病历以外的数据：作者要求用到病历里没有的数据（如医保结算、医师职称）。引用了没给出的内容：提到某张表、某个输出格式，却没有给出。'
     '6. documents：作者点名要依据的资料名称（指南、说明书原文、院内规定等需要上传的文件），逐字摘录；平台自带的药品说明书库、药物相互作用库不算，报告模板、表格模板、结果样例这类格式参照也不算，不要列；没有就留空。'
     '资料有没有上传、能不能检索，以平台查资料库的结果为准：library_documents 是平台事先查到的、需求里点名的资料和状态。'
-    '资料库已有且可检索的，运行时能读到全文和其中的表（如某指南里的评分表），不要问它在不在、传没传、能不能检索；'
+    'selected 表示作者已选，searchable 表示索引就绪。本次审阅没有读取这些文件正文，不能断言全文或附件已经读到。不要询问已选资料有没有提供。'
     '资料库里没有、或 library_documents 没列到的，平台会在资料一栏提示作者，也不要提 issue 或 question 说它没上传、检索不到。'
     '需求依赖资料里的具体内容时，可以问作者是否完全以它为准，但不要问它在不在。'
     '7. 每条 issue 能直接改的，给出 edit：section 写栏名；op=replace 时 find 从那一栏逐字摘录要换掉的原文（越短越好，但在那一栏里只出现一次），text 写换上去的文字；'
@@ -107,10 +107,6 @@ DEFINITION_INSTRUCTION = (
     '不要自己加“需人工”“待人工判断”选项，平台会统一加；作者自己写了就照抄。'
     '说明里对平台格式的写法（facts、issues、notes、JSON、宿主、台账字段、cells/basis 等）不是作者要的列，'
     '按作者真正要给读者看的内容整理。'
-    'suggestions 只在以下情况写一句大白话提醒，否则必须留空：'
-    '①看不出结果要什么；②要逐个处理一批对象（表格逐行逐张、很多份病历），却把每个对象的结果写成多段长报告，一行放不下；'
-    '③同一个判断前后用了不同说法，或选项含糊，结果会不一致；④输出要求是用平台内部格式写的（facts/issues/notes/JSON 等），'
-    '不是读者要看的内容。看不出结果要什么时，也按最可能的理解给出最简单的定义。'
     '整理时还要遵守：'
     '（1）有固定选项的结论（一份材料一个，如合理/不合理、通过/退回）必须做成列，不能写成节。'
     '（2）同一内容只出现一次：不要既做列又做节，不要两张表放同样的内容；输入表格里本来就有的列不用再做成列，平台会把原表的列一起显示。'
@@ -122,8 +118,6 @@ DEFINITION_INSTRUCTION = (
     '（5）汇总报告要求放 batch_report_requirement；导出、正常的只计数、引用原文不是列或节。'
     '（6）结果有哪些项，以“输出要求”一段为准：只有输出要求里要的、或作者在别处明确说“结果/报告里写出”的才做成列或节。'
     '“信息提取”“提取以下信息”“逐一校验以下维度”这类是做事的方法：提取的数据、逐项的判断过程都不做成列；查出的问题写进“存在问题”这类列。'
-    '提醒②的例子：表格逐张点评，却要求每张输出包含摘要、分析、结论、建议的完整报告。'
-    '提醒③的例子：同一种情况前面写“不符合”，后面又写“不满足”。'
 )
 
 
@@ -155,23 +149,25 @@ def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, err
         except Exception as exc:  # the author's text stays as written; the caller shows "没检查成"
             last = exc
             if accept_parsed_json and isinstance(exc, json.JSONDecodeError):
-                # The shared client expects a JSON object. A valid JSON array/scalar is
-                # unusable advice, but is not a syntax failure worth another request.
+                # Let the caller's schema distinguish valid JSON from usable output.
                 try:
                     parsed = json.loads(exc.doc)
                 except json.JSONDecodeError:
                     pass
                 else:
-                    return output_model.model_validate(parsed).model_dump(), None
+                    try:
+                        return output_model.model_validate(parsed).model_dump(), None
+                    except ValidationError as validation_error:
+                        exc = last = validation_error
             logger.warning('%s_failed exception_type=%s', purpose, type(exc).__name__)
             if retry_exceptions is not None and not isinstance(exc, retry_exceptions):
                 return None, exc
-            context = dict(context, previous_format_error=error_formatter(exc) if error_formatter else str(exc)[:600], instruction=context['instruction'] +
+            context = dict(context, previous_format_error=error_formatter(exc, output_model) if error_formatter else str(exc)[:600], instruction=context['instruction'] +
                 '上次提交的结果不符合格式要求（见 previous_format_error），请只按 response_json_schema 的字段重新提交完整结果，不要自创字段。')
     return None, last
 
 
-def _review_format_error(exc):
+def _review_format_error(exc, output_model):
     """Give the exact format location without echoing the author's/model's text."""
     if isinstance(exc, json.JSONDecodeError):
         if exc.msg == 'No JSON object found':
@@ -182,8 +178,10 @@ def _review_format_error(exc):
         error = dict(error='JSONDecodeError', message=exc.msg, line=exc.lineno,
                      column=exc.colno, position=exc.pos)
     else:
-        error = dict(error='ValidationError', errors=exc.errors(
-            include_url=False, include_context=False, include_input=False)[:5])
+        error = dict(error='ValidationError', errors=[
+            dict(type=item['type'], loc=[key for key in item['loc']
+                                        if isinstance(key, int) or key in output_model.model_fields])
+            for item in exc.errors(include_url=False, include_context=False, include_input=False)[:5]])
     return json.dumps(error, ensure_ascii=False)
 
 
@@ -231,6 +229,8 @@ def _filtered(out, form):
             discarded['issues'] = discarded.get('issues', 0) + 1
             out['discarded_source_quotes'] += 1
             continue
+        if issue['kind'] == '应由程序计算':
+            continue
         issue['kind'] = issue['kind'] if issue['kind'] in ISSUE_KINDS else '其他'
         edit = valid_edit(form, issue.get('edit'))
         proposal = (edit['section'], edit['op'], edit['find'], edit['text']) if edit else (issue.get('suggestion'),)
@@ -270,7 +270,7 @@ def match_documents(conn, names, *, user_id, is_admin, selected_file_ids=()):
     results = []
     for name in list(dict.fromkeys(n.strip('《》“”"\' ') for n in names if n and n.strip() and not BUILT_IN_DATA.search(n.strip())))[:10]:
         core = _core(name)
-        files = list_library_files(conn, user_id=user_id, is_admin=is_admin, authoring_bindable_only=True,
+        files = list_library_files(conn, user_id=user_id, is_admin=is_admin, authoring_bindable_only=True, reference_documents_only=True,
                                    q=core, page_size=20)['items'] if core else []
         key, years = _norm(re.sub(r'[《》“”"\'()（）\[\]【】]', '', name)), _years(name)
         hits = []
@@ -294,11 +294,48 @@ LIBRARY_STATUS = {'matched': '资料库已有，可检索', 'not_ready': '资料
                   'ambiguous': '资料库有几份同名，需作者选定', 'missing': '资料库里没有'}
 
 
+def redact_review_documents(conn, response, *, user_id, is_admin):
+    """Recheck cached candidates before a saved review leaves the authoring API."""
+    from app.core.database import fetch_all
+    from app.core.knowledge_reference_policy import reference_document_where
+    from app.services.general_authoring_service import bindable_file_where
+
+    reviews = [response]
+    for entry in (response, response.get('draft'), response.get('form'), response.get('current_form')):
+        if not isinstance(entry, dict):
+            continue
+        stored = ((entry.get('assist') or {}).get('review') or {}).get('result')
+        if isinstance(stored, dict):
+            reviews.append(stored)
+    candidates = [c for review in reviews for doc in (review.get('documents') or []) if isinstance(doc, dict)
+                  for c in doc.get('candidates', [])]
+    ids = list({candidate['file_id'] for candidate in candidates if candidate.get('file_id')})
+    if ids:
+        where, params = bindable_file_where(user_id=user_id, is_admin=is_admin)
+        allowed = {row['file_id'] for row in fetch_all(conn, f"""SELECT DISTINCT f.file_id FROM files f
+            JOIN kb_documents d ON d.source_file_id=f.file_id
+            WHERE {where} AND {reference_document_where()} AND f.file_id=ANY(%s)""", [*params, ids])}
+        for review in reviews:
+            if not review.get('documents'):
+                continue
+            visible = []
+            for doc in review['documents']:
+                original = doc.get('candidates', [])
+                present = [candidate for candidate in original if candidate.get('file_id') in allowed]
+                if present or not original:
+                    status = doc.get('status')
+                    if len(present) == 1 and len(original) > 1:
+                        status = 'matched' if present[0].get('searchable') else 'not_ready'
+                    visible.append({**doc, 'status': status, 'candidates': present})
+            review['documents'] = visible
+    return response
+
+
 def _title_key(name) -> str:
     return TITLE_NOISE.sub('', re.sub(r'\.[A-Za-z0-9]{1,5}$', '', name or ''))
 
 
-def library_facts(conn, text, *, user_id, is_admin) -> list[dict]:
+def library_facts(conn, text, *, user_id, is_admin, selected_file_ids=()) -> list[dict]:
     """What the library holds for the documents this text names, looked up before the model reads it,
     so the model never guesses whether something was uploaded. A bindable file is found from the
     library side when its title (or the part before “_作者”) appears in the text, quoted or not;
@@ -306,24 +343,29 @@ def library_facts(conn, text, *, user_id, is_admin) -> list[dict]:
     from app.core.database import fetch_all
     from app.services.general_authoring_service import bindable_file_where
     where, params = bindable_file_where(user_id=user_id, is_admin=is_admin)
+    from app.core.knowledge_reference_policy import reference_document_where
     rows = fetch_all(conn, f"""
         SELECT f.file_id, f.original_name,
                COALESCE(bool_or(d.is_searchable AND d.index_status = 'success'), false) AS searchable
         FROM files f LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
-        WHERE {where}
+        WHERE {where} AND {reference_document_where()}
         GROUP BY f.file_id, f.original_name
         """, params)
     body = _title_key(text)
     facts, found = [], set()
     for row in rows:
         key = _title_key(row['original_name'])
-        if any(len(k) >= MIN_TITLE_CHARS and k in body for k in {key, key.split('_')[0]}):
+        selected = row['file_id'] in selected_file_ids
+        if selected or any(len(k) >= MIN_TITLE_CHARS and k in body for k in {key, key.split('_')[0]}):
             found.add(row['file_id'])
-            facts.append(dict(name=row['original_name'], status=LIBRARY_STATUS['matched' if row['searchable'] else 'not_ready']))
+            facts.append(dict(name=row['original_name'], status=LIBRARY_STATUS['matched' if row['searchable'] else 'not_ready'],
+                              **(dict(selected=True, searchable=row['searchable'], read=False, file_id=row['file_id']) if selected else {})))
     quoted = re.findall(r'《([^》]+)》', text or '')
     for doc in match_documents(conn, quoted, user_id=user_id, is_admin=is_admin):
         if not found & {c['file_id'] for c in doc['candidates']}:
             facts.append(dict(name=doc['name'], status=LIBRARY_STATUS[doc['status']]))
+    if set(selected_file_ids) - found:
+        facts.append(dict(selected=True, searchable=False, read=False, status="部分已选资料当前不可用"))
     return facts
 
 
@@ -350,16 +392,16 @@ def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dic
     """One whole-text review of the current form; a model failure returns status=failed, never blocks."""
     text = assemble_body(form)
     started = time.monotonic()
-    library = library_facts(conn, text, user_id=user_id, is_admin=is_admin)
+    library = library_facts(conn, text, user_id=user_id, is_admin=is_admin, selected_file_ids=form.basis_file_ids)
     logger.info('requirement_review_library_lookup ms=%d documents=%d', (time.monotonic() - started) * 1000, len(library))
     context = dict(object_type='skill_requirement_review', author_text=text, platform_capability=CAPABILITY,
-                   library_documents=library, instruction=REVIEW_INSTRUCTION)
+                   library_documents=[{k: v for k, v in item.items() if k != 'file_id'} for item in library], instruction=REVIEW_INSTRUCTION)
     summary = rule_package_summary(form)
     if summary is not None:
         context['rule_package_summary'] = summary
     out, error = _call(conn, RequirementReviewOutput, context, user_id=user_id, purpose='requirement_review',
                        llm_client=llm_client, error_formatter=_review_format_error, format_attempts=2,
-                       retry_exceptions=(json.JSONDecodeError,), max_attempts=1, accept_parsed_json=True)
+                       retry_exceptions=(json.JSONDecodeError, ValidationError), max_attempts=1, accept_parsed_json=True)
     elapsed = round(time.monotonic() - started, 1)
     if out is None:
         reason = 'output_invalid' if isinstance(error, (json.JSONDecodeError, ValidationError)) else 'model_failed'
@@ -372,10 +414,18 @@ def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dic
             quote='、'.join(o['label'] for o in summary['conclusion']['options']))
     out['documents'] = match_documents(conn, out.get('documents') or [], user_id=user_id, is_admin=is_admin,
                                        selected_file_ids=form.basis_file_ids)
-    # Whether a named document is uploaded is the library lookup's answer, not the model's guess.
-    named = [core for core in (_core(d['name']) for d in out['documents']) if core]
-    out['issues'] = [i for i in out['issues'] if not (i['kind'] == '引用了没给出的内容' and any(
-        core in f"{i.get('quote') or ''}{i.get('problem') or ''}" for core in named))]
+    selected = {fact['file_id']: fact for fact in library if fact.get('file_id')}
+    seen = set()
+    for doc in out['documents']:
+        for candidate in doc['candidates']:
+            fact = selected.get(candidate['file_id'])
+            if fact:
+                candidate.update(selected=True, searchable=fact['searchable'])
+                seen.add(candidate['file_id'])
+    for file_id, fact in selected.items():
+        if file_id not in seen:
+            out['documents'].append(dict(name=fact['name'], status='matched' if fact['searchable'] else 'not_ready',
+                candidates=[dict(file_id=file_id, name=fact['name'], selected=True, searchable=fact['searchable'])]))
     return dict(status='done', elapsed_s=elapsed, **out)
 
 
@@ -424,7 +474,7 @@ def _keep_author_choices(shape: AuthorShape, base: AuthorShape) -> AuthorShape:
                                            sections=[s.model_dump() for s in sections], show=base.show))
 
 
-def shape_from_definition(definition: dict, *, marked: bool = False, one_object: bool = False) -> tuple[AuthorShape, list[str], dict]:
+def shape_from_definition(definition: dict, *, marked: bool = False, one_object: bool = False) -> tuple[AuthorShape, list[str]]:
     """The author shape a definition proposes, plain notes about what this batch cannot hold, and an
     example value per item for the preview (labelled as an example, never a result).
 
@@ -476,30 +526,26 @@ def shape_from_definition(definition: dict, *, marked: bool = False, one_object:
         # The conclusion is already the shape's own; an item that only repeats it would say it twice.
         columns = [c for c in columns if not DUPLICATE_CONCLUSION.match(_norm(c.get('name')))]
         sections = [x for x in sections if not DUPLICATE_CONCLUSION.match(_norm(x.get('title')))]
-    examples = {}
     fields = []
     for c in columns:
         options = clean(c.get('options'))
         kind = 'choice' if options else ('cited_text' if CITED_WORDS.search(c.get('name', '')) else 'text')
         fields.append(dict(key=_key(len(fields) + 1, used), label=c['name'][:40], type=kind, options=options if options else [],
                            multi=bool(c.get('multi')) and bool(options)))
-        examples[fields[-1]['key']] = str(c.get('example') or '')[:200]
     single = bool(tables) and _single(tables[0])
     if sections and (single or not tables):
         parts = [dict(key=f['key'], title=f['label'], cited=f['type'] != 'text') for f in fields]
         for s in sections:
             parts.append(dict(key=_key(len(used) + 1, used), title=s['title'][:40], cited=True))
-            examples[parts[-1]['key']] = str(s.get('example') or '')[:200]
         shape = dict(kind='sections', conclusion=conclusion, sections=parts[:20])
     else:
         if sections:
             notes.append('一次处理很多份时结果是一行一份，描述里成段的内容已改成表格的列。')
         for s in sections:
             fields.append(dict(key=_key(len(used) + 1, used), label=s['title'][:40], type='cited_text'))
-            examples[fields[-1]['key']] = str(s.get('example') or '')[:200]
         shape = dict(kind='row', conclusion=conclusion, fields=fields[:20])
     try:
-        return AuthorShape.model_validate(shape), notes, {k: v for k, v in examples.items() if v}
+        return AuthorShape.model_validate(shape), notes
     except ValidationError as exc:
         raise AssistError('shape_proposal_invalid', 422) from exc
 
@@ -517,7 +563,7 @@ def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_cl
     if change_request:
         context.update(previous_definition=definition_from_shape(base) if base else {}, author_change_request=change_request,
                        instruction=instruction + '作者看了 previous_definition 后提出 author_change_request。'
-                       '只按这句话修改，其余表、列、节保持不变，返回完整定义；suggestions 留空。'
+                       '只按这句话修改，其余表、列、节保持不变，返回完整定义。'
                        'previous_definition 里 conclusion=true 的列是结论：改名、改选项时保持 true；作者没要求就不要把别的列标成结论，也不要去掉这个标记。')
     started = time.monotonic()
     out, error = _call(conn, OutputDefinitionDraft, context, user_id=user_id, purpose='output_definition',
@@ -525,7 +571,7 @@ def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_cl
     if out is None or not (out.get('tables') or out.get('sections')):
         return dict(status='failed', reason='model_failed' if out is None else 'empty_definition',
                     elapsed_s=round(time.monotonic() - started, 1))
-    shape, notes, examples = shape_from_definition(out, marked=bool(change_request and base),
+    shape, notes = shape_from_definition(out, marked=bool(change_request and base),
                                                    one_object=form.processing in ('material', 'encounter'))
     # A material answer/extraction without an overall judgement is a delivery,
     # not a checklist. Every requested answer belongs in the result.
@@ -533,11 +579,9 @@ def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_cl
         shape = shape.model_copy(update={'show': 'all'})
     if change_request and base:
         shape = _keep_author_choices(shape, base)
-    keys = {item.key for item in [*shape.fields, *shape.sections]}
     return dict(status='done', elapsed_s=round(time.monotonic() - started, 1), shape=shape.model_dump(),
                 batch_report_requirement=str(out.get('batch_report_requirement') or '') if form.processing in ('table', 'encounter') else '',
-                suggestions=list(out.get('suggestions') or [])[:3], notes=notes,
-                examples={k: v for k, v in examples.items() if k in keys})
+                notes=notes)
 
 
 def _current_form(conn, *, form_draft_id, expected_revision, user_id):

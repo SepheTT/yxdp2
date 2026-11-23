@@ -38,6 +38,33 @@ class AssistStoreTests(unittest.TestCase):
         with get_conn() as conn:
             return forms.get_form(conn, form_draft_id=self.id, user_id='u1')
 
+    def test_adopt_replay_and_withdraw_change_text_once(self):
+        with get_conn() as conn:
+            saved = store.save_review(conn, form_draft_id=self.id, user_id='u1', revision=0,
+                review=dict(status='done', questions=[dict(key='k', section='input')]))
+            request = dict(form_draft_id=self.id, user_id='u1', is_admin=False,
+                           key='k', review_at=saved['review']['at'])
+            adopt = dict(**request, choice='apply', expected_revision=0, text='使用作者指定的资料')
+            applied = store.change_adopted_text(conn, **adopt)
+            self.assertEqual(applied['revision'], 1)
+            self.assertEqual(applied['form']['input'], '使用作者指定的资料')
+            replay = store.change_adopted_text(conn, **adopt)
+            self.assertEqual(replay['form']['input'], '使用作者指定的资料')
+            self.assertEqual(replay['revision'], 1)
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'form_revision_conflict'):
+                store.change_adopted_text(conn, **{**adopt, 'text': '等待中的旧答案'})
+            with self.assertRaises(forms.AuthoringFormError):
+                store.set_choice(conn, **{k: v for k, v in request.items() if k != 'is_admin'}, choice='skip')
+            for revision in (0, 1):
+                with self.assertRaises(forms.AuthoringFormError):
+                    store.set_choice(conn, **{k: v for k, v in request.items() if k != 'is_admin'},
+                                     choice='skip', expected_revision=revision)
+            undo = dict(**request, choice=None, expected_revision=1)
+            current = store.change_adopted_text(conn, **undo)
+            self.assertEqual(current['form']['input'], '')
+            self.assertEqual(current['assist']['choices'], {})
+            self.assertEqual(store.change_adopted_text(conn, **undo)['revision'], 2)
+
     def generation(self, **fields):
         with get_conn() as conn:
             execute(conn, 'UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s',

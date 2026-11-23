@@ -28,9 +28,9 @@ function serverInput(draft:AuthoringFormDraft,g:QuestionGroup):TableInput {
   return {group:g.draft,decisions:Object.values(draft.questionnaire?.shared_decisions||{}).filter(d=>g.template_ids.includes(d.template_id)).map(candidate)};
 }
 
-export function QuestionGroupChecklist({draft,names,busy,actions,output=false,onShape,onDirty,registerSave,focusQuestionId,onPreview}: {
+export function QuestionGroupChecklist({draft,names,busy,actions,output=false,onShape,onDirty,registerSave,focusQuestionId,onPreview,canLeave}: {
   draft:AuthoringFormDraft;names:Record<string,string>;busy:boolean;actions:QuestionActions;output?:boolean;onShape:()=>void;
-  onDirty:(v:boolean)=>void;registerSave:(fn:()=>Promise<unknown>)=>void;focusQuestionId?:string;onPreview?:(g:QuestionGroup|null)=>void;
+  onDirty:(v:boolean)=>void;registerSave:(fn:()=>Promise<boolean>)=>void;focusQuestionId?:string;onPreview?:(g:QuestionGroup|null)=>void;canLeave?:()=>boolean;
 }) {
   const groups=(draft.questionnaire?.groups||[]).filter(g=>output?g.group_id==='G8.shape':g.group_id!=='G8.shape');
   const light=draft.questionnaire?.authoring_profile==='b1_light/v1';
@@ -44,12 +44,17 @@ export function QuestionGroupChecklist({draft,names,busy,actions,output=false,on
   const [preview,setPreview]=useState<Record<string,string>>({});
   const [naDrafts,setNADrafts]=useState<Record<string,NADraft>>({});
   const [customDirty,setCustomDirty]=useState(false);
-  const customSave=useRef<()=>Promise<unknown>>(async()=>{});
-  const registerCustom=useRef((fn:()=>Promise<unknown>)=>{customSave.current=fn;});
+  const customSave=useRef<()=>Promise<boolean>>(async()=>true);
+  const registerCustom=useRef((fn:()=>Promise<boolean>)=>{customSave.current=fn;});
   const seeded=useRef<Record<string,TableInput>>({});
   const liveTables=useRef<Record<string,TableInput>>({});
   const group=groups.find(g=>g.group_id===active)||groups.find(g=>g.unresolved_count>0&&!g.unconfirmed_dependency_question_ids?.length)||groups.find(g=>g.unresolved_count>0)||groups[0];
-  useEffect(()=>{const q=questions.find(q=>q.question_id===focusQuestionId);if(q?.family_id){setActive(q.family_id);setExceptionId(q.question_id);}},[focusQuestionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  function openEditor(groupId:string,questionId=''){
+    if(group?.group_id===groupId&&exceptionId===questionId)return;
+    if(canLeave&&!canLeave())return;
+    setActive(groupId);setExceptionId(questionId);
+  }
+  useEffect(()=>{const q=questions.find(q=>q.question_id===focusQuestionId);if(q?.family_id)openEditor(q.family_id,q.question_id);},[focusQuestionId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{if(exceptionId&&exceptionId===focusQuestionId){const element=document.getElementById('question-'+exceptionId);element?.focus();element?.scrollIntoView({block:'nearest'});}},[exceptionId,focusQuestionId]);
   const tableEdits=Object.entries(inputs).filter(([gid,value])=>{
     const g=groups.find(g=>g.group_id===gid);return g&&(!g.source_unavailable||inputEpochs.current[gid]===groupEpoch(g))&&answerSignature(value)!==answerSignature(serverInput(draft,g));
@@ -60,10 +65,11 @@ export function QuestionGroupChecklist({draft,names,busy,actions,output=false,on
       ||answerSignature(value.impactCases||[])!==answerSignature(q.impact_cases||[]));
   }).map(([qid,value])=>({action:'answer' as const,question_id:qid,answer:value.answer,
     dependencies_complete:!!value.dependenciesComplete,dependency_decision_ids:value.dependencyDecisionIds||[],impact_cases:value.impactCases||[]}));
-  const dirty=tableEdits.length+exceptionEdits.length>0||customDirty||Object.values(naDrafts).some(v=>v.templates.length||v.reason||v.impact||v.kinds.length);
+  const pendingNA=Object.values(naDrafts).some(v=>v.templates.length||v.reason||v.impact||v.kinds.length);
+  const dirty=tableEdits.length+exceptionEdits.length>0||customDirty||pendingNA;
   useAuthoringLeaveGuard(dirty);
   useEffect(()=>{onDirty(dirty);},[dirty,onDirty]);
-  const saveRef=useRef(async()=>{});
+  const saveRef=useRef(async()=>true);
   async function saveTables(edits:QuestionnaireEdit[]) {
     const captured=Object.fromEntries(edits.filter(e=>e.action==='save_group').map(e=>[e.group!.group_id,inputs[e.group!.group_id]]));
     const prepared=edits.map(e=>e.action==='save_group'?{...e,group:{...e.group!,members:e.group!.members.map(m=>({...m,replaces_resolution_ref:questions.find(q=>q.question_id===m.question_id)?.resolution_ref||null}))}}:e);
@@ -71,7 +77,12 @@ export function QuestionGroupChecklist({draft,names,busy,actions,output=false,on
     if(result)setInputs(prev=>Object.fromEntries(Object.entries(prev).filter(([gid,value])=>!captured[gid]||answerSignature(value)!==answerSignature(captured[gid]))));
     return result;
   }
-  saveRef.current=async()=>{if(tableEdits.length||exceptionEdits.length)await saveTables([...tableEdits,...exceptionEdits]);await customSave.current();};
+  saveRef.current=async()=>{
+    const edits=[...tableEdits,...exceptionEdits];
+    if(edits.length&&!await saveTables(edits))return false;
+    // A staged decision remains local until the author adds it to the table.
+    return await customSave.current()&&!pendingNA;
+  };
   useEffect(()=>{registerSave(()=>saveRef.current());},[registerSave]);
   useEffect(()=>{onPreview?.(group&&preview[group.group_id]===group.group_readback_hash&&!dirty&&!group.source_unavailable?group:null);},[group,preview,dirty,onPreview]);
   if(!group)return <p>正在读取主题表与完整覆盖清单；名单未就绪时不能确认。</p>;
@@ -117,13 +128,13 @@ export function QuestionGroupChecklist({draft,names,busy,actions,output=false,on
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,4fr)]">
       {!output&&<nav aria-label="主题表目录" className="max-h-[75vh] overflow-y-auto rounded border p-3">{Object.entries(groupNames).map(([key,title])=>{
         const list=groups.filter(g=>g.group===key);return list.length?<details key={key} open={group.group===key}><summary>{title}</summary><ul>{list.map(g=><li key={g.group_id}>
-          <button className="my-2 text-left underline" type="button" aria-current={group.group_id===g.group_id?'true':undefined} onClick={()=>{setActive(g.group_id);setExceptionId('');}}>
+          <button className="my-2 text-left underline" type="button" aria-current={group.group_id===g.group_id?'true':undefined} onClick={()=>openEditor(g.group_id)}>
             {g.title} · {light?(g.resolved_count?'已采用补充':g.stale_count?'有修改，当前按通常的判断方法':'按通常的判断方法'):g.status==='confirmed'?'已确认':g.stale_count?`部分待重核 ${g.stale_count} 项`:`待补 ${g.unresolved_count} 项`}</button></li>)}</ul></details>:null;
       })}<Button variant="outline" onClick={onShape}>{light?'结果栏目与排序':'到③输出样式'}</Button></nav>}
       <section className="min-w-0 space-y-4" aria-label="当前主题表">
         <h2 className="font-medium">{group.title}</h2><p>同一问题可明确共用；不同问题各自留格。独立例外不会被范围填充覆盖。当前成员名单封闭，后续新增项须另行确认。</p>
         {!!group.unconfirmed_dependency_question_ids?.length&&<div role="status" className="rounded border p-3"><p>本表登记关联的参数定义尚未确认。可先保存本表输入，实际采用前须核对参数值、单位与边界；声明依赖完整不能取消登记关联。</p>
-          {group.unconfirmed_dependency_question_ids.map(id=>{const q=questions.find(q=>q.question_id===id);return q?<p key={id}><button type="button" className="underline" onClick={()=>{setActive(q.family_id||'');setExceptionId('');}}>先核对：{q.prompt}</button></p>:null;})}</div>}
+          {group.unconfirmed_dependency_question_ids.map(id=>{const q=questions.find(q=>q.question_id===id);return q?<p key={id}><button type="button" className="underline" onClick={()=>openEditor(q.family_id||'')}>先核对：{q.prompt}</button></p>:null;})}</div>}
         {legacyDirects.length>0&&<div><p>本表还有 {legacyDirects.length} 项有效直接回答。可以逐项保留原答案作为本表候选，原凭据不会在保存候选时撤销；新采用仍须本次完整回读与确认。</p>
           <Button variant="outline" disabled={busy||dirty} onClick={()=>{const decisions=local.decisions.filter(d=>d.answer.text||d.answer.reason||local.group.members.some(m=>m.decision_id===d.decision_id));const members=[...local.group.members];
             for(const q of legacyDirects){const decision_id=crypto.randomUUID();decisions.push({decision_id,template_id:q.template_id,answer:q.answer,dependency_decision_ids:q.dependency_decision_ids||[],dependencies_complete:!!q.dependencies_complete,empty_inventory_kinds:[],impact_cases:q.impact_cases||[]});
@@ -185,7 +196,7 @@ export function QuestionGroupChecklist({draft,names,busy,actions,output=false,on
           {output&&<p>{light?'本表补充与结果样式分别采用，不增加主要要求的确认数。':'本表回答、名单与下方样式通过同一个最终按钮确认。'}</p>}
         </div>}
         <details open={!!exceptionId}><summary>单独例外／先留待定／取消例外再沿用</summary>
-          <select aria-label="选择单独处理的覆盖项" className={cls} value={exceptionId} onChange={e=>setExceptionId(e.target.value)}><option value="">选择具体项</option>
+          <select aria-label="选择单独处理的覆盖项" className={cls} value={exceptionId} onChange={e=>openEditor(group.group_id,e.target.value)}><option value="">选择具体项</option>
             {questions.filter(q=>q.family_id===group.family_id).map(q=><option key={q.question_id} value={q.question_id}>{q.prompt} · {questionStatus[q.status]}</option>)}</select>
           {exceptionQuestion&&exception&&<><QuestionAnswerEditor q={resolvedQuestion(draft,exceptionQuestion)} local={exception}
             onChange={value=>{exceptionEpochs.current[exceptionQuestion.question_id]=questionEpoch(exceptionQuestion);setExceptions(prev=>({...prev,[exceptionQuestion.question_id]:value}));}} draft={draft} names={names} busy={busy} actions={actions}
@@ -198,7 +209,7 @@ export function QuestionGroupChecklist({draft,names,busy,actions,output=false,on
       </section>
     </div>
     {!output&&<details><summary>查看完整覆盖清单（{draft.questionnaire?.total} 项）与单题入口</summary><ul>{questions.map(q=><li key={q.question_id}>
-      <button type="button" className="text-left underline" onClick={()=>{if(q.family_id){if(q.family_id==='G8.shape')onShape();else{setActive(q.family_id);setExceptionId(q.question_id);}}else setExceptionId(q.question_id);}}>
+      <button type="button" className="text-left underline" onClick={()=>{if(q.family_id==='G8.shape')onShape();else openEditor(q.family_id||group.group_id,q.question_id);}}>
         {q.prompt} · {questionStatus[q.status]}{q.decision_ref?' · 已绑定共用回答':''}</button></li>)}</ul></details>}
     {!output&&<CustomQuestions draft={draft} names={names} busy={busy} actions={actions} onDirty={setCustomDirty} registerSave={registerCustom.current}/ >}
   </div>;
@@ -259,7 +270,7 @@ function DecisionRow({decision:d,number,group,draft,names,busy,members,assignmen
   </td></tr>;
 }
 
-function CustomQuestions({draft,names,busy,actions,onDirty,registerSave}:{draft:AuthoringFormDraft;names:Record<string,string>;busy:boolean;actions:QuestionActions;onDirty:(v:boolean)=>void;registerSave:(fn:()=>Promise<unknown>)=>void}) {
+function CustomQuestions({draft,names,busy,actions,onDirty,registerSave}:{draft:AuthoringFormDraft;names:Record<string,string>;busy:boolean;actions:QuestionActions;onDirty:(v:boolean)=>void;registerSave:(fn:()=>Promise<boolean>)=>void}) {
   const custom=(draft.questionnaire?.questions||[]).filter(q=>!q.family_id);
   const [id,setId]=useState('');
   const [locals,setLocals]=useState<Record<string,ExceptionInput>>({});
@@ -272,7 +283,7 @@ function CustomQuestions({draft,names,busy,actions,onDirty,registerSave}:{draft:
   const dirty=edits.length>0;
   useAuthoringLeaveGuard(dirty);
   useEffect(()=>{onDirty(dirty);},[dirty,onDirty]);
-  const saveRef=useRef(async()=>{});saveRef.current=async()=>{if(edits.length)await actions.editQuestions(edits);};
+  const saveRef=useRef(async()=>true);saveRef.current=async()=>!edits.length||!!await actions.editQuestions(edits);
   useEffect(()=>{registerSave(()=>saveRef.current());},[registerSave]);
   if(!q)return null;
   const local=q.source_unavailable&&epochs.current[q.question_id]!==questionEpoch(q)?{answer:blankAnswer(),choice:''}:locals[q.question_id]||{answer:q.answer,choice:hasInput(q.answer)?q.answer.requested_disposition:'',dependenciesComplete:q.dependencies_complete,dependencyDecisionIds:q.dependency_decision_ids,impactCases:q.impact_cases};

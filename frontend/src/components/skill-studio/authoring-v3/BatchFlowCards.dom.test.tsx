@@ -17,30 +17,42 @@ require.cache[apiId] = {id:apiId,filename:apiId,loaded:true,exports:{getBatchFlo
 const errorsId = require.resolve('./use-authoring-form');
 require.cache[errorsId] = {id:errorsId,filename:errorsId,loaded:true,exports:{formError:()=>'读取失败'}} as any;
 const {BatchFlowCards} = require('./BatchFlowCards');
-const {render,cleanup,screen,fireEvent,waitFor} = require('@testing-library/react');
+const {render,cleanup,screen,fireEvent,waitFor,within} = require('@testing-library/react');
 afterEach(cleanup);
 let value: WorkflowAuthoringFormInput;
 let createCount = 0;
 function Harness({unsupported = ''}: {unsupported?:string}) {
-  const [form,setForm] = useState<WorkflowAuthoringFormInput>({mode:'workflow',name:'逐项检查',purpose:'原话',input:'',checks:'',steps:'',output:'',basis:'',notes:'',assets:[],basis_file_ids:[],
+  const [form,setForm] = useState<WorkflowAuthoringFormInput>({mode:'workflow',name:'逐项检查',purpose:'原话',input:'',checks:'',steps:'最后整批汇总问题数。',output:'每份列问题，整批汇总问题数。',basis:'',notes:'',assets:[],basis_file_ids:[],
     cards:{schema_version:'workflow_cards/v1',form_revision:0,start_fields:[],steps:[],output_fields:[]},
     batch_plan:{object_kind:'table',grouping:'row',child_query:'已有检查',summary_requirement:'按科室统计',unsupported_reason:unsupported,original_text:'每行查完再按科室统计',confirmed:false}});
   value = form;
   return <BatchFlowCards form={form} disabled={false} onChange={setForm} onCreateSingle={()=>{createCount++;}} />;
 }
-test('ambiguous skill choices stay unselected; summary changes require a fresh confirmation',async()=>{
+test('c3 summary hints never gate child creation or erase the saved per-copy columns',async()=>{
   render(<Harness/>);
   await screen.findByRole('option',{name:'已有检查 · 第二版'});
   assert.equal(value.batch_plan?.child_version_id,undefined);
   const confirm = screen.getByRole('checkbox'); assert.equal(confirm.disabled,true);
+  const create = screen.getByRole('button',{name:'没有合适的，先创建单份技能'});
+  assert.equal(create.disabled,false);
+  const summary = within(screen.getByRole('region',{name:'生成汇总'}));
+  assert.ok(summary.getByText(/这几句看起来是整批汇总要求/));
+  assert.ok(summary.getByText('按科室统计', {selector: 'p'}));
+  fireEvent.click(summary.getByText('每份稿的内容'));
+  const output = summary.getByLabelText(/输出/);
+  assert.equal(output.value,'每份列问题，整批汇总问题数。');
+  assert.equal(summary.getByLabelText(/步骤/).value,'最后整批汇总问题数。');
+  fireEvent.change(output,{target:{value:'仅在每份结果中列出处页码'}});
+  fireEvent.change(screen.getByLabelText('汇总要求'),{target:{value:'按问题统计'}});
+  assert.equal(value.output,'仅在每份结果中列出处页码');
+  assert.equal(value.steps,'最后整批汇总问题数。');
+  assert.equal(value.batch_plan?.confirmed,false);
   fireEvent.change(screen.getByLabelText('每份使用哪个技能'),{target:{value:'b:v2'}});
   fireEvent.click(confirm);
   await waitFor(()=>assert.equal(value.batch_plan?.confirmed,true));
   assert.equal(value.batch_plan?.child_version_id,'v2');
-  fireEvent.change(screen.getByLabelText('汇总要求'),{target:{value:'按问题统计'}});
-  assert.equal(value.batch_plan?.confirmed,false);
   assert.equal(value.batch_plan?.original_text,'每行查完再按科室统计');
-  fireEvent.click(screen.getByRole('button',{name:'没有合适的，先创建单份技能'})); assert.equal(createCount,1);
+  fireEvent.click(create); assert.equal(createCount,1);
 });
 test('unsupported requests explain their scope and cannot be confirmed',async()=>{
   render(<Harness unsupported="还要求把报告发给别人"/>);

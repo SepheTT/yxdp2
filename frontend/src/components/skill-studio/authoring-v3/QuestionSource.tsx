@@ -41,10 +41,14 @@ export function QuestionSource({fileIds, names, onSelect, groupMode=false}: {fil
         item_id: item.id, item_hash: await questionnaireDigest(sourceItemSnapshot(item)),
         context_item_ids: contexts, context_hash: await questionnaireDigest(contexts.map(id => sourceItemSnapshot(items.find(i => i.id === id)!))),
         context_checked: !groupMode, applicability};
-      if (seq === serial.current) onSelect(source);
+      if (seq === serial.current) {
+        onSelect(source);
+        setApplicability('');
+        setChecked(false);
+      }
     } finally {setBusy(false);}
   }
-  return <fieldset className="space-y-3 rounded border p-3"><legend>核对实际原条款</legend>
+  return <fieldset data-authoring-staged={applicability ? "pending" : ""} className="space-y-3 rounded border p-3"><legend>核对实际原条款</legend>
     <label className="block">已绑定的依据资料<select aria-label="选择原文资料" className="ml-2 max-w-full rounded border p-2" value={fileId}
       onChange={e => { setFileId(e.target.value); if (e.target.value) void load(e.target.value); else {serial.current++; setPage(null);setItems([]);} }}>
       <option value="">请选择</option>{fileIds.map(id => <option key={id} value={id}>{names[id] || '已绑定资料'}</option>)}</select></label>

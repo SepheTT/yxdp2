@@ -25,7 +25,7 @@ afterEach(()=>{cleanup();downloads.length=0;});
 
 test('download requires per-file selection and preview; cancel downloads nothing; revision expires',async()=>{
   const props={draft,dirty:false,disabled:false,onSaved:async()=>{},onNext:()=>{}};const view=render(h(DecisionSource,props));
-  fireEvent.click(screen.getByRole('button',{name:'需要按固定评分标准打分？上传开发人员整理的规则包'}));
+  fireEvent.click(screen.getByRole('button',{name:'高级选项：按固定规则评分或判断'}));
   fireEvent.click(screen.getByRole('button',{name:'申请整理规则'}));await screen.findByLabelText('预览 requirements.txt');
   assert.equal(screen.getByRole('button',{name:'确认并下载申请文件'}).disabled,true);fireEvent.click(screen.getByRole('button',{name:'取消预览'}));assert.equal(downloads.length,0);
   fireEvent.click(screen.getByRole('button',{name:'申请整理规则'}));await screen.findByLabelText('预览 requirements.txt');

@@ -380,32 +380,32 @@ test('replacing saved rules requires confirmation and cancellation sends no requ
 });
 test('malformed or rejected packages keep existing rules and show readable errors',async()=>{
   render(<PackageHarness existing/>);dom.window.confirm=()=>true;
-  choosePackage('not json');await screen.findByRole('alert');assert.match(screen.getByRole('alert').textContent,/JSON/);
+  choosePackage('not json');await screen.findByRole('alert');assert.match(screen.getByRole('alert').textContent,/无法读取这个规则文件/);
   assert.equal(calls.length,0);const prior=clone(saved);fail=true;choosePackage();
   await waitFor(()=>assert.match(screen.getByRole('alert').textContent,/规则包校验未通过/));
   assert.deepEqual(saved,prior);assert.equal(calls.some(c=>c.name==='next'),false);
 });
 test('waiting is saved against the current revision and stale context survives until upload succeeds',async()=>{
   render(<PackageHarness stale/>);assert.ok(screen.getByText(/之前请人整理的规则包可能过期/));
-  fireEvent.click(screen.getByRole('button',{name:'我已找开发人员整理，稍后上传'}));
+  fireEvent.click(screen.getByRole('button',{name:'规则正在整理，稍后上传'}));
   await waitFor(()=>assert.ok(calls.some(c=>c.name==='wait')));
   assert.deepEqual(calls.find(c=>c.name==='wait')?.args,['d',1]);
   await screen.findByText('等待规则包，拿到后在这里上传。');
-  assert.equal(screen.queryByRole('button',{name:'我已找开发人员整理，稍后上传'}),null);
+  assert.equal(screen.queryByRole('button',{name:'规则正在整理，稍后上传'}),null);
   choosePackage();await waitFor(()=>assert.ok(calls.some(c=>c.name==='next')));
   assert.equal(saved.assist?.decision_package_wait,undefined);
 });
 test('uploads and waiting are disabled while form edits are unsaved',()=>{
   const value=draft(false);
   render(<DecisionSource draft={value} disabled={false} dirty={true} onSaved={async()=>{}} onNext={()=>{}}/>);
-  fireEvent.click(screen.getByRole('button',{name:'需要按固定评分标准打分？上传开发人员整理的规则包'}));
-  assert.equal(screen.getByRole('button',{name:'选择规则包文件'}).disabled,true);
-  assert.equal(screen.getByRole('button',{name:'我已找开发人员整理，稍后上传'}).disabled,true);
+  fireEvent.click(screen.getByRole('button',{name:'高级选项：按固定规则评分或判断'}));
+  assert.equal(screen.getByRole('button',{name:'选择规则文件'}).disabled,true);
+  assert.equal(screen.getByRole('button',{name:'规则正在整理，稍后上传'}).disabled,true);
 });
 
 test('the rule package entry stays one line until opened, so ordinary skills are not cluttered',()=>{
   render(<PackageHarness/>);
-  assert.equal(screen.queryByText('上传规则包（由开发人员整理）'),null);
-  fireEvent.click(screen.getByRole('button',{name:'需要按固定评分标准打分？上传开发人员整理的规则包'}));
-  assert.ok(screen.getByText('上传规则包（由开发人员整理）'));
+  assert.equal(screen.queryByText('按固定规则评分或判断'),null);
+  fireEvent.click(screen.getByRole('button',{name:'高级选项：按固定规则评分或判断'}));
+  assert.ok(screen.getByText('按固定规则评分或判断'));
 });

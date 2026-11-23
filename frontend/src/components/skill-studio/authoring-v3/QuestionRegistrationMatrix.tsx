@@ -9,7 +9,7 @@ import type {QuestionActions} from './QuestionChecklist';
 type Row=QuestionnaireItem&{scope:RegistrationScope;changeReason?:string};
 const cls='w-full min-w-32 rounded border bg-background p-2';
 export function QuestionRegistrationMatrix({draft,busy,actions,onDirty,registerSave}:{
-  draft:AuthoringFormDraft;busy:boolean;actions:QuestionActions;onDirty?:(v:boolean)=>void;registerSave?:(fn:()=>Promise<unknown>)=>void;
+  draft:AuthoringFormDraft;busy:boolean;actions:QuestionActions;onDirty?:(v:boolean)=>void;registerSave?:(fn:()=>Promise<boolean>)=>void;
 }) {
   const light=draft.questionnaire?.authoring_profile==='b1_light/v1';
   const [rows,setRows]=useState<Row[]>([]);
@@ -20,7 +20,8 @@ export function QuestionRegistrationMatrix({draft,busy,actions,onDirty,registerS
   const [trigger,setTrigger]=useState<'add_question'|'source_ambiguity'>('add_question');
   const [removeReasons,setRemoveReasons]=useState<Record<string,string>>({});
   const all=[...(draft.registered_items||[]),...rows];
-  const dirty=rows.length>0||!!custom;
+  const pendingRemoval=Object.values(removeReasons).some(Boolean);
+  const dirty=rows.length>0||!!custom||pendingRemoval;
   useAuthoringLeaveGuard(dirty);
   useEffect(()=>{onDirty?.(dirty);},[dirty,onDirty]);
   const serial=useRef(0);
@@ -28,12 +29,13 @@ export function QuestionRegistrationMatrix({draft,busy,actions,onDirty,registerS
   async function save() {
     const captured=rows;
     const existing=new Set(draft.registered_items?.map(i=>i.id));
+    if(rows.some(row=>!row.label.trim()||existing.has(row.id)&&!row.changeReason?.trim()))return false;
     const newRows=rows.filter(r=>!existing.has(r.id));
     const edits:QuestionnaireEdit[]=[];
     if(newRows.length)edits.push({action:'register_items',registration_rows:newRows.map(({changeReason,...row})=>row)});
     for(const {changeReason,...row} of rows.filter(r=>existing.has(r.id)))edits.push({action:'request_item_update',registration_row:row,reason:changeReason||''});
     if(custom.trim()&&host)edits.push({action:trigger,label:custom,related_ids:[host]});
-    if(!edits.length)return;
+    if(!edits.length)return true;
     const customText=custom;
     const result=await actions.editQuestions(edits);
     if(result){
@@ -42,9 +44,12 @@ export function QuestionRegistrationMatrix({draft,busy,actions,onDirty,registerS
         aspect_ids:row.aspect_ids.map(id=>ids[id]||id),scenario_ids:row.scenario_ids.map(id=>ids[id]||id),field_ids:row.field_ids.map(id=>ids[id]||id),related_ids:row.related_ids.map(id=>ids[id]||id)})));
       if(host)setCustom(v=>v===customText?'':v);setSelected([]);
     }
+    return !!result;
   }
   const saveRef=useRef(save);saveRef.current=save;
-  useEffect(()=>{registerSave?.(()=>saveRef.current());},[registerSave]);
+  const saveForLeave=useRef(async()=>true);
+  saveForLeave.current=async()=>await saveRef.current()&&!(pendingRemoval||custom&&(!custom.trim()||!host));
+  useEffect(()=>{registerSave?.(()=>saveForLeave.current());},[registerSave]);
   function options(kind:QuestionnaireItem['kind'],row:Row,key:'aspect_ids'|'scenario_ids'|'field_ids'|'related_ids') {
     return <select multiple aria-label={`${row.label||'空白行'} ${key==='aspect_ids'?'关联方面':key==='scenario_ids'?'关联情形':key==='field_ids'?'关联字段':'关联登记项'}`} className={cls} value={row[key]}
       onChange={e=>update(row.id,{[key]:Array.from(e.target.selectedOptions).map(o=>o.value),scope:{state:'unresolved',reason:'',impact:''}})}>
@@ -81,7 +86,11 @@ export function QuestionRegistrationMatrix({draft,busy,actions,onDirty,registerS
           {(!scope||scope.state==='unresolved')&&<Button variant="outline" disabled={busy||i.kind==='field'&&!i.scenario_ids.length} onClick={()=>void actions.editQuestions([{action:'set_item_scope',item_id:i.id,registration_scope:{state:'selected',reason:'',impact:''}}])}>声明采用上列当前关联</Button>}
           {light&&i.kind==='aspect'?<p>在“检查方面”修改</p>:<><Button variant="outline" disabled={busy||rows.some(r=>r.id===i.id)} onClick={()=>{serial.current++;setRows(prev=>[...prev,{...i,scope:{state:scope?.state||'unresolved',reason:scope?.reason||'',impact:scope?.impact||''}}]);}}>编辑本行并申请范围修订</Button>
           <details><summary>申请停止检查</summary><textarea aria-label={`${i.label} 停止检查原因`} className={cls} value={removeReasons[i.id]||''} onChange={e=>setRemoveReasons(prev=>({...prev,[i.id]:e.target.value}))}/>
-            <Button variant="outline" disabled={busy||!removeReasons[i.id]?.trim()} onClick={()=>void actions.editQuestions([{action:'request_remove',item_id:i.id,reason:removeReasons[i.id]}])}>保留原分母，申请停止检查</Button></details></>}</td></tr>;
+            <Button variant="outline" disabled={busy||!removeReasons[i.id]?.trim()} onClick={async()=>{
+              const reason=removeReasons[i.id];
+              if(await actions.editQuestions([{action:'request_remove',item_id:i.id,reason}]))
+                setRemoveReasons(prev=>prev[i.id]===reason?{...prev,[i.id]:''}:prev);
+            }}>保留原分母，申请停止检查</Button></details></>}</td></tr>;
     })}</tbody></table>
     <p>登记名称或范围需修订时，保留旧分母直到显式范围确认。</p>
     <label>补充问题的来由<select className={cls} value={trigger} onChange={e=>setTrigger(e.target.value as typeof trigger)}><option value="add_question">作者补充</option><option value="source_ambiguity">资料疑问</option></select></label>

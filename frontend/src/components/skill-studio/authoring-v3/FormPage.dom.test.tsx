@@ -88,7 +88,7 @@ let writingSourceOptions: AuthoringFormDraft['writing_source_options'];
 function serverForm(form: any) {
   if(writingServerNotes!==null&&form.creation_intent?.kind==='writing')return {...form,checks:'',steps:'',notes:writingServerNotes};
   if (canonicalFixture) {
-    const raw = form.mode !== 'workflow';
+    const raw = form.authoring_entry?.route == null;
     assert.deepEqual(form, raw ? canonicalFixture.entry_client : canonicalFixture.client);
     return clone(raw ? canonicalFixture.entry_server : canonicalFixture.server);
   }
@@ -104,6 +104,8 @@ let pickerProps: any;
 let runnerProps: any;
 let sourceProps: any;
 let versionPublished = false;
+let batchAutosaveChecksConfirmation = false;
+let guideAccess = true;
 let savedFocusLabel: string | undefined;
 let savedDecisionFields: Record<string, unknown>[] = [];
 let preview = trial();
@@ -189,6 +191,53 @@ mock("@/lib/api", { ...api,
     const choices = { ...(stored.assist?.choices || {}) };
     if (choice === null) delete choices[key]; else choices[key] = { choice, at: "now", revision: stored.revision };
     stored.assist = { ...stored.assist, choices }; return { assist: clone(stored.assist) }; },
+  saveAuthoringAssistEdit: async (...args: any[]) => {
+    calls.push({ name: "choice", args: clone(args) });
+    const [, key, choice, reviewAt, revision, text] = args;
+    assert.equal(stored.revision, revision);
+    assert.equal(stored.assist?.review?.at, reviewAt);
+    const result = stored.assist!.review!.result;
+    const choices = { ...(stored.assist?.choices || {}) } as Record<string, any>;
+    const form = stored.form as AbilityAuthoringFormInput;
+    if (choice === null) {
+      const applied = choices[key].applied;
+      Object.assign(form, { [applied.section]: applied.before });
+      delete choices[key];
+    } else {
+      const q = result.questions?.find(item => item.key === key);
+      const edit = q ? { section: q.section, op: "append", find: "", text } : result.issues?.find(item => item.key === key)?.edit;
+      assert.ok(edit);
+      const before = form[edit.section];
+      form[edit.section] = edit.op === "append" ? (before.trim() ? before.trimEnd() + "\n" : "") + edit.text : before.replace(edit.find, edit.text);
+      choices[key] = { choice, at: "now", revision: revision + 1, applied: { section: edit.section, before } };
+    }
+    stored = { ...stored, revision: revision + 1, assist: { ...stored.assist, choices } };
+    return { draft: clone(stored), assist: clone(stored.assist!) };
+  },
+  switchAuthoringCreationRoute: async (id: string, revision: number, route: "single" | "batch") => {
+    calls.push({ name: "creation-route", args: [id, revision, route] });
+    assert.equal(stored.form_draft_id, id);
+    assert.equal(stored.revision, revision);
+    if(stored.form.mode!=="workflow"&&stored.form.authoring_questions&&route==="single"){
+      const {name,basis_file_ids,authoring_questions}=stored.form;
+      stored={...draft({...emptyForm,name,basis_file_ids,processing:"encounter",
+        authoring_entry:{original_text:authoring_questions.original_requirement,route:null}}),
+        form_draft_id:"draft-derived",creation_notices:{questionnaire_source_draft_id:id}};
+      return clone(stored);
+    }
+    const entry = stored.form.authoring_entry!;
+    const plan = entry.suggestion?.batch_plan;
+    if (route === "batch") {
+      assert.ok(plan);
+      stored = { ...draft({ ...emptyWorkflowForm(), name: stored.form.name, purpose: stored.form.purpose,
+        input: stored.form.input, checks: stored.form.checks, output: stored.form.output,
+        authoring_entry: { ...entry, route: "batch" },
+        batch_plan: { ...plan, original_text: entry.original_text, confirmed: false } }), form_draft_id: "draft-batch" };
+    } else {
+      stored = draft({ ...fullForm(), processing: plan?.object_kind || "table", authoring_entry: { ...entry, route: plan?.object_kind || "table" } });
+    }
+    return clone(stored);
+  },
   confirmAssistUnderstanding: async (...args: any[]) => { calls.push({ name: "understand", args: clone(args) });
     if (args[1] !== stored.revision) throw new api.ApiRequestError(409, "conflict", "form_revision_conflict");
     stored.assist = { ...stored.assist, understanding: { hash: (prepareResult || prepared()).checks_review_hash!, at: "now", revision: args[1] } };
@@ -250,6 +299,10 @@ mock("@/lib/api", { ...api,
     if (delayedSave) return delayedSave();
     if (args[1].preview_run_id) { stored.generation = { ...stored.generation!, preview_run_id: args[1].preview_run_id }; return clone(stored); }
     const form = clone(serverForm(args[1].form));
+    if (batchAutosaveChecksConfirmation && form.mode === 'workflow' && form.batch_plan && form.authoring_entry &&
+        form.batch_plan.confirmed_original_text !== form.authoring_entry.original_text) {
+      form.batch_plan.confirmed = false;
+    }
     stored = { ...stored, revision: stored.revision + 1, form, generation: undefined,
       ...(writingSourceOptions ? {writing_source_options: form.creation_intent?.kind === 'writing' ? writingSourceOptions : undefined} : {}) }; return clone(stored);
   },
@@ -268,6 +321,7 @@ mock("@/lib/api", { ...api,
     stored.generation = { ...prepared(), apply_result: result }; return result;
   },
   getEncounterTrialReadiness: async () => ({ run_id: 'preview-one', trial_valid: true, approved: encounterApproved,
+    approval: encounterApprovalRun ? { run_id: encounterApprovalRun } : null,
     can_approve: trialRole === 'admin', reason: null, message_zh: null, publish_reason: 'encounter_trial_run_required', publish_message_zh: '等待管理员核对批准。' }),
   approveEncounterTrial: async (...args: any[]) => { calls.push({name:'approve-record', args}); encounterApproved = true; },
   getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
@@ -284,7 +338,10 @@ mock("@/lib/api", { ...api,
   },
   createRecordBatchDraft: async (...args: any[]) => { calls.push({ name: 'batch-retry', args }); return {record_batch_entry:{skill_id:'batch',version_id:'batch-v1',editor_url:'/skill-studio/flow/batch?version=batch-v1'}}; },
   listAuthoringForms: async (...args: any[]) => { calls.push({ name: "list", args }); return { items: [{ ...stored, name: stored.form.name, processing: stored.form.mode === "workflow" ? undefined : stored.form.processing }], total: 1, page: 1, page_size: 10 }; },
-  getLibraryFile: async (id: string) => file(id, id === "uploaded" ? "sample.md" : id === "binary" ? "报告.xlsx" : id === "guide" ? "指南.pdf" : `${id}.md`),
+  getLibraryFile: async (id: string) => {
+    if (id === "guide" && !guideAccess) throw new Error("file access revoked");
+    return file(id, id === "uploaded" ? "sample.md" : id === "binary" ? "报告.xlsx" : id === "guide" ? "指南.pdf" : `${id}.md`);
+  },
   uploadChatFiles: async (...args: any[]) => { calls.push({ name: "chat-upload", args }); return [{ file_id: "uploaded", is_ready: chatUploadReady }]; },
   uploadLibraryFiles: async (...args: any[]) => { calls.push({ name: "upload", args }); return {
     files: [{ file_id: "uploaded", original_name: "sample.md" }], skipped: [], failed: [], summary: {},
@@ -295,6 +352,7 @@ let creationAvailability: boolean | "error" = false;
 let availabilityDelay: Promise<{ available: boolean }> | null = null;
 let trialRole = "admin";
 let encounterApproved = false;
+let encounterApprovalRun: string | undefined;
 mock("@/lib/auth-context", { useAuth: () => ({ user: { role: trialRole, access_profile: "standard" } }) });
 mock("next/navigation", { useSearchParams: () => new URL(window.location.href).searchParams, useRouter: () => ({ push: (href: string) => calls.push({ name: 'navigate', args: [href] }) }) });
 mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
@@ -409,9 +467,9 @@ afterEach(() => {
   writingSourceOptions = undefined;
   creationAvailability = false; availabilityDelay = null;
   savedFocusLabel = undefined; savedDecisionFields = [];
-  sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; capabilityStale = false; encounterApproved = false; batchMissing = false;
+  sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; capabilityStale = false; encounterApproved = false; encounterApprovalRun = undefined; batchMissing = false;
   cleanup(); canonicalFixture = null; describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
-  normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
+  normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; batchAutosaveChecksConfirmation = false; guideAccess = true; chatUploadReady = true; dom.window.confirm = () => true;
   reviewResult = null; proposalResult = null; diagnosisResult = null; roundsGate = null; looks = 0; assigned = []; window.sessionStorage.clear();
   nodeMock.timers.reset();
 });
@@ -624,7 +682,7 @@ test("internal revalidation notice stays hidden from a member and does not block
 });
 test("only record skills offer an optional name for the extra input and save the author's choice", async () => {
   fakeTimers(); await mount(true); await goStep(1);
-  const label = "病历之外要用户填的内容叫什么（选填，默认“关注范围”）";
+  const label = "运行时的补充说明怎么称呼（选填）";
   assert.equal(!!screen.queryByLabelText(label), false);
   fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await settle();
   const control = screen.getByLabelText(label) as HTMLInputElement;
@@ -933,6 +991,19 @@ test("missing run ID or disconnected stream does not authorize publish", async (
   assert.ok(screen.getByText("没有运行编号")); assert.equal(!!screen.queryByRole("button", { name: "发布能力" }), false);
   await React.act(async () => { runnerProps.onSavedVersionRunChange({ runId: "preview-one", running: false, detail: null }); });
   assert.ok(screen.getByText(/未能读取完整试跑记录/)); assert.equal(!!screen.queryByRole("button", { name: "发布能力" }), false);
+});
+test("the checklist reports a backend trial even when the draft is not linked to a preview", async () => {
+  await generate({ processing: "encounter" });
+  assert.ok(checklist().includes("已有试跑结果，发布前需管理员核对事实和出处并批准。"));
+  assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
+});
+test("the checklist distinguishes the approval's trial from the preview being viewed", async () => {
+  encounterApproved = true;
+  encounterApprovalRun = "another-approved-run";
+  stored = draft(fullForm({ processing: "encounter" }));
+  stored.generation = { ...prepared(), apply_result: { skill_id: "skill-one", version_id: "version-one", editor_url: "/skills/skill-one/edit" }, preview_run_id: "preview-one" };
+  await mount(true);
+  assert.ok(checklist().includes("当前版本已获批准，批准依据是本版本的另一次试跑。"));
 });
 test("resume opens on ④, fetches the persisted exact-version preview and resets human confirmation", async () => {
   stored = draft(fullForm()); stored.generation = { ...prepared(), apply_result: { skill_id: "skill-one", version_id: "version-one", editor_url: "/skills/skill-one/edit" }, preview_run_id: "preview-one" };
@@ -1709,6 +1780,24 @@ function review(extra: Record<string, unknown> = {}) {
 }
 const reviewed = () => ({ ...emptyForm, purpose: "每天处理一份材料。", input: "一份材料", checks: "逐条看是否对得上", output: "结果给负责人看" });
 
+test("c3 review retains the edition and appendix warning beside live selected-file facts after reopen", async () => {
+  stored = draft({...reviewed(), basis_file_ids: ["guide"]});
+  const problem = "要求使用 2025 年版，指定附表尚未核实";
+  reviewResult = review({issues: [{id:"appendix", key:"appendix", kind:"引用了没给出的内容",
+    quote:"合成核对指南", problem, suggestion:"请核对指定附表"}], questions: [],
+    documents: []});
+  await mount(true);
+  const warning = suggestion(1);
+  assert.ok(warning.getByText(problem));
+  assert.ok(warning.getByText("指南.pdf：已选，可检索，本次助手未读正文。"));
+  assert.equal(JSON.stringify(stored.assist?.review?.result.issues).includes("指南.pdf"), false);
+  cleanup();
+  guideAccess = false;
+  await mount(true);
+  assert.ok(suggestion(1).getByText(problem));
+  assert.doesNotMatch(reviewText(), /指南\.pdf/);
+});
+
 test("four steps: the step bar walks ① to ④; a saved draft opens on ②, a current trial on ④, and ② looks by itself", async () => {
   stored = draft(fullForm()); await mount(true);
   assert.deepEqual(stepLabels(), ["① 说需求 ✓", "② 核对做法", "③ 看结果样子 ✓", "④ 试一试并发布"]);
@@ -1738,28 +1827,30 @@ test("four steps ②: 照这样改 edits the text and records apply, 撤回 rest
   assert.ok(suggestion(1).getByText("会让结果出错"));
   fireEvent.click(suggestion(1).getByRole("button", { name: "照这样改" })); await settle();
   assert.equal(sectionText("checks"), "逐条核对剂量是否对得上");
-  assert.deepEqual(calls.filter(c => c.name === "choice").at(-1)!.args, ["draft-one", "k-copy", "apply", at]);
+  assert.deepEqual(calls.filter(c => c.name === "choice").at(-1)!.args.slice(0, 4), ["draft-one", "k-copy", "apply", at]);
   assert.ok(suggestion(1).getByText("已照着改"));
   fireEvent.click(suggestion(1).getByRole("button", { name: "撤回这条改动" })); await settle();
   assert.equal(sectionText("checks"), "逐条看是否对得上");
-  assert.deepEqual(calls.filter(c => c.name === "choice").at(-1)!.args, ["draft-one", "k-copy", null, at]);
+  assert.deepEqual(calls.filter(c => c.name === "choice").at(-1)!.args.slice(0, 4), ["draft-one", "k-copy", null, at]);
   assert.ok(suggestion(1).getByRole("button", { name: "照这样改" }));
-  // 2: a question answered with the assistant's sentence goes to the end of its section
+  // 2: the answer starts empty and writes only the author's explicit selection
+  assert.equal((suggestion(2).getByRole("textbox") as HTMLTextAreaElement).value, "");
+  fireEvent.click(suggestion(2).getByRole("button", { name: "采用这句" })); await settle();
   fireEvent.click(suggestion(2).getByRole("button", { name: "写进“检查项和判断规则”" })); await settle();
   assert.equal(sectionText("checks"), "逐条看是否对得上\n以说明书写的剂量为准");
-  assert.deepEqual(calls.filter(c => c.name === "choice").at(-1)!.args, ["draft-one", "k-rule", "apply", at]);
+  assert.deepEqual(calls.filter(c => c.name === "choice").at(-1)!.args.slice(0, 4), ["draft-one", "k-rule", "apply", at]);
   // 3: nothing suggested, nothing to write in; it can be left
   assert.equal((suggestion(3).getByRole("button", { name: "写进“输出要求”" }) as HTMLButtonElement).disabled, true);
   assert.ok(suggestion(3).getByText("不管会怎样：结果可能不稳"));
   fireEvent.click(suggestion(3).getByRole("button", { name: "先不管" })); await settle();
-  assert.deepEqual(calls.filter(c => c.name === "choice").at(-1)!.args, ["draft-one", "k-reader", "skip", at]);
+  assert.deepEqual(calls.filter(c => c.name === "choice").at(-1)!.args, ["draft-one", "k-reader", "skip", at, stored.revision]);
   assert.ok(suggestion(3).getByText("先不管")); assert.ok(suggestion(3).getByRole("button", { name: "重新选" }));
   assert.equal(sectionText("output"), "结果给负责人看");
   assert.ok(reviewStep().getByText("已选 2 / 3"));
   assert.deepEqual(Object.fromEntries(Object.entries(stored.assist!.choices!).map(([key, value]) => [key, value.choice])), { "k-rule": "apply", "k-reader": "skip" });
   assert.ok(stepLabels().includes("② 核对做法 · 1 条先不管"));
   await advance(1600);
-  assert.equal(calls.filter(c => c.name === "update").at(-1)!.args[1].form.checks, "逐条看是否对得上\n以说明书写的剂量为准");
+  assert.equal(stored.form.checks, "逐条看是否对得上\n以说明书写的剂量为准");
   // Taking a suggestion is not the author's own typing: the look still reads as current.
   assert.equal(!!screen.queryByText(/你自己改过描述/), false);
   assert.ok(reviewStep().getByText("已选 2 / 3"));
@@ -1767,9 +1858,10 @@ test("four steps ②: 照这样改 edits the text and records apply, 撤回 rest
 test("four steps ②: only the author's own typing says the suggestions predate the change; a new look clears it", async () => {
   fakeTimers(); reviewResult = review();
   stored = draft(reviewed()); await mount(true);
+  fireEvent.click(suggestion(2).getByRole("button", { name: "采用这句" })); await settle();
   fireEvent.click(suggestion(2).getByRole("button", { name: "写进“检查项和判断规则”" })); await settle();
   await advance(1600);
-  assert.ok(calls.some(c => c.name === "update")); assert.equal(!!screen.queryByText(/你自己改过描述/), false);
+  assert.ok(calls.some(c => c.name === "choice")); assert.equal(!!screen.queryByText(/你自己改过描述/), false);
   fireEvent.click(suggestion(1).getByRole("button", { name: "我自己改" })); await settle();
   assert.equal(calls.filter(c => c.name === "choice").at(-1)!.args[2], "self");
   const box = document.getElementById("doc-checks") as HTMLTextAreaElement;
@@ -1862,7 +1954,7 @@ test("four steps ②: retry is disabled while busy, unsaved or unavailable", asy
   const prepareCalls: unknown[] = [];
   const props = { draft: stored, form: stored.form as AbilityAuthoringFormInput, prepared: { ...prepared(), checks_status: "failed" as const, checks: [] },
     assist: { review: { revision: 0, at: "look", result: { status: "done" as const, elapsed_s: 1, revision: 0, issues: [], questions: [] } } },
-    dirty: false, busy: false, disabled: false, basisNames: {}, onAssist: () => undefined, onChange: () => undefined,
+    dirty: false, busy: false, disabled: false, basisFiles: {}, onAssist: () => undefined, onAdopt: async () => undefined, onChange: () => undefined,
     onPrepare: async (options: unknown) => { prepareCalls.push(options); }, onOpenPicker: () => undefined, onSelectBasis: () => undefined, onBack: () => undefined, onNext: () => undefined };
   const view = render(<ReviewStep {...props} />);
   for (const flag of ["busy", "dirty", "disabled"] as const) {
@@ -2080,7 +2172,7 @@ test("four steps ④: each trial lands in this round; marking it right or wrong,
   const run = () => within(within(screen.getByTestId("trial-rounds")).getByRole("article", { name: "试跑 处方正文" }));
   fireEvent.click(run().getByRole("button", { name: "对" })); await settle();
   assert.equal(calls.filter(c => c.name === "rounds").at(-1)!.args[1][0].runs[0].verdict, "right");
-  assert.ok(checklist().includes("试跑了 1 份"));
+  assert.ok(checklist().includes("草稿登记了 1 次试跑"));
   fireEvent.click(run().getByRole("button", { name: "不对" })); await settle();
   fireEvent.click(run().getByRole("radio", { name: "结论不对" })); await settle();
   fireEvent.change(run().getByPlaceholderText(/疗程只有 4 天/), { target: { value: "短程用药不算问题" } }); await settle();
@@ -2089,7 +2181,7 @@ test("four steps ④: each trial lands in this round; marking it right or wrong,
   const saved = calls.filter(c => c.name === "rounds").at(-1)!.args[1][0].runs[0];
   assert.deepEqual([saved.verdict, saved.feedback, saved.diagnosis], ["wrong", { kind: "conclusion", text: "短程用药不算问题" }, { cause: "规则没写到", evidence: "规则里没写短程用药怎么算" }]);
   assert.ok(run().getByText("助手判断：规则没写到"));
-  assert.ok(checklist().includes("试跑了 1 份，1 份你标了“不对”（可以先发布，之后补）"));
+  assert.ok(checklist().includes("草稿登记了 1 次试跑，1 份你标了“不对”"));
   // Taking the assistant's fix writes it into the description, so the trial is now out of date.
   fireEvent.click(run().getByRole("button", { name: "照这样改" })); await settle();
   assert.ok(within(screen.getByTestId("authoring-trial")).getByText("草稿已过期，需重新生成后再试跑"));
@@ -2097,9 +2189,9 @@ test("four steps ④: each trial lands in this round; marking it right or wrong,
 });
 test("four steps ④: before publishing the trial lists what was confirmed, left or tried; after publishing it says where the skill is used", async () => {
   await generate();
-  assert.deepEqual(checklist(), ["结果样子已确认", "没选依据资料：结果里引不到资料原文（可以先发布，之后补）", "这个版本还没有试跑记录（可以先发布，之后补）"]);
+  assert.deepEqual(checklist(), ["结果样子已确认", "没选依据资料：结果里引不到资料原文", "发布前须用当前版本完成可核对的试跑。"]);
   await startTrial();
-  assert.deepEqual(checklist(), ["结果样子已确认", "没选依据资料：结果里引不到资料原文（可以先发布，之后补）", "试跑了 1 份"]);
+  assert.deepEqual(checklist(), ["结果样子已确认", "没选依据资料：结果里引不到资料原文", "草稿登记了 1 次试跑", "当前版本已有可核对的试跑结果。"]);
   assert.equal(!!screen.queryByRole("region", { name: "发布后怎么用" }), false);
   await click("发布能力"); fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
   await click("确认发布"); assert.ok(screen.getByText("已发布。可在能力页查看和使用。"));
@@ -2116,6 +2208,7 @@ test("four steps ④: suggestions left with 先不管 and a document chosen in �
   stored = draft(fullForm({ purpose: "每天处理一份材料。", checks: "逐条看是否对得上", output: "结果给负责人看" })); stored.assist = { understanding: { hash: checksHash, at: "earlier", revision: 0 } };
   await mount(true);
   fireEvent.click(suggestion(1).getByRole("button", { name: "先不管" })); await settle();
+  fireEvent.click(suggestion(2).getByRole("button", { name: "采用这句" })); await settle();
   fireEvent.click(suggestion(2).getByRole("button", { name: "写进“检查项和判断规则”" })); await settle();
   fireEvent.click(suggestion(3).getByRole("button", { name: "先不管" })); await settle();
   fireEvent.click(reviewStep().getByRole("button", { name: "选上" })); await settle();
@@ -2125,8 +2218,8 @@ test("four steps ④: suggestions left with 先不管 and a document chosen in �
   await click("处理完了，下一步：确认结果样子"); await click("下一步：试一试并发布");
   await click("生成试跑版本"); await advance(50);
   assert.deepEqual(checklist(), ["结果样子已确认", "依据资料已选 1 份",
-    "第 1 条建议你选了先不管：运行时可能看错对象（可以先发布，之后补）", "第 3 条建议你选了先不管：结果可能不稳（可以先发布，之后补）",
-    "这个版本还没有试跑记录（可以先发布，之后补）"]);
+    "第 1 条建议你选了先不管：运行时可能看错对象", "第 3 条建议你选了先不管：结果可能不稳",
+    "发布前须用当前版本完成可核对的试跑。"]);
 });
 test("four steps ④: a version reopened with a started but unconfirmed result shape waits for ③", async () => {
   stored = draft({ ...emptyForm, name: "原能力", purpose: "原用途", input: "原输入", output: "原输出", author_shape: shape() });
@@ -2365,7 +2458,7 @@ test('waiting draft resumes at upload even with a generated version and the list
   stored.waiting_for_rule_package=true;stored.rule_package_wait_stale=true;
   stored.generation=prepared();stored.generation.apply_result={skill_id:'skill-one',version_id:'version-one',editor_url:'/skills/skill-one/edit'};
   await mount(true);await settle();
-  assert.ok(screen.getByText('上传规则包（由开发人员整理）'));
+  assert.ok(screen.getByText('按固定规则评分或判断'));
   assert.ok(screen.getByText(/之前请人整理的规则包可能过期/));
   assert.ok(screen.getByRole('button',{name:/② 核对做法/}).getAttribute('aria-current'));
   await click('继续填写');assert.ok(screen.getByRole('button',{name:/等待规则包（可能过期）/}));
@@ -2405,10 +2498,17 @@ async function rootCreation() {
   render(<FormPage />); await settle();
 }
 test('batch organize adopts actual server defaults and stays idle across six autosave periods',async()=>{
-  fakeTimers();canonicalFixture=saveFixtures.find((item:any)=>item.route==='batch');describeResult=canonicalFixture.describe;
+  fakeTimers();
+  const batch = saveFixtures.find((item:any)=>item.route==='batch');
+  describeResult=batch.describe;
+  const single = {...emptyForm, ...batch.describe.sections, name: batch.describe.name, processing: 'table',
+    authoring_entry: {...batch.client.authoring_entry, route: 'table'}};
+  canonicalFixture={...batch, client: single, server:{...single, mode:'ability', record_variant:'general_record_check', asset_operations:[]}};
   await rootCreation();fireEvent.change(describeBox(),{target:{value:canonicalFixture.entry_client.authoring_entry.original_text}});
   await click('帮我整理');assert.equal(currentStep(),2);
-  assert.deepEqual(stored.form,canonicalFixture.server);assert.equal(stored.revision,1);
+  assert.notEqual(stored.form.mode,'workflow');
+  assert.equal(stored.form.authoring_entry?.route,'table');
+  assert.deepEqual(stored.form,canonicalFixture.server);
   await advance(1500*6);
   assert.equal(calls.filter(c=>c.name==='create').length,1);assert.equal(calls.filter(c=>c.name==='update').length,1);
   const event=new window.Event('beforeunload',{cancelable:true});window.dispatchEvent(event);assert.equal(event.defaultPrevented,false);
@@ -2476,14 +2576,103 @@ for(const approved of [false,true]) test('unified root stays empty without a mat
   assert.equal(!!screen.queryByRole('button',{name:'逐条检查病历'}),false);
 });
 test('a batch suggestion enters the existing cards, fixed preview and guarded trial step',async()=>{
-  fakeTimers();describeResult=described({batch_plan:{object_kind:'table',grouping:'row',child_query:'合成核对工作',summary_requirement:'汇总问题与出处',unsupported_reason:''}});
+  fakeTimers();describeResult=described({processing:'table',batch_plan:{object_kind:'table',grouping:'row',child_query:'合成核对工作',summary_requirement:'汇总问题与出处',unsupported_reason:''}});
   await rootCreation();fireEvent.change(describeBox(),{target:{value:'每行核对后再汇总，原话保留。'}});await click('帮我整理');await advance(50);
+  assert.equal(screen.queryByRole('region',{name:'逐项检查'}),null);
+  assert.ok(screen.getByText('会另建一份批量稿，当前稿保留在草稿列表。'));
+  await click('改做批量');
+  assert.ok(screen.getByText('会另建一份单份稿，当前稿保留在草稿列表。'));
   assert.equal(stored.form.mode,'workflow');assert.equal(stored.form.authoring_entry?.original_text,'每行核对后再汇总，原话保留。');
   assert.ok(screen.getByRole('region',{name:'准备对象'}));assert.ok(screen.getByRole('region',{name:'逐项检查'}));assert.equal(currentStep(),2);
   assert.equal(screen.getAllByRole('navigation',{name:'创建步骤'}).length,1);
   await goStep(3);assert.ok(screen.getByText('下面是样式示例，还没有开始检查'));
   await goStep(4);assert.equal((screen.getByRole('button',{name:'准备试用版本'}) as HTMLButtonElement).disabled,true);
   assert.equal(calls.some(c=>c.name==='generate'),false);
+});
+test("c4 reopening a derived single draft shows its source-specific notes and retained name", async () => {
+  stored = {...draft({...fullForm(), name:'作者的单份名称'}), creation_notices:{
+    batch_summary_kept:true, batch_summary_candidate:'只在整批核对总数。',
+    retained_author_text:[{label:'整批汇总要求',text:'原批量稿的完整汇总要求'}]}};
+  await mount(true);
+  assert.ok(screen.getByText('整批汇总要求保留在原批量稿里。'));
+  assert.ok(screen.getByText('只在整批核对总数。'));
+  fireEvent.click(screen.getByText('以下内容没有带过来，仍保留在原稿'));
+  assert.ok(screen.getByText('原批量稿的完整汇总要求'));
+  assert.equal((screen.getByLabelText('能力名称') as HTMLInputElement).value,'作者的单份名称');
+});
+for(const route of ['batch','single'] as const)test('c5 questionnaire transfer opens the chosen empty draft for first organization: '+route,async()=>{
+  fakeTimers();
+  const original='逐项核对合成记录的签字。';
+  const initial={name:'指定名称',authoring_entry:{original_text:original,route:null},basis_file_ids:['guide']};
+  stored={...draft(route==='batch'?{...emptyWorkflowForm(),...initial,batch_plan:{object_kind:'encounter',grouping:'unspecified',
+    original_text:original,child_query:'',summary_requirement:'',unsupported_reason:'',confirmed:false}}
+    :{...emptyForm,...initial,processing:'encounter'}),
+    creation_notices:{questionnaire_source_draft_id:'saved-questionnaire'}};
+  describeResult=described({processing:'encounter',task_intent:{kind:'checking',source_quotes:[original]},batch_plan:{
+    object_kind:'encounter',grouping:'unspecified',child_query:'核对签字',summary_requirement:'汇总遗漏',unsupported_reason:''}});
+  await mount(true);
+  assert.match(screen.getByText(/问卷里填写的内容没有带过来/).textContent||'',/原问卷保留在草稿列表/);
+  assert.equal(screen.getByRole('link',{name:'打开原问卷'}).getAttribute('href'),'/skill-studio/create?draft_id=saved-questionnaire');
+  assert.equal(describeBox().value,original);
+  await click('帮我整理');await advance(100);
+  assert.equal(stored.form.checks,'逐条看是否对得上');
+  assert.equal(stored.form.name,'指定名称');
+  assert.deepEqual(stored.form.basis_file_ids,['guide']);
+  assert.equal(stored.form.authoring_entry?.route,route==='batch'?'batch':'encounter');
+  assert.equal(calls.some(call=>call.name==='adopt-record'),false);
+  if(stored.form.mode==='workflow')assert.equal(stored.form.batch_plan?.summary_requirement,'汇总遗漏');
+});
+
+test("c3 batch reorganization only offers changes after autosaving the author’s new words", async () => {
+  fakeTimers(); batchAutosaveChecksConfirmation = true;
+  const plan = {object_kind:'table' as const, grouping:'row' as const, original_text:'旧版逐行处理再汇总',
+    confirmed_original_text:'旧版逐行处理再汇总', child_query:'检查旧项目', summary_requirement:'作者确认的旧汇总', unsupported_reason:'', confirmed:true,
+    child_skill_id:'skill-one', child_version_id:'version-one'};
+  stored = draft({...emptyWorkflowForm(), name:'既有批量草稿', batch_plan:plan, purpose:'作者手写用途', output:'',
+    authoring_entry:{original_text:plan.original_text, route:'batch'}});
+  await mount(true);
+  await click('修改原话');
+  const original = '逐行核对新项目，再汇总新问题';
+  describeResult=described({processing:'table',batch_plan:{object_kind:'table',grouping:'row',
+    child_query:'逐行核对新项目',summary_requirement:'汇总新问题',unsupported_reason:''}});
+  fireEvent.change(describeBox(),{target:{value:original}});
+  await advance(1600);
+  assert.ok(stored.form.mode==='workflow');
+  assert.equal(stored.form.authoring_entry?.original_text,original);
+  assert.equal(stored.form.batch_plan?.confirmed,false);
+  await click('帮我整理');
+  assert.equal(stored.form.purpose,'作者手写用途');
+  assert.equal(stored.form.output,'');
+  assert.equal(stored.form.name,'既有批量草稿');
+  assert.ok(stored.form.mode==='workflow');
+  assert.equal(stored.form.batch_plan?.summary_requirement,'作者确认的旧汇总');
+  assert.equal(stored.form.batch_plan?.child_query,'检查旧项目');
+  assert.ok(screen.getByText('汇总新问题'));
+  const summary = within(screen.getByRole('region',{name:'生成汇总'}));
+  fireEvent.click(within(summary.getByText('汇总新问题').parentElement!).getByRole('button',{name:'采用建议'})); await advance(1600);
+  assert.equal(stored.form.batch_plan?.summary_requirement,'汇总新问题');
+  assert.equal(stored.form.batch_plan?.child_query,'检查旧项目');
+  assert.equal(stored.form.batch_plan?.confirmed,false);
+  await goStep(4);
+  assert.equal((button('准备试用版本') as HTMLButtonElement).disabled,true);
+});
+
+test("c3 reorganizing unchanged words leaves an edited summary and emptied section intact", async () => {
+  fakeTimers();
+  const original = '原话保持不变';
+  const plan = {object_kind:'table' as const, grouping:'row' as const, original_text:original,
+    confirmed_original_text:original, child_query:'检查旧项目', summary_requirement:'作者刚改的汇总', unsupported_reason:'', confirmed:false};
+  stored = draft({...emptyWorkflowForm(), name:'保留名称', batch_plan:plan, output:'',
+    authoring_entry:{original_text:original, route:'batch'}});
+  await mount(true);
+  await click('修改原话');
+  describeResult=described({processing:'table',batch_plan:{...plan, summary_requirement:'不同的自动建议'}});
+  await click('帮我整理');
+  assert.ok(stored.form.mode==='workflow');
+  assert.equal(stored.form.batch_plan?.summary_requirement,'作者刚改的汇总');
+  assert.equal(stored.form.output,'');
+  assert.ok(screen.getByText('不同的自动建议'));
+  assert.ok(screen.getByText('结果给负责人看'));
 });
 for(const processing of ['table','material','document'] as const)test('describe retains main processing destination: '+processing,async()=>{
   fakeTimers();describeResult=described({processing});await rootCreation();
@@ -2645,23 +2834,31 @@ test('MVP legacy encounter draft keeps its old choices unchanged', async () => {
   assert.equal(calls.some(c => c.name === 'create'), false);
   assert.ok(stored.form.mode !== 'workflow'); assert.equal(stored.form.record_variant, 'medication_review');
 });
-test('MVP failed Light POST leaves the saved original retryable', async () => {
-  fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords); recordAdoptApplicable = false; recordCreateError = new Error('synthetic save failure');
-  await rootCreation(); fireEvent.change(describeBox(), { target: { value: recordWords } }); await click('帮我整理');
-  assert.equal(describeBox().value, recordWords); assert.equal(stored.form.authoring_entry?.route, null);
-  assert.ok(screen.getByRole('alert')); assert.equal(calls.some(c => ['prepare','generate'].includes(c.name)), false);
-  recordCreateError = null; await click('帮我整理'); assert.ok(screen.getByLabelText('你希望完成什么检查？'));
-  const attempts = calls.filter(c => c.name === 'create' && c.args[0].form.authoring_questions);
-  assert.equal(attempts[0].args[0].create_request_id, attempts[1].args[0].create_request_id);
+test('an encounter batch suggestion with conflicting processing still starts one single record draft', async () => {
+  fakeTimers();
+  creationAvailability = true;
+  describeResult = {...recordDescription(recordWords), processing: 'table', multi_step: true, batch_plan: {
+    object_kind: 'encounter', grouping: 'row', child_query: recordWords, summary_requirement: '', unsupported_reason: '',
+  }};
+  await rootCreation();
+  fireEvent.change(describeBox(), { target: { value: recordWords } });
+  await click('帮我整理');
+  assert.equal(stored.form.mode, 'ability');
+  assert.equal(stored.authoring_flow, 'questions_v1');
+  assert.equal(stored.form_draft_id, 'draft-one');
+  assert.equal(stored.form.authoring_questions?.original_requirement, recordWords);
+  assert.equal(calls.filter(c => c.name === 'create').length, 1);
+  assert.equal(calls.some(c => c.name === 'creation-route'), false);
 });
-test('MVP changed words during the Light POST reject its late reply', async () => {
+test('MVP inapplicable encounter adoption preserves the source without creating a duplicate', async () => {
   fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords); recordAdoptApplicable = false;
-  let release!: (v: AuthoringFormDraft) => void; recordCreateDelay = () => new Promise(resolve => { release = resolve; });
   await rootCreation(); fireEvent.change(describeBox(), { target: { value: recordWords } }); await click('帮我整理');
-  const sent = calls.find(c => c.name === 'create' && c.args[0].form.authoring_questions)?.args[0].form;
-  assert.ok(sent); fireEvent.change(describeBox(), { target: { value: '根据病历写一篇文字' } });
-  await React.act(async () => { release(draft(sent)); }); await settle();
-  assert.equal(describeBox().value, '根据病历写一篇文字'); assert.equal(screen.queryByLabelText('你希望完成什么检查？'), null);
+  assert.equal(describeBox().value, recordWords);
+  assert.equal(stored.form.authoring_entry?.route, null);
+  assert.equal(calls.some(c => c.name === 'create' && c.args[0].form.authoring_questions), false);
+  recordAdoptApplicable = true;
+  await click('帮我整理');
+  assert.ok(screen.getByLabelText('你希望完成什么检查？'));
 });
 test('MVP failed or conflicting adoption keeps the original and does not create another draft', async () => {
   fakeTimers(); creationAvailability = true; describeResult = recordDescription(recordWords);
@@ -2903,17 +3100,22 @@ test('opening writing original edits preserves the existing chapter fields and d
   assert.equal((screen.getByLabelText('第1节内容要求') as HTMLTextAreaElement).value,'作者已补充的逐节口径');
 });
 
-test('entry writing can correct intent through original words without offering a path choice', async () => {
+test('entry writing reorganizes as advice without replacing the author’s saved chapters', async () => {
   fakeTimers(); describeResult=writingDescription(); creationAvailability=true;
   await rootCreation(); fireEvent.change(describeBox(),{target:{value:writingOriginal}}); await click('帮我整理');
+  fireEvent.change(screen.getByLabelText('第1节内容要求'),{target:{value:'作者已补充的逐节口径'}});
+  await click('保存草稿');
   await click('修改我的要求');
   const next='请按既定要求逐项检查住院病历';
   fireEvent.change(describeBox(),{target:{value:next}});
-  describeResult={...recordDescription(next),task_intent:{kind:'checking',source_quotes:[next],clarification_question:''},writing_sections:[]};
+  describeResult=recordDescription(next);
   await click('帮我整理');
-  assert.ok(screen.getByLabelText('你希望完成什么检查？'));
-  assert.equal(screen.queryByRole('button',{name:'按章节整理成文'}),null);
-  assert.equal(calls.some(c=>['prepare','generate'].includes(c.name)),false);
+  assert.ok(screen.getAllByText('按新原话整理的建议').length > 0);
+  await click('自己填写');
+  assert.ok(screen.getByTestId('writing-workspace'));
+  assert.equal((screen.getByLabelText('第1节内容要求') as HTMLTextAreaElement).value,'作者已补充的逐节口径');
+  assert.equal(stored.form.authoring_entry?.original_text,next);
+  assert.equal(calls.some(c=>['adopt-record','prepare','generate'].includes(c.name)),false);
 });
 
  test('entry writing composite clarification outranks a leftover batch suggestion', async () => {
@@ -2940,15 +3142,20 @@ test('entry writing adding and removing keeps one chapter table and blocks unsav
   const leave=new window.Event('beforeunload',{cancelable:true});window.dispatchEvent(leave);assert.equal(leave.defaultPrevented,true);
   assert.equal(stored.form.author_shape!.sections[3].title,'补充记录');
 });
-test('entry writing correction from a question form creates an ordinary draft and preserves the question boundary', async () => {
+test('c6 entry writing correction from a question form creates an ordinary draft and preserves the question boundary', async () => {
   fakeTimers();creationAvailability=true;describeResult=recordDescription(recordWords);await rootCreation();
   fireEvent.change(describeBox(),{target:{value:recordWords}});await click('帮我整理');
-  await click('修改我的要求');assert.equal(describeBox().value,recordWords);
+  const originalQuestionnaireId=stored.form_draft_id;
+  await click('修改我的要求');assert.equal(describeBox()?.value,recordWords,
+    JSON.stringify({calls:calls.map(c=>c.name),alerts:screen.queryAllByRole('alert').map(a=>a.textContent)}));
+  assert.ok(screen.getByText(/问卷里填写的内容没有带过来/));
+  assert.equal(screen.getByRole('link',{name:'打开原问卷'}).getAttribute('href'),'/skill-studio/create?draft_id='+originalQuestionnaireId);
   assert.equal((stored.form as AbilityAuthoringFormInput).authoring_questions,undefined);
   fireEvent.change(describeBox(),{target:{value:writingOriginal}});describeResult=writingDescription();await click('帮我整理');
   assert.ok(screen.getByTestId('writing-workspace'));
   assert.equal(calls.filter(c=>c.name==='adopt-record').length,1);
-  assert.equal(calls.filter(c=>c.name==='create').length,2);
+  assert.equal(calls.filter(c=>c.name==='create').length,1);
+  assert.deepEqual(calls.filter(c=>c.name==='creation-route').map(c=>[c.args[0],c.args[2]]),[[originalQuestionnaireId,'single']]);
   assert.equal(calls.some(c=>c.name==='create'&&c.args[0].form.authoring_questions),false);
   assert.equal(calls.some(c=>c.name==='update'&&c.args[1].form?.authoring_questions?.schema_version!=='authoring_questions/v3'&&c.args[1].form?.creation_intent?.kind==='writing'),true);
 });

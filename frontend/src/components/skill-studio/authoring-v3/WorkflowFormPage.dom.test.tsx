@@ -81,6 +81,7 @@ let pickerProps: any;
 let runnerProps: any;
 let sourceProps: any;
 let versionPublished = false;
+let versionReadFailure: Error | null = null;
 let preview = trial();
 let publishFailure: Error | null = null;
 let previewFailure: Error | null = null;
@@ -188,11 +189,14 @@ mock("@/lib/api", { ...api,
   listWorkflowV2TestRuns: async () => ({items:[],total:0}),
   getSkillDetail: async () => ({ visibility_scope: "user" }),
   getDecisionPublishGate: async () => ({ ready: true, items: [] }),
-  listSkillVersions: async (id: string) => id === 'ability' ? [
+  listSkillVersions: async (id: string) => {
+    if (id === 'skill-one' && versionReadFailure) throw versionReadFailure;
+    return id === 'ability' ? [
     { skill_version_id: 'v1', version_label: '第一版', is_published: true, published_at: missingPublicationTime ? null : '2026-10-01T10:00:00Z' },
     { skill_version_id: 'v2', version_label: '第二版', is_published: true, published_at: '2026-10-08T10:00:00Z' },
     { skill_version_id: 'unpublished', version_label: '未发布版本', is_published: false },
-  ] : id === 'flow' && savedPublished ? [{skill_version_id:'published',is_published:true,workflow_cards_display_snapshot:{steps:[{step_id:'old',label:'已发布旧业务步骤',skill_name:'已固定能力',skill_id:'ability',skill_version_id:'v1',version_label:'第一版',node_map:{container:'call',skill:'call',merge:null,extracts:[]}}]}}] : versionPublished ? [{ skill_version_id: 'version-one', is_published: true }] : [],
+  ] : id === 'flow' && savedPublished ? [{skill_version_id:'published',is_published:true,workflow_cards_display_snapshot:{steps:[{step_id:'old',label:'已发布旧业务步骤',skill_name:'已固定能力',skill_id:'ability',skill_version_id:'v1',version_label:'第一版',node_map:{container:'call',skill:'call',merge:null,extracts:[]}}]}}] : versionPublished ? [{ skill_version_id: 'version-one', is_published: true }] : [];
+  },
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
   getSavedVersionPreview: async (...args: any[]) => { calls.push({ name: "preview", args }); if (previewFailure) throw previewFailure; return clone(preview); },
   getLibraryFileTextPreview: async (id: string) => ({ file_id: id, original_name: "样例.md", content: "期望的样例正文", truncated: false }),
@@ -326,7 +330,7 @@ afterEach(() => {
   savedProjection = { reversible: true, cards: workflow().cards, step_node_map: {}, execution_definition_hash: 'execution', draft_etag_hash: 'etag', cards_hash: 'cards-hash' }; savedPublished = false; cardsSaveFailure = null;
   normalizeServer = false;
   forms.clear(); navigations.length = 0; catalogFailure = false; returnFailure = null; generateFailure = null; contractDelay = null; contextSequence = 0;
-  delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
+  delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; versionReadFailure = null; dom.window.confirm = () => true;
 });
 
 // A child ability opens on the ability page's four steps (covered in FormPage.dom.test.tsx): its words are edited in ②, its mode tabs sit on ①.
@@ -513,9 +517,29 @@ test('cancel child after refresh returns without assigning or publishing an abil
   assert.equal((parent.form as WorkflowAuthoringFormInput).cards.steps[0].skill_ref, null);
 });
 test('Apply result alone cannot fill original workflow without publication', async () => {
-  const parent = await generatedChild(); await click('已发布，返回流程'); assert.ok(screen.getByText(/能力草稿还未发布/));
+  const parent = await generatedChild();
+  assert.equal(screen.queryByRole('button',{name:'已发布，返回流程'}),null);
   assert.equal(parent.workflow_return_contexts!.context.state, 'pending'); assert.equal(calls.some(c => c.name === 'complete'), false);
 });
+test('return hides the action when the exact version is no longer published', async () => {
+  const parent = await generatedChild(true);
+  assert.ok(screen.getByRole('button', {name:'已发布，返回流程'}));
+  versionPublished = false;
+  await click('已发布，返回流程');
+  assert.equal(!!screen.queryByRole('button', {name:'已发布，返回流程'}), false);
+  assert.equal(parent.workflow_return_contexts!.context.state, 'pending');
+});
+for (const failure of [new TypeError('network'), new api.ApiRequestError(503, 'unavailable')]) {
+  test('return hides publication on an exact version read failure: ' + failure.message, async () => {
+    const parent = await generatedChild(true);
+    versionReadFailure = failure;
+    await click('已发布，返回流程');
+    assert.equal(!!screen.queryByRole('button', {name:'已发布，返回流程'}), false);
+    assert.ok(screen.getByText('暂时无法确认发布状态，请稍后重试'));
+    assert.equal(parent.workflow_return_contexts!.context.state, 'pending');
+    assert.equal(calls.some(c => c.name === 'complete'), false);
+  });
+}
 test('published child restores exact version returns and duplicate callback does not overwrite another step', async () => {
   const parent = await generatedChild(true); const second = (parent.form as WorkflowAuthoringFormInput).cards.steps[1]; second.skill_ref = { skill_id: 'other', skill_version_id: 'unchanged' };
   await click('已发布，返回流程'); await click('已发布，返回流程');

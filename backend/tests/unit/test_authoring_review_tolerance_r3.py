@@ -54,20 +54,19 @@ class ReviewToleranceTests(unittest.TestCase):
                 self.assertEqual(result['written']['依据资料'],
                                  dict(status='待核对', quote='', verified=False))
 
-    def test_valid_json_with_all_bad_or_missing_blocks_finishes_without_retry(self):
+    def test_review_with_no_usable_blocks_gets_one_correction(self):
         for payload in ({}, [], None, 'not an object',
                         dict(job=[], split=7, written=None, issues=['bad'], questions=[False], documents=[{}])):
             with self.subTest(payload=payload):
-                client = StructuredReplyClient(json.dumps(payload))
+                corrected = valid_review('收费')
+                client = StructuredReplyClient(json.dumps(payload), json.dumps(corrected))
                 result = self.review(client, '收费')
                 self.assertEqual(result['status'], 'done')
-                self.assertEqual(len(client.calls), 1)
+                self.assertEqual(len(client.calls), 2)
                 self.assertEqual(result['issues'], [])
                 self.assertEqual(result['questions'], [])
-                self.assertEqual(result['job'], dict(what='检查收费表格。', object='其他'))
-                self.assertEqual(result['split'], dict(needed=False, parts=[]))
-                self.assertTrue(all(item == dict(status='待核对', quote='', verified=False)
-                                    for item in result['written'].values()))
+                self.assertEqual(result['job'], corrected['job'])
+                self.assertEqual(result['split'], corrected['split'])
 
     def test_valid_advice_keeps_exact_quote_and_edit_gates(self):
         output = valid_review('用药')
@@ -127,14 +126,16 @@ class ReviewToleranceHTTPTests(unittest.TestCase):
                 self.assertEqual(audit.call_count, 1)
                 self.assertEqual(result['discarded_items']['issues'], 4)
 
-    def test_parseable_non_object_json_never_makes_a_format_retry(self):
+    def test_parseable_non_object_json_gets_one_format_correction(self):
         for payload in ('[]', 'null', 'false', '17', '"plain JSON string"'):
             with self.subTest(payload=payload):
-                client, requests, audit = self.client(payload)
+                corrected = valid_review('收费')
+                client, requests, audit = self.client(payload, corrected)
                 result = self.review(client)
                 self.assertEqual(result['status'], 'done')
-                self.assertEqual(len(requests), 1)
-                self.assertEqual(audit.call_count, 1)
+                self.assertEqual(len(requests), 2)
+                self.assertEqual(audit.call_count, 2)
+                self.assertEqual(result['job'], corrected['job'])
                 self.assertEqual(result['issues'], [])
 
     def test_json_correction_feedback_reports_the_actual_syntax_position(self):

@@ -68,7 +68,8 @@ def assemble(conn, form, *, user_id, is_admin):
             kind=plan.object_kind, user_id=user_id, is_admin=is_admin)
     except (ValueError, DependencyUnavailable) as exc:
         raise AuthoringFormError(getattr(exc, 'code', str(exc)), 409) from exc
-    return dict(object_type='workflow', display_name=form.name, description=form.purpose or plan.original_text,
+    original = form.authoring_entry.original_text if form.authoring_entry else plan.original_text
+    return dict(object_type='workflow', display_name=form.name, description=form.purpose or original,
         workflow_spec=dict(format='general_workflow_v2', workflow_definition=definition_for(child, plan.object_kind),
                            batch_report={'requirement': plan.summary_requirement}),
         resources=[], environment_requirements=[], open_questions=[])

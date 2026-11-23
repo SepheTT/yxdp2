@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { saveAuthoringAssistEdit, switchAuthoringCreationRoute } from "@/lib/api";
 import { ApiRequestError, adoptRecordQuestionnaire, createAuthoringForm, generateAuthoringForm, getAuthoringForm, reopenAuthoringForm, prepareAuthoringForm, updateAuthoringForm,
   confirmAuthoringQuestion, confirmAuthoringQuestionGroup, completeAuthoringQuestionnaire, confirmAuthoringShape } from "@/lib/api";
 import type { QuestionnaireEdit, AuthoringQuestion, AuthorShapeValue, QuestionGroup, ConfirmQuestionGroupRequest } from "@/lib/api";
@@ -28,11 +29,11 @@ function isAbility(form: AuthoringFormInput): form is AbilityAuthoringFormInput 
 
 /** A first workflow form opened from an ability form starts from the words the author already wrote there. */
 function workflowFrom(previous: AuthoringFormInput) {
-  const text = isAbility(previous)
-    ? [previous.purpose, previous.input, previous.checks, previous.steps, previous.output, previous.basis, previous.notes]
-      .map(part => (part || '').trim()).filter(Boolean).join('\n\n')
-    : '';
-  return { ...emptyWorkflowForm(), purpose: text, assets: previous.assets, basis_file_ids: previous.basis_file_ids,
+  const { input, checks, steps, output, basis, notes } = previous;
+  const purpose = previous.authoring_entry?.original_text || [previous.purpose, input, checks, steps, output, basis, notes]
+    .map(part => part.trim()).filter(Boolean).join("\n\n");
+  const common = { purpose, input, checks, steps, output, basis, notes };
+  return { ...emptyWorkflowForm(), ...common, name: previous.name, assets: previous.assets, basis_file_ids: previous.basis_file_ids,
     ...(previous.authoring_entry ? {authoring_entry: {...previous.authoring_entry, route: 'workflow' as const}} : {}) };
 }
 /** The table check gate may arrive directly or inside a platform-issues response. */
@@ -51,6 +52,8 @@ export function formError(error: unknown) {
     if (hasTableChecksIssue(error)) return "表格检查项还没整理好，请回到 ② 重新整理，成功后再试跑。";
     const code = error.error_code || error.detail || error.message;
     const messages: Record<string, string> = {
+      assist_edit_changed: "这段正文已变化。请直接编辑原文，或请助手重新核对。",
+      workflow_return_batch_single_ineligible: "这个版本暂不能用于逐份汇总。请核对输入和结果样子，病历检查还需完成管理员批准。",
       content_release_managed: "该能力由内容发布管理，请在来源环境修改后重新发布。",
       form_version_source_unavailable: "无法还原该版本的填写原稿，请返回能力详情核对版本。",
       form_preserved_body_required: "请填写正文。",
@@ -140,6 +143,7 @@ export function formError(error: unknown) {
       questionnaire_exception_protected: "本次范围包含独立答案或待定例外。请保留它，或在单独例外入口明确取消后再沿用。",
       questionnaire_resolution_changed: "某项当前采用关系已变化，请保留输入，重新保存候选并核对完整名单。",
       questionnaire_empty_inventory_contradiction: "当前已有这一类登记项，不能以空清单声明关闭。请先核对任务范围。",
+      record_questionnaire_checks_capacity: "检查方面超过问卷可填写的数量。完整原话和分栏已保存，请到“核对做法”继续填写。",
       questionnaire_output_readback_required: "请先保存并展开完整输出表、采用名单与例外，再一并确认样式。",
       questionnaire_reference_stale: "实际引用的决定尚未有效确认或已经变化，请先核对依赖。",
       questionnaire_family_invalid: "只能确认当前主题表中的问题，请重新保存本表候选。",
@@ -213,8 +217,11 @@ export function useAuthoringForm() {
   const [busy, setBusy] = useState(false);
   const [recordAdopting, setRecordAdopting] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [loadFailedId, setLoadFailedId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadFailure, setLoadFailure] = useState<{ id: string; message: string } | null>(null);
+  const [actionError, setError] = useState<string | null>(null);
+  const loadFailedId = loadFailure?.id ?? null;
+  const currentLoadFailed = !!loadFailedId && (!draft || loadFailedId === draft.form_draft_id);
+  const error = actionError ?? loadFailure?.message ?? null;
   const [tableChecksRequired, setTableChecksRequired] = useState(false);
   const [questionErrorIds,setQuestionErrorIds]=useState<string[]>([]);
   const [conflict, setConflict] = useState(false);
@@ -226,7 +233,6 @@ export function useAuthoringForm() {
   const requestId = useRef<string>();
   const reopenRequestId = useRef<string>();
   const recordRequest = useRef<{source: string; requestId: string}>();
-  const descriptionRequest = useRef<{source: string; requestId: string}>();
   const epoch = useRef(0);
   const initialized = useRef(false);
   const mounted = useRef(true);
@@ -242,6 +248,8 @@ export function useAuthoringForm() {
   }, []);
 
   const receiveSaved = useCallback((next: AuthoringFormDraft) => {
+    // Saving this draft must preserve the retry for a different draft.
+    if (saved.current?.form_draft_id !== next.form_draft_id) setLoadFailure(null);
     current.current = next.form; saved.current = next; epoch.current += 1;
     setForm(next.form); setDraft(next);
     setPrepared(next.generation?.source_revision === next.revision ? next.generation : null);
@@ -249,7 +257,7 @@ export function useAuthoringForm() {
     setGenerationAttempt(value => value + 1);
     setGenerationStale(!!next.recovery_reason || (!!next.last_applied_generation && next.last_applied_generation.source_revision !== next.revision));
     setPreviewRunId(next.generation?.preview_run_id || null);
-    setReviewed(false); setConflict(false); setError(null); setTableChecksRequired(false); setLoadFailedId(null); setPendingDeletes([]);
+    setReviewed(false); setConflict(false); setError(null); setTableChecksRequired(false); setPendingDeletes([]);
   }, []);
 
   const load = useCallback(async (id: string) => {
@@ -267,9 +275,9 @@ export function useAuthoringForm() {
       const url = new URL(window.location.href); url.searchParams.set("draft_id", next.form_draft_id);
       url.searchParams.delete('skill_id'); url.searchParams.delete('version_id');
       window.history.replaceState(window.history.state, "", url);
-      setLoadFailedId(null);
+      setLoadFailure(null);
       return next;
-    } catch (err) { setError(formError(err)); setLoadFailedId(id); }
+    } catch (err) { setLoadFailure({ id, message: formError(err) }); }
     finally { operation.current = false; setLoading(false); }
   }, [receiveSaved]);
 
@@ -323,15 +331,15 @@ export function useAuthoringForm() {
   const save = useCallback(async () => {
     const intent = epoch.current;
     while (operation.current && mounted.current) await new Promise(resolve => setTimeout(resolve, 25));
-    if (!mounted.current || intent !== epoch.current || conflict || loadFailedId) return;
+    if (!mounted.current || intent !== epoch.current || conflict || currentLoadFailed) return;
     operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false);
     try { return await saveSnapshot(current.current); }
     catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
-  }, [conflict, loadFailedId, failed, saveSnapshot]);
+  }, [conflict, currentLoadFailed, failed, saveSnapshot]);
 
   async function startRecordForm() {
-    if (conflict || loadFailedId) return false;
+    if (conflict || currentLoadFailed) return false;
     const sourceEpoch = epoch.current;
     if ((operation.current || !saved.current || !same(current.current, saved.current.form)) && !await save()) return false;
     const source = saved.current;
@@ -358,7 +366,7 @@ export function useAuthoringForm() {
           if (!mounted.current || sourceEpoch !== epoch.current) return false;
           const inapplicable = err instanceof ApiRequestError && err.status === 422
             && err.error_code === 'record_questionnaire_adoption_not_applicable';
-          if (!inapplicable) {
+          if (!inapplicable || original.authoring_entry?.suggestion) {
             // The write may have committed before its response was lost.
             if (!(err instanceof ApiRequestError) || err.status < 400 || err.status >= 500 || err.error_code === 'form_revision_conflict') {
               const recovered = await getAuthoringForm(source.form_draft_id).catch(() => undefined);
@@ -391,36 +399,19 @@ export function useAuthoringForm() {
     finally { operation.current = false; if (mounted.current) setBusy(false); }
   }
 
-  // A question form cannot be changed into a prose form with PUT. Keep the old
-  // draft recoverable and open the same describe screen on a new ordinary draft.
   async function startDescriptionForm() {
-    if (conflict || loadFailedId) return false;
-    const sourceEpoch = epoch.current;
-    if ((operation.current || !saved.current || !same(current.current, saved.current.form)) && !await save()) return false;
-    if (!mounted.current || sourceEpoch !== epoch.current) return false;
+    if (conflict || currentLoadFailed) return false;
     const source = current.current;
-    // Reopening the writer's original edits this draft; only question forms
-    // need a new ordinary draft. Keep its chapter table and edited fields.
-    if (isAbility(source) && source.creation_intent?.kind === 'writing') return true;
-    const original = source.authoring_entry?.original_text || (isAbility(source) ? source.authoring_questions?.original_requirement : '') || source.purpose;
-    const next: AbilityAuthoringFormInput = {...emptyForm, name: source.name, assets: source.assets, basis_file_ids: source.basis_file_ids,
-      purpose: original, authoring_entry: {original_text: original, route: null}};
-    const sourceKey = JSON.stringify([saved.current?.form_draft_id, next]);
-    if (descriptionRequest.current?.source !== sourceKey) descriptionRequest.current = {source: sourceKey, requestId: crypto.randomUUID()};
-    operation.current = true; setBusy(true); setError(null);
-    try {
-      const created = await createAuthoringForm({form: next, create_request_id: descriptionRequest.current.requestId});
-      if (!mounted.current || sourceEpoch !== epoch.current) return false;
-      receiveSaved(created); requestId.current = undefined;
-      const url = new URL(window.location.href); url.searchParams.set('draft_id', created.form_draft_id);
-      window.history.replaceState(window.history.state, '', url);
-      return true;
-    } catch (err) { if (mounted.current && sourceEpoch === epoch.current) failed(err); return false; }
-    finally { operation.current = false; if (mounted.current) setBusy(false); }
+    if (!isAbility(source)) return false;
+    if (source.authoring_questions) return switchCreationRoute("single");
+    if (source.creation_intent?.kind !== 'writing') return false;
+    const sourceEpoch = epoch.current;
+    if ((operation.current || !saved.current || !same(source, saved.current.form)) && !await save()) return false;
+    return mounted.current && sourceEpoch === epoch.current;
   }
 
   async function confirmWritingShape(shape: AuthorShapeValue) {
-    if (operation.current || conflict || loadFailedId || !isAbility(current.current) || current.current.creation_intent?.kind !== 'writing') return;
+    if (operation.current || conflict || currentLoadFailed || !isAbility(current.current) || current.current.creation_intent?.kind !== 'writing') return;
     const sourceEpoch = epoch.current;
     operation.current = true; setBusy(true); setError(null);
     try {
@@ -440,7 +431,7 @@ export function useAuthoringForm() {
   }
 
   const prepare = useCallback(async (options: Omit<PrepareAuthoringFormRequest, "expected_revision"> = {}) => {
-    if (operation.current || conflict || loadFailedId) return;
+    if (operation.current || conflict || currentLoadFailed) return;
     operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false); setPendingDeletes([]); setReviewed(false); setGenerationStale(true);
     // Keep a failed checklist visible and retryable if the explicit retry cannot reach the server.
     if (!options.retry_checks) setPrepared(null);
@@ -453,12 +444,12 @@ export function useAuthoringForm() {
       if (sourceEpoch === epoch.current && result.source_revision === next.revision) { setPrepared(result); return result; }
     } catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
-  }, [conflict, loadFailedId, failed, saveSnapshot]);
+  }, [conflict, currentLoadFailed, failed, saveSnapshot]);
 
   // `using` lets a caller generate from what it just prepared (and confirmed) in the same click.
   const generate = useCallback(async (using?: { prepared: AuthoringFormPrepared; reviewed: boolean }) => {
     const prepared = using?.prepared ?? preparedState, reviewed = using?.reviewed ?? reviewedState;
-    if (operation.current || conflict || loadFailedId || !prepared?.prepared_hash || !prepared.checks_review_hash
+    if (operation.current || conflict || currentLoadFailed || !prepared?.prepared_hash || !prepared.checks_review_hash
         || (prepared.checks_status !== "empty" && !reviewed) || prepared.issues.length) return;
     operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false);
     const sourceEpoch = epoch.current;
@@ -480,10 +471,44 @@ export function useAuthoringForm() {
       }
     } catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
-  }, [conflict, loadFailedId, preparedState, reviewedState, failed, saveSnapshot]);
+  }, [conflict, currentLoadFailed, preparedState, reviewedState, failed, saveSnapshot]);
+
+  async function adoptAssistEdit(key: string, choice: "apply" | null, reviewAt: string, text?: string) {
+    const source = saved.current;
+    if (operation.current || conflict || !source || !same(source.form, current.current)) return;
+    const sourceEpoch = epoch.current;
+    operation.current = true; setBusy(true); setError(null);
+    try {
+      const result = await saveAuthoringAssistEdit(source.form_draft_id, key, choice, reviewAt, source.revision, text);
+      if (mounted.current && sourceEpoch === epoch.current) {
+        receiveSaved(result.draft);
+        return result.assist;
+      }
+    } catch (err) { failed(err); }
+    finally { operation.current = false; if (mounted.current) setBusy(false); }
+  }
+
+  async function switchCreationRoute(route: "single" | "batch") {
+    if (operation.current || conflict || currentLoadFailed) return false;
+    const sourceEpoch = epoch.current;
+    operation.current = true; setBusy(true); setError(null);
+    try {
+      const source = await saveSnapshot(current.current);
+      if (!mounted.current || sourceEpoch !== epoch.current) return false;
+      const next = await switchAuthoringCreationRoute(source.form_draft_id, source.revision, route);
+      if (!mounted.current || sourceEpoch !== epoch.current) return false;
+      receiveSaved(next); requestId.current = undefined;
+      const url = new URL(window.location.href);
+      url.searchParams.set('draft_id', next.form_draft_id);
+      url.searchParams.delete('authoring_step');
+      window.history.replaceState(window.history.state, '', url);
+      return true;
+    } catch (err) { failed(err); return false; }
+    finally { operation.current = false; if (mounted.current) setBusy(false); }
+  }
 
   const switchMode = useCallback(async (mode: 'ability' | 'workflow') => {
-    if (operation.current || conflict || loadFailedId || (current.current.mode || 'ability') === mode) return;
+    if (operation.current || conflict || currentLoadFailed || (current.current.mode || 'ability') === mode) return;
     operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false); setPendingDeletes([]);
     const sourceEpoch = epoch.current;
     try {
@@ -504,7 +529,7 @@ export function useAuthoringForm() {
       return true;
     } catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
-  }, [conflict, loadFailedId, saveSnapshot, failed]);
+  }, [conflict, currentLoadFailed, saveSnapshot, failed]);
 
   const recordPreview = useCallback(async (runId: string) => {
     const next = saved.current;
@@ -526,7 +551,7 @@ export function useAuthoringForm() {
   const questionAction = useCallback(async (fn: (next: AuthoringFormDraft) => Promise<AuthoringFormDraft>) => {
     const intentEpoch = epoch.current;
     while (operation.current && mounted.current) await new Promise(resolve => setTimeout(resolve, 25));
-    if (!mounted.current || intentEpoch !== epoch.current || conflict || loadFailedId) return;
+    if (!mounted.current || intentEpoch !== epoch.current || conflict || currentLoadFailed) return;
     operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false);setQuestionErrorIds([]);
     try {
       const next = await saveSnapshot(current.current);
@@ -551,7 +576,7 @@ export function useAuthoringForm() {
       failed(err);
     }
     finally { operation.current = false; setBusy(false); }
-  }, [conflict, loadFailedId, saveSnapshot, receiveSaved, failed]);
+  }, [conflict, currentLoadFailed, saveSnapshot, receiveSaved, failed]);
 
   function editQuestions(edits: QuestionnaireEdit[]) {
     return questionAction(next => updateAuthoringForm(next.form_draft_id, {expected_revision: next.revision, form: next.form,
@@ -597,37 +622,48 @@ export function useAuthoringForm() {
 
   useAuthoringLeaveGuard(dirty);
 
-  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
+  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, switchCreationRoute, adoptAssistEdit, dirty, busy, loading, loadFailedId, currentLoadFailed, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
     editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, recordAdopting, startRecordForm, startDescriptionForm, confirmWritingShape,
     getEditEpoch: () => epoch.current };
 }
 
-export function useAuthoringLeaveGuard(dirty: boolean) {
+const strictLeaveChecks = new Set<() => boolean>();
+
+export function useAuthoringLeaveGuard(dirty: boolean, checkLeave?: () => boolean) {
   // Native close/reload, internal links, the shared header task button and Back.
   useEffect(() => {
     if (!dirty) return;
     const message = "还有未保存的填写内容，离开会丢失这些修改。确定离开？";
+    if (checkLeave) strictLeaveChecks.add(checkLeave);
+    function canLeave() {
+      // The active questionnaire owns the decision even if an editor's
+      // older listener was installed before the workspace listener.
+      const check = strictLeaveChecks.values().next().value;
+      return check ? check() : window.confirm(message);
+    }
     const before = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     const click = (event: MouseEvent) => {
       const link = (event.target as Element)?.closest?.("a[href]") as HTMLAnchorElement | null;
       const taskButton = (event.target as Element)?.closest?.('button[aria-label="新建任务"]');
       if (!link && !taskButton) return;
-      if (link && (link.target === "_blank" || link.hasAttribute("download") || link.href === window.location.href || event.ctrlKey || event.metaKey)) return;
-      if (!window.confirm(message)) { event.preventDefault(); event.stopImmediatePropagation(); }
+      if (link && (link.target === "_blank" || link.hasAttribute("download") || event.ctrlKey || event.metaKey ||
+        (link.origin === window.location.origin && link.pathname === window.location.pathname && link.search === window.location.search))) return;
+      if (!canLeave()) { event.preventDefault(); event.stopImmediatePropagation(); }
     };
     let returning = false;
     const back = (event: PopStateEvent) => {
       if (returning) { returning = false; event.stopImmediatePropagation(); return; }
-      if (!window.confirm(message)) { returning = true; event.stopImmediatePropagation(); window.history.go(1); }
+      if (!canLeave()) { returning = true; event.stopImmediatePropagation(); window.history.go(1); }
     };
     window.addEventListener("beforeunload", before);
     document.addEventListener("click", click, true);
     window.addEventListener("popstate", back, true);
     return () => {
+      if (checkLeave) strictLeaveChecks.delete(checkLeave);
       window.removeEventListener("beforeunload", before);
       document.removeEventListener("click", click, true);
       window.removeEventListener("popstate", back, true);
     };
-  }, [dirty]);
+  }, [dirty, checkLeave]);
 
 }
