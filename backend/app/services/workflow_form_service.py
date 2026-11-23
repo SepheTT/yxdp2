@@ -212,11 +212,28 @@ def create_return_context(conn, *, form_draft_id, expected_revision, request_id,
     step = next((s for s in form.cards.steps if s.step_id == step_id), None)
     if not step:
         raise forms.AuthoringFormError('workflow_return_step_missing', 409)
+    if form.batch_plan:
+        pending = next((c for c in contexts.values() if c['state'] == 'pending'
+                        and c['step_id'] == step_id and c['source_revision'] == expected_revision), None)
+        if pending and forms._owned(conn, pending['child_form_draft_id'], user_id)['state'] != 'archived':
+            return pending
     previous = next((form.cards.steps[i - 1].handoff_text for i, item in enumerate(form.cards.steps) if item.step_id == step_id and i > 0), form.input)
-    child = forms.create_form(conn, create_request_id=str(uuid4()), form=AuthoringFormInput(purpose=step.description,
-        processing='encounter' if form.batch_plan and form.batch_plan.object_kind == 'encounter' else 'table' if form.batch_plan else 'material',
-        input=previous, output=step.handoff_text, assets=form.assets if form.batch_plan else [],
-        basis_file_ids=form.basis_file_ids if form.batch_plan else []), user_id=user_id, is_admin=is_admin)
+    if form.batch_plan:
+        from app.schemas.authoring_form import AuthoringEntry
+        original = form.authoring_entry.original_text if form.authoring_entry else form.batch_plan.original_text
+        processing = form.batch_plan.object_kind
+        notices = {}
+        common = forms._creation_sections(row, notices=notices, single_from_batch=True)
+        child_form = AuthoringFormInput(**common, name=form.name, processing=processing, assets=form.assets,
+            basis_file_ids=form.basis_file_ids, authoring_entry=AuthoringEntry(original_text=original, route=processing))
+        candidate = form.batch_plan.summary_requirement
+        if candidate.strip():
+            notices['batch_summary_candidate'] = candidate
+    else:
+        child_form = AuthoringFormInput(purpose=step.description, processing='material', input=previous, output=step.handoff_text)
+        notices = None
+    child = forms.create_form(conn, create_request_id=str(uuid4()), form=child_form, user_id=user_id,
+                              is_admin=is_admin, _creation_notices=notices)
     context = dict(context_id=str(uuid4()), request_id=str(request_id), step_id=step_id, source_revision=expected_revision,
         step_hash=digest(step.model_dump()), child_form_draft_id=child['form_draft_id'], state='pending')
     contexts[context['context_id']] = context
@@ -252,19 +269,23 @@ def complete_return_context(conn, *, form_draft_id, context_id, expected_revisio
             _return_conflict(conn, row, context, version_id, user_id, is_admin, 'workflow_return_step_changed')
         if context['source_revision'] != row['revision']:
             _return_conflict(conn, row, context, version_id, user_id, is_admin, 'workflow_return_parent_changed')
-        child = forms._owned(conn, context['child_form_draft_id'], user_id)
-        matches = []
-        for g in (child.get('generation_json') or {}).get('generations', []):
-            if g.get('started'):
-                result = compile._result(conn, g, user_id=user_id, is_admin=is_admin)
-                if result and result['version_id'] == version_id:
-                    matches.append(result)
-        if not matches:
+        child = forms._owned(conn, context['child_form_draft_id'], user_id, for_update=True)
+        generation = compile._generation(child, child['revision'])
+        result = compile._result(conn, generation, user_id=user_id, is_admin=is_admin) if (
+            child['state'] != 'archived' and generation and generation.get('started')) else None
+        if not result or result['version_id'] != version_id:
             raise forms.AuthoringFormError('workflow_return_version_unrelated', 409)
-        result = matches[0]
         contract = cards.read_workflow_v2_call_contract(conn, skill_id=result['skill_id'], version_id=version_id, user_id=user_id, is_admin=is_admin)
         if not contract.get('callable'):
             raise forms.AuthoringFormError('workflow_skill_unavailable')
+        if form.batch_plan:
+            from app.services.general_workflow_v2_service import DependencyUnavailable
+            from app.services.nl_batch_flow_service import eligible_single
+            try:
+                eligible_single(conn, skill_id=result['skill_id'], version_id=version_id,
+                                kind=form.batch_plan.object_kind, user_id=user_id, is_admin=is_admin)
+            except (ValueError, OSError, DependencyUnavailable) as exc:
+                raise forms.AuthoringFormError('workflow_return_batch_single_ineligible', 422) from exc
         from app.schemas.workflow_cards import SkillRef
         step.skill_ref = SkillRef(skill_id=result['skill_id'], skill_version_id=version_id)
         if form.batch_plan:

@@ -284,10 +284,18 @@ class BatchFlowSuggestion(BaseModel):
 
 class BatchFlowPlan(BatchFlowSuggestion):
     original_text: RawText
+    confirmed_original_text: RawText | None = None
     child_skill_id: FileId | None = None
     child_version_id: FileId | None = None
     confirmed: bool = False
 
+
+    @model_validator(mode='before')
+    @classmethod
+    def ignore_retired_summary_fields(cls, value):
+        if isinstance(value, dict):
+            return {key: item for key, item in value.items() if key not in {'summary_scope', 'single_section_edits'}}
+        return value
 
 class EntrySuggestion(BaseModel):
     """Saved UI suggestion, never an execution or confirmation declaration."""

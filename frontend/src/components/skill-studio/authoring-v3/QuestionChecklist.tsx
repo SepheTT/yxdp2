@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthoringFormDraft, AuthoringQuestion, QuestionAnswer, QuestionnaireEdit, QuestionnaireItem, QuestionGroup } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { blankAnswer, answerSignature, groupNames, itemKinds, questionResolved, questionStatus } from "./questionnaire-model";
@@ -108,24 +108,31 @@ export function QuestionAnswerEditor({q, local, onChange, draft, names, busy, ac
   </div>;
 }
 
-function ItemRow({item, busy, actions}: {item: QuestionnaireItem; busy: boolean; actions: QuestionActions}) {
+function ItemRow({item, busy, actions, onDirty}: {item: QuestionnaireItem; busy: boolean; actions: QuestionActions;
+  onDirty: (id: string, dirty: boolean) => void}) {
   const [label, setLabel] = useState(item.label);
   const [reason, setReason] = useState('');
+  useEffect(()=>{onDirty(item.id,label!==item.label||!!reason);},[item.id,item.label,label,reason,onDirty]);
   return <li className="space-y-2 rounded border p-2">
     <p>{itemKinds[item.kind]}：{item.label}</p>
     <details><summary>修改名称或申请停止检查</summary>
       <label>新名称<input className={inputClass} value={label} onChange={e => setLabel(e.target.value)} /></label>
       <Button variant="outline" disabled={busy || !label.trim() || label === item.label} onClick={() => void actions.editQuestions([{action:'rename_item',item_id:item.id,label}])}>保存名称修改</Button>
       <label className="block">停止检查的原因<textarea className={inputClass} value={reason} onChange={e => setReason(e.target.value)} /></label>
-      <Button variant="outline" disabled={busy || !reason.trim()} onClick={() => void actions.editQuestions([{action:'request_remove',item_id:item.id,reason}])}>提出停止检查申请，保留原分母待确认</Button>
+      <Button variant="outline" disabled={busy || !reason.trim()} onClick={async()=>{
+      if(await actions.editQuestions([{action:'request_remove',item_id:item.id,reason}]))
+        setReason(current=>current===reason?'':current);
+    }}>提出停止检查申请，保留原分母待确认</Button>
     </details>
   </li>;
 }
 
-export function QuestionRegistration(props: {draft:AuthoringFormDraft;busy:boolean;actions:QuestionActions;onDirty?:(v:boolean)=>void;registerSave?:(fn:()=>Promise<unknown>)=>void}) {
+type RegistrationProps = {draft: AuthoringFormDraft; busy: boolean; actions: QuestionActions;
+  onDirty?: (v: boolean)=>void; registerSave?: (fn:()=>Promise<boolean>)=>void};
+export function QuestionRegistration(props: RegistrationProps) {
   return props.draft.questionnaire?.groups?<QuestionRegistrationMatrix {...props}/>:<LegacyQuestionRegistration {...props}/>;
 }
-function LegacyQuestionRegistration({draft, busy, actions}: {draft: AuthoringFormDraft; busy: boolean; actions: QuestionActions}) {
+function LegacyQuestionRegistration({draft, busy, actions, onDirty, registerSave}: RegistrationProps) {
   const [kind, setKind] = useState<QuestionnaireItem['kind']>('aspect');
   const [label, setLabel] = useState('');
   const [roles,setRoles]=useState<('time'|'summary')[]>([]);
@@ -136,6 +143,13 @@ function LegacyQuestionRegistration({draft, busy, actions}: {draft: AuthoringFor
   const [custom, setCustom] = useState('');
   const [customHost, setCustomHost] = useState('');
   const [trigger, setTrigger] = useState<'add_question' | 'source_ambiguity'>('add_question');
+  const pending = useRef(false);
+  const [dirtyRows, setDirtyRows] = useState<Record<string, boolean>>({});
+  const reportRow = useCallback((id: string, value: boolean)=>setDirtyRows(prev=>prev[id]===value?prev:{...prev,[id]:value}),[]);
+  const dirty = !!label || !!custom || Object.values(dirtyRows).some(Boolean);
+  pending.current = dirty;
+  useEffect(()=>{onDirty?.(dirty);},[dirty,onDirty]);
+  useEffect(()=>{registerSave?.(async()=>!pending.current);},[registerSave]);
   const items = draft.registered_items || [];
   const groups = (itemKind: QuestionnaireItem['kind'], selected: string[], change: (v: string[]) => void, title: string) =>
     <fieldset className="space-y-1"><legend>{title}</legend>{items.filter(i => i.kind === itemKind).map(i => <label key={i.id} className="block">
@@ -157,7 +171,7 @@ function LegacyQuestionRegistration({draft, busy, actions}: {draft: AuthoringFor
       const result = await actions.editQuestions([{action:'add_item',kind,label,roles,aspect_ids:aspects,scenario_ids:scenarios,field_ids:fields,related_ids:related}]);
       if (result) setLabel(current => current === entered ? '' : current);
     }}>登记并展开固定问题</Button>
-    <ul className="max-h-80 space-y-2 overflow-y-auto">{items.map(item => <ItemRow key={item.id} item={item} busy={busy} actions={actions}/>)}</ul>
+    <ul className="max-h-80 space-y-2 overflow-y-auto">{items.map(item => <ItemRow key={item.id} item={item} busy={busy} actions={actions} onDirty={reportRow}/>)}</ul>
     <div className="space-y-2 border-t pt-3">
       <label>补充问题的来由<select className={inputClass} value={trigger} onChange={e => setTrigger(e.target.value as typeof trigger)}><option value="add_question">作者补充</option><option value="source_ambiguity">手工记录资料疑问</option></select></label>
       <label>归属登记项<select className={inputClass} value={customHost} onChange={e => setCustomHost(e.target.value)}><option value="">请选择</option>{items.map(i => <option key={i.id} value={i.id}>{i.label}</option>)}</select></label>

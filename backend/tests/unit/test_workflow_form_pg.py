@@ -366,7 +366,7 @@ class WorkflowFormPG(unittest.TestCase):
         self.assertEqual(next_result['skill_id'], result['skill_id'])
         self.assertNotEqual(next_result['version_id'], result['version_id'])
 
-    def test_return_exact_old_version_after_child_revision_and_concurrent_registration(self):
+    def test_reject_old_version_after_child_revision_and_concurrent_registration(self):
         form = self.create();request_id = str(uuid4());barrier = Barrier(2)
         def register(_):
             barrier.wait();return self.context(form, request_id=request_id)
@@ -377,13 +377,16 @@ class WorkflowFormPG(unittest.TestCase):
         with self.connection() as conn:
             child = forms.get_form(conn, form_draft_id=context['child_form_draft_id'], user_id=self.user)
         value = deepcopy(child['form']);value['notes'] = '子能力新版'
-        child = self.update(child, value);second = self.generate(child, self.prepare(child))
+        child = self.update(child, value)
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'workflow_return_version_unrelated'):
+            self.complete(form, context, first['version_id'])
+        second = self.generate(child, self.prepare(child))
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'workflow_return_version_unrelated'):
+            self.complete(form, context, first['version_id'])
         with self.connection() as conn:
             conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s', (second['version_id'],))
-        returned = self.complete(form, context, first['version_id'])
-        self.assertEqual(returned['form']['form']['cards']['steps'][0]['skill_ref']['skill_version_id'], first['version_id'])
-        with self.assertRaisesRegex(forms.AuthoringFormError, 'workflow_return_conflict'):
-            self.complete(form, context, second['version_id'])
+        returned = self.complete(form, context, second['version_id'])
+        self.assertEqual(returned['form']['form']['cards']['steps'][0]['skill_ref']['skill_version_id'], second['version_id'])
 
     def test_forms_and_cards_routes_acl_forgery_and_conflict_status(self):
         from fastapi import FastAPI

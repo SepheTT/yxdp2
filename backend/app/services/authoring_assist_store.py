@@ -50,26 +50,91 @@ def save_review(conn, *, form_draft_id, user_id, revision, review) -> dict | Non
     return _update(conn, form_draft_id, user_id, change)
 
 
-def set_choice(conn, *, form_draft_id, user_id, key, choice, review_at) -> dict:
+def set_choice(conn, *, form_draft_id, user_id, key, choice, review_at, expected_revision=None) -> dict:
     """A choice answers one suggestion of one look; a choice sent for an older look is refused."""
     from app.services import authoring_form_service as forms
     if choice is not None and choice not in CHOICES:
         raise forms.AuthoringFormError('assist_choice_invalid', 422)
 
     def change(assist, row):
-        if (assist.get('review') or {}).get('at') != review_at:
+        review = assist.get('review') or {}
+        if review.get('at') != review_at:
             raise forms.AuthoringFormError('assist_review_changed', 409)
-        result = (assist.get('review') or {}).get('result') or {}
+        revision = expected_revision if expected_revision is not None else review.get('revision')
+        if row['revision'] != revision:
+            raise forms.AuthoringFormError('form_revision_conflict', 409)
+        result = review.get('result') or {}
         keys = {item.get('key') for item in [*(result.get('issues') or []), *(result.get('questions') or [])]}
         if key not in keys:
             raise forms.AuthoringFormError('assist_item_not_found', 404)
         choices = dict(assist.get('choices') or {})
+        if (choices.get(key) or {}).get('applied'):
+            raise forms.AuthoringFormError('assist_edit_changed', 409)
         if choice is None:
             choices.pop(key, None)
         else:
             choices[key] = dict(choice=choice, at=utc_now_iso(), revision=row['revision'], review_at=review_at)
         assist['choices'] = choices
     return _update(conn, form_draft_id, user_id, change)
+
+
+def change_adopted_text(conn, *, form_draft_id, user_id, is_admin, key, choice, review_at, expected_revision, text=None):
+    """Save the exact accepted edit and its choice under the same draft lock."""
+    from copy import deepcopy
+    from app.services import authoring_form_service as forms
+    from app.services.authoring_assist_service import valid_edit
+
+    row = forms._owned(conn, form_draft_id, user_id, for_update=True)
+    forms.reject_question_form(row)
+    if row['state'] == 'archived':
+        raise forms.AuthoringFormError('form_archived', 409)
+    assist = deepcopy(row.get('assist_json') or {})
+    review = assist.get('review') or {}
+    if review.get('at') != review_at:
+        raise forms.AuthoringFormError('assist_review_changed', 409)
+    result = review.get('result') or {}
+    question = next((q for q in result.get('questions', []) if q.get('key') == key), None)
+    issue = next((i for i in result.get('issues', []) if i.get('key') == key), None)
+    if not question and not issue:
+        raise forms.AuthoringFormError('assist_item_not_found', 404)
+    choices = assist.setdefault('choices', {})
+    previous = choices.get(key) or {}
+    applied = previous.get('applied') or {}
+    receipt = dict(key=key, choice=choice, review_at=review_at, expected_revision=expected_revision, text=text)
+    if assist.get('last_text_choice') == receipt:
+        return forms.get_form(conn, form_draft_id=form_draft_id, user_id=user_id, is_admin=is_admin)
+    if expected_revision != row['revision']:
+        raise forms.AuthoringFormError('form_revision_conflict', 409)
+    form = forms.parse_form(row['form_json'])
+    if choice is None:
+        section = applied.get('section')
+        if section not in forms.COMMON_AUTHORING_SECTIONS or getattr(form, section) != applied.get('after'):
+            raise forms.AuthoringFormError('assist_edit_changed', 409)
+        after = applied['before']
+        choices.pop(key)
+    elif choice == 'apply' and not previous.get('applied'):
+        if question:
+            edit = valid_edit(form, dict(section=question.get('section'), op='append', text=text))
+        elif issue.get('kind') == '应由程序计算':
+            edit = None
+        else:
+            edit = valid_edit(form, issue.get('edit'))
+        if not edit:
+            raise forms.AuthoringFormError('assist_edit_changed', 409)
+        section = edit['section']
+        before = getattr(form, section)
+        if edit['op'] == 'append':
+            after = (before.rstrip() + '\n' if before.strip() else '') + edit['text']
+        else:
+            after = before.replace(edit['find'], edit['text'], 1)
+        choices[key] = dict(choice='apply', at=utc_now_iso(), revision=row['revision'] + 1, review_at=review_at,
+            applied=dict(section=section, before=before, after=after))
+    else:
+        raise forms.AuthoringFormError('assist_choice_invalid', 422)
+    assist['last_text_choice'] = receipt
+    updated = form.model_copy(update={section: after})
+    return forms.update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+                             form=updated, user_id=user_id, is_admin=is_admin, _assist=assist)
 
 
 def confirm_understanding(conn, *, form_draft_id, user_id, revision) -> dict:

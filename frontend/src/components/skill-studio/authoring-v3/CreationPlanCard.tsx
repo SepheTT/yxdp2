@@ -7,7 +7,7 @@ import { routeLabels, suggestedRoute } from './authoring-entry-model';
 /** Describes the existing form path, never a new execution choice. */
 export function CreationPlanCard({ entry, saved, onEdit }: {entry: AuthoringEntry; saved: boolean; onEdit: () => void}) {
   const route = entry.route || suggestedRoute(entry.suggestion);
-  const unsupported = !!entry.suggestion?.batch_plan?.unsupported_reason;
+  const unsupported = route === "batch" && !!entry.suggestion?.batch_plan?.unsupported_reason;
   return <Card role="region" aria-label="我打算这样做"><CardHeader><CardTitle className="text-base">我打算这样做</CardTitle></CardHeader>
     <CardContent className="space-y-3 text-sm">
       {entry.suggestion?.fallback ? <p role="status">这次没整理好，原话仍保留。可以返回重试，也可以按已有引导继续填写。</p> : route && <p>{routeLabels[route]}</p>}

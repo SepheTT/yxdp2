@@ -7,7 +7,7 @@ from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 from app.api.deps import get_db, require_role
@@ -68,7 +68,7 @@ def _questionnaire_action_guard(request: Request, conn=Depends(get_db),
     if not draft_id:
         return
     suffix = request.url.path.split('/forms/' + str(draft_id), 1)[-1]
-    if suffix in {'', '/record-questionnaire', '/shape-confirm', '/complete', '/bridge/generation'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
+    if suffix in {'', '/record-questionnaire', '/creation-route', '/shape-confirm', '/complete', '/bridge/generation'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
         return
     try:
         if suffix in {'/bridge', '/bridge/candidates', '/bridge/preview', '/bridge/reference-suggestions', '/bridge/material-suggestions', '/bridge/target-suggestions', '/prepare', '/generate'}:
@@ -180,7 +180,9 @@ def bridge_preview_endpoint(form_draft_id: UUID, payload: PreviewBridgeRequest, 
 
 def _form_call(fn, conn, current_user, **kwargs):
     try:
-        return ok(fn(conn, user_id=current_user.user_id, **kwargs))
+        result = fn(conn, user_id=current_user.user_id, **kwargs)
+        return ok(assist.redact_review_documents(conn, result, user_id=current_user.user_id,
+                                                is_admin=current_user.role == 'admin') if isinstance(result, dict) else result)
     except HTTPException:
         raise
     except forms.AuthoringFormError as exc:
@@ -270,6 +272,19 @@ def adopt_record_questionnaire_endpoint(form_draft_id: UUID, payload: AdoptRecor
                       expected_revision=payload.expected_revision, is_admin=current_user.is_admin)
 
 
+class CreationRouteRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0)
+    route: Literal['single', 'batch']
+
+
+@router.post('/forms/{form_draft_id}/creation-route')
+def switch_creation_route_endpoint(form_draft_id: UUID, payload: CreationRouteRequest,
+                                  conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.switch_creation_route, conn, current_user, form_draft_id=str(form_draft_id),
+                      is_admin=current_user.role == 'admin', **payload.model_dump())
+
+
 @router.post('/forms/{form_draft_id}/questions/{question_id}/confirm')
 def confirm_question_endpoint(form_draft_id: UUID, question_id: UUID, payload: ConfirmQuestionRequest,
                               conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
@@ -325,6 +340,9 @@ class AssistChoiceRequest(BaseModel):
     choice: Optional[str] = None
     # Which look the choice answers (its "at"); a newer look in between refuses it.
     review_at: str = Field(min_length=1, max_length=40)
+    expected_revision: Optional[int] = Field(default=None, ge=0)
+    text: Optional[str] = Field(default=None, max_length=2000)
+    revert_text: bool = False
 
 
 class AssistUnderstandingRequest(BaseModel):
@@ -339,7 +357,8 @@ class AssistTrialRoundsRequest(BaseModel):
 
 def _assist_call(fn, conn, current_user, **kwargs):
     try:
-        return ok({'assist': fn(conn, user_id=current_user.user_id, **kwargs)})
+        result = {'assist': fn(conn, user_id=current_user.user_id, **kwargs)}
+        return ok(assist.redact_review_documents(conn, result, user_id=current_user.user_id, is_admin=current_user.role == 'admin'))
     except forms.AuthoringFormError as exc:
         raise HTTPException(status_code=exc.status_code, detail=getattr(exc, 'detail', exc.code)) from exc
 
@@ -348,8 +367,14 @@ def _assist_call(fn, conn, current_user, **kwargs):
 def assist_choice_endpoint(form_draft_id: UUID, payload: AssistChoiceRequest, conn=Depends(get_db),
                            current_user: CurrentUser = Depends(require_role('member'))):
     from app.services import authoring_assist_store as store
+    if payload.expected_revision is not None and (payload.choice == "apply" or payload.revert_text):
+        def change(conn, **kwargs):
+            draft = store.change_adopted_text(conn, **kwargs)
+            return dict(draft=draft, assist=draft.get('assist') or {})
+        return _form_call(change, conn, current_user, form_draft_id=str(form_draft_id),
+                          is_admin=current_user.role == 'admin', **payload.model_dump(exclude={'revert_text'}))
     return _assist_call(store.set_choice, conn, current_user, form_draft_id=str(form_draft_id),
-                        key=payload.key, choice=payload.choice, review_at=payload.review_at)
+                        key=payload.key, choice=payload.choice, review_at=payload.review_at, expected_revision=payload.expected_revision)
 
 
 @router.put('/forms/{form_draft_id}/assist/understanding')

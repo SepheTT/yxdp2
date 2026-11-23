@@ -5,7 +5,8 @@ import {JSDOM} from 'jsdom';
 import {webcrypto,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import type {AbilityAuthoringFormInput,AuthoringFormDraft,AuthoringQuestion,LibraryFile} from '@/lib/api';
+import {gunzipSync} from 'node:zlib';
+import type {AbilityAuthoringFormInput,AuthoringFormDraft,AuthoringQuestion,AuthorShapeValue,LibraryFile} from '@/lib/api';
 import type {CoreAnswer,CoreKey} from '@/lib/authoring-light';
 
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/skill-studio/create',pretendToBeVisual:true});
@@ -23,7 +24,9 @@ const {bridge}=require('./bridge-fixtures.test-support') as typeof import('./bri
 const api=require('@/lib/api') as typeof import('@/lib/api');
 const model=require('@/lib/authoring-light') as typeof import('@/lib/authoring-light');
 const calls:{name:string;args:any[]}[]=[];
+const loadCalls:string[]=[];
 let stored:AuthoringFormDraft=clone(snapshots.populated),saveFailure=false,loadFailure=false,completeFailure=false,gate:Promise<void>|null=null,useFrozenConfirmations=true;
+let otherDraft:AuthoringFormDraft|null=null,loadGate:Promise<void>|null=null;
 const original='检查住院病历里所有抗菌药物医嘱，核对每一条的用药疗程是否超过7天，超过的列出来并写明原因和病历出处。';
 let suggestionGate:Promise<void>|null=null,suggestionFailure=false;
 let referenceFiles:LibraryFile[]=[];
@@ -43,7 +46,14 @@ mock('@/lib/api',{...api,
   draftAuthoringLightFromText:async(text:string)=>{calls.push({name:'lightSuggest',args:[text]});const reply=suggestionReplies.get(text);if(reply?.gate)await reply.gate;else if(suggestionGate)await suggestionGate;if(suggestionFailure)throw new Error('synthetic suggestion failure');return clone(reply?.data||suggestions());},
   getAuthoringBridge:async()=>bridge(),
   getAuthoringBridgeGeneration:async()=>{if(generationStatusFailure)throw new Error('synthetic generation status failure');return null;},
-  getAuthoringForm:async()=>{if(loadFailure)throw new Error('synthetic reload failure');return clone(stored);},listAuthoringForms:async()=>({items:[clone(stored)],page:1,page_size:10,total:1}),
+  getAuthoringForm:async(id:string)=>{
+    loadCalls.push(id);
+    if(id===otherDraft?.form_draft_id&&loadGate)await loadGate;
+    if(loadFailure)throw new Error('synthetic reload failure');
+    return clone(id===otherDraft?.form_draft_id?otherDraft:stored);
+  },
+  listAuthoringForms:async()=>({items:[stored,...(otherDraft?[otherDraft]:[])].map(d=>({...clone(d),name:d.form.name})),
+    page:1,page_size:10,total:otherDraft?2:1}),
   draftAuthoringFormFromText:never('describe'),reviewAuthoringRequirement:never('review'),prepareAuthoringForm:never('prepare'),generateAuthoringForm:never('generate'),
   proposeAuthoringShape:never('propose'),beginAuthoringFormAnalysis:never('analysis'),getRuntimeCapabilityCatalog:never('catalog'),getSkillBriefOptions:never('qualification'),requestSavedVersionPreviewStream:never('run'),
   listLibraryFiles:async()=>({items:referenceFiles,total:referenceFiles.length,page:1,page_size:20}),getLibraryFile:async(id:string)=>{
@@ -51,11 +61,19 @@ mock('@/lib/api',{...api,
     if(!file)throw new Error('No matching reference in this fixture');
     return clone(file);
   },
+  getLibraryParsedContent:async()=>({state:'ready',document_id:'fixture-doc',parse_run_id:'fixture-parse',
+    items:[{id:'first',kind:'text',text:'第一条合成原文',page_no:1},{id:'second',kind:'text',text:'第二条合成原文',page_no:2}],
+    next_cursor:null,total:2,capabilities:{},limitations:[]}),
   createAuthoringForm:async(payload:any)=>{calls.push({name:'create',args:[clone(payload)]});if(gate)await gate;if(saveFailure)throw new Error('synthetic save failure');stored={...clone(snapshots.empty),form:{...clone(snapshots.empty.form),...clone(payload.form)}};return clone(stored);},
     updateAuthoringForm:async(id:string,payload:any)=>{calls.push({name:'update',args:[id,clone(payload)]});if(gate)await gate;if(saveFailure)throw new Error('synthetic save failure');if(payload.expected_revision!==stored.revision)throw new api.ApiRequestError(409,'conflict','form_revision_conflict');stored.form=clone(payload.form);stored.revision++;
     for(const edit of payload.questionnaire_edits||[]){
       if(edit.action==='requirement')(stored.form as any).authoring_questions.original_requirement=edit.text;
       if(edit.action==='light_material')stored.questionnaire!.light_material=edit.text;
+      if(edit.action==='save_group'){
+        const group=stored.questionnaire!.groups!.find(group=>group.group_id===edit.group.group_id)!;
+        group.draft=clone(edit.group);
+        for(const decision of edit.decisions)stored.questionnaire!.shared_decisions![decision.decision_id]=clone(decision);
+      }
       if(edit.action==='core_answer'){
         const row=stored.questionnaire!.core_questions!.find(r=>r.key===edit.core_answer.key)!;
         if(model.lightSignature(row.core_answer)===model.lightSignature(edit.core_answer))continue;
@@ -77,6 +95,15 @@ mock('@/lib/api',{...api,
     stored.questionnaire!.resolved_count=stored.questionnaire!.core_questions!.filter(r=>r.status.startsWith('confirmed')).length;
     stored.questionnaire!.core_complete=stored.questionnaire!.resolved_count===10;
     stored.questionnaire!.requirements_complete=stored.questionnaire!.core_complete;return clone(stored);},
+  confirmAuthoringShape:async(id:string,revision:number,shape:AuthorShapeValue)=>{
+    assert.equal(id,stored.form_draft_id);assert.equal(revision,stored.revision);
+    calls.push({name:'confirm-shape',args:[id,revision,clone(shape)]});
+    const adopted={...clone(shape),version:1};
+    (stored.form as AbilityAuthoringFormInput).author_shape=adopted;
+    stored.questionnaire!.optional_shape_valid=true;
+    stored.revision++;
+    return clone(stored);
+  },
   completeAuthoringQuestionnaire:async(id:string,payload:any)=>{calls.push({name:'complete',args:[id,clone(payload)]});if(completeFailure)throw new Error('synthetic complete failure');assert.equal(stored.questionnaire!.resolved_count,10);stored={...clone(snapshots.complete),form:clone(stored.form)};return clone(stored);},
 });
 mock('@/components/layout/header',{Header:()=>null});
@@ -85,7 +112,7 @@ const {LightQuestionnaireWorkspace}=require('./LightQuestionnaireWorkspace') as 
 const {LightCoreEditor}=require('./LightCoreEditor') as typeof import('./LightCoreEditor');
 const {render,screen,fireEvent,act,cleanup,within}=require('@testing-library/react') as typeof import('@testing-library/react');
 async function settle(){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';await act(async()=>{await new Promise(r=>setTimeout(r,30));});}
-function Harness({recordOnly=false}:{recordOnly?:boolean}){const state=useAuthoringForm();loadForTest=state.load;if(new URL(window.location.href).searchParams.has('draft_id')&&!state.draft)return <p>正在加载</p>;return <LightQuestionnaireWorkspace state={state} recordOnly={recordOnly} returnTo="/skill-studio" onLoad={id=>void state.load(id)}/>;}
+function Harness({recordOnly=false,onBatch,onSingle,onRevise}:{recordOnly?:boolean;onBatch?:()=>Promise<void>;onSingle?:()=>Promise<void>;onRevise?:()=>Promise<void>}){const state=useAuthoringForm();loadForTest=state.load;if(new URL(window.location.href).searchParams.has('draft_id')&&!state.draft)return <p>正在加载</p>;return <LightQuestionnaireWorkspace state={state} recordOnly={recordOnly} onBatch={onBatch} {...{onSingle}} onReviseRequirement={onRevise} returnTo="/skill-studio" onLoad={id=>void state.load(id)}/>;}
 async function mountRecord(simplified=false,words=original){stored=clone(snapshots.empty);stored.form.name='';(stored.form as AbilityAuthoringFormInput).authoring_questions!.original_requirement=words;stored.questionnaire!.light_material='record';
   if(simplified){
     stored.questionnaire!.record_core_defaults=true;
@@ -104,7 +131,7 @@ async function go(key:CoreKey){if(!screen.queryByRole('button',{name:new RegExp(
 function change(label:string,value:string){fireEvent.change(screen.getByLabelText(new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))),{target:{value}});}
 function currentQuestion(){return document.getElementById('light-question-title')!.textContent;}
 function progress(){return Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));}
-afterEach(()=>{cleanup();calls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;useFrozenConfirmations=true;suggestionGate=null;suggestionFailure=false;generationStatusFailure=false;suggestionReplies.clear();referenceFiles=[];});
+afterEach(()=>{cleanup();calls.length=0;loadCalls.length=0;stored=clone(snapshots.populated);saveFailure=false;loadFailure=false;completeFailure=false;gate=null;otherDraft=null;loadGate=null;useFrozenConfirmations=true;suggestionGate=null;suggestionFailure=false;generationStatusFailure=false;suggestionReplies.clear();referenceFiles=[];});
 
 test('record name uses the first nonempty clause and retains a decimal point',async()=>{
   suggestionFailure=true;
@@ -314,6 +341,24 @@ test('exactly ten explicit core actions lead to summary, then server-confirmed c
 
 test('sidebar complete is enabled at ten and confirmed question keeps its disabled confirm button',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();assert.equal(progress(),10);assert.equal((screen.getByRole('button',{name:'确认这一题'}) as HTMLButtonElement).disabled,true);assert.equal((screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement).disabled,false);await click('完成并保存');assert.ok(screen.getByText('下面是样式示例，还没有开始检查'));await click('下一步：试一试并发布');assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));});
 
+test('both completion buttons wait for a retained output requirement to be confirmed',async()=>{
+  stored=clone(snapshots.confirmations[9]);
+  const output='只列问题并带出处。';
+  stored.creation_seed={entry:{original_text:'核对合成记录。',route:'encounter'},sections:{
+    purpose:'',input:'',checks:'',steps:'',output,basis:'',notes:''}};
+  stored.questionnaire!.requirements_complete=false;
+  stored.questionnaire!.output_confirmation_required=true;
+  stored.questionnaire!.supplements!.find(s=>s.topic==='T8')!.text=output;
+  window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);
+  render(<Harness/>);await settle();
+  const complete=()=>screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement;
+  assert.equal(complete().disabled,true);
+  await click('去处理');
+  assert.equal(document.activeElement?.id,'light-output-requirement');
+  assert.equal(complete().disabled,true);
+  assert.equal(calls.some(c=>c.name==='complete'),false);
+});
+
 test('complete failure retains summary and never shows success',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();await click('查看已确认内容');completeFailure=true;await click('完成并保存');assert.equal(screen.queryByRole('heading',{name:'草稿已完成，尚未生成版本'}),null);assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));assert.ok(screen.getByRole('alert'));});
 
 test('failed save and a late response preserve the latest local input and do not confirm old content',async()=>{await mount();await go('C2');change('哪些记录在这次检查范围内？','失败后要保留的原话');saveFailure=true;await click('保存草稿');assert.equal((screen.getByLabelText('哪些记录在这次检查范围内？') as HTMLTextAreaElement).value,'失败后要保留的原话');saveFailure=false;let release!:()=>void;gate=new Promise<void>(r=>release=r);fireEvent.click(screen.getByRole('button',{name:'确认这一题'}));await settle();change('哪些记录在这次检查范围内？','等待期间继续输入的新原话');await act(async()=>{release();await new Promise(r=>setTimeout(r,40));});gate=null;assert.equal((screen.getByLabelText('哪些记录在这次检查范围内？') as HTMLTextAreaElement).value,'等待期间继续输入的新原话');assert.equal(calls.filter(c=>c.name==='confirm').length,0);});
@@ -429,6 +474,325 @@ test('new rows receive focus in the commit, including consecutive rapid addition
   }
   await go('C6');fireEvent.click(screen.getByLabelText('有条件参与'));fireEvent.click(screen.getByRole('button',{name:'添加不同处理'}));assert.equal(document.activeElement?.id,screen.getByLabelText('是哪种情况？').id);
   await go('C9');fireEvent.click(screen.getByRole('button',{name:'添加差异'}));assert.equal(document.activeElement?.id,screen.getByLabelText('缺少什么，或有什么矛盾？').id);
+});
+
+async function mountTransfer(onBatch:()=>Promise<void>,grouped=false,onRevise?:()=>Promise<void>,onSingle?:()=>Promise<void>) {
+  stored=clone(snapshots.populated);
+  if(grouped)stored.questionnaire!.groups=[];
+  stored.questionnaire!.light_material='record';
+  window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);
+  render(<Harness recordOnly onBatch={onBatch} onRevise={onRevise} onSingle={onSingle}/>);await settle();
+  await go('C2');
+}
+test('c6 keystrokes arriving during a save still require saving before switching',async()=>{
+  let transferred='';
+  await mountTransfer(async()=>{transferred=(stored.questionnaire!.core_questions!.find(row=>row.key==='C2')!.core_answer as any).note;});
+  change('特殊情况再补一句','原备注');
+  let release!:()=>void;gate=new Promise(resolve=>{release=resolve;});
+  fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));await settle();
+  change('特殊情况再补一句','原备注，按页签字');
+  await act(async()=>{release();});gate=null;await settle();
+  assert.equal(lastSavedAnswer('C2').note,'原备注');
+  await click('改做批量');
+  assert.equal(transferred,'');
+  await click('保存草稿');
+  await click('改做批量');
+  const saved=(stored.questionnaire!.core_questions!.find(row=>row.key==='C2')!.core_answer as any).note;
+  assert.equal(saved,'原备注，按页签字');
+  assert.equal(transferred,saved);
+  assert.deepEqual(calls.filter(call=>call.name==='update').flatMap(call=>call.args[1].questionnaire_edits||[])
+    .filter(edit=>edit.core_answer?.key==='C2').map(edit=>edit.core_answer.note),['原备注','原备注，按页签字']);
+});
+test('c4 a failed switch save keeps the text in the questionnaire and creates no draft',async()=>{
+  let switched=false;
+  await mountTransfer(async()=>{switched=true;});
+  change('特殊情况再补一句','继续保留这段文字');
+  saveFailure=true;
+  await click('保存草稿');await click('改做批量');
+  assert.equal(switched,false);
+  assert.equal((screen.getByLabelText(/^特殊情况再补一句/) as HTMLTextAreaElement).value,'继续保留这段文字');
+  assert.ok(screen.getByText('当前填写没有保存成功，仍在这份问卷里。请重试。'));
+});
+
+async function openTransferShape() {
+  fireEvent.click(screen.getByText('进阶（可选）',{selector:'summary',exact:false}));await settle();
+  const table=screen.getByText('按表格补充细节',{selector:'summary'}).parentElement as HTMLDetailsElement;
+  table.open=true;fireEvent(table,new dom.window.Event('toggle',{bubbles:false}));await settle();
+  const output=within(table).getByText('结果栏目与排序',{selector:'summary'}).parentElement as HTMLDetailsElement;
+  output.open=true;fireEvent(output,new dom.window.Event('toggle',{bubbles:false}));await settle();
+}
+for(const field of ['展示范围','章节名称'] as const)test('c5 switching waits for an unadopted '+field,async()=>{
+  let switched=0;
+  await mountTransfer(async()=>{switched++;});
+  await openTransferShape();
+  assert.equal(leaveIsBlocked(),false);
+  if(field==='展示范围'){
+    fireEvent.change(screen.getByLabelText('展示范围'),{target:{value:'all'}});
+  }else{
+    fireEvent.change(screen.getByLabelText('输出结构'),{target:{value:'sections'}});
+    await click('添加空白章节');
+    change('章节名称 1','按页列出签署日期');
+  }
+  await click('改做批量');
+  assert.equal(switched,0);
+  assert.ok(screen.getByRole('alert').textContent?.includes('采用结果样式'));
+  assert.equal((screen.getByLabelText(field==='展示范围'?'展示范围':'章节名称 1') as HTMLInputElement).value,
+    field==='展示范围'?'all':'按页列出签署日期');
+  assert.equal(leaveIsBlocked(),true);
+});
+
+test('c5 switching persists advanced registration before it opens the next draft',async()=>{
+  let savedBeforeSwitch=false;
+  await mountTransfer(async()=>{
+    savedBeforeSwitch=calls.some(call=>call.name==='update'&&call.args[1].questionnaire_edits?.some(
+      (edit:any)=>edit.action==='register_items'&&edit.registration_rows[0].label==='签署日期'));
+  },true);
+  await openTransferShape();
+  await click('添加空白登记行');
+  change('登记项名称','签署日期');
+  await click('改做批量');
+  assert.equal(savedBeforeSwitch,false);
+  await click('保存草稿');await click('改做批量');
+  assert.equal(savedBeforeSwitch,true);
+});
+
+async function stageSecondClause(onBatch:()=>Promise<void>){
+  const fixtures=JSON.parse(gunzipSync(readFileSync('../tasks/b1-authoring/burden-ui-fixtures.json.gz')).toString());
+  stored=clone(snapshots.populated);
+  stored.questionnaire={...stored.questionnaire!,light_material:'record',
+    groups:fixtures.ppi_staged.questionnaire.groups,questions:fixtures.ppi_staged.questionnaire.questions,
+    shared_decisions:fixtures.ppi_staged.questionnaire.shared_decisions};
+  stored.form.basis_file_ids=['fixture-file'];
+  window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);
+  render(<Harness recordOnly onBatch={onBatch}/>);await settle();
+  await openTransferShape();
+  fireEvent.click(screen.getByText('字段与情形缺口',{selector:'summary'}));await settle();
+  await click(/^没有记载／未读完／看不清 ·/);
+  const group=within(screen.getByRole('heading',{name:'没有记载／未读完／看不清'}).closest('section')!);
+  fireEvent.change(group.getByRole('combobox',{name:'回答 1 处理方式'}),{target:{value:'source'}});await settle();
+  fireEvent.change(screen.getByLabelText('选择原文资料'),{target:{value:'fixture-file'}});await settle();
+  fireEvent.click(screen.getByRole('radio',{name:/第 1 页/}));
+  change('此条款适用于本题的范围和前提','第一条适用范围');
+  await click('将原条款放入本题候选');
+  fireEvent.click(screen.getByRole('radio',{name:/第 2 页/}));
+  const premise='仅当原页签署完整时适用';
+  change('此条款适用于本题的范围和前提',premise);
+  return premise;
+}
+
+test('c6 a second staged clause stays in the questionnaire until it is added or cleared',async()=>{
+  let switches=0;
+  const premise=await stageSecondClause(async()=>{switches++;});
+  await click('改做批量');
+  assert.equal(switches,0);
+  assert.equal((screen.getByLabelText('此条款适用于本题的范围和前提') as HTMLTextAreaElement).value,premise);
+  assert.match(screen.getByRole('alert').textContent||'',/放入本题候选/);
+  await click('保存草稿');
+  assert.equal(leaveIsBlocked(),true,'saving the first candidate must not clear the second premise');
+  assert.equal(calls.filter(call=>call.name==='update').some(call=>JSON.stringify(call.args).includes(premise)),false);
+  change('此条款适用于本题的范围和前提','');await settle();
+  assert.equal(leaveIsBlocked(),false,'clearing the staged premise restores the saved state');
+  change('此条款适用于本题的范围和前提',premise);
+  await click('将原条款放入本题候选');
+  await click('保存草稿');
+  assert.ok(calls.some(call=>call.name==='update'&&JSON.stringify(call.args).includes(premise)));
+  await click('改做批量');
+  assert.equal(switches,1);
+});
+
+test('c7 switching topic tables retains a staged premise and resumes once clean',async()=>{
+  const premise=await stageSecondClause(async()=>{});
+  await click('保存草稿');
+  assert.equal(calls.filter(call=>call.name==='update').some(call=>JSON.stringify(call.args).includes(premise)),false);
+  await click(/^记载冲突／记录无效／含义不明 ·/);
+  assert.ok(screen.getByRole('heading',{name:'没有记载／未读完／看不清'}));
+  assert.equal((screen.getByLabelText('此条款适用于本题的范围和前提') as HTMLTextAreaElement).value,premise);
+  assert.match(screen.getByRole('alert').textContent||'',/放入本题候选/);
+  change('此条款适用于本题的范围和前提','');await settle();
+  await click(/^记载冲突／记录无效／含义不明 ·/);
+  assert.ok(screen.getByRole('heading',{name:'记载冲突／记录无效／含义不明'}));
+  await click(/^没有记载／未读完／看不清 ·/);
+  assert.ok(screen.getByRole('heading',{name:'没有记载／未读完／看不清'}));
+});
+
+for(const entry of ['改做批量','改做单份','修改我的要求'] as const)test('c7 '+entry+' leaves when shape matches the saved value',async()=>{
+  const actions:string[]=[];
+  await mountTransfer(async()=>{actions.push('改做批量');},false,async()=>{actions.push('修改我的要求');},
+    async()=>{actions.push('改做单份');});
+  await click(entry);
+  assert.deepEqual(actions,[entry]);
+  await openTransferShape();
+  const range=screen.getByLabelText('展示范围') as HTMLSelectElement;
+  assert.equal(range.value,'');
+  fireEvent.change(range,{target:{value:'all'}});
+  await click(entry);
+  assert.deepEqual(actions,[entry]);
+  fireEvent.change(range,{target:{value:''}});
+  await click('保存草稿');
+  await click(entry);
+  assert.deepEqual(actions,[entry,entry]);
+  assert.equal(leaveIsBlocked(),false);
+});
+
+test('c7 restoring the last saved note releases the leave check without saving again',async()=>{
+  let switches=0;
+  await mountTransfer(async()=>{switches++;});
+  change('特殊情况再补一句','刚保存的备注');await click('保存草稿');
+  assert.equal(lastSavedAnswer('C2').note,'刚保存的备注');
+  const saves=calls.filter(call=>call.name==='update').length;
+  change('特殊情况再补一句','临时追加的备注');await click('改做批量');
+  assert.equal(switches,0);
+  change('特殊情况再补一句','刚保存的备注');
+  assert.equal(leaveIsBlocked(),false);
+  await click('改做批量');
+  assert.equal(switches,1);
+  assert.equal(calls.filter(call=>call.name==='update').length,saves);
+});
+
+test('c7 choosing another draft locks the old questionnaire until the read completes',async()=>{
+  await mountTransfer(async()=>{});
+  otherDraft={...clone(stored),form_draft_id:'another-draft',form:{...stored.form,name:'另一份合成草稿'}};
+  let release!:()=>void;
+  loadGate=new Promise<void>(resolve=>{release=resolve;});
+  await click('继续填写');
+  await click(/^另一份合成草稿 ·/);
+  const input=screen.getByLabelText(/^特殊情况再补一句/);
+  try{
+    assert.equal(input.matches(':disabled'),true);
+    assert.equal(new URL(window.location.href).searchParams.get('draft_id'),stored.form_draft_id);
+  }finally{await act(async()=>{release();});}
+  await settle();
+  assert.match(window.location.search,/draft_id=another-draft/);
+  await go('C2');
+  assert.equal(screen.getByLabelText(/^特殊情况再补一句/).matches(':disabled'),false);
+});
+
+test('c7 choosing a listed draft checks again before leaving',async()=>{
+  await mountTransfer(async()=>{});
+  otherDraft={...clone(stored),form_draft_id:'another-draft',form:{...stored.form,name:'另一份合成草稿'}};
+  await click('继续填写');
+  change('特殊情况再补一句','在草稿列表打开后更新的备注');
+  await click(/^另一份合成草稿 ·/);
+  assert.equal(new URL(window.location.href).searchParams.get('draft_id'),stored.form_draft_id);
+  assert.equal((screen.getByLabelText(/^特殊情况再补一句/) as HTMLTextAreaElement).value,'在草稿列表打开后更新的备注');
+  assert.match(screen.getByRole('alert').textContent||'',/先保存草稿/);
+});
+
+test('c8 a failed read of another draft allows saving the current note before retrying',async()=>{
+  await mountTransfer(async()=>{});
+  otherDraft={...clone(stored),form_draft_id:'another-draft',form:{...stored.form,name:'另一份合成草稿'}};
+  await click('继续填写');
+  loadFailure=true;
+  await click(/^另一份合成草稿 ·/);
+  const input=screen.getByLabelText(/^特殊情况再补一句/) as HTMLTextAreaElement;
+  assert.equal(input.matches(':disabled'),false);
+  loadFailure=false;
+  const reads=()=>loadCalls.filter(id=>id==='another-draft').length;
+  assert.equal(reads(),1);
+  change('特殊情况再补一句','读取失败后补写的内容');
+  await click('重新读取草稿');
+  assert.equal(input.value,'读取失败后补写的内容');
+  assert.equal(new URL(window.location.href).searchParams.get('draft_id'),stored.form_draft_id);
+  assert.ok(screen.getByText(/请先保存草稿，再离开/));
+  assert.equal(reads(),1);
+  assert.equal(screen.getByRole('button',{name:'保存草稿'}).matches(':disabled'),false);
+  await click('保存草稿');
+  assert.equal(lastSavedAnswer('C2').note,'读取失败后补写的内容');
+  assert.equal(new URL(window.location.href).searchParams.get('draft_id'),stored.form_draft_id);
+  await click('重新读取草稿');
+  assert.equal(reads(),2);
+  assert.match(window.location.search,/draft_id=another-draft/);
+});
+
+test('c8 a failed read of the current draft still prevents saving it',async()=>{
+  await mountTransfer(async()=>{});
+  loadFailure=true;
+  await act(async()=>{await loadForTest(stored.form_draft_id);});await settle();
+  change('特殊情况再补一句','当前稿重新读取成功前保留这段');
+  const save=screen.getByRole('button',{name:'保存草稿'});
+  assert.equal(save.matches(':disabled'),true);
+  fireEvent.click(save);await settle();
+  assert.equal(calls.some(call=>call.name==='update'||call.name==='create'),false);
+  loadFailure=false;
+  await click('重新读取草稿');
+  assert.equal(screen.getByRole('button',{name:'保存草稿'}).matches(':disabled'),false);
+});
+
+for(const saveFirst of [false,true])test('c8 adopting a section shape allows batch transfer'+(saveFirst?' after saving the draft':''),async()=>{
+  let switches=0;
+  await mountTransfer(async()=>{switches++;});
+  await openTransferShape();
+  fireEvent.change(screen.getByLabelText('输出结构'),{target:{value:'sections'}});
+  fireEvent.change(screen.getByLabelText('展示范围'),{target:{value:'all'}});
+  await click('添加空白章节');
+  change('章节名称 1','按页列出签署日期');
+  await click('采用结果样式');
+  assert.equal(calls.filter(call=>call.name==='confirm-shape').length,1);
+  if(saveFirst)await click('保存草稿');
+  await click('改做批量');
+  assert.equal(switches,1);
+  assert.equal(leaveIsBlocked(),false);
+});
+
+for(const field of ['展示范围','章节名称'] as const)test('c6 revise requirement retains '+field,async()=>{
+  let revisions=0;
+  await mountTransfer(async()=>{},false,async()=>{revisions++;});
+  await openTransferShape();
+  if(field==='展示范围')fireEvent.change(screen.getByLabelText('展示范围'),{target:{value:'all'}});
+  else{
+    fireEvent.change(screen.getByLabelText('输出结构'),{target:{value:'sections'}});
+    await click('添加空白章节');
+    change('章节名称 1','按页列出签署日期');
+  }
+  await click('修改我的要求');
+  assert.equal(revisions,0);
+  assert.match(screen.getByRole('alert').textContent||'',/采用结果样式/);
+  assert.equal((screen.getByLabelText(field==='展示范围'?field:'章节名称 1') as HTMLInputElement).value,
+    field==='展示范围'?'all':'按页列出签署日期');
+});
+
+for(const entry of ['改做批量','改做单份','修改我的要求'] as const)test('c6 '+entry+' requires saving current text and proceeds once saved',async()=>{
+  const actions:string[]=[];
+  await mountTransfer(async()=>{actions.push('改做批量');},false,async()=>{actions.push('修改我的要求');},
+    async()=>{actions.push('改做单份');});
+  change('特殊情况再补一句','作者还没保存的问卷备注');
+  await click(entry);
+  assert.deepEqual(actions,[]);
+  assert.match(screen.getByRole('alert').textContent||'',/先保存草稿/);
+  await click('保存草稿');
+  assert.equal(leaveIsBlocked(),false);
+  await click(entry);
+  assert.deepEqual(actions,[entry]);
+});
+
+test('c6 returning and resuming another draft use the same check',async()=>{
+  await mountTransfer(async()=>{});
+  const windowsConfirm=dom.window.confirm;
+  let confirmations=0;
+  dom.window.confirm=()=>{confirmations++;return true;};
+  try{
+    change('特殊情况再补一句','返回之前的未保存内容');
+    assert.equal(fireEvent.click(screen.getByRole('link',{name:'返回'})),false);
+    assert.equal(confirmations,0);
+    assert.match(screen.getByRole('alert').textContent||'',/先保存草稿/);
+    await click('继续填写');
+    assert.equal(screen.queryByRole('dialog'),null);
+    assert.equal((screen.getByLabelText(/^特殊情况再补一句/) as HTMLTextAreaElement).value,'返回之前的未保存内容');
+    await click('保存草稿');
+    await click('继续填写');
+    assert.ok(screen.getByRole('dialog'));
+  }finally{dom.window.confirm=windowsConfirm;}
+});
+
+test('c6 the editor is locked while a saved questionnaire opens another draft',async()=>{
+  let release!:()=>void;
+  const switching=new Promise<void>(resolve=>{release=resolve;});
+  await mountTransfer(()=>switching);
+  fireEvent.click(screen.getByRole('button',{name:'改做批量'}));await settle();
+  const input=screen.getByLabelText(/^特殊情况再补一句/);
+  assert.equal(input.matches(':disabled'),true);
+  await act(async()=>{release();});
+  assert.equal(input.matches(':disabled'),false);
 });
 
 test('saving unconfirmed text clears the saved indicator and leave guard; only a real later edit blocks leaving',async()=>{

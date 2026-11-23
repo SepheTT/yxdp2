@@ -220,6 +220,21 @@ class ReviewHTTPAttemptTests(unittest.TestCase):
                 self.assertEqual(json.loads(second_context['previous_format_error'])['error'], 'JSONDecodeError')
                 self.assertEqual([call.kwargs['retry_index'] for call in audit.call_args_list], [0, 0])
 
+    def test_unusable_top_level_object_exercises_actual_validation_retry(self):
+        client, requests, _ = self.client(dict(overall_summary='这是回答说明，但没有提交审阅结构',
+                                                overall_risk_level='medium'), valid_review('收费'))
+        result = self.review(client)
+        self.assertEqual(result['status'], 'done')
+        self.assertEqual(len(requests), 2)
+        context = json.loads(json.loads(requests[1].content)['messages'][1]['content'])['context']
+        self.assertEqual(json.loads(context['previous_format_error'])['error'], 'ValidationError')
+        self.assertNotIn('这是回答说明', context['previous_format_error'])
+
+    def test_object_referencing_no_usable_review_fields_uses_its_one_retry(self):
+        client, requests, _ = self.client(dict(questions=None, job='invalid'), valid_review('检查检验'))
+        result = self.review(client)
+        self.assertEqual((result['status'], len(requests)), ('done', 2))
+
     def test_parseable_missing_job_does_not_make_a_second_actual_post(self):
         invalid = valid_review('收费')
         del invalid['job']

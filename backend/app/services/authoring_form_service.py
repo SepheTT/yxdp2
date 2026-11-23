@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 from copy import deepcopy
+import re
 
 from psycopg.types.json import Jsonb
 
@@ -13,6 +14,7 @@ from app.schemas.decision import Decision
 from app.services.library_file_service import get_file_or_raise
 
 FORM_SCHEMA_VERSION = 'authoring_form_v1'
+COMMON_AUTHORING_SECTIONS = ('purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes')
 
 
 class AuthoringFormError(ValueError):
@@ -54,7 +56,10 @@ def _project(row: dict, *, detail: bool = True) -> dict:
             result['decision_hash'] = rules_hash(form.decision) if form.decision else None
             result['decision_confirmed'] = confirmation_valid(form)
             result['decision_chapters'] = chapters(form)
-        result['workflow_return_contexts'] = (row.get('generation_json') or {}).get('workflow_return_contexts', {})
+        generation_data = row.get('generation_json') or {}
+        result['workflow_return_contexts'] = generation_data.get('workflow_return_contexts', {})
+        if notices := generation_data.get('creation_notices'):
+            result['creation_notices'] = notices
         # The assistant's last look and the author's choices travel with the draft, so a reload keeps them.
         result['assist'] = deepcopy(row.get('assist_json') or {})
         from app.services.authoring_form_compile_service import _generation, project_generation
@@ -107,7 +112,7 @@ def _initialize_questionnaire(form: AuthoringFormInput, *, schema_version: str,
 
 
 def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: str, is_admin: bool = False,
-                authoring_flow=None) -> dict:
+                authoring_flow=None, _creation_notices=None) -> dict:
     existing = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
         WHERE owner_user_id=%s AND create_request_id=%s''', (user_id, create_request_id))
     if existing:
@@ -127,14 +132,30 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
         form = form.model_copy(update={'decision_confirmation': None, 'decision_chapter_reviews': {}, 'author_shape_confirmation': None})
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     row = fetch_one(conn, '''INSERT INTO authoring_form_drafts
-        (form_draft_id,owner_user_id,create_request_id,schema_version,form_json)
-        VALUES (%s,%s,%s,%s,%s) ON CONFLICT (owner_user_id,create_request_id)
+        (form_draft_id,owner_user_id,create_request_id,schema_version,form_json,generation_json)
+        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_user_id,create_request_id)
         DO NOTHING RETURNING *''',
-        (str(uuid4()), user_id, create_request_id, FORM_SCHEMA_VERSION, Jsonb(form.model_dump())))
+        (str(uuid4()), user_id, create_request_id, FORM_SCHEMA_VERSION, Jsonb(form.model_dump()),
+         Jsonb({'generations': [], 'creation_notices': _creation_notices}) if _creation_notices else None))
     if row is None:
         row = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
             WHERE owner_user_id=%s AND create_request_id=%s''', (user_id, create_request_id))
     return question_project(conn, row, user_id=user_id, is_admin=is_admin) if is_question_form(row) else _project(row)
+
+
+def _creation_check_lines(text):
+    lines = list(dict.fromkeys(line.strip() for line in text.splitlines() if line.strip()))
+    if len(lines) > 2 and lines[0].endswith((':', '：')) and all(
+            re.match(r'^[0-9]+[.、)）]', line) for line in lines[1:]):
+        lines = lines[1:]
+    return lines
+
+
+def _creation_aspects(lines, previous=()):
+    if len(lines) > 100:
+        raise AuthoringFormError('record_questionnaire_checks_capacity')
+    ids = {item['label']: item['id'] for item in previous}
+    return [dict(id=ids.get(line) or str(uuid4()), label=line) for line in lines]
 
 
 def adopt_record_questionnaire(conn, *, form_draft_id: str, expected_revision: int, user_id: str,
@@ -149,33 +170,157 @@ def adopt_record_questionnaire(conn, *, form_draft_id: str, expected_revision: i
     form = parse_form(row['form_json'])
     entry = form.authoring_entry
     if (not isinstance(form, AuthoringFormInput) or row['state'] != 'editing'
-            or row.get('generation_json') or row.get('assist_json')
+            or (row.get('generation_json') or {}).get('generations') or row.get('assist_json')
             or entry is None or entry.route is not None or not entry.original_text.strip()
             or form.creation_intent is None or form.creation_intent.kind != 'checking'):
         raise AuthoringFormError('record_questionnaire_adoption_not_applicable')
     suggestion = entry.suggestion
-    if suggestion is not None and (suggestion.fallback or suggestion.processing != 'encounter'
-            or suggestion.batch_plan is not None or suggestion.writing_sections
+    if suggestion is not None and (suggestion.fallback or (suggestion.processing != 'encounter' and
+            (suggestion.batch_plan is None or suggestion.batch_plan.object_kind != 'encounter'))
+            or suggestion.writing_sections
             or suggestion.task_intent is None or suggestion.task_intent.kind != 'checking'
             or not suggestion.task_intent.source_quotes
             or any(not quote.strip() or quote not in entry.original_text for quote in suggestion.task_intent.source_quotes)):
         raise AuthoringFormError('record_questionnaire_adoption_not_applicable')
-    # Only these ordinary-form fields can differ from their normalized defaults.
-    if form != AuthoringFormInput(name=form.name, assets=form.assets, basis_file_ids=form.basis_file_ids,
-                                  authoring_entry=entry, creation_intent=form.creation_intent):
+    sections = {key: getattr(form, key) for key in COMMON_AUTHORING_SECTIONS}
+    if (suggestion is None and any(sections.values())) or form.processing not in ('material', 'encounter') or form != AuthoringFormInput(
+            name=form.name, assets=form.assets, basis_file_ids=form.basis_file_ids,
+            authoring_entry=entry, creation_intent=form.creation_intent, processing=form.processing, **sections):
         raise AuthoringFormError('record_questionnaire_adoption_not_applicable')
     authoring_bridge_runtime(conn, user_id=user_id, is_admin=is_admin)
     next_form = _initialize_questionnaire(AuthoringFormInput(
         name=form.name, assets=form.assets, basis_file_ids=form.basis_file_ids, processing='encounter',
     ), schema_version='authoring_questions/v3', original_requirement=entry.original_text)
+    data = deepcopy(row.get('generation_json') or {})
+    data.setdefault('generations', [])
+    if suggestion and any(sections.values()):
+        from app.services import authoring_light as light
+        from app.schemas.authoring_light import Core1, Core2
+
+        next_data = next_form.model_dump()
+        questionnaire = next_data['authoring_questions']
+        questionnaire['light_material'] = 'record'
+        # Only verbatim authored lines may become question candidates.
+        lines = _creation_check_lines(sections['checks'])
+        if len(lines) > 100:
+            raise AuthoringFormError('record_questionnaire_checks_capacity')
+        aspects = [line for line in lines if line in entry.original_text]
+        light.save_core(questionnaire, Core1(aspects=_creation_aspects(aspects)).model_dump())
+        scope = sections['input'].strip()
+        scope = scope if scope and scope in entry.original_text else ''
+        if scope:
+            light.save_core(questionnaire, Core2(range=scope).model_dump())
+        output = sections['output'].strip()
+        if output:
+            questionnaire['supplements']['T8'] = output
+        next_form = AuthoringFormInput.model_validate(next_data)
+        data['creation_seed'] = dict(entry=entry.model_dump(), sections=sections)
     validate_file_references(conn, next_form, user_id=user_id, is_admin=is_admin)
     saved = fetch_one(conn, '''UPDATE authoring_form_drafts
-        SET form_json=%s, revision=revision+1, updated_at=now()
+        SET form_json=%s, generation_json=%s, revision=revision+1, updated_at=now()
         WHERE form_draft_id=%s AND owner_user_id=%s AND revision=%s AND state='editing'
-        RETURNING *''', (Jsonb(next_form.model_dump()), form_draft_id, user_id, expected_revision))
+        RETURNING *''', (Jsonb(next_form.model_dump()), Jsonb(data) if data != {'generations': []} else None,
+                         form_draft_id, user_id, expected_revision))
     if saved is None:
         raise AuthoringFormError('form_revision_conflict', 409)
     return question_project(conn, saved, user_id=user_id, is_admin=is_admin)
+
+
+def switch_creation_route(conn, *, form_draft_id, expected_revision, route, user_id, is_admin=False):
+    """Create an independent draft from the current owner's saved author input."""
+    from app.schemas.authoring_form import AuthoringEntry, BatchFlowPlan, WorkflowFormInput
+    from app.schemas.workflow_cards import WorkflowCards
+
+    source = _owned(conn, form_draft_id, user_id, for_update=True)
+    if source['revision'] != expected_revision or source['state'] == 'archived':
+        raise AuthoringFormError('form_revision_conflict', 409)
+    raw = source['form_json']
+    batch = raw.get('batch_plan') or {}
+    if raw.get('mode') == 'workflow' and not batch:
+        raise AuthoringFormError('batch_flow_out_of_scope')
+    processing = batch.get('object_kind') or raw.get('processing', 'material')
+    if route == 'batch' and processing not in ('table', 'encounter'):
+        raise AuthoringFormError('batch_flow_out_of_scope')
+
+    notices = {}
+    question = is_question_form(source)
+    if question:
+        # A questionnaire's answers, confirmations and reference excerpts
+        # have no representation in the new draft. Keep only its entry data.
+        common = dict.fromkeys(COMMON_AUTHORING_SECTIONS, '')
+        entry = AuthoringEntry(original_text=raw['authoring_questions']['original_requirement'])
+        notices['questionnaire_source_draft_id'] = str(source['form_draft_id'])
+    else:
+        common = _creation_sections(source, notices=notices, single_from_batch=route == 'single' and bool(batch))
+        entry = _creation_entry(source, common)
+        entry.route = 'batch' if route == 'batch' else processing
+    if route == 'single' and batch:
+        if batch.get('summary_requirement', '').strip():
+            notices['batch_summary_kept'] = True
+            notices.setdefault('retained_author_text', []).append({'label': '整批汇总要求', 'text': batch['summary_requirement']})
+        if entry.suggestion:
+            entry.suggestion = entry.suggestion.model_copy(update={'batch_plan': None})
+    fields = dict(**common, name=raw['name'], assets=[] if question else raw.get('assets', []),
+                  basis_file_ids=_creation_basis_ids(conn, raw, user_id=user_id, is_admin=is_admin),
+                  authoring_entry=entry)
+    if route == 'batch':
+        suggestion = entry.suggestion
+        plan = suggestion.batch_plan if suggestion and suggestion.batch_plan and suggestion.batch_plan.object_kind == processing else None
+        value = plan.model_dump() if plan else {'object_kind': processing}
+        child_query = value.get('child_query') or common['purpose'][:4000]
+        value['child_query'] = child_query
+        cards = WorkflowCards.model_validate(dict(schema_version='workflow_cards/v1', form_revision=0,
+                                                  steps=[dict(step_id='batch_single', description=child_query)]))
+        form = WorkflowFormInput(**fields, mode='workflow', cards=cards,
+                                 batch_plan=BatchFlowPlan(original_text=entry.original_text, **value))
+    else:
+        form = AuthoringFormInput(**fields, processing=processing)
+    return create_form(conn, create_request_id=str(uuid4()), form=form, user_id=user_id, is_admin=is_admin,
+                       _creation_notices=notices)
+
+
+def _creation_entry(row, sections):
+    from app.schemas.authoring_form import AuthoringEntry
+
+    raw = row['form_json']
+    entry = AuthoringEntry.model_validate(raw.get('authoring_entry') or {})
+    if not raw.get('authoring_entry'):
+        entry.original_text = (raw.get('batch_plan') or {}).get('original_text') or sections['purpose']
+    return entry
+
+
+def _creation_basis_ids(conn, raw, *, user_id, is_admin):
+    result = []
+    for file_id in raw.get('basis_file_ids', []):
+        try:
+            file = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        except ValueError:
+            continue
+        if file.get('lifecycle_status') == 'active' and is_reference_document(file):
+            result.append(file_id)
+    return result
+
+
+def _creation_sections(row, *, notices, single_from_batch=False):
+    from pydantic import ValidationError
+    from app.schemas.authoring_form import CommonFormInput
+
+    raw = row['form_json']
+    sections = {key: raw.get(key, '') for key in COMMON_AUTHORING_SECTIONS}
+    if not single_from_batch:
+        return sections
+    work = raw['batch_plan'].get('child_query', '')
+    purpose = sections['purpose']
+    if not work.strip() or work == purpose:
+        return sections
+    combined = f'{purpose}\n\n你指定的工作：\n{work}' if purpose else work
+    try:
+        CommonFormInput(**{**sections, 'purpose': combined}, name=raw['name'], authoring_entry=_creation_entry(row, sections))
+    except ValidationError:
+        notices.setdefault('retained_author_text', []).append({'label': '你指定的工作', 'text': work})
+    else:
+        sections['purpose'] = combined
+    return sections
 
 
 def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) -> dict:
@@ -379,7 +524,7 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20, is_adm
 
 def update_form(conn, *, form_draft_id: str, expected_revision: int, form: AuthoringForm,
                 user_id: str, is_admin: bool = False, preview_run_id: str | None = None, _decision_confirmation=None,
-                _chapter_reviews=None, request_id=None, questionnaire_edits=None, _shape_confirmation=None) -> dict:
+                _chapter_reviews=None, request_id=None, questionnaire_edits=None, _shape_confirmation=None, _assist=None) -> dict:
     current = _owned(conn, form_draft_id, user_id, for_update=True)
     if current['state'] == 'archived':
         raise AuthoringFormError('form_archived', 409)
@@ -417,6 +562,21 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
         from app.services.decision_rules_lifecycle import chapters
         if not all(c['reviewed'] for c in chapters(form)):
             form = form.model_copy(update={'decision_confirmation': None})
+    if form.mode == 'workflow' and form.batch_plan and form.authoring_entry:
+        saved_form = current['form_json']
+        old = saved_form.get('batch_plan') or {}
+        plan = form.batch_plan
+        original = form.authoring_entry.original_text
+        confirmed_original = old.get('confirmed_original_text')
+        if old.get('confirmed'):
+            confirmed_original = confirmed_original if confirmed_original is not None else old.get('original_text')
+            baseline = confirmed_original
+        else:
+            # An author's confirmation acknowledges the words already saved.
+            baseline = (saved_form.get('authoring_entry') or {}).get('original_text', old.get('original_text'))
+        if original.split() != (baseline or '').split():
+            plan.confirmed = False
+        plan.confirmed_original_text = original if plan.confirmed else confirmed_original
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     row = fetch_one(conn, '''UPDATE authoring_form_drafts
         SET form_json=%s, revision=revision+1, state='editing', updated_at=now()
@@ -424,7 +584,7 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
         RETURNING *''', (Jsonb(form.model_dump()), form_draft_id, user_id, expected_revision))
     if row is None:
         raise AuthoringFormError('form_revision_conflict', 409)
-    assist = deepcopy(current.get('assist_json') or {})
+    assist = deepcopy(_assist if _assist is not None else (current.get('assist_json') or {}))
     waiting = assist.get('decision_package_wait')
     if waiting:
         # A downloaded package is tied to the exact revision, including rule edits.
@@ -740,7 +900,11 @@ def _question_projection(conn, row, *, user_id, is_admin, lock=False):
             result['metadata_errors'].append('请选择以后会用到的材料类型。')
         elif form['processing'] != ('encounter' if form['authoring_questions']['light_material'] == 'record' else 'material'):
             result['metadata_errors'].append('使用的材料类型改过了，请核对检查对象与范围。')
-        result['requirements_complete'] = result['core_complete'] and not result['metadata_errors']
+        output_seed = ((row.get('generation_json') or {}).get('creation_seed') or {}).get('sections', {}).get('output')
+        t8 = next((item for item in result.get('supplements', []) if item['topic'] == 'T8'), None)
+        result['output_confirmation_required'] = bool(output_seed and t8 and t8['text'].strip() and not t8['confirmation'])
+        result['requirements_complete'] = (result['core_complete'] and not result['metadata_errors']
+                                           and not result['output_confirmation_required'])
         from app.schemas.author_shape import confirmed_shape
         shape = form.get('author_shape')
         words = next(r for r in result['core_questions'] if r['key']=='C10')
@@ -799,6 +963,9 @@ def question_project(conn, row, *, user_id, is_admin=False, detail=True):
     # Public form is a writable marker. Host history/projections are separately read-only.
     form['authoring_questions'] = {k: form['authoring_questions'][k] for k in ('schema_version', 'original_requirement')}
     state = row['form_json']['authoring_questions']
+    seed = (row.get('generation_json') or {}).get('creation_seed')
+    if seed:
+        result['creation_seed'] = deepcopy(seed)
     result['registered_items'] = deepcopy(state['items'])
     result['retired_items'] = deepcopy(state['retired_items'])
     result['confirmation_history'] = deepcopy(state['confirmations'])
@@ -1465,7 +1632,9 @@ def complete_question_form(conn, *, form_draft_id, payload, user_id, is_admin=Fa
             tables=[dict(family_id=g['family_id'], title=g['title'], question_ids=[r['question_id'] for r in projected['questions']
                 if r.get('family_id') == g['family_id'] and r['question_id'] in projected['unresolved_question_ids']])
                 for g in projected.get('groups', []) if g['unresolved_count'] or g['group_id'] == 'G8.shape' and not projected['shape_valid']],
-            message='还有主要要求没确认，请核对后再保存。' if projected.get('authoring_profile') else '仍有未核对的问题或输出样式，请按所属表补充。'))
+            message=('请先确认输出要求，再保存完整草稿。' if projected.get('output_confirmation_required') else
+                     '还有主要要求没确认，请核对后再保存。' if projected.get('authoring_profile') else
+                     '仍有未核对的问题或输出样式，请按所属表补充。')))
     if not projected.get('authoring_profile') and any(row['form_json'][k] != projected['sections'][k] for k in questions.BODY_KEYS):
         raise AuthoringFormError('questionnaire_body_changed', 409)
     # The locked, source-checked projection and author readback are authoritative.

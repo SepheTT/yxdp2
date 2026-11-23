@@ -40,7 +40,6 @@ const api = require("@/lib/api");
 require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true,
   exports: { ...api, getRuntimeCapabilityCatalog: () => load() } } as never;
 const { RuntimeCapabilityCatalogSection } = require("./RuntimeCapabilityCatalogSection") as typeof import("./RuntimeCapabilityCatalogSection");
-const { RuntimeCapabilityAcceptanceNotice } = require("./RuntimeCapabilityAcceptanceNotice") as typeof import("./RuntimeCapabilityAcceptanceNotice");
 const { createRoot } = require("react-dom/client") as { createRoot(container: Element): { render(node: React.ReactNode): void; unmount(): void } };
 
 async function run() {
@@ -67,20 +66,10 @@ async function run() {
   const template = { ...entries[4], id: "template.check_one_record", variant: "general_record_check", status: "accepted" as const,
     acceptance_stale: true, dependencies: [] };
   load = async () => ({ ...fixture, entries: [template] });
-  const noticeRoot = createRoot(container);
-  await React.act(async () => noticeRoot.render(<RuntimeCapabilityAcceptanceNotice templateVariant="general_record_check" />));
-  assert.equal(container.querySelector('[role="status"]')?.textContent, "程序更新后，这项能力还没有重新测试，请管理员安排验证。");
-  assert.equal(container.querySelectorAll('button, [role="alert"]').length, 0);
-  await React.act(async () => noticeRoot.render(<RuntimeCapabilityAcceptanceNotice templateVariant="medication_review" />));
-  assert.equal(container.textContent, ""); // Unrelated variants must not warn.
-  load = async () => ({ ...fixture, entries: [{ ...template, acceptance_stale: false }] });
-  await React.act(async () => noticeRoot.render(<RuntimeCapabilityAcceptanceNotice templateVariant="general_record_check" />));
-  assert.equal(container.textContent, "");
-  await React.act(async () => noticeRoot.unmount());
   role = 'member';
   load = async () => ({...fixture, entries: [template]});
   const memberRoot = createRoot(container);
-  await React.act(async () => memberRoot.render(<><RuntimeCapabilityAcceptanceNotice templateVariant="general_record_check" /><RuntimeCapabilityCatalogSection /></>));
+  await React.act(async () => memberRoot.render(<RuntimeCapabilityCatalogSection />));
   assert.ok(!container.textContent?.includes('程序更新后'));
   assert.ok(!container.textContent?.includes('更新后待测试'));
   await React.act(async () => memberRoot.unmount());

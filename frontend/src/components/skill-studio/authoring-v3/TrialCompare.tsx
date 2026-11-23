@@ -262,7 +262,18 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
       {published && publishWarnings.length > 0 && <p role="status" className="text-sm">{publishWarnings.join('；')}</p>}
       {!published && checklist.length > 0 && <section aria-label="发布前" className="space-y-1 rounded-md border border-faint p-3 text-sm">
         <h3 className="font-medium">发布前</h3>
-        {checklist.map(item => <p key={item} className={item.startsWith("!") ? "text-warning-fg" : ""}>{item.replace(/^[✓!]\s*/, "")}{item.startsWith("!") ? "（可以先发布，之后补）" : ""}</p>)}
+        {checklist.map(item => <p key={item} className={item.startsWith("!") ? "text-warning-fg" : ""}>{item.replace(/^[✓!]\s*/, "")}</p>)}
+        <p>{obsolete ? "填写内容或试跑输入已变化，请用当前版本重新试跑。"
+          : previewRunId && error && !detail ? "暂时无法核对当前版本的试跑，请重试。"
+          : active ? "试跑正在进行，完成后可核对结果。"
+          : form.processing === "encounter" && approval?.approved
+            ? detail?.run_id && approval.approval?.run_id && approval.approval.run_id !== detail.run_id
+              ? "当前版本已获批准，批准依据是本版本的另一次试跑。"
+              : "当前版本已有管理员批准记录。"
+          : form.processing === "encounter" && (approval?.trial_valid || trialCanPublish(detail, version)) ? "已有试跑结果，发布前需管理员核对事实和出处并批准。"
+          : form.processing === "encounter" && !approval ? "请在下方查看当前版本的试跑核对状态。"
+          : !trialCanPublish(detail, version) ? "发布前须用当前版本完成可核对的试跑。"
+          : "当前版本已有可核对的试跑结果。"}</p>
       </section>}
       {published && <PublishHandoff skillId={version.skill_id} versionId={version.version_id} processing={form.processing || "material"} />}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>

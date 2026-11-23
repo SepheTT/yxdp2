@@ -108,6 +108,36 @@ class AuthoringLightPGTests(unittest.TestCase):
         self.assertGreater(same['questionnaire']['advanced_unresolved_count'],0)
         self.assertTrue(all(spy.call_count==0 for spy in self.model_spies))
 
+    def test_seeded_output_blocks_direct_completion_until_confirmed(self):
+        from psycopg.types.json import Jsonb
+        d = self.confirmed()
+        output = '只列问题。'
+        d = self.edit(d, [dict(action='supplement', topic='T8', text=output)])
+        with self.connection() as conn:
+            conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s',
+                         (Jsonb(dict(generations=[], creation_seed=dict(sections=dict(output=output)))), d['form_draft_id']))
+        path = self.path(d)
+        d = self.client().get(path).json()['data']
+        denied, _ = self.complete(d, status=422)
+        self.assertEqual(denied.json()['detail']['code'], 'questionnaire_incomplete')
+        row = next(r for r in d['questionnaire']['supplements'] if r['topic'] == 'T8')
+        confirmed = self.client().post(path + '/questions/' + row['question_id'] + '/confirm', json=self.confirm_payload(d, row))
+        self.assertEqual(confirmed.status_code, 200, confirmed.text)
+        saved, _ = self.complete(confirmed.json()['data'])
+        self.assertIn(output, saved['authoring_checkpoint']['body_text'])
+
+    def test_confirmed_output_supplement_enters_frozen_body(self):
+        d = self.confirmed()
+        output = '结果只列问题和需要人工核对的事项。'
+        d = self.edit(d, [dict(action='supplement', topic='T8', text=output)])
+        row = next(entry for entry in d['questionnaire']['supplements'] if entry['topic'] == 'T8')
+        response = self.client().post(self.path(d) + '/questions/' + row['question_id'] + '/confirm',
+                                      json=self.confirm_payload(d, row))
+        self.assertEqual(response.status_code, 200, response.text)
+        saved, _ = self.complete(response.json()['data'])
+        self.assertIn(output, saved['authoring_checkpoint']['body_text'])
+        self.assertEqual(saved['authoring_checkpoint']['supplements'][0]['adopted_text'], output)
+
     def test_optional_candidate_preserves_complete_checkpoint_then_adoption_and_stale_fallback(self):
         d,_=self.complete(self.confirmed());old=deepcopy(d['authoring_checkpoint'])
         d=self.edit(d,[dict(action='supplement',topic='T2',text='作者补充的具体条件；仅在已确认范围内使用。')])

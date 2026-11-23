@@ -3947,7 +3947,8 @@ export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
   batch_plan?: BatchFlowPlan | null;
 };
 export type BatchFlowSuggestion = { object_kind: 'table' | 'encounter'; grouping: 'row' | 'group' | 'unspecified'; child_query: string; summary_requirement: string; unsupported_reason: string };
-export type BatchFlowPlan = BatchFlowSuggestion & { original_text: string; child_skill_id?: string | null; child_version_id?: string | null; confirmed: boolean };
+export type BatchFlowPlan = BatchFlowSuggestion & { original_text: string; confirmed_original_text?: string | null;
+  child_skill_id?: string | null; child_version_id?: string | null; confirmed: boolean };
 export type BatchFlowOption = { skill_id: string; version_id: string; object_kind: 'table' | 'encounter'; name: string; version_label: string; description: string };
 export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/general-authoring/batch-flow/options');
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
@@ -3970,6 +3971,9 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  creation_notices?: { questionnaire_source_draft_id?: string; batch_summary_kept?: boolean; batch_summary_candidate?: string;
+    retained_author_text?: { label: string; text: string }[] };
+  creation_seed?: { entry: AuthoringEntry; sections: Record<AuthoringFormSectionKey, string> };
   writing_source_options?: {id: string; label: string}[];
   questionnaire?: AuthoringQuestionnaire;
   confirmed_body?: string;
@@ -4237,7 +4241,7 @@ export type AuthoringQuestionnaire = {questions: AuthoringQuestion[]; total: num
   groups?: QuestionGroup[]; shared_decisions?: Record<string, SharedQuestionDecision>; registration_scopes?: Record<string, RegistrationScope>;
   table_progress?: {total: number; confirmed: number; pending: number; stale: number}; confirmation_count?: number; independent_answer_count?: number;
   legacy_confirmation_receipt_count?:number;
-  unresolved_question_ids: string[]; requirements_complete: boolean; shape_valid: boolean; readback_hash: string;
+  unresolved_question_ids: string[]; requirements_complete: boolean; output_confirmation_required?: boolean; shape_valid: boolean; readback_hash: string;
   body_hash: string; sections: Record<string, string>};
 export type AuthoringCheckpoint = {checkpoint_id: string; source_revision: number; created_at: string; valid: boolean;
   body?: Record<string, string>;
@@ -4302,6 +4306,11 @@ export function getAuthoringForm(formDraftId: string): Promise<AuthoringFormDraf
 export function adoptRecordQuestionnaire(formDraftId: string, expectedRevision: number): Promise<AuthoringFormDraft> {
   return requestJson(formPath(formDraftId, 'record-questionnaire'), {
     method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision }),
+  });
+}
+export function switchAuthoringCreationRoute(formDraftId: string, expectedRevision: number, route: "single" | "batch"): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(formDraftId, "creation-route"), {
+    method: "POST", body: JSON.stringify({ expected_revision: expectedRevision, route }),
   });
 }
 export function reopenAuthoringForm(payload: { skill_id: string; version_id: string; create_request_id: string }): Promise<AuthoringFormDraft> {
@@ -4427,8 +4436,13 @@ export function getDecisionPublishGate(skillId: string, versionId: string): Prom
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision/publish-gate`, { cache: 'no-store' });
 }
 /** reviewAt names the look the choice answers; a newer look in between refuses it. */
-export function setAssistChoice(formDraftId: string, key: string, choice: AssistChoice | null, reviewAt: string): Promise<{ assist: AuthoringAssist }> {
-  return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT', body: JSON.stringify({ key, choice, review_at: reviewAt }) });
+export function setAssistChoice(formDraftId: string, key: string, choice: AssistChoice | null, reviewAt: string, expectedRevision: number): Promise<{ assist: AuthoringAssist }> {
+  return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT', body: JSON.stringify({ key, choice, review_at: reviewAt, expected_revision: expectedRevision }) });
+}
+export function saveAuthoringAssistEdit(formDraftId: string, key: string, choice: "apply" | null,
+  reviewAt: string, expectedRevision: number, text?: string): Promise<{ draft: AuthoringFormDraft; assist: AuthoringAssist }> {
+  return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT',
+    body: JSON.stringify({ key, choice, review_at: reviewAt, expected_revision: expectedRevision, text, ...(choice === null ? { revert_text: true } : {}) }) });
 }
 /** The platform records its own checklist hash for this revision as what the author confirmed. */
 export function confirmAssistUnderstanding(formDraftId: string, expectedRevision: number): Promise<{ assist: AuthoringAssist }> {
@@ -12217,7 +12231,7 @@ export function createRecordBatchDraft(skillId: string, versionId: string): Prom
 export type EncounterTrialReadiness = {
   run_id: string | null; trial_valid: boolean; reason: string | null; message_zh: string | null;
   publish_reason: string | null; publish_message_zh: string | null;
-  can_approve: boolean; approved: boolean; approval?: { note?: string | null } | null;
+  can_approve: boolean; approved: boolean; approval?: { run_id?: string; note?: string | null } | null;
 };
 export function getEncounterTrialReadiness(skillId: string, versionId: string, runId?: string | null): Promise<EncounterTrialReadiness> {
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-readiness${runId ? `?run_id=${encodeURIComponent(runId)}` : ''}`);
