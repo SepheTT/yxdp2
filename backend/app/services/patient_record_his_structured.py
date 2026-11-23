@@ -73,6 +73,22 @@ def candidate(dimension, bindings, *, constants=None, required=(), extra=None):
                 missing_fields=missing,extra=extra or {})
 
 
+def cover_diagnosis_bindings(text, start, end, *, keep_placeholders=False):
+    value = text[start:end].strip(' #\t')
+    value = re.sub(r'\s+(?:有|无|未特指|不适用|临床未确定)$', '', value)
+    if not value or (not keep_placeholders and value in MISSING) or value.startswith(('疾病编码', '入院病情')):
+        return {}
+    code = re.search(r'\s+([A-Z]\d{2}(?:\.[A-Za-z0-9]+)?)$', value)
+    name = value[:code.start()].rstrip() if code else value
+    offset = text.find(name, start, end)
+    if offset < 0:
+        return {}
+    bindings = {'name': (name, span(text, offset, offset + len(name)))}
+    if code:
+        bindings['code'] = (code[1], span(text, offset + code.start(1), offset + code.end(1)))
+    return bindings
+
+
 def map_detail(detail):
     text=detail['data_content']; source=detail['data_source']; typ=detail['data_type']; out=[]
     if source=='LABORATORY_REPORT' and typ=='LAB_ITEM':
@@ -123,15 +139,10 @@ def map_detail(detail):
                     boundary=re.search(r'(?m)^[ \t#]*[^\n:：]{1,25}[:：]|手术及操作|疾病编码|病理号',text[end:])
                     end=end+boundary.start() if boundary else end
                 for m in re.finditer(r'[^\n]+',text[heading.start(1):end]):
-                    value=m[0].strip(' #\t');value=re.sub(r'\s+(?:有|无|未特指|不适用|临床未确定)$','',value)
-                    if value in MISSING or value.startswith(('疾病编码','入院病情')):continue
-                    code=re.search(r'\s+([A-Z]\d{2}(?:\.[A-Za-z0-9]+)?)$',value)
-                    name=value[:code.start()].rstrip() if code else value
-                    absolute=heading.start(1)+m.start();start=text.find(name,absolute,absolute+len(m[0]))
-                    if start<0:continue
-                    bindings={'name':(name,span(text,start,start+len(name)))}
-                    if code:bindings['code']=(code[1],span(text,start+code.start(1),start+code.end(1)))
-                    out.append(candidate('diagnosis',bindings,constants={'category':label},required=('code',)))
+                    start = heading.start(1) + m.start()
+                    bindings = cover_diagnosis_bindings(text, start, start + len(m[0]))
+                    if bindings:
+                        out.append(candidate('diagnosis', bindings, constants={'category': label}, required=('code',)))
         allergy=labelled(detail,'药物过敏'); drug=labelled(detail,'过敏药物')
         item=candidate('basic_info',{'value':allergy},constants={'name':'药物过敏'},required=('value',),
                        extra={'allergen':drug[0] if drug else None,'allergen_source':drug[1] if drug else None})
