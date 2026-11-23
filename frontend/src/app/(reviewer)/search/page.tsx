@@ -125,12 +125,12 @@ export default function SearchPage() {
                 统一搜索入口
               </div>
               <div className="space-y-1">
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">搜索能力、资料或任务</h1>
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">搜索能力、资料或对话</h1>
                 <p className="text-sm leading-6 text-muted-foreground">
                   输入标题、名称或标识，快速找到页面入口和相关内容。
                 </p>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  任务搜索标题和消息正文，范围为当前账号的全部可见对话；每组最多显示 5 条。文件和能力仍按名称搜索。
+                  对话搜索覆盖当前账号有权查看的标题和消息正文；每组最多显示 5 条。文件和能力仍按名称搜索。
                 </p>
               </div>
             </div>
@@ -148,13 +148,13 @@ export default function SearchPage() {
                     router.push(firstHref);
                   }
                 }}
-                placeholder="搜索能力、资料或任务"
+                placeholder="搜索能力、资料或对话"
                 className="h-11 rounded-[12px] border-border bg-white pl-10 text-sm"
               />
             </div>
 
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <Badge variant="outline">任务标题和消息</Badge>
+              <Badge variant="outline">对话标题和消息</Badge>
               <Badge variant="outline">文件名搜索</Badge>
               <Badge variant="outline">能力名称 / 标识</Badge>
               <Badge variant="outline">页面与管理入口</Badge>
@@ -211,7 +211,7 @@ export default function SearchPage() {
             </ResultSection>
 
             <ResultSection
-              title="任务"
+              title="对话"
               description="搜索标题和消息正文，点击后打开会话并尝试定位到命中消息。"
               count={chatBucket.items.length}
               loading={chatBucket.loading}
@@ -219,7 +219,7 @@ export default function SearchPage() {
             >
               {chatBucket.items.length === 0 ? (
                 <div className="rounded-[10px] border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
-                  没有匹配的任务
+                  没有匹配的对话
                 </div>
               ) : (
                 <div className="space-y-2">

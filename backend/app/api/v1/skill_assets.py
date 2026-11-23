@@ -5,11 +5,12 @@ import tempfile
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, require_role
+from app.core.config import get_settings
 from app.schemas.auth import CurrentUser
 from app.services.content_release_contract import ContentReleaseError, MAX_ARCHIVE_BYTES
 from app.services.content_release_service import (
@@ -28,6 +29,7 @@ from app.services.content_deployment_service import (
     create_content_deployment_from_archive,
     get_content_deployment,
     get_content_environment_state_receipt,
+    get_current_content_release,
     install_content_deployment,
     preflight_content_deployment,
     prepare_content_restore_handoff,
@@ -450,3 +452,14 @@ def content_environment_state_receipt_endpoint(
         return get_content_environment_state_receipt(conn, target_environment_key)
     except ContentReleaseError as exc:
         _raise_content_error(exc)
+
+
+
+@router.get("/content-environment/current-release")
+def current_content_release_endpoint(
+    response: Response,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return get_current_content_release(conn, get_settings().content_environment_key)

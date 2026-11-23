@@ -68,7 +68,7 @@ function ExecutionContent({
   return (
     <>
     <ExecutionProcessCard
-      modeLabel={isKbFastPending ? "资料检索" : taskRoute || pendingKind === "task" || activity?.actions.some(action => action.kind === "skill_call") ? "任务处理" : "增强核验"}
+      modeLabel={isKbFastPending ? "资料检索" : taskRoute || pendingKind === "task" || activity?.actions.some(action => action.kind === "skill_call") ? "任务处理" : "回答与核对"}
       status={activity?.run_status || "running"}
       durationMs={elapsed}
       count={activity?.actions.length || 0}

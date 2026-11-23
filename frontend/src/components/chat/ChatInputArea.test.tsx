@@ -165,11 +165,11 @@ async function main() {
   const knowledge=renderComposer({allowTemporaryAttachments:false});
   fireEvent.click(knowledge.getByRole('button',{name:'添加内容'}));assert.equal(knowledge.queryByText('上传本机文件'),null);cleanup();
   let mode='source_qa';
-  const verification=render(<ComposerVerificationControl mode="source_qa" onChange={v=>{mode=v;}}/>);
-  assert.equal(verification.getByRole('button',{name:'标准'}).getAttribute('aria-pressed'),'true');
-  fireEvent.click(verification.getByRole('button',{name:'加强'}));assert.equal(mode,'enhanced');cleanup();
-  const task=render(<ComposerVerificationControl mode="source_qa" onChange={()=>{}} taskReason="task"/>);
-  assert.ok(task.getByText('本次按技能要求处理材料'));assert.equal(task.queryByRole('button'),null);cleanup();
+  const verification=render(<ComposerVerificationControl expanded mode="source_qa" onChange={v=>{mode=v;}}/>);
+  assert.equal(verification.getByRole('button',{name:'查资料回答'}).getAttribute('aria-pressed'),'true');
+  fireEvent.click(verification.getByRole('button',{name:'尝试核对后回答'}));assert.equal(mode,'enhanced');cleanup();
+  const task=render(<ComposerVerificationControl expanded mode="source_qa" onChange={()=>{}} taskReason="task"/>);
+  assert.ok(task.getByText('这次按技能要求处理材料'));assert.equal(task.queryByRole('button'),null);cleanup();
   console.log('ChatInputArea: 11 cases passed, 0 failed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

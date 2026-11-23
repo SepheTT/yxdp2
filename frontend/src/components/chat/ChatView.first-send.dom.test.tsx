@@ -26,8 +26,16 @@ mock('../layout/header',{Header:()=>null});
 mock('../layout/main',{Main:({children}:React.PropsWithChildren)=> <div>{children}</div>});
 mock('./RunHistoryDrawer',{RunHistoryDrawer:()=>null});
 mock('../document-distillation/DocumentSetPickerDialog',{DocumentSetPickerDialog:()=>null});
+const libraryFile = {
+ file_id:'synthetic-reference',doc_id:'11111111-1111-4111-8111-111111111111',original_name:'合成资料.txt',
+ is_searchable:true,storage_status:'available',
+};
+const otherLibraryFile = {...libraryFile,file_id:'other-reference',doc_id:'22222222-2222-4222-8222-222222222222',original_name:'另一份合成资料.txt'};
 mock('./ReferencedFilePicker',{ReferencedFilePicker:({open,onConfirm,onClose}: {open:boolean;onConfirm:(files:unknown[])=>void;onClose:()=>void})=>open ?
- <button onClick={()=>{onConfirm([{file_id:'synthetic-reference',doc_id:'11111111-1111-4111-8111-111111111111',original_name:'合成资料.txt',is_searchable:true,storage_status:'available'}]);onClose();}}>选择合成资料</button> : null});
+ <>{[libraryFile,otherLibraryFile].map(file=><button key={file.file_id} onClick={()=>{onConfirm([file]);onClose();}}>选择{file.original_name.replace('.txt','')}</button>)}</> : null});
+const notices: string[]=[];
+const sonner=require('sonner');
+mock('sonner',{...sonner,toast:{...sonner.toast,error:(message:string)=>notices.push(message)}});
 const api=require('../../lib/api');
 let sourceQaEnabled=false;
 mock('../../lib/api',{...api,listChatModels:async()=>({models:[],selection_locked:false,source_qa_enabled:sourceQaEnabled,source_qa_default_enabled:sourceQaEnabled,label_library_qa_available:true}),getSkillRunConfigV2:async()=>({skill_id:'synthetic-skill',skill_name:'合成能力',selected_version_id:'synthetic-version',selected_version_published:true,skill_scope:'general',input_schema:{fields:[]}}),listSkills:async()=>[{skill_id:'synthetic-skill',skill_name:'合成能力',skill_code:'synthetic',skill_category:'synthetic',status:'published'}],listDistilledDocuments:async()=>({documents:[]})});
@@ -50,11 +58,25 @@ globalThis.fetch=async(url,init)=>{
  }
  if(path.includes('/library/files/upload')) return Response.json({success:true,data:{files:[{file_id:'synthetic-file',is_ready:true,progress:100}],skipped:[]}});
  if(init?.method==='POST'){
-  dispatchAttempts.push(JSON.parse(String(init.body)));
+  const request=JSON.parse(String(init.body));
+  dispatchAttempts.push(request);
   if(responseMode==='abort')throw new DOMException('synthetic pre-network interruption','AbortError');
-  requests.push({url:path,body:JSON.parse(String(init.body))});
+  requests.push({url:path,body:request});
   if(responseMode==='reject')return Response.json({detail:'synthetic-rejection'},{status:400});
   if(responseMode==='hold')return new Promise<Response>(resolve=>{releaseResponse=resolve;});
+  if(path.endsWith('/new-scoped-source-qa/messages') && request.source_qa_mode==='source_qa'){
+   const toolCallId='default-agent:synthetic-source-qa';
+   const sourceQa={version:'source-qa/v2',turn_id:'synthetic-source-qa',status:'success',question:request.content,
+    scope:{doc_ids:[libraryFile.doc_id],file_ids:[libraryFile.file_id]}};
+   const result=JSON.stringify({sourceQa});
+   const stream=[
+    '9:'+JSON.stringify({toolCallId,toolName:'default_agent',args:{mode:'source_qa'}}),
+    'a:'+JSON.stringify({toolCallId,result}),
+    '0:'+JSON.stringify('合成资料回答已完成'),
+    'd:{"finishReason":"stop"}',
+   ].join('\n')+'\n';
+   return new Response(stream,{status:200,headers:{'content-type':'text/plain','x-vercel-ai-data-stream':'v1'}});
+  }
   return new Response('0:"合成结果"\nd:{"finishReason":"stop"}\n',{status:200,headers:{'content-type':'text/plain','x-vercel-ai-data-stream':'v1'}});
  }
  return Response.json({session_id:currentSessionId,session_type:sessionType,pinned_skill_id:sessionType==='pinned_skill'?'synthetic-skill':undefined,runtime_kind:sessionType==='chat'?'pi_v1':'legacy',source_qa_enabled:sourceQaEnabled,source_qa_mode:'source_qa',label_library_qa_available:true,message_count:history.length,messages:history,runProgressByToolCall:progress,items:[]});
@@ -176,6 +198,46 @@ async function main(){
  assert.equal(requests[retryStart+1].body.content,'都不用，直接处理');
  assert.equal('source_qa_mode' in requests[retryStart+1].body,false);
  cleanup();
+ sessionType='chat';
+ const docId='11111111-1111-4111-8111-111111111111';
+ const collectionId='22222222-2222-4222-8222-222222222222';
+ const sourceQa={version:'source-qa/v2',status:'success',question:'合成原问题',scope:{doc_ids:[docId],collection_ids:[collectionId]}};
+ const replay=()=> <ChatView sessionId="scoped-reask" session={{session_id:'scoped-reask',session_type:'chat',runtime_kind:'pi_v1',source_qa_enabled:true,source_qa_preferences:{default:'source-qa/v2'}} as never}
+   initialMessages={[{id:'prior-answer',role:'assistant',content:'合成资料回答',sourceQa} as never]}
+   initialRunProgressByToolCall={{}} models={[]} skills={[]} onSessionUpdate={()=>{}} />;
+ const scoped=render(replay());
+ try {
+  const scopedStart=requests.length;
+  fireEvent.click(await scoped.findByRole('button',{name:'重新回答并尝试核对'}));
+  assert.equal((scoped.getByRole('textbox') as HTMLTextAreaElement).value,'合成原问题');
+  assert.ok(scoped.getByText(/已预填原问题和资料范围/));
+  assert.equal(requests.length,scopedStart);
+  fireEvent.change(scoped.getByRole('textbox'),{target:{value:''}});
+  fireEvent.change(scoped.getByRole('textbox'),{target:{value:'放弃重问后输入的新问题'}});
+  assert.equal(Boolean(scoped.queryByText(/已预填原问题和资料范围/)),false);
+  fireEvent.click(scoped.getByRole('button',{name:'重新回答并尝试核对'}));
+  fireEvent.click(scoped.getByRole('button',{name:'发送消息'}));
+  await waitFor(()=>assert.equal(requests.length,scopedStart+1));
+  const scopedRequest=requests[scopedStart].body;
+  assert.equal(scopedRequest.content,'合成原问题');
+  assert.equal(scopedRequest.source_qa_mode,'enhanced');
+  assert.deepEqual(scopedRequest.selected_document_ids,[docId]);
+  assert.deepEqual(scopedRequest.selected_collection_ids,[collectionId]);
+  await waitFor(()=>assert.equal((scoped.getByRole('textbox') as HTMLTextAreaElement).value,''));
+  assert.equal(Boolean(scoped.queryByText(/已预填原问题和资料范围/)),false);
+  fireEvent.change(scoped.getByRole('textbox'),{target:{value:'下一条普通问题'}});
+  fireEvent.click(scoped.getByRole('button',{name:'发送消息'}));
+  await waitFor(()=>assert.equal(requests.length,scopedStart+2));
+  assert.equal(requests[scopedStart+1].body.selected_document_ids,undefined);
+  assert.equal(requests[scopedStart+1].body.selected_collection_ids,undefined);
+ } finally {
+  cleanup();
+ }
+ const readOnlyReplay=render(React.cloneElement(replay(),{readOnly:true}));
+ assert.equal(readOnlyReplay.queryByRole('button',{name:'重新回答并尝试核对'}),null);
+ assert.equal(readOnlyReplay.queryByText(/已预填原问题和资料范围/),null);
+ cleanup();
+ console.log('Scoped enhancement reask DOM: explicit submit keeps original scope, subsequent message and read-only verified');
  responseMode='success';sessionType='chat';
  const {NewTaskComposer}=await import('./NewTaskComposer');
  const {readPendingFirstTurn,writePendingFirstTurn}=await import('./first-turn');
@@ -184,9 +246,9 @@ async function main(){
  for(const mode of ['source_qa','enhanced']){
   currentSessionId='new-source-qa-'+mode;sessionStorage.clear();
   render(<React.StrictMode><NewTaskEntry/></React.StrictMode>);
-  await waitFor(()=>assert.ok(screen.getByRole('button',{name:'标准'})));
+  await waitFor(()=>assert.ok(screen.getByRole('button',{name:'查资料回答'})));
   assert.equal(screen.queryByRole('checkbox',{name:'药品说明书库'}),null);
-  fireEvent.click(screen.getByRole('button',{name:mode==='source_qa'?'标准':'加强'}));
+  fireEvent.click(screen.getByRole('button',{name:mode==='source_qa'?'查资料回答':'尝试核对后回答'}));
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'甲药片的合成问题'}});
   const before=requests.length;
   fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
@@ -205,20 +267,67 @@ async function main(){
  }
  currentSessionId='new-scoped-source-qa';sessionStorage.clear();
  render(<NewTaskEntry/>);
- await waitFor(()=>assert.ok(screen.getByRole('button',{name:'标准'})));
- fireEvent.click(screen.getByRole('button',{name:'添加内容'}));
- fireEvent.click(screen.getByText('从资料库选'));
- fireEvent.click(screen.getByRole('button',{name:'选择合成资料'}));
- assert.equal(screen.queryByRole('checkbox',{name:'药品说明书库'}),null);
- fireEvent.change(screen.getByRole('textbox'),{target:{value:'甲药片的合成资料问题'}});
- const scopedBefore=requests.length;
- fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
- await waitFor(()=>assert.equal(requests.length,scopedBefore+1));
- assert.equal(requests[scopedBefore].body.source_qa_mode,'source_qa');
- assert.deepEqual(Object.keys(requests[scopedBefore].body).sort(),['client_message_id','composer_skill_mode','content','referenced_file_ids','source_qa_mode']);
- assert.deepEqual(requests[scopedBefore].body.referenced_file_ids,['synthetic-reference']);
- await waitFor(()=>assert.equal(readPendingFirstTurn(sessionStorage,currentSessionId),null));
- cleanup();
+ const selectLibraryFile=(label:string)=>{
+  fireEvent.click(screen.getByRole('button',{name:'添加内容'}));
+  fireEvent.click(screen.getByText('从资料库选'));
+  fireEvent.click(screen.getByRole('button',{name:label}));
+ };
+ try {
+  fireEvent.click(await screen.findByRole('button',{name:'查资料回答'}));
+  selectLibraryFile('选择合成资料');
+  assert.equal(screen.queryByRole('checkbox',{name:'药品说明书库'}),null);
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'合成资料问题'}});
+  const scopedBefore=requests.length;
+  fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
+  await waitFor(()=>assert.equal(requests.length,scopedBefore+1));
+  assert.equal(requests[scopedBefore].body.source_qa_mode,'source_qa');
+  assert.deepEqual(Object.keys(requests[scopedBefore].body).sort(),['client_message_id','composer_skill_mode','content','referenced_file_ids','source_qa_mode']);
+  assert.deepEqual(requests[scopedBefore].body.referenced_file_ids,[libraryFile.file_id]);
+  await waitFor(()=>assert.equal(readPendingFirstTurn(sessionStorage,currentSessionId),null));
+  await screen.findByText('合成资料回答已完成');
+  assert.ok(screen.getByRole('button',{name:'移除引用 合成资料.txt'}));
+  await screen.findByRole('button',{name:'重新回答并尝试核对'});
+  const clickReask=()=>fireEvent.click(screen.getByRole('button',{name:'重新回答并尝试核对'}));
+  const composer=()=>screen.getByRole('textbox',{name:'消息'}) as HTMLTextAreaElement;
+  selectLibraryFile('选择另一份合成资料');
+  clickReask();
+  assert.match(notices.at(-1) || '',/当前引用的资料和原回答用的不同/);
+  assert.equal(composer().value,'');
+  assert.equal(requests.length,scopedBefore+1);
+  fireEvent.click(screen.getByRole('button',{name:'移除引用 另一份合成资料.txt'}));
+  clickReask();
+  assert.equal(composer().value,'合成资料问题');
+  assert.ok(screen.getByText(/已预填原问题和资料范围/));
+  assert.equal(requests.length,scopedBefore+1);
+  selectLibraryFile('选择另一份合成资料');
+  const noticesBeforeSend=notices.length;
+  fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
+  assert.equal(notices.length,noticesBeforeSend+1);
+  assert.match(notices.at(-1) || '',/当前引用的资料和原回答用的不同/);
+  assert.equal(requests.length,scopedBefore+1);
+  fireEvent.click(screen.getByRole('button',{name:'移除引用 另一份合成资料.txt'}));
+  fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
+  await waitFor(()=>assert.equal(requests.length,scopedBefore+2));
+  const assertOriginalScope=(body:Record<string,unknown>)=>{
+   assert.equal(body.content,'合成资料问题');
+   assert.equal(body.source_qa_mode,'enhanced');
+   assert.deepEqual(body.selected_document_ids,[libraryFile.doc_id]);
+   assert.deepEqual(body.selected_collection_ids,[]);
+   assert.deepEqual(body.referenced_file_ids,[libraryFile.file_id]);
+  };
+  assertOriginalScope(requests[scopedBefore+1].body);
+  await waitFor(()=>assert.equal(composer().value,''));
+  await screen.findByRole('button',{name:'重新回答并尝试核对'});
+  fireEvent.click(screen.getByRole('button',{name:'移除引用 合成资料.txt'}));
+  clickReask();
+  assert.equal(composer().value,'合成资料问题');
+  fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
+  await waitFor(()=>assert.equal(requests.length,scopedBefore+3));
+  assertOriginalScope(requests[scopedBefore+2].body);
+ } finally {
+  cleanup();
+ }
+ console.log('Source QA retained library reference DOM: first answer, matching and conflicting references, scoped reask verified');
  sourceQaEnabled=false;
  console.log('Source QA new task DOM: automatic library scope, both modes first request and follow-up, scoped reference = 3 passed');
  for(const selected of [false,true]){

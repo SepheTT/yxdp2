@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import React from 'react';
-import { mock, notices, skill } from './entry-audit-test-support';
+import { mock, notices, setRole, skill } from './entry-audit-test-support';
 
 const api=require('../../lib/api');
 let skillsMode:'ok'|'empty'|'failed'='ok';
@@ -8,7 +8,7 @@ let modelFailure=true;
 let modelUpdates=0;
 let skillsRequests=0;
 let descriptionRequests=0;
-const session={session_id:'existing',session_type:'chat',runtime_kind:'pi_v1',model_name:'model-a',message_count:1,messages:[]};
+const session={session_id:'existing',session_type:'chat',runtime_kind:'pi_v1',model_name:'model-a',message_count:1,messages:[],document_context_json: ''};
 mock('../../lib/api',{...api,
   listChatModels:async()=>({models:[{id:'model-a',name:'模型甲',default:true},{id:'model-b',name:'模型乙'}]}),
   getSkillRunConfigV2:async(id:string)=>{descriptionRequests++;return {skill_id:id,selected_version_id:id+'-v1',selected_version_published:true,input_schema:{fields:[]},description:id==='skill-one'?'整理一段文字':'生成一份报告'};},
@@ -62,6 +62,33 @@ async function main(){
       assert.equal(skillsRequests,before+1);assert.equal(screen.queryByText('加载能力列表失败，请重试'),null);
     });
   }
+  await test('医生试用开关只在单文档验证显示说明，两个角色的普通对话均无横幅', async () => {
+    process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED = "true";
+    try {
+      for (const role of ["admin", "member"]) {
+        setRole(role);
+        render(<ChatSessionPage />);
+        await waitFor(() => assert.ok(screen.getByRole("textbox")));
+        assert.equal(screen.queryByTestId("doctor-test-instructions"), null);
+        assert.equal(screen.queryByTestId("composable-qfo-instructions"), null);
+        cleanup();
+      }
+      session.document_context_json = JSON.stringify({ context_type: "distilled_document_validation", document_id: "synthetic", document_title: "示例文档", version_number: 1 });
+      render(<ChatSessionPage />);
+      const notice = await screen.findByTestId("doctor-test-instructions");
+      assert.doesNotMatch(notice.textContent || "", /导出|标记回答质量/);
+    } finally {
+      session.document_context_json = "";
+      delete process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED;
+      setRole("admin");
+    }
+  });
+  await test('已有普通对话仅一台模型时没有切换项', async () => {
+    render(<ChatView sessionId="existing" session={session as never} initialMessages={[]} initialRunProgressByToolCall={{}}
+      models={[{id:"model-a",name:"模型甲",default:true}]} skills={[]} onSessionUpdate={()=>{}} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "会话菜单" }), { key: "Enter" });
+    assert.equal(screen.queryByRole("menuitem", { name: "模型甲" }), null);
+  });
   await test('已有对话模型PATCH失败保留原模型，重试成功',async()=>{
     modelFailure=true;modelUpdates=0;let updated:unknown;
     render(<ChatView sessionId="existing" session={session as never} initialMessages={[]} initialRunProgressByToolCall={{}}

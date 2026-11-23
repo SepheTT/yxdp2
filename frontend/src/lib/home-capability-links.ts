@@ -17,14 +17,14 @@ export function buildHomeCapabilityLinks(role: HomeRole, flags: HomeFeatureFlags
   const canUse = role !== "viewer";
   return [
     ...(canUse && flags.chat ? [{
-      title: "直接说需求",
+      title: "对话",
       desc: "从一句话和文件开始，让 AI 助手匹配下一步",
       href: "/chat",
       icon: "chat" as const,
     }] : []),
     {
-      title: role === "viewer" ? "可用能力" : "我的能力",
-      desc: "统一查看智能体和技能，并进入真实运行入口",
+      title: "能力",
+      desc: canUse ? "查看你可以使用的能力" : "查看有权访问的能力",
       href: "/my-skills",
       icon: "capability" as const,
     },
@@ -41,7 +41,7 @@ export function buildHomeCapabilityLinks(role: HomeRole, flags: HomeFeatureFlags
       icon: "create" as const,
     }] : []),
     {
-      title: "查看任务",
+      title: "运行记录",
       desc: "回到历史结果、报告、失败原因和产出文件",
       href: "/skill-runs",
       icon: "tasks" as const,
@@ -59,4 +59,10 @@ export function buildHomeCapabilityLinks(role: HomeRole, flags: HomeFeatureFlags
       icon: "management" as const,
     }] : []),
   ];
+}
+
+export function describeHomeCapabilityLinks(links: HomeCapabilityLink[]): string {
+  const chat = links.some((link) => link.icon === "chat") ? "对话、" : "";
+  const management = links.some((link) => link.icon === "management") ? "，也可进入管理中心" : "";
+  return `查看${chat}能力、运行记录与知识${management}。`;
 }

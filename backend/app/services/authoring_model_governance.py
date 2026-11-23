@@ -13,6 +13,7 @@ from app.services.llm_registry_service import (
     GENERAL_CAPABILITY_AUTHORING_ROUTE,
     ProviderNotConfigured,
     qualification_model_configuration_fingerprint,
+    qualification_model_configuration_matches,
     resolve_provider_for_exact_task_route,
 )
 
@@ -54,7 +55,7 @@ def route_is_available(conn, resolved: Any, *, fetcher=fetch_one) -> bool:
 def authoring_model_checks(conn, *, fetcher=fetch_all) -> list[dict[str, Any]]:
     """Latest manual suite counts for admins, independent of route eligibility."""
     rows = fetcher(conn, """
-        SELECT DISTINCT ON (provider_id, model_id) model_id, case_results, created_at
+        SELECT DISTINCT ON (provider_id, model_id) provider_id, model_id, config_version, case_results, created_at
         FROM llm_capability_health
         WHERE gate_phase = %s AND case_results @> %s::jsonb
         ORDER BY provider_id, model_id, created_at DESC, health_id DESC
@@ -65,7 +66,11 @@ def authoring_model_checks(conn, *, fetcher=fetch_all) -> list[dict[str, Any]]:
         passed = {item.get("case") for item in cases if isinstance(item, dict)
                   and item.get("suite") == QUALIFICATION_SUITE and item.get("passed") is True} if isinstance(cases, list) else set()
         results.append(dict(model_id=row["model_id"], total_cases=len(QUALIFICATION_CASES),
-                            passed_cases=len(QUALIFICATION_CASES & passed), checked_at=row.get("created_at")))
+                            passed_cases=len(QUALIFICATION_CASES & passed), checked_at=row.get("created_at"),
+                            matches_current_config=qualification_model_configuration_matches(
+                                conn, provider_id=row["provider_id"], model_id=row["model_id"],
+                                qualification_config_version=row.get("config_version"),
+                            )))
     return results
 
 

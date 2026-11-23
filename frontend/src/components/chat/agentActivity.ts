@@ -545,6 +545,18 @@ function sourceQaStepCopy(title: string, summary: string): { title: string; summ
   if (title === "校验来源与准备发布") {
     return { title: "核对引用是否出自所选资料", summary: "" };
   }
+  if (title === "开始检索资料" && summary === "仅展示实际执行记录；本模式无独立模型核查。") {
+    return { title, summary: "" };
+  }
+  if (title === "读取已认准的资料") {
+    return { title: "读取选中的原文", summary };
+  }
+  if (title === "生成调用结束" && summary === "完整接收") {
+    return { title: "已收到回答内容", summary: "" };
+  }
+  if (title === "生成调用结束" && summary === "响应未完整接收") {
+    return { title: "回答内容未收全", summary: "" };
+  }
   if (summary === "资料问答未执行独立模型核查。" || summary === "未独立模型核查") {
     return { title, summary: "" };
   }
@@ -609,7 +621,7 @@ export function agentActivityModeLabel(view: AgentActivityView, mode?: "source_q
   if (mode === "source_qa") return "资料问答";
   return taskRoute || view.awaitingUserSelection || view.selection || view.discovery || view.skillCalls.length > 0
     ? "任务处理"
-    : "增强核验";
+    : "回答与核对";
 }
 
 export function buildAgentActivityView(

@@ -11,7 +11,7 @@ export function VerificationStatus({outcome, issues=[], label, children}:{outcom
   return <p className="text-sm text-muted-foreground" data-testid="verification-status">{status}{children}</p>;
 }
 export function EnhancedVerificationStatus({verification}:{verification?: string}) {
-  return <p className="text-xs text-muted-foreground">增强核验 · {verification === 'performed' ? '已做额外内容核查，具体核实范围见回答标记' : verification === 'incomplete' ? '额外内容核查未完成，请核对原文' : '尚未确认额外内容核查是否完成，请核对原文'}</p>;
+  return <p className="text-xs text-muted-foreground">{verification === 'performed' ? '已额外核对，范围见回答中的标记' : verification === 'incomplete' ? '额外核对未完成，请查看原文' : '尚未确认是否额外核对，请查看原文'}</p>;
 }
 export function VerificationDetails({children}:{children:ReactNode}) {
   return <details data-testid="verification-details" className="text-sm text-muted-foreground"><summary className="cursor-pointer">核验详情</summary><div className="mt-3 space-y-3">{children}</div></details>;

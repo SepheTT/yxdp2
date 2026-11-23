@@ -236,7 +236,7 @@ export function NewTaskComposer() {
       router.push(`/chat/${current.sessionId}`);
     } catch {
       setPhase("handoff_ready");
-      setHandoffError("请重试进入已创建任务。");
+      setHandoffError("请重试进入已创建对话。");
     }
   }, [router]);
 
@@ -317,7 +317,7 @@ export function NewTaskComposer() {
       enterCreatedTask(next);
     } catch (error) {
       setPhase("idle");
-      setCreationError(error instanceof Error ? error.message : "创建任务失败");
+      setCreationError(error instanceof Error ? error.message : "创建对话失败");
     }
   }, [
     canSubmit,
@@ -433,17 +433,17 @@ export function NewTaskComposer() {
           disabled={composerBusy}
           recoveryNotice={<>
             {creationError || handoffError || skillLaunch.error ? <div role="alert" data-testid="new-task-recovery" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger-border bg-danger-bg p-3 text-left text-sm text-danger-fg">
-              <p>{creationError ? `创建任务失败：${creationError}。草稿和材料已保留，可修改后重试。`
-                : handoffError ? `任务已创建，但进入失败。${handoffError}草稿和材料已保留。`
+              <p>{creationError ? `创建对话失败：${creationError}。草稿和材料已保留，可修改后重试。`
+                : handoffError ? `对话已创建，但进入失败。${handoffError}草稿和材料已保留。`
                 : `任务启动或进入未完成：${skillLaunch.error}。草稿和材料已保留。`}
                 {handoff || skillLaunch.pending ? '将重试已保留的原请求。' : ''}</p>
-              <Button type="button" variant="outline" size="sm" disabled={composerBusy} onClick={() => handoff ? enterCreatedTask(handoff) : void submit()}>{handoff ? '进入已创建任务' : skillLaunch.pending ? '重试原任务' : '重试新任务'}</Button>
+              <Button type="button" variant="outline" size="sm" disabled={composerBusy} onClick={() => handoff ? enterCreatedTask(handoff) : void submit()}>{handoff ? '进入已创建对话' : skillLaunch.pending ? '重试原任务' : '重试新对话'}</Button>
             </div> : null}
-            {composerBusy ? <div role="status" className="mt-2 flex items-center gap-2 px-1 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden="true" />{phase === 'creating' ? '正在创建任务…' : phase === 'navigating' ? '任务已创建，正在进入…' : '正在启动任务…'}</div> : null}
-            {phase === 'navigating' && handoff ? <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => enterCreatedTask(handoff)}>仍未跳转？进入已创建任务</Button> : null}
+            {composerBusy ? <div role="status" className="mt-2 flex items-center gap-2 px-1 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden="true" />{phase === 'creating' ? '正在创建对话…' : phase === 'navigating' ? '对话已创建，正在进入…' : '正在启动任务…'}</div> : null}
+            {phase === 'navigating' && handoff ? <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => enterCreatedTask(handoff)}>仍未跳转？进入已创建对话</Button> : null}
             {skillLaunch.pending && !skillLaunch.error && !skillLaunch.busy ? <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><p>有一个启动结果未确认的任务。草稿已保留，请重试原请求确认结果。</p><Button type="button" variant="outline" size="sm" onClick={() => void submit()}>重试原任务</Button></div> : null}
           </>}
-          verificationControl={sourceQaEnabled ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== 'idle'} taskReason={requestedSkillId ? 'skill' : attachedFiles.length || pendingRecord || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
+          verificationControl={sourceQaEnabled ? <ComposerVerificationControl expanded={user?.role === "admin"} mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== 'idle'} taskReason={requestedSkillId ? 'skill' : attachedFiles.length || pendingRecord || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
           materialChecklist={composerSkill ? <SkillMaterialChecklist key={requestedSkillId} skill={composerSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => setRequestedSkillId(undefined)} disabled={phase !== 'idle' || skillLaunch.busy || Boolean(skillLaunch.pending)} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}
           scopeTags={!requestedSkillId ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={phase !== 'idle'} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} disabled={phase !== 'idle'} onRemove={() => setPendingRecord(null)} skillId={requestedSkillId} /> : null}</> : null}
           selectedSkill={requestedSkillId ? { ...menuComposerSkill(requestedSkillId, skills), versionId: requestedSkillVersionId, source: requestedSkillVersionId ? 'publish_handoff' : 'menu' } : null}
@@ -480,11 +480,11 @@ export function NewTaskComposer() {
           inputPlaceholder="例如：比较两份指南的建议，列出差异与出处"
         />
 
-        <div className="mx-auto flex w-full max-w-[760px] justify-end px-6 text-xs text-muted-foreground">
+        {models.length > 1 ? <div className="mx-auto flex w-full max-w-[760px] justify-end px-6 text-xs text-muted-foreground">
           <label>模型：<select aria-label="对话模型" className="bg-transparent text-right" value={selectedModelId} disabled={phase !== 'idle'} onChange={event => setSelectedModelId(event.target.value)}>
             {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
           </select></label>
-        </div>
+        </div> : null}
         <div className="mx-auto mt-5 flex flex-wrap justify-center gap-2 px-4">
           <Button type="button" variant="ghost" disabled={phase !== 'idle'} onClick={() => { setReferencePickerOpen(true); setInput(current => current || '比较所选资料的建议，并列出出处'); }}><BookOpen className="mr-2 size-4" />问资料</Button>
           {user?.access_profile !== 'chat_first' && <Button type="button" variant="ghost" disabled={phase !== 'idle'} onClick={() => setPatientPicker(true)}><Files className="mr-2 size-4" />处理一份病历</Button>}

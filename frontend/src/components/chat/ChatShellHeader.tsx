@@ -22,8 +22,8 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 const ACCESS_PROFILE_LABELS: Record<string, string> = {
-  standard: "标准工作台",
-  chat_first: "任务优先",
+  standard: "标准模式",
+  chat_first: "聊天优先",
 };
 
 export function ChatShellHeader() {
@@ -45,7 +45,7 @@ export function ChatShellHeader() {
             <Button variant="outline" size="sm" asChild className="hidden md:inline-flex">
               <Link href="/">
                 <Home className="mr-1.5 h-4 w-4" />
-                返回工作台
+                返回首页
               </Link>
             </Button>
           )}
@@ -87,7 +87,7 @@ export function ChatShellHeader() {
                   <DropdownMenuItem asChild>
                     <Link href="/">
                       <Home className="mr-2 h-4 w-4" />
-                      返回工作台
+                      返回首页
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
@@ -100,7 +100,7 @@ export function ChatShellHeader() {
                     <DropdownMenuItem asChild>
                       <Link href="/platform-config">
                         <Wrench className="mr-2 h-4 w-4" />
-                        平台配置
+                        管理中心
                       </Link>
                     </DropdownMenuItem>
                   ) : null}

@@ -160,7 +160,7 @@ export function ChatSessionListContent({
             onClick={onNew}
           >
             <Plus className="size-4" aria-hidden="true" />
-            新建任务
+            新建对话
           </Button>
         ) : null}
 
@@ -178,8 +178,8 @@ export function ChatSessionListContent({
             />
             <Input
               type="search"
-              aria-label="搜索任务"
-              placeholder="搜索任务"
+              aria-label="搜索对话"
+              placeholder="搜索对话"
               value={searchQuery}
               onChange={(event) => onSearchChange(event.target.value)}
               className={cn(
@@ -189,7 +189,7 @@ export function ChatSessionListContent({
             />
           </div>
           {searchQuery.trim() ? <p className="mt-2 text-[10px] text-muted-foreground" role="status">
-            {searchLoading ? "正在搜索…" : "搜索全部可见任务的标题和消息，最多显示 50 条。"}
+            {searchLoading ? "正在搜索…" : "搜索全部可见对话的标题和消息，最多显示 50 条。"}
           </p> : null}
           {searchError ? <div role="alert" className="mt-2 text-xs text-red-600">
             {searchError}<Button variant="ghost" size="sm" onClick={onSearchRetry}>重试搜索</Button>
@@ -198,7 +198,7 @@ export function ChatSessionListContent({
       </div>
 
       <div className="flex items-center justify-between px-3 pb-1 pl-4 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        <span>{searchQuery.trim() ? `搜索结果（${filteredSessions.length}）` : "最近任务"}</span>
+        <span>{searchQuery.trim() ? `搜索结果（${filteredSessions.length}）` : "最近对话"}</span>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button
@@ -210,7 +210,7 @@ export function ChatSessionListContent({
                 embedded &&
                   "text-sidebar-foreground hover:!bg-sidebar-accent hover:!text-sidebar-accent-foreground",
               )}
-              aria-label="最近任务操作"
+              aria-label="最近对话操作"
             >
               {clearingAll ? (
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -226,7 +226,7 @@ export function ChatSessionListContent({
               className="whitespace-nowrap text-red-600 focus:bg-red-50 focus:text-red-600"
             >
               <Trash2 aria-hidden="true" />
-              清空最近任务
+              清空全部对话记录
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -248,8 +248,8 @@ export function ChatSessionListContent({
           {!loading && !searchQuery.trim() && sessions.length === 0 ? (
             <EmptyState
               icon={<MessageSquare className="size-8" />}
-              title="还没有任务"
-              description="发送第一条消息后，任务会出现在这里。"
+              title="还没有对话"
+              description="发送第一条消息后，对话会出现在这里。"
               className="px-3 py-10"
             />
           ) : null}
@@ -257,7 +257,7 @@ export function ChatSessionListContent({
           {!searchLoading && !searchError && filteredSessions.length === 0 && searchQuery.trim() ? (
             <EmptyState
               icon={<Search className="size-8" />}
-              title="没有匹配的任务"
+              title="没有匹配的对话"
               description="换个关键词，或清除搜索。"
               action={
                 <Button variant="outline" size="sm" onClick={() => onSearchChange("")}>
@@ -381,7 +381,7 @@ export function ChatSessionListContent({
                             event.preventDefault();
                             event.stopPropagation();
                           }}
-                          aria-label={`任务操作 ${session.title}`}
+                          aria-label={`对话操作 ${session.title}`}
                         >
                           <MoreHorizontal className="size-3.5" aria-hidden="true" />
                         </Button>
@@ -634,7 +634,7 @@ export function ChatSessionSidebarNav({
       const nextTitle = editingTitle.trim();
       const currentSession = loadedSessions.find((session) => session.session_id === sessionId);
       if (!nextTitle) {
-        toast.error("任务标题不能为空");
+        toast.error("对话标题不能为空");
         return;
       }
       if (currentSession && nextTitle === currentSession.title.trim()) {
@@ -655,9 +655,9 @@ export function ChatSessionSidebarNav({
         dispatchChatSessionUpdated(updated);
         setEditingSessionId(null);
         setEditingTitle("");
-        toast.success("任务已重命名");
+        toast.success("对话已重命名");
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "任务重命名失败");
+        toast.error(error instanceof Error ? error.message : "对话重命名失败");
       } finally {
         setSavingRenameId(null);
       }
@@ -681,7 +681,7 @@ export function ChatSessionSidebarNav({
       toast.success(
         result.accepted_count > 0
           ? `已接受 ${result.accepted_count} 个清理任务`
-          : "最近任务已清空",
+          : "全部对话记录已清空",
       );
       for (const operation of result.operations) {
         void (async () => {
@@ -701,7 +701,7 @@ export function ChatSessionSidebarNav({
         router.push(activeSessionFallbackHref);
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "清空最近任务失败");
+      toast.error(error instanceof Error ? error.message : "清空全部对话记录失败");
     } finally {
       setClearingAll(false);
     }
@@ -754,9 +754,9 @@ export function ChatSessionSidebarNav({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>清空所有最近任务？</AlertDialogTitle>
+          <AlertDialogTitle>清空全部对话记录？</AlertDialogTitle>
           <AlertDialogDescription>
-            将永久删除当前账号的全部最近任务及其会话内容。此操作无法撤销。
+            将永久删除当前账号的全部对话记录，包括较早、未加载和当前搜索未显示的记录。此操作无法撤销。
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -793,7 +793,7 @@ export function ChatSessionSidebarNav({
   return (
     <>
       <aside
-        aria-label="任务导航"
+        aria-label="对话导航"
         className="hidden w-[236px] min-w-[236px] flex-col border-r border-faint bg-surface-subtle md:flex"
       >
         <ChatSessionListContent {...contentProps} />
@@ -807,7 +807,7 @@ export function ChatSessionSidebarNav({
               variant="ghost"
               size="icon"
               className="size-8 rounded-full bg-surface shadow-sm"
-              aria-label="打开任务列表"
+              aria-label="打开对话列表"
             >
               {loading ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -819,7 +819,7 @@ export function ChatSessionSidebarNav({
         </div>
         <SheetContent side="left" className="flex w-[280px] max-w-[86vw] flex-col p-0">
           <SheetHeader className="sr-only">
-            <SheetTitle>任务列表</SheetTitle>
+            <SheetTitle>对话列表</SheetTitle>
           </SheetHeader>
           <ChatSessionListContent {...contentProps} />
         </SheetContent>

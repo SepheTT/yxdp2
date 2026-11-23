@@ -320,7 +320,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     return <main className="mx-auto max-w-xl p-8" aria-live="polite">
       <h1 className="text-xl font-semibold">{permissionDenied ? "无权访问" : waiting ? "正在确认功能是否开启" : "功能未开启"}</h1>
       <p className="mt-2 text-muted-foreground">{permissionDenied ? "当前账号不能使用此页面，请返回可用入口。" : waiting ? "请稍候，正在读取功能状态。" : "此功能暂未开启或状态读取失败，请稍后刷新重试。"}</p>
-      {canReturn ? <a className="mt-4 inline-block underline" href={returnRoute}>{returnRoute === "/chat" ? "返回任务" : "返回首页"}</a> : <button className="mt-4 underline" onClick={() => router.replace("/login")}>返回登录</button>}
+      {canReturn ? <a className="mt-4 inline-block underline" href={returnRoute}>{returnRoute === "/chat" ? "返回对话" : "返回首页"}</a> : <button className="mt-4 underline" onClick={() => router.replace("/login")}>返回登录</button>}
     </main>;
   }
 

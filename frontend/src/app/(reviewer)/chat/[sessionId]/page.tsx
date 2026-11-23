@@ -202,12 +202,6 @@ export default function ChatSessionPage() {
     && String((controlledPublication as Record<string, unknown>).mode || "")
       === "controlled_full_unit_excerpt",
   );
-  const composableQfoEnabled = Boolean(
-    (documentContext?.composable_document_binding || process.env.NEXT_PUBLIC_DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED === "true")
-      && session?.runtime_kind === "pi_v1"
-      && session?.session_type === "chat"
-      && !controlledPublicationActive,
-  );
   const allowDocumentPicker = documentInteractionMode === "none"
     && session?.session_type !== "pinned_skill"
     && session?.session_type !== "knowledge_query"
@@ -230,14 +224,9 @@ export default function ChatSessionPage() {
   return (
     <>
       <div className="flex h-full min-h-0 flex-col">
-        {process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true" ? (
+        {process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true" && documentInteractionMode === "single_document_validation" ? (
           <div className="border-b border-primary/20 bg-primary/5 px-4 py-2 text-sm leading-6 text-foreground" data-testid="doctor-test-instructions">
-            医生测试版：默认使用医学知识库作有限资料解释。可切换为原文摘录；回答后可展开原文、导出并标记正确、部分正确、错误或没回答。当前结果用于医生评价，不用于直接诊疗决策。
-          </div>
-        ) : null}
-        {composableQfoEnabled && !documentContext?.composable_document_binding ? (
-          <div className="border-b border-primary/20 bg-primary/5 px-4 py-2 text-sm leading-6 text-foreground" data-testid="composable-qfo-instructions">
-            普通对话已接入知识库阅读：需要资料依据时会在当前会话查阅并核验来源，也可以继续调用 Skill、修改产物和追问。
+            医生试用：请结合原文核对回答。结果用于试用评价。
           </div>
         ) : null}
         <div className="min-h-0 flex-1">

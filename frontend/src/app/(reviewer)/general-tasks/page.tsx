@@ -346,7 +346,7 @@ export default function GeneralTasksPage(): JSX.Element {
                     复制结果
                   </Button>
                   <Button asChild variant="outline" size="sm">
-                    <Link href="/skill-runs">返回任务看板</Link>
+                    <Link href="/skill-runs">返回运行记录</Link>
                   </Button>
                 </div>
               ) : null}

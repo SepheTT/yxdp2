@@ -108,7 +108,7 @@ const REGISTRY = {
     { task_name: "document_rag_answerability", capability: "chat" as const, model_id: "model-balanced", description: "文档问答生成", is_bootstrap: false },
     { task_name: "general_capability_authoring_v1", capability: "chat" as const, model_id: "model-quality", description: "智能能力制作", is_bootstrap: false },
   ],
-  authoring_model_checks: [{ model_id: "model-quality", total_cases: 6, passed_cases: 5, checked_at: "2026-11-12T09:00:00Z" }],
+  authoring_model_checks: [{ model_id: "model-quality", total_cases: 6, passed_cases: 5, matches_current_config: true, checked_at: "2026-11-12T09:00:00Z" }],
   model_health: [
     { model_id: "model-fast", provider_id: "provider-1", passed: false, gate_phase: "daily" as const, case_results: [{ name: "basic_chat", passed: false }], created_at: "2026-08-09T08:00:00Z" },
     { model_id: "model-quality", provider_id: "provider-1", passed: true, gate_phase: "manual" as const, case_results: [{ name: "document_distillation_extract", passed: true }], created_at: "2026-08-09T09:00:00Z" },
@@ -144,7 +144,7 @@ async function run() {
     fireEvent.click(tab);
   };
   assert.ok(screen.getByRole("combobox", { name: "日常对话模型" }));
-  assert.match(document.body.textContent || "", /最近检测：6 题过 5 题/);
+  assert.match(document.body.textContent || "", /上次制作检测：5\/6 题通过/);
   assert.doesNotMatch(document.body.textContent || "", /制作验证通过|尚未通过制作验证|资格|收据|指纹/);
   const authoringSelect = screen.getByRole("combobox", { name: "智能能力制作模型" }) as HTMLSelectElement;
   assert.equal(Array.from(authoringSelect.options).find((option) => option.value === "model-quality")?.disabled, false);
@@ -161,8 +161,8 @@ async function run() {
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
 
   chooseTab("可用模型");
-  assert.match(document.body.textContent || "", /快速模型/);
-  assert.match(document.body.textContent || "", /高质量模型/);
+  assert.match(document.body.textContent || "", /deepseek-v4-flash/);
+  assert.match(document.body.textContent || "", /qwen3\.6-35b-a3b/);
   assert.match(document.body.textContent || "", /验证结果/);
   assert.match(document.body.textContent || "", /验证未通过/);
 
@@ -171,7 +171,7 @@ async function run() {
   assert.ok(screen.getByRole("combobox", { name: "文档整理与提取使用模型" }));
   assert.match(document.body.textContent || "", /修改后只影响尚未开始的新任务/);
   const documentRoute = screen.getByRole("combobox", { name: "文档整理与提取使用模型" });
-  assert.match(documentRoute.textContent || "", /快速模型 · deepseek-v4-flash/);
+  assert.match(documentRoute.textContent || "", /deepseek-v4-flash/);
   const documentRagRoute = screen.getByRole("combobox", { name: "文档问答生成使用模型" }) as HTMLSelectElement;
   assert.equal(documentRagRoute.value, "model-balanced");
   assert.equal(Array.from(documentRagRoute.options).find((option) => option.value === "model-fast")?.disabled, false);
@@ -245,6 +245,46 @@ async function run() {
     />
   );
   assert.match(document.body.textContent || "", /模型服务已停用/);
+  cleanup();
+  const changedIdentityRegistry = {
+    ...REGISTRY,
+    models: REGISTRY.models.map((model) => ({ ...model, display_name: "相同显示名" })),
+    authoring_model_checks: REGISTRY.authoring_model_checks.map((check) => ({ ...check, matches_current_config: false })),
+    task_routing: REGISTRY.task_routing.map((route, index) => index === 0 ? { ...route, model_id: "unavailable-model" } : route),
+  };
+  render(<ModelConfigurationWorkspace registry={changedIdentityRegistry} modelInfo={null} loading={false}
+    registryMode="true" registryForcedDisabled={false} onRefresh={async () => changedIdentityRegistry} />);
+  assert.ok(screen.getByText("历史检测，当前配置未确认"));
+  assert.doesNotMatch(document.body.textContent || "", /5\/6 题通过/);
+  const distinctLabels = Array.from((screen.getByRole("combobox", { name: "智能能力制作模型" }) as HTMLSelectElement).options)
+    .filter(option => option.value && !option.disabled).map(option => option.text);
+  assert.equal(new Set(distinctLabels).size, distinctLabels.length);
+  chooseTab("高级设置");
+  const previewSection = screen.getByText("影响预览").closest("[data-slot=card]");
+  assert.match(previewSection?.textContent || "", /所选模型不可用/);
+  assert.doesNotMatch(previewSection?.textContent || "", /相同显示名/);
+  cleanup();
+  const visionOnlyRegistry = {
+    ...REGISTRY,
+    models: REGISTRY.models.map((model) => model.model_id === "model-quality" ? { ...model, capabilities: ["vision"] } : model),
+    task_routing: [REGISTRY.task_routing[2], ...REGISTRY.task_routing.slice(0, 2)],
+  };
+  render(<ModelConfigurationWorkspace registry={visionOnlyRegistry} modelInfo={null} loading={false}
+    registryMode="true" registryForcedDisabled={false} onRefresh={async () => visionOnlyRegistry} />);
+  const assertUnavailableSelection = (name: string) => {
+    const select = screen.getByRole("combobox", { name }) as HTMLSelectElement;
+    assert.equal(select.value, "model-quality");
+    assert.equal(select.selectedOptions[0].disabled, true);
+    assert.match(select.selectedOptions[0].text, /不支持对话/);
+  };
+  assertUnavailableSelection("智能能力制作模型");
+  chooseTab("高级设置");
+  assertUnavailableSelection("能力制作使用模型");
+  const unavailablePreview = screen.getByText("影响预览").closest("[data-slot=card]");
+  assert.match(unavailablePreview?.textContent || "", /不支持对话/);
+  fireEvent.change(screen.getByRole("combobox", { name: "能力制作使用模型" }), { target: { value: "model-fast" } });
+  assert.match(unavailablePreview?.textContent || "", /deepseek-v4-flash/);
+  assert.doesNotMatch(unavailablePreview?.textContent || "", /不支持对话/);
   cleanup();
   console.log("ModelConfigurationWorkspace DOM test: passed");
 }

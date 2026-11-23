@@ -118,14 +118,14 @@ export function GlobalSearchCommand() {
       open={open}
       onOpenChange={setOpen}
       title="全局搜索"
-      description="搜索页面入口、任务、文件和能力"
+      description="搜索页面入口、对话、文件和能力"
       className="max-h-[calc(100vh-2rem)] sm:max-w-2xl"
       showCloseButton={false}
     >
       <CommandInput
         value={query}
         onValueChange={setQuery}
-        placeholder="搜索页面入口、任务标题或消息正文、文件名或能力"
+        placeholder="搜索页面入口、对话标题或消息正文、文件名或能力"
       />
       <CommandList className="max-h-[min(420px,calc(100vh-8rem))] py-2">
         {!hasTypedQuery ? (
@@ -133,9 +133,9 @@ export function GlobalSearchCommand() {
             <CommandGroup heading="快捷入口">
               {[
                 { href: '/search', label: '打开完整搜索页', Icon: Search },
-                { href: '/chat', label: '开始新任务', Icon: MessageSquare },
+                { href: '/chat', label: '新建对话', Icon: MessageSquare },
                 { href: '/library', label: '打开资料库', Icon: FolderOpen },
-                { href: '/my-skills', label: '打开能力中心', Icon: Sparkles },
+                { href: '/my-skills', label: '打开能力', Icon: Sparkles },
                 { href: '/my-skills?presentation=agent', label: '查看智能体', Icon: Bot },
                 { href: '/my-skills?presentation=skill', label: '查看技能', Icon: Wrench },
               ].filter(({ href }) => {
@@ -159,7 +159,7 @@ export function GlobalSearchCommand() {
               <CommandGroup heading="搜索中">
                 <CommandItem disabled value="search-loading">
                   <Search className="size-4" />
-                  正在搜索任务、文件和能力...
+                  正在搜索对话、文件和能力...
                 </CommandItem>
               </CommandGroup>
             ) : null}
@@ -183,7 +183,7 @@ export function GlobalSearchCommand() {
             ) : null}
 
             {chatBucket.items.length > 0 ? (
-              <CommandGroup heading="任务">
+              <CommandGroup heading="对话">
                 {chatBucket.items.map((session) => (
                   <CommandItem
                     key={session.session_id}

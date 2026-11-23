@@ -46,7 +46,7 @@ export type ApiError = {
 // so callers can branch on error_code (e.g. "runtime_upgrade_required")
 export function userFacingApiMessage(message: string, status: number): string {
   if (/[\u3400-\u9fff]/.test(message)) return message;
-  const known: Record<string,string> = { 'entry_shell_required': '请先补全能力入口，再发布版本。', 'Failed to clear messages': '清空对话消息失败，请重试。', 'Failed to update session': '更新对话失败，请重试。', 'Failed to delete session': '删除对话失败，请重试。', 'Failed to clear sessions': '清空任务失败，请重试。' };
+  const known: Record<string,string> = { 'entry_shell_required': '请先补全能力入口，再发布版本。', 'Failed to clear messages': '清空对话消息失败，请重试。', 'Failed to update session': '更新对话失败，请重试。', 'Failed to delete session': '删除对话失败，请重试。', 'Failed to clear sessions': '清空全部对话记录失败，请重试。' };
   if (known[message]) return known[message];
   return status === 403 ? '你没有权限执行此操作。' : status === 404 ? '内容不存在、已删除或当前账号无权查看。' : status === 401 ? '登录已失效，请重新登录。' : status === 409 ? '当前状态不允许此操作，请刷新后重试。' : status === 422 ? '填写的信息不符合要求，请核对后重试。' : '操作未完成，请稍后重试。';
 }
@@ -5300,6 +5300,19 @@ export async function uploadContentDeployment(file: File, idempotencyKey?: strin
   );
 }
 
+export type ContentReleaseIdentity = {
+  release_id: string;
+} & ({ receipt_kind: "activated"; activated_at: string } | { receipt_kind: "restored"; restored_at: string });
+
+export type CurrentContentRelease = { target_environment_key: string } & (
+  | { status: "confirmed"; release: ContentReleaseIdentity }
+  | { status: "empty" | "changing" | "restore_required" | "check_failed" | "unconfirmed"; last_confirmed_release?: ContentReleaseIdentity }
+);
+
+export function getCurrentContentRelease(signal?: AbortSignal): Promise<CurrentContentRelease> {
+  return requestJson("/skill-assets/content-environment/current-release", { cache: "no-store", signal });
+}
+
 export async function getContentDeployment(deploymentId: string): Promise<ContentDeployment> {
   return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}`);
 }
@@ -6421,7 +6434,7 @@ export type LlmRegistryInfo = {
   models: LlmRegistryModelRow[];
   task_routing: LlmTaskRouteRow[];
   model_health: LlmModelHealthRow[];
-  authoring_model_checks: Array<{ model_id: string; total_cases: number; passed_cases: number; checked_at?: string | null }>;
+  authoring_model_checks: Array<{ model_id: string; total_cases: number; passed_cases: number; checked_at?: string | null; matches_current_config?: boolean }>;
   phase0_startup_check_passed: boolean;
   phase0_runtime_check_passed: boolean;
   settings_encryption_key_present: boolean;
@@ -7368,21 +7381,7 @@ export type FeatureFlagsFetchResult = {
   source: "fresh" | "last_known_good" | "safe_default";
 };
 
-type ChatFeatureUnavailableContext = "login" | "enter";
-
-const CHAT_FEATURE_UNAVAILABLE_MESSAGES: Record<
-  ChatFeatureUnavailableContext,
-  { available: string; unavailable: string }
-> = {
-  login: {
-    available: "聊天功能暂未启用，已进入标准工作台。",
-    unavailable: "聊天功能暂时不可用，已进入标准工作台。",
-  },
-  enter: {
-    available: "聊天功能暂未启用，已返回工作台。",
-    unavailable: "聊天功能暂时不可用，已返回工作台。",
-  },
-};
+export const CHAT_FEATURE_UNAVAILABLE_MESSAGE = "对话暂不可用";
 
 async function fetchFeatureFlagsFromApi(): Promise<FeatureFlags> {
   const resp = await fetch(`${API_BASE}/features`, { cache: "no-store" });
@@ -7459,15 +7458,6 @@ export function peekFeatureFlagsResult(): FeatureFlagsFetchResult | null {
 export async function getFeatureFlags(): Promise<FeatureFlags> {
   const result = await getFeatureFlagsResult();
   return result.flags;
-}
-
-export function getChatFeatureUnavailableMessage(
-  result: FeatureFlagsFetchResult,
-  context: ChatFeatureUnavailableContext,
-): string {
-  return result.available
-    ? CHAT_FEATURE_UNAVAILABLE_MESSAGES[context].available
-    : CHAT_FEATURE_UNAVAILABLE_MESSAGES[context].unavailable;
 }
 
 /** Server-side feature flag fetch (no auth needed, no-store cache). Fail-closed on error. */
@@ -9544,14 +9534,14 @@ export type MeProfile = {
 const ACCESS_PROFILE_OPTION_CATALOG = [
   {
     value: "standard",
-    label: "标准工作台",
-    description: "登录后进入工作台首页。",
+    label: "标准模式",
+    description: "显示账号有权使用的平台入口。",
     enabled: true,
   },
   {
     value: "chat_first",
     label: "聊天优先",
-    description: "登录后进入 Chat，保留原业务权限。",
+    description: "主要使用对话及其中获准的功能。其他页面受工作模式限制。",
     enabled: true,
   },
   {

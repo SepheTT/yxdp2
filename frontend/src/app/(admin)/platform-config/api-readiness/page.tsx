@@ -1,9 +1,7 @@
 "use client";
 import { localTime } from "@/lib/local-time";
 
-// 外部 API 可调用状态（只读）：展示 deployment_profile、实时 readiness、
-// 最新 readiness 回执与 smoke 回执。页面不触发 smoke、不修改配置。
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -61,7 +59,7 @@ function StatusBadge({ status }: { status: string | boolean | null | undefined }
     return <Badge variant="success">通过</Badge>;
   }
   if (status === false || status === "blocker" || status === "fail" || status === "failed") {
-    return <Badge variant="danger">阻断</Badge>;
+    return <Badge variant="danger">未通过</Badge>;
   }
   if (status === "warning" || status === "warn" || status === "inactive") {
     return <Badge variant="warning">警告</Badge>;
@@ -69,7 +67,7 @@ function StatusBadge({ status }: { status: string | boolean | null | undefined }
   if (status === "skipped" || status === null || status === undefined) {
     return <Badge variant="secondary">未验证</Badge>;
   }
-  return <Badge variant="outline">{String(status)}</Badge>;
+  return <Badge variant="outline">待确认</Badge>;
 }
 
 function SummaryBanner({ data }: { data: ExternalApiReadinessStatus }) {
@@ -77,22 +75,23 @@ function SummaryBanner({ data }: { data: ExternalApiReadinessStatus }) {
   const stale = isStale(data.summary.last_readiness_at || data.summary.last_smoke_at);
   let tone = "border-faint bg-surface-raised text-muted-foreground";
   let icon = <CircleHelp className="size-5" />;
-  let title = "API 可调用状态未知";
-  let detail = "尚无 readiness 回执，或当前环境无法实时计算。";
+  let title = "外部调用检查未知";
+  let detail = "暂时无法确认外部系统能否调用必要接口。";
+  const trialResult = data.summary.latest_smoke_ok;
   if (data.summary.empty) {
     icon = <Inbox className="size-5" />;
-    title = "尚未发现外部 API 回执";
-    detail = "请先在院内侧生成 readiness 回执；smoke 可作为人工验收动作执行。";
+    title = "暂无外部调用检查记录";
+    detail = "请联系运维在目标环境完成开放检查和试调用。";
   } else if (data.summary.ok === true) {
     tone = "border-success-border bg-success-bg text-success-fg";
     icon = <CheckCircle2 className="size-5" />;
-    title = "Required API 暴露状态通过";
-    detail = data.summary.latest_smoke_ok === true ? "最近一次 smoke 也通过。" : "尚未看到通过的 smoke 回执。";
+    title = "必要接口已通过开放检查";
+    detail = "";
   } else if (data.summary.ok === false) {
     tone = "border-danger-border bg-danger-bg text-danger-fg";
     icon = <XCircle className="size-5" />;
-    title = "Required API 暴露存在阻断";
-    detail = "请先处理 blockers，再让调用方进行真实联调。";
+    title = "部分必要接口未通过开放检查";
+    detail = "请查看下方未通过的项目，处理后再让外部系统接入。";
   }
   return (
     <div className={`flex items-start gap-3 rounded-lg border p-4 ${tone}`}>
@@ -103,24 +102,24 @@ function SummaryBanner({ data }: { data: ExternalApiReadinessStatus }) {
           {age ? <span className="text-sm opacity-80">（{age}）</span> : null}
           {stale ? <Badge variant="warning">回执已超过 24 小时</Badge> : null}
         </div>
-        <p className="text-sm opacity-90">{detail}</p>
-        <p className="text-sm opacity-90">
-          阻断 {data.summary.blocker_count} 项 · 警告 {data.summary.warning_count} 项
-        </p>
+        {detail ? <p className="text-sm opacity-90">{detail}</p> : null}
+        {!data.summary.empty ? <p className="text-sm opacity-90">
+          {trialResult === true ? "最近一次试调用已通过。" : trialResult === false ? "最近一次试调用未通过。" : "尚无可用的试调用结果。"}
+        </p> : null}
+        {data.summary.warning_count > 0 ? <p className="text-sm opacity-90">
+          另有 {data.summary.warning_count} 项提醒，请查看技术明细。
+        </p> : null}
       </div>
     </div>
   );
 }
 
-function RawJsonDetails({ entry }: { entry: OfflineReportEntry | null }) {
-  if (!entry?.report) return null;
+function TechnicalDetails({ value }: { value: object }) {
   return (
-    <details className="mt-2">
-      <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-        查看原始 JSON（{entry.file}）
-      </summary>
+    <details className="rounded-lg border border-border bg-card px-4 py-3">
+      <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">技术明细</summary>
       <pre className="mt-2 max-h-80 overflow-auto rounded-md bg-secondary p-3 text-xs leading-relaxed">
-        {JSON.stringify(entry.report, null, 2)}
+        {JSON.stringify(value, null, 2)}
       </pre>
     </details>
   );
@@ -146,102 +145,52 @@ function ReportLine({ title, entry }: { title: string; entry: OfflineReportEntry
             </div>
           ) : null}
           <div>
-            阻断 {entry.blockers.length} 项 · 警告 {entry.warnings.length} 项
+            未通过 {entry.blockers.length} 项 · 提醒 {entry.warnings.length} 项
           </div>
-          {entry.reason ? <div className="text-warning-fg">{entry.reason}</div> : null}
-          <RawJsonDetails entry={entry} />
+          {entry.status !== "ok" ? <div className="text-warning-fg">无法读取此检查结果，请查看技术明细。</div> : null}
         </div>
       ) : (
-        <p className="mt-2 text-xs text-muted-foreground">尚无该类回执。</p>
+        <p className="mt-2 text-xs text-muted-foreground">暂无检查记录。</p>
       )}
     </div>
   );
 }
 
-function TokenSummary({ item }: { item: ExternalApiReadinessItem }) {
-  const token = item.token_visibility || {};
-  const matching = Number(token.matching_scope_key_count ?? 0);
-  const active = Number(token.active_key_count ?? 0);
-  return (
-    <span className="text-xs text-muted-foreground">
-      scope 匹配 {Number.isFinite(matching) ? matching : 0} / active key {Number.isFinite(active) ? active : 0}
-    </span>
-  );
-}
-
 function ReadinessTable({ items }: { items: ExternalApiReadinessItem[] }) {
   if (!items.length) {
-    return <p className="text-sm text-muted-foreground">没有从 deployment_profile 解析到外部技能。</p>;
+    return <p className="text-sm text-muted-foreground">当前环境没有可展示的接口检查项目。</p>;
   }
   return (
     <div className="overflow-x-auto rounded-lg border border-border">
-      <table className="w-full min-w-[760px] text-sm">
+      <table className="w-full text-sm">
         <thead className="bg-secondary text-left text-xs text-muted-foreground">
           <tr>
-            <th className="px-3 py-2 font-medium">External Skill</th>
+            <th className="px-3 py-2 font-medium">对外开放的能力</th>
             <th className="px-3 py-2 font-medium">要求</th>
             <th className="px-3 py-2 font-medium">状态</th>
-            <th className="px-3 py-2 font-medium">Runtime</th>
-            <th className="px-3 py-2 font-medium">Exposure</th>
-            <th className="px-3 py-2 font-medium">Token</th>
           </tr>
         </thead>
         <tbody>
-          {items.map((item) => (
-            <tr key={item.external_skill_id} className="border-t border-border">
-              <td className="px-3 py-3 align-top">
-                <div className="font-medium">{item.display_name || item.external_skill_id}</div>
-                <div className="font-mono text-xs text-muted-foreground">{item.external_skill_id}</div>
-                <div className="text-xs text-muted-foreground">{item.skill_code}</div>
-              </td>
-              <td className="px-3 py-3 align-top">
-                <Badge variant={item.requiredness === "required" ? "info" : "secondary"}>
-                  {item.requiredness === "required" ? "required" : "optional"}
-                </Badge>
-              </td>
-              <td className="px-3 py-3 align-top">
-                <StatusBadge status={item.status} />
-                {(item.blockers || []).length > 0 ? (
-                  <div className="mt-2 space-y-1 text-xs text-danger-fg">
-                    {(item.blockers || []).slice(0, 2).map((blocker) => (
-                      <div key={blocker}>{blocker}</div>
-                    ))}
-                  </div>
-                ) : null}
-              </td>
-              <td className="px-3 py-3 align-top text-xs text-muted-foreground">
-                <div>{item.runtime_adapter || "unknown"}</div>
-                <div>runtime: {item.runtime_status || "unset"}</div>
-                <div>bundle: {item.bundle_status || "unset"}</div>
-              </td>
-              <td className="px-3 py-3 align-top">
-                <StatusBadge status={item.exposure_status} />
-                <div className="mt-1 text-xs text-muted-foreground">
-                  contract: {item.contract_status || "unknown"}
-                </div>
-              </td>
-              <td className="px-3 py-3 align-top">
-                <TokenSummary item={item} />
-              </td>
-            </tr>
-          ))}
+          {items.map((item) => {
+            const needsAttention = item.status === "blocker" || item.status === "warning";
+            return (
+              <tr key={item.external_skill_id} className="border-t border-border">
+                <td className="px-3 py-3 align-top font-medium">{item.display_name || item.external_skill_id}</td>
+                <td className="px-3 py-3 align-top">{item.requiredness === "required" ? "必需" : "可选"}</td>
+                <td className="px-3 py-3 align-top">
+                  <StatusBadge status={item.status} />
+                  {needsAttention ? <div className="mt-1 text-xs text-muted-foreground">
+                    {item.published === false ? "能力尚未发布"
+                      : item.exposure_status && item.exposure_status !== "active" ? "尚未开放给外部系统"
+                      : "请查看技术明细中的检查原因"}
+                  </div> : null}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
-  );
-}
-
-function ActionList({ title, items, tone }: { title: string; items: string[]; tone: "danger" | "warning" | "default" }) {
-  if (!items.length) return null;
-  const color = tone === "danger" ? "text-danger-fg" : tone === "warning" ? "text-warning-fg" : "text-muted-foreground";
-  return (
-    <PageSectionCard title={title} contentClassName="px-6 py-5">
-      <ul className={`list-disc space-y-1 pl-5 text-sm ${color}`}>
-        {items.slice(0, 12).map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </PageSectionCard>
   );
 }
 
@@ -277,11 +226,6 @@ export default function ExternalApiReadinessPage() {
     }
   }, [user, load]);
 
-  const readinessItems = useMemo(
-    () => data?.current_readiness?.items ?? [],
-    [data?.current_readiness?.items],
-  );
-
   if (!user || user.role !== "admin") {
     return null;
   }
@@ -291,8 +235,7 @@ export default function ExternalApiReadinessPage() {
       <Header fixed>
         <div className="flex items-center gap-3">
           <Network className="size-5 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">API 可调用状态</h1>
-          <span className="text-sm text-muted-foreground">外部接口 readiness 与 smoke 回执</span>
+          <h1 className="text-lg font-semibold">外部调用检查</h1>
         </div>
       </Header>
       <Main>
@@ -312,27 +255,32 @@ export default function ExternalApiReadinessPage() {
           <div className="flex items-start gap-3 rounded-lg border border-danger-border bg-danger-bg p-4 text-danger-fg">
             <AlertTriangle className="mt-0.5 size-5 shrink-0" />
             <div>
-              <div className="font-medium">读取 API 可调用状态失败</div>
-              <p className="mt-1 text-sm">{error}</p>
+              <div className="font-medium">无法读取外部调用检查，请刷新重试</div>
+              <TechnicalDetails value={{ error }} />
             </div>
           </div>
         ) : data ? (
           <div className="space-y-5">
             <SummaryBanner data={data} />
             <PageSectionCard
-              title="Deployment Profile Readiness"
-              description="以交付清单中的 deployment_profile 为准，实时读取当前数据库状态。"
+              title="环境配置检查"
+              description="查看当前环境中各项能力是否可以提供给外部系统。"
               contentClassName="px-6 py-5"
             >
-              <ReadinessTable items={readinessItems} />
+              <ReadinessTable items={data.current_readiness?.items ?? []} />
             </PageSectionCard>
             <div className="grid gap-4 lg:grid-cols-2">
-              <ReportLine title="Readiness 回执" entry={data.latest_reports.readiness} />
-              <ReportLine title="Smoke 回执" entry={data.latest_reports.smoke} />
+              <ReportLine title="开放检查结果" entry={data.latest_reports.readiness} />
+              <ReportLine title="试调用结果" entry={data.latest_reports.smoke} />
             </div>
-            <ActionList title="阻断项" items={data.blockers} tone="danger" />
-            <ActionList title="建议动作" items={data.next_actions} tone="default" />
-            <ActionList title="警告" items={data.warnings} tone="warning" />
+            <TechnicalDetails value={{
+              deployment_profile: data.deployment_profile,
+              current_readiness: data.current_readiness,
+              latest_reports: data.latest_reports,
+              blockers: data.blockers,
+              next_actions: data.next_actions,
+              warnings: data.warnings,
+            }} />
           </div>
         ) : null}
       </Main>

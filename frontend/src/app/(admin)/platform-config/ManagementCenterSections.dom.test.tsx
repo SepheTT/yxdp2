@@ -58,8 +58,8 @@ const EXPECTED: { title: string; entries: [string, string][] }[] = [
       ["品牌与登录页", "/platform-config/branding"],
       ["系统设置", "/admin-settings"],
       ["外部系统连接", "/platform-config/external-connections"],
-      ["外部 API", "/external-apis"],
-      ["API 调用方", "/external-tenants"],
+      ["向外部系统开放能力", "/external-apis"],
+      ["外部系统访问账号", "/external-tenants"],
     ],
   },
   {
@@ -67,14 +67,14 @@ const EXPECTED: { title: string; entries: [string, string][] }[] = [
     entries: [
       ["运行审计", "/audits"],
       ["运行诊断", "/platform-config/runtime-diagnostics"],
-      ["API 可调用状态", "/platform-config/api-readiness"],
-      ["离线交付状态", "/platform-config/offline-delivery"],
-      ["运行时镜像", "/sandbox-settings"],
+      ["外部调用检查", "/platform-config/api-readiness"],
+      ["离线安装检查", "/platform-config/offline-delivery"],
+      ["能力运行环境", "/sandbox-settings"],
     ],
   },
   {
     title: "业务治理",
-    entries: [["能力治理", "/my-skills"], ["知识治理", "/library"]],
+    entries: [["能力治理", "/my-skills"], ["知识治理", "/library"], ["内容发布", "/skill-assets"]],
   },
 ];
 

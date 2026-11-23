@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { MessageSquarePlus, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SidebarTrigger } from '@/components/ui/sidebar'
@@ -20,7 +20,6 @@ type HeaderProps = React.HTMLAttributes<HTMLElement> & {
 }
 
 export function Header({ className, fixed = true, breadcrumbs, children, ...props }: HeaderProps) {
-  const router = useRouter()
   const [shortcutLabel, setShortcutLabel] = useState('Ctrl K')
   const [chatEnabled, setChatEnabled] = useState(false)
 
@@ -77,16 +76,12 @@ export function Header({ className, fixed = true, breadcrumbs, children, ...prop
         )}
         <div className='ml-auto flex items-center gap-2'>
           {chatEnabled ? (
-            <Button
-              type='button'
-              size='sm'
-              className='h-8 rounded-sm px-2.5'
-              onClick={() => router.push('/chat')}
-              aria-label='新建任务'
-            >
-              <MessageSquarePlus className='size-4' />
-              <span className='sm:hidden'>任务</span>
-              <span className='hidden sm:inline'>新建任务</span>
+            <Button asChild size='sm' className='h-8 rounded-sm px-2.5'>
+              <Link href='/chat' aria-label='新建对话'>
+                <MessageSquarePlus className='size-4' />
+                <span className='sm:hidden'>对话</span>
+                <span className='hidden sm:inline'>新建对话</span>
+              </Link>
             </Button>
           ) : null}
           <Button

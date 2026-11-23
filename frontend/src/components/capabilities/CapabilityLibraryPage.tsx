@@ -320,7 +320,7 @@ export function CapabilityLibraryPage(): JSX.Element {
   const [executing, setExecuting] = useState(false);
   const isAdmin = user?.role === "admin";
   const canCreate = user?.role === "member" || isAdmin;
-  const title = user?.role === "viewer" ? "可用能力" : "我的能力";
+  const title = "能力";
 
   useEffect(() => { setQueryInput(query); }, [query]);
   useEffect(() => {
@@ -404,7 +404,7 @@ export function CapabilityLibraryPage(): JSX.Element {
       <Header fixed breadcrumbs={[{ label: "首页", href: "/" }, { label: title }]} />
       <Main className="space-y-5">
         <section className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div><h1 className="text-page-title">{title}</h1><p className="mt-2 text-sm text-muted-foreground">你能用的能力都在这里。一个能力一张卡，跑一份还是很多份，运行时再选。</p></div>
+          <div><h1 className="text-page-title">{title}</h1><p className="mt-2 text-sm text-muted-foreground">{user?.role === "viewer" ? "查看有权访问的能力。" : "你能用的能力都在这里。一个能力一张卡，跑一份还是很多份，运行时再选。"}</p></div>
           <div className="flex flex-wrap gap-2">
             <CapabilityManagementToolsMenu role={user?.role} />
             {canCreate && flags.skill_studio ? <>
@@ -428,7 +428,7 @@ export function CapabilityLibraryPage(): JSX.Element {
           {hasFilters ? <div role="status" aria-label="当前能力筛选" className="mt-3 flex justify-end border-t border-faint pt-3"><Button type="button" size="sm" variant="outline" onClick={clearFilters} aria-label="清除筛选，查看全部能力">清除筛选</Button></div> : null}
         </section>
 
-        {permissionDenied ? <Alert variant="destructive"><AlertDescription>当前账号无权访问能力中心。请重新登录或联系管理员核对账号角色。</AlertDescription></Alert>
+        {permissionDenied ? <Alert variant="destructive"><AlertDescription>当前账号无权访问能力。请重新登录或联系管理员核对账号角色。</AlertDescription></Alert>
           : error ? <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center justify-between gap-3"><span>能力列表加载失败：{error}</span><Button size="sm" variant="outline" onClick={() => setReloadKey((value) => value + 1)}>重新加载</Button></AlertDescription></Alert>
             : loading ? <section aria-label="正在加载能力" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-start gap-4">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-[128px] rounded-lg" />)}</section>
               : result && result.items.length > 0 ? <>

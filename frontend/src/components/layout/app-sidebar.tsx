@@ -161,9 +161,9 @@ export function AppSidebar({
             asChild
             className='h-9 w-full justify-start rounded-lg px-2.5 shadow-none group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0'
           >
-            <Link href='/chat' onClick={() => setOpenMobile(false)} title='新建任务'>
+            <Link href='/chat' onClick={() => setOpenMobile(false)} title='新建对话'>
               <Plus className='size-4 shrink-0' />
-              <span className='group-data-[collapsible=icon]:hidden'>新建任务</span>
+              <span className='group-data-[collapsible=icon]:hidden'>新建对话</span>
             </Link>
           </Button>
         ) : null}

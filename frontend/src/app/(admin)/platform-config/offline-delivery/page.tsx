@@ -1,7 +1,7 @@
 "use client";
 import { localTime } from "@/lib/local-time";
 
-// 离线交付状态（只读）：聚合展示 <storage_root>/offline-reports/ 下的部署回执。
+// 离线安装检查（只读）：聚合展示 <storage_root>/offline-reports/ 下的部署回执。
 // 设计红线：本页面不提供任何写操作/触发操作，也不做自动轮询；
 // 数据更新依赖医院侧脚本重新生成回执后手动刷新页面。
 import { useCallback, useEffect, useState } from "react";
@@ -496,7 +496,7 @@ export default function OfflineDeliveryStatusPage() {
     try {
       setData(await fetchOfflineDeliveryStatus());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "加载离线交付状态失败");
+      setError(err instanceof Error ? err.message : "加载离线安装检查失败");
     } finally {
       setLoading(false);
     }
@@ -517,7 +517,7 @@ export default function OfflineDeliveryStatusPage() {
       <Header fixed>
         <div className="flex items-center gap-3">
           <PackageCheck className="size-5 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">离线交付状态</h1>
+          <h1 className="text-lg font-semibold">离线安装检查</h1>
           <span className="text-sm text-muted-foreground">只读回执看板 · 不自动刷新</span>
         </div>
       </Header>

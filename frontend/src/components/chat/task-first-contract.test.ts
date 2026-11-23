@@ -17,7 +17,7 @@ assert.match(composer, /enterCreatedTask\(handoff\)/);
 
 const header = source("../layout/header.tsx");
 assert.doesNotMatch(header, /createChatSession/);
-assert.match(header, /router\.push\('\/chat'\)/);
+assert.match(header, /<Link href='\/chat' aria-label='新建对话'>/);
 
 const sessionNav = source("./ChatSessionSidebarNav.tsx");
 assert.doesNotMatch(sessionNav, /createChatSession/);
@@ -38,7 +38,7 @@ assert.match(loginPage, /accessProfile === "chat_first" \|\| result\.flags\.chat
 
 const chatLayout = source("../../app/(reviewer)/chat/layout.tsx");
 assert.match(chatLayout, /if \(!isChatFirst\) \{\s*router\.replace\("\/"\)/);
-assert.match(chatLayout, /任务功能当前不可用/);
+assert.match(chatLayout, /<h1[^>]*>\{CHAT_FEATURE_UNAVAILABLE_MESSAGE\}<\/h1>/);
 assert.match(chatLayout, /productShellEnabled \? \([\s\S]*standard-chat-product-sidebar-trigger[\s\S]*ChatSessionSidebarNav featureEnabled showOnlyPersistedTasks/);
 
 console.log("task-first navigation contracts passed");
