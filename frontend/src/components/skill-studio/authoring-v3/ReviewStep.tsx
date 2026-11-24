@@ -173,14 +173,26 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
         <p><span className="text-muted-foreground">结论有几种　</span>{form.decision ? `规则包已定义：${form.decision.conclusion.options.map(o => o.label).join("、")}` : conclusion?.quote ? `“${conclusion.quote}”` : review ? "描述里没写结论有哪几种" : "助手看完后显示"}</p>
         {form.decision && <p className="md:col-span-2" aria-label="规则包审阅上下文">助手审阅时会一并读取规则包的结论选项、章节与条目、使用者填写项；这些已定义的内容无需重复补写。{assist.review && <span>如仍显示旧审阅建议，可点“让助手再看一遍”更新。</span>}</p>}
         <div className="md:col-span-2"><span className="text-muted-foreground">查哪几方面　</span>
-          {!form.checks.trim() ? "描述里没写检查项" : checks ? checks.map(c => c.label).join(" · ")
+          {!form.checks.trim() ? "描述里没写检查项" : checks ? `已整理 ${checks.length} 项`
             : checksFailed ? <span className="text-warning-fg">检查项还没整理好</span> : "正在整理检查项…"}
           {checksFailed && <div role="alert" className="mt-2 space-y-2 rounded-md border p-3 text-sm">
             <p>{checksErrorMessage(prepared?.checks_error)}</p>
             <p>{form.processing === "table" ? "原文已保留。表格检查项整理成功并确认后，才能试跑。" : "原文已保留。可以重新整理，也可以核对原文后继续。"}</p>
             <Button size="sm" variant="outline" disabled={disabled || busy || dirty || !draft} onClick={() => void retryChecks()}>重新整理检查项</Button>
           </div>}
-          {checks && <p className="mt-1 text-xs text-muted-foreground">只是把你写的检查项分开列出，原文不变；分错了就改原文里的“检查项”一段。</p>}
+          {checks && <details className="mt-2">
+            <summary className="cursor-pointer text-primary">查看完整检查要求</summary>
+            <ul className="mt-2 list-disc space-y-2 pl-5">
+              {checks.map(check => <li key={check.check_id}>
+                <p className="font-medium">{check.label}</p>
+                {check.instruction !== check.label && <p className="whitespace-pre-wrap break-words">{check.instruction}</p>}
+              </li>)}
+            </ul>
+            <details className="mt-2">
+              <summary className="cursor-pointer text-muted-foreground">查看填写原文</summary>
+              <p className="mt-1 whitespace-pre-wrap break-words">{form.checks}</p>
+            </details>
+          </details>}
           {checks && form.processing === "table" && <details className="mt-2 text-xs">
             <summary className="cursor-pointer">对“未见问题”的要求（可选，逐项设）</summary>
             <p className="mt-1 text-muted-foreground">勾上后，这一项判“未见问题”时也必须有依据，平台会核对；改了要再点一次“理解对了”。</p>

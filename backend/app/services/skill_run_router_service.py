@@ -719,7 +719,7 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
     return " WHERE "+" AND ".join(clauses), params
 
 
-def _run_list_subjects(conn: Any, run_ids: list[str]) -> dict[str, str]:
+def _run_list_subjects(conn: Any, run_ids: list[str], *, mask_record_numbers: bool = False) -> dict[str, str]:
     if not run_ids:
         return {}
     # Load materials only for the visible page, without changing the count or pagination query.
@@ -758,6 +758,8 @@ def _run_list_subjects(conn: Any, run_ids: list[str]) -> dict[str, str]:
             subjects[run_id] = f"批量 · {row['record_count']} 份病历"
         elif row['version_id']:
             number = row['number']
+            if number and mask_record_numbers:
+                number = f"{number[:4] if len(number) > 4 else ''}***"
             subjects[run_id] = f"{number_labels[row['identifier_type']]} {number}" if number else '病历'
         else:
             file_ids = loads_json(row['input_files_json'], [])
@@ -765,8 +767,15 @@ def _run_list_subjects(conn: Any, run_ids: list[str]) -> dict[str, str]:
                 files_by_run[run_id] = list(dict.fromkeys(fid for fid in file_ids if isinstance(fid, str) and fid))
     all_file_ids = sorted({fid for file_ids in files_by_run.values() for fid in file_ids})
     if all_file_ids:
-        names = {row['file_id']: row['original_name'] for row in fetch_all(conn,
-            "SELECT file_id, original_name FROM files WHERE file_id = ANY(%s)", (all_file_ids,))}
+        from app.core.private_file_sources import PATIENT_RECORD_SNAPSHOT, PATIENT_RECORD_UPLOAD
+        files = fetch_all(conn, "SELECT file_id, original_name, source_channel FROM files WHERE file_id = ANY(%s)",
+                          (all_file_ids,))
+        names = {
+            row['file_id']: '病历原件'
+            if mask_record_numbers and row['source_channel'] in (PATIENT_RECORD_UPLOAD, PATIENT_RECORD_SNAPSHOT)
+            else row['original_name']
+            for row in files
+        }
         for run_id, file_ids in files_by_run.items():
             if file_ids:
                 first = next((names[fid] for fid in file_ids if names.get(fid)), '文件')
@@ -854,18 +863,29 @@ def list_skill_runs(
         gr.status,NULL AS result_schema_version,COALESCE(("""+legacy_outcome_sql+"""),'') AS final_outcome,
         EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id
                 WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id) AS edited,gr.created_at,gr.duration_ms,
-        COALESCE(gr.user_id,'system') AS operator, gr.completion_summary_json, """+RUN_LIST_COMPLETION_STATE_SQL+"""
+        COALESCE(gr.user_id,'system') AS operator, gr.completion_summary_json,
+        gr.skill_version_id AS capability_version_id, sv.created_at AS capability_version_created_at,
+        (NULLIF(BTRIM(sv.snapshot_path), '') IS NOT NULL) AS capability_version_has_snapshot, """+RUN_LIST_COMPLETION_STATE_SQL+"""
         AS display_completion_state, gr.archived_at, ("""+admin_sql+""" AND ("""+RUN_ARCHIVE_LOCAL_SQL+""")) AS can_archive,
         """+archive_acl_sql+""" AS archive_acl_candidate """
         + "FROM page_keys JOIN general_runs gr USING (run_id) LEFT JOIN skills s ON s.skill_id=gr.skill_id"
+          " LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id AND sv.skill_id=gr.skill_id"
         " ORDER BY gr.created_at DESC",
         tuple([*params, page_size, max(page - 1, 0) * page_size]))
+    from app.services.published_version_display import published_version_numbers
+    from app.services.skill_snapshot_service import get_version_publication_date
+    numbers = published_version_numbers(conn, list({row['primary_skill_id'] for row in rows if row['primary_skill_id']}))
+    snapshot_versions = {(row['primary_skill_id'], row['capability_version_id'])
+                         for row in rows if row.pop('capability_version_has_snapshot')}
+    publication_dates = {identity: get_version_publication_date(*identity) for identity in snapshot_versions}
     page_run_ids = [row['run_id'] for row in rows]
     subjects = _run_list_subjects(conn, page_run_ids)
     for row in rows:
         if row.pop('archive_acl_candidate', False) and row['can_archive']:
             row['can_archive'] = not run_archive_read_error(conn, row['run_id'], user_id=user_id, role=role)
         row['display_subtitle'] = subjects.get(row['run_id'], '文本输入')
+        row['capability_version_number'] = numbers.get(row['capability_version_id'])
+        row['capability_version_published_at'] = publication_dates.get((row['primary_skill_id'], row['capability_version_id']))
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
     result_facts = read_authorized_run_status_facts(conn, page_run_ids)
     # Only small saved summaries, including unknown for pre-backfill rows.

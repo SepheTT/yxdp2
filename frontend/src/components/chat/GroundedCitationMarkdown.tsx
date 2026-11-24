@@ -1,43 +1,40 @@
 "use client";
 
 import React, { useMemo } from "react";
-import ReactMarkdown from "react-markdown";
-import { markdownRemarkPlugins } from "@/lib/markdown-utils";
-import { CodeArtifact } from "./CodeArtifact";
+import { MarkdownRenderer } from "./MarkdownRenderer";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  answerSourceSelections,
+  knowledgeSourcesInCitationOrder,
   type KnowledgeGrounding,
   type KnowledgeGroundingSource,
 } from "@/lib/knowledge-grounding";
 
 type CitationBinding = { number: number; source: KnowledgeGroundingSource };
 
+const NON_PROSE = new Set(["link", "linkReference", "code", "inlineCode", "image", "html", "definition", "footnoteDefinition"]);
 const CITATION_RE = /依据\s*[:：]?\s*《([^》]{1,80})》(?:\s*第\s*(\d+)\s*页)?|\[(\d{1,2})\]/g;
 
 function normalizedTitle(value: string): string {
   return value.normalize("NFKC").replace(/\s+/g, " ").trim();
 }
 
-function sourceBindings(grounding: KnowledgeGrounding | null | undefined) {
-  return answerSourceSelections(grounding).flatMap((selection) => selection.sources);
-}
-
 function remarkGroundedCitations(
-  sources: KnowledgeGroundingSource[],
+  sources: (KnowledgeGroundingSource | null)[],
   bindings: Map<string, CitationBinding>,
+  showUncitedSources: boolean,
 ) {
   return () => (tree: any) => {
     bindings.clear();
     const numberByDocument = new Map<string, number>();
     for (const source of sources) {
-      if (!numberByDocument.has(source.document_id)) {
+      if (source && !numberByDocument.has(source.document_id)) {
         numberByDocument.set(source.document_id, numberByDocument.size + 1);
       }
     }
 
-    const splitText = (node: any, parentType: string): any[] | null => {
+    const splitText = (node: any): any[] | null => {
       if (!node || typeof node !== "object") return null;
-      if (node.type === "text" && !["link", "linkReference", "code", "inlineCode"].includes(parentType)) {
+      if (node.type === "text") {
         const value = String(node.value || "");
         const children: any[] = [];
         let cursor = 0;
@@ -47,8 +44,8 @@ function remarkGroundedCitations(
           const title = normalizedTitle(match[1] || "");
           const page = match[2] ? Number(match[2]) : null;
           const matches = directNumber === null
-            ? sources.filter((source) => (
-                normalizedTitle(source.document_name) === title
+            ? sources.filter((source): source is KnowledgeGroundingSource => (
+                source !== null && normalizedTitle(source.document_name) === title
                 && (page === null || source.page_no === page)
               ))
             : sources[directNumber - 1]
@@ -57,6 +54,7 @@ function remarkGroundedCitations(
           if (matches.length !== 1) continue;
           if (index > cursor) children.push({ type: "text", value: value.slice(cursor, index) });
           const source = matches[0];
+          if (!source) continue;
           const number = directNumber ?? numberByDocument.get(source.document_id)!;
           const token = `pi-citation-${number}-${bindings.size}`;
           bindings.set(token, { number, source });
@@ -81,10 +79,10 @@ function remarkGroundedCitations(
       return null;
     };
     const visit = (node: any) => {
-      if (!node || typeof node !== "object" || !Array.isArray(node.children)) return;
+      if (!node || typeof node !== "object" || NON_PROSE.has(node.type) || !Array.isArray(node.children)) return;
       for (let index = 0; index < node.children.length; index += 1) {
         const child = node.children[index];
-        const replacement = splitText(child, node.type);
+        const replacement = splitText(child);
         if (replacement) {
           node.children.splice(index, 1, ...replacement);
           index += replacement.length - 1;
@@ -94,6 +92,12 @@ function remarkGroundedCitations(
       }
     };
     visit(tree);
+    // Only prose transformed into actual citation buttons counts as coverage.
+    if (!showUncitedSources) return;
+    const cited = new Set(Array.from(bindings.values(), binding => binding.source));
+    if (sources.some(source => source && !cited.has(source))) {
+      tree.children.push({ type: "uncitedKnowledgeSources", data: { hName: "div", hProperties: { "data-uncited-knowledge-sources": true } } });
+    }
   };
 }
 
@@ -101,54 +105,79 @@ export function GroundedCitationMarkdown({
   content,
   grounding,
   onSelectSource,
+  showExcerpts = false,
+  showUncitedSources = false,
   className = "prose prose-sm max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words",
 }: {
   content: string;
   grounding?: KnowledgeGrounding | null;
   onSelectSource?: (sourceRef: string) => void;
+  showExcerpts?: boolean;
+  showUncitedSources?: boolean;
   className?: string;
 }) {
-  const sources = useMemo(() => sourceBindings(grounding), [grounding]);
+  const sources = useMemo(() => knowledgeSourcesInCitationOrder(grounding), [grounding]);
   const bindings = useMemo(() => new Map<string, CitationBinding>(), [content, grounding]);
-  const plugin = useMemo(() => remarkGroundedCitations(sources, bindings), [bindings, sources]);
-
-  return (
-    <div className={className}>
-      <ReactMarkdown
-        // Preserve literal ranges without changing the stored/cited content.
-        remarkPlugins={[...markdownRemarkPlugins(), plugin]}
-        components={{
-          pre({ children }) {
-            const codeChild = React.Children.toArray(children).find(
-              (child): child is React.ReactElement => React.isValidElement(child) && child.type === "code",
-            );
-            if (!codeChild) return <pre>{children}</pre>;
-            const props = codeChild.props as { className?: string; children?: React.ReactNode };
-            const raw = String(props.children ?? "").replace(/\n$/, "");
-            const language = /language-([\w-]+)/.exec(props.className || "")?.[1] || "text";
-            return <CodeArtifact code={raw} language={language} showOpenInPanel={false} />;
-          },
-          button({ children, ...props }) {
-            const tokenValue = (props as Record<string, unknown>)["data-pi-citation-token"];
-            const token = typeof tokenValue === "string" ? tokenValue : "";
-            const binding = token ? bindings.get(token) : undefined;
-            if (!binding) return <button {...props}>{children}</button>;
-            return (
-              <button
-                type="button"
-                className="mx-0.5 inline-flex align-baseline font-medium text-primary underline decoration-primary/35 underline-offset-2 hover:decoration-primary focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={`查看引用 ${binding.number}：${binding.source.document_name}`}
-                data-testid="pi-inline-citation"
-                onClick={() => onSelectSource?.(binding.source.source_ref)}
-              >
-                {children}
-              </button>
-            );
-          },
-        }}
-      >
-        {content}
-      </ReactMarkdown>
-    </div>
+  const plugin = useMemo(
+    () => remarkGroundedCitations(sources, bindings, showUncitedSources),
+    [bindings, showUncitedSources, sources],
   );
+
+  return <MarkdownRenderer
+    content={content}
+    className={className}
+    remarkPlugins={[plugin]}
+    components={{
+      button({ node, children, ...props }) {
+        const token = node?.properties?.["data-pi-citation-token"] ?? node?.properties?.dataPiCitationToken;
+        const binding = typeof token === "string" ? bindings.get(token) : undefined;
+        if (!binding) return <button {...props}>{children}</button>;
+        return <GroundedCitation binding={binding} showExcerpt={showExcerpts} onSelectSource={onSelectSource}>
+          {children}
+        </GroundedCitation>;
+      },
+      div({ node, children, ...props }) {
+        if (!(node?.properties?.["data-uncited-knowledge-sources"] ?? node?.properties?.dataUncitedKnowledgeSources)) return <div {...props}>{children}</div>;
+        const cited = new Set(Array.from(bindings.values(), binding => binding.source));
+        return <div className="not-prose mt-3 flex flex-wrap items-center gap-2 border-t border-faint pt-2" data-testid="answer-sources">
+          <span className="text-xs text-muted-foreground">参考来源</span>
+          {sources.map((source, index) => source && !cited.has(source) && (
+            <GroundedCitation key={index} binding={{ number: index + 1, source }}
+              showExcerpt onSelectSource={onSelectSource} uncited>
+              [{index + 1}] {source.document_name}{source.page_no ? ` · 第 ${source.page_no} 页` : ""}
+            </GroundedCitation>
+          ))}
+        </div>;
+      },
+    }}
+  />;
+}
+
+function GroundedCitation({ binding, children, onSelectSource, showExcerpt, uncited = false }: {
+  binding: CitationBinding;
+  children: React.ReactNode;
+  onSelectSource?: (sourceRef: string) => void;
+  showExcerpt: boolean;
+  uncited?: boolean;
+}) {
+  const { number, source } = binding;
+  const openFile = onSelectSource && source.source_ref ? () => onSelectSource(source.source_ref) : undefined;
+  const showPopover = uncited || (showExcerpt && (Boolean(source.excerpt) || !openFile));
+  const button = <button
+    type="button"
+    className="mx-0.5 inline-flex align-baseline font-medium text-primary underline decoration-primary/35 underline-offset-2 hover:decoration-primary focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    aria-label={`查看引用 ${number}：${source.document_name}`}
+    data-testid={uncited ? "answer-source-chip" : "pi-inline-citation"}
+    onClick={showPopover ? undefined : openFile}
+  >{children}</button>;
+  if (!showPopover) return button;
+  return <Popover>
+    <PopoverTrigger asChild>{button}</PopoverTrigger>
+    <PopoverContent align="start" className="max-h-96 w-96 overflow-y-auto p-4"
+      data-testid={uncited ? "answer-source-detail" : "inline-citation-excerpt"}>
+      <p className="break-words text-sm font-medium">{source.document_name}{source.page_no ? ` · 第 ${source.page_no} 页` : ""}</p>
+      {source.excerpt && <blockquote className="mt-2 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-sm leading-6">{source.excerpt}</blockquote>}
+      {openFile && <button type="button" className="mt-3 text-sm text-primary underline" onClick={openFile}>查看文件</button>}
+    </PopoverContent>
+  </Popover>;
 }

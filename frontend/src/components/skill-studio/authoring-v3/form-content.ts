@@ -21,11 +21,13 @@ export const processingOptions = [
   { key: "encounter", title: "一次住院病历", hint: "围绕一次住院的病历，逐项检查并整理报告。" },
   { key: "document", title: "按文档逐段整理", hint: "整理下方依据资料中选定的文档，自动切段、逐段整理，再汇总导出。" },
 ] as const;
+export const referenceAssetRole = { key: "reference", title: "只附上供阅读", folder: "references/", hint: "上传后随能力保存。" } as const;
+
 export const assetRoles: { key: AuthoringFormAssetRole; title: string; folder: string; hint: string }[] = [
   { key: "input_sample", title: "要处理的材料", folder: "assets/samples/input/", hint: "使用时要处理的文件，可以用来试跑" },
   { key: "output_sample", title: "期望结果示例", folder: "assets/samples/output/", hint: "展示期望的结果，供以后对照" },
   { key: "template", title: "空白表格/报告模板", folder: "assets/templates/", hint: "供自己对照表头或报告格式，系统不会自动套用" },
-  { key: "reference", title: "随技能携带的参考材料", folder: "references/", hint: "随技能带走、供读取，不能检索、不出页码" },
+  referenceAssetRole,
   { key: "script", title: "脚本", folder: "scripts/", hint: "已有的文字脚本" },
   { key: "readme", title: "自定义使用说明（README）", folder: "README.md", hint: "告诉使用者上传什么、怎么看结果，只能有一份" },
 ];

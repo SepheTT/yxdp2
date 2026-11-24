@@ -118,8 +118,9 @@ function shortDate(value: string | null | undefined): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
-function facadeState(tenant: AdminExternalTenantSummary): string {
+function facadeState(tenant: AdminExternalTenantSummary): string | null {
   if (!tenant.facade_user_exists) return "未创建";
+  if (tenant.facade_user_active === (tenant.status === "active")) return null;
   return tenant.facade_user_active ? "已启用" : "未启用";
 }
 
@@ -307,6 +308,7 @@ export default function ExternalTenantsPage(): JSX.Element {
     }
   }
 
+  const showAccountState = tenants.some(tenant => facadeState(tenant) !== null);
   const tenantCount = tenants.length;
   const activeCount = tenants.filter((tenant) => tenant.status === "active").length;
   const exposureCount = tenants.reduce((sum, tenant) => sum + Number(tenant.active_exposure_count || 0), 0);
@@ -406,7 +408,7 @@ export default function ExternalTenantsPage(): JSX.Element {
                   <TableRow>
                     <TableHead className="w-[18%] whitespace-nowrap">调用方</TableHead>
                     <TableHead className="w-[8%] whitespace-nowrap">状态</TableHead>
-                    <TableHead className="w-[22%] whitespace-nowrap">外部调用账号</TableHead>
+                    {showAccountState && <TableHead className="w-[15%] whitespace-nowrap">外部调用账号</TableHead>}
                     <TableHead className="w-[16%] whitespace-nowrap">Key</TableHead>
                     <TableHead className="w-[8%] whitespace-nowrap">开放 API</TableHead>
                     <TableHead className="w-[8%] whitespace-nowrap">30天调用</TableHead>
@@ -428,10 +430,7 @@ export default function ExternalTenantsPage(): JSX.Element {
                       <TableCell className="whitespace-nowrap">
                         <Badge variant={tenantBadgeVariant(tenant.status)}>{accountStatusLabel(tenant.status)}</Badge>
                       </TableCell>
-                      <TableCell className="overflow-hidden">
-                        <div className="text-xs">{facadeState(tenant)}</div>
-                        <div className="truncate font-mono text-[11px] text-muted-foreground" title={tenant.facade_user_id || "-"}>{tenant.facade_user_id || "-"}</div>
-                      </TableCell>
+                      {showAccountState && <TableCell className="text-xs">{facadeState(tenant) || "—"}</TableCell>}
                       <TableCell className="overflow-hidden font-mono text-xs">
                         <div className="truncate" title={tenant.active_key_prefix || "-"}>{tenant.active_key_prefix || "-"}</div>
                       </TableCell>
@@ -497,9 +496,7 @@ export default function ExternalTenantsPage(): JSX.Element {
                   <DetailMetric label="状态">
                     <Badge variant={tenantBadgeVariant(detail.tenant.status)}>{accountStatusLabel(detail.tenant.status)}</Badge>
                   </DetailMetric>
-                  <DetailMetric label="外部调用账号">
-                    <div>{facadeState(detail.tenant)}</div>
-                  </DetailMetric>
+                  {facadeState(detail.tenant) && <DetailMetric label="外部调用账号">{facadeState(detail.tenant)}</DetailMetric>}
                   <DetailMetric label="现用密钥">
                     <div className="font-mono text-xs whitespace-nowrap">{detail.tenant.active_key_prefix || "-"}</div>
                   </DetailMetric>
@@ -508,6 +505,9 @@ export default function ExternalTenantsPage(): JSX.Element {
                     {detail.tenant.last_error_code && <AdminTechnicalDetails>{() => <code>{detail.tenant.last_error_code}</code>}</AdminTechnicalDetails>}
                   </DetailMetric>
                 </div>
+                {detail.tenant.facade_user_id && <AdminTechnicalDetails title="外部调用账号技术详情">
+                  {() => <code className="break-all">{detail.tenant.facade_user_id}</code>}
+                </AdminTechnicalDetails>}
 
                 <div className="space-y-2">
                   <div className="mb-2 text-sm font-semibold">API key</div>

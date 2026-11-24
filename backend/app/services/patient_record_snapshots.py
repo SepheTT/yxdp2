@@ -18,7 +18,7 @@ import uuid
 
 from fastapi import HTTPException
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, fetch_one, utc_now_iso, get_conn
+from app.core.database import execute, fetch_all, fetch_one, loads_json, utc_now_iso, get_conn
 from app.core.private_file_sources import PATIENT_RECORD_SNAPSHOT
 from app.core.storage import build_storage_key, get_storage, require_local_path
 from app.services.upload_service import register_stored_file
@@ -138,6 +138,42 @@ def list_source_records(conn, actor_id, *, role='member', mc_code=None, visit_da
         WHERE {predicate}
         ORDER BY i.visit_date DESC NULLS LAST,i.id LIMIT %s OFFSET %s""",
         (actor_id, actor_id, *version_args, role=='admin', actor_id, *encounter_args, actor_id, *params, limit, offset))
+    if rows:
+        from app.services.patient_record_his_structured import cover_diagnosis_bindings, json_field, labelled
+        summaries = fetch_all(conn, """SELECT mcid, data_source, data_json, data_content
+            FROM mda_medcase_data
+            WHERE mcid=ANY(%s)
+              AND ((data_source='SUMMARY' AND data_type='CASE_INFO') OR data_source='CASE_COVER')""",
+            ([row['source_record_id'] for row in rows],))
+        fields = {
+            'department': ('department', ('科室', '入院科室')),
+            'diagnosis': ('diagnosis', ('诊断', '出院诊断')),
+        }
+        by_record = {}
+        for summary in summaries:
+            if not summary['data_content']:
+                continue
+            known = by_record.setdefault(summary['mcid'], {})
+            if summary['data_source'] == 'CASE_COVER':
+                primary = labelled(summary, '主要诊断')
+                if primary and not re.search(r'[:：]', primary[0]):
+                    span = primary[1]
+                    diagnosis = cover_diagnosis_bindings(summary['data_content'], span['detail_start'], span['detail_end'])
+                    if diagnosis:
+                        known.setdefault('primary_diagnosis', set()).add(diagnosis['name'][0].strip())
+                continue
+            raw = loads_json(summary.get('data_json'), {})
+            if not isinstance(raw, dict):
+                continue
+            detail = {**summary, 'data_json': raw}
+            for key, (raw_key, labels) in fields.items():
+                match = json_field(detail, raw_key, labels)
+                if match:
+                    known.setdefault(key, set()).add(match[0].strip())
+        for row in rows:
+            for key, values in by_record.get(row['source_record_id'], {}).items():
+                if len(values) == 1:
+                    row[key] = next(iter(values))
     return {'items':json_rows(rows),'total':total}
 
 

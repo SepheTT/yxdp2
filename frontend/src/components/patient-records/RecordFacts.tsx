@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -119,7 +118,7 @@ const KEY_REVIEW_FIELDS = new Set([
   "incision_class", "healing_grade", "anesthesia",
 ]);
 
-function ReviewDetails({ fact }: { fact: PatientRecordFact }) {
+function ReviewDetails({ fact, compact = false }: { fact: PatientRecordFact; compact?: boolean }) {
   const conflicts = Object.entries(fact.missing_fields || {}).flatMap(([key, reason]) => {
     const label = MISSING_LABELS[key] || HIS_FIELD_LABELS[key] || "部分资料";
     if (reason === "source_conflict") return [`${label}与正文冲突，请对照原文。`];
@@ -130,10 +129,13 @@ function ReviewDetails({ fact }: { fact: PatientRecordFact }) {
     }
     return KEY_REVIEW_FIELDS.has(key) ? [`原文未能确认${label}。`] : [];
   });
-  return conflicts.length ? <ul className="text-xs text-amber-700 dark:text-amber-300">
-    {[...new Set(conflicts)].map(reason => <li key={reason}>{reason}</li>)}
-  </ul> : fact.quality === "needs_review"
-    ? <p className="text-xs text-amber-700 dark:text-amber-300">请对照原文核对。</p> : null;
+  return <>
+    {compact && fact.quality === "needs_review" && <span className="text-xs text-amber-700 dark:text-amber-300">待核对</span>}
+    {conflicts.length ? <ul className="text-xs text-amber-700 dark:text-amber-300">
+      {[...new Set(conflicts)].map(reason => <li key={reason}>{reason}</li>)}
+    </ul> : !compact && fact.quality === "needs_review" &&
+      <p className="text-xs text-amber-700 dark:text-amber-300">请对照原文核对。</p>}
+  </>;
 }
 
 function factValue(fact: PatientRecordFact, key: string) {
@@ -203,12 +205,12 @@ function FactTable({ dimension, items, onLocate, canReadRaw }: {
                 const value = factValue(fact, column.key);
                 return <td key={column.key} className="max-w-[22rem] break-words px-3 py-2">
                   {value && ["value", "findings", "conclusion", "details"].includes(column.key)
-                    ? <MarkdownRenderer content={value} /> : value || <span className="text-muted-foreground">—</span>}
+                    ? <p className="whitespace-pre-wrap break-words">{value}</p> : value || <span className="text-muted-foreground">—</span>}
                   {dimension === "basic_info" && column.key === "value" && typeof fact.his_metadata?.allergen === "string" ? <p className="mt-1 text-sm">过敏药物：{fact.his_metadata.allergen}</p> : null}
                   {column.key === "name" && fact.combination_unclear ? (
                     <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">组合关系不明确，请查看医嘱原件。</p>
                   ) : null}
-                  {column.key === "name" ? <ReviewDetails fact={fact} /> : null}
+                  {column.key === "name" ? <ReviewDetails fact={fact} compact={dimension === "medication_order"} /> : null}
                 </td>;
               })}
               <td className="px-3 py-2">
@@ -440,7 +442,7 @@ function RecordFactsContent({ versionId, onLocate, onPage, canReadRaw = false, h
         </div> : null}
       </details>
       <h2 className="font-semibold">{dimension === "medication_order" ? "本次病历用药一览" : label}</h2>
-      {dimension === "medication_order" ? <p className="text-xs text-muted-foreground">范围为本次读入的医嘱。实际给药请以给药记录为准。</p> : null}
+      {dimension === "medication_order" ? <p className="text-xs text-muted-foreground">实际给药请以给药记录为准。{shown.some(fact => fact.quality === "needs_review") && "标为待核对的医嘱，请点出处对照原文。"}</p> : null}
       <nav aria-label="分类维度" className="flex flex-wrap gap-2">
         {DIMENSIONS.map(item => <Button key={item.key} type="button" size="sm" variant={item.key === dimension ? "default" : "outline"}
           aria-current={item.key === dimension ? "true" : undefined} onClick={() => {

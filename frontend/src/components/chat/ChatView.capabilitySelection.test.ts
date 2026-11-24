@@ -18,7 +18,6 @@ import {
   canApplyTerminalHistoryHydration,
 } from "./capabilitySelection";
 import {
-  KB_FAST_BETA_SCOPE_NOTICE,
   KB_FAST_BETA_SOURCE_ENTRY_LABEL,
   effectiveChatRequestTransport,
   executeChatStop,
@@ -306,11 +305,7 @@ async function main() {
   assert.equal(isKbFastAnswerEnabled(" TRUE "), true);
   assert.equal(initialKbAnswerMode(false), "deep_agent");
   assert.equal(initialKbAnswerMode(true), "fast_answer");
-  assert.equal(
-    KB_FAST_BETA_SCOPE_NOTICE,
-    "适合正文类知识查询；复杂表格、完整目录、孤立脚注和多阶段研究可能只能提供部分结果。",
-  );
-  assert.equal(KB_FAST_BETA_SOURCE_ENTRY_LABEL, "查看相关原文");
+  assert.equal(KB_FAST_BETA_SOURCE_ENTRY_LABEL, "按原文重新查");
   assert.equal(kbFastBetaSourceEntryMode(), "evidence_first");
   assert.equal(kbAnswerModeUsesDirectEndpoint(kbFastBetaSourceEntryMode(), true), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", false), false);

@@ -92,6 +92,10 @@ function summary(row: Row): string {
     .filter(Boolean)
     .join(" · ");
 }
+const recordTimestamp = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "medium",
+});
+
 function rowName(row: Row): string {
   if (row.kind === "version" && !row.encounter) return summary(row);
   return safeVisitTitle(row.kind === "encounter" ? row.encounter : row.encounter!);
@@ -219,7 +223,27 @@ export default function PatientRecordsPage() {
   });
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const page = Math.min(filters.page, pageCount);
-  const current = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const current = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(row => {
+    const pending = row.kind === "version" && !row.version.encounter_id;
+    const shownVersion = row.kind === "encounter"
+      ? versionsById.get(row.encounter.default_readable_version_id || row.encounter.latest_active_version_id || "")
+      : row.version;
+    const emptySource = filters.status === "active" && (patientRecordHasEmptySource(shownVersion)
+      || (row.kind === "encounter" && row.encounter.default_empty_source === true));
+    const ready = row.kind === "encounter" && readyVersionIds.has(row.encounter.default_readable_version_id ?? "");
+    const processing = shownVersion?.processing;
+    const organizing = [processing?.recognition?.status, processing?.directory?.status, processing?.classification?.status]
+      .some(status => status === "running" || status === "pending" || status === "queued");
+    const state = filters.status === "voided" ? "已作废"
+      : emptySource ? EMPTY_HIS_MESSAGE : pending ? "待确认身份" : ready ? "可运行检查"
+      : organizing ? "正在整理" : "暂不可运行";
+    const knownReason = organizing || processing?.classification?.status === "paused"
+      ? patientRecordNotReadyReason(shownVersion) : null;
+    const reason = state === "正在整理" || state === "暂不可运行"
+      ? knownReason || "请打开病历查看处理情况。" : null;
+    return { row, pending, shownVersion, state, reason, emptySource };
+  });
+  const showRecordStatus = current.some(({ state }) => state !== "可运行检查");
   function changeQuery(value: string) {
     setQuery(value);
     const qref = value ? filters.qref || crypto.randomUUID() : "";
@@ -369,33 +393,18 @@ export default function PatientRecordsPage() {
                   {canWrite ? <TableHead>选择</TableHead> : null}
                   <TableHead>病历</TableHead>
                   <TableHead>就诊概要</TableHead>
-                  <TableHead>病历状态</TableHead>
+                  {showRecordStatus && <TableHead>病历状态</TableHead>}
                   <TableHead className="w-80">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {current.map((row) => {
+                {current.map(({ row, pending, shownVersion, state, reason, emptySource }) => {
                   const id =
                     row.kind === "encounter" ? row.encounter.encounter_id : row.version.version_id;
                   const record = row.kind === "encounter" ? row.encounter : row.version;
                   const canManage = canManagePatientRecord(user, record);
-                  const pending = row.kind === "version" && !row.version.encounter_id;
-                  const shownVersion = row.kind === "encounter"
-                    ? versionsById.get(row.encounter.default_readable_version_id || row.encounter.latest_active_version_id || "")
-                    : row.version;
-                  const emptySource = filters.status === "active" && (patientRecordHasEmptySource(shownVersion)
-                    || (row.kind === "encounter" && row.encounter.default_empty_source === true));
-                  const ready = row.kind === "encounter" && readyVersionIds.has(row.encounter.default_readable_version_id ?? "");
-                  const processing = shownVersion?.processing;
-                  const organizing = [processing?.recognition?.status, processing?.directory?.status, processing?.classification?.status]
-                    .some(status => status === "running" || status === "pending" || status === "queued");
-                  const state = filters.status === "voided" ? "已作废"
-                    : emptySource ? EMPTY_HIS_MESSAGE : pending ? "待确认身份" : ready ? "可运行检查"
-                    : organizing ? "正在整理" : "暂不可运行";
-                  const knownReason = organizing || processing?.classification?.status === "paused"
-                    ? patientRecordNotReadyReason(shownVersion) : null;
-                  const reason = state === "正在整理" || state === "暂不可运行"
-                    ? knownReason || "请打开病历查看处理情况。" : null;
+                  const sourceTime = shownVersion?.read_at || shownVersion?.created_at;
+                  const timestamp = sourceTime ? new Date(sourceTime) : null;
                   return (
                     <TableRow key={`${row.kind}:${id}`}>
                       {canWrite ? <TableCell><input type="checkbox" aria-label={`选择病历 ${rowName(row)}`}
@@ -409,6 +418,9 @@ export default function PatientRecordsPage() {
                         }} /></TableCell> : null}
                       <TableCell className="font-medium">
                         <div>{rowName(row)}</div>
+                        {timestamp && !Number.isNaN(timestamp.getTime()) && <div className="text-xs font-normal text-muted-foreground">
+                          {shownVersion?.source_kind === "mda_medcase" ? "读入" : "上传"} · {recordTimestamp.format(timestamp)}
+                        </div>}
                         {record.uploaded_by !== userId ? (
                           <div className="text-xs font-normal text-muted-foreground">上传人：{record.uploader_name || "未填写姓名"}</div>
                         ) : null}
@@ -416,10 +428,10 @@ export default function PatientRecordsPage() {
                       <TableCell className="max-w-md break-words">
                         <RecordVisitSummary summary={row.kind === "encounter" ? row.encounter.visit_summary : row.version.visit_summary} />
                       </TableCell>
-                      <TableCell>
+                      {showRecordStatus && <TableCell>
                         <span>{state}</span>
                         {reason ? <p className="text-xs text-muted-foreground">{reason}</p> : null}
-                      </TableCell>
+                      </TableCell>}
                       <TableCell>
                         <div className="flex items-center gap-1">
                           <Button variant="link" size="sm" onClick={() => router.push(href(row))}>

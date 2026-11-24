@@ -48,7 +48,7 @@ assert.equal(
   "recommendations are question-only hints and never auto-route",
 );
 
-assert.deepEqual(kbAnswerActionsForStatus("succeeded"), ["view_sources", "deep_analysis"]);
+assert.deepEqual(kbAnswerActionsForStatus("succeeded"), ["deep_analysis"]);
 assert.deepEqual(kbAnswerActionsForStatus("retrieval_empty"), [
   "view_sources",
   "deep_analysis",

@@ -56,7 +56,7 @@ export function formError(error: unknown) {
       content_release_managed: capabilityEditorBlockedLabel("content_release_managed")!,
       assist_edit_changed: "这段正文已变化。请直接编辑原文，或请助手重新核对。",
       workflow_return_batch_single_ineligible: "这个版本暂不能用于逐份汇总。请核对输入和结果样子，病历检查还需完成管理员批准。",
-      form_version_source_unavailable: "无法还原该版本的填写原稿，请返回能力详情核对版本。",
+      form_version_source_unavailable: "这个版本的填写原稿无法恢复。",
       form_preserved_body_required: "请填写正文。",
       form_preserved_assets_unsupported: "这个技能导入时只有正文、没有附件，沿用原设置时不能添加附件；请移除附件后重新核对。",
       form_preserved_unavailable: "暂时读不到原版本的设置，不能在表单里修改；请稍后重试，仍不行请联系管理员。",
@@ -219,7 +219,7 @@ export function useAuthoringForm() {
   const [busy, setBusy] = useState(false);
   const [recordAdopting, setRecordAdopting] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [loadFailure, setLoadFailure] = useState<{ id: string; message: string } | null>(null);
+  const [loadFailure, setLoadFailure] = useState<{ id: string; message: string; code?: string } | null>(null);
   const [actionError, setError] = useState<string | null>(null);
   const loadFailedId = loadFailure?.id ?? null;
   const currentLoadFailed = !!loadFailedId && (!draft || loadFailedId === draft.form_draft_id);
@@ -279,7 +279,12 @@ export function useAuthoringForm() {
       window.history.replaceState(window.history.state, "", url);
       setLoadFailure(null);
       return next;
-    } catch (err) { setLoadFailure({ id, message: formError(err) }); }
+    } catch (err) {
+      setLoadFailure({
+        id, message: formError(err),
+        code: err instanceof ApiRequestError ? err.error_code || err.detail || err.message : undefined,
+      });
+    }
     finally { operation.current = false; setLoading(false); }
   }, [receiveSaved]);
 
@@ -624,7 +629,7 @@ export function useAuthoringForm() {
 
   useAuthoringLeaveGuard(dirty);
 
-  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, switchCreationRoute, adoptAssistEdit, dirty, busy, loading, loadFailedId, currentLoadFailed, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
+  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, switchCreationRoute, adoptAssistEdit, dirty, busy, loading, loadFailedId, loadErrorCode: loadFailure?.code, currentLoadFailed, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
     editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, recordAdopting, startRecordForm, startDescriptionForm, confirmWritingShape,
     getEditEpoch: () => epoch.current };
 }

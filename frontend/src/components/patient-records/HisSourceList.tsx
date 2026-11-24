@@ -166,6 +166,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
   const states = Object.values(progress);
   const counted = (state: ReadProgress["state"]) => states.filter((item) => item.state === state).length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const hasVisitDetails = rows.some(row => row.department || row.primary_diagnosis || row.diagnosis);
   return <section aria-label="院内病案列表" className="space-y-5">
     <p className="text-sm text-muted-foreground">读入后，你、同科室同事和管理员可按权限查看。没有设置科室时，只有你和管理员可查看。明细较多时，读入和后续检查可能较久。</p>
     <form className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4"
@@ -219,6 +220,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
         <TableHeader><TableRow>
           <TableHead className="w-12">选择</TableHead>
           <TableHead>病案号</TableHead><TableHead>就诊日期</TableHead>
+          {hasVisitDetails && <TableHead>科室与诊断</TableHead>}
           <TableHead>明细</TableHead><TableHead>读入情况</TableHead>
           <TableHead className="w-32">操作</TableHead>
         </TableRow></TableHeader>
@@ -232,6 +234,12 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
           <TableCell>{row.visit_date ?? "未提供"}
             {row.visit_type === 2 || row.visit_type === 1 ? <div className="text-xs text-muted-foreground">{row.visit_type === 2 ? "住院" : "门诊"}</div> : null}
           </TableCell>
+          {hasVisitDetails && <TableCell className="max-w-sm break-words">
+            {row.department && <div>{row.department}</div>}
+            {(row.primary_diagnosis || row.diagnosis) && <div className="text-muted-foreground">
+              {row.primary_diagnosis ? `主要诊断 · ${row.primary_diagnosis}` : `诊断 · ${row.diagnosis}`}
+            </div>}
+          </TableCell>}
           <TableCell><div>约 {new Intl.NumberFormat('zh-CN').format(row.detail_count)} 条明细</div>{row.detail_count === 0 ?
             <div className="text-xs font-normal text-muted-foreground">无明细</div> : null}</TableCell>
           <TableCell>{progress[row.source_record_id] ? <ReadStatus item={progress[row.source_record_id]} />

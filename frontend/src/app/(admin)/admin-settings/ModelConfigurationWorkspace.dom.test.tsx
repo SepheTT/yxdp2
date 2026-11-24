@@ -122,10 +122,19 @@ const REGISTRY = {
 
 async function run() {
   const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
-  const { ModelConfigurationWorkspace } = await import("./ModelConfigurationWorkspace");
+  const { ModelConfigurationWorkspace, MODEL_SETTINGS_TABS } = await import("./ModelConfigurationWorkspace");
+  function ModelWorkspaceHarness(props: Omit<React.ComponentProps<typeof ModelConfigurationWorkspace>, "activeTab" | "onTabChange">) {
+    const [activeTab, setActiveTab] = React.useState<(typeof MODEL_SETTINGS_TABS)[number][0]>("usage");
+    return <>
+      <div role="tablist">
+        {MODEL_SETTINGS_TABS.map(([value, label]) => <button key={value} role="tab" aria-selected={value === activeTab} onClick={() => setActiveTab(value)}>{label}</button>)}
+      </div>
+      <ModelConfigurationWorkspace {...props} activeTab={activeTab} onTabChange={setActiveTab} />
+    </>;
+  }
 
   render(
-    <ModelConfigurationWorkspace
+    <ModelWorkspaceHarness
       registry={REGISTRY}
       modelInfo={null}
       loading={false}
@@ -135,7 +144,7 @@ async function run() {
     />
   );
 
-  for (const label of ["用途设置", "模型服务", "可用模型", "高级设置"]) {
+  for (const label of ["用途设置", "模型服务", "可用模型", "模型高级设置"]) {
     assert.ok(screen.getByRole("tab", { name: label }), `${label} tab exists`);
   }
   const chooseTab = (label: string) => {
@@ -166,7 +175,7 @@ async function run() {
   assert.match(document.body.textContent || "", /验证结果/);
   assert.match(document.body.textContent || "", /验证未通过/);
 
-  chooseTab("高级设置");
+  chooseTab("模型高级设置");
   assert.match(document.body.textContent || "", /仅平台管理员可见/);
   assert.ok(screen.getByRole("combobox", { name: "文档整理与提取使用模型" }));
   assert.match(document.body.textContent || "", /修改后只影响尚未开始的新任务/);
@@ -199,7 +208,7 @@ async function run() {
     { ...REGISTRY.models[1], model_id: "disabled-chat", status: "disabled" as const },
   ] };
   render(
-    <ModelConfigurationWorkspace
+    <ModelWorkspaceHarness
       registry={zeroQualificationRegistry}
       modelInfo={null}
       loading={false}
@@ -221,7 +230,7 @@ async function run() {
   assert.match(requests[0].url, /\/admin\/llm\/scenario-assignments$/);
   assert.equal((requests[0].body as unknown as { authoring_model_id: string }).authoring_model_id, "model-balanced");
   requests.length = 0;
-  chooseTab("高级设置");
+  chooseTab("模型高级设置");
   const authoringRoute = screen.getByRole("combobox", { name: "能力制作使用模型" }) as HTMLSelectElement;
   assert.equal(Array.from(authoringRoute.options).find((option) => option.value === "model-fast")?.disabled, false);
   fireEvent.change(authoringRoute, { target: { value: "model-fast" } });
@@ -235,7 +244,7 @@ async function run() {
     providers: REGISTRY.providers.map((provider) => ({ ...provider, status: "disabled" as const })),
   };
   render(
-    <ModelConfigurationWorkspace
+    <ModelWorkspaceHarness
       registry={disabledProviderRegistry}
       modelInfo={null}
       loading={false}
@@ -252,14 +261,14 @@ async function run() {
     authoring_model_checks: REGISTRY.authoring_model_checks.map((check) => ({ ...check, matches_current_config: false })),
     task_routing: REGISTRY.task_routing.map((route, index) => index === 0 ? { ...route, model_id: "unavailable-model" } : route),
   };
-  render(<ModelConfigurationWorkspace registry={changedIdentityRegistry} modelInfo={null} loading={false}
+  render(<ModelWorkspaceHarness registry={changedIdentityRegistry} modelInfo={null} loading={false}
     registryMode="true" registryForcedDisabled={false} onRefresh={async () => changedIdentityRegistry} />);
   assert.ok(screen.getByText("历史检测，当前配置未确认"));
   assert.doesNotMatch(document.body.textContent || "", /5\/6 题通过/);
   const distinctLabels = Array.from((screen.getByRole("combobox", { name: "智能能力制作模型" }) as HTMLSelectElement).options)
     .filter(option => option.value && !option.disabled).map(option => option.text);
   assert.equal(new Set(distinctLabels).size, distinctLabels.length);
-  chooseTab("高级设置");
+  chooseTab("模型高级设置");
   const previewSection = screen.getByText("影响预览").closest("[data-slot=card]");
   assert.match(previewSection?.textContent || "", /所选模型不可用/);
   assert.doesNotMatch(previewSection?.textContent || "", /相同显示名/);
@@ -269,7 +278,7 @@ async function run() {
     models: REGISTRY.models.map((model) => model.model_id === "model-quality" ? { ...model, capabilities: ["vision"] } : model),
     task_routing: [REGISTRY.task_routing[2], ...REGISTRY.task_routing.slice(0, 2)],
   };
-  render(<ModelConfigurationWorkspace registry={visionOnlyRegistry} modelInfo={null} loading={false}
+  render(<ModelWorkspaceHarness registry={visionOnlyRegistry} modelInfo={null} loading={false}
     registryMode="true" registryForcedDisabled={false} onRefresh={async () => visionOnlyRegistry} />);
   const assertUnavailableSelection = (name: string) => {
     const select = screen.getByRole("combobox", { name }) as HTMLSelectElement;
@@ -278,7 +287,7 @@ async function run() {
     assert.match(select.selectedOptions[0].text, /不支持对话/);
   };
   assertUnavailableSelection("智能能力制作模型");
-  chooseTab("高级设置");
+  chooseTab("模型高级设置");
   assertUnavailableSelection("能力制作使用模型");
   const unavailablePreview = screen.getByText("影响预览").closest("[data-slot=card]");
   assert.match(unavailablePreview?.textContent || "", /不支持对话/);

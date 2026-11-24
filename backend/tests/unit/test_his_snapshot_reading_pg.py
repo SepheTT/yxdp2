@@ -31,6 +31,56 @@ class SnapshotReadingPGTests(SnapshotPGBase):
         r=self.client().post(base+'/identity-confirmation',json={'revision':1,'action':'new','values':[{'field':c['field'],'value':c['value'],'candidate_id':c['candidate_id']}]})
         self.assertEqual(r.status_code,200,r.text);return r.json()['data']['encounter_id']
 
+    def test_his_picker_projects_only_source_bound_unique_visit_fields(self):
+        source = self.seed()
+        matched = {'department': '合成科室', 'diagnosis': '合成摘要诊断'}
+        conflict = {'department': '不同科室', 'diagnosis': '不同摘要诊断'}
+        with self.connection() as conn:
+            for raw, text in ((matched, matched), (conflict, matched)):
+                conn.execute("""INSERT INTO mda_medcase_data
+                    (id,mcid,data_source,data_type,data_content,data_json)
+                    VALUES(%s,%s,'SUMMARY','CASE_INFO',%s,%s::jsonb)""",
+                    (uuid.uuid4().hex, source, json.dumps(text, ensure_ascii=False), json.dumps(raw)))
+        response = self.client().post('/api/v1/patient-records/his-records/query',
+                                      json={'mc_code': '00012345', 'limit': 50, 'offset': 0})
+        self.assertEqual(response.status_code, 200)
+        row = next(r for r in response.json()['data']['items'] if r['source_record_id'] == source)
+        self.assertEqual(row['department'], '合成科室')
+        self.assertEqual(row['diagnosis'], '合成摘要诊断')
+        self.assertNotIn('primary_diagnosis', row)
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO mda_medcase_data
+                (id,mcid,data_source,data_type,data_content,data_json)
+                VALUES(%s,%s,'SUMMARY','CASE_INFO',%s,%s::jsonb)""",
+                (uuid.uuid4().hex, source, json.dumps(conflict, ensure_ascii=False), json.dumps(conflict)))
+        response = self.client().post('/api/v1/patient-records/his-records/query',
+                                      json={'mc_code': '00012345', 'limit': 50, 'offset': 0})
+        self.assertEqual(response.status_code, 200)
+        row = next(r for r in response.json()['data']['items'] if r['source_record_id'] == source)
+        self.assertNotIn('department', row)
+        self.assertNotIn('diagnosis', row)
+
+    def test_his_picker_primary_diagnosis_requires_unambiguous_original_and_writer(self):
+        confirmed, ambiguous = self.seed(), self.seed()
+        covers = ((confirmed, '主要诊断：合成诊断 A12.3 无'),
+                  (ambiguous, '主要诊断：疾病编码'), (ambiguous, '可能诊断：不可展示'))
+        with self.connection() as conn:
+            for source, body in covers:
+                conn.execute("""INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content,data_json)
+                    VALUES(%s,%s,'CASE_COVER','CASE_INFO',%s,'{}'::jsonb)""", (uuid.uuid4().hex, source, body))
+        path = '/api/v1/patient-records/his-records/query'
+        query = {'mc_code': '00012345', 'limit': 50, 'offset': 0}
+        response = self.client().post(path, json=query)
+        self.assertEqual(response.status_code, 200)
+        rows = {row['source_record_id']: row for row in response.json()['data']['items']}
+        self.assertEqual(rows[confirmed]['primary_diagnosis'], '合成诊断')
+        self.assertNotIn('primary_diagnosis', rows[ambiguous])
+        for role, profile in (('viewer', 'standard'), ('member', 'chat_first')):
+            with self.subTest(role=role, profile=profile):
+                denied = self.client(role=role, profile=profile).post(path, json=query)
+                self.assertEqual(denied.status_code, 403)
+                self.assertNotIn('合成诊断', denied.text)
+
     def test_ready_only_after_directory_complete_before_and_after_identity(self):
         source=self.seed();r=self.read(source);eid=self.confirm(r['version_id'])
         base='/api/v1/patient-records/versions/'+r['version_id']

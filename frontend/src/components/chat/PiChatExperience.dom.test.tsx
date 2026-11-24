@@ -99,6 +99,24 @@ async function main() {
   assert.ok(shortCitations.container.textContent?.includes("[9]"));
   cleanup();
 
+  selected = "";
+  const sameDocumentPage = { ...grounding.sources[0], source_ref: "source-secret-c", page_no: 21, excerpt: "另一页的完整原文。" };
+  const fastCitations = render(<GroundedCitationMarkdown content="第一句 [1]，第二句 [2]，第三句 [3]。"
+    grounding={{ ...grounding, sources: [...grounding.sources, sameDocumentPage] }}
+    showExcerpts onSelectSource={sourceRef => { selected = sourceRef; }} />);
+  assert.equal(fastCitations.queryByText("另一页的完整原文。"), null);
+  fireEvent.click(fastCitations.getByRole("button", { name: /查看引用 2/ }));
+  const second = fastCitations.getByTestId("inline-citation-excerpt");
+  assert.match(second.textContent ?? "", /头孢曲松说明书 · 第 8 页/);
+  assert.ok(within(second).getByText("应根据患者情况调整给药方案。"));
+  assert.equal(selected, "", "opening an excerpt does not request the file preview");
+  cleanup();
+  const thirdCitation = render(<GroundedCitationMarkdown content="第三句 [3]。"
+    grounding={{ ...grounding, sources: [...grounding.sources, sameDocumentPage] }} showExcerpts />);
+  fireEvent.click(thirdCitation.getByRole("button", { name: /查看引用 3/ }));
+  assert.match(thirdCitation.getByTestId("inline-citation-excerpt").textContent ?? "", /第 21 页另一页的完整原文/);
+  cleanup();
+
   const activity = {
     contract_version: "pi_chat_activity/v1" as const,
     snapshot_seq: 4,

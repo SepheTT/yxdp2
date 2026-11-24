@@ -108,6 +108,57 @@ class AttachedRunReadsPG(unittest.TestCase):
             self.assertEqual(first['total'], 5)
             self.assertNotIn('合成患者姓名', json.dumps(first['items'] + second['items'], ensure_ascii=False))
 
+    def test_versions_and_member_run_list_project_the_exact_recorded_version(self):
+        from app.api.v1.skills import get_skill_versions
+        from app.schemas.auth import CurrentUser
+        from app.services.skill_snapshot_service import _version_snapshot_dir
+
+        historical, unnumbered, unknown = (uuid.uuid4().hex for _ in range(3))
+        created_at = '2026-11-01'
+        published_at = '2026-11-05T13:25:00Z'
+        versions = [
+            (historical, '2026-10-30', 'historical release', 'fixture', '2026-11-03T13:25:00Z'),
+            (unnumbered, created_at, None, 'fixture', published_at),
+            (unknown, '2026-11-02', None, None, None),
+        ]
+        with self.connection() as conn:
+            conn.execute("UPDATE skill_versions SET created_at='2026-11-10' WHERE skill_version_id=%s", (self.svid,))
+            for version_id, date, note, path, publication in versions:
+                conn.execute("""INSERT INTO skill_versions(skill_version_id,skill_id,version_label,release_note,
+                    snapshot_path,created_at) VALUES(%s,%s,'fixture',%s,%s,%s)""",
+                    (version_id, self.sid, note, path, date))
+                if publication:
+                    directory = _version_snapshot_dir(self.sid, version_id)
+                    directory.mkdir(parents=True)
+                    (directory / 'manifest.json').write_text(json.dumps({
+                        'skill_id': self.sid, 'version_id': version_id, 'published_at': publication,
+                    }))
+                conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,
+                    status,run_purpose,created_at) VALUES(%s,%s,%s,%s,'fixture','success','production_review',%s)""",
+                    (version_id, self.sid, version_id, self.other, date))
+
+            author = CurrentUser(user_id=self.owner, role='member', display_name='合成作者', auth_method='test')
+            member = CurrentUser(user_id=self.other, role='member', display_name='合成成员', auth_method='test')
+            authored = get_skill_versions(self.sid, conn=conn, current_user=author)['data']
+            self.assertEqual({item['skill_version_id']: item['published_version_number'] for item in authored},
+                             {historical: 1, self.svid: 2, unnumbered: None, unknown: None})
+            visible = get_skill_versions(self.sid, conn=conn, current_user=member)['data']
+            self.assertEqual([(item['skill_version_id'], item['published_version_number']) for item in visible],
+                             [(self.svid, 2)])
+            listed = routes.list_skill_runs(conn, skill_id=self.sid, user_id=self.other, role='member',
+                                            department=None, is_department_head=False)
+            rows = {item['run_id']: item for item in listed['items']}
+            for run_id, number, date, publication in [
+                (historical, 1, '2026-10-30', '2026-11-03T13:25:00Z'),
+                (unnumbered, None, created_at, published_at),
+                (unknown, None, '2026-11-02', None),
+                (self.ordinary, 2, '2026-11-10', None),
+            ]:
+                with self.subTest(run=run_id):
+                    self.assertEqual(rows[run_id]['capability_version_number'], number)
+                    self.assertEqual(rows[run_id]['capability_version_created_at'], date)
+                    self.assertEqual(rows[run_id]['capability_version_published_at'], publication)
+
     def test_run_list_snapshot_matches_unrestricted_acl_candidate_scans(self):
         from app.services import patient_record_run_access as access
 

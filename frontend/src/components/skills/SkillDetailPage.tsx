@@ -43,26 +43,20 @@ import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 const message = (error: unknown) => error instanceof ApiRequestError
   ? error.message
   : "暂时无法加载，请稍后重试。";
-const versionState = (version: SkillVersion) => version.is_published ? "当前发布" : version.snapshot_digest ? "历史发布" : "草稿";
+const versionState = (version: SkillVersion) => version.is_published ? "当前发布" : (version.published_version_number || version.snapshot_digest || version.published_at) ? "历史发布" : "草稿";
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
 
-type VersionWithNumber = SkillVersion & { published_version_number?: number | null };
-type RunWithVersion = ReviewListResponse["items"][number] & {
-  capability_version_number?: number | null;
-  capability_version_created_at?: string | null;
-};
-
-function versionDisplay(item: VersionWithNumber, config?: SkillRunConfigV2 | null) {
+function versionDisplay(item: SkillVersion, config?: SkillRunConfigV2 | null) {
   const configuredNumber = config?.selected_version_id === item.skill_version_id ? config?.selected_version_number : undefined;
   return formatVersionDisplay({ versionNumber: item.published_version_number ?? configuredNumber, createdAt: item.created_at })
-    ?? (versionState(item) === "草稿" ? "草稿" : "版本未记录");
+    ?? formatVersionDate(item.published_at);
 }
 
 function versionOption(item: SkillVersion, config?: SkillRunConfigV2 | null) {
   const name = versionDisplay(item, config);
-  // Distinguish unnumbered legacy releases by the saved time when it is available.
-  const savedTime = !name.startsWith("第 ") && formatVersionDate(item.created_at) ? date(item.created_at) : null;
-  return [name, savedTime, versionState(item) === name ? null : versionState(item)].filter(Boolean).join(" · ");
+  const state = versionState(item);
+  const draftTime = state === "草稿" && formatVersionDate(item.created_at) ? date(item.created_at) : null;
+  return [name, state, draftTime].filter(Boolean).join(" · ");
 }
 
 function inputFields(version?: SkillVersion) {
@@ -353,10 +347,10 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
                 <li key={step.step_id}>{step.label} · {step.version_label} · {step.skill_version_id}</li>)}</ul>}</AdminTechnicalDetails>
             </> : <WorkflowCardDetail definition={canAuthor ? version?.compiled_dsl : undefined} />
               : resourceError ? <p role="alert">{resourceError}</p> : !resources ? <p role="status">正在加载文件…</p>
-              : <SkillResourceTree key={versionId} skillName={skill.skill_name} versionLabel={version ? versionDisplay(version, usageConfig) : "版本未记录"} resources={resources} onOpenFile={openFile} />}
+              : <SkillResourceTree key={versionId} skillName={skill.skill_name} versionLabel={version ? versionOption(version, usageConfig) : "能力资料"} resources={resources} onOpenFile={openFile} />}
           </Card></TabsContent>}
           {hasDecision && <TabsContent value="decision"><Card className="p-4 space-y-3">
-            {version && !version.is_published && version.snapshot_digest && publishedVersion && <p role="status">正在查看历史版本，当前发布：{versionDisplay(publishedVersion, usageConfig)}</p>}
+            {version && !version.is_published && version.snapshot_digest && publishedVersion && <p role="status">正在查看历史版本，当前发布：{versionDisplay(publishedVersion, usageConfig) ?? "已发布版本"}</p>}
             {decisionError ? <p role="alert">{decisionError}</p> : decision ? <DecisionRulesView key={versionId} rules={decision} /> : <p role="status">正在读取评分规则…</p>}
           </Card></TabsContent>}
           {canRead && <TabsContent value="versions" className="space-y-3">
@@ -378,7 +372,11 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
               </div>
               <Table><TableHeader><TableRow><TableHead>版本</TableHead><TableHead>改动</TableHead><TableHead className="text-right">操作</TableHead></TableRow></TableHeader>
                 <TableBody>{versions.map(item => <TableRow key={item.skill_version_id}>
-                  <TableCell><p className="text-sm font-medium">{versionDisplay(item, usageConfig)}</p><Badge variant="outline">{versionState(item)}</Badge>{formatVersionDate(item.created_at) && !versionDisplay(item, usageConfig).startsWith("第 ") && <p className="mt-1 text-xs text-muted-foreground">{date(item.created_at)}</p>}</TableCell>
+                  <TableCell>
+                    {versionDisplay(item, usageConfig) && <p className="text-sm font-medium">{versionDisplay(item, usageConfig)}</p>}
+                    <Badge variant="outline">{versionState(item)}</Badge>
+                    {versionState(item) === "草稿" && formatVersionDate(item.created_at) && <p className="mt-1 text-xs text-muted-foreground">{date(item.created_at)}</p>}
+                  </TableCell>
                   <TableCell>{item.release_note && (machineReleaseNote(item.release_note)
                     ? <AdminTechnicalDetails>{() => <p>{item.release_note}</p>}</AdminTechnicalDetails>
                     : <MarkdownRenderer content={item.release_note} />)}</TableCell>
@@ -397,7 +395,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
               {!version.is_published && version.snapshot_digest && <div className="flex flex-wrap items-center gap-2">
                 <input aria-label="回滚原因" placeholder="回滚原因（选填）" className="rounded border p-2 text-sm" value={rollbackReason} onChange={event => setRollbackReason(event.target.value)} />
                 <p className="text-xs text-muted-foreground">回滚会同时恢复该版的依据资料。无可验证资料快照的旧版需创建草稿、确认资料并重新试跑发布。</p>
-                <Button variant="outline" disabled={releaseBusy} onClick={() => { if (window.confirm(`确定回滚到${versionDisplay(version, usageConfig)}并恢复该版依据资料？`)) void changeRelease("rollback"); }}>回滚到此版本</Button>
+                <Button variant="outline" disabled={releaseBusy} onClick={() => { if (window.confirm(`确定回滚到${versionDisplay(version, usageConfig) ?? "该历史版本"}并恢复该版依据资料？`)) void changeRelease("rollback"); }}>回滚到此版本</Button>
               </div>}
               {version.is_published && hasEncounterInput && <RecordBatchDraft key={`${skillId}:${versionId}`} skillId={skillId} versionId={versionId}
                 entry={version.authoring_meta?.record_batch_entry as import("@/lib/api").RecordBatchEntry | undefined} />}
@@ -411,9 +409,9 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
                 : !runs ? <p role="status">正在加载运行记录…</p>
                 : !runs.items.length ? <p className="p-4 text-sm text-muted-foreground">还没有可查看的运行</p>
                 : <><Table><TableHeader><TableRow><TableHead>运行时间</TableHead><TableHead>材料</TableHead><TableHead>能力版本</TableHead><TableHead>结果</TableHead><TableHead className="text-right">操作</TableHead></TableRow></TableHeader>
-                  <TableBody>{runs.items.map((run: RunWithVersion) => <TableRow key={run.run_id}>
+                  <TableBody>{runs.items.map((run: ReviewListResponse["items"][number]) => <TableRow key={run.run_id}>
                     <TableCell>{date(run.created_at)}</TableCell><TableCell>{run.display_subtitle || run.display_title || run.case_name}</TableCell>
-                    <TableCell>{formatVersionDisplay({ versionNumber: run.capability_version_number, createdAt: run.capability_version_created_at }) ?? "版本未记录"}</TableCell>
+                    <TableCell>{formatVersionDisplay({ versionNumber: run.capability_version_number, createdAt: run.capability_version_created_at }) ?? formatVersionDate(run.capability_version_published_at) ?? "—"}</TableCell>
                     <TableCell><RunResultStatusBadge run={run} /></TableCell>
                     <TableCell className="text-right"><Button asChild size="sm" variant="ghost"><Link href={withStudioReturnTo(`/skill-runs/${encodeURIComponent(run.run_id)}`, selfHref)}>查看结果</Link></Button></TableCell>
                   </TableRow>)}</TableBody></Table>

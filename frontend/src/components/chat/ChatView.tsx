@@ -437,10 +437,7 @@ export function documentAnswerModeForCurrentRequest(requestBody: unknown): "mode
     : null;
 }
 
-export const KB_FAST_BETA_SCOPE_NOTICE =
-  "适合正文类知识查询；复杂表格、完整目录、孤立脚注和多阶段研究可能只能提供部分结果。";
-
-export const KB_FAST_BETA_SOURCE_ENTRY_LABEL = "查看相关原文";
+export const KB_FAST_BETA_SOURCE_ENTRY_LABEL = "按原文重新查";
 
 export type ChatRequestTransport = "fast_answer" | "messages";
 
@@ -2715,56 +2712,22 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                 data-fast-answer-enabled="true"
                 data-primary-entry-count="1"
               >
-                <Badge variant="secondary" className="h-7 rounded-full px-3 text-xs font-medium">
-                  知识库快速查证
-                </Badge>
-                <Badge variant="outline" className="ml-1 text-[10px]">
-                  EXPERIMENTAL · NOT PRODUCTION QUALIFIED
-                </Badge>
-                {kbAnswerMode === "fast_answer" ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 rounded-full px-3 text-xs"
-                      disabled={status === "submitted" || status === "streaming"}
-                      onClick={() => setKbAnswerMode("evidence_first")}
-                    >
-                      只看原文
-                    </Button>
-                    {activeKbScope.selectedDocumentIds.length > 0 ? (
-                      <div className="flex items-center gap-1.5" data-testid="kb-active-document-scope">
-                        <Badge variant="outline" className="text-[10px]">
-                          已限定{activeKbScope.selectedDocumentIds.length}份文档
-                        </Badge>
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="sm"
-                          className="h-auto p-0 text-xs"
-                          disabled={status === "submitted" || status === "streaming"}
-                          onClick={clearActiveKbScope}
-                        >
-                          清除范围
-                        </Button>
-                      </div>
-                    ) : null}
-                    <div
-                      className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-muted-foreground"
-                      data-testid="kb-fast-beta-scope"
-                    >
-                      <span>快速查询当前知识库，并显示可核验来源。</span>
-                      <span>{KB_FAST_BETA_SCOPE_NOTICE}</span>
-                    </div>
-                  </>
-                ) : null}
-                {kbAnswerMode === "evidence_first" ? (
-                  <div className="flex basis-full flex-wrap items-center gap-2 text-xs leading-5 text-muted-foreground" data-testid="kb-evidence-first-notice">
-                    <span>下一条问题将只返回可核验原文，不生成总结。</span>
-                    <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setKbAnswerMode("fast_answer")}>返回快速回答</Button>
-                  </div>
-                ) : null}
+                <div className="flex items-center gap-x-3 text-xs text-muted-foreground"
+                  data-testid={kbAnswerMode === "evidence_first" ? "kb-evidence-first-notice" : "kb-fast-beta-scope"}>
+                  <span data-testid={activeKbScope.selectedDocumentIds.length ? "kb-active-document-scope" : undefined}>
+                    {kbAnswerMode === "evidence_first" ? "只查原文" : "查询范围"} · {[
+                      activeKbScope.selectedDocumentIds.length ? `${activeKbScope.selectedDocumentIds.length} 份资料` : "",
+                      activeKbScope.selectedCollectionIds.length ? `${activeKbScope.selectedCollectionIds.length} 个资料集` : "",
+                    ].filter(Boolean).join("、") || "全部资料"}
+                  </span>
+                  {(activeKbScope.selectedDocumentIds.length > 0 || activeKbScope.selectedCollectionIds.length > 0) && <Button type="button" variant="link" size="sm"
+                    className="h-auto p-0 text-xs" disabled={status === "submitted" || status === "streaming"} onClick={clearActiveKbScope}>清除范围</Button>}
+                  <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs"
+                    disabled={status === "submitted" || status === "streaming"}
+                    onClick={() => setKbAnswerMode(kbAnswerMode === "evidence_first" ? "fast_answer" : "evidence_first")}>
+                    {kbAnswerMode === "evidence_first" ? "返回快速回答" : "只查原文"}
+                  </Button>
+                </div>
               </div>
             ) : null}
           </div>
@@ -3195,12 +3158,10 @@ const KB_ANSWER_ACTION_LABELS: Record<KbAnswerAction, string> = {
 
 function KbFastAnswerActions({
   status,
-  selectedDocumentCount,
   disabled,
   onAction,
 }: {
   status: KbFastAnswerMeta["status"];
-  selectedDocumentCount: number;
   disabled: boolean;
   onAction: (action: KbAnswerAction) => void;
 }) {
@@ -3212,11 +3173,6 @@ function KbFastAnswerActions({
       data-testid="kb-answer-actions"
       data-fast-status={status}
     >
-      {selectedDocumentCount > 0 ? (
-        <span className="self-center text-xs text-muted-foreground" data-testid="kb-answer-document-scope">
-          已限定{selectedDocumentCount}份文档
-        </span>
-      ) : null}
       {actions.map((action) => {
         const Icon = action === "view_sources"
           ? FileSearch
@@ -3685,20 +3641,20 @@ export const MessageBubble = React.memo(function MessageBubble({
     />
   ) : null;
 
+  const reviewedComposableBody = composableEvidenceActionsEnvelope
+    ? reviewedComposableAnswerBody(composableEvidenceActionsEnvelope) : null;
+  const usesGroundedMarkdown = !reviewedComposableBody && !turnCardNode && !isUser
+    && !isPiDefaultAgentTurn && knowledgeGrounding?.status === "used" && knowledgeGrounding.sources.length > 0;
   const renderedMessageBlocks = (() => {
-    if (
-      !turnCardNode
-      && !isUser
-      && !isPiDefaultAgentTurn
-      && knowledgeGrounding?.status === "used"
-      && knowledgeGrounding.sources.length > 0
-    ) {
+    if (usesGroundedMarkdown) {
       return [
         <GroundedCitationMarkdown
           key={`${message.id}:grounded-markdown`}
           content={message.content}
           grounding={knowledgeGrounding}
-          onSelectSource={setPreviewKnowledgeSourceRef}
+          onSelectSource={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
+          showExcerpts
+          showUncitedSources
         />,
       ];
     }
@@ -3851,10 +3807,8 @@ export const MessageBubble = React.memo(function MessageBubble({
               </div>
             ) : (
               <>
-                {composableEvidenceActionsEnvelope
-                  ? reviewedComposableAnswerBody(composableEvidenceActionsEnvelope) ?? renderedMessageBlocks
-                  : renderedMessageBlocks}
-                {!isUser && !isPiDefaultAgentTurn ? (
+                {reviewedComposableBody ?? renderedMessageBlocks}
+                {!isUser && !isPiDefaultAgentTurn && !usesGroundedMarkdown ? (
                   <AnswerSourcesWithPreview grounding={knowledgeGrounding} owner={knowledgeSourceOwner} />
                 ) : null}
               </>
@@ -3886,7 +3840,6 @@ export const MessageBubble = React.memo(function MessageBubble({
             {!isUser && kbFastAnswer && kbFastAnswer.answerMode === "fast_answer" && onKbAnswerAction ? (
               <KbFastAnswerActions
                 status={kbFastAnswer.status}
-                selectedDocumentCount={kbFastAnswer.selectedDocumentIds.length}
                 disabled={kbAnswerActionDisabled}
                 onAction={(action) => onKbAnswerAction?.(
                   action,

@@ -316,7 +316,7 @@ export function latestKbFastAnswerScope(messages: readonly unknown[]): {
 export function kbAnswerActionsForStatus(status: KbFastAnswerStatus): KbAnswerAction[] {
   switch (status) {
     case "succeeded":
-      return ["view_sources", "deep_analysis"];
+      return ["deep_analysis"];
     case "retrieval_empty":
     case "evidence_insufficient":
       return ["view_sources", "deep_analysis", "narrow_question"];

@@ -22,6 +22,7 @@ const connection: ExternalConnection = {
 let operations: ExternalConnection["operations"] = [];
 let listRequests = 0;
 const redirects: string[] = [];
+mock("next/link", { __esModule: true, default: ({ children, href }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a> });
 mock("next/navigation", { useRouter: () => ({ replace: (href: string) => redirects.push(href) }) });
 mock("@/components/layout/header", { Header: () => null });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
@@ -48,6 +49,8 @@ afterEach(() => {
 test("empty operations give one message and keep the create entry", async () => {
   const view = render(<Page />);
   const section = within(await view.findByRole("region", { name: "B. 可用操作" }));
+  assert.ok(view.getByRole("heading", { name: "外部系统连接", level: 1 }));
+  assert.equal(view.getByRole("link", { name: "管理中心" }).getAttribute("href"), "/platform-config");
   assert.equal(section.getByText("还没有配置可用操作。").textContent, "还没有配置可用操作。");
   assert.equal(section.queryByText("能力和流程只能使用这里配置的操作。"), null);
   fireEvent.click(section.getByRole("button", { name: "新建操作" }));
