@@ -91,6 +91,64 @@ class ReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 submit_result(result, version=v, run_id='run1', original_input={'text': 'changed'})
 
+    def test_batch_display_keeps_signed_partial_problem_and_rejects_unverified_reports(self):
+        import json
+        from app.services.check_runner import _host_object
+        from app.services.general_task_service import build_skill_version_snapshot
+        from app.services.skill_result_view_service import _verified_display_report, display_outcome
+
+        v = version()
+        v['output_schema_json']['result_contract']['checks'].append(
+            dict(check_id='c2', label='检查二', instruction='核对数量', source_quote='核对数量', scope_id='s1'))
+        obj = object_input()
+        source = {key: obj[key] for key in ('file_id', 'file_hash', 'sheet')}
+        frozen = {key: value for key, value in obj.items() if key not in source}
+        frozen['cell_refs'] = {'A2': {**source, 'coordinate': 'A2'}}
+        tool_inputs = {'drug_label': {'name': '名称'}}
+        parent = 'parent1'
+        with patch('app.core.database.fetch_one', side_effect=[
+                {'parent_run_id': parent, 'user_id': 'owner'},
+                {'frozen_input_json': json.dumps(frozen), 'result_json': json.dumps({'child_run': {'run_id': 'run1'}})},
+                {'inputs_json': json.dumps({'_table_review': {'inputs': {'mapping': {'tool_inputs': tool_inputs}}}})},
+        ]), patch('app.services.table_review_service.execution_access', return_value=(True, None)):
+            obj = _host_object(None, 'run1', '', {'parent_run_id': parent, 'item_key': 'item1'})
+        binding = report.binding_for(run_id='run1', version_id='version1', obj=obj)
+        value = report.object_report(binding=binding, group=Group('g1', '组1', ('u1',)),
+            units=[Unit('u1', 'g1', '合成条目', obj['rows'][0]['fields'], {**source, 'row': 2})],
+            scopes=[Scope('s1', '所有条目', 'each')],
+            checks=[CheckItem('c1', '检查一', '核对名称', 's1'), CheckItem('c2', '检查二', '核对数量', 's1')],
+            decisions=[ScopeDecision('u1', ['s1'], '已纳入', '在范围内')],
+            cells=[Cell('c1', 'u1', 'issue', '存在合成问题', unit_ids=['u1']),
+                   Cell('c2', 'u1', 'not_checked', '没有收到结论', origin='host', gap='not_submitted')],
+            pairs=[], basis=[], basis_gaps={}, ddi_package=None, result_scope='all')
+        original = {'text': '合成输入'}
+        result = submit_result(dict(status='success', output_object=value), version=v,
+            run_id='run1', original_input=original, check_runner_binding=binding, check_runner_object=obj)
+        self.assertEqual(result['status'], 'failed')
+        adopted = adopt_child_result(result, run_id='run1', version_id='version1', original_input=original, check_input=True)
+        saved = report.project_for_table(adopted['output_object'],
+            {'item_key': 'item1', 'verdict_map': {'合理': '合理', '不合理': '不合理', '需人工': '需人工'}})
+        item = dict(profile='user_table_review/v1', item_key='item1', frozen_input_json=json.dumps(frozen),
+                    result_json=json.dumps({'result': saved}))
+        child = dict(run_id='run1', skill_version_id='version1', status=result['status'], output=result['output'],
+                     inputs_json=json.dumps(original), output_object_json=json.dumps(value),
+                     trace_json=json.dumps({'agent_trace': result['trace']}),
+                     skill_version_snapshot_json=json.dumps(build_skill_version_snapshot(v)))
+        row = dict(label='组1', state='not_checked', execution_status='failed', result_completion={'state': 'incomplete'})
+        verified = _verified_display_report(item, child, None, table_tool_inputs=tool_inputs)
+        self.assertEqual(verified, value)
+        self.assertEqual(display_outcome(row, verified), ('problem', '组1 · 检查一'))
+
+        for invalid_item, invalid_child, invalid_tools in (
+            (dict(item, result_json='{}'), child, tool_inputs),
+            (item, dict(child, inputs_json=json.dumps({'text': '错输入'})), tool_inputs),
+            (item, dict(child, trace_json='{}'), tool_inputs),
+            (dict(item, item_key='other'), child, tool_inputs),
+            (item, child, {'other': {'column': '名称'}}),
+        ):
+            self.assertIsNone(_verified_display_report(invalid_item, invalid_child, None, table_tool_inputs=invalid_tools))
+        self.assertEqual(display_outcome(row, None), ('not_finished', None))
+
     def test_checker_authoring_is_an_explicit_opt_in(self):
         with patch.dict('os.environ', {}, clear=True): self.assertFalse(contract.authoring_enabled())
         with patch.dict('os.environ', {'CHECK_RUNNER_AUTHORING': '1'}): self.assertTrue(contract.authoring_enabled())

@@ -466,6 +466,11 @@ def _project_saved_version_preview(
         payload["knowledge_grounding"] = validated
     from app.services.run_answer_projection import project_run_answer
     project_run_answer(payload, {**row, 'output_object': result_report}, trace=agent_trace, technical_access=is_admin)
+    # The technical preview API retains the saved diagnostic and its stage.
+    # The browser still uses the same reader message as an ordinary member.
+    if is_admin and (saved_error := row.get('error_text')) and payload['error_text'] != saved_error:
+        payload['reader_error_text'] = payload['error_text']
+        payload['error_text'] = saved_error
     # Project the cleaned warnings with the saved scope before the generic reader pass.
     warnings = payload.pop('warnings')
     result_view = payload.get('result_view')

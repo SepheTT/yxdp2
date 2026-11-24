@@ -195,7 +195,12 @@ class TestRunAnswerProjection(unittest.TestCase):
                     for role in ('member', 'admin'):
                         with self.subTest(read=read.__name__, role=role, error=raw_error):
                             value = read(role)
-                            self.assertEqual(value.get('error', value.get('error_text')), reader_error)
+                            if read == trial and role == 'admin':
+                                self.assertEqual(value['error_text'], raw_error)
+                                self.assertEqual(value['reader_error_text'], reader_error)
+                            else:
+                                self.assertEqual(value.get('error', value.get('error_text')), reader_error)
+                                self.assertNotIn('reader_error_text', value)
                             self.assertFalse(value.get('answer_notice'))
                             analysis = value.get('analysis_result', value)
                             self.assertIsNone(analysis['output'])

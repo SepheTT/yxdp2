@@ -163,6 +163,14 @@ class CheckItemsEntriesPG(unittest.TestCase):
         self.assertEqual(preview['trace']['steps'], trace['steps'])
         self.assertEqual(preview['output_object'], json.loads(row['output_object_json']) if row['output_object_json'] else None)
         if outcome in ('fatal', 'tamper', 'failed_result'):
+            self.assertTrue(preview['technical_access'])
+            self.assertEqual(preview['error_stage'], row['error_stage'])
+            self.assertIn(row['error_text'], preview['answer_diagnostics'])
+            self.assertEqual(preview['reader_error_text'], '运行遇到系统错误，请稍后重新运行。')
+            with self.connection() as conn:
+                saved = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+            for key in ('error_text', 'error_stage', 'trace_json', 'agent_trace_json', 'output', 'output_object_json'):
+                self.assertEqual(saved[key], row[key], key)
             self.assertEqual(row['status'], 'failed')
             self.assertEqual(row['error_stage'], {'fatal': 'source_identity', 'tamper': 'execution',
                                                 'failed_result': 'completion'}[outcome])

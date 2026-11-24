@@ -38,22 +38,25 @@ const summary = { owner_user_id: 'test-owner', kind: "encounter_batch_summary_v1
 let denied = false;
 let holdReads = false;
 const pendingReads: { runId: string; resolve: (value: typeof summary) => void; reject: (error: Error) => void }[] = [];
+const resultReads: (string | null | undefined)[] = [];
 // The batch table reads one row per record from the result view; rows mirror the same synthetic records.
-const displays: Record<string, string> = { not_applicable: "未见问题", not_completed: "没查成" };
-function resultView(display?: string | null) {
-  const rows = summary.items.map((item) => ({ item_index: item.item_index, label: item.record_label, child_run_id: null,
-    state: item.status === "not_completed" ? "not_checked" : "legacy", bucket: item.status === "not_completed" ? "not_finished" : "clear", display: displays[item.status], view: null }));
-  const counts: Record<string, number> = {problem:0,manual:0,not_finished:0,clear:0};
-  for (const row of rows) counts[row.bucket]++;
-  const picked = rows.filter(row => !display || row.bucket === display);
-  return { schema: "result_view/v1", source: "batch", run_id: "batch", total: rows.length, counts, filtered: picked.length,
+function resultView(runId: string, displayBucket?: string | null) {
+  resultReads.push(displayBucket);
+  const rows = summary.items.map((item) => ({ item_index: item.item_index, label: item.record_label, child_run_id: null, view: null,
+    ...(item.status === "not_completed"
+      ? { state: "not_checked", bucket: "not_finished", display_bucket: "not_finished", display: "没查成", reasons: ["这份病历没有全部查完"] }
+      : { state: "legacy", bucket: "clear", display_bucket: "completed", display: "未见问题" }) }));
+  const picked = rows.filter(row => !displayBucket || row.display_bucket === displayBucket);
+  return { schema: "result_view/v1", source: "batch", run_id: runId, total: rows.length,
+    counts: { problem: 0, manual: 0, not_finished: 1, clear: 1 },
+    display_counts: { not_finished: 1, completed: 1 }, display_total: rows.length, filtered: picked.length,
     offset: 0, rows: picked, shape: null, unfinished: false };
 }
 mock("@/lib/api", { getBatchReport: async () => ({status: "not_supported", can_generate: false}), getBatchCheckSummary: async (runId: string) => {
   if (holdReads) return new Promise<typeof summary>((resolve, reject) => pendingReads.push({runId, resolve, reject}));
   if (denied) throw new Error("revoked"); return summary;
 },
-  getResultViewItems: async (_runId: string, query: {display?: string | null}) => resultView(query.display) });
+  getResultViewItems: async (runId: string, query: {display_bucket?: string | null}) => resultView(runId, query.display_bucket) });
 mock("next/link", { __esModule: true, default: ({ href, children }: any) => <a href={href}>{children}</a> });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
 mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
@@ -74,10 +77,12 @@ void (async () => {
     await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
   }
   await waitFor(() => assert.equal(rows(), 2));
-  const text = view.container.textContent ?? "";
-  assert.match(text, /2 份：有问题 0、需人工 0、未完成 1、正常 1/);
-  assert.ok(view.getByRole("button", { name: "正常 1" }));
-  assert.ok(view.getByRole("button", { name: "未完成 1" }));
+  const overview = within(view.getByRole("group", { name: "按结果筛选" }));
+  assert.deepEqual(overview.getAllByRole("button").map((button: HTMLElement) => button.textContent), ["全部 2", "没跑完 1", "已完成 1"]);
+  const completed = within(view.getByText("1217263").closest("tr")!);
+  assert.ok(completed.getByText("已完成"));
+  const unfinished = within(view.getByText("1223249").closest("tr")!);
+  assert.match(unfinished.getAllByRole("cell")[1].textContent ?? "", /没跑完.*这份病历没有全部查完/);
 
   const unchecked = await openRecord("1223249");
   assert.match(unchecked.textContent ?? "", /需人工确认药物类别：3/);
@@ -105,8 +110,10 @@ void (async () => {
   await waitFor(() => assert.equal(timers.size, 1));
   assert.deepEqual([...timerDelays.values()], [4000]);
   const table = running.getByTestId('batch-result-table');
-  fireEvent.click(running.getByRole('button', {name: '未完成 1'}));
+  fireEvent.click(running.getByRole('button', {name: '没跑完 1'}));
   await waitFor(() => assert.equal(running.container.querySelectorAll('tbody tr').length, 1));
+  assert.equal(resultReads.at(-1), 'not_finished');
+  assert.ok(running.getByText('1223249'));
   const readyBeforePoll = ready.length;
   holdReads = true;
   await act(async () => { timers.values().next().value!(); });
@@ -118,6 +125,7 @@ void (async () => {
   await act(async () => pendingReads.shift()!.resolve({...summary}));
   assert.ok(running.getByTestId('batch-result-table') === table);
   assert.equal(running.container.querySelectorAll('tbody tr').length, 1, 'selected filter survives polling');
+  assert.equal(resultReads.at(-1), 'not_finished');
 
   // The existing request sequence discards an older response even during background reads.
   await act(async () => { timers.values().next().value!(); });

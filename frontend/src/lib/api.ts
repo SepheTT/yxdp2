@@ -7298,7 +7298,7 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   execution_protocol?: string | null;
   run_purpose: "studio_eval";
   output?: string | null;
-  /** Stable backend code (e.g. authoring_result_json_missing_keys) on failure. */
+  /** Reader-facing failure message. Authorized diagnostics are separate. */
   error_text?: string | null;
   error_stage?: string | null;
   artifacts: GeneralTaskArtifact[];
@@ -7327,10 +7327,11 @@ export function listSavedVersionPreviews(skillId: string, versionId: string, pag
 }
 
 export async function getSavedVersionPreview(runId: string, signal?: AbortSignal): Promise<SavedVersionPreviewDetail> {
-  return requestJson<SavedVersionPreviewDetail>(
+  const { reader_error_text, ...detail } = await requestJson<SavedVersionPreviewDetail & { reader_error_text?: string }>(
     `/skill-editor/previews/${encodeURIComponent(runId)}`,
     { signal },
   );
+  return reader_error_text ? { ...detail, error_text: reader_error_text } : detail;
 }
 
 export async function listAudits(
