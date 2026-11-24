@@ -11979,6 +11979,7 @@ export type DocumentIdentityCard = {
 export type DocumentIdentityView = {
   doc_id: string; doc_title?: string; replacement_file_id?: string; revision: number; state: string;
   stale_filename_fields?: string[];
+  confirmed_stale_filename_fields?: string[];
   source_snapshot: Record<string, string | null>;
   card: DocumentIdentityCard | null; draft: DocumentIdentityCard | null;
   formal: DocumentIdentityCard['proposed_changes'];
