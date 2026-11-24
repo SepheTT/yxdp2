@@ -11,13 +11,23 @@ from typing import Any
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import StorageKeyError, normalize_storage_key
-from app.services.external_skill_facade_service import _external_artifact_root
+from app.services.external_skill_facade_service import TERMINAL_STATUSES, _external_artifact_root
 
 logger = logging.getLogger(__name__)
 
 _JSON_PARSE_FAILED = object()
 _ADMIN_RESULT_BLACKLIST_KEYS = {"markdown", "storage_key", "stored_path"}
 _CASE_REVIEW_REPORT_SCHEMA_VERSION = "case_review_report/v1"
+
+# The outer reference is text and old rows can have no reference or invalid JSON.
+# Only a general-run reference with the matching reverse external ID is linked.
+EXTERNAL_GENERAL_RUN_LINK_SQL = """gr.external_run_id = r.external_run_id
+    AND gr.run_purpose = 'production_review' AND gr.runtime_origin IN ('internal', 'external_facade')
+    AND CASE WHEN pg_input_is_valid(r.internal_run_ref_json, 'jsonb')
+             THEN jsonb_typeof(r.internal_run_ref_json::jsonb) = 'object'
+                  AND r.internal_run_ref_json::jsonb @> jsonb_build_object('kind', 'general_run', 'run_id', gr.run_id)
+             ELSE FALSE END"""
+EXTERNAL_ARCHIVE_TERMINAL_SQL = "r.status IN (" + ", ".join(repr(s) for s in sorted(TERMINAL_STATUSES)) + ")"
 
 
 def _validate_created_filter(raw: str | None, label: str) -> str | None:
@@ -315,8 +325,14 @@ def list_external_skill_runs(
     created_from: str | None = None,
     created_to: str | None = None,
     limit: int = 50,
+    archived: bool = False,
+    admin_user_id: str | None = None,
 ) -> dict[str, Any]:
-    clauses = ["1 = 1"]
+    from app.services.skill_run_router_service import (
+        RUN_ARCHIVE_ACL_CANDIDATE_SQL, RUN_ARCHIVE_TERMINAL_PARENT_SQL, run_archive_read_error,
+    )
+
+    clauses = ["gr.archived_at IS NOT NULL" if archived else "gr.archived_at IS NULL"]
     params: list[Any] = []
     created_from_value = _validate_created_filter(created_from, "created_from")
     created_to_value = _validate_created_filter(created_to, "created_to")
@@ -352,18 +368,31 @@ def list_external_skill_runs(
                r.internal_run_ref_json, r.worker_id, r.worker_claimed_at,
                r.worker_heartbeat_at, r.worker_attempts,
                r.cancel_requested_at, r.cancel_reason,
-               r.created_at, r.started_at, r.completed_at, r.facade_user_id
+               r.created_at, r.started_at, r.completed_at, r.facade_user_id, gr.archived_at,
+               CASE WHEN {RUN_ARCHIVE_TERMINAL_PARENT_SQL} AND {EXTERNAL_ARCHIVE_TERMINAL_SQL}
+                    THEN gr.run_id END AS archive_run_id,
+               {RUN_ARCHIVE_ACL_CANDIDATE_SQL} AS archive_acl_candidate
         FROM external_skill_runs r
         LEFT JOIN external_tenants t ON t.tenant_id = r.tenant_id
         LEFT JOIN external_api_keys k ON k.api_key_id = r.api_key_id
         LEFT JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
+        LEFT JOIN general_runs gr ON {EXTERNAL_GENERAL_RUN_LINK_SQL}
         WHERE {" AND ".join(clauses)}
         ORDER BY r.created_at DESC, r.external_run_id DESC
         LIMIT %s
         """,
         tuple(params + [safe_limit]),
     )
-    return {"runs": [_project_run_summary(dict(row)) for row in rows], "count": len(rows), "limit": safe_limit}
+    runs = []
+    for row in rows:
+        run_id = row.get("archive_run_id")
+        if run_id and row.get("archive_acl_candidate") and (
+            admin_user_id is None or run_archive_read_error(conn, run_id, user_id=admin_user_id, role="admin")
+        ):
+            run_id = None
+        runs.append({**_project_run_summary(dict(row)), "archived_at": row.get("archived_at"),
+                     "archive_run_id": run_id})
+    return {"runs": runs, "count": len(runs), "limit": safe_limit}
 
 
 def _external_reverse_exists(conn: Any, external_run_id: str) -> bool:

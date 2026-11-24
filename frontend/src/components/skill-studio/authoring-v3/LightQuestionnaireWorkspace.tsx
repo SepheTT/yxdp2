@@ -353,7 +353,7 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
               {status(current)==='需要重新确认'&&<p className="bl-callout bl-warning">{directlyChanged(current)?'你修改了这题的内容，请重新确认。原回答已保留。':changedUpstream?'“'+coreCopy[changedUpstream].title+'”改过了，请核对这里引用的做法是否仍适用。原回答已保留。':activeRow?.stale_reason||'这题引用的内容已经变化，请重新核对。原回答已保留。'}</p>}
               {fieldErrors.length>0&&<div ref={errorRef} id="light-field-errors" role="alert" tabIndex={-1} className="bl-callout bl-error">{fieldErrors.map((e,i)=><p key={i}>{e.message}</p>)}<p>补充后，再点“确认这一题”。已填写的内容会保留。</p></div>}
               {editingOptional&&activeRow?.default_readback&&<div className="bl-callout">
-                <strong>通用做法</strong><p className="whitespace-pre-wrap">{activeRow.default_readback}</p>
+                <strong>通用做法</strong><p className="whitespace-pre-wrap">{formatReadbackForDisplay(activeRow.default_readback)}</p>
                 {(directlyChanged(current)||lightSignature(raw(current))!==lightSignature(blankCore(current)))&&<Button variant="outline" disabled={locked} onClick={()=>void act(async()=>{edit(blankCore(current));await flush();})}>恢复通用做法</Button>}
               </div>}
               <LightCoreEditor plainRecordSources={simplified} key={current} answer={values[current]} onChange={edit} aspects={aspects} labels={labels} files={available} confirmedScopes={coreOrder.filter(k=>['已确认','不涉及',defaultAppliedLabel].includes(status(k)))} onGo={go} onSources={()=>{setPage(1);setPicker(true);}} onAdded={focus} invalidFields={fieldErrors.map(e=>e.field)} errorId="light-field-errors"/>
@@ -365,7 +365,7 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
                 const row=q?.core_questions?.find(question=>question.key===key);
                 return <div className="bl-reference" key={key}><div className="bl-grow"><strong>{coreCopy[key].title}</strong>
                   {row?.using_general_default&&<small className="bl-status confirmed">{defaultAppliedLabel}</small>}
-                  <p className="whitespace-pre-wrap">{row?.confirmation?.adopted_text||row?.default_readback}</p>
+                  <p className="whitespace-pre-wrap">{formatReadbackForDisplay(row?.confirmation?.adopted_text||row?.default_readback)}</p>
                   {(directlyChanged(key)||row?.stale_reason)&&<small>有修改待确认</small>}</div>
                   <Button variant="outline" aria-label={'修改'+coreCopy[key].title} onClick={()=>go(key)}>修改</Button></div>;
               })}</div>}
@@ -394,7 +394,7 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad,recordOnly=fa
     </main>
     <Dialog open={!!batch} onOpenChange={v=>{if(!v)setBatch(null);}}><DialogContent className="b1-light" style={{maxWidth:760,maxHeight:'85vh',overflowY:'auto'}}><DialogHeader><DialogTitle>核对这批建议</DialogTitle><DialogDescription>下面列出尚未确认的内容。只确认已写完整、且与你原意一致的部分；空着的内容继续保留。</DialogDescription></DialogHeader>
       <p className="bl-help-text">你的原话：{batch?.requirement}</p>
-      {batch?.rows.map(item=><section className="bl-subcard" key={item.key}><h3>{coreCopy[item.key].title} · {item.source?'助手建议，待你确认':'尚待补充'}</h3>{item.source&&<p>对应原话：{item.source}</p>}<p>{item.readback}</p>{!!item.missing.length&&<><p>还有内容需要补充或确认</p><ul>{item.missing.map((e,i)=><li key={i}>{e.message}</li>)}</ul></>}</section>)}
+      {batch?.rows.map(item=><section className="bl-subcard" key={item.key}><h3>{coreCopy[item.key].title} · {item.source?'助手建议，待你确认':'尚待补充'}</h3>{item.source&&<p>对应原话：{item.source}</p>}<p>{formatReadbackForDisplay(item.readback)}</p>{!!item.missing.length&&<><p>还有内容需要补充或确认</p><ul>{item.missing.map((e,i)=><li key={i}>{e.message}</li>)}</ul></>}</section>)}
       <DialogFooter><Button variant="outline" onClick={()=>setBatch(null)}>返回逐项修改</Button><Button disabled={locked} onClick={()=>void confirmSuggestions()}>确认以上可确认内容</Button></DialogFooter>
     </DialogContent></Dialog>
     <ReferencePicker open={picker} selected={selected} onClose={()=>setPicker(false)} onConfirm={files=>{meta(()=>{setSelected(files.map(f=>f.file_id));setReferences(files.map(fileOption));});setPicker(false);}}/>

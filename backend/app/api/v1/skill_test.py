@@ -739,11 +739,13 @@ async def api_preview_saved_version(
 @router.get('/{skill_id}/versions/{version_id}/previews', dependencies=[Depends(_require_saved_version_preview)])
 def api_list_saved_version_previews(
     skill_id: str, version_id: str, page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100), conn=Depends(get_db),
+    page_size: int = Query(20, ge=1, le=100), archived: bool = False, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role('member')),
 ):
     from app.services.skill_access_policy import is_skill_owner_or_admin
     from app.services.skill_run_router_service import studio_history_rows
+    if archived and current_user.role != 'admin':
+        raise HTTPException(403, 'admin_filter_required')
     skill = fetch_one(conn, """SELECT s.owner_user_id,s.updated_by FROM skills s
         JOIN skill_versions v ON v.skill_id=s.skill_id
         WHERE s.skill_id=%s AND v.skill_version_id=%s AND s.execution_profile='general_flexible'""",
@@ -751,9 +753,10 @@ def api_list_saved_version_previews(
     if not skill or not is_skill_owner_or_admin(skill, current_user):
         raise HTTPException(404, 'Skill version not found')
     rows = studio_history_rows(conn, skill_id=skill_id, version_id=version_id,
-                               user_id=current_user.user_id, role=current_user.role)
+                               user_id=current_user.user_id, role=current_user.role, archived=archived)
     start = (page - 1) * page_size
-    fields = ('run_id', 'status', 'created_at', 'started_at', 'ended_at', 'duration_ms')
+    fields = ('run_id', 'status', 'created_at', 'started_at', 'ended_at', 'duration_ms',
+              'archived_at', 'can_archive')
     return dict(items=[{key: row[key] for key in fields} for row in rows[start:start+page_size]],
                 total=len(rows), page=page, page_size=page_size)
 

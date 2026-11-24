@@ -164,11 +164,13 @@ def processing_view(conn, row):
             'directory': progress['document_structure'], 'classification': classification}
 
 
-def confirmations(conn, eid, owner):
-    return fetch_all(conn, """SELECT c.confirmation_id,c.version_id,c.confirmed_values_json
+def confirmations(conn, eid, owner, *, include_voided_initial=False):
+    # Only the root's initial confirmation supplied its persisted location fallback.
+    return fetch_all(conn, """SELECT c.confirmation_id,c.version_id,c.confirmed_values_json,v.status AS version_status
         FROM encounter_identity_confirmations c JOIN encounter_versions v ON v.version_id=c.version_id
-        WHERE v.encounter_id=ANY(%s) AND v.uploaded_by=%s AND v.status='active'
-        ORDER BY c.confirmed_at,c.confirmation_id""", (members(conn, eid), owner))
+        WHERE v.encounter_id=ANY(%s) AND v.uploaded_by=%s AND
+          (v.status='active' OR (%s AND v.status='voided' AND v.encounter_id=%s AND v.upload_sequence=1))
+        ORDER BY c.confirmed_at,c.confirmation_id""", (members(conn, eid), owner, include_voided_initial, eid))
 
 
 def match_identity(left, right):

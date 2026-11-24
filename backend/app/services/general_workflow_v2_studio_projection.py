@@ -488,6 +488,7 @@ def list_workflow_v2_test_runs(
     user_id: str,
     is_admin: bool,
     limit: int = MAX_TEST_RUN_HISTORY,
+    archived: bool = False,
 ) -> dict[str, Any]:
     """Owner-scoped Studio test history for one exact Version.
 
@@ -499,7 +500,7 @@ def list_workflow_v2_test_runs(
 
     from app.services.skill_run_router_service import studio_history_rows
     rows = studio_history_rows(conn, skill_id=skill_id, version_id=version_id,
-                               user_id=user_id, role='admin' if is_admin else 'member')
+                               user_id=user_id, role='admin' if is_admin else 'member', archived=archived)
     limit = max(1, min(int(limit or MAX_TEST_RUN_HISTORY), MAX_TEST_RUN_HISTORY))
     items: list[dict[str, Any]] = []
     for row in rows[:limit]:
@@ -514,6 +515,8 @@ def list_workflow_v2_test_runs(
                 "test_scope": scope["test_scope"],
                 "target_node_id": scope["target_node_id"],
                 "external_write_test_mode": scope["external_write_test_mode"],
+                "archived_at": row.get("archived_at"),
+                "can_archive": bool(row.get("can_archive")),
             }
         )
     current = next((item for item in items if item["status"] == "running"), None)

@@ -16,6 +16,7 @@ import { Main } from "@/components/layout/main";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { RunArchiveAction, RunArchiveFilter } from "@/components/skill-run/RunArchiveControls";
 import { SavedVersionTrialHistory } from "@/components/skill-run/SavedVersionTrialHistory";
 import { WorkflowCardDetail } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardDetail';
 import { listWorkflowV2TestRuns, type WorkflowV2TestRunSummary } from '@/lib/api';
@@ -101,6 +102,9 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const [trialsOpen, setTrialsOpen] = useState(false);
   const [savedTrials, setSavedTrials] = useState<SavedVersionPreviewHistoryItem[]>([]);
   const [trialPage, setTrialPage] = useState(1);
+  const [trialArchived, setTrialArchived] = useState(false);
+  const [trialReload, setTrialReload] = useState(0);
+  const isAdmin = user?.role === "admin";
   const [trialTotal, setTrialTotal] = useState(0);
   const [workflowTrials, setWorkflowTrials] = useState<WorkflowV2TestRunSummary[]>([]);
   const [trialLoading, setTrialLoading] = useState(false);
@@ -216,7 +220,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
     if (isWorkflow) {
       if (versionId && canAuthor && tab === 'runs' && trialsOpen) {
         setTrialLoading(true);
-        void listWorkflowV2TestRuns(skillId, versionId).then(value => {
+        void listWorkflowV2TestRuns(skillId, versionId, isAdmin && trialArchived).then(value => {
           if (active && value.skill_id === skillId && value.version_id === versionId) setWorkflowTrials(value.items);
         }).catch(() => { if (active) setTrialError('发布前试跑暂时无法查看，或你没有访问权限。'); })
           .finally(() => { if (active) setTrialLoading(false); });
@@ -227,14 +231,19 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
     if (versionId && canAuthor && tab === 'runs' && trialsOpen) {
       setTrialLoading(true);
       const abort = new AbortController();
-      void listSavedVersionPreviews(skillId, versionId, trialPage, abort.signal).then(value => {
+      void listSavedVersionPreviews(skillId, versionId, trialPage, abort.signal, isAdmin && trialArchived).then(value => {
         if (active) { setSavedTrials(value.items); setTrialTotal(value.total); }
       }).catch(() => { if (active) setTrialError('暂时无法读取发布前试跑。'); })
         .finally(() => { if (active) setTrialLoading(false); });
       return () => { active = false; abort.abort(); };
     }
     return () => { active = false; };
-  }, [skillId, versionId, canAuthor, tab, retry, isWorkflow, trialPage, trialsOpen]);
+  }, [skillId, versionId, canAuthor, tab, retry, isWorkflow, trialPage, trialsOpen, trialArchived, trialReload, isAdmin]);
+
+  function refreshTrials() {
+    setTrialPage(1);
+    setTrialReload(value => value + 1);
+  }
 
   useEffect(() => {setTrialPage(1);}, [skillId, versionId]);
 
@@ -417,12 +426,20 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
             {canAuthor && versionId && <details className="rounded-md border bg-surface p-4" open={trialsOpen} onToggle={event => setTrialsOpen(event.currentTarget.open)}>
               <summary className="cursor-pointer font-medium">发布前试跑</summary>
               {trialsOpen && <div className="mt-3 space-y-3">
+                {isAdmin && !readOnly && (
+                  <RunArchiveFilter archived={trialArchived} onChange={value => { setTrialPage(1); setTrialArchived(value); }} />
+                )}
                 {workflowTrials.map(item => <div key={item.run_id} className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
                   <div className="flex items-center gap-2"><RunResultStatusBadge run={item} />{item.test_scope === "full_workflow" ? "完整试跑" : item.test_scope === "selected_step" ? "分步试跑" : item.test_scope === "resume_from" ? "继续试跑" : "范围未记录"} · {item.started_at ? date(item.started_at) : "时间未记录"}</div>
-                  <Button asChild variant="outline" size="sm"><Link href={trialHref(item.run_id)}>查看这次试跑</Link></Button>
+                  <div className="flex gap-2">
+                    <Button asChild variant="outline" size="sm"><Link href={trialHref(item.run_id)}>查看这次试跑</Link></Button>
+                    {isAdmin && !readOnly && item.can_archive &&
+                      <RunArchiveAction runId={item.run_id} archivedAt={item.archived_at} onChanged={refreshTrials} />}
+                  </div>
                 </div>)}
                 {!isWorkflow && <SavedVersionTrialHistory items={savedTrials} total={trialTotal} page={trialPage}
-                  busy={trialLoading} onPage={setTrialPage} hrefForRun={trialHref} />}
+                  busy={trialLoading} onPage={setTrialPage} hrefForRun={trialHref}
+                  onArchiveChanged={isAdmin && !readOnly ? refreshTrials : undefined} />}
                 {trialLoading ? <p role="status">正在读取试跑记录…</p> : trialError ? <p role="alert">{trialError}</p>
                   : !savedTrials.length && !workflowTrials.length ? <p className="text-sm text-muted-foreground">这版暂无可查看的试跑</p> : null}
               </div>}

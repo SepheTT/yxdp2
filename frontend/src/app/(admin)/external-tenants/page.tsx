@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Building2, KeyRound, Loader2, RefreshCcw, Search, ShieldCheck, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -16,6 +16,7 @@ import {
   type AdminExternalTenantDetail,
   type AdminExternalTenantSummary,
 } from "@/lib/api";
+import { RunArchiveAction, RunArchiveFilter } from "@/components/skill-run/RunArchiveControls";
 import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -148,6 +149,9 @@ export default function ExternalTenantsPage(): JSX.Element {
   const [search, setSearch] = useState("");
   const [selectedTenantId, setSelectedTenantId] = useState(tenantIdFromUrl);
   const [detail, setDetail] = useState<AdminExternalTenantDetail | null>(null);
+  const [runsArchived, setRunsArchived] = useState(false);
+  const [runsRevision, setRunsRevision] = useState(0);
+  const detailRequest = useRef(0);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -190,18 +194,23 @@ export default function ExternalTenantsPage(): JSX.Element {
   }
 
   async function loadDetail(tenantId: string) {
+    const request = ++detailRequest.current;
     if (!tenantId) {
       setDetail(null);
+      setDetailLoading(false);
       return;
     }
     setDetailLoading(true);
     try {
-      setDetail(await getAdminExternalTenant(tenantId));
+      const next = await getAdminExternalTenant(tenantId, runsArchived);
+      if (request === detailRequest.current) setDetail(next);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 外部系统访问账号详情失败");
-      setDetail(null);
+      if (request === detailRequest.current) {
+        toast.error(error instanceof Error ? error.message : "加载外部系统访问账号详情失败");
+        setDetail(null);
+      }
     } finally {
-      setDetailLoading(false);
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   }
 
@@ -216,10 +225,9 @@ export default function ExternalTenantsPage(): JSX.Element {
   }, [tenantIdFromUrl]);
 
   useEffect(() => {
-    if (selectedTenantId) void loadDetail(selectedTenantId);
-    else setDetail(null);
+    void loadDetail(selectedTenantId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTenantId]);
+  }, [selectedTenantId, runsArchived, runsRevision]);
 
   async function handleCreateTenant() {
     const tenantId = newTenantId.trim();
@@ -565,9 +573,13 @@ export default function ExternalTenantsPage(): JSX.Element {
                 </div>
 
                 <div className="space-y-2">
-                  <div className="mb-2 text-sm font-semibold">最近调用</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">最近调用</h3>
+                    <RunArchiveFilter archived={runsArchived} onChange={setRunsArchived} />
+                  </div>
                   {detail.runs.length === 0 ? (
-                    <EmptyState title="暂无调用记录" description="调用外部 API 后会显示最近运行。" />
+                    <EmptyState title={runsArchived ? "暂无已归档记录" : "暂无调用记录"}
+                      description={runsArchived ? "切回当前记录查看其他调用。" : "调用完成后可在这里查看结果。"} />
                   ) : (
                     <Table className="min-w-[920px]">
                       <TableHeader>
@@ -577,6 +589,7 @@ export default function ExternalTenantsPage(): JSX.Element {
                           <TableHead>状态</TableHead>
                           <TableHead>错误</TableHead>
                           <TableHead>创建时间</TableHead>
+                          <TableHead>操作</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -589,6 +602,12 @@ export default function ExternalTenantsPage(): JSX.Element {
                               <TableCell className="whitespace-nowrap"><Badge variant={runBadgeVariant(run.status)}>{getStatusLabel(run.status)}</Badge></TableCell>
                               <TableCell>{externalErrorLabel(errorCode)}{errorCode && <AdminTechnicalDetails>{() => <code>{errorCode}</code>}</AdminTechnicalDetails>}</TableCell>
                               <TableCell className="text-xs whitespace-nowrap">{shortDate(run.created_at)}</TableCell>
+                              <TableCell>
+                                {run.archive_run_id && (
+                                  <RunArchiveAction runId={run.archive_run_id} archivedAt={run.archived_at}
+                                    onChanged={() => setRunsRevision(value => value + 1)} />
+                                )}
+                              </TableCell>
                             </TableRow>
                           );
                         })}

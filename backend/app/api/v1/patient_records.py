@@ -200,7 +200,14 @@ def _encounter_location_values(conn, encounter_id: str, owner: str, *, header_fr
     result = {'hospital_values': [], 'source_values': []}
     imported_codes = set()
     independently_confirmed = {key: set() for key in result}
-    for confirmation in versioning.confirmations(conn, encounter_id, owner):
+    fallback_codes = set()
+    fallback_confirmed = {key: set() for key in result}
+    confirmations = versioning.confirmations(conn, encounter_id, owner,
+                                              include_voided_initial=header_from is not None)
+    for confirmation in confirmations:
+        is_fallback = confirmation['version_status'] == 'voided'
+        codes = fallback_codes if is_fallback else imported_codes
+        independent = fallback_confirmed if is_fallback else independently_confirmed
         for value in json.loads(confirmation['confirmed_values_json']):
             key = f"{value['field']}_values"
             if key not in result:
@@ -208,7 +215,7 @@ def _encounter_location_values(conn, encounter_id: str, owner: str, *, header_fr
             text = value['value'].strip()
             if not text:
                 continue
-            if text not in result[key]:
+            if not is_fallback and text not in result[key]:
                 result[key].append(text)
             if header_from is None:
                 continue
@@ -216,17 +223,22 @@ def _encounter_location_values(conn, encounter_id: str, owner: str, *, header_fr
             locator = source_ref.get('locator') or {}
             if (source_ref.get('source') == 'mda_medcase' and locator.get('json_pointer') == '/info/instid'
                     and not value.get('manual')):
-                imported_codes.add(text)
+                codes.add(text)
             elif value.get('manual') or source_ref:
-                independently_confirmed[key].add(text)
+                independent[key].add(text)
     if header_from is not None:
         # A fallback copy of an imported code carries no independent provenance.
+        all_imported_codes = imported_codes | fallback_codes
         visible = {}
         for field in ('hospital', 'source'):
             key = f'{field}_values'
-            raw = result[key] or [(header_from.get(field) or '').strip()]
-            visible[field] = [text for text in raw if text and
-                              (text not in imported_codes or text in independently_confirmed[key])]
+            if result[key]:
+                visible[field] = [text for text in result[key] if
+                                  text not in imported_codes or text in independently_confirmed[key]]
+            else:
+                text = (header_from.get(field) or '').strip()
+                visible[field] = [text] if text and (text in fallback_confirmed[key] or
+                                                    text not in all_imported_codes) else []
         hospitals = visible['hospital']
         sources = [text for text in visible['source'] if text not in hospitals]
         result['header_location'] = ' / '.join(filter(None, ('、'.join(hospitals), '、'.join(sources))))

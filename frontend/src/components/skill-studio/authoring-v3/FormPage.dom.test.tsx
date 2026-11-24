@@ -976,6 +976,15 @@ test("publish confirmation requires review and gate refusal preserves actual rea
   publishFailure = null; await click("确认发布"); assert.ok(screen.getByText("已发布。可在能力页查看和使用。"));
   assert.deepEqual(calls.filter(c => c.name === "publish").at(-1)!.args, ["skill-one", "version-one", ""]);
 });
+test("D27 standard publish shows one plain message for an unknown error", async () => {
+  await generate(); await startTrial(); await click("发布能力");
+  fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
+  publishFailure = new Error("synthetic_publish_failure");
+  await click("确认发布");
+  assert.ok(screen.getByText("这次未能发布，当前版本和试跑结果已保留，请稍后重试。"));
+  assert.equal(screen.queryByText(/synthetic_publish_failure|发布未完成：/),null);
+  assert.equal(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" }).getAttribute("data-state"), "checked");
+});
 test("failed, cancelled, in-flight and wrong-version trials never enable publish", async () => {
   for (const extra of [{ status: "failed", error_text: "authoring_result_text_empty" }, { status: "cancelled" }, { status: "running" }, { skill_version_id: "old" }, { run_purpose: "production_review" }]) {
     cleanup(); await generate(); preview = trial(extra); await startTrial(); assert.equal(!!screen.queryByRole("button", { name: "发布能力" }), false);

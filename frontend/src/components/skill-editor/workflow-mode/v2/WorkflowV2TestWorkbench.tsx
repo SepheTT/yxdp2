@@ -16,6 +16,7 @@ import { AnswerSources } from "@/components/knowledge-sources/AnswerSources";
 import { knowledgeSourceForRef } from "@/lib/knowledge-grounding";
 import EnhancedFilePicker, { type SelectedFileWithRole } from "@/components/skill-editor/EnhancedFilePicker";
 import { TableReviewPrepare } from '@/components/skill-run/TableReviewPrepare';
+import { RunArchiveAction, RunArchiveFilter } from "@/components/skill-run/RunArchiveControls";
 import TestRunner from "@/components/skill-editor/TestRunner";
 import {
   cancelSavedVersionPreview,
@@ -151,6 +152,7 @@ export type WorkflowV2TestWorkbenchProps = {
   skillId: string;
   versionId: string;
   versionLabel: string;
+  isAdmin?: boolean;
   definition: WorkflowV2Definition;
   catalog: WorkflowV2Catalog;
   /** Resolves a bound operation to business names for the confirmation. */
@@ -197,6 +199,7 @@ export function WorkflowV2TestWorkbench({
   skillId,
   versionId,
   versionLabel,
+  isAdmin = false,
   definition,
   catalog,
   resolveOperation,
@@ -238,6 +241,11 @@ export function WorkflowV2TestWorkbench({
 
   const [history, setHistory] = useState<WorkflowV2TestRunSummary[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyArchived, setHistoryArchived] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const historyArchivedRef = useRef(false);
+  const historyRequest = useRef(0);
   const [resumePlan, setResumePlan] = useState<WorkflowV2ResumePlan | null>(null);
   const seedRef = useRef<Record<string, unknown> | null>(null);
   const scopeRef = useRef<TestScope>("full");
@@ -267,11 +275,15 @@ export function WorkflowV2TestWorkbench({
   // The run id is a host fact. On mount (and after every settled run) the
   // workbench asks which runs exist for this exact version and adopts the one
   // still going, or the newest finished one.
-  const loadHistory = useCallback(async (adopt: boolean) => {
+  const loadHistory = useCallback(async (adopt: boolean, archived = false) => {
+    const request = ++historyRequest.current;
+    setHistoryLoading(true);
+    setHistoryError(false);
     try {
-      const result = await listWorkflowV2TestRuns(skillId, versionId);
-      setHistory(result.items);
-      if (!adopt) return;
+      const result = await listWorkflowV2TestRuns(skillId, versionId, archived);
+      const latest = request === historyRequest.current;
+      if (latest) setHistory(result.items);
+      if (!adopt || archived || (!latest && !result.current_run_id)) return;
       const recovered = result.current_run_id ?? result.latest_run_id;
       if (recovered) {
         setRunId(recovered);
@@ -289,6 +301,9 @@ export function WorkflowV2TestWorkbench({
       }
     } catch {
       // A history read failing must not stop the user from testing again.
+      if (request === historyRequest.current) setHistoryError(true);
+    } finally {
+      if (request === historyRequest.current) setHistoryLoading(false);
     }
   }, [skillId, versionId]);
 
@@ -429,7 +444,7 @@ export function WorkflowV2TestWorkbench({
           runPhase(snapshot.detail?.status, false),
         ),
       });
-      void loadHistory(false);
+      void loadHistory(false, historyArchivedRef.current);
       // Whether this run changed what may be published is the host's call.
       onRefreshProof();
     }
@@ -598,28 +613,45 @@ export function WorkflowV2TestWorkbench({
 
       {historyOpen ? (
         <section className="space-y-1 rounded-lg border border-border bg-card p-3" aria-label="测试历史">
-          {history.length === 0 ? (
-            <p className="text-sm text-muted-foreground">这个版本还没有测试记录。</p>
+          {isAdmin && (
+            <RunArchiveFilter archived={historyArchived} onChange={value => {
+              historyArchivedRef.current = value;
+              setHistoryArchived(value);
+              setHistory([]);
+              void loadHistory(false, value);
+            }} />
+          )}
+          {historyLoading ? (
+            <p role="status" className="text-sm text-muted-foreground">正在读取测试记录…</p>
+          ) : historyError ? (
+            <p role="alert" className="text-sm text-muted-foreground">暂时无法读取测试记录。</p>
+          ) : history.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{historyArchived ? "暂无已归档记录" : "这个版本还没有测试记录。"}</p>
           ) : history.map((item) => (
-            <button
-              key={item.run_id}
-              type="button"
-              data-history-run={item.run_id}
-              onClick={() => { setRunId(item.run_id); setLiveTrace(null); setDetail(null); setHistoryOpen(false); }}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left text-sm",
-                item.run_id === runId ? "border-primary bg-primary/5" : "border-border-faint hover:border-border",
+            <div key={item.run_id} className="flex items-center gap-2">
+              <button
+                type="button"
+                data-history-run={item.run_id}
+                onClick={() => { setRunId(item.run_id); setLiveTrace(null); setDetail(null); setHistoryOpen(false); }}
+                className={cn(
+                  "flex min-w-0 flex-1 items-center gap-3 rounded-md border px-3 py-2 text-left text-sm",
+                  item.run_id === runId ? "border-primary bg-primary/5" : "border-border-faint hover:border-border",
+                )}
+              >
+                <span className="font-mono text-xs text-muted-foreground">测试记录 {item.run_id.slice(0, 8)}</span>
+                <span className="text-muted-foreground">
+                  {item.test_scope === "selected_step" ? TEST_SCOPE_COPY.selected : TEST_SCOPE_COPY.full}
+                </span>
+                <Badge variant="outline">
+                  {item.status === "success" ? "通过" : item.status === "running" ? "进行中" : item.status === "cancelled" ? "已取消" : "未通过"}
+                </Badge>
+                <span className="ml-auto text-xs text-muted-foreground">{item.started_at ?? ""}</span>
+              </button>
+              {isAdmin && item.can_archive && (
+                <RunArchiveAction runId={item.run_id} archivedAt={item.archived_at}
+                  onChanged={() => loadHistory(false, historyArchivedRef.current)} />
               )}
-            >
-              <span className="font-mono text-xs text-muted-foreground">测试记录 {item.run_id.slice(0, 8)}</span>
-              <span className="text-muted-foreground">
-                {item.test_scope === "selected_step" ? TEST_SCOPE_COPY.selected : TEST_SCOPE_COPY.full}
-              </span>
-              <Badge variant="outline">
-                {item.status === "success" ? "通过" : item.status === "running" ? "进行中" : item.status === "cancelled" ? "已取消" : "未通过"}
-              </Badge>
-              <span className="ml-auto text-xs text-muted-foreground">{item.started_at ?? ""}</span>
-            </button>
+            </div>
           ))}
         </section>
       ) : null}

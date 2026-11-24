@@ -28,6 +28,7 @@ let runDelay: ((query: any) => Promise<any>) | null = null;
 let noFiles = false;
 let fileMetadata = false;
 let trialFailure = false;
+let trialArchived = false;
 let trialView: any = null;
 let previewDelay: (() => Promise<any>) | null = null;
 let trialVersion = "v1";
@@ -96,12 +97,32 @@ mock("@/lib/api", { ...original,
   listWorkflowV2TestRuns: async (s: string, v: string) => { calls.push(['workflow-trials',s,v]); return { skill_id:s, version_id:v, items: [{ run_id:'preview',skill_id:s,skill_version_id:v,status:'failed',test_scope:'full_workflow',started_at:'fixture' }], total:1 }; },
   downloadSkillVersionBundle: async (...args: any[]) => { calls.push(["download", ...args]); },
   diffSkillVersionSnapshots: async (...args: any[]) => { calls.push(["compare", ...args]); return { added_files: ["README.md"], removed_files: [], changed_files: [] }; },
-  listSavedVersionPreviews: async (_skillId: string, versionId: string) => ({items: versionId === trialVersion ? [{run_id:"preview",status:"failed",created_at:"2026-11-22"}] : [], total: versionId === trialVersion ? 1 : 0, page_size:20}),
+  listSavedVersionPreviews: async (_skillId: string, versionId: string, _page: number, _signal: AbortSignal, archived = false) => {
+    const visible = versionId === trialVersion && archived === trialArchived;
+    return { items: visible ? [{run_id:"preview",status:"failed",created_at:"2026-11-22",
+      can_archive: role === "admin", archived_at: trialArchived ? "2026-11-23" : null}] : [], total: visible ? 1 : 0, page_size:20 };
+  },
+  setSkillRunArchived: async (id: string, archive: boolean) => {
+    calls.push(["archive", id, archive]);
+    trialArchived = archive;
+    return {run_id: id, archived_at: archive ? "2026-11-23" : null};
+  },
   getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (previewDelay) return previewDelay(); if (trialFailure) throw new Error("403"); return { result_view: trialView, result_view_source: trialView ? "author" : null, run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
   rollbackSkillVersion: async (...args: any[]) => { calls.push(['rollback', ...args]); if (failure) throw failure; versions = versions.map(v => ({...v,is_published:v.skill_version_id===args[1]})); },
   updateDefaultAgentAutoSelect: async (...args: any[]) => { calls.push(['auto',...args]); versions = versions.map(v=>v.skill_version_id===args[1]?{...v,default_agent_auto_select_enabled:args[2]}:v); },
   listSkills: async () => [detail],
   listCapabilityLibrary: async () => ({ items: recent }),
+});
+const archiveControls = require("@/components/skill-run/RunArchiveControls");
+mock("@/components/skill-run/RunArchiveControls", {
+  ...archiveControls,
+  RunArchiveFilter: ({ archived, onChange }: { archived: boolean; onChange: (value: boolean) => void }) => (
+    <select aria-label="归档状态" value={archived ? "archived" : "current"}
+      onChange={event => onChange(event.target.value === "archived")}>
+      <option value="current">当前记录</option>
+      <option value="archived">已归档</option>
+    </select>
+  ),
 });
 const { render, screen, fireEvent, cleanup, waitFor, act } = require("@testing-library/react");
 const { SkillDetailPage } = require("./SkillDetailPage");
@@ -117,7 +138,7 @@ function reset() {
   batchRetryFailure = false;
   batchStatus = 'unavailable';
   editorOverride = null;
-  params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; trialView = null; previewDelay = null; trialVersion = "v1"; failure = null;
+  params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; trialArchived = false; trialView = null; previewDelay = null; trialVersion = "v1"; failure = null;
   detail = { skill_id: "s", skill_name: "能力名称", skill_category: "prompt", owner_user_id: "owner", domain_engine: "general", execution_profile: "general_flexible", runnable_version_id: "v1" };
   versions = ["v1", "v2"].map(id => ({ skill_version_id: id, skill_id: "s", version_label: "internal-" + id, published_version_number: Number(id.slice(1)), is_published: id === "v1", snapshot_digest: id, created_at: "2026-10-09", authoring_meta: { form_source: { form_draft_id: "draft" } } }));
   window.history.replaceState({}, "", "/skills/s");
@@ -483,9 +504,14 @@ test("empty production records are explicit and do not offer fabricated results"
   await tab("运行记录"); await waitFor(() => assert.ok(screen.queryByText("还没有可查看的运行")));
   assert.equal(screen.queryByRole("link", { name: "查看结果" }), null);
 });
-test("real frontend clients serialize both exact resource and run filters", async () => {
+test("real frontend clients serialize exact resources and run archive filters", async () => {
   reset(); const requests: string[] = [];
-  globalThis.fetch = async (url: any) => { requests.push(String(url)); return { ok: true, status: 200, json: async () => ({ code: 0, data: {} }) } as any; };
+  const writes: RequestInit[] = [];
+  globalThis.fetch = async (url: any, options) => {
+    requests.push(String(url));
+    if (options?.method === "PATCH") writes.push(options);
+    return { ok: true, status: 200, json: async () => ({ code: 0, data: {} }) } as any;
+  };
   try {
     await original.getSkillResources("s", "v/2");
     await original.listSkillRuns({ skill_id: "s", skill_version_id: "v/2", page: 2, page_size: 10 });
@@ -499,6 +525,16 @@ test("real frontend clients serialize both exact resource and run filters", asyn
     assert.match(requests[2], /\/capability-library\/s\/editor\?version_id=v%2F2$/);
     assert.match(requests[3], /\/general-authoring\/forms\/reopen$/);
     assert.match(requests[4], /\/skills\/s%2F1\/versions\/v%2F2\/record-batch-draft$/);
+    await original.listSavedVersionPreviews("s", "v/2", 2, undefined, true);
+    await original.listWorkflowV2TestRuns("s", "v/2", true);
+    await original.getScheduledTask("task", true);
+    await original.listAdminExternalRuns({ tenant_id: "tenant", archived: true });
+    await original.getAdminExternalTenant("tenant", true);
+    assert.deepEqual(requests.slice(5).map(path => new URL(path, "http://localhost").searchParams.get("archived")),
+      ["true", "true", "true", "true", "true"]);
+    await original.setSkillRunArchived("run/1", false);
+    assert.match(requests[10], /\/skill-runs\/run%2F1\/archive$/);
+    assert.equal(writes[0].body, JSON.stringify({ archived: false }));
   } finally { globalThis.fetch = async () => { throw new Error("Unexpected live fetch"); }; }
 });
 
@@ -738,4 +774,36 @@ test("unknown formal and trial status omits the badge while preserving result ac
   assert.ok(screen.getByText("暂时无法确认试跑情况，请重试。"));
   assert.equal(screen.queryByText(/没跑完|没有记录检查结论|unrecognized_error_code/), null);
   assert.equal(document.querySelector("[data-error-stage]"), null);
+});
+
+test("admin archives and restores a trial through its version history", async () => {
+  reset();
+  await mount();
+  await tab("运行记录");
+  await expandTrialHistory();
+  const trialLink = { name: "查看这次试跑" };
+  const reportUrl = new URL((await screen.findByRole("link", trialLink)).getAttribute("href")!, "http://localhost");
+  assert.equal(reportUrl.pathname, "/skills/s/trials/preview");
+  assert.equal(reportUrl.searchParams.get("version_id"), "v1");
+  fireEvent.click(await screen.findByRole("button", { name: "归档" }));
+  await screen.findByText("这版暂无可查看的试跑");
+  assert.equal(screen.queryByRole("link", trialLink), null);
+  assert.deepEqual(calls.filter(c => c[0] === "archive"), [["archive", "preview", true]]);
+  fireEvent.change(screen.getByRole("combobox", { name: "归档状态" }), { target: { value: "archived" } });
+  await screen.findByRole("link", trialLink);
+  fireEvent.click(screen.getByRole("button", { name: "恢复" }));
+  await screen.findByText("这版暂无可查看的试跑");
+  assert.equal(screen.queryByRole("button", { name: "恢复" }), null);
+  assert.deepEqual(calls.filter(c => c[0] === "archive"), [["archive", "preview", true], ["archive", "preview", false]]);
+});
+
+test("member can read their trial without archive controls", async () => {
+  reset();
+  role = "member";
+  await mount();
+  await tab("运行记录");
+  await expandTrialHistory();
+  assert.ok(await screen.findByRole("link", { name: "查看这次试跑" }));
+  assert.equal(screen.queryByRole("combobox", { name: "归档状态" }), null);
+  assert.equal(screen.queryByRole("button", { name: "归档" }), null);
 });

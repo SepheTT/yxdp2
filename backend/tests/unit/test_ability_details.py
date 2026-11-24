@@ -85,7 +85,8 @@ class AbilityDetailsTests(unittest.TestCase):
                            user_id='other', role='member', department=None, is_department_head=False)
         # The page is the first list query; the ones after it only fill the filter choices.
         for call in (count.call_args, page.call_args_list[0]):
-            self.assertRegex(call.args[1], r'srv\.skill_id\s*=\s*%s'); self.assertRegex(call.args[1], r'srv\.skill_version_id\s*=\s*%s')
+            self.assertRegex(call.args[1], r'gr\.skill_id\s*=\s*%s')
+            self.assertRegex(call.args[1], r'gr\.skill_version_id\s*=\s*%s')
             self.assertIn('encounter_run_bindings', call.args[1]); self.assertIn('gr.user_id = %s', call.args[1])
             self.assertIn('e.uploaded_by = %s', call.args[1])
             self.assertIn('v.uploaded_by = %s', call.args[1])

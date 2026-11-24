@@ -104,6 +104,7 @@ class BoundSnapshotSession(SnapshotSession):
         self.binding_row = self.binding_stamp = None
         self.qa_rows = {}
         self.qa_invalid = False
+        self.on_proof_reuse_failure = None
 
     def owns_context(self, context):
         return context is self.context or any(context is row['context'] for row in self.qa_rows.values())
@@ -224,6 +225,13 @@ class BoundSnapshotSession(SnapshotSession):
                 or not self.owns_context(context) and any(context.get(k) != self.context.get(k) for k in self.context)
                 or self._stamp(conn, version) != self.baseline):
             raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+        if self.on_proof_reuse_failure is not None:
+            # The old proof read verified every unit, including units without receipts.
+            revisions = {row['unit_id']: row['row_revision'] for row in fetch_all(conn,
+                '''SELECT unit_id,xmin::text AS row_revision FROM document_content_units
+                   WHERE parse_run_id=%s''', (self.context['parse_run_id'],))}
+            if revisions != self.unit_revisions:
+                raise ValueError('SNAPSHOT_UNIT_CORRUPT')
 
     def selection(self, conn, version, section, unit_id):
         self.ensure(conn, version)

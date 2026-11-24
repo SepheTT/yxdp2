@@ -11,6 +11,24 @@ from app.services.skill_result_view_service import member_result_view
 
 
 class RunResultReaders(unittest.TestCase):
+    def test_run_list_prepares_record_acl_once_per_alias(self):
+        def read_rows(conn, sql, params):
+            if ' AS skill_name ' in sql and 'SELECT DISTINCT' in sql:
+                return [{'skill_id': 's', 'skill_name': '合成能力'}]
+            if 'SELECT DISTINCT' in sql:
+                return [{'c': '有问题'}]
+            return []
+
+        with patch('app.services.patient_record_run_access.bound_run_read_where',
+                   return_value=('TRUE', [])) as acl, \
+             patch.object(runs, 'fetch_one', return_value={'total': 0}), \
+             patch.object(runs, 'fetch_all', side_effect=read_rows):
+            result = runs.list_skill_runs(None, user_id='u', role='member', department=None,
+                is_department_head=False, keyword='synthetic', skill_id='s')
+        self.assertEqual(result, dict(items=[], total=0, page=1, page_size=20,
+            skills=[{'skill_id': 's', 'skill_name': '合成能力'}], conclusions=['category:issue']))
+        self.assertEqual([c.kwargs.get('run_alias', 'gr') for c in acl.call_args_list], ['gr', 'child'])
+
     def test_record_presentation_filters_identity_and_preserves_review_digest(self):
         text = '💊甲/乙，分级为Ⅰ类。'
         issue = dict(problem=text, trigger='', reasoning='', recommendation='', fact_ids=['demographics'],
@@ -151,16 +169,17 @@ class RunResultReaders(unittest.TestCase):
 
     def test_archive_rejects_runs_outside_the_terminal_formal_scope(self):
         base = dict(run_purpose='production_review', status='success', parent_run_id=None,
-                    runtime_origin='internal', external_run_id=None, archived_at=None)
+                    runtime_origin='internal', external_run_id=None, archived_at=None,
+                    local_can_archive=False, external_candidate=False)
         for changes in ({'status': 'running'}, {'parent_run_id': 'parent'}, {'runtime_origin': 'external'},
-                        {'external_run_id': 'outside'}, {'run_purpose': 'studio_eval'}):
+                        {'external_run_id': 'outside'}, {'run_purpose': 'chat_tool'}):
             with self.subTest(changes=changes), patch.object(runs, 'check_object_read_access', return_value=None), \
                     patch.object(runs, 'fetch_one', return_value={**base, **changes}) as fetch:
                 conn = MagicMock()
                 with self.assertRaises(runs.SkillRunRouteError) as caught:
                     runs.set_run_archived(conn, 'run', archived=True, user_id='admin', role='admin')
                 self.assertEqual(caught.exception.status_code, 409)
-                self.assertIn('FOR UPDATE', fetch.call_args.args[1])
+                self.assertIn('FOR UPDATE OF gr', fetch.call_args.args[1])
                 fetch.assert_called_once()
                 conn.commit.assert_not_called()
 
@@ -175,4 +194,22 @@ class RunResultReaders(unittest.TestCase):
                                                user_id='a', role='member')
         self.assertEqual(visible, rows[1:])
         self.assertIn('AND (user_id=%s OR %s)', fetch.call_args.args[1])
-        self.assertEqual(fetch.call_args.args[2], ('skill', 'exact', 'a', False))
+        self.assertEqual(fetch.call_args.args[2], (False, 'skill', 'exact', 'a', False, False))
+
+    def test_archive_accepts_completed_fixed_skill_chat(self):
+        row = dict(run_purpose='pinned_skill_chat', status='success', parent_run_id=None,
+                   runtime_origin='internal', external_run_id=None, archived_at=None,
+                   local_can_archive=True)
+        with patch.object(runs, 'check_object_read_access', return_value=None), \
+                patch.object(runs, 'fetch_one', return_value=row):
+            conn = MagicMock()
+            self.assertEqual(runs.set_run_archived(
+                conn, 'run', archived=False, user_id='admin', role='admin'),
+                dict(run_id='run', archived_at=None))
+            conn.commit.assert_called_once()
+
+    def test_studio_history_can_select_archived_for_admin(self):
+        with patch.object(runs, 'fetch_all', return_value=[]) as fetch:
+            self.assertEqual(runs.studio_history_rows(
+                None, skill_id='skill', version_id='exact', user_id='admin', role='admin', archived=True), [])
+        self.assertIn('archived_at', fetch.call_args.args[1])

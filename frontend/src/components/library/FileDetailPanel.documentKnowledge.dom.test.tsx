@@ -744,3 +744,58 @@ test("file identity shows members only the reader warning and preserves the admi
     currentRole = "admin";
   }
 });
+
+const confirmedProduct = {
+  generic_name: "合成资料通用名", dosage_form: "合成剂型", manufacturer: "合成厂家",
+  specifications: ["合成规格一", "合成规格二"], approval_number: "合成批准号",
+};
+const confirmedRows = [
+  "通用名：合成资料通用名", "剂型：合成剂型", "生产厂家：合成厂家",
+  "规格：合成规格一、合成规格二", "批准文号：合成批准号",
+];
+
+for (const sample of [
+  { name: "shows all five confirmed values after a reparse of the same file", rows: confirmedRows, reminder: false },
+  { name: "shows only the current confirmed fields alongside a reader reminder", partial: true,
+    rows: [confirmedRows[0], confirmedRows[1], confirmedRows[3]], reminder: true },
+  { name: "hides the former card when confirmation no longer applies", state: "needs_review", rows: [], reminder: true },
+  { name: "hides identity for a non-label document", docType: "paper", rows: [], reminder: false },
+  { name: "hides another file's identity while switching files", previousDocument: true, rows: [], reminder: false },
+]) {
+  test(`member file identity ${sample.name}`, async () => {
+    const { cleanup, within } = await import("@testing-library/react");
+    const formal = { doc_type: sample.docType ?? "drug_label", version_label: null, effective_date: null };
+    const source = { source_file_id: "file-1", parse_run_id: "parse-1", file_sha256: "fixture-sha" };
+    const card = {
+      source_snapshot: source, proposed_changes: formal,
+      product: { ...confirmedProduct, manufacturer: sample.partial ? null : confirmedProduct.manufacturer },
+      issues: ["label_window_discontinuity"],
+      provenance: { "product.generic_name": [{ page_no: 1 }], "product.dosage_form": { manual_basis: "合成核对记录" },
+        "product.approval_number": { source: "filename" } },
+    };
+    try {
+      currentRole = "member";
+      identityResponse = {
+        doc_id: sample.previousDocument ? "other-doc" : "doc-1", state: sample.state ?? "confirmed", formal, card,
+        source_snapshot: { ...source, parse_run_id: "parse-2", file_sha256: sample.state ? "new-bytes" : source.file_sha256 },
+        draft: sample.partial ? { ...card, product: { generic_name: "草稿候选值" } } : null,
+        stale_filename_fields: sample.partial ? ["product.dosage_form"] : [],
+        confirmed_stale_filename_fields: sample.partial ? ["product.approval_number"] : [],
+        default_retrieval_excluded: true,
+      };
+      const view = await mount(makeFile({ source_channel: "library_upload", doc_id: "doc-1", doc_type: formal.doc_type }), NO_KNOWLEDGE);
+      await view.findByTestId("file-detail-retrieval-excluded");
+      const info = view.getByTestId("file-detail-info");
+      const region = within(info).queryByRole("region", { name: "资料身份" });
+      const rows = Array.from(region?.querySelectorAll("dt") ?? [], (term) =>
+        `${term.textContent}：${term.nextElementSibling?.textContent}`);
+      assert.deepEqual(rows, sample.rows);
+      assert.equal(Boolean(within(info).queryByText("批准文号尚未确认，请核对原件。")), sample.reminder);
+      assert.doesNotMatch(info.textContent || "", /依据待核对|人工核对|原文片段不连续|修改中草稿|草稿候选值|到详情校对身份/);
+    } finally {
+      cleanup();
+      identityResponse = {};
+      currentRole = "admin";
+    }
+  });
+}

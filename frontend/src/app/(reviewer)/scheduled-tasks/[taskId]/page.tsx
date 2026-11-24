@@ -1,10 +1,11 @@
 "use client";
 import { oneShotEndLabel, shanghaiDateTime } from '@/components/scheduled-tasks/one-shot';
 import Link from "next/link";
+import { RunArchiveAction, RunArchiveFilter } from "@/components/skill-run/RunArchiveControls";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -137,6 +138,10 @@ export default function ScheduledTaskDetailPage() {
   const router = useRouter();
 
   const [task, setTask] = useState<ScheduledTaskDetail | null>(null);
+  const [historyArchived, setHistoryArchived] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const taskRequest = useRef(0);
+  const isAdmin = user?.role === "admin";
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -151,19 +156,20 @@ export default function ScheduledTaskDetailPage() {
   }, [user, router]);
 
   const fetchTask = useCallback(async () => {
+    const request = ++taskRequest.current;
     setLoading(true);
     setError("");
     try {
-      const t = await getScheduledTask(taskId);
-      setTask(t);
+      const t = await getScheduledTask(taskId, isAdmin && historyArchived);
+      if (request === taskRequest.current) setTask(t);
     } catch {
-      setError("加载失败");
+      if (request === taskRequest.current) setError("加载失败");
     } finally {
-      setLoading(false);
+      if (request === taskRequest.current) setLoading(false);
     }
-  }, [taskId]);
+  }, [taskId, isAdmin, historyArchived]);
 
-  useEffect(() => { fetchTask(); }, [fetchTask]);
+  useEffect(() => { void fetchTask(); }, [fetchTask, historyRevision]);
 
   const handleToggle = async () => {
     if (!task) return;
@@ -434,13 +440,14 @@ export default function ScheduledTaskDetailPage() {
           <PageSectionCard
             title="最近执行"
             description="点击运行详情查看完整结果，也可展开记录查看输出或错误阶段。"
+            action={isAdmin ? <RunArchiveFilter archived={historyArchived} onChange={setHistoryArchived} /> : undefined}
           >
             <div className="space-y-4 px-6 py-5">
               {task.recent_runs.length === 0 ? (
                 <EmptyState
                   icon={<CalendarClock className="h-10 w-10" />}
-                  title="暂无执行记录"
-                  description="任务还没有产生运行历史，首次执行后这里会显示最近 20 条结果。"
+                  title={historyArchived ? "暂无已归档记录" : "暂无执行记录"}
+                  description={historyArchived ? "切回当前记录查看其他执行结果。" : "任务开始执行后可在这里查看结果。"}
                 />
               ) : (
                 task.recent_runs.map((run) => {
@@ -485,18 +492,24 @@ export default function ScheduledTaskDetailPage() {
                             ) : null}
                           </div>
                         </div>
-                        <CollapsibleTrigger asChild>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="shrink-0"
-                            disabled={!run.run_id}
-                            onClick={() => void onExpandRun(run.run_id)}
-                          >
-                            展开详情
-                            <ChevronDown className="ml-2 h-4 w-4" />
-                          </Button>
-                        </CollapsibleTrigger>
+                        <div className="flex gap-2">
+                          {isAdmin && run.can_archive && (
+                            <RunArchiveAction runId={run.run_id} archivedAt={run.archived_at}
+                              onChanged={() => setHistoryRevision(value => value + 1)} />
+                          )}
+                          <CollapsibleTrigger asChild>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="shrink-0"
+                              disabled={!run.run_id}
+                              onClick={() => void onExpandRun(run.run_id)}
+                            >
+                              展开详情
+                              <ChevronDown className="ml-2 h-4 w-4" />
+                            </Button>
+                          </CollapsibleTrigger>
+                        </div>
                       </div>
                       <CollapsibleContent>
                         <div className="border-t border-border px-4 py-4">

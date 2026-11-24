@@ -295,6 +295,14 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }, [loading, router, user]);
 
   if (loading) {
+    if (pathname === "/admin-settings") {
+      return (
+        <main className="mx-auto max-w-5xl px-8 py-6" aria-busy="true">
+          <h1 className="text-lg font-semibold">系统设置</h1>
+          <p className="mt-4 text-sm text-muted-foreground" role="status">正在载入设置…</p>
+        </main>
+      );
+    }
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />

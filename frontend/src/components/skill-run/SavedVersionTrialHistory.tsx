@@ -3,10 +3,12 @@ import {Button} from '@/components/ui/button';
 import type {SavedVersionPreviewHistoryItem} from '@/lib/api';
 import Link from 'next/link';
 import { RunResultStatusBadge } from '@/components/shared/RunResultStatusBadge';
+import { RunArchiveAction } from './RunArchiveControls';
 
-export function SavedVersionTrialHistory({items, total, page, pageSize = 20, busy, onPage, hrefForRun}: {
+export function SavedVersionTrialHistory({items, total, page, pageSize = 20, busy, onPage, hrefForRun, onArchiveChanged}: {
   items: SavedVersionPreviewHistoryItem[]; total: number; page: number; pageSize?: number;
   busy: boolean; onPage: (page: number) => void; hrefForRun: (runId: string) => string;
+  onArchiveChanged?: () => void;
 }) {
   if (!items.length) return null;
   return <section aria-label="发布前试跑记录" className="space-y-3">
@@ -14,7 +16,11 @@ export function SavedVersionTrialHistory({items, total, page, pageSize = 20, bus
       const time = item.started_at || item.created_at;
       return <div key={item.run_id} className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
         <div className="flex items-center gap-2"><RunResultStatusBadge run={item} />{time ? new Date(time).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '时间未记录'}</div>
-        <Button asChild variant="outline" size="sm"><Link href={hrefForRun(item.run_id)}>查看这次试跑</Link></Button>
+        <div className="flex gap-2">
+          <Button asChild variant="outline" size="sm"><Link href={hrefForRun(item.run_id)}>查看这次试跑</Link></Button>
+          {item.can_archive && onArchiveChanged &&
+            <RunArchiveAction runId={item.run_id} archivedAt={item.archived_at} onChanged={onArchiveChanged} />}
+        </div>
       </div>;
     })}
     {total > pageSize && <div className="flex items-center justify-between gap-2">
