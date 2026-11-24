@@ -806,6 +806,42 @@ class SupplementPG(unittest.TestCase):
             run=self.launch(conn,False,[dict(file_id=pdf,role='reference')]);packets=sup.prepare(conn,run)
             self.assertEqual(packets[0]['items'],[]);self.assertEqual(packets[0]['gaps'][0]['code'],'supplement_parse_not_ready')
 
+    def test_report_access_sql_combines_all_sources_and_fails_closed(self):
+        fact_file, _ = self.file()
+        issue_file, _ = self.file()
+        frozen_file, _ = self.file()
+        private_file, _ = self.file(owner=self.other)
+        with self.connection() as conn:
+            run = self.launch(conn, False, [])
+
+            def store(report, frozen):
+                inputs = json.dumps({'supplementary_files': [{'file_id': file} for file in frozen]})
+                # Escaped key names and channel values are semantically identical to plain JSON.
+                inputs = inputs.replace('supplementary_files', r'\u0073upplementary_files')
+                raw = json.dumps(report).replace('"facts"', r'"\u0066acts"').replace(
+                    'supplemental_patient_data', r'\u0073upplemental_patient_data')
+                conn.execute('UPDATE general_runs SET output_object_json=%s,inputs_json=%s WHERE run_id=%s',
+                             (raw, inputs, run))
+
+            report = {
+                'facts': [{'record_refs': [{'channel': 'supplemental_patient_data', 'file_id': fact_file}]}],
+                'issues': [{'basis_refs': [{'channel': 'supplement_reference', 'file_id': issue_file},
+                                           {'channel': 'supplement_reference', 'file_id': fact_file}]}],
+            }
+            store(report, [frozen_file, fact_file])
+            with patch.object(sup, 'readable_file', wraps=sup.readable_file) as read:
+                self.assertIsNone(sup.check_report_access(conn, run, self.owner))
+            self.assertCountEqual([call.args[1] for call in read.call_args_list], [fact_file, issue_file, frozen_file])
+
+            store({}, [private_file])
+            self.assertIsNone(sup.check_report_access(conn, run, self.owner))
+            store({'facts': []}, [private_file])
+            self.assertIn('SUPPLEMENT_REPORT_ACCESS_DENIED', sup.check_report_access(conn, run, self.owner))
+            for reference in ({}, {'file_id': None}, {'file_id': ''}, {'file_id': '  '}, {'file_id': private_file}):
+                with self.subTest(reference=reference):
+                    store({'facts': [{'record_refs': [{'channel': 'supplemental_patient_data', **reference}]}]}, [])
+                    self.assertIn('SUPPLEMENT_REPORT_ACCESS_DENIED', sup.check_report_access(conn, run, self.owner))
+
     def test_private_area_hidden_and_admin_private_report_reviewer_denied(self):
         fid,_=self.file(owner=self.other)
         with self.connection() as conn:

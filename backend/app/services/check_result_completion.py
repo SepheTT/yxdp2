@@ -42,6 +42,12 @@ def record_issue_review_item(issue):
                     manual=True)
 
 
+def is_published_record_issue(issue):
+    return (issue.get('record_evidence_status') == 'verified'
+            and issue.get('basis_status') in ('verified', 'source_verified')
+            and issue.get('evidence_floor_verdict') != '需人工')
+
+
 def _object(raw):
     if isinstance(raw, dict):
         return raw
@@ -758,7 +764,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         for i in report.get('issues') or []:
             if i.get('record_evidence_status') == 'blocked':
                 continue
-            if i.get('evidence_floor_verdict') == '需人工' or i.get('record_evidence_status') != 'verified' or i.get('basis_status') not in ('verified', 'source_verified'):
+            if not is_published_record_issue(i):
                 manual.append(record_issue_review_item(i))
             else:
                 issue_count += 1

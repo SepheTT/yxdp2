@@ -583,22 +583,54 @@ def resolve_ref(conn, run_id, claim, role, delivery):
 
 def check_report_access(conn, run_id, user_id):
     """The report body embeds attachment text, so source-link ACL alone is insufficient."""
-    row = fetch_one(conn, 'SELECT output_object_json FROM general_runs WHERE run_id=%s', (run_id,))
-    report = loads_json((row or {}).get('output_object_json'), {}) or {}
-    refs = [ref for fact in report.get('facts',[]) for ref in fact.get('record_refs',[])]
-    refs += [ref for issue in report.get('issues',[]) for ref in issue.get('basis_refs',[])]
-    files = {ref['file_id'] for ref in refs if ref.get('channel') in ('supplemental_patient_data','supplement_reference')}
-    if report:
-        # Even failed drafts can carry model-supplied text. Guard the whole saved
-        # report against all frozen materials, not just successfully resolved refs.
-        files.update(f['file_id'] for f in frozen_inputs(conn, run_id))
-    if not files: return None
-    user = load_user(conn,user_id)
-    try:
-        for file_id in files: readable_file(conn,file_id,user,verify_content=False)
-    except (HTTPException,ValueError,OSError):
-        return 'SUPPLEMENT_REPORT_ACCESS_DENIED: 您无权读取这份报告引用的补充资料，请联系资料上传人。'
-    return None
+    return report_access_errors(conn, [run_id], user_id).get(run_id)
+
+
+def report_access_errors(conn, run_ids, user_id):
+    if not run_ids:
+        return {}
+    # Inspect only attachment identities. Reports can include hundreds of MB of
+    # ordinary record text, which a permission check should never transfer.
+    rows = fetch_all(conn, r"""
+        WITH report AS MATERIALIZED (
+            SELECT run_id,
+                   CASE WHEN strpos(output_object_json, 'supplemental_patient_data') > 0
+                              OR strpos(output_object_json, 'supplement_reference') > 0
+                              OR strpos(output_object_json, chr(92) || 'u') > 0
+                        THEN CASE WHEN output_object_json IS JSON OBJECT THEN output_object_json::json END
+                   END AS doc,
+                   CASE WHEN (strpos(inputs_json, 'supplementary_files') > 0
+                              OR strpos(inputs_json, chr(92) || 'u') > 0)
+                              AND inputs_json IS JSON OBJECT
+                              AND output_object_json IS JSON OBJECT
+                              AND output_object_json !~ '^\s*\{\s*\}\s*$'
+                        THEN inputs_json::json -> 'supplementary_files' END AS frozen
+              FROM general_runs WHERE run_id=ANY(%s)
+        ), refs AS (
+            SELECT run_id, json_array_elements(CASE WHEN json_typeof(frozen) = 'array' THEN frozen ELSE '[]'::json END) AS ref
+              FROM report
+            UNION ALL
+            SELECT run_id, ref FROM report
+              CROSS JOIN (VALUES ('facts','record_refs'), ('issues','basis_refs')) AS kinds(section, field)
+              CROSS JOIN LATERAL json_array_elements(CASE WHEN json_typeof(doc -> section) = 'array'
+                   THEN doc -> section ELSE '[]'::json END) AS item
+              CROSS JOIN LATERAL json_array_elements(CASE WHEN json_typeof(item -> field) = 'array'
+                   THEN item -> field ELSE '[]'::json END) AS ref
+             WHERE ref->>'channel' IN ('supplemental_patient_data','supplement_reference')
+        )
+        SELECT DISTINCT run_id, ref->>'file_id' AS file_id FROM refs
+    """, (list(run_ids),))
+    files = {row['file_id'] for row in rows}
+    denied = {file_id for file_id in files if not file_id or not file_id.strip()}
+    if files - denied:
+        user = load_user(conn, user_id)
+        for file_id in files - denied:
+            try:
+                readable_file(conn, file_id, user, verify_content=False)
+            except (HTTPException, ValueError, OSError):
+                denied.add(file_id)
+    reason = 'SUPPLEMENT_REPORT_ACCESS_DENIED: 您无权读取这份报告引用的补充资料，请联系资料上传人。'
+    return {row['run_id']: reason for row in rows if row['file_id'] in denied}
 
 
 def source_for_viewer(conn, run_id, source_ref, user_id):

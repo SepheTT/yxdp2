@@ -92,6 +92,9 @@ class ReportTests(unittest.TestCase):
                 submit_result(result, version=v, run_id='run1', original_input={'text': 'changed'})
 
     def test_batch_display_keeps_signed_partial_problem_and_rejects_unverified_reports(self):
+        # This module imports fetch_one by name. Import it before replacing
+        # the database function so later tests retain the real dependency.
+        from app.services import table_review_service
         import json
         from app.services.check_runner import _host_object
         from app.services.general_task_service import build_skill_version_snapshot
@@ -110,7 +113,7 @@ class ReportTests(unittest.TestCase):
                 {'parent_run_id': parent, 'user_id': 'owner'},
                 {'frozen_input_json': json.dumps(frozen), 'result_json': json.dumps({'child_run': {'run_id': 'run1'}})},
                 {'inputs_json': json.dumps({'_table_review': {'inputs': {'mapping': {'tool_inputs': tool_inputs}}}})},
-        ]), patch('app.services.table_review_service.execution_access', return_value=(True, None)):
+        ]), patch.object(table_review_service, 'execution_access', return_value=(True, None)):
             obj = _host_object(None, 'run1', '', {'parent_run_id': parent, 'item_key': 'item1'})
         binding = report.binding_for(run_id='run1', version_id='version1', obj=obj)
         value = report.object_report(binding=binding, group=Group('g1', '组1', ('u1',)),

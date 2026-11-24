@@ -101,7 +101,7 @@ test('active objects are counted and filtered as running, then move to unfinishe
   assert.ok(screen.getByRole('button', {name:'全部 2'}));
   for (const row of document.querySelectorAll('tbody tr')) {
     assert.equal(row.children[1].textContent, '进行中');
-    assert.equal(row.children[2].textContent, '—');
+    assert.equal(row.children[2].textContent, '');
   }
   fireEvent.click(screen.getByRole('button',{name:'进行中 2'}));
   await act(async()=>calls.at(-1)!.finish());

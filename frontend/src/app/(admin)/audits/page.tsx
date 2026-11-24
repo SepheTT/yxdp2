@@ -660,7 +660,7 @@ function GeneralTaskAuditDetail({
   return (
     <div className="space-y-4 py-3">
       <p className="text-sm">开始于 {fmt(detail.started_at || detail.created_at)}{detail.ended_at && " · 结束于 " + fmt(detail.ended_at)}</p>
-      <RunAuditStatusNote run={{ status: detail.status ?? row.status }} />
+      <RunAuditStatusNote run={row} />
       {detail.output && <MarkdownRenderer content={detail.output} />}
       {detail.error && <p className="text-sm text-danger-fg">这次运行遇到问题，请查看运行诊断。</p>}
       {detail.artifacts.length > 0 && <p className="text-sm">产出文件 {detail.artifacts.length} 份</p>}

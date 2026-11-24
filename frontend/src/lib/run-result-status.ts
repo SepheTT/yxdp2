@@ -8,6 +8,7 @@ export type RunResultFacts = {
   has_issues?: boolean;
   needs_manual?: boolean;
   can_claim_clear?: boolean;
+  summary?: string;
 };
 
 export type RunResultStatusInput = {
@@ -30,6 +31,15 @@ const successfulStatuses = new Set(["success", "succeeded", "done", "completed"]
 const interruptedStatuses = new Set([
   "failed", "error", "cancelled", "stopped", "blocked", "partial_failed", "interrupted",
 ]);
+
+const platformStateLabels = new Set([
+  "进行中", "检查中", "运行中", "有问题", "没跑完", "没查完", "没查成", "未完成", "检查未完成",
+  "需人工", "待人工判断", "未见问题", "未发现问题", "无问题", "已完成",
+]);
+
+export function isPlatformResultState(label: string | null | undefined): boolean {
+  return label != null && platformStateLabels.has(label.trim());
+}
 
 export function getRunResultStatus({ status, result_status_facts: facts }: RunResultStatusInput): RunResultStatus | null {
   if (!status) return null;
@@ -61,4 +71,11 @@ export function getRunResultStatus({ status, result_status_facts: facts }: RunRe
   return facts?.kind === "other"
     ? { label: "已完成", variant: "secondary" }
     : { label: "已完成", variant: "secondary", detailNote: "这次没有记录检查结论" };
+}
+
+export function getRunResultSummary(run: RunResultStatusInput): string | undefined {
+  const label = getRunResultStatus(run)?.label;
+  if (label === "有问题" || label === "需人工" || label === "没跑完") {
+    return run.result_status_facts?.summary;
+  }
 }

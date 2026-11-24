@@ -68,7 +68,7 @@ def get_general_task_audits(
     return ok(list_general_task_audits(
         conn, status=status, skill_id=skill_id, skill_version_id=skill_version_id,
         date_from=date_from, date_to=date_to,
-        page=page, page_size=page_size,
+        page=page, page_size=page_size, user_id=_current_user.user_id,
     ))
 
 

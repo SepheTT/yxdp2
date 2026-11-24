@@ -72,6 +72,13 @@ class DecisionPresentationPG(TestCase):
         with self.connection() as conn:
             v = views.batch_view(conn, self.parent, user_id=self.owner, role='member')
             self.assertEqual((v['decision_projection']['completed'], v['decision_projection']['manual'], v['decision_projection']['unfinished']), (2,1,1))
+            self.assertEqual(views.batch_status(conn, self.parent, user_id=self.owner, role='member')['state'], 'processing')
+            conn.execute("UPDATE general_runs SET status='success' WHERE run_id=%s", (self.parent,))
+            facts = views.batch_status(conn, self.parent, user_id=self.owner, role='member')
+            self.assertEqual(facts['has_issues'], bool(v['display_counts']['problem']))
+            self.assertTrue(facts['has_issues'])
+            self.assertTrue(facts['needs_manual'])
+            self.assertEqual(facts['state'], 'incomplete')
             self.assertEqual(len(views.batch_view(conn,self.parent,user_id=self.owner,role='member',display='待人工判断')['rows']),1)
             self.assertEqual(len(views.batch_view(conn,self.parent,user_id=self.owner,role='member',display='未完成')['rows']),1)
             self.assertEqual(len(views.batch_view(conn,self.parent,user_id=self.owner,role='member',problem='copy_check')['rows']),2)

@@ -11,10 +11,10 @@ import { SourceGroupPanel, SourcePanel, sourceIdentity, sourceLabel } from "./So
 import { AuthorResultBody, authorBodyWordHtml } from "./AuthorResultBody";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import type { PacketResultSummary } from "@/components/skill-run/packet-result-model";
+import { isPlatformResultState } from "@/lib/run-result-status";
 export { SourcePanel } from "./SourcePanel";
 
 const PENDING = "待人工判断";
-const PACKET_PLATFORM_LABELS = new Set(["无问题", "未发现问题", "未见问题", "已完成", "需人工", PENDING, "没查完", "没跑完", "检查未完成"]);
 
 function when(at: string) {
   const date = new Date(at);
@@ -171,9 +171,10 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   return parts.join("\n");
 }
 
-export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId }: {
+export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus }: {
   warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean;
   technicalAccess?: boolean; packetSummary?: PacketResultSummary; attentionId?: string;
+  headerStatus?: string;
 }) {
   const [citation, setCitation] = useState<{runId: string; ids: string[]} | null>(null);
   const group = citation?.runId === runId ? citation.ids.filter(id => view.refs[id]) : [];
@@ -236,28 +237,33 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     ...(!attention.some(item => item.sources.includes("runtime_limits")) && runtime?.message ? [runtime.message] : []),
     ...(runtime?.info_messages || []),
   ])].filter(text => !shownStates.includes(text));
-  const stateBadge = view.state === "done" ? null
+  const stateBadge = headerStatus || view.state === "done" ? null
     : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
-  const packetHeading = packetSummary && [packetSummary.heading, packetSummary.authorReferenceReview]
+  const packetHeading = packetSummary && [
+    !(headerStatus && isPlatformResultState(packetSummary.heading)) && packetSummary.heading,
+    packetSummary.authorReferenceReview,
+  ]
     .filter(Boolean).join("，");
   const packetReason = packetSummary?.referenceReason;
   if (packetReason && !publicReminders.includes(packetReason)) publicReminders.push(packetReason);
-  const showAuthorConclusion = !!view.conclusion && (!packetHeading || view.state === "done"
-    && !PACKET_PLATFORM_LABELS.has(view.conclusion.display));
+  const showAuthorConclusion = !!view.conclusion
+    && (!headerStatus || view.state === "done" && !isPlatformResultState(view.conclusion.display))
+    && (!packetHeading || view.state === "done" && !isPlatformResultState(view.conclusion.display));
+  const arrangedConclusion = !view.result_completion && view.state !== "done" ? view.conclusion?.value : null;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
     <div className={`min-w-0 space-y-5 ${writing ? "flex-[3_1_460px]" : "flex-[3_1_560px]"}`}>
       {packetHeading && <div className="space-y-1"><h2 className="text-lg font-semibold">{packetHeading}</h2>
-        {packetSummary?.detailNote && <p className="text-sm text-muted-foreground">{packetSummary.detailNote}</p>}
+        {!headerStatus && packetSummary?.detailNote && <p className="text-sm text-muted-foreground">{packetSummary.detailNote}</p>}
         {packetSummary?.referenceReview && <p className="text-sm text-warning-fg">{packetSummary.referenceReview}</p>}
         {packetSummary?.scopeReview && <p className="text-sm text-muted-foreground">{packetSummary.scopeReview}</p>}
       </div>}
-      {view.conclusion && (showAuthorConclusion || view.editable || view.conclusion.edit) ? <div className="group space-y-2">
+      {view.conclusion && (showAuthorConclusion || view.editable || view.conclusion.edit || arrangedConclusion) ? <div className="group space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           {showAuthorConclusion && <><span className="text-sm text-muted-foreground">{view.conclusion.label}</span>
             <span className="rounded-full bg-secondary px-4 py-1 text-lg font-semibold">{view.conclusion.display}</span></>}
           {/* The platform state is what counts; the arranged conclusion stays visible beside it for whoever decides. */}
           {view.conclusion.edit && (!showAuthorConclusion || view.conclusion.value !== view.conclusion.display) ? <span className="text-sm text-muted-foreground">人工修改结论：{view.conclusion.value}（检查覆盖情况另列）</span>
-            : !view.result_completion && view.state !== "done" && view.conclusion.value ? <span className="text-sm text-muted-foreground">整理时给的：{view.conclusion.value}</span> : null}
+            : arrangedConclusion ? <span className="text-sm text-muted-foreground">整理时给的：{arrangedConclusion}</span> : null}
           {view.editable && editing?.path !== "conclusion" ? <Button size="sm" variant="outline" className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
             setEditing({ path: "conclusion", value: view.state === "done" ? view.conclusion!.value || PENDING : PENDING, reason: "" })}>改结论</Button> : null}
         </div>

@@ -4,8 +4,9 @@ import { localTime } from "@/lib/local-time";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
-import { getRunResultStatus, type RunResultStatusInput } from "@/lib/run-result-status";
+import { getRunResultStatus, getRunResultSummary } from "@/lib/run-result-status";
 import { formatVersionDisplay } from "@/lib/version-label";
 import { listSkills, listPatientRecordRuns, type SkillItem, type PatientRecordRun } from "@/lib/api";
 import { patientRecordError } from "@/lib/patient-records";
@@ -53,26 +54,24 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
   </div>;
 }
 
-type RecordRun = PatientRecordRun & RunResultStatusInput;
-
-function RunLine({ run, details = false }: { run: RecordRun; details?: boolean }) {
-  const facts = run.result_status_facts;
+function RunLine({ run, details = false }: { run: PatientRecordRun; details?: boolean }) {
   const status = getRunResultStatus(run);
-  const evidenceNote = facts?.kind === "check" && (
-    facts.state === "incomplete" && facts.needs_manual ? "有部分内容没查全，还有内容需要人工核对。"
-      : facts.state === "incomplete" ? "有部分内容没查全。"
-      : facts.needs_manual || facts.state === "coverage_unknown" ? "有部分内容需要人工核对。" : ""
-  );
-  const note = [status?.detailNote, evidenceNote || (run.record_evidence_status === "partial" ? "已有部分结果，仍有出处需要核对。" : "")].filter(Boolean).join(" · ");
+  const facts = run.result_status_facts;
+  const notes = [
+    getRunResultSummary(run) || (details ? status?.detailNote : undefined),
+    facts?.kind === "check" && facts.state === "incomplete" && "有部分内容没查全。",
+    run.record_evidence_status === "partial" ? "已有部分结果，仍有出处需要核对。"
+      : facts?.kind === "check" && (facts.needs_manual || facts.state === "coverage_unknown") && "有部分内容需要人工核对。",
+  ].filter((note): note is string => typeof note === "string" && !!note);
   return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
     <RunResultStatusBadge run={run} />
     <time className="text-muted-foreground" dateTime={run.created_at}>{localTime(run.created_at)}</time>
     <a className="text-primary hover:underline" href={`/skill-runs/${encodeURIComponent(run.run_id)}`}>查看结果</a>
-    {details ? <span className="text-muted-foreground">
+    {details ? <AdminTechnicalDetails>
       能力{formatVersionDisplay({ versionNumber: run.published_version_number }) ?? "历史版本"} · 病历{formatVersionDisplay({ versionNumber: run.upload_sequence }) ?? "历史版本"}
-    </span> : null}
+    </AdminTechnicalDetails> : null}
     {run.record_version_status === "voided" ? <span className="text-warning-fg">引用的病历版本已作废</span> : null}
-    {note ? <p className="basis-full text-xs text-muted-foreground">{note}</p> : null}
+    {notes.map(note => <p key={note} className="basis-full text-xs text-muted-foreground">{note}</p>)}
   </div>;
 }
 
@@ -92,13 +91,14 @@ function SkillHistory({ encounterId, skillId, currentRunId }: { encounterId: str
 
 // One line per skill: its newest result; earlier runs of that skill stay folded.
 export function RecordRunResults({ encounterId }: { encounterId: string }) {
-  const [runs, setRuns] = useState<RecordRun[]>([]);
+  const [runs, setRuns] = useState<PatientRecordRun[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     let live = true;
     setLoading(true); setError(""); setRuns([]);
@@ -113,13 +113,13 @@ export function RecordRunResults({ encounterId }: { encounterId: string }) {
     <h2 className="font-semibold">这份病历的检查结果</h2>
     {loading ? <p role="status" className="text-sm">正在读取运行记录…</p> : error ? <p role="alert" className="text-sm">{error}</p>
       : !total ? <p className="text-sm text-muted-foreground">这份病历暂无运行记录。</p>
-      : checks.length ? <ul className="divide-y divide-border">
+      : !showAll && checks.length ? <ul className="divide-y divide-border">
         {checks.map(run => <li key={run.run_id} className="flex flex-wrap items-start justify-between gap-x-3 py-1.5 text-sm">
           <strong>{run.skill_name}</strong><RunLine run={run} />
         </li>)}
-      </ul> : <p className="text-sm text-muted-foreground">本页暂无可确认的检查结果，可查看全部运行。</p>}
-    <details className="text-sm">
-      <summary className="cursor-pointer text-primary">查看全部运行</summary>
+      </ul> : null}
+    <details className="text-sm" onToggle={event => setShowAll(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-primary">查看全部运行{!loading && !error ? `（${total}）` : ""}</summary>
       <div className="mt-2 space-y-2">
         <Button size="sm" variant="outline" disabled={loading} onClick={() => setRefresh(value => value + 1)}>刷新结果</Button>
         {!loading && !error && runs.length ? <ol className="divide-y divide-border">
