@@ -97,8 +97,8 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
   }
   const capacityCount=summary?.items.filter(i=>i.retry_block_reason).length||0;
   const failedGroups = summary?.items.filter(i => i.retry_available === true).length || 0;
-  return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="user-table-summary"><h2 className="font-semibold">多份运行结果</h2>
-    <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button>
+  return <section aria-label="批量结果" className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="user-table-summary">
+    <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button>
       {!embedded && (active || stopPhase !== 'idle') ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止'}</Button> : null}
       {failedGroups>0&&<Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>补跑未完成的（{failedGroups}）</Button>}
     </div>
@@ -142,7 +142,8 @@ function TableObjectReport({ runId, item }: { runId: string; item: Item }) {
     {!checkItems && <p className="text-sm text-muted-foreground">原表第 {item.row_indices.join('、')} 行</p>}
     {failed ? <p role="alert">读取该对象结果失败，请关闭后重试。</p> : !i ? <p role="status">正在读取…</p> : <>
       <ItemReviewProvider runId={runId} itemIndex={item.item_index} reportHash={i.item_review_report_hash} hidePendingCount={checkItems}>
-      {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} inProgress={processing} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
+      {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} inProgress={processing}
+        tableSource={{runId, itemIndex: i.item_index}} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
       </ItemReviewProvider>
       {(i.tool_calls || i.deliveries || i.child_run) && <details><summary>技术详情（排查用）</summary>
         {i.child_run ? <p>子运行：<a className="underline" href={`/skill-runs/${i.child_run.run_id}`}>{i.child_run.run_id}</a> · 版本 {i.child_run.skill_version_id}</p> : null}

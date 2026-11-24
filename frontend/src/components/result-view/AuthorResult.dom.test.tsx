@@ -25,6 +25,11 @@ const exportPath = require.resolve("@/lib/artifact-export");
 require.cache[exportPath] = { id: exportPath, filename: exportPath, loaded: true, exports: { ...require("@/lib/artifact-export"),
   downloadBlob: (blob: Blob, name: string) => downloads.push({ blob, name }) } } as never;
 const { render, cleanup, fireEvent, screen, within, act } = require("@testing-library/react");
+let role = "member";
+const authPath = require.resolve("@/lib/auth-context");
+require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: {
+  ...require("@/lib/auth-context"), useOptionalAuth: () => ({user: {role}, loading: false}),
+} } as never;
 const { AuthorResult } = require("@/components/result-view/AuthorResult");
 
 function view(): any {
@@ -34,7 +39,7 @@ function view(): any {
     fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: true,
     attention: [{text: '部分内容未能找到对应的已核实原文，请人工核对。', sources: ['reasons'], group: 'manual'}] };
 }
-afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; });
+afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; role = "member"; });
 
 test("all-manual result shows an explicit undecided conclusion and its reason on screen and Word", () => {
   const result = { ...view(), kind: "sections", reasons: ["查出的问题都需人工确认，结论待人工判断"],
@@ -76,12 +81,12 @@ test("a chapter with many sources keeps its title, every source and the last sou
   assert.ok(within(screen.getByRole('complementary', {name:'出处'})).getByText('第60条合成原文'));
 });
 
-test("writing puts one group after each sentence and shows every original in the panel and Word appendix", async () => {
+test("writing deduplicates each paragraph and keeps its originals in the panel and Word appendix", async () => {
   const result = written();
   const ids = Array.from({length: 48}, (_, index) => `R${1000 + index}`);
   result.writing_metrics = {section_count: 1};
   result.sections[0] = {...result.sections[0], sources: ids,
-    text: `第一句含编号R1000。【出处：${ids.join("、")}】第二句。【出处：${ids[0]}】（待核：未找到原文中的数量）`};
+    text: `第一句含编号R1000。【出处：${ids.join("、")}】第二句。【出处：${ids[0]}】\n\n另起一段。【出处：${ids[0]}】（待核：未找到原文中的数量）`};
   result.refs = Object.fromEntries(ids.map((id, index) => [id, {
     source_kind: "record", quote: `合成摘录 ${index + 1}`,
   }]));
@@ -89,7 +94,7 @@ test("writing puts one group after each sentence and shows every original in the
   const heading = screen.getByRole("heading", {name: "申诉理由"});
   assert.equal(heading.parentElement!.querySelectorAll("button[aria-pressed]").length, 0);
   const section: HTMLElement = heading.closest("section")!;
-  assert.deepEqual(Array.from(section.querySelectorAll("button[aria-pressed]")).map(n => n.textContent), ["病历·48", "病历"]);
+  assert.deepEqual(Array.from(section.querySelectorAll("button[aria-pressed]")).map(n => n.textContent), ["病历·48", "病历原文"]);
   fireEvent.click(within(section).getByRole("button", {name: "查看本句 48 处原文"}));
   const panel = within(screen.getByRole("complementary", {name: "出处"}));
   assert.equal(panel.getAllByRole("listitem").length, 48);
@@ -163,23 +168,31 @@ test("backend attention is authoritative and raw warnings never regenerate a fro
     attention_technical: ['unknown_warning'] };
   render(<AuthorResult runId="r" view={projected} warnings={['unknown_warning']} />);
   assert.equal(screen.getAllByText('本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。').length, 1);
-  assert.ok(screen.getByText('unknown_warning').closest('details'));
+  assert.equal(screen.queryByText('unknown_warning'), null);
 });
 
 
-test("a report keeps prose and tables intact and collects manual reasons after its last section and in Word", () => {
+test("a report keeps prose and tables intact and locates the first section needing review", () => {
   const report = written();
   report.sections[0].unverified = true;
   report.sections[0].text = "| 方面 | 评价 |\n|---|---|\n| 有效性 | 合理 |";
   report.sections.push({ key: "s2", title: "总结", text: "最后一段原文", sources: [], unverified: false });
-  report.attention = [{text: '申诉理由：未能找到对应的已核实原文，请人工核对。', sources: ['unverified'], group: 'manual'}];
+  report.sections.push({ key: "s3", title: "金额", text: "待核对金额", sources: [], unverified: true });
+  report.attention = [
+    {text: '申诉理由：未能找到对应的已核实原文，请人工核对。', sources: ['unverified'], group: 'manual'},
+    {text: '金额：发票金额与记录不一致。', sources: ['manual'], group: 'manual'},
+  ];
   const box = render(<AuthorResult runId="run-1" view={report} />);
   const footer = box.getByRole("region", { name: "需人工核实" });
   const body = box.getByRole("table");
   assert.equal(within(body).getByRole("cell", { name: "有效性" }).textContent, "有效性");
-  assert.ok(body.closest("section")!.querySelector("h3")!.parentElement!.textContent!.includes("待人工判断"));
-  assert.ok(box.getByText("最后一段原文").compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.ok(footer.textContent!.includes("申诉理由：未能找到对应的已核实原文，请人工核对。"));
+  assert.equal(box.getAllByText("有内容待人工判断").length, 1);
+  assert.ok(box.getByText("成立").compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(footer.compareDocumentPosition(box.getByText("最后一段原文")) & Node.DOCUMENT_POSITION_FOLLOWING);
+  fireEvent.click(within(footer).getByRole("button", {name: "查看需核对处"}));
+  assert.equal(document.activeElement, body.closest("section"));
+  assert.ok(within(body.closest("section")!).getByText("未能找到对应的已核实原文，请人工核对。"));
+  assert.ok(within(box.getByText("待核对金额").closest("section")!).getByText("发票金额与记录不一致。"));
   const { sectionsWordHtml } = require("./AuthorResult");
   const html = sectionsWordHtml(report);
   assert.ok(html.indexOf("需人工核实") > html.indexOf("最后一段原文"));
@@ -220,7 +233,7 @@ test("Markdown citations keep emphasis intact, source controls clickable and nea
     F1: { source_kind: "record_fact", quote: "已行检查" } };
   const box = render(<AuthorResult runId="r" view={report} />);
   const section = screen.getByText("申诉理由").closest("section")!;
-  assert.equal(section.querySelector("strong > button")?.textContent, "病历");
+  assert.equal(section.querySelector("strong > button")?.textContent, "病历原文 · 第1页");
   const record = within(section).getByRole("button", { name: "病历原文 · 第1页" });
   fireEvent.click(record);
   assert.equal(within(section).getByRole("button", { name: "病历原文 · 第1页" }).getAttribute("aria-pressed"), "true");
@@ -237,6 +250,28 @@ test("Markdown citations keep emphasis intact, source controls clickable and nea
   assert.match(html, /<strong>已行检查<span[^>]*>（病历原文 · 第1页）<\/span>。<\/strong>/);
   assert.equal(new JSDOM(html).window.document.querySelector("button"), null);
   assert.equal(box.container.querySelectorAll("strong").length, 1);
+});
+
+test("the same frozen citation appears once per paragraph and distinct originals keep their readable labels", () => {
+  const report = written();
+  report.sections[0].text = "资料说明【出处：R1、R2】。另有同名记录【出处：R3】。";
+  report.sections[0].sources = ["R1", "R2", "R3", "R4"];
+  const base = {source_kind:"record", document_name:"病程记录", version_id:"v1", parse_run_id:"p1", unit_id:"u1",
+    source_date:"2026-04-08", start:2, end:7, quote:"同一段原文"};
+  report.refs = {
+    R1: {...base, source_ref:"r1"},
+    R2: {...base, source_ref:"r2"},
+    R3: {...base, source_ref:"r3", version_id:"v2", source_date:"2025-04-08", quote:"同名异份原文"},
+    R4: {...base, source_ref:"r4", start:10, end:16, quote:"另一个位置的原文"},
+  };
+  const page = render(<AuthorResult runId="r" view={report} />);
+  assert.deepEqual(screen.getAllByRole("button", {name:/病程记录/}).map((button: HTMLElement) => button.textContent),
+    ["病程记录 · 2026-04-08", "病程记录 · 2025-04-08", "病程记录 · 2026-04-08"]);
+  assert.equal(screen.queryByText("另一个位置的原文"), null);
+  fireEvent.click(screen.getAllByRole("button", {name:"病程记录 · 2026-04-08"})[1]);
+  assert.ok(screen.getByText("另一个位置的原文"));
+  page.rerender(<AuthorResult runId="r" view={{...report, refs: {...report.refs, R4: undefined}}} />);
+  assert.equal(screen.queryByText("另一个位置的原文"), null);
 });
 
 test("Markdown leaves citations inside links, code and raw HTML inert on page and Word", () => {
@@ -326,7 +361,7 @@ test("writing shows the original page order note once, outside manual review", (
   }
 });
 
-test("source chips number distinct originals and hide empty blocks while edit controls remain focusable", () => {
+test("source chips name distinct originals and hide empty blocks while edit controls remain focusable", () => {
   const v = { ...written(), kind: 'row', fields: [
     {key: 'empty', label: '空文字', type: 'text', value: '', sources: []},
     {key: 'blank', label: '空选项', type: 'choice', value: [], sources: []},
@@ -337,7 +372,7 @@ test("source chips number distinct originals and hide empty blocks while edit co
   for (const label of ['空文字', '空选项', '空段落', '—']) assert.equal(screen.queryByText(label), null);
   const first = screen.getByRole('button', {name: '病历原文 · 第1页'});
   const second = screen.getByRole('button', {name: '病历原文 · 第2页'});
-  assert.equal(first.textContent, '1'); assert.equal(second.textContent, '2');
+  assert.equal(first.textContent, '病历原文 · 第1页'); assert.equal(second.textContent, '病历原文 · 第2页');
   assert.equal(second.title, '病历原文 · 第2页');
   fireEvent.click(second);
   assert.ok(within(screen.getByRole('complementary', {name: '出处'})).getByText('第二处'));
@@ -370,7 +405,7 @@ test("a 【出处：…】 marker shows only the source chip; uncited ids read a
   const text = page.container.textContent!;
   assert.equal(text.includes('【出处：B1】'), false);
   assert.equal(/\bB1\b|\bR9\b/.test(text), false);
-  assert.equal(screen.getAllByRole('button', {name: '指南.pdf 第6页'}).length, 2);
+  assert.equal(screen.getAllByRole('button', {name: '指南.pdf 第6页'}).length, 1);
   assert.ok(text.includes('（出处未核实）'));
   assert.ok(text.includes('【出处：见说明书第3页】'));
 });
@@ -402,12 +437,20 @@ test("supplementary notes appear in results and Word under a neutral heading", (
   assert.equal(html.querySelector("h2:last-of-type")?.textContent, "补充说明");
 });
 
-test("administrator technical details stay available when a model summary supplied the only attention item", () => {
+test("only an administrator with explicit access can open technical details", async () => {
   const result = {...written(), attention: [], supplementary_notes: [],
     attention_technical: ["tool_call_protocol_recovered"]};
-  render(<AuthorResult runId="synthetic" view={result} />);
+  const page = render(<AuthorResult runId="synthetic" view={result} technicalAccess />);
+  assert.equal(screen.queryByText("技术详情"), null);
+  role = "admin";
+  page.rerender(<AuthorResult runId="synthetic" view={result} technicalAccess={false} />);
+  assert.equal(screen.queryByText("技术详情"), null);
+  page.rerender(<AuthorResult runId="synthetic" view={result} technicalAccess />);
   const details = screen.getByText("技术详情").closest("details")!;
   assert.equal(details.open, false);
+  assert.doesNotMatch(details.textContent || "", /tool_call_protocol_recovered/);
+  details.open = true;
+  await act(async () => { fireEvent(details, new dom.window.Event("toggle")); });
   assert.match(details.textContent || "", /tool_call_protocol_recovered/);
   assert.equal(screen.queryByRole("region", {name: "需人工核实"}), null);
   assert.equal(screen.queryByRole("region", {name: "补充说明"}), null);

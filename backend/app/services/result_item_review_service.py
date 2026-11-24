@@ -173,7 +173,7 @@ def batch_counts(conn, parent_run_id, rows, items, children):
     for row in rows:
         item = by_index[row['item_index']]
         child = children.get(item.get('child_id'))
-        if row.get('reasons') == ['病历不可查看']:
+        if row.get('result_unverified') or row.get('reasons') == ['病历不可查看']:
             row['review_pending_count'] = None
             continue
         source_id, item_index, entries = batch_scope(parent_run_id, item, child)
@@ -198,7 +198,7 @@ def export_groups(conn, run_id, *, user_id, role, rows=None):
         return [('', read(conn, run_id, user_id=user_id, role=role))]
     groups = []
     for row in rows:
-        if row.get('reasons') == ['病历不可查看']:
+        if row.get('result_unverified') or row.get('reasons') == ['病历不可查看']:
             continue
         child_id = row.get('child_run_id') if row.get('review_scope') != 'table_item' else None
         value = read(conn, child_id or run_id, user_id=user_id, role=role,
@@ -232,6 +232,21 @@ def result_workbook(conn, run_id, *, user_id, role, rows):
     def selected_items(items):
         for item in items:
             if (row := selected.get(item['item_index'])) is None:
+                continue
+            if row.get('result_unverified'):
+                # The native summary still has the saved child projection. Keep
+                # only the batch object's identity for this reader export.
+                unverified = dict(item_index=row['item_index'], status='not_completed',
+                    execution_status=row.get('execution_status'), result_classification='未核验',
+                    safe_reason=(row.get('reasons') or ['这份检查结果未能核对。'])[0])
+                if '_batch_check' in inputs:
+                    unknown = dict.fromkeys(('issue_count', 'blocked_issue_count', 'not_checked_count',
+                        'ledger_status', 'expected_complete', 'record_evidence_status', 'basis_status',
+                        'clinical_review_status', 'report_url'))
+                    unverified.update(unknown, record_label=row['label'], issues=[])
+                else:
+                    unverified.update(row_indices=item['row_indices'])
+                yield unverified
                 continue
             labels = WRITING_BUCKET_LABELS if row.get('result_kind') == 'writing' else BUCKET_LABELS
             label = labels.get(row.get('bucket'))

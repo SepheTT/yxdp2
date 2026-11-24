@@ -211,17 +211,20 @@ def _request_precedes_end(report, row, kind):
 
 
 def _view(row, report, schema, *, user_id, role, kind=None):
-    return dict(parent_run_id=row['run_id'], status=report['status'] if report else 'pending' if _terminal(row) else 'waiting',
+    status = report['status'] if report else 'pending' if _terminal(row) else 'waiting'
+    return dict(parent_run_id=row['run_id'], status=status,
+        **({'report_kind': kind} if kind else {}),
         reason=(report or {}).get('reason'), failure_code=(report or {}).get('failure_code'),
         row_count=(report or {}).get('row_count'), snapshot_hash=(report or {}).get('snapshot_hash'),
         docx_path=(report or {}).get('docx_path') if (report or {}).get('status') == 'done' else None,
         xlsx_path=(report or {}).get('xlsx_path') if (report or {}).get('status') == 'done' else None,
         model_name=(report or {}).get('model_name'), duration_ms=(report or {}).get('duration_ms'),
         confirmed=bool(report and (loads_json(row.get('skill_version_snapshot_json'), {}) or {}).get('batch_report_confirmation') == report_identity(report, schema, kind=kind)),
+        can_confirm=status == 'done' and role in ('member', 'admin') and row['user_id'] == user_id,
         can_generate=_terminal(row) and role != 'viewer' and (role == 'admin' or row['user_id'] == user_id))
 
 
-def get_report(conn, run_id, *, user_id, role):
+def get_report(conn, run_id, *, user_id, role, include_details=False):
     row, schema, profile = _parent(conn, run_id, user_id=user_id, role=role)
     kind = _report_kind(schema, profile)
     if not kind:
@@ -243,10 +246,9 @@ def get_report(conn, run_id, *, user_id, role):
     if not report and _terminal(row):
         report = dict(status='failed', reason='尚未生成汇总报告', failure_code='not_requested')
     view = _view(row, report, schema, user_id=user_id, role=role, kind=kind)
-    if kind == 'check_items':
-        view['report_kind'] = kind
     if kind != 'check_items' and view.get('confirmed'):
         view['confirmed'] = report_matches(conn, run_id, user_id=user_id, role=role)
+    payload = {}
     if report and report.get('started_at'):
         event = fetch_one(conn, """SELECT payload_json FROM general_run_events WHERE run_id=%s
             AND event_type='batch_report_limits' AND payload_json::jsonb->>'report_started_at'=%s
@@ -258,7 +260,24 @@ def get_report(conn, run_id, *, user_id, role):
                 view['word_truncated'] = payload.get('word_truncated') is True
             else:
                 view['runtime_limits'] = payload.get('runtime_limits')
-                view['delivery_scope'] = payload.get('delivery_scope')
+                if kind != 'author':
+                    view['delivery_scope'] = payload.get('delivery_scope')
+    if kind == 'author':
+        from app.services.skill_result_view_service import result_reader_view
+
+        if view['status'] == 'done':
+            rows, _ = batch_rows(conn, run_id, user_id=user_id, role=role)
+            rows = [row for row in rows if row.get('label') != '病历不可查看']
+            facts, details = _author_delivery(rows, payload.get('runtime_limits'))
+            saved_facts = payload.get('delivery_facts') or {}
+            if saved_facts.get('summary') in ('complete', 'incomplete', 'unknown'):
+                facts['summary'] = saved_facts['summary']
+            view['delivery_facts'] = facts
+            if include_details:
+                view['delivery_details'] = details
+        if role != 'admin':
+            view.pop('model_name', None)
+        view = result_reader_view(view, role=role)
     return view
 
 
@@ -451,7 +470,7 @@ def _report_hit(entries, run_id, code, key, maximum, unit):
 
 
 def _report_limit_event(conn, run_id, claimed, digest, entries, *, visibility=None, delivery_scope=None,
-                        word_truncated=None):
+                        word_truncated=None, delivery_facts=None):
     if not entries and delivery_scope is None:
         return
     from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
@@ -461,6 +480,8 @@ def _report_limit_event(conn, run_id, claimed, digest, entries, *, visibility=No
                    runtime_limits=visibility, delivery_scope=delivery_scope)
     if word_truncated is not None:
         payload['word_truncated'] = word_truncated
+    if delivery_facts is not None:
+        payload['delivery_facts'] = delivery_facts
     append_general_run_event(conn, run_id, event_type='batch_report_limits', status='done',
                              label='汇总报告整理范围', payload=payload)
 
@@ -481,6 +502,35 @@ def _delivery_scope(rows, visibility):
     return dict(check='；'.join(check) or '无对象结果',
         summary=visibility.get('message') or ('汇总完整性暂时无法确认，请人工核对' if visibility.get('runtime_limits_error') else '汇总文件已生成；未记录额外交付限制'),
         verification='；'.join(v for v in verification) or '引用核验状态未记录')
+
+
+def _author_delivery(rows, visibility):
+    from app.services.skill_result_view_service import ATTENTION_WORDS, completion_explanation
+
+    checks, details, needs_review = [], [], False
+    citation_warnings = {ATTENTION_WORDS[code] for code in (
+        'patient_record_note_fact_unverified', 'patient_record_basis_unverified', 'tool_runtime_evidence_contract_failed')}
+    for row in rows:
+        view = row.get('view') or {}
+        completion = row.get('result_completion') or view.get('result_completion') or {}
+        state = completion.get('state')
+        check = 'incomplete' if state == 'incomplete' else (
+            'complete' if state == 'complete' and completion.get('coverage_known') else 'unknown')
+        checks.append(check)
+        unverified = [f.get('label') or f.get('title') for f in (*view.get('fields', []), *view.get('sections', []))
+                      if f.get('unverified')]
+        warnings = [warning for warning in view.get('warning_messages', []) if warning in citation_warnings]
+        reason = ('；'.join([*(f'“{label}”的引用需核对。' for label in unverified if label), *warnings])
+                  or ('有引用需核对。' if unverified else '没有记录引用核对情况。'))
+        details.append(dict(label=row['label'], item_index=row.get('item_index'), child_run_id=row.get('child_run_id'),
+            check=completion_explanation(completion) or '没有记录检查覆盖情况。', verification=reason))
+        needs_review = needs_review or bool(unverified or warnings)
+    facts = dict(check='incomplete' if 'incomplete' in checks else 'complete' if checks and all(
+        state == 'complete' for state in checks) else 'unknown',
+        summary='unknown' if not visibility or visibility.get('runtime_limits_error') else (
+            'incomplete' if visibility.get('organization_completion') == 'incomplete' else 'complete'),
+        verification='needs_review' if needs_review else 'unknown')
+    return facts, details
 
 
 def _append_delivery_scope(document, data, scope):
@@ -611,6 +661,7 @@ def run_report(run_id, request_started_at=None):
         from app.services.runtime_limit_visibility import safe_build_visibility
         visibility = safe_build_visibility(trace=dict(limit_hits=limit_hits), run_id=run_id)
         delivery_scope = _delivery_scope(rows, visibility)
+        delivery_facts = _author_delivery(rows, visibility)[0] if kind == 'author' else None
         document, data = _append_delivery_scope(document, data, delivery_scope)
         with get_conn() as conn:
             from app.services.batch_export_presentation import register_export
@@ -622,7 +673,8 @@ def run_report(run_id, request_started_at=None):
                 WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""", (docx.relative_to(artifact_root).as_posix(), xlsx.relative_to(artifact_root).as_posix(),
                 model_name, int((time.monotonic()-started)*1000), utc_now_iso(), run_id, claimed['started_at']))
             if won:
-                _report_limit_event(conn, run_id, claimed, digest, limit_hits, visibility=visibility, delivery_scope=delivery_scope)
+                _report_limit_event(conn, run_id, claimed, digest, limit_hits, visibility=visibility,
+                                    delivery_scope=delivery_scope, delivery_facts=delivery_facts)
             conn.commit()
     except Exception as exc:
         if kind == 'check_items':

@@ -73,7 +73,7 @@ test('adopted record evidence reuses frozen original links, table evidence stays
  render(<EvidenceFloorPanel value={{findings:[{conclusion:'合成待核条目',verdict:'需人工',basis:[{
   kind:'record',source_ref:'sealed-source',excerpt:'合成原文',encounter_id:'synthetic-e',version_id:'frozen-v',page_no:3,unit_id:'u'
  },{kind:'record',row:2,column_name:'数量',value:'合成数量'}]}]}}/>);
- const a=screen.getByRole('link',{name:/查看原页/});assert.equal(a.getAttribute('href'),'/patient-records/synthetic-e?version=frozen-v&page=3&unit=u');
+ const a=screen.getByRole('link',{name:/查看原页/});assert.equal(a.getAttribute('href'),'/patient-records/synthetic-e?version=frozen-v&page=3');
  assert.ok(screen.getByText(/原表第 2 行/));
 });
 

@@ -28,6 +28,56 @@ def docx_bytes():
     return stream.getvalue()
 
 
+class BatchReportPresentationTests(unittest.TestCase):
+    def test_summary_word_and_excel_use_readable_sources_and_one_manual_reason(self):
+        from collections import Counter
+        from copy import deepcopy
+        from openpyxl import load_workbook
+        from app.services import check_items_batch_report as summary
+
+        item = dict(
+            reason='根据E0002（病案摘要），参照E0079和E0096，无法形成确定结论。',
+            recommendation='参照E0079、E0030、E0020、E0087–E0138和XE0002。',
+            gap_reasons=['manual_required'],
+            basis=[dict(role='background', wire_ref='E0002', quote='合成背景材料标题\n不得带出第二行原文'),
+                   dict(role='local_rule_original', wire_ref='E0079', rule_origin='skill_check', quote='合成规则正文不得写入'),
+                   dict(role='local_rule_original', wire_ref='E0079', rule_origin='skill_check', quote='合成第二条规则不得写入'),
+                   dict(role='local_rule_original', wire_ref='E0030', quote='合成本院规则正文'),
+                   dict(role='reference_original', wire_ref='E0020', document_name='合成资料', page_no=5)],
+        )
+        before = deepcopy(item)
+        details = {status: [] for status, _ in summary.DETAILS}
+        details['manual_required'] = [summary._detail(item, 1, name, '检查方面', 'manual_required', display_packet_refs=True)
+                                      for name in ('合成用药', '合成收费项', '合成检验')]
+        projected = summary.Summary([('第 1 份', '需人工确认', '')], [], details, Counter(manual=1), 0, [])
+        reason = '根据依据原文第1条 · 合成背景材料标题（病案摘要），参照技能规则原文（1、2）和其他材料，无法形成确定结论。'
+        advice = '参照技能规则原文（1、2）、本院规则原文、依据资料《合成资料》、多条材料和XE0002。'
+        location = '依据：技能规则、本院规则、合成资料 · 第 5 页。理由与原文见第 1 份单份结果。'
+        doc = Document(BytesIO(summary.document(projected)))
+        word = [p.text for p in doc.paragraphs]
+        self.assertEqual(word.count(reason), 3)
+        self.assertEqual(word.count('建议：' + advice), 3)
+        self.assertEqual(word.count(location), 3)
+        book = load_workbook(BytesIO(summary.workbook(projected)), read_only=True)
+        try:
+            self.assertEqual([row[4:] for row in list(book['需人工确认'].values)[1:]], [(reason, advice, location)] * 3)
+        finally:
+            book.close()
+        self.assertEqual(item, before)
+
+    def test_missing_manual_reason_and_unlocated_source_have_plain_fallbacks(self):
+        from app.services.check_items_batch_report import _detail
+
+        item = dict(basis=[dict(role='object_original', wire_ref='E0001', quote='合成正文')],
+                    gap_reasons=['manual_required'])
+        self.assertEqual(_detail(item, 2, '合成对象', '方面', 'manual_required')[4:],
+                         ('需要人工核对。', '', '理由与原文见第 2 份单份结果。'))
+        item['review_reasons'] = ['没有规范资料。', '需要人工核对，原因见该项', '需确认记录日期。']
+        self.assertEqual(_detail(item, 2, '合成对象', '方面', 'manual_required')[4], '没有规范资料。需确认记录日期。')
+        item.update(reason='首条判断未收到冲突结果。', review_reasons=['收到冲突结果'])
+        self.assertEqual(_detail(item, 2, '合成对象', '方面', 'manual_required')[4], '首条判断未收到冲突结果。收到冲突结果。')
+
+
 class BatchReportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -68,9 +118,10 @@ class BatchReportTests(unittest.TestCase):
         with get_conn() as conn:
             return reports.request_report(conn, self.parent, user_id=user or self.owner, role=role, trigger=trigger)
 
-    def get(self):
+    def get(self, *, admin=False, include_details=False):
         with get_conn() as conn:
-            return reports.get_report(conn, self.parent, user_id=self.owner, role='member')
+            return reports.get_report(conn, self.parent, user_id=self.admin if admin else self.owner,
+                                      role='admin' if admin else 'member', include_details=include_details)
 
     def update(self, sql, params=()):
         with get_conn() as conn:
@@ -259,6 +310,7 @@ class BatchReportTests(unittest.TestCase):
                  json.dumps(report), json.dumps(original), json.dumps(options), json.dumps(signed['trace'])))
         result = (dict(child_run=dict(run_id=child_id), **(
             {} if unadopted else dict(result=dict(check_items_report=report, child_run_id=child_id,
+                   verdict=report['overall_verdict'], findings=[],
                    composition_gaps=(composition_gaps if composition_gaps is not None else
                                      ['input_gap'] if obj.get('gaps') else []))))) if is_table and report else {})
         record = {} if is_table else self.record_refs(index)
@@ -332,8 +384,14 @@ class BatchReportTests(unittest.TestCase):
                             insert_table(conn, self.parent, 0, {'item_key': 'legacy'},
                                          profile='user_table_review/v1', iteration_node_id='review')
                             self.assertTrue(reports.confirm_report(conn, self.parent, user_id=self.owner, role='member')['confirmed'])
-                self.assertEqual(self.get()['model_name'], 'legacy')
-                self.assertNotIn('report_kind', self.get())
+                self.assertEqual(self.get(admin=True)['model_name'], 'legacy')
+                view = self.get(include_details=True)
+                self.assertEqual(view['report_kind'], 'decision' if decisions else 'author')
+                if decisions:
+                    self.assertEqual(set(view['delivery_scope']), {'check', 'summary', 'verification'})
+                    self.assertNotIn('delivery_details', view)
+                else:
+                    self.assertNotIn('delivery_scope', view)
                 self.assertEqual((author.call_count, decision.call_count), (int(not decisions), int(decisions)))
 
     def test_check_items_rejects_incomplete_ledger(self):
@@ -429,7 +487,7 @@ class BatchReportTests(unittest.TestCase):
             for cid in saved['check_ids']:
                 items['o1', cid], findings['o1', cid] = layered.host_item(saved, ('o1', cid), proof)
         else:
-            fixture.submit(answer(label='有问题', reason='保存的检查理由', basis=[
+            fixture.submit(answer(label='有问题', reason='保存的检查理由见E0001。', basis=[
                 dict(ref='E0001', role='object_original', quote='合成原行1')]))
             fixture.submit(answer(cid='c2', label='有问题', reason='拒绝后不得进入汇总的理由', basis=[
                 dict(ref='E9999', role='object_original', quote='拒绝的引用')]))
@@ -500,6 +558,130 @@ class BatchReportTests(unittest.TestCase):
                     (self.parent,))
         self.assertFalse(self.get()['confirmed'])
 
+    def test_reader_verified_issues_and_filtered_export_leave_report_snapshot_unchanged(self):
+        from app.api.v1.skill_runs import export_result_view_endpoint
+        from app.schemas.auth import CurrentUser
+        from app.services import skill_result_view_service as views
+        from openpyxl import load_workbook
+
+        profile = self.set_check_items_version(count=4)
+        valid, manual, bad_input, bad_seal = ('收费资料甲', '检查资料乙', '收费资料丙', '检查资料丁')
+        ids = []
+        for index, name in enumerate((valid, manual, bad_input, bad_seal)):
+            codes = ('no_concern' if name == manual else 'issue', 'manual_required', None)
+            obj, report = self.table_check_report(name, index=index, codes=codes)
+            cid = self.insert_check_items(profile, index, obj=obj, report=report)
+            ids.append(cid)
+        self.update('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', ('{"changed":true}', ids[2]))
+        self.update('UPDATE general_runs SET trace_json=%s WHERE run_id=%s', ('{}', ids[3]))
+        before = self.finish_check_items()
+        with get_conn() as conn:
+            row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (ids[0],))
+            saved = fetch_one(conn, 'SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s AND item_index=0', (self.parent,))
+            version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (self.child_version,))
+            self.assertIsNotNone(views._verified_display_report(saved, row, version))
+            self.assertEqual(views._verified_display_report(saved, row, version),
+                             views._verified_display_report(saved, {**row, 'trace_json': json.loads(row['trace_json'])}, version))
+            result = views.batch_view(conn, self.parent, user_id=self.owner, role='member', display_bucket='problem', only_pending=True)
+            self.assertEqual(result['display_total'], 4)
+            self.assertEqual([r.get('representative_issue') for r in result['rows']], [f'{valid} · 检查1'])
+            self.assertEqual(result['display_counts']['not_finished'], 1)
+            self.assertNotIn('合成资料', json.dumps(result, ensure_ascii=False))
+            all_rows, shape = views.batch_rows(conn, self.parent, user_id=self.owner, role='member', reader=False)
+            self.assertTrue(all('display_bucket' not in r and 'representative_issue' not in r for r in all_rows))
+            actor = CurrentUser(user_id=self.owner, display_name='test', role='member', auth_method='debug')
+            response = export_result_view_endpoint(self.parent, only_pending=True, display_bucket='problem',
+                                                   conn=conn, current_user=actor)
+            with Path(response.path).open('rb') as stream:
+                values = str([list(sheet.values) for sheet in load_workbook(BytesIO(stream.read()))])
+            self.assertIn(valid, values)
+            self.assertNotIn(manual, values)
+            self.assertNotIn(bad_input, values)
+            self.assertNotIn(bad_seal, values)
+            self.assertTrue(reports.confirm_report(conn, self.parent, user_id=self.owner, role='member')['confirmed'])
+        self.assertEqual(self.get()['snapshot_hash'], before['snapshot_hash'])
+
+    def test_author_report_details_use_live_reader_scope_and_explicit_verification(self):
+        rows = [dict(label='可读资料', item_index=0, child_run_id='open', display='通过',
+                     view=dict(fields=[dict(key='reason', label='判断原因', unverified=True)], conclusion=None)),
+                dict(label='随后被撤权的资料', item_index=1, child_run_id='revoked', display='通过',
+                     view=dict(fields=[dict(key='reason', label='随后被撤权的理由', unverified=True)], conclusion=None))]
+        with patch.object(reports, 'batch_rows', return_value=(rows, SHAPE)), \
+                patch.object(reports, 'generate_document', return_value=(docx_bytes(), 'test-model')):
+            self.request()
+            reports.run_report(self.parent)
+            self.assertNotIn('delivery_details', self.get())
+            observed = self.get(include_details=True)
+        self.assertEqual(observed['delivery_facts'], dict(check='unknown', summary='complete', verification='needs_review'))
+        self.assertEqual(observed['delivery_details'][0]['verification'], '“判断原因”的引用需核对。')
+        with patch.object(reports, 'batch_rows', return_value=([dict(rows[0], view={}),
+                dict(label='病历不可查看', item_index=1, child_run_id='revoked')], SHAPE)):
+            after = self.get(include_details=True)
+        self.assertEqual(after['delivery_facts']['verification'], 'unknown')
+        self.assertEqual([d['child_run_id'] for d in after['delivery_details']], ['open'])
+        self.assertNotIn('随后被撤权', json.dumps(after, ensure_ascii=False))
+
+    def test_saved_report_only_offers_confirmation_to_its_owner_with_write_access(self):
+        from app.services.workflow_v2_iteration_store import insert_table
+
+        with patch.object(reports, 'batch_rows', return_value=([dict(label='资料', display='通过')], SHAPE)), \
+                patch.object(reports, 'generate_document', return_value=(docx_bytes(), 'test-model')):
+            self.request()
+            reports.run_report(self.parent)
+            self.assertTrue(self.get()['can_confirm'])
+            self.assertTrue(self.get(admin=True)['can_generate'])
+            self.assertFalse(self.get(admin=True)['can_confirm'])
+            with get_conn() as conn:
+                read_only = reports.get_report(conn, self.parent, user_id=self.owner, role='viewer')
+                self.assertFalse(read_only['can_confirm'])
+                with self.assertRaises(ResultViewError) as denied:
+                    reports.confirm_report(conn, self.parent, user_id=self.admin, role='admin')
+                self.assertEqual(denied.exception.status, 403)
+                insert_table(conn, self.parent, 0, {'item_key': 'author'}, profile='user_table_review/v1', iteration_node_id='review')
+                confirmed = reports.confirm_report(conn, self.parent, user_id=self.owner, role='member')
+                self.assertTrue(confirmed['confirmed'])
+
+    def test_table_source_from_standalone_child_requires_the_frozen_item_binding(self):
+        from fastapi import HTTPException
+        from app.services.table_review_service import item_source_table
+
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report()
+        child = self.insert_check_items(profile, 0, report=report, obj=obj)
+        projection = {'sheet': '原表'}
+        with patch('app.services.table_review_entry_service.frozen_source_table', return_value=projection) as source:
+            with get_conn() as conn:
+                selected = item_source_table(conn, child, 'current', user_id=self.owner, role='member')
+                self.assertEqual(selected, {'source_table': projection})
+                self.assertEqual(source.call_args.args[2], obj)
+            source.reset_mock()
+            self.update("UPDATE general_runs SET options_json=%s WHERE run_id=%s", (json.dumps({
+                '_table_object_binding': {'parent_run_id': 'another-parent', 'item_key': obj['item_key']}}), child))
+            with get_conn() as conn, self.assertRaises(HTTPException) as denied:
+                item_source_table(conn, child, 'current', user_id=self.owner, role='member')
+            self.assertEqual(denied.exception.status_code, 404)
+            source.assert_not_called()
+
+    def test_check_items_table_keeps_charge_code_and_independent_review_reason(self):
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report()
+        item = report['items'][1]
+        reason = '登记了收费编码 E1234。'
+        advice = '请核对收费编码 E1234。'
+        conflict = '同一对象检查项收到冲突结果，保留首条并需人工核实'
+        item.update(reason=reason, recommendation=advice)
+        item['basis'][0]['source_ref'] = 'table_synthetic'
+        review_reasons = [reason.rstrip('。'), '需要人工核对，原因见该项', conflict, conflict + '。']
+        for entry in (item, report['evidence_floor']['findings'][1]):
+            entry['review_reasons'] = review_reasons
+            entry['gap_reasons'].append('result_conflict')
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        self.assertIn(reason + conflict + '。', [p.text for p in doc.paragraphs])
+        self.assertIn('建议：' + advice, [p.text for p in doc.paragraphs])
+        self.assertEqual(list(book['需人工确认'].values)[1][4:6], (reason + conflict + '。', advice))
+
     def test_check_items_records_omit_rejected_text_and_respect_scope(self):
         profile = self.set_check_items_version(records=True, count=4)
         for index in range(4):
@@ -517,7 +699,9 @@ class BatchReportTests(unittest.TestCase):
         self.assertIn('这份检查结果未能核对', word)
         self.assertNotIn('拒绝后不得进入汇总的理由', word)
         self.assertNotIn('合成原行1', word)
+        self.assertIn('保存的检查理由见本条原文。', word)
         self.assertEqual(list(book['发现的问题'].values)[0], ('资料', '对象', '方面', '结论', '理由', '建议', '出处'))
+        self.assertEqual(list(book['发现的问题'].values)[1][4], '保存的检查理由见本条原文。')
         self.assertEqual(list(book['按方面汇总'].values)[3], ('检查3', 0, 0, 0, 1))
         with get_conn() as conn:
             event = fetch_one(conn, 'SELECT payload_json FROM general_run_events WHERE run_id=%s', (self.parent,))
@@ -528,6 +712,100 @@ class BatchReportTests(unittest.TestCase):
             self.assertEqual(revoked['failure_code'], 'batch_report_stale')
             self.assertIsNone(revoked['docx_path'])
             self.assertIsNone(revoked['xlsx_path'])
+
+    def test_public_packet_reason_and_excel_keep_accepted_prose_and_hide_hard_rejection(self):
+        from app.services.skill_result_view_service import result_reader_view
+        from app.services.table_review_export_service import check_items_workbook_bytes
+        from openpyxl import load_workbook
+
+        report = self.record_check_report(0)
+        raw_text = '拒绝后不得进入汇总的理由'
+        self.assertIn(raw_text, report['items'][1]['reason'])
+        for role in ('member', 'admin'):
+            with self.subTest(role=role):
+                visible = result_reader_view({'output_object': report}, role=role)['output_object']
+                self.assertNotIn(raw_text, str(visible))
+                self.assertNotIn('拒绝的引用', str(visible))
+                self.assertIn('保存的检查理由', visible['items'][0]['reason'])
+                self.assertIn('source_ref_unknown_or_unsent', str(visible['items'][1]['rejected_citations']))
+                book = load_workbook(BytesIO(check_items_workbook_bytes(report, technical=role == 'admin')))
+                values = str([list(sheet.values) for sheet in book])
+                self.assertNotIn(raw_text, values)
+                self.assertIn('保存的检查理由', values)
+        # An unadopted answer with an ordinary format problem retains its legal review prose.
+        unadopted = dict(report['items'][1], adoption_status='not_adopted', rejected_citations=[],
+                         raw_answer={'reason': '本次提交格式需修正'})
+        reader = result_reader_view(unadopted, role='member')
+        self.assertEqual(reader['raw_answer']['reason'], '本次提交格式需修正')
+        self.assertIn(raw_text, report['items'][1]['reason'])
+
+    def test_u44_record_representative_loses_its_link_when_access_is_revoked(self):
+        from app.services.general_task_service import build_skill_version_snapshot
+        from app.services.skill_result_view_service import batch_view
+        from tests.support.packet_v2 import version
+
+        profile = self.set_check_items_version(records=True, count=2)
+        snapshot = build_skill_version_snapshot(dict(version(), skill_id=self.skill, skill_version_id=self.child_version))
+        self.assertNotIn('output_schema_json', snapshot)
+        self.assertNotIn('output_schema', snapshot)
+        self.assertIn('result_contract', snapshot['_material_plan_snapshot']['output_schema'])
+        child_ids = []
+        for index, label in enumerate(('可读检查对象', '撤权后不得出现的对象')):
+            report = self.record_check_report(index, label)
+            cid = self.insert_check_items(profile, index, report=report)
+            self.make_record_binding(index, cid)
+            self.update('UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+                        (json.dumps(snapshot), cid))
+            child_ids.append(cid)
+        with patch('app.services.batch_check_service.item_record_readable', side_effect=lambda c, item, a, u: item['item_index'] == 0):
+            with get_conn() as conn:
+                view = batch_view(conn, self.parent, user_id=self.owner, role='member')
+        first, second = view['rows']
+        self.assertIn('可读检查对象 · ', first['representative_issue'])
+        self.assertIsNone(second.get('representative_issue'))
+        self.assertIsNone(second['child_run_id'])
+        self.assertNotIn(child_ids[1], str(view))
+        self.assertNotIn('撤权后不得出现的对象', str(view))
+
+    def test_u44_current_packet_report_checks_all_child_aliases_before_publishing_a_problem(self):
+        from app.services.general_task_service import build_skill_version_snapshot
+        from app.services.skill_result_view_service import _verified_display_report, batch_view
+        from tests.support.packet_v2 import version
+
+        profile = self.set_check_items_version(records=True, count=2)
+        snapshot = build_skill_version_snapshot(dict(version(), skill_id=self.skill, skill_version_id=self.child_version))
+        child_ids = []
+        for index, label in enumerate(('可核验对象', '编号冲突对象')):
+            report = self.record_check_report(index, label)
+            child = self.insert_check_items(profile, index, report=report)
+            self.make_record_binding(index, child)
+            self.update('UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+                        (json.dumps(snapshot), child))
+            child_ids.append(child)
+        self.update('UPDATE workflow_v2_iteration_items SET result_json=%s WHERE parent_run_id=%s AND item_index=1',
+                    (json.dumps(dict(result=dict(child_run_id=child_ids[1]), child_run=dict(run_id=child_ids[0]))), self.parent))
+        with patch('app.services.batch_check_service.item_record_readable', return_value=True), get_conn() as conn:
+            saved = fetch_one(conn, 'SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s AND item_index=0', (self.parent,))
+            child = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (child_ids[0],))
+            self.assertIsNotNone(_verified_display_report(saved, child, None))
+            visible = batch_view(conn, self.parent, user_id=self.owner, role='member')
+        first, conflicting = visible['rows']
+        self.assertEqual(first['display_bucket'], 'problem')
+        self.assertEqual(first['representative_issue'], '可核验对象 · 检查1')
+        self.assertEqual(conflicting['display_bucket'], 'completed')
+        self.assertTrue(conflicting['result_unverified'])
+        self.assertEqual(conflicting['reasons'], ['这份检查结果未能核对。'])
+        for key in ('child_run_id', 'view', 'representative_issue', 'review_pending_count', 'review_scope'):
+            self.assertIsNone(conflicting.get(key), key)
+        self.assertEqual(visible['display_counts']['problem'], 1)
+        for malformed in ([], {'child_run': []}, {'result': {'child_run_id': 12}}):
+            with self.subTest(malformed=malformed):
+                self.update('UPDATE workflow_v2_iteration_items SET result_json=%s WHERE parent_run_id=%s AND item_index=1',
+                            (json.dumps(malformed), self.parent))
+                with patch('app.services.batch_check_service.item_record_readable', return_value=True), get_conn() as conn:
+                    row = batch_view(conn, self.parent, user_id=self.owner, role='member')['rows'][1]
+                self.assertTrue(row['result_unverified'])
+                self.assertNotIn('representative_issue', row)
 
     def test_check_items_does_not_finalize_old_snapshot_after_registration(self):
         from app.services.batch_export_presentation import register_export
@@ -751,10 +1029,11 @@ class BatchReportTests(unittest.TestCase):
             self.request(role='admin', user=self.admin); reports.run_report(self.parent)
             first = self.get()
             self.assertEqual(first['status'], 'done'); self.assertEqual(first['row_count'], 1)
-            self.assertEqual(projection.call_args.kwargs, dict(user_id=self.owner, role='member', reader=False))
+            self.assertEqual(projection.call_args_list[0].kwargs, dict(user_id=self.owner, role='member', reader=False))
             self.assertEqual(generate.call_args.args[2], '按结论统计')
             self.assertTrue(first['docx_path'].startswith('exports/batch-')); self.assertTrue(first['xlsx_path'].endswith('.xlsx'))
-            self.assertEqual(first['model_name'], 'test-model')
+            self.assertNotIn('model_name', first)
+            self.assertEqual(self.get(admin=True)['model_name'], 'test-model')
             self.request(); reports.run_report(self.parent)
             self.assertEqual(self.get()['snapshot_hash'], first['snapshot_hash'])
             rows[0]['display'] = '退回'
@@ -804,7 +1083,8 @@ class BatchReportTests(unittest.TestCase):
         text = '\n'.join(p.text for p in doc.paragraphs)
         message = saved['runtime_limits']['message']
         self.assertIn('还有部分内容未处理完', message)
-        self.assertEqual(saved['runtime_limits']['hits'][0]['unfinished'][0]['remaining'], 16335)
+        self.assertNotIn('hits', saved['runtime_limits'])
+        self.assertEqual(self.get(admin=True)['runtime_limits']['hits'][0]['unfinished'][0]['remaining'], 16335)
         self.assertIn(message, text)
         self.assertIn('检查完成情况', text)
         self.assertIn('引用核验', text)
@@ -856,7 +1136,8 @@ class BatchReportTests(unittest.TestCase):
         self.assertEqual(view['status'],'failed')
         self.assertEqual(view['failure_code'],'report_deadline')
         self.assertEqual(view['runtime_limits']['organization_completion'],'incomplete')
-        self.assertEqual(view['runtime_limits']['hits'][0]['effective_value'],900)
+        self.assertNotIn('hits', view['runtime_limits'])
+        self.assertEqual(self.get(admin=True)['runtime_limits']['hits'][0]['effective_value'],900)
         from app.services.execution_budget_audit_service import additional_limit_rows,normalized_limit_statistics
         with get_conn() as conn:
             rows=additional_limit_rows(conn,since=datetime.now(timezone.utc)-timedelta(days=30))

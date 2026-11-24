@@ -15,6 +15,7 @@ from unicodedata import normalize
 
 from app.core.database import utc_now_iso
 from app.schemas.author_shape import AuthorShape, PENDING, shape_hash
+from app.services.runtime_limits import pending_reason
 
 SCHEMA = 'author_result/v1'
 STATUS_LABEL = dict(issue='问题提示', no_concern='未见可疑', manual_required='需人工', not_checked='未检查',
@@ -125,8 +126,18 @@ def _coverage(unchecked: int, found_problem: bool) -> dict:
 def _check_items(obj, refs, *, problems_only=False):
     completion = (obj.get('completion') or {}).get('status')
     objects, lines, basis_lines = [], [], []
+    codes = []
     for item in obj.get('items') or []:
-        if problems_only and item.get('conclusion_code') in ('no_concern', 'not_applicable', 'out_of_scope'):
+        withheld = item.get('adoption_status') in ('rejected', 'not_adopted')
+        code = 'not_checked' if withheld else item.get('conclusion_code')
+        codes.append(code)
+        if problems_only and code in ('no_concern', 'not_applicable', 'out_of_scope'):
+            continue
+        if withheld:
+            # Leave the draft and its source claims in the item review record.
+            # The organizer receives only the host's explanation of this gap.
+            reason = pending_reason({**item, 'conclusion_code': code})
+            lines.append(f"- {item.get('check_label') or item.get('check_id')}｜未检查｜原因：{reason}")
             continue
         cited = []
         for basis in item.get('basis') or []:
@@ -148,7 +159,6 @@ def _check_items(obj, refs, *, problems_only=False):
         lines.append(f"- {item.get('check_label') or item.get('check_id')}｜{STATUS_LABEL.get(item.get('conclusion_code'), item.get('conclusion_code'))}"
                      f"｜结论：{_clean(item.get('conclusion'))}｜原因：{_clean(item.get('reason'))}"
                      f"｜建议：{_clean(item.get('recommendation'))}｜依据：{'、'.join(dict.fromkeys(cited)) or '无'}")
-    codes = [item.get('conclusion_code') for item in obj.get('items') or []]
     unchecked = codes.count('not_checked') + (1 if completion == 'not_completed' else 0)
     return dict(objects=[o[1] for o in objects], records=lines, basis=[b[1] for b in basis_lines],
                 record_title='逐项检查记录（方面｜状态｜结论｜原因｜建议｜依据）', **_coverage(unchecked, 'issue' in codes))
@@ -169,7 +179,7 @@ def _record_report(obj, refs, *, include_identity=False):
     facts, fact_refs = [], {}
     from app.services.patient_record_report_presentation import identity_only
     for fact in obj.get('facts') or []:
-        if not include_identity and identity_only(fact):
+        if fact.get('record_evidence_status') == 'blocked' or (not include_identity and identity_only(fact)):
             continue
         cited = []
         for ref in fact.get('record_refs') or []:
@@ -186,7 +196,10 @@ def _record_report(obj, refs, *, include_identity=False):
         verified = '' if fact.get('record_evidence_status') == 'verified' else '（病历原文未核对）'
         facts.append(f"{ref_id}【{fact.get('dimension') or ''}】{_clean(fact.get('assertion'))}{verified}｜病历原文：{'、'.join(cited) or '无'}")
     basis_lines, lines = [], []
-    for issue in obj.get('issues') or []:
+    all_issues = obj.get('issues') or []
+    issues = [issue for issue in all_issues if issue.get('record_evidence_status') != 'blocked']
+    has_blocked_issue = len(all_issues) != len(issues)
+    for issue in issues:
         cited = []
         for basis in issue.get('basis_refs') or []:
             source = _basis_source(basis)
@@ -212,10 +225,9 @@ def _record_report(obj, refs, *, include_identity=False):
         else:
             gaps.append(GAP_WORDS.get(gap.get('code'), '有方面没查成'))
     lines.extend(f'- 附注（需人工核对）：{detail}' for detail in conflict_notes)
-    if not lines:
+    if not lines and not has_blocked_issue:
         lines.append('- 记录里没有发现问题或附注。')
-    unchecked = int(obj.get('analysis_completion') not in (None, 'completed') or bool(gaps))
-    issues = obj.get('issues') or []
+    unchecked = int(obj.get('analysis_completion') not in (None, 'completed') or bool(gaps) or has_blocked_issue)
     manual = [issue for issue in issues if issue.get('evidence_floor_verdict') == FLOOR_MANUAL]
     mats = dict(objects=facts, records=lines, basis=[b[1] for b in basis_lines],
                 record_title='病历检查记录（问题｜触发｜理由｜建议｜平台核对｜事实｜依据）',
@@ -224,6 +236,8 @@ def _record_report(obj, refs, *, include_identity=False):
                 conflict_without_issue=bool(conflict_notes) and not issues, **_coverage(unchecked, bool(issues)))
     if gaps:
         mats['notes'].append('没查全的地方：' + '、'.join(dict.fromkeys(gaps)))
+    if has_blocked_issue:
+        mats['notes'].append('部分问题未通过原文核对，请人工复核。')
     mats['notes'].extend(dict.fromkeys(conflict_notes))
     if mats['conflict_without_issue']:
         mats['blocking'].append('附件与病历记载不一致，需人工核对')
@@ -270,8 +284,10 @@ def materials(result, *, problems_only=False, include_identity=False) -> tuple[d
     # A text result audited by the platform carries that audit as its object; the result itself is still the text.
     floor = obj is not None and obj.get('schema_version') == 'evidence_floor/v1'
     if (obj is None or floor) and isinstance(result.get('output'), str):
+        from app.services.run_answer_projection import answer_material_for_organization
+        output, obj = answer_material_for_organization(result)
         grounding = result.get('knowledge_grounding') if isinstance(result.get('knowledge_grounding'), dict) else {}
-        mats = _text(result.get('output'), refs, grounding.get('sources') or ())
+        mats = _text(output, refs, grounding.get('sources') or ())
         if floor:
             # Visible title/page/quote citations and marker citations have the
             # same delivery boundary. Carry accepted floor bases into the
@@ -292,7 +308,7 @@ def materials(result, *, problems_only=False, include_identity=False) -> tuple[d
             from app.services.evidence_floor_service import manual_review
             review = obj.get('manual_review') or manual_review(obj.get('findings') or [])
             for item in review['items']:
-                mats['notes'].append(item['label'] + '：' + ' '.join(item['reasons']))
+                mats['notes'].append((item['label'] or '本次结果') + '：' + ' '.join(item['reasons']))
         return mats, refs
     return None, None
 

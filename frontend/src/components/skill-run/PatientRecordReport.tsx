@@ -4,6 +4,7 @@ import {CheckCompletion} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
 import { CheckItemsReport, type CheckItemsReportValue } from "./CheckItemsReport";
+import type { PacketResultSummary } from "./packet-result-model";
 
 import { ReportSources, type OriginalSource } from "./ReportSources";
 import React, { useState } from "react";
@@ -98,8 +99,12 @@ function issueText(report: PatientRecordReportValue, issue: Issue, field: "probl
   });
 }
 
-export function PatientRecordReport({ report, technical }: { report: PatientRecordReportValue | CheckItemsReportValue; technical?: boolean }) {
-  if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={report} />;
+export function PatientRecordReport({ report, technical, runId, packetSummary, authorReferenceId }: {
+  report: PatientRecordReportValue | CheckItemsReportValue; technical?: boolean; runId?: string;
+  packetSummary?: PacketResultSummary; authorReferenceId?: string;
+}) {
+  if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={report}
+    tableSource={runId ? {runId, itemIndex: 'current'} : undefined} packetSummary={packetSummary} authorReferenceId={authorReferenceId} />;
   return <LegacyPatientRecordReport report={report as PatientRecordReportValue} technical={technical} />;
 }
 

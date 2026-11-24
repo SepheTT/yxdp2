@@ -70,17 +70,3 @@ export function groupBusinessProgressEvents(events: SkillRunProgressEvent[]): Sk
   }
   return projected;
 }
-
-export function phaseElapsed(calls: ProcessCall[]): number | null {
-  if (!calls.length || calls.some(c => !c.start?.created_at || !c.end?.created_at)) return null;
-  const starts = calls.map(c => Date.parse(c.start!.created_at!));
-  const ends = calls.map(c => Date.parse(c.end!.created_at!));
-  if ([...starts, ...ends].some(v => !Number.isFinite(v)) || starts.some((v, i) => ends[i] < v)) return null;
-  return Math.max(...ends) - Math.min(...starts);
-}
-export function modelElapsed(calls: ProcessCall[], total?: number | null): number | null {
-  if (total == null || !Number.isFinite(total) || total < 0 || !calls.length
-      || calls.some(c => !c.start || !c.end || typeof c.end.duration_ms !== 'number' || !Number.isFinite(c.end.duration_ms) || c.end.duration_ms < 0)) return null;
-  const tools = calls.reduce((n, c) => n + c.end!.duration_ms!, 0);
-  return tools <= total ? total - tools : null;
-}

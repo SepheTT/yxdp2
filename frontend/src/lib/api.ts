@@ -1059,7 +1059,8 @@ export async function uploadSupplementaryFiles(files: File[]): Promise<Array<{fi
 }
 
 export type SupplementSource = {
-  source_ref: string; general_run_id: string; document_name: string; excerpt: string;
+  source_ref: string; general_run_id: string; file_id: string; document_name: string; excerpt: string;
+  start: number; end: number;
   channel: "supplemental_patient_data" | "supplement_reference";
   location: {page_no?: number; sheet?: string; row?: number; cell?: string};
 };
@@ -1225,6 +1226,8 @@ export type SkillRunProgressResponse = {
 
 export type SkillRunDetail = {
   result_status_facts?: import("./run-result-status").RunResultFacts | null;
+  answer_notice?: string;
+  answer_diagnostics?: string[];
   technical_access?: boolean;
   business_stages?: BusinessRunStage[];
   packet_progress?: PacketTrialProgress | null;
@@ -7277,6 +7280,8 @@ export type PacketTrialProgress = {
 };
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   technical_access?: boolean;
+  answer_notice?: string;
+  answer_diagnostics?: string[];
   patient_record_report_view?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;
   item_review_report_hash?: string;
   business_stages?: BusinessRunStage[];
@@ -11853,8 +11858,20 @@ export function startTableReview(payload: TableReviewStartPayload) {
 export function getTableReviewSummary(runId: string) {
   return requestJson<import('@/components/skill-run/table-review-types').TableSummary>(`/skill-runs/${encodeURIComponent(runId)}/table-review/summary`);
 }
-export function getTableReviewItem(runId: string, itemIndex: number) {
-  return requestJson<Record<string, unknown>>(`/skill-runs/${encodeURIComponent(runId)}/table-review/items/${itemIndex}`);
+export type TableSourceDisplay = {
+  file_id: string;
+  file_hash: string;
+  sheet: string;
+  header_rows: number[];
+  columns: {column: string; field: string; levels: {text: string; anchor: string}[]}[];
+  rows: {row: number; reference_text: string;
+    cells: {column: string; coordinate: string; anchor: string; text: string; cell_ref: string; value: string}[]}[];
+};
+export function getTableReviewItem(runId: string, itemIndex: number | 'current', includeSource = false) {
+  return requestJson<Record<string, unknown> & {source_table?: TableSourceDisplay}>(
+    `/skill-runs/${encodeURIComponent(runId)}/table-review/items/${itemIndex}${includeSource ? '?include_source=true' : ''}`,
+    {cache: 'no-store'},
+  );
 }
 export function reuseTableReviewMapping(runId: string) {
   return requestJson<import('@/components/skill-run/table-review-types').TableMapping>(`/skill-runs/${encodeURIComponent(runId)}/table-review/mapping`);
@@ -11886,7 +11903,8 @@ export async function downloadSkillRunsExport(query: { skill_id: string; date_fr
 
 // One projection of a run's result for every page and export (backend skill_result_view_service).
 export type ResultSource = { source_kind?: string; source_ref?: string; document_name?: string; document_id?: string;
-  file_id?: string; page_no?: number | string; row?: number | string; column_name?: string; unit_id?: string;
+  source_date?: string | null;
+  file_id?: string; page_no?: number | string; row?: number | string; row_no?: number | null; column_name?: string; unit_id?: string;
   chunk_id?: string; quote?: string; excerpt?: string; refs?: string[]; fact_id?: string; locator?: Record<string, unknown>;
   version_id?: string; parse_run_id?: string; start?: number; end?: number; source_role?: string; representation?: string;
   checkpoint_locator_only?: boolean; excerpt_sha256?: string;
@@ -11918,10 +11936,13 @@ export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: 
   fields: { key: string; label: string; type: string; options: string[]; multi: boolean }[];
   sections: { key: string; title: string; cited: boolean }[]; show: string };
 export type BatchResultBucket = 'problem' | 'manual' | 'running' | 'not_finished' | 'clear';
+export type BatchDisplayBucket = BatchResultBucket | 'completed';
 export type BatchResultRow = { review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+  display_bucket?: BatchDisplayBucket | null; representative_issue?: string; result_unverified?: boolean;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
 export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+  display_counts?: Partial<Record<BatchDisplayBucket, number>>; display_total?: number;
   result_kind?: 'writing';
   counts: Record<string, number>; filtered: number; offset: number; rows: BatchResultRow[];
   shape: AuthorShapeValue | null; unfinished: boolean };
@@ -11930,11 +11951,13 @@ export type ResultEditRequest = { path: string; value: string | string[]; reason
 export function getResultView(runId: string) {
   return requestJson<ResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view`, { cache: 'no-store' });
 }
-export function getResultViewItems(runId: string, query: { offset?: number; limit?: number; display?: string | null; problem?: string | null; only_pending?: boolean } = {}) {
+type BatchResultFilter = { display?: string | null; display_bucket?: BatchDisplayBucket | null; problem?: string | null; only_pending?: boolean };
+export function getResultViewItems(runId: string, query: BatchResultFilter & { offset?: number; limit?: number } = {}) {
   const params = new URLSearchParams();
   if (query.offset) params.set('offset', String(query.offset));
   if (query.limit) params.set('limit', String(query.limit));
   if (query.display) params.set('display', query.display);
+  if (query.display_bucket) params.set('display_bucket', query.display_bucket);
   if (query.problem) params.set('problem', query.problem);
   if (query.only_pending) params.set('only_pending', 'true');
   const suffix = params.toString() ? `?${params}` : '';
@@ -11944,7 +11967,7 @@ export function editResultView(runId: string, body: ResultEditRequest) {
   return requestJson<AuthorResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view/edits`,
     { method: 'PATCH', body: JSON.stringify(body) });
 }
-export async function downloadResultView(runId: string, query: {display?: string | null; problem?: string | null; only_pending?: boolean} = {}): Promise<Blob & { downloadFilename?: string }> {
+export async function downloadResultView(runId: string, query: BatchResultFilter = {}): Promise<Blob & { downloadFilename?: string }> {
   const response = await fetch(withQuery(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/result-view/export`, {...query, only_pending:query.only_pending ? "true" : undefined}), { headers: userHeaders(), cache: 'no-store' });
   if (!response.ok) throw new Error('结果导出失败');
   const blob = await response.blob();
@@ -12275,10 +12298,13 @@ export function listPendingEncounterTrials(): Promise<{ items: (EncounterTrialRe
 }
 
 export type BatchReport = {
-  report_kind?: 'check_items';
+  report_kind?: 'check_items' | 'author' | 'decision';
   word_truncated?: boolean;
   confirmed?: boolean;
+  can_confirm?: boolean;
   delivery_scope?: {check: string; summary: string; verification: string} | null;
+  delivery_facts?: {check: 'complete' | 'incomplete' | 'unknown'; summary: 'complete' | 'incomplete' | 'unknown'; verification: 'needs_review' | 'unknown'};
+  delivery_details?: {label: string; item_index: number; child_run_id?: string | null; check?: string; verification?: string}[];
   runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   parent_run_id: string;
   status: 'waiting' | 'pending' | 'running' | 'done' | 'failed' | 'not_supported';
@@ -12288,8 +12314,8 @@ export type BatchReport = {
   model_name?: string | null; duration_ms?: number | null;
   can_generate: boolean;
 };
-export function getBatchReport(runId: string): Promise<BatchReport> {
-  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`);
+export function getBatchReport(runId: string, includeDetails = false): Promise<BatchReport> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report${includeDetails ? '?include_details=true' : ''}`, { cache: 'no-store' });
 }
 export function regenerateBatchReport(runId: string): Promise<BatchReport> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`, { method: 'POST' });

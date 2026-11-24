@@ -390,18 +390,17 @@ def _project_saved_version_preview(
             author_view(author_result, run_edits(conn, run_id), editable=True,
                 run_id=run_id, version_id=row.get('skill_version_id'), read_writing_excerpt=read_excerpt),
             payload.get('output_object'), completion=completion)
-        payload['result_view'] = with_run_warnings(payload['result_view'], payload['warnings'], admin=is_admin)
         if 'item_review_report_hash' in payload:
             payload['result_view']['item_review_report_hash'] = payload['item_review_report_hash']
-    if isinstance(payload['output_object'], dict):
+    result_report = payload['output_object']
+    if isinstance(result_report, dict):
         from app.services.patient_record_report_presentation import report_view
-        report = payload['output_object']
-        view = report_view(report, technical=is_admin)
-        if view is not report:
+        view = report_view(result_report, technical=is_admin)
+        if view is not result_report:
             payload['patient_record_report_view'] = view
             if not is_admin:
                 payload['output_object'] = view
-        if report.get('encounter_ref') and not is_admin:
+        if result_report.get('encounter_ref') and not is_admin:
             payload['output'] = None
     snapshot = _loads('skill_version_snapshot_json', {}) or {}
     if isinstance(snapshot, dict):
@@ -414,6 +413,10 @@ def _project_saved_version_preview(
     validated = validate_knowledge_grounding(grounding)
     if validated is not None:
         payload["knowledge_grounding"] = validated
+    from app.services.run_answer_projection import project_run_answer
+    project_run_answer(payload, {**row, 'output_object': result_report}, trace=agent_trace, technical_access=is_admin)
+    if payload.get('result_view'):
+        payload['result_view'] = with_run_warnings(payload['result_view'], payload['warnings'], admin=is_admin)
     return result_reader_view(payload, role='admin' if is_admin else 'member')
 
 

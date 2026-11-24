@@ -855,6 +855,7 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
     from types import SimpleNamespace
     from app.services.tool_runtime.document_delivery import DocumentDelivery
     from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+    from app.services.table_submission_codec import cell_locators, table_row_original
     registry = accumulator.registry or HostReceiptRegistry(request_id=accumulator.run_id,
         scope=SCOPE_SKILL_KB, run_id=accumulator.run_id)
     registry.windowed_delivery = True
@@ -866,7 +867,7 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
     originals, sources = [], []
     for row in obj['rows']:
         # Calculation receipts never masquerade as input originals.
-        text = row.get('original_text') or '；'.join(f'{k}：{v}' for k,v in row['fields'].items())
+        text = table_row_original(row)
         if not text:
             continue
         ref = 'table_'+digest([accumulator.run_id,table_ref,row['row'],text])
@@ -894,7 +895,6 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
     accumulator.item_revalidate=check_identity
     budget.bind_delivery(delivery)
     accumulator.bind_budget(budget,steps)
-    from app.services.table_submission_codec import cell_locators
     cell_refs = cell_locators(obj)
     accumulator.allow_cell_refs = bool(cell_refs)
     return dict(role='user',content=json.dumps(dict(coverage_snapshot=accumulator.item_snapshot,

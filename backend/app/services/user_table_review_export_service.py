@@ -52,6 +52,8 @@ def render_workbook(projection, *, technical=True):
     from app.services.table_review_export_service import _manual_reasons, _basis_check, _basis_text
     from app.services.check_items_contract import LABELS
     from app.services.runtime_limits import pending_reason, stop_label
+    from app.services.skill_result_view_service import without_rejected_packet_answers
+    projection = without_rejected_packet_answers(projection)
     book = Workbook()
     results = book.active
     results.title = '点评结果'
