@@ -145,7 +145,7 @@ const EXPECTED_ITEMS: [string, string][] = [
   ["能力管理", "/skills"],
   ["市场管理", "/admin-market"],
   ["内容发布", "/skill-assets"],
-  ["曝光诊断", "/skills/agent-exposure"],
+  ["对话展示检查", "/skills/agent-exposure"],
 ];
 
 async function run() {
@@ -272,6 +272,7 @@ async function run() {
       viewUrl,
       blockedReason,
       workflow = false,
+      description = `# **${name}** 的能力说明，`,
     }: {
       id: string;
       name: string;
@@ -283,12 +284,13 @@ async function run() {
       viewUrl?: string;
       blockedReason?: string;
       workflow?: boolean;
+      description?: string;
     }) => ({
       skill_id: id,
       ability_kind: workflow ? "workflow" : "skill",
       presentation: agentDetail ? "agent" : "skill",
       updated_at: "2026-08-12T00:00:00Z",
-      display: { name, description: `# **${name}** 的能力说明，`, category: "general_productivity", tags: [] },
+      display: { name, description, category: "general_productivity", tags: [] },
       relations: { created_by_me: true, installed: false, system: false, shared: false },
       install: { install_id: null, installed_at: null },
       availability: { can_browse: true, can_launch: canLaunch, reason: canLaunch ? null : "draft_not_published", can_auto_select: false, auto_select_reason: null },
@@ -316,9 +318,9 @@ async function run() {
     });
 
     capabilityItems = [
-      { processing_targets:['病历'], ...item({ id: 'form-published', name: '表单已发布能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true }),
+      { processing_targets:['病历'], ...item({ id: 'form-published', name: '表单已发布能力', description: '本智能体是一款基于规则的助手。每次上传一份病历。', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true }),
         authoring: { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=form-published&version_id=published', blocked_reason: null } },
-      { ...item({ id: 'form-draft', name: '表单草稿能力', hasPublishedVersion: false, hasUnpublishedChanges: false, canLaunch: false }),
+      { ...item({ id: 'form-draft', name: '表单草稿能力', description: '服务对象：医务人员。选择需要复核的收费项目。', hasPublishedVersion: false, hasUnpublishedChanges: false, canLaunch: false }),
         authoring: { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=form-draft&version_id=draft', blocked_reason: null } },
       item({ id: 'managed', name: '受管能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, blockedReason: 'content_release_managed' }),
       item({ id: "published", name: "普通已发布能力", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, editorUrl: "/edit/published" }),
@@ -348,15 +350,18 @@ async function run() {
       fireEvent.keyDown(trigger,{key:'ArrowDown',code:'ArrowDown'});
       await waitFor(()=>assert.ok(document.querySelector('[role="menu"]')));
       const menu = within(document.querySelector('[role="menu"]') as HTMLElement);
-      assert.equal(menu.getByText('编辑').closest('a')?.getAttribute('href'),href);
+      assert.equal(menu.getByText(/^(编辑能力|继续编辑|继续编辑未发布的更改)$/).closest('a')?.getAttribute('href'),href);
       fireEvent.keyDown(document.querySelector('[role="menu"]')!,{key:'Escape',code:'Escape'});
       await waitFor(()=>assert.equal(document.querySelector('[role="menu"]'),null));
     }
     assert.equal(card('受管能力').queryByText('继续编辑'), null);
     assert.equal(card("普通已发布能力").queryByText("继续编辑"), null, "plain published capability keeps editing in its management menu");
     assert.ok(card("普通已发布能力").getByText("运行"));
-    assert.ok(card("表单已发布能力").getByText("处理病历 · 1 份或多份"));
-    assert.ok(card("表单已发布能力").getByText("技能"));
+    assert.ok(card("表单已发布能力").getByText("病历"));
+    assert.ok(card("表单已发布能力").getByRole("link", { name: "查看使用说明" }));
+    assert.ok(card("表单草稿能力").getByText("选择需要复核的收费项目。"));
+    assert.equal(view.queryByText(/本智能体是一款|服务对象：/), null);
+    assert.equal(card("表单已发布能力").queryByText("技能"), null);
     assert.ok(card("PPI固定流程").getByText("流程"));
     assert.ok(view.getByLabelText("处理什么"));
     assert.deepEqual(view.getAllByRole("combobox").map(node => node.getAttribute("aria-label")), ["处理什么", "按归属筛选", "按状态筛选"]);
@@ -384,7 +389,7 @@ async function run() {
     await waitFor(() => assert.ok(adminView.getByText('他人表单能力')));
     assert.equal(adminView.queryByText('继续编辑'), null, 'main has no other-owner ordinary card edit entry');
     const managed = within(adminView.getByText('受管能力').closest<HTMLElement>('[data-slot="card"]')!);
-    assert.ok(managed.getByText('这个能力由「内容发布」统一管理。请在最初创建它的平台修改，再发布新版。'));
+    assert.equal(managed.queryByText(/内容发布.*统一管理/), null);
     assert.equal(managed.queryByText(/来源环境/), null);
     const otherAuthor = within(adminView.getByText('他人表单能力').closest<HTMLElement>('[data-slot="card"]')!);
     assert.ok(otherAuthor.getByText('详情').closest('a'));

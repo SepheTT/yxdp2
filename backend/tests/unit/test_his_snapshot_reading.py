@@ -3,6 +3,7 @@ from tests.support import test_env  # noqa: F401
 import copy
 import json
 import unittest
+from datetime import date
 from unittest.mock import patch
 from app.services import patient_record_identity as identity
 from app.services import patient_record_snapshots as s
@@ -26,6 +27,27 @@ V={'version_id':'v','parse_run_id':'p','file_sha256':'a'*64,'source_kind':'mda_m
 
 
 class SnapshotReadingTests(unittest.TestCase):
+    def test_detail_label_preserves_clinical_titles_and_dates(self):
+        for title in ('注射用青霉素[80万U]', 'CT: 右肺复查', 'SpO2: 98%',
+                      '“复查”记录', '[2025-12-15] 查房记录'):
+            with self.subTest(title=title):
+                self.assertEqual(
+                    s.detail_label({'data_content': f'{title}\n正文', 'visit_date': date(2025, 12, 15)}),
+                    {'title': title, 'date': '2025-12-15'},
+                )
+        self.assertEqual(s.detail_label({
+            'data_content': '医嘱：注射用青霉素[80万U]',
+            'data_json': {'drug_name': '注射用青霉素[80万U]', 'order_start_date': 20251215},
+        }), {'title': '注射用青霉素[80万U]', 'date': '20251215'})
+
+    def test_detail_label_omits_json_and_machine_keys(self):
+        for content in ('{"drug_name":"示例药"}', '[\n  "示例值"\n]', 'drug_name: 示例药',
+                        '"department": "示例科室"', '前缀｛技术数据｝'):
+            with self.subTest(content=content):
+                self.assertEqual(s.detail_label({'data_content': content, 'visit_date': '{"a":1}'}),
+                                 {'title': '原文', 'date': None})
+        self.assertEqual(s.detail_label({'data_content': ' \n '}), {'title': '空明细', 'date': None})
+
     def test_visit_summary_bounds_identity_and_preserves_fields_with_many_details(self):
         text = '主要诊断：合成诊断   姓名：合成身份'
         cover = dict(version_id='v', source_code='CASE_COVER', data_type='BASIC_INFO', data_json={},

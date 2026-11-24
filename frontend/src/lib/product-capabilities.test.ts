@@ -23,6 +23,25 @@ const member = { role: "member" as const, accessProfile: "standard" as const };
 const viewer = { role: "viewer" as const, accessProfile: "standard" as const };
 const chatFirst = { role: "member" as const, accessProfile: "chat_first" as const };
 
+const trial = matchProductCapability("/skills/sample-skill/trials/sample-run?version_id=sample-draft")!;
+assert.equal(trial.id, "agents.skill_trial");
+assert.equal(trial.parentId, "agents.my_skills");
+assert.equal(trial.entrySurface, "contextual");
+assert.equal(trial.showInPrimaryNav || trial.showInManagementDirectory || trial.showInGlobalSearch, false);
+assert.equal(canAccessProductCapability(trial, member), true);
+assert.equal(canAccessProductCapability(trial, admin), true);
+assert.equal(canAccessProductCapability(trial, viewer), false);
+assert.equal(canAccessProductCapability(trial, chatFirst), false);
+assert.equal(canAccessProductCapability(matchProductCapability("/skills")!, member), false);
+const pendingTrials = matchProductCapability("/platform-config/encounter-trials")!;
+assert.equal(pendingTrials.id, "agent_admin.encounter_trials");
+assert.equal(pendingTrials.entrySurface, "management_directory");
+assert.equal(canAccessProductCapability(pendingTrials, admin), true);
+assert.equal(canAccessProductCapability(pendingTrials, member), false);
+assert.equal(canAccessProductCapability(pendingTrials, viewer), false);
+assert.equal(canAccessProductCapability(pendingTrials, { ...chatFirst, role: "admin" }), false);
+console.log("Trial route: member/admin allowed, viewer/chat-first denied; pending trials: admin directory only");
+
 assert.equal(canAccessProductCapability(matchProductCapability("/users")!, admin), true);
 assert.equal(canAccessProductCapability(matchProductCapability("/users")!, member), false);
 assert.equal(canAccessProductCapability(matchProductCapability("/rule-assets")!, member), false);
@@ -48,6 +67,7 @@ assert.deepEqual([...managementRoutes].sort(), [
   "/external-tenants",
   "/platform-config/api-readiness",
   "/platform-config/branding",
+  "/platform-config/encounter-trials",
   "/platform-config/external-connections",
   "/platform-config/offline-delivery",
   "/platform-config/runtime-diagnostics",

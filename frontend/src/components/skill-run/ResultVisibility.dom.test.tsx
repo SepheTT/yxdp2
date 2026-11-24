@@ -85,7 +85,7 @@ test('every item-status renderer uses the common visibility function',()=>{
  assert.match(model,/resultVisibility\(entries, report.display/);
 });
 
-test('record run list shows saved issue count and no hard-coded review status',async()=>{
+test('record run list without result facts shows neutral completion, no legacy issue count, no hard-coded review status',async()=>{
  const navigationId=require.resolve('next/navigation');
  require.cache[navigationId]={id:navigationId,filename:navigationId,loaded:true,exports:{useRouter:()=>({push:()=>undefined})}} as never;
  const api=require('@/lib/api');
@@ -96,8 +96,8 @@ test('record run list shows saved issue count and no hard-coded review status',a
   const {RecordRunResults}=require('@/components/patient-records/RecordRunSection');
   const view=render(<RecordRunResults encounterId="e"/>);
   await React.act(async()=>{await Promise.resolve();await Promise.resolve();});
-  assert.ok(view.getByText(/问题：0 项/));assert.ok(view.getByText(/问题：2 项/));
-  assert.ok(view.getByText(/问题：尚未形成结果/));assert.equal(view.queryByText(/待药师审核/),null);
+  assert.equal(view.getAllByText('已完成').length,3);assert.equal(view.getAllByText(/这次没有记录检查结论/).length,3);
+  assert.equal(view.queryByText(/问题：/),null);assert.equal(view.queryByText(/待药师审核/),null);
  } finally {require.cache[apiId]=original;}
 });
 

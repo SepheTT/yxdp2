@@ -60,8 +60,10 @@ test("maintenance remains active under the global pause and stops on failure", a
       reason: "stale_structure", maintenance_status: "running", notice: rebuilding },
   };
   render(<RecordProgress versionId="v" canRetry={false} />);
-  await waitFor(() => assert.ok(screen.getByText(`整理分类信息：${rebuilding}`)));
-  assert.ok(poll);
+  await waitFor(() => {
+    assert.ok(screen.getByText(`整理分类信息：${rebuilding}`));
+    assert.ok(poll);
+  });
   const failed = "病历结构已更新，用药整理暂未完成。你可以先查看原文；需要完整用药清单的检查请稍后重试。";
   current = { ...current, facts: { ...current.facts!, status: "failed", maintenance_status: "failed", notice: failed } };
   await act(async () => { poll?.(); });
@@ -195,4 +197,21 @@ test("zero-detail snapshot shows a terminal explanation and Beijing read time", 
  assert.ok(screen.getByText("读取时间：10月9日 00:19"));
  assert.equal(document.body.textContent?.includes("等待处理"),false);
  assert.equal(poll,null);cleanup();
+});
+
+test("compact hospital detail gives a single status line and preserves the same-version read overview", async () => {
+  const { render, fireEvent, screen, cleanup } = await import("@testing-library/react");
+  const { RecordProgress } = await import("./RecordProgress");
+  current = { ...complete, source_kind: "mda_medcase", total_details: 3, processed_details: 3, is_readable: true,
+    read_at: "2026-11-14T16:05:25Z", operation_status: "succeeded",
+    document_structure: { status: "complete", label: "目录", completed_windows: 1, total_windows: 1 } };
+  try {
+    render(<RecordProgress versionId="v" canRetry={false} compact />);
+    await screen.findByText("已读入 · 11-15");
+    const disclosure = screen.getByText("读入详情");
+    assert.equal(disclosure.closest("details")?.open, false);
+    fireEvent.click(disclosure);
+    assert.equal(disclosure.closest("details")?.open, true);
+    assert.ok(screen.getByText("3 / 3 条明细"));
+  } finally { cleanup(); }
 });

@@ -18,7 +18,7 @@ Object.defineProperty(dom.window,'matchMedia',{value:()=>({matches:false,addList
 function mock(path:string,exports:unknown){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 const paths:string[]=[];
 mock('next/navigation',{useRouter:()=>({push(path:string){paths.push(path);},replace(){},refresh(){}}),usePathname:()=>'/chat/existing',useSearchParams:()=>new URLSearchParams()});
-mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}})});
+mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}}), useOptionalAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}})});
 const requests:Record<string,unknown>[]=[];
 const api=require('../../lib/api');
 const configReads:unknown[][]=[];
@@ -40,7 +40,7 @@ async function main(){
     initialRunProgressByToolCall={{}} models={[]} skills={[{skill_id:'synthetic-skill',skill_name:'合成能力',status:'published',runnable_version_id:'fixed-v1'},{skill_id:'other',skill_name:'另一技能',status:'published',runnable_version_id:'other-v2'}] as never} onSessionUpdate={()=>{}}/>);
   const input=()=>screen.getByPlaceholderText('输入消息') as HTMLTextAreaElement;
   const choose=async(name='合成能力')=>{
-    fireEvent.click(screen.getByRole('button',{name:'技能'}));
+    fireEvent.click(screen.getByRole('button',{name:'能力'}));
     await waitFor(()=>assert.ok(screen.getByText(name)));
     fireEvent.click(screen.getByText(name));
     await waitFor(()=>assert.ok(screen.getByTestId('skill-run-material-form')));
@@ -55,14 +55,14 @@ async function main(){
   assert.match(view.container.textContent||'',/还缺：处理要求/);
   fireEvent.click(screen.getByRole('button',{name:'将输入文字用于此项'}));
   assert.equal((screen.getByLabelText('处理要求 *') as HTMLInputElement).value,original);
-  assert.equal(screen.queryByRole('button',{name:'打开技能运行页'}),null);
+  assert.equal(screen.queryByRole('button',{name:'打开运行页'}),null);
   assert.equal((screen.getByRole('button',{name:'发送消息'}) as HTMLButtonElement).disabled,true,'old hosts fail closed');
   await choose('另一技能');
   assert.equal(input().value,original);
   assert.equal((screen.getByLabelText('处理要求 *') as HTMLInputElement).value,'','switch does not copy same-name scalar answers');
   fireEvent.change(input(),{target:{value:'使用【旧前缀】能力，仍是普通文字'}});
   assert.ok(screen.getByTestId('skill-material-checklist'));
-  fireEvent.click(screen.getByRole('button',{name:'取消技能 另一技能'}));
+  fireEvent.click(screen.getByRole('button',{name:'取消选择 另一技能'}));
   await waitFor(()=>assert.equal(screen.queryByTestId('skill-material-checklist'),null));
   assert.equal(input().value,'使用【旧前缀】能力，仍是普通文字');
   fireEvent.submit(input().closest('form')!);

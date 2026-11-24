@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
@@ -200,6 +201,10 @@ export default function RuleAssetsPage(): JSX.Element {
     };
   }, [detail]);
 
+  const [candidateStatus, setCandidateStatus] = useState<string>("all");
+  const visibleCandidates = (detail?.candidate_rows ?? []).filter(
+    (row) => candidateStatus === "all" || row.review_status === candidateStatus,
+  );
   const collectionStatus = textValue(detail?.collection.status);
   const canSign = Boolean(user?.is_clinical_reviewer && detail && counts.pending === 0 && collectionStatus !== "signed" && collectionStatus !== "published");
   const canPublish = Boolean(detail && collectionStatus === "signed" && counts.approved > 0);
@@ -261,7 +266,7 @@ export default function RuleAssetsPage(): JSX.Element {
 
   return (
     <>
-      <Header fixed breadcrumbs={[{ label: "管理" }, { label: "知识资产" }]}>
+      <Header fixed>
         <Button type="button" variant="outline" size="sm" onClick={refreshCurrent} disabled={loadingCollections || loadingDetail}>
           {loadingCollections || loadingDetail ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
           刷新
@@ -270,14 +275,21 @@ export default function RuleAssetsPage(): JSX.Element {
       <Main>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-normal text-foreground">规则审核</h1>
+            <PageHeader title="规则审核" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
             <div className="mt-2 flex flex-wrap gap-2">
               <Badge variant={statusVariant(collectionStatus)}>{statusLabel(collectionStatus)}</Badge>
-              <Badge variant="secondary">候选 {counts.total}</Badge>
-              <Badge variant="warning">待审 {counts.pending}</Badge>
-              <Badge variant="success">通过 {counts.approved}</Badge>
-              <Badge variant="danger">拒绝 {counts.rejected}</Badge>
-              <Badge variant="info">已发布 {counts.published}</Badge>
+              {[
+                ["all", "候选", counts.total],
+                ["pending", "待审", counts.pending],
+                ["approved", "已通过", counts.approved],
+                ["rejected", "已拒绝", counts.rejected],
+                ["published", "已发布候选", counts.published],
+              ].map(([value, label, count]) => (
+                <Button key={value} type="button" size="sm" variant={candidateStatus === value ? "secondary" : "ghost"}
+                  aria-pressed={candidateStatus === value} onClick={() => setCandidateStatus(String(value))}>
+                  {label} {count}
+                </Button>
+              ))}
             </div>
           </div>
           <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
@@ -285,6 +297,7 @@ export default function RuleAssetsPage(): JSX.Element {
               value={selectedCollectionId}
               onValueChange={(value) => {
                 setSelectedCollectionId(value);
+                setCandidateStatus("all");
                 setRowNotes({});
               }}
               disabled={loadingCollections || collections.length === 0}
@@ -311,14 +324,6 @@ export default function RuleAssetsPage(): JSX.Element {
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <Metric label="待审" value={counts.pending} />
-          <Metric label="通过" value={counts.approved} />
-          <Metric label="拒绝" value={counts.rejected} />
-          <Metric label="已发布候选" value={counts.published} />
-          <Metric label="已发布规则" value={detail?.collection.published_rule_count ?? 0} />
-        </div>
-
         <PageSectionCard
           title={detail?.collection.collection_name || "候选行"}
           action={detail ? (
@@ -327,8 +332,6 @@ export default function RuleAssetsPage(): JSX.Element {
               <span className="truncate text-right font-medium text-foreground">{detail.collection.version || "-"}</span>
               <span>签核</span>
               <span className="truncate text-right font-medium text-foreground">{detail.collection.signed_by || "-"}</span>
-              <span>哈希</span>
-              <span className="truncate text-right font-mono text-foreground">{shortText(detail.collection.content_hash, 12)}</span>
               <span>更新时间</span>
               <span className="truncate text-right font-medium text-foreground">{formatTime(detail.collection.updated_at)}</span>
             </div>
@@ -345,7 +348,9 @@ export default function RuleAssetsPage(): JSX.Element {
           ) : !detail ? (
             <EmptyState icon={<FileCheck2 />} title="未选择集合" description="-" />
           ) : detail.candidate_rows.length === 0 ? (
-            <EmptyState icon={<FileCheck2 />} title="暂无候选行" description="-" />
+            <EmptyState icon={<FileCheck2 />} title="暂无候选规则" description="" />
+          ) : visibleCandidates.length === 0 ? (
+            <EmptyState icon={<FileCheck2 />} title="没有符合此状态的规则" description="" />
           ) : (
             <div className="overflow-x-auto">
               <Table className="min-w-[1180px]">
@@ -364,7 +369,7 @@ export default function RuleAssetsPage(): JSX.Element {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {detail.candidate_rows.map((row) => {
+                  {visibleCandidates.map((row) => {
                     const busy = rowBusy[row.candidate_row_id];
                     const locked = row.review_status === "published";
                     return (
@@ -468,7 +473,7 @@ export default function RuleAssetsPage(): JSX.Element {
           <div className="grid grid-cols-3 gap-3">
             <Metric label="通过候选" value={counts.approved} />
             <Metric label="当前规则" value={detail?.collection.published_rule_count ?? 0} />
-            <Metric label="状态" value={collectionStatus || "-"} />
+            <Metric label="状态" value={statusLabel(collectionStatus)} />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setPublishOpen(false)} disabled={collectionBusy !== null}>

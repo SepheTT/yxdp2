@@ -1,15 +1,13 @@
 "use client";
 
 import React from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { remarkChineseMarkdownBold } from "@/lib/chinese-markdown-bold";
-import { remarkPlainLatex } from "@/lib/plain-latex";
+import ReactMarkdown, { type Components, type ExtraProps, type Options } from "react-markdown";
+import { markdownRemarkPlugins } from "@/lib/markdown-utils";
 import { CodeArtifact } from "./CodeArtifact";
 import type { ArtifactPanelData } from "./ArtifactPanel";
 import { sourceCitationPlugin } from "./SourceQaSources";
 
-type MarkdownRendererProps = {
+export type MarkdownRendererProps = {
   content: string;
   /** Show "Open in panel" button on code blocks (only in pages with artifact panel) */
   enableArtifactPanel?: boolean;
@@ -18,7 +16,24 @@ type MarkdownRendererProps = {
   className?: string;
   citationIds?: string[];
   onCitationClick?: (id: string) => void;
+  /** Runs after the prose defaults and the optional built-in citation transform. */
+  remarkPlugins?: Options["remarkPlugins"];
+  /** Adds renderers for this surface. Built-in citation buttons and fenced code keep their behavior. */
+  components?: Components;
 };
+
+const CitationButtonContext = React.createContext<
+  Pick<MarkdownRendererProps, "citationIds" | "onCitationClick"> & { fallbackButton?: Components["button"] }
+>({});
+
+function CitationButton({ node, children, ...props }: React.ComponentProps<"button"> & ExtraProps) {
+  const { citationIds, onCitationClick, fallbackButton: Button = "button" } = React.useContext(CitationButtonContext);
+  const id = node?.properties?.["data-source-id"] || node?.properties?.dataSourceId;
+  if (onCitationClick && citationIds?.includes(String(id))) {
+    return <button type="button" className="mx-0.5 text-primary underline underline-offset-2" aria-label={`查看来源${id}`} onClick={() => onCitationClick(String(id))}>{children}</button>;
+  }
+  return <Button {...props} {...(typeof Button === "string" ? {} : { node })}>{children}</Button>;
+}
 
 export function MarkdownRenderer({
   content,
@@ -27,33 +42,31 @@ export function MarkdownRenderer({
   className = "prose prose-sm max-w-none",
   citationIds,
   onCitationClick,
+  remarkPlugins,
+  components,
 }: MarkdownRendererProps) {
-  return (
+  const hasBuiltInCitations = Boolean(citationIds && onCitationClick);
+  const Pre = components?.pre ?? "pre";
+  const markdown = (
     <div className={className}>
       <ReactMarkdown
         // Single tildes are literal range separators; only ~~text~~ is deletion.
-        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkChineseMarkdownBold, remarkPlainLatex, ...(citationIds && onCitationClick ? [sourceCitationPlugin(new Set(citationIds))] : [])]}
+        remarkPlugins={[
+          ...markdownRemarkPlugins({ recoverChineseBold: true }),
+          ...(hasBuiltInCitations ? [sourceCitationPlugin(new Set(citationIds))] : []),
+          ...(remarkPlugins ?? []),
+        ]}
         components={{
-          button: ({ node, children }) => {
-            const id = node?.properties?.["data-source-id"] || node?.properties?.dataSourceId;
-            return <button type="button" className="mx-0.5 text-primary underline underline-offset-2" aria-label={`查看来源${id}`} onClick={() => onCitationClick?.(String(id))}>{children}</button>;
-          },
-          // Fenced code blocks are always <pre><code>. We intercept <pre>
-          // to render CodeArtifact, which reliably distinguishes block vs inline.
-          pre({ children }) {
-            // Extract the <code> child rendered by ReactMarkdown
-            const codeChild = React.Children.toArray(children).find(
-              (child): child is React.ReactElement =>
-                React.isValidElement(child) && (child as React.ReactElement).type === "code"
-            );
-            if (!codeChild) return <pre>{children}</pre>;
-
-            const codeProps = codeChild.props as {
-              className?: string;
-              children?: React.ReactNode;
-            };
-            const raw = String(codeProps.children ?? "").replace(/\n$/, "");
-            const match = /language-([\w-]+)/.exec(codeProps.className || "");
+          ...components,
+          ...(hasBuiltInCitations ? { button: CitationButton } : {}),
+          pre({ node, children, ...props }) {
+            // Inspect the parsed node so a custom inline code renderer doesn't disable CodeArtifact.
+            const code = node?.children.find(child => child.type === "element" && child.tagName === "code");
+            if (code?.type !== "element") {
+              return <Pre {...props} {...(typeof Pre === "string" ? {} : { node })}>{children}</Pre>;
+            }
+            const raw = code.children.map(child => child.type === "text" ? child.value : "").join("").replace(/\n$/, "");
+            const match = /language-([\w-]+)/.exec(String(code.properties.className ?? ""));
             const language = match?.[1] || "text";
 
             return (
@@ -71,4 +84,8 @@ export function MarkdownRenderer({
       </ReactMarkdown>
     </div>
   );
+  // Keep the component type stable while citation ids and callbacks change.
+  return <CitationButtonContext.Provider value={{ citationIds, onCitationClick, fallbackButton: components?.button }}>
+    {markdown}
+  </CitationButtonContext.Provider>;
 }

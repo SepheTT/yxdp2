@@ -62,7 +62,15 @@ require.cache[structuredPath] = {
   exports: { StructuredResultPreview: () => <div data-testid="structured-module">结构化结果模块</div> },
 } as never;
 
-const { fireEvent, render, cleanup } = require("@testing-library/react") as typeof import("@testing-library/react");
+let authRole = "member";
+const authPath = require.resolve("@/lib/auth-context");
+const existingAuth = require(authPath);
+require.cache[authPath] = {
+  id: authPath, filename: authPath, loaded: true,
+  exports: { ...existingAuth, useOptionalAuth: () => ({ user: { role: authRole }, loading: false }) },
+} as never;
+
+const { fireEvent, render, cleanup, act } = require("@testing-library/react") as typeof import("@testing-library/react");
 const { RunExecutionLog } = require("./RunExecutionLog") as typeof import("./RunExecutionLog");
 const { RunResultRenderer } = require("./RunResultRenderer") as typeof import("./RunResultRenderer");
 const { RunWorkbenchShell } = require("./RunWorkbenchShell") as typeof import("./RunWorkbenchShell");
@@ -179,4 +187,55 @@ const detail: SkillRunDetail = {
   cleanup();
 }
 
+{
+  const { batchProcessProgress } = require("./batchCompletionCopy") as typeof import("./batchCompletionCopy");
+  const completed = { total: 3, completed: 2, manual: 1, incomplete: 1, processing: 0, coverage_unknown: 0, label: "" };
+  const summary = { status: "success", completion_counts: completed, items: [{ execution_status: "failed" }] };
+  const progress = batchProcessProgress("success", summary);
+  assert.equal(progress.completion, "2 份完成，1 份没跑完");
+  assert.equal(progress.reason, "1 份运行失败，1 份仍需人工核对，可查看逐份结果。");
+  assert.equal(batchProcessProgress("success", { ...summary, completion_counts: { ...completed, total: 4 } }).completion, "这次没有记录完成份数");
+  assert.equal(batchProcessProgress("cancelled", { execution_status: "not_run" }).completion, "这批尚未开始检查");
+  assert.equal(batchProcessProgress("success", { writing_counts: { completed: 2, unfinished: 0, running: 0 } }).completion, "2 份全部完成");
+
+  const receipt: import("@/lib/check-result-completion").CheckCompletionValue = {
+    state: "complete", label: "", coverage_known: true, expected: 1, checked: 1,
+    manual_count: 0, issue_count: 0, can_claim_clear: true, pending: [], manual: [], stop_reasons: [],
+  };
+  assert.equal(batchProcessProgress("success", { counts: { total: 2 }, items: [
+    { result_completion: receipt }, { result_completion: { ...receipt, state: "incomplete" } },
+  ] }).completion, "1 份完成，1 份没跑完");
+  assert.equal(batchProcessProgress("success", { counts: { total: 2 }, items: [
+    { result_completion: receipt }, {},
+  ] }).completion, "这次没有记录完成份数");
+
+  const events: SkillRunProgressEvent[] = [{
+    run_id: "r", seq: 1, title: "批量执行已结束", event_type: "workflow_node_finished", category: "workflow",
+    status: "success", group: "workflow", created_at: "2026-10-01",
+  }, {
+    run_id: "child", seq: 2, title: "受限子运行调用", event_type: "tool_call_started", category: "tool",
+    status: "running", group: "", created_at: "2026-10-01",
+  }, {
+    run_id: "child", seq: 3, title: "受限子运行事件", event_type: "workflow_node_finished", category: "workflow",
+    status: "success", group: "", created_at: "2026-10-01",
+  }];
+  function run() {
+    return <RunExecutionLog runId="r" events={events} batchProgress={progress} durationMs={50_000} runStatus="success" technicalAccess />;
+  }
+  const view = render(run());
+  assert.ok(view.getByText("共用时 50 秒，2 份完成，1 份没跑完。"));
+  assert.ok(view.getByText(progress.reason!));
+  assert.equal(view.queryByText("技术详情"), null);
+  authRole = "admin";
+  view.rerender(run());
+  assert.ok(view.getByText("技术详情"));
+  assert.equal(view.queryByText("批量执行已结束"), null);
+  const disclosure = view.container.querySelector("details")!;
+  act(() => { disclosure.open = true; fireEvent(disclosure, new window.Event("toggle")); });
+  assert.ok(view.getByText("批量执行已结束"));
+  assert.equal(view.queryByText("受限子运行调用"), null);
+  assert.equal(view.queryByText("受限子运行事件"), null);
+  assert.ok(view.getByText(progress.reason!));
+  cleanup();
+}
 console.log("Run Workbench DOM tests passed");

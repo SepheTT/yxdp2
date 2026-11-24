@@ -1,13 +1,3 @@
-/**
- * 管理中心分类货架: groups, order, targets and the "no card, no arrow" contract.
- * Run with: npx tsx "src/app/(admin)/platform-config/ManagementCenterSections.dom.test.tsx"
- *
- * The page used to render five route cards straight out of the registry, so the
- * capability domain dwarfed every other one and the directory read as a route
- * dump. What the shelf must guarantee is structural, not cosmetic: four named
- * groups in a fixed order, every entry pointing at its real route, and no
- * per-entry card or arrow that would turn the shelf back into a card list.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -53,6 +43,18 @@ const EXPECTED: { title: string; entries: [string, string][] }[] = [
     entries: [["用户管理", "/users"], ["部门管理", "/departments"]],
   },
   {
+    title: "能力管理",
+    entries: [
+      ["能力管理", "/skills"], ["对话展示检查", "/skills/agent-exposure"],
+      ["内容发布", "/skill-assets"], ["市场管理", "/admin-market"],
+      ["待核对的病历能力试跑", "/platform-config/encounter-trials"],
+    ],
+  },
+  {
+    title: "知识管理",
+    entries: [["知识库管理", "/kb"], ["规则审核", "/rule-assets"], ["文档知识任务", "/document-distillation"]],
+  },
+  {
     title: "平台与集成",
     entries: [
       ["品牌与登录页", "/platform-config/branding"],
@@ -72,19 +74,15 @@ const EXPECTED: { title: string; entries: [string, string][] }[] = [
       ["能力运行环境", "/sandbox-settings"],
     ],
   },
-  {
-    title: "业务治理",
-    entries: [["能力治理", "/my-skills"], ["知识治理", "/library"], ["内容发布", "/skill-assets"]],
-  },
 ];
 
 async function run() {
   const { cleanup, render } = await import("@testing-library/react");
-  const { ManagementCenterSections } = await import("./ManagementCenterSections");
+  const { ManagementCenterSections, managementDirectoryEntries } = await import("./ManagementCenterSections");
   const { getManagementCapabilities } = await import("../../../lib/product-capabilities");
 
   // The real registry selection the page passes in — not a test fixture.
-  const capabilities = getManagementCapabilities({ role: "admin", accessProfile: "standard" });
+  const capabilities = managementDirectoryEntries({ role: "admin", accessProfile: "standard" });
   const view = render(<ManagementCenterSections capabilities={capabilities} />);
   const shelf = view.container.firstElementChild;
   const sections = [...view.container.querySelectorAll("[data-management-section]")];
@@ -98,7 +96,7 @@ async function run() {
   assert.deepEqual(
     sections.map((section) => section.getAttribute("data-management-section")),
     EXPECTED.map((group) => group.title),
-    "four groups in the frozen order",
+    "five groups in the intended order",
   );
 
   sections.forEach((section, index) => {
@@ -141,9 +139,9 @@ async function run() {
     );
   }
 
-  // Frozen copy for the two cross-workspace jumps.
-  assert.match(text, /创建、发布、测试与资产/);
-  assert.match(text, /知识库、规则与文档/);
+  assert.doesNotMatch(text, /创建、发布、测试与资产|知识库、规则与文档/);
+  assert.equal(view.container.querySelector('a[href="/vocabulary"]'), null, "existing vocabulary navigation is handled separately");
+  assert.deepEqual(managementDirectoryEntries({ role: "member", isClinicalReviewer: true }), []);
   // The first three groups must read from the registry, not from a copy.
   const source = readFileSync(resolve(process.cwd(), "src/app/(admin)/platform-config/ManagementCenterSections.tsx"), "utf8");
   assert.doesNotMatch(source, /管理用户、角色、工作模式和职责授权|管理沙箱镜像、构建、日志和回滚/);

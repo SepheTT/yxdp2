@@ -1,7 +1,10 @@
 "use client";
 
-import {PublicationNotice, SegmentPublicationNotice, VerificationStatus, VerificationDetails} from "./PublicationNotice";
+import {PublicationNotice, SegmentPublicationNotice, VerificationStatus} from "./PublicationNotice";
 import {publicationNoticeText} from "@/lib/publication-notice";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
+import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
+import { MarkdownRenderer } from "./MarkdownRenderer";
 import {RuntimeLimitNotice} from '../skill-run/RuntimeLimitNotice';
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -241,14 +244,11 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
         </div>
       ) : null}
       {structure?.structure_raw ? (
-        <details className="mt-3 border-t border-faint pt-3 text-xs">
-          <summary className="cursor-pointer font-medium text-primary">
-            查看结构原文（{structure.paired_structure_kind === "html" ? "HTML" : "Mermaid"}）
-          </summary>
-          <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-card p-2 font-mono text-[11px] leading-5 text-muted-foreground">
+        <AdminTechnicalDetails className="mt-3 border-t border-faint pt-3">
+          {() => <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-card p-2 font-mono text-xs">
             {structure.structure_raw}
-          </pre>
-        </details>
+          </pre>}
+        </AdminTechnicalDetails>
       ) : null}
       {error ? <div className="mt-2 text-xs text-danger-fg">{error}</div> : null}
     </div>
@@ -483,8 +483,9 @@ function ExplanationVerificationDetails({ publication, recognition }: {
   const scope = displayReadScope(notice);
   const displayedHost = scope && host.endsWith(notice) ? host.slice(0, -notice.length) + scope : host;
   return (
-    <VerificationDetails>
-      <PublicationNotice outcome={publication.publication_outcome} issues={publication.publication_issues} />
+    <div data-testid="publication-context" className="space-y-2 text-sm text-muted-foreground">
+      <PublicationNotice outcome={publication.publication_outcome} issues={publication.publication_issues?.filter(issue=>
+        issue.verdict==="conflict" || !publication.segments.some(segment=>segment.segment_id===issue.segment_id))} />
       <p>本次只核对资料能支持哪些内容。安全性和个人是否适用尚未评估。</p>
       {displayedHost ? <p data-testid="host-owned-notice" className="whitespace-pre-wrap leading-7">{displayedHost.trim()}</p> : null}
       {reviewedSegments(publication).map((segment) => {
@@ -494,7 +495,7 @@ function ExplanationVerificationDetails({ publication, recognition }: {
       {(recognition ?? recognitionDisplayNotes(publication.evidence_status_by_source_ref, publication.excerpts)).map((note) =>
         <p key={note} className="text-xs leading-6">{note}</p>,
       )}
-    </VerificationDetails>
+    </div>
   );
 }
 
@@ -525,7 +526,7 @@ export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): 
           <article key={p.publication_hash} data-publication-hash={p.publication_hash} className="min-w-0 space-y-5">
             <VerificationStatus outcome={p.publication_outcome} issues={p.publication_issues}/>
             {reviewedSegments(p).filter((s) => !readScopeSegment(s)).map((segment) => (
-              <div key={segment.segment_id} data-evidence-source-refs={JSON.stringify(segment.evidence_source_refs)}>
+              <div key={segment.segment_id}>
                 <ReviewedAnswerText text={segment.text} />
                 <SegmentPublicationNotice segmentId={segment.segment_id} issues={p.publication_issues}/>
               </div>
@@ -562,13 +563,13 @@ function GroupedEvidence({ group, sessionId, messageId, variant = "composable" }
       {group.table ? rows.map(({ recognition, sourceRefs }, i) => (
         <div key={sourceRefs.join(":")} className="mt-2 text-xs text-muted-foreground" data-testid="evidence-recognition">
           第 {i + 1} 行：{recognitionLabel(recognition)}
-          {recognition?.schema_version === "document-evidence-recognition/v2" && recognition.issue_codes.length > 0 ? <p className="text-xs text-muted-foreground">PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。</p> : null}
+          {recognition?.schema_version === "document-evidence-recognition/v2" && recognition.issue_codes.length > 0 ? <p className="text-xs text-muted-foreground">有些文字与原页未核对一致，请对照原页。</p> : null}
           {recognition?.schema_version === "document-evidence-recognition/v1" && (recognition.issue_codes.length > 0 || recognition.matrix_status === "untrusted") ? (
-            <details><summary className="cursor-pointer">结构待核验</summary>
-              <p>表头或行列关系以程序识别为准，不代表已人工确认。</p>
-              <p>结构：{recognition.structure_status}；矩阵：{recognition.matrix_status}；问题码：{recognition.issue_codes.join("、") || "无"}</p>
-              {recognition.empty_cell_ids.length ? <p>引用的表格有空白格，空白处没有补写，也没有据此判断某项不存在或不适用。</p> : null}
-            </details>
+            <div>
+              <p>表头或行列关系还需对照原表。</p>
+              {recognition.empty_cell_ids.length ? <p>表格的空白处不能用来判断某项不存在或不适用。</p> : null}
+              <AdminTechnicalDetails>{() => <p>结构：{recognition.structure_status}，矩阵：{recognition.matrix_status}，问题码：{recognition.issue_codes.join("、") || "无"}</p>}</AdminTechnicalDetails>
+            </div>
           ) : null}
         </div>
       )) : null}
@@ -577,7 +578,7 @@ function GroupedEvidence({ group, sessionId, messageId, variant = "composable" }
           <table className="w-full text-left text-sm" data-testid="grouped-evidence-table">
             <thead className="bg-surface-subtle"><tr>{labels!.map((label, i) => <th key={i} className="border-b border-border px-3 py-2 font-medium">{label || `原表第 ${i + 1} 列`}</th>)}</tr></thead>
             <tbody>{rows.map(({ excerpt, sourceRefs }, i) => (
-              <tr key={sourceRefs.join(":")} data-testid="composable-evidence-source" data-source-refs={JSON.stringify(sourceRefs)} data-content-hash={excerpt.content_hash}>
+              <tr key={sourceRefs.join(":")} data-testid="composable-evidence-source">
                 {labels.map((label) => {
                   const cell = displays[i]!.target_row.cells.find((item) => item.label === label);
                   return <td key={label} className="min-w-28 whitespace-pre-wrap border-b border-faint px-3 py-2 align-top leading-6">{cell ? cell.value : <span title="该证据行未提供此字段" className="text-muted-foreground">—</span>}</td>;
@@ -589,7 +590,6 @@ function GroupedEvidence({ group, sessionId, messageId, variant = "composable" }
       ) : <div className="mt-3 text-sm leading-7">{rows.map(({ excerpt, sourceRefs, relation }, index) => (
         <div key={sourceRefs.join(":")} className="contents"
           data-testid={variant === "excerpt" ? "controlled-source-excerpt-unit" : variant === "explanation" ? "controlled-source-explanation-evidence" : "composable-evidence-source"}
-          data-source-refs={JSON.stringify(sourceRefs)} data-source-ref={excerpt.source_ref}
           data-document-id={owner?.document_id} data-parse-run-id={owner?.parse_run_id}
           data-projection-id={owner?.projection_id} data-source-locator={excerpt.locator}
           data-reading-relation={relation}>
@@ -600,8 +600,7 @@ function GroupedEvidence({ group, sessionId, messageId, variant = "composable" }
           <TableEvidenceDisplay excerpt={excerpt} />
           {!excerpt.structural_ref?.table_context_binding?.display
             ? <span className={`${group.organized && variant !== "excerpt" ? "whitespace-normal" : "whitespace-pre-wrap"} break-words ${excerpt.source_type === "heading" ? "font-semibold" : ""}`}
-                data-testid={variant === "excerpt" ? "controlled-source-excerpt-text" : undefined}
-                data-content-hash={excerpt.content_hash}>{excerpt.text}</span> : null}
+                data-testid={variant === "excerpt" ? "controlled-source-excerpt-text" : undefined}>{excerpt.text}</span> : null}
         </div>
       ))}</div>}
       {tabular ? [...new Set(displays.flatMap((display, i) => [
@@ -610,16 +609,16 @@ function GroupedEvidence({ group, sessionId, messageId, variant = "composable" }
       ]))].map((note) => <p key={note} className="mt-2 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{note}</p>) : null}
       {group.table ? <p className="mt-2 text-xs text-muted-foreground">仅展示已引用的原表行；合组不表示跨行关系或患者适用性已核验。各行表注及上下文见完整原文。</p> : null}
       <details className="mt-3 text-xs text-muted-foreground">
-        <summary className="cursor-pointer font-medium text-primary">完整原文与逐条出处{variant !== "composable" ? " · 技术详情" : ""}</summary>
+        <summary className="cursor-pointer font-medium text-primary">完整原文与逐条出处</summary>
         {rows.map(({ excerpt, sourceRefs }) => (
           <div key={sourceRefs.join(":")} className="mt-3 border-t border-faint pt-2">
             <p>{excerpt.page_no != null ? `第 ${excerpt.page_no} 页 · ` : ""}{excerpt.locator}</p>
             {excerpt.source_type === "label_package" && excerpt.source_metadata && <LabelSourceDetails sessionId={sessionId} messageId={messageId} sourceRef={excerpt.source_ref} metadata={excerpt.source_metadata}/> }
-            <pre className="mt-1 whitespace-pre-wrap break-words leading-6" data-content-hash={excerpt.content_hash}>{excerpt.text}</pre>
+            <pre className="mt-1 whitespace-pre-wrap break-words leading-6">{excerpt.text}</pre>
             {excerpt.structural_ref?.table_context_binding?.display?.context_rows.map((row) => (
               <p key={row.row_id} className="mt-1 whitespace-pre-wrap">相邻原表行（关系待核）：{row.cells.map((cell) => `${cell.label}：${cell.value}`).join("；")}</p>
             ))}
-            {sourceRefs.map((ref) => <p key={ref} className="mt-1 break-all" data-source-ref={ref}>来源标识：{ref}</p>)}
+            <AdminTechnicalDetails>{() => <p className="break-all">{sourceRefs.join("、")} · {excerpt.content_hash}</p>}</AdminTechnicalDetails>
           </div>
         ))}
       </details>
@@ -695,6 +694,7 @@ export function DocumentGroundedAnswerCard({
   onRequestModelGeneral?: () => void;
   modelGeneralSubmitting?: boolean;
 }) {
+  const canViewTechnical = useCanViewTechnicalDetails();
   const { answer } = envelope;
   const controlledPublication =
     answer.contract_version === "document-source-excerpt-answer/v1"
@@ -800,7 +800,7 @@ export function DocumentGroundedAnswerCard({
 
   return (
     <div className="min-w-0 text-left" data-testid="document-grounded-answer">
-      <RuntimeLimitNotice value={answer.runtime_limits} />
+      <RuntimeLimitNotice value={answer.runtime_limits} technical={canViewTechnical} />
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-faint pb-2">
         <span className={cn("text-sm font-semibold", headerTone)}>{heading}</span>
         {modelGeneral ? (
@@ -832,7 +832,6 @@ export function DocumentGroundedAnswerCard({
                 key={segment.segment_id}
                 className="min-w-0"
                 data-testid="controlled-source-explanation-segment"
-                data-evidence-source-refs={segment.evidence_source_refs.join(",")}
               >
                 <ReviewedAnswerText text={segment.text} />
                 <SegmentPublicationNotice segmentId={segment.segment_id} issues={controlledExplanation.publication_issues}/>
@@ -886,7 +885,7 @@ export function DocumentGroundedAnswerCard({
               已检索到与问题相关的文献内容，但当前未生成结论性回答。请结合原文核对，或进一步缩小问题范围。
             </p>
           ) : answer.answer_text ? (
-            <p className="whitespace-pre-wrap text-[15px] leading-7 text-foreground">{answer.answer_text}</p>
+            <MarkdownRenderer content={answer.answer_text} className="prose prose-sm max-w-none break-words text-foreground" />
           ) : answer.answer_status === "needs_clarification" && answer.clarifying_question ? (
             <p className="text-[15px] leading-7 text-foreground">{answer.clarifying_question}</p>
           ) : answer.answer_status === "evidence_conflict" ? (

@@ -1,12 +1,13 @@
 "use client";
 import {Button} from '@/components/ui/button';
 import type {SavedVersionPreviewHistoryItem} from '@/lib/api';
-import {getSkillRunStatusMeta} from './skillRunStatus';
-import {RunArchiveAction} from './RunArchiveControls';
+import Link from 'next/link';
+import { RunResultStatusBadge } from '@/components/shared/RunResultStatusBadge';
+import { RunArchiveAction } from './RunArchiveControls';
 
-export function SavedVersionTrialHistory({items, total, page, pageSize = 20, busy, onPage, onOpen, onArchiveChanged}: {
+export function SavedVersionTrialHistory({items, total, page, pageSize = 20, busy, onPage, hrefForRun, onArchiveChanged}: {
   items: SavedVersionPreviewHistoryItem[]; total: number; page: number; pageSize?: number;
-  busy: boolean; onPage: (page: number) => void; onOpen: (runId: string) => void;
+  busy: boolean; onPage: (page: number) => void; hrefForRun: (runId: string) => string;
   onArchiveChanged?: () => void;
 }) {
   if (!items.length) return null;
@@ -14,12 +15,11 @@ export function SavedVersionTrialHistory({items, total, page, pageSize = 20, bus
     {items.map(item => {
       const time = item.started_at || item.created_at;
       return <div key={item.run_id} className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
-        <p>{getSkillRunStatusMeta(item.status).label} · {time ? new Date(time).toLocaleString('zh-CN') : '时间未记录'}</p>
+        <div className="flex items-center gap-2"><RunResultStatusBadge run={item} />{time ? new Date(time).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '时间未记录'}</div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpen(item.run_id)}>查看这次试跑</Button>
-          {item.can_archive && onArchiveChanged && (
-            <RunArchiveAction runId={item.run_id} archivedAt={item.archived_at} onChanged={onArchiveChanged} />
-          )}
+          <Button asChild variant="outline" size="sm"><Link href={hrefForRun(item.run_id)}>查看这次试跑</Link></Button>
+          {item.can_archive && onArchiveChanged &&
+            <RunArchiveAction runId={item.run_id} archivedAt={item.archived_at} onChanged={onArchiveChanged} />}
         </div>
       </div>;
     })}

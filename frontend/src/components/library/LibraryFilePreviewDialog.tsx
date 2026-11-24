@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Download, FileImage, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -45,7 +45,9 @@ type LibraryFilePreviewDialogProps = {
   onOpenChange: (open: boolean) => void;
   file: LibraryFile | null;
   initialPage?: number;
-  sidebar?: (page: number) => React.ReactNode;
+  libraryMode?: boolean;
+  sidebar?: (onJump: (page: number) => void) => React.ReactNode;
+  returnFocusTo?: RefObject<HTMLElement>;
 };
 
 type LibraryFilePreviewBodyProps = {
@@ -58,7 +60,7 @@ type LibraryFilePreviewBodyProps = {
   className?: string;
   /** Let the PDF frame fill the available height (identity drawer). */
   fillHeight?: boolean;
-  onPageChange?: (page: number) => void;
+  libraryMode?: boolean;
 };
 
 const IMAGE_EXTENSIONS = new Set([
@@ -94,9 +96,9 @@ function getPreviewErrorMessage(error: unknown, fallback: string): string {
     error.status === 404 &&
     (error.detail === "FILE_MISSING" || error.message === "FILE_MISSING")
   ) {
-    return "该文件的原始内容已不在本地磁盘，当前无法预览。";
+    return "原文件已找不到，暂时无法预览。";
   }
-  return error instanceof Error ? error.message : fallback;
+  return error instanceof ApiRequestError && error.status === 403 ? "你没有权限查看这份原文件。" : fallback;
 }
 
 /**
@@ -110,7 +112,7 @@ export function LibraryFilePreviewBody({
   jumpKey = 0,
   className,
   fillHeight = false,
-  onPageChange,
+  libraryMode = false,
 }: LibraryFilePreviewBodyProps) {
   const [state, setState] = useState<PreviewState>("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -118,9 +120,6 @@ export function LibraryFilePreviewBody({
   const [textPreview, setTextPreview] = useState<LibraryFileTextPreview | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [pageNumber, setPageNumber] = useState(1);
-  useEffect(() => {
-    if (open) onPageChange?.(pageNumber);
-  }, [pageNumber, open, onPageChange]);
   const [pageInput, setPageInput] = useState("1");
   const [numPages, setNumPages] = useState<number | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -175,10 +174,10 @@ export function LibraryFilePreviewBody({
       setState("error");
       setErrorText(
         file?.stored_file_error === "FILE_PROBE_FAILED"
-          ? "当前环境暂时无法确认原始文件状态，可能是权限、挂载或文件系统异常，当前无法预览。"
+          ? "暂时无法确认原文件是否可用，请稍后重试。"
           : file?.stored_file_error
-            ? "这条记录仍依赖旧路径引用或缺少 storage_key，strict 模式下暂时不能直接预览。"
-            : "该文件的原始内容已不在本地磁盘，当前无法预览。",
+            ? "原文件的位置待核对，暂时无法预览。"
+            : "原文件已找不到，暂时无法预览。",
       );
       return;
     }
@@ -259,9 +258,9 @@ export function LibraryFilePreviewBody({
     setErrorText(null);
   }
 
-  function handlePdfLoadError(error: Error) {
+  function handlePdfLoadError() {
     setState("error");
-    setErrorText(error.message || "该 PDF 无法正常显示");
+    setErrorText("原文件无法预览，可以下载后查看。");
   }
 
   function handleJumpToPage() {
@@ -283,8 +282,8 @@ export function LibraryFilePreviewBody({
       data-page-number={pageNumber}
       data-page-input={pageInput}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-faint px-6 py-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className={cn("flex shrink-0 flex-wrap items-center gap-3 border-b border-faint px-6", libraryMode ? "justify-end py-1.5" : "justify-between py-3")}>
+        {!libraryMode && <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{previewKind === "unsupported" ? "下载查看" : "在线预览"}</Badge>
           <Badge variant="outline">{formatBytes(file?.file_size_bytes)}</Badge>
           {textPreview?.content_type ? (
@@ -293,9 +292,9 @@ export function LibraryFilePreviewBody({
           {previewKind === "pdf" ? <Badge variant="outline">PDF</Badge> : null}
           {previewKind === "image" ? <Badge variant="outline">图片</Badge> : null}
           {previewKind === "text" ? <Badge variant="outline">文本</Badge> : null}
-        </div>
+        </div>}
         <div className="flex flex-wrap items-center gap-2">
-          {state === "ready" && previewKind === "pdf" ? (
+          {!libraryMode && state === "ready" && previewKind === "pdf" ? (
             <>
               <Button
                 type="button"
@@ -356,7 +355,7 @@ export function LibraryFilePreviewBody({
         </div>
       </div>
 
-      <div ref={viewportRef} className="min-h-0 flex-1 overflow-hidden px-6 py-4">
+      <div ref={viewportRef} className={cn("min-h-0 flex-1 overflow-hidden", libraryMode ? "px-3 py-2" : "px-6 py-4")}>
         {state === "loading" || state === "idle" ? (
           <div className="h-full space-y-4">
             <Skeleton className="h-5 w-48" />
@@ -381,9 +380,10 @@ export function LibraryFilePreviewBody({
                 }
               >
                 <PdfPageViewer
+                  key={libraryMode ? jumpKey : undefined}
                   url={binaryUrl}
                   headers={{}}
-                  pageNumber={pageNumber}
+                  pageNumber={libraryMode ? initialPage ?? 1 : pageNumber}
                   pageWidth={pageWidth}
                   title={title}
                   onDocumentLoadSuccess={handlePdfLoadSuccess}
@@ -452,9 +452,12 @@ export function LibraryFilePreviewDialog({
   onOpenChange,
   file,
   initialPage,
+  libraryMode = false,
   sidebar,
+  returnFocusTo,
 }: LibraryFilePreviewDialogProps) {
-  const [visiblePage, setVisiblePage] = useState(initialPage || 1);
+  const [jump, setJump] = useState<{ page: number; count: number } | null>(null);
+  useEffect(() => { setJump(null); }, [open, file?.file_id, initialPage]);
   const previewKind = file ? inferPreviewKind(file.original_name) : "unsupported";
   const title = file?.original_name || "文件预览";
 
@@ -462,10 +465,16 @@ export function LibraryFilePreviewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="library-file-preview-dialog"
+        onCloseAutoFocus={event => {
+          const trigger = returnFocusTo?.current;
+          if (!trigger?.isConnected) return;
+          event.preventDefault();
+          trigger.focus();
+        }}
         className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(820px,88vh)] sm:w-[96vw] sm:!max-w-[1200px]"
       >
         <div className="flex min-h-0 flex-1 flex-col">
-          <DialogHeader className="shrink-0 border-b border-faint px-6 py-4 pr-12">
+          <DialogHeader className={cn("shrink-0 border-b border-faint px-6 pr-12", libraryMode ? "py-2.5" : "py-4")}>
             <DialogTitle className="flex items-center gap-2">
               {previewKind === "image" ? (
                 <FileImage className="size-4 text-muted-foreground" />
@@ -474,17 +483,19 @@ export function LibraryFilePreviewDialog({
               )}
               <span className="truncate">{title}</span>
             </DialogTitle>
-            <DialogDescription>资料库文件预览</DialogDescription>
+            <DialogDescription className={libraryMode ? "sr-only" : undefined}>资料库文件预览</DialogDescription>
           </DialogHeader>
           <div className="flex min-h-0 flex-1">
             <LibraryFilePreviewBody
               active={open}
               file={file}
-              initialPage={initialPage}
-              onPageChange={setVisiblePage}
+              initialPage={jump?.page ?? initialPage}
+              jumpKey={jump?.count}
+              libraryMode={libraryMode}
+              fillHeight={libraryMode && previewKind === "pdf"}
               className="min-w-0 flex-1"
             />
-            {sidebar?.(visiblePage)}
+            {open && previewKind === "pdf" && sidebar?.(page => setJump(current => ({ page, count: (current?.count ?? 0) + 1 })))}
           </div>
         </div>
       </DialogContent>

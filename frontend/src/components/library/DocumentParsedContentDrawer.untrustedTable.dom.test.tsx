@@ -57,7 +57,7 @@ require.cache[authPath] = {
   id: authPath,
   filename: authPath,
   loaded: true,
-  exports: { useAuth: () => ({ user: { role, user_id: "admin-1" } }) },
+  exports: { useAuth: () => ({ user: { role, user_id: "admin-1" } }), useOptionalAuth: () => ({ user: { role, user_id: "admin-1" }, loading: false }) },
 } as never;
 
 const candidate = { candidate_kind:"table", repair_origin:"untrusted_table", status:"review_required",
@@ -94,6 +94,9 @@ async function run() {
   assert.equal(jumped,"table");
   assert.equal(summary.queryByRole("button",{name:"第 2 页图形"}),null);
   assert.ok(summary.getByText(/1 张图未提取结构/));
+  cleanup();
+  const clear=render(<CapabilitySummary page={{...page,items:[],review_items:[],unextracted_figure_count:0,limitations:[]} as never} onJump={()=>{}} />);
+  assert.ok(!clear.queryByRole("region",{name:"内容核对提示"}), "a page without limitations has no review card");
   cleanup();
   const unsupported=render(<><CapabilitySummary page={{...page,items:[figure],review_items:[figure]} as never} canRepairStructure canReviewFigures onJump={()=>{}} /><ParsedItem fileId="file" item={figure as never} /></>);
   assert.equal(unsupported.queryByText("部分内容需核对"),null);

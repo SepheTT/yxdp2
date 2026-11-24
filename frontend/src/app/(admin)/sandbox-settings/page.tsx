@@ -12,6 +12,9 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
+import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -188,6 +191,7 @@ function AddPackageInput({
 // ── Main page ───────────────────────────────────────────────────
 
 export default function SandboxSettingsPage() {
+  const canViewDetails = useCanViewTechnicalDetails();
   const [state, setState] = useState<SandboxPackagesState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -328,9 +332,10 @@ export default function SandboxSettingsPage() {
   if (loading) {
     return (
       <>
-        <Header fixed breadcrumbs={[{ label: "能力运行环境" }]} />
+        <Header fixed />
         <Main>
           <div className="mx-auto max-w-5xl space-y-4">
+            <PageHeader title="能力运行环境" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-48 w-full" />
           </div>
@@ -342,9 +347,10 @@ export default function SandboxSettingsPage() {
   if (!state) {
     return (
       <>
-        <Header fixed breadcrumbs={[{ label: "能力运行环境" }]} />
+        <Header fixed />
         <Main>
-          <div className="mx-auto max-w-5xl">
+          <div className="mx-auto max-w-5xl space-y-4">
+            <PageHeader title="能力运行环境" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
             <div className="rounded-lg border border-danger-border bg-danger-bg p-4 text-sm text-danger-fg">
               <XCircle className="mb-1 mr-2 inline-block h-4 w-4" />
               {loadError || "无法加载沙箱配置"}
@@ -362,136 +368,44 @@ export default function SandboxSettingsPage() {
     state.current_job?.status === "building" ||
     state.current_job?.status === "queued";
 
-  const successfulBuilds = state.build_history.filter(
-    (b) => b.status === "ready" && b.action_type === "build"
-  );
-
   return (
     <>
-      <Header fixed breadcrumbs={[{ label: "能力运行环境" }]} />
+      <Header fixed />
       <Main>
         <div className="mx-auto max-w-5xl space-y-6">
+          <PageHeader title="能力运行环境" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
           <Alert className="border-warning-border bg-warning-bg text-warning-fg">
             <AlertTriangle className="h-4 w-4" />
             <AlertDescription>
-              平台运维工具，保存和重建镜像会影响后续技能运行环境。请确认当前操作已获授权。
+              保存和重建会影响后续能力的运行环境。
             </AlertDescription>
           </Alert>
-          <section className="rounded-lg border border-border bg-card px-6 py-6">
-            <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-              <div className="space-y-4">
-                <div className="flex flex-wrap gap-2">
-                  <Badge variant="outline" className="bg-card">平台运维</Badge>
-                  <Badge variant={state.management_enabled ? "success" : "secondary"} className="bg-card">
-                    {state.management_enabled ? "Docker 后端可管理" : `后端 ${state.backend}`}
-                  </Badge>
-                  {state.packages_dirty ? (
-                    <Badge variant="warning" className="bg-card">
-                      需要重建
-                    </Badge>
-                  ) : null}
-                </div>
-                <div className="space-y-2">
-                  <h1 className="text-3xl font-semibold tracking-tight text-foreground">能力运行环境</h1>
-                  <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                    管理 Python / npm 包列表、触发镜像重建，并查看构建历史与日志。
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                  <Badge variant="secondary" className="bg-card">Python 包 {pyPackages.length} 个</Badge>
-                  <Badge variant="secondary" className="bg-card">npm 包 {npmPackages.length} 个</Badge>
-                  <Badge variant="secondary" className="bg-card">构建历史 {state.build_history.length} 条</Badge>
-                </div>
+          <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+            {isBuildActive && state.current_job ? (
+              <div role="status" className="flex items-center gap-2">
+                <Loader2 className="size-4 animate-spin" />
+                {statusLabel(state.current_job.status)}
               </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-faint bg-card px-4 py-4 shadow-sm">
-                  <div className="text-xs font-medium tracking-wide text-muted-foreground">当前镜像</div>
-                  <div className="mt-2 text-sm font-semibold tracking-tight text-foreground break-all">
-                    {state.active?.image_tag || "skill-runtime:latest"}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">正在被调度器使用的镜像标签。</div>
-                </div>
-                <div className="rounded-lg border border-faint bg-card px-4 py-4 shadow-sm">
-                  <div className="text-xs font-medium tracking-wide text-muted-foreground">构建状态</div>
-                  <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
-                    {isBuildActive ? statusLabel(state.current_job?.status || "building") : "空闲"}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">构建中会自动轮询刷新状态。</div>
-                </div>
-                <div className="rounded-lg border border-success-border bg-success-bg px-4 py-4 shadow-sm">
-                  <div className="text-xs font-medium tracking-wide text-muted-foreground">可回滚版本</div>
-                  <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{successfulBuilds.length}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">已成功完成的历史 build 数量。</div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Management disabled warning */}
-          {!state.management_enabled && (
-            <div className="rounded-lg border border-warning-border bg-warning-bg p-4 text-sm text-warning-fg">
-              <AlertTriangle className="mb-1 mr-2 inline-block h-4 w-4" />
-              沙箱包管理仅在 Docker 后端下可用。当前后端：
-              <code className="ml-1 font-mono">{state.backend}</code>
-            </div>
-          )}
-
-          {/* Bootstrap required notice */}
-          {state.management_enabled && state.bootstrap_required && (
-            <div className="rounded-lg border border-info-border bg-info-bg p-4 text-sm text-info-fg">
-              <AlertTriangle className="mb-1 mr-2 inline-block h-4 w-4" />
-              尚未接管当前运行时镜像。请确认下方包列表后，点击「重建镜像」完成首次接管。
-            </div>
-          )}
-
-          {/* Current status card */}
-          <div className="rounded-lg border border-border p-4">
-            <div className="flex items-center justify-between">
-              <div className="space-y-1">
-                <div className="text-sm font-medium text-muted-foreground">
-                  当前镜像状态
-                </div>
-                <div className="flex items-center gap-2">
-                  <code className="text-sm font-mono">
-                    {state.active?.image_tag || "skill-runtime:latest"}
-                  </code>
-                  {state.active ? (
-                    <Badge variant="outline" className="gap-1">
-                      <CheckCircle2 className="h-3 w-3 text-success-fg" />
-                      就绪
-                    </Badge>
-                  ) : (
-                    <Badge variant="secondary">未接管</Badge>
-                  )}
-                </div>
-                {state.active?.activated_at && (
-                  <div className="text-xs text-muted-foreground">
-                    激活时间: {formatTime(state.active.activated_at)}
-                  </div>
-                )}
-              </div>
-
-              {/* Dirty indicator */}
-              {state.packages_dirty && state.management_enabled && (
-                <Badge variant="warning">
-                  <AlertTriangle className="mr-1 h-3 w-3" />
-                  需要重建
-                </Badge>
-              )}
-            </div>
-
-            {/* Build progress */}
-            {isBuildActive && state.current_job && (
-              <div className="mt-3 flex items-center gap-2 rounded-md bg-secondary px-3 py-2 text-sm">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>
-                  {statusLabel(state.current_job.status)}：
-                  {state.current_job.build_id}
-                </span>
-              </div>
+            ) : !state.management_enabled ? (
+              <p className="text-sm text-warning-fg">当前环境无法在此管理依赖，请联系运维。</p>
+            ) : state.bootstrap_required ? (
+              <p className="text-sm text-muted-foreground">首次使用前，请确认下方的依赖，再选择「重建镜像」。</p>
+            ) : state.current_job?.status === "failed" ? (
+              <p className="text-sm text-warning-fg">最近一次构建未完成，请查看构建记录后重试。</p>
+            ) : state.packages_dirty ? (
+              <p className="text-sm text-warning-fg">配置有变化，需要重建运行环境。</p>
+            ) : state.active ? (
+              <p className="text-sm">运行环境已就绪。</p>
+            ) : (
+              <p className="text-sm text-muted-foreground">运行环境尚未就绪，请检查配置。</p>
             )}
-          </div>
+            <AdminTechnicalDetails>{() => <div className="break-all">
+              <p>当前镜像 {state.active?.image_tag || "skill-runtime:latest"}</p>
+              <p>后端 {state.backend}</p>
+              {state.current_job && <p>构建编号 {state.current_job.build_id}</p>}
+              {state.active?.activated_at && <p>启用时间 {formatTime(state.active.activated_at)}</p>}
+            </div>}</AdminTechnicalDetails>
+          </section>
 
           {/* Package lists (editable) — tabbed view */}
           {state.management_enabled && (
@@ -573,7 +487,6 @@ export default function SandboxSettingsPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border text-left text-muted-foreground">
-                      <th className="px-3 py-2 font-medium">ID</th>
                       <th className="px-3 py-2 font-medium">类型</th>
                       <th className="px-3 py-2 font-medium">状态</th>
                       <th className="px-3 py-2 font-medium">时间</th>
@@ -583,9 +496,6 @@ export default function SandboxSettingsPage() {
                   <tbody>
                     {state.build_history.map((job) => (
                       <tr key={job.build_id} className="border-b border-border last:border-0">
-                        <td className="px-3 py-2 font-mono text-xs">
-                          {job.build_id.slice(0, 20)}
-                        </td>
                         <td className="px-3 py-2">
                           {job.action_type === "rollback" ? "回滚" : "构建"}
                         </td>
@@ -597,6 +507,7 @@ export default function SandboxSettingsPage() {
                         </td>
                         <td className="px-3 py-2 text-xs text-muted-foreground">
                           {formatTime(job.finished_at || job.created_at)}
+                          <AdminTechnicalDetails>{() => <p className="break-all">{job.build_id} · {job.image_tag}</p>}</AdminTechnicalDetails>
                         </td>
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-1">
@@ -614,7 +525,7 @@ export default function SandboxSettingsPage() {
                                   回滚
                                 </Button>
                               )}
-                            {job.action_type === "build" && (
+                            {canViewDetails && job.action_type === "build" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -635,7 +546,7 @@ export default function SandboxSettingsPage() {
           )}
 
           {/* Build log (collapsible) */}
-          {logContent !== null && (
+          {canViewDetails && logContent !== null && (
             <div className="space-y-2">
               <button
                 type="button"

@@ -135,17 +135,18 @@ test("M6 page distinguishes a failed catalog, real zero and a nonempty catalog w
   skillsFailure = true;
   const v = render(<Page />);
   await waitFor(() => assert.ok(v.getByText("暂时无法加载可选能力")));
-  assert.equal(v.queryByText(/可选能力 0 项/), null);
+  assert.equal(v.queryByText(/暂无能定时运行的能力/), null);
   assert.equal(v.queryByRole("button", { name: "新建定时任务" }), null);
   skillsFailure = false;
   emptySkills = true;
   fireEvent.click(v.getByRole("button", { name: "重试加载能力" }));
-  await waitFor(() => assert.ok(v.getByText("可选能力 0 项")));
-  assert.ok(v.getByText(/请联系平台管理员/));
+  await v.findByText("暂无能定时运行的能力，请联系管理员开通。");
+  assert.equal(v.queryByText("暂时无法加载可选能力"), null);
   assert.equal(v.queryByRole("button", { name: "新建定时任务" }), null);
   emptySkills = false;
   fireEvent.click(v.getByRole("button", { name: "刷新" }));
-  await waitFor(() => assert.ok(v.getByText("可选能力 1 项")));
+  await v.findByText("还没有定时任务，可以新建一个。");
+  assert.equal(v.queryByText(/暂无能定时运行的能力/), null);
   assert.equal(v.getAllByRole("button", { name: "新建定时任务" }).length, 1);
   const before = catalogCalls;
   fireEvent.click(v.getByRole("button", { name: "新建定时任务" }));
@@ -251,7 +252,7 @@ test("历史任务迟到的删除响应按当前筛选刷新列表", async () =>
 
   const currentRow = v.queryByRole("row", { name: /当前任务甲/ });
   assert.ok(currentRow, `当前任务行消失，请求筛选顺序：${listStatuses.join(" → ")}`);
-  assert.ok(within(currentRow).getByText("已取消"));
+  assert.ok(within(currentRow).getByText("没跑完"));
   assert.ok(v.getByText("定时任务列表"));
   assert.ok(!v.queryByRole("row", { name: /已下线任务/ }));
   assert.deepEqual(listStatuses, ["current", "history", "current", "current"]);

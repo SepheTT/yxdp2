@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CaseSkillRunPage } from './CaseSkillRunPage';
 import { RunDescription } from './RunDescription';
+import { formatVersionDisplay } from '@/lib/version-label';
 import { hydrateRunPreselection, readRunPreselection } from './run-preselection';
 import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from './SkillRunsMaintenanceNotice';
 import { SkillRunMaterialForm } from './SkillRunMaterialForm';
@@ -96,7 +97,12 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
       else setError(reason instanceof Error ? reason.message : '运行未创建，请重试。');
     } finally { setBusy(false); lock.current = false; }
   }
-  const version = config.selected_version_number ? `第 ${config.selected_version_number} 版` : '';
+  const versionConfig: SkillRunConfigV2 & { selected_version_created_at?: string | null } = config;
+  const version = formatVersionDisplay({ versionNumber: config.selected_version_number, createdAt: versionConfig.selected_version_created_at });
+  const alternatives: Array<{ version_id: string; version_number?: number | null; created_at?: string | null }> | undefined = availability.alternative_versions;
+  const detailsUrl = config.selected_version_id
+    ? `/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(config.selected_version_id)}&view=usage`
+    : `/skills/${encodeURIComponent(skillId)}`;
   function alternativeUrl(versionId: string) {
     const query = new URLSearchParams({ skill_version_id: versionId });
     if (batchSelectionKey) query.set('batch_selection', batchSelectionKey);
@@ -111,14 +117,19 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
   return <><Header fixed /><Main><div className="mx-auto max-w-[880px] space-y-4" data-testid="unified-skill-run-page">
     <Link href="/my-skills" className="text-sm text-primary">返回能力</Link>
     <SkillRunsMaintenanceNotice status={maintenance} />
-    <Card><CardContent className="space-y-2 p-6"><div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-page-title">{config.skill_name}</h1><span className="text-sm text-muted-foreground">{config.selected_version_published === false ? '版本' : '已发布'} {version} · <Link href={`/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(config.selected_version_id || '')}&view=usage`} className="text-primary">看说明</Link></span></div><RunDescription description={config.description || '请按要求选择材料并开始运行。'} /></CardContent></Card>
+    <Card><CardContent className="space-y-2 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-page-title">{config.skill_name}</h1>
+        <div className="flex gap-3 text-sm text-muted-foreground">{version && <span>{version}</span>}<Link href={detailsUrl} className="text-primary">看说明</Link></div>
+      </div>
+      <RunDescription description={config.description || "请按要求选择材料并开始运行。"} />
+    </CardContent></Card>
     <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={1} />{stepTitle}</CardTitle></CardHeader><CardContent>
-      {fixedEncounter && Object.values(draft.recordsByField).flat().some(row => row.encounter_id === fixedEncounter.encounter_id && row.version_id === fixedEncounter.version_id) ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入病历详情页选定的固定版本；修改选择后将使用新选择的版本。</p> : null}
+      {fixedEncounter && Object.values(draft.recordsByField).flat().some(row => row.encounter_id === fixedEncounter.encounter_id && row.version_id === fixedEncounter.version_id) ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入你在病历详情选定的材料。</p> : null}
       <SkillRunMaterialForm config={availability} draft={draft} onChange={setDraft} disabled={busy || !['admin', 'member'].includes(user?.role || '') || maintenance?.create_accept === false} preselectedFileId={tableFileId} fromRunId={fromRunId || undefined} initiallyPickRecords={batchInitiallyOpen} />
     </CardContent></Card>
     <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={2} />开始运行</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm leading-7 text-muted-foreground">运行在后台进行，点了之后可以离开这个页面，回来在“运行记录”里看{records.length > 1 ? '；每份跑完就能先看结果，不用等全部完成' : ''}。</p>
       {blocked || error ? <p role="alert" className="text-sm text-destructive">{blocked || error}</p> : null}
-      {blocked && availability.alternative_versions?.map(version => <p key={version.version_id}><Link className="text-primary underline" href={alternativeUrl(version.version_id)}>改用 {version.label}</Link></p>)}
+      {blocked && alternatives?.map(version => <p key={version.version_id}><Link className="text-primary underline" href={alternativeUrl(version.version_id)}>改用 {formatVersionDisplay({ versionNumber: version.version_number, createdAt: version.created_at }) || '其他已发布版本'}</Link></p>)}
       <Button size="lg" data-testid="create-run-button" disabled={busy || Boolean(blocked) || !validation.ready} onClick={() => void submit()}>{busy ? '正在创建…' : `开始运行${records.length > 1 ? `（${records.length} 份）` : ''}`}</Button>
     </CardContent></Card>
   </div></Main></>;

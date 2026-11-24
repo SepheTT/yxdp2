@@ -1,6 +1,7 @@
 "use client"
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { LogOut, PanelLeftClose, PanelLeftOpen, Plus, Settings, User, Wrench } from 'lucide-react'
 import {
@@ -51,17 +52,8 @@ export function isEmbeddedTaskListVisible(input: {
     && (input.isMobile || input.sidebarState === 'expanded')
 }
 
-export function AppSidebar({
-  collapsible = 'icon',
-}: {
-  /**
-   * How the sidebar collapses. `icon` — a permanent 48px rail — is what every
-   * standard route has always used and stays the default. The full-width
-   * workspace routes pass `offcanvas` so the collapsed state occupies no width
-   * at all and the same navigation is pulled out as a drawer instead.
-   */
-  collapsible?: 'offcanvas' | 'icon' | 'none'
-} = {}) {
+export function AppSidebar() {
+  const pathname = usePathname()
   const { user, logout } = useAuth()
   const { branding } = useBranding()
   const { isMobile, setOpen, setOpenMobile, state } = useSidebar()
@@ -117,13 +109,19 @@ export function AppSidebar({
     isMobile,
     sidebarState: state,
   })
-  const brandHref = productShellEnabled && chatEnabled ? '/chat' : '/'
+  const brandHref = isMobile && productShellEnabled && chatEnabled ? '/chat' : '/'
 
   return (
-    <Sidebar collapsible={collapsible}>
+    <Sidebar collapsible="icon">
       <SidebarHeader>
         <div className='flex items-center gap-2 px-2 py-1.5'>
-          <Link href={brandHref} className="flex min-w-0 items-center gap-2" onClick={() => setOpenMobile(false)}>
+          <Link
+            href={brandHref}
+            aria-label={brandHref === '/' ? `${branding.app_name} 首页` : undefined}
+            aria-current={productShellEnabled && pathname === brandHref ? 'page' : undefined}
+            className="flex min-w-0 items-center gap-2 rounded-sm aria-[current=page]:bg-sidebar-accent"
+            onClick={() => setOpenMobile(false)}
+          >
             <div className='flex size-7 items-center justify-center rounded-sm border border-[rgba(224,169,72,0.34)] bg-[rgba(224,169,72,0.14)] text-[11px] font-semibold text-[#E9B667] shadow-sm'>
               M
             </div>
@@ -179,6 +177,7 @@ export function AppSidebar({
             key={props.title}
             {...props}
             selectionStyle={productShellEnabled ? 'band' : 'default'}
+            hasManagement={productShellEnabled && role === 'admin'}
           />
         ))}
         {showEmbeddedTasks ? (

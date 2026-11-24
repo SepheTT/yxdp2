@@ -582,17 +582,17 @@ async function run() {
   await waitFor(() => assert.equal(traceCalls, 1));
   cleanup();
   // C7: access errors remain visible in the library PDF sidebar.
-  const { LibraryPageSupplementPanel } =
+  const { LibraryPreviewSupplements } =
     require("./LibrarySupplements") as typeof import("./LibrarySupplements");
   traceDenied = true;
-  render(<LibraryPageSupplementPanel file={file} page={1} />);
-  assert.ok(await screen.findByText("你没有查看这份资料正文补录的权限。"));
+  render(<LibraryPreviewSupplements docId={file.doc_id!} onJump={() => {}} />);
+  assert.ok(await screen.findByText("你没有权限查看这份资料的正文补录。"));
   cleanup();
   traceDenied = false;
   traceDenied = true;
   traceFailureStatus = 500;
-  render(<LibraryPageSupplementPanel file={file} page={1} />);
-  assert.ok(await screen.findByText("本页正文补录加载失败，请重新打开预览重试。"));
+  render(<LibraryPreviewSupplements docId={file.doc_id!} onJump={() => {}} />);
+  assert.ok(await screen.findByText("正文补录暂时无法加载，请重试。"));
   cleanup();
   render(
     <DiagnosticSupplementProvider doc="doc" pair={{ parse_run_id: "p", projection_id: "v" }}>
@@ -857,16 +857,15 @@ async function run() {
     <LibraryManagementMenu
       role="admin"
       onOpenStorageIntegrity={() => {}}
-      onOpenDuplicateManager={() => {}}
       onOpenDocumentTasks={() => {}}
     />,
   );
-  fireEvent.keyDown(screen.getByRole("button", { name: "管理" }), { key: "Enter" });
-  const pendingMenu = await screen.findByRole("menuitem", { name: /正文补录待确认/ });
+  fireEvent.keyDown(screen.getByRole("button", { name: "更多" }), { key: "Enter" });
+  const pendingMenu = await screen.findByRole("menuitem", { name: /确认正文补录/ });
   await waitFor(() => assert.ok(pendingMenu.textContent?.includes("2")));
   assert.equal(queueParams?.get("only_mine"), "false");
   assert.ok(pendingMenu.querySelector("span.rounded-full"));
-  assert.ok(screen.getByText("仅管理员可见；数字=你有权确认的条数"));
+  assert.equal(screen.queryByText(/数字=你有权确认/), null);
   cleanup();
   // D6-4 + versions: direct rollback, short title, correct old→new/revert summaries.
   assert.equal(

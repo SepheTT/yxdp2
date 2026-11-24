@@ -40,7 +40,8 @@ export function NavGroup({
   title,
   items,
   selectionStyle = 'default',
-}: NavGroupProps & { selectionStyle?: 'default' | 'band' }) {
+  hasManagement = false,
+}: NavGroupProps & { selectionStyle?: 'default' | 'band'; hasManagement?: boolean }) {
   const { state, isMobile } = useSidebar()
   const pathname = usePathname()
   const query = useSearchParams().toString()
@@ -59,6 +60,7 @@ export function NavGroup({
                 pathname={pathname}
                 query={query}
                 selectionStyle={selectionStyle}
+                hasManagement={hasManagement}
               />
             )
 
@@ -83,37 +85,30 @@ function SidebarMenuLink({
   pathname,
   query,
   selectionStyle,
+  hasManagement,
 }: {
   item: NavLink
   pathname: string
   query: string
   selectionStyle: 'default' | 'band'
+  hasManagement: boolean
 }) {
-  const { isMobile, state, setOpen, setOpenMobile } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
+  const active = checkIsActive(pathname, query, item, false, hasManagement)
 
   function handleLinkClick() {
-    if (isMobile) {
-      setOpenMobile(false)
-      return
-    }
-    if (item.collapseSidebarOnClick) {
-      setOpen(false)
-      return
-    }
-    if (state === 'collapsed') {
-      setOpen(true)
-    }
+    if (isMobile) setOpenMobile(false)
   }
 
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         asChild
-        isActive={checkIsActive(pathname, query, item)}
+        isActive={active}
         tooltip={item.title}
         className={selectionStyle === 'band' ? 'h-10 product-shell-nav-item' : undefined}
       >
-        <Link href={item.url} onClick={handleLinkClick}>
+        <Link href={item.url} onClick={handleLinkClick} aria-current={active ? 'page' : undefined}>
           {item.icon && <item.icon />}
           <span>{item.title}</span>
           {item.badge && <NavBadge>{item.badge}</NavBadge>}
@@ -132,16 +127,10 @@ function SidebarMenuCollapsible({
   pathname: string
   query: string
 }) {
-  const { isMobile, setOpen, setOpenMobile } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
 
-  function handleSubItemClick(subItem: { url: string; collapseSidebarOnClick?: boolean }) {
-    if (isMobile) {
-      setOpenMobile(false)
-      return
-    }
-    if (subItem.collapseSidebarOnClick) {
-      setOpen(false)
-    }
+  function handleSubItemClick() {
+    if (isMobile) setOpenMobile(false)
   }
 
   return (
@@ -152,7 +141,7 @@ function SidebarMenuCollapsible({
     >
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton tooltip={item.title}>
+          <SidebarMenuButton tooltip={item.title} isActive={checkIsActive(pathname, query, item, true)}>
             {item.icon && <item.icon />}
             <span>{item.title}</span>
             {item.badge && <NavBadge>{item.badge}</NavBadge>}
@@ -167,7 +156,7 @@ function SidebarMenuCollapsible({
                   asChild
                   isActive={checkIsActive(pathname, query, subItem)}
                 >
-                  <Link href={subItem.url} onClick={() => handleSubItemClick(subItem)}>
+                  <Link href={subItem.url} onClick={handleSubItemClick}>
                     {subItem.icon && <subItem.icon />}
                     <span>{subItem.title}</span>
                     {subItem.badge && <NavBadge>{subItem.badge}</NavBadge>}
@@ -191,7 +180,6 @@ function SidebarMenuCollapsedDropdown({
   pathname: string
   query: string
 }) {
-  const { setOpen } = useSidebar()
   return (
     <SidebarMenuItem>
       <DropdownMenu>
@@ -215,7 +203,6 @@ function SidebarMenuCollapsedDropdown({
             <DropdownMenuItem key={`${sub.title}-${sub.url}`} asChild>
               <Link
                 href={sub.url}
-                onClick={() => setOpen(true)}
                 className={`${checkIsActive(pathname, query, sub) ? 'bg-secondary' : ''}`}
               >
                 {sub.icon && <sub.icon />}
@@ -240,49 +227,28 @@ function matchesRoute(pathname: string, routes: string[]): boolean {
   return routes.some((route) => pathname === route || pathname.startsWith(`${route}/`))
 }
 
-// Primary-nav ownership of every professional route. The three sets are
-// disjoint on purpose: a page belongs to the 能力 workspace, the 知识 workspace
-// or the management directory, never to two of them at once.
-const CAPABILITY_GROUP_ROUTES = [
-  '/my-skills',
-  '/agents',
-  '/market',
-  '/skill-studio',
-  '/skills',
-  '/admin-market',
-  '/skill-assets',
-  '/skill-platform',
-]
-
-const KNOWLEDGE_GROUP_ROUTES = [
-  '/library',
-  '/kb',
-  '/rule-assets',
-  '/kb-submissions',
-  '/document-distillation',
-]
-
+const CAPABILITY_GROUP_ROUTES = ['/my-skills', '/agents', '/market', '/skill-studio', '/skills']
+const KNOWLEDGE_GROUP_ROUTES = ['/library', '/kb-submissions']
 const MANAGEMENT_GROUP_ROUTES = [
-  '/platform-config',
-  '/users',
-  '/departments',
-  '/admin-settings',
-  '/external-apis',
-  '/external-tenants',
-  '/audits',
-  '/sandbox-settings',
+  '/platform-config', '/users', '/departments', '/admin-settings', '/external-apis',
+  '/external-tenants', '/audits', '/sandbox-settings', '/skill-assets', '/admin-market',
+  '/skill-platform', '/kb', '/document-distillation', '/skills/agent-exposure',
+  '/branding', '/offline-delivery', '/api-readiness', '/runtime-diagnostics',
 ]
 
-export function checkIsActive(pathname: string, query: string, item: NavItem, mainNav = false) {
+export function checkIsActive(pathname: string, query: string, item: NavItem, mainNav = false, hasManagement = false) {
   const cleanPath = pathname.split('?')[0] || '/'
   const params = new URLSearchParams(query)
   const presentation = params.get('presentation')
+  const managementRoute = matchesRoute(cleanPath, MANAGEMENT_GROUP_ROUTES)
+    || cleanPath === '/skills'
+    || hasManagement && (matchesRoute(cleanPath, ['/rule-assets']) || /^\/skills\/[^/]+\/edit(?:\/|$)/.test(cleanPath))
 
   switch (item.activeMatch) {
     case 'capability_group':
-      return matchesRoute(cleanPath, CAPABILITY_GROUP_ROUTES)
+      return !managementRoute && matchesRoute(cleanPath, CAPABILITY_GROUP_ROUTES)
     case 'knowledge_group':
-      return matchesRoute(cleanPath, KNOWLEDGE_GROUP_ROUTES)
+      return matchesRoute(cleanPath, KNOWLEDGE_GROUP_ROUTES) || !hasManagement && matchesRoute(cleanPath, ['/rule-assets'])
     case 'capability_root':
       return cleanPath === '/my-skills' && presentation !== 'agent' && presentation !== 'skill'
     case 'capability_agent':
@@ -296,7 +262,7 @@ export function checkIsActive(pathname: string, query: string, item: NavItem, ma
     case 'capability_create':
       return cleanPath === '/skill-studio' || cleanPath.startsWith('/skill-studio/')
     case 'management_group':
-      return matchesRoute(cleanPath, MANAGEMENT_GROUP_ROUTES)
+      return managementRoute
     case 'management_home':
       return cleanPath === '/platform-config'
     case 'management_people':

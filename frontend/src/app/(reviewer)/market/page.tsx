@@ -14,6 +14,7 @@ import { getSkillEntryShellLabel } from "@/lib/skill-launch";
 import { capabilityInputLine, capabilityOutputLine, capabilityUseLine } from "@/lib/skill-card-copy";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
 import { Button } from "@/components/ui/button";
@@ -69,30 +70,6 @@ function trustLevelLabel(value?: string | null): string {
     untrusted: "未认证",
   };
   return labels[raw] ?? (raw || "未认证");
-}
-
-function HeroMetricCard({
-  label,
-  value,
-  tone = "default",
-}: {
-  label: string;
-  value: string | number;
-  tone?: "default" | "success";
-}) {
-  return (
-    <div
-      className={[
-        "flex min-h-[38px] items-center justify-between gap-2 rounded-sm border px-2 py-1 shadow-sm",
-        tone === "success"
-          ? "border-success-border bg-success-bg"
-          : "border-faint bg-surface",
-      ].join(" ")}
-    >
-      <div className="min-w-0 text-badge text-muted-foreground">{label}</div>
-      <div className="shrink-0 text-[13px] font-semibold text-foreground">{value}</div>
-    </div>
-  );
 }
 
 function ListingCard({
@@ -341,12 +318,13 @@ export default function MarketPage(): JSX.Element {
   if (marketEnabled === null) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "能力广场" }]} />
-        <Main>
+        <Header />
+        <Main className="space-y-6">
+          <PageHeader title="能力广场" />
           <EmptyState
             icon={<Loader2 className="animate-spin" />}
-            title="正在检查能力广场"
-            description="正在读取后端功能开关，确认该入口是否可用。"
+            title="正在加载"
+            description="正在确认能力广场是否可用。"
           />
         </Main>
       </>
@@ -356,12 +334,13 @@ export default function MarketPage(): JSX.Element {
   if (!marketEnabled) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "能力广场" }]} />
-        <Main>
+        <Header />
+        <Main className="space-y-6">
+          <PageHeader title="能力广场" />
           <EmptyState
             icon={<Store className="h-10 w-10" />}
             title="能力广场未启用"
-            description="当前环境暂未开放能力广场，因此这里不会加载或安装能力。"
+            description="开放后可在这里查看和安装能力。"
           />
         </Main>
       </>
@@ -370,24 +349,10 @@ export default function MarketPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "能力广场" }]} />
+      <Header />
       <Main className="space-y-6">
+        <PageHeader title="能力广场" />
         <section className="overflow-hidden rounded-md border border-border bg-surface shadow-sm">
-          <div className="border-b border-faint bg-surface-raised px-[20px] py-[16px]">
-            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-page-title text-foreground">能力广场</h1>
-              </div>
-
-              <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4 xl:min-w-[608px]">
-                <HeroMetricCard label="广场能力" value={listings.length} />
-                <HeroMetricCard label="我的安装" value={installsLoading ? "加载中" : installsError ? "加载失败" : installs.length} />
-                <HeroMetricCard label="标签筛选" value={tag || "全部"} />
-                <HeroMetricCard label="操作方式" value="安装" tone="success" />
-              </div>
-            </div>
-          </div>
-
           <div className="bg-surface px-[20px] py-[16px]">
             {installsError && (
               <div role="alert" className="mb-3 flex items-center gap-3 text-sm text-danger-fg">
@@ -397,8 +362,8 @@ export default function MarketPage(): JSX.Element {
             )}
             <Tabs defaultValue="browse" className="space-y-3.5">
               <TabsList className="gap-3">
-                <TabsTrigger value="browse">市场浏览</TabsTrigger>
-                <TabsTrigger value="installed">我的已安装</TabsTrigger>
+                <TabsTrigger value="browse">浏览</TabsTrigger>
+                <TabsTrigger value="installed">我的安装{!installsLoading && !installsError ? " " + installs.length : ""}</TabsTrigger>
               </TabsList>
 
               <TabsContent value="browse" className="space-y-5">

@@ -3,14 +3,18 @@ import { readFileSync } from "node:fs"
 import {
   agentExposureSimulationLabel,
   buildAgentExposureQuery,
+  exposureReason,
+  EXPOSURE_REASONS,
   isAgentExposureAdmin,
 } from "./policy"
 
 const pageSource = readFileSync(new URL("./page.tsx", import.meta.url), "utf8")
 
-assert.equal(pageSource.match(/<h1\b/g)?.length ?? 0, 1)
-assert.match(pageSource, /<h1 className="text-page-title">智能体曝光诊断<\/h1>/)
-assert.match(pageSource, /withStudioReturnTo\(getSkillStudioProductProfileHref\(item\.skill_id\), "\/skills\/agent-exposure"\)/)
+assert.match(pageSource, /<PageHeader title="对话展示检查"/)
+assert.match(pageSource, /getCapabilityEditor\(item\.skill_id, version\)/)
+assert.equal(Object.keys(EXPOSURE_REASONS).length, 18)
+assert.deepEqual(exposureReason("agent_profile_missing"), ["未填写展示信息", "当前界面还不能填写展示资料，请联系平台维护人员。"])
+assert.equal(exposureReason("future_reason")[0], "原因待核对")
 
 assert.equal(isAgentExposureAdmin("admin"), true)
 assert.equal(isAgentExposureAdmin("member"), false)
@@ -37,7 +41,7 @@ assert.equal(agentExposureSimulationLabel({
   role: "member",
   simulated: true,
   simulation_authorizes_launch: false,
-}), "正在模拟 member-1 的读取与运行关系；此结果不能用作启动授权。")
+}), "正在模拟 所选账号 的使用范围。实际操作权限以当前登录人为准。")
 assert.equal(agentExposureSimulationLabel({
   user_id: "admin-1",
   role: "admin",

@@ -14,23 +14,32 @@ const calls: unknown[][] = [], navigations: string[] = [];
 const result = { session_id: 'old', title: '历史任务', user_id: 'owner', status: 'active', message_count: 1,
   created_at: '2026-01-01', updated_at: '2026-01-01', matched_message_id: 'hit:1',
   match_snippet: '合成关键词出现在正文 <script>hello</script>', matched_at: '2026-10-14T00:00:00Z' };
+const longSnippet = ([...('## 1. 原文说明\n先核对**合成关键词**。' + '逐项查看材料上的记录和时间。'.repeat(20))]
+  .slice(0, 200).join(''));
 mock('@/lib/api', { listChatSessions: async (...args: unknown[]) => {
   calls.push(args);
   if (mode === 'failure') throw new Error('搜索超时，请使用更具体的关键词');
   if (mode === 'denied') throw new Error('无权访问此会话');
   if (mode === 'network') throw new TypeError('Failed to fetch');
-  return { items: mode === 'empty' ? [] : [result], total: 1 };
+  return { items: mode === 'empty' ? [] : [mode === 'long' ? { ...result, match_snippet: longSnippet } : result], total: 1 };
 }, getFeatureFlagsResult: async () => ({ flags: { chat: true } }), listLibraryFiles: async () => ({ items: [] }),
-  listCapabilityLibrary: async () => ({ items: [] }) });
+  listCapabilityLibrary: async ({ q }: any) => ({ items: q === 'alias-only' ? [{
+    skill_id: 'sample-a', display: { name: '合成能力', category: 'general' }, presentation: 'skill',
+  }] : [] }) });
 const syntheticUser = { user_id: 'owner', role: 'member', access_profile: 'standard' };
 mock('@/lib/auth-context', { useAuth: () => ({ user: syntheticUser }) });
 mock('next/navigation', { usePathname: () => '/chat/synthetic', useRouter: () => ({ push: (href: string) => navigations.push(href) }) });
 mock('@/components/ui/command', {
-  CommandDialog: ({ open, children }: any) => open ? <div>{children}</div> : null,
+  Command: ({ shouldFilter, children }: any) => <div data-filter={String(shouldFilter)}>{children}</div>,
   CommandInput: ({ value, onValueChange }: any) => <input aria-label="搜索" value={value} onChange={e => onValueChange(e.target.value)} />,
   CommandList: ({ children }: any) => <div>{children}</div>, CommandGroup: ({ children }: any) => <div>{children}</div>,
   CommandItem: ({ children, onSelect, disabled }: any) => <button disabled={disabled} onClick={onSelect}>{children}</button>,
-  CommandEmpty: () => null, CommandSeparator: () => null, CommandShortcut: ({ children }: any) => <span>{children}</span>,
+  CommandSeparator: () => null, CommandShortcut: ({ children }: any) => <span>{children}</span>,
+});
+mock('@/components/ui/dialog', {
+  Dialog: ({ open, children }: any) => open ? <div>{children}</div> : null,
+  DialogContent: ({ children }: any) => <div>{children}</div>,
+  DialogTitle: () => null, DialogDescription: () => null,
 });
 const { render, waitFor, cleanup, fireEvent, act } = require('@testing-library/react') as typeof import('@testing-library/react');
 const { useChatSessionSearch } = require('./useChatSessionSearch');
@@ -104,6 +113,70 @@ test('global command body-only result stays selectable and errors remain visible
       const button = await view.findByRole('button', { name: /历史任务/ });
       fireEvent.click(button); assert.equal(navigations.at(-1), '/chat/old#message-hit%3A1');
     } else await waitFor(() => assert.ok(view.getByText(mode === 'failure' ? '搜索超时，请使用更具体的关键词' : mode === 'network' ? '搜索失败，请稍后重试' : '无权访问此会话')));
+    cleanup();
+  }
+});
+
+test('alias-only capability leads the dialog results without secondary filtering', async () => {
+  mode = 'normal';
+  const view = render(<GlobalSearchCommand />);
+  const { OPEN_GLOBAL_SEARCH_EVENT } = require('./global-search-events');
+  act(() => window.dispatchEvent(new window.CustomEvent(OPEN_GLOBAL_SEARCH_EVENT)));
+  fireEvent.change(view.getByLabelText('搜索'), { target: { value: 'alias-only' } });
+  const ability = await view.findByRole('button', { name: '合成能力' });
+  assert.equal(view.getAllByRole('button')[0], ability);
+  assert.equal(view.container.querySelector('[data-filter]')?.getAttribute('data-filter'), 'false');
+  assert.equal(view.queryByText('general'), null);
+  cleanup();
+});
+
+test('search strips formatting and citation runs while preserving verification notices and literal codes', () => {
+  const snippet = '**1. 检查说明**\n维生素 B1 与第 11 条。[S1][S2]';
+  const view = render(<ChatSearchMatch session={{...result,match_snippet:snippet}} query="B1" />);
+  assert.match(view.container.textContent!, /检查说明.*维生素 B1 与第 11 条/);
+  assert.doesNotMatch(view.container.textContent!, /\*\*|1\. 检查|\[S1\]/);
+  assert.equal(view.container.querySelector('mark')?.textContent,'B1');
+  view.rerender(<ChatSearchMatch session={{...result,match_snippet:'【未经核实：不能发布这句话'}} query="内容" />);
+  assert.ok(view.getByText('部分内容需核对，打开对话查看原因。'));
+  assert.doesNotMatch(view.container.textContent!, /不能发布/);
+  view.rerender(<ChatSearchMatch session={{...result,match_snippet:'条款代号 [S1] 与 `[S1][S2]`'}} query="代号" />);
+  assert.match(view.container.textContent!, /条款代号 \[S1\] 与 \[S1\]\[S2\]/);
+  cleanup();
+});
+
+test('200-character body windows keep readable Markdown text and highlights across search surfaces', async () => {
+  mode = 'long';
+  assert.equal([...longSnippet].length, 200);
+  try {
+    for (const surface of [<SidebarSearchHarness query="合成关键词" />, <UnifiedHarness />, <GlobalSearchCommand />]) {
+      const view = render(surface);
+      if (surface.type === GlobalSearchCommand) {
+        const { OPEN_GLOBAL_SEARCH_EVENT } = require('./global-search-events');
+        act(() => window.dispatchEvent(new window.CustomEvent(OPEN_GLOBAL_SEARCH_EVENT)));
+        fireEvent.change(view.getByLabelText('搜索'), { target: { value: '合成关键词' } });
+      }
+      await waitFor(() => assert.equal(view.container.querySelector('mark')?.textContent, '合成关键词'));
+      assert.match(view.container.textContent!, /原文说明 先核对合成关键词。逐项查看材料/);
+      assert.doesNotMatch(view.container.textContent!, /##|\*\*|1\. 原文说明|打开对话查看原文/);
+      cleanup();
+    }
+  } finally {
+    cleanup();
+    mode = 'normal';
+  }
+});
+
+test('search offers the original for clipped references, warning boundaries and empty excerpts', () => {
+  const view = render(<ChatSearchMatch session={result} query="材料" />);
+  try {
+    for (const snippet of ['材料说明 [S', '材料说明 [S12', 'S12] 材料说明', '说明【部分内容未经', '---']) {
+      view.rerender(<ChatSearchMatch session={{ ...result, match_snippet: snippet }} query="材料" />);
+      assert.ok(view.getByText('打开对话查看原文。'), snippet);
+      assert.equal(view.container.querySelector('mark'), null);
+    }
+    view.rerender(<ChatSearchMatch session={{ ...result, match_snippet: '[S1][S2]' }} query="S1" />);
+    assert.ok(view.getByText('打开对话查看出处。'));
+  } finally {
     cleanup();
   }
 });

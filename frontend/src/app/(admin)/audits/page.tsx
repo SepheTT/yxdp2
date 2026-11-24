@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Fragment, useEffect, useState, useCallback } from "react";
+import { useAuth } from "@/lib/auth-context";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -47,7 +48,11 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
+import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
+import { getRunResultStatus, type RunResultStatusInput } from "@/lib/run-result-status";
+import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import {
   getSkillRunStatusMeta,
@@ -58,6 +63,9 @@ import {
 // ─── Helpers ──────────────────────────────────────────────────────
 
 const ALL = "__all__";
+const TOOL_STATUS_LABELS: Record<string, string> = {
+  ok: "调用成功", forbidden: "权限不足", auth_failed: "身份验证失败", error: "调用失败",
+};
 
 function fmt(raw: string | null | undefined): string {
   if (!raw) return "-";
@@ -101,7 +109,7 @@ function StatusBadge({ value }: { value: string }) {
   };
   return (
     <Badge variant={variantMap[value] ?? "secondary"}>
-      {value}
+      {TOOL_STATUS_LABELS[value] || "状态待核对"}
     </Badge>
   );
 }
@@ -154,6 +162,11 @@ function Pagination({
 }
 
 // ─── Review Audit Tab ──────────────────────────────────────────────
+
+function RunAuditStatusNote({ run }: { run: RunResultStatusInput }) {
+  const detailNote = getRunResultStatus(run)?.detailNote;
+  return detailNote ? <p className="text-sm">{detailNote}</p> : null;
+}
 
 function ReviewAuditTab() {
   const [items, setItems] = useState<AuditItem[]>([]);
@@ -212,7 +225,7 @@ function ReviewAuditTab() {
           </Select>
         </div>
         <div>
-          <label className="text-badge text-muted-foreground mb-1 block">Skill</label>
+          <label className="text-badge text-muted-foreground mb-1 block">能力</label>
           <Select value={skillId || ALL} onValueChange={(v) => setSkillId(v === ALL ? "" : v)}>
             <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -248,9 +261,8 @@ function ReviewAuditTab() {
             <TableHeader>
               <TableRow>
                 <TableHead className="w-8" />
-                <TableHead className="w-[100px]">运行 ID</TableHead>
+                <TableHead className="w-[100px]">记录</TableHead>
                 <TableHead className="w-[90px]">状态</TableHead>
-                <TableHead className="w-[140px]">模型</TableHead>
                 <TableHead className="w-[80px]">发现数</TableHead>
                 <TableHead className="w-[140px]" title="至少有一个出处链接的发现数 ÷ 发现总数；仅表示链接覆盖，不代表原文已核验">有出处的发现占比</TableHead>
                 <TableHead className="w-[80px]">信息不足</TableHead>
@@ -260,7 +272,7 @@ function ReviewAuditTab() {
             </TableHeader>
             <TableBody>
               {items.length === 0 ? (
-                <TableRow><TableCell colSpan={9} className="text-center py-8 text-muted-foreground">暂无审计记录</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">暂无审计记录</TableCell></TableRow>
               ) : items.map((row) => (
                 <Collapsible key={row.run_id} asChild open={expandedId === row.run_id} onOpenChange={(open) => setExpandedId(open ? row.run_id : null)}>
                   <>
@@ -270,9 +282,8 @@ function ReviewAuditTab() {
                           <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${expandedId === row.run_id ? "rotate-90" : ""}`} />
                         </CollapsibleTrigger>
                       </TableCell>
-                      <TableCell className="font-mono text-xs" title={row.run_id}>{shortId(row.run_id)}</TableCell>
-                      <TableCell><StatusBadge value={row.status} /></TableCell>
-                      <TableCell className="text-xs">{row.model_name || "-"}</TableCell>
+                      <TableCell className="text-xs">历史审查</TableCell>
+                      <TableCell><RunResultStatusBadge run={row} /></TableCell>
                       <TableCell>{row.finding_count ?? "-"}</TableCell>
                       <TableCell title={`${row.linked_finding_count ?? 0} / ${row.finding_count ?? 0} 条发现有出处`}><EvidenceBar rate={row.evidence_link_rate} /></TableCell>
                       <TableCell>{row.insufficient_judgement_count ?? "-"}</TableCell>
@@ -285,17 +296,22 @@ function ReviewAuditTab() {
                     </TableRow>
                     <CollapsibleContent asChild>
                       <TableRow className="bg-secondary">
-                        <TableCell colSpan={9}>
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 py-2 text-badge">
+                        <TableCell colSpan={8}>
+                          <RunAuditStatusNote run={row} />
+                          <AdminTechnicalDetails>
+                          {() => <div className="grid grid-cols-2 md:grid-cols-4 gap-3 py-2 text-badge">
+                            <div>运行编号 {row.run_id}</div>
+                            <div>模型 {row.model_name || "未记录"}</div>
                             <div><span className="text-muted-foreground">病例 ID：</span><span className="font-mono" title={row.case_id}>{shortId(row.case_id, 12)}</span></div>
-                            <div><span className="text-muted-foreground">技能版本：</span>{Array.isArray(row.skill_version) ? row.skill_version.join(", ") : "-"}</div>
+                            <div><span className="text-muted-foreground">能力版本：</span>{Array.isArray(row.skill_version) ? row.skill_version.join(", ") : "-"}</div>
                             <div><span className="text-muted-foreground">知识库快照：</span><span className="font-mono">{shortId(row.kb_snapshot_id, 12)}</span></div>
                             <div><span className="text-muted-foreground">提示词哈希：</span><span className="font-mono">{shortId(row.prompt_hash, 16)}</span></div>
                             <div><span className="text-muted-foreground">追踪 ID：</span><span className="font-mono">{shortId(row.retrieval_trace_id, 12)}</span></div>
                             <div><span className="text-muted-foreground">追踪条数：</span>{row.retrieval_trace_count ?? "-"}</div>
                             <div><span className="text-muted-foreground">错误类型：</span>{row.error_type || "-"}</div>
                             <div><span className="text-muted-foreground">结束时间：</span>{fmt(row.ended_at)}</div>
-                          </div>
+                          </div>}
+                          </AdminTechnicalDetails>
                         </TableCell>
                       </TableRow>
                     </CollapsibleContent>
@@ -358,15 +374,14 @@ function McpAuditTab() {
             <SelectContent>
               <SelectItem value={ALL}>全部</SelectItem>
               {["ok", "forbidden", "auth_failed", "error"].map((s) => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
+                <SelectItem key={s} value={s}>{TOOL_STATUS_LABELS[s]}</SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
-        <div>
-          <label className="text-badge text-muted-foreground mb-1 block">工具名</label>
-          <Input placeholder="如 create_review" className="w-44" value={toolName} onChange={(e) => setToolName(e.target.value)} />
-        </div>
+        <AdminTechnicalDetails title="按工具名查找">
+          {() => <Input aria-label="工具名" className="w-44" value={toolName} onChange={(e) => setToolName(e.target.value)} />}
+        </AdminTechnicalDetails>
         <div>
           <label className="text-badge text-muted-foreground mb-1 block">开始日期</label>
           <Input type="date" className="w-40" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
@@ -391,29 +406,28 @@ function McpAuditTab() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[130px]">工具</TableHead>
-                  <TableHead className="w-[90px]">状态</TableHead>
-                  <TableHead className="w-[100px]">来源技能</TableHead>
-                  <TableHead className="w-[90px]">平台</TableHead>
-                  <TableHead className="w-[100px]">用户</TableHead>
-                  <TableHead className="w-[100px]">错误码</TableHead>
-                  <TableHead className="w-[80px]">耗时</TableHead>
-                  <TableHead className="w-[160px]">时间</TableHead>
+                  <TableHead>渠道</TableHead>
+                  <TableHead>调用结果</TableHead>
+                  <TableHead>时间</TableHead>
+                  <TableHead>详情</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {items.length === 0 ? (
-                  <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">暂无 MCP 审计记录</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={4} className="text-center py-8 text-muted-foreground">暂无工具调用记录</TableCell></TableRow>
                 ) : items.map((row) => (
                   <TableRow key={row.audit_id}>
-                    <TableCell className="font-mono text-xs">{row.mcp_tool_name}</TableCell>
-                    <TableCell><StatusBadge value={row.result_status} /></TableCell>
-                    <TableCell className="text-xs">{row.source_skill || "-"}</TableCell>
-                    <TableCell className="text-xs">{row.im_platform}</TableCell>
-                    <TableCell className="text-xs font-mono" title={row.im_user_id}>{shortId(row.im_user_id)}</TableCell>
-                    <TableCell className="text-xs">{row.error_code || "-"}</TableCell>
-                    <TableCell className="text-xs tabular-nums">{row.duration_ms != null ? `${row.duration_ms}ms` : "-"}</TableCell>
+                    <TableCell className="text-sm">{({ web: "网页", feishu: "飞书", dingtalk: "钉钉", wecom: "企业微信" } as Record<string, string>)[row.im_platform] || "外部渠道"}</TableCell>
+                    <TableCell>
+                      <StatusBadge value={row.result_status} />
+                      {!["ok", "success"].includes(row.result_status) && <p className="mt-1 text-xs text-muted-foreground">
+                        {row.result_status === "forbidden" ? "请核对调用权限。" : row.result_status === "auth_failed" ? "请核对调用账号。" : "请稍后重试或联系管理员。"}
+                      </p>}
+                    </TableCell>
                     <TableCell className="text-xs tabular-nums">{fmt(row.created_at)}</TableCell>
+                    <TableCell><AdminTechnicalDetails>{() => <p className="break-all">
+                      {[row.mcp_tool_name, row.im_platform, row.im_user_id, row.source_skill, row.error_code, row.duration_ms != null ? row.duration_ms + " ms" : null].filter(Boolean).join(" · ")}
+                    </p>}</AdminTechnicalDetails></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -428,192 +442,178 @@ function McpAuditTab() {
 
 // ─── General Task Audit Tab ─────────────────────────────────────────
 
+type AuditFilters = { skillId: string; status: string; dateFrom: string; dateTo: string };
+const EMPTY_AUDIT_FILTERS: AuditFilters = { skillId: "", status: "", dateFrom: "", dateTo: "" };
+
+function auditQuery(filters: AuditFilters, page: number) {
+  const query = new URLSearchParams({ view: "general" });
+  if (filters.skillId) query.set("skill_id", filters.skillId);
+  if (filters.status) query.set("status", filters.status);
+  if (filters.dateFrom) query.set("date_from", filters.dateFrom);
+  if (filters.dateTo) query.set("date_to", filters.dateTo);
+  if (page > 1) query.set("page", String(page));
+  return query;
+}
+
 function GeneralTaskAuditTab() {
   const [items, setItems] = useState<GeneralTaskAuditItem[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [skillsUnavailable, setSkillsUnavailable] = useState(false);
+  const [draft, setDraft] = useState(EMPTY_AUDIT_FILTERS);
+  const [applied, setApplied] = useState<{ filters: AuditFilters; page: number } | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, {
-    loaded: boolean;
-    loading: boolean;
-    error: string | null;
-    detail: GeneralTaskDetail | null;
+    loading: boolean; error: string | null; detail: GeneralTaskDetail | null;
   }>>({});
   const pageSize = 30;
 
-  const load = useCallback(async (p = page) => {
-    setLoading(true);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const status = query.get("status");
+    const filters = {
+      status: status && SKILL_RUN_STATUS_OPTIONS.some((option) => option.value === status) ? status : "",
+      skillId: query.get("skill_id") || "",
+      dateFrom: query.get("date_from") || "",
+      dateTo: query.get("date_to") || "",
+    };
+    const page = Number(query.get("page"));
+    setDraft(filters);
+    setApplied({ filters, page: Number.isSafeInteger(page) && page > 0 ? page : 1 });
+  }, []);
+
+  const loadSkills = useCallback(async () => {
     try {
-      const result = await listGeneralTaskAudits({
-        status: status || undefined,
-        date_from: dateFrom || undefined,
-        date_to: dateTo || undefined,
-        page: p,
-        page_size: pageSize,
-      });
-      setItems(result.items ?? []);
-      setTotal(result.total ?? 0);
-      setPage(result.page ?? p);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "加载通用任务审计失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [status, dateFrom, dateTo, page]);
-
-  useEffect(() => { void load(1); }, []);
-
-  const onExpandRun = useCallback(async (runId: string) => {
-    let shouldFetch = true;
-    setDetails((prev) => {
-      const cached = prev[runId];
-      if (cached?.loaded || cached?.loading) {
-        shouldFetch = false;
-        return prev;
-      }
-      return {
-        ...prev,
-        [runId]: {
-          loaded: false,
-          loading: true,
-          error: null,
-          detail: null,
-        },
-      };
-    });
-
-    if (!shouldFetch) return;
-
-    try {
-      const result = await getGeneralTask(runId);
-      setDetails((prev) => ({
-        ...prev,
-        [runId]: {
-          loaded: true,
-          loading: false,
-          error: null,
-          detail: result,
-        },
-      }));
-    } catch (err) {
-      setDetails((prev) => ({
-        ...prev,
-        [runId]: {
-          loaded: false,
-          loading: false,
-          error: err instanceof Error ? err.message : "加载运行详情失败",
-          detail: null,
-        },
-      }));
+      setSkills(await listSkills());
+      setSkillsUnavailable(false);
+    } catch {
+      setSkillsUnavailable(true);
     }
   }, []);
 
+  useEffect(() => {
+    if (!applied) return;
+    const { filters, page } = applied;
+    let live = true;
+    setLoading(true);
+    setLoadFailed(false);
+    void listGeneralTaskAudits({
+      status: filters.status || undefined,
+      skill_id: filters.skillId || undefined,
+      date_from: filters.dateFrom || undefined,
+      date_to: filters.dateTo || undefined,
+      page, page_size: pageSize,
+    }).then((result) => {
+      if (!live) return;
+      setItems(result.items ?? []);
+      setTotal(result.total ?? 0);
+    }).catch(() => {
+      if (live) setLoadFailed(true);
+    }).finally(() => {
+      if (live) setLoading(false);
+    });
+    return () => { live = false; };
+  }, [applied]);
+  const filtersReady = applied !== null;
+  useEffect(() => { if (filtersReady) void loadSkills(); }, [filtersReady, loadSkills]);
+
+  function apply(filters: AuditFilters, page = 1) {
+    setExpandedId(null);
+    setApplied({ filters, page });
+    window.history.replaceState(window.history.state, "", "/audits?" + auditQuery(filters, page));
+  }
+
+  async function openRun(runId: string) {
+    if (expandedId === runId) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(runId);
+    if (details[runId]?.detail || details[runId]?.loading) return;
+    setDetails((old) => ({ ...old, [runId]: { loading: true, error: null, detail: null } }));
+    try {
+      const detail = await getGeneralTask(runId);
+      setDetails((old) => ({ ...old, [runId]: { loading: false, error: null, detail } }));
+    } catch {
+      setDetails((old) => ({ ...old, [runId]: { loading: false, error: "暂时无法读取运行详情，请重试。", detail: null } }));
+    }
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2 items-end">
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); apply(draft); }}>
         <div>
-          <label className="text-badge text-muted-foreground mb-1 block">状态</label>
-          <Select value={status || ALL} onValueChange={(v) => setStatus(v === ALL ? "" : v)}>
-            <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+          <label className="mb-1 block text-xs">能力</label>
+          <Select value={draft.skillId || ALL} onValueChange={(value) => setDraft({ ...draft, skillId: value === ALL ? "" : value })}>
+            <SelectTrigger aria-label="能力" className="w-44"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>全部</SelectItem>
-              {SKILL_RUN_STATUS_OPTIONS.map((statusOption) => (
-                <SelectItem key={statusOption.value} value={statusOption.value}>
-                  {statusOption.label}
-                </SelectItem>
-              ))}
+              <SelectItem value={ALL}>全部能力</SelectItem>
+              {draft.skillId && !skills.some((skill) => skill.skill_id === draft.skillId) && (
+                <SelectItem value={draft.skillId}>所选能力</SelectItem>
+              )}
+              {skills.map((skill) => <SelectItem key={skill.skill_id} value={skill.skill_id}>{skill.skill_name}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
         <div>
-          <label className="text-badge text-muted-foreground mb-1 block">开始日期</label>
-          <Input type="date" className="w-40" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+          <label className="mb-1 block text-xs">执行状态</label>
+          <Select value={draft.status || ALL} onValueChange={(value) => setDraft({ ...draft, status: value === ALL ? "" : value })}>
+            <SelectTrigger aria-label="执行状态" className="w-36"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>全部执行状态</SelectItem>
+              {SKILL_RUN_STATUS_OPTIONS.map(({ value, label }) => <SelectItem key={value} value={value}>
+                {value === "success" ? "执行成功" : value === "enqueueing" ? "正在入队" : label}
+              </SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
-        <div>
-          <label className="text-badge text-muted-foreground mb-1 block">结束日期</label>
-          <Input type="date" className="w-40" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-        </div>
-        <Button size="sm" disabled={loading} onClick={() => void load(1)}>
-          {loading && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}查询
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => { setStatus(""); setDateFrom(""); setDateTo(""); }}>
-          重置
-        </Button>
-      </div>
-
+        <label className="text-xs">开始日期<Input type="date" value={draft.dateFrom} onChange={(e) => setDraft({ ...draft, dateFrom: e.target.value })} /></label>
+        <label className="text-xs">结束日期<Input type="date" value={draft.dateTo} onChange={(e) => setDraft({ ...draft, dateTo: e.target.value })} /></label>
+        <Button type="submit" disabled={loading}>查询</Button>
+        <Button type="button" variant="ghost" onClick={() => { setDraft(EMPTY_AUDIT_FILTERS); apply(EMPTY_AUDIT_FILTERS); }}>重置</Button>
+      </form>
+      {skillsUnavailable && <p className="text-sm text-muted-foreground">暂时无法读取能力选项。 <Button size="sm" variant="outline" onClick={() => void loadSkills()}>重试</Button></p>}
       {loading ? (
-        <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+        <Skeleton className="h-24 w-full" />
+      ) : loadFailed ? (
+        <p role="alert" className="text-sm">暂时无法读取运行审计。 <Button size="sm" variant="outline" onClick={() => apply(applied?.filters ?? draft, applied?.page)}>重试</Button></p>
+      ) : !items.length ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">暂无符合条件的能力运行。</p>
       ) : (
         <>
-          <div className="overflow-x-auto">
-            <Table className="min-w-[980px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-8" />
-                  <TableHead className="w-[100px]">运行 ID</TableHead>
-                  <TableHead className="w-[90px]">状态</TableHead>
-                  <TableHead className="w-[150px]">技能</TableHead>
-                  <TableHead className="w-[90px]">运行模式</TableHead>
-                  <TableHead className="w-[80px]">耗时</TableHead>
-                  <TableHead className="w-[180px]">错误信息</TableHead>
-                  <TableHead className="w-[160px]">创建时间</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.length === 0 ? (
-                  <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">暂无通用任务记录</TableCell></TableRow>
-                ) : items.map((row) => (
-                  <Collapsible
-                    key={row.run_id}
-                    asChild
-                    open={expandedId === row.run_id}
-                    onOpenChange={(open) => {
-                      setExpandedId(open ? row.run_id : null);
-                      if (open) void onExpandRun(row.run_id);
-                    }}
-                  >
-                    <>
-                      <TableRow
-                        className="cursor-pointer hover:bg-secondary"
-                        onClick={() => {
-                          const nextOpen = expandedId !== row.run_id;
-                          setExpandedId(nextOpen ? row.run_id : null);
-                          if (nextOpen) void onExpandRun(row.run_id);
-                        }}
-                      >
-                        <TableCell>
-                          <CollapsibleTrigger asChild>
-                            <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${expandedId === row.run_id ? "rotate-90" : ""}`} />
-                          </CollapsibleTrigger>
-                        </TableCell>
-                        <TableCell className="font-mono text-xs" title={row.run_id}>{shortId(row.run_id)}</TableCell>
-                        <TableCell><StatusBadge value={row.status} /></TableCell>
-                        <TableCell className="text-xs">{row.skill_name || shortId(row.skill_id)}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="text-[10px]">{row.runtime_mode || "default"}</Badge>
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums">{row.duration_ms != null ? `${(row.duration_ms / 1000).toFixed(1)}s` : "-"}</TableCell>
-                        <TableCell className="text-xs text-danger-fg max-w-[180px] truncate" title={row.error_text || ""}>{row.error_text || "-"}</TableCell>
-                        <TableCell className="text-xs tabular-nums">{fmt(row.created_at)}</TableCell>
-                      </TableRow>
-                      <CollapsibleContent asChild>
-                        <TableRow className="bg-secondary">
-                          <TableCell colSpan={8}>
-                            <GeneralTaskAuditDetail detailState={details[row.run_id]} runId={row.run_id} />
-                          </TableCell>
-                        </TableRow>
-                      </CollapsibleContent>
-                    </>
-                  </Collapsible>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-          <Pagination page={page} total={total} pageSize={pageSize} onChange={(p) => void load(p)} />
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>能力</TableHead><TableHead>运行状态</TableHead><TableHead>时间</TableHead><TableHead>操作</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {items.map((row) => {
+                const returnTo = "/audits?" + auditQuery(applied?.filters ?? draft, applied?.page ?? 1);
+                const diagnosticsHref = "/platform-config/runtime-diagnostics?" + new URLSearchParams({ run_id: row.run_id, returnTo });
+                return <Fragment key={row.run_id}>
+                    <TableRow>
+                      <TableCell>{row.skill_name || "能力名未记录"}</TableCell>
+                      <TableCell>
+                        <RunResultStatusBadge run={row} />
+                        {row.error_text && <p className="mt-1 text-xs text-muted-foreground">这次运行遇到问题，可查看运行诊断。</p>}
+                      </TableCell>
+                      <TableCell>{fmt(row.created_at)}</TableCell>
+                      <TableCell className="space-x-3">
+                        <Button variant="ghost" size="sm" aria-expanded={expandedId === row.run_id} onClick={() => void openRun(row.run_id)}>
+                          {expandedId === row.run_id ? "收起详情" : "查看详情"}
+                        </Button>
+                        <Link href={diagnosticsHref} className="text-sm text-primary">查看运行诊断</Link>
+                      </TableCell>
+                    </TableRow>
+                    {expandedId === row.run_id && <TableRow className="bg-secondary"><TableCell colSpan={4}>
+                      <GeneralTaskAuditDetail detailState={details[row.run_id]} row={row} />
+                    </TableCell></TableRow>}
+                </Fragment>;
+              })}
+            </TableBody>
+          </Table>
+          <Pagination page={applied?.page ?? 1} total={total} pageSize={pageSize} onChange={(page) => apply(applied?.filters ?? draft, page)} />
         </>
       )}
     </div>
@@ -621,12 +621,11 @@ function GeneralTaskAuditTab() {
 }
 
 function GeneralTaskAuditDetail({
-  runId,
+  row,
   detailState,
 }: {
-  runId: string;
+  row: GeneralTaskAuditItem;
   detailState?: {
-    loaded: boolean;
     loading: boolean;
     error: string | null;
     detail: GeneralTaskDetail | null;
@@ -660,48 +659,17 @@ function GeneralTaskAuditDetail({
 
   return (
     <div className="space-y-4 py-3">
-      <div className="flex flex-wrap items-center gap-2 text-badge text-muted-foreground">
-        <Badge variant="outline">Run ID {runId}</Badge>
-        {detail.runtime_mode === "workflow" ? <Badge variant="info">Workflow</Badge> : null}
-        {detail.runtime_mode === "deep_agent" ? <Badge variant="outline">Deep Agent</Badge> : null}
-        {detail.error_stage ? <Badge variant="warning">错误阶段 {detail.error_stage}</Badge> : null}
-        <span>开始于 {fmt(detail.started_at || detail.created_at)}</span>
-        {detail.ended_at ? <span>结束于 {fmt(detail.ended_at)}</span> : null}
-      </div>
-
-      {detail.output ? (
-        <div>
-          <div className="text-badge text-muted-foreground">输出</div>
-          <pre className="mt-2 max-h-[260px] overflow-auto whitespace-pre-wrap rounded-xl bg-background px-4 py-4 text-xs leading-6 text-foreground">
-            {detail.output}
-          </pre>
-        </div>
-      ) : null}
-
-      {detail.error ? (
-        <div className="rounded-xl border border-danger-border bg-danger-bg px-4 py-4 text-sm text-danger-fg">
-          <div className="text-xs font-medium">错误信息</div>
-          <pre className="mt-2 whitespace-pre-wrap text-xs leading-6">{detail.error}</pre>
-        </div>
-      ) : null}
-
-      {detail.workflow_trace && detail.workflow_trace.length > 0 ? (
-        <WorkflowTracePanel trace={detail.workflow_trace} mode="detail" defaultOpen />
-      ) : null}
-
-      {detail.artifacts.length > 0 ? (
-        <div>
-          <div className="text-badge text-muted-foreground">产出文件</div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {detail.artifacts.map((artifact) => (
-              <Badge key={`${artifact.name}-${artifact.path}`} variant="secondary">
-                {artifact.name}
-              </Badge>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
+      <p className="text-sm">开始于 {fmt(detail.started_at || detail.created_at)}{detail.ended_at && " · 结束于 " + fmt(detail.ended_at)}</p>
+      <RunAuditStatusNote run={{ status: detail.status ?? row.status }} />
+      {detail.output && <MarkdownRenderer content={detail.output} />}
+      {detail.error && <p className="text-sm text-danger-fg">这次运行遇到问题，请查看运行诊断。</p>}
+      {detail.artifacts.length > 0 && <p className="text-sm">产出文件 {detail.artifacts.length} 份</p>}
+      <AdminTechnicalDetails>{() => <div className="space-y-2">
+        <p>运行编号 {row.run_id} · 账号编号 {row.user_id}</p>
+        <p>运行方式 {detail.runtime_mode} · 错误阶段 {detail.error_stage}</p>
+        {detail.error && <pre className="whitespace-pre-wrap">{detail.error}</pre>}
+        {detail.workflow_trace && detail.workflow_trace.length > 0 && <WorkflowTracePanel trace={detail.workflow_trace} mode="detail" defaultOpen />}
+      </div>}</AdminTechnicalDetails>
       {!detail.output && !detail.error && (!detail.workflow_trace || detail.workflow_trace.length === 0) && detail.artifacts.length === 0 ? (
         <div className="text-sm text-muted-foreground">
           当前没有可展示的输出、轨迹或产物。
@@ -796,9 +764,9 @@ function DocumentAccessAuditTab() {
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>全部</SelectItem>
-              <SelectItem value="kb">KB</SelectItem>
-              <SelectItem value="case">Case</SelectItem>
-              <SelectItem value="table_cell">Table Cell</SelectItem>
+              <SelectItem value="kb">知识文档</SelectItem>
+              <SelectItem value="case">病历原件</SelectItem>
+              <SelectItem value="table_cell">表格单元格</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -826,22 +794,22 @@ function DocumentAccessAuditTab() {
           </Select>
         </div>
         <div>
-          <label className="text-badge text-muted-foreground mb-1 block">Run ID</label>
+          <label className="text-badge text-muted-foreground mb-1 block">运行编号</label>
           <Input
             data-testid="document-access-run-id-input"
-            placeholder="run-..."
+            placeholder="输入运行编号"
             className="w-40"
             value={runId}
             onChange={(e) => setRunId(e.target.value)}
           />
         </div>
         <div>
-          <label className="text-badge text-muted-foreground mb-1 block">用户 ID</label>
-          <Input placeholder="user-..." className="w-40" value={userId} onChange={(e) => setUserId(e.target.value)} />
+          <label className="text-badge text-muted-foreground mb-1 block">用户编号</label>
+          <Input placeholder="输入用户编号" className="w-40" value={userId} onChange={(e) => setUserId(e.target.value)} />
         </div>
         <div>
-          <label className="text-badge text-muted-foreground mb-1 block">原文 ID</label>
-          <Input placeholder="doc/file id" className="w-40" value={sourceId} onChange={(e) => setSourceId(e.target.value)} />
+          <label className="text-badge text-muted-foreground mb-1 block">原文编号</label>
+          <Input placeholder="输入原文编号" className="w-40" value={sourceId} onChange={(e) => setSourceId(e.target.value)} />
         </div>
         <div>
           <label className="text-badge text-muted-foreground mb-1 block">开始日期</label>
@@ -881,17 +849,16 @@ function DocumentAccessAuditTab() {
                 <TableRow>
                   <TableHead className="w-[160px]">时间</TableHead>
                   <TableHead className="w-[140px]">访问类型</TableHead>
-                  <TableHead className="w-[150px]">来源</TableHead>
-                  <TableHead className="w-[260px]">原文</TableHead>
+                  <TableHead className="w-[150px]">原文来源</TableHead>
                   <TableHead className="w-[150px]">运行</TableHead>
                   <TableHead className="w-[160px]">用户</TableHead>
                   <TableHead className="w-[150px]">定位</TableHead>
-                  <TableHead className="w-[200px]">客户端</TableHead>
+                  <TableHead className="w-[200px]">详情</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {items.length === 0 ? (
-                  <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">暂无原文访问记录</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">暂无原文访问记录</TableCell></TableRow>
                 ) : items.map((row) => (
                   <TableRow key={row.access_id}>
                     <TableCell className="text-xs tabular-nums">{fmt(row.created_at)}</TableCell>
@@ -901,67 +868,21 @@ function DocumentAccessAuditTab() {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <div className="space-y-1">
-                        <Badge variant={row.source_kind === "kb" ? "info" : row.source_kind === "table_cell" ? "success" : "secondary"}>
-                          {row.source_kind === "kb" ? "KB 文档" : row.source_kind === "table_cell" ? "表格单元格" : "Case 文档"}
-                        </Badge>
-                        <div className="font-mono text-[11px] text-muted-foreground" title={row.evidence_id || ""}>
-                          evidence {shortId(row.evidence_id, 12)}
-                        </div>
-                      </div>
+                      <Badge variant="secondary">
+                        {row.source_kind === "kb" ? "知识文档" : row.source_kind === "table_cell" ? "表格单元格" : row.source_kind === "case" ? "病历原件" : "来源未记录"}
+                      </Badge>
                     </TableCell>
                     <TableCell>
-                      <div className="space-y-1">
-                        <div className="text-sm font-medium text-foreground">{row.source_name || "-"}</div>
-                        <div className="font-mono text-[11px] text-muted-foreground" title={row.source_id}>
-                          {row.source_id}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground">
-                          大小 {fmtBytes(row.source_file_size_bytes)}
-                        </div>
-                      </div>
+                      <Link href={"/skill-runs/" + encodeURIComponent(row.run_id)} className="text-sm text-primary">查看运行</Link>
+                      {row.run_status && <RunResultStatusBadge run={{ status: row.run_status }} />}
                     </TableCell>
+                    <TableCell>{row.user_display_name || "未记录"}</TableCell>
                     <TableCell>
-                      <div className="space-y-1">
-                        <Link href={`/skill-runs/${row.run_id}`} className="font-mono text-xs text-primary hover:underline" title={row.run_id}>
-                          {shortId(row.run_id, 12)}
-                        </Link>
-                        {row.run_status ? <StatusBadge value={row.run_status} /> : null}
-                        <div className="text-[11px] text-muted-foreground" title={row.case_id || ""}>
-                          case {shortId(row.case_id, 12)}
-                        </div>
-                      </div>
+                      {row.requested_page_no != null ? "第 " + row.requested_page_no + " 页" : row.access_type === "kb_chunk" ? "片段预览" : "无固定页码"}
                     </TableCell>
-                    <TableCell>
-                      <div className="space-y-1">
-                        <div className="text-sm text-foreground">{row.user_display_name || "-"}</div>
-                        <div className="font-mono text-[11px] text-muted-foreground" title={row.user_id}>
-                          {row.user_id}
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="space-y-1 text-xs text-muted-foreground">
-                        <div>
-                          {row.requested_page_no != null
-                            ? `页码 ${row.requested_page_no}`
-                            : row.access_type === "kb_chunk"
-                              ? "片段预览"
-                              : "无固定页码"}
-                        </div>
-                        <div className="font-mono" title={row.source_chunk_id || ""}>
-                          chunk {shortId(row.source_chunk_id, 12)}
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="space-y-1 text-xs text-muted-foreground">
-                        <div>{row.client_ip || "-"}</div>
-                        <div className="max-w-[190px] truncate" title={row.user_agent || ""}>
-                          {row.user_agent || "-"}
-                        </div>
-                      </div>
-                    </TableCell>
+                    <TableCell><AdminTechnicalDetails>{() => <p className="break-all">
+                      {[row.run_id, row.user_id, row.source_id, row.evidence_id, row.source_chunk_id, row.client_ip, row.user_agent, fmtBytes(row.source_file_size_bytes)].filter(Boolean).join(" · ")}
+                    </p>}</AdminTechnicalDetails></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -976,67 +897,35 @@ function DocumentAccessAuditTab() {
 
 // ─── Page ──────────────────────────────────────────────────────────
 
-export default function AuditsPage(): JSX.Element {
+export default function AuditsPage(): JSX.Element | null {
+  const { user } = useAuth();
+  const [tab, setTab] = useState<string | null>(null);
+  useEffect(() => {
+    const view = new URLSearchParams(window.location.search).get("view");
+    setTab(view === "review" || view === "mcp" || view === "document-access" ? view : "general");
+  }, []);
+  if (user?.role !== "admin") return null;
+
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理" }, { label: "运行审计" }]} />
+      <Header />
       <Main className="space-y-6">
-        <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
-          <div className="bg-card px-4 py-3">
-            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">运行审计</h1>
-              </div>
-
-              <div className="grid gap-1.5 sm:grid-cols-2 xl:min-w-[608px] xl:grid-cols-4">
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-background/80 px-2 py-1 shadow-sm">
-                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">技能分析</div>
-                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Evidence</div>
-                </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-background/80 px-2 py-1 shadow-sm">
-                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">通用任务</div>
-                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Trace</div>
-                </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-success-border bg-success-bg px-2 py-1 shadow-sm">
-                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">MCP 调用</div>
-                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Tools</div>
-                </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-info-border bg-info-bg px-2 py-1 shadow-sm">
-                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">原文访问</div>
-                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Docs</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <PageSectionCard
-          title="审计视图"
-          description="按运行类型切换不同审计表格，并查看各类任务与原文访问的详细记录。"
-        >
-          <div className="px-6 py-5">
-            <Tabs defaultValue="review">
-              <TabsList>
-                <TabsTrigger value="review">技能分析</TabsTrigger>
-                <TabsTrigger value="general">通用任务</TabsTrigger>
-                <TabsTrigger value="mcp">MCP 调用</TabsTrigger>
-                <TabsTrigger data-testid="document-access-tab-trigger" value="document-access">原文访问</TabsTrigger>
-              </TabsList>
-              <TabsContent value="review" className="mt-4">
-                <ReviewAuditTab />
-              </TabsContent>
-              <TabsContent value="general" className="mt-4">
-                <GeneralTaskAuditTab />
-              </TabsContent>
-              <TabsContent value="mcp" className="mt-4">
-                <McpAuditTab />
-              </TabsContent>
-              <TabsContent value="document-access" className="mt-4">
-                <DocumentAccessAuditTab />
-              </TabsContent>
-            </Tabs>
-          </div>
-        </PageSectionCard>
+        <PageHeader title="运行审计" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
+        {tab && <Tabs value={tab} onValueChange={(view) => {
+          setTab(view);
+          window.history.replaceState(window.history.state, "", "/audits?" + new URLSearchParams({ view }));
+        }} className="rounded-lg border border-faint bg-card p-5">
+          <TabsList>
+            <TabsTrigger value="general">能力运行</TabsTrigger>
+            <TabsTrigger data-testid="document-access-tab-trigger" value="document-access">原文访问</TabsTrigger>
+            <TabsTrigger value="mcp">工具调用</TabsTrigger>
+            <TabsTrigger value="review">历史审查</TabsTrigger>
+          </TabsList>
+          <TabsContent value="general" className="mt-4"><GeneralTaskAuditTab /></TabsContent>
+          <TabsContent value="document-access" className="mt-4"><DocumentAccessAuditTab /></TabsContent>
+          <TabsContent value="mcp" className="mt-4"><McpAuditTab /></TabsContent>
+          <TabsContent value="review" className="mt-4"><ReviewAuditTab /></TabsContent>
+        </Tabs>}
       </Main>
     </>
   );

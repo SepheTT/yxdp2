@@ -8,14 +8,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  CheckCircle2,
-  CircleHelp,
-  Inbox,
-  ListChecks,
   Loader2,
-  PackageCheck,
   RefreshCw,
-  XCircle,
 } from "lucide-react";
 
 import {
@@ -26,6 +20,8 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -179,44 +175,24 @@ function ReportCard({ kind, entry }: { kind: string; entry: OfflineReportEntry |
 
 function SummaryBanner({ data }: { data: OfflineDeliveryStatus }) {
   const { summary } = data;
-  const age = formatAge(summary.last_verified_at);
   const stale = isStale(summary.last_verified_at);
-  let tone = "border-faint bg-surface-raised text-muted-foreground";
-  let icon = <CircleHelp className="size-5" />;
-  let title = "验证状态未知";
-  let detail = "尚无可读的部署验证（verify）回执。";
-  if (summary.empty) {
-    icon = <Inbox className="size-5" />;
-    title = "尚未发现交付回执";
-    detail = "offline-reports 目录不存在或为空，请先在医院侧执行安装/验证脚本。";
-  } else if (summary.ok === true) {
-    tone = "border-success-border bg-success-bg text-success-fg";
-    icon = <CheckCircle2 className="size-5" />;
-    title = "最近一次部署验证通过";
-    detail = summary.last_verified_at ? `验证时间：${summary.last_verified_at}` : "";
-  } else if (summary.ok === false) {
-    tone = "border-danger-border bg-danger-bg text-danger-fg";
-    icon = <XCircle className="size-5" />;
-    title = "最近一次部署验证未通过";
-    detail = summary.last_verified_at ? `验证时间：${summary.last_verified_at}` : "";
-  }
-  return (
-    <div className={`flex items-start gap-3 rounded-lg border p-4 ${tone}`}>
-      <div className="mt-0.5 shrink-0">{icon}</div>
-      <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{title}</span>
-          {age ? <span className="text-sm opacity-80">（{age}）</span> : null}
-          {stale ? <Badge variant="warning">回执已超过 24 小时</Badge> : null}
-        </div>
-        {detail ? <p className="text-sm opacity-90">{detail}</p> : null}
-        <p className="text-sm opacity-90">
-          阻断 {summary.blocker_count} 项 · 警告 {summary.warning_count} 项
-          {data.sync_report_available ? " · 含中间机同步回执" : ""}
-        </p>
-      </div>
-    </div>
-  );
+  const failed = summary.ok === false || summary.business_regression_ok === false || data.blockers.length > 0;
+  const title = failed ? "最近一次安装检查有问题，请处理后重新检查。"
+    : summary.empty ? "暂无安装检查记录，请联系运维完成安装验证。"
+    : summary.ok !== true ? "暂时无法确认安装是否通过，请核对检查记录。"
+    : stale ? "上次安装验证已通过，回执超过 24 小时，请重新检查。"
+    : data.warnings.length > 0 ? "安装验证已通过，还有事项需要核对。"
+    : "最近一次安装验证已通过。";
+  return <p role="status" className={failed ? "rounded-lg bg-danger-bg p-4 font-medium text-danger-fg" : "rounded-lg bg-surface-raised p-4 font-medium"}>{title}</p>;
+}
+
+function operatorMessage(value: string): string {
+  if (/postgres|redis|qdrant|compose|svc_/i.test(value)) return "数据服务需要核对，请联系运维检查服务是否启动。";
+  if (/manifest|清单/i.test(value)) return "安装清单缺失或无法读取，请联系运维核对交付资料。";
+  if (/config|配置/i.test(value)) return "当前环境的安装配置需要核对，请联系运维检查。";
+  if (/verify|验证|回执/i.test(value)) return "请联系运维核对安装验证记录，处理后重新检查。";
+  if (/[㐀-鿿]/.test(value) && !/[A-Z_]{4,}/.test(value) && !value.includes("/") && !value.includes("\\")) return value;
+  return "有检查项目需要处理，请联系运维核对检查明细。";
 }
 
 function ManifestCard({ entry }: { entry: OfflineReportEntry | null }) {
@@ -514,15 +490,10 @@ export default function OfflineDeliveryStatusPage() {
 
   return (
     <>
-      <Header fixed>
-        <div className="flex items-center gap-3">
-          <PackageCheck className="size-5 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">离线安装检查</h1>
-          <span className="text-sm text-muted-foreground">只读回执看板 · 不自动刷新</span>
-        </div>
-      </Header>
+      <Header fixed />
       <Main>
         <div className="mx-auto w-full max-w-5xl space-y-4">
+          <PageHeader title="离线安装检查" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
           <div className="flex items-center justify-end">
             <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
               {loading ? (
@@ -544,72 +515,43 @@ export default function OfflineDeliveryStatusPage() {
               <AlertTriangle className="mt-0.5 size-5 shrink-0" />
               <div>
                 <p className="font-medium">加载失败</p>
-                <p className="text-sm">{error}</p>
+                <p className="text-sm">暂时无法读取安装检查，请重新加载。</p>
+                <AdminTechnicalDetails>{() => <pre className="whitespace-pre-wrap">{error}</pre>}</AdminTechnicalDetails>
               </div>
             </div>
           ) : data ? (
             <>
               <SummaryBanner data={data} />
 
-              {data.summary.empty ? (
-                <PageSectionCard
-                  title="如何生成回执"
-                  description="按顺序在医院侧交付目录执行脚本后，回到本页面手动刷新。"
-                  contentClassName="space-y-2 px-6 py-5"
-                >
-                  <StringList items={data.next_actions} tone="info" />
+              {data.blockers.length > 0 && (
+                <PageSectionCard title="必须先处理的问题" contentClassName="px-6 py-5">
+                  <StringList items={[...new Set(data.blockers.map(operatorMessage))]} tone="danger" />
                 </PageSectionCard>
-              ) : (
-                <>
+              )}
+              {data.next_actions.length > 0 && (
+                <PageSectionCard title="下一步" contentClassName="px-6 py-5">
+                  <StringList items={[...new Set(data.next_actions.map(operatorMessage))]} tone="info" />
+                </PageSectionCard>
+              )}
+              {data.warnings.length > 0 && (
+                <PageSectionCard title="检查提醒" contentClassName="px-6 py-5">
+                  <StringList items={[...new Set(data.warnings.map(operatorMessage))]} tone="warning" />
+                </PageSectionCard>
+              )}
+              {data.summary.business_regression_ok === false && <p className="text-sm text-danger-fg">业务验证未通过，请联系运维核对失败项目。</p>}
+              <AdminTechnicalDetails className="rounded-lg border border-faint p-4">
+                {() => <div className="space-y-4">
                   <ManifestCard entry={data.manifest} />
-
                   <BusinessRegressionCard entry={data.latest_reports.business_regression} />
-
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
                     {REPORT_CARD_KINDS.map((kind) => (
                       <ReportCard key={kind} kind={kind} entry={data.latest_reports[kind]} />
                     ))}
-                    {data.sync_report_available ? (
-                      <ReportCard kind="sync" entry={data.latest_reports.sync} />
-                    ) : null}
+                    {data.sync_report_available && <ReportCard kind="sync" entry={data.latest_reports.sync} />}
                   </div>
-
                   <VerifyDetailCard entry={data.latest_reports.verify} />
-
-                  {data.blockers.length > 0 ? (
-                    <PageSectionCard
-                      title="阻断项"
-                      description="最新各类回执中聚合的 blocker。"
-                      contentClassName="px-6 py-5"
-                    >
-                      <StringList items={data.blockers} tone="danger" />
-                    </PageSectionCard>
-                  ) : null}
-
-                  {data.next_actions.length > 0 ? (
-                    <PageSectionCard
-                      title="建议动作"
-                      description="来自回执 next_actions 的下一步操作建议。"
-                      contentClassName="px-6 py-5"
-                    >
-                      <div className="flex items-start gap-2">
-                        <ListChecks className="mt-1 size-4 shrink-0 text-muted-foreground" />
-                        <StringList items={data.next_actions} tone="info" />
-                      </div>
-                    </PageSectionCard>
-                  ) : null}
-
-                  {data.warnings.length > 0 ? (
-                    <PageSectionCard
-                      title="读取警告"
-                      description="状态页读取回执时发现的问题（不影响其它回执展示）。"
-                      contentClassName="px-6 py-5"
-                    >
-                      <StringList items={data.warnings} tone="warning" />
-                    </PageSectionCard>
-                  ) : null}
-                </>
-              )}
+                </div>}
+              </AdminTechnicalDetails>
             </>
           ) : null}
         </div>

@@ -16,6 +16,7 @@ import {
   type SessionUploadSummary,
 } from "@/lib/api";
 import { emitChatArtifactMetric } from "@/lib/chat-artifact-metrics";
+import { formatVersionDate, formatVersionDisplay } from "@/lib/version-label";
 import { getArtifactDisplayTypeLabel } from "@/lib/artifact-file-types";
 import type { ArtifactPanelData } from "./ArtifactPanel";
 import { ArtifactEntryCard } from "./ArtifactEntryCard";
@@ -24,6 +25,11 @@ type SessionFilesPanelProps = {
   sessionId: string;
   onClose: () => void;
   onOpenArtifact?: (data: ArtifactPanelData) => void;
+};
+
+const fileTypeLabels: Record<string, string> = {
+  File: "文件", Text: "文本", Document: "文档", Markdown: "文档",
+  Code: "代码", HTML: "网页", SVG: "图片",
 };
 
 function _summaryToMeta(s: SessionArtifactSummary): ArtifactMeta {
@@ -44,22 +50,10 @@ function _formatBytes(n: number | null): string {
   return `${n} B`;
 }
 
-function _formatCreatedDate(value?: string | null): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
 function _artifactSubtitle(artifact: SessionArtifactSummary): string {
   const parts: string[] = [];
-  const created = _formatCreatedDate(artifact.created_at);
-  if (created) parts.push(`创建于 ${created}`);
-  parts.push(`v${artifact.current_version}`);
+  const version = formatVersionDisplay({versionNumber: artifact.current_version});
+  if (version) parts.push(version);
   const size = _formatBytes(artifact.size_bytes);
   if (size) parts.push(size);
   if (!artifact.previewable) parts.push("仅下载");
@@ -68,12 +62,21 @@ function _artifactSubtitle(artifact: SessionArtifactSummary): string {
 
 function _uploadSubtitle(upload: SessionUploadSummary): string {
   const parts: string[] = [];
-  const created = _formatCreatedDate(upload.created_at);
-  if (created) parts.push(`创建于 ${created}`);
-  if (upload.content_type) parts.push(upload.content_type);
+  const created = formatVersionDate(upload.created_at);
+  if (created) parts.push(created);
   const size = _formatBytes(upload.size_bytes);
   if (size) parts.push(size);
   return parts.join(" · ");
+}
+
+function artifactTypeLabel(artifact: SessionArtifactSummary): string {
+  const label = getArtifactDisplayTypeLabel({
+    downloadFilename: artifact.download_filename,
+    title: artifact.title,
+    contentType: artifact.content_type,
+    previewable: artifact.previewable,
+  });
+  return fileTypeLabels[label] ?? label;
 }
 
 export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: SessionFilesPanelProps) {
@@ -116,7 +119,7 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
         if (err instanceof ApiRequestError && (err.status === 403 || err.status === 404)) {
           toast.error("该文件无法下载或不存在");
         } else {
-          toast.error(err instanceof Error ? err.message : "下载失败");
+          toast.error("下载失败，请重试");
         }
       }
     },
@@ -138,11 +141,11 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
         });
       } catch (err) {
         if (err instanceof ApiRequestError && err.status === 403) {
-          toast.error("无权访问此 artifact");
+          toast.error("无权访问此文件");
         } else if (err instanceof ApiRequestError && err.status === 415) {
-          toast.error("该 artifact 不支持预览，请直接下载");
+          toast.error("该文件不支持预览，请直接下载");
         } else {
-          toast.error(err instanceof Error ? err.message : "加载 artifact 失败");
+          toast.error("无法预览文件，请重试");
         }
       }
     },
@@ -152,7 +155,7 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
   const handleDownloadArtifact = useCallback(
     async (artifact: SessionArtifactSummary) => {
       if (!artifact.download_run_id || !artifact.download_filename) {
-        toast.error("该 artifact 暂不支持下载");
+        toast.error("该文件暂不支持下载");
         return;
       }
       try {
@@ -163,9 +166,9 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
         );
       } catch (err) {
         if (err instanceof ApiRequestError && (err.status === 403 || err.status === 404)) {
-          toast.error("该 artifact 无法下载或不存在");
+          toast.error("该文件无法下载或不存在");
         } else {
-          toast.error(err instanceof Error ? err.message : "下载失败");
+          toast.error("下载失败，请重试");
         }
       }
     },
@@ -191,8 +194,8 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
         {data && !loading && !error && (
           <>
             <section>
-              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Artifacts
+              <h4 className="mb-2 text-xs font-semibold text-muted-foreground">
+                生成的文件
               </h4>
               {data.artifacts.length === 0 ? (
                 <p className="text-sm text-muted-foreground">本对话暂无生成内容</p>
@@ -203,12 +206,7 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
                       key={a.artifact_id}
                       meta={_summaryToMeta(a)}
                       subtitle={_artifactSubtitle(a)}
-                      typeLabel={getArtifactDisplayTypeLabel({
-                        downloadFilename: a.download_filename,
-                        title: a.title,
-                        contentType: a.content_type,
-                        previewable: a.previewable,
-                      })}
+                      typeLabel={artifactTypeLabel(a)}
                       previewable={a.previewable}
                       onOpen={a.previewable ? (intended) => handleOpenArtifact(_summaryToMeta(a), intended) : undefined}
                       onDownload={a.download_run_id && a.download_filename ? () => handleDownloadArtifact(a) : undefined}
@@ -219,8 +217,8 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
             </section>
 
             <section>
-              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Content
+              <h4 className="mb-2 text-xs font-semibold text-muted-foreground">
+                上传的文件
               </h4>
               {data.uploads.length === 0 ? (
                 <p className="text-sm text-muted-foreground">未上传文件</p>

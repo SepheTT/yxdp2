@@ -16,13 +16,25 @@ export function safeVisitTitle(record: { identifier_summary?: { identifier_type:
 export function RecordVisitSummary({ summary, evidenceHref }: {
   summary?: PatientRecordVisitSummary; evidenceHref?: (field: PatientRecordVisitField) => string | undefined;
 }) {
-  return <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="就诊概要">
-    {visitFields.map(([key, label]) => {
-      const item = summary?.[key], href = item && evidenceHref?.(item);
-      const text = item?.value || "未记录";
-      return <span key={key}>{item?.label || label}：{href
-        ? <Link className="text-primary underline underline-offset-2" href={href} prefetch={false}>{text}</Link> : text}</span>;
-    })}
+  const fields = visitFields.flatMap(([key, label]) => {
+    const field = summary?.[key];
+    if (!field?.value.trim() || field.value.trim() === "未记录") return [];
+    return [{ key, label: field.label || label, value: field.value, href: evidenceHref?.(field) }];
+  });
+  const evidence = fields.filter(field => field.href);
+  return <div className="space-y-1 text-xs text-muted-foreground" aria-label="就诊概要">
+    <div className="flex flex-wrap gap-x-3 gap-y-1">
+      {fields.length ? fields.map(field => <span key={field.key}>{field.label}：{field.value}</span>) : "—"}
+    </div>
+    {evidence.length ? <details>
+      <summary className="cursor-pointer text-primary">就诊概要出处</summary>
+      <ul className="mt-1 space-y-1">
+        {evidence.map(field => <li key={field.key}>
+          <span>{field.label}原文：</span>
+          <Link className="text-primary hover:underline" href={field.href!} prefetch={false}>{field.value}</Link>
+        </li>)}
+      </ul>
+    </details> : null}
   </div>;
 }
 

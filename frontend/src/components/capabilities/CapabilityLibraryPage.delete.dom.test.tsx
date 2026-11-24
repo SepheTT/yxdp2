@@ -105,13 +105,15 @@ require.cache[headerPath] = {
 
 const authPath = require.resolve("../../lib/auth-context");
 let currentRole = "admin";
+const authSnapshot = () => ({ user: { role: currentRole, user_id: "u-1" }, loading: false });
 require.cache[authPath] = {
   id: authPath,
   filename: authPath,
   loaded: true,
-  exports: { useAuth: () => ({ user: { role: currentRole, user_id: "u-1" } }) },
+  exports: { useAuth: authSnapshot, useOptionalAuth: authSnapshot },
 } as never;
 
+let deleteBlockReasons: string[] = [];
 let flags = { chat: true, skill_market: true, skill_studio: true, product_registry_v1: false };
 let capabilityItems: Record<string, unknown>[] = [];
 const apiPath = require.resolve("../../lib/api");
@@ -132,7 +134,7 @@ require.cache[apiPath] = {
       kind_facets: { all: 0, skill: 0, workflow: 0 },
       lifecycle_facets: { active: 0, draft: 0, published: 0, archived: 0 },
     }),
-    getSkillLifecycleImpact: async () => ({ can_delete: true, can_archive: true, delete_block_reasons: [], historical_run_count: 0 }),
+    getSkillLifecycleImpact: async () => ({ can_delete: deleteBlockReasons.length === 0, can_archive: true, delete_block_reasons: deleteBlockReasons, historical_run_count: 0 }),
     setSkillVisibility: async () => {},
     archiveSkill: async () => {},
     restoreSkill: async () => {},
@@ -145,7 +147,7 @@ require.cache[apiPath] = {
 
 globalThis.fetch = async () => new Response(JSON.stringify({detail:{deleted:false,error:"SKILL_DELETE_PUBLISH_AUDIT_RETAINED",message:"该能力发布过，发布审计需保留，不能删除；可以改为归档。"}}),{status:409,headers:{"content-type":"application/json"}});
 async function run(){
- const {render,fireEvent,screen,waitFor,cleanup}=await import("@testing-library/react");
+ const {render,fireEvent,screen,waitFor,cleanup,act,within}=await import("@testing-library/react");
  const {CapabilityLibraryPage}=await import("./CapabilityLibraryPage");
  capabilityItems=[{skill_id:"synthetic-skill",ability_kind:"skill",presentation:"skill",updated_at:"2026-10-12T00:00:00Z",
   display:{name:"合成能力",description:"合成文字",category:"general_productivity",tags:[]},relations:{created_by_me:true,installed:false,system:false,shared:false},
@@ -163,5 +165,34 @@ async function run(){
  await waitFor(()=>assert.ok(screen.getByText("该能力发布过，发布审计需保留，不能删除；可以改为归档。")));
  assert.ok(document.querySelector("h2")?.textContent?.includes("合成能力"),"failed delete leaves the capability visible");
  cleanup(); console.log("published delete 409: real API parser and visible toast DOM passed");
+ deleteBlockReasons = ["must_archive_first", "active_install_exists", "archived_install_exists",
+   "historical_run_exists", "pinned_session_exists", "scheduled_task_exists", "replacement_target_exists",
+   "系统内置能力只能归档，不能删除", "future_reason_code"];
+ for (const role of ["member", "admin"]) {
+   currentRole = role;
+   render(<CapabilityLibraryPage/>);
+   await screen.findByText("合成能力");
+   fireEvent.pointerDown(screen.getByRole("button", {name: "管理 合成能力"}), {button: 0, ctrlKey: false});
+   fireEvent.click(await screen.findByRole("menuitem", {name: "删除"}));
+   const submit = await screen.findByRole("button", {name: role === "admin" ? "强制删除" : "确认删除"});
+   const dialog = screen.getByRole("alertdialog");
+   assert.equal((submit as HTMLButtonElement).disabled, role === "member");
+   for (const reason of ["请先归档", "还有人在使用", "有已归档的安装记录", "有历史运行记录",
+     "仍有对话在使用", "仍有定时任务在使用", "它是其他能力的替代项", "系统内置能力只能归档，不能删除", "还有依赖需要核对"]) {
+     assert.ok(dialog.textContent?.includes(reason), reason);
+   }
+   assert.doesNotMatch(dialog.textContent || "", /must_archive_first|future_reason_code/);
+   const technical = within(dialog).queryByText("技术详情");
+   if (role === "admin") {
+     assert.ok(technical);
+     const disclosure = technical.closest("details")!;
+     await act(async () => { disclosure.open = true; fireEvent(disclosure, new Event("toggle")); });
+     assert.ok(within(dialog).getByText("future_reason_code"));
+     assert.doesNotMatch(dialog.textContent || "", /must_archive_first/);
+   } else assert.equal(technical, null);
+   cleanup();
+ }
+ console.log("delete impact DOM: business reasons visible; unknown code only inside expanded administrator details");
+
 }
 run().catch(error=>{console.error(error);process.exitCode=1});

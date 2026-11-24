@@ -442,7 +442,7 @@ export function VocabularyWorkspace({ isAdmin }: { isAdmin: boolean }) {
             </TableBody>
           </Table>
         )}
-        <div className="flex gap-3 items-center">
+        {(rows.length > 0 || offset > 0) && <div className="flex gap-3 items-center">
           <Button
             variant="outline"
             disabled={disabled || offset === 0}
@@ -469,13 +469,13 @@ export function VocabularyWorkspace({ isAdmin }: { isAdmin: boolean }) {
           </Button>
           <Button
             variant="ghost"
-            disabled={disabled}
+            disabled={disabled || chosen.length === 0}
             onClick={() => setSelected([])}
           >
             清除选择
           </Button>
-        </div>
-        {status === "pending" && (
+        </div>}
+        {status === "pending" && chosen.length > 0 && (
           <div className="space-y-3 rounded-md border p-4">
             <p>
               已选{chosen.length}

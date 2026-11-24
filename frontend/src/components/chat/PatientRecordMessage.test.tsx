@@ -15,5 +15,6 @@ const plain=renderToStaticMarkup(<PatientRecordMessage message={{...message,role
 assert.match(plain,/你：用户提问/);
 const failed=renderToStaticMarkup(<PatientRecordMessage message={{...message,content:'本次问答失败',
   result:{...message.result,status:'failed',answer_body:'',answer_segments:[]}}} onPage={()=>{}} onRead={()=>{}} onNext={()=>{}}/>);
-assert.match(failed,/本次问答失败/);
+assert.match(failed,/没跑完.*这次没能完成回答/);
+assert.doesNotMatch(failed,/本次问答失败/);
 console.log('PatientRecordMessage: passed');

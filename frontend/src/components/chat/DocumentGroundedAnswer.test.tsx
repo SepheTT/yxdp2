@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
+import { setRole } from "./entry-audit-test-support";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/chat/session-1" });
 Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
@@ -30,6 +31,7 @@ let passed = 0;
 let failed = 0;
 
 async function run() {
+  setRole("member");
   const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
   const { ComposableEvidenceActions, DocumentGroundedAnswerCard, reviewedComposableAnswerBody } = await import("./DocumentGroundedAnswer");
   const { ReviewedAnswerText } = await import("./ReviewedAnswerText");
@@ -126,7 +128,7 @@ async function run() {
       assert.equal(view.container.querySelectorAll('[data-reading-relation="continuation"]').length, 1);
       assert.equal(view.container.querySelectorAll('[data-reading-relation="continuous"]').length, 1);
       assert.equal(view.queryByText(/非连续摘录/), null);
-      assert.equal(view.container.querySelectorAll("[data-source-refs]").length, 9);
+      assert.equal(view.container.querySelectorAll('[data-testid="composable-evidence-source"],[data-testid="controlled-source-excerpt-unit"],[data-testid="controlled-source-explanation-evidence"]').length, 9);
       if (mode === "controlled_full_unit_excerpt") assert.ok(groups.every((g) => g.hasAttribute("open")));
       assert.equal(documentAnswerCopyText(envelope.answer), "unchanged-original");
     }
@@ -165,7 +167,7 @@ async function run() {
     const frozen = JSON.stringify(envelope);
     let view = render(<>{reviewedComposableAnswerBody(envelope)}</>);
     assert.ok(view.getByRole("heading", { name: "资料结论" }));
-    assert.equal(view.container.querySelector("[data-evidence-source-refs]")?.getAttribute("data-evidence-source-refs"), JSON.stringify(publication.segments[0].evidence_source_refs));
+    assert.equal(view.container.querySelector("[data-evidence-source-refs]"), null);
     assert.equal(documentAnswerCopyText(envelope.answer), envelope.answer.answer_text);
     cleanup();
     view = render(<DocumentGroundedAnswerCard sessionId="s" envelope={{ ...envelope, publications: undefined }} />);
@@ -186,7 +188,7 @@ async function run() {
     cleanup();
     view = render(<DocumentGroundedAnswerCard sessionId="s" envelope={{ ...envelope, publications: undefined }} />);
     assert.ok(view.getByTestId("evidence-recognition"));
-    assert.ok(view.getByText(/table_structure_untrusted/));
+    assert.equal(view.queryByText(/table_structure_untrusted/),null);
     assert.equal(view.queryByText("已人工核验"), null);
   });
 
@@ -222,7 +224,8 @@ async function run() {
     assert.equal(view.getAllByTestId("composable-evidence-group").length, 2);
     assert.equal(view.getAllByTestId("grouped-evidence-table").length, 2);
     assert.equal(view.getAllByTestId("composable-evidence-source").length, 6);
-    assert.equal(view.container.querySelectorAll("[data-source-ref]").length, 7);
+    assert.equal(view.container.querySelectorAll("[data-source-ref],[data-content-hash]").length, 0);
+    assert.equal(view.getAllByText(/完整原文 [1-6]/).length,6);
     assert.ok(view.getAllByText(/保留本行注释/).length > 0);
   });
 
@@ -234,7 +237,7 @@ async function run() {
     const view = render(<>{reviewedComposableAnswerBody(envelope)}</>);
     assert.ok(view.getByText(text));
     assert.equal(view.container.querySelector("script"), null);
-    assert.ok(view.getByTestId("verification-details").textContent?.includes("安全性和个人是否适用尚未评估"));
+    assert.ok(view.getByTestId("publication-context").textContent?.includes("安全性和个人是否适用尚未评估"));
     assert.equal(reviewedComposableAnswerBody({ ...envelope, answer: { ...envelope.answer, answer_text: `其他任务结果\n${body}` } }), null);
     const altered = structuredClone(envelope);
     altered.publications![0].body_markdown += "额外的未识别内容";
@@ -279,13 +282,14 @@ async function run() {
     const answer = view.getByTestId("reviewed-composable-answer");
     assert.match(answer.querySelector("strong")?.textContent ?? "", /用法用量/);
     assert.ok(answer.textContent?.includes("孕妇慎用"));
-    const details = view.getByTestId("verification-details") as HTMLDetailsElement;
-    assert.equal(details.open, false);
+    const details = view.getByTestId("publication-context") as HTMLDetailsElement;
+    assert.equal(details.closest("details"), null);
     assert.ok(details.textContent?.includes("本次查阅了 1 份资料中的 19 处原文"));
     assert.ok(details.textContent?.includes("原问题尚未全部得到确认"));
     const scan = view.getAllByText("部分原文由扫描识别得到，请对照原件核对。");
     assert.equal(scan.length, 1);
-    assert.equal(scan[0].closest("details"), details);
+    assert.equal(scan[0].closest("details"), null);
+    assert.ok(details.contains(scan[0]));
     assert.equal(view.getByText("本轮查证已结束。如需补查，可以继续提问。").closest("details"), null);
     for (const term of ["MinerU", "PDF 文字层", "固定状态：", "完整资料单元", "本次资料任务已结束"]) {
       assert.equal(answer.textContent?.includes(term), false, term);
@@ -423,8 +427,18 @@ async function run() {
     };
     const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={structured} />);
     assert.ok(view.getByText("流程连线证据"));
-    assert.ok(view.getByText("查看结构原文（Mermaid）"));
-    assert.ok(view.getByText(/flowchart TD/));
+    assert.equal(view.queryByText("技术详情"),null);
+    assert.equal(view.queryByText(/flowchart TD/),null);
+    cleanup();
+    setRole("admin");
+    const admin = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={structured} />);
+    const details=admin.getByText("技术详情").closest("details")!;
+    assert.equal(admin.queryByText(/flowchart TD/),null);
+    details.open=true;
+    fireEvent(details,new window.Event("toggle"));
+    assert.ok(admin.getByText(/flowchart TD/));
+    assert.ok(admin.getByText("流程连线证据"));
+    setRole("member");
   });
 
   await test("an over-broad question asks for clarification instead of displaying a related claim", () => {

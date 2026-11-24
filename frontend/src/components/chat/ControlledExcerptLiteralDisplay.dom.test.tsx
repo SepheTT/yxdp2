@@ -96,7 +96,7 @@ async function main() {
   assert.equal(publicationNode.getAttribute("data-controlled-message-id"), "message-1");
   assert.equal(publicationNode.getAttribute("data-publication-hash"), publication.publication_hash);
   assert.equal(publicationNode.getAttribute("data-template-version"), publication.template_version);
-  assert.equal(sourceUnit.getAttribute("data-source-ref"), publication.sources[0].source_ref);
+  assert.equal(sourceUnit.getAttribute("data-source-ref"), null);
   assert.equal(sourceUnit.getAttribute("data-document-id"), publication.document.document_id);
   assert.equal(sourceUnit.getAttribute("data-parse-run-id"), publication.document.parse_run_id);
   assert.equal(sourceUnit.getAttribute("data-projection-id"), publication.document.projection_id);
@@ -223,7 +223,7 @@ async function main() {
   );
   assert.equal(current.getByTestId("controlled-source-explanation-publication").getAttribute("data-template-version"), worksetExplanation.template_version);
   assert.equal(current.getByTestId("controlled-source-explanation-segment").textContent, explanationText);
-  assert.ok(current.getByText("完整原文与逐条出处 · 技术详情"));
+  assert.ok(current.getByText("完整原文与逐条出处"));
   cleanup();
 
   const hostNotice = {schema_version: "host-owned-notice/v2" as const, text: "本次范围未核实部分不能断言不存在。", coverage_hash: `sha256:${"5".repeat(64)}`, coverage: {bounded_status_policy:"host-owned-notice/v2"}};
@@ -248,22 +248,19 @@ async function main() {
   assert.ok(!isControlledExcerptPublication({...marked,publication_issues:[]}));
   const markedAnswer={contract_version:'document-source-excerpt-answer/v1' as const,answer_status:'answered' as const,answerability:'not_evaluated' as const,answer_text:'',answer_markdown:marked.body_markdown,knowledge_citations:[],raw_block_matches:[],publication:marked};
   const markedCard=render(<DocumentGroundedAnswerCard sessionId="s" feedbackEnabled={false} envelope={{messageId:'marked',answer:markedAnswer}}/>);
-  const verification=markedCard.getByTestId('verification-details') as HTMLDetailsElement;
-  assert.equal(verification.open,false);
-  assert.ok(verification.textContent?.includes('部分内容未经核实'));
+  const verification=markedCard.getByTestId('publication-context') as HTMLDetailsElement;
+  assert.equal(verification.closest('details'),null);
   const paragraphs=markedCard.getAllByTestId('controlled-source-explanation-segment');
   assert.equal(paragraphs[0].querySelector('[data-segment-notice]'),null);
   assert.ok(paragraphs[0].compareDocumentPosition(verification)&Node.DOCUMENT_POSITION_FOLLOWING);
-  fireEvent.click(verification.querySelector('summary')!);assert.equal(verification.open,true);
   assert.ok(paragraphs[1].textContent?.includes('保留第二段'));
-  assert.ok(paragraphs[1].querySelector('[data-segment-notice="segment-2"]')?.textContent?.includes('该段未获支持'));
+  assert.ok(paragraphs[1].querySelector('[data-segment-notice]')?.textContent?.includes('该段未获支持'));
   cleanup();
   const composed=reviewedComposableAnswerBody({messageId:'composed',publications:[marked],answer:{...markedAnswer,answer_text:'## 资料结果\n\n'+marked.body_markdown}});
   assert.ok(composed);
   const composedCard=render(<>{composed}</>);
-  assert.equal((composedCard.getByTestId('verification-details') as HTMLDetailsElement).open,false);
-  assert.ok(composedCard.getByTestId('verification-details').textContent?.includes('部分内容未经核实'));
-  assert.ok(composedCard.container.querySelector('[data-segment-notice="segment-2"]'));
+  assert.equal(composedCard.getByTestId('publication-context').closest('details'),null);
+  assert.ok(composedCard.container.querySelector('[data-segment-notice]')?.textContent?.includes('该段未获支持'));
   cleanup();
 
   const legacyScope = "本次查证已读取 2 份资料中的 5 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。";
@@ -275,7 +272,7 @@ async function main() {
   const scopeCard = render(<>{reviewedComposableAnswerBody({messageId:'scope',publications:[withScope],
     answer:{...markedAnswer,answer_text:'## 资料结果\n\n'+withScope.body_markdown}})}</>);
   assert.equal(scopeCard.getAllByTestId("reviewed-answer-text").length, 1);
-  assert.match(scopeCard.getByTestId("verification-details").textContent ?? "", /本次查阅了 2 份资料中的 5 处原文/);
+  assert.match(scopeCard.getByTestId("publication-context").textContent ?? "", /本次查阅了 2 份资料中的 5 处原文/);
   assert.doesNotMatch(scopeCard.container.textContent ?? "", /完整资料单元/);
   cleanup();
 
@@ -290,7 +287,7 @@ async function main() {
   const conflictAnswer={...markedAnswer,answer_markdown:withoutConflict.body_markdown,publication:withoutConflict};
   const conflictCard=render(<DocumentGroundedAnswerCard sessionId="s" feedbackEnabled={false} envelope={{messageId:'conflict',answer:conflictAnswer}}/>);
   assert.equal(conflictCard.getAllByTestId('controlled-source-explanation-segment').length,1);
-  assert.ok(conflictCard.getByTestId('verification-details').textContent?.includes('与原文矛盾，未显示：与原文相反'));
+  assert.ok(conflictCard.getByTestId('publication-context').textContent?.includes('与原文有冲突，相关内容未显示：与原文相反'));
   assert.ok(!conflictCard.container.textContent?.includes('保留第二段'));
   cleanup();
 

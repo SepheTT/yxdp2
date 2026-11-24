@@ -1,16 +1,15 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { descriptionPlainText } from "@/lib/description-plain-text";
+import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { Button } from "@/components/ui/button";
 
 export function RunDescription({ description }: { description: string }) {
-  const text = descriptionPlainText(description);
   const id = useId();
-  const ref = useRef<HTMLParagraphElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflow, setOverflow] = useState(false);
-  useLayoutEffect(() => { setExpanded(false); }, [text]);
+  useLayoutEffect(() => { setExpanded(false); }, [description]);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node || expanded) return;
@@ -20,9 +19,11 @@ export function RunDescription({ description }: { description: string }) {
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [text, expanded]);
+  }, [description, expanded]);
   return <div>
-    <p ref={ref} id={id} className={`whitespace-pre-line text-sm leading-7 text-muted-foreground${expanded ? "" : " line-clamp-3"}`}>{text}</p>
+    <div ref={ref} id={id} className={`text-sm leading-7 text-muted-foreground${expanded ? "" : " line-clamp-3"}`}>
+      <MarkdownRenderer content={description} />
+    </div>
     {overflow ? <Button variant="link" className="h-auto px-0 py-1" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(value => !value)}>{expanded ? "收起" : "展开"}</Button> : null}
   </div>;
 }

@@ -5,7 +5,7 @@ import type { ChatSession } from '@/lib/api';
 
 const navigations:string[]=[];
 mock('next/navigation',{useRouter:()=>({push:(path:string)=>navigations.push(path),replace(){},refresh(){}}),usePathname:()=>'/chat/existing',useSearchParams:()=>new URLSearchParams()});
-mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'member',access_profile:'full'}})});
+mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'member',access_profile:'full'}}), useOptionalAuth:()=>({user:{user_id:'synthetic-user',role:'member',access_profile:'full'}})});
 const api=require('../../lib/api');
 let creates=0, patches:unknown[]=[];
 let models = [{id:"a",name:"模型甲",default:true},{id:"b",name:"模型乙",default:false}];
@@ -63,33 +63,32 @@ async function main(){
   for (const count of [0, 1]) {
     models = [{id:"a",name:"模型甲",default:true}].slice(0, count);
     render(<NewTaskComposer/>);
-    const answerMethod = await screen.findByText(/回答方式/);
-    const disclosure = answerMethod.closest('details')!;
-    assert.equal(disclosure.open, false);
+    const answerMethod = await screen.findByRole('button',{name:/回答方式/});
+    assert.equal(answerMethod.getAttribute('aria-expanded'), 'false');
     assert.equal(screen.queryByRole('combobox',{name:'对话模型'}), null);
-    disclosure.open = true;
-    fireEvent.click(screen.getByRole('button',{name:'查资料回答'}));
-    assert.equal(screen.getByRole('button',{name:'查资料回答'}).getAttribute('aria-pressed'), 'true');
+    fireEvent.click(answerMethod);
+    fireEvent.click(screen.getByRole('button',{name:/^直接给出处/}));
+    assert.match(answerMethod.textContent || '', /直接给出处/);
     cleanup();
   }
   models = [{id:"a",name:"模型甲",default:true},{id:"b",name:"模型乙",default:false}];
 
   // A slow create disables every control; rejection retains exact draft/selection.
   const fresh=render(<NewTaskComposer/>);
-  await waitFor(()=>assert.ok(screen.getByRole('button',{name:'技能'})));
+  await waitFor(()=>assert.ok(screen.getByRole('button',{name:'能力'})));
   const text=screen.getByRole('textbox') as HTMLTextAreaElement;
   fireEvent.change(text,{target:{value:'逐字保留的草稿'}});
   fireEvent.click(screen.getByRole('button',{name:'问资料'}));
   assert.equal(text.value,'逐字保留的草稿');
-  fireEvent.click(screen.getByRole('button',{name:'技能'}));
+  fireEvent.click(screen.getByRole('button',{name:'能力'}));
   fireEvent.click(screen.getByText('同名合成能力'));assert.equal(text.value,'逐字保留的草稿');
-  fireEvent.click(screen.getByRole('button',{name:'取消技能 同名合成能力'}));
+  fireEvent.click(screen.getByRole('button',{name:'取消选择 同名合成能力'}));
   fireEvent.change(fresh.container.querySelector('input[type=file]')!,{target:{files:[new File(['synthetic'],'草稿.txt')]}});
   await waitFor(()=>assert.ok(screen.getByText('可读取')));
   fireEvent.click(screen.getByRole('button',{name:'发送消息'}));await waitFor(()=>assert.equal(creates,1));
   assert.equal(text.disabled,true);
-  for(const name of ['添加内容','技能','移除附件 草稿.txt','问资料','处理一份病历','处理上传的文件'])assert.equal((screen.getByRole('button',{name}) as HTMLButtonElement).disabled,true,name);
-  assert.equal((screen.getByRole('combobox',{name:'对话模型'}) as HTMLSelectElement).disabled,true);
+  for(const name of ['添加内容','能力','移除附件 草稿.txt','问资料','处理一份病历','处理上传的文件'])assert.equal((screen.getByRole('button',{name}) as HTMLButtonElement).disabled,true,name);
+  assert.equal(screen.queryByRole('combobox',{name:'对话模型'}),null);
   fireEvent.keyDown(text,{key:'Enter',code:'Enter'});fireEvent.submit(text.closest('form')!);assert.equal(creates,1);
   await act(async()=>rejectCreate!(new Error('constructed create failure')));
   await waitFor(()=>assert.equal(text.disabled,false));assert.equal(text.value,'逐字保留的草稿');
@@ -98,14 +97,14 @@ async function main(){
   // Default preference reuses PATCH, from a sibling dialog after menu closes.
   function MenuHarness(){
     const [session,setSession]=React.useState<ChatSession>({...base,document_context_json:null});
-    return <ChatSessionMenu session={session} skills={[skill('one')] as never} models={[]} currentModel="a" modelLocked
-      onModelChange={async()=>{}} canManageDefaultSkill onSessionUpdate={setSession} onClearContext={()=>{}} disabled={false} hasMessages/>;
+    return <ChatSessionMenu session={session} skills={[skill('one')] as never}
+      canManageDefaultSkill onSessionUpdate={setSession} onClearContext={()=>{}} disabled={false} hasMessages/>;
   }
   render(<MenuHarness/>);
   fireEvent.keyDown(screen.getByRole('button',{name:'会话菜单'}),{key:'Enter'});
   assert.ok(screen.getByText('清空后不可恢复'));
-  fireEvent.click(screen.getByRole('menuitem',{name:/本会话默认技能/}));
-  await waitFor(()=>assert.ok(screen.getByRole('dialog',{name:'本会话默认技能'})));
+  fireEvent.click(screen.getByRole('menuitem',{name:/本会话默认能力/}));
+  await waitFor(()=>assert.ok(screen.getByRole('dialog',{name:'本会话默认能力'})));
   assert.equal(screen.queryByRole('menu'),null);
   fireEvent.click(screen.getByText('同名合成能力'));
   await waitFor(()=>assert.ok(patches.some((p:any)=>p.default==='one')));cleanup();

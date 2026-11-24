@@ -1,12 +1,5 @@
 import assert from 'node:assert/strict';
-import React from 'react';
-import { JSDOM } from 'jsdom';
-const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
-for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,
-  HTMLElement:dom.window.HTMLElement,Element:dom.window.Element,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,
-  getComputedStyle:dom.window.getComputedStyle.bind(dom.window)}))Object.defineProperty(globalThis,key,{value,configurable:true});
-Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
-function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
+import { React, mock } from '../../tests/entry-audit/dom-setup';
 let path='/platform-config', flags:Record<string,boolean>={chat:true,scheduler:true}, flagFailure=false;
 let account={user_id:'owner',username:'synthetic',role:'member',access_profile:'standard'};
 const redirects:string[]=[];
@@ -19,7 +12,7 @@ const {AuthProvider,AuthGuard}=require('./auth-context');
 const bucket={items:[],loading:false,error:null};
 mock('@/components/search/useUnifiedSearch',{useUnifiedSearch:()=>({featureFlags:flags,chatBucket:bucket,fileBucket:bucket,capabilityBucket:bucket,pageBucket:bucket,totalResults:0,hasLoading:false,hasError:false}),getSearchPageHref:()=>'/search'});
 mock('@/components/ui/command',{
-  CommandDialog:({open,children}:any)=>open?<div>{children}</div>:null,
+  Command:({children}:React.PropsWithChildren)=><div>{children}</div>,
   CommandInput:()=> <input aria-label="搜索"/>, CommandList:({children}:any)=><div>{children}</div>,
   CommandGroup:({children}:any)=><div>{children}</div>,CommandItem:({children,onSelect}:any)=><button onClick={onSelect}>{children}</button>,
   CommandShortcut:({children}:any)=><span>{children}</span>,CommandEmpty:()=>null,CommandSeparator:()=>null,
@@ -51,14 +44,31 @@ void(async()=>{
     cleanup();
   }
   globalThis.fetch=immediateFetch;
-  for(const role of ['member','viewer']){
-    account={...account,role};path='/platform-config';
-    const view=render(<AuthProvider><AuthGuard><p>protected content</p></AuthGuard></AuthProvider>);
-    await waitFor(()=>assert.ok(view.getByRole('heading',{name:'无权访问'})));
-    assert.equal(view.queryByText('protected content'),null);
-    assert.equal(view.getByRole('link',{name:'返回首页'}).getAttribute('href'),'/');
+  for(const route of ['/platform-config', '/platform-config/encounter-trials']){
+    path=route;
+    for(const role of ['member','viewer']){
+      account={...account,role};
+      const view=render(<AuthProvider><AuthGuard><p>protected content</p></AuthGuard></AuthProvider>);
+      await waitFor(()=>assert.ok(view.getByRole('heading',{name:'无权访问'})));
+      assert.equal(view.queryByText('protected content'),null);
+      assert.equal(view.getByRole('link',{name:'返回首页'}).getAttribute('href'),'/');
+      assert.deepEqual(redirects,[]);cleanup();
+    }
+  }
+  path='/skills/sample-skill/trials/sample-run';
+  for(const role of ['member','admin','viewer']){
+    account={...account,role};
+    const view=render(<AuthProvider><AuthGuard><p>试跑报告页面</p></AuthGuard></AuthProvider>);
+    if(role==='viewer'){
+      await view.findByRole('heading',{name:'无权访问'});
+      assert.equal(view.queryByText('试跑报告页面'),null);
+    }else{
+      await view.findByText('试跑报告页面');
+      assert.equal(view.queryByRole('heading',{name:'无权访问'}),null);
+    }
     assert.deepEqual(redirects,[]);cleanup();
   }
+  console.log('Trial AuthGuard DOM: member/admin admitted, viewer blocked');
   account={...account,role:'member'};
   for(const failure of [false,true]){
     path='/scheduled-tasks';flags={scheduler:false,chat:true};flagFailure=failure;
@@ -81,8 +91,7 @@ void(async()=>{
   for(const [profile,chat] of [['standard',false],['chat_first',true],['chat_first',false]] as const){
     account={...account,access_profile:profile};flags={chat};
     const search=render(<AuthProvider><GlobalSearchCommand/></AuthProvider>);
-    await act(async()=>{});await act(async()=>window.dispatchEvent(new dom.window.Event(OPEN_GLOBAL_SEARCH_EVENT)));
-    // jsdom requires its own Event constructor.
+    await act(async()=>{});await act(async()=>window.dispatchEvent(new Event(OPEN_GLOBAL_SEARCH_EVENT)));
     if(profile==='standard'){
       assert.equal(search.queryByRole('button',{name:'新建对话'}),null);
       assert.ok(search.getByRole('button',{name:/打开资料库/}));assert.ok(search.getByRole('button',{name:/打开完整搜索页/}));

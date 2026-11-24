@@ -172,7 +172,7 @@ async function run() {
 
   scenario = "multiple";
   render(<PatientRecordDetailPage />);
-  await waitFor(() => assert.ok(screen.getByText(/当前查看：第1版/)));
+  await waitFor(() => assert.ok(screen.getByText(/当前查看：第 1 版/)));
   cleanup();
 }
 

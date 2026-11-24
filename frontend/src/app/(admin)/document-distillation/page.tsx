@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, FileSearch } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 import {
   getDocumentDistillationWorkspace,
@@ -22,9 +22,9 @@ import {
 } from "@/lib/document-distillation-workbench";
 import { DocumentKnowledgeTaskDetail } from "@/components/document-distillation/DocumentKnowledgeTaskDetail";
 import { DocumentKnowledgeTaskList } from "@/components/document-distillation/DocumentKnowledgeTaskList";
-import { DocumentKnowledgeTaskOverview } from "@/components/document-distillation/DocumentKnowledgeTaskOverview";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import "./tasks.css";
@@ -177,44 +177,34 @@ export default function DocumentDistillationPage() {
   if (!user || user.role !== "admin") return null;
 
   return <>
-    <Header fixed>
-      <div className="flex min-w-0 items-center gap-3">
-        <FileSearch className="size-5 text-muted-foreground" />
-        <h1 className="truncate text-base font-semibold">文档知识任务</h1>
-      </div>
-    </Header>
+    <Header fixed />
     <Main fixed className="max-w-none gap-4 px-5 py-4 xl:px-6 [&>*+*]:mt-4">
+      <PageHeader title="文档知识任务" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
       <section className="task-topbar" data-testid="document-task-topbar">
         <div className="task-topbar-lead">
-          <h2 className="task-topbar-title">文档知识任务</h2>
           <Tabs value={tab} onValueChange={(value) => selectTab(value as DocumentKnowledgeTaskTab)}>
             <TabsList className="h-9">
-              <TabsTrigger value="running">进行中</TabsTrigger>
-              <TabsTrigger value="review">等待审核</TabsTrigger>
-              <TabsTrigger value="attention">需要处理</TabsTrigger>
+              <TabsTrigger value="running">进行中{counts.running > 0 && (" " + counts.running)}</TabsTrigger>
+              <TabsTrigger value="review">等待审核{counts.review > 0 && (" " + counts.review)}</TabsTrigger>
+              <TabsTrigger value="attention">需要处理{counts.attention > 0 && (" " + counts.attention)}</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
-        <Button variant="outline" className="h-9 px-4" data-testid="document-task-back-to-library" onClick={() => router.push("/library")}>
+        <div className="flex gap-2">
+          <Button variant="ghost" data-testid="document-task-library-link" onClick={() => router.push("/library?document_knowledge=available")}>查看可用资料</Button>
+          <Button variant="outline" className="h-9 px-4" data-testid="document-task-back-to-library" onClick={() => router.push("/library")}>
           <ArrowLeft className="mr-2 size-4" />
           返回资料库
-        </Button>
+          </Button>
+        </div>
       </section>
 
-      <div className="task-workspace">
-        <DocumentKnowledgeTaskOverview
-          tab={tab}
-          counts={counts}
-          onSelectTab={selectTab}
-          onOpenLibrary={() => router.push("/library?document_knowledge=available")}
-        />
+      <div className={loading || error || visible.length === 0 ? "task-workspace task-workspace--single" : "task-workspace"}>
         {loading ? (
           <section className="task-pane task-pane--main">
             <div className="task-empty">正在加载任务…</div>
           </section>
         ) : error ? (
-          // The failure is contained in the middle column: the tabs on the left
-          // and 返回资料库 stay usable.
           <section className="task-pane task-pane--main">
             <div className="task-pane-header">
               <div className="task-pane-title">任务列表</div>
@@ -225,6 +215,12 @@ export default function DocumentDistillationPage() {
                 重试
               </Button>
             </div>
+          </section>
+        ) : visible.length === 0 ? (
+          <section className="task-pane task-pane--main">
+            <p className="task-empty" data-testid="document-task-empty">
+              {tab === "running" ? "暂无进行中的任务。" : tab === "review" ? "暂无等待审核的任务。" : "暂无需要处理的任务。"}
+            </p>
           </section>
         ) : (
           <DocumentKnowledgeTaskList
@@ -244,7 +240,7 @@ export default function DocumentDistillationPage() {
             onRefresh={() => void refresh()}
           />
         )}
-        <DocumentKnowledgeTaskDetail task={selectedTask} onOpen={openTask} />
+        {!loading && !error && selectedTask && <DocumentKnowledgeTaskDetail task={selectedTask} onOpen={openTask} />}
       </div>
     </Main>
   </>;

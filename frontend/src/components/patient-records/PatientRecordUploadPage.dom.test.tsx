@@ -130,7 +130,7 @@ require.cache[authPath] = {
   id: authPath,
   filename: authPath,
   loaded: true,
-  exports: { useAuth: () => ({ user }) },
+  exports: { useAuth: () => ({ user }), useOptionalAuth: () => ({ user, loading: false }) },
 } as never;
 for (const [path, component] of [
   ["@/components/layout/header", "Header"],
@@ -272,7 +272,9 @@ test("HIS identity confirmation replays JSON fields without a PDF reader or fake
       assert.deepEqual(identitySourceReads, [["upload-1", oldCandidate.candidate_id]]);
       assert.doesNotMatch(panel.textContent ?? "", /\/info\/mc_code/);
       if (role === "admin") {
-        fireEvent.click(within(panel).getByRole("button",{name:"下载 JSON 原件"}));
+        assert.equal(within(panel).queryByRole("button", { name: "下载 JSON 原件" }), null);
+        fireEvent.click(within(panel).getByText("技术详情"));
+        fireEvent.click(await within(panel).findByRole("button",{name:"下载 JSON 原件"}));
         await waitFor(()=>assert.deepEqual(originalDownloads,["upload-1"]));
       } else {
         assert.equal(within(panel).queryByRole("button",{name:"下载 JSON 原件"}),null);

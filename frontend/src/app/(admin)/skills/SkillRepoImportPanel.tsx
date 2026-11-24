@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ApiRequestError,
@@ -203,24 +204,16 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
   function showImportResult(result: ImportResult) {
     const isUpdate = existingListings.some((l) => l.listing_id === result.listing_id);
     const verb = isUpdate ? "已更新" : "已导入";
-    const packageSuffix = result.package_id ? ` · package ${result.package_id.slice(0, 8)}…` : "";
-
     if (result.post_commit_error) {
-      toast.warning(`${verb}技能${packageSuffix}，但 bundle/runtime 尚未就绪：${result.post_commit_error}`);
+      toast.warning(verb + "能力，运行环境暂未就绪。请检查运行环境。");
     } else if (result.auto_publish_failed) {
-      toast.warning(
-        `${verb}技能${packageSuffix}，但未自动发布${result.auto_publish_failure_reason ? `：${result.auto_publish_failure_reason}` : ""}`
-      );
+      toast.warning(verb + "能力，请打开能力确认发布。");
     } else {
-      toast.success(`${verb}技能 ${result.source_path}（${result.runtime_mode}）${packageSuffix}`);
+      toast.success(verb + "能力");
     }
 
-    // Show missing sandbox dependency warning (applies to all import paths)
     if (result.missing_dependencies?.length) {
-      toast.warning(
-        `沙箱缺失依赖：${result.missing_dependencies.join(", ")}。请前往「沙箱环境」页面添加后重建镜像。`,
-        { duration: 8000 },
-      );
+      toast.warning("运行环境缺少依赖，请到「能力运行环境」检查。", { duration: 8000 });
     }
   }
 
@@ -228,7 +221,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
     <Sheet open={open} onOpenChange={(isOpen) => { if (!isOpen) onClose(); }}>
       <SheetContent className="w-[560px] sm:max-w-[560px] overflow-y-auto" side="right">
         <SheetHeader>
-          <SheetTitle>从技能仓库导入</SheetTitle>
+          <SheetTitle>从能力仓库导入</SheetTitle>
         </SheetHeader>
 
         <div className="mt-4">
@@ -331,8 +324,8 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
                 <Alert className="border-warning-border bg-warning-bg text-warning-fg">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertDescription>
-                    <p className="font-medium">GitHub API 请求频率超限</p>
-                    <p className="text-sm">请在 .env 中配置 GITHUB_TOKEN 以提高配额（5000 次/小时）</p>
+                    <p className="font-medium">仓库暂时限制访问，请稍后再试或联系维护人员。</p>
+                    <AdminTechnicalDetails>{() => <p>GitHub API 请求次数达到上限。维护人员可检查仓库访问配置。</p>}</AdminTechnicalDetails>
                   </AlertDescription>
                 </Alert>
               )}
@@ -344,15 +337,13 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
                     <div className="font-medium">
                       最近一次导入：{lastImportResult.source_path}
                     </div>
-                    <div className="flex flex-wrap gap-2 text-xs">
-                      <Badge variant="secondary">{lastImportResult.runtime_mode}</Badge>
-                      <Badge variant="outline">{lastImportResult.pack_format}</Badge>
-                      {lastImportResult.package_id ? (
-                        <Badge variant="outline" className="font-mono">
-                          {lastImportResult.package_id}
-                        </Badge>
-                      ) : null}
-                    </div>
+                    {lastImportResult.post_commit_error && <p className="text-sm">运行环境暂未就绪，请检查后再使用。</p>}
+                    {lastImportResult.auto_publish_failed && <p className="text-sm">能力尚未发布，请打开能力确认。</p>}
+                    <AdminTechnicalDetails>{() => <pre className="whitespace-pre-wrap break-all">{JSON.stringify({
+                      runtime: lastImportResult.runtime_mode, pack: lastImportResult.pack_format, package_id: lastImportResult.package_id,
+                      runtime_error: lastImportResult.post_commit_error, publish_error: lastImportResult.auto_publish_failure_reason,
+                      missing_dependencies: lastImportResult.missing_dependencies,
+                    }, null, 2)}</pre>}</AdminTechnicalDetails>
                     <div className="flex flex-wrap gap-3 text-xs">
 
                       <Link
@@ -365,7 +356,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
                         href={`/skills/${lastImportResult.skill_id}/edit`}
                         className="text-info-fg hover:underline"
                       >
-                        打开技能
+                        打开能力
                       </Link>
                     </div>
                   </AlertDescription>

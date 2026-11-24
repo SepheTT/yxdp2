@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FolderKanban, Loader2, Search, Upload as UploadIcon } from "lucide-react";
+import { FolderKanban, Upload as UploadIcon } from "lucide-react";
 import { Header } from "@/components/layout/header";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -27,9 +26,6 @@ import { LibraryManagementMenu } from "./LibraryManagementMenu";
 import type { LibraryDocumentProjection, LibraryFile, LibraryFileCategory } from "@/lib/api";
 import {
   ApiRequestError,
-  chatRuntimeErrorMessage,
-  createChatSession,
-  createControlledEvidenceChatSession,
   createLibraryDocumentChatSession,
   getFeatureFlags,
   getLibraryFile,
@@ -128,7 +124,7 @@ export default function LibraryPage() {
   const [fileEntryRetry, setFileEntryRetry] = useState(0);
   const fileEntryRequest = useRef(0);
   const [openingChat, setOpeningChat] = useState(false);
-  const [openingKnowledgeQuery, setOpeningKnowledgeQuery] = useState(false);
+  const detailTrigger = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
@@ -225,25 +221,13 @@ export default function LibraryPage() {
 
   // Breakpoint detection via proper effect + listener.
   //
-  // 1100px, not 1280: the reference layout keeps all three panes at 1280, and
-  // collapsing the detail there would drop half the page's meaning. Below 1100
-  // the directory and the detail become sheets so nothing becomes unreachable.
   const [isCompact, setIsCompact] = useState(false);
-  const [isNarrow, setIsNarrow] = useState(false);
   useEffect(() => {
-    const narrowQuery = window.matchMedia("(max-width: 767px)");
-    const compactQuery = window.matchMedia("(max-width: 1099px)");
-    function sync() {
-      setIsNarrow(narrowQuery.matches);
-      setIsCompact(compactQuery.matches);
-    }
+    const query = window.matchMedia("(max-width: 1099px)");
+    const sync = () => setIsCompact(query.matches);
     sync();
-    narrowQuery.addEventListener("change", sync);
-    compactQuery.addEventListener("change", sync);
-    return () => {
-      narrowQuery.removeEventListener("change", sync);
-      compactQuery.removeEventListener("change", sync);
-    };
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
   }, []);
 
   useEffect(() => {
@@ -269,7 +253,8 @@ export default function LibraryPage() {
     });
   }, []);
 
-  function handleFileSelect(file: LibraryFile) {
+  function handleFileSelect(file: LibraryFile, trigger?: HTMLElement) {
+    detailTrigger.current = trigger ?? null;
     fileEntryRequest.current += 1;
     selectFile(file);
   }
@@ -412,35 +397,6 @@ export default function LibraryPage() {
     [router],
   );
 
-  const handleOpenKnowledgeQuery = useCallback(async () => {
-    if (openingKnowledgeQuery) return;
-    setOpeningKnowledgeQuery(true);
-    try {
-      const controlled =
-        process.env.NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED === "true";
-      const session = controlled
-        ? await createControlledEvidenceChatSession({
-            scopeKind: "knowledge_base",
-            collectionIds: selectedFolderId && selectedFolderId !== UNFILED_FOLDER_ID ? [selectedFolderId] : [],
-          })
-        : await createChatSession({
-            title: "知识库快速查证",
-            session_type: "knowledge_query",
-          });
-      const selectedDocumentId = selectedFile?.is_searchable
-        ? String(selectedFile.doc_id || "").trim()
-        : "";
-      const query = !controlled && selectedDocumentId
-        ? `?document_id=${encodeURIComponent(selectedDocumentId)}`
-        : "";
-      router.push(`/chat/${session.session_id}${query}`);
-    } catch (error) {
-      toast.error(chatRuntimeErrorMessage(error, "暂时无法创建知识库快速查证"));
-    } finally {
-      setOpeningKnowledgeQuery(false);
-    }
-  }, [openingKnowledgeQuery, router, selectedFile, selectedFolderId]);
-
   /**
    * 按目标整理: the same single-document workbench deep link, plus a one-shot
    * `intent=new-target`. The workbench opens its existing TargetedDerivationDialog
@@ -494,18 +450,16 @@ export default function LibraryPage() {
     && selectedScope === "user"
     && selectedFolderOwner !== undefined
     && selectedFolderOwner !== currentUserId;
-  const canUpload = isSystemKbTab
-    ? isAdmin
-    : canManage && isMyFilesTab && (selectedScope === "user" || !!selectedFolderId) && !isForeignUserFolder;
+  const mayUpload = isSystemKbTab ? isAdmin : canManage && isMyFilesTab && !isForeignUserFolder;
+  const canUpload = mayUpload && (isSystemKbTab || selectedScope === "user" || !!selectedFolderId);
   const uploadScope: "system" | "user" = isSystemKbTab ? "system" : "user";
   // 未归类 is a list filter, not a folder: uploading there means "no folder".
   const uploadFolderId = selectedFolderId === UNFILED_FOLDER_ID ? null : selectedFolderId;
-  const uploadLabel = isSystemKbTab ? "上传到系统知识库" : "上传文件";
   // Only said when it changes what the user can do here.
   const scopeHint = canUpload || !(isMyFilesTab || isSystemKbTab)
     ? ""
     : isSystemKbTab
-      ? "系统知识库对所有用户只读开放。"
+      ? "仅管理员可以上传系统资料。"
       : isForeignUserFolder
         ? "这是他人的个人目录，只能浏览，不能上传。"
         : canManage
@@ -523,6 +477,7 @@ export default function LibraryPage() {
     <FileDetailPanel
       file={selectedFile}
       category={activeCategory}
+      inSheet
       onClose={() => selectFile(null)}
       onFileChanged={handleFileChanged}
       onFileUpdated={handleSelectedFileUpdated}
@@ -534,19 +489,15 @@ export default function LibraryPage() {
       askDocumentBusy={openingChat}
       documentKnowledgeProjection={selectedDocumentProjection}
     />
-  ) : (
-    <div className="file-detail-empty">
-      <span>选择一个文件查看详情</span>
-    </div>
-  );
+  ) : null;
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "资料库" }]} />
+      <Header />
       <Main fixed className="max-w-none gap-4 px-5 py-4 xl:px-6 [&>*+*]:mt-4">
+        <PageHeader title="资料库" breadcrumbs={[{ label: "知识" }]} />
         <section className="library-topbar" data-testid="library-topbar">
           <div className="library-topbar-lead">
-            <h1 className="library-topbar-title">资料库</h1>
             <Tabs
               value={isLabelTab ? "label_library" : activeCategory}
               onValueChange={(value) => {
@@ -579,53 +530,28 @@ export default function LibraryPage() {
             </Tabs>
           </div>
           {!isLabelTab ? <div className="library-topbar-actions">
-            <Button
-              variant="outline"
-              className="h-9 px-4"
-              disabled={openingKnowledgeQuery}
-              onClick={() => void handleOpenKnowledgeQuery()}
-              data-testid="library-knowledge-query-action"
-              title="快速查询当前知识库，并显示可核验来源。"
-            >
-              {openingKnowledgeQuery ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Search className="mr-2 h-4 w-4" aria-hidden="true" />
-              )}
-              {process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true"
-                ? "医学资料问答"
-                : "知识库快速查证"}
-            </Button>
-            {canManage ? <Button asChild variant="outline" size="sm">
-              <Link href="/kb-submissions">资料提交与审批</Link>
-            </Button> : null}
-            {canManage && isMyFilesTab ? <Button variant="ghost" size="sm" onClick={() => setDuplicateManagerOpen(true)}>
-              整理相同文件
-            </Button> : null}
             <LibraryManagementMenu
               role={user?.role}
               accessProfile={user?.access_profile}
               isClinicalReviewer={user?.is_clinical_reviewer}
               taskActivity={taskActivity}
+              submissionsHref={canManage ? "/kb-submissions" : undefined}
+              onFindDuplicates={canManage && isMyFilesTab ? () => setDuplicateManagerOpen(true) : undefined}
               onOpenStorageIntegrity={() => setStorageManagerOpen(true)}
               onOpenDocumentTasks={(tab) => router.push(`/document-distillation?tab=${tab}`)}
             />
-            {canManage ? (
+            {mayUpload ? (
               <Button
                 className="h-9 px-4"
                 disabled={!canUpload}
                 onClick={() => setUploadOpen(true)}
                 data-testid="library-upload-action"
-                aria-describedby={isSystemKbTab && !isAdmin ? "system-upload-permission" : undefined}
-                title={canUpload ? uploadLabel : undefined}
+                aria-describedby={scopeHint ? "library-scope-hint" : undefined}
               >
                 <UploadIcon className="mr-2 h-4 w-4" />
-                {uploadLabel}
+                上传
               </Button>
             ) : null}
-            {canManage && isSystemKbTab && !isAdmin ? <p id="system-upload-permission" className="text-xs text-muted-foreground">
-              仅管理员可以上传系统资料
-            </p> : null}
           </div> : null}
         </section>
 
@@ -646,30 +572,16 @@ export default function LibraryPage() {
           ) : null}
 
           <main className="library-main">
-            {scopeHint || isCompact ? <div className="library-pane-header library-main-header">
-              <p className="library-pane-description mt-0" data-testid="library-scope-hint">{scopeHint}</p>
-              {isCompact ? (
-                <div className="flex items-center gap-2">
-                  {isMyFilesTab || isSystemKbTab ? (
-                    <Button variant="outline" size="sm" onClick={() => setDirectoryOpen(true)}>
-                      <FolderKanban className="mr-2 size-4" />
-                      目录
-                    </Button>
-                  ) : null}
-                  {canManage ? (
-                    <Button
-                      size="sm"
-                      disabled={!canUpload}
-                      onClick={() => setUploadOpen(true)}
-                      title={canUpload ? uploadLabel : "请先选择目录"}
-                    >
-                      <UploadIcon className="mr-2 h-4 w-4" />
-                      上传
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-            </div> : null}
+            {scopeHint || (isCompact && (isMyFilesTab || isSystemKbTab)) ? (
+              <div className="library-pane-header library-main-header">
+                {scopeHint && <p id="library-scope-hint" className="library-pane-description mt-0" data-testid="library-scope-hint">{scopeHint}</p>}
+                {isCompact && (isMyFilesTab || isSystemKbTab) && (
+                  <Button variant="outline" size="sm" onClick={() => setDirectoryOpen(true)}>
+                    <FolderKanban className="mr-2 size-4" />目录
+                  </Button>
+                )}
+              </div>
+            ) : null}
             <FileTable
               currentUserId={canManage ? user?.user_id : undefined}
               isAdmin={isAdmin}
@@ -694,28 +606,18 @@ export default function LibraryPage() {
             />
           </main>
 
-          {isCompact ? (
-            <Sheet open={!!selectedFile} onOpenChange={(open) => { if (!open) selectFile(null); }}>
-              <SheetContent side="right">
-                <SheetHeader>
-                  <SheetTitle>{selectedFile?.original_name}</SheetTitle>
-                </SheetHeader>
-                {selectedFile ? detailPanel : null}
-              </SheetContent>
-            </Sheet>
-          ) : (
-            <aside className="library-detail">
-              <div className="library-pane-header">
-                <div>
-                  <div className="library-pane-title">文件详情</div>
-                  <p className="library-pane-description">
-                    {selectedFile ? "查看元数据、检索状态和后续操作。" : "从中间列表选中文件后，这里会展示详细信息。"}
-                  </p>
-                </div>
-              </div>
+          <Sheet open={!!selectedFile} onOpenChange={(open) => { if (!open) selectFile(null); }}>
+            <SheetContent side="right" className="gap-0 sm:max-w-[640px]" aria-describedby={undefined}
+              data-testid="library-file-detail-drawer"
+              onCloseAutoFocus={(event) => {
+                if (detailTrigger.current?.isConnected) {
+                  event.preventDefault();
+                  detailTrigger.current.focus();
+                }
+              }}>
               {detailPanel}
-            </aside>
-          )}
+            </SheetContent>
+          </Sheet>
         </div>}
 
         {!isLabelTab && isCompact && (isMyFilesTab || isSystemKbTab) ? (

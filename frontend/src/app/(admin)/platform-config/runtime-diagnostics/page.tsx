@@ -3,7 +3,7 @@ import { localTime } from "@/lib/local-time";
 
 // 运行诊断（只读）：按 run id 查看脱敏后的执行路径、配置摘要和失败分类。
 // 本页不提供重跑、取消、修复、队列管理等操作。
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -22,6 +22,10 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import Link from "next/link";
+import { normalizeRunReturnHref } from "@/lib/skill-studio-navigation";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,26 +47,6 @@ function asBool(value: unknown): boolean {
   return value === true;
 }
 
-function StatusBadge({ report }: { report: RuntimeDiagnosticReport | null }) {
-  if (!report) return <Badge variant="secondary">未查询</Badge>;
-  if (report.run_family === "not_found") return <Badge variant="warning">未找到</Badge>;
-  if (report.diagnosis.category === "in_progress") return <Badge variant="warning">进行中</Badge>;
-  if (report.ok) return <Badge variant="success">通过</Badge>;
-  if (report.blockers.length > 0) return <Badge variant="danger">阻断</Badge>;
-  return <Badge variant="warning">部分</Badge>;
-}
-
-function CategoryBadge({ category }: { category: string }) {
-  const tone: Tone =
-    category === "ok" ? "success" :
-    category === "not_found" ? "warning" :
-    category === "in_progress" ? "warning" :
-    category.includes("worker") ? "warning" :
-    category.includes("schema") || category.includes("artifact") || category.includes("finalize") ? "danger" :
-    "info";
-  return <Badge variant={tone}>{category || "unknown"}</Badge>;
-}
-
 function SummaryBanner({ report }: { report: RuntimeDiagnosticReport }) {
   let tone = "border-faint bg-surface-raised text-muted-foreground";
   let icon = <CircleHelp className="mt-0.5 size-5 shrink-0" />;
@@ -70,7 +54,7 @@ function SummaryBanner({ report }: { report: RuntimeDiagnosticReport }) {
   if (report.run_family === "not_found") {
     tone = "border-warning-border bg-warning-bg text-warning-fg";
     icon = <AlertTriangle className="mt-0.5 size-5 shrink-0" />;
-    title = "没有找到该 run id";
+    title = "没有找到该运行记录";
   } else if (report.diagnosis.category === "in_progress") {
     tone = "border-warning-border bg-warning-bg text-warning-fg";
     icon = <Clock className="mt-0.5 size-5 shrink-0" />;
@@ -78,26 +62,16 @@ function SummaryBanner({ report }: { report: RuntimeDiagnosticReport }) {
   } else if (report.ok) {
     tone = "border-success-border bg-success-bg text-success-fg";
     icon = <CheckCircle2 className="mt-0.5 size-5 shrink-0" />;
-    title = "未发现运行阻断";
+    title = "运行诊断未发现问题。";
   } else {
     tone = "border-danger-border bg-danger-bg text-danger-fg";
     icon = <XCircle className="mt-0.5 size-5 shrink-0" />;
-    title = "发现运行阻断";
+    title = "这次运行未完成，请核对下方原因。";
   }
   return (
     <div className={`flex items-start gap-3 rounded-lg border p-4 ${tone}`}>
       {icon}
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{title}</span>
-          <CategoryBadge category={report.diagnosis.category} />
-          <StatusBadge report={report} />
-        </div>
-        <p className="text-sm opacity-90">{report.diagnosis.summary}</p>
-        <p className="text-xs opacity-80">
-          run_family={report.run_family} · 生成时间 {localTime(report.created_at)}
-        </p>
-      </div>
+      <p className="font-medium">{title}</p>
     </div>
   );
 }
@@ -295,6 +269,8 @@ export default function RuntimeDiagnosticsPage() {
   const { user } = useAuth();
   const router = useRouter();
   const [runId, setRunId] = useState("");
+  const [returnHref, setReturnHref] = useState("/platform-config");
+  const initialQueryRead = useRef(false);
   const [report, setReport] = useState<RuntimeDiagnosticReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -307,23 +283,35 @@ export default function RuntimeDiagnosticsPage() {
 
   const normalizedRunId = useMemo(() => runId.trim(), [runId]);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!normalizedRunId) {
-      setError("请输入 external_run_id、general run_id 或 review run_id");
-      return;
-    }
+  async function queryRun(value: string) {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchRuntimeDiagnostic(normalizedRunId);
-      setReport(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setReport(await fetchRuntimeDiagnostic(value));
+    } catch {
+      setError("暂时无法读取运行诊断，请确认运行编号后重试。");
       setReport(null);
     } finally {
       setLoading(false);
     }
+  }
+
+  useEffect(() => {
+    if (user?.role !== "admin" || initialQueryRead.current) return;
+    initialQueryRead.current = true;
+    const query = new URLSearchParams(window.location.search);
+    const presetId = query.get("run_id")?.trim();
+    const returnTo = query.get("returnTo");
+    if (returnTo) setReturnHref(normalizeRunReturnHref(returnTo));
+    if (presetId) {
+      setRunId(presetId);
+      void queryRun(presetId);
+    }
+  }, [user?.role]);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (normalizedRunId) void queryRun(normalizedRunId);
   }
 
   if (!user || user.role !== "admin") {
@@ -332,23 +320,21 @@ export default function RuntimeDiagnosticsPage() {
 
   return (
     <>
-      <Header fixed>
-        <div className="flex items-center gap-3">
-          <Search className="size-5 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">运行诊断</h1>
-          <span className="text-sm text-muted-foreground">按 run id 查看脱敏运行路径</span>
-        </div>
-      </Header>
+      <Header fixed />
       <Main>
         <div className="space-y-5">
-          <PageSectionCard title="查询" description="支持 external_run_id、general run_id 或 review run_id。" contentClassName="px-6 py-5">
+          <div className="flex items-end justify-between gap-4">
+            <PageHeader title="运行诊断" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
+            <Button asChild variant="outline"><Link href={returnHref}>返回</Link></Button>
+          </div>
+          <PageSectionCard title="查询" contentClassName="px-6 py-5">
             <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row">
               <Input
                 value={runId}
                 onChange={(event) => setRunId(event.target.value)}
-                placeholder="粘贴 run id"
+                placeholder="输入运行编号"
                 className="font-mono"
-                aria-label="run id"
+                aria-label="运行编号"
               />
               <Button type="submit" disabled={loading || !normalizedRunId} className="sm:w-28">
                 {loading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Search className="mr-2 size-4" />}
@@ -368,7 +354,7 @@ export default function RuntimeDiagnosticsPage() {
               <Clock className="mt-0.5 size-5 shrink-0" />
               <div>
                 <div className="font-medium">尚未查询</div>
-                <p className="mt-1 text-sm">输入 run id 后会显示只读诊断摘要。</p>
+                <p className="mt-1 text-sm">输入运行编号后查看诊断。</p>
               </div>
             </div>
           ) : null}
@@ -381,11 +367,15 @@ export default function RuntimeDiagnosticsPage() {
                 <ActionList title="建议动作" items={report.next_actions} tone="default" />
               </div>
               <ActionList title="警告" items={report.warnings} tone="warning" />
-              <IdentityPanel report={report} />
-              <RuntimePanel report={report} />
-              <SignalPanel report={report} />
-              <InternalRunsPanel report={report} />
-              <TimelinePanel report={report} />
+              <AdminTechnicalDetails className="rounded-lg border border-faint p-4">
+                {() => <div className="space-y-4">
+                  <IdentityPanel report={report} />
+                  <RuntimePanel report={report} />
+                  <SignalPanel report={report} />
+                  <InternalRunsPanel report={report} />
+                  <TimelinePanel report={report} />
+                </div>}
+              </AdminTechnicalDetails>
             </>
           ) : null}
         </div>

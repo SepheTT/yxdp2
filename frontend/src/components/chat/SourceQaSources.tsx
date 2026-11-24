@@ -1,8 +1,14 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import { plainLatex, remarkPlainLatex } from "@/lib/plain-latex";
-import remarkGfm from "remark-gfm";
+import React, { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import type { Components } from "react-markdown";
+import { plainLatex } from "@/lib/plain-latex";
+import { MarkdownRenderer } from "./MarkdownRenderer";
+import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
+import { Button } from "@/components/ui/button";
+import { getRunResultStatus } from "@/lib/run-result-status";
+import { isSourceQaResult, prepareSourceQaAnswer, sourceQaFailureReason, sourceQaLabel, sourceQaLegacyRecognitionNotice, type SourceQaResult, type SourceQaRetryScope, type SourceQaSource } from "./source-qa-presentation";
+export type { SourceQaRetryScope } from "./source-qa-presentation";
 import { API_BASE, getAuthToken } from "@/lib/api";
 import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 
@@ -37,37 +43,125 @@ export function sourceCitationPlugin(allowed: Set<string>) {
   };
 }
 
-type Source = {text: string; title?: string; page?: number; locator?: string;
-  source_type?: string; match_label?: string; package_version?: string; data_license?: string};
-type Loaded = {state: "loading" | "error" | "ready"; message?: string; value?: Source};
-export type SourceQaRetryScope = { doc_ids?: string[]; collection_ids?: string[]; file_ids?: string[] };
+type Loaded = {state: "loading"} | {state: "error"; message: string} | {state: "ready"; value: SourceQaSource};
+type ActiveSource = {id: string; anchor: string; block: string; trigger: HTMLButtonElement};
 
-export function SourceQaSources({ value, sessionId, body, onPrefillEnhanced, retryPrefilled }: {
-  value: any;
+type MarkdownNode = {
+  type: string;
+  value?: string;
+  children?: MarkdownNode[];
+  data?: {hName?: string; hProperties?: Record<string, string>};
+};
+
+function sourceAnswerCitations(sources: Record<string, SourceQaSource>) {
+  return () => (tree: MarkdownNode) => {
+    let next = 0;
+    function walk(node: MarkdownNode, block?: MarkdownNode, insideTable = false) {
+      if (["link", "linkReference", "code", "inlineCode", "html", "image"].includes(node.type)) return;
+      const owner = node.type === "table" || node.type === "listItem" && !insideTable
+        || node.type === "paragraph" && !block ? node : block;
+      if (!node.children) return;
+      node.children = node.children.flatMap(child => {
+        if (child.type !== "text" || !child.value) {
+          walk(child, owner, insideTable || node.type === "table");
+          return [child];
+        }
+        const parts: MarkdownNode[] = [];
+        let end = 0;
+        for (const match of child.value.matchAll(/\[(S[1-9][0-9]*)\]/g)) {
+          if (match.index > end) parts.push({type: "text", value: child.value.slice(end, match.index)});
+          const id = match[1];
+          if (Object.prototype.hasOwnProperty.call(sources, id)) {
+            const anchor = String(++next);
+            const holder = owner?.data?.hProperties?.["data-qa-block"] ?? anchor;
+            if (owner) owner.data = {...owner.data, hProperties: {...owner.data?.hProperties, "data-qa-block": holder}};
+            parts.push({type: "sourceCitation", data: {hName: "button", hProperties: {
+              "data-qa-ref": id, "data-qa-anchor": anchor, "data-qa-owner": owner ? holder : "",
+            }}});
+          } else parts.push({type: "text", value: "（这处出处未能核对）"});
+          end = match.index + match[0].length;
+        }
+        if (!parts.length) return [child];
+        if (end < child.value.length) parts.push({type: "text", value: child.value.slice(end)});
+        return parts;
+      });
+    }
+    walk(tree);
+  };
+}
+
+const SourceCitationContext = createContext<{
+  activeAnchor?: string;
+  panelId: string;
+  sources: Record<string, SourceQaSource>;
+  open: (selection: ActiveSource) => Promise<void>;
+  close: () => void;
+  after: (block: unknown) => React.ReactNode;
+} | null>(null);
+
+function SourceAfter({block}: {block: unknown}) {
+  return useContext(SourceCitationContext)?.after(block) ?? null;
+}
+
+const sourceQaMarkdownComponents: Components = {
+    button: function CitationButton({node}) {
+      const { activeAnchor, panelId, sources, open, close } = useContext(SourceCitationContext)!;
+      const props = node?.properties ?? {};
+      const id = String(props["data-qa-ref"] ?? "");
+      const anchor = String(props["data-qa-anchor"] ?? "");
+      const block = String(props["data-qa-owner"] ?? "");
+      const expanded = activeAnchor === anchor;
+      return <button type="button" className="mx-0.5 rounded border border-primary/20 bg-surface-raised px-1.5 text-xs text-primary"
+        aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+        onClick={event => expanded ? close() : void open({id, anchor, block, trigger: event.currentTarget})}>
+        {sourceQaLabel(sources[id])}
+      </button>;
+    },
+    p: ({node, children}) => <><p>{children}</p><SourceAfter block={node?.properties?.["data-qa-block"]}/></>,
+    li: ({node, children, className}) => <li className={className}>{children}<SourceAfter block={node?.properties?.["data-qa-block"]}/></li>,
+    table: ({node, children}) => <><table>{children}</table><SourceAfter block={node?.properties?.["data-qa-block"]}/></>,
+  };
+
+export function SourceQaSources({ value, sessionId, body, presentation, onPrefillEnhanced, retryPrefilled, onRetry, retryLabel = "重试", sourceQaRetryPrefilled }: {
+  value: SourceQaResult;
   sessionId: string;
   body: string;
+  presentation?: ReturnType<typeof prepareSourceQaAnswer>;
   onPrefillEnhanced?: (question: string, scope: SourceQaRetryScope) => void;
   retryPrefilled?: boolean;
+  onRetry?: () => void;
+  retryLabel?: string;
+  sourceQaRetryPrefilled?: "scope" | "question";
 }) {
-  const [active, setActive] = useState<string | null>(null);
+  const [active, setActive] = useState<ActiveSource | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const serial = useRef(0);
+  const panelId = useId();
+  const canViewTechnical = useCanViewTechnicalDetails();
   useEffect(() => { if (active) panel.current?.focus(); }, [active]);
-  if (!value || !["source-qa/v1", "source-qa/v2"].includes(value.version)) return null;
-  const sources = value.sources || {};
+  if (!isSourceQaResult(value)) return null;
+  const sources = value.sources ?? {};
   const display = value.display;
   const operationNotice = display?.operation_notice;
-  const execution = display?.execution || (value.status === "success" ? "generated" : value.status === "cancelled" ? "cancelled" : "incomplete");
-  const label: Record<string, string> = {retrieving: "正在检索", supplementing: "正在补充读取", reading: "正在阅读资料", generating: "正在生成", verifying: "正在核验引用", generated: "已生成", cancelled: "已取消", incomplete: "未完成"};
-  // Display-only compatibility: preserve historical database body/hash verbatim.
-  const answer = value.version === "source-qa/v1" ? body.replace(/^\*\*资料问答 · 未独立语义核验\*\*\s*\n\n/, "") : body;
-  async function open(id: string) {
-    if (!Object.prototype.hasOwnProperty.call(sources, id)) return;
+  const answer = presentation ?? prepareSourceQaAnswer(value, body);
+  const failed = value.status === "failed" || value.status === "cancelled";
+  const errorCode = value.technical_details?.error_code;
+
+  function close() {
+    serial.current++;
+    setActive(null);
+    setLoaded(null);
+    active?.trigger.focus();
+  }
+
+  async function open(selection: ActiveSource) {
+    if (!Object.prototype.hasOwnProperty.call(sources, selection.id)) return;
     const request = ++serial.current;
-    setActive(id); setLoaded({state: "loading"});
+    setActive(selection);
+    setLoaded({state: "loading"});
     try {
-      const response = await fetch(`${API_BASE}/chat/sessions/${encodeURIComponent(sessionId)}/source-qa/${encodeURIComponent(value.turn_id)}/sources/${encodeURIComponent(id)}`, {headers: {Authorization: `Bearer ${getAuthToken()}`}});
+      const response = await fetch(`${API_BASE}/chat/sessions/${encodeURIComponent(sessionId)}/source-qa/${encodeURIComponent(value.turn_id)}/sources/${encodeURIComponent(selection.id)}`, {headers: {Authorization: `Bearer ${getAuthToken()}`}});
       if (request !== serial.current) return;
       if (!response.ok) {
         const error = await response.json().catch(() => null);
@@ -77,53 +171,60 @@ export function SourceQaSources({ value, sessionId, body, onPrefillEnhanced, ret
       }
       const data = await response.json();
       if (request === serial.current) setLoaded({state: "ready", value: data});
-    } catch { if (request === serial.current) setLoaded({state: "error", message: "网络连接失败，请检查连接后重试。"}); }
+    } catch {
+      if (request === serial.current) setLoaded({state: "error", message: "网络连接失败，请检查连接后重试。"});
+    }
   }
-  const location = (s: any) => s?.page != null ? `第${s.page}页` : s?.locator || "原文片段";
-  const metadata = (s: Partial<Source>) => s.source_type === "label_package"
-    ? <span className="text-xs text-muted-foreground">{s.match_label} · 数据包 {s.package_version} · 授权状态：{s.data_license}</span> : null;
-  return <section className="min-w-0 my-2" data-testid="source-qa-result">
-    <RuntimeLimitNotice value={value.runtime_limits} />
-    <p className="mb-3 text-xs text-muted-foreground">资料问答 · {label[execution] || "状态未知"}
-      {execution === "generated" ? " · 回答生成后未再用模型核对" : ""}
-    </p>
-    <div className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto">
-      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkPlainLatex, sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{
-        button: ({node, ...props}: any) => {
-          const id = node?.properties?.["data-source-id"] || node?.properties?.dataSourceId;
-          return <button type="button" className="mx-0.5 rounded px-1 text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-2" aria-label={`查看来源${id}`} onClick={() => open(String(id))}>{props.children}</button>;
-        },
-      }}>{answer}</ReactMarkdown>
+
+  const source = active ? {...sources[active.id], ...(loaded?.state === "ready" ? loaded.value : {})} : undefined;
+  const legacyRecognitionNotice = sourceQaLegacyRecognitionNotice(source);
+  const card = active && <section id={panelId} ref={panel} tabIndex={-1} aria-label={`原文 · ${sourceQaLabel(source)}`}
+    className="my-2 rounded-lg border bg-surface-subtle p-3 text-sm focus-visible:outline focus-visible:outline-2">
+    <div className="flex items-start justify-between gap-3">
+      <strong>{sourceQaLabel(source)}</strong>
+      <button type="button" className="shrink-0 text-primary underline" onClick={close}>收起原文</button>
     </div>
-    {value.technical_details?.error_code && <details className="mt-3 text-xs text-muted-foreground">
-      <summary className="cursor-pointer">技术详情</summary>
-      <pre className="mt-2 whitespace-pre-wrap break-words">{value.technical_details.error_code}</pre>
-    </details>}
+    {source?.source_type === "label_package" && <div className="mt-1 text-xs text-muted-foreground">
+      {[source.match_label, source.data_license && `授权状态：${source.data_license}`].filter(Boolean).join(" · ")}
+      {source.package_version && <AdminTechnicalDetails>{() => <p>数据包 {source.package_version}</p>}</AdminTechnicalDetails>}
+    </div>}
+    {legacyRecognitionNotice && !answer.reasons.includes(legacyRecognitionNotice) && <p role="note" className="mt-2 text-xs text-warning-fg">{legacyRecognitionNotice}</p>}
+    <div aria-live="polite" className="mt-2">
+      {loaded?.state === "loading" ? "正在读取原文…" : loaded?.state === "error"
+        ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => void open(active)}>重试加载来源</button></>
+        : <p className="whitespace-pre-wrap break-words">{plainLatex(source?.text ?? "")}</p>}
+    </div>
+  </section>;
+
+  const after = (block: unknown) => active && block === active.block ? card : null;
+
+
+  return <section className="my-2 min-w-0" data-testid="source-qa-result">
+    {!failed && <RuntimeLimitNotice value={value.runtime_limits} technical={canViewTechnical} />}
+    {failed ? <div role="status" className="flex items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-sm text-warning-fg">
+      <span>{[getRunResultStatus({status: value.status})?.label, sourceQaFailureReason(value)].filter(Boolean).join(" · ")}</span>
+      {value.status === "failed" && onRetry && <Button variant="outline" size="sm" onClick={onRetry}>{retryLabel}</Button>}
+    </div> : <>
+      <SourceCitationContext.Provider value={{activeAnchor: active?.anchor, panelId, sources, open, close, after}}>
+        <MarkdownRenderer content={answer.body} className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto"
+          remarkPlugins={[sourceAnswerCitations(sources)]} components={sourceQaMarkdownComponents} />
+      </SourceCitationContext.Provider>
+      {active && !active.block ? card : null}
+      {answer.reasons.length > 0 && <p role="note" className="mt-3 rounded-md bg-warning-bg px-3 py-2 text-sm text-warning-fg">{answer.reasons.join("")}</p>}
+      {display?.retrieval_notice?.origin === "host" && display.retrieval_notice.kind === "ranking_degraded" &&
+        <p className="mt-3 text-xs text-muted-foreground">{display.retrieval_notice.reason === "full_text_timeout" ? "没能查完全部资料，可能还有相关内容。" : "有些资料可能没查到。"}</p>}
+      {value.completeness === "partial" && <p className="mt-3 text-sm text-muted-foreground">还有些内容无法确认，请看回答中的说明。</p>}
+      {value.completeness === "insufficient" && <p className="mt-3 text-sm text-muted-foreground">当前依据不足，可以补充资料后再问。</p>}
+      {!!display?.answer_scope?.host_gaps?.length && <p className="mt-3 text-sm text-warning-fg">引用的表格没有读全，不能把列出的项目当成完整名单。</p>}
+    </>}
+    {sourceQaRetryPrefilled && <p className="mt-2 text-xs text-muted-foreground" role="status">{sourceQaRetryPrefilled === "scope" ? "已带入原问题和资料范围，请确认后发送。" : "已带入原问题，请重新选择要查的资料。"}</p>}
+    {errorCode && <AdminTechnicalDetails className="mt-2">{() => <pre className="whitespace-pre-wrap break-words">{errorCode}</pre>}</AdminTechnicalDetails>}
     {operationNotice?.origin === "host" && operationNotice.turn_id === value.turn_id &&
       operationNotice.external_operations === "executed" &&
-      <aside className="mt-3 border-l-2 pl-3 text-xs text-muted-foreground" aria-label="本次操作状态">
-        <span className="font-medium">操作状态 · </span>{operationNotice.text}
-      </aside>}
-    {display?.retrieval_notice?.origin === "host" && display.retrieval_notice.kind === "ranking_degraded" &&
-      <aside className="mt-3 text-xs text-muted-foreground" aria-label="检索状态">{display.retrieval_notice.text}</aside>}
-    {value.completeness === "partial" && <p className="mt-3 text-sm text-muted-foreground">这是部分回答；尚不能确认的内容见正文说明。</p>}
-    {value.completeness === "insufficient" && <p className="mt-3 text-sm text-muted-foreground">当前依据不足；请结合正文中的缺口补充资料。</p>}
-    {(display?.answer_scope?.host_gaps || []).map((gap: any, i: number) => <p key={i} className="mt-2 text-sm text-muted-foreground">本回答引用的表格尚未读全{gap.expected_rows != null ? `（已读取${gap.delivered_rows ?? 0}/${gap.expected_rows}行，含表头）` : "（结构成员无法确认完整）"}，相关条目不能视为完整名单。</p>)}
-    {Object.keys(sources).length > 0 && <details className="mt-4 border-t pt-2 text-sm">
-      <summary className="cursor-pointer rounded focus-visible:outline focus-visible:outline-2">来源（{Object.keys(sources).length}）</summary>
-      <ul className="mt-2 space-y-2">{Object.entries(sources).map(([id, source]: [string, any]) => <li key={id}><button type="button" className="text-left underline underline-offset-2 focus-visible:outline focus-visible:outline-2" onClick={() => open(id)}>[{id}] {source.title} · {location(source)}</button><div>{metadata(source)}</div></li>)}</ul>
-    </details>}
-    {active && <div ref={panel} tabIndex={-1} className="mt-3 rounded-lg border bg-surface-subtle p-4 text-sm focus-visible:outline focus-visible:outline-2" aria-label={`来源${active}`}>
-      <div className="flex items-start justify-between gap-3"><h4 className="font-medium">[{active}] {loaded?.value?.title || sources[active]?.title} · {location(loaded?.value || sources[active])}</h4><button type="button" className="shrink-0 underline focus-visible:outline focus-visible:outline-2" onClick={() => {serial.current++; setActive(null);}}>收起</button></div>
-      <div aria-live="polite" className="mt-2">
-        {metadata(loaded?.value || sources[active])}
-        {sources[active]?.recognition_notice && <p className="mb-2 text-xs text-muted-foreground">{sources[active].recognition_notice}</p>}
-        {loaded?.state === "loading" ? "正在读取并核对来源…" : loaded?.state === "error" ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => open(active)}>重试加载来源</button></> : <p className="whitespace-pre-wrap break-words">{plainLatex(loaded?.value?.text ?? "")}</p>}
-      </div>
-    </div>}
-    {typeof value.question === "string" && value.question.trim() && value.scope && (onPrefillEnhanced || retryPrefilled) && <div className="mt-4 text-sm">
-      {onPrefillEnhanced && <button type="button" className="rounded border px-3 py-1.5 focus-visible:outline focus-visible:outline-2" onClick={() => onPrefillEnhanced(value.question, value.scope)}>重新回答并尝试核对</button>}
-      {retryPrefilled && <p className="mt-2 text-xs text-muted-foreground">已预填原问题和资料范围，请确认后发送新请求。原答案保持不变；来源按当前权限和版本重新读取，可能与原回答不同。</p>}
+      <aside className="mt-3 border-l-2 pl-3 text-xs text-muted-foreground" aria-label="本次操作状态">{operationNotice.text}</aside>}
+    {!failed && value.question?.trim() && value.scope && (onPrefillEnhanced || retryPrefilled) && <div className="mt-4 text-sm">
+      {onPrefillEnhanced && <Button type="button" variant="outline" size="sm" onClick={() => onPrefillEnhanced(value.question!, value.scope!)}>尝试再核对</Button>}
+      {retryPrefilled && <p className="mt-2 text-xs text-muted-foreground">已带入原问题和资料范围，请确认后发送。</p>}
     </div>}
   </section>;
 }

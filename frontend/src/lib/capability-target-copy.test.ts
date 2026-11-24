@@ -12,23 +12,21 @@ const managementSections = readFileSync(resolve(root, "src/app/(admin)/platform-
 assert.match(searchHook, /listCapabilityLibrary/);
 assert.doesNotMatch(searchHook, /listSkills/);
 assert.match(searchDialog, /打开能力/);
-assert.match(searchDialog, /查看智能体/);
-assert.match(searchDialog, /查看技能/);
+assert.match(searchDialog, /href: '\/my-skills', label: '打开能力'/);
+assert.doesNotMatch(searchDialog, /查看智能体|查看技能/);
 assert.doesNotMatch(searchDialog, /AI 写作|\/writing/);
-assert.match(home, /选择能力/);
-assert.match(home, /describeHomeCapabilityLinks\(visibleQuickLinks\)/);
+assert.match(home, /继续上次工作/);
+assert.match(home, /待我处理/);
 assert.doesNotMatch(home, /AI 写作|\/writing/);
-// The management directory is four groups now; the two capability/knowledge
-// domains moved to their own workspaces and must not be named here again.
-for (const label of ["人员与权限", "平台与集成", "运维与审计", "业务治理"]) {
+for (const label of ["人员与权限", "能力管理", "知识管理", "平台与集成", "运维与审计"]) {
   assert.match(managementSections, new RegExp(label));
 }
 for (const label of ["能力治理与发布", "知识与规则"]) {
   assert.doesNotMatch(managementSections, new RegExp(label));
 }
-assert.match(managementSections, /创建、发布、测试与资产/);
-assert.match(managementSections, /知识库、规则与文档/);
-assert.match(management, /<Header fixed breadcrumbs=\{\[\{ label: "管理中心" \}\]\} \/>\s*<Main>\s*<h1 className="text-page-title">管理中心<\/h1>/);
+assert.match(managementSections, /"agent_admin\.assets"/);
+assert.match(managementSections, /"knowledge_admin\.kb"/);
+assert.match(management, /<PageHeader title="管理中心" \/>/);
 assert.match(management, /<ManagementCenterSections/);
 assert.doesNotMatch(management, /组织、平台与运行管理/);
 

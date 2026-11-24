@@ -24,6 +24,10 @@ Object.defineProperty(globalThis, "cancelAnimationFrame", {
   configurable: true,
 });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+let role = "member";
+const authPath = require.resolve("@/lib/auth-context");
+require.cache[authPath] = { id: authPath, filename: authPath, loaded: true,
+  exports: { useOptionalAuth: () => ({user:{role}}), useAuth: () => ({user:{role}}) } } as NodeModule;
 
 let passed = 0;
 let failed = 0;
@@ -170,13 +174,19 @@ async function run() {
     assert.equal(chromeText.includes("执行完成"), false);
     assert.ok(chromeText.includes("结果"));
     assert.equal(chromeText.includes("7/4 18:14"), false);
-    const detailsButton = view.getByRole("button", { name: /查看执行详情/ });
-    fireEvent.click(detailsButton);
-    assert.ok(view.container.textContent?.includes("7/4 18:14"));
+    assert.equal(view.queryByText("技术详情"), null);
+    role = "admin";
+    const detailsView = render(<AssistantTurnCard view={baseView({activityDetails:[{key:"a",title:"内部步骤",tone:"info"}]})}
+      artifactPanelState={{isOpen:false}} timestamp="7/4 18:14"/>);
+    const detail = detailsView.getByText("技术详情").closest("details")!;
+    detail.open=true;
+    fireEvent(detail,new window.Event("toggle"));
+    assert.ok(detailsView.container.textContent?.includes("7/4 18:14"));
+    role = "member";
   });
 
   await test("warning summary stays compact while details remain behind process entry", () => {
-    const view = render(
+    const fixture = (
       <AssistantTurnCard
         view={baseView({
           status: "partial_success",
@@ -214,17 +224,25 @@ async function run() {
         })}
         artifactPanelState={{ isOpen: false }}
         onOpenArtifact={() => {}}
-      />,
+      />
     );
+    const view = render(fixture);
     const chrome = view.getByTestId("assistant-turn-chrome");
     const text = chrome.textContent || "";
-    assert.ok(text.includes("网页详情受限"));
+    assert.ok(text.includes("有些网页没能打开，结果可能缺少相关内容。"));
     assert.equal(text.includes("weather.com.cn/weather15d"), false);
 
-    const processButton = view.getByRole("button", { name: /查看执行详情/ });
-    assert.equal(processButton.className.includes("w-full"), false);
-    fireEvent.click(processButton);
+    assert.equal(view.queryByText("技术详情"), null);
+    role = "admin";
+    view.rerender(React.cloneElement(fixture,{key:"admin"}));
+    const details = view.getByText("技术详情").closest("details")!;
+    assert.equal(view.queryByText(/weather\.com\.cn/), null);
+    details.open=true;
+    fireEvent(details,new window.Event("toggle"));
     assert.ok(view.container.textContent?.includes("weather.com.cn/weather15d"));
+    assert.ok(view.container.textContent?.includes("web_fetch"));
+    assert.ok(view.container.textContent?.includes("有些网页没能打开，结果可能缺少相关内容。"));
+    role = "member";
   });
 
   await test("capability selection is the single primary surface and asks once", () => {

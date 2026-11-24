@@ -1,5 +1,5 @@
 "use client";
-import { capabilityEditorLabel, capabilityEditorBlockedLabel } from '@/lib/capability-editor';
+import { capabilityEditorLabel, capabilityEditorBlockedLabel, getCapabilityCardEdit } from '@/lib/capability-editor';
 
 import Link from "next/link";
 import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -53,12 +53,14 @@ import {
   parseCapabilityPresentation,
   parseCapabilityRelation,
 } from "@/lib/capability-library-presenter";
+import { formatVersionDisplay } from "@/lib/version-label";
 import { descriptionPlainText } from "@/lib/description-plain-text";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { getPageScrollTop, scrollPageTo } from "@/lib/page-scroll";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -114,7 +116,7 @@ const CAPABILITY_MANAGEMENT_SECTIONS: { label: string; items: { label: string; h
   {
     label: "诊断与高级治理",
     items: [
-      { label: "曝光诊断", href: "/skills/agent-exposure" },
+      { label: "对话展示检查", href: "/skills/agent-exposure" },
     ],
   },
 ];
@@ -160,9 +162,17 @@ function parseLifecycle(value: string | null): CapabilityLifecycleFilter {
   return value === "draft" || value === "published" || value === "archived" ? value : "active";
 }
 
+function cardPurpose(description: string | null | undefined, materials: string[]) {
+  const text = descriptionPlainText(description).trim();
+  const purpose = text.split(/(?<=[。！？])|\n/u).map(line => line.trim()).find(line =>
+    line && !/^(?:本(?:智能体|助手|能力)(?:是|为)|服务对象\s*[：:]|每次\s*上传|(?:请先?|需先|需要)\s*(?:上传|提供|准备))/u.test(line)
+    && !materials.includes(line.replace(/[。！？]$/u, "")));
+  return purpose?.replace(/[，,、；;：:]+$/u, "").trimEnd();
+}
+
 function statusLabel(item: CapabilityLibraryItem): string {
   if (item.lifecycle.status === "archived") return "已归档";
-  if (item.lifecycle.has_published_version && item.lifecycle.has_unpublished_changes) return "已发布 · 有未发布更改";
+  if (item.lifecycle.has_published_version && getCapabilityCardEdit(item).hasEditableDraft) return "已发布 · 有草稿";
   if (item.lifecycle.has_published_version) return "已发布";
   return "个人草稿";
 }
@@ -203,7 +213,8 @@ function CapabilityCard({
   const detailHref = `/skills/${encodeURIComponent(item.skill_id)}?returnTo=${encodeURIComponent(returnTo)}`;
   // Skills: owners already see "not mine" / "published, no draft" from the status line,
   // so only surface the reasons that would otherwise be a silent dead end.
-  const editBlockedReason = item.authoring.blocked_reason
+  const edit = getCapabilityCardEdit(item);
+  const editBlockedReason = item.authoring.blocked_reason !== "content_release_managed" && item.authoring.blocked_reason
     && (item.ability_kind === "workflow" || !["not_owner", "no_editable_draft"].includes(item.authoring.blocked_reason))
     ? item.authoring.blocked_reason : null;
   const editBlockedLabel = capabilityEditorBlockedLabel(editBlockedReason) || (editBlockedReason ? ({
@@ -213,12 +224,14 @@ function CapabilityCard({
     no_editable_draft: "暂无可编辑版本。",
     workflow_format_unsupported: "当前编辑器不支持此流程格式。",
   }[editBlockedReason] ?? "当前无法编辑此能力。") : null);
-  const showEditMenuItem = Boolean(item.authoring.editor_url);
+  const showEditMenuItem = Boolean(edit.href);
   const hasMenu = showEditMenuItem || item.lifecycle.can_share || item.lifecycle.can_archive || item.lifecycle.can_delete || item.lifecycle.can_uninstall || item.lifecycle.status === "archived";
   const StatusIcon = visual.Icon;
-  const versionText = item.lifecycle.runnable_version_number ? `第 ${item.lifecycle.runnable_version_number} 版` : "";
-  const kindLabel = item.ability_kind === "workflow" ? "流程" : "技能";
-  const metadataLabel = `${kindLabel}${item.presentation === "agent" ? " · 智能体" : ""} · ${statusLabel(item)} · ${formatUpdatedAt(item.updated_at)}`;
+  const lifecycle: typeof item.lifecycle & { runnable_version_created_at?: string | null } = item.lifecycle;
+  const versionText = formatVersionDisplay({ versionNumber: lifecycle.runnable_version_number, createdAt: lifecycle.runnable_version_created_at });
+  const materials = item.processing_targets || [];
+  const purpose = cardPurpose(item.display.description, materials);
+  const metadataLabel = `${statusLabel(item)} · ${formatUpdatedAt(item.updated_at)}`;
 
   return (
     <Card className="group flex flex-col gap-0 rounded-lg border-border/80 bg-surface px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:border-loud hover:shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
@@ -229,7 +242,7 @@ function CapabilityCard({
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="-mr-1 size-7 text-muted-foreground" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {showEditMenuItem && item.authoring.editor_url ? <DropdownMenuItem asChild><Link href={item.authoring.editor_url} title={capabilityEditorLabel(item.authoring)} onClick={storeScroll}><Pencil className="mr-2 size-4" />编辑</Link></DropdownMenuItem> : null}
+              {edit.href ? <DropdownMenuItem asChild><Link href={edit.href} title={capabilityEditorLabel(item.authoring)} onClick={storeScroll}><Pencil className="mr-2 size-4" />{edit.label}</Link></DropdownMenuItem> : null}
               {item.lifecycle.can_share ? <DropdownMenuItem onSelect={() => onShare(item)}><Share2 className="mr-2 size-4" />{item.relations.shared ? "取消分享" : "分享"}</DropdownMenuItem> : null}
               {item.lifecycle.status === "archived" ? <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("restore", item), 0)}><RotateCcw className="mr-2 size-4" />恢复</DropdownMenuItem> : null}
               {item.lifecycle.can_archive ? <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("archive", item), 0)}><Archive className="mr-2 size-4" />归档</DropdownMenuItem> : null}
@@ -240,14 +253,15 @@ function CapabilityCard({
         ) : null}
       </div>
 
-      <p className="mt-2 min-h-10 line-clamp-2 text-sm leading-5 text-muted-foreground">{descriptionPlainText(item.display.description).replace(/[，,、；;：:]+$/u, "").trimEnd() || "暂无说明"}</p>
-
+      <dl className="mt-2 space-y-1 text-sm leading-5 text-muted-foreground">
+        <div className="flex gap-2"><dt className="shrink-0 font-medium text-foreground">用途</dt><dd className="line-clamp-2">{purpose || <Link className="text-primary" href={detailHref} onClick={storeScroll}>查看使用说明</Link>}</dd></div>
+        {materials.length > 0 && <div className="flex gap-2"><dt className="shrink-0 font-medium text-foreground">材料</dt><dd>{materials.join("、")}</dd></div>}
+      </dl>
       <div className="mt-2.5 flex flex-1 flex-col items-stretch gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground" title={metadataLabel}>
-          <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] leading-4">{kindLabel}</Badge>
-          {(item.processing_targets || []).map(target => <Badge key={target} variant="info" className="shrink-0">处理{target}{target === "病历" ? " · 1 份或多份" : target === "表格" ? " · 逐行" : ""}</Badge>)}
-          {item.presentation === "agent" ? <Badge variant="info" className="shrink-0 px-1.5 py-0 text-[10px] leading-4">智能体</Badge> : null}
-          <span className="min-w-0 truncate">{statusLabel(item)}{versionText ? ` ${versionText}` : ""}</span>
+          {item.ability_kind === "workflow" && <Badge variant="outline">流程</Badge>}
+          <span>{statusLabel(item)}{versionText ? ` ${versionText}` : ""}</span>
+          <span>· {formatUpdatedAt(item.updated_at)}</span>
         </div>
         <div className="mt-auto flex shrink-0 flex-wrap justify-end gap-2">
           {detailHref ? (
@@ -262,6 +276,38 @@ function CapabilityCard({
       {editBlockedLabel ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{editBlockedLabel}</p> : null}
     </Card>
   );
+}
+
+const deleteBlockLabels = new Map([
+  ["must_archive_first", "请先归档"],
+  ["active_install_exists", "还有人在使用"],
+  ["archived_install_exists", "有已归档的安装记录"],
+  ["historical_run_exists", "有历史运行记录"],
+  ["pinned_session_exists", "仍有对话在使用"],
+  ["scheduled_task_exists", "仍有定时任务在使用"],
+  ["replacement_target_exists", "它是其他能力的替代项"],
+]);
+
+function DeleteBlockReasons({ reasons }: { reasons: string[] }) {
+  const labels = new Set<string>();
+  const diagnostics = new Set<string>();
+  for (const reason of reasons) {
+    const label = deleteBlockLabels.get(reason);
+    if (label) {
+      labels.add(label);
+    } else if (/^[\u3400-\u9fff][\u3400-\u9fff、，。；：！？（）\s]*$/u.test(reason)) {
+      labels.add(reason);
+    } else {
+      diagnostics.add(reason);
+    }
+  }
+  if (!labels.size || diagnostics.size) labels.add("还有依赖需要核对");
+  return <div className="mt-1">
+    <p className="text-danger-fg">暂时不能删除。{Array.from(labels).join("，")}。</p>
+    {diagnostics.size > 0 && <AdminTechnicalDetails>{() =>
+      <ul>{Array.from(diagnostics, reason => <li key={reason} className="break-all font-mono">{reason}</li>)}</ul>
+    }</AdminTechnicalDetails>}
+  </div>;
 }
 
 function LifecycleConfirmDialog({ op, executing, isAdmin, onCancel, onConfirm }: { op: PendingLifecycleOp | null; executing: boolean; isAdmin: boolean; onCancel: () => void; onConfirm: () => void }) {
@@ -279,9 +325,9 @@ function LifecycleConfirmDialog({ op, executing, isAdmin, onCancel, onConfirm }:
             <AlertDialogDescription asChild><div className="space-y-2">
               <p>确认{label.verb}「<span className="font-semibold text-foreground">{op.skillName}</span>」吗？</p>
               {op.loadingImpact ? <p>正在加载真实影响面…</p> : null}
-              {impact ? <div className="rounded-md border border-faint bg-surface-subtle p-2 text-xs">历史运行 {impact.historical_run_count}，active install {impact.active_install_count}，定时任务 {impact.scheduled_task_count}，市场记录 {impact.listing_count}。{blockedDelete ? <div className="mt-1 text-danger-fg">删除受阻：{impact.delete_block_reasons.join("、") || "存在依赖"}</div> : null}{blockedArchive ? <div className="mt-1 text-warning-fg">当前不允许归档。</div> : null}</div> : null}
-              {op.action === "uninstall" ? <p>卸载后，本人 install entitlement 立即消失；能力本身不会被删除。</p> : null}
-              {op.action === "delete" ? <p className="text-danger-fg">删除不可逆；管理员在存在阻塞依赖时会执行现有强制级联语义。</p> : null}
+              {impact ? <div className="rounded-md border border-faint bg-surface-subtle p-2 text-xs">历史运行 {impact.historical_run_count}，有效安装 {impact.active_install_count}，定时任务 {impact.scheduled_task_count}，市场记录 {impact.listing_count}。{blockedDelete ? <DeleteBlockReasons reasons={impact.delete_block_reasons} /> : null}{blockedArchive ? <div className="mt-1 text-warning-fg">当前不允许归档。</div> : null}</div> : null}
+              {op.action === "uninstall" ? <p>卸载后你将无法通过这次安装使用该能力。</p> : null}
+              {op.action === "delete" ? <p className="text-danger-fg">删除后无法恢复。{blockedDelete && isAdmin ? "强制删除可能同时移除相关记录。" : null}</p> : null}
             </div></AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -384,7 +430,7 @@ export function CapabilityLibraryPage(): JSX.Element {
       if (pendingOp.action === "archive") await archiveSkill(pendingOp.skillId);
       if (pendingOp.action === "restore") await restoreSkill(pendingOp.skillId);
       if (pendingOp.action === "delete") await deleteSkill(pendingOp.skillId, isAdmin && pendingOp.impact?.can_delete === false ? { force: true } : undefined);
-      if (pendingOp.action === "uninstall") { if (!pendingOp.installId) throw new Error("缺少本人 active install 记录"); await uninstallMarketSkill(pendingOp.installId); }
+      if (pendingOp.action === "uninstall") { if (!pendingOp.installId) throw new Error("找不到你安装此能力的记录"); await uninstallMarketSkill(pendingOp.installId); }
       toast.success(`${ACTION_LABELS[pendingOp.action].verb}完成`); setPendingOp(null); await load();
     } catch (lifecycleError) { toast.error(lifecycleError instanceof Error ? lifecycleError.message : "操作失败"); }
     finally { setExecuting(false); }
@@ -395,7 +441,7 @@ export function CapabilityLibraryPage(): JSX.Element {
 
   const kindTabs: Array<{ value: CapabilityKind; label: string; count: number }> = [
     { value: "all", label: "全部", count: result?.kind_facets.all ?? 0 },
-    { value: "skill", label: "技能", count: result?.kind_facets.skill ?? 0 },
+    { value: "skill", label: "单项能力", count: result?.kind_facets.skill ?? 0 },
     { value: "workflow", label: "流程", count: result?.kind_facets.workflow ?? 0 },
   ];
 
@@ -435,7 +481,7 @@ export function CapabilityLibraryPage(): JSX.Element {
                 <div className="flex items-center justify-between text-caption text-muted-foreground"><span>共 {result.total} 个能力</span><span>第 {result.page} / {totalPages} 页</span></div>
                 <section aria-label="能力列表" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-start gap-4">{result.items.map((item) => <CapabilityCard key={item.skill_id} item={item} returnTo={returnTo} storeScroll={storeScroll} onShare={(value) => void handleShare(value)} onLifecycle={requestLifecycle} />)}</section>
                 {totalPages > 1 ? <nav aria-label="能力分页" className="flex items-center justify-center gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => updateQuery({ page: Math.max(1, page - 1) })}><ChevronLeft className="size-4" />上一页</Button><Button variant="outline" disabled={page >= totalPages} onClick={() => updateQuery({ page: Math.min(totalPages, page + 1) })}>下一页<ChevronRight className="size-4" /></Button></nav> : null}
-              </> : <section className="rounded-md border border-border bg-surface">{hasFilters ? <EmptyState icon={<Search />} title="没有符合条件的能力" description="调整类型、归属、状态、分类或关键词后重试。" action={<Button variant="outline" onClick={clearFilters}>清除筛选</Button>} /> : <EmptyState icon={<Sparkles />} title="暂时没有可用能力" description="当前账号还没有可用的技能或流程。" action={canCreate && flags.skill_studio ? <Button asChild variant="outline"><Link href="/skill-studio">去创作中心创建</Link></Button> : undefined} />}</section>}
+              </> : <section className="rounded-md border border-border bg-surface">{hasFilters ? <EmptyState icon={<Search />} title="没有符合条件的能力" description="调整类型、归属、状态、分类或关键词后重试。" action={<Button variant="outline" onClick={clearFilters}>清除筛选</Button>} /> : <EmptyState icon={<Sparkles />} title="暂时没有可用能力" description="当前账号还没有可用的能力。" action={canCreate && flags.skill_studio ? <Button asChild variant="outline"><Link href="/skill-studio">去创作中心创建</Link></Button> : undefined} />}</section>}
       </Main>
       <LifecycleConfirmDialog op={pendingOp} executing={executing} isAdmin={isAdmin} onCancel={() => !executing && setPendingOp(null)} onConfirm={() => void executeLifecycle()} />
     </>

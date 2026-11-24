@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { RecordActionDialog } from "@/components/patient-records/RecordActionDialog";
 import { RecordAskEntry } from "@/components/patient-records/RecordAskEntry";
-import { RecordVisitSummary, safeVisitTitle, visitEvidenceHref } from "@/components/patient-records/RecordVisitSummary";
+import { RecordVisitSummary, safeVisitTitle } from "@/components/patient-records/RecordVisitSummary";
 import { BatchRecordLaunch } from '@/components/patient-records/BatchRecordLaunch';
 import type { BatchResource } from '@/components/skill-run/batch-check-types';
 import {
@@ -144,10 +144,11 @@ export default function PatientRecordsPage() {
     return () => window.clearTimeout(timer);
   }, [filters.uploader, isAdmin, update, uploaderDraft]);
   useEffect(() => {
+    setLoading(true);
     if (!hasUser || tab !== "mine") return;
     let active = true;
-    setLoading(true);
     setError("");
+    if (filters.status === "voided") setBatchResources([]);
     const uploader = isAdmin ? filters.uploader.trim() || undefined : undefined;
     void Promise.all([
       collectAll((offset) => listPatientRecordVersions(filters.status, uploader, 200, offset)),
@@ -156,7 +157,13 @@ export default function PatientRecordsPage() {
     ])
       .then(([versions, activeEncounters, voidedEncounters]) => {
         if (!active) return;
-        setReadyVersionIds(new Set(versions.filter(patientRecordRunReady).map((v) => v.version_id)));
+        const ready = new Set(versions.filter(patientRecordRunReady).map((v) => v.version_id));
+        const defaultVersions = new Map(activeEncounters.map(item => [item.encounter_id, item.default_readable_version_id]));
+        setReadyVersionIds(ready);
+        setBatchResources(previous => previous.filter(resource =>
+          filters.status === "active" && ready.has(resource.version_id) &&
+          defaultVersions.get(resource.encounter_id) === resource.version_id,
+        ));
         setVersionsById(new Map(versions.map(v => [v.version_id, v])));
         const known = new Map(
           [...activeEncounters, ...voidedEncounters].map((item) => [item.encounter_id, item]),
@@ -273,8 +280,6 @@ export default function PatientRecordsPage() {
               onPageChange={(hisPage) => update({ hisPage })} />
           </TabsContent> : null}
           <TabsContent value="mine" className="space-y-5">
-        {canWrite ? <BatchRecordLaunch resources={batchResources} disabled={batchResources.some((v) => !readyVersionIds.has(v.version_id))}
-          unavailableReason={patientRecordNotReadyReason(versionsById.get(batchResources.find(v => !readyVersionIds.has(v.version_id))?.version_id || ''))} /> : null}
         <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4">
           <label className="min-w-56 flex-1 text-sm">
             搜索病案号、就诊号、科室或诊断
@@ -286,7 +291,7 @@ export default function PatientRecordsPage() {
             />
           </label>
           <label className="text-sm">
-            处理情况
+            身份状态
             <select
               className="mt-1 block h-10 rounded-md border border-input bg-background px-3"
               value={filters.processing}
@@ -324,6 +329,8 @@ export default function PatientRecordsPage() {
             </label>
           ) : null}
         </div>
+        {canWrite && !loading && !error && filters.status === "active" && batchResources.length > 0
+          ? <BatchRecordLaunch resources={batchResources} onClear={() => setBatchResources([])} /> : null}
         {error ? (
           <div role="alert" className="rounded-md border border-destructive p-4 text-sm">
             {error}{" "}
@@ -362,7 +369,7 @@ export default function PatientRecordsPage() {
                   {canWrite ? <TableHead>选择</TableHead> : null}
                   <TableHead>病历</TableHead>
                   <TableHead>就诊概要</TableHead>
-                  <TableHead>处理情况</TableHead>
+                  <TableHead>病历状态</TableHead>
                   <TableHead className="w-80">操作</TableHead>
                 </TableRow>
               </TableHeader>
@@ -378,6 +385,17 @@ export default function PatientRecordsPage() {
                     : row.version;
                   const emptySource = filters.status === "active" && (patientRecordHasEmptySource(shownVersion)
                     || (row.kind === "encounter" && row.encounter.default_empty_source === true));
+                  const ready = row.kind === "encounter" && readyVersionIds.has(row.encounter.default_readable_version_id ?? "");
+                  const processing = shownVersion?.processing;
+                  const organizing = [processing?.recognition?.status, processing?.directory?.status, processing?.classification?.status]
+                    .some(status => status === "running" || status === "pending" || status === "queued");
+                  const state = filters.status === "voided" ? "已作废"
+                    : emptySource ? EMPTY_HIS_MESSAGE : pending ? "待确认身份" : ready ? "可运行检查"
+                    : organizing ? "正在整理" : "暂不可运行";
+                  const knownReason = organizing || processing?.classification?.status === "paused"
+                    ? patientRecordNotReadyReason(shownVersion) : null;
+                  const reason = state === "正在整理" || state === "暂不可运行"
+                    ? knownReason || "请打开病历查看处理情况。" : null;
                   return (
                     <TableRow key={`${row.kind}:${id}`}>
                       {canWrite ? <TableCell><input type="checkbox" aria-label={`选择病历 ${rowName(row)}`}
@@ -388,8 +406,7 @@ export default function PatientRecordsPage() {
                           if (row.kind !== 'encounter' || !row.encounter.default_readable_version_id) return;
                           setBatchResources((prev) => prev.some((v) => v.encounter_id === id) ? prev.filter((v) => v.encounter_id !== id)
                             : [...prev, { encounter_id: id, version_id: row.encounter.default_readable_version_id! }]);
-                        }} />{row.kind === 'encounter' && !emptySource && !readyVersionIds.has(row.encounter.default_readable_version_id || '')
-                          ? <span className="text-xs">{patientRecordNotReadyReason(shownVersion)}</span> : null}</TableCell> : null}
+                        }} /></TableCell> : null}
                       <TableCell className="font-medium">
                         <div>{rowName(row)}</div>
                         {record.uploaded_by !== userId ? (
@@ -397,21 +414,11 @@ export default function PatientRecordsPage() {
                         ) : null}
                       </TableCell>
                       <TableCell className="max-w-md break-words">
-                        <RecordVisitSummary summary={row.kind === "encounter" ? row.encounter.visit_summary : row.version.visit_summary}
-                          evidenceHref={field => {
-                            const encounterId = row.encounter?.encounter_id || shownVersion?.encounter_id;
-                            const versionId = row.kind === "encounter" ? row.encounter.default_readable_version_id : row.version.version_id;
-                            return encounterId && versionId ? visitEvidenceHref(encounterId, versionId, field) : undefined;
-                          }} />
+                        <RecordVisitSummary summary={row.kind === "encounter" ? row.encounter.visit_summary : row.version.visit_summary} />
                       </TableCell>
                       <TableCell>
-                        {filters.status === "voided"
-                          ? "已作废"
-                          : emptySource
-                            ? EMPTY_HIS_MESSAGE
-                            : pending
-                            ? "待确认身份"
-                            : `身份已确认 · ${row.kind === "encounter" ? row.encounter.version_count : 1} 版`}
+                        <span>{state}</span>
+                        {reason ? <p className="text-xs text-muted-foreground">{reason}</p> : null}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1">

@@ -10,12 +10,15 @@ function lines(file: string, pattern: RegExp): string[] {
     .filter(line => !/\b[A-Z_]*(?:KEY|TOKEN|SECRET|PASSWORD|DSN)\b|:\/\/[^ /]+:[^ /]+@/.test(line))
     .filter(line => pattern.test(line));
 }
-for (const name of ["external-apis", "external-tenants", "kb"]) {
-  test(`B14 ${name} management breadcrumbs return to management center`, () => {
-    const label = name === "kb" ? "管理" : "管理中心";
+for (const [name, label, href] of [
+  ["external-apis", "管理中心", "/platform-config"],
+  ["external-tenants", "管理中心", "/platform-config"],
+  ["kb", "资料库", "/library"],
+] as const) {
+  test(`B14 ${name} breadcrumbs return to ${label}`, () => {
     const matches = lines(`app/(admin)/${name}/page.tsx`, new RegExp(`label: "${label}"`));
     assert.ok(matches.length > 0);
-    for (const line of matches) assert.ok(line.includes(`label: "${label}", href: "/platform-config"`));
+    for (const line of matches) assert.ok(line.includes(`label: "${label}", href: "${href}"`));
     const entry = matchProductCapability(`/${name}`)!;
     assert.ok(entry);
     assert.equal(canAccessProductCapability(entry, { role: "viewer" }), false);
@@ -31,9 +34,11 @@ test("B16 both confirmation dialogs match fixed library PDF behavior", () => {
     assert.match(line, /资料库 PDF 固定使用 MinerU/);
     assert.doesNotMatch(line, /影响新上传知识库/);
   }
-  const copy = lines("app/(admin)/kb/page.tsx", /本页上传通过|description="以下默认/);
-  assert.equal(copy.length, 2);
-  assert.ok(copy.some(line => line.includes("统一资料库入库") && line.includes("固定使用 MinerU")));
+  const upload = lines("app/(admin)/kb/page.tsx", /await uploadKbLibraryDocuments/);
+  assert.equal(upload.length, 1);
+  const apiSource = readFileSync(new URL("../../src/lib/api.ts", import.meta.url), "utf8");
+  const adapter = apiSource.match(/export async function uploadKbLibraryDocuments[\s\S]*?\n\}\n/)?.[0];
+  assert.ok(adapter && /await uploadLibraryFiles\(\{\s*files: payload\.files,\s*upload_origin: "kb"/.test(adapter));
 });
 test("B18 review and general internal runs go directly to unified result detail", () => {
   for (const kind of ["review_run", "general_run"]) assert.equal(internalRunHref({ kind, run_id: "same/id" }), "/skill-runs/same%2Fid");

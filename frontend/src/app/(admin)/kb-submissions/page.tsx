@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { Main } from "@/components/layout/main";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
@@ -52,8 +53,8 @@ const STATUS_VARIANT: Record<string, "default" | "success" | "destructive" | "se
   rejected: "destructive",
 };
 const TIER_LABEL: Record<string, string> = {
-  system: "全局",
-  department: "部门级",
+  system: "系统",
+  department: "科室",
   personal: "个人",
 };
 
@@ -88,7 +89,7 @@ export default function KbSubmissionsPage(): JSX.Element {
       });
       setData(result);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载失败");
+      toast.error("上传申请暂时无法加载，请重试。");
     } finally {
       setLoading(false);
     }
@@ -96,11 +97,11 @@ export default function KbSubmissionsPage(): JSX.Element {
 
   async function handleApprove(requestId: string): Promise<void> {
     try {
-      const result = await approveKbSubmission(requestId);
-      toast.success(`已审批通过，KB 文档 ${result.created_doc_id} 已入库`);
+      await approveKbSubmission(requestId);
+      toast.success("已通过，资料已提交入库。");
       await load();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "审批失败");
+      toast.error("审批未完成，请确认权限或稍后重试。");
     }
   }
 
@@ -119,7 +120,7 @@ export default function KbSubmissionsPage(): JSX.Element {
       setRejectOpen(false);
       await load();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "拒绝失败");
+      toast.error("拒绝操作未完成，请确认权限或稍后重试。");
     } finally {
       setRejecting(false);
     }
@@ -133,8 +134,8 @@ export default function KbSubmissionsPage(): JSX.Element {
     <>
       <Header />
       <Main>
-        <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-2xl font-bold tracking-tight">KB 上传审批</h1>
+        <PageHeader title="资料上传审批" breadcrumbs={[{ label: "资料库", href: "/library" }]} />
+        <div className="mb-4 mt-4 flex justify-end">
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v === "all" ? "" : v); setPage(1); }}>
             <SelectTrigger className="w-[140px]"><SelectValue placeholder="全部状态" /></SelectTrigger>
             <SelectContent>
@@ -158,9 +159,7 @@ export default function KbSubmissionsPage(): JSX.Element {
                   <TableHeader>
                     <TableRow>
                       <TableHead>文档名称</TableHead>
-                      <TableHead className="w-[80px]">层级</TableHead>
-                      <TableHead className="w-[100px]">部门</TableHead>
-                      <TableHead className="w-[100px]">提交者</TableHead>
+                      <TableHead className="w-[80px]">范围</TableHead>
                       <TableHead className="w-[80px]">状态</TableHead>
                       <TableHead className="w-[160px]">提交时间</TableHead>
                       <TableHead className="w-[140px]">操作</TableHead>
@@ -178,12 +177,10 @@ export default function KbSubmissionsPage(): JSX.Element {
                             <span className="text-xs text-warning-fg">原始文件已上传，尚未入库为知识库文档</span>
                           ) : null}
                         </TableCell>
-                        <TableCell>{TIER_LABEL[item.requested_kb_tier] ?? item.requested_kb_tier}</TableCell>
-                        <TableCell>{item.requested_department_id || "-"}</TableCell>
-                        <TableCell className="text-sm">{item.submitter_user_id}</TableCell>
+                        <TableCell>{TIER_LABEL[item.requested_kb_tier] ?? "未注明"}</TableCell>
                         <TableCell>
                           <Badge variant={STATUS_VARIANT[item.approval_status] ?? "secondary"}>
-                            {STATUS_LABEL[item.approval_status] ?? item.approval_status}
+                            {STATUS_LABEL[item.approval_status] ?? "状态待确认"}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-sm">{formatDate(item.created_at)}</TableCell>
@@ -191,10 +188,10 @@ export default function KbSubmissionsPage(): JSX.Element {
                           {item.approval_status === "pending" && item.submitter_user_id !== user?.user_id ? (
                             <div className="flex gap-1">
                               <Button variant="ghost" size="sm" onClick={() => void handleApprove(item.request_id)} title="通过">
-                                <Check className="h-4 w-4 text-success-fg" />
+                                <Check className="mr-1 h-4 w-4 text-success-fg" aria-hidden="true" />通过
                               </Button>
                               <Button variant="ghost" size="sm" onClick={() => openReject(item.request_id)} title="拒绝">
-                                <X className="h-4 w-4 text-danger-fg" />
+                                <X className="mr-1 h-4 w-4 text-danger-fg" aria-hidden="true" />拒绝
                               </Button>
                             </div>
                           ) : item.approval_status === "pending" ? (
