@@ -89,13 +89,18 @@ export function renderGap(r:GapRule,labels:{id:string;word:string}[]) {
 export function formatReadbackForDisplay(text='') {
   return text.replace(/。+、/gu,'、').replace(/。{2,}/gu,'。');
 }
+export function formatAspectNameForDisplay(name:string) {
+  return name.replace(/[。、]+(?=\s*$)/u,'');
+}
+export function joinAspectNamesForDisplay(names:readonly string[]) {
+  return names.map(formatAspectNameForDisplay).join('、');
+}
 export function renderCore(a:CoreAnswer,aspects:Aspect[],labels:{id:string;word:string}[],files:MethodReference[],plainRecordSources=false) {
-  const joinAspects=(names:string[])=>names.map(name=>name.replace(/[。、]+(?=\s*$)/u,'')).join('、');
-  const listed=(ids:string[])=>joinAspects(ids.map(id=>aspects.find(x=>x.id===id)?.label||'已移除的方面'));
+  const listed=(ids:string[])=>joinAspectNamesForDisplay(ids.map(id=>aspects.find(x=>x.id===id)?.label||'已移除的方面'));
   const na={C5:'all',C6:'exclude',C7:'no',C8:'independent'};
   if('mode' in a&&a.mode===na[a.key as keyof typeof na])return naMeanings[a.key]!;
   switch(a.key){
-    case 'C1':return a.aspects.length?'本次检查：'+joinAspects(a.aspects.map(x=>x.label))+'。':'添加检查方面后，这里会显示本次要查的事。';
+    case 'C1':return a.aspects.length?'本次检查：'+joinAspectNamesForDisplay(a.aspects.map(x=>x.label))+'。':'添加检查方面后，这里会显示本次要查的事。';
     case 'C2':return `检查范围：${a.range||'尚未填写'}\n判断对象：${a.unit||'尚未填写'}${a.note?'\n补充：'+a.note:''}`;
     case 'C3':return aspects.map(x=>{const s=a.standards.find(s=>s.aspect_id===x.id);if(!s?.mode)return x.label+'：尚未选择标准来源。';const names={reference:plainRecordSources?'看所选资料':'使用所选资料',input:plainRecordSources?'看病历里有没有写':'使用记录中的标准',own:'我来写判断标准',combined:'几种办法一起用'};
       let line=x.label+'：'+names[s.mode]+'。';if(s.mode==='reference'||s.mode==='combined'&&s.parts.includes('reference'))line+=s.file_ids.map(id=>{const f=files.find(f=>f.file_id===id);return f?`将使用：《${f.name}》（${f.version_label}）。`:'尚未选择可用资料。';}).join('');

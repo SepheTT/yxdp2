@@ -1,6 +1,6 @@
 "use client";
 import {Button} from '@/components/ui/button';
-import type {CoreKey} from '@/lib/authoring-light';
+import {joinAspectNamesForDisplay,type CoreKey} from '@/lib/authoring-light';
 import type {BridgeMaterialDefinitionBasis} from '@/lib/api';
 
 export const bridgeMaterialBasisLabels:Record<BridgeMaterialDefinitionBasis,string>={
@@ -44,7 +44,7 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
     {entry.definition&&<p className="whitespace-pre-wrap break-words">{entry.definition}</p>}
     <dl className="b2-material-details">
       <dt>{entry.purpose==='target'?'检查记录':'参考记录'}</dt><dd>{entry.sources.length?entry.sources.join('、'):'记录范围待核对'}</dd>
-      <dt>评价方面</dt><dd>{entry.aspects.length?entry.aspects.join('、'):'检查方面待核对'}</dd>
+      <dt>评价方面</dt><dd>{entry.aspects.length?joinAspectNamesForDisplay(entry.aspects):'检查方面待核对'}</dd>
     </dl>
     <details><summary>展开原文与出处</summary><div className="b2-material-originals">
       {entry.originals.map(editOriginal)}
