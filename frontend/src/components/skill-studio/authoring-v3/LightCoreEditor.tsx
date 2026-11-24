@@ -1,7 +1,7 @@
 "use client";
 import {Plus, Trash2} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {blankBasis, blankGap, coreCopy, naMeanings, renderGap, type Aspect, type Basis, type CoreAnswer, type CoreKey, type GapRule, type MethodReference} from '@/lib/authoring-light';
+import {blankBasis, blankGap, coreCopy, joinAspectNamesForDisplay, naMeanings, renderGap, type Aspect, type Basis, type CoreAnswer, type CoreKey, type GapRule, type MethodReference} from '@/lib/authoring-light';
 import {AspectCopy} from './AspectCopy';
 
 export function LightText({label,value,onChange,optional=false,help,area=true,id,invalid=false,errorId,placeholder,autoFocus=false}: {
@@ -81,7 +81,7 @@ export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedS
           const source=a.standards.find(s=>s.aspect_id===sourceId);
           if(!source||!usable(source))return [];
           onChange({...a,standards:aspects.map(x=>targets.some(t=>t.id===x.id)?{...structuredClone(source),aspect_id:x.id}:a.standards.find(s=>s.aspect_id===x.id)||blankBasis(x.id))});
-          return ['已应用到：'+targets.map(x=>x.label).join('、')+'。请核对后确认这一题。'];
+          return ['已应用到：'+joinAspectNamesForDisplay(targets.map(x=>x.label))+'。请核对后确认这一题。'];
         }}
       />}</>;
   }
@@ -89,7 +89,7 @@ export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedS
     <Choices id="overview" title="只有概括性说明时，怎么使用？" value={a.overview} options={[["limited","只能支持一部分判断"],["insufficient","不足以支持这项判断"],["unused","本任务不采用此类说明"]]} onChange={overview=>onChange({...a,overview:overview as typeof a.overview})}/>
     {(a.overview==='limited'||a.overview==='insufficient')&&<LightText {...field('limit')} label="具体能判断到哪一步？" value={a.limit} onChange={limit=>onChange({...a,limit})}/>}</>;
   if(a.key==='C5')return <><Choices id="single-record" title="一次性记录怎么处理？" value={a.mode} options={[["all","不涉及：单次记录照常检查。",naMeanings.C5],["partial","只检查其中几个方面"],["none","本任务范围内没有一次性记录"],["other","另写处理办法"]]} onChange={mode=>onChange({...a,mode:mode as typeof a.mode})}/>
-    {a.mode==='partial'&&<><Checks title="一次性记录需要检查哪些方面？" aspects={aspects} values={a.aspect_ids} onChange={aspect_ids=>onChange({...a,aspect_ids})}/><p className="bl-callout">其余方面在一次性记录中不评：{aspects.filter(x=>!a.aspect_ids.includes(x.id)).map(x=>x.label).join('、')||'无'}。其他对象仍按各自适用方面检查。</p></>}
+    {a.mode==='partial'&&<><Checks title="一次性记录需要检查哪些方面？" aspects={aspects} values={a.aspect_ids} onChange={aspect_ids=>onChange({...a,aspect_ids})}/><p className="bl-callout">其余方面在一次性记录中不评：{joinAspectNamesForDisplay(aspects.filter(x=>!a.aspect_ids.includes(x.id)).map(x=>x.label))||'无'}。其他对象仍按各自适用方面检查。</p></>}
     {a.mode&&a.mode!=='all'&&<LightText {...field('note')} label={a.mode==='other'?'写下处理办法':'补充说明'} optional={a.mode!=='other'} value={a.note} onChange={note=>onChange({...a,note})}/>}</>;
   if(a.key==='C6'){
     const options:[string,string,string?][]=[["exclude","不涉及：范围外记录和计划不参与判断。",naMeanings.C6],["include","纳入判断"],["background","仅作背景参考"],["conditional","有条件参与"],["partial","只让部分情况参与（在下方说明例外，其余均不参与）"]];

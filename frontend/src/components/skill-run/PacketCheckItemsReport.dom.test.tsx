@@ -151,6 +151,22 @@ test('F4 general judgement on hidden normal items stays in the notes, never on u
   assert.ok(screen.getByText('有 1 项按通用标准判断。'));assert.equal(screen.queryByText('仅对实际采用通用标准的已完成项标注。'),null);
   assert.equal(within(detail()).queryByText(/判断标准：通用标准/),null);
 });
+test('D26 result notes join aspect labels without changing the underlying report',()=>{
+  const labels=['核对指标一。','核对 U.S.。','核对字段分隔符是否为;','核对指标、日期、'];
+  const v=value(labels.map((check_label,i)=>({
+    ...item(i+1,'no_concern'),check_label,policy_notice:'通用标准',policy_applied:true,
+    preparation_warnings:[{code:'narrative_proposals_discarded',notice:'整理提醒原文',discarded_count:0,discarded:[]}],
+  })));
+  const before=structuredClone(v);
+  const joined='核对指标一、核对 U.S.、核对字段分隔符是否为;、核对指标、日期';
+  render(<CheckItemsReport report={v}/>);
+  assert.ok(screen.getByText(joined+' 按通用标准判断'));
+  notes();
+  assert.ok(screen.getByText('有 4 项按通用标准判断。'));
+  assert.ok(screen.getByText('涉及方面：'+joined+'。'));
+  assert.ok(screen.getByText('涉及方面：'+joined+'。请结合原文核对。'));
+  assert.deepEqual(v,before);
+});
 test('reason prose shows readable evidence names and author words instead of internal numbers and codes (three object kinds)',()=>{
   for(const kind of ['合成用药','合成收费项','合成检验']){
     const it={...item(1,'issue'),object_name:kind,reason:'见E0002与E0009，故选manual_required。',recommendation:'请核对E0002。'} as CheckItem;
