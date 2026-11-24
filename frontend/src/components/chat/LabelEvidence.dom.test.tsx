@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import React from "react";
 import { JSDOM } from "jsdom";
+import { setRole } from "./entry-audit-test-support";
 import { isControlledExcerptPublication, type DocumentAnswerEnvelope } from "@/lib/document-grounded-chat";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/chat/s" });
 for (const [key, value] of Object.entries({window: dom.window, self: dom.window, document: dom.window.document,
   navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element,
-  Node: dom.window.Node, Event: dom.window.Event, MutationObserver: dom.window.MutationObserver,
-  React, IS_REACT_ACT_ENVIRONMENT: true, getComputedStyle: dom.window.getComputedStyle.bind(dom.window)})) {
+  Node: dom.window.Node, MutationObserver: dom.window.MutationObserver,
+  Event: dom.window.Event, CustomEvent: dom.window.CustomEvent, React, IS_REACT_ACT_ENVIRONMENT: true, getComputedStyle: dom.window.getComputedStyle.bind(dom.window)})) {
   Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, "localStorage", {value: {getItem: () => null}, configurable: true});
@@ -14,9 +15,11 @@ async function main() {
   const { render, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
   const { DocumentGroundedAnswerCard } = await import("./DocumentGroundedAnswer");
   const { ComposerVerificationControl } = await import("./ComposerVerificationControl");
-  const scope = render(<ComposerVerificationControl expanded mode="enhanced" onChange={() => {}}/>);
+  setRole("member");
+  const scope = render(<ComposerVerificationControl mode="enhanced" onChange={() => {}}/>);
   assert.equal(scope.queryByRole("checkbox"), null);
-  assert.equal(scope.getByRole("button", {name: "尝试核对后回答"}).getAttribute("aria-pressed"), "true");
+  fireEvent.click(scope.getByRole("button", {name: /^回答方式/}));
+  assert.equal(scope.getByRole("button", {name: /^尝试再核对/}).getAttribute("aria-pressed"), "true");
   cleanup();
   const metadata = {match_label: "通用名一致", package_version: "test-v1", data_license: "测试授权",
     label_id: "1", section: "药物相互作用", item_no: 0, sqlite_sha256: "a".repeat(64)};
@@ -42,10 +45,24 @@ async function main() {
   const view = render(<DocumentGroundedAnswerCard sessionId="s" feedbackEnabled={false} envelope={envelope}/>);
   assert.match(view.container.textContent || "", /甲药片.*某甲公司.*H00000001/);
   assert.match(view.container.textContent || "", /第 1 条/);
-  assert.match(view.container.textContent || "", /通用名一致.*test-v1.*测试授权/);
+  assert.match(view.container.textContent || "", /通用名一致.*测试授权/);
+  assert.doesNotMatch(view.container.textContent || "", /test-v1/);
+  assert.equal(view.queryByText("技术详情"),null);
   assert.doesNotMatch(view.container.textContent || "", /第 null 页|第  页|页码待核/);
   fireEvent.click(view.getByRole("button", {name: "核对当前来源"}));
   await waitFor(() => assert.match(view.container.textContent || "", /说明书库版本已变/));
+  cleanup();
+  setRole("admin");
+  const admin=render(<DocumentGroundedAnswerCard sessionId="s" feedbackEnabled={false} envelope={envelope}/>);
+  assert.doesNotMatch(admin.container.textContent || "", /test-v1/);
+  for (const summary of admin.getAllByText("技术详情")) {
+    const details=summary.closest("details")!;
+    details.open=true;
+    fireEvent(details,new window.Event("toggle"));
+  }
+  assert.ok(admin.getByText("数据包 test-v1"));
+  assert.match(admin.container.textContent || "", /通用名一致.*测试授权/);
+  cleanup();
   console.log("Label enhanced evidence DOM: passed");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

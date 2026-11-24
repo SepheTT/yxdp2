@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import React from "react";
 import { JSDOM } from "jsdom";
+import { mock } from "./entry-audit-test-support";
 
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
@@ -41,6 +42,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(globalThis, "React", { value: React, configurable: true });
 
 
+mock("../../lib/auth-context",{useOptionalAuth:()=>({user:{role:"admin"},loading:false})});
+
 async function main() {
   const { render, fireEvent, screen, cleanup } = await import("@testing-library/react");
   const { PiChatExecutionRail } = await import("./PiChatExecutionRail");
@@ -52,7 +55,8 @@ async function main() {
     admin:{run_id:"constructed-run",model_calls:0,verification:"passed"}})!;
   render(<PiChatExecutionRail activity={activity} onSelectRef={() => undefined} />);
   assert.ok(screen.getAllByText(summary).length > 0);
-  fireEvent.click(screen.getByRole("button",{name:"技术详情"}));
+  const diagnostics=screen.getByText("技术详情").closest("details")!;
+  diagnostics.open=true;fireEvent(diagnostics,new window.Event("toggle"));
   assert.ok(screen.getByText("流程收尾检查通过，不代表回答或内容审核通过"));
   assert.ok(screen.getAllByText(/未完成/).length > 0);
   cleanup();

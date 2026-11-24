@@ -32,19 +32,19 @@ function _iconFor(meta: ArtifactMeta, previewable: boolean) {
 }
 
 function _typeLabel(meta: ArtifactMeta, previewable: boolean): string {
-  if (!previewable) return "File";
-  if (_isSvg(meta)) return "SVG";
+  if (!previewable) return "文件";
+  if (_isSvg(meta)) return "图片";
   switch (meta.content_type) {
     case "markdown":
-      return "Markdown";
+      return "文档";
     case "html":
-      return "HTML";
+      return "网页";
     case "code":
-      return "Code";
+      return "代码";
     case "text":
-      return "Text";
+      return "文本";
     default:
-      return "Document";
+      return "文档";
   }
 }
 
@@ -139,7 +139,7 @@ export function ArtifactEntryCard({
           variant="ghost"
           className="h-8 w-8 shrink-0 p-0 text-muted-foreground hover:text-foreground"
           onClick={handleClick}
-          aria-label="预览 artifact"
+          aria-label="预览文件"
           title="预览"
         >
           <Eye className="h-4 w-4" />
@@ -152,7 +152,7 @@ export function ArtifactEntryCard({
           variant="ghost"
           className="h-8 w-8 shrink-0 p-0 text-muted-foreground hover:text-foreground"
           onClick={onDownload}
-          aria-label="下载 artifact"
+          aria-label="下载文件"
           title="下载"
         >
           <Download className="h-4 w-4" />

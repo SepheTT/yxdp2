@@ -18,6 +18,10 @@ function explainedTerminal(tool: FinishedTool): boolean {
   }
   if (!payload || typeof payload !== "object") return false;
   const result = payload as Record<string, unknown>;
+  const sourceQa = result.sourceQa as {version?: string; status?: string} | undefined;
+  if (result.mode === "source_qa" && result.terminal === true && sourceQa
+    && ["source-qa/v1", "source-qa/v2"].includes(sourceQa.version ?? "")
+    && ["failed", "cancelled"].includes(sourceQa.status ?? "")) return true;
   return result.contract_version === "pi_default_agent_terminal/v1"
     && result.status === "failed" && Boolean(chatReviewFailureMessage(result.error_code));
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import ArtifactCard from "@/components/chat/ArtifactCard";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import type { ArtifactPanelData } from "@/components/chat/ArtifactPanel";
@@ -33,9 +34,9 @@ export function MessageBlockRenderer({
     if (block.renderAsPre) {
       return (
         <React.Fragment>
-          <pre className="text-xs whitespace-pre-wrap font-mono opacity-60 max-h-[400px] overflow-auto">
+          <AdminTechnicalDetails>{() => <pre className="max-h-[400px] overflow-auto whitespace-pre-wrap text-xs">
             {block.text}
-          </pre>
+          </pre>}</AdminTechnicalDetails>
           {showStreamingCursor ? <StreamingCursor /> : null}
         </React.Fragment>
       );

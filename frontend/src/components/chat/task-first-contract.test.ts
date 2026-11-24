@@ -11,7 +11,7 @@ assert.doesNotMatch(rootPage, /createChatSession|listChatSessions|getChatSession
 
 const composer = source("./NewTaskComposer.tsx");
 assert.match(composer, /beginFirstTurnHandoff\(\{/);
-assert.match(composer, /modelName: selectedModelId/);
+assert.match(composer, /modelName: canChooseModel \? selectedModelId : undefined/);
 assert.match(composer, /createSession: createChatSession/);
 assert.match(composer, /enterCreatedTask\(handoff\)/);
 

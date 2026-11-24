@@ -4,8 +4,6 @@ import { useState } from "react";
 import {
   AlertTriangle,
   Check,
-  ChevronDown,
-  ChevronRight,
   Copy,
   Download,
   FileText,
@@ -17,10 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-} from "@/components/ui/collapsible";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { downloadChatArtifact } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -68,16 +63,15 @@ type AssistantTurnCardProps = {
   onSelectKnowledgeSource?: (sourceRef: string) => void;
 };
 
-function statusLabel(status: AssistantTurnView["status"], view: AssistantTurnView): string {
-  if (view.flags?.cancelledWithResult) return "已停止，但已有结果已保留";
-  if (view.flags?.runningWithResult) return "正在处理，已有结果";
-  if (status === "running") return "进行中";
-  if (status === "partial_success") return "部分完成";
-  if (status === "failed") return "未完成";
-  if (status === "blocked") return "需要处理";
-  if (status === "cancelled") return "已停止";
-  return "完成";
-}
+const resultWarningCopy: Record<NonNullable<AssistantTurnView["warningSummary"]>["category"], string> = {
+  network_restricted: "有些网页没能打开，结果可能缺少相关内容。",
+  timeout: "有些内容没能在规定时间内查完。",
+  tool_failed: "有些内容未能处理，请核对已给出的结果。",
+  blocked: "有些内容未能读取，结果可能不全。",
+  cancelled: "处理已停止，已给出的结果仍可查看。",
+  source_quality: "有些出处未能核对，请对照原文。",
+  unknown: "这次只完成了一部分，请核对已给出的结果。",
+};
 
 function OpenPanelAction({
   action,
@@ -238,7 +232,7 @@ function TurnBodyBlock({
       {showTitle ? (
         <div className="mb-2 flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
           <FileText className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">{body.title || "技能输出"}</span>
+          <span className="min-w-0 truncate">{body.title || "能力输出"}</span>
         </div>
       ) : null}
       {body.type === "markdown" ? (
@@ -291,16 +285,6 @@ function resultUnitTitle(unit: ResultUnit, actions: TurnAction[]): string {
     return openAction.panelData.title!;
   }
   return "结果";
-}
-
-function visibleActivitySummary(value: string | undefined): string | undefined {
-  const summary = value?.trim();
-  if (!summary) return undefined;
-  const normalized = summary.toLowerCase();
-  if (["执行完成", "处理完成", "完成", "done", "completed", "success", "succeeded"].includes(normalized)) {
-    return undefined;
-  }
-  return summary;
 }
 
 function ResultList({
@@ -412,12 +396,10 @@ export function AssistantTurnCard({
   knowledgeGrounding = null,
   onSelectKnowledgeSource,
 }: AssistantTurnCardProps) {
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const hasDetails = view.activityDetails.length > 0 || view.warningDetails.length > 0;
   const primaryContentKind = selection ? "selection_prompt" : view.primaryContent.kind;
   const isFailure = primaryContentKind === "failure";
   const isResultGroup = primaryContentKind === "result_group";
-  const activitySummary = visibleActivitySummary(view.activitySummary);
   const genericSummaries = new Set([
     "已生成结果，可在右侧查看。",
     "已生成结果",
@@ -436,9 +418,11 @@ export function AssistantTurnCard({
   const visibleTitle = isResultGroup && onlyResultTitle === view.displayTitle
     ? undefined
     : view.displayTitle;
-  const decisionNotice = view.status === "partial_success" || view.flags?.cancelledWithResult
-    ? view.warningSummary?.text || statusLabel(view.status, view)
-    : undefined;
+  const publicWarnings = new Set(view.warningDetails.filter(item => item.affectsResult).map(item => resultWarningCopy[item.category]));
+  if (view.warningSummary?.affectsResult) publicWarnings.add(resultWarningCopy[view.warningSummary.category]);
+  if (view.flags?.cancelledWithResult) publicWarnings.add(resultWarningCopy.cancelled);
+  if (view.status === "partial_success" && !publicWarnings.size) publicWarnings.add(resultWarningCopy.unknown);
+  const decisionNotice = [...publicWarnings].filter(Boolean).join(" ");
 
   return (
     <section
@@ -524,34 +508,21 @@ export function AssistantTurnCard({
         {!selection && view.status === "running" && !piExperience ? (
           <div className="flex items-center gap-2 text-xs leading-5 text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin text-primary" />
-            <span>{view.flags?.runningWithResult ? "仍在继续处理" : activitySummary || "正在处理你的请求"}</span>
+            <span>{view.flags?.runningWithResult ? "仍在继续处理" : "正在处理你的请求"}</span>
           </div>
         ) : null}
 
-        {!selection && decisionNotice ? (
+        {!selection && !isFailure && decisionNotice ? (
           <div className="flex min-w-0 items-start gap-2 text-xs leading-5 text-warning-fg">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
             <span className="min-w-0 break-words">{decisionNotice}</span>
           </div>
         ) : null}
-
-        {hasDetails && !piExperience ? (
-          <button
-            type="button"
-            className="inline-flex w-fit items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-expanded={detailsOpen}
-            data-assistant-diagnostics-trigger="true"
-            onClick={() => setDetailsOpen((open) => !open)}
-          >
-            <span>查看执行详情</span>
-            {detailsOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-          </button>
-        ) : null}
       </div>
 
       {hasDetails && !piExperience ? (
-        <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
-          <CollapsibleContent>
+        <AdminTechnicalDetails className="mt-2">
+          {() => (
             <div className="mt-2 space-y-1.5 rounded-xl bg-surface-subtle/70 px-3 py-2">
               {view.warningDetails.map((item, index) => (
                 <div key={item.key} className="flex min-w-0 gap-2 text-[11px] leading-5 text-warning-fg">
@@ -579,8 +550,8 @@ export function AssistantTurnCard({
                 <div className="pt-1 text-[11px] text-muted-foreground">{timestamp}</div>
               ) : null}
             </div>
-          </CollapsibleContent>
-        </Collapsible>
+          )}
+        </AdminTechnicalDetails>
       ) : null}
     </section>
   );

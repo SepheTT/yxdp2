@@ -27,7 +27,7 @@ export const notices:string[]=[];
 mock('sonner',{toast:{error:(text:string)=>notices.push(text),success:(text:string)=>notices.push(text),info:(text:string)=>notices.push(text)}});
 export let role='admin';
 export function setRole(value:string){role=value;}
-mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role,access_profile:'chat_first'}})});
+mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role,access_profile:'chat_first'}}), useOptionalAuth:()=>({user:{user_id:'synthetic-user',role,access_profile:'chat_first'}})});
 mock('next/navigation',{useRouter:()=>({push(){},replace(){},refresh(){}}),useParams:()=>({sessionId:'existing'}),
   usePathname:()=>'/chat/existing',useSearchParams:()=>new URLSearchParams()});
 export const skill=(id:string,extra={})=>({skill_id:id,skill_name:'同名合成能力',skill_code:id,skill_category:'general',status:'published',

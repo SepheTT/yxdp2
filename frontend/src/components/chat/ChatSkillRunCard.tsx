@@ -2,9 +2,11 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { RunResultStatusBadge } from '@/components/shared/RunResultStatusBadge';
+import { getRunResultStatus } from '@/lib/run-result-status';
 import { ApiRequestError, cancelSkillRun, getChatSkillRunCard, getUnifiedSkillRunDetail, type ChatSkillRunCardData } from '@/lib/api';
 import { batchResultKind, exportRunExcel } from '@/components/skill-run/runResultActions';
-import { RunFailureMessage } from '@/components/skill-run/RunFailureMessage';
+import { ChatFailureMessage } from './ChatFailureMessage';
 
 const active = (card: ChatSkillRunCardData) => ['pending', 'queued', 'running', 'retrying', 'cancelling'].includes(card.status);
 export function ChatSkillRunCard({ initialCard, sessionId }: { initialCard: ChatSkillRunCardData; sessionId: string }) {
@@ -34,14 +36,16 @@ export function ChatSkillRunCard({ initialCard, sessionId }: { initialCard: Chat
     setCard(await getChatSkillRunCard(sessionId, card.run_id));
   } catch { setError('停止未确认，请重试'); } finally { setBusy(false); } };
   const completedCheck = card.status === 'success' && card.result_kind === 'check';
+  const detailNote = card.result_kind === 'check' ? getRunResultStatus(card)?.detailNote : undefined;
   const stats = completedCheck && card.counts ? [
     ['问题', card.counts.issues], ['需人工', card.counts.manual], ['未查完', card.counts.unfinished],
   ].filter(([, value]) => value !== null && value !== undefined).map(([label, value]) => `${label} ${value}`) : [];
-  return <section aria-label="技能运行结果" className="space-y-2 rounded-lg border border-faint bg-surface-raised p-4">
-    <div className="flex items-center justify-between gap-2"><strong>{readError === 'forbidden' || readError === 'missing' ? '技能运行' : card.title}</strong><span role="status" className="text-sm text-muted-foreground">{readError === 'forbidden' ? '当前无权查看此运行' : readError === 'missing' ? '此运行不存在或已删除' : card.status === 'failed' ? '运行失败' : card.progress_label}</span></div>
+  return <section aria-label="能力运行结果" className="space-y-2 rounded-lg border border-faint bg-surface-raised p-4">
+    <div className="flex items-center justify-between gap-2"><strong>{readError === 'forbidden' || readError === 'missing' ? '能力运行' : card.title === '技能运行' ? '能力运行' : card.title}</strong>{readError === 'forbidden' || readError === 'missing' ? <span role="status" className="text-sm text-muted-foreground">{readError === 'forbidden' ? '当前无权查看此运行' : '此运行不存在或已删除'}</span> : <RunResultStatusBadge run={card} />}</div>
     {readError !== 'forbidden' && readError !== 'missing' ? <>
-      {card.status === 'failed' && card.failure_summary ? <div className="text-danger-fg"><RunFailureMessage status={card.status} error={card.failure_summary} stage={card.failure_stage} /></div> : null}
+      {card.status === 'failed' && card.failure_summary ? <div className="text-danger-fg"><ChatFailureMessage status={card.status} error={card.failure_summary} stage={card.failure_stage} /></div> : null}
       {stats.length && card.counts ? <p className="text-sm">{stats.join(' · ')} {({ item: '项', record: '份', object: '个对象' })[card.counts.unit]}</p> : null}
+      {detailNote ? <p className="text-sm text-muted-foreground">{detailNote}</p> : null}
       {completedCheck && card.coverage_note ? <p className="text-sm text-muted-foreground">{card.coverage_note}</p> : null}
       {completedCheck && card.issues_preview?.length ? <ul className="space-y-1 text-sm">{card.issues_preview.slice(0, 2).map((issue, i) => <li key={i}><Link className="underline" href={issue.report_href}>{issue.kind === 'manual' ? '需人工 · ' : ''}{issue.title}</Link></li>)}</ul> : null}
       <div className="flex flex-wrap gap-2">

@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import type { SkillItem } from "@/lib/api";
 import { filterActivePublishedSkills } from "@/lib/skills";
-import { skillRecommendationCategory, SkillMaterialRequirementsSummary } from "./SkillRecommendationCards";
+import { SkillMaterialRequirementsSummary } from "./SkillRecommendationCards";
 import { ReferencedFileChips, type ReferencedFile } from "./ReferencedFileChips";
 import type { ComposerSkill } from './composer-state';
 
@@ -60,7 +60,10 @@ export const ChatInputArea = React.memo(function ChatInputArea({
   const isBusy = status === 'submitted' || status === 'streaming';
   const controlsDisabled = disabled || isBusy;
   const activeSkills = useMemo(() => filterActivePublishedSkills(skills), [skills]);
-  const filteredSkills = activeSkills.filter(skill => `${skill.skill_name} ${skillRecommendationCategory(skill.skill_category) || ''}`.toLocaleLowerCase().includes(skillSearch.toLocaleLowerCase()));
+  const visibleSkills = activeSkills.map(skill => ({
+    skill,
+    purpose: skill.material_requirements?.description?.trim() || skill.description?.trim() || skill.clinical_intent?.trim() || '',
+  })).filter(({skill, purpose}) => `${skill.skill_name} ${purpose}`.toLocaleLowerCase().includes(skillSearch.trim().toLocaleLowerCase()));
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -79,8 +82,8 @@ export const ChatInputArea = React.memo(function ChatInputArea({
         {materialChecklist}
         {selectedSkill && !materialChecklist ? <div className="px-1 pt-1">
           <span className="inline-flex max-w-full items-center gap-1 rounded-sm border border-info-border bg-info-bg px-2 py-1 text-xs text-info-fg">
-            <span className="truncate">技能：{selectedSkill.name}</span>
-            <Button type="button" variant="ghost" size="icon" className="size-5 shrink-0" disabled={controlsDisabled} onClick={onClearSkill} aria-label={`取消技能 ${selectedSkill.name}`}><X className="size-3" /></Button>
+            <span className="truncate">能力：{selectedSkill.name}</span>
+            <Button type="button" variant="ghost" size="icon" className="size-5 shrink-0" disabled={controlsDisabled} onClick={onClearSkill} aria-label={`取消选择 ${selectedSkill.name}`}><X className="size-3" /></Button>
           </span>
         </div> : null}
         {(attachedFiles.length > 0 || referencedFiles.length > 0) && <div className="flex flex-wrap gap-2 px-1 pt-2" data-testid="composer-context-files">
@@ -114,21 +117,19 @@ export const ChatInputArea = React.memo(function ChatInputArea({
               </PopoverContent>
             </Popover>}
             {!documentMode && (activeSkills.length > 0 || skillsLoading || skillsError || onRetrySkills) && <Popover open={skillsOpen && !controlsDisabled} onOpenChange={open => { setSkillsOpen(open); if (open) onSkillsOpen?.(); }}>
-              <PopoverTrigger asChild><Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs text-muted-foreground" disabled={controlsDisabled}>技能<ChevronDown className="ml-1 size-3" /></Button></PopoverTrigger>
-              <PopoverContent align="start" side="top" className="w-80 p-2">
-                {skillsLoading ? <p role="status" className="p-2 text-xs text-muted-foreground">正在加载技能…</p> : skillsError ? <div role="alert" className="p-2 text-xs text-danger-fg">{skillsError}<Button type="button" variant="outline" size="sm" disabled={controlsDisabled} onClick={onRetrySkills}>重试加载技能</Button></div> : <>
-                  <input type="search" aria-label="搜索技能" placeholder="搜索技能" disabled={controlsDisabled} value={skillSearch} onChange={event => setSkillSearch(event.target.value)} className="mb-2 h-8 w-full rounded-sm border border-border bg-surface px-2 text-xs" />
+              <PopoverTrigger asChild><Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs text-muted-foreground" disabled={controlsDisabled}>能力<ChevronDown className="ml-1 size-3" /></Button></PopoverTrigger>
+              <PopoverContent align="start" side="top" className="w-[460px] max-w-[calc(100vw-2rem)] p-2">
+                {skillsLoading ? <p role="status" className="p-2 text-xs text-muted-foreground">正在加载能力…</p> : skillsError ? <div role="alert" className="p-2 text-xs text-danger-fg">{skillsError}<Button type="button" variant="outline" size="sm" disabled={controlsDisabled} onClick={onRetrySkills}>重试加载能力</Button></div> : <>
+                  <input type="search" aria-label="搜索能力" placeholder="搜索能力" disabled={controlsDisabled} value={skillSearch} onChange={event => setSkillSearch(event.target.value)} className="mb-2 h-8 w-full rounded-sm border border-border bg-surface px-2 text-xs" />
                   <div className="max-h-60 overflow-auto">
-                    {!filteredSkills.length && <p className="p-2 text-xs text-muted-foreground">暂无可用技能</p>}
-                    {filteredSkills.map(skill => {
-                      const categoryLabel = skillRecommendationCategory(skill.skill_category);
-                      return <button type="button" key={skill.skill_id} disabled={controlsDisabled} className="block w-full rounded-sm px-2 py-2 text-left hover:bg-surface-hover" onClick={() => { setSkillsOpen(false); setSkillSearch(''); onSkillSelect(skill.skill_id); }}>
-                      <span className="block text-sm font-medium">{skill.skill_name}</span>
-                      <span className="block truncate text-xs text-muted-foreground" title={skill.description || skill.clinical_intent || undefined}>{skill.material_requirements?.description || skill.description?.trim() || skill.clinical_intent?.trim() || '用途未填写'}</span>
-                      {categoryLabel && <span className="block text-[11px] text-muted-foreground">{categoryLabel}</span>}
-                      <SkillMaterialRequirementsSummary requirements={skill.material_requirements} />
-                    </button>;
-                    })}
+                    {!visibleSkills.length && <p className="p-2 text-xs text-muted-foreground">暂无可用能力</p>}
+                    {visibleSkills.map(({skill, purpose}) => (
+                      <button type="button" key={skill.skill_id} disabled={controlsDisabled} className="block w-full break-words rounded-sm px-2 py-2 text-left hover:bg-surface-hover" onClick={() => { setSkillsOpen(false); setSkillSearch(''); onSkillSelect(skill.skill_id); }}>
+                        <span className="block text-sm font-medium">{skill.skill_name}</span>
+                        {purpose && purpose !== skill.skill_name ? <span className="block text-xs text-muted-foreground">{purpose}</span> : null}
+                        <SkillMaterialRequirementsSummary requirements={skill.material_requirements} />
+                      </button>
+                    ))}
                   </div>
                 </>}
               </PopoverContent>
@@ -142,7 +143,7 @@ export const ChatInputArea = React.memo(function ChatInputArea({
         </div>
       </form>
       {recoveryNotice}
-      {!documentMode && (attachedFiles.length > 0 || referencedFiles.length > 0) && <p className="mt-2 px-1 text-xs text-muted-foreground">需要结构化结果，可在“技能”中选择合适技能。</p>}
+      {!documentMode && (attachedFiles.length > 0 || referencedFiles.length > 0) && <p className="mt-2 px-1 text-xs text-muted-foreground">需要结构化结果，可在“能力”中选择合适的能力。</p>}
     </div>
   </div>;
 });

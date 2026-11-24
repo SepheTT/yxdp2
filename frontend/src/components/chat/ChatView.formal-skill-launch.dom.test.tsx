@@ -54,12 +54,12 @@ async function chooseRecord() {
 }
 test('new task sends a material-only fixed record into a formal run, with no Pi first-turn', async () => {
   render(<NewTaskComposer />);
-  await waitFor(() => assert.equal(screen.getByRole('button', { name: '查资料回答' }).getAttribute('aria-pressed'), 'true'));
-  await waitFor(() => assert.equal((screen.getByRole('button', { name: '技能' }) as HTMLButtonElement).disabled, false));
-  fireEvent.click(screen.getByRole('button', { name: '技能' }));
+  await waitFor(() => assert.ok(screen.getByRole('button', { name: /回答方式.*直接给出处/ })));
+  await waitFor(() => assert.equal((screen.getByRole('button', { name: '能力' }) as HTMLButtonElement).disabled, false));
+  fireEvent.click(screen.getByRole('button', { name: '能力' }));
   fireEvent.click(await screen.findByText('固定病历检查'));
   await chooseRecord();
-  assert.equal(screen.queryByRole('button', { name: '查资料回答' }), null);
+  assert.equal(screen.queryByRole('button', { name: /^回答方式/ }), null);
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.deepEqual(nav, ['/chat/new-chat']));
   assert.equal(creates, 1); assert.equal(posts.length, 1); assert.equal(ordinary.length, 0);
@@ -77,15 +77,15 @@ test('existing default expands materials, retries an uncertain launch with the s
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.ok(screen.getByText('响应丢失')));
   fireEvent.click(screen.getByRole('button', { name: '重试原任务' }));
-  await waitFor(() => assert.equal(screen.getAllByRole('region', { name: '技能运行结果' }).length, 1));
+  await waitFor(() => assert.equal(screen.getAllByRole('region', { name: '能力运行结果' }).length, 1));
   assert.equal(creates, 0); assert.equal(posts.length, 2); assert.deepEqual(posts[0], posts[1]); assert.equal(ordinary.length, 0);
   assert.equal(posts[0].chat_origin?.session_id, 'existing');
   assert.equal('source_qa_mode' in posts[0], false);
 });
 test('dismissing this draft default allows an ordinary prepare-mode question without changing session preference', async () => {
   render(<ChatView sessionId="existing" session={session as never} initialMessages={[]} initialRunProgressByToolCall={{}} models={[]} skills={[skill] as never} onSessionUpdate={() => {}} />);
-  await waitFor(() => assert.ok(screen.getByRole('button', { name: '取消技能 固定病历检查' })));
-  fireEvent.click(screen.getByRole('button', { name: '取消技能 固定病历检查' }));
+  await waitFor(() => assert.ok(screen.getByRole('button', { name: '取消选择 固定病历检查' })));
+  fireEvent.click(screen.getByRole('button', { name: '取消选择 固定病历检查' }));
   fireEvent.change(screen.getByRole('textbox', { name: '消息' }), { target: { value: '新的普通问题' } });
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.equal(ordinary.length, 1));
@@ -147,8 +147,8 @@ for (const failure of ['storage', 'navigation'] as const) test(`${failure} hando
 });
 test('an uncertain new skill launch unlocks its draft and keeps the original request for explicit retry', async () => {
   render(<NewTaskComposer />);
-  await waitFor(() => assert.equal((screen.getByRole('button', { name: '技能' }) as HTMLButtonElement).disabled, false));
-  fireEvent.click(screen.getByRole('button', { name: '技能' }));
+  await waitFor(() => assert.equal((screen.getByRole('button', { name: '能力' }) as HTMLButtonElement).disabled, false));
+  fireEvent.click(screen.getByRole('button', { name: '能力' }));
   fireEvent.click(await screen.findByText('固定病历检查'));
   await chooseRecord();
   const input = screen.getByRole('textbox', { name: '消息' }) as HTMLTextAreaElement;

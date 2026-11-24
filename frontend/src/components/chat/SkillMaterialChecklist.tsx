@@ -36,12 +36,12 @@ export function useComposerMaterials(skill: ComposerSkill | null, attached: Atta
     setLoading(true);
     const requestedVersion = skill.versionId || (pinned.current?.selection === selection ? pinned.current.versionId : undefined);
     void getSkillRunConfigV2(skill.skillId, requestedVersion).then(async value => {
-      if (value.skill_id !== skill.skillId || !value.selected_version_id || value.selected_version_published === false || requestedVersion && value.selected_version_id !== requestedVersion) throw Error('所选技能版本不可用，请重新选择');
+      if (value.skill_id !== skill.skillId || !value.selected_version_id || value.selected_version_published === false || requestedVersion && value.selected_version_id !== requestedVersion) throw Error('所选能力版本不可用，请重新选择');
       const recordFields = materialFields(value).filter(f => f.type === 'encounter' || f.type === 'list<encounter>');
       const next = { ...newSkillMaterialDraft(value), files: assignMaterialFiles(value, latestDraft.current.files.map(f => ({ ...f, slotKey: undefined }))) };
       if (pool.length && recordFields.length === 1) next.recordsByField[String(recordFields[0].key)] = await hydrateRunPreselection(pool, value.skill_id);
       if (live) { pinned.current = { selection, versionId: value.selected_version_id! }; setConfig(value); setDraft(d => ({ ...next, files: assignMaterialFiles(value, d.files) })); if (recordFields.length === 1) setPendingRecords([]); }
-    }).catch(reason => { if (live) setError(reason instanceof Error ? reason.message : '技能材料要求加载失败'); })
+    }).catch(reason => { if (live) setError(reason instanceof Error ? reason.message : '能力材料要求加载失败'); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [selection, revision]);
@@ -98,15 +98,15 @@ export function SkillMaterialChecklist({ skill, config, draft, onChange, loading
   const dedicated = isDedicatedSkillRunEntry(config);
   return <section data-testid="skill-material-checklist" className="mb-2 space-y-2 rounded-md border border-faint bg-surface-raised p-3 text-left">
     <div className="flex flex-wrap items-center gap-2 text-sm"><strong>{config?.skill_name || skill.name}</strong><span className="text-muted-foreground">· {config?.description || config?.clinical_intent || (loading ? '读取材料要求…' : '用途未填写')}</span>
-      <button type="button" className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground" aria-label={`取消技能 ${skill.name}`} disabled={disabled || opening} onClick={onCancel}>取消技能<X className="size-3" /></button></div>
+      <button type="button" className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground" aria-label={`取消选择 ${skill.name}`} disabled={disabled || opening} onClick={onCancel}>取消选择<X className="size-3" /></button></div>
     {loading ? <p role="status" className="text-xs">正在读取材料要求…</p> : error ? <p role="alert" className="text-xs text-destructive">{error}<Button type="button" variant="link" disabled={disabled} onClick={onRetry}>重试</Button></p>
       : config && !dedicated ? <SkillRunMaterialForm key={`${config.skill_id}:${config.selected_version_id}`} config={config} draft={draft} onChange={onChange} compact disabled={disabled || opening} text={text} preselectedFileId={tableTarget(config) ? initialTableFile.current : undefined} /> : null}
     {pendingRecords.length ? <div className="text-xs text-muted-foreground"><Files className="mr-1 inline size-3" />{pendingRecords.length} 份病历尚未分配，请选择用途或移除后另开病历问答。
       {recordFields.length ? <select aria-label="病历用于" value="" disabled={disabled} className="rounded-sm border border-input bg-background p-1" onChange={event => { const key = event.target.value; if (!key) return; onChange(d => ({ ...d, recordsByField: { ...d.recordsByField, [key]: [...(d.recordsByField[key] || []), ...pendingRecords] } })); onRemovePending?.(); }}><option value="">请选择病历用途</option>{recordFields.map(f => <option key={String(f.key)} value={String(f.key)}>{String(f.label || f.key)}</option>)}</select> : null}<Button type="button" variant="link" disabled={disabled} onClick={onRemovePending}>移除未分配病历</Button></div> : null}
-    {config && dedicated ? <><p className="text-xs text-muted-foreground">此技能使用专用运行入口，材料需在运行页填写。</p>
+    {config && dedicated ? <><p className="text-xs text-muted-foreground">这项能力使用专用运行入口，材料需在运行页填写。</p>
       <Button type="button" variant="outline" size="sm" disabled={disabled || opening || draft.preparing || draft.files.some(f => f.status === 'uploading') || pendingRecords.length > 0}
         onClick={async () => { setOpening(true); setHandoffError(''); try { router.push(`/skills/${encodeURIComponent(config.skill_id)}/run?skill_version_id=${encodeURIComponent(config.selected_version_id || '')}`); }
-          catch (reason) { setHandoffError(reason instanceof Error ? reason.message : '材料未能带入，请重试'); } finally { setOpening(false); } }}><ExternalLink className="mr-1 size-3" />{opening ? '正在带入材料…' : '打开技能运行页'}</Button></> : null}
+          catch (reason) { setHandoffError(reason instanceof Error ? reason.message : '材料未能带入，请重试'); } finally { setOpening(false); } }}><ExternalLink className="mr-1 size-3" />{opening ? '正在带入材料…' : '打开运行页'}</Button></> : null}
     {handoffError ? <p role="alert" className="text-xs text-destructive">{handoffError}</p> : null}
   </section>;
 }
@@ -118,7 +118,7 @@ export function PendingComposerMaterials({ records, files, disabled, onClearReco
   const router = useRouter();
   const [error, setError] = useState('');
   return <div className="space-y-1 text-xs text-muted-foreground">
-    {records.length ? <div><Files className="mr-1 inline size-3" />已选 {records.length} 份固定版本病历。发送后会推荐能处理这些病历的技能，也可从“技能”菜单直接选。
+    {records.length ? <div><Files className="mr-1 inline size-3" />已选 {records.length} 份固定版本病历。发送后会推荐能处理这些病历的能力，也可从“能力”菜单直接选。
       <Button type="button" variant="link" disabled={disabled} onClick={onClearRecords}>移除病历</Button>
       {records.length === 1 ? <Button type="button" variant="link" disabled={disabled} onClick={async () => {
         try { const { newPatientRecordChat } = await import('@/lib/patient-record-chat'); const row = records[0]; const id = await newPatientRecordChat(row.encounter_id, row.version_id); router.push(`/chat/${id}`); }

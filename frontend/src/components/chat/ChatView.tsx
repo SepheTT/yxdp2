@@ -1,5 +1,9 @@
 "use client";
 import { SkillRecommendationCards } from "./SkillRecommendationCards";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
+import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
+import { isSourceQaResult, prepareSourceQaAnswer, type SourceQaResult } from "./source-qa-presentation";
+import { sourceQaRetryOrigin, type SourceQaRetryRequest } from "./source-qa-retry";
 import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 import {EnhancedVerificationStatus} from './PublicationNotice';
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
@@ -29,7 +33,7 @@ import {
 } from "lucide-react";
 import { ComposerVerificationControl } from "./ComposerVerificationControl";
 import { composerCanSend, composerSourceQaMode, menuComposerSkill, type ComposerSkill } from "./composer-state";
-import { RunFailureMessage } from '@/components/skill-run/RunFailureMessage';
+import { ChatFailureMessage } from './ChatFailureMessage';
 import { SourceQaSources, isSourceQaInvocation, type SourceQaRetryScope } from "@/components/chat/SourceQaSources";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
@@ -332,6 +336,7 @@ export function PendingChatTurnStatus({
   assistantHasDefaultAgentTool = false,
   requestUsesDirectEndpoint = false,
   requestIsTask = false,
+  requestIsSourceQa = false,
   kbFastProgress,
   runProgressByToolCall,
 }: {
@@ -342,6 +347,7 @@ export function PendingChatTurnStatus({
   assistantHasDefaultAgentTool?: boolean;
   requestUsesDirectEndpoint?: boolean;
   requestIsTask?: boolean;
+  requestIsSourceQa?: boolean;
   kbFastProgress?: KbAnswerProgress | null;
   runProgressByToolCall: Record<string, RunProgressState>;
 }) {
@@ -383,12 +389,14 @@ export function PendingChatTurnStatus({
       data-testid="pi-provisional-turn"
       data-tool-call-id={toolCallId}
     >
-      <PiChatExecutionRail
+      {requestIsSourceQa ? <div role="status" className="my-2 rounded-lg border border-faint bg-surface-raised px-3 py-2 text-sm text-muted-foreground">
+        进行中 · 等待开始
+      </div> : <PiChatExecutionRail
         activity={runProgressByToolCall[toolCallId]?.activity}
         pendingKind={requestUsesDirectEndpoint ? "kb_fast_answer" : requestIsTask ? "task" : undefined}
         pendingProgress={requestUsesDirectEndpoint ? kbFastProgress : undefined}
         onSelectRef={ignoreKnowledgeSourceSelection}
-      />
+      />}
     </div>
   );
 }
@@ -688,6 +696,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 }, ref) {
   const router = useRouter();
   const { user: recordUser } = useAuth();
+  const canChooseModel = useCanViewTechnicalDetails();
   const [patientPicker, setPatientPicker] = useState(false);
   const [pendingRecord, setPendingRecord] = useState<PendingRecordSelection | null>(initialSubmission?.materialRecord || null);
   const policyAllowsSend = composerCanSend(session, readOnly);
@@ -731,6 +740,9 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     setSourceQaMode(initialSubmission?.sourceQaMode || (["source-qa/v1", "source-qa/v2"].includes(session.source_qa_preferences?.default || "") ? "source_qa" : "enhanced"));
   }, [sessionId, session.source_qa_preferences?.default]);
   const [enhancedRetry, setEnhancedRetry] = useState<{ messageId: string; scope: EnhancedRetryScope } | null>(null);
+  const [sourceQaPrefill, setSourceQaPrefill] = useState<{messageId: string; scope: EnhancedRetryScope | null} | null>(null);
+  const [retryWithCurrentSources, setRetryWithCurrentSources] = useState<ReadonlySet<string>>(() => new Set());
+  const [handledSourceQaRetryError, setHandledSourceQaRetryError] = useState<Error | null>(null);
   const [kbFastProgress, setKbAnswerProgress] = useState<KbAnswerProgress | null>(null);
   const [controlledOutputMode, setControlledOutputMode] = useState<"excerpt" | "explanation">(
     process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true"
@@ -740,6 +752,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const [activeRequestTransport, setActiveRequestTransport] = useState<ChatRequestTransport | null>(null);
   // A request carrying a capability or files goes through task handling, not answer verification.
   const [activeRequestTaskRoute, setActiveRequestTaskRoute] = useState(false);
+  const [activeRequestSourceQa, setActiveRequestSourceQa] = useState(false);
   const activeRequestTransportRef = useRef<ChatRequestTransport | null>(null);
   const evidenceFirstRequestActiveRef = useRef(false);
   const chatDataLengthRef = useRef(0);
@@ -748,7 +761,9 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     transport: ChatRequestTransport,
     answerMode?: KbAnswerMode | null,
     taskRoute = false,
+    sourceQa = false,
   ) => {
+    setActiveRequestSourceQa(sourceQa);
     activeRequestTransportRef.current = transport;
     setActiveRequestTransport(transport);
     setActiveRequestTaskRoute(taskRoute);
@@ -759,6 +774,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     }
   }, []);
   const finishActiveRequest = useCallback((terminal: ChatRequestTerminal) => {
+    setActiveRequestSourceQa(false);
     finishChatRequestLifecycle({
       terminal,
       evidenceFirstRequestActiveRef,
@@ -856,6 +872,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   }, [artifactData?.livePreviewId, closeArtifact]);
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
+  const sourceQaHistory = useRef<unknown>(initialRunProgressByToolCall);
+  useEffect(() => { sourceQaHistory.current = initialRunProgressByToolCall; }, [initialRunProgressByToolCall]);
   const normalizedInitialRunProgress = useMemo(
     () => normalizeRunProgressByToolCall(initialRunProgressByToolCall),
     [initialRunProgressByToolCall],
@@ -863,6 +881,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(normalizedInitialRunProgress);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [modelLocked, setModelLocked] = useState(modelSelectionLocked);
+  const [changingModel, setChangingModel] = useState(false);
 
   useEffect(() => setModelLocked(modelSelectionLocked), [modelSelectionLocked]);
   const effectiveArtifactData = useMemo(() => {
@@ -967,6 +986,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     failed: boolean;
   } | null>(null);
   const composerRetryMessageRef = useRef<{ id: string; content: string } | null>(null);
+  const sourceQaRetry = useRef<{turnId: string; body: SourceQaRetryRequest; pending: boolean; accepted: boolean} | null>(null);
+  const sourceQaRetryRejected = useRef(false);
 
   useEffect(() => {
     setRunProgressByToolCall(normalizedInitialRunProgress);
@@ -1068,6 +1089,12 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
           selectedCollectionIds: pendingFirstTurn.selectedCollectionIds ?? [],
         }).requestBody;
       }
+      const retry = sourceQaRetry.current;
+      const retryOptions = requestBody as Partial<SourceQaRetryRequest> | undefined;
+      if (retry && retryOptions?.client_message_id === retry.body.client_message_id
+        && retryOptions?.retry_source_message_id === retry.body.retry_source_message_id) {
+        return retry.body;
+      }
       const lastMsg = [...msgs].reverse().find((message) => message.role === "user");
       const requestAnswerMode = answerModeForQuestion(
         kbAnswerMode,
@@ -1149,6 +1176,14 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       if (requestQaMode) body.source_qa_mode = requestQaMode;
       else delete body.source_qa_mode;
       if (body.source_qa_mode === "source_qa") {
+        if (Array.isArray(selectionBody.selected_document_ids) && Array.isArray(selectionBody.selected_collection_ids)) {
+          body.selected_document_ids = selectionBody.selected_document_ids;
+          body.selected_collection_ids = selectionBody.selected_collection_ids;
+          if (Array.isArray(selectionBody.referenced_file_ids) && selectionBody.referenced_file_ids.length) {
+            body.referenced_file_ids = selectionBody.referenced_file_ids;
+          }
+          return body;
+        }
         body.selected_document_ids = activeKbScope.selectedDocumentIds;
         body.selected_collection_ids = activeKbScope.selectedCollectionIds;
       } else if (requestQaMode === "enhanced" && Array.isArray(selectionBody.selected_document_ids)
@@ -1164,24 +1199,35 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       return body;
     },
     onFinish: (message, options) => {
+      sourceQaRetry.current = null;
       if (options.finishReason === "error") {
         setStreamError(streamErrorBanner(message));
       }
       finishActiveRequest(options.finishReason === "error" ? "error" : "success");
     },
     onResponse: async (response) => {
+      const retry = sourceQaRetry.current;
       if (!response.ok) {
+        if (retry && [403, 404, 409, 422].includes(response.status)) {
+          setRetryWithCurrentSources(current => new Set(current).add(retry.turnId));
+          sourceQaRetry.current = null;
+          sourceQaRetryRejected.current = true;
+          if (!retry.accepted) setMessages(current => current.filter(message => message.id !== retry.body.client_message_id));
+          toast.error("原请求无法按原资料重试，请回到该条回答重新提问。");
+        }
         try {
           const payload = await response.clone().json();
           if (payload.detail?.composer_policy) onSessionUpdate({ ...session, composer_policy: payload.detail.composer_policy });
         } catch { /* Non-JSON transport failures keep the existing error path. */ }
       }
       if (response.ok) {
+        if (retry) retry.accepted = true;
         composerRetryMessageRef.current = null;
         const submission = composerSubmissionRef.current;
         if (submission) {
           submission.accepted = true;
           setEnhancedRetry(null);
+          setSourceQaPrefill(null);
           if (!submission.materialTask && composerInputRef.current === submission.draft) setInput("");
           setMenuSkill((selected) => selected?.skillId === submission.requestedSkillId ? null : selected);
         }
@@ -1202,6 +1248,12 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       );
     },
     onError: (err) => {
+      if (sourceQaRetryRejected.current) {
+        sourceQaRetryRejected.current = false;
+        setHandledSourceQaRetryError(err);
+        finishActiveRequest("error");
+        return;
+      }
       if (composerSubmissionRef.current) composerSubmissionRef.current.failed = true;
       setStreamError(err.message || "网络错误，请重试");
       finishActiveRequest("error");
@@ -1209,6 +1261,15 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   });
   composerInputRef.current = input;
   chatDataLengthRef.current = Array.isArray(data) ? data.length : 0;
+
+  const abandonSourceQaRetry = useCallback(() => {
+    const retry = sourceQaRetry.current;
+    if (!retry || retry.pending) return;
+    sourceQaRetry.current = null;
+    if (!retry.accepted) setMessages(current => current.filter(message => message.id !== retry.body.client_message_id));
+    setStreamError(null);
+    setHandledSourceQaRetryError(error ?? null);
+  }, [error, setMessages]);
 
   const startInitialSubmission = useCallback(() => {
     const pending = initialSubmissionRef.current;
@@ -1220,7 +1281,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     setStreamError(null);
     shouldFollowScrollRef.current = true;
     beginActiveRequest(configuredRequestTransport, pending.answerMode,
-      Boolean(pending.requestedSkillId || pending.files.length || pending.referencedFiles.length));
+      Boolean(pending.requestedSkillId || pending.files.length || pending.referencedFiles.length),
+      !documentMode && session.session_type === "chat" && pendingFirstTurnRequestBody(pending).source_qa_mode === "source_qa");
     void append(
       {
         id: pending.submissionId,
@@ -1233,7 +1295,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
           : undefined,
       },
     );
-  }, [append, beginActiveRequest, configuredRequestTransport, policyAllowsSend, submitBlockedReason]);
+  }, [append, beginActiveRequest, configuredRequestTransport, policyAllowsSend, submitBlockedReason, documentMode, session.session_type]);
 
   useEffect(() => {
     startInitialSubmission();
@@ -1272,10 +1334,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       void getSkillRunConfigV2(candidate.skillId, candidate.skillVersionId).then(config => {
         if (!policyAllowsSendRef.current) return;
         if (config.skill_id !== candidate.skillId || config.selected_version_id !== candidate.skillVersionId ||
-            !config.selected_version_published || !config.can_run) throw Error('所选技能版本已失效或无运行权限，请从技能菜单重新选择');
+            !config.selected_version_published || !config.can_run) throw Error('所选能力版本已失效或无运行权限，请从能力菜单重新选择');
         if (candidate.materialRequirements?.chat_prepare_supported === false) {
           const href = dedicatedCapabilityEntryHref(candidate);
-          if (!href) throw Error('技能运行入口不可用，请从技能菜单重新选择');
+          if (!href) throw Error('能力运行入口不可用，请从能力菜单重新选择');
           router.push(href);
         } else {
           // An explicit current draft wins; otherwise use only this recommendation's accepted user turn.
@@ -1288,7 +1350,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
           setMenuSkill({ skillId: candidate.skillId, versionId: candidate.skillVersionId, name: candidate.name,
             source: 'recommendation', selectionSourceTurnId: candidate.selectionSourceTurnId });
         }
-      }).catch(reason => { setStreamError(reason instanceof Error ? reason.message : '技能材料要求读取失败，请重试'); })
+      }).catch(reason => { setStreamError(reason instanceof Error ? reason.message : '无法读取所需材料，请重试'); })
         .finally(() => { capabilitySelectionSubmittingRef.current = false; setCapabilitySelectionSubmitting(false); });
       return true;
     }
@@ -1553,7 +1615,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const [dismissDefault, setDismissDefault] = useState(false);
   useEffect(() => {
     if (!dismissDefault && !menuSkill && session.default_skill_id && !documentMode && session.session_type === 'chat') {
-      setMenuSkill({ skillId: session.default_skill_id, name: session.default_skill_name || '默认技能', source: 'menu' });
+      setMenuSkill({ skillId: session.default_skill_id, name: session.default_skill_name || '默认能力', source: 'menu' });
     }
   }, [session.default_skill_id, dismissDefault, menuSkill, documentMode, session.session_type, session.default_skill_name]);
   const skillLaunch = useChatSkillLaunch(getUserId(), sessionId, async () => {
@@ -1582,6 +1644,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       return;
     }
     setSourceQaMode("enhanced");
+    setSourceQaPrefill(null);
     setEnhancedRetry({ messageId, scope: retryScope });
     setInput(question);
     requestAnimationFrame(() => scrollRef.current?.parentElement?.querySelector("textarea")?.focus());
@@ -1663,6 +1726,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       try {
         const full = await getChatSession(sessionId);
         if (cancelled) return;
+        sourceQaHistory.current = full.runProgressByToolCall;
         const progressMap = normalizeRunProgressByToolCall(full.runProgressByToolCall ?? {});
         setRunProgressByToolCall((current) => {
           let merged = current;
@@ -1726,6 +1790,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         if (cancelled) {
           return;
         }
+        sourceQaHistory.current = full.runProgressByToolCall;
         const progressMap = normalizeRunProgressByToolCall(full.runProgressByToolCall ?? {});
         setRunProgressByToolCall((current) => {
           let merged = current;
@@ -1843,14 +1908,15 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent, retryMessageId?: string) => {
       e.preventDefault();
-      if (!policyAllowsSendRef.current || lifecycleBusy || skillLaunch.busy) return;
+      if (!policyAllowsSendRef.current || lifecycleBusy || skillLaunch.busy || sourceQaRetry.current?.pending) return;
       if (menuSkill || skillLaunch.pending) {
         if (statusRef.current === 'submitted' || statusRef.current === 'streaming') return;
         if (!skillLaunch.pending && (!skillReady || materials.pendingRecords.length)) return;
+        abandonSourceQaRetry();
         void skillLaunch.submit(async () => {
-          if (!materials.config || !skillReady || materials.pendingRecords.length) throw Error('请先补齐并核对技能材料');
+          if (!materials.config || !skillReady || materials.pendingRecords.length) throw Error('请先补齐并核对所需材料');
           return prepareSkillLaunch(materials.config, materials.draft);
-        }, input, { title: materials.config?.skill_name || menuSkill?.name || '技能任务',
+        }, input, { title: materials.config?.skill_name || menuSkill?.name || '能力任务',
           selectionSourceTurnId: menuSkill?.selectionSourceTurnId }).catch(reason => {
           if (reason instanceof MaterialPreparationError) materials.setDraft(d => ({ ...(reason.materialDraft || d), refreshResults: reason.refreshResults }));
           toast.error(reason instanceof Error ? reason.message : '启动未确认，请重试原请求');
@@ -1911,7 +1977,20 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         );
         return;
       }
-      const retryScope = canPrefillEnhanced && sourceQaMode === "enhanced" ? enhancedRetry?.scope : undefined;
+      if (sourceQaPrefill && (sourceQaMode !== "source_qa" || materialTask || attachedFiles.length || !canPrefillEnhanced)) {
+        toast.error("请先核对这次要查的资料，再发送。");
+        return;
+      }
+      const sourceQaScope = sourceQaPrefill?.scope;
+      if (sourceQaPrefill && !sourceQaScope && !referencedFiles.length && !activeKbScope.selectedDocumentIds.length && !activeKbScope.selectedCollectionIds.length) {
+        setRefPickerOpen(true);
+        return;
+      }
+      if (sourceQaScope && !referencesMatchRetryScope(referencedFiles, sourceQaScope)) {
+        toast.error(RETRY_REFERENCE_MISMATCH);
+        return;
+      }
+      const retryScope = sourceQaScope ?? (canPrefillEnhanced && sourceQaMode === "enhanced" ? enhancedRetry?.scope : undefined);
       if (retryScope && !referencesMatchRetryScope(referencedFiles, retryScope)) {
         toast.error(RETRY_REFERENCE_MISMATCH);
         return;
@@ -1931,14 +2010,18 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       const ordinalCandidate = selectedMenuSkillId || retryScope ? null : capabilitySelectionCandidateForOrdinal(input, currentSelection);
       if (ordinalCandidate) {
         e.preventDefault();
+        abandonSourceQaRetry();
         selectCapability(ordinalCandidate, input);
         return;
       }
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
       const hasReferences = referencedFiles.length > 0;
       if (!input.trim() && !hasAttachments && !hasReferences) return;
+      abandonSourceQaRetry();
       beginActiveRequest(configuredRequestTransport, requestAnswerMode,
-        Boolean(selectedMenuSkillId || session.default_skill_id || hasAttachments || hasReferences));
+        Boolean(selectedMenuSkillId || session.default_skill_id || hasAttachments || hasReferences),
+        !documentMode && !controlledEvidence && session.session_type === "chat" && session.source_qa_enabled
+          && !materialTask && !session.default_skill_id && !hasAttachments && sourceQaMode === "source_qa");
       // SDK handleSubmit clears input before HTTP acceptance and hides AbortError.
       // Own the draft until acceptance, including pre-request failures.
       const submission = {
@@ -1982,6 +2065,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       });
     },
     [
+      abandonSourceQaRetry,
       attachedFiles,
       append,
       beginActiveRequest,
@@ -1989,6 +2073,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       currentSelection,
       canPrefillEnhanced,
       enhancedRetry,
+      sourceQaPrefill,
+      activeKbScope,
+      controlledEvidence,
+      session.source_qa_enabled,
       sourceQaMode,
       finishActiveRequest,
       hasParsingFiles,
@@ -2223,13 +2311,18 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
   const handleModelChange = useCallback(
     async (modelId: string) => {
-      if (modelLocked || modelId === currentModel) return;
-      const updated = await updateChatSession(sessionId, {
-        model_name: modelId,
-      });
-      onSessionUpdate(updated);
+      if (!canChooseModel || modelLocked || changingModel || modelId === currentModel) return;
+      setChangingModel(true);
+      try {
+        const updated = await updateChatSession(sessionId, { model_name: modelId });
+        onSessionUpdate(updated);
+      } catch {
+        toast.error("切换模型失败，仍使用当前模型，请重试");
+      } finally {
+        setChangingModel(false);
+      }
     },
-    [sessionId, currentModel, modelLocked, onSessionUpdate]
+    [sessionId, currentModel, modelLocked, canChooseModel, changingModel, onSessionUpdate]
   );
 
   const handleClearContext = useCallback(async () => {
@@ -2273,8 +2366,77 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     [skills, session.session_type]
   );
 
+  const submitSourceQaRetry = useCallback((retry: NonNullable<typeof sourceQaRetry.current>, replay = false) => {
+    if (retry.pending) return;
+    retry.pending = true;
+    sourceQaRetryRejected.current = false;
+    sourceQaRetry.current = retry;
+    setStreamError(null);
+    userStoppedRef.current = false;
+    shouldFollowScrollRef.current = true;
+    beginActiveRequest(configuredRequestTransport, undefined, false, true);
+    const request = replay
+      ? reload({body: retry.body})
+      : append({id: retry.body.client_message_id, role: "user", content: retry.body.content}, {body: retry.body});
+    void request.catch(() => {
+      if (sourceQaRetry.current === retry) setStreamError("暂未确认是否收到重试，可继续原请求。");
+      finishActiveRequest("error");
+    }).finally(() => { retry.pending = false; });
+  }, [append, beginActiveRequest, configuredRequestTransport, finishActiveRequest, reload]);
+
+  const retrySourceQa = useCallback((result: SourceQaResult, message: Message) => {
+    if (!canPrefillEnhanced || sourceQaRetry.current?.pending || composerSubmissionRef.current
+      || statusRef.current === "submitted" || statusRef.current === "streaming") return;
+    if (input.trim()) {
+      toast.error("请先处理输入框里的草稿，再重试。");
+      return;
+    }
+    const unsettled = sourceQaRetry.current;
+    if (unsettled?.turnId === result.turn_id) {
+      submitSourceQaRetry(unsettled, true);
+      return;
+    }
+    const origin = sourceQaRetryOrigin(result, message, sourceQaHistory.current);
+    if (origin && !retryWithCurrentSources.has(result.turn_id)
+      && result.failure?.kind !== "reading_consistency" && result.failure?.kind !== "verification" && result.question) {
+      abandonSourceQaRetry();
+      submitSourceQaRetry({turnId: result.turn_id, body: {
+        content: result.question, retry_source_message_id: origin, client_message_id: nextChatMessageId(),
+      }, pending: false, accepted: false});
+      return;
+    }
+    if (!result.question?.trim()) {
+      toast.error("原问题没有记录，请在输入框重新提问。");
+      return;
+    }
+    const scope = result.scope;
+    // The host sends an explicit empty object for the default authorized scope.
+    // An absent or malformed historical scope still requires a new selection.
+    const knownScope = scope && typeof scope === "object" && !Array.isArray(scope)
+      && Object.entries(scope).every(([key, ids]) => ["doc_ids", "collection_ids", "file_ids"].includes(key)
+        && Array.isArray(ids) && ids.every(id => typeof id === "string"));
+    if (!knownScope && (referencedFiles.length || activeKbScope.selectedDocumentIds.length || activeKbScope.selectedCollectionIds.length)) {
+      toast.error("原资料范围没有记录。请先处理当前引用，再选择这次要查的资料。");
+      return;
+    }
+    abandonSourceQaRetry();
+    setEnhancedRetry(null);
+    setSourceQaMode("source_qa");
+    setSourceQaPrefill({messageId: message.id, scope: knownScope ? {
+      selectedDocumentIds: stableUniqueScopeIds(scope.doc_ids ?? []),
+      selectedCollectionIds: stableUniqueScopeIds(scope.collection_ids ?? []),
+      referencedFileIds: stableUniqueScopeIds(scope.file_ids ?? []),
+    } : null});
+    setInput(result.question);
+    requestAnimationFrame(() => scrollRef.current?.parentElement?.querySelector("textarea")?.focus());
+  }, [abandonSourceQaRetry, activeKbScope, canPrefillEnhanced, input, referencedFiles.length, retryWithCurrentSources, setInput, submitSourceQaRetry]);
+
   const handleRetry = useCallback(() => {
     if (!policyAllowsSendRef.current) return;
+    if (sourceQaRetry.current) {
+      submitSourceQaRetry(sourceQaRetry.current, true);
+      return;
+    }
     setStreamError(null);
     if (initialSubmissionRef.current && !initialSubmissionStartedRef.current) {
       startInitialSubmission();
@@ -2283,7 +2445,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     const pending = initialSubmissionRef.current;
     if (pending && !initialSubmissionAcceptedRef.current) {
       beginActiveRequest(configuredRequestTransport, pending.answerMode,
-        Boolean(pending.requestedSkillId || pending.files.length || pending.referencedFiles.length));
+        Boolean(pending.requestedSkillId || pending.files.length || pending.referencedFiles.length),
+        !documentMode && session.session_type === "chat" && pendingFirstTurnRequestBody(pending).source_qa_mode === "source_qa");
       void reload({
         body: pending.requestedSkillId
           ? { requested_skill_id: pending.requestedSkillId }
@@ -2304,7 +2467,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     void reload(lastUser && session.runtime_kind === "pi_v1" ? {
       body: { retry_source_message_id: lastUser.id, client_message_id: crypto.randomUUID() },
     } : undefined);
-  }, [beginActiveRequest, configuredRequestTransport, input, kbAnswerMode, messages, session.runtime_kind, reload, startInitialSubmission, wrappedHandleSubmit]);
+  }, [beginActiveRequest, configuredRequestTransport, input, kbAnswerMode, messages, session.runtime_kind, session.session_type, documentMode, reload, startInitialSubmission, submitSourceQaRetry, wrappedHandleSubmit]);
 
   useEffect(() => {
     if (!policyAllowsSendRef.current || !queuedFastRegeneration || kbAnswerMode !== "fast_answer" || status !== "ready") {
@@ -2485,7 +2648,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         existingHandoff,
         pending,
         title: `基于来源创建任务：${question.replace(/\s+/g, " ").slice(0, 24)}`,
-        modelName: currentModel || undefined,
+        modelName: canChooseModel ? currentModel || undefined : undefined,
         createSession: createChatSession,
       });
       if (!handoff) return;
@@ -2510,11 +2673,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       deepAnalysisPreparationRef.current = false;
       setDeepAnalysisLaunching(false);
     }
-  }, [currentModel, pendingDeepAnalysis, router]);
+  }, [canChooseModel, currentModel, pendingDeepAnalysis, router]);
 
   return (
     <TooltipProvider delayDuration={300}>
-      {patientPicker && policyAllowsSend ? <PatientRecordPicker open mode="select_material" onClose={() => setPatientPicker(false)} onSelect={record => { setPendingRecord(record); if (!input.trim()) setInput('请推荐能处理所选病历的技能'); }} /> : null}
+      {patientPicker && policyAllowsSend ? <PatientRecordPicker open mode="select_material" onClose={() => setPatientPicker(false)} onSelect={record => { setPendingRecord(record); if (!input.trim()) setInput('请推荐能处理所选病历的能力'); }} /> : null}
       <div className="flex h-full bg-background">
         <div
           className={`flex h-full min-w-0 flex-col transition-all duration-200 ${
@@ -2540,8 +2703,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                     会话文件
                   </Button>
                 ) : null}
-                <ChatSessionMenu session={session} models={isKnowledgeQuery ? [] : models} currentModel={currentModel} modelLocked={modelLocked}
-                  onModelChange={handleModelChange} skills={skills} canManageDefaultSkill={canManageDefaultSkill && !documentMode}
+                <ChatSessionMenu session={session} skills={skills} canManageDefaultSkill={canManageDefaultSkill && !documentMode}
                   onSessionUpdate={onSessionUpdate} onRunHistoryOpen={onRunHistoryOpen} onClearContext={handleClearContext}
                   disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} hasMessages={messages.length > 0} />
               </div>
@@ -2683,6 +2845,9 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                         documentFeedbackHrefBase={documentFeedbackHrefBase}
                         sessionId={sessionId}
                         onPrefillEnhanced={canPrefillEnhanced ? prefillEnhanced : undefined}
+                        onRetrySourceQa={canPrefillEnhanced ? retrySourceQa : undefined}
+                        sourceQaRetryPrefilled={sourceQaPrefill?.messageId === message.id ? sourceQaPrefill.scope ? "scope" : "question" : undefined}
+                        retryWithCurrentSources={retryWithCurrentSources}
                         enhancedRetryPrefilled={enhancedRetry?.messageId === message.id && sourceQaMode === "enhanced" && Boolean(input.trim())}
                         onSelectCapability={selectCapability}
                         onDeclineCapability={declineCapability}
@@ -2742,14 +2907,14 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                 )}
                 requestUsesDirectEndpoint={requestUsesDirectEndpoint}
                 requestIsTask={activeRequestTaskRoute}
+                requestIsSourceQa={activeRequestSourceQa}
                 kbFastProgress={kbFastProgress}
                 runProgressByToolCall={runProgressByToolCall}
               />
 
-              {(streamError || error) && (
+              {(streamError || (error && error !== handledSourceQaRetryError)) && (
                 <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg">
-                  <RunFailureMessage status="failed" error={streamError || error?.message || "发生错误"}
-                    userMessage={chatRuntimeErrorMessage(new Error(streamError || error?.message || "发生错误"))} />
+                  <ChatFailureMessage status="failed" error={streamError || error?.message || "发生错误"} />
                   <Button
                     variant="outline"
                     size="sm"
@@ -2816,7 +2981,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               onOpenPatientRecordPicker={!documentMode && recordUser?.access_profile !== "chat_first" && session.session_type === "chat" ? () => setPatientPicker(true) : undefined}
               input={input}
               onInputChange={(event) => {
-                if (!event.target.value.trim()) setEnhancedRetry(null);
+                if (!event.target.value.trim()) { setEnhancedRetry(null); setSourceQaPrefill(null); }
                 handleInputChange(event);
               }}
               onSubmit={wrappedHandleSubmit}
@@ -2847,7 +3012,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               materialChecklist={<>{skillLaunch.error ? <p role="alert" className="text-sm text-destructive">{skillLaunch.error}</p> : null}{skillLaunch.pending ? <Button type="button" disabled={skillLaunch.busy || lifecycleBusy} onClick={() => wrappedHandleSubmit({ preventDefault() {} } as React.FormEvent)}>重试原任务</Button> : null}{menuSkill ? <SkillMaterialChecklist key={menuSkill.skillId} skill={menuSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => { setMenuSkill(null); setDismissDefault(true); }} disabled={lifecycleBusy || skillLaunch.busy || Boolean(skillLaunch.pending) || status === 'submitted' || status === 'streaming'} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}</>}
               selectedSkill={menuSkill}
               onClearSkill={() => { setMenuSkill(null); setDismissDefault(true); }}
-              verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl expanded={recordUser?.role === "admin"} mode={sourceQaMode} onChange={(mode) => { setEnhancedRetry(null); setSourceQaMode(mode); }} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || session.default_skill_id || controlledEvidence ? 'skill' : pendingRecord || attachedFiles.length || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
+              verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl mode={sourceQaMode} onChange={(mode) => { setEnhancedRetry(null); setSourceQaPrefill(null); setSourceQaMode(mode); }} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || session.default_skill_id || controlledEvidence ? 'skill' : pendingRecord || attachedFiles.length || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
               scopeTags={documentMode ? <span className="rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs text-muted-foreground">范围：{scopeLabel || '当前资料'}（固定版本）</span> : !menuSkill ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={lifecycleBusy} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} onRemove={() => setPendingRecord(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} /> : null}</> : null}
               skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : skills}
               skillsLoading={!isKnowledgeQuery && session.session_type !== "pinned_skill" && skillsLoading}
@@ -2871,6 +3036,19 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               inputPlaceholder={isKnowledgeQuery ? "输入要快速查证的问题…" : "输入消息"}
             />
           )}
+          {!isKnowledgeQuery && models.length > 0 && (
+            <AdminTechnicalDetails className="mx-auto w-full max-w-[760px] px-6 pb-3">
+              {() => modelLocked || models.length === 1 ? <p>对话模型 · {models.find(model => model.id === currentModel)?.name || currentModel}{modelLocked ? "（本会话已锁定）" : ""}</p>
+                : <label className="flex items-center gap-2">对话模型
+                  <select aria-label="对话模型" className="rounded border bg-surface px-2 py-1" value={currentModel}
+                    disabled={changingModel || !policyAllowsSend || lifecycleBusy || status === "submitted" || status === "streaming"}
+                    onChange={event => void handleModelChange(event.target.value)}>
+                    {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+                  </select>
+                </label>}
+            </AdminTechnicalDetails>
+          )}
+
         </div>
 
         {artifactOpen && isLargeScreen && effectiveArtifactData && (
@@ -3235,6 +3413,9 @@ export const MessageBubble = React.memo(function MessageBubble({
   sessionId,
   onPrefillEnhanced,
   enhancedRetryPrefilled,
+  onRetrySourceQa,
+  sourceQaRetryPrefilled,
+  retryWithCurrentSources,
   onSelectCapability,
   onDeclineCapability,
   capabilitySelectionSubmitting = false,
@@ -3277,6 +3458,9 @@ export const MessageBubble = React.memo(function MessageBubble({
   sessionId: string;
   onPrefillEnhanced?: (messageId: string, question: string, scope: SourceQaRetryScope) => void;
   enhancedRetryPrefilled?: boolean;
+  onRetrySourceQa?: (result: SourceQaResult, message: Message) => void;
+  sourceQaRetryPrefilled?: "scope" | "question";
+  retryWithCurrentSources?: ReadonlySet<string>;
   onSelectCapability?: CapabilitySelectionHandler;
   onDeclineCapability?: (selectionSourceTurnId: string) => void;
   capabilitySelectionSubmitting?: boolean;
@@ -3293,11 +3477,16 @@ export const MessageBubble = React.memo(function MessageBubble({
   kbAnswerActionDisabled?: boolean;
 }) {
   const isUser = message.role === "user";
-  const sourceQa = (message as any).sourceQa || (message.parts || []).map((p: any) => {
+  const canViewTechnical = useCanViewTechnicalDetails();
+  const rawSourceQa = (message as any).sourceQa || (message.parts || []).map((p: any) => {
     let r = p.toolInvocation?.result;
     if (typeof r === "string") { try { r = JSON.parse(r); } catch { return null; } }
     return r?.sourceQa;
   }).find(Boolean);
+  const sourceQa = isSourceQaResult(rawSourceQa) ? rawSourceQa : null;
+  const sourceQaFailed = sourceQa?.status === "failed" || sourceQa?.status === "cancelled";
+  const sourceQaPresentation = useMemo(() => sourceQa && !sourceQaFailed
+    ? prepareSourceQaAnswer(sourceQa, message.content || "") : undefined, [sourceQa, sourceQaFailed, message.content]);
   const answerDisplay = (message as any).answerDisplay || (message.parts || []).map((p: any) => {
     let r = p.toolInvocation?.result;
     if (typeof r === "string") { try { r = JSON.parse(r); } catch { return null; } }
@@ -3629,11 +3818,16 @@ export const MessageBubble = React.memo(function MessageBubble({
             />
           ) : null}
           <div className="min-w-0">
-            {!isUser && <RuntimeLimitNotice value={answerDisplay?.runtime_limits} />}
-            {!isUser && ((message as any).answerMode === "enhanced" || answerDisplay?.mode === "enhanced") && <EnhancedVerificationStatus verification={answerDisplay?.verification} />}
-            {!isUser && sourceQa ? <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""}
+            {!isUser && <RuntimeLimitNotice value={answerDisplay?.runtime_limits} technical={canViewTechnical} />}
+            {!isUser && sourceQa ? <>
+              {piDefaultAgentBlock && isSourceQaInvocation(piDefaultAgentBlock.invocation) ? renderToolBlock(piDefaultAgentBlock) : null}
+              <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""}
               onPrefillEnhanced={onPrefillEnhanced && ((question, scope) => onPrefillEnhanced(message.id, question, scope))}
-              retryPrefilled={enhancedRetryPrefilled} /> : !isUser && documentAnswerEnvelope ? (
+              retryPrefilled={enhancedRetryPrefilled}
+              presentation={sourceQaPresentation}
+              onRetry={onRetrySourceQa ? () => onRetrySourceQa(sourceQa, message) : undefined}
+              retryLabel={retryWithCurrentSources?.has(sourceQa.turn_id) ? "重新提问" : undefined}
+              sourceQaRetryPrefilled={sourceQaRetryPrefilled} /></> : !isUser && documentAnswerEnvelope ? (
               <div
                 data-assistant-primary-surface="true"
                 data-assistant-primary-kind="grounded_answer"
@@ -3665,6 +3859,9 @@ export const MessageBubble = React.memo(function MessageBubble({
                 ) : null}
               </>
             )}
+            {!isUser && !sourceQa && !documentAnswerEnvelope && !composableEvidenceActionsEnvelope
+              && ((message as any).answerMode === "enhanced" || answerDisplay?.mode === "enhanced") && !!message.content
+              && <EnhancedVerificationStatus verification={answerDisplay?.verification} />}
             {!isUser && !documentAnswerEnvelope && fallbackHiddenPinnedRunDownloads.length > 0 ? (
               <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
             ) : null}
@@ -3723,9 +3920,9 @@ export const MessageBubble = React.memo(function MessageBubble({
       ) : null}
 
       {/* Message action bar (copy) */}
-      {!documentAnswerEnvelope && shouldShowMessageCopyButton({ isUser, content: message.content, hasAssistantTurnCard: Boolean(turnCardNode) }) ? (
+      {!documentAnswerEnvelope && !sourceQaFailed && shouldShowMessageCopyButton({ isUser, content: message.content, hasAssistantTurnCard: Boolean(turnCardNode) }) ? (
         <div className="mt-2 flex">
-          <CopyButton text={message.content} />
+          <CopyButton text={sourceQaPresentation?.copy ?? message.content} />
         </div>
       ) : null}
         </div>
@@ -3744,6 +3941,9 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.documentMode !== next.documentMode) return false;
   if (prev.documentFeedbackEnabled !== next.documentFeedbackEnabled) return false;
   if (prev.sessionId !== next.sessionId) return false;
+  if (prev.onRetrySourceQa !== next.onRetrySourceQa || prev.sourceQaRetryPrefilled !== next.sourceQaRetryPrefilled
+    || prev.retryWithCurrentSources !== next.retryWithCurrentSources || prev.enhancedRetryPrefilled !== next.enhancedRetryPrefilled
+    || prev.onPrefillEnhanced !== next.onPrefillEnhanced) return false;
   if (prev.onSelectCapability !== next.onSelectCapability) return false;
   if (prev.onDeclineCapability !== next.onDeclineCapability) return false;
   if (prev.capabilitySelectionSubmitting !== next.capabilitySelectionSubmitting) return false;
@@ -3853,7 +4053,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 
 // ─── Tool Invocation Card ───────────────────────────────────────────
 
-const ToolInvocationCard = React.memo(function ToolInvocationCard({
+export const ToolInvocationCard = React.memo(function ToolInvocationCard({
   inv,
   chatStopped,
   onOpenArtifact,
@@ -4073,6 +4273,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     let sourceResult: any = inv.result;
     if (typeof sourceResult === "string") {try {sourceResult = JSON.parse(sourceResult);} catch {sourceResult = null;}}
     return <AgentActivityCard mode="source_qa" toolCallId={inv.toolCallId} isComplete={isComplete}
+      sourceQaHasSources={Boolean(sourceResult?.source_ids?.length || Object.keys(sourceResult?.sourceQa?.sources ?? {}).length)}
       runProgress={{runId: runProgress?.runId || sourceResult?.run_id || inv.toolCallId,
         events: runProgress?.events?.length ? runProgress.events : sourceResult?.events || [],
         status: sourceResult?.status || runProgress?.status || "running"}} />;
@@ -4102,7 +4303,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     );
   }
 
-  const toolLabel = TOOL_DISPLAY_NAMES[inv.toolName] || inv.toolName;
+  const toolLabel = TOOL_DISPLAY_NAMES[inv.toolName] || "处理请求";
   // "Post-cancel remnant" badge: a tool_result that arrived after the
   // user Stop'd the run. Worker kept executing (we don't interrupt —
   // see plan §4.3) so the result is technically valid data, but the
@@ -4140,18 +4341,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             <Badge variant="secondary" className="text-[10px] h-4 px-1">
               {parsedResult?.skill_name}
             </Badge>
-          ) : lastProgress ? (
-            <span className="truncate text-muted-foreground">
-              {lastProgress.label || lastProgress.event_type}
-            </span>
-          ) : inv.args && Object.keys(inv.args).length > 0 ? (
-            <span className="truncate text-muted-foreground">
-              {Object.entries(inv.args)
-                .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
-                .join(", ")
-                .slice(0, 60)}
-            </span>
-          ) : null}
+          ) : !isComplete && <span>进行中</span>}
           <span className="ml-auto text-muted-foreground">
             {open ? "▾" : "▸"}
           </span>
@@ -4248,7 +4438,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
         {isComplete && isRunSkillStoredHtml ? (
           <div className="mx-3 mb-3 rounded-[14px] bg-background/55 px-3 py-3">
             <p className="whitespace-pre-wrap text-xs text-muted-foreground">
-              {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
+              {storedHtmlArtifact?.summary || parsedResult?.output || "已生成网页文件"}
             </p>
             {resultWarnings.length > 0 ? (
               <div className="mt-2 text-[11px] text-warning-fg">
@@ -4266,30 +4456,16 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
         ) : null}
         <CollapsibleContent>
           <div className="mx-3 mb-3 max-h-60 overflow-auto rounded-[14px] bg-background/55 px-3 py-2 text-xs">
-            {isComplete ? (
-              isRunSkillStoredHtml || isRunSkillFormatted ? (
-                progressEvents.length > 0 ? (
-                  <RunProgressList events={progressEvents} />
-                ) : (
-                  <span className="text-muted-foreground">无执行步骤记录</span>
-                )
-              ) : parsedResult && Array.isArray(parsedResult.results) ? (
-                <KBSearchResults results={parsedResult.results} />
-              ) : (
-                <div className="space-y-2">
-                  {progressEvents.length > 0 ? (
-                    <RunProgressList events={progressEvents} />
-                  ) : null}
-                  <CodeArtifact code={resultText} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
-                </div>
-              )
-            ) : (
-              progressEvents.length > 0 ? (
-                <RunProgressList events={progressEvents} />
-              ) : (
-                <span className="text-muted-foreground">执行中...</span>
-              )
-            )}
+            {isComplete && parsedResult && Array.isArray(parsedResult.results) && <KBSearchResults results={parsedResult.results} />}
+            {!isComplete && <span className="text-muted-foreground">进行中</span>}
+            <AdminTechnicalDetails>{() => <div className="space-y-2">
+              <p>{inv.toolName}</p>
+              {lastProgress?.event_type && <p>{lastProgress.event_type}</p>}
+              {inv.args && Object.keys(inv.args).length > 0 && <CodeArtifact code={JSON.stringify(inv.args, null, 2)} language="json" />}
+              {progressEvents.length > 0 && <RunProgressList events={progressEvents} />}
+              {isComplete && !isRunSkillStoredHtml && !isRunSkillFormatted && !Array.isArray(parsedResult?.results)
+                && <CodeArtifact code={resultText} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />}
+            </div>}</AdminTechnicalDetails>
           </div>
         </CollapsibleContent>
       </div>

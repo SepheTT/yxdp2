@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import React from "react";
 import { JSDOM } from "jsdom";
+import { setRole } from "./entry-audit-test-support";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "http://127.0.0.1/",
@@ -35,8 +36,8 @@ Object.defineProperty(globalThis, "fetch", {
 });
 
 async function main() {
-  const { cleanup, render, waitFor } = await import("@testing-library/react");
-  const { MessageBubble } = await import("./ChatView");
+  const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
+  const { MessageBubble, ToolInvocationCard } = await import("./ChatView");
 
   const baseProps = {
     artifactPanelState: { isOpen: false },
@@ -78,6 +79,7 @@ async function main() {
   assert.equal(ordinary.container.textContent?.includes("查看结果"), false);
   cleanup();
 
+  setRole("member");
   const mixed = render(
     <MessageBubble
       {...baseProps}
@@ -115,9 +117,31 @@ async function main() {
     />,
   );
   assert.equal(mixed.container.querySelectorAll("[data-assistant-primary-surface]").length, 1);
-  assert.equal(mixed.container.querySelectorAll("[data-assistant-diagnostics-trigger]").length, 1);
+  assert.equal(mixed.queryByText("技术详情"), null);
   assert.equal(mixed.container.textContent?.includes("debug_json"), false);
   cleanup();
+
+  const searchView = <ToolInvocationCard sessionId="session-test" inv={{toolCallId:"tool-search",toolName:"search_knowledge_base",
+    state:"result",args:{internal_parameter:"private-value"},result:{results:[{doc_title:"公开出处",content:"可查阅的原文",page_no:1}]}}}
+    runProgress={{runId:"run-search",status:"success",events:[{seq:1,event_type:"debug_event",status:"success",label:"内部步骤"}]}}/>;
+  for (const role of ["member", "admin"]) {
+    setRole(role);
+    const rendered=render(searchView);
+    const trigger=rendered.getByRole("button",{name:/搜索知识库/});
+    assert.doesNotMatch(trigger.textContent||"",/debug_event|internal_parameter|private-value/);
+    fireEvent.click(trigger);
+    assert.ok(rendered.getByText("可查阅的原文"));
+    assert.doesNotMatch(rendered.container.textContent||"",/debug_event|internal_parameter|private-value/);
+    if (role==="admin") {
+      const details=rendered.getByText("技术详情").closest("details")!;
+      details.open=true;
+      fireEvent(details,new window.Event("toggle"));
+      assert.match(rendered.container.textContent||"",/debug_event/);
+      assert.match(rendered.container.textContent||"",/internal_parameter.*private-value/s);
+    } else assert.equal(rendered.queryByText("技术详情"),null);
+    cleanup();
+  }
+  setRole("member");
 
   const artifact = render(
     <MessageBubble

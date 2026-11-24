@@ -18,7 +18,7 @@ for(const key of ['scrollIntoView','hasPointerCapture','setPointerCapture','rele
 Object.defineProperty(dom.window,'matchMedia',{value:()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}})});
 function mock(path:string,exports:unknown){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 mock('next/navigation',{useRouter:()=>({push(){},replace(){},refresh(){}}),usePathname:()=>'/chat/existing',useSearchParams:()=>new URLSearchParams()});
-mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}})});
+mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}}), useOptionalAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}})});
 const wire = (process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : require('./__fixtures__/pinned-skill-stream.json')) as {at_ms:number;line:string}[];
 const requests: Record<string,unknown>[]=[];
 let controller: ReadableStreamDefaultController<Uint8Array>;

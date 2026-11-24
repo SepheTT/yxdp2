@@ -13,20 +13,17 @@ export function VerificationStatus({outcome, issues=[], label, children}:{outcom
 export function EnhancedVerificationStatus({verification}:{verification?: string}) {
   return <p className="text-xs text-muted-foreground">{verification === 'performed' ? '已额外核对，范围见回答中的标记' : verification === 'incomplete' ? '额外核对未完成，请查看原文' : '尚未确认是否额外核对，请查看原文'}</p>;
 }
-export function VerificationDetails({children}:{children:ReactNode}) {
-  return <details data-testid="verification-details" className="text-sm text-muted-foreground"><summary className="cursor-pointer">核验详情</summary><div className="mt-3 space-y-3">{children}</div></details>;
-}
-export function PublicationNotice({outcome,issues=[]}:{outcome?:string;issues?:PublicationIssue[]}) {
-  if(outcome!=='published_with_notice')return null;
+export function PublicationNotice({outcome,issues=[],conflictRetained=false}:{outcome?:string;issues?:PublicationIssue[];conflictRetained?:boolean}) {
+  if(outcome!=='published_with_notice'||!issues.length)return null;
   return <div className="rounded border border-amber-400 p-3 text-amber-950">
-    <p className="font-semibold">部分内容未经核实</p>
-    <ul className="list-disc pl-5">{issues.map((issue,i)=><li key={i}>{issue.segment_id?`第 ${issue.segment_id.replace('segment-','')} 段`:'整体'}：{issue.verdict==='conflict'?'与原文矛盾，未显示：':''}{reviewText(issue.reason)}；{reviewText(issue.missing_evidence || '')}</li>)}</ul>
+    <p className="font-semibold">有些内容还需核对</p>
+    <ul className="list-disc pl-5">{issues.map((issue,i)=><li key={i}>{issue.verdict==='conflict' ? conflictRetained ? '与原文有冲突，请核对：' : '与原文有冲突，相关内容未显示：' : ''}{reviewText(issue.reason)}{issue.missing_evidence ? `。需补充${reviewText(issue.missing_evidence)}` : ''}</li>)}</ul>
   </div>;
 }
 export function SegmentPublicationNotice({segmentId,issues=[]}:{segmentId:string;issues?:PublicationIssue[]}) {
   const local=issues.filter(issue=>issue.segment_id===segmentId&&issue.verdict!=='conflict');
   if(!local.length)return null;
-  return <details data-segment-notice={segmentId} className="mt-1 text-xs text-amber-800">
+  return <details data-segment-notice="" className="mt-1 text-xs text-amber-800">
     <summary className="inline cursor-pointer rounded border border-amber-400 px-1" title={local.map(issue=>reviewText(issue.reason)).join('；')}>未核实</summary>
     <div>{local.map((issue,i)=><p key={i}>{reviewText(issue.reason)}{issue.missing_evidence ? `；需补充：${reviewText(issue.missing_evidence)}` : ''}</p>)}</div>
   </details>;
