@@ -1,4 +1,4 @@
-"""Member discovery boundary. Passed records here are synthetic, never deployed."""
+"""Packet v2 member discovery, registered evidence, and pending-state regression tests."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import json
@@ -22,8 +22,43 @@ class PacketV2CatalogTests(unittest.TestCase):
         from tests.support.authoring_bridge import candidate
         return candidate(domain)
 
+    def unapproved_v2_records(self):
+        return [r for r in self.index.records if r.entry_ref.variant != 'per_check_packet_v2']
+
+    def test_global_registration_without_local_context(self):
+        identities = {item[1] + ':per_check_packet/v2' for item in PACKET_V2_CAPABILITIES}
+        old = 'material.record.original_pages:material_plan'
+
+        def bindings(result):
+            return {b['id']: b for entry in result['entries'] for b in entry['bindings']}
+
+        with patch.object(catalog, '_local_approval_context', return_value=None):
+            member_catalog = catalog.build_runtime_capability_catalog(
+                role='member', access_profile='standard', include_resources=False)
+            member = bindings(member_catalog)
+            admin = bindings(catalog.build_runtime_capability_catalog(role='admin', include_resources=False))
+            prior_admin = bindings(self.build(self.unapproved_v2_records(), role='admin'))
+        for binding_id in sorted(identities):
+            with self.subTest(binding=binding_id):
+                binding = member[binding_id]
+                self.assertTrue(binding['availability']['available'])
+                self.assertTrue(binding['selectable_as'])
+                self.assertEqual(len(binding['acceptance_refs']), 1)
+                proof = binding['acceptance_refs'][0]
+                self.assertIn(proof['status'], ('passed', 'stale'))
+                self.assertIsNone(proof.get('approval_scope'))
+                self.assertEqual(proof['metrics']['member_final_acceptance'], 'pending')
+                self.assertEqual(admin[binding_id]['availability']['available'],
+                                 prior_admin[binding_id]['availability']['available'])
+                self.assertEqual(admin[binding_id]['selectable_as'], prior_admin[binding_id]['selectable_as'])
+        self.assertFalse(member[old]['availability']['available'])
+        self.assertFalse(any(block['id'] == 'record.original_pages' for block in member_catalog['material_blocks']))
+        self.assertEqual([proof['status'] for proof in member[old]['acceptance_refs']], ['pending'])
+        self.assertEqual(admin[old]['availability']['available'], prior_admin[old]['availability']['available'])
+        self.assertEqual(admin[old]['selectable_as'], prior_admin[old]['selectable_as'])
+
     def test_pending_is_hidden_and_member_rejected_for_both_real_compiler_outputs(self):
-        member = catalog.build_runtime_capability_catalog(role='member', include_resources=False)
+        member = self.build(self.unapproved_v2_records(), role='member')
         identities = {x[1] for x in PACKET_V2_CAPABILITIES}
         self.assertFalse(identities & {e['id'] for e in member['entries']})
         for domain in ('medication', 'laboratory'):
@@ -147,9 +182,11 @@ class PacketV2CatalogTests(unittest.TestCase):
 
     def test_pending_shared_guard_denies_member_and_allows_admin_evidence_collection(self):
         config = self.candidate()['skill_spec']
-        with self.assertRaisesRegex(ValueError, 'packet_v2_capability_unavailable'):
-            catalog.assert_packet_v2_catalog_selection(config)
-        self.assertTrue(catalog.assert_packet_v2_catalog_selection(config, privileged=True))
+        pending = self.index.model_copy(update={'records': self.unapproved_v2_records()})
+        with patch.object(catalog, '_load_catalog_metadata', return_value=(self.policy, pending)):
+            with self.assertRaisesRegex(ValueError, 'packet_v2_capability_unavailable'):
+                catalog.assert_packet_v2_catalog_selection(config)
+            self.assertTrue(catalog.assert_packet_v2_catalog_selection(config, privileged=True))
 
     def test_exact_proofs_do_not_override_runtime_or_actor_flags(self):
         from dataclasses import replace
