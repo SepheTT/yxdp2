@@ -97,6 +97,85 @@ class RetryPostgres(fixture.FactStorageTests):
             found.extend(page)
             after = page[-1]
 
+    def test_unreadable_preparation_creates_failed_row_then_fast_scan_waits_for_structure(self):
+        version, _, _ = self.create_facts()
+        with self.connection() as conn:
+            conn.execute('DELETE FROM patient_record_sourceqa_indexes WHERE version_id=%s', (version,))
+        self.assertIn(version, self.candidates())
+        with patch.object(index, 'index_context', side_effect=ValueError('PATIENT_RECORD_NOT_READABLE')):
+            jobs.prepare_index(version)
+        row = self.row(version)
+        self.assertEqual((row['status'], row['error_code'], row['chunk_count'], row['attempts']),
+                         ('failed', 'PATIENT_RECORD_NOT_READABLE', 0, 0))
+        self.assertEqual(row['projection_id'], 'pr-sourceqa-prepare-failed')
+        self.assertNotIn(version, self.candidates())
+        self.assertIn(version, self.candidates(full=True))
+        self.assertIsNone(jobs.claim(version))
+
+        # Material can be repaired without changing the record or parse identity.
+        with self.connection() as conn:
+            conn.execute("""UPDATE patient_record_structures SET updated_at=
+                (SELECT (updated_at + interval '1 second')::text FROM patient_record_sourceqa_indexes WHERE version_id=%s)
+                WHERE version_id=%s""", (version, version))
+        self.assertIn(version, self.candidates())
+        jobs.prepare_index(version)
+        rebuilt = self.row(version)
+        self.assertEqual((rebuilt['status'], rebuilt['error_code'], rebuilt['attempts']), ('pending', None, 0))
+        self.assertNotEqual(rebuilt['projection_id'], row['projection_id'])
+        self.assertEqual(jobs.claim(version)['attempts'], 1)
+
+    def test_unreadable_preparation_updates_existing_pending_row_only_after_recheck(self):
+        version, _, _ = self.create_facts()
+        with self.connection() as conn:
+            conn.execute("""UPDATE patient_record_sourceqa_indexes SET attempts=2,
+                lease_token='synthetic', lease_until=1 WHERE version_id=%s""", (version,))
+        with patch.object(index, 'index_context', side_effect=TimeoutError('synthetic timeout')):
+            with self.assertRaises(TimeoutError):
+                jobs.prepare_index(version)
+        pending_row = self.row(version)
+        self.assertEqual((pending_row['status'], pending_row['attempts']), ('pending', 2))
+        with patch.object(index, 'index_context', side_effect=ValueError('PATIENT_RECORD_NOT_READABLE')):
+            jobs.prepare_index(version)
+        failed = self.row(version)
+        self.assertEqual((failed['status'], failed['lease_token'], failed['lease_until']), ('failed', None, 0))
+        self.assertNotIn(version, self.candidates())
+
+    def test_terminal_preparation_preserves_complete_index_until_structure_is_newer(self):
+        version, _, _ = self.create_facts()
+        with self.connection() as conn:
+            conn.execute("""UPDATE patient_record_sourceqa_indexes
+                SET status='complete',chunk_count=1,updated_at=now() WHERE version_id=%s""", (version,))
+        before = self.row(version)
+        self.assertIn(version, self.candidates(full=True))
+        with patch.object(index, 'index_context', side_effect=ValueError('SNAPSHOT_UNIT_CORRUPT')):
+            jobs.prepare_index(version)
+            self.assertEqual(self.row(version), before)
+            with self.connection() as conn:
+                conn.execute("""UPDATE patient_record_sourceqa_indexes
+                    SET updated_at=now()-interval '1 hour' WHERE version_id=%s""", (version,))
+            self.assertIn(version, self.candidates())
+            jobs.prepare_index(version)
+        failed = self.row(version)
+        self.assertEqual((failed['status'], failed['error_code']), ('failed', 'SNAPSHOT_UNIT_CORRUPT'))
+        self.assertNotIn(version, self.candidates())
+
+    def test_hourly_prepare_leaves_current_failed_placeholder_timestamp(self):
+        version, _, _ = self.create_facts()
+        with patch.object(index, 'index_context', side_effect=ValueError('PATIENT_RECORD_NOT_READABLE')):
+            jobs.prepare_index(version)
+            receipt = self.row(version)
+            self.assertEqual(receipt['status'], 'failed')
+            self.assertIn(version, self.candidates(full=True))
+            jobs.prepare_index(version)
+            self.assertEqual(self.row(version), receipt)
+            with self.connection() as conn:
+                conn.execute("""UPDATE patient_record_sourceqa_indexes
+                    SET updated_at=now()-interval '1 hour' WHERE version_id=%s""", (version,))
+            self.assertIn(version, self.candidates())
+            jobs.prepare_index(version)
+        self.assertGreater(self.row(version)['updated_at'], receipt['updated_at'])
+        self.assertNotIn(version, self.candidates())
+
     def test_scan_and_prepare_changed_failure_resets_budget_including_access_failure(self):
         for code in ('PATIENT_RECORD_INDEX_BUILD_FAILED', 'PATIENT_RECORD_RETRIEVAL_ENDPOINT_NOT_AUTHORIZED'):
             version = self.failed(changed=True, code=code)

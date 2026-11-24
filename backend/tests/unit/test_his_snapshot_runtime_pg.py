@@ -5,6 +5,7 @@ import json
 import uuid
 import asyncio
 from contextlib import ExitStack
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from fastapi import HTTPException,FastAPI
@@ -17,6 +18,7 @@ from tests.unit import test_patient_record_p2m1_pg as m1
 from app.services import patient_record_run_context as contexts, patient_record_qa_evidence as evidence
 from app.services import patient_record_chat as chat,patient_record_sourceqa_index as index
 from app.services import patient_record_sourceqa_service as sourceqa,patient_record_sourceqa_jobs as jobs
+from app.services import patient_record_structure_storage as structures
 from app.services import patient_record_result_contract as reports
 from app.services.tool_runtime.bound_record_reader import BoundRecordReader
 from app.services.tool_runtime.patient_record_tool_catalog import execute_general_tool
@@ -181,6 +183,73 @@ class RuntimePG(SnapshotPGBase):
                 c.execute(sql,(value,v['version_id'] if key=='void' else self.owner))
                 with self.assertRaises(HTTPException):contexts.start_run_context(c,run)
                 c.execute(sql,('active' if key=='void' else True if key=='inactive' else 'standard',v['version_id'] if key=='void' else self.owner))
+    def test_corrupt_his_manifest_during_structure_lookup_is_recorded_once(self):
+        _, version, _ = self.record()
+        version_id, run_id = version['version_id'], version['parse_run_id']
+        with self.connection() as conn:
+            conn.execute("""UPDATE encounter_versions SET
+                source_metadata_json=jsonb_set(source_metadata_json,'{processing_mode}','"full"')
+                WHERE version_id=%s""", (version_id,))
+            row = conn.execute('SELECT artifact_paths_json FROM document_parse_runs WHERE parse_run_id=%s',
+                               (run_id,)).fetchone()
+            paths = json.loads(row['artifact_paths_json'])
+            path = Path(paths['manifest']['path'])
+            manifest = json.loads(path.read_text())
+            # Keep file and unit hash checks valid so the real rebuilt manifest check fails.
+            path.write_text(json.dumps({**manifest, 'synthetic_mismatch': True}, ensure_ascii=False))
+            manifest_hash = structures.parsing.file_hash(path)
+            paths['manifest']['sha256'] = manifest_hash
+            conn.execute('UPDATE document_parse_runs SET artifact_paths_json=%s WHERE parse_run_id=%s',
+                         (json.dumps(paths), run_id))
+            conn.execute("""UPDATE document_content_units SET source_json=
+                jsonb_set(source_json::jsonb,'{locator,manifest_sha256}',to_jsonb(%s::text))::text
+                WHERE parse_run_id=%s""", (manifest_hash, run_id))
+            conn.execute('DELETE FROM patient_record_sourceqa_indexes WHERE version_id=%s', (version_id,))
+        with self.connection() as conn:
+            with self.assertRaisesRegex(ValueError, '^SNAPSHOT_MANIFEST_CORRUPT$'):
+                structures.readable_row(conn, version_id, run_id)
+        with patch.object(jobs, 'get_conn', self.connection):
+            self.assertIn({'version_id': version_id}, jobs.pending())
+            jobs.prepare_index(version_id)
+            self.assertNotIn({'version_id': version_id}, jobs.pending())
+        with self.connection() as conn:
+            receipt = index.index_row(conn, version_id)
+            self.assertEqual((receipt['status'], receipt['error_code'], receipt['chunk_count']),
+                             ('failed', 'SNAPSHOT_MANIFEST_CORRUPT', 0))
+
+    def test_hourly_prepare_keeps_completed_his_index_on_wrapped_directory_io(self):
+        _, version, _ = self.record()
+        version_id, run_id = version['version_id'], version['parse_run_id']
+        with self.connection() as conn:
+            conn.execute("""UPDATE encounter_versions SET
+                source_metadata_json=jsonb_set(source_metadata_json,'{processing_mode}','"full"')
+                WHERE version_id=%s""", (version_id,))
+            self.assertEqual(jobs.schedule_version(conn, version_id), version_id)
+            directory = structures.readable_row(conn, version_id, run_id)
+            conn.execute("""UPDATE patient_record_sourceqa_indexes
+                SET status='complete',chunk_count=1,updated_at=now() WHERE version_id=%s""", (version_id,))
+            before = index.index_row(conn, version_id)
+        real_file_hash = structures.parsing.file_hash
+
+        def fail_directory_read(path):
+            if Path(path) == Path(directory['artifact_path']):
+                raise OSError('synthetic intermittent directory read')
+            return real_file_hash(path)
+
+        with patch.object(jobs, 'get_conn', self.connection):
+            self.assertNotIn({'version_id': version_id}, jobs.pending())
+            self.assertIn({'version_id': version_id}, jobs.pending(full=True))
+            with patch.object(structures.parsing, 'file_hash', side_effect=fail_directory_read):
+                with self.assertRaisesRegex(ValueError, '^STRUCTURE_ARTIFACT_MISSING_OR_CORRUPT$') as error:
+                    jobs.prepare_index(version_id)
+                self.assertIsInstance(error.exception.__cause__, OSError)
+        with self.connection() as conn:
+            self.assertEqual(index.index_row(conn, version_id), before)
+            current = conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',
+                                   (version_id,)).fetchone()
+            context, _ = index.index_context(conn, current)
+            self.assertEqual(index.require_index(conn, context), before)
+
     def test_index_full_only_no_outbound_for_readable_partial_write_no_ready_pointer(self):
         raw,v,eid=self.record()
         with self.connection() as c,patch.object(index,'authorize_retrieval_transmission',side_effect=AssertionError('outbound')):
