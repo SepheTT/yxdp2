@@ -38,9 +38,10 @@ assert.match(newTask, /setSourceQaEnabled\(Boolean\(modelResult\.catalog\?\.sour
 assert.match(newTask, /sourceQaMode: composerSourceQaMode/);
 // Existing Knowledge Query sessions still own /fast-answer.
 assert.match(chatView, /session\.session_type === "knowledge_query"[\s\S]*\? "fast_answer"/);
-assert.match(chatView, /知识库快速查证/);
-assert.match(chatView, /只看原文/);
-assert.match(chatView, /下一条问题将只返回可核验原文/);
+assert.match(chatView, /查询范围/);
+assert.match(chatView, /只查原文/);
+assert.match(chatView, /清除范围/);
+assert.doesNotMatch(chatView, /EXPERIMENTAL · NOT PRODUCTION QUALIFIED/);
 assert.doesNotMatch(chatView, />\s*Fast Answer\s*</);
 assert.doesNotMatch(chatView, />\s*Deep Agent\s*</);
 assert.doesNotMatch(chatView, />\s*Evidence-First\s*</);

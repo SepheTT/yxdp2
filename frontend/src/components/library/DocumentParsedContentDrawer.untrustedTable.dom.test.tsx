@@ -77,6 +77,7 @@ let includeTableOnFirstPage = false;
 Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (input: unknown) => {
   const url=String(input);
   if (url.includes("/document-structure")) return new Response(JSON.stringify({detail:"structure_unavailable"}), {status:422});
+  if (url.endsWith("/figures/figure/asset")) return new Response(new Blob(["fixture figure pixels"]));
   if (url.includes("/asset?full_page=true")) return new Response(new Blob(["fixture page pixels"]));
   if (url.includes("/parsed-content?")) {
     const more=url.includes("cursor=next"); if(more) readMore++;
@@ -93,15 +94,15 @@ async function run() {
   fireEvent.click(summary.getByRole("button",{name:"第 6 页表格"}));
   assert.equal(jumped,"table");
   assert.equal(summary.queryByRole("button",{name:"第 2 页图形"}),null);
-  assert.ok(summary.getByText(/1 张图未提取结构/));
+  assert.ok(summary.getByText(/有 1 张图可查看原图/));
   cleanup();
   const clear=render(<CapabilitySummary page={{...page,items:[],review_items:[],unextracted_figure_count:0,limitations:[]} as never} onJump={()=>{}} />);
   assert.ok(!clear.queryByRole("region",{name:"内容核对提示"}), "a page without limitations has no review card");
   cleanup();
   const unsupported=render(<><CapabilitySummary page={{...page,items:[figure],review_items:[figure]} as never} canRepairStructure canReviewFigures onJump={()=>{}} /><ParsedItem fileId="file" item={figure as never} /></>);
   assert.equal(unsupported.queryByText("部分内容需核对"),null);
-  assert.ok(unsupported.getByText(/这张图只保存为图片/));
-  assert.ok(unsupported.getByText("仅保存图片"));
+  assert.equal(unsupported.getAllByText(/有 1 张图可查看原图，问答时不会使用这些图/).length, 1);
+  assert.ok(unsupported.getByRole("button", { name: "查看原图" }));
   assert.doesNotMatch(unsupported.container.textContent||"",/unsupported|unreviewed|需核对/);
   cleanup();
   for (const status of ["unsupported","parse_failed"]) {
@@ -113,6 +114,13 @@ async function run() {
     assert.equal(loaded.queryByRole("button",{name:"需要修改"}),null);
     cleanup();
   }
+  const figureLoaded = render(<FigureItem fileId="file" item={figure as never} detail={null} loading={false} onLoad={() => {}} />);
+  assert.ok(figureLoaded.getByRole("button", { name: "查看原图" }));
+  figureLoaded.rerender(<FigureItem fileId="file" item={figure as never} loading={false} onLoad={() => {}}
+    detail={{ figure_id: "figure", graph_extraction_status: "unsupported", bbox: [0, 0, 32, 32], parse_run_id: "parse" } as never} />);
+  assert.ok(await figureLoaded.findByRole("img", { name: "图形 原图裁剪" }));
+  assert.equal(figureLoaded.queryByRole("button", { name: "查看原图" }), null);
+  cleanup();
   for (const [item,allowed] of [[{...table,structure_candidate:{...candidate,repair_unavailable_reason:"untrusted_table_location_unavailable"}},true],[table,false]] as const) {
     const blocked=render(<><CapabilitySummary page={{...page,items:[item],review_items:[item]} as never} canRepairStructure={allowed} onJump={()=>{}} /><ParsedItem fileId="file" item={item as never} canRepairStructure={allowed} /></>);
     assert.equal(blocked.queryByText("部分内容需核对"),null);

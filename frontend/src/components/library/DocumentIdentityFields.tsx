@@ -91,15 +91,15 @@ export function DocumentIdentityFields({
           const field = `product.${key}`;
           const value = Array.isArray(raw) ? raw.join("、") : raw;
           const basis = card?.provenance?.[field];
-          const source = Array.isArray(basis) && basis.length ? "正文"
+          const source = Array.isArray(basis) && basis.length ? null
             : basis && !Array.isArray(basis) && (basis.source === "title" || basis.source === "filename") ? "文件名"
-            : basis && !Array.isArray(basis) && basis.manual_basis ? "人工核对" : "";
+            : basis && !Array.isArray(basis) && basis.manual_basis ? "人工核对" : "依据待核对";
           return (
             <div className="contents" key={key}>
               <dt className="text-muted-foreground">{label}</dt>
               <dd className="break-words">
                 {value && !sourceChanged && !staleFields.has(field) ? (
-                  <>{value} <span className="text-muted-foreground">{source || "依据待核对"}</span></>
+                  <>{value}{source && <> <span className="text-muted-foreground">{source}</span></>}</>
                 ) : <span className="text-muted-foreground">待确认</span>}
               </dd>
             </div>

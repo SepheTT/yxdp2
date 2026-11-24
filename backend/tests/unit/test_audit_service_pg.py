@@ -1,6 +1,7 @@
 """Exercise the audit reads against a temporary schema with synthetic records."""
 from __future__ import annotations
 
+import json
 import os
 import unittest
 
@@ -12,7 +13,7 @@ from psycopg.rows import dict_row
 from app.api.deps import get_current_user, get_db
 from app.api.v1.audits import router
 from app.schemas.auth import CurrentUser
-from app.services.audit_service import list_general_task_audits
+from app.services.audit_service import list_audits, list_general_task_audits
 from tests.support.pg_temp_schema import set_up_temp_pg_schema
 
 
@@ -53,6 +54,65 @@ class AuditServicePostgresTests(unittest.TestCase):
             [[row["run_id"] for row in page["items"]] for page in pages],
             [["run-a", "run-c"], ["run-b", "run-z"]],
         )
+
+    def test_historical_audit_projects_operator_and_only_the_masked_object(self):
+        self.conn.execute("""INSERT INTO users(user_id,username,password_hash,role,display_name,created_at,updated_at)
+            VALUES('operator','operator','test-only','member','合成运行人','fixture','fixture')""")
+        self.conn.execute("""INSERT INTO review_cases(case_id,case_name,patient_id_masked,created_at)
+            VALUES('case','PRIVATE_CASE_NAME','MC04***','fixture')""")
+        self.conn.execute("""INSERT INTO review_runs(run_id,case_id,review_types_json,status,owner_user_id,created_at)
+            VALUES('review','case','[]','success','operator','2026-11-19')""")
+        rows = list_audits(self.conn, page_size=20)['items']
+        by_id = {row['run_id']: row for row in rows}
+        self.assertEqual(by_id['review']['operator_display_name'], '合成运行人')
+        self.assertEqual(by_id['review']['object_display_name'], 'MC04***')
+        self.assertNotIn('PRIVATE_CASE_NAME', json.dumps(by_id['review']))
+
+    def test_general_audit_masks_short_and_long_record_numbers_and_private_filenames(self):
+        self.conn.execute("""INSERT INTO users(user_id,username,password_hash,role,display_name,created_at,updated_at)
+            VALUES('operator','operator','test-only','member','合成运行人','fixture','fixture')""")
+        self.conn.execute("""INSERT INTO skills(skill_id,skill_name,skill_code,skill_category,applicable_review_type,
+            created_at,updated_at) VALUES('synthetic','合成能力','synthetic','general','general_task','fixture','fixture')""")
+        with self.conn.cursor() as cursor:
+            cursor.executemany("""INSERT INTO files(file_id,original_name,source_channel,file_sha256,
+                file_size_bytes,storage_key,created_at) VALUES(%s,%s,%s,%s,100,%s,'fixture')""", [
+                ('file-upload', 'PRIVATE_UPLOAD.pdf', 'patient_record_upload', 'a' * 64, 'fixture/upload'),
+                ('file-snapshot', 'PRIVATE_SNAPSHOT.json', 'patient_record_snapshot', 'b' * 64, 'fixture/snapshot'),
+                ('file-table', '合成收费表.xlsx', None, 'c' * 64, 'fixture/table'),
+            ])
+            cursor.executemany("""INSERT INTO general_runs(run_id,skill_id,user_id,input_text,input_files_json,
+                status,created_at,run_purpose) VALUES(%s,'synthetic','operator','',%s,'success','2026-11-19','production_review')""", [
+                ('long-run', None), ('short-run', None),
+                ('upload-run', '["file-upload"]'), ('snapshot-run', '["file-snapshot"]'), ('table-run', '["file-table"]'),
+            ])
+        for encounter, number, file_id, kind in (
+            ('long', 'MC040000', 'file-upload', 'pdf'), ('short', 'ABCD', 'file-snapshot', 'mda_medcase'),
+        ):
+            self.conn.execute("INSERT INTO encounters(encounter_id,uploaded_by,created_at) VALUES(%s,'operator','fixture')",
+                              (encounter,))
+            self.conn.execute("INSERT INTO documents(document_id,owner_kind,created_at) VALUES(%s,'encounter','fixture')",
+                              (encounter,))
+            self.conn.execute("""INSERT INTO encounter_versions(version_id,encounter_id,document_id,file_id,
+                file_sha256,uploaded_by,upload_sequence,idempotency_key,created_at,source_kind)
+                VALUES(%s,%s,%s,%s,'fixture','operator',1,%s,'fixture',%s)""",
+                (encounter, encounter, encounter, file_id, encounter, kind))
+            self.conn.execute("""INSERT INTO encounter_identifiers(identifier_id,encounter_id,identifier_type,
+                raw_value,normalized_value,source,source_version_id,confirmed_by,confirmed_at)
+                VALUES(%s,%s,'medical_record_no',%s,%s,'manual',%s,'operator','fixture')""",
+                (encounter, encounter, number, number, encounter))
+            self.conn.execute("""INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
+                VALUES(%s,%s,%s,'{}','fixture')""", (encounter + '-run', encounter, encounter))
+
+        result = list_general_task_audits(self.conn, skill_id='synthetic', page_size=20)
+        self.assertEqual(result['total'], 5)
+        self.assertEqual({row['operator_display_name'] for row in result['items']}, {'合成运行人'})
+        self.assertEqual({row['run_id']: row['object_display_name'] for row in result['items']}, {
+            'long-run': '病案号 MC04***', 'short-run': '病案号 ***', 'upload-run': '病历原件',
+            'snapshot-run': '病历原件', 'table-run': '合成收费表.xlsx',
+        })
+        encoded = json.dumps(result)
+        for private in ('MC040000', 'ABCD', 'PRIVATE_UPLOAD', 'PRIVATE_SNAPSHOT'):
+            self.assertNotIn(private, encoded)
 
     def test_document_audit_response_masks_case_name_but_keeps_kb_source(self):
         with self.conn.cursor() as cursor:

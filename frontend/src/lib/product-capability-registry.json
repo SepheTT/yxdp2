@@ -754,7 +754,7 @@
     {
       "id": "agent_admin.skills",
       "label": "能力管理",
-      "description": "查看、编辑和管理全部 Skill",
+      "description": "查看、编辑和管理全部能力",
       "route": "/skills",
       "sourceFile": "src/app/(admin)/skills/page.tsx",
       "ownerDomain": "agent_admin",

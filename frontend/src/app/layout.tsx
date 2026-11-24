@@ -2,6 +2,7 @@ import "./globals.css";
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
+import { DEFAULT_PLATFORM_APP_NAME } from "@/lib/branding-defaults";
 import { ClientLayout } from "./client-layout";
 
 const spaceGrotesk = localFont({
@@ -12,7 +13,7 @@ const spaceGrotesk = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "MedAI OS",
+  title: DEFAULT_PLATFORM_APP_NAME,
   description: "AI 技能编排、知识增强、任务协同一体化平台"
 };
 

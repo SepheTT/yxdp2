@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/shared/PageHeader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2, Plug, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -226,10 +227,8 @@ export function ExternalConnectionsWorkspace() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-page-title">外部系统连接</h1>
-          <p className="mt-1 text-caption text-muted-foreground">由信息中心统一配置，能力和流程只选择可用操作。</p>
-        </div>
+        <PageHeader title="外部系统连接" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]}
+          description="由信息中心统一配置，能力和流程只选择可用操作。" />
         <Button onClick={() => setCreating(true)}>
           <Plus className="mr-2 size-4" aria-hidden="true" />新建连接
         </Button>

@@ -104,6 +104,7 @@ let pickerProps: any;
 let runnerProps: any;
 let sourceProps: any;
 let versionPublished = false;
+let editorProbe: Promise<void> | null = null;
 let batchAutosaveChecksConfirmation = false;
 let guideAccess = true;
 let savedFocusLabel: string | undefined;
@@ -325,6 +326,10 @@ mock("@/lib/api", { ...api,
     approval: encounterApprovalRun ? { run_id: encounterApprovalRun } : null,
     can_approve: trialRole === 'admin', reason: null, message_zh: null, publish_reason: 'encounter_trial_run_required', publish_message_zh: '等待管理员核对批准。' }),
   approveEncounterTrial: async (...args: any[]) => { calls.push({name:'approve-record', args}); encounterApproved = true; },
+  getCapabilityEditor: async (skillId: string, versionId: string) => {
+    await editorProbe;
+    return { editor_kind: "form", editor_url: `/skill-studio/create?skill_id=${skillId}&version_id=${versionId}` };
+  },
   getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
   getDecisionPublishGate: async () => ({ ready: true, items: [] }),
   listSkillVersions: async () => versionPublished || savedFocusLabel !== undefined || savedDecisionFields.length ? [{ skill_version_id: "version-one", is_published: versionPublished,
@@ -472,7 +477,7 @@ afterEach(() => {
   savedFocusLabel = undefined; savedDecisionFields = [];
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; capabilityStale = false; encounterApproved = false; encounterApprovalRun = undefined; batchMissing = false;
   cleanup(); canonicalFixture = null; describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
-  normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); previewsById = {}; publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; batchAutosaveChecksConfirmation = false; guideAccess = true; chatUploadReady = true; dom.window.confirm = () => true;
+  normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); previewsById = {}; publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; editorProbe = null; batchAutosaveChecksConfirmation = false; guideAccess = true; chatUploadReady = true; dom.window.confirm = () => true;
   reviewResult = null; proposalResult = null; diagnosisResult = null; roundsGate = null; looks = 0; assigned = []; window.sessionStorage.clear();
   nodeMock.timers.reset();
 });
@@ -561,14 +566,15 @@ test('C1 shows actual formal basis and preserves a draft removal across reloads'
     added_file_ids:[],removed_file_ids:[],pending:false,baseline_version_id:'released'};
   await mount(true); await goStep(1);
   assert.ok(screen.getByText('当前正式依据 2 份；草稿依据 1 份。'));
-  assert.ok(screen.getByText(/legacy-without-file：无文件映射/));
+  assert.ok(screen.getByText("依据资料：找不到原文件，暂时无法更改"));
+  assert.equal(screen.queryByText(/待发布：/), null);
   fireEvent.click(screen.getByRole('button',{name:/移除依据/})); await settle();
-  assert.ok(screen.getByText('待发布：新增 0 份，移除 1 份。'));
+  assert.ok(screen.getByText('待发布：新增 0 份，移除 1 份。试跑先用草稿资料。'));
   await React.act(async()=>{await new Promise(resolve=>setTimeout(resolve,1700));});
   assert.deepEqual(stored.form.basis_file_ids,[]);
   await React.act(async()=>cleanup()); await mount(true); await goStep(1);
   assert.equal(screen.queryByRole('button',{name:/移除依据/}),null);
-  assert.ok(screen.getByText('待发布：新增 0 份，移除 1 份。'));
+  assert.ok(screen.getByText('待发布：新增 0 份，移除 1 份。试跑先用草稿资料。'));
 });
 
 test('preserved tool runtime can edit its draft reference membership', async () => {
@@ -596,6 +602,43 @@ test('failed version recovery blocks writes and retries the same reopen request'
   assert.deepEqual(calls.filter(c => c.name === 'reopen')[1].args[0], request);
   assert.equal(new URL(window.location.href).searchParams.get('draft_id'), 'draft-one');
   assert.equal(currentStep(), 2);
+});
+
+test("unrestorable version offers a next step without reopening or starting a draft automatically", async () => {
+  loadError = new api.ApiRequestError(409, "source unavailable", "form_version_source_unavailable");
+  window.history.replaceState(null, "", "/skill-studio/create?skill_id=skill-one&version_id=version-old");
+  render(<FormPage />); await settle();
+  const error = within(screen.getByRole("alert"));
+  assert.ok(error.getByText("这个版本的填写原稿无法恢复。"));
+  assert.equal(error.getByRole("link", { name: "新建能力" }).getAttribute("href"), "/skill-studio/create");
+  assert.equal(error.queryByRole("link", { name: "从当前发布版重新编辑" }), null);
+  assert.equal(calls.filter(call => call.name === "reopen").length, 1);
+  assert.equal(calls.some(call => call.name === "create" || call.name === "update"), false);
+});
+
+test("unrestorable draft keeps the new ability option stable while finding a published version", async () => {
+  loadError = new api.ApiRequestError(409, "source unavailable", "form_version_source_unavailable");
+  versionPublished = true;
+  let finishProbe = () => {};
+  editorProbe = new Promise<void>(resolve => { finishProbe = resolve; });
+  window.history.replaceState(null, "", "/skill-studio/create?skill_id=skill-one&version_id=version-old");
+  const view = render(<FormPage />); await settle();
+  const create = screen.getByRole("link", { name: "新建能力" });
+  const style = create.className;
+  assert.equal(screen.queryByRole("link", { name: "从当前发布版重新编辑" }), null);
+  await React.act(async () => finishProbe());
+  const recovery = screen.getByRole("link", { name: "从当前发布版重新编辑" });
+  assert.equal(recovery.getAttribute("href"), "/skill-studio/create?skill_id=skill-one&version_id=version-one");
+  assert.equal(screen.getByRole("link", { name: "新建能力" }).className, style);
+  assert.equal(calls.filter(call => call.name === "reopen").length, 1);
+
+  editorProbe = new Promise<void>(resolve => { finishProbe = resolve; });
+  window.history.replaceState(null, "", "/skill-studio/create?skill_id=another-skill&version_id=version-other");
+  await React.act(async () => view.rerender(<FormPage />));
+  assert.equal(screen.queryByRole("link", { name: "从当前发布版重新编辑" }), null);
+  await React.act(async () => finishProbe());
+  assert.equal(screen.getByRole("link", { name: "从当前发布版重新编辑" }).getAttribute("href"),
+    "/skill-studio/create?skill_id=another-skill&version_id=version-one");
 });
 
 test("reopening a content-managed version shows the shared editing notice", async () => {
@@ -660,7 +703,8 @@ test("the ability steps offer no per-section writing examples (kept on the workf
 test("processing switch on ① drops the prepared checklist; ② asks to confirm the platform's understanding again", async () => {
   fakeTimers();
   stored = draft({ ...emptyForm, processing: "table", checks: "核对重复用药" }); await mount(true);
-  assert.match(reviewText(), /查哪几方面　重复用药/);
+  assert.match(reviewText(), /查哪几方面　已整理/);
+  assert.ok(reviewStep().getByText("查看完整检查要求"));
   await click("理解对了"); assert.ok(reviewStep().getByText("你确认过了"));
   await goStep(1); fireEvent.click(screen.getByRole("radio", { name: /一份材料/ })); await settle();
   await goStep(2);
@@ -670,7 +714,8 @@ test("processing switch on ① drops the prepared checklist; ② asks to confirm
   checksHash = "checks-hash-material";
   await advance(1600);
   assert.equal(calls.find(call => call.name === "update")!.args[1].form.processing, "material");
-  assert.match(reviewText(), /查哪几方面　重复用药/);
+  assert.match(reviewText(), /查哪几方面　已整理/);
+  assert.ok(reviewStep().getByText("查看完整检查要求"));
   assert.equal(reviewStep().queryByText("你确认过了"), null);
   assert.equal((button("理解对了") as HTMLButtonElement).disabled, false);
 });
@@ -824,7 +869,8 @@ test("continue lists saved forms, restores the sections and the server's checkli
   fireEvent.click(screen.getByRole("button", { name: /未命名能力 · 一份材料/ })); await settle();
   assert.equal(currentStep(), 2);
   assert.equal(sectionText("purpose"), "之前保存的用途");
-  assert.match(reviewText(), /查哪几方面　重复用药/);
+  assert.match(reviewText(), /查哪几方面　已整理/);
+  assert.ok(reviewStep().getByText("查看完整检查要求"));
   assert.equal(reviewStep().queryByText("你确认过了"), null);
   assert.equal((button("理解对了") as HTMLButtonElement).disabled, false);
 });
@@ -1955,7 +2001,8 @@ test("four steps ②: a table check can require a basis or a library lookup befo
 });
 test("four steps ②: 理解对了 confirms the platform's own checklist, and only then does ② lead on to ③", async () => {
   stored = draft({ ...emptyForm, purpose: "用途", input: "输入", checks: "核对重复用药", output: "输出" }); await mount(true);
-  assert.match(reviewText(), /查哪几方面　重复用药/);
+  assert.match(reviewText(), /查哪几方面　已整理/);
+  assert.ok(reviewStep().getByText("查看完整检查要求"));
   const next = () => button("处理完了，下一步：确认结果样子") as HTMLButtonElement;
   assert.equal(next().disabled, true); assert.ok(reviewStep().getByText("先确认上面“平台是这样理解的”"));
   await click("理解对了");

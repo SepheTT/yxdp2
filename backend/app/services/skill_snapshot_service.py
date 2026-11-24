@@ -282,6 +282,19 @@ def get_version_snapshot(skill_id: str, version_id: str) -> dict | None:
     return json.loads(manifest_path.read_bytes())
 
 
+def get_version_publication_date(skill_id: str, version_id: str) -> str | None:
+    """Use the first publication recorded for this exact version."""
+    try:
+        snapshot = get_version_snapshot(skill_id, version_id)
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(snapshot, dict) or snapshot.get('skill_id') != skill_id
+            or snapshot.get('version_id') != version_id):
+        return None
+    timestamp = snapshot.get('published_at')
+    return timestamp if isinstance(timestamp, str) and timestamp.strip() else None
+
+
 def get_version_snapshot_detail(skill_id: str, version_id: str, *, include_content: bool = True) -> dict | None:
     """Read snapshot with optional source/compiled content."""
     manifest = get_version_snapshot(skill_id, version_id)

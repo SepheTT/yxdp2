@@ -130,7 +130,7 @@ mock("@/components/skill-run/RunArchiveControls", {
     </select>
   ),
 });
-const { render, screen, fireEvent, cleanup, waitFor, act } = require("@testing-library/react");
+const { render, screen, fireEvent, cleanup, waitFor, act, within } = require("@testing-library/react");
 const { SkillDetailPage } = require("./SkillDetailPage");
 const EditEntry = require("@/app/skills/[skillId]/edit/page").default;
 const { PendingEncounterTrials } = require("./PendingEncounterTrials");
@@ -217,6 +217,48 @@ test("legacy unnumbered versions omit internal labels and preserve exact selecti
     const selector = screen.getByLabelText(label) as HTMLSelectElement;
     assert.doesNotMatch(selector.textContent || "", /authoring-revise|private-v3/);
     assert.ok(Array.from(selector.options).some(option => option.value === "private-v3"));
+  }
+});
+
+test("member run history uses the run publication date without a visible historical version and marks unknown dates", async () => {
+  reset();
+  role = "member";
+  detail.owner_user_id = "another-author";
+  versions = [versions[0]];
+  runDelay = async query => {
+    const result = runs(query);
+    const row = result.items[0];
+    return { ...result, items: [
+      { ...row, run_id: "historical", display_title: "历史运行", capability_version_id: "inaccessible-version",
+        capability_version_number: null, capability_version_created_at: "2026-10-09",
+        capability_version_published_at: "2026-11-05T17:00:00Z" },
+      { ...row, run_id: "unknown", display_title: "未知版本运行", capability_version_id: null,
+        capability_version_number: null, capability_version_created_at: null },
+    ] };
+  };
+  await mount(); await tab("运行记录");
+  const historical = (await screen.findByRole("cell", { name: "历史运行" })).closest("tr")!;
+  assert.ok(within(historical).getByRole("cell", { name: "2026/11/06" }));
+  const unknown = screen.getByRole("cell", { name: "未知版本运行" }).closest("tr")!;
+  assert.ok(within(unknown).getByRole("cell", { name: "—" }));
+});
+
+test("unnumbered historical version and current release use readable labels when dates are missing", async () => {
+  reset();
+  versions = versions.map(version => ({ ...version, published_version_number: null, published_at: null,
+    output_schema: { decision_rules: { schema_version: "decision/v1" } } }));
+  const previousConfirm = window.confirm;
+  let question = "";
+  window.confirm = (text?: string) => { question = text || ""; return false; };
+  try {
+    await mount(); await tab("版本"); await act(async () => select("v2"));
+    fireEvent.click(screen.getByRole("button", { name: "回滚到此版本" }));
+    assert.equal(question, "确定回滚到该历史版本并恢复该版依据资料？");
+    assert.ok(!calls.some(call => call[0] === "rollback"));
+    await tab("评分规则");
+    assert.ok(screen.getByText("正在查看历史版本，当前发布：已发布版本"));
+  } finally {
+    window.confirm = previousConfirm;
   }
 });
 

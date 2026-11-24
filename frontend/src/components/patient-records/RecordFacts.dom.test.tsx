@@ -441,6 +441,28 @@ test("clinical gaps and review reasons stay visible in all three dimensions", as
   } finally { cleanup(); data = {}; }
 });
 
+test("medication review has one instruction and compact row markers, and OCR is literal text", async () => {
+  const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  const ocr = "# 第 13 页\n# 医师签名：";
+  data = {
+    basic_info: [fact("basic_info", { name: "病程", value: ocr })],
+    medication_order: ["合成医嘱甲", "合成医嘱乙"].map(name =>
+      fact("medication_order", { name }, { quality: "needs_review" })),
+  };
+  currentSummary = baseSummary;
+  try {
+    render(<RecordFacts versionId="v" hasPublished onLocate={() => {}} onPage={() => {}} />);
+    await screen.findByText("合成医嘱甲");
+    assert.equal(screen.getAllByText("待核对", { exact: true }).length, 2);
+    assert.equal(screen.getAllByText(/标为待核对的医嘱，请点出处对照原文。/).length, 1);
+    fireEvent.click(screen.getByRole("button", { name: "基本信息" }));
+    const literal = await screen.findByText((_, el) => el?.tagName === "P" && el.textContent === ocr);
+    assert.equal(literal.textContent, ocr);
+    assert.equal(screen.queryByRole("heading", { name: "第 13 页" }), null);
+  } finally { cleanup(); data = {}; }
+});
+
 test("switching versions discards the old organization details and requires a new read", async () => {
   const { cleanup, render, screen } = await import("@testing-library/react");
   const { RecordFacts } = await import("./RecordFacts");

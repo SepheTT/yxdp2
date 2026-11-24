@@ -102,18 +102,17 @@ export function LibrarySupplements({
       }}
     >
       {file.doc_id ? (
-        <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3 text-sm">
-          <label>
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-            />{" "}
-            显示补录痕迹
-          </label>
-          <Button size="sm" variant="outline" onClick={() => setVersions(true)}>
-            正文版本记录
-          </Button>
+        <div className="border-b px-4 py-2 text-sm">
+          <details>
+            <summary className="w-fit cursor-pointer text-primary">更多</summary>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+                显示补录痕迹
+              </label>
+              <Button size="sm" variant="outline" onClick={() => setVersions(true)}>正文版本记录</Button>
+            </div>
+          </details>
           {error ? <span className="text-xs text-danger-fg">{error}</span> : null}
         </div>
       ) : null}

@@ -1,3 +1,4 @@
+import { DEFAULT_PLATFORM_APP_NAME } from "@/lib/branding-defaults";
 import type { DocumentParseProgress } from "@/lib/document-availability";
 import type { WorkflowCardsDisplaySnapshot } from '@/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection';
 import type { RunProgressState } from "@/lib/run-progress";
@@ -207,6 +208,10 @@ export function getPublishGateReadinessFromError(error: unknown): PublishGateRea
 }
 
 export type ReviewListItem = {
+  capability_version_id?: string | null;
+  capability_version_number?: number | null;
+  capability_version_created_at?: string | null;
+  capability_version_published_at?: string | null;
   result_status_facts?: import("./run-result-status").RunResultFacts | null;
   result_completion?: import("./check-result-completion").CheckCompletionValue;
   run_id: string;
@@ -1379,6 +1384,7 @@ export type WorkflowValidationIssue = {
 };
 
 export type SkillVersion = {
+  published_version_number?: number | null;
   workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot;
   published_at?: string | null;
   snapshot_digest?: string | null;
@@ -1816,6 +1822,8 @@ export type KbDocument = {
 };
 
 export type AuditItem = {
+  operator_display_name?: string | null;
+  object_display_name?: string | null;
   run_id: string;
   case_id: string;
   status: RunStatus;
@@ -2146,7 +2154,7 @@ export type PlatformBranding = {
 
 export const DEFAULT_PLATFORM_BRANDING: PlatformBranding = {
   institution_name: "",
-  app_name: "MedAI OS",
+  app_name: DEFAULT_PLATFORM_APP_NAME,
   app_subtitle: "AI Skill Workspace",
   login_hero_title: "知识有据，\n行动有章。",
   login_hero_description: "把组织经验沉淀为可执行、可追溯的能力。",
@@ -7366,6 +7374,8 @@ export async function listMcpAudits(
 // --- General Task Audit ---
 
 export type GeneralTaskAuditItem = {
+  operator_display_name?: string | null;
+  object_display_name?: string | null;
   run_id: string;
   skill_id?: string | null;
   skill_version_id?: string | null;
@@ -12064,6 +12074,7 @@ export function mutateDocumentSourceVersion(fileId: string, revision: number, bo
 
 export type HisSourceRecord = {
   source_record_id: string; mc_code: string | null; visit_type: number; visit_date: string | null;
+  department?: string; primary_diagnosis?: string; diagnosis?: string;
   detail_count: number; last_read_at: string | null; read_state?: 'readable' | 'restricted' | 'unread';
   last_version_id: string | null; last_encounter_id: string | null;
 };

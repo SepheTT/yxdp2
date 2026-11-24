@@ -52,7 +52,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 
 const DOCUMENT_TASK = "document_distillation_extract";
@@ -105,7 +104,18 @@ const TASK_LABELS: Record<string, string> = {
   illegal_request_rejected: "不合规请求拦截",
 };
 
-type WorkspaceTab = "usage" | "services" | "models" | "advanced";
+export const MODEL_SETTINGS_TABS = [
+  ["usage", "用途设置"],
+  ["services", "模型服务"],
+  ["models", "可用模型"],
+  ["advanced", "模型高级设置"],
+] as const;
+
+type WorkspaceTab = (typeof MODEL_SETTINGS_TABS)[number][0];
+
+export function isModelSettingsTab(value: string): value is WorkspaceTab {
+  return MODEL_SETTINGS_TABS.some(([tab]) => tab === value);
+}
 
 type UsageDraft = {
   daily_chat_model_id: string;
@@ -114,6 +124,8 @@ type UsageDraft = {
 };
 
 type Props = {
+  activeTab: WorkspaceTab;
+  onTabChange: (tab: WorkspaceTab) => void;
   registry: LlmRegistryInfo | null;
   modelInfo: LlmModelInfo | null;
   loading: boolean;
@@ -184,6 +196,8 @@ function formatCheckedAt(value?: string) {
 }
 
 export function ModelConfigurationWorkspace({
+  activeTab,
+  onTabChange,
   registry,
   modelInfo,
   loading,
@@ -191,7 +205,6 @@ export function ModelConfigurationWorkspace({
   registryForcedDisabled,
   onRefresh,
 }: Props) {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("usage");
   const [usageDraft, setUsageDraft] = useState<UsageDraft>(() => scenarioFromRegistry(registry));
   const [savingUsage, setSavingUsage] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
@@ -514,28 +527,6 @@ export function ModelConfigurationWorkspace({
 
   return (
     <div className="space-y-5">
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as WorkspaceTab)}>
-        <div className="overflow-x-auto border-b border-faint">
-          <TabsList className="h-auto min-w-max rounded-none bg-transparent p-0">
-            {[
-              ["usage", "用途设置"],
-              ["services", "模型服务"],
-              ["models", "可用模型"],
-              ["advanced", "高级设置"],
-            ].map(([value, label]) => (
-              <TabsTrigger
-                key={value}
-                value={value}
-                onClick={() => setActiveTab(value as WorkspaceTab)}
-                className="rounded-none border-b-2 border-transparent px-5 py-3 text-sm data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none"
-              >
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
-      </Tabs>
-
       {registryMode !== "true" || registryForcedDisabled ? (
         <div className="flex gap-3 rounded-md border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -776,7 +767,7 @@ export function ModelConfigurationWorkspace({
                       {testingModelId === selectedModel.model_id ? <Loader2 className="size-4 animate-spin" /> : <Activity className="size-4" />}
                       重新验证
                     </Button>
-                    <Button onClick={() => setActiveTab("usage")}><Sparkles className="size-4" />用于用途设置</Button>
+                    <Button onClick={() => onTabChange("usage")}><Sparkles className="size-4" />用于用途设置</Button>
                   </div>
                 </div>
               ) : null}

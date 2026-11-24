@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.services.audit_service import (
     list_general_task_audits,
@@ -11,7 +11,8 @@ class AuditServiceTests(unittest.TestCase):
     @patch("app.services.audit_service.fetch_all")
     @patch("app.services.audit_service.fetch_one")
     def test_list_general_task_audits_filters_by_skill_version_id(self, mock_fetch_one, mock_fetch_all):
-        conn = object()
+        conn = Mock()
+        conn.execute.return_value.fetchall.return_value = []
         mock_fetch_one.return_value = {"cnt": 1}
         mock_fetch_all.return_value = [{
             "run_id": "run-1",
@@ -56,6 +57,7 @@ class AuditServiceTests(unittest.TestCase):
         self.assertIn("ORDER BY srv.created_at DESC, srv.run_id DESC", query_sql)
         self.assertEqual(query_params, ("skill-1", "ver-2", 10, 10))
         self.assertEqual(result["items"][0]["skill_version_id"], "ver-2")
+        self.assertIsNone(result["items"][0]["object_display_name"])
 
     @patch("app.services.audit_service.fetch_all")
     @patch("app.services.audit_service.fetch_one")
