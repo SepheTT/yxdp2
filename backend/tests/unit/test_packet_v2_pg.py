@@ -162,6 +162,49 @@ class PacketV2PG(unittest.TestCase):
             with self.assertRaisesRegex(InterruptedError, 'cancelled'):
                 check_stop(host, run_id)
 
+    def test_studio_preview_continue_checks_catalog_for_member_owner(self):
+        from fastapi import HTTPException
+
+        parent, _, _ = self.exercise()
+        run_id = parent['run_id']
+        self.assertEqual(parent['run_purpose'], 'studio_eval')
+        with self.connection() as conn, patch.object(tasks._EXECUTOR, 'submit') as submit, \
+                patch('app.services.runtime_capability_catalog_service.assert_packet_v2_catalog_selection',
+                      autospec=True) as select:
+            self.assertEqual(packets.continue_parent(conn, run_id, user_id=self.owner)['status'], 'queued')
+            select.assert_not_called()
+            submit.assert_called_once()
+            submit.reset_mock()
+
+            conn.execute("UPDATE general_runs SET status='cancelled' WHERE run_id=%s", (run_id,))
+            conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.owner,))
+            conn.commit()
+            select.return_value = True
+            with self.assertRaises(HTTPException) as non_owner:
+                packets.continue_parent(conn, run_id, user_id=self.other)
+            self.assertEqual((non_owner.exception.status_code, non_owner.exception.detail),
+                             (403, 'PACKET_PARENT_ACCESS_DENIED'))
+            select.assert_not_called()
+
+            for refusal in (False, ValueError('packet_v2_capability_unavailable:guarantee.per_check_packet')):
+                with self.subTest(refusal=refusal):
+                    select.return_value = False
+                    select.side_effect = refusal if isinstance(refusal, ValueError) else None
+                    with self.assertRaises(HTTPException) as denied:
+                        packets.continue_parent(conn, run_id, user_id=self.owner)
+                    self.assertEqual((denied.exception.status_code, denied.exception.detail),
+                                     (403, 'PACKET_ADMIN_TRIAL_REQUIRED'))
+            submit.assert_not_called()
+            self.assertEqual(conn.execute('SELECT status FROM general_runs WHERE run_id=%s',
+                                          (run_id,)).fetchone()['status'], 'cancelled')
+
+            select.reset_mock()
+            select.side_effect = None
+            select.return_value = True
+            self.assertEqual(packets.continue_parent(conn, run_id, user_id=self.owner)['status'], 'queued')
+            select.assert_called_once_with(json.loads(self.version['skill_config_json']))
+            submit.assert_called_once()
+
     def test_tolerant_duplicates_and_extra_basis_fields_survive_signed_checkpoint_rebuild(self):
         from app.services.packet_v2_contract import OUTPUT_PARSE_POLICY
         self.set_rows(2)
