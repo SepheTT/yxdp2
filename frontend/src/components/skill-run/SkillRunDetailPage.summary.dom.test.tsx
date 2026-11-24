@@ -34,7 +34,7 @@ mock("next/link", { __esModule: true, default: React.forwardRef<HTMLAnchorElemen
   ({ children, ...props }, ref) => <a ref={ref} {...props}>{children}</a>,
 ) });
 mock('next/navigation', {useRouter: () => ({push() {}})});
-mock("@/components/layout/header", { Header: ({breadcrumbs}: any) => <header aria-label="面包屑">{breadcrumbs.map((b:any,i:number)=><a key={i} href={b.href}>{b.label}</a>)}</header> });
+mock("@/components/layout/header", { Header: () => <header /> });
 
 const batchDetail = batchDetailFixture as SkillRunDetail;
 const batchSummary = batchDetail.analysis_result!.batch_check_summary as BatchSummary;
@@ -105,7 +105,7 @@ async function batchCase() {
   const rows = () => [...section.querySelectorAll("tbody tr")];
   await waitFor(() => assert.equal(rows().length, 3));
   assert.equal(view.getByRole("tab", { name: "结果" }).getAttribute("aria-selected"), "true");
-  assert.match(view.container.textContent || "", /3 份：有问题 1、需人工 0、未完成 1、正常 1/);
+  await view.findByText("3 份：有问题 1、需人工 0、未完成 1、正常 1");
   for (const name of ["全部 3", "有问题 1", "未完成 1", "正常 1"]) assert.ok(view.getByRole("button", { name }));
   assert.doesNotMatch(view.container.textContent || "", /分析结果包含 1 个字段/);
   for (const [i, item] of batchSummary.items.entries()) {
@@ -133,13 +133,24 @@ async function batchCase() {
 }
 async function ordinaryCase() {
   reads.length = 0;
-  detail = { ...batchDetail, analysis_result: { output: "普通工作流结果", batch_check_summary: { kind: "unknown" } } };
+  detail = { ...batchDetail, status: "success", capability_name: "meeting-minutes-generator", capability_version_number: 3,
+    result_status_facts: { kind: "other", state: "complete" },
+    analysis_result: { output: "普通工作流结果", batch_check_summary: { kind: "unknown" } },
+  };
   const view = render(<SkillRunDetailPage runId={detail.run_id} />);
   await waitFor(() => assert.ok(view.getByText("普通工作流结果")));
   await waitFor(() => assert.ok(view.queryByTestId("run-workbench-shell")));
   assert.equal(view.queryByTestId("batch-check-summary"), null);
-  assert.match(view.getByLabelText('面包屑').textContent||'',/运行记录/);
+  const breadcrumb = within(view.getByRole('navigation', { name: '面包屑' }));
+  assert.equal(breadcrumb.getByRole('link', { name: '运行记录' }).getAttribute('href'), '/skill-runs');
+  assert.equal(within(breadcrumb.getByRole('list')).getByRole('listitem', { current: 'page' }).textContent, '运行详情');
   assert.equal(view.queryByTestId("table-review-summary"), null);
+  const header=within(view.getByTestId("run-result-header"));
+  assert.ok(header.getByRole("heading", {name:"能力运行"}));
+  assert.ok(header.getByText("第 3 版"));
+  assert.ok(header.getByText("已完成"));
+  assert.equal(header.queryByText(/检查范围/), null);
+  assert.equal(header.queryByText("这次没有记录检查结论"), null);
   assert.deepEqual(reads, []);
   cleanup();
   console.log("PASS ordinary workflow: workbench view retained");
@@ -175,7 +186,7 @@ async function queuedBatchCase() {
   await waitFor(() => assert.ok(view.queryByTestId("batch-check-summary")));
   const section = view.getByTestId("batch-check-summary");
   await waitFor(() => assert.equal(section.querySelectorAll("tbody tr").length, 3));
-  assert.match(view.container.textContent || "", /3 份：有问题 0、需人工 0、未完成 3、正常 0/);
+  await view.findByText("3 份：有问题 0、需人工 0、未完成 3、正常 0");
   assert.ok(view.getByRole("button", { name: "未完成 3" }));
   assert.match(view.container.textContent || "", /正在逐份处理/);
   for (const row of [...section.querySelectorAll("tbody tr")]) {
@@ -204,6 +215,27 @@ async function terminalBatchTimingCase() {
   assert.equal(within(unstarted.getByTestId('run-result-header')).getByText('用时').nextElementSibling?.textContent, '—');
   cleanup();
   console.log('PASS terminal batch timing: elapsed timestamps for ended runs, unknown before start');
+}
+async function batchProgressCase() {
+  const summary: BatchSummary = { ...batchSummary, status: "success", completion_counts: {
+    total: 3, completed: 2, manual: 0, incomplete: 1, processing: 0, coverage_unknown: 0, label: "",
+  }, items: batchSummary.items.map(item => ({ ...item, execution_status: "success" })) };
+  detail = { ...batchDetail, status: "success", duration_ms: 50000,
+    result_status_facts: {kind:"check", state:"incomplete", has_issues:true, needs_manual:true},
+    analysis_result: { batch_check_summary: summary } };
+  const view = render(<SkillRunDetailPage runId={detail.run_id} />);
+  const resultTab = await view.findByRole("tab", { name: "结果" });
+  const processTab = view.getByRole("tab", { name: "执行过程" });
+  fireEvent.click(processTab);
+  const process = within(view.getByTestId("run-workbench-records"));
+  await waitFor(() => assert.ok(process.getByText("共用时 50 秒，2 份完成，1 份没跑完。")));
+  assert.equal(view.getByTestId("run-workbench-workspace").hidden, true);
+  assert.ok(within(view.getByTestId("run-result-header")).getByText("有问题"));
+  assert.ok(view.getByText("另有内容没跑完，另有内容需人工核对。"));
+  fireEvent.click(resultTab);
+  fireEvent.click(processTab);
+  assert.ok(within(view.getByTestId("run-workbench-records")).getByText("共用时 50 秒，2 份完成，1 份没跑完。"));
+  cleanup();
 }
 void (async () => {
   detail = { ...batchDetail, analysis_result: {
@@ -247,10 +279,30 @@ void (async () => {
   assert.equal(unfinishedView.queryByText('已完成'),null);
   cleanup();
   console.log('PASS successful execution with unfinished check never has a completed page header');
+  detail = { ...batchDetail, status: 'success', analysis_result: null, result_completion: undefined, result_status_facts: undefined };
+  const recordedExecution = render(<SkillRunDetailPage runId={detail.run_id} />);
+  const neutralHeader = within(await recordedExecution.findByTestId('run-result-header'));
+  assert.match(neutralHeader.getByText('已完成').className, /bg-surface-subtle/);
+  assert.ok(neutralHeader.getByText('这次没有记录检查结论'));
+  cleanup();
+  detail = { ...detail, status: 'not_a_known_state' as SkillRunDetail['status'],
+    result_status_facts: { kind: 'check', state: 'complete', has_issues: true } };
+  const unknownExecution = render(<SkillRunDetailPage runId={detail.run_id} />);
+  const unknownHeader = await unknownExecution.findByTestId('run-result-header');
+  assert.doesNotMatch(unknownHeader.textContent || '', /not_a_known_state|有问题|进行中|没跑完|已完成|这次没有记录检查结论|正在准备材料/);
+  cleanup();
+  detail = { ...detail, status: 'cancelled', result_status_facts: undefined };
+  const cancelledExecution = render(<SkillRunDetailPage runId={detail.run_id} />);
+  const cancelledHeader = within(await cancelledExecution.findByTestId('run-result-header'));
+  assert.match(cancelledHeader.getByText('没跑完').className, /bg-warning-bg/);
+  assert.equal(cancelledHeader.getByText('已取消').tagName, 'P');
+  cleanup();
+  console.log('PASS neutral success without result facts, unknown execution without a conclusion, and cancellation reason');
   await batchCase();
   await terminalBatchTimingCase();
   await queuedBatchCase();
   await ordinaryCase();
+  await batchProgressCase();
   await unarrangedCase();
   console.log("SkillRunDetailPage summary DOM: current general and batch scenarios passed");
 })().catch((error) => { cleanup(); console.error(error); process.exitCode = 1; });

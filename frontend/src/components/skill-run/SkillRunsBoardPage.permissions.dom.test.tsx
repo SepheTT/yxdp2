@@ -23,7 +23,6 @@ mock('@/components/layout/main',{Main:({children}:any)=><main>{children}</main>}
 mock('@/components/ui/dropdown-menu',{
  DropdownMenu:({children}:any)=><div>{children}</div>,DropdownMenuContent:({children}:any)=><div>{children}</div>,
  DropdownMenuTrigger:({children}:any)=><div>{children}</div>,DropdownMenuItem:({children,disabled,onSelect}:any)=><button disabled={disabled} onClick={onSelect}>{children}</button>,
- DropdownMenuSeparator:()=>null,
 });
 // Native select so the test can pick a skill/conclusion; the real Radix select only opens on pointer events.
 mock('@/components/ui/select',{
@@ -33,7 +32,7 @@ mock('@/components/ui/select',{
 });
 const toastErrors:string[]=[];mock('sonner',{toast:{error:(m:string)=>toastErrors.push(m),success:()=>{}}});
 const downloads:string[]=[];mock('@/lib/artifact-export',{downloadBlob:(_blob:Blob,name:string)=>downloads.push(name)});
-const realApi=require('@/lib/api');let enabled=true,unknown=false;
+const realApi=require('@/lib/api');
 const records=['owner','other'].map((operator,index)=>({run_id:`run-${index}`,runner_scope:'general',case_name:`合成运行 ${index}`,patient_id_masked:'',review_types:[],status:'running',final_outcome:index===0?'超常处方':'',edited:index===0,created_at:'2026-10-13T01:00:00Z',operator,duration_ms:index===0?2432800:3725000,display_subtitle:index===0?'病案号 001234-2':'检验记录.xlsx'}));
 const listQueries:any[]=[];const exportQueries:any[]=[];let exportStatus=200, exportErrorCode='no_runs_to_export'; let listFailure=false, listHang=false;
 let totalOverride:number|undefined;
@@ -43,7 +42,7 @@ mock('@/lib/api',{...realApi,
  if(listFailure)throw new Error('HTTP 504');
  if(listHang)return new Promise((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new Error('aborted'))));
  await pendingList;
- return {items:totalOverride===0?[]:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['category:issue','category:manual','category:clear','category:incomplete','category:batch','category:other']};},
+ return {items:totalOverride===0?[]:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'},{skill_id:'skill-old',skill_name:'synthetic-three-part'}],conclusions:['category:issue','category:manual','category:clear','category:incomplete','category:batch','category:other']};},
  downloadSkillRunsExport:async(q:any)=>{
   exportQueries.push(q);
   const originalFetch=globalThis.fetch;
@@ -55,9 +54,10 @@ mock('@/lib/api',{...realApi,
   };
   try{return await realApi.downloadSkillRunsExport(q);}finally{globalThis.fetch=originalFetch;}
  },
- getFeatureFlagsResult:async()=>({flags:{scheduler:enabled},statusUnknown:unknown})});
+ getFeatureFlagsResult:async()=>({flags:{}})});
 const {SkillRunsBoardPage}=require('./SkillRunsBoardPage');
-const {render,waitFor,cleanup,fireEvent}=require('@testing-library/react') as typeof import('@testing-library/react');
+const {render,waitFor,cleanup,fireEvent,within}=require('@testing-library/react') as typeof import('@testing-library/react');
+const HomePage=require('../../app/page').default;
 void(async()=>{
  {
   let release!:()=>void;
@@ -65,52 +65,58 @@ void(async()=>{
   pendingList=new Promise<void>(resolve=>{release=resolve;});
   const view=render(<SkillRunsBoardPage/>);
   assert.equal(view.queryByText('共 0 条'),null);
-  assert.equal(view.queryByText('尚无分析任务'),null);
+  assert.equal(view.queryByText('还没有运行记录'),null);
   release();
-  await waitFor(()=>assert.ok(view.getByText('共 0 条')));
+  await waitFor(()=>assert.ok(view.getByText('还没有运行记录')));
   cleanup();pendingList=undefined;totalOverride=undefined;
  }
  for(const role of ['viewer','member','admin']){
   user={...user,role};const view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
-   assert.equal(view.getAllByText('耗时 40 分 33 秒',{exact:false}).length,2);
-   assert.equal(view.getAllByText('耗时 1 小时 2 分',{exact:false}).length,2);
-   assert.equal(view.getAllByText('病案号 001234-2',{exact:false}).length,2);
+   assert.equal(view.getAllByText('耗时 40 分 33 秒',{exact:false}).length,1);
+   assert.equal(view.getAllByText('耗时 1 小时 2 分',{exact:false}).length,1);
+   assert.equal(view.getAllByText('病案号 001234-2',{exact:false}).length,1);
    assert.equal(view.queryByRole('button',{name:'导出完整报告'}),null);
   assert.equal(view.queryByText('分析类型'),null);
+  assert.equal(view.queryByText('运行中遇到的限制'),null);
+  fireEvent.click(view.getByRole('button',{name:/更多筛选/}));
   assert.equal(Boolean(view.queryByText('运行中遇到的限制')),role==='admin');
   assert.equal(Boolean(view.queryByRole('option',{name:'全部限制'})),role==='admin');
-  assert.equal(!!view.queryByRole('link',{name:'定时任务'}),role!=='viewer');
-  assert.equal(view.queryAllByRole('button',{name:'取消运行'}).length,role==='viewer'?0:role==='member'?2:4);
+  assert.equal(!!view.queryByRole('link',{name:'定时任务'}),false);
+  assert.equal(view.queryAllByRole('button',{name:'取消运行'}).length,role==='viewer'?0:role==='member'?1:2);
   assert.equal(view.queryAllByRole('button',{name:'重跑'}).length,0);
   assert.ok(view.getAllByRole('link',{name:'查看'}).length);cleanup();
- }
- for(const unavailable of ['disabled','unknown']){
-  user={...user,role:'member'};enabled=unavailable!=='disabled';unknown=unavailable==='unknown';
-  const view=render(<SkillRunsBoardPage/>);await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
-   assert.equal(view.queryByRole('button',{name:'导出完整报告'}),null);
-  assert.equal(view.queryByRole('link',{name:'定时任务'}),null);cleanup();
  }
  {
   user={...user,role:'member'};const view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
-  // Conclusion text in the 结果 cell (mobile card + table), 已修改 only for the edited run, — for the empty one.
-  assert.equal(view.getAllByText('超常处方').filter((el:Element)=>el.tagName!=='OPTION').length,2);
-  assert.equal(view.getAllByText('已修改').length,2);
-  assert.ok(view.getAllByText('—').length>=2);
-  const exportButton=()=>view.getByRole('button',{name:/导出这个能力的结果（Excel）/}) as HTMLButtonElement;
+  assert.equal(view.queryByText('超常处方'),null);
+  assert.equal(view.getAllByText('已修改').length,1);
+  assert.equal(view.getAllByText('进行中').length,2);
+  assert.ok(view.getByRole('columnheader',{name:'问题摘要'}));
+  assert.ok(view.getByRole('columnheader',{name:'结论'}));
+  assert.equal(view.queryByRole('columnheader',{name:'结果'}),null);
+  fireEvent.click(view.getByRole('button',{name:/更多筛选/}));
+  const exportButton=()=>view.getByRole('button',{name:/导出能力结果/}) as HTMLButtonElement;
   assert.equal(exportButton().disabled,true);
   const selects=Array.from(document.querySelectorAll('select')) as HTMLSelectElement[];
   const skillSelect=selects.find((el)=>el.textContent?.includes('全部能力'))!;
   const conclusionSelect=selects.find((el)=>el.textContent?.includes('全部结论'))!;
   const completionSelect=selects.find((el)=>el.textContent?.includes('已结束但有未完成项'))!;
-  assert.deepEqual(Array.from(conclusionSelect.options).map((o)=>o.textContent),['全部结论','有问题','需人工','未见问题','未完成','批量','其他结论']);
+  assert.equal(skillSelect.querySelector('option[value="skill-old"]')?.textContent,'未命名能力');
+  assert.equal(completionSelect.querySelector('option[value="incomplete"]')?.textContent,'没跑完');
+  assert.deepEqual(Array.from(conclusionSelect.options).map((o)=>o.textContent),['全部结论','有问题','需人工','未见问题','没跑完','其他结论']);
   fireEvent.change(conclusionSelect,{target:{value:'category:issue'}});
   fireEvent.change(skillSelect,{target:{value:'skill-a'}});
   assert.equal(conclusionSelect.value,'__all__','choosing a skill resets the conclusion choice');
+  fireEvent.click(view.getByRole('checkbox',{name:'只看批量'}));
+  assert.equal(conclusionSelect.value,'__all__');
+  fireEvent.click(view.getByRole('button',{name:/查询/}));
+  await waitFor(()=>assert.equal(listQueries.at(-1).conclusion,'category:batch'));
   fireEvent.change(conclusionSelect,{target:{value:'category:clear'}});
+  assert.equal(view.getByRole('checkbox',{name:'只看批量'}).getAttribute('aria-checked'),'false');
   fireEvent.change(completionSelect,{target:{value:'success_incomplete'}});
-  fireEvent.click(view.getByRole('checkbox'));
+  fireEvent.click(view.getByRole('checkbox',{name:'只看改过的'}));
   fireEvent.change(document.querySelector('input[type=date]')!,{target:{value:'2026-10-01'}});
   fireEvent.click(view.getByRole('button',{name:/查询/}));
   await waitFor(()=>assert.equal(exportButton().disabled,false));
@@ -129,28 +135,95 @@ void(async()=>{
   assert.deepEqual(downloads,['合成能力甲.xlsx']);
   exportStatus=500;await waitFor(()=>assert.equal(exportButton().disabled,false));fireEvent.click(exportButton());
   await waitFor(()=>assert.equal(toastErrors.at(-1),'导出失败，请稍后重试'));
-  fireEvent.click(view.getByRole('button',{name:/重置/}));
+  fireEvent.click(view.getByRole('button',{name:/清空筛选/}));
   await waitFor(()=>assert.equal(exportButton().disabled,true));
   const cleared=listQueries.at(-1);
   assert.equal(cleared.skill_id,undefined);assert.equal(cleared.conclusion,undefined);assert.equal(cleared.edited,undefined);
   assert.equal(cleared.completion,undefined);assert.equal(completionSelect.value,'__all__');
-  assert.equal(skillSelect.value,'__all__');assert.equal(view.getByRole('checkbox').getAttribute('aria-checked'),'false');
+  assert.equal(skillSelect.value,'__all__');assert.equal(view.getByRole('checkbox',{name:'只看改过的'}).getAttribute('aria-checked'),'false');
   cleanup();exportStatus=200;
  }
- records.splice(0,records.length,{...records[0],runner_scope:'general',status:'success'});enabled=true;unknown=false;user={...user,role:'member'};
+ {
+  const saved = [...records];
+  Object.assign(records[0], {status:'success', result_status_facts:{kind:'check',state:'incomplete',has_issues:true}});
+  Object.assign(records[1], {status:'success', result_status_facts:{kind:'check',state:'coverage_unknown'}});
+  user={...user,role:'viewer'};
+  const home=render(<HomePage/>);
+  await waitFor(()=>assert.ok(home.getByText('有问题')));
+  assert.equal(home.queryByText('合成运行 1'),null);
+  assert.equal(new URL(home.getByRole('link',{name:/接着查看/}).getAttribute('href')!,'http://localhost').searchParams.get('returnTo'),'/');
+  assert.equal(home.queryByText('常用入口'),null);
+  cleanup();
+  const unknown={...records[0],run_id:'run-unknown',case_name:'状态未知',operator:'legacy',status:'not_a_known_state'};
+  const missing={...unknown,run_id:'run-missing',case_name:'缺少状态'};
+  Object.assign(missing,{status:undefined});
+  records.splice(0,records.length,unknown,missing,records[1],records[0]);
+  user={...user,user_id:'legacy'};
+  const unknownHome=render(<HomePage/>);
+  const resume=await unknownHome.findByRole('link',{name:/状态未知.*接着查看/});
+  assert.doesNotMatch(resume.textContent ?? '',/not_a_known_state|进行中|没跑完|已完成/);
+  assert.ok(unknownHome.getByText('最近的运行里没有已确认的待处理事项。'));
+  cleanup();
+  const knownList=render(<SkillRunsBoardPage/>);
+  const issueLink=await knownList.findByRole('link',{name:'查看详情了解问题'});
+  assert.ok(within(issueLink.closest('tr')!).getByText('有问题'));
+  const orderedNames=()=>Array.from(knownList.container.querySelectorAll('tbody tr'),row=>row.querySelector('td')?.textContent);
+  assert.deepEqual(orderedNames(),['状态未知','缺少状态','合成运行 1','合成运行 0']);
+  for (const name of ['状态未知','缺少状态']) {
+   const cells=within(knownList.getByRole('link',{name}).closest('tr')!).getAllByRole('cell');
+   assert.deepEqual(cells.slice(2,4).map(cell=>cell.textContent),['','—']);
+  }
+  fireEvent.click(knownList.getByRole('button',{name:/结论/}));
+  assert.deepEqual(orderedNames(),['合成运行 0','合成运行 1','状态未知','缺少状态']);
+  fireEvent.click(knownList.getByRole('button',{name:/结论/}));
+  assert.deepEqual(orderedNames(),['合成运行 1','合成运行 0','状态未知','缺少状态']);
+  cleanup();
+  records.splice(0,records.length,...saved);
+  user={...user,user_id:'other'};
+  const pending=render(<HomePage/>);
+  await waitFor(()=>assert.ok(pending.getByText('最近的运行都在下方。')));
+  assert.ok(pending.getByRole('link',{name:/合成运行 1.*查看结果/}));
+  assert.equal(pending.queryByText('合成运行 0'),null);
+  cleanup();
+  user={...user,user_id:'third'};
+  const noOwn=render(<HomePage/>);
+  await waitFor(()=>assert.ok(noOwn.getByText('最近的记录里没有你的运行。')));
+  assert.ok(noOwn.getByRole('link',{name:'查看全部运行记录'}));
+  cleanup();
+  totalOverride=0;
+  const empty=render(<HomePage/>);
+  await waitFor(()=>assert.ok(empty.getByText('还没有运行记录。')));
+  cleanup();
+  totalOverride=undefined;
+  listFailure=true;
+  const failure=render(<HomePage/>);
+  assert.equal(failure.queryByText('待我处理'),null);
+  await waitFor(()=>assert.ok(failure.getByText('暂时无法读取最近运行。')));
+  assert.equal(failure.queryByText('待我处理'),null);
+  listFailure=false;
+  fireEvent.click(failure.getByRole('button',{name:'重试'}));
+  await waitFor(()=>assert.ok(failure.getByText('最近的记录里没有你的运行。')));
+  cleanup();
+  for(const row of saved) Object.assign(row,{status:'running',result_status_facts:undefined});
+  user={...user,user_id:'owner'};
+ }
+ records.splice(0,records.length,{...records[0],runner_scope:'general',status:'success'});user={...user,role:'member'};
  Object.assign(records[0],{result_completion:{state:'incomplete',label:'还有内容未完成'}});
  const successful=render(<SkillRunsBoardPage/>);await waitFor(()=>assert.ok(successful.getAllByRole('link',{name:'查看'}).length));
  assert.equal(successful.queryAllByText('成功').filter(el=>el.tagName!=='OPTION').length,0);
- assert.equal(successful.getAllByText('还有内容未完成').length,2);
+ assert.equal(successful.queryByText('还有内容未完成'),null);
+ assert.ok(successful.getByRole('link',{name:'查看未完成原因'}));
+ assert.ok(successful.getByText('已完成'));
  assert.equal(successful.queryByText('点击名称查看运行详情'),null);
  assert.equal(successful.queryByRole('button',{name:'更多操作'}),null);assert.equal(successful.queryByRole('button',{name:'查看详情'}),null);cleanup();
  {
   const view=render(<SkillRunsBoardPage/>);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
+  fireEvent.click(view.getByRole('button',{name:/更多筛选/}));
   const completion=Array.from(document.querySelectorAll('select')).find(el=>el.textContent?.includes('已结束但有未完成项'))!;
   fireEvent.change(completion,{target:{value:'incomplete'}});
   listFailure=true;fireEvent.click(view.getByRole('button',{name:/查询/}));
-  await waitFor(()=>assert.match(view.getByRole('alert').textContent!,/504.*已保留筛选条件/));
+  await waitFor(()=>assert.match(view.getByRole('alert').textContent!,/暂时无法读取运行记录.*已保留筛选条件/));
   assert.equal(completion.value,'incomplete');assert.equal(view.queryByText('正在刷新'),null);
   assert.ok(view.getAllByRole('link',{name:'查看'}).length);
   listFailure=false;fireEvent.click(view.getByRole('button',{name:'重试筛选'}));
@@ -180,7 +253,7 @@ void(async()=>{
   assert.equal(keyword().value,expected.keyword);assert.equal(select('全部状态').value,'success');
   assert.equal(select('全部能力').value,'skill-a');assert.equal(select('全部结论').value,'合理');
   assert.equal(select('全部完成情况').value,'incomplete');assert.equal(select('全部限制'),undefined);
-  assert.equal(view.getByRole('checkbox').getAttribute('aria-checked'),'true');
+  assert.equal(view.getByRole('checkbox',{name:'只看改过的'}).getAttribute('aria-checked'),'true');
   assert.deepEqual(Array.from(document.querySelectorAll('input[type=date]')).map((el:any)=>el.value),['2026-10-01','2026-10-31']);
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
   const detailHref=view.getAllByRole('link',{name:'查看'})[0].getAttribute('href')!;
@@ -217,7 +290,7 @@ void(async()=>{
    snapshot.querySelectorAll('option').forEach((option,index)=>option.toggleAttribute('selected',liveOptions[index].selected));
    require('node:fs').writeFileSync(`${process.env.RUNSBOARD_EVIDENCE_DIR}/filters-restored.dom.html`,snapshot.outerHTML);
   }
-  fireEvent.click(view.getByRole('button',{name:/重置/}));
+  fireEvent.click(view.getByRole('button',{name:/清空筛选/}));
   await waitFor(()=>assert.deepEqual(Object.fromEntries(new URLSearchParams(window.location.search)),{from:'shared',page_size:'20'}));
   assert.deepEqual(listQueries.at(-1),{page:1,page_size:20});assert.equal(keyword().value,'');
   cleanup();navigate('/skill-runs?status=bad&completion=bad&limit_code=bad&page=-2&page_size=10000&date_from=bad');
@@ -225,5 +298,5 @@ void(async()=>{
   await waitFor(()=>assert.deepEqual(listQueries.at(-1),{page:1,page_size:10}));
   cleanup();navigate('/skill-runs');totalOverride=undefined;
  }
- console.log('Run board DOM: viewer/owner/non-owner/admin mutation entries, preserved read and retired export absent, disabled/unknown scheduler, conclusion/edited marker, skill/conclusion/edited filters and per-skill export passed');
+ console.log('Run board DOM: viewer/owner/non-owner/admin mutation entries, preserved read and retired export absent, no duplicate scheduler entry, conclusion/edited marker, skill/conclusion/edited filters and per-skill export passed');
 })().catch(e=>{cleanup();console.error(e);process.exitCode=1;});

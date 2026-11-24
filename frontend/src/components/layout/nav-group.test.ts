@@ -46,21 +46,22 @@ const ownership: Record<string, string> = {
   "/market": "capability",
   "/skill-studio": "capability",
   "/skill-studio/prompt": "capability",
-  "/skills": "capability",
-  "/skills/agent-exposure": "capability",
+  "/skills": "management",
+  "/skills/agent-exposure": "management",
   "/skills/type-registry": "capability",
   "/skills/capability-catalog": "capability",
   "/skills/nl-author": "capability",
   "/skills/skill-1/run": "capability",
-  "/admin-market": "capability",
-  "/skill-assets": "capability",
-  "/skill-platform/capabilities": "capability",
+  "/skills/skill-1/edit": "management",
+  "/admin-market": "management",
+  "/skill-assets": "management",
+  "/skill-platform/capabilities": "management",
   "/library": "knowledge",
-  "/kb": "knowledge",
+  "/kb": "management",
   "/kb-submissions": "knowledge",
-  "/rule-assets": "knowledge",
-  "/document-distillation": "knowledge",
-  "/document-distillation/documents/doc-1": "knowledge",
+  "/rule-assets": "management",
+  "/document-distillation": "management",
+  "/document-distillation/documents/doc-1": "management",
   "/platform-config": "management",
   "/platform-config/branding": "management",
   "/platform-config/runtime-diagnostics": "management",
@@ -76,11 +77,16 @@ const ownership: Record<string, string> = {
 for (const [path, owner] of Object.entries(ownership)) {
   for (const [name, item] of groups) {
     assert.equal(
-      checkIsActive(path, "", item),
+      checkIsActive(path, "", item, false, true),
       name === owner,
       `${path} should highlight ${owner}, not ${name}`,
     );
   }
 }
 
+assert.equal(checkIsActive("/rule-assets", "", flatKnowledge), true);
+assert.equal(checkIsActive("/rule-assets", "", flatManagement), false);
+assert.equal(checkIsActive("/skills/skill-1/edit", "", flatCapability), true);
+assert.equal(checkIsActive("/vocabulary", "", flatManagement, false, true), false);
+assert.equal(checkIsActive("/vocabulary", "", { title: "用药写法词库", url: "/vocabulary" }), true);
 console.log("query-aware navigation tests passed");

@@ -2,7 +2,6 @@ type BaseNavItem = {
   title: string
   badge?: string
   icon?: React.ElementType
-  collapseSidebarOnClick?: boolean
   activeMatch?:
     | 'capability_group'
     | 'capability_root'
