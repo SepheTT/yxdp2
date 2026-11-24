@@ -416,7 +416,7 @@ test('switching an organized entry to workflow preserves exact original words an
   const original='  合成原话\n保留空格与否定。 ';
   install({...emptyForm,purpose:'整理后的说明',authoring_entry:{original_text:original,route:'material'},
     assets:[{file_id:'synthetic-file',role:'template'}],basis_file_ids:['guide']},'entry-parent');
-  await mount();fireEvent.click(screen.getByText('名称、材料和依据'));await mode('workflow');
+  await mount();fireEvent.click(screen.getByText('名称和材料类型'));await mode('workflow');
   await click('保存草稿');assert.equal(stored.form.mode,'workflow');
   assert.equal(stored.form.authoring_entry?.original_text,original);assert.equal(stored.form.authoring_entry?.route,'workflow');
   assert.deepEqual(stored.form.assets,[{file_id:'synthetic-file',role:'template'}]);assert.deepEqual(stored.form.basis_file_ids,['guide']);

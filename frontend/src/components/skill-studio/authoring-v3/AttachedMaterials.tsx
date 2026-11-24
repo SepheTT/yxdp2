@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,11 +13,11 @@ import { assetName, assetPath, assetRoles, inheritedAssetRole, mainAssetRoles, m
 type MaterialTarget = Pick<AuthoringBundleAsset, "asset_ref" | "path" | "sha256"> & Partial<AuthoringBundleAsset>;
 
 /** All entry points edit the same form assets; mutation and invalidation stay with the form owner. */
-export function AttachedMaterials({ assets, names, files, prepared, appliedAssets, operations, inherited, workflow, disabled, uploading, error, note, buttons = mainAssetRoles, advanced = false, onlyButtons = false,
+export function AttachedMaterials({ assets, names, files, prepared, appliedAssets, operations, inherited, workflow, disabled, uploading, error, note, choices, buttons = mainAssetRoles, advanced = false, onlyButtons = false,
   onUpload, onRoleChange, onRemove, onReplace, onAdd, onOperations }: {
   assets: AuthoringFormCommonInput["assets"]; names: Record<string, string>; files: Record<string, LibraryFile>;
   prepared: AuthoringFormPrepared | null; appliedAssets: MaterialTarget[]; operations: FormAssetOperation[];
-  inherited: boolean; workflow: boolean; disabled: boolean; uploading: boolean; error: string | null; note?: string; buttons?: AuthoringFormAssetRole[]; advanced?: boolean; onlyButtons?: boolean;
+  inherited: boolean; workflow: boolean; disabled: boolean; uploading: boolean; error: string | null; note?: string; choices?: ReactNode; buttons?: AuthoringFormAssetRole[]; advanced?: boolean; onlyButtons?: boolean;
   onUpload: (role: AuthoringFormAssetRole) => void; onRoleChange: (fileId: string, role: AuthoringFormAssetRole) => void;
   onRemove: (id: string) => void; onReplace: (target: MaterialTarget, fileId: string) => void;
   onAdd: (id: string) => void; onOperations: (operations: FormAssetOperation[]) => void;
@@ -67,6 +67,8 @@ export function AttachedMaterials({ assets, names, files, prepared, appliedAsset
   return <Card className="min-w-0" role="region" aria-label={materialCopy.label}><CardHeader><CardTitle className="text-base">{materialCopy.title}</CardTitle>
     {note && <p className="text-sm text-muted-foreground">{note}</p>}</CardHeader>
     <CardContent className="min-w-0 space-y-3">
+      {choices}
+      {choices && <h3 className="text-sm font-medium">其他材料</h3>}
       {uploading && <p role="status" className="text-sm">{materialCopy.uploading}</p>}
       {(error || downloadError) && <p role="alert" className="text-sm text-danger-fg">{error || downloadError}</p>}
       {group(false)}
