@@ -42,17 +42,18 @@ function Part({entry}: {entry: WorkflowV2TraceNode}) {
   const completion = detail?.result_completion || entry.result_completion as CheckCompletionValue | undefined;
   const analysis = detail?.analysis_result || {};
   const report = (analysis.patient_record_report_view || analysis.output_object) as Record<string, unknown> | undefined;
-  const structured = report?.schema_version === 'check_items/v1' || report?.schema_version === 'check_runner/v1'
+  const itemReport = report?.schema_version === 'check_items/v1';
+  const structured = itemReport || report?.schema_version === 'check_runner/v1'
     || isPatientRecordReport(report);
   return <section className="space-y-4 rounded-md border p-4" aria-label={entry.label || '检查部分'}>
     <h2 className="font-semibold">{entry.label || '检查部分'} · {entry.status === 'success' ? checkCompletionLabel(completion) : entry.status === 'failed' ? '失败' : '未执行完成'}</h2>
-    <p className="text-sm">应查 {completion?.expected ?? '范围待核对'}{completion?.expected != null ? ' 项' : ''}、完成 {completion?.checked ?? 0} 项
-      {completion ? `；有问题 ${completion.issue_count} 项、需人工 ${completion.manual_count} 项` : ''}</p>
-    {completion?.state === 'complete' && completion.coverage_known && completion.expected === 0 && <p>范围内未找到符合条件的记录</p>}
+    {!itemReport && <p className="text-sm">应查 {completion?.expected ?? '范围待核对'}{completion?.expected != null ? ' 项' : ''}、完成 {completion?.checked ?? 0} 项
+      {completion ? `；有问题 ${completion.issue_count} 项、需人工 ${completion.manual_count} 项` : ''}</p>}
+    {!itemReport && completion?.state === 'complete' && completion.coverage_known && completion.expected === 0 && <p>范围内未找到符合条件的记录</p>}
     {(!structured || !detail) && <CheckCompletion value={completion} />}
     {!id ? <p>这部分尚未产生可读取的结果。</p> : saved && saved.id === id && saved.error ? <p role="alert">无法读取这部分结果，或你没有访问权限。请打开完整结果核对。</p>
       : !detail ? <p role="status">正在读取这部分结果…</p>
-      : report?.schema_version === 'check_items/v1' ? <CheckItemsReport report={{...report, result_completion:completion} as CheckItemsReportValue} />
+      : report?.schema_version === 'check_items/v1' ? <CheckItemsReport report={{...report, result_completion:completion} as CheckItemsReportValue} readOnly />
       : report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={{...report, result_completion:completion} as CheckRunnerReportValue} />
       : structured ? <PatientRecordReport report={{...report, result_completion:completion} as PatientRecordReportValue} />
       : detail.result_view ? <AuthorResult runId={id} view={detail.result_view} />

@@ -107,7 +107,7 @@ class BatchReportOwnershipTests(unittest.TestCase):
                       snapshot_hash=reports.cells_hash(reports.author_rows_xlsx(schema['author_shape'], rows)))
         row = dict(status='success', ended_at='2026-11-06T10:00:00+00:00', skill_version_snapshot_json={
             'batch_report_confirmation': reports.report_identity(report, schema)})
-        with patch.object(reports, '_parent', return_value=(row,schema)), patch.object(reports, 'batch_rows', return_value=(rows,schema['author_shape'])), patch.object(reports, 'fetch_one', side_effect=lambda c,q,p: {'n':1} if 'count(*)' in q else report):
+        with patch.object(reports, '_parent', return_value=(row,schema,'user_table_review/v1')), patch.object(reports, 'batch_rows', return_value=(rows,schema['author_shape'])), patch.object(reports, 'fetch_one', side_effect=lambda c,q,p: {'n':1} if 'count(*)' in q else report):
             self.assertTrue(reports.report_matches(None,'r',user_id='u',role='member'))
             rows[0]['display'] = '待人工判断'
             self.assertFalse(reports.report_matches(None,'r',user_id='u',role='member'))
@@ -126,7 +126,7 @@ class BatchReportOwnershipTests(unittest.TestCase):
                    skill_version_snapshot_json={'batch_report': {'requirement': '按科室统计'}})
         run['inputs_json']['_table_review'] = {'kind': 'table'}
         with patch.object(reports, 'ensure_run_read_access'), patch.object(reports, '_frozen_child_versions', return_value={'user_table_review/v1': 'c'}), patch.object(reports, 'fetch_one', side_effect=[run, {'output_schema_json': {'author_shape': {}, 'batch_report': {'requirement': '旧要求'}}}]):
-            _, schema = reports._parent(None, 'r', user_id='u', role='member')
+            _, schema, _ = reports._parent(None, 'r', user_id='u', role='member')
         self.assertEqual(reports.report_requirement(schema), '按科室统计')
 
     def test_child_version_comes_from_run_even_when_draft_changed(self):

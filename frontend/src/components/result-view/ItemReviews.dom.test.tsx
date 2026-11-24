@@ -58,33 +58,25 @@ test('writing reports cannot enable the check review wrapper',()=>{
   assert.equal(hasReviewableReport({encounter_ref:{version_id:'v'},issues:[],record_writing:{}}),false);
   assert.equal(hasReviewableReport({schema_version:'check_items/v1',items:[]}),true);
 });
-test('left pending list reflects saved handling status without a refresh action',async()=>{
-  const {PendingList}=require('@/components/skill-run/packet-result/PendingList');
-  const item={object_id:'obj',check_id:'check'};
-  const report={items:[item]};
-  const groups=[{key:'g',name:'合成对象',objectCount:1,dateRange:null,restCount:0,rows:[{
-    key:'row',checkId:'check',checkLabel:'合成检查',category:'issue',word:'有问题',corresponding:[],records:[{item,date:null,tabLabel:'记录 1'}],
-  }]}];
-  await act(async()=>render(<ItemReviewProvider runId="r" reportHash={hash}>
-    <PendingList groups={groups} report={report} selectedKey="row" filter={null} filterLabel="" onSelect={()=>{}} onClear={()=>{}}/>
-    <ItemReviewControl path="items/0"/>
+test('merged report reviews keep each original array index and retain export without repeating totals',async()=>{
+  const {CheckItemsReport}=require('@/components/skill-run/CheckItemsReport');
+  const {report,item}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+  const saved={...report('success'),items:[item(3,'no_concern'),...[1,2].map(n=>({...item(n,'issue'),object_name:'合成名称'}))]};
+  value={...initial(),total:2,pending_count:2,items:[
+    {...initial().items[0],item_key:'items/1'},
+    {...initial().items[0],item_key:'items/2',item_hash:'c'.repeat(64),revision:3},
+  ]};
+  await act(async()=>render(<ItemReviewProvider runId="r" reportHash={hash} hidePendingCount>
+    <CheckItemsReport report={saved}/>
   </ItemReviewProvider>));
-  const list=screen.getByRole('navigation',{name:'需要处理的项'});
-  assert.match(list.textContent,/待处理/);
-  fireEvent.change(screen.getByRole('combobox'),{target:{value:'confirmed'}});
-  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'保存处理'})));
-  assert.match(list.textContent,/已确认问题/);
-  assert.ok(screen.getByText('待处理 0 条 / 共 1 条'));
-  assert.ok(!screen.queryByRole('button',{name:'刷新复核状态'}));
-});
-test('a merged list row reports mixed handling states for all original items',async()=>{
-  value={...initial(),total:2,pending_count:1,items:[{...initial().items[0],status:'confirmed'},
-    {...initial().items[0],item_key:'items/1',item_hash:'c'.repeat(64)}]};
-  const {ItemReviewStatusBadge}=require('./ItemReviews');
-  await act(async()=>render(<ItemReviewProvider runId="r" reportHash={hash}>
-    <ItemReviewStatusBadge paths={['items/0','items/1']}/>
-  </ItemReviewProvider>));
-  assert.ok(screen.getByLabelText('复核状态：待处理 1 · 已确认问题 1'));
+  const controls=screen.getAllByRole('combobox');
+  assert.equal(controls.length,2);
+  assert.equal(controls.some((control:HTMLElement)=>control.closest('details')),false);
+  assert.ok(screen.getByRole('button',{name:'导出含复核状态的 Excel'}));
+  assert.equal(screen.queryByText(/待处理 .*共/),null);
+  fireEvent.change(controls[1],{target:{value:'confirmed'}});
+  await act(async()=>fireEvent.click(screen.getAllByRole('button',{name:'保存处理'})[1]));
+  assert.deepEqual(calls[0],{runId:'r',body:{item_key:'items/2',item_hash:'c'.repeat(64),expected_revision:3,status:'confirmed',note:'',item_index:undefined}});
 });
 test('a save conflict rereads current handling state and asks for a new decision without retrying save',async()=>{
   await mount();fireEvent.change(screen.getByRole('combobox'),{target:{value:'dismissed'}});

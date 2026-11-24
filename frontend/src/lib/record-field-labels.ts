@@ -22,3 +22,41 @@ export function formatRecordFieldExcerpt(quote: string): string {
     return quote;
   }
 }
+
+// Adapters for frozen source fields. The report consumes the label, independent of the source schema.
+const dateFields = ['execution_date', 'event_time_raw', 'sampling_time', 'report_time', 'start_time', 'order_start_date', 'visit_date'];
+const datePairs = [['order_start_date', 'order_end_date'], ['start_time', 'stop_time']];
+const sourceTypes: Readonly<Record<string, string>> = {
+  LONGTERM_ORDER: '长期', TEMPORARY_ORDER: '临时',
+};
+function dateParts(value: unknown) {
+  if (typeof value !== 'string') return;
+  const match = /^(\d{4}-\d{2}-\d{2})(?:[T ]([01]\d:[0-5]\d|2[0-3]:[0-5]\d)(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(value.trim());
+  if (!match || !Number.isFinite(Date.parse(match[1])) || new Date(match[1]).toISOString().slice(0, 10) !== match[1]) return;
+  return {day: match[1], time: match[2]};
+}
+function readableDate(value: NonNullable<ReturnType<typeof dateParts>>, full: boolean) {
+  return [full ? value.day : value.day.slice(5), value.time].filter(Boolean).join(' ');
+}
+export function frozenRecordLabel(fields: readonly Record<string, unknown>[], sourceDates: readonly unknown[]) {
+  let dateFallback = '';
+  for (const values of fields) {
+    const type = typeof values.data_source === 'string' ? sourceTypes[values.data_source] : undefined;
+    const frequency = typeof values.frequency === 'string' && ['长期', '临时'].includes(values.frequency) ? values.frequency : undefined;
+    for (const [startField, endField] of datePairs) {
+      const start = dateParts(values[startField]), end = dateParts(values[endField]);
+      if (!start || !end || start.day > end.day) continue;
+      const full = start.day.slice(0, 4) !== end.day.slice(0, 4);
+      const first = readableDate(start, full), last = readableDate(end, full);
+      return [type || frequency, first === last ? first : first + ' → ' + last].filter(Boolean).join(' ');
+    }
+    if (!dateFallback) {
+      const date = dateFields.map(field => dateParts(values[field])).find(Boolean);
+      if (date) dateFallback = [type || frequency, readableDate(date, false)].filter(Boolean).join(' ');
+    }
+  }
+  if (dateFallback) return dateFallback;
+  const dates = sourceDates.map(dateParts).filter((date): date is NonNullable<typeof date> => !!date);
+  dates.sort((a, b) => a.day.localeCompare(b.day) || (a.time || '').localeCompare(b.time || ''));
+  return dates.length ? readableDate(dates[0], false) : '';
+}

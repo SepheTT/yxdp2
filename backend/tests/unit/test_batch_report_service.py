@@ -219,6 +219,507 @@ class BatchReportTests(unittest.TestCase):
         self.assertEqual(self.request()['status'], 'not_supported')
         self.enqueue.assert_not_awaited()
 
+    def set_check_items_version(self, *, records=False, count=1, requirement=None, kind=None):
+        profile, marker, domain = (
+            ('encounter_batch_v1', '_batch_check', 'patient_record_report') if records
+            else ('user_table_review/v1', '_table_review', 'table_review_report')
+        )
+        contract = dict(schema_version='check_items/v1', kind=kind or domain,
+                        checks=[dict(check_id='c1', label='检查1'), dict(check_id='c2', label='检查2'),
+                                dict(check_id='c3', label='检查3')])
+        schema = dict(result_contract=contract)
+        if requirement is not None:
+            schema['batch_report'] = {'requirement': requirement}
+        inputs = dict(encounters=[self.record_refs(i) for i in range(count)]) if records else dict(file='fixture')
+        self.update('UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s',
+                    (json.dumps(schema), self.child_version))
+        self.update('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
+                    (json.dumps({marker: dict(kind=profile, inputs=inputs, item_count=count)}), self.parent))
+        if records:
+            self.enterContext(patch('app.services.batch_check_service.batch_read_access', return_value=(True, None)))
+            self.enterContext(patch('app.services.batch_check_service.batch_parent_access', return_value=(True, None)))
+        return profile
+
+    def insert_check_items(self, profile, index, *, report=None, obj=None, unadopted=False, trace_floor=None,
+                           composition_gaps=None):
+        from app.services.common_result_exit_service import seal_submission
+        is_table = profile == 'user_table_review/v1'
+        child_id = f'{self.parent}-{index}' if report else None
+        now = utc_now_iso()
+        if report:
+            original = {'input': '合成资料'}
+            floor = report['evidence_floor'] if trace_floor is None else trace_floor
+            signed = seal_submission(dict(output='完成', output_object=report, trace=dict(evidence_floor=floor)),
+                                     run_id=child_id, version={'skill_version_id': self.child_version}, original_input=original)
+            options = {'_table_object_binding': dict(item_key=obj['item_key'], parent_run_id=self.parent)} if is_table else {}
+            self.update("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,parent_run_id,input_text,status,
+                created_at,ended_at,output,output_object_json,inputs_json,options_json,trace_json)
+                VALUES (%s,%s,%s,%s,%s,'','success',%s,%s,%s,%s,%s,%s,%s)""",
+                (child_id, self.skill, self.child_version, self.owner, self.parent, now, now, signed['output'],
+                 json.dumps(report), json.dumps(original), json.dumps(options), json.dumps(signed['trace'])))
+        result = (dict(child_run=dict(run_id=child_id), **(
+            {} if unadopted else dict(result=dict(check_items_report=report, child_run_id=child_id,
+                   composition_gaps=(composition_gaps if composition_gaps is not None else
+                                     ['input_gap'] if obj.get('gaps') else []))))) if is_table and report else {})
+        record = {} if is_table else self.record_refs(index)
+        self.update("""INSERT INTO workflow_v2_iteration_items(parent_run_id,iteration_node_id,item_index,profile,
+            encounter_id,version_id,child_run_id,item_key,frozen_input_json,status,attempt,attempts_json,result_json,created_at,updated_at)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,'[]',%s,%s,%s)""", (
+                self.parent, 'review', index, profile, record.get('encounter_id'), record.get('version_id'),
+                None if is_table else child_id, (obj or {}).get('item_key'), json.dumps(obj or {}),
+                'success' if report and not unadopted else 'failed', json.dumps(result), now, now))
+        return child_id
+
+    def test_check_items_stock_and_contract_selection(self):
+        for records in (False, True):
+            self.set_check_items_version(records=records, requirement='')
+            for _ in range(2):
+                report = self.get()
+                self.assertEqual((report['status'], report['failure_code']), ('failed', 'not_requested'))
+            self.enqueue.assert_not_awaited()
+        self.set_check_items_version(records=True, kind='table_review_report')
+        self.assertEqual(self.request()['status'], 'not_supported')
+        self.update('UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s',
+                    (json.dumps({'result_contract': {'schema_version': 'check_runner/v1',
+                                                    'kind': 'patient_record_report'}}), self.child_version))
+        self.assertEqual(self.get()['status'], 'not_supported')
+        self.set_check_items_version(requirement='按科室汇总')
+        self.assertEqual(self.get()['status'], 'not_supported')
+        self.update("UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s",
+                    (json.dumps({'batch_report': {'requirement': ''}}), self.parent))
+        self.assertEqual(self.get()['status'], 'not_supported')
+        self.set_check_items_version()
+        self.update("UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s",
+                    (json.dumps({'batch_report': {'requirement': '按科室汇总'}}), self.parent))
+        self.assertEqual(self.request()['status'], 'not_supported')
+        self.enqueue.assert_not_awaited()
+
+    def test_author_and_decision_take_precedence_over_check_items(self):
+        from openpyxl import load_workbook
+        from app.services.workflow_v2_iteration_store import insert_table
+
+        self.set_check_items_version()
+        for decisions in (False, True):
+            with self.subTest(decisions=decisions):
+                schema = dict(author_shape=SHAPE, batch_report={'requirement': '原有要求'},
+                              result_contract={'schema_version': 'check_items/v1', 'kind': 'table_review_report'})
+                if decisions:
+                    schema['decision_rules'] = {'existing': True}
+                self.update('UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s',
+                            (json.dumps(schema), self.child_version))
+                rows = [dict(label='合成', display='通过')]
+                if decisions:
+                    rows[0]['decision'] = dict(rules=dict(calculations=[dict(id='score', label='样例评分', op='sum')],
+                                                         checks=[dict(id='check', label='样例判断')]),
+                                                calculations=dict(score=3), checks=dict(check=dict(hit_count=1, unknown_count=0)),
+                                                conclusion=dict(label='通过'))
+                with patch.object(reports, 'batch_rows', return_value=(rows, SHAPE)), \
+                     patch('app.services.batch_check_service.summary', return_value={'decision_projection': {'legacy': True}}), \
+                     patch.object(reports, 'generate_document', return_value=(docx_bytes(), 'legacy')) as author, \
+                     patch.object(reports, 'generate_decision_document', return_value=(docx_bytes(), 'legacy')) as decision:
+                    self.request()
+                    self.assertEqual(self.enqueue.await_args.args, (self.parent,))
+                    reports.run_report(self.parent)
+                    if decisions:
+                        result = self.get()
+                        with get_conn() as conn:
+                            path = resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=result['xlsx_path'],
+                                                                    user_id=self.owner, role='member')
+                            with path.open('rb') as stream:
+                                book = load_workbook(stream)
+                                self.assertEqual(list(book['明细'].values)[0][2:4], ('样例评分', '样例判断'))
+                                self.assertEqual(list(book['明细'].values)[1][2:4], (3, '1 次'))
+                            insert_table(conn, self.parent, 0, {'item_key': 'legacy'},
+                                         profile='user_table_review/v1', iteration_node_id='review')
+                            self.assertTrue(reports.confirm_report(conn, self.parent, user_id=self.owner, role='member')['confirmed'])
+                self.assertEqual(self.get()['model_name'], 'legacy')
+                self.assertNotIn('report_kind', self.get())
+                self.assertEqual((author.call_count, decision.call_count), (int(not decisions), int(decisions)))
+
+    def test_check_items_rejects_incomplete_ledger(self):
+        self.set_check_items_version()
+        self.assertEqual(self.request()['status'], 'pending')
+        reports.run_report(self.parent)
+        self.assertEqual(self.get()['failure_code'], 'batch_report_ledger_invalid')
+
+    def test_check_items_new_terminal_replaces_inflight_request(self):
+        self.set_check_items_version()
+        self.assertEqual(self.request(trigger='auto')['status'], 'pending')
+        first_id = self.enqueue.await_args.args[1]
+        self.update("UPDATE batch_reports SET status='running' WHERE parent_run_id=%s", (self.parent,))
+        self.assertEqual(self.request(trigger='auto')['status'], 'running')
+        self.assertEqual(self.enqueue.await_count, 1)
+        self.update('UPDATE general_runs SET ended_at=%s WHERE run_id=%s', (utc_now_iso(), self.parent))
+        self.assertEqual(self.request(trigger='auto')['status'], 'pending')
+        second_id = self.enqueue.await_args.args[1]
+        self.assertNotEqual(first_id, second_id)
+        reports.run_report(self.parent, first_id)
+        self.assertEqual(self.get()['status'], 'pending')
+
+    def record_refs(self, index):
+        return dict(encounter_id=f'{self.parent}-e{index}', version_id=f'{self.parent}-v{index}')
+
+    def make_record_binding(self, index, child_id):
+        now = utc_now_iso()
+        record = self.record_refs(index)
+        encounter, version = record['encounter_id'], record['version_id']
+        file_id, document = f'{child_id}-file', f'{child_id}-doc'
+        with get_conn() as conn:
+            execute(conn, 'INSERT INTO encounters(encounter_id,uploaded_by,created_at) VALUES(%s,%s,%s)',
+                    (encounter, self.owner, now))
+            execute(conn, """INSERT INTO files(file_id,original_name,file_sha256,file_size_bytes,created_at,storage_backend)
+                VALUES(%s,'test','test',1,%s,'virtual')""", (file_id, now))
+            execute(conn, """INSERT INTO documents(document_id,owner_kind,created_at)
+                VALUES(%s,'encounter',%s)""", (document, now))
+            execute(conn, """INSERT INTO encounter_versions(version_id,encounter_id,document_id,file_id,file_sha256,
+                uploaded_by,upload_sequence,idempotency_key,created_at) VALUES(%s,%s,%s,%s,'test',%s,1,%s,%s)""",
+                    (version, encounter, document, file_id, self.owner, version, now))
+            execute(conn, """INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
+                VALUES(%s,%s,%s,'{}',%s)""", (child_id, encounter, version, now))
+            conn.commit()
+
+    def table_check_report(self, label='样例收费', *, index=0, gap=False, codes=('issue', 'manual_required', 'not_applicable'),
+                           check_count=3, run_id=None, version_id=None, reason_excerpt=''):
+        from app.services.check_items_contract import LABELS, build_check_items_report, freeze, table_declaration
+        from app.services.evidence_floor_service import qualify_item
+
+        ref = dict(item_key=label, file_id='file', file_hash='hash', sheet='原表', row_indices=[7], source_type='spreadsheet')
+        obj = dict(ref, group_key=label, cell_refs={'a': dict(file_id='file', file_hash='hash', sheet='原表')},
+                   gaps=[{'reason': 'group_key_missing'}] if gap else [])
+        contract = table_declaration([dict(check_id=f'c{i}', label=f'检查{i}', instruction='核对已知结果')
+                                      for i in range(1, check_count + 1)], description='合成用例')
+        snapshot = freeze(contract, {label: {'name': label}}, complete=True, generation={},
+                          context={'general_run_id': run_id or f'{self.parent}-{index}', 'table_ref': ref},
+                          version_id=version_id or self.child_version)
+        items, findings = {}, {}
+        for check, code in zip(contract['checks'], codes):
+            if code is None:
+                continue
+            key = (label, check['check_id'])
+            basis = [dict(role='object_original', document_name='原表', row_no=7, quote=reason_excerpt or '禁止输出的合成摘录')]
+            if code == 'issue':
+                basis.append(dict(role='reference_original', document_name='样例规则', page_no=5, quote='另一段合成摘录'))
+            draft = dict(object_id=key[0], check_id=key[1], conclusion_code=code, conclusion=LABELS[code],
+                         reason=f'【{LABELS[code]}】已核对合成材料{reason_excerpt}', recommendation='请核对对应记录')
+            items[key], findings[key] = qualify_item(draft, check, basis, object_collection='table_objects')
+        report, _ = build_check_items_report(snapshot, items, findings)
+        return obj, report
+
+    def record_check_report(self, index, label='样例用药', *, excluded=False, empty=False):
+        from tests.unit.test_packet_v2 import EvidenceTests
+        from tests.support.packet_v2 import answer, frozen, row, snapshot, version
+        from app.services import packet_fact_preparation as facts, packet_layered_evidence as layered
+        from app.services.check_items_contract import build_check_items_report, digest
+
+        fixture = EvidenceTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        saved, items, findings = fixture.s, fixture.acc.item_rows, fixture.acc.item_findings
+        if empty:
+            saved = snapshot([])
+        elif excluded:
+            declared = version()
+            record = row(1)
+            declared['skill_config']['material_plan']['fact_preparation']['scope_annotation'][
+                'excluded_check_ids_by_shape']['verified_single_member'] = ['c1', 'c2', 'c3']
+            saved = snapshot([record], declared)
+            policy = saved['packet_v2']['fact_preparation']
+            peers = facts.prepare_sets([record], policy, complete=True)['peers']
+            proof = facts.event_shape(peers, dict(object_id='o1', members=[record]), policy['scope_annotation'], policy['value_sets'])
+            for cid in saved['check_ids']:
+                items['o1', cid], findings['o1', cid] = layered.host_item(saved, ('o1', cid), proof)
+        else:
+            fixture.submit(answer(label='有问题', reason='保存的检查理由', basis=[
+                dict(ref='E0001', role='object_original', quote='合成原行1')]))
+            fixture.submit(answer(cid='c2', label='有问题', reason='拒绝后不得进入汇总的理由', basis=[
+                dict(ref='E9999', role='object_original', quote='拒绝的引用')]))
+            policy = frozen()['fact_preparation']
+            record = row(1)
+            peers = facts.prepare_sets([record], policy, complete=True)['peers']
+            proof = facts.event_shape(peers, dict(object_id='o1', members=[record]), policy['scope_annotation'], policy['value_sets'])
+            items['o1', 'c3'], findings['o1', 'c3'] = layered.host_item(saved, ('o1', 'c3'), proof)
+        if saved['objects']:
+            saved['objects'][0]['name'] = label
+        saved.update(run_id=f'{self.parent}-{index}', skill_version_id=self.child_version)
+        saved['encounter_ref'] = self.record_refs(index)
+        saved['snapshot_hash'] = digest({k: v for k, v in saved.items() if k != 'snapshot_hash'})
+        report, _ = build_check_items_report(saved, items, findings)
+        return report
+
+    def finish_check_items(self):
+        with patch.object(reports, 'generate_document') as model, patch.object(reports, 'generate_decision_document') as decision:
+            self.request()
+            reports.run_report(self.parent, self.enqueue.await_args.args[1])
+            model.assert_not_called()
+            decision.assert_not_called()
+        report = self.get()
+        self.assertEqual(report['status'], 'done', report)
+        self.assertIsNone(report['model_name'])
+        return report
+
+    def read_check_items_artifacts(self, report):
+        from openpyxl import load_workbook
+        with get_conn() as conn:
+            paths = [resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=report[f'{kind}_path'],
+                     user_id=self.owner, role='member') for kind in ('docx', 'xlsx')]
+        return Document(paths[0]), load_workbook(paths[1])
+
+    def test_check_items_table_adoption_completion_and_confirm(self):
+        profile = self.set_check_items_version(count=5, requirement='')
+        specs = [('样例收费', True, ('issue', 'manual_required', None)),
+                 ('组合资料不全', True, ('no_concern', 'no_concern', 'no_concern')),
+                 ('未采纳对象', False, ('issue', 'issue', 'issue')),
+                 ('样例检验', False, ('no_concern', 'manual_required', 'no_concern')),
+                 ('全部正常的合成对象', False, ('no_concern', 'no_concern', 'no_concern'))]
+        for index, (label, gap, codes) in enumerate(specs):
+            obj, report = self.table_check_report(label, index=index, gap=gap, codes=codes)
+            self.insert_check_items(profile, index, obj=obj, report=report, unadopted=index == 2)
+        result = self.finish_check_items()
+        doc, book = self.read_check_items_artifacts(result)
+        word = '\n'.join(p.text for p in doc.paragraphs)
+        self.assertIn('有问题 1 份，需人工确认 3 份，未完成或覆盖待核对 3 份，检查完成且未发现问题 1 份', word)
+        self.assertIn('另有 1 份资料整份未完成', word)
+        self.assertIn('原表 · 第 7 行', word)
+        self.assertIn('理由与原文见第 1 份单份结果', word)
+        self.assertIn('原表行缺少分组号', word)
+        self.assertIn('样例收费', word)
+        self.assertIn('样例检验', word)
+        self.assertNotIn('未采纳对象', word)
+        self.assertNotIn('第 5 份', word)
+        self.assertNotIn('合成摘录', word)
+        self.assertNotIn('合成摘录', str([list(sheet.values) for sheet in book]))
+        self.assertEqual(list(book['按方面汇总'].values)[1], ('检查1', 1, 1, 0, 0))
+        self.assertEqual(list(book['发现的问题'].values)[0], ('资料', '对象', '方面', '结论', '理由', '建议', '出处'))
+        self.assertEqual(list(book['需人工确认'].values)[0], list(book['发现的问题'].values)[0])
+        self.assertEqual(list(book['逐份结论'].values)[5][:2], ('第 5 份', '已完成，未发现问题'))
+        with get_conn() as conn:
+            self.assertTrue(reports.report_matches(conn, self.parent, user_id=self.owner, role='member',
+                                                   require_confirmation=False))
+            self.assertTrue(reports.confirm_report(conn, self.parent, user_id=self.owner, role='member')['confirmed'])
+        self.update("""UPDATE workflow_v2_iteration_items SET result_json=NULL WHERE parent_run_id=%s AND item_index=0""",
+                    (self.parent,))
+        self.assertFalse(self.get()['confirmed'])
+
+    def test_check_items_records_omit_rejected_text_and_respect_scope(self):
+        profile = self.set_check_items_version(records=True, count=4)
+        for index in range(4):
+            report = self.record_check_report(index, excluded=index == 1, empty=index == 2)
+            child_id = self.insert_check_items(profile, index, report=report, trace_floor={} if index == 3 else None)
+            self.make_record_binding(index, child_id)
+        # The production evidence and identity filters run against the real rows.
+        result = self.finish_check_items()
+        doc, book = self.read_check_items_artifacts(result)
+        word = '\n'.join(p.text for p in doc.paragraphs)
+        self.assertIn('有问题 1 份，需人工确认 0 份，未完成或覆盖待核对 2 份', word)
+        self.assertIn('无适用对象 1 份、全部不涉及 1 份', word)
+        self.assertIn('样例用药', word)
+        self.assertIn('未找到，未采用', word)
+        self.assertIn('这份检查结果未能核对', word)
+        self.assertNotIn('拒绝后不得进入汇总的理由', word)
+        self.assertNotIn('合成原行1', word)
+        self.assertEqual(list(book['发现的问题'].values)[0], ('资料', '对象', '方面', '结论', '理由', '建议', '出处'))
+        self.assertEqual(list(book['按方面汇总'].values)[3], ('检查3', 0, 0, 0, 1))
+        with get_conn() as conn:
+            event = fetch_one(conn, 'SELECT payload_json FROM general_run_events WHERE run_id=%s', (self.parent,))
+            self.assertNotIn('样例用药', event['payload_json'])
+            self.assertNotIn('保存的检查理由', json.dumps(result, ensure_ascii=False))
+        with patch('app.services.batch_check_service.batch_read_access', return_value=(True, 'revoked')):
+            revoked = self.get()
+            self.assertEqual(revoked['failure_code'], 'batch_report_stale')
+            self.assertIsNone(revoked['docx_path'])
+            self.assertIsNone(revoked['xlsx_path'])
+
+    def test_check_items_does_not_finalize_old_snapshot_after_registration(self):
+        from app.services.batch_export_presentation import register_export
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report()
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+        self.request(trigger='auto')
+        old = self.enqueue.await_args.args[1]
+
+        def register(*args, **kwargs):
+            path = register_export(*args, **kwargs)
+            if path.suffix == '.xlsx':
+                self.update("UPDATE general_runs SET status='queued',ended_at=NULL WHERE run_id=%s", (self.parent,))
+                self.assertEqual(self.get()['status'], 'waiting')
+                self.update("UPDATE general_runs SET status='success',ended_at=%s WHERE run_id=%s", (utc_now_iso(), self.parent))
+                self.request(trigger='auto')
+            return path
+
+        with patch('app.services.batch_export_presentation.register_export', side_effect=register):
+            reports.run_report(self.parent, old)
+        self.assertEqual(self.get()['status'], 'pending')
+        self.assertIsNone(self.get()['docx_path'])
+        reports.run_report(self.parent, self.enqueue.await_args.args[1])
+        self.assertEqual(self.get()['status'], 'done')
+
+    def test_check_items_second_file_failure_does_not_publish_report(self):
+        from app.services.batch_export_presentation import register_export
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report()
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+        self.request()
+
+        def register(*args, **kwargs):
+            if 'filename' not in kwargs:
+                raise OSError('synthetic second-file failure')
+            return register_export(*args, **kwargs)
+
+        with patch('app.services.batch_export_presentation.register_export', side_effect=register):
+            reports.run_report(self.parent, self.enqueue.await_args.args[1])
+        result = self.get()
+        self.assertEqual(result['status'], 'failed')
+        self.assertIsNone(result['docx_path'])
+        self.assertIsNone(result['xlsx_path'])
+        self.request()
+        reports.run_report(self.parent, self.enqueue.await_args.args[1])
+        self.assertEqual(self.get()['status'], 'done')
+
+    def test_check_items_parent_child_binding_failure_fails_entire_report(self):
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report()
+        child = self.insert_check_items(profile, 0, obj=obj, report=report)
+        self.update("UPDATE general_runs SET options_json='{}' WHERE run_id=%s", (child,))
+        self.request()
+        reports.run_report(self.parent, self.enqueue.await_args.args[1])
+        self.assertEqual(self.get()['failure_code'], 'batch_report_ledger_invalid')
+
+    def test_check_items_marks_truncated_word_and_keeps_every_workbook_row(self):
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report()
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+        with patch('app.services.check_items_batch_report.WORD_LIMIT', 0):
+            result = self.finish_check_items()
+        self.assertTrue(result['word_truncated'])
+        doc, book = self.read_check_items_artifacts(result)
+        self.assertIn('完整清单见汇总明细 Excel', '\n'.join(p.text for p in doc.paragraphs))
+        self.assertEqual(list(book['发现的问题'].values)[1][1], '样例收费')
+
+    def test_check_items_stale_get_hides_paths_and_regeneration_restores_them(self):
+        profile = self.set_check_items_version()
+        excerpt = '合成测试中曾被引用的原句'
+        obj, report = self.table_check_report(reason_excerpt=excerpt)
+        child = self.insert_check_items(profile, 0, obj=obj, report=report)
+        first = self.finish_check_items()
+        doc, book = self.read_check_items_artifacts(first)
+        self.assertIn(excerpt, '\n'.join(p.text for p in doc.paragraphs))
+        self.assertIn(excerpt, list(book['发现的问题'].values)[1][4])
+        self.assertNotIn(excerpt, list(book['发现的问题'].values)[1][6])
+
+        client = self.batch_report_client()
+        route = f'/skill-runs/{self.parent}/batch-report'
+        confirmation = client.post(f'{route}/confirm')
+        self.assertEqual(confirmation.status_code, 200, confirmation.text)
+        self.assertTrue(confirmation.json()['data']['confirmed'])
+
+        # Continuing a child invalidates the saved revision even if the displayed
+        # Word and Excel contents stay the same.
+        self.update('UPDATE general_runs SET ended_at=%s WHERE run_id=%s', (utc_now_iso(), child))
+        response = client.get(route)
+        self.assertEqual(response.status_code, 200, response.text)
+        stale = response.json()['data']
+        self.assertEqual(stale['status'], 'failed')
+        self.assertEqual(stale['failure_code'], 'batch_report_stale')
+        self.assertEqual(stale['reason'], '批量结果有更新，请重新生成汇总报告')
+        self.assertIsNone(stale['docx_path'])
+        self.assertIsNone(stale['xlsx_path'])
+        self.assertFalse(stale['confirmed'])
+        self.assertTrue(stale['can_generate'])
+        confirmation = client.post(f'{route}/confirm')
+        self.assertEqual(confirmation.status_code, 409, confirmation.text)
+        self.assertEqual(confirmation.json()['detail'], 'batch_report_review_stale')
+        with get_conn() as conn:
+            self.assertFalse(reports.report_matches(conn, self.parent, user_id=self.owner, role='member'))
+
+        second = self.finish_check_items()
+        response = client.get(route)
+        self.assertEqual(response.status_code, 200, response.text)
+        regenerated = response.json()['data']
+        self.assertEqual(regenerated['status'], 'done')
+        for key in ('docx_path', 'xlsx_path'):
+            self.assertTrue(second[key])
+            self.assertEqual(regenerated[key], second[key])
+        second_doc, second_book = self.read_check_items_artifacts(second)
+        self.assertEqual([p.text for p in doc.paragraphs], [p.text for p in second_doc.paragraphs])
+        self.assertEqual(list(book['发现的问题'].values), list(second_book['发现的问题'].values))
+        self.assertNotEqual(first['snapshot_hash'], second['snapshot_hash'])
+        self.assertFalse(second['confirmed'])
+
+    def test_check_items_rejects_signed_internal_identity_and_check_set_drift(self):
+        from app.services.check_items_contract import validate_saved
+
+        profile = self.set_check_items_version(count=5)
+        for index, override in enumerate(({}, {'check_count': 2}, {'run_id': 'other-run'},
+                                          {'version_id': 'other-version'}, {'check_count': 4})):
+            obj, report = self.table_check_report(f'合成-{index}', index=index, codes=('no_concern',) * 4, **override)
+            validate_saved(report)
+            self.insert_check_items(profile, index, obj=obj, report=report)
+        _, book = self.read_check_items_artifacts(self.finish_check_items())
+        rows = list(book['逐份结论'].values)[1:]
+        self.assertEqual(rows[0][1], '已完成，未发现问题')
+        self.assertTrue(all(row[1] == '未完成或覆盖待核对' and '未能核对' in row[2] for row in rows[1:]), rows)
+        self.assertNotIn('检查4', str(list(book['按方面汇总'].values)))
+
+    def test_check_items_only_reads_composition_gaps_from_verified_report(self):
+        profile = self.set_check_items_version(count=2)
+        for index, frozen_gap in enumerate((False, True)):
+            obj, report = self.table_check_report(f'合成-{index}', index=index, gap=frozen_gap)
+            self.insert_check_items(profile, index, obj=obj, report=report, trace_floor={},
+                                    composition_gaps=['group_key_missing'])
+        _, book = self.read_check_items_artifacts(self.finish_check_items())
+        first, second = list(book['逐份结论'].values)[1:]
+        self.assertEqual(first[1], '未完成或覆盖待核对')
+        self.assertNotIn('分组号', first[2])
+        self.assertIn('需人工确认', second[1])
+        self.assertIn('分组号', second[2])
+
+    def test_check_items_counts_table_preallocated_unstarted_child_as_one_missing(self):
+        from app.services import workflow_v2_iteration_store as store
+
+        profile = self.set_check_items_version(count=2)
+        obj, report = self.table_check_report()
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+        unstarted, _ = self.table_check_report('合成启动失败', index=1)
+        with get_conn() as conn:
+            store.insert_table(conn, self.parent, 1, unstarted, profile=profile, iteration_node_id='review')
+            row = store.items(conn, self.parent)[1]
+            store.update_table(conn, row, status='failed', retry=True, error_code='workflow_skill_unavailable',
+                               result={'child_run': dict(run_id=str(uuid4()), skill_id=self.skill,
+                                                         skill_version_id=self.child_version, status='running')})
+        _, book = self.read_check_items_artifacts(self.finish_check_items())
+        self.assertEqual(list(book['按方面汇总'].values)[1][1:3], (1, 1))
+        self.assertEqual(list(book['逐份结论'].values)[2][1], '未完成或覆盖待核对')
+
+    def test_check_items_child_continue_between_registration_and_publish(self):
+        from app.services.batch_export_presentation import register_export
+
+        profile = self.set_check_items_version(records=True)
+        child_id = self.insert_check_items(profile, 0, report=self.record_check_report(0))
+        self.make_record_binding(0, child_id)
+        self.request()
+
+        def register(*args, **kwargs):
+            path = register_export(*args, **kwargs)
+            if path.suffix == '.xlsx':
+                # /continue writes this queued state on the child, keeping the
+                # outer batch's terminal row and the report request intact.
+                self.update("UPDATE general_runs SET status='queued',ended_at=NULL WHERE run_id=%s", (child_id,))
+            return path
+
+        with patch('app.services.batch_export_presentation.register_export', side_effect=register):
+            reports.run_report(self.parent, self.enqueue.await_args.args[1])
+        stale = self.get()
+        self.assertEqual(stale['failure_code'], 'batch_report_stale')
+        self.assertIsNone(stale['docx_path'])
+        self.assertIsNone(stale['xlsx_path'])
+        with get_conn() as conn:
+            row = fetch_one(conn, 'SELECT output_artifacts_json FROM general_runs WHERE run_id=%s', (self.parent,))
+            self.assertEqual(len(json.loads(row['output_artifacts_json'])), 2)
+            report = fetch_one(conn, 'SELECT status,docx_path,xlsx_path FROM batch_reports WHERE parent_run_id=%s', (self.parent,))
+            self.assertEqual(report, {'status': 'failed', 'docx_path': None, 'xlsx_path': None})
+        self.update("UPDATE general_runs SET status='success',ended_at=%s WHERE run_id=%s", (utc_now_iso(), child_id))
+        self.finish_check_items()
+
     def test_default_requirement_and_custom_requirement(self):
         default = reports.report_requirement({})
         self.assertEqual(default, reports.report_requirement({'batch_report': {'requirement': '   '}}))
@@ -232,6 +733,16 @@ class BatchReportTests(unittest.TestCase):
         self.assertEqual(self.request()['failure_code'], 'enqueue_failed')
         with get_conn() as conn:
             self.assertEqual(fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (self.parent,))['status'], 'success')
+
+    def test_late_enqueue_failure_keeps_legacy_scope_and_checks_check_items_request(self):
+        async def late_failure(*args):
+            self.update('UPDATE batch_reports SET started_at=%s WHERE parent_run_id=%s', (utc_now_iso(), self.parent))
+            raise RuntimeError('synthetic late enqueue failure')
+
+        self.enqueue.side_effect = late_failure
+        self.assertEqual(self.request()['failure_code'], 'enqueue_failed')
+        self.set_check_items_version()
+        self.assertEqual(self.request()['status'], 'pending')
 
     def test_worker_saves_both_artifacts_owner_scope_and_logical_hash_changes(self):
         rows = [dict(label='001', display='通过', object_attributes={'原表·金额': '0'})]
@@ -475,7 +986,7 @@ class BatchReportTests(unittest.TestCase):
         self.assertEqual(session.execute_command.call_count, 3)
         self.assertEqual(limits, [])
 
-    def test_get_and_post_routes(self):
+    def batch_report_client(self):
         from app.api.v1.skill_runs import router
         from app.api.deps import get_current_user, get_db
         from app.schemas.auth import CurrentUser
@@ -485,7 +996,10 @@ class BatchReportTests(unittest.TestCase):
             with get_conn() as conn:
                 yield conn
         app.dependency_overrides[get_db] = db
-        client = TestClient(app)
+        return TestClient(app)
+
+    def test_get_and_post_routes(self):
+        client = self.batch_report_client()
         self.assertEqual(client.get(f'/skill-runs/{self.parent}/batch-report').status_code, 200)
         response = client.post(f'/skill-runs/{self.parent}/batch-report')
         self.assertEqual(response.status_code, 200, response.text)
