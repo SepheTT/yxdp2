@@ -343,9 +343,9 @@ async function run() {
   runConfig = {...base, can_run:false,block_message:"分类信息已暂停整理，请改用只读原文的版本。",
     alternative_versions:[{version_id:"original-v2",label:"只读原文版"}]};
   render(React.createElement(UnifiedSkillRunPage, {skillId:"skill_1",fixedEncounter:{encounter_id:"e1",version_id:"v1"}}));
-  await waitFor(() => assert.ok(screen.getByRole("link", {name:"改用 只读原文版"})));
+  await waitFor(() => assert.ok(screen.getByRole("link", {name:"改用 其他已发布版本"})));
   assert.equal((screen.getByRole("button", {name:"开始运行"}) as HTMLButtonElement).disabled,true);
-  const alternative=new URL(screen.getByRole("link",{name:"改用 只读原文版"}).getAttribute("href")!,"http://localhost");
+  const alternative=new URL(screen.getByRole("link",{name:"改用 其他已发布版本"}).getAttribute("href")!,"http://localhost");
   assert.equal(alternative.searchParams.get("skill_version_id"),"original-v2");
   assert.equal(alternative.searchParams.get("record_version_id"),"v1");
   cleanup();

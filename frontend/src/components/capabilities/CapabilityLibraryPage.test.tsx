@@ -23,7 +23,7 @@ assert.match(component, /archiveSkill/);
 assert.match(component, /restoreSkill/);
 assert.match(component, /deleteSkill/);
 assert.match(component, /uninstallMarketSkill/);
-assert.match(component, /本人 install entitlement 立即消失/);
+assert.match(component, /卸载后你将无法通过这次安装使用该能力/);
 assert.match(component, /aria-pressed=\{kind === tab\.value\}/);
 assert.match(component, /当前能力筛选/);
 assert.match(component, /清除筛选，查看全部能力/);
@@ -33,7 +33,7 @@ assert.doesNotMatch(component, /按展示类型筛选/);
 assert.match(component, /kind_facets/);
 assert.match(component, /aria-label="按归属筛选"/);
 assert.match(component, /aria-label="按状态筛选"/);
-assert.match(component, /item\.authoring\.editor_url/);
+assert.match(component, /getCapabilityCardEdit\(item\)/);
 assert.doesNotMatch(component, /`\/skills\/\$\{item\.skill_id\}\/edit/);
 assert.match(component, /去创作中心创建/);
 // Owner wiring only: role, flag and DOM behaviour of the tools menu belong to

@@ -1,21 +1,24 @@
 "use client";
 
+import Link from "next/link";
 import { Files } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { BATCH_OBJECT_MAX, listRunnableEncounters, type EncounterRunFilters, type PatientRecordEncounter, type PatientRecordVisitSummary } from "@/lib/api";
 import { EMPTY_HIS_MESSAGE, patientRecordNotReadyReason } from "@/lib/patient-records";
 import { ENCOUNTER_PAGE_SIZE as PAGE_SIZE, useEncounterPage } from "@/components/patient-records/useEncounterPage";
-import { RecordVisitSummary, safeVisitTitle, visitEvidenceHref } from "@/components/patient-records/RecordVisitSummary";
+import { RecordVisitSummary, safeVisitTitle } from "@/components/patient-records/RecordVisitSummary";
 import { RecordVersionChoices } from "@/components/patient-records/RecordVersionChoices";
 import { encounterDate } from "@/lib/encounter-date";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
+import { formatVersionDate } from "@/lib/version-label";
 import { localTime } from "@/lib/local-time";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { BatchResource } from "./batch-check-types";
 
-export type SelectedRecord = BatchResource & { record: PatientRecordEncounter; runReady?: boolean; versionSequence?: number; versionVisitDate?: string | null; versionSummary?: PatientRecordVisitSummary };
+export type SelectedRecord = BatchResource & { record: PatientRecordEncounter; runReady?: boolean; versionSequence?: number; versionUploadedAt?: string | null; versionVisitDate?: string | null; versionSummary?: PatientRecordVisitSummary };
 export function selectedRecord(record: PatientRecordEncounter, versionId = record.default_readable_version_id): SelectedRecord | null {
   return versionId && record.default_run_ready ? { encounter_id: record.encounter_id, version_id: versionId, record, runReady: true } : null;
 }
@@ -116,14 +119,33 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
         const title = safeVisitTitle(row);
         const summaryVersion = chosen?.version_id || row.default_readable_version_id;
         const visitSummary = summaryVersion === row.default_readable_version_id ? row.visit_summary : chosen?.versionSummary;
+        const uploadedDate = formatVersionDate(chosen?.versionUploadedAt);
         const latest = row.latest_skill_run;
         const unavailableReason = row.default_empty_source ? EMPTY_HIS_MESSAGE : patientRecordNotReadyReason();
         return <Fragment key={row.encounter_id}><tr className={`border-t ${runnable ? "" : "text-muted-foreground"}`}><td className="p-3"><input type="checkbox" aria-label={runnable ? `选择${title}` : `${title} ${unavailableReason}`} disabled={!runnable || selecting} checked={selectedIds.has(row.encounter_id)} onChange={e => toggle([row], e.target.checked)} /></td>
-          <td className="p-3">{title}<br /><button type="button" className="underline" disabled={selecting} aria-label={`选择${title}的版本`} onClick={() => setVersionRecord(current => current === row.encounter_id ? null : row.encounter_id)}>选择版本</button>{chosen && <span className="ml-2">已固定{chosen.versionSequence ? `第 ${chosen.versionSequence} 版` : "默认版本"}</span>}</td><td className="p-3"><RecordVisitSummary summary={visitSummary}
-            evidenceHref={field => summaryVersion ? visitEvidenceHref(row.encounter_id, summaryVersion, field) : undefined} /></td><td className="p-3">{selectedVisitDate(row, chosen) || "未提供"}</td><td className="p-3">{!runnable ? unavailableReason : latest ? `这个能力最近一次：${localTime(latest.created_at)} · ${latest.conclusion || ({failed:"失败",cancelled:"已取消",running:"运行中",queued:"排队中"}[latest.status] || "暂无结论")}` : "没跑过"}</td></tr>
-          {versionRecord === row.encounter_id && <tr><td colSpan={5} className="p-3"><RecordVersionChoices encounterId={row.encounter_id} requireReady disabled={selecting} actionLabel="选择此版" onChoose={version => {
+          <td className="p-3">
+            <div>{title}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="ghost" className="h-auto px-0" disabled={selecting}
+                aria-label={`为${title}选择其他上传`} aria-expanded={versionRecord === row.encounter_id}
+                onClick={() => setVersionRecord(current => current === row.encounter_id ? null : row.encounter_id)}>选择其他上传</Button>
+              {chosen && chosen.version_id !== row.default_readable_version_id && <span className="text-xs text-muted-foreground">{uploadedDate ? `已选 ${uploadedDate} 上传` : "已选指定上传"}</span>}
+            </div>
+          </td>
+          <td className="p-3">
+            {visitSummary && Object.values(visitSummary).some(field => field?.value)
+              ? <RecordVisitSummary summary={visitSummary} /> : <span aria-label="就诊概要">—</span>}
+            {summaryVersion && <Link className="mt-1 inline-block text-xs text-primary underline-offset-2 hover:underline"
+              href={`/patient-records/${encodeURIComponent(row.encounter_id)}?${new URLSearchParams({ version: summaryVersion })}`}
+              prefetch={false}>查看病历</Link>}
+          </td>
+          <td className="p-3">{selectedVisitDate(row, chosen) || "未提供"}</td>
+          <td className="p-3">{!runnable ? unavailableReason : latest ? <div className="flex flex-wrap items-center gap-2">
+            <span>{localTime(latest.created_at)}</span><RunResultStatusBadge run={latest} />
+          </div> : "没跑过"}</td></tr>
+          {versionRecord === row.encounter_id && <tr><td colSpan={5} className="p-3"><RecordVersionChoices encounterId={row.encounter_id} requireReady disabled={selecting} actionLabel="选用这份上传" onChoose={version => {
             if (!single && !selectedIds.has(row.encounter_id) && draft.length >= max) { setError(`一次最多选择 ${max} 份病历，请调整选择。`); return; }
-            setDraft(previous => [...(single ? [] : previous.filter(record => record.encounter_id !== row.encounter_id)), { encounter_id: row.encounter_id, version_id: version.version_id, versionSequence: version.upload_sequence, versionVisitDate: version.visit_date, versionSummary: version.visit_summary, record: row, runReady: true }]);
+            setDraft(previous => [...(single ? [] : previous.filter(record => record.encounter_id !== row.encounter_id)), { encounter_id: row.encounter_id, version_id: version.version_id, versionSequence: version.upload_sequence, versionUploadedAt: version.created_at, versionVisitDate: version.visit_date, versionSummary: version.visit_summary, record: row, runReady: true }]);
             setError(""); setVersionRecord(null);
           }} /></td></tr>}
         </Fragment>;
@@ -141,7 +163,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
 
 export function RecordSelectionSummary({ records, onEdit, onClear, max = BATCH_OBJECT_MAX, disabled = false, compact = false, showLimit = true }: { records: SelectedRecord[]; onEdit: () => void; onClear: () => void; max?: number; disabled?: boolean; compact?: boolean; showLimit?: boolean }) {
   if (compact) return <div className="flex flex-wrap items-center gap-2 text-xs">
-    {records.slice(0, 5).map(row => <span key={row.encounter_id} className="inline-flex items-center gap-1 rounded-sm border border-faint bg-surface px-2 py-1"><Files className="size-3" />{safeVisitTitle(row.record)} · 固定版本 · {row.runReady ?? row.record.default_run_ready ? '可处理' : '不可用'}</span>)}
+    {records.slice(0, 5).map(row => <span key={row.encounter_id} className="inline-flex items-center gap-1 rounded-sm border border-faint bg-surface px-2 py-1"><Files className="size-3" />{safeVisitTitle(row.record)} · {row.runReady ?? row.record.default_run_ready ? '可处理' : '不可用'}</span>)}
     {records.length > 5 ? <span>等 {records.length} 份</span> : null}
     <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onEdit}>{records.length ? '修改病历' : '选择病历'}</Button>
     {records.length ? <Button type="button" size="sm" variant="link" disabled={disabled} onClick={onClear}>清空</Button> : null}{showLimit ? <span className="text-muted-foreground">最多 {max} 份</span> : null}
@@ -154,6 +176,6 @@ export function RecordSelectionSummary({ records, onEdit, onClear, max = BATCH_O
     {records.length ? <div className="space-y-3 rounded-md border p-4"><div className="flex flex-wrap items-baseline justify-between gap-2"><p>已选 <strong className="text-xl">{records.length}</strong> 份病历</p>{datesLabel ? <p className="text-sm text-muted-foreground">{datesLabel}</p> : null}</div>
       <div className="flex flex-wrap items-center gap-2">{records.slice(0, 5).map(v => <span className="rounded-full bg-muted px-3 py-1 text-sm" key={v.encounter_id}>{safeVisitTitle(v.record)}</span>)}{records.length > 5 ? <span className="text-sm text-muted-foreground">等 {records.length} 份</span> : null}</div>
       {ran ? <p className="text-sm text-warning-fg">其中 {ran} 份这个能力已经跑过，会再跑一次</p> : null}</div> : null}
-    <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" disabled={disabled} onClick={onEdit}>{records.length ? "查看和修改已选的病历" : "选择病历"}</Button>{records.length ? <Button variant="link" disabled={disabled} onClick={onClear}>清空</Button> : null}<span className="text-xs text-muted-foreground">{showLimit ? `一次最多 ${max} 份。` : ''}本次按您选定的版本运行。新选病历时，默认用该病历最新能运行的版本。</span></div>
+    <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" disabled={disabled} onClick={onEdit}>{records.length ? "查看和修改已选的病历" : "选择病历"}</Button>{records.length ? <Button variant="link" disabled={disabled} onClick={onClear}>清空</Button> : null}<span className="text-xs text-muted-foreground">{showLimit ? `一次最多 ${max} 份。` : null}</span></div>
   </div>;
 }

@@ -1,19 +1,20 @@
 "use client";
 import {Button} from '@/components/ui/button';
 import type {SavedVersionPreviewHistoryItem} from '@/lib/api';
-import {getSkillRunStatusMeta} from './skillRunStatus';
+import Link from 'next/link';
+import { RunResultStatusBadge } from '@/components/shared/RunResultStatusBadge';
 
-export function SavedVersionTrialHistory({items, total, page, pageSize = 20, busy, onPage, onOpen}: {
+export function SavedVersionTrialHistory({items, total, page, pageSize = 20, busy, onPage, hrefForRun}: {
   items: SavedVersionPreviewHistoryItem[]; total: number; page: number; pageSize?: number;
-  busy: boolean; onPage: (page: number) => void; onOpen: (runId: string) => void;
+  busy: boolean; onPage: (page: number) => void; hrefForRun: (runId: string) => string;
 }) {
   if (!items.length) return null;
   return <section aria-label="发布前试跑记录" className="space-y-3">
     {items.map(item => {
       const time = item.started_at || item.created_at;
       return <div key={item.run_id} className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
-        <p>{getSkillRunStatusMeta(item.status).label} · {time ? new Date(time).toLocaleString('zh-CN') : '时间未记录'}</p>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpen(item.run_id)}>查看这次试跑</Button>
+        <div className="flex items-center gap-2"><RunResultStatusBadge run={item} />{time ? new Date(time).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '时间未记录'}</div>
+        <Button asChild variant="outline" size="sm"><Link href={hrefForRun(item.run_id)}>查看这次试跑</Link></Button>
       </div>;
     })}
     {total > pageSize && <div className="flex items-center justify-between gap-2">

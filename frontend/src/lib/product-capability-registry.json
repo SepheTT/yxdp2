@@ -292,6 +292,28 @@
       "backendPolicyRef": "viewer_resource_acl"
     },
     {
+      "id": "agents.skill_trial",
+      "label": "发布前试跑",
+      "description": "查看有权读取的发布前试跑报告",
+      "route": "/skills/[skillId]/trials/[runId]",
+      "sourceFile": "src/app/skills/[skillId]/trials/[runId]/page.tsx",
+      "ownerDomain": "agents",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [],
+      "parentId": "agents.my_skills",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "member_resource_acl"
+    },
+    {
       "id": "agents.skill_chat",
       "label": "旧能力对话地址",
       "description": "历史书签重定向到能力运行页，保留查询参数",

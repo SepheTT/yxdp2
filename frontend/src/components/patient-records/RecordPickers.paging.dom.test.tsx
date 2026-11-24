@@ -55,7 +55,7 @@ function mount(kind: 'chat' | 'run', onSelect: (value: any) => void = () => {}, 
   return render(strict ? <React.StrictMode>{picker}</React.StrictMode> : picker);
 }
 const encounterCalls = () => calls.filter(url => url.pathname.endsWith('/encounters'));
-test('formal picker uses a safe title and links the version summary without hospital filters', async () => {
+test('formal picker uses a safe title, plain visit values, and one link to the exact upload', async () => {
   intercept = () => pageResponse([{ ...rows[0], visit_summary: {
     diagnosis: { value: '合成诊断', detail_id: 'visit-detail', start: 2, end: 6 },
     surgery: { value: '合成甲术；合成乙术', detail_id: 'visit-detail', unit_id: 'first-unit', start: 26, end: 30 },
@@ -64,11 +64,10 @@ test('formal picker uses a safe title and links the version summary without hosp
   await screen.findByRole('checkbox', { name: '选择病案号 CASE-0' });
   assert.equal(screen.queryByLabelText('医院或来源'), null);
   assert.equal(screen.queryByText('患者0'), null);
-  assert.equal(screen.getByRole('link', { name: '合成诊断' }).getAttribute('href'),
-    '/patient-records/e0?version=v0&detail=visit-detail&start=2&end=6');
-  assert.equal(screen.getByRole('link', { name: '合成甲术；合成乙术' }).getAttribute('href'),
-    '/patient-records/e0?version=v0&detail=visit-detail&start=26&end=30&unit=first-unit');
-  assert.equal(screen.queryByText('手术：未记录'), null);
+  assert.ok(screen.getByText('诊断：合成诊断'));
+  assert.ok(screen.getByText('手术：合成甲术；合成乙术'));
+  assert.equal(screen.queryByRole('link', { name: '合成诊断' }), null);
+  assert.equal(screen.getByRole('link', { name: '查看病历' }).getAttribute('href'), '/patient-records/e0?version=v0');
 });
 async function ready(kind: 'chat' | 'run') {
   await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0/ }) : screen.getByLabelText('选择病案号 CASE-0')));
@@ -201,9 +200,10 @@ for (const kind of ['chat', 'run'] as const) {
   test(`${kind}: explicit older version stays fixed and unavailable versions cannot be chosen`, async () => {
     let selected: any;
     mount(kind, value => { selected = value; }); await ready(kind);
-    fireEvent.click(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0 / }) : screen.getByRole('button', { name: '选择病案号 CASE-0的版本' }));
-    await waitFor(() => assert.equal(screen.getAllByRole('button', { name: '选择此版' }).length, 3));
-    const buttons = screen.getAllByRole('button', { name: '选择此版' }) as HTMLButtonElement[];
+    fireEvent.click(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0 / }) : screen.getByRole('button', { name: '为病案号 CASE-0选择其他上传' }));
+    const action = kind === 'chat' ? '选择此版' : '选用这份上传';
+    await waitFor(() => assert.equal(screen.getAllByRole('button', { name: action }).length, 3));
+    const buttons = screen.getAllByRole('button', { name: action }) as HTMLButtonElement[];
     assert.deepEqual(buttons.map(button => button.disabled), [false, true, true]);
     fireEvent.click(buttons[0]);
     if (kind === 'run') fireEvent.click(screen.getByRole('button', { name: '确定（1 份）' }));
@@ -248,11 +248,11 @@ test('run: chosen old version survives paging and can be deselected when the def
   try {
     let selected: any;
     mount('run', value => { selected = value; });
-    await waitFor(() => assert.ok(screen.getByRole('button', { name: '选择病案号 CASE-0的版本' })));
-    fireEvent.click(screen.getByRole('button', { name: '选择病案号 CASE-0的版本' }));
-    await waitFor(() => assert.equal(screen.getAllByRole('button', { name: '选择此版' }).length, 3));
-    fireEvent.click(screen.getAllByRole('button', { name: '选择此版' })[0]);
-    assert.ok(screen.getByText('已固定第 1 版'));
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: '为病案号 CASE-0选择其他上传' })));
+    fireEvent.click(screen.getByRole('button', { name: '为病案号 CASE-0选择其他上传' }));
+    await waitFor(() => assert.equal(screen.getAllByRole('button', { name: '选用这份上传' }).length, 3));
+    fireEvent.click(screen.getAllByRole('button', { name: '选用这份上传' })[0]);
+    assert.ok(screen.getByText(/已选.*上传/));
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     await waitFor(() => assert.ok(screen.getByLabelText('选择病案号 CASE-50')));
     fireEvent.click(screen.getByRole('button', { name: '上一页' })); await ready('run');

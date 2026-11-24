@@ -53,7 +53,7 @@ test('selected fixed record prerequisites still block shared launch and preserve
  await waitFor(()=>assert.match(screen.getByRole('alert').textContent||'',/所选病历的事实暂不可用/));
  assert.ok(calls.some(c=>c.name==='config' && JSON.stringify(c.args[2])==='["v0"]'));
  assert.equal((screen.getByTestId('create-run-button') as HTMLButtonElement).disabled,true);
- const href=screen.getByRole('link',{name:'改用 可用版本'}).getAttribute('href')!;
+ const href=screen.getByRole('link',{name:'改用 其他已发布版本'}).getAttribute('href')!;
  const url=new URL(href,'http://localhost');
  assert.equal(url.searchParams.get('skill_version_id'),'alternative');
  assert.equal(url.searchParams.get('encounter_id'),'e0');assert.equal(url.searchParams.get('record_version_id'),'v0');
@@ -87,7 +87,8 @@ test('record picker: safe filters, page selection, pagination, cancel and latest
  await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
  await waitFor(()=>assert.ok(screen.getByText('另有 1 份病历尚未就绪，准备完成后才能选')));
  assert.equal(calls.filter(c=>c.name==='list').length,1); // counts arrive with the first page
- assert.match(screen.getByRole('table').textContent||'',/这个能力最近一次：.*部分合理/);
+ assert.match(screen.getByRole('table').textContent||'',/已完成/);
+ assert.doesNotMatch(screen.getByRole('table').textContent||'',/部分合理|未见问题/);
  assert.match(screen.getByRole('table').textContent||'',/没跑过/);
  fireEvent.click(screen.getByLabelText('全选本页'));assert.ok(screen.getByRole('button',{name:'确定（50 份）'}));
  fireEvent.click(screen.getByRole('button',{name:'下一页'}));await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-51')));
@@ -132,8 +133,8 @@ test('single record picker also replaces the previous record when choosing an ex
  render(<RecordPicker open skillId="s" max={1} value={[]} onOpenChange={()=>{}} onConfirm={(v:any[])=>{confirmed=v;}}/>);
  await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
  fireEvent.click(screen.getByLabelText('选择病案号 SYN-0'));
- fireEvent.click(screen.getByRole('button',{name:'选择病案号 SYN-2的版本'}));
- fireEvent.click(await screen.findByRole('button',{name:'选择此版'}));
+ fireEvent.click(screen.getByRole('button',{name:'为病案号 SYN-2选择其他上传'}));
+ fireEvent.click(await screen.findByRole('button',{name:'选用这份上传'}));
  assert.equal((screen.getByLabelText('选择病案号 SYN-0') as HTMLInputElement).checked,false);
  fireEvent.click(screen.getByRole('button',{name:'确定（1 份）'}));
  assert.deepEqual(confirmed.map(r=>[r.encounter_id,r.version_id]),[['e2','v2']]);
@@ -283,7 +284,7 @@ test('admin record-batch trial is available in the authoring surface and still u
 
 test('run header and both record dropdowns use the server ordinal, never the technical label', async()=>{
  await openRun();
- assert.ok(screen.getByText(/已发布 第 3 版/));
+ assert.ok(screen.getByText(/^第 3 版$/));
  assert.doesNotMatch(document.body.textContent||'',/package-20261024042033/);
  cleanup();
  const {BatchRecordLaunch}=require('../patient-records/BatchRecordLaunch');
@@ -311,7 +312,7 @@ test('record batch capability picker has a neutral visible and accessible label'
   assert.ok(screen.getByRole('option', {name: '选择已发布的能力'}));
 });
 
-test('description is plain text, clamps to three lines and expands only when overflowing',async()=>{
+test('description renders Markdown, clamps to three lines and expands only when overflowing',async()=>{
  const {RunDescription}=require('./RunDescription');
  const originalScroll=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'scrollHeight');
  const originalClient=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'clientHeight');
@@ -319,7 +320,8 @@ test('description is plain text, clamps to three lines and expands only when ove
  Object.defineProperty(HTMLElement.prototype,'clientHeight',{configurable:true,get(){return 84;}});
  try {
   const view=render(<RunDescription description={'# 角色规范\n**长说明**\n'+ '说明内容。'.repeat(100)}/>);
-  const paragraph=view.container.querySelector('p')!;
+  const paragraph=view.container.querySelector('.line-clamp-3')!;
+  assert.ok(paragraph.querySelector('strong'));
   assert.doesNotMatch(paragraph.textContent||'',/#|\*\*/);
   assert.ok(paragraph.classList.contains('line-clamp-3'));
   const expand=screen.getByRole('button',{name:'展开'});
@@ -375,7 +377,7 @@ test('picker shows imported visit days and uses the pinned version in the summar
   const current={encounter_id:row.encounter_id,version_id:row.default_readable_version_id,record:row};
   render(<RecordSelectionSummary {...props} records={[current]}/>);
   assert.ok(screen.getByText(/就诊时间 2026-02-23/));
-  assert.ok(screen.getByText(/本次按您选定的版本运行/));
+  assert.equal(screen.queryByText(/本次按您选定的版本运行/), null);
   cleanup();
   const pinned={...current,version_id:'different',versionVisitDate:'2026-02-21'};
   const view=render(<RecordSelectionSummary {...props} records={[pinned]}/>);

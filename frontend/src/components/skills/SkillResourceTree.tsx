@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FileText, Folder } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { EmptyState } from "@/components/shared/EmptyState";
 import type { SkillResourceItem, SkillResourcesResponse } from "@/lib/api";
 
@@ -11,10 +12,6 @@ const FILE_SOURCE_LABELS: Record<string, string> = {
   library_file: "已从上传资料复制到能力目录", candidate_text: "本次文字修订",
   host_generated: "平台生成", content_release_bundle: "从内容发布包导入",
 };
-const INDEX_LABELS: Record<string, string> = {
-  success: "成功", queued: "排队中", running: "索引中", pending: "待索引", failed: "失败",
-};
-
 type FileNode = { name: string; path: string; item?: SkillResourceItem; children: FileNode[] };
 
 function fileTree(items: SkillResourceItem[]): FileNode[] {
@@ -41,7 +38,7 @@ function FileRow({ item, name, onOpenFile }: { item: SkillResourceItem; name: st
     <div className="min-w-0 flex-1"><p className="break-all text-sm" title={String(item.path)}>{name}</p>
       <p className="text-xs text-muted-foreground">{Number(item.size_bytes || 0).toLocaleString()} 字节</p>
       {item.source_kind && FILE_SOURCE_LABELS[item.source_kind] && <p className="text-xs text-muted-foreground">{FILE_SOURCE_LABELS[item.source_kind]}</p>}
-      {item.sha256 && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">文件校验信息</summary><p className="break-all font-mono">SHA-256: {item.sha256}</p></details>}
+      {item.sha256 && <AdminTechnicalDetails>{() => <p className="break-all font-mono">已记录的文件摘要（SHA-256）{item.sha256}</p>}</AdminTechnicalDetails>}
     </div>
     {typeof item.content === 'string' ? <Button size="sm" variant="ghost" onClick={() => onOpenFile(item)}>查看</Button> : <span className="text-xs text-muted-foreground">仅文件信息</span>}
   </div>;
@@ -61,12 +58,11 @@ function ResourceRow({ kind, item }: { kind: string; item: SkillResourceItem }) 
     return <p className="py-2 text-sm text-muted-foreground">无权查看</p>;
   }
   const readable = item.actions?.read?.state === 'ready';
-  const title = String(item.title || item.rule_name || item.rule_code || '未命名资源');
+  const title = String(item.title || item.rule_name || '未命名资源');
   return <div className="flex min-w-0 items-center gap-3 py-2">
     <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
     <div className="min-w-0 flex-1"><p className="break-all text-sm">{title}</p>
-      {kind === 'kb_document' ? <p className="text-xs text-muted-foreground">索引：{INDEX_LABELS[String(item.index_status)] || String(item.index_status || '未知')} · {readable ? '可读' : '不可读'}{item.enabled === false ? ' · 已停用' : ''}</p>
-        : <p className="text-xs text-muted-foreground">{kind === 'rule_asset' ? `状态：${item.status === 'published' ? '已发布' : String(item.status || '未知')} · ` : ''}{readable ? '可读' : '不可读'}</p>}
+      <p className="text-xs text-muted-foreground">{item.enabled === false ? '已停用' : readable ? '可读' : '暂时无法读取'}{kind === 'rule_asset' && item.status === 'published' ? ' · 已发布' : ''}</p>
     </div>
     {item.file_id && item.actions?.preview?.state === 'ready' ? <Button asChild size="sm" variant="ghost"><Link href={`/library?file_id=${encodeURIComponent(String(item.file_id))}`}>查看资料</Link></Button> : null}
   </div>;

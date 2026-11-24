@@ -47,7 +47,7 @@ type SkillRunDetail,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { prepareRecordInputs } from '@/lib/patient-record-refresh';
-import { versionLabelDisplay } from "@/lib/version-label";
+import { formatVersionDisplay } from "@/lib/version-label";
 import { AlertTriangle,Loader2,RefreshCw,Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback,useEffect,useMemo,useState,type ChangeEvent } from "react";
@@ -1543,6 +1543,9 @@ export function CaseSkillRunPage({
     : "通用运行成功只代表任务完成，不自动代表医学证据成立。";
 
 
+  const versionConfig: typeof config & { selected_version_created_at?: string | null } = config;
+  const abilityVersionLabel = formatVersionDisplay({ versionNumber: config?.selected_version_number, createdAt: versionConfig?.selected_version_created_at });
+
   return (
     <>
       <Header fixed />
@@ -1560,9 +1563,7 @@ export function CaseSkillRunPage({
                   >
                     {isWorkflowRun ? "流程运行" : config.skill_scope === "case" ? "病例运行" : "通用运行"}
                   </Badge>
-                  {config.selected_version_label ? (
-                    <Badge variant="outline">版本 {versionLabelDisplay(config.selected_version_label)}</Badge>
-                  ) : null}
+                  {abilityVersionLabel && <Badge variant="outline">{abilityVersionLabel}</Badge>}
                   {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
                 </div>
                 <div>

@@ -238,7 +238,7 @@ test("[flow] hides the chat-first hint and every generic Skill surface", async (
     assert.equal(text().includes(forbidden), false, `a flow must not show 「${forbidden}」`);
   }
   assert.equal(container.querySelector("#general-files"), null, "no attachment box without a file input");
-  assert.match(text(), /已发布 第 1 版/);
+  assert.match(text(), /第 1 版/);
   assert.equal(container.querySelector('[data-testid="workflow-run-requirements"]'),null);
   assert.equal(
     calls.some((call) => call.name === "rule-collections" || call.name === "data-tables" || call.name === "kb-bindings"),
