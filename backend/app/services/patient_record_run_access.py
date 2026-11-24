@@ -54,7 +54,7 @@ def _has_supplements(alias):
             f"COALESCE({alias}.output_object_json,'') LIKE '%%\"supplement_reference\"%%')")
 
 
-def bound_run_read_where(*, user_id, run_alias='gr', conn):
+def bound_run_read_where(*, user_id, run_alias='gr', conn, candidate_filter='TRUE'):
     """Current record and attachment ACL, before counts, paging and exports."""
     clause, params = _record_read_where(user_id=user_id, run_alias=run_alias)
     allowed = []
@@ -66,7 +66,7 @@ def bound_run_read_where(*, user_id, run_alias='gr', conn):
         # which could acquire attachment text before the final read. The final
         # count/page/membership queries only use IDs, never large report JSON.
         rows = fetch_all(conn, f'SELECT report_run.run_id, {_has_supplements("report_run")} AS needs_check '
-            f'FROM general_runs report_run WHERE {candidates} FOR SHARE OF report_run',
+            f'FROM general_runs report_run WHERE ({candidate_filter}) AND {candidates} FOR SHARE OF report_run',
             tuple(candidate_params))
         allowed = [row['run_id'] for row in rows if not row['needs_check'] or
                    not check_report_access(conn, row['run_id'], user_id)]

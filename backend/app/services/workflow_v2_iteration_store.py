@@ -226,12 +226,30 @@ PACKET_NODE = 'check_packets'
 PACKET_PROFILES = (PACKET_PROFILE, 'per_check_packet/v2')
 
 
-def packet_items(conn, run_id):
-    rows = fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
+def _packet_rows(conn, run_id):
+    return fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND profile=ANY(%s) AND iteration_node_id=%s ORDER BY item_index''',
         (run_id, list(PACKET_PROFILES), PACKET_NODE))
+
+
+def packet_items(conn, run_id):
+    rows = _packet_rows(conn, run_id)
     shared = packet_storage.load_shared(conn, run_id) if any(r['profile'] == 'per_check_packet/v2' for r in rows) else None
     return [packet_storage.hydrate_row(conn, r, shared) for r in rows]
+
+
+def packet_proof_items(conn, run_id):
+    """Verify the same stored references without re-encoding the expanded ledger."""
+    rows = _packet_rows(conn, run_id)
+    shared = packet_storage.load_shared(conn, run_id) if any(r['profile'] == 'per_check_packet/v2' for r in rows) else None
+    proof = packet_storage.PacketProofRead(shared)
+    for row in rows:
+        parts = packet_storage.hydrate_parts(conn, row, proof=proof)
+        if parts is None:
+            yield row, loads_json(row['frozen_input_json'], {}), loads_json(row['result_json'], {})
+        else:
+            resource, _, result = parts
+            yield row, resource, {} if result is None else result
 
 
 def _raw_packet_row(conn, item, *, lock=False, columns='*'):

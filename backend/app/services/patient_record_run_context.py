@@ -292,9 +292,22 @@ def bind_run(conn, run_id, encounter_id, version_id):
 
 
 def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
-    user=host_user(conn,run_id)  # Never trust RunToolContext.is_admin or cached actor grants.
     from app.services.patient_record_bound_snapshot import active
     session = active()
+    fallback = session.on_proof_reuse_failure if session is not None else None
+    if fallback is not None:
+        try:
+            return _start_run_context(conn, run_id, qa_run_id, lock=lock, session=session)
+        except (HTTPException, ValueError, OSError, TypeError, KeyError, IndexError, AttributeError):
+            # File and row revisions are reuse guards. The complete check decides
+            # whether the live record is still readable.
+            fallback()
+            session = None
+    return _start_run_context(conn, run_id, qa_run_id, lock=lock, session=session)
+
+
+def _start_run_context(conn, run_id, qa_run_id, *, lock, session):
+    user=host_user(conn,run_id)  # Never trust RunToolContext.is_admin or cached actor grants.
     bound=(session.binding(conn, run_id) if session is not None else
         fetch_one(conn,'SELECT * FROM encounter_run_bindings WHERE run_id=%s',(run_id,)))
     if not bound:raise HTTPException(409,'PATIENT_RECORD_NOT_BOUND')

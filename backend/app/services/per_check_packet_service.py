@@ -623,21 +623,22 @@ def continue_parent(conn, run_id, *, user_id):
     return dict(run_id=run_id,status='queued',executor_active=False)
 
 
-def real_trial_audits(conn, parent, *, before_material_read=None):
+def real_trial_audits(conn, parent, *, before_material_read=None, report=None, options=None):
     """Each assessed pair needs its own successful real parent transport audit."""
     from app.services.packet_v2_contract import MODE as V2
-    report = loads_json(parent.get('output_object_json'), {})
-    options = loads_json(parent.get('options_json'), {})
+    if report is None:
+        report = loads_json(parent.get('output_object_json'), {})
+    if options is None:
+        options = loads_json(parent.get('options_json'), {})
     frozen = options.get(INTERNAL_KEY) if isinstance(options, dict) else None
     if ((isinstance(report, dict) and report.get('execution_mode') == V2)
             or (isinstance(frozen, dict) and frozen.get('mode') == V2)):
         try:
-            return _real_trial_audits_v2(conn, parent, before_material_read=before_material_read)
+            return _real_trial_audits_v2(conn, parent, report, options, before_material_read=before_material_read)
         except (ValueError, KeyError, TypeError, IndexError, AttributeError):
             return False
     from app.services.patient_record_models import SKILL_RUN_TASK
     expected_model = (loads_json(parent.get('skill_version_snapshot_json'), {}) or {}).get('_runtime_limits', {}).get('model_name')
-    report=loads_json(parent.get('output_object_json'),{})
     validate_saved(report)
     if report.get('execution_mode')!=PROFILE:return False
     ledger={r['item_key']:r for r in store.packet_items(conn,parent['run_id'])}
@@ -666,7 +667,7 @@ def real_trial_audits(conn, parent, *, before_material_read=None):
     return bool(report['items'])
 
 
-def _real_trial_audits_v2(conn, parent, *, before_material_read=None):
+def _real_trial_audits_v2(conn, parent, report, options, *, before_material_read=None):
     """Bind adopted answers to sealed v2 pages and their frozen-route audits.
 
     The publish owner separately verifies the current version fingerprint,
@@ -676,9 +677,8 @@ def _real_trial_audits_v2(conn, parent, *, before_material_read=None):
     from app.services.packet_v2_contract import MODE, bound_content
     from app.services.patient_record_models import SKILL_RUN_TASK
 
-    report = loads_json(parent.get('output_object_json'), {})
     validate_saved(report)
-    frozen = loads_json(parent.get('options_json'), {})[INTERNAL_KEY]
+    frozen = options[INTERNAL_KEY]
     validate_packet_snapshot(frozen, run_id=parent['run_id'], version_id=parent['skill_version_id'])
     coverage = report['coverage_snapshot']
     completion = report['completion']
@@ -694,8 +694,7 @@ def _real_trial_audits_v2(conn, parent, *, before_material_read=None):
         return False
     adopted = {(r['object_id'], r['check_id']): r for r in report['items'] if r['origin'] == 'model'}
     proven = set()
-    for item in store.packet_items(conn, parent['run_id']):
-        resource = loads_json(item['frozen_input_json'], {})
+    for item, resource, saved in store.packet_proof_items(conn, parent['run_id']):
         validate_resource(resource, SimpleNamespace(run_id=parent['run_id']), coverage)
         if (item['profile'] != MODE or item['status'] != 'success'
                 or resource['frozen'] != frozen or resource['version_snapshot_hash'] != frozen['snapshot_hash']
@@ -703,7 +702,6 @@ def _real_trial_audits_v2(conn, parent, *, before_material_read=None):
                 or resource['identity']['page_index'] != item['item_index']
                 or resource['item_key'] != item['item_key'] or digest(resource['identity']) != item['item_key']):
             return False
-        saved = loads_json(item['result_json'], {})
         submission = saved.get('submission') or {}
         if not verify_submission(submission, run_id=parent['run_id'], version_id=parent['skill_version_id'],
                 original_input=packet_seal_input(item, resource), check_input=True):

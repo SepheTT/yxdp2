@@ -228,6 +228,20 @@ class ReadinessProjectionTests(unittest.TestCase):
                 self.assertEqual(len(items), expected)
                 readiness.assert_called_once()
 
+    def test_readiness_reuses_exact_same_readonly_trial_proof(self):
+        from app.services import patient_record_publish_service as gate
+        approval = dict(run_id='r', scope=gate.APPROVAL_SCOPE, approver_role='admin',
+                        approved_at='2026-01-01T00:00:00+00:00', audit_event_id='event')
+        version = dict(last_dryrun_run_id='r', dryrun_approved_at=approval['approved_at'],
+                       authoring_meta_json=gate.dumps_json({gate.APPROVAL_KEY: approval}))
+        with patch.object(gate, 'trial_proof', return_value=(version, {'run_id': 'r'})) as proof, \
+             patch.object(gate, 'fetch_one', return_value={'payload_json': gate.dumps_json(approval)}):
+            result = gate.encounter_trial_readiness(None, skill_id='s', version_id='v',
+                version=version, role='admin', run_id='r')
+        self.assertEqual(result, dict(run_id='r', trial_valid=True, reason=None, message_zh=None,
+            publish_reason=None, publish_message_zh=None, can_approve=True, approved=True, approval=approval))
+        proof.assert_called_once_with(None, 's', 'v', 'r', lock=False)
+
     def test_readiness_distinguishes_trial_proof_and_publish_approval_in_chinese(self):
         from app.services import patient_record_publish_service as gate
         with patch.object(gate, 'trial_proof'), patch.object(gate, 'encounter_publish_readiness', return_value='encounter_trial_run_required'):
@@ -250,7 +264,7 @@ class ReadinessProjectionTests(unittest.TestCase):
              patch.object(gate, 'fetch_one', return_value=None):
             gate.encounter_trial_readiness(None, skill_id='s', version_id='v', version={'last_dryrun_run_id': 'r'},
                                            role='admin', run_id='r')
-        self.assertEqual([c.kwargs.get('lock') for c in proof.call_args_list], [False, False])
+        self.assertEqual([c.kwargs.get('lock') for c in proof.call_args_list], [False])
 
     def test_running_trial_reads_as_in_progress_not_rerun(self):
         import json
