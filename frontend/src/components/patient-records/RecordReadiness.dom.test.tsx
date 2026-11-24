@@ -54,7 +54,7 @@ test('centre disables unreadied default version and enables published version se
   await waitFor(()=>assert.ok(screen.getByRole('checkbox',{name:'选择病历 病案号 SYN-1'})));
   assert.equal((screen.getByRole('checkbox',{name:'选择病历 病案号 SYN-1'}) as HTMLInputElement).disabled,true);
   assert.ok(screen.getByText(message));
-  assert.equal((screen.getByRole('button',{name:'批量检查'}) as HTMLButtonElement).disabled,true);
+  assert.equal(screen.queryByRole('button',{name:'批量检查'}),null);
   cleanup();
   record.default_run_ready=true;versionList[0]=makeVersion('v1',true);
   render(<Centre/>);

@@ -153,7 +153,7 @@ test("failed switch preserves the old version and historical banner links to def
   const view = render(<Page />);
   await waitFor(() => assert.equal(screen.getByTestId("workspace-version").textContent, "v2"));
   assert.equal(screen.getByTestId("workspace-version").getAttribute("data-page"), "2");
-  assert.ok(screen.getByText(/当前查看：第2版。后续上传不会改变这里的内容/));
+  assert.ok(screen.getByText(/当前查看：第 2 版（2026\/09\/22）。后续上传不会改变这里的内容/));
   assert.ok(screen.getByRole("button", { name: "查看最新有效版本" }));
   failVersion = "v1";
   await act(async () => { searchParams = new URLSearchParams("version=v1"); view.rerender(<Page />); });
@@ -192,7 +192,7 @@ test("void and restore wording is version scoped; conflict refreshes count befor
   render(<Page />);
   await waitFor(() => assert.equal(screen.getByTestId("workspace-version").textContent, "v3"));
   fireEvent.click(screen.getByRole("button", { name: "恢复此版本" }));
-  assert.ok(screen.getByText(/仅恢复第 3 版；同一次就诊的其他作废版本不会自动恢复/));
+  assert.ok(screen.getByText(/仅恢复第 3 版（2026\/09\/23），同一次就诊的其他作废版本不会自动恢复/));
   fireEvent.click(screen.getByRole("button", { name: "确认恢复" }));
   await waitFor(() => assert.deepEqual(statusCalls, ["restore:v3"]));
   cleanup();
@@ -218,7 +218,7 @@ test("record detail blocks unready runs and unlocks after published facts", asyn
   await waitFor(() => assert.ok(screen.getByText("病历还在整理，完成后可运行")));
   assert.equal((screen.getByRole("button", {name:"运行能力"}) as HTMLButtonElement).disabled, true);
   versionList[0] = {...versionList[0], processing: {classification:{status:"published",has_published:true}}};
-  await act(async () => progressUpdate?.({updated_at:"new",document_structure:{status:"complete"},facts:{status:"published"}}));
+  await act(async () => progressUpdate?.({version_id:"v1",updated_at:"new",document_structure:{status:"complete"},facts:{status:"published"}}));
   await waitFor(() => assert.equal((screen.getByRole("button", {name:"运行能力"}) as HTMLButtonElement).disabled, false));
   assert.equal(screen.queryByText("病历还在整理，完成后可运行"), null);
   cleanup();

@@ -42,6 +42,6 @@ test("pending identity shows real received state and permits original reading", 
 
 test("voided version keeps explicit recovery guidance", () => {
   const html = renderToStaticMarkup(<RecordStatusBanner version={{ ...base, status: "voided" }} />);
-  assert.match(html, /已作废/);
+  assert.match(html, /第 1 版（2026\/09\/26）已作废/);
   assert.match(html, /已作废列表中恢复/);
 });

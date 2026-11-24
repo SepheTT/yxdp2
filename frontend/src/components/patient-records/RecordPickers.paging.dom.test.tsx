@@ -68,6 +68,7 @@ test('formal picker uses a safe title, plain visit values, and one link to the e
   assert.ok(screen.getByText('手术：合成甲术；合成乙术'));
   assert.equal(screen.queryByRole('link', { name: '合成诊断' }), null);
   assert.equal(screen.getByRole('link', { name: '查看病历' }).getAttribute('href'), '/patient-records/e0?version=v0');
+  assert.equal(screen.queryByText('手术：未记录'), null);
 });
 async function ready(kind: 'chat' | 'run') {
   await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0/ }) : screen.getByLabelText('选择病案号 CASE-0')));

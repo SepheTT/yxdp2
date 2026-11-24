@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogPortal } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { EMPTY_HIS_MESSAGE, patientRecordError } from "@/lib/patient-records";
 export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
   versionId: string; sourceKind?: "pdf" | "mda_medcase"; onLocate: (hit: PatientRecordSearchHit) => void;
 }) {
+  const searchId = useId();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [includeOther, setIncludeOther] = useState(false);
@@ -92,8 +93,8 @@ export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
   return (
     <div className="space-y-2">
       <form onSubmit={submit} role="search" className="flex flex-wrap items-center gap-2">
-        <label htmlFor="record-search" className="text-sm font-medium">在本版原文中搜索</label>
-        <Input id="record-search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)}
+        <label htmlFor={searchId} className="text-sm font-medium">在本版原文中搜索</label>
+        <Input id={searchId} value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)}
           className="min-w-[12rem] max-w-md flex-1" placeholder="输入原文中的字" />
         <Button size="sm" type="submit" disabled={!query.trim()}>查找</Button>
         {submitted && !open ? <Button size="sm" variant="outline" type="button" onClick={show}>查看搜索结果</Button> : null}

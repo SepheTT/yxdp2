@@ -44,7 +44,7 @@ async function main(){
   assert.match(choice.textContent||'',/ · 2 个版本/);
   assert.equal(screen.getByRole('link',{name:'合成科室'}).getAttribute('href'),'/patient-records/e?version=v1&detail=summary');
   fireEvent.click(choice);
-  await waitFor(()=>assert.ok(screen.getByText(/第 1 版 · 原件可查看/)));
+  await waitFor(()=>assert.ok(screen.getByText(/第 1 版（2026\/01\/29） · 原件可查看/)));
   assert.equal(screen.getByRole('link',{name:'合成历史摘要'}).getAttribute('href'),'/patient-records/e?version=v2&detail=second-summary&start=3&end=9');
   assert.equal(screen.queryByText(/2026-01-29T10:00:00Z/),null);
   fireEvent.click(screen.getAllByRole('button',{name:'固定此版并新建对话'})[0]);

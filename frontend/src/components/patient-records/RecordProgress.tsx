@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { Button } from "@/components/ui/button";
 import {
   getPatientRecordProgress, listPatientRecordPages, retryPatientRecordPages, resumePatientRecordFacts, retryPatientRecordSnapshot,
@@ -17,9 +18,10 @@ export function progressText(progress: Progress): string {
     `成功 ${progress.success_pages} 页 · 失败 ${progress.failed_pages} 页 · 待处理 ${progress.pending_pages} 页`;
 }
 
-export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry, onUpdate, refreshKey = 0, showEmptySourceMessage = true }: {
+export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry, onUpdate, refreshKey = 0, showEmptySourceMessage = true, compact = false }: {
   versionId: string; canRetry: boolean; refreshKey?: number;
   showEmptySourceMessage?: boolean;
+  compact?: boolean;
   onFilter?: (filter: PageFilter) => void;
   onPage?: (page: number) => void;
   onRetry?: () => void;
@@ -77,14 +79,27 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
     : qaIndex?.status === "failed" ? `失败：${qaIndex.reason || "请联系管理员"}` : "建立中";
   const facts = progress?.facts;
   const quotaPaused = facts?.error_code === "provider_quota_exhausted";
-  const factsText = facts?.notice ? facts.notice + (quotaPaused ? " 模型账号额度不足，已暂停，充值后可继续" : "") : quotaPaused ? "模型账号额度不足，已暂停，充值后可继续" : facts?.status === "paused"
+  const factsText = quotaPaused ? "整理已暂停，请联系管理员后继续。" : facts?.notice || (facts?.status === "paused"
     ? PATIENT_RECORD_FACTS_PAUSED_STATUS : facts?.status === "published"
     ? facts.failed ? "部分未能整理" : "已整理"
     : facts?.status === "failed" || (facts?.failed && facts.completed === facts.total)
       ? "整理未完成，原文仍可查阅"
       : facts?.status === "running" || facts?.status === "pending"
         ? `整理中（${facts.completed}/${facts.total}）`
-        : "文书目录整理完成后会自动开始";
+        : "文书目录整理完成后会自动开始");
+  const snapshot = progress?.source_kind === "mda_medcase";
+  const failedReading = structure?.status === "failed" ||
+    (snapshot ? progress.operation_status === "failed" : Boolean(progress?.failed_pages));
+  const organizing = [structure?.status, facts?.status].some(status => status === "pending" || status === "running");
+  const day = progress?.read_at && Number.isFinite(Date.parse(progress.read_at))
+    ? new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit" })
+      .format(new Date(progress.read_at)).replace("/", "-") : "";
+  const compactStatus = !progress ? "正在读取进度…" : failedReading ? "读入未完成"
+    : snapshot && progress.total_details === 0 ? (showEmptySourceMessage ? EMPTY_HIS_MESSAGE : "")
+    : progress.recognition_status !== "complete" ? "正在读入"
+    : (organizing || (snapshot ? !progress.is_readable : structure?.status !== "complete")) ? "已读入，正在整理"
+    : `已读入${day ? ` · ${day}` : ""}`;
+
 
   useEffect(() => {
     if (!expanded || !progress || progress.source_kind === "mda_medcase") return;
@@ -127,38 +142,55 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
     }
   }
 
-  if (progress?.source_kind === "mda_medcase") return <section aria-label="处理进度" className="rounded-lg border p-3 text-sm space-y-2">
-    {progress.total_details !== 0 || showEmptySourceMessage ? <strong role="status">{progressText(progress)}</strong> : null}
-    <p>读取时间：{patientRecordReadTime(progress.read_at)}</p>
-    {progress.total_details !== 0 ? <p>{progress.document_structure?.status === "complete" ? "文书目录已完成，可查阅原文。" : "正在整理文书目录，完成后可查阅原文。"}</p> : null}
-    {progress.total_details !== 0 ? <p>原件和版本已冻结。{progress.is_readable ? "可问答、使用技能与逐项检查；结论按实际材料与依据核对。" : "原文与目录尚未就绪，问答、技能与逐项检查不可用。"}</p> : null}
-    {facts && progress.total_details !== 0 ? <p>整理分类信息：{factsText}。本次读入的资料不表示医院资料已齐。</p> : null}
-
-    {progress.operation_status === "failed" && canRetry && progress.operation_id ? <Button onClick={() => {
-      void retryPatientRecordSnapshot(progress.operation_id!).then(() => { setRefresh(v => v + 1); onRetry?.(); })
-        .catch(reason => setError(patientRecordError(reason)));
-    }}>重试转录</Button> : null}
-    {error ? <p role="alert">{error}</p> : null}
-  </section>;
+  if (snapshot) {
+    const overview = <>
+      <p>{progress.processed_details ?? 0} / {progress.total_details ?? 0} 条明细</p>
+      <p>读取时间：{patientRecordReadTime(progress.read_at)}</p>
+      {progress.total_details !== 0 ? <p>{progress.is_readable ? "可查阅原文。" : "原文尚未就绪。"}</p> : null}
+      {facts && progress.total_details !== 0 ? <p>{factsText}。本次整理范围以已读入的资料为准。</p> : null}
+    </>;
+    return <section aria-label="处理进度" className="space-y-2 rounded-lg border p-3 text-sm">
+      <div className="flex flex-wrap items-start justify-between gap-x-3">
+        {compactStatus || !compact ? <strong role="status">{compact ? compactStatus : progressText(progress)}</strong> : null}
+        {compact ? <details><summary className="cursor-pointer text-primary">读入详情</summary><div className="mt-2 space-y-1">{overview}</div></details> : null}
+      </div>
+      {!compact ? <>{progress.total_details !== 0 || showEmptySourceMessage ? overview : null}</> : null}
+      {progress.operation_status === "failed" ? <div className="flex flex-wrap items-center gap-2">
+        <p>部分院内病案未能读入。</p>
+        {canRetry && progress.operation_id ? <Button size="sm" onClick={() => {
+          void retryPatientRecordSnapshot(progress.operation_id!).then(() => { setRefresh(v => v + 1); onRetry?.(); })
+            .catch(reason => setError(patientRecordError(reason)));
+        }}>重试转录</Button> : null}
+      </div> : null}
+      {structure?.status === "failed" && progress.operation_status !== "failed" ? <p>文书未能全部整理，可查看已读入的内容。</p> : null}
+      {quotaPaused && canRetry ? <Button size="sm" variant="outline" onClick={() => {
+        void resumePatientRecordFacts(versionId).then(() => { setRefresh(v => v + 1); onRetry?.(); })
+          .catch(reason => setError(patientRecordError(reason)));
+      }}>充值后继续整理</Button> : null}
+      {error ? <p role="alert">{error}</p> : null}
+      {progress.error_code || facts?.error_code ? <AdminTechnicalDetails>{progress.error_code || facts?.error_code}</AdminTechnicalDetails> : null}
+    </section>;
+  }
 
   return (
     <section className="rounded-lg border border-border bg-card p-3 text-sm" aria-label="处理进度">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <strong role="status">{progress ? progressText(progress) : "正在读取处理进度…"}</strong>
-        {structure && structure.status !== "waiting" ? (
+        <strong role="status">{compact ? compactStatus : progress ? progressText(progress) : "正在读取处理进度…"}</strong>
+        {!compact && structure && structure.status !== "waiting" ? (
           <span className="text-muted-foreground">整理文书目录：{structureText}</span>
         ) : null}
-        {facts ? <span className="text-muted-foreground">整理分类信息：{factsText}</span> : null}
+        {!compact && facts ? <span className="text-muted-foreground">整理分类信息：{factsText}</span> : null}
         {quotaPaused && canRetry ? <Button variant="outline" size="sm" onClick={() => {
           void resumePatientRecordFacts(versionId).then(() => { setRefresh((v) => v + 1); onRetry?.(); })
             .catch((reason) => setError(patientRecordError(reason)));
         }}>充值后继续整理</Button> : null}
-        {qaIndex ? <span className="text-muted-foreground">问答索引：{indexText}</span> : null}
+        {!compact && qaIndex ? <span className="text-muted-foreground">问答索引：{indexText}</span> : null}
         <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
-          {expanded ? "收起" : "展开"}
+          {compact ? (expanded ? "收起读入详情" : "读入详情") : (expanded ? "收起" : "展开")}
         </Button>
-        <span className="text-muted-foreground">{quotaPaused ? "充值后点击继续整理" : "关闭页面也会继续处理"}</span>
+        {!compact ? <span className="text-muted-foreground">{quotaPaused ? "充值后点击继续整理" : "关闭页面也会继续处理"}</span> : null}
       </div>
+      {compact && failedReading ? <p className="text-muted-foreground">部分页面或文书未能整理，打开读入详情可核对。</p> : null}
       {error ? (
         <p role="alert" className="mt-2 text-destructive">
           进度暂时无法更新：{error} <Button variant="outline" size="sm" onClick={() => setRefresh((value) => value + 1)}>重试</Button>
@@ -166,6 +198,7 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
       ) : null}
       {expanded && progress ? (
         <div className="mt-3 space-y-3 border-t border-border pt-3">
+          {compact ? <p>{progressText(progress)}</p> : null}
           <ol className="grid gap-1 text-muted-foreground sm:grid-cols-2">
             <li>✓ 原件已接收</li>
             <li>● 逐页识别：{progress.recognition_status === "complete" ? "已结束" : "进行中"}</li>
@@ -213,6 +246,7 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
             </ul>
           ) : progress.failed_pages === 0 ? <p>暂无失败页。</p> : null}
           {progress.failed_pages > 500 ? <p>更多失败页请在页面列表查看。</p> : null}
+          {facts?.error_code ? <AdminTechnicalDetails>{facts.error_code}</AdminTechnicalDetails> : null}
         </div>
       ) : null}
     </section>
