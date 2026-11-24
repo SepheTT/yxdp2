@@ -647,7 +647,7 @@ export function buildAgentActivityView(
   const notices = status === "success" ? [] : buildNotices(events, incidents, discovery);
   const awaitingUserSelection = status === "success" && Boolean(selection);
   const compact = !sourceQa && status === "success" && !awaitingUserSelection && tasks.length === 0 && !discovery && !selection && skillCalls.length === 0 && notices.length === 0;
-  const title = selection?.reason === 'no_match' ? '暂无可用技能' : awaitingUserSelection
+  const title = selection?.reason === 'no_match' ? '暂无可用能力' : awaitingUserSelection
     ? "等待选择能力"
     : status === "running"
     ? "正在处理你的请求"

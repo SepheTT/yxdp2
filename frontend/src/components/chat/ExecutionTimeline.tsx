@@ -16,7 +16,7 @@ export type ExecutionStep = {
 };
 
 const labels: Record<ExecutionStatus, string> = {
-  running: "进行中", success: "已完成", failed: "未完成", cancelled: "已停止",
+  running: "进行中", success: "已完成", failed: "没跑完", cancelled: "已停止",
   degraded: "已降级完成", recorded: "已记录", skipped: "未执行", no_match: "未匹配",
 };
 
@@ -55,7 +55,7 @@ export function ExecutionTimeline({ steps, rowTestId }: { steps: ExecutionStep[]
 
 /** A single disclosure for the entire process; step details are always inline. */
 export function ExecutionProcessCard({
-  modeLabel, status, statusLabel, summary, durationMs, count, children, actions, className, testId, toolCallId,
+  modeLabel, status, statusLabel, summary, durationMs, count, children, actions, className, testId, toolCallId, compactLabel,
 }: {
   modeLabel: string;
   status: ExecutionStatus;
@@ -68,8 +68,20 @@ export function ExecutionProcessCard({
   className?: string;
   testId?: string;
   toolCallId?: string;
+  compactLabel?: string;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(!compactLabel);
+  if (compactLabel) {
+    return <Collapsible open={open} onOpenChange={setOpen} data-testid={testId}
+      className={cn("my-2 min-w-0 rounded-lg border border-faint bg-surface-raised text-sm text-muted-foreground", className)}>
+      <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left focus-visible:outline focus-visible:outline-2">
+        <span>{compactLabel}{executionDuration(durationMs) ? ` · ${executionDuration(durationMs)}` : ""}</span>
+        <ChevronDown aria-hidden="true" className={cn("size-4", open && "rotate-180")} />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="space-y-3 px-3 pb-3 pt-2">{children}</CollapsibleContent>
+      {actions ? <div className="px-3 pb-3">{actions}</div> : null}
+    </Collapsible>;
+  }
   return (
     <Collapsible open={open} onOpenChange={setOpen} className={cn("my-3 min-w-0 rounded-[18px] bg-surface-raised p-4 sm:p-5", className)} data-testid={testId} data-tool-call-id={toolCallId} data-execution-process="true">
       <div className="flex flex-wrap items-start justify-between gap-3">

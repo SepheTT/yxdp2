@@ -50,16 +50,12 @@ async function main() {
   const { deriveAssistantTurnView } = await import("../../lib/assistantTurnView");
   const { AuthProvider } = await import("../../lib/auth-context");
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
-  let modelChanges = 0;
   const { ChatSessionMenu } = await import('./ChatSessionMenu');
-  render(<ChatSessionMenu session={{session_id:'locked'} as never} models={[{id:'agent-model',name:'Agent Model',default:true}]}
-    currentModel="agent-model" modelLocked onModelChange={async()=>{modelChanges++;}} skills={[]} canManageDefaultSkill={false}
+  render(<ChatSessionMenu session={{session_id:'locked'} as never} skills={[]} canManageDefaultSkill={false}
     onSessionUpdate={()=>{}} onClearContext={()=>{}} disabled={false} hasMessages />);
   fireEvent.keyDown(screen.getByRole('button', {name:'会话菜单'}), {key:'Enter'});
-  await waitFor(()=>assert.ok(screen.getByText('模型 · 本会话已锁定')));
-  assert.ok(screen.getByText('Agent Model'));
-  assert.equal(screen.queryByRole('menuitem', {name:'Agent Model'}),null);
-  assert.equal(modelChanges,0);
+  await waitFor(()=>assert.ok(screen.getByText('清空上下文')));
+  assert.equal(screen.queryByText(/模型/),null);
   cleanup();
 
   const pendingPi = render(

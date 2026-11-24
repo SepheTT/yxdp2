@@ -18,6 +18,8 @@ import { toast } from "sonner";
 
 import { PatientRecordPicker, PatientRecordDraftTag, type PendingRecordSelection } from "./PatientRecordPicker";
 import { useAuth } from "@/lib/auth-context";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
+import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
 import { ComposerVerificationControl } from "./ComposerVerificationControl";
 import { useChatSkillLaunch } from './useChatSkillLaunch';
 import { isDedicatedSkillRunEntry } from '@/lib/skill-launch';
@@ -76,6 +78,7 @@ function newSubmissionId(): string {
 export function NewTaskComposer() {
   const router = useRouter();
   const { user } = useAuth();
+  const canChooseModel = useCanViewTechnicalDetails();
   const [patientPicker, setPatientPicker] = useState(false);
   const [pendingRecord, setPendingRecord] = useState<PendingRecordSelection | null>(null);
   const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
@@ -248,9 +251,9 @@ export function NewTaskComposer() {
     if (requestedSkillId || skillLaunch.pending) {
       try {
         await skillLaunch.submit(async () => {
-          if (!materials.config || !skillReady) throw Error('请先补齐并核对技能材料');
+          if (!materials.config || !skillReady) throw Error('请先补齐并核对所需材料');
           return prepareSkillLaunch(materials.config, materials.draft);
-        }, input, { title: materials.config?.skill_name || composerSkill?.name || '技能任务', modelName: selectedModelId });
+        }, input, { title: materials.config?.skill_name || composerSkill?.name || '能力任务', modelName: canChooseModel ? selectedModelId : undefined });
       } catch (reason) {
         if (reason instanceof MaterialPreparationError) materials.setDraft(d => ({ ...(reason.materialDraft || d), refreshResults: reason.refreshResults }));
         toast.error(reason instanceof Error ? reason.message : '启动未确认，请重试原请求');
@@ -307,7 +310,7 @@ export function NewTaskComposer() {
         existingHandoff: handoffRef.current,
         pending,
         title,
-        modelName: selectedModelId,
+        modelName: canChooseModel ? selectedModelId : undefined,
         createSession: createChatSession,
       });
       if (!next) return;
@@ -328,7 +331,7 @@ export function NewTaskComposer() {
     referencedFiles,
     requestedSkillId,
     requestedSkillVersionId,
-    selectedModelId, sourceQaEnabled, sourceQaMode, skillLaunch, skillReady, materials, composerSkill, pendingRecord,
+    canChooseModel, selectedModelId, sourceQaEnabled, sourceQaMode, skillLaunch, skillReady, materials, composerSkill, pendingRecord,
   ]);
 
   const handleFileSelect = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
@@ -418,7 +421,7 @@ export function NewTaskComposer() {
             ) : null}
           </div>
         {patientPicker && phase === 'idle' ? <PatientRecordPicker open mode="select_material" onSelect={record => {
-          setPendingRecord(record); setInput(current => current || '请推荐能处理所选病历的技能');
+          setPendingRecord(record); setInput(current => current || '请推荐能处理所选病历的能力');
         }} onClose={() => setPatientPicker(false)} /> : null}
         <ChatInputArea
           onOpenPatientRecordPicker={user?.access_profile !== "chat_first" ? () => setPatientPicker(true) : undefined}
@@ -443,7 +446,7 @@ export function NewTaskComposer() {
             {phase === 'navigating' && handoff ? <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => enterCreatedTask(handoff)}>仍未跳转？进入已创建对话</Button> : null}
             {skillLaunch.pending && !skillLaunch.error && !skillLaunch.busy ? <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><p>有一个启动结果未确认的任务。草稿已保留，请重试原请求确认结果。</p><Button type="button" variant="outline" size="sm" onClick={() => void submit()}>重试原任务</Button></div> : null}
           </>}
-          verificationControl={sourceQaEnabled ? <ComposerVerificationControl expanded={user?.role === "admin"} mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== 'idle'} taskReason={requestedSkillId ? 'skill' : attachedFiles.length || pendingRecord || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
+          verificationControl={sourceQaEnabled ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== 'idle'} taskReason={requestedSkillId ? 'skill' : attachedFiles.length || pendingRecord || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
           materialChecklist={composerSkill ? <SkillMaterialChecklist key={requestedSkillId} skill={composerSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => setRequestedSkillId(undefined)} disabled={phase !== 'idle' || skillLaunch.busy || Boolean(skillLaunch.pending)} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}
           scopeTags={!requestedSkillId ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={phase !== 'idle'} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} disabled={phase !== 'idle'} onRemove={() => setPendingRecord(null)} skillId={requestedSkillId} /> : null}</> : null}
           selectedSkill={requestedSkillId ? { ...menuComposerSkill(requestedSkillId, skills), versionId: requestedSkillVersionId, source: requestedSkillVersionId ? 'publish_handoff' : 'menu' } : null}
@@ -480,11 +483,13 @@ export function NewTaskComposer() {
           inputPlaceholder="例如：比较两份指南的建议，列出差异与出处"
         />
 
-        {models.length > 1 ? <div className="mx-auto flex w-full max-w-[760px] justify-end px-6 text-xs text-muted-foreground">
-          <label>模型：<select aria-label="对话模型" className="bg-transparent text-right" value={selectedModelId} disabled={phase !== 'idle'} onChange={event => setSelectedModelId(event.target.value)}>
-            {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
-          </select></label>
-        </div> : null}
+        {models.length ? <AdminTechnicalDetails className="mx-auto w-full max-w-[760px] px-6">
+          {() => <label className="flex items-center gap-2">对话模型
+            <select aria-label="对话模型" className="rounded border bg-surface px-2 py-1" value={selectedModelId} disabled={phase !== 'idle' || models.length === 1} onChange={event => setSelectedModelId(event.target.value)}>
+              {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+            </select>
+          </label>}
+        </AdminTechnicalDetails> : null}
         <div className="mx-auto mt-5 flex flex-wrap justify-center gap-2 px-4">
           <Button type="button" variant="ghost" disabled={phase !== 'idle'} onClick={() => { setReferencePickerOpen(true); setInput(current => current || '比较所选资料的建议，并列出出处'); }}><BookOpen className="mr-2 size-4" />问资料</Button>
           {user?.access_profile !== 'chat_first' && <Button type="button" variant="ghost" disabled={phase !== 'idle'} onClick={() => setPatientPicker(true)}><Files className="mr-2 size-4" />处理一份病历</Button>}

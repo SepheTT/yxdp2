@@ -1,16 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Loader2,
-  ShieldCheck,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { AlertTriangle, Check, Loader2 } from "lucide-react";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { AnswerSourceWorkspace } from "@/components/knowledge-sources/AnswerSourceWorkspace";
 import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 import type { PiChatActivity, PiChatActivityStatus } from "@/lib/pi-chat-activity";
@@ -50,7 +42,7 @@ function ExecutionContent({
   /** The in-flight request carried a capability or files (task handling). */
   taskRoute?: boolean;
 }) {
-  const [adminOpen, setAdminOpen] = useState(false);
+  const admin = activity?.admin;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (activity?.run_status !== "running") return undefined;
@@ -113,24 +105,14 @@ function ExecutionContent({
         </div>
       ) : null}
 
-      {activity?.admin ? (
-        <Collapsible open={adminOpen} onOpenChange={setAdminOpen}>
-          <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-7 w-full justify-between px-2 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5"><ShieldCheck className="size-3.5" />技术详情</span>
-              {adminOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <dl className="mt-1 space-y-1 rounded-xl bg-surface-subtle/65 px-3 py-2 font-mono text-[10px] leading-4 text-muted-foreground">
-              <div><dt className="inline text-foreground">Run </dt><dd className="inline break-all">{activity.admin.run_id}</dd></div>
-              <div><dt className="inline text-foreground">Completion </dt><dd className="inline">{completionLabel(activity.admin.verification)}</dd></div>
-              <div><dt className="inline text-foreground">Model calls </dt><dd className="inline">{activity.admin.model_calls}</dd></div>
-              {activity.admin.finalization_receipt_id ? <div><dt className="inline text-foreground">Finalization </dt><dd className="inline break-all">{activity.admin.finalization_receipt_id}</dd></div> : null}
-              {activity.admin.completion_receipt_id ? <div><dt className="inline text-foreground">Receipt </dt><dd className="inline break-all">{activity.admin.completion_receipt_id}</dd></div> : null}
-            </dl>
-          </CollapsibleContent>
-        </Collapsible>
+      {admin ? (
+        <AdminTechnicalDetails>{() => <dl className="mt-1 space-y-1 rounded-xl bg-surface-subtle/65 px-3 py-2 font-mono text-[10px] leading-4 text-muted-foreground">
+              <div><dt className="inline text-foreground">运行标识 </dt><dd className="inline break-all">{admin.run_id}</dd></div>
+              <div><dt className="inline text-foreground">完成情况 </dt><dd className="inline">{completionLabel(admin.verification)}</dd></div>
+              <div><dt className="inline text-foreground">模型调用 </dt><dd className="inline">{admin.model_calls}</dd></div>
+              {admin.finalization_receipt_id ? <div><dt className="inline text-foreground">Finalization </dt><dd className="inline break-all">{admin.finalization_receipt_id}</dd></div> : null}
+              {admin.completion_receipt_id ? <div><dt className="inline text-foreground">Receipt </dt><dd className="inline break-all">{admin.completion_receipt_id}</dd></div> : null}
+            </dl>}</AdminTechnicalDetails>
       ) : null}
     </ExecutionProcessCard>
       <AnswerSourceWorkspace

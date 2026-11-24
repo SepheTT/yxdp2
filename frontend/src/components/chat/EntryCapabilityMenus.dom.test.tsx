@@ -36,10 +36,10 @@ async function main(){
   const {TooltipProvider}=await import('../ui/tooltip');
   let passed=0;
   async function test(name:string,fn:()=>Promise<void>){cleanup();notices.length=0;await fn();passed++;console.log(`PASS ${name}`);}
-  const open=async()=>{fireEvent.click(screen.getByRole('button',{name:'技能'}));};
+  const open=async()=>{fireEvent.click(screen.getByRole('button',{name:'能力'}));};
   for(const [name,Component] of [['新任务',NewTaskComposer],['已有对话',ChatSessionPage]] as const){
     await test(`${name}同名能力均可选择且排除未发布/归档`,async()=>{
-      skillsMode='ok';render(<Component/>);await waitFor(()=>assert.ok(screen.getByRole('button',{name:'技能'})));await open();
+      skillsMode='ok';render(<Component/>);await waitFor(()=>assert.ok(screen.getByRole('button',{name:'能力'})));await open();
       await waitFor(()=>assert.equal(screen.getAllByText('同名合成能力').length,2));
       await waitFor(()=>assert.ok(screen.getByText('整理一段文字')));
       assert.ok(screen.getByText('生成一份报告'));
@@ -49,16 +49,16 @@ async function main(){
       assert.equal((screen.getByRole('textbox') as HTMLTextAreaElement).value,'保留原文');
       assert.ok(screen.getByTestId('skill-material-checklist'));
       await waitFor(()=>assert.ok(screen.getByTestId('skill-run-material-form')));
-      assert.equal(screen.queryByRole('button',{name:'打开技能运行页'}),null);
+      assert.equal(screen.queryByRole('button',{name:'打开运行页'}),null);
       const beforeDescriptions=descriptionRequests;await open();
       assert.equal(descriptionRequests,beforeDescriptions,'opening the menu never fetches a full run-config');
     });
     await test(`${name}403加载失败可重试且成功空列表有独立空态`,async()=>{
-      skillsMode='failed';render(<Component/>);await waitFor(()=>assert.ok(screen.getByRole('button',{name:'技能'})));await open();
+      skillsMode='failed';render(<Component/>);await waitFor(()=>assert.ok(screen.getByRole('button',{name:'能力'})));await open();
       await waitFor(()=>assert.ok(screen.getByText('加载能力列表失败，请重试')));
-      assert.equal(screen.queryByText('暂无可用技能'),null);
-      const before=skillsRequests;skillsMode='empty';fireEvent.click(screen.getByRole('button',{name:'重试加载技能'}));
-      await waitFor(()=>assert.ok(screen.getByText('暂无可用技能')));
+      assert.equal(screen.queryByText('暂无可用能力'),null);
+      const before=skillsRequests;skillsMode='empty';fireEvent.click(screen.getByRole('button',{name:'重试加载能力'}));
+      await waitFor(()=>assert.ok(screen.getByText('暂无可用能力')));
       assert.equal(skillsRequests,before+1);assert.equal(screen.queryByText('加载能力列表失败，请重试'),null);
     });
   }
@@ -93,21 +93,35 @@ async function main(){
     modelFailure=true;modelUpdates=0;let updated:unknown;
     render(<ChatView sessionId="existing" session={session as never} initialMessages={[]} initialRunProgressByToolCall={{}}
       models={[{id:'model-a',name:'模型甲',default:true},{id:'model-b',name:'模型乙',default:false}]} skills={[]} onSessionUpdate={s=>{updated=s;}}/>);
-    const menu=()=>fireEvent.keyDown(screen.getByRole('button',{name:'会话菜单'}),{key:'Enter'});
-    menu();fireEvent.click(screen.getByRole('menuitem',{name:'模型乙'}));
+    const modelDetails=screen.getByText('技术详情').closest('details')!;
+    modelDetails.open=true;
+    fireEvent(modelDetails,new window.Event('toggle'));
+    fireEvent.change(screen.getByRole('combobox',{name:'对话模型'}),{target:{value:'model-b'}});
     await waitFor(()=>assert.ok(notices.includes('切换模型失败，仍使用当前模型，请重试')));
     assert.equal(updated,undefined);modelFailure=false;
-    menu();fireEvent.click(screen.getByRole('menuitem',{name:'模型乙'}));
+    fireEvent.change(screen.getByRole('combobox',{name:'对话模型'}),{target:{value:'model-b'}});
     await waitFor(()=>assert.equal((updated as {model_name:string}).model_name,'model-b'));assert.equal(modelUpdates,2);
   });
-  await test('锁定模型在会话菜单只读，专属对话无跨技能菜单',async()=>{
-    const before=modelUpdates;render(<ChatView sessionId="existing" session={{...session,session_type:'pinned_skill',pinned_skill_id:'fixed'} as never}
-      initialMessages={[]} initialRunProgressByToolCall={{}} modelSelectionLocked skills={[skill('other')] as never} skillsError="failed"
-      models={[{id:'model-a',name:'模型甲',default:true}]} onSessionUpdate={()=>{}}/>);
-    assert.equal(screen.queryByRole('button',{name:'技能'}),null);
-    fireEvent.keyDown(screen.getByRole('button',{name:'会话菜单'}),{key:'Enter'});
-    assert.ok(screen.getByText('模型 · 本会话已锁定'));assert.ok(screen.getByText('模型甲'));
-    assert.equal(screen.queryByRole('menuitem',{name:'模型甲'}),null);assert.equal(modelUpdates,before);
+  await test('普通、专属能力和固定资料会话保留管理员锁定模型入口',async()=>{
+    const before=modelUpdates;
+    const view=(kind:string, fixed=false)=> <ChatView sessionId="existing" session={{...session,session_type:kind} as never}
+      initialMessages={[]} initialRunProgressByToolCall={{}} modelSelectionLocked documentInteractionMode={fixed?'multi_document_qa':'none'}
+      skills={[skill('other')] as never} skillsError="failed"
+      models={[{id:'model-a',name:'模型甲',default:true}]} onSessionUpdate={()=>{}}/>;
+    for (const [type, fixed] of [['chat',false],['pinned_skill',false],['chat',true]] as const) {
+      setRole('member');
+      const rendered=render(view(type,fixed));
+      assert.equal(screen.queryByText('技术详情'),null);
+      setRole('admin');
+      rendered.rerender(view(type,fixed));
+      const details=screen.getByText('技术详情').closest('details')!;
+      details.open=true;fireEvent(details,new window.Event('toggle'));
+      assert.ok(screen.getByText(/模型甲.*本会话已锁定/));
+      assert.equal(screen.queryByRole('combobox',{name:'对话模型'}),null);
+      if (type==='pinned_skill' || fixed) assert.equal(screen.queryByRole('button',{name:'能力'}),null);
+      cleanup();
+    }
+    assert.equal(modelUpdates,before);
   });
   await test('同名技能点击回传各自ID，菜单不展示内部标识',async()=>{
     const ids:string[]=[];render(<ChatInputArea input="" onInputChange={()=>{}} onSubmit={()=>{}} onKeyDown={()=>{}} onStop={()=>{}}

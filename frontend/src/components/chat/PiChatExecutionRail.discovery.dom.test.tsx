@@ -22,7 +22,7 @@ test('empty keyword retry remains visible and neutral beside a successful second
   const rows = view.getAllByTestId('pi-activity-action');
   assert.equal(rows[0].getAttribute('data-step-status'), 'no_match');
   assert.match(rows[0].textContent || '', /未匹配.*未找到匹配技能/);
-  assert.doesNotMatch(rows[0].textContent || '', /未完成/);
+  assert.doesNotMatch(rows[0].textContent || '', /没跑完/);
   assert.equal(rows[0].querySelector('.text-danger-fg'), null);
   assert.equal(rows[1].getAttribute('data-step-status'), 'success');
 });
@@ -36,6 +36,6 @@ test('an actual discovery failure keeps its failure icon and label', () => {
   assert.ok(activity);
   const view = render(<PiChatExecutionRail activity={activity} onSelectRef={() => {}} />);
   const row = view.getByTestId('pi-activity-action');
-  assert.match(row.textContent || '', /未完成/);
+  assert.match(row.textContent || '', /没跑完/);
   assert.ok(row.querySelector('.text-danger-fg'));
 });

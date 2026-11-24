@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import React from "react";
 import { JSDOM } from "jsdom";
+import { mock } from "./entry-audit-test-support";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/chat/session-1" });
 Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
@@ -29,6 +30,8 @@ Object.defineProperty(globalThis, "cancelAnimationFrame", {
   configurable: true,
 });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+mock("../../lib/auth-context",{useOptionalAuth:()=>({user:{role:"admin"},loading:false})});
 
 async function main() {
   const { cleanup, fireEvent, render, within } = await import("@testing-library/react");
@@ -149,7 +152,8 @@ async function main() {
   assert.ok(rail.getByText("2 份"));
   assert.ok(rail.getByText("应根据患者情况调整给药方案。"));
   assert.equal(desktop.queryByText("run-admin-only"), null);
-  fireEvent.click(desktop.getByRole("button", { name: /技术详情/ }));
+  const diagnostics=desktop.getByText("技术详情").closest("details")!;
+  diagnostics.open=true;fireEvent(diagnostics,new window.Event("toggle"));
   assert.ok(desktop.getByText("run-admin-only"));
   cleanup();
 
@@ -172,7 +176,7 @@ async function main() {
   const statusRows = within(statusRail.getByTestId("pi-execution-rail")).getAllByTestId("pi-activity-action");
   assert.ok(within(statusRows[0]).getByText(/进行中/));
   assert.ok(within(statusRows[1]).getByText(/已完成/));
-  assert.ok(within(statusRows[2]).getByText(/未完成/));
+  assert.ok(within(statusRows[2]).getByText(/没跑完/));
   assert.ok(within(statusRows[3]).getByText(/已停止/));
   cleanup();
 

@@ -1,5 +1,6 @@
 "use client";
 import React, { useState } from "react";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { API_BASE, getAuthToken } from "@/lib/api";
 
 export function LabelSourceDetails({sessionId, messageId, sourceRef, metadata}: {
@@ -21,7 +22,8 @@ export function LabelSourceDetails({sessionId, messageId, sourceRef, metadata}: 
     finally { setLoading(false); }
   }
   return <div className="mt-2 text-xs text-muted-foreground">
-    <p>{metadata.match_label} · 数据包 {metadata.package_version} · 授权状态：{metadata.data_license}</p>
+    <p>{metadata.match_label} · 授权状态：{metadata.data_license}</p>
+    <AdminTechnicalDetails>{() => <p>数据包 {metadata.package_version}</p>}</AdminTechnicalDetails>
     <button type="button" disabled={loading} className="mt-1 underline underline-offset-2" onClick={() => void verify()}>核对当前来源</button>
     <p aria-live="polite">{loading ? "正在读取并核对来源…" : notice}</p>
   </div>;

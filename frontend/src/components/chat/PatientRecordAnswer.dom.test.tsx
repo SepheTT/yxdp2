@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import React from 'react';
 import { JSDOM } from 'jsdom';
+import { setRole } from './entry-audit-test-support';
 
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://127.0.0.1/'});
 for(const key of ['window','document','navigator','HTMLElement','Element','Node','Event','MutationObserver'])
@@ -10,6 +11,7 @@ Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 async function main(){
   const {render,screen,fireEvent,cleanup}=await import('@testing-library/react');
   const {PatientRecordAnswer}=await import('./PatientRecordAnswer');
+  setRole('member');
   const source={citation:'S1',source_ref:'s',version_id:'v',page_no:27,excerpt:'原文'};
   const opened:string[]=[];
   render(<PatientRecordAnswer result={{kind:'patient_record_qa',engine:'source_qa',qa_run_id:'r',version_id:'v',
@@ -25,24 +27,42 @@ async function main(){
   assert.equal(screen.getByRole('status').textContent,transition);
   assert.equal(screen.getByRole('status').closest('details'),null);
   cleanup();
-  for (const reason of ['模型服务当前较慢，本次在规定时间内没有完成。停在写答案这一步。请稍后重试，或把问题拆成几次问。',
-                        '回答或引用未通过核验，本次没有发布答案。请稍后重试。',
-                        '后台任务出现异常，本次资料问答没有完成。请稍后重试。',
-                        '准备这次问题所需的资料用时过长，本次未能完成回答。请把问题拆开；用药问题可按具体药名或药类分别问。',
-                        '系统生成的补充查找请求格式不正确，未能继续读取资料。请重试；若仍失败，请联系管理员。']) {
-    render(<PatientRecordAnswer result={{kind:'patient_record_qa',engine:'source_qa',qa_run_id:'r',version_id:'v',
-      binding_revision:1,status:'failed',answer_body:'',citations:[],facts:[],gaps:[{reason}]}} onPage={()=>{}}/>);
+  for (const [kind, reason] of [['timeout','没能在规定时间内查完'], ['verification','未能核对出处'],
+      ['capacity','有些内容没查完'], ['reading_consistency','病历有变化'], ['background','这次没能完成回答']]) {
+    const result={kind:'patient_record_qa',engine:'source_qa',qa_run_id:'r',version_id:'v',
+      binding_revision:1,status:'failed',publication_outcome:'withheld',answer_body:'',citations:[],facts:[],
+      failure:{kind,message:'原失败原因'},gaps:[{reason:'原失败原因'}]} as const;
+    let retried=0;
+    render(<PatientRecordAnswer result={{...result,citations:[],facts:[],gaps:[...result.gaps]}} onPage={()=>{}} onRetry={()=>retried++}/>);
     assert.ok(screen.getByRole('alert').textContent?.includes(reason));
+    assert.equal(screen.queryByText('原失败原因'),null);
     assert.equal(screen.queryByText('TimeoutError:'),null);
-    assert.equal(screen.queryByText(/在本版已查范围内未找到足够/),null);
+    assert.equal(screen.queryByText(/未找到足够记载/),null);
+    fireEvent.click(screen.getByRole('button',{name:'重试'}));assert.equal(retried,1);
     cleanup();
   }
   for (const status of ['cancelled','insufficient'] as const) {
     render(<PatientRecordAnswer result={{kind:'patient_record_qa',engine:'source_qa',qa_run_id:'r',version_id:'v',
-      binding_revision:1,status,answer_body:'',citations:[],facts:[]}} onPage={()=>{}}/>);
-    assert.equal(Boolean(screen.queryByText(/在本版已查范围内未找到足够/)),status==='insufficient');
+      binding_revision:1,status,publication_outcome:'withheld',answer_body:'',citations:[],facts:[]}} onPage={()=>{}}/>);
+    assert.equal(Boolean(screen.queryByText(/未找到足够记载/)),status==='insufficient');
     cleanup();
   }
+  const fixture = <PatientRecordAnswer result={{kind:'patient_record_qa',engine:'source_qa',qa_run_id:'r',version_id:'v',
+    binding_revision:1,status:'complete',answer_body:'保留的合成回答',citations:[source],model_name:'private-model-name',
+    gaps:[{reason:'没有找到对应记录',term:'合成关注点',page_no:27}]}} onPage={()=>{}}/>;
+  const paired=render(fixture);
+  assert.ok(screen.getByText('第 27 页 · 合成关注点 · 没有找到对应记录'));
+  assert.equal(screen.queryByText('技术详情'),null);
+  assert.equal(screen.queryByText(/private-model-name/),null);
+  setRole('admin');
+  paired.rerender(React.cloneElement(fixture,{key:'admin'}));
+  const details=screen.getByText('技术详情').closest('details')!;
+  assert.equal(screen.queryByText(/private-model-name/),null);
+  details.open=true;
+  fireEvent(details,new window.Event('toggle'));
+  assert.ok(screen.getByText(/private-model-name/));
+  assert.ok(screen.getByText('第 27 页 · 合成关注点 · 没有找到对应记录'));
+  cleanup();
   console.log('PatientRecordAnswer citation and failure display: passed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

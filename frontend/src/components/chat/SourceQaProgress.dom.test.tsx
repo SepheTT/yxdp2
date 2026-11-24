@@ -43,7 +43,7 @@ Object.defineProperty(globalThis, "React", { value: React, configurable: true })
 
 async function main() {
   const {render, screen, fireEvent, cleanup} = await import("@testing-library/react");
-  const {AgentActivityCard} = await import("./AgentActivityCard");
+  const {AgentActivityCard,sourceQaElapsed} = await import("./AgentActivityCard");
   const {mergeRunProgressState, normalizeRunProgressByToolCall} = await import("@/lib/run-progress");
   const {buildAgentActivityView} = await import("./agentActivity");
   const events = ["开始检索资料","检索完成","检索排序服务降级","读取资料中","资料读取完成","生成回答中","生成调用结束","开始补充检索与读取","资料读取完成","生成回答中"].map((label,index)=>({
@@ -66,52 +66,40 @@ async function main() {
   assert.equal(merged.events.length,10);
   assert.equal(merged.events[9].label,"生成回答中");
   const mounted=render(<AgentActivityCard mode="source_qa" runProgress={merged} />);
-  assert.ok(screen.getByText("执行过程"));
-  assert.ok(screen.getByRole("button",{name:"收起过程（10）"}));
-  assert.equal(document.querySelectorAll("details, summary").length,0);
-  assert.equal(screen.getAllByText("设备制度 · 第2页").length,10);
-  assert.equal(screen.getByRole("list",{name:"执行步骤"}).querySelectorAll("button").length,0);
+  const summary=screen.getByRole("button",{name:"进行中 · 正在查资料"});
+  assert.equal(summary.getAttribute("aria-expanded"),"false");
+  assert.equal(screen.queryByRole("list",{name:"执行步骤"}),null);
+  fireEvent.click(summary);
+  assert.equal(screen.getByRole("list",{name:"执行步骤"}).querySelectorAll("li").length,10);
   assert.equal(document.querySelectorAll('[data-step-status="running"]').length,1);
-  assert.equal(document.querySelectorAll('[data-step-status="success"]').length,0);
-  assert.ok(document.body.textContent?.includes("1.25 秒"));
-  // Manual collapse is respected across new events and completion.
-  fireEvent.click(screen.getByRole("button",{name:"收起过程（10）"}));
-  const terminal={...merged,status:"success",events:[...events,{seq:11,event_type:"source_qa_progress",status:"success",label:"回答已生成",detail:"未独立模型核查"}]};
-  mounted.rerender(<AgentActivityCard mode="source_qa" runProgress={terminal} isComplete />);
-  fireEvent.click(screen.getByRole("button",{name:"查看过程（11）"}));
+  assert.equal(screen.queryByText("设备制度 · 第2页"),null);
+  const terminal={...merged,status:"success",events:[
+    {...events[0],created_at:"2026-11-24T01:00:00Z"},
+    {seq:11,event_type:"source_qa_progress",status:"success",label:"回答已生成",created_at:"2026-11-24T01:00:03Z"},
+  ]};
+  mounted.rerender(<AgentActivityCard mode="source_qa" sourceQaHasSources runProgress={terminal} isComplete />);
+  assert.equal(screen.getByRole("button",{name:/查过资料.*3.00 秒/}).getAttribute("aria-expanded"),"true");
   assert.ok(screen.getByText("回答已生成"));
-  assert.doesNotMatch(document.body.textContent || "", /独立模型核查/);
-  assert.equal(buildAgentActivityView(terminal,{mode:"source_qa"}).steps.length,11);
+  assert.equal(sourceQaElapsed(terminal.events),3000);
+  assert.equal(sourceQaElapsed([terminal.events[1]]),undefined);
+  assert.equal(sourceQaElapsed([{...terminal.events[0],payload:{mode:"source_qa",elapsed_ms:1250,historical_summary:true}},terminal.events[1]]),undefined);
   cleanup();
   const history=normalizeRunProgressByToolCall({t:terminal});
-  render(<AgentActivityCard mode="source_qa" runProgress={history.t} isComplete />);
-  assert.ok(screen.getByRole("button",{name:"收起过程（11）"}));
+  render(<AgentActivityCard mode="source_qa" sourceQaHasSources runProgress={history.t} isComplete />);
+  assert.equal(screen.getByRole("button",{name:/查过资料/}).getAttribute("aria-expanded"),"false");
+  fireEvent.click(screen.getByRole("button",{name:/查过资料/}));
   assert.ok(screen.getByText("回答已生成"));
-  assert.equal(document.querySelectorAll('[data-step-status="running"]').length,0);
-  cleanup();
-  const stored = [
-    ["检索完成", "取得 7 个候选定位；尚不等于已读来源。"],
-    ["资料读取完成", "本次交付 5 个来源单元；累计读取 970 字节。收费章程 · 第2页"],
-    ["同级来源读取结果", "交付 24 个同级单元；仍未读 3 个。收费章程 · 第3页"],
-    ["校验来源与准备发布", "执行来源身份和绑定检查，不代表独立语义审核。"],
-    ["回答已生成", "资料问答未执行独立模型核查。"],
-  ];
-  render(<AgentActivityCard mode="source_qa" isComplete runProgress={{runId:"old",status:"success",
-    events:stored.map(([label,detail],i)=>({seq:i+1,event_type:"source_qa_progress",status:"success",label,detail}))}} />);
-  assert.ok(screen.getByText("找到 7 处可能相关的原文位置"));
-  assert.ok(screen.getByText("已读取 5 处原文 · 收费章程 · 第2页"));
-  assert.ok(screen.getByText("补读相关段落"));
-  assert.ok(screen.getByText("已补读 24 处原文，另有 3 处未读 · 收费章程 · 第3页"));
-  assert.ok(screen.getByText("核对引用是否出自所选资料"));
-  assert.doesNotMatch(document.body.textContent || "", /字节|同级单元|绑定检查|独立模型核查/);
   cleanup();
   for (const status of ["failed","cancelled"]) {
     render(<AgentActivityCard mode="source_qa" runProgress={{...merged,status}} isComplete />);
-    assert.equal(screen.queryByText("完成"),null);
-    assert.ok(screen.getByText(status === "failed" ? "未完成" : "已停止"));
-    assert.ok(screen.getByRole("button",{name:"收起过程（10）"}));
+    assert.equal(screen.queryByText("没跑完"),null);
+    fireEvent.click(screen.getByRole("button",{name:"查看处理过程"}));
     assert.ok(screen.getByText("开始检索资料"));cleanup();
   }
+  render(<AgentActivityCard mode="source_qa" runProgress={{...merged,status:"unknown"}} />);
+  assert.ok(screen.getByRole("button",{name:"查看处理过程"}));
+  assert.equal(screen.queryByText("没跑完"),null);
+  cleanup();
   // Enhanced path retains its existing view and no source-QA label.
   render(<AgentActivityCard runProgress={{runId:"r",events:[{seq:1,event_type:"tool_started",status:"running",label:"读取原文"}]}} />);
   assert.ok(screen.getByText("执行过程"));

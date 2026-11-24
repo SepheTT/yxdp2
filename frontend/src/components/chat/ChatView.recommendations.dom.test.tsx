@@ -25,7 +25,7 @@ const progress: RunProgressState = { runId: 'parent', status: 'success', events:
 const messages = [{ id: 'a', role: 'assistant', content: '', parts: [{ type: 'tool-invocation', toolInvocation: {
   toolCallId: 'tool', toolName: 'default_agent', state: 'result', args: {}, result: { ok: true, run_id: 'parent' } } }] }];
 mock('next/link', React.forwardRef<HTMLAnchorElement, React.ComponentProps<'a'>>((props, ref) => <a {...props} ref={ref} />));
-mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'synthetic-user', role: 'member', access_profile: 'standard' } }) });
+mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'synthetic-user', role: 'member', access_profile: 'standard' } }) , useOptionalAuth: () => ({ user: { user_id: 'synthetic-user', role: 'member', access_profile: 'standard' } }) });
 mock('./PatientRecordPicker', {
   PatientRecordPicker: ({ open, onSelect, onClose }: { open: boolean; onSelect: (r: unknown) => void; onClose: () => void }) => open ? <button type="button" onClick={() => { onSelect({ encounterId: 'LOCAL_ONLY_RECORD', versionId: 'LOCAL_ONLY_VERSION', label: '合成病历草稿' }); onClose(); }}>确认材料病历</button> : null,
   PatientRecordDraftTag: () => <span>合成病历草稿</span>,
@@ -42,7 +42,7 @@ mock('@/lib/api', { ...api,
   listPatientRecordEncounterVersions: async (id: string) => { recordChecks.push(id); if (recordDenied) throw Error('无权访问所选病历');
     return { items: (fixedVersionMissing ? ['NEWER_VERSION'] : ['LOCAL_ONLY_VERSION', 'SENT_FIXED_VERSION', 'NEWER_VERSION']).map(version_id => ({ version_id, status: 'active', processing: { classification: { run_ready: true } } })) }; },
   getSkillRunConfigV2: async (id: string, version: string) => { reads.push([id, version]);
-    if (configStatus === 'denied') throw Error('所选技能已无运行权限');
+    if (configStatus === 'denied') throw Error('所选能力已无运行权限');
     return { ...config, ...(recordRequired ? { input_schema: { fields: [{ key: 'record', label: '一次就诊', type: 'encounter', required: true }] } } : {}), selected_version_id: configStatus === 'stale' ? 'new-v2' : 'fixed-v1' }; },
   getChatSession: async () => ({ messages: restoredHistory, run_progress_by_tool_call: { tool: progress } }),
   createUnifiedSkillRun: async (body: Record<string, unknown>) => { posts.push(body); return { run_id: 'formal' }; },
@@ -167,7 +167,7 @@ test('a newly chosen record replaces the record retained by cancelling the check
   recordRequired = true; show(recordHistory());
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
   await waitFor(() => assert.ok(screen.getByText('病案号 SENT-001 · 固定版本 · 可处理')));
-  fireEvent.click(screen.getByRole('button', { name: '取消技能 材料整理' }));
+  fireEvent.click(screen.getByRole('button', { name: '取消选择 材料整理' }));
   await chooseMaterialRecord();
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
   await waitFor(() => assert.ok(screen.getByText('病案号 LOCAL-002 · 固定版本 · 可处理')));
@@ -185,13 +185,13 @@ test('old history without a saved record stays missing rather than guessing a re
 
 test('terminal no-match receipt is promoted to the existing recommendation surface after history restore', () => {
   const events = progress.events;
-  progress.events = [{ seq: 1, event_type: 'capability_selection_required', status: 'done', label: '暂无可用技能', created_at: '2026-11-06T00:00:00Z',
+  progress.events = [{ seq: 1, event_type: 'capability_selection_required', status: 'done', label: '暂无可用能力', created_at: '2026-11-06T00:00:00Z',
     payload: { selection: { reason: 'no_match', candidates: [], composer_skill_mode: 'prepare', composer_intent: 'material_task' } } }];
   try {
     show();
     assert.equal(screen.getAllByTestId('skill-recommendation-cards').length, 1);
-    assert.match(screen.getByRole('status').textContent || '', /当前没有能处理这份材料的可用技能/);
-    assert.ok(screen.getByText(/联系管理员安装/));
+    assert.match(screen.getByRole('status').textContent || '', /当前没有能处理这份材料的可用能力/);
+    assert.ok(screen.getByText(/联系管理员/));
     assert.equal(screen.queryByRole('button', { name: /用这个：/ }), null);
     assert.equal(posts.length, 0);
     assert.equal(reads.length, 0);
@@ -202,12 +202,12 @@ test('restored recommendation preserves text and exact version; sending uses C f
   show();
   assert.equal(screen.getAllByTestId('skill-recommendation-cards').length, 1);
   assert.ok(screen.getByText('整理所选材料'));
-  assert.ok(screen.getByText(/材料要求：/));
+  assert.ok(screen.getByText(/要准备什么|无需另备材料|需提供/));
   const input = screen.getByRole('textbox', { name: '消息' }) as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: '  原有补充要求  ' } });
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
   await waitFor(() => assert.ok(screen.getByTestId('skill-run-material-form')));
-  assert.ok(screen.getByText('这次按技能要求处理材料'));
+  assert.ok(screen.getByText('这次按所选能力处理材料'));
   assert.equal(input.value, '  原有补充要求  '); assert.equal(posts.length, 0);
   assert.ok(reads.every(([id, version]) => id === 'material' && version === 'fixed-v1'));
   assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, true);
@@ -228,7 +228,7 @@ test('ordinal only prepares; cancel starts nothing and preserves the entered num
   fireEvent.change(input, { target: { value: '1' } }); fireEvent.submit(input.closest('form')!);
   await waitFor(() => assert.ok(screen.getByTestId('skill-material-checklist')));
   assert.equal(input.value, '1'); assert.equal(posts.length, 0);
-  fireEvent.click(screen.getByRole('button', { name: '取消技能 材料整理' }));
+  fireEvent.click(screen.getByRole('button', { name: '取消选择 材料整理' }));
   await waitFor(() => assert.equal(screen.queryByTestId('skill-material-checklist'), null));
   assert.equal(input.value, '1'); assert.equal(posts.length, 0);
 });
@@ -238,7 +238,7 @@ for (const state of ['stale', 'denied']) test(`${state} recommendation refuses e
   const input = screen.getByRole('textbox', { name: '消息' }) as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: '保留草稿' } });
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText(state === 'stale' ? '所选技能版本已失效或无运行权限，请从技能菜单重新选择' : '所选技能已无运行权限')));
+  await waitFor(() => assert.ok(screen.getByText(state === 'stale' ? '所选能力版本已失效或无运行权限，请从能力菜单重新选择' : '所选能力已无运行权限')));
   assert.equal(screen.queryByTestId('skill-material-checklist'), null);
   assert.equal(input.value, '保留草稿'); assert.equal(posts.length, 0);
   assert.deepEqual(reads, [['material', 'fixed-v1']]);
@@ -250,12 +250,12 @@ async function chooseMaterialRecord() {
   fireEvent.click(screen.getByRole('button', { name: '确认材料病历' }));
 }
 test('record shortcut sends only material intent and keeps its fixed identity in the draft', async () => {
-  show(); assert.equal(screen.getByRole('button', { name: '查资料回答' }).getAttribute('aria-pressed'), 'true');
+  show(); assert.ok(screen.getByRole('button', { name: /回答方式.*直接给出处/ }));
   await chooseMaterialRecord();
-  assert.equal(screen.queryByRole('button', { name: '查资料回答' }), null);
-  assert.ok(screen.getByText('这次按技能要求处理材料'));
+  assert.equal(screen.queryByRole('button', { name: /^回答方式/ }), null);
+  assert.ok(screen.getByText('这次按所选材料处理'));
   const input = screen.getByRole('textbox', { name: '消息' }) as HTMLTextAreaElement;
-  assert.equal(input.value, '请推荐能处理所选病历的技能');
+  assert.equal(input.value, '请推荐能处理所选病历的能力');
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.equal(posts.length, 1));
   assert.equal(posts[0].composer_intent, 'material_task');
@@ -263,17 +263,17 @@ test('record shortcut sends only material intent and keeps its fixed identity in
   assert.equal('source_qa_mode' in posts[0], false);
   assert.deepEqual(posts[0].composer_record, { encounter_id: 'LOCAL_ONLY_RECORD', version_id: 'LOCAL_ONLY_VERSION', label: '合成病历草稿' });
   assert.ok(screen.getByText('合成病历草稿'));
-  assert.equal(input.value, '请推荐能处理所选病历的技能');
+  assert.equal(input.value, '请推荐能处理所选病历的能力');
 });
 for (const mode of ['source_qa', 'enhanced'] as const) test(`new-task record shortcut with ${mode} persists the fixed record without Q&A mode`, async () => {
   const { NewTaskComposer } = require('./NewTaskComposer') as typeof import('./NewTaskComposer');
   const { parsePendingFirstTurn, pendingFirstTurnRequestBody } = require('./first-turn') as typeof import('./first-turn');
   render(<NewTaskComposer />);
-  await waitFor(() => assert.ok(screen.getByRole('button', { name: '查资料回答' })));
-  fireEvent.click(screen.getByRole('button', { name: mode === 'source_qa' ? '查资料回答' : '尝试核对后回答' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^回答方式/ }));
+  fireEvent.click(screen.getByRole('button', { name: mode === 'source_qa' ? /^直接给出处/ : /^尝试再核对/ }));
   await chooseMaterialRecord();
   fireEvent.change(screen.getByRole('textbox', { name: '消息' }), { target: { value: '帮我检查这份病历围手术期抗菌药物预防用药是否合理' } });
-  assert.equal(screen.queryByRole('button', { name: '查资料回答' }), null);
+  assert.equal(screen.queryByRole('button', { name: /^回答方式/ }), null);
   await waitFor(() => assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, false));
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.ok(sessionStorage.getItem('chat:first-turn:new-material-chat')));
@@ -308,10 +308,10 @@ test('cancelling a skill with unassigned records keeps task verification and rec
   show(); await chooseMaterialRecord();
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
   await waitFor(() => assert.ok(screen.getByText(/1 份病历尚未分配/)));
-  fireEvent.click(screen.getByRole('button', { name: '取消技能 材料整理' }));
+  fireEvent.click(screen.getByRole('button', { name: '取消选择 材料整理' }));
   await waitFor(() => assert.ok(screen.getByText(/已选 1 份固定版本病历/)));
-  assert.equal(screen.queryByRole('button', { name: '查资料回答' }), null);
-  assert.ok(screen.getByText('这次按技能要求处理材料'));
+  assert.equal(screen.queryByRole('button', { name: /^回答方式/ }), null);
+  assert.ok(screen.getByText('这次按所选材料处理'));
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.equal(posts.length, 1));
   assert.equal(posts[0].composer_intent, 'material_task');

@@ -3,6 +3,7 @@ import { afterEach, test } from 'node:test';
 import React from 'react';
 import { mock } from './entry-audit-test-support';
 import type { ChatSkillRunCardData } from '@/lib/api';
+const { renderToStaticMarkup } = require('react-dom/server') as { renderToStaticMarkup: (node: React.ReactElement) => string };
 mock('next/link', React.forwardRef<HTMLAnchorElement, React.ComponentProps<'a'>>((props, ref) => <a {...props} ref={ref} />));
 const api = require('@/lib/api');
 let readStatus = 200, bare = false, networkFailure = false, stops: string[] = [], exports: string[] = [], reads = 0;
@@ -24,8 +25,10 @@ mock('@/lib/api', { ...api,
   getUnifiedSkillRunDetail: async (id: string) => { assert.equal(id, 'FORMAL-RUN'); return { analysis_result: {} }; } });
 mock('@/components/skill-run/runResultActions', { batchResultKind: () => null, exportRunExcel: async (id: string) => exports.push(id) });
 const { render, screen, fireEvent, waitFor, cleanup } = require('@testing-library/react') as typeof import('@testing-library/react');
+let diagnosticRole = 'member';
+mock('../../lib/auth-context', { useOptionalAuth: () => ({ user: { role: diagnosticRole }, loading: false }) });
 const { ChatSkillRunCard } = require('./ChatSkillRunCard') as typeof import('./ChatSkillRunCard');
-afterEach(() => { cleanup(); current = base; readStatus = 200; bare = networkFailure = false; reads = 0; stops = []; exports = []; });
+afterEach(() => { cleanup(); current = base; diagnosticRole = 'member'; readStatus = 200; bare = networkFailure = false; reads = 0; stops = []; exports = []; });
 test('card restores from durable message, shows truthful counts/previews and uses existing export', async () => {
   const initial = api.toInitialMessages([{ id: 'card', role: 'assistant', content: '技能运行', messageType: 'skill_run_card', skillRunCard: base }]);
   assert.equal(initial[0].skillRunCard.run_id, 'FORMAL-RUN');
@@ -42,7 +45,22 @@ test('stop targets formal run ID, never the Pi chat stop endpoint', async () => 
   render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
   fireEvent.click(screen.getByRole('button', { name: '停止任务' }));
   await waitFor(() => assert.deepEqual(stops, ['FORMAL-RUN']));
-  await waitFor(() => assert.ok(screen.getByText('已停止')));
+  await waitFor(() => assert.ok(screen.getByText('没跑完')));
+});
+test('card badge uses the shared status, while the card keeps the coverage notice', () => {
+  const markup = (initialCard: ChatSkillRunCardData) => renderToStaticMarkup(<ChatSkillRunCard sessionId="chat" initialCard={initialCard} />);
+  const fallback = markup(base);
+  assert.match(fallback, />已完成</);
+  assert.match(fallback, /这次没有记录检查结论/);
+  assert.doesNotMatch(fallback, />有问题</);
+  const published: ChatSkillRunCardData = { ...base, result_status_facts: { kind: 'check', state: 'incomplete', has_issues: true, needs_manual: true } };
+  assert.match(markup(published), />有问题</);
+  assert.ok(markup(published).includes(base.coverage_note!));
+  assert.doesNotMatch(markup(published), /这次没有记录检查结论/);
+  assert.match(markup({ ...published, status: 'running' }), />进行中</);
+  const unknown = markup({ ...published, status: 'unknown', progress_label: '有问题' });
+  assert.doesNotMatch(unknown, />有问题<|>没跑完<|>已完成<|这次没有记录检查结论/);
+  assert.match(unknown, /查看完整报告/);
 });
 test('revoked permission drops patient problems and disables report/export on refresh', async () => {
   readStatus = 403;
@@ -61,7 +79,7 @@ test('the exact observed bare failed response survives the real API parser and s
   assert.deepEqual(await api.getChatSkillRunCard('chat', 'FORMAL-RUN'), current);
   render(<ChatSkillRunCard sessionId="chat" initialCard={base} />);
   await waitFor(() => assert.ok(screen.getByText(current.title)));
-  assert.ok(screen.getByText('运行失败'));
+  assert.ok(screen.getByText('没跑完'));
   assert.equal(screen.getByRole('link', { name: '查看完整报告' }).getAttribute('href'), '/skill-runs/…');
   assert.equal(screen.queryByText(/无权查看/), null);
   assert.equal(screen.queryByRole('link', { name: '去报告重新运行' }), null);
@@ -69,7 +87,7 @@ test('the exact observed bare failed response survives the real API parser and s
 test('failed cards show reason and reuse report-page rerun or continuation entries', async () => {
   current = { ...base, status: 'failed', progress_label: '覆盖未确认', failure_summary: '运行因服务中断而终止', can_rerun: true };
   const view = render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
-  assert.ok(screen.getByText('运行失败'));
+  assert.ok(screen.getByText('没跑完'));
   assert.ok(screen.getByText('运行因服务中断而终止'));
   assert.equal(screen.getByRole('link', { name: '去报告重新运行' }).getAttribute('href'), base.report_href);
   current = { ...current, can_continue: true };
@@ -140,22 +158,31 @@ test('failed cards translate service interruptions and retain the exact original
   current = { ...base, status: 'failed', failure_summary: original, failure_stage: original };
   render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
   assert.ok(screen.getByText('服务中断，已结束，可重新运行'));
-  const toggle = screen.getByText('查看错误原文');
-  assert.equal(toggle.closest('details')?.open, false);
-  fireEvent.click(toggle);
+  assert.equal(screen.queryByText('技术详情'), null);
+  diagnosticRole='admin';
+  cleanup();
+  render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
+  const disclosure = screen.getByText('技术详情').closest('details')!;
+  assert.equal(disclosure.open, false);
+  assert.equal(disclosure.querySelector('pre'), null);
+  disclosure.open=true;
+  fireEvent(disclosure,new window.Event('toggle'));
   assert.equal(screen.getByText(original).tagName, 'PRE');
 });
 test('internal failures have a plain-language message and preserve long multiline original text', async () => {
+  diagnosticRole='admin';
   const original = 'RuntimeError: internal_failure\n' + 'original details\n'.repeat(40);
   current = { ...base, status: 'failed', failure_summary: original, failure_stage: 'execute' };
   render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
-  assert.ok(screen.getByText('运行遇到系统错误，请稍后重新运行。'));
-  assert.equal(screen.getByText('查看错误原文').closest('details')?.querySelector('pre')?.textContent,
+  assert.ok(screen.getByText('这次没能完成，请稍后重试。'));
+  const disclosure=screen.getByText('技术详情').closest('details')!;
+  disclosure.open=true;fireEvent(disclosure,new window.Event('toggle'));
+  assert.equal(disclosure.querySelector('pre')?.textContent,
     `execute：${original}`);
 });
-test('quota failure uses the same actionable message as the report page', async () => {
+test('quota failure keeps the next step visible and hides the error code for members', async () => {
   current = { ...base, status: 'failed', failure_summary: 'HTTP 429: quota exhausted', failure_stage: 'provider_quota_exhausted' };
   render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
-  assert.ok(screen.getByText('模型账号额度不足，已暂停，充值后可继续'));
-  assert.ok(screen.getByText('查看错误原文'));
+  assert.ok(screen.getByText('服务额度暂时不足，可以稍后继续'));
+  assert.equal(screen.queryByText('技术详情'),null);
 });

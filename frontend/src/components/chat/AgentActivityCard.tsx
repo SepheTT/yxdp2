@@ -11,7 +11,9 @@ import {
   Wrench,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { RunProgressState } from "@/lib/run-progress";
+import type { RunProgressEvent, RunProgressState } from "@/lib/run-progress";
+import { getRunResultStatus } from "@/lib/run-result-status";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import {
   agentActivityModeLabel,
   buildAgentActivityView,
@@ -27,6 +29,16 @@ function taskDot(task: AgentActivityTask) {
   return <CircleDot className="size-3.5 text-muted-foreground" />;
 }
 
+export function sourceQaElapsed(events: readonly RunProgressEvent[]) {
+  const recorded = events.filter(event => event.event_type === "source_qa_progress" && event.payload?.historical_summary !== true);
+  const first = recorded[0];
+  if (first?.status !== "running" || !first.created_at) return undefined;
+  const end = recorded.find(event => ["success", "failed", "cancelled"].includes(event.status));
+  if (!end?.created_at || end.seq <= first.seq) return undefined;
+  const elapsed = Date.parse(end.created_at) - Date.parse(first.created_at);
+  return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined;
+}
+
 export function AgentActivityCard({
   runProgress,
   isComplete,
@@ -34,6 +46,7 @@ export function AgentActivityCard({
   actionSlot,
   mode,
   taskRoute = false,
+  sourceQaHasSources = false,
   onRetryDelivery,
   className,
 }: {
@@ -42,6 +55,7 @@ export function AgentActivityCard({
   toolCallId?: string;
   actionSlot?: ReactNode;
   mode?: "source_qa";
+  sourceQaHasSources?: boolean;
   /** The in-flight request is known to be task handling before the run says so. */
   taskRoute?: boolean;
   onRetryDelivery?: (childRunId: string) => Promise<unknown>;
@@ -64,11 +78,26 @@ export function AgentActivityCard({
       : index === view.steps.length - 1 && view.status === "running" ? "running" : "recorded",
   }));
 
+  if (mode === "source_qa") {
+    const status = runProgress?.status ?? view.status;
+    const stopped = status === "failed" || status === "cancelled";
+    const label = status === "success" && sourceQaHasSources ? "查过资料"
+      : stopped ? "查看处理过程"
+      : status === "running" ? "进行中 · 正在查资料"
+      : getRunResultStatus({status})?.label ?? "查看处理过程";
+    const completedSteps = steps.filter(step => step.status !== "failed" && step.status !== "cancelled");
+    return <ExecutionProcessCard className={className} testId="source-qa-progress" modeLabel="资料问答"
+      status={view.status} count={0} compactLabel={label} durationMs={sourceQaElapsed(runProgress?.events ?? [])}>
+      {completedSteps.length > 0 ? <ExecutionTimeline steps={completedSteps.map(step => ({...step, summary: undefined}))} /> : null}
+      {completedSteps.some(step => step.summary) && <AdminTechnicalDetails>{() => <ExecutionTimeline steps={completedSteps} />}</AdminTechnicalDetails>}
+    </ExecutionProcessCard>;
+  }
+
   return (
     <ExecutionProcessCard
       className={className}
       toolCallId={toolCallId}
-      testId={mode === "source_qa" ? "source-qa-progress" : "agent-activity-progress"}
+      testId="agent-activity-progress"
       modeLabel={agentActivityModeLabel(view, mode, taskRoute)}
       status={view.status}
       statusLabel={view.awaitingUserSelection ? view.badgeLabel : undefined}

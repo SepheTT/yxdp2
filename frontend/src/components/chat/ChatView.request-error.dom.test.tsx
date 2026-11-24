@@ -9,12 +9,12 @@ const { ChatView } = require('./ChatView') as typeof import('./ChatView');
 afterEach(cleanup);
 
 for (const [detail, message] of [
-  ['source_qa_requires_text_only_request', '本次包含材料或处理任务，不能使用资料问答核验。请保留材料重新发送，或先选择处理技能。'],
+  ['source_qa_requires_text_only_request', '本次包含材料或处理任务，不能使用资料问答核验。请保留材料重新发送，或先选择处理能力。'],
   ['source_qa_disabled', '当前账号暂不能使用资料问答核验，请切换核验方式后重试。'],
   ['source_qa_mode_invalid', '核验方式无效，请刷新页面后重新选择。'],
-  ['skill_materials_required', '请先选择技能并补齐材料，再发送处理任务。'],
-  ['unknown_backend_code', '运行遇到系统错误，请稍后重新运行。'],
-  ['未知服务错误', '运行遇到系统错误，请稍后重新运行。'],
+  ['skill_materials_required', '请先选择能力并补齐材料，再发送处理任务。'],
+  ['unknown_backend_code', '这次没能完成，请稍后重试。'],
+  ['未知服务错误', '这次没能完成，请稍后重试。'],
 ] as const) test(`HTTP rejection ${detail} shows Chinese guidance with collapsed original`, async () => {
   const raw = JSON.stringify({ detail });
   globalThis.fetch = async () => new Response(raw, { status: 422, headers: { 'content-type': 'application/json' } });
@@ -28,8 +28,9 @@ for (const [detail, message] of [
   const details = alert.querySelector('details')!;
   assert.ok(details);
   assert.equal(details.open, false);
-  assert.equal(details.querySelector('pre')?.textContent, raw);
-  fireEvent.click(screen.getByText('查看错误原文'));
+  assert.equal(details.querySelector('pre'),null);
+  details.open=true;
+  fireEvent(details,new window.Event('toggle'));
   assert.equal(details.open, true);
   assert.equal(details.querySelector('pre')?.textContent, raw);
   assert.equal((screen.getByRole('textbox', { name: '消息' }) as HTMLTextAreaElement).value, '保留的处理要求');

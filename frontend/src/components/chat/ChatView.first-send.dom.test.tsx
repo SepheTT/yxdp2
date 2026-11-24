@@ -39,7 +39,7 @@ mock('sonner',{...sonner,toast:{...sonner.toast,error:(message:string)=>notices.
 const api=require('../../lib/api');
 let sourceQaEnabled=false;
 mock('../../lib/api',{...api,listChatModels:async()=>({models:[],selection_locked:false,source_qa_enabled:sourceQaEnabled,source_qa_default_enabled:sourceQaEnabled,label_library_qa_available:true}),getSkillRunConfigV2:async()=>({skill_id:'synthetic-skill',skill_name:'合成能力',selected_version_id:'synthetic-version',selected_version_published:true,skill_scope:'general',input_schema:{fields:[]}}),listSkills:async()=>[{skill_id:'synthetic-skill',skill_name:'合成能力',skill_code:'synthetic',skill_category:'synthetic',status:'published'}],listDistilledDocuments:async()=>({documents:[]})});
-mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}})});
+mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}}), useOptionalAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}})});
 const requests: {url:string;body:Record<string,unknown>}[]=[];
 const dispatchAttempts: Record<string,unknown>[]=[];
 let history: unknown[]=[];
@@ -130,7 +130,7 @@ async function main(){
    await waitFor(()=>assert.equal(input.value,''));
    await waitFor(()=>assert.equal(view.queryByText('synthetic.txt'),null));
   }else{
-   await waitFor(()=>assert.ok(view.getByText(/synthetic-rejection|未发送|网络错误/)));
+   await waitFor(()=>assert.ok(view.getByText(/这次没能完成|未发送|网络错误/)));
    assert.equal(input.value,'应保留的合成指令');
    assert.ok(view.getByText('synthetic.txt'));
    await waitFor(()=>assert.equal(view.queryAllByText('应保留的合成指令').filter(element=>element.tagName!=='TEXTAREA').length,0,'unaccepted optimistic message is removed before retry'));
@@ -149,7 +149,7 @@ async function main(){
  responseMode='reject';const revised=mount();await upload(revised);
  const revisedInput=screen.getByRole('textbox') as HTMLTextAreaElement;
  fireEvent.change(revisedInput,{target:{value:'原合成草稿'}});fireEvent.keyDown(revisedInput,{key:'Enter',code:'Enter'});
- await waitFor(()=>assert.ok(revised.getByText(/synthetic-rejection/)));
+ await waitFor(()=>assert.ok(revised.getByText('这次没能完成，请稍后重试。')));
  const rejectedId=dispatchAttempts[dispatchAttempts.length-1].client_message_id;
  fireEvent.change(revisedInput,{target:{value:'修改后的合成草稿'}});responseMode='success';const beforeRevised=requests.length;
  fireEvent.click(revised.getByRole('button',{name:'重试'}));await waitFor(()=>assert.equal(requests.length,beforeRevised+1));
@@ -173,7 +173,7 @@ async function main(){
  // Unaccepted automatic handoff must not replace a newly typed manual message.
  responseMode='reject';currentSessionId='unaccepted-handoff';
  const blocked=render(<ChatView sessionId={currentSessionId} session={{session_id:currentSessionId,session_type:'pinned_skill',runtime_kind:'legacy'} as never} initialMessages={[]} initialRunProgressByToolCall={{}} models={[]} skills={[]} onSessionUpdate={()=>{}} initialSubmission={{submissionId:'pending-first',content:'尚未接收的首条合成指令',files:[],referencedFiles:[]}}/>);
- await waitFor(()=>assert.ok(blocked.getByText(/synthetic-rejection/)));await upload(blocked);
+ await waitFor(()=>assert.ok(blocked.getByText('这次没能完成，请稍后重试。')));await upload(blocked);
  const blockedInput=screen.getByRole('textbox') as HTMLTextAreaElement;
  fireEvent.change(blockedInput,{target:{value:'保留的新合成草稿'}});
  const blockedCount=requests.length;fireEvent.keyDown(blockedInput,{key:'Enter',code:'Enter'});
@@ -201,21 +201,21 @@ async function main(){
  sessionType='chat';
  const docId='11111111-1111-4111-8111-111111111111';
  const collectionId='22222222-2222-4222-8222-222222222222';
- const sourceQa={version:'source-qa/v2',status:'success',question:'合成原问题',scope:{doc_ids:[docId],collection_ids:[collectionId]}};
+ const sourceQa={version:'source-qa/v2',turn_id:'scoped-reask-turn',status:'success',question:'合成原问题',scope:{doc_ids:[docId],collection_ids:[collectionId]}};
  const replay=()=> <ChatView sessionId="scoped-reask" session={{session_id:'scoped-reask',session_type:'chat',runtime_kind:'pi_v1',source_qa_enabled:true,source_qa_preferences:{default:'source-qa/v2'}} as never}
    initialMessages={[{id:'prior-answer',role:'assistant',content:'合成资料回答',sourceQa} as never]}
    initialRunProgressByToolCall={{}} models={[]} skills={[]} onSessionUpdate={()=>{}} />;
  const scoped=render(replay());
  try {
   const scopedStart=requests.length;
-  fireEvent.click(await scoped.findByRole('button',{name:'重新回答并尝试核对'}));
+  fireEvent.click(await scoped.findByRole('button',{name:'尝试再核对'}));
   assert.equal((scoped.getByRole('textbox') as HTMLTextAreaElement).value,'合成原问题');
-  assert.ok(scoped.getByText(/已预填原问题和资料范围/));
+  assert.ok(scoped.getByText(/已带入原问题和资料范围/));
   assert.equal(requests.length,scopedStart);
   fireEvent.change(scoped.getByRole('textbox'),{target:{value:''}});
   fireEvent.change(scoped.getByRole('textbox'),{target:{value:'放弃重问后输入的新问题'}});
-  assert.equal(Boolean(scoped.queryByText(/已预填原问题和资料范围/)),false);
-  fireEvent.click(scoped.getByRole('button',{name:'重新回答并尝试核对'}));
+  assert.equal(Boolean(scoped.queryByText(/已带入原问题和资料范围/)),false);
+  fireEvent.click(scoped.getByRole('button',{name:'尝试再核对'}));
   fireEvent.click(scoped.getByRole('button',{name:'发送消息'}));
   await waitFor(()=>assert.equal(requests.length,scopedStart+1));
   const scopedRequest=requests[scopedStart].body;
@@ -224,7 +224,7 @@ async function main(){
   assert.deepEqual(scopedRequest.selected_document_ids,[docId]);
   assert.deepEqual(scopedRequest.selected_collection_ids,[collectionId]);
   await waitFor(()=>assert.equal((scoped.getByRole('textbox') as HTMLTextAreaElement).value,''));
-  assert.equal(Boolean(scoped.queryByText(/已预填原问题和资料范围/)),false);
+  assert.equal(Boolean(scoped.queryByText(/已带入原问题和资料范围/)),false);
   fireEvent.change(scoped.getByRole('textbox'),{target:{value:'下一条普通问题'}});
   fireEvent.click(scoped.getByRole('button',{name:'发送消息'}));
   await waitFor(()=>assert.equal(requests.length,scopedStart+2));
@@ -234,8 +234,8 @@ async function main(){
   cleanup();
  }
  const readOnlyReplay=render(React.cloneElement(replay(),{readOnly:true}));
- assert.equal(readOnlyReplay.queryByRole('button',{name:'重新回答并尝试核对'}),null);
- assert.equal(readOnlyReplay.queryByText(/已预填原问题和资料范围/),null);
+ assert.equal(readOnlyReplay.queryByRole('button',{name:'尝试再核对'}),null);
+ assert.equal(readOnlyReplay.queryByText(/已带入原问题和资料范围/),null);
  cleanup();
  console.log('Scoped enhancement reask DOM: explicit submit keeps original scope, subsequent message and read-only verified');
  responseMode='success';sessionType='chat';
@@ -246,9 +246,10 @@ async function main(){
  for(const mode of ['source_qa','enhanced']){
   currentSessionId='new-source-qa-'+mode;sessionStorage.clear();
   render(<React.StrictMode><NewTaskEntry/></React.StrictMode>);
-  await waitFor(()=>assert.ok(screen.getByRole('button',{name:'查资料回答'})));
+  await screen.findByRole('button',{name:/^回答方式/});
   assert.equal(screen.queryByRole('checkbox',{name:'药品说明书库'}),null);
-  fireEvent.click(screen.getByRole('button',{name:mode==='source_qa'?'查资料回答':'尝试核对后回答'}));
+  fireEvent.click(screen.getByRole('button',{name:/^回答方式/}));
+  fireEvent.click(screen.getByRole('button',{name:mode==='source_qa'?/^直接给出处/:/^尝试再核对/}));
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'甲药片的合成问题'}});
   const before=requests.length;
   fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
@@ -273,7 +274,8 @@ async function main(){
   fireEvent.click(screen.getByRole('button',{name:label}));
  };
  try {
-  fireEvent.click(await screen.findByRole('button',{name:'查资料回答'}));
+  fireEvent.click(await screen.findByRole('button',{name:/^回答方式/}));
+  fireEvent.click(screen.getByRole('button',{name:/^直接给出处/}));
   selectLibraryFile('选择合成资料');
   assert.equal(screen.queryByRole('checkbox',{name:'药品说明书库'}),null);
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'合成资料问题'}});
@@ -286,8 +288,8 @@ async function main(){
   await waitFor(()=>assert.equal(readPendingFirstTurn(sessionStorage,currentSessionId),null));
   await screen.findByText('合成资料回答已完成');
   assert.ok(screen.getByRole('button',{name:'移除引用 合成资料.txt'}));
-  await screen.findByRole('button',{name:'重新回答并尝试核对'});
-  const clickReask=()=>fireEvent.click(screen.getByRole('button',{name:'重新回答并尝试核对'}));
+  await screen.findByRole('button',{name:'尝试再核对'});
+  const clickReask=()=>fireEvent.click(screen.getByRole('button',{name:'尝试再核对'}));
   const composer=()=>screen.getByRole('textbox',{name:'消息'}) as HTMLTextAreaElement;
   selectLibraryFile('选择另一份合成资料');
   clickReask();
@@ -297,7 +299,7 @@ async function main(){
   fireEvent.click(screen.getByRole('button',{name:'移除引用 另一份合成资料.txt'}));
   clickReask();
   assert.equal(composer().value,'合成资料问题');
-  assert.ok(screen.getByText(/已预填原问题和资料范围/));
+  assert.ok(screen.getByText(/已带入原问题和资料范围/));
   assert.equal(requests.length,scopedBefore+1);
   selectLibraryFile('选择另一份合成资料');
   const noticesBeforeSend=notices.length;
@@ -317,7 +319,7 @@ async function main(){
   };
   assertOriginalScope(requests[scopedBefore+1].body);
   await waitFor(()=>assert.equal(composer().value,''));
-  await screen.findByRole('button',{name:'重新回答并尝试核对'});
+  await screen.findByRole('button',{name:'尝试再核对'});
   fireEvent.click(screen.getByRole('button',{name:'移除引用 合成资料.txt'}));
   clickReask();
   assert.equal(composer().value,'合成资料问题');
@@ -336,7 +338,7 @@ async function main(){
   const view=render(<React.StrictMode><NewTaskEntry/></React.StrictMode>);
   await upload(view);
   if(selected){
-   fireEvent.click(screen.getByRole('button',{name:'技能'}));
+   fireEvent.click(screen.getByRole('button',{name:'能力'}));
    await waitFor(()=>assert.ok(screen.getByText('合成能力')));
    fireEvent.click(screen.getByText('合成能力'));
   }
@@ -346,7 +348,7 @@ async function main(){
   fireEvent.keyDown(composerText,{key:'Enter',code:'Enter'});
   if(selected){
    await waitFor(()=>assert.ok(screen.getByTestId('skill-run-material-form')));
-   assert.equal(screen.queryByRole('button',{name:'打开技能运行页'}),null);
+   assert.equal(screen.queryByRole('button',{name:'打开运行页'}),null);
    assert.equal((screen.getByRole('button',{name:'发送消息'}) as HTMLButtonElement).disabled,true);
    assert.equal(requests.length,before);assert.equal((composerText as HTMLTextAreaElement).value,'新任务合成指令');cleanup();continue;
   }

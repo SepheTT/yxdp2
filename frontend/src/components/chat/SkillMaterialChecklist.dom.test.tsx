@@ -59,7 +59,7 @@ for (const shell of [null, 'chat'] as const) {
     assert.ok(screen.getByTestId('skill-run-material-form'));
     assert.ok(screen.getByRole('button', { name: '选择病历' }));
     assert.ok(screen.getByLabelText('关注范围'));
-    assert.equal(screen.queryByText(/此技能使用专用运行入口/), null);
+    assert.equal(screen.queryByText(/这项能力使用专用运行入口/), null);
   });
 }
 for (const compact of [false, true]) test(`only a multi-record field shows the limit (compact=${compact})`, () => {
@@ -93,13 +93,13 @@ for (const entry of ['wrapper', 'table', 'file-fields'] as const) {
       assert.ok(screen.getByTestId('table-review-prepare'));
       assert.ok(screen.getByLabelText('上传审核表'));
     }
-    assert.equal(screen.queryByText(/此技能使用专用运行入口/), null);
+    assert.equal(screen.queryByText(/这项能力使用专用运行入口/), null);
   });
 }
 for (const overrides of [{ preferred_entry_shell: 'case_workspace' }, { skill_scope: 'case' }] as const) {
   test(`专用入口 ${JSON.stringify(overrides)} 与运行页判定一致`, () => {
     renderChecklist(publishedConfig(overrides));
-    assert.ok(screen.getByText(/此技能使用专用运行入口/));
+    assert.ok(screen.getByText(/这项能力使用专用运行入口/));
     assert.equal(screen.queryByTestId('skill-run-material-form'), null);
   });
 }
@@ -108,7 +108,7 @@ test('固定病历归入对应项，取消回草稿，再选 list 保持原版�
   await waitFor(()=>assert.equal(snapshot.draft.recordsByField.record?.[0]?.version_id,'old-fixed'));
   assert.equal(snapshot.draft.recordsByField.record.length,1);
   assert.equal((screen.getByLabelText('用户原文') as HTMLTextAreaElement).value,'  用户的原话  ');
-  fireEvent.click(screen.getByRole('button',{name:'取消技能 single'}));
+  fireEvent.click(screen.getByRole('button',{name:'取消选择 single'}));
   await waitFor(()=>assert.equal(snapshot.pendingRecords[0]?.version_id,'old-fixed'));
   assert.ok(screen.getByRole('button',{name:'打开病历问答'}));
   fireEvent.click(screen.getByText('选择list'));
@@ -122,7 +122,7 @@ test('选、取消、换技能保留文件；换技能清除旧槽位与标量�
   assert.equal((screen.getByLabelText('带入.pdf用于') as HTMLSelectElement).value,'');
   fireEvent.change(screen.getByLabelText('带入.pdf用于'),{target:{value:'a'}});
   assert.equal(snapshot.draft.files[0].slotKey,'a');
-  fireEvent.click(screen.getByRole('button',{name:'取消技能 files'}));
+  fireEvent.click(screen.getByRole('button',{name:'取消选择 files'}));
   await waitFor(()=>assert.equal(snapshot.config,null));
   fireEvent.click(screen.getByText('选择files'));
   await waitFor(()=>assert.ok(screen.getByLabelText('带入.pdf用于')));
@@ -145,7 +145,7 @@ test('Host 未兑现固定版本时显示失败，不接受最新版替换',asyn
   await waitFor(()=>assert.equal(snapshot.config?.selected_version_id,'v1'));
   wrongVersion=true;
   await React.act(async()=>snapshot.retry());
-  await waitFor(()=>assert.match(snapshot.error,/所选技能版本不可用/));
+  await waitFor(()=>assert.match(snapshot.error,/所选能力版本不可用/));
   assert.equal(snapshot.config,null);
-  assert.equal(screen.queryByRole('button',{name:'打开技能运行页'}),null);
+  assert.equal(screen.queryByRole('button',{name:'打开运行页'}),null);
 });
