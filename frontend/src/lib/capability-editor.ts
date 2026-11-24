@@ -9,3 +9,13 @@ export function capabilityEditorBlockedLabel(reason?: string | null): string | n
     non_form_authoring_unsupported: '这个能力不是用创建页做的，暂不支持在线编辑',
      workflow_format_unsupported: '这个流程版本已停用，请从创建页新建工作流。'} as Record<string,string>)[reason || ''] || null;
 }
+
+export function getCapabilityCardEdit(item: CapabilityLibraryItem) {
+  const href = item.lifecycle.status === "archived" || item.authoring.blocked_reason
+    ? null : item.authoring.editor_url;
+  const hasEditableDraft = Boolean(href && item.lifecycle.has_unpublished_changes);
+  const label = item.lifecycle.has_published_version
+    ? hasEditableDraft ? "继续编辑未发布的更改" : "编辑能力"
+    : "继续编辑";
+  return { href, hasEditableDraft, label };
+}

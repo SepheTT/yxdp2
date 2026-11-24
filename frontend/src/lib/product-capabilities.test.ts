@@ -23,6 +23,18 @@ const member = { role: "member" as const, accessProfile: "standard" as const };
 const viewer = { role: "viewer" as const, accessProfile: "standard" as const };
 const chatFirst = { role: "member" as const, accessProfile: "chat_first" as const };
 
+const trial = matchProductCapability("/skills/sample-skill/trials/sample-run?version_id=sample-draft")!;
+assert.equal(trial.id, "agents.skill_trial");
+assert.equal(trial.parentId, "agents.my_skills");
+assert.equal(trial.entrySurface, "contextual");
+assert.equal(trial.showInPrimaryNav || trial.showInManagementDirectory || trial.showInGlobalSearch, false);
+assert.equal(canAccessProductCapability(trial, member), true);
+assert.equal(canAccessProductCapability(trial, admin), true);
+assert.equal(canAccessProductCapability(trial, viewer), false);
+assert.equal(canAccessProductCapability(trial, chatFirst), false);
+assert.equal(canAccessProductCapability(matchProductCapability("/skills")!, member), false);
+console.log("Trial route: member/admin allowed, viewer/chat-first denied, admin directory unchanged");
+
 assert.equal(canAccessProductCapability(matchProductCapability("/users")!, admin), true);
 assert.equal(canAccessProductCapability(matchProductCapability("/users")!, member), false);
 assert.equal(canAccessProductCapability(matchProductCapability("/rule-assets")!, member), false);

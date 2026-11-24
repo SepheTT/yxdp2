@@ -36,6 +36,20 @@ void(async()=>{
     assert.equal(view.getByRole('link',{name:'返回首页'}).getAttribute('href'),'/');
     assert.deepEqual(redirects,[]);cleanup();
   }
+  path='/skills/sample-skill/trials/sample-run';
+  for(const role of ['member','admin','viewer']){
+    account={...account,role};
+    const view=render(<AuthProvider><AuthGuard><p>试跑报告页面</p></AuthGuard></AuthProvider>);
+    if(role==='viewer'){
+      await view.findByRole('heading',{name:'无权访问'});
+      assert.equal(view.queryByText('试跑报告页面'),null);
+    }else{
+      await view.findByText('试跑报告页面');
+      assert.equal(view.queryByRole('heading',{name:'无权访问'}),null);
+    }
+    assert.deepEqual(redirects,[]);cleanup();
+  }
+  console.log('Trial AuthGuard DOM: member/admin admitted, viewer blocked');
   account={...account,role:'member'};
   for(const failure of [false,true]){
     path='/scheduled-tasks';flags={scheduler:false,chat:true};flagFailure=failure;

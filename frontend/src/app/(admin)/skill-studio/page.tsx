@@ -9,6 +9,7 @@ import { Main } from "@/components/layout/main";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { getCapabilityCardEdit } from "@/lib/capability-editor";
 import { listCapabilityLibrary, type CapabilityLibraryItem } from "@/lib/api";
 
 const START_ENTRIES = [{title: "新建能力", description: "像交代同事一样写下工作要求，随时保存，回来继续。",
@@ -21,10 +22,9 @@ function formatUpdatedAt(value?: string | null): string {
   return `${date.toLocaleDateString("zh-CN")} ${date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
 }
 
-function lifecycleLabel(item: CapabilityLibraryItem): string {
-  if (item.lifecycle.has_published_version && item.lifecycle.has_unpublished_changes) return "已发布 · 有未发布更改";
+function lifecycleLabel(item: CapabilityLibraryItem, hasEditableDraft: boolean): string {
   if (item.lifecycle.status === "archived") return "已归档";
-  if (item.lifecycle.has_published_version) return "已发布";
+  if (item.lifecycle.has_published_version) return hasEditableDraft ? "已发布 · 有草稿" : "已发布";
   return "个人草稿";
 }
 
@@ -55,7 +55,7 @@ export default function SkillStudioPage(): JSX.Element {
         <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-page-title">创作中心</h1>
-            <p className="mt-2 text-body text-muted-foreground">创建或导入能力与流程，所有新内容先保存为你的个人草稿。</p>
+            <p className="mt-2 text-body text-muted-foreground">创建或导入能力，所有新内容先保存为你的个人草稿。</p>
           </div>
           <Button asChild variant="outline" className="self-start sm:self-auto">
             <Link href="/my-skills">返回能力<ArrowRight className="size-4" /></Link>
@@ -103,30 +103,28 @@ export default function SkillStudioPage(): JSX.Element {
           ) : loadFailed ? (
             <div className="rounded-md border border-danger-border bg-danger-bg px-4 py-5 text-sm text-danger-fg">最近工作暂时加载失败，不影响上方创建与导入入口。</div>
           ) : recent.length === 0 ? (
-            <div className="rounded-md border border-dashed border-border bg-surface-subtle px-5 py-8 text-center text-sm text-muted-foreground">还没有个人草稿。从上方“新建能力”开始。</div>
+            <div className="rounded-md border border-dashed border-border bg-surface-subtle px-5 py-8 text-center text-sm text-muted-foreground">还没有最近工作。从上方“新建能力”开始。</div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {recent.map((item) => (
-                <Card key={item.skill_id} className="gap-0 rounded-md border-border bg-surface p-4 shadow-sm">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">{item.ability_kind === "workflow" ? "流程" : "能力"}</Badge>
-                    <Badge variant={item.lifecycle.has_published_version ? "success" : "secondary"}>{lifecycleLabel(item)}</Badge>
-                  </div>
-                  <h3 className="mt-3 line-clamp-1 text-card-title text-foreground">{item.display.name}</h3>
-                  <p className="mt-1 text-xs text-muted-foreground">{formatUpdatedAt(item.updated_at)}</p>
-                  <div className="mt-4">
-                    {item.authoring.editor_url ? (
+              {recent.map((item) => {
+                const edit = getCapabilityCardEdit(item);
+                const view = item.authoring.view_url || `/skills/${encodeURIComponent(item.skill_id)}?returnTo=%2Fskill-studio`;
+                return (
+                  <Card key={item.skill_id} className="gap-0 rounded-md border-border bg-surface p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {item.ability_kind === "workflow" && <Badge variant="outline">流程</Badge>}
+                      <Badge variant={item.lifecycle.has_published_version && item.lifecycle.status !== "archived" ? "success" : "secondary"}>{lifecycleLabel(item, edit.hasEditableDraft)}</Badge>
+                    </div>
+                    <h3 className="mt-3 line-clamp-1 text-card-title text-foreground">{item.display.name}</h3>
+                    <p className="mt-1 text-xs text-muted-foreground">{formatUpdatedAt(item.updated_at)}</p>
+                    <div className="mt-4">
                       <Button asChild size="sm" variant="outline" className="w-full">
-                        <Link href={item.authoring.editor_url}>继续编辑<ArrowRight className="size-4" /></Link>
+                        <Link href={edit.href || view}>{edit.href ? edit.label : "查看详情"}<ArrowRight className="size-4" /></Link>
                       </Button>
-                    ) : (
-                      <div className="rounded-sm bg-surface-subtle px-3 py-2 text-center text-xs text-muted-foreground">
-                        {item.authoring.blocked_reason === "admin_editor_only" ? "该类型需管理员编辑" : "当前没有可编辑草稿"}
-                      </div>
-                    )}
-                  </div>
-                </Card>
-              ))}
+                    </div>
+                  </Card>
+                );
+              })}
             </div>
           )}
         </section>
