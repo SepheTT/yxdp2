@@ -23,10 +23,15 @@ class MemberTemplateGuardTests(unittest.TestCase):
         from tests.support.authoring_bridge import candidate
         return candidate(domain)['skill_spec']
 
+    def pending_v2_index(self):
+        return self.index.model_copy(update={'records': [
+            r for r in self.index.records if r.entry_ref.variant != 'per_check_packet_v2']})
+
     def test_pending_does_not_bypass_template_guard(self):
-        for domain in ('medication', 'laboratory'):
-            with self.subTest(domain=domain), self.assertRaisesRegex(ValueError, 'packet_v2_capability_unavailable'):
-                assert_template_selection(self.config(domain), privileged=False)
+        with patch.object(catalog, '_load_catalog_metadata', return_value=(self.policy, self.pending_v2_index())):
+            for domain in ('medication', 'laboratory'):
+                with self.subTest(domain=domain), self.assertRaisesRegex(ValueError, 'packet_v2_capability_unavailable'):
+                    assert_template_selection(self.config(domain), privileged=False)
 
     def test_exact_passed_catalog_releases_untemplated_member_only_in_memory(self):
         index = self.index.model_copy(update={'records': self.proofs()})
@@ -85,7 +90,7 @@ class MemberTemplateGuardTests(unittest.TestCase):
                  patch('app.services.patient_record_publish_service.version_fingerprint', return_value='content'), \
                  patch('app.services.patient_record_run_context.revalidate'), \
                  patch('app.services.patient_record_run_context.load_user', return_value=SimpleNamespace(role='member')), \
-                 patch.object(catalog, '_load_catalog_metadata', return_value=(self.policy, index if passed else self.index)):
+                 patch.object(catalog, '_load_catalog_metadata', return_value=(self.policy, index if passed else self.pending_v2_index())):
                 if mode.endswith('/v1'):
                     with self.assertRaisesRegex(runtime.ItemIdentityError, 'packet_admin_trial_required'):
                         runtime.authority(None, host, resource)

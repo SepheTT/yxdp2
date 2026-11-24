@@ -1,0 +1,20 @@
+{
+  "code_revision": "d188bfef6ffcfa564c6057715428ef9cd33aa75f",
+  "whole_source_type": true,
+  "cases": [
+    {
+      "domain": "medication",
+      "evidence_ref": {
+        "path": "tasks/platform-capability/acceptance/c3/d188bfef6/verify/medication-frozen.json",
+        "sha256": "967bc2304b0ad52934d643ab15653bdbb889ed249daef53c36bbe234dfe9a8e3"
+      }
+    },
+    {
+      "domain": "laboratory",
+      "evidence_ref": {
+        "path": "tasks/platform-capability/acceptance/c3/d188bfef6/verify/laboratory-frozen.json",
+        "sha256": "79454ed89d68697871e724cf9c4d94b1539b3075e3fc9d88751deccbccf4252b"
+      }
+    }
+  ]
+}

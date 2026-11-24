@@ -1,0 +1,538 @@
+{
+  "auth": {
+    "at": "2026-11-24T13:46:31.303862+00:00",
+    "auth": "product_login",
+    "role": "admin"
+  },
+  "saved": {
+    "actor_role": "admin",
+    "checkpoint_sha256": "44a99c2c88f6ae0e6d150c36cb1f5391a2ca9384b572a807c13ea4223c55634b",
+    "confirmation_sha256": "d22185cb4cb97e8631ec9f11b0d1d5a6a426775eedede73151f1e162ddf87312",
+    "domain": "laboratory",
+    "expected_pairs": 22,
+    "form_draft_id": "16e84a7d-83ac-4246-95f4-659d3b3cfc79",
+    "narrative_columns": 1,
+    "object_count": 22,
+    "saved_version_readback_sha256": "e81e219eb71a4deba9525f74536c01e181139d772417a0a8fd06a29794bfb75c",
+    "skill_id": "9fdd046d-570a-4c08-bf46-cd5784c51c5f",
+    "skill_version_id": "7801be7d-700a-4f44-ac60-6b14d3692b6d",
+    "source_row_kind": "LAB_ITEM",
+    "version_number": 1
+  },
+  "preflight": {
+    "at": "2026-11-24T13:46:52.045424+00:00",
+    "concurrency": 4,
+    "declared_narrative_document_type": true,
+    "domain": "laboratory",
+    "frozen_rows_sha256": "4a4c426b78cbe958cc4510327625fe6fcc5265d556900c48f11e7cfd612b0992"
+  },
+  "preview_stream": {
+    "launch": {
+      "at": "2026-11-24T13:46:52.835507+00:00",
+      "cutoff": 6,
+      "domain": "laboratory",
+      "max_calls": 9,
+      "run_id": "7b8eb9a0-67c4-42d1-9384-0d64c2e71827"
+    },
+    "settled": {
+      "at": "2026-11-24T13:47:25.400585+00:00",
+      "attempts": 3,
+      "domain": "laboratory",
+      "elapsed_seconds": 33.4,
+      "run_id": "7b8eb9a0-67c4-42d1-9384-0d64c2e71827",
+      "state": "success",
+      "stream_lines": 5,
+      "stream_sha256": "dcd7311774e77f4104ee0eae1c2e35693a3e1015d9506f986c92c1e4ab05dc8a"
+    }
+  },
+  "audit": {
+    "actor_role": "admin",
+    "actual_route_identity_sha256": "10365f24cf80d961bd9dde562a5d9b0e5b090757e6f5f535b296ed502a68bb30",
+    "all_manifest_sent": true,
+    "all_stage_seals_verified": true,
+    "authoring_candidate_verified": true,
+    "code_revision": "d188bfef6ffcfa564c6057715428ef9cd33aa75f",
+    "completion": {
+      "addressed_pairs": 22,
+      "automatic_pairs": 22,
+      "clinical_manual_pairs": 0,
+      "correction_counts": {},
+      "counts": {
+        "issue": 0,
+        "manual_required": 0,
+        "no_concern": 22,
+        "not_applicable": 0,
+        "not_checked": 0,
+        "out_of_scope": 0
+      },
+      "evidence_warning_pairs": 22,
+      "expected_pairs": 22,
+      "host_missing_pairs": 0,
+      "host_pairs": 0,
+      "model_pairs": 22,
+      "model_submitted_pairs": 22,
+      "rejected_pairs": 0,
+      "resolved_pairs": 22,
+      "status": "complete",
+      "stop_reason": null,
+      "uncompleted_pairs": 0
+    },
+    "coverage": {
+      "all_originals_read": true,
+      "background_sets": 1,
+      "missing_originals": 0,
+      "narrative_segments": 1,
+      "preparation_complete": true,
+      "record_originals_expected": 22,
+      "record_originals_read": 22,
+      "selected_source_rows": 22
+    },
+    "domain": "laboratory",
+    "eligible_admin_evidence": true,
+    "hard_citation_failure_codes": {},
+    "identity_checks": {
+      "denominator_matches_preview": true,
+      "record_matches": true,
+      "route_matches": true,
+      "runtime_matches": true,
+      "skill_hash_matches": true
+    },
+    "independent_comparison": {
+      "diff": 0,
+      "match": 22
+    },
+    "item_comparison": [
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 1,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 2,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 3,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 4,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 5,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 6,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 7,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 8,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 9,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 10,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 11,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 12,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 13,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 14,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 15,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 16,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 17,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 18,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 19,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 20,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 21,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "检验结果原文可读",
+        "expected": "no_concern",
+        "field": "item_value",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 22,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      }
+    ],
+    "literal_warning_codes": {
+      "reference_original_basis_missing": 22
+    },
+    "manual_reason_codes": {},
+    "mock": false,
+    "packet_manifests": [
+      {
+        "item_key_sha256": "673fc9ccab9dc0cac34fe40ced29c2fcb4b4e39b716aefa6c64b227a9ac3280a",
+        "manifest_sha256": "639884886b00a0deaa35187fbbcf021581878965ce0aba4c730686d7576e2bf0",
+        "messages_sha256": "d2fd8ceead62c170dad42083e2fbd1a510e5e357e3844d927417a88657d723dc",
+        "recorded_in_sealed_result": true,
+        "request_id_sha256": "27861eaec3cb6b617cb51a56c7a61e58c29dad93a3679798af43b55e5f4264fc",
+        "round_index": 0,
+        "successful_transport_audit": {
+          "audit_sha256": "4b022f31c7cdfaf2af0788a4f12e0b87979ed0e4a2658cda273a1a8de5d213ec",
+          "count_receipt_message_sha256": "56baea9afae7a5d7f318e201a2a85792ac1a4ca06ac485ee12297b52d282185e",
+          "http_request_sha256": "a743bc592fd972356fb263e963dd1a040958693a5f9f78407572735168129e13"
+        },
+        "target_pairs": 11
+      },
+      {
+        "item_key_sha256": "e1db7312019a254242b4db4500d7e42e2ec8b62af8758fcfccb97493509dacaf",
+        "manifest_sha256": "085b45ef7428b144e18e7a18ba5ddd1051d6a5a5be7af619fe2342ef4e221b14",
+        "messages_sha256": "91cdfc07ad557972a328a4d835b1f7ace8d178b0745be529b4f449294076d194",
+        "recorded_in_sealed_result": true,
+        "request_id_sha256": "f87bf604b1ca87fb41410c830a22767da43d34d2f1a565dfe814193d3a776ad6",
+        "round_index": 0,
+        "successful_transport_audit": {
+          "audit_sha256": "94981a49bf831e92d769698ac213e61dc5450491d5c38c2334678ec521c7ff8b",
+          "count_receipt_message_sha256": "4e731d96969c52ac711d75101e09cf43ea6b8a8fdac43c413c3c93a43a79a8d2",
+          "http_request_sha256": "2d1bcbada502150f019eba771bf1fe2096af9e447a0ed98c9c1ca33132f60b5b"
+        },
+        "target_pairs": 11
+      }
+    ],
+    "packet_proof_qualified": true,
+    "persisted_report_sha256": "b5c523bd5d6b9ed6d8994507073bced1c05f78b91b537a3f94bd078cf190c934",
+    "preparation_aggregate_seal_verified": true,
+    "preparation_sha256": "a6969ecb7fd8c1de646995197cfaf255341f5a8e92e74e7327acd6c80692ea2f",
+    "real_product": true,
+    "reconciled_usage": {
+      "actual_tokens": 24782,
+      "admitted_attempts": 3,
+      "errors": [],
+      "http_attempts": 3,
+      "inflight_reserved": 0,
+      "stage_counts": {
+        "check_packet_v2": 2,
+        "narrative_prepare/v1": 1
+      },
+      "unknown_reserved": 0
+    },
+    "report_readback_verified": true,
+    "run_id": "7b8eb9a0-67c4-42d1-9384-0d64c2e71827",
+    "runtime_contract": "per_check_packet/v2",
+    "runtime_frozen_sha256": "b6646c1098e6e2f20f09825c74586064981e6e69d5e2b6b6b4f816316e352819",
+    "runtime_preparation_sha256": "0e21d1667bd5ed3dba9ed9f109e83ea87c2fc8ececa6b3af883a7ac667afaa72",
+    "saved_version_readback_sha256": "e81e219eb71a4deba9525f74536c01e181139d772417a0a8fd06a29794bfb75c",
+    "skill_id": "9fdd046d-570a-4c08-bf46-cd5784c51c5f",
+    "skill_version_id": "7801be7d-700a-4f44-ac60-6b14d3692b6d",
+    "stage_seals": [
+      {
+        "attempt": 1,
+        "attempts_sha256": "dfecba57fc19bef0dbc2143429bd5ae6aff087a04fa3cab9cf021ae06011c8a5",
+        "frozen_input_sha256": "79cb511b257edf1f40ea936f5c8a0e3d49a89c3995783eb051e805adb0d45f30",
+        "item_key_sha256": "de72d07f7160c047f3ee877b8f62f0c054ac423dc85ad28b39e86af86e1f02b3",
+        "profile": "narrative_prepare/v1",
+        "response_rounds": [],
+        "result_sha256": "48c305c7c746cfa82a572de3587d5f943ca6ac416b2d6666daaebaa6ffe3f7db",
+        "seal_verified": true,
+        "status": "success"
+      },
+      {
+        "attempt": 1,
+        "attempts_sha256": "909b1895d3a323266f4f2fb49420f5297272e10818eb86542e4b8eba4814825a",
+        "frozen_input_sha256": "94096fae681692c53d4d1e04dc9cf1594c7f816264468ebb4724e1c058db7e7e",
+        "item_key_sha256": "673fc9ccab9dc0cac34fe40ced29c2fcb4b4e39b716aefa6c64b227a9ac3280a",
+        "profile": "per_check_packet/v2",
+        "response_rounds": [
+          0
+        ],
+        "result_sha256": "c58ab536dd10c5bd0e6e62818afb3af40922f326251478e2f621b74a1d1ae0f2",
+        "seal_verified": true,
+        "status": "success"
+      },
+      {
+        "attempt": 1,
+        "attempts_sha256": "ae1a487c0ea2703371e2536a5196cf1c1a888b75361a09cc53ab770ff9ea7f9a",
+        "frozen_input_sha256": "9e58dc4ed44bb0f4c2551aefd66bc594e9575d3e80eb6077d7ea14ef4cd4dea9",
+        "item_key_sha256": "e1db7312019a254242b4db4500d7e42e2ec8b62af8758fcfccb97493509dacaf",
+        "profile": "per_check_packet/v2",
+        "response_rounds": [
+          0
+        ],
+        "result_sha256": "daa6b51329e15ed94973690a21ae3bf8f8f2b577e415f5824fff805d1c1338b2",
+        "seal_verified": true,
+        "status": "success"
+      }
+    ],
+    "status": "success",
+    "transport_stub": false
+  }
+}

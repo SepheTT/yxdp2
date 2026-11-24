@@ -1,0 +1,350 @@
+{
+  "actor_role": "admin",
+  "aspects": 1,
+  "case_binding_sha256": "86e7959dc3620d6ad560eec733c82213250460d6e11dbc29026d717087a79732",
+  "code_revision": "d188bfef6ffcfa564c6057715428ef9cd33aa75f",
+  "domain": "laboratory",
+  "earlier_unverifiable_candidates": 0,
+  "expected_pairs": 22,
+  "frozen_at": "2026-11-24T13:46:34.718593+00:00",
+  "objects": 22,
+  "other_source_rows": 110,
+  "rows": [
+    {
+      "object_ordinal": 1,
+      "object_sha256": "f5aaf947f65514059547a585c8aab0063312184009c2a8aecd54273c4594d2d6",
+      "original_sources_sha256": [
+        "1af72eb98384e024acec03c4303679999f84e66bf430c19e3e36efa4658dcc81"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "4191a73aec54b7685a9e7ba5466c4905e50ee1ddb5e74401cacf51f925111324",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 2,
+      "object_sha256": "c8c97e507b6c8518326f4ce08322592de8bba1af5fb07ab07c0aaa3031fad5aa",
+      "original_sources_sha256": [
+        "c4fabb979da9e2e7600c5c587704a87ae57695c804ac7a0daa72b7007de716ab"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "9f29ae03be7fb4c07a476bd9908961e7d782deaffc16453cf13a729749de85ed",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 3,
+      "object_sha256": "ca63a1d4a1481bc8320d10c0f7a778c8cbac4df84e592b80486d948f9e6e9e12",
+      "original_sources_sha256": [
+        "fda435e689160029c8e3be16d545c9544a48e3d32c61801a7dec3b2622be07cb"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "22123f3ebafe88d4879079acbb7e9ff1164bd807255e4b4c5e64dc57c0b11248",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 4,
+      "object_sha256": "a16584f69851fcb4184bea0c2a229bdcda2cadb2c8769ab127d05692eac7f8b2",
+      "original_sources_sha256": [
+        "4cb46480832949a3e4d04759e65945e54b8759132f037d6ec2cd8f1df08846b1"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "98b2a13e0ae6f273e24f9ff796078efbc8ff248662a1fcf8c52950eeabe309e3",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 5,
+      "object_sha256": "51429406374ccf96e01636e9bcecdeea9efe2b045a8f77ad79e76226b8af4efe",
+      "original_sources_sha256": [
+        "36dffe98d83f67abfdae37e4e2743e2a57f144dd1c9ab39ae21b727fe5194efa"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "c2a236b181260f430fd54cb4afaf59d557203fdd169ba10a503176d0908a9998",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 6,
+      "object_sha256": "3e9d75f80051b437ce02881d617c64d1296d54748e48e59406cf1557ae0ddc69",
+      "original_sources_sha256": [
+        "962d5e167bdc8958f3bbb16e83f35f9e42f5fdb875828dd9c15a5fe35323a093"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "06ffece85b9fee92d5b6509ce9d23ba95e96c23b1f53e63fda9280af50dc0527",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 7,
+      "object_sha256": "c256b6584d6c79da1402c607c9817216b094e765efcc0e586c8d99950a9cc59a",
+      "original_sources_sha256": [
+        "0581caea44aea4e89a012d9ca97cdf13c674aa9a4fec4459d31e3493ac637802"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "b58f0f85ec830ee94b28b3c876bd3fc895dea505cb51633e72011c7091cbb5ff",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 8,
+      "object_sha256": "5a1718e8326e654f9be44dc1a10e82e65f05e2671f2488a155df8ac50eea8c9e",
+      "original_sources_sha256": [
+        "0e10a2989e1cd46a139d5fae642cd398ea57070286e74ce119e25c005cd00d75"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "48e9a77a58d1fc05fd69b7954a155b45109ee62000b813dfd800d9b5f1e59c71",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 9,
+      "object_sha256": "1cc3241c69eaaed373d4532fc8649ff4001ce8c9f4830c2150732c79b11f4e2d",
+      "original_sources_sha256": [
+        "63675ccaab48a8f6d7bf8500b496070b5c53593c0af0399b239c4ada1a9ee8e2"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "bf965c8267ddb277814f7cb76ce0f4009117fdfbbece0790175c298f007cec9f",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 10,
+      "object_sha256": "9795838b5e2acfe35e8bcceada8ce7750b792e6a1000d84e0a3d97f03e839b67",
+      "original_sources_sha256": [
+        "3e1fc70ab5169fb6b18ec14a0fc38a27f4bec2167ea2f23aadf0b951f25f0535"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "9300c079c2e59a62e5a210b52dc52ca9597aadb73642987efdacc11a88c4e8bf",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 11,
+      "object_sha256": "c3fe666b60687ef6054b15957ce1623fa35dc784ee991f477588d5d93116a6a4",
+      "original_sources_sha256": [
+        "9d07a27056d1dad1eb34f3175adadf7dfe823199064f15dec66c215e35f7d840"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "bdcdaf8cf48848ff27719b6382dddffa0a58d35271841395684ef24c796b5f03",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 12,
+      "object_sha256": "886e85f86365eec3860ed2e29b029cb3b323ce76beef5c743904401b7c388f3c",
+      "original_sources_sha256": [
+        "fe9d03f75e1da584435f145a45f85c057a727a7a845fd47837ec9e45a0775e98"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "30691bc37f370d55a9fd243b4fd51b2dc9deb9464154ace13ecb1f4cf7a97bd7",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 13,
+      "object_sha256": "7d908e85a87b143a0545fb0630f0d6a3172b801368cc2bd4a91f265e9ef34b9a",
+      "original_sources_sha256": [
+        "afdf59cf5ad0c9626caa8a6f9a7a34990dd3a32f40ace14fc5be5a244d74db5a"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "87a97e2b79f7219ed99d83e4cbcac30a53e541603e59ff4cf84ebf8d3514dde1",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 14,
+      "object_sha256": "35afb6ddf27d9a9e566648733f720243b244551233a76d6383205d5a10f1150a",
+      "original_sources_sha256": [
+        "bf15105345e72cb94b7ab0740360466071f1e5bba1a5b0be050b6fa5541bc2d1"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "c25320271823c37a60f34b0de22ee6805767e70339b5e76c5f9869403a7d56bc",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 15,
+      "object_sha256": "a59bef825a9caa849a48febba6dfdf00453f0565c37ce8b1aa1550a34ba8ac18",
+      "original_sources_sha256": [
+        "fcd1288ce25f4aade9612ef3a6dd94565d4a8692dcac84db27653db959d3a7f3"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "eac918034551cff1d67708b87959c3ee3dce69d83d415cd8544000651cbcb8ec",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 16,
+      "object_sha256": "0729d7c6e8c73665ece1cd7fabb9c96d3718cd71f4fb7f17bc94403803d1b754",
+      "original_sources_sha256": [
+        "bb0a6ae4df667612682d296c516344dbb78fcdacbc7093dae1ef784dd6773e45"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "ddbaaa05d724c4ed815147311fbaf5cd0b35a9e557d5f2b3cb11c5574f855b2f",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 17,
+      "object_sha256": "384963f3df4d1e123a027ad9f223942cd49f9200b48e197bae2b6f3c567d0acf",
+      "original_sources_sha256": [
+        "06a4f70a62b3442e88de75446dc2bc073ca90a27e0fc7b67183e5a675eed9e08"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "5a7e544a6b07b85a51852edb05dbc598dd10917782fd24d5563772459bdb99a1",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 18,
+      "object_sha256": "12e3313bdff868388a6fac4ffeeea7434b84f0e79d81b21fa1e166a12cb9ad25",
+      "original_sources_sha256": [
+        "49f2979731a30eae9373cec200296901ac2c5d258d295dbb94b2f06e54b6158d"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "dc1296733561bb74000aa34ae19daa455184be0fe6a7064a081664097f558501",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 19,
+      "object_sha256": "a558591caa88b521ffaf2b62c61b83c1791c36a9e4f60b25ba2f37fdae1a5f27",
+      "original_sources_sha256": [
+        "44272fbdd7280ab03e1f4bbab1d0df001cabe3cdb5a4cd2c33943e60d6587c66"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "6b7d3032894e9dc93248a9e3ee12593e469fd6aaf9dcbf7dbde33b5121e1b092",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 20,
+      "object_sha256": "e65b23f5a37710a6616e1a895c88af3e2ce5f51d2dbc81d806bff6707198eee3",
+      "original_sources_sha256": [
+        "03600a4665dcad9d0e1dcc93c2bf8ef53753ea1e3092b6642c5f79392fe752ee"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "1f84205162192a1cfef758a7d2e05b85acc06ea855ece3927dfc951d64f19bb2",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 21,
+      "object_sha256": "12c3a3c3030e6d166fb4c313bc802493a7d32f1da2f7556c2cd1d30fd5d95959",
+      "original_sources_sha256": [
+        "0f229de673fa01436a79da59cb4874c97d34c34fb3be9419fc165c979f9383d9"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "8bed73551f31e94e727cadb7d8d2510fb96ef73ec6609e3b7817715914930a3b",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 22,
+      "object_sha256": "b1046b03755634c0edf244d3911fa86c838449072238380b410b1c4bf09969a7",
+      "original_sources_sha256": [
+        "b9f0e6102f8f33b29487fd5133e78453d2bdb5cac90621776d47c44beb179d4a"
+      ],
+      "reference": {
+        "检验结果原文可读": {
+          "expected": "no_concern",
+          "field": "item_value",
+          "reference_sha256": "f1ea28facba5c9305c56e7e9997edc19ae7c8f119826575f42758be54ed5d773",
+          "value_present_in_original": true
+        }
+      }
+    }
+  ],
+  "selected_all": true,
+  "skill_rules_sha256": "86c7c8222d5d5030db163521c065029978237e47d2b8bb400a208336f3d01b67",
+  "source_snapshot_sha256": "3d489ed5d94f62b47259618fa1cea516fa2a12e9d0d24d619c897f106a49518e",
+  "source_type": "LAB_ITEM",
+  "target_excluded": 0,
+  "target_unknown": 0
+}

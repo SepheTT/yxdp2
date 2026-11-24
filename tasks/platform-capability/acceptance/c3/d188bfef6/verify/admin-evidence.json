@@ -1,0 +1,86 @@
+{
+  "phase": "admin",
+  "code_revision": "d188bfef6ffcfa564c6057715428ef9cd33aa75f",
+  "binding_snapshot": {
+    "path": "tasks/platform-capability/acceptance/c3/d188bfef6/verify/binding-preflight.json",
+    "sha256": "5de7b8765653adfc31a6a0255d31868e324015bcee53e069c59bd3ed07076b9f"
+  },
+  "dataset": {
+    "path": "tasks/platform-capability/acceptance/c3/d188bfef6/verify/dataset.json",
+    "sha256": "6f41c3fc9eb26d2fb5417e658ac4af8270b7030aadafd50116e053a58a5cebbd"
+  },
+  "bindings": {
+    "input.record_source_rows:per_check_packet/v2": "8315d4b3db718f6aaa525eed89fd31bfdf63344ef96198d4dabc0b0c67e01f39",
+    "guarantee.per_check_packet:per_check_packet/v2": "3a19fd0e3b1b37f4518f9c9b339c8329fa29bf1b3e1834d0b78d1798d22b04a6",
+    "material.record.fact_preparation:per_check_packet/v2": "0225d4ad898357e5d5951de6bbd387b2b749a2c27b453dae6bcbbc824e8c3226",
+    "material.record.background_source_rows:per_check_packet/v2": "813700148c436931c31b89a0c9d7f6e8d0145256509c0cfe02be0210ab86bc66",
+    "material.record.original_pages:per_check_packet/v2": "9d181010a06e458bd94123ab8027ac491f42470ccd1379e0684743cdfadfd63b"
+  },
+  "runs": [
+    {
+      "domain": "medication",
+      "status": "success",
+      "actor_role": "admin",
+      "version_id": "4e44b6ba-025f-4c4a-b5ec-fcd9bce3f7d0",
+      "run_id": "e6740d3c-ad1f-4037-86cb-76beef705fea",
+      "evidence_ref": {
+        "path": "tasks/platform-capability/acceptance/c3/d188bfef6/verify/medication-run.json",
+        "sha256": "f71705bd62df8622d74c180d0e7633c406f01c80687169df6218981eb2ccae1d"
+      },
+      "source_ref": {
+        "path": "tasks/platform-capability/acceptance/c3/d188bfef6/verify/medication-frozen.json",
+        "sha256": "967bc2304b0ad52934d643ab15653bdbb889ed249daef53c36bbe234dfe9a8e3"
+      },
+      "http_attempts": 3
+    },
+    {
+      "domain": "laboratory",
+      "status": "success",
+      "actor_role": "admin",
+      "version_id": "7801be7d-700a-4f44-ac60-6b14d3692b6d",
+      "run_id": "7b8eb9a0-67c4-42d1-9384-0d64c2e71827",
+      "evidence_ref": {
+        "path": "tasks/platform-capability/acceptance/c3/d188bfef6/verify/laboratory-run.json",
+        "sha256": "16369298d78ed812af83374b2dd5dcedb3106a1e603a3f83f6f5079b42d0996b"
+      },
+      "source_ref": {
+        "path": "tasks/platform-capability/acceptance/c3/d188bfef6/verify/laboratory-frozen.json",
+        "sha256": "79454ed89d68697871e724cf9c4d94b1539b3075e3fc9d88751deccbccf4252b"
+      },
+      "http_attempts": 3
+    }
+  ],
+  "metrics": {
+    "medication": {
+      "objects": 8,
+      "check_aspects": 2,
+      "expected_pairs": 16,
+      "completed_pairs": 16,
+      "automatic_pairs": 16,
+      "manual_pairs": 0,
+      "hard_citation_rejections": 0,
+      "matches_frozen_reference": 16,
+      "differs_from_frozen_reference": 0,
+      "actual_check_model_calls": 2,
+      "actual_model_http_attempts": 3,
+      "actual_tokens": 17699
+    },
+    "laboratory": {
+      "objects": 22,
+      "check_aspects": 1,
+      "expected_pairs": 22,
+      "completed_pairs": 22,
+      "automatic_pairs": 22,
+      "manual_pairs": 0,
+      "hard_citation_rejections": 0,
+      "matches_frozen_reference": 22,
+      "differs_from_frozen_reference": 0,
+      "actual_check_model_calls": 2,
+      "actual_model_http_attempts": 3,
+      "actual_tokens": 24782
+    }
+  },
+  "member_final_acceptance": "pending",
+  "user_authorization_ref": "user:2026-11-24:C3-step2b",
+  "reference_policy": "字段存在性按各真实来源行逐字独立核实，不形成临床结论。"
+}
