@@ -1,0 +1,188 @@
+{
+  "actor_role": "admin",
+  "aspects": 2,
+  "case_binding_sha256": "0d9006a78e05fa3b7be962e99ef892d2a91583484dd24c094a9b33ee09f37689",
+  "code_revision": "d188bfef6ffcfa564c6057715428ef9cd33aa75f",
+  "domain": "medication",
+  "earlier_unverifiable_candidates": 0,
+  "expected_pairs": 16,
+  "frozen_at": "2026-11-24T13:42:29.790528+00:00",
+  "objects": 8,
+  "other_source_rows": 195,
+  "rows": [
+    {
+      "object_ordinal": 1,
+      "object_sha256": "66b7ad087708bfede0d97f127e51cee7d257b51c7ea2ad452a1daa011cf37806",
+      "original_sources_sha256": [
+        "2a4fe020c690a6a99b96cbc193ed16f3cdde2b910f8e6b2a65103a37a265a701"
+      ],
+      "reference": {
+        "给药剂量原文可读": {
+          "expected": "no_concern",
+          "field": "dose",
+          "reference_sha256": "0e0806c1c180557a34885f8ae7f3c1f67c3514eb83a2829e7a8a4a08f639a17f",
+          "value_present_in_original": true
+        },
+        "药品名称原文可读": {
+          "expected": "no_concern",
+          "field": "drug_name",
+          "reference_sha256": "0335003d334bb6be40bdad398a8a0265b9a598617f6d9ab00b42ff6f1423f704",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 2,
+      "object_sha256": "766dcef4e69ea9168b15aac0f6d7214c8e5a77962fb1fe5f15a4944dd92089c4",
+      "original_sources_sha256": [
+        "f58c3b9723dc0b0fc5aaa50dd969a3386ce217b307e4a03991ab5dc534a7aed5"
+      ],
+      "reference": {
+        "给药剂量原文可读": {
+          "expected": "no_concern",
+          "field": "dose",
+          "reference_sha256": "08f7745327b4d0940360c553e79d48adb708896c32e5b64f3eaf76b49f61e27c",
+          "value_present_in_original": true
+        },
+        "药品名称原文可读": {
+          "expected": "no_concern",
+          "field": "drug_name",
+          "reference_sha256": "160981c08637c39aa6a8798982dde62afb9316c9c97d7d2001023b40ed4f4b09",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 3,
+      "object_sha256": "a7ccf41e370a2a4c07dd332f552dd1dec571c0f60f57e20cbfeafc15088f58d3",
+      "original_sources_sha256": [
+        "0956cb11544623662005196a1053e9708ddf9c202e7da9925576e7b803dd7941"
+      ],
+      "reference": {
+        "给药剂量原文可读": {
+          "expected": "no_concern",
+          "field": "dose",
+          "reference_sha256": "abec60c880b543908df24f9d16491eac5c80962f9759c911073fbac212dbcaa3",
+          "value_present_in_original": true
+        },
+        "药品名称原文可读": {
+          "expected": "no_concern",
+          "field": "drug_name",
+          "reference_sha256": "7a3215b5bb6e3c13e5f5978d7161ccdf6f6751afd90b7bb06b4a48251c3250e7",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 4,
+      "object_sha256": "6ca44f55f1fbb624ee207ebcc0e07d2b74691966b62f04c520bf051f4ace4a89",
+      "original_sources_sha256": [
+        "a1d6dd42691ca3e650148c29647522f4aa25f5f7e731c08ae67d8af290bd9f1c"
+      ],
+      "reference": {
+        "给药剂量原文可读": {
+          "expected": "no_concern",
+          "field": "dose",
+          "reference_sha256": "c9a1a86c297913ece7e01a9b3f2549d7e7d1eb61b6761b4a1d5db3746d710cd5",
+          "value_present_in_original": true
+        },
+        "药品名称原文可读": {
+          "expected": "no_concern",
+          "field": "drug_name",
+          "reference_sha256": "48d11d19c06270a53da06f690fa420da4ac6585f3b071b6b7c87aa50abbe0998",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 5,
+      "object_sha256": "483d8d3b5d098377c96fc766f3f00264198412d3ceb07d5d6c399963104e40a5",
+      "original_sources_sha256": [
+        "e7f9a6e9bdf2e453dc57bffc891644d68fc84a27c0b9ab1387b58476a58e412d"
+      ],
+      "reference": {
+        "给药剂量原文可读": {
+          "expected": "no_concern",
+          "field": "dose",
+          "reference_sha256": "686bbf171cda5760ece5623cdabab9734fdfeacd8128d7edb575b2f2afe671e0",
+          "value_present_in_original": true
+        },
+        "药品名称原文可读": {
+          "expected": "no_concern",
+          "field": "drug_name",
+          "reference_sha256": "9f87affee5381a0e6dbf596d294aa71871aa4d80fb3d652f2453a5571bf0fa28",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 6,
+      "object_sha256": "fabb7f3eb6a320ddb88cde53fe913a7c3075f08093236d3087ab2609bd20d80b",
+      "original_sources_sha256": [
+        "69b327b0370d892a01a1232235ea9068da73966fb40c31cecb1d157de492d148"
+      ],
+      "reference": {
+        "给药剂量原文可读": {
+          "expected": "no_concern",
+          "field": "dose",
+          "reference_sha256": "f8ca3e61a9cda7f37425031b2bbf81322f3b31fbd5faf6c6740ea115782c9e35",
+          "value_present_in_original": true
+        },
+        "药品名称原文可读": {
+          "expected": "no_concern",
+          "field": "drug_name",
+          "reference_sha256": "5b8f8f5a11122a541e9e5ab20c1f592678d64e8d86c8459a3a42abc785edfc11",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 7,
+      "object_sha256": "1995fc564a66d1e0cb5f06f0159b0940652ccf6a7f9e300024456fa63001f444",
+      "original_sources_sha256": [
+        "9408fe8011de1aaf68ec68febede61fb81a2da827040650aa17e430ef7752c17"
+      ],
+      "reference": {
+        "给药剂量原文可读": {
+          "expected": "no_concern",
+          "field": "dose",
+          "reference_sha256": "7dcb9625e80865d93089099762eac1ab70e73c0624c8ee741d22ad4990d73ac7",
+          "value_present_in_original": true
+        },
+        "药品名称原文可读": {
+          "expected": "no_concern",
+          "field": "drug_name",
+          "reference_sha256": "b5a49c17b8d8e102078010d554597cb334cbe275863e16eeda9c86291757c64e",
+          "value_present_in_original": true
+        }
+      }
+    },
+    {
+      "object_ordinal": 8,
+      "object_sha256": "c8b8e1a2d6092219757aa01eeab3fcd7def991690a1966954f596f396d8becd8",
+      "original_sources_sha256": [
+        "35530b4950b86ee43cd9ec8935348ef721e7f578807276b011f68ad911048854"
+      ],
+      "reference": {
+        "给药剂量原文可读": {
+          "expected": "no_concern",
+          "field": "dose",
+          "reference_sha256": "77a84caf5830018ea50e930696835204a42cd827fd9cb67163119aaa38b2a532",
+          "value_present_in_original": true
+        },
+        "药品名称原文可读": {
+          "expected": "no_concern",
+          "field": "drug_name",
+          "reference_sha256": "16fb28a9fe8f8498c679ae6c27d753befc64eb9778938d8ae7bd7501b592483e",
+          "value_present_in_original": true
+        }
+      }
+    }
+  ],
+  "selected_all": true,
+  "skill_rules_sha256": "0c9d0fc1312bd8bd10694e91ba7b9cab3d31ebef7bb54533780a43b20a2b000f",
+  "source_snapshot_sha256": "c3d950d231b12d1cdbb31ab9f6cab88c91c92f667ca9c3c013c6b70bea120323",
+  "source_type": "MEDICATION",
+  "target_excluded": 0,
+  "target_unknown": 0
+}

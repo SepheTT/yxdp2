@@ -1,0 +1,78 @@
+{
+  "evidence_kind": "readonly_preflight",
+  "code_revision": "d188bfef6ffcfa564c6057715428ef9cd33aa75f",
+  "registration_eligible": false,
+  "real_admin_login_verified": true,
+  "db_transaction_read_only": true,
+  "approved_35b_route_contract_passed": true,
+  "retained_admin_v2_preview_count": 31,
+  "eligible_same_revision_admin_runs": 0,
+  "model_calls": 0,
+  "studios_created": 0,
+  "target_options": [
+    {
+      "id": "item_name",
+      "fields": {},
+      "classification_supported": false
+    },
+    {
+      "id": "MEDICATION",
+      "fields": {},
+      "classification_supported": true
+    }
+  ],
+  "inventory": {
+    "all_active_versions": 112,
+    "snapshot_errors": {
+      "ValueError": 2
+    },
+    "all_active": {
+      "MEDICATION": {
+        "valid_versions": 110,
+        "positive_min": 8,
+        "small_counts": {
+          "3": 0,
+          "4": 0,
+          "5": 0
+        },
+        "positive_versions": 110
+      },
+      "LAB_ITEM": {
+        "valid_versions": 110,
+        "positive_min": 22,
+        "small_counts": {
+          "3": 0,
+          "4": 0,
+          "5": 0
+        },
+        "positive_versions": 109
+      }
+    },
+    "defaults": {
+      "MEDICATION": {
+        "valid_versions": 110,
+        "positive_min": 8,
+        "small_counts": {
+          "3": 0,
+          "4": 0,
+          "5": 0
+        },
+        "positive_versions": 110
+      },
+      "LAB_ITEM": {
+        "valid_versions": 110,
+        "positive_min": 22,
+        "small_counts": {
+          "3": 0,
+          "4": 0,
+          "5": 0
+        },
+        "positive_versions": 109
+      }
+    },
+    "potential": {
+      "MEDICATION": [],
+      "LAB_ITEM": []
+    }
+  }
+}

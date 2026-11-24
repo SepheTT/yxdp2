@@ -1,0 +1,448 @@
+{
+  "auth": {
+    "at": "2026-11-24T13:43:37.495218+00:00",
+    "auth": "product_login",
+    "role": "admin"
+  },
+  "saved": {
+    "actor_role": "admin",
+    "checkpoint_sha256": "dbe2e68e94929e493ee1959e8421739f6532b1ed4648d7a69794a6d3d5b9bfa4",
+    "confirmation_sha256": "e362ea1f3c866526ca081866cb7db71408d11054d879907e558a2be06052d461",
+    "domain": "medication",
+    "expected_pairs": 16,
+    "form_draft_id": "5e1742a9-c854-4395-8ec2-5337bf961cb3",
+    "narrative_columns": 2,
+    "object_count": 8,
+    "saved_version_readback_sha256": "514ad91190440c5846c020cc1c241114284d75906e97e70f3db12308f2a6d602",
+    "skill_id": "e90fda73-3905-4fac-a7ab-5e3a49ddb81e",
+    "skill_version_id": "4e44b6ba-025f-4c4a-b5ec-fcd9bce3f7d0",
+    "source_row_kind": "MEDICATION",
+    "version_number": 1
+  },
+  "preflight": {
+    "at": "2026-11-24T13:43:41.262351+00:00",
+    "concurrency": 4,
+    "declared_narrative_document_type": true,
+    "domain": "medication",
+    "frozen_rows_sha256": "3ae1c9b1b84d405a6732acece4099c46a28aa7766ddc8f8dbe02f5407b157dae"
+  },
+  "preview_stream": {
+    "launch": {
+      "at": "2026-11-24T13:43:42.481445+00:00",
+      "cutoff": 9,
+      "domain": "medication",
+      "max_calls": 12,
+      "run_id": "e6740d3c-ad1f-4037-86cb-76beef705fea"
+    },
+    "settled": {
+      "at": "2026-11-24T13:44:09.652933+00:00",
+      "attempts": 3,
+      "domain": "medication",
+      "elapsed_seconds": 28.4,
+      "run_id": "e6740d3c-ad1f-4037-86cb-76beef705fea",
+      "state": "success",
+      "stream_lines": 4,
+      "stream_sha256": "3ecbcb58a75c0d7f136d894b9b34b68a3830e765d6d6d47d14890e7f4962b610"
+    }
+  },
+  "audit": {
+    "actor_role": "admin",
+    "actual_route_identity_sha256": "10365f24cf80d961bd9dde562a5d9b0e5b090757e6f5f535b296ed502a68bb30",
+    "all_manifest_sent": true,
+    "all_stage_seals_verified": true,
+    "authoring_candidate_verified": true,
+    "code_revision": "d188bfef6ffcfa564c6057715428ef9cd33aa75f",
+    "completion": {
+      "addressed_pairs": 16,
+      "automatic_pairs": 16,
+      "clinical_manual_pairs": 0,
+      "correction_counts": {},
+      "counts": {
+        "issue": 0,
+        "manual_required": 0,
+        "no_concern": 16,
+        "not_applicable": 0,
+        "not_checked": 0,
+        "out_of_scope": 0
+      },
+      "evidence_warning_pairs": 16,
+      "expected_pairs": 16,
+      "host_missing_pairs": 0,
+      "host_pairs": 0,
+      "model_pairs": 16,
+      "model_submitted_pairs": 16,
+      "rejected_pairs": 0,
+      "resolved_pairs": 16,
+      "status": "complete",
+      "stop_reason": null,
+      "uncompleted_pairs": 0
+    },
+    "coverage": {
+      "all_originals_read": true,
+      "background_sets": 1,
+      "missing_originals": 0,
+      "narrative_segments": 1,
+      "preparation_complete": true,
+      "record_originals_expected": 8,
+      "record_originals_read": 8,
+      "selected_source_rows": 8
+    },
+    "domain": "medication",
+    "eligible_admin_evidence": true,
+    "hard_citation_failure_codes": {},
+    "identity_checks": {
+      "denominator_matches_preview": true,
+      "record_matches": true,
+      "route_matches": true,
+      "runtime_matches": true,
+      "skill_hash_matches": true
+    },
+    "independent_comparison": {
+      "diff": 0,
+      "match": 16
+    },
+    "item_comparison": [
+      {
+        "aspect": "药品名称原文可读",
+        "expected": "no_concern",
+        "field": "drug_name",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 1,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "给药剂量原文可读",
+        "expected": "no_concern",
+        "field": "dose",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 1,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "药品名称原文可读",
+        "expected": "no_concern",
+        "field": "drug_name",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 2,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "给药剂量原文可读",
+        "expected": "no_concern",
+        "field": "dose",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 2,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "药品名称原文可读",
+        "expected": "no_concern",
+        "field": "drug_name",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 3,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "给药剂量原文可读",
+        "expected": "no_concern",
+        "field": "dose",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 3,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "药品名称原文可读",
+        "expected": "no_concern",
+        "field": "drug_name",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 4,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "给药剂量原文可读",
+        "expected": "no_concern",
+        "field": "dose",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 4,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "药品名称原文可读",
+        "expected": "no_concern",
+        "field": "drug_name",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 5,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "给药剂量原文可读",
+        "expected": "no_concern",
+        "field": "dose",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 5,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "药品名称原文可读",
+        "expected": "no_concern",
+        "field": "drug_name",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 6,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "给药剂量原文可读",
+        "expected": "no_concern",
+        "field": "dose",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 6,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "药品名称原文可读",
+        "expected": "no_concern",
+        "field": "drug_name",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 7,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "给药剂量原文可读",
+        "expected": "no_concern",
+        "field": "dose",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 7,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "药品名称原文可读",
+        "expected": "no_concern",
+        "field": "drug_name",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 8,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      },
+      {
+        "aspect": "给药剂量原文可读",
+        "expected": "no_concern",
+        "field": "dose",
+        "hard_citation_failures": [],
+        "manual_reason_code": null,
+        "match": true,
+        "object_basis_verified": true,
+        "object_ordinal": 8,
+        "observed": "no_concern",
+        "soft_warnings": [
+          "reference_original_basis_missing"
+        ],
+        "uncompleted_reason_codes": []
+      }
+    ],
+    "literal_warning_codes": {
+      "reference_original_basis_missing": 16
+    },
+    "manual_reason_codes": {},
+    "mock": false,
+    "packet_manifests": [
+      {
+        "item_key_sha256": "407a8fa2ff9103f507cfd75f789b5a7f16c8229f1c55600e9ee276c0a9d94171",
+        "manifest_sha256": "3a2df7e57741ec52bc7dd35e49a51607b4c6b81c678980cc312c1d16737aa2fa",
+        "messages_sha256": "d1734ad01fa159e363a69fcf957fb72354140c30aba3d84f8b3259d61b312d90",
+        "recorded_in_sealed_result": true,
+        "request_id_sha256": "31209532757e327ca08633c5ed1de8f13cb79008d689f507bcd30891103acdf5",
+        "round_index": 0,
+        "successful_transport_audit": {
+          "audit_sha256": "05ffa55be7e25aea1c35054af2c96e47f999a65da855c7283060054a4a4f15d6",
+          "count_receipt_message_sha256": "15fee532b25e5f20fcd3d8325b58a651a48c1faca0c1c60db8620e267d765220",
+          "http_request_sha256": "35c9a038e05751795e9142fc9890a799a66921a76c3cb70bc7a81a4b0f1131f2"
+        },
+        "target_pairs": 10
+      },
+      {
+        "item_key_sha256": "ca5796578f39aef031f52566632633ba525355c05c740919a0b99ffaac307bf0",
+        "manifest_sha256": "879b5a6827e6063792e0d4b0f8ac772a527a201f9c888b319b14b35168c1ec9a",
+        "messages_sha256": "2e23ecdf53e5f9c41233a889cd8948897cfbbeab05dd2a05345f70de1ab8d9e1",
+        "recorded_in_sealed_result": true,
+        "request_id_sha256": "1e163a9fbeaa18aa9d65e022a9a4193a7d73d6e9fbb74e2011780ccea922f026",
+        "round_index": 0,
+        "successful_transport_audit": {
+          "audit_sha256": "3e2e670c0f61c29abcb496cd2f126f2fd2633a6d060c8b4f75c5a2d3c3bf1d9f",
+          "count_receipt_message_sha256": "9ec847bd373cfdff24d36f2325772291aad7bd49982d849905ce9991039e5645",
+          "http_request_sha256": "1478efae62b57049b96aabfbc05606321191ae631db3500d7ba4296f6531f380"
+        },
+        "target_pairs": 6
+      }
+    ],
+    "packet_proof_qualified": true,
+    "persisted_report_sha256": "d99713c7acaadcb0d70c2491055e786b9613466a47fc440a9dd65726ed9da65a",
+    "preparation_aggregate_seal_verified": true,
+    "preparation_sha256": "074c061d97965a1653bd3b898a4b41e6e133fe0f0cfbff934a6f2b1b09c02d1d",
+    "real_product": true,
+    "reconciled_usage": {
+      "actual_tokens": 17699,
+      "admitted_attempts": 3,
+      "errors": [],
+      "http_attempts": 3,
+      "inflight_reserved": 0,
+      "stage_counts": {
+        "check_packet_v2": 2,
+        "narrative_prepare/v1": 1
+      },
+      "unknown_reserved": 0
+    },
+    "report_readback_verified": true,
+    "run_id": "e6740d3c-ad1f-4037-86cb-76beef705fea",
+    "runtime_contract": "per_check_packet/v2",
+    "runtime_frozen_sha256": "845fe63508f251c2ae2d901d74b1fa1ac5b9634724e245b70a25b4513d4b958d",
+    "runtime_preparation_sha256": "27b0c5d45abd665e9cc719e25f85efc642372a8208338cce12ea076f4eff2661",
+    "saved_version_readback_sha256": "514ad91190440c5846c020cc1c241114284d75906e97e70f3db12308f2a6d602",
+    "skill_id": "e90fda73-3905-4fac-a7ab-5e3a49ddb81e",
+    "skill_version_id": "4e44b6ba-025f-4c4a-b5ec-fcd9bce3f7d0",
+    "stage_seals": [
+      {
+        "attempt": 1,
+        "attempts_sha256": "48272b7662811122e77648660b7318fc0441f7d2591c1f382543ac10cf5b7b9e",
+        "frozen_input_sha256": "ebe3f93efbb642dbabba1677946f90b20fc29439b317f40341cb1b0cd6171b47",
+        "item_key_sha256": "9398f5e2dd051ce523d8d610e55a7f9e0fe91ebcfe5fe8d3905df7dac2a3e7c1",
+        "profile": "narrative_prepare/v1",
+        "response_rounds": [],
+        "result_sha256": "6b8aa4b20cfe87ac39524553f0b68494a7f1c6270587dae24ff580c09c55346e",
+        "seal_verified": true,
+        "status": "success"
+      },
+      {
+        "attempt": 1,
+        "attempts_sha256": "5b961f1e5db7102a6c9b911291986698c3dec3e133acd3d2353c68d9e2d74f57",
+        "frozen_input_sha256": "d635e16e3aad1845570db0d080de4f416af13527097456e0d03e7b872017c8e3",
+        "item_key_sha256": "407a8fa2ff9103f507cfd75f789b5a7f16c8229f1c55600e9ee276c0a9d94171",
+        "profile": "per_check_packet/v2",
+        "response_rounds": [
+          0
+        ],
+        "result_sha256": "725c79cf4dfca44110b194a12dac0797f02ed5047251912ad1cd7722b2d3aef5",
+        "seal_verified": true,
+        "status": "success"
+      },
+      {
+        "attempt": 1,
+        "attempts_sha256": "cac44d25a03f12fb831ebde6e74dd5c3c2e996501ec17b5f4b96bdc612d32c19",
+        "frozen_input_sha256": "7aa802ea8dd955430795be3ce34d8407e73fe8c000910baa3261141a6e062cfa",
+        "item_key_sha256": "ca5796578f39aef031f52566632633ba525355c05c740919a0b99ffaac307bf0",
+        "profile": "per_check_packet/v2",
+        "response_rounds": [
+          0
+        ],
+        "result_sha256": "f40ec1e742f117fbda597e7b33b95c1129d5ffb3045066db21440539c7536ab9",
+        "seal_verified": true,
+        "status": "success"
+      }
+    ],
+    "status": "success",
+    "transport_stub": false
+  }
+}
