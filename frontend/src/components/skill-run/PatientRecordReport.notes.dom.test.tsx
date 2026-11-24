@@ -94,8 +94,8 @@ const itemReport = {schema_version: 'check_items/v1' as const, clinical_review_s
  conclusion:'请核对',reason:'合成原因',recommendation:'请药师核对',basis:[],basis_status:{object_original:'verified',reference_original:'not_found'},evidence_floor_verdict:'需人工',gap_reasons:[],clinical_review_status:'pending'}))};
 const itemResult=render(<RunResultRenderer detail={{run_id:'items',status:'success',runner_scope:'general',events:[],
  analysis_result:{output:'文字回退不应显示',output_object:itemReport}}}/>);
-assert.ok(itemResult.getByRole('region',{name:'逐项检查结果'}));
-assert.ok(itemResult.getByText(/需要人工的对象/));
-assert.equal(itemResult.queryByText(/正常对象不展开/),null);
+assert.ok(itemResult.getByRole('table',{name:'本次检查的对象'}));
+assert.ok(itemResult.getByRole('rowheader',{name:/需要人工的对象/}));
+assert.ok(itemResult.getByRole('rowheader',{name:/正常对象不展开/}));
 assert.equal(itemResult.queryByText('文字回退不应显示'),null);
 cleanup();console.log('Persisted check_items report uses structured result entry: passed');

@@ -138,9 +138,13 @@ test('全文退回章节和抽样范围显示宿主说明，缺失的真实上�
 
 test('新摘要覆盖逐项结果时不再重复渲染旧停止原因', () => {
   const sample=cases.find((s:any)=>s.name==='incomplete');
-  const report={...sample.report,result_completion:limitCompletion()};
+  const c=limitCompletion();
+  const report={...sample.report,completion:{...sample.report.completion,stop_reason:'input_cap'},result_completion:c};
   const page=render(<CheckItemsReport report={report}/>);
-  assert.equal(page.getAllByRole('region',{name:'运行限额说明'}).length,1);
+  const notice=page.getAllByRole('region',{name:'运行限额说明'});
+  assert.equal(notice.length,1);
+  assert.equal(page.getAllByText(c.runtime_limits.message).length,1);
+  assert.equal(page.queryByText('资料太多，超出一次能处理的量'),null);
   assert.equal(page.queryByText(/^停止原因：/),null);
 });
 
@@ -160,9 +164,18 @@ test('作者行和章节结果同时保留宿主限额提示与原来已保存�
 test('同一后端结论用于病历、逐项、作者页面与 Word，不能从 0 问题推导通过', () => {
   for (const sample of cases) {
     const c = sample.completion;
-    const Component = sample.report.schema_version === 'check_items/v1' ? CheckItemsReport : PatientRecordReport;
+    const items = sample.report.schema_version === 'check_items/v1';
+    const Component = items ? CheckItemsReport : PatientRecordReport;
     const page = render(<Component report={{...sample.report,result_completion:c}} />);
-    assert.ok(page.getAllByText(c.label).length);
+    if (items) {
+      if (c.manual_count) {
+        assert.ok(page.getByRole('heading',{level:2,name:'未发现问题，2 项需人工确认'}));
+        assert.doesNotMatch(page.container.textContent || '',/检查未完成/);
+      } else if (c.state === 'incomplete') {
+        assert.ok(page.getByRole('heading',{name:'未完成的检查'}));
+        assert.doesNotMatch(page.container.textContent || '',/全部已检查|未发现问题/);
+      } else assert.ok(page.getByRole('heading',{name:'未发现问题'}));
+    } else assert.ok(page.getAllByText(c.label).length);
     if (sample.name === 'question_completed') {
       assert.doesNotMatch(page.container.textContent || '', /未见问题|通过|全部检查完成/);
     }

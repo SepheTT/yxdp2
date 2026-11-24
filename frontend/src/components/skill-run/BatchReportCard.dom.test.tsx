@@ -8,6 +8,7 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 
 Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true });
 let state: any = { status: 'waiting', can_generate: false };
 let notPrepared = false;
+let confirmations = 0;
 let requested = 0; let downloads: any[] = []; let details = 0;
 let tick: (() => void) | undefined;
 window.setInterval = ((cb: () => void) => { tick = cb; return 1; }) as any;
@@ -18,10 +19,69 @@ require.cache[apiId] = { id: apiId, filename: apiId, loaded: true, exports: {
   regenerateBatchReport: async () => { requested++; return { parent_run_id: 'r', status: 'pending', can_generate: true }; },
   downloadChatArtifact: async (...args: any[]) => { downloads.push(args); },
   downloadResultView: async (runId: string) => { downloads.push([runId, 'live']); return new Blob(); },
+  confirmBatchReport: async () => { confirmations++; return { parent_run_id: 'r', ...state, confirmed: true }; },
 } } as any;
 const { BatchReportCard } = require('./BatchReportCard');
 const { render, cleanup, screen, fireEvent, waitFor } = require('@testing-library/react');
-afterEach(() => { cleanup(); requested = 0; downloads = []; details = 0; tick = undefined; notPrepared=false; });
+afterEach(() => { cleanup(); requested = 0; downloads = []; details = 0; tick = undefined; notPrepared=false; confirmations=0; });
+test('a saved check-items batch offers first generation as a normal status', async () => {
+  state = { report_kind: 'check_items', status: 'failed', failure_code: 'not_requested', can_generate: true };
+  render(<BatchReportCard runId="r" runStatus="success" />);
+  await screen.findByText('尚未生成汇总报告');
+  assert.equal(screen.queryByRole('alert'), null);
+  assert.equal(requested, 0);
+  fireEvent.click(screen.getByRole('button', { name: '生成汇总报告', exact: true }));
+  await waitFor(() => assert.equal(requested, 1));
+});
+test('check-items offers the report snapshot only when Word is shortened', async () => {
+  state = { report_kind: 'check_items', status: 'done', can_generate: true, docx_path: 'exports/batch-a.docx',
+    xlsx_path: 'exports/batch-b.xlsx' };
+  const view = render(<BatchReportCard runId="r" runStatus="success" onDownloadDetails={async () => { details++; }} />);
+  await screen.findByRole('button', { name: '下载汇总 Word' });
+  assert.equal(screen.queryByText(/人工修改结果后/), null);
+  assert.equal(screen.queryByRole('button', { name: '下载汇总明细 Excel' }), null);
+  fireEvent.click(screen.getByRole('button', { name: '导出全部明细 Excel' }));
+  await waitFor(() => assert.equal(details, 1));
+  state = { ...state, word_truncated: true };
+  view.rerender(<BatchReportCard runId="r" runStatus="cancelled" onDownloadDetails={async () => { details++; }} />);
+  fireEvent.click(await screen.findByRole('button', { name: '下载汇总明细 Excel' }));
+  await waitFor(() => assert.deepEqual(downloads.map(d => d[1]), ['exports/batch-b.xlsx']));
+});
+test('a check-items authoring trial can confirm the downloaded summary', async () => {
+  state = { report_kind: 'check_items', status: 'done', can_generate: true, docx_path: 'exports/batch-a.docx',
+    xlsx_path: 'exports/batch-b.xlsx' };
+  let refreshed = 0;
+  render(<BatchReportCard runId="trial" onConfirmed={() => { refreshed++; }} />);
+  await screen.findByRole('button', { name: '下载汇总 Word' });
+  fireEvent.click(screen.getByRole('button', { name: '我已核对汇总与明细一致' }));
+  await screen.findByRole('button', { name: '已核对汇总与明细一致' });
+  assert.equal(confirmations, 1);
+  assert.equal(refreshed, 1);
+});
+for (const [buttonName, extension] of [['下载汇总 Word', 'docx'], ['下载汇总明细 Excel', 'xlsx']]) {
+  test(`report GET hides stale links before ${extension} download and restores regenerated links`, async () => {
+    const completed = { report_kind: 'check_items', status: 'done', can_generate: true,
+      docx_path: 'exports/batch-a.docx', xlsx_path: 'exports/batch-a.xlsx', word_truncated: true };
+    state = completed;
+    render(<BatchReportCard runId="r" runStatus="success" />);
+    const download = await screen.findByRole('button', { name: buttonName });
+    state = { report_kind: 'check_items', status: 'failed', can_generate: true, failure_code: 'batch_report_stale',
+      reason: '批量结果有更新，请重新生成汇总报告', docx_path: null, xlsx_path: null };
+    fireEvent.click(download);
+    await screen.findByText('批量结果有更新，请重新生成汇总报告');
+    assert.deepEqual(downloads, []);
+    assert.equal(screen.queryByRole('button', { name: '下载汇总 Word' }), null);
+    assert.equal(screen.queryByRole('button', { name: '下载汇总明细 Excel' }), null);
+    assert.ok(screen.getByRole('button', { name: '导出全部明细 Excel' }));
+    fireEvent.click(screen.getByRole('button', { name: '重新生成汇总报告' }));
+    await screen.findByText('生成中，完成后可下载。');
+    assert.equal(requested, 1);
+    state = { ...completed, docx_path: 'exports/batch-new.docx', xlsx_path: 'exports/batch-new.xlsx' };
+    await React.act(async () => { tick?.(); });
+    fireEvent.click(await screen.findByRole('button', { name: buttonName }));
+    await waitFor(() => assert.deepEqual(downloads.map(d => d[1]), [`exports/batch-new.${extension}`]));
+  });
+}
 test('a newly launched batch waits for preparation instead of showing a report error',async()=>{
   notPrepared=true;
   render(<BatchReportCard runId="r" runStatus="running"/>);

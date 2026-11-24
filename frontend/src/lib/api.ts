@@ -12272,6 +12272,8 @@ export function listPendingEncounterTrials(): Promise<{ items: (EncounterTrialRe
 }
 
 export type BatchReport = {
+  report_kind?: 'check_items';
+  word_truncated?: boolean;
   confirmed?: boolean;
   delivery_scope?: {check: string; summary: string; verification: string} | null;
   runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;

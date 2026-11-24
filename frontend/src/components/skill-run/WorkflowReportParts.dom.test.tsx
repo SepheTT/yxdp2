@@ -76,3 +76,49 @@ test('adopted record evidence reuses frozen original links, table evidence stays
  const a=screen.getByRole('link',{name:/查看原页/});assert.equal(a.getAttribute('href'),'/patient-records/synthetic-e?version=frozen-v&page=3&unit=u');
  assert.ok(screen.getByText(/原表第 2 行/));
 });
+
+test('two embedded reports isolate source selection; the full child uses its own review envelope',async()=>{
+ const {item,report}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+ const {fireEvent}=require('@testing-library/react');
+ const api=require('@/lib/api'), patches:{runId:string;body:unknown}[]=[];
+ const reads:string[]=[];
+ const originalGet=api.getItemReviews, originalSave=api.saveItemReview;
+ api.getItemReviews=async(runId:string)=>{
+  reads.push(runId);
+  return {report_hash:'hash-'+runId,total:1,pending_count:1,editable:true,items:[{
+   item_key:'items/0',item_hash:'item-'+runId,revision:7,status:'pending',note:'',title:'合成检查',history:[],
+  }]};
+ };
+ api.saveItemReview=async(runId:string,body:unknown)=>{patches.push({runId,body});return api.getItemReviews(runId);};
+ const c=completion({expected:2,issue_count:2,can_claim_clear:false});
+ for (const id of ['parent','a','b']) {
+  const saved=report('success');
+  saved.items=[1,2].map(n=>({...item(n,'issue'),object_name:`对象 ${id} ${n}`,
+   basis:[{...item(n,'issue').basis[0],quote:`摘录 ${id} ${n}`}]}));
+  saved.completion.expected_pairs=2;
+  fixtures[id]={run_id:id,runner_scope:'general',status:'success',events:[],item_review_report_hash:'hash-'+id,
+   result_completion:c,analysis_result:{output_object:saved}};
+ }
+ try {
+  const view=render(<RunResultRenderer detail={{...fixtures.parent,workflow_trace:{format:'general_workflow_v2',nodes:[node('a',c),node('b',c)]}}}/>);
+  await waitFor(()=>assert.equal(screen.getAllByRole('complementary',{name:'理由与原文'}).length,2));
+  const a=within(screen.getByRole('region',{name:'逐项部分'}));
+  const b=within(screen.getByRole('region',{name:'整体部分'}));
+  const secondFinding=within(b.getByRole('region',{name:'存在问题'})).getAllByRole('listitem')[1];
+  fireEvent.click(within(secondFinding).getByRole('button',{name:'本条原文'}));
+  assert.ok(within(a.getByRole('complementary')).getByText('摘录 a 1'));
+  assert.ok(within(b.getByRole('complementary')).getByText('摘录 b 2'));
+  assert.equal(screen.queryByRole('combobox'),null);
+  assert.equal(patches.length,0);
+  assert.equal(b.getByRole('link',{name:'打开该部分完整结果'}).getAttribute('href'),'/skill-runs/b');
+  assert.deepEqual(reads,['parent']);
+  view.unmount();
+
+  render(<RunResultRenderer detail={fixtures.b}/>);
+  const control=await screen.findByRole('combobox');
+  fireEvent.change(control,{target:{value:'resolved'}});
+  fireEvent.click(screen.getByRole('button',{name:'保存处理'}));
+  await waitFor(()=>assert.deepEqual(patches,[{runId:'b',body:{item_key:'items/0',item_hash:'item-b',
+   expected_revision:7,status:'resolved',note:'',item_index:undefined}}]));
+ } finally {api.getItemReviews=originalGet;api.saveItemReview=originalSave;}
+});

@@ -18,13 +18,14 @@ from app.services.run_artifact_service import ensure_run_read_access
 
 log = logging.getLogger(__name__)
 DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+STALE_REPORT = '批量结果有更新，请重新生成汇总报告'
 PROMPTS = Path(__file__).resolve().parents[1] / 'llm' / 'prompts' / 'tasks'
 TOOLS = [dict(type='function', function=dict(name='run_python', description='在无网络沙箱运行 Python，读取 /input，写文件到 /output。',
     parameters=dict(type='object', properties=dict(code=dict(type='string')), required=['code'], additionalProperties=False)))]
 
 
 def report_requirement(schema):
-    return str((schema.get('batch_report') or {}).get('requirement') or '').strip() or (PROMPTS / 'batch_report_default.md').read_text()
+    return _custom_requirement(schema) or (PROMPTS / 'batch_report_default.md').read_text()
 
 
 def cells_hash(data):
@@ -38,50 +39,79 @@ def cells_hash(data):
         book.close()
 
 
-def report_identity(report, schema):
+def report_identity(report, schema, *, kind=None):
     return dict(started_at=str(report.get('started_at')), snapshot_hash=report.get('snapshot_hash'),
-                requirement=report_requirement(schema))
+                requirement='' if kind == 'check_items' else report_requirement(schema))
+
+
+def _check_items_snapshot_matches(conn, row, contract, profile, *, user_id, row_count, snapshot_hash, lock_children=False):
+    from app.services.check_items_batch_report import read_summary
+
+    try:
+        summary = read_summary(conn, row, contract, profile, user_id=user_id, lock_children=lock_children)
+    except ResultViewError:
+        return False
+    return len(summary.objects) == row_count and summary.snapshot_hash == snapshot_hash
+
+
+def _check_items_report_matches(conn, row, schema, profile, report, *, user_id, lock_children=False):
+    return (bool(report) and report['status'] == 'done' and _terminal(row)
+            and not _request_precedes_end(report, row, 'check_items')
+            and _check_items_snapshot_matches(conn, row, schema['result_contract'], profile, user_id=user_id,
+                row_count=report['row_count'], snapshot_hash=report['snapshot_hash'], lock_children=lock_children))
 
 
 def report_matches(conn, run_id, *, user_id, role, require_confirmation=True, lock=False):
     """Match current ledger, edited details, report settings and author review."""
-    row, schema = _parent(conn, run_id, user_id=user_id, role=role)
+    row, schema, profile = _parent(conn, run_id, user_id=user_id, role=role)
+    kind = _report_kind(schema, profile)
+    if not kind:
+        return False
     if lock:
         row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s' + (' FOR SHARE' if lock else ''), (run_id,))
-    if not report or report.get('status') != 'done' or not _terminal(row):
-        return False
-    if lock:
-        from app.core.database import fetch_all
-        # Result edits take each child run's UPDATE lock; continuation changes
-        # the parent. Keep those snapshots stable until publication commits.
-        fetch_all(conn, 'SELECT run_id FROM general_runs WHERE parent_run_id=%s ORDER BY run_id FOR SHARE', (run_id,))
-    rows, shape = batch_rows(conn, run_id, user_id=user_id, role=role, reader=False)
-    count = fetch_one(conn, 'SELECT count(*) AS n FROM workflow_v2_iteration_items WHERE parent_run_id=%s', (run_id,))
-    if not rows or len(rows) != report.get('row_count') or len(rows) != (count or {}).get('n'):
-        return False
-    if cells_hash(author_rows_xlsx(schema.get('author_shape') or shape, rows, reader=False)) != report.get('snapshot_hash'):
-        return False
-    from app.services.patient_record_publish_service import _timestamp
-    if row.get('ended_at') and _timestamp(report.get('started_at')) < _timestamp(row['ended_at']):
-        return False
+    if kind == 'check_items':
+        if not _check_items_report_matches(conn, row, schema, profile, report, user_id=user_id, lock_children=lock):
+            return False
+    else:
+        if not report or report.get('status') != 'done' or not _terminal(row) or _request_precedes_end(report, row, kind):
+            return False
+        if lock:
+            from app.core.database import fetch_all
+            # Result edits take each child run's UPDATE lock; continuation changes
+            # the parent. Keep those snapshots stable until publication commits.
+            fetch_all(conn, 'SELECT run_id FROM general_runs WHERE parent_run_id=%s ORDER BY run_id FOR SHARE', (run_id,))
+        rows, shape = batch_rows(conn, run_id, user_id=user_id, role=role, reader=False)
+        count = fetch_one(conn, 'SELECT count(*) AS n FROM workflow_v2_iteration_items WHERE parent_run_id=%s', (run_id,))
+        if not rows or len(rows) != report.get('row_count') or len(rows) != (count or {}).get('n'):
+            return False
+        data = author_rows_xlsx(schema.get('author_shape') or shape, rows, reader=False)
+        if cells_hash(data) != report.get('snapshot_hash'):
+            return False
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
-    return not require_confirmation or snapshot.get('batch_report_confirmation') == report_identity(report, schema)
+    return not require_confirmation or snapshot.get('batch_report_confirmation') == report_identity(report, schema, kind=kind)
 
 
 def confirm_report(conn, run_id, *, user_id, role):
-    row, schema = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
+    row, schema, profile = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
     if row['user_id'] != user_id:
         raise ResultViewError('access_denied', 403)
-    if not report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False, lock=True):
+    kind = _report_kind(schema, profile)
+    # The deterministic path takes its final parent lock up front. Upgrading a
+    # shared lock while a worker holds another share lock can deadlock the pair.
+    if kind != 'check_items' and not report_matches(
+        conn, run_id, user_id=user_id, role=role, require_confirmation=False, lock=True,
+    ):
         raise ResultViewError('batch_report_review_stale', 409)
     # Serialize confirmation against regeneration and continuation.
     row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR UPDATE', (run_id,))
-    if not report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False):
+    current = (_check_items_report_matches(conn, row, schema, profile, report, user_id=user_id, lock_children=True)
+               if kind == 'check_items' else report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False))
+    if not current:
         raise ResultViewError('batch_report_review_stale', 409)
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
-    snapshot['batch_report_confirmation'] = report_identity(report, schema)
+    snapshot['batch_report_confirmation'] = report_identity(report, schema, kind=kind)
     execute(conn, 'UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
             (json.dumps(snapshot, ensure_ascii=False), run_id))
     conn.commit()
@@ -132,8 +162,27 @@ def _parent(conn, run_id, *, user_id, role, generate=False):
     schema = loads_json((version or {}).get('output_schema_json'), {}) or {}
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
     if snapshot.get('batch_report') is not None:
-        schema = {**schema, 'batch_report': snapshot['batch_report']}
-    return row, schema
+        schema = {**schema, 'batch_report': snapshot['batch_report'],
+                  '_child_has_custom_batch_report': bool(_custom_requirement(schema))}
+    return row, schema, profile
+
+
+def _custom_requirement(schema):
+    return str((schema.get('batch_report') or {}).get('requirement') or '').strip()
+
+
+def _report_kind(schema, profile):
+    if schema.get('decision_rules'):
+        return 'decision'
+    if schema.get('author_shape'):
+        return 'author'
+    expected = {'encounter_batch_v1': 'patient_record_report', 'user_table_review/v1': 'table_review_report'}
+    contract = schema.get('result_contract') or {}
+    if (profile in expected and isinstance(contract, dict) and contract.get('schema_version') == 'check_items/v1'
+            and contract.get('kind') == expected[profile]
+            and not (_custom_requirement(schema) or schema.get('_child_has_custom_batch_report'))):
+        return 'check_items'
+    return None
 
 
 def _terminal(row):
@@ -148,20 +197,34 @@ def _terminal(row):
         row['status'] in ('success', 'cancelled') or output.get('batch_status') in ('completed_with_failures', 'partially_completed'))
 
 
-def _view(row, report, schema, *, user_id, role):
+def _terminal_stamp(row):
+    # Cancelling a queued batch can close it before it ever sets ended_at.
+    return row.get('ended_at') or row.get('started_at') or row.get('created_at')
+
+
+def _request_precedes_end(report, row, kind):
+    from app.services.patient_record_publish_service import _timestamp
+
+    end = _timestamp(_terminal_stamp(row) if kind == 'check_items' else row.get('ended_at'))
+    request = _timestamp(report.get('started_at'))
+    return bool(end and (not request or request < end))
+
+
+def _view(row, report, schema, *, user_id, role, kind=None):
     return dict(parent_run_id=row['run_id'], status=report['status'] if report else 'pending' if _terminal(row) else 'waiting',
         reason=(report or {}).get('reason'), failure_code=(report or {}).get('failure_code'),
         row_count=(report or {}).get('row_count'), snapshot_hash=(report or {}).get('snapshot_hash'),
         docx_path=(report or {}).get('docx_path') if (report or {}).get('status') == 'done' else None,
         xlsx_path=(report or {}).get('xlsx_path') if (report or {}).get('status') == 'done' else None,
         model_name=(report or {}).get('model_name'), duration_ms=(report or {}).get('duration_ms'),
-        confirmed=bool(report and (loads_json(row.get('skill_version_snapshot_json'), {}) or {}).get('batch_report_confirmation') == report_identity(report, schema)),
+        confirmed=bool(report and (loads_json(row.get('skill_version_snapshot_json'), {}) or {}).get('batch_report_confirmation') == report_identity(report, schema, kind=kind)),
         can_generate=_terminal(row) and role != 'viewer' and (role == 'admin' or row['user_id'] == user_id))
 
 
 def get_report(conn, run_id, *, user_id, role):
-    row, schema = _parent(conn, run_id, user_id=user_id, role=role)
-    if not schema.get('author_shape') and not schema.get('decision_rules'):
+    row, schema, profile = _parent(conn, run_id, user_id=user_id, role=role)
+    kind = _report_kind(schema, profile)
+    if not kind:
         return dict(_view(row, None, schema, user_id=user_id, role=role), status='not_supported', can_generate=False,
                     reason=None)
     # GET is the only recovery owner; no retry cron, no second paid attempt without a click.
@@ -170,11 +233,19 @@ def get_report(conn, run_id, *, user_id, role):
         (utc_now_iso(), run_id))
     conn.commit()
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s', (run_id,))
+    if kind == 'check_items' and report:
+        if report['status'] == 'done':
+            if not _check_items_report_matches(conn, row, schema, profile, report, user_id=user_id):
+                report = dict(status='failed', reason=STALE_REPORT, failure_code='batch_report_stale')
+        elif not _terminal(row) or report['status'] == 'not_supported' or _request_precedes_end(report, row, kind):
+            report = None
     # A deployment missed the terminal hook. Do not enqueue from GET; let the user regenerate.
     if not report and _terminal(row):
         report = dict(status='failed', reason='尚未生成汇总报告', failure_code='not_requested')
-    view = _view(row, report, schema, user_id=user_id, role=role)
-    if view.get('confirmed'):
+    view = _view(row, report, schema, user_id=user_id, role=role, kind=kind)
+    if kind == 'check_items':
+        view['report_kind'] = kind
+    if kind != 'check_items' and view.get('confirmed'):
         view['confirmed'] = report_matches(conn, run_id, user_id=user_id, role=role)
     if report and report.get('started_at'):
         event = fetch_one(conn, """SELECT payload_json FROM general_run_events WHERE run_id=%s
@@ -183,48 +254,67 @@ def get_report(conn, run_id, *, user_id, role):
             (run_id, str(report['started_at']), report.get('snapshot_hash')))
         if event:
             payload = loads_json(event['payload_json'], {})
-            view['runtime_limits'] = payload.get('runtime_limits')
-            view['delivery_scope'] = payload.get('delivery_scope')
+            if kind == 'check_items':
+                view['word_truncated'] = payload.get('word_truncated') is True
+            else:
+                view['runtime_limits'] = payload.get('runtime_limits')
+                view['delivery_scope'] = payload.get('delivery_scope')
     return view
 
 
-async def enqueue_report(run_id):
+async def enqueue_report(run_id, request_started_at=None):
     from arq import create_pool
     from app.services.sandbox_arq_utils import get_arq_redis_settings
     pool = await create_pool(get_arq_redis_settings())
     try:
-        await pool.enqueue_job('run_batch_report_job', run_id, _job_id='batch-report:' + run_id)
+        job_id = 'batch-report:' + run_id
+        if request_started_at is None:
+            await pool.enqueue_job('run_batch_report_job', run_id, _job_id=job_id)
+        else:
+            await pool.enqueue_job('run_batch_report_job', run_id, request_started_at,
+                                   _job_id=f'{job_id}:{request_started_at}')
     finally:
         await pool.aclose()
 
 
 def request_report(conn, run_id, *, user_id, role, trigger='manual'):
-    row, schema = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
-    if not schema.get('author_shape') and not schema.get('decision_rules'):
+    row, schema, profile = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
+    kind = _report_kind(schema, profile)
+    if not kind:
         return dict(_view(row, None, schema, user_id=user_id, role=role), status='not_supported', can_generate=False,
                     reason=None)
+    if kind == 'check_items':
+        row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
     if not _terminal(row):
         raise ResultViewError('batch_report_batch_running', 409)
     now = utc_now_iso()
     # One SQL arbitration point, no history table or generation IDs. The auto guard also
     # makes a repeated terminal notification a no-op; a continued batch has a later end time.
+    end = _terminal_stamp(row)
     claimed = fetch_one(conn, """INSERT INTO batch_reports(parent_run_id,status,trigger,started_at,requested_by)
         VALUES (%s,'pending',%s,%s,%s) ON CONFLICT(parent_run_id) DO UPDATE
         SET status='pending',trigger=EXCLUDED.trigger,started_at=EXCLUDED.started_at,requested_by=EXCLUDED.requested_by,
             ended_at=NULL,failure_code=NULL,reason=NULL,row_count=NULL,snapshot_hash=NULL,
             docx_path=NULL,xlsx_path=NULL,model_name=NULL,duration_ms=NULL
-        WHERE batch_reports.status NOT IN ('pending','running')
-          AND (EXCLUDED.trigger='manual' OR batch_reports.started_at::timestamptz < %s::timestamptz)
-        RETURNING parent_run_id""", (run_id, trigger, now, user_id, row.get('ended_at') or row.get('started_at') or row['created_at']))
+        WHERE (batch_reports.status NOT IN ('pending','running')
+          AND (EXCLUDED.trigger='manual' OR batch_reports.started_at::timestamptz < %s::timestamptz))
+          OR (%s AND batch_reports.started_at::timestamptz < %s::timestamptz)
+        RETURNING parent_run_id""", (run_id, trigger, now, user_id, end, kind == 'check_items', end))
     conn.commit()
     if claimed:
         try:
             from app.services.kb_service import _run_async_blocking
-            _run_async_blocking(lambda: enqueue_report(run_id), timeout_seconds=10)
+            args = (run_id, now) if kind == 'check_items' else (run_id,)
+            _run_async_blocking(lambda: enqueue_report(*args), timeout_seconds=10)
         except Exception:
             log.exception('batch report enqueue failed: %s', run_id)
-            execute(conn, """UPDATE batch_reports SET status='failed',failure_code='enqueue_failed',reason='报告任务投递失败，请重新生成',ended_at=%s
-                WHERE parent_run_id=%s AND status='pending'""", (utc_now_iso(), run_id))
+            sql = """UPDATE batch_reports SET status='failed',failure_code='enqueue_failed',reason='报告任务投递失败，请重新生成',ended_at=%s
+                WHERE parent_run_id=%s AND status='pending'"""
+            params = (utc_now_iso(), run_id)
+            if kind == 'check_items':
+                sql += ' AND started_at=%s'
+                params += (now,)
+            execute(conn, sql, params)
             conn.commit()
     return get_report(conn, run_id, user_id=user_id, role=role)
 
@@ -360,15 +450,19 @@ def _report_hit(entries, run_id, code, key, maximum, unit):
         unfinished=[dict(kind='unorganized', known=False, unknown_reason='batch_report_not_completed')]))
 
 
-def _report_limit_event(conn, run_id, claimed, digest, entries, *, visibility=None, delivery_scope=None):
+def _report_limit_event(conn, run_id, claimed, digest, entries, *, visibility=None, delivery_scope=None,
+                        word_truncated=None):
     if not entries and delivery_scope is None:
         return
     from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
     from app.services.general_run_event_service import append_general_run_event
     visibility = visibility if visibility is not None else build_visibility(trace=dict(limit_hits=entries), run_id=run_id)
+    payload = dict(report_started_at=str(claimed['started_at']), snapshot_hash=digest,
+                   runtime_limits=visibility, delivery_scope=delivery_scope)
+    if word_truncated is not None:
+        payload['word_truncated'] = word_truncated
     append_general_run_event(conn, run_id, event_type='batch_report_limits', status='done',
-        label='汇总报告整理范围', payload=dict(report_started_at=str(claimed['started_at']),
-            snapshot_hash=digest, runtime_limits=visibility, delivery_scope=delivery_scope))
+                             label='汇总报告整理范围', payload=payload)
 
 
 def _delivery_scope(rows, visibility):
@@ -407,14 +501,54 @@ def _append_delivery_scope(document, data, scope):
     return out.getvalue(), finish_workbook(book)
 
 
-def run_report(run_id):
+def _finish_check_items_report(run_id, claimed, terminal_stamp, owner, contract, profile, summary, started):
+    from app.core.config import get_settings
+    from app.services.batch_export_presentation import register_export
+    from app.services.check_items_batch_report import document, workbook
+
+    report_doc = document(summary)
+    data = workbook(summary)
+    digest = summary.snapshot_hash
+    with get_conn() as conn:
+        # The existing registration call commits each content-addressed file.
+        docx = register_export(conn, run_id, report_doc, user_id=owner.user_id, role=owner.role,
+                               filename='汇总报告.docx', mime_type=DOCX_MIME)
+        xlsx = register_export(conn, run_id, data, user_id=owner.user_id, role=owner.role)
+    artifact_root = get_settings().storage_root / 'artifacts' / run_id
+    with get_conn() as conn:
+        parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
+        live = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR UPDATE', (run_id,))
+        if (not parent or not _terminal(parent) or _terminal_stamp(parent) != terminal_stamp
+                or not live or live['status'] != 'running' or live['started_at'] != claimed['started_at']):
+            return
+        if not _check_items_snapshot_matches(conn, parent, contract, profile, user_id=owner.user_id,
+                row_count=len(summary.objects), snapshot_hash=digest, lock_children=True):
+            execute(conn, """UPDATE batch_reports SET status='failed',failure_code='batch_report_stale',
+                reason=%s,ended_at=%s WHERE parent_run_id=%s""", (STALE_REPORT, utc_now_iso(), run_id))
+            conn.commit()
+            return
+        execute(conn, """UPDATE batch_reports SET status='done',docx_path=%s,xlsx_path=%s,model_name=NULL,
+            row_count=%s,snapshot_hash=%s,duration_ms=%s,ended_at=%s WHERE parent_run_id=%s""",
+            (docx.relative_to(artifact_root).as_posix(), xlsx.relative_to(artifact_root).as_posix(),
+             len(summary.objects), digest, int((time.monotonic()-started)*1000), utc_now_iso(), run_id))
+        _report_limit_event(conn, run_id, claimed, digest, [], visibility={},
+                            delivery_scope=summary.delivery_scope(), word_truncated=summary.word_truncated)
+        conn.commit()
+
+
+def run_report(run_id, request_started_at=None):
     started = time.monotonic()
     with get_conn() as conn:
-        claimed = fetch_one(conn, "UPDATE batch_reports SET status='running' WHERE parent_run_id=%s AND status='pending' RETURNING *", (run_id,))
+        query = "UPDATE batch_reports SET status='running' WHERE parent_run_id=%s AND status='pending'"
+        args = (run_id,)
+        if request_started_at is not None:
+            query += " AND started_at=%s"
+            args += (request_started_at,)
+        claimed = fetch_one(conn, query + " RETURNING *", args)
         conn.commit()
         if not claimed:
             return
-    limit_hits, digest = [], None
+    limit_hits, digest, kind = [], None, None
     try:
         # Reading the batch is plain database work; one dropped connection (seen locally as
         # "No buffer space available") should not fail the report, so read once more on a new one.
@@ -424,7 +558,19 @@ def run_report(run_id):
                     parent = fetch_one(conn, 'SELECT user_id FROM general_runs WHERE run_id=%s', (run_id,))
                     from app.services.patient_record_run_context import load_user
                     owner = load_user(conn, parent['user_id'])
-                    _, schema = _parent(conn, run_id, user_id=owner.user_id, role=owner.role)
+                    parent, schema, profile = _parent(conn, run_id, user_id=owner.user_id, role=owner.role)
+                    kind = _report_kind(schema, profile)
+                    if not kind:
+                        raise ResultViewError('report_shape_missing', 409)
+                    if kind == 'check_items':
+                        from app.services import check_items_batch_report as items
+
+                        parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
+                        terminal_stamp = _terminal_stamp(parent)
+                        if not _terminal(parent) or _request_precedes_end(claimed, parent, kind):
+                            return
+                        check_summary = items.read_summary(conn, parent, schema['result_contract'], profile, user_id=owner.user_id)
+                        break
                     rows, shape = batch_rows(conn, run_id, user_id=owner.user_id, role=owner.role, reader=False)
                     # Cancellation can finish the wrapper before an in-flight child settles.
                     # Do not pay to summarize a transient snapshot; a later click can retry.
@@ -436,7 +582,7 @@ def run_report(run_id):
                         raise ValueError('report_shape_missing')
                     data = author_rows_xlsx(shape, rows, reader=False)
                     projection = None
-                    if schema.get('decision_rules'):
+                    if kind == 'decision':
                         from app.services.batch_check_service import summary
                         projection = summary(conn, run_id, user_id=owner.user_id).get('decision_projection')
                         from app.services.decision_result_presentation import decision_xlsx, batch_rules
@@ -455,6 +601,10 @@ def run_report(run_id):
                     raise
                 log.warning('batch report read retried after a database connection error: %s', run_id)
                 time.sleep(5)
+        if kind == 'check_items':
+            _finish_check_items_report(run_id, claimed, terminal_stamp, owner, schema['result_contract'], profile,
+                                       check_summary, started)
+            return
         document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema), limit_hits=limit_hits) if projection is not None
             else generate_document(run_id, data, report_requirement(schema), limit_hits=limit_hits))
         document = append_host_accounting(document, rows)
@@ -475,15 +625,20 @@ def run_report(run_id):
                 _report_limit_event(conn, run_id, claimed, digest, limit_hits, visibility=visibility, delivery_scope=delivery_scope)
             conn.commit()
     except Exception as exc:
-        log.exception('batch report generation failed: %s', run_id)
+        if kind == 'check_items':
+            log.warning('check-items batch report failed: %s (%s)', run_id, type(exc).__name__)
+        else:
+            log.exception('batch report generation failed: %s', run_id)
         with get_conn() as conn:
             code = str(exc).split(':', 1)[0]
-            code = code if code in ('report_deadline', 'report_round_limit', 'report_output_truncated', 'batch_report_children_running', 'report_input_unavailable') else 'generation_failed'
+            code = code if code in ('report_deadline', 'report_round_limit', 'report_output_truncated',
+                'batch_report_children_running', 'report_input_unavailable', 'batch_report_ledger_invalid') else 'generation_failed'
             if getattr(exc, 'finish_reason', None) == 'length':
                 code = 'report_output_truncated'
                 _report_hit(limit_hits, run_id, 'output_cap', 'max_tokens', 4096 if locals().get('projection') is not None else 8192, 'tokens')
             reason = ('还有检查正在结束，请稍后重新生成汇总报告。' if code == 'batch_report_children_running'
                       else '报告生成环境无法读取明细总表，请联系管理员检查后重新生成。' if code == 'report_input_unavailable'
+                      else '批量明细未能核对，请刷新批次结果后重试。' if code == 'batch_report_ledger_invalid'
                       else '汇总报告生成失败，请重新生成')
             won = fetch_one(conn, """UPDATE batch_reports SET status='failed',failure_code=%s,reason=%s,
                 duration_ms=%s,ended_at=%s WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""",
@@ -500,8 +655,8 @@ def _code(call):
         return None
 
 
-async def run_batch_report_job(ctx, run_id):
-    await asyncio.to_thread(run_report, run_id)
+async def run_batch_report_job(ctx, run_id, request_started_at=None):
+    await asyncio.to_thread(run_report, run_id, request_started_at)
 
 
 def assemble_decision_document(projection, explanation):

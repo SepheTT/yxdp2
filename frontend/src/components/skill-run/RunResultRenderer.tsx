@@ -54,11 +54,18 @@ class LegacyReportBoundary extends Component<{ children: ReactNode; fallback: Re
   }
 }
 
-export function RunResultRenderer(props: Parameters<typeof RunResultContent>[0]) {
+export function RunResultRenderer(props: Omit<Parameters<typeof RunResultContent>[0], 'inlineReviews'>) {
   const analysis = getSkillRunAnalysisResult(props.detail);
   const enabled = hasReviewableReport(analysis.output_object);
-  return <ItemReviewProvider runId={props.detail.run_id} enabled={enabled} reportHash={props.detail.item_review_report_hash ?? props.detail.result_view?.item_review_report_hash} fallback={!!props.detail.result_view}>
-    <RunResultContent {...props}/>
+  const reportHash = props.detail.item_review_report_hash ?? props.detail.result_view?.item_review_report_hash;
+  const saved = analysis.output_object as {schema_version?: string} | undefined;
+  const shown = (analysis.patient_record_report_view || saved) as Partial<CheckItemsReportValue> | undefined;
+  const inlineReviews = enabled && !!reportHash && saved?.schema_version === 'check_items/v1'
+    && shown?.schema_version === 'check_items/v1' && !!shown.completion && Array.isArray(shown.items) && workflowReportParts(props.detail.workflow_trace).length === 0
+    && !analysis.table_review_summary && !analysis.batch_check_summary;
+  return <ItemReviewProvider runId={props.detail.run_id} enabled={enabled} reportHash={reportHash}
+    hidePendingCount={inlineReviews} fallback={!!props.detail.result_view && !inlineReviews}>
+    <RunResultContent {...props} inlineReviews={inlineReviews}/>
   </ItemReviewProvider>;
 }
 
@@ -66,7 +73,7 @@ function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
-function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail & {reader_warnings?: unknown[]}; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
+function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { inlineReviews: boolean; onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail & {reader_warnings?: unknown[]}; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const [rawOpen, setRawOpen] = useState(false);
   const [selectedSource, setSelectedSource] = useState<{runId: string; ref: string} | null>(null);
   const sourceRunId = sourceOwner?.runtime === 'skill_run' ? sourceOwner.runId : detail.run_id;
@@ -244,7 +251,7 @@ function RunResultContent({ detail, sourceOwner, runPurpose, markdownOutput = fa
       {!composite && authorView ? <>
         {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
         <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
-          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容" : "查看整理前的内容"}</summary>
+          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容" : "查看整理前的内容"}{inlineReviews && authorView.organized !== false && "（含逐条复核）"}</summary>
           <div className="mt-4 space-y-6">{original}</div>
         </details>
       </> : null}

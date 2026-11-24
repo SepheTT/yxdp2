@@ -17,13 +17,13 @@ export function hasReviewableReport(report: unknown): boolean {
     || !!value.encounter_ref && !!value.issues);
 }
 
-export function ItemReviewProvider({runId, itemIndex, children, reportHash, fallback = false, enabled = true}: {
-  runId: string; itemIndex?: number; reportHash?: string; children: ReactNode; fallback?: boolean; enabled?: boolean;
+export function ItemReviewProvider({runId, itemIndex, children, reportHash, fallback = false, enabled = true, hidePendingCount = false}: {
+  runId: string; itemIndex?: number; reportHash?: string; children: ReactNode; fallback?: boolean; enabled?: boolean; hidePendingCount?: boolean;
 }) {
   // A different report must never briefly show the previous report's handling state.
-  return enabled ? <ReviewSession key={`${runId}:${itemIndex ?? ''}:${reportHash || ''}`} reportHash={reportHash} runId={runId} itemIndex={itemIndex} fallback={fallback}>{children}</ReviewSession> : <>{children}</>;
+  return enabled ? <ReviewSession key={`${runId}:${itemIndex ?? ''}:${reportHash || ''}`} reportHash={reportHash} runId={runId} itemIndex={itemIndex} fallback={fallback} hidePendingCount={hidePendingCount}>{children}</ReviewSession> : <>{children}</>;
 }
-function ReviewSession({runId,itemIndex,children,reportHash,fallback}: {runId: string; itemIndex?: number; reportHash?: string; children: ReactNode; fallback: boolean}) {
+function ReviewSession({runId,itemIndex,children,reportHash,fallback,hidePendingCount}: {runId: string; itemIndex?: number; reportHash?: string; children: ReactNode; fallback: boolean; hidePendingCount: boolean}) {
   const [value,setValue] = useState<ItemReviewsValue | null>(null);
   const [error,setError] = useState('');
   const [exporting,setExporting] = useState(false);
@@ -57,9 +57,9 @@ function ReviewSession({runId,itemIndex,children,reportHash,fallback}: {runId: s
     finally { setExporting(false); }
   }
   return <ReviewContext.Provider value={{value,prefix,save}}>
-    {!!value?.total && <section aria-label="复核进度" className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-faint bg-secondary/50 px-4 py-3 text-sm">
-      {value ? <><span>待处理 {value.pending_count} 条 / 共 {value.total} 条</span>
-        {!value.editable && value.total > 0 && <span className="text-muted-foreground">当前账号只能查看复核记录。</span>}</> : <span>正在读取复核状态…</span>}
+    {!!value?.total && <section aria-label={hidePendingCount ? '复核与导出' : '复核进度'} className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-faint bg-secondary/50 px-4 py-3 text-sm">
+      {!hidePendingCount && <span>待处理 {value.pending_count} 条 / 共 {value.total} 条</span>}
+      {!value.editable && <span className="text-muted-foreground">当前账号只能查看复核记录。</span>}
       {!!value?.total && <Button size="sm" variant="outline" disabled={exporting} onClick={() => void exportRows()}>导出含复核状态的 Excel</Button>}
     </section>}
     {error && <p role="alert" className="mb-4 text-sm text-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>重试读取</Button></p>}
@@ -70,25 +70,18 @@ function ReviewSession({runId,itemIndex,children,reportHash,fallback}: {runId: s
   </ReviewContext.Provider>;
 }
 
-/** A list row can contain several original items; never label the entire row from its first item. */
-export function ItemReviewStatusBadge({paths}: {paths: string[]}) {
+export function useHasItemReview(paths: string[]) {
   const context = useContext(ReviewContext);
-  const items = context?.value?.items.filter(item => paths.some(path => item.item_key === context.prefix + path)) || [];
-  if (!items.length) return null;
-  const statuses = Object.entries(reviewStatusLabels).flatMap(([status,label]) => {
-    const count = items.filter(item => item.status === status).length;
-    return count ? [`${label}${items.length > 1 ? ` ${count}` : ''}`] : [];
-  });
-  return <span aria-label={`复核状态：${statuses.join(' · ')}`} className="basis-full pl-4 text-left text-xs text-muted-foreground">{statuses.join(' · ')}</span>;
+  return !!context?.value?.items.some(item => paths.some(path => item.item_key === context.prefix + path));
 }
 
 /** The path is the original array index, before grouping, sorting, or display filtering. */
-export function ItemReviewControl({path}: {path: string}) {
+export function ItemReviewControl({path, compact = false, label}: {path: string; compact?: boolean; label?: string}) {
   const context = useContext(ReviewContext);
   const item = context?.value?.items.find(i => i.item_key === context.prefix + path);
-  return context && item ? <ReviewEditor key={`${item.item_hash}:${item.revision}`} item={item} context={context}/> : null;
+  return context && item ? <ReviewEditor key={`${item.item_hash}:${item.revision}`} item={item} context={context} compact={compact} label={label}/> : null;
 }
-function ReviewEditor({item,context}: {item: ItemReview; context: Context}) {
+function ReviewEditor({item, context, compact = false, label}: {item: ItemReview; context: Context; compact?: boolean; label?: string}) {
   const id = useId();
   const [status,setStatus] = useState(item.status);
   const [note,setNote] = useState(item.note);
@@ -100,19 +93,20 @@ function ReviewEditor({item,context}: {item: ItemReview; context: Context}) {
     catch (e) { setError(e instanceof Error ? e.message : '未能保存，请重试。'); }
     finally { setBusy(false); }
   }
-  return <section aria-label={`复核处理：${item.title}`} className="mt-3 space-y-2 rounded-md border border-faint bg-secondary/50 p-3 text-sm">
-    <div className="flex flex-wrap items-center gap-2"><span className="font-medium">复核处理</span>
+  return <section aria-label={`复核处理：${item.title}${label ? ` · ${label}` : ''}`} className={compact
+    ? 'mt-1 space-y-1 text-xs' : 'mt-3 space-y-2 rounded-md border border-faint bg-secondary/50 p-3 text-sm'}>
+    <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{label || (compact ? '复核' : '复核处理')}</span>
       {context.value?.editable ? <>
         <label className="sr-only" htmlFor={`${id}-status`}>处理状态</label>
-        <select id={`${id}-status`} disabled={busy} value={status} onChange={e => setStatus(e.target.value as ItemReviewStatus)} className="h-9 rounded-md border border-input bg-background px-2">
-          {Object.entries(reviewStatusLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+        <select id={`${id}-status`} disabled={busy} value={status} onChange={e => setStatus(e.target.value as ItemReviewStatus)} className={`${compact ? 'h-8' : 'h-9'} rounded-md border border-input bg-background px-2`}>
+          {Object.entries(reviewStatusLabels).map(([value,label]) => <option key={value} value={value}>{compact && value === 'confirmed' ? '确认是问题' : label}</option>)}
         </select>
         <label className="sr-only" htmlFor={`${id}-note`}>处理说明</label>
-        <input id={`${id}-note`} value={note} disabled={busy} onChange={e => setNote(e.target.value)} maxLength={500} placeholder="说明（可选）" className="h-9 min-w-48 flex-1 rounded-md border border-input bg-background px-3"/>
+        <input id={`${id}-note`} value={note} disabled={busy} onChange={e => setNote(e.target.value)} maxLength={500} placeholder={compact ? '备注（可选）' : '说明（可选）'} className={`${compact ? 'h-8 min-w-32' : 'h-9 min-w-48'} flex-1 rounded-md border border-input bg-background px-3`}/>
         <Button size="sm" variant="outline" disabled={busy || status === item.status && note.trim() === item.note} onClick={() => void save()}>{busy ? '正在保存…' : '保存处理'}</Button>
       </> : <><span>{reviewStatusLabels[item.status]}</span>{item.note && <span className="whitespace-pre-wrap">{item.note}</span>}</>}
     </div>
-    <p role="status" className="text-xs text-muted-foreground">{item.updated_at ? `${item.user_label} · ${new Date(item.updated_at).toLocaleString('zh-CN',{hour12:false})} 已保存` : '尚未复核'}</p>
+    {(!compact || !!item.updated_at) && <p role="status" className="text-xs text-muted-foreground">{item.updated_at ? `${item.user_label} · ${new Date(item.updated_at).toLocaleString('zh-CN',{hour12:false})} 已保存` : '尚未复核'}</p>}
     {error && <p role="alert" className="text-danger-fg">{error}</p>}
     {!!item.history.length && <details><summary className="cursor-pointer text-xs text-muted-foreground">处理记录（{item.history.length}）</summary>
       {item.history.map((h,index) => <p key={index} className="mt-1 whitespace-pre-wrap text-xs">{h.user_label} · {new Date(h.updated_at).toLocaleString('zh-CN',{hour12:false})} · {reviewStatusLabels[h.status]}{h.note ? ` · ${h.note}` : ''}{!h.current_result ? '（原结果已变化，此记录未沿用）' : ''}</p>)}

@@ -21,10 +21,13 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
     try {
       const next = await getBatchReport(runId);
       if (current.current === runId) { setReport(next); setError(''); }
+      return next;
     } catch (error) { if (current.current === runId) setError(checking && (error as {error_code?:string})?.error_code === 'batch_report_not_batch' ? '' : '读取汇总报告状态失败，请刷新结果重试。'); }
   }, [runId, checking]);
   useEffect(() => { setReport(null); setError(''); setBusy(false); void refresh(); }, [refresh, runStatus]);
   const generating = report?.status === 'pending' || report?.status === 'running';
+  const checkItems = report?.report_kind === 'check_items';
+  const firstGeneration = checkItems && report?.failure_code === 'not_requested';
   const completionMessage = batchSummary ? batchReportCompletionMessage(batchSummary, canContinue) : null;
   useEffect(() => {
     if (!generating && !(report?.status === 'waiting' && !ended) && !(checking && !report)) return;
@@ -38,18 +41,24 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
     catch { if (current.current === runId) setError('生成报告没成功，请稍后重试。'); }
     finally { if (current.current === runId) setBusy(false); }
   }
-  async function download(kind: 'docx' | 'xlsx') {
+  async function download(kind: 'docx' | 'xlsx' | 'snapshot') {
     setBusy(true); setError('');
     try {
-      if (kind === 'docx') {
-        if (report?.docx_path) await downloadChatArtifact(runId, report.docx_path, '汇总报告.docx');
-      } else if (onDownloadDetails) {
-        await onDownloadDetails();
-      } else {
-        const blob = await downloadResultView(runId);
-        downloadBlob(blob, blob.downloadFilename || '明细总表.xlsx');
+      if (kind === 'xlsx') {
+        if (onDownloadDetails) await onDownloadDetails();
+        else {
+          const blob = await downloadResultView(runId);
+          downloadBlob(blob, blob.downloadFilename || '明细总表.xlsx');
+        }
+        return;
       }
-    } catch { if (current.current === runId) setError('下载失败，请核对源资料查看权限后重试。'); }
+      const latest = checkItems ? await refresh() : report;
+      if (current.current !== runId || latest?.status !== 'done') return;
+      if (kind === 'docx' && latest.docx_path) await downloadChatArtifact(runId, latest.docx_path, '汇总报告.docx');
+      if (kind === 'snapshot' && latest.word_truncated && latest.xlsx_path) await downloadChatArtifact(runId, latest.xlsx_path, '汇总明细.xlsx');
+    } catch {
+      if (current.current === runId) setError('下载失败，请核对源资料查看权限后重试。');
+    }
     finally { if (current.current === runId) setBusy(false); }
   }
   if (report?.status === 'not_supported') return onDownloadDetails?<div className="space-y-2"><Button variant="outline" disabled={busy} onClick={()=>void download('xlsx')}>导出全部明细 Excel</Button>{error&&<p role="alert">{error}</p>}</div>:null;
@@ -67,8 +76,9 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
       ? completionMessage || (canContinue ? '批量已结束，未生成汇总报告。可补跑未完成的，再生成汇总。'
         : '批量已结束，未生成汇总报告。请查看每份结果中的未完成原因。')
       : '批量跑完后自动生成。'}</p> : null}
-    {report?.status === 'done' ? <p role="status">已生成{report.row_count != null ? ` · ${report.row_count} 个对象` : ''}。人工修改结果后，请重新生成。</p> : null}
-    {report?.status === 'failed' ? <p role="alert">{report.failure_code === 'batch_report_children_running'
+    {report?.status === 'done' && !checkItems ? <p role="status">已生成{report.row_count != null ? ` · ${report.row_count} 个对象` : ''}。人工修改结果后，请重新生成。</p> : null}
+    {firstGeneration ? <p role="status">尚未生成汇总报告</p> : null}
+    {report?.status === 'failed' && !firstGeneration ? <p role="alert">{report.failure_code === 'batch_report_children_running'
       ? completionMessage || '生成汇总时还有检查未结束，请刷新结果确认后重新生成汇总报告。'
       : report.reason || '汇总报告生成失败'}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
@@ -76,12 +86,21 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
       {report?.status === 'done' && onConfirmed && <Button disabled={busy || report.confirmed} onClick={() => void (async () => {
         setBusy(true); setError('');
         try { const next = await confirmBatchReport(runId); if (current.current === runId) { setReport(next); onConfirmed(); } }
-        catch { setError('报告或明细已变化，请重新生成后核对。'); }
+        catch {
+          const reason = '报告或明细已变化，请重新生成后核对。';
+          if (current.current !== runId) return;
+          if (checkItems) setReport({ ...report, status: 'failed', reason });
+          else setError(reason);
+        }
         finally { setBusy(false); }
       })()}>{report.confirmed ? '已核对汇总与明细一致' : '我已核对汇总与明细一致'}</Button>}
       {report?.status === 'done' && report.docx_path ? <Button variant="outline" disabled={busy} onClick={() => void download('docx')}>下载汇总 Word</Button> : null}
-      {report?.xlsx_path || onDownloadDetails ? <Button variant="outline" disabled={busy} onClick={() => void download('xlsx')}>导出全部明细 Excel</Button> : null}
-      {report?.can_generate ? <Button variant="outline" disabled={busy || generating} onClick={() => void generate()}>重新生成汇总报告</Button> : null}
+      {report?.xlsx_path || onDownloadDetails || checkItems ? <Button variant="outline" disabled={busy} onClick={() => void download('xlsx')}>导出全部明细 Excel</Button> : null}
+      {report?.can_generate && !(checkItems && (generating || report.status === 'done')) ? <Button variant="outline" disabled={busy || generating}
+        onClick={() => void generate()}>{firstGeneration ? '生成汇总报告' : '重新生成汇总报告'}</Button> : null}
     </div>
+    {checkItems && report?.status === 'done' && report.word_truncated && report.xlsx_path
+      ? <p className="text-sm text-muted-foreground">Word 只列出部分条目。<button type="button" className="ml-1 underline" disabled={busy}
+          onClick={() => void download('snapshot')}>下载汇总明细 Excel</button></p> : null}
   </section>;
 }

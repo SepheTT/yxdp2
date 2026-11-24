@@ -82,7 +82,7 @@ class ResultUXTests(unittest.TestCase):
     def test_unavailable_summary_has_no_false_user_facing_explanation_or_dispatch(self):
         from app.services import batch_report_service as reports
         parent=dict(run_id='synthetic',status='success',user_id='owner')
-        with patch.object(reports,'_parent',return_value=(parent,{})),patch.object(reports,'execute') as write:
+        with patch.object(reports,'_parent',return_value=(parent,{},'encounter_batch_v1')),patch.object(reports,'execute') as write:
             result=reports.get_report(None,'synthetic',user_id='owner',role='member')
             self.assertEqual(result['status'],'not_supported')
             self.assertIsNone(result['reason'])
