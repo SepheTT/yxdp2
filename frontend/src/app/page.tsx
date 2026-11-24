@@ -1,252 +1,105 @@
 "use client";
-import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import {
-  Activity,
-  ArchiveRestore,
-  BookOpen,
-  Briefcase,
-  FileText,
-  MessageSquare,
-  Plus,
-  Rocket,
-  Settings,
-  Store,
-} from "lucide-react";
-import { type ReviewListItem, getFeatureFlagsResult, listSkillRuns } from "@/lib/api";
-import { EmptyState } from "@/components/shared/EmptyState";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
-import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { listSkillRuns, type ReviewListItem, type ReviewListResponse } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
-import { getSkillRunDisplaySubtitle, getSkillRunDisplayTitle } from "@/lib/skill-run-display";
-import { buildHomeCapabilityLinks, describeHomeCapabilityLinks, type HomeFeatureFlags } from "@/lib/home-capability-links";
+import { getRunResultStatus } from "@/lib/run-result-status";
+import { getSkillRunDisplayTitle } from "@/lib/skill-run-display";
+import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
-type AppRole = "viewer" | "member" | "admin";
+const RECENT_LIMIT = 5;
 
-const ROLE_LEVELS: Record<AppRole, number> = {
-  viewer: 0,
-  member: 1,
-  admin: 2,
-};
-
-const QUICK_LINK_ICONS = {
-  chat: MessageSquare,
-  capability: Briefcase,
-  market: Store,
-  create: Plus,
-  tasks: FileText,
-  knowledge: BookOpen,
-  management: Settings,
-};
-
-const ADMIN_SHORTCUTS = [
-  { label: "内容发布", href: "/skill-assets", icon: ArchiveRestore },
-  { label: "运行审计", href: "/audits", icon: Activity },
-];
-
-function formatDateTime(value: string): string {
-  try {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-    return date.toLocaleString("zh-CN", { hour12: false });
-  } catch {
-    return value;
-  }
+function needsAttention(run: ReviewListItem) {
+  const label = getRunResultStatus(run)?.label;
+  return run.result_status_facts?.kind === "check" && (label === "需人工" || label === "没跑完");
 }
+
+function RecentRun({ run, label }: { run: ReviewListItem; label: string }) {
+  return (
+    <Link
+      href={skillRunDetailHref(run.run_id, "/")}
+      className="flex items-center gap-4 px-5 py-3 hover:bg-surface-hover"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-body-medium">{getSkillRunDisplayTitle(run)}</div>
+        <time className="text-caption-light text-muted-foreground" dateTime={run.created_at}>
+          {new Date(run.created_at).toLocaleString("zh-CN", { hour12: false })}
+        </time>
+      </div>
+      <RunResultStatusBadge run={run} />
+      <span className="w-28 text-right text-sm text-primary">{label}</span>
+    </Link>
+  );
+}
+
+type RecentRuns =
+  | { userId: string; result: ReviewListResponse }
+  | { userId: string; failed: true };
 
 export default function HomePage() {
   const { user } = useAuth();
-  const role = (user?.role ?? "member") as AppRole;
-  const [featureFlags, setFeatureFlags] = useState<HomeFeatureFlags>({ chat: false, skill_market: false, skill_studio: false });
-  const visibleQuickLinks = buildHomeCapabilityLinks(role, featureFlags);
-  const [recentItems, setRecentItems] = useState<ReviewListItem[]>([]);
-  const [loadingRecent, setLoadingRecent] = useState(true);
-  const [recentError, setRecentError] = useState("");
+  const userId = user?.user_id;
+  const [recent, setRecent] = useState<RecentRuns | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let active = true;
+    if (!userId) return;
+    const controller = new AbortController();
+    void listSkillRuns({ page: 1, page_size: RECENT_LIMIT }, controller.signal).then(
+      result => { if (!controller.signal.aborted) setRecent({ userId, result }); },
+      () => { if (!controller.signal.aborted) setRecent({ userId, failed: true }); },
+    );
+    return () => controller.abort();
+  }, [userId, attempt]);
 
-    async function loadRecentTasks(): Promise<void> {
-      setLoadingRecent(true);
-      setRecentError("");
-      try {
-        const result = await listSkillRuns({ page: 1, page_size: 5 });
-        if (!active) {
-          return;
-        }
-        setRecentItems(result.items);
-      } catch (error) {
-        if (!active) {
-          return;
-        }
-        setRecentError(error instanceof Error ? error.message : "加载最近运行失败");
-      } finally {
-        if (active) {
-          setLoadingRecent(false);
-        }
-      }
-    }
-
-    void loadRecentTasks();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    void getFeatureFlagsResult().then((result) => {
-      if (active) setFeatureFlags({
-        chat: result.flags.chat,
-        skill_market: result.flags.skill_market,
-        skill_studio: result.flags.skill_studio,
-      });
-    });
-    return () => { active = false; };
-  }, []);
+  const current = recent?.userId === userId ? recent : null;
+  const result = current && "result" in current ? current.result : null;
+  const mine = result?.items.filter(run => run.operator === userId) ?? [];
+  const pending = mine.filter(needsAttention);
+  const resume = mine.find(run => !needsAttention(run));
+  const emptyResume = result?.total === 0 ? "还没有运行记录。"
+    : mine.length === 0 ? "最近的记录里没有你的运行。"
+      : "最近的运行都在下方。";
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "首页" }]} />
-      <Main className="mx-auto flex max-w-[1400px] flex-col gap-[20px]">
-        {/* Welcome line */}
-        <div className="flex flex-col gap-4 rounded-md border border-border bg-surface px-[20px] py-[18px] shadow-sm sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-page-title text-foreground">
-              欢迎回来{user?.display_name ? `，${user.display_name}` : ""}
-            </h1>
-            <p className="text-caption-light text-muted-foreground mt-1">
-              {new Date().toLocaleDateString("zh-CN", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-[8px]">
-            {role !== "viewer" && featureFlags.chat ? (
-              <Button size="sm" asChild>
-                <Link href="/chat">
-                  <MessageSquare className="size-4" />
-                  新建对话
-                </Link>
-              </Button>
-            ) : null}
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/my-skills">选择能力</Link>
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/skill-runs">查看运行记录</Link>
-            </Button>
-          </div>
+      <Header />
+      <Main className="mx-auto flex max-w-[1400px] flex-col gap-5">
+        <PageHeader title="继续上次工作" />
+        <div className="rounded-lg border border-faint bg-card">
+          {!current ? <SectionSkeleton variant="table" rows={1} />
+            : !result ? (
+              <div role="alert" className="flex items-center gap-3 p-5 text-sm">
+                <span>暂时无法读取最近运行。</span>
+                <Button variant="outline" size="sm" onClick={() => { setRecent(null); setAttempt(value => value + 1); }}>重试</Button>
+              </div>
+            ) : resume ? <RecentRun run={resume} label="接着查看" />
+              : (
+                <div className="flex items-center justify-between gap-3 p-5 text-sm text-muted-foreground">
+                  <p>{emptyResume}</p>
+                  <Button asChild variant="ghost" size="sm"><Link href="/skill-runs">查看全部运行记录</Link></Button>
+                </div>
+              )}
         </div>
-
-        <PageSectionCard
-          title="常用入口"
-          description={describeHomeCapabilityLinks(visibleQuickLinks)}
-          contentClassName="divide-y divide-faint"
-        >
-          {visibleQuickLinks.map((item) => (
-            <Link key={item.href} href={item.href} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-hover">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-faint bg-surface-subtle text-muted-foreground">{(() => { const Icon = QUICK_LINK_ICONS[item.icon]; return <Icon className="size-4" />; })()}</div>
-              <div className="min-w-0 flex-1"><div className="text-body-medium text-foreground">{item.title}</div><div className="truncate text-caption-light text-muted-foreground">{item.desc}</div></div>
-              <span className="text-muted-foreground" aria-hidden="true">→</span>
-            </Link>
-          ))}
-        </PageSectionCard>
-
-        {/* Recent tasks */}
-        <PageSectionCard
-          title="最近运行"
-          description="最近 5 次运行的结果与状态。"
-          action={
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/skill-runs">查看全部</Link>
-            </Button>
-          }
-        >
-          {loadingRecent ? (
-            <SectionSkeleton variant="table" rows={4} />
-          ) : recentError ? (
-            <div className="px-[20px] py-[20px]">
-              <EmptyState
-                title="最近运行加载失败"
-                description={recentError}
-                action={
-                  <Button variant="outline" size="sm" asChild>
-                    <Link href="/skill-runs">查看运行记录</Link>
-                  </Button>
-                }
+        {result && (
+          <PageSectionCard title="待我处理" contentClassName="divide-y divide-faint">
+            {pending.length ? pending.map(run => (
+              <RecentRun
+                key={run.run_id}
+                run={run}
+                label={getRunResultStatus(run)?.label === "没跑完" ? "查看未完成原因" : "查看结果"}
               />
-            </div>
-          ) : recentItems.length === 0 ? (
-            <div className="px-[20px] py-[20px]">
-              <EmptyState
-                title="还没有运行记录"
-                description="运行能力后，可以在这里查看结果。"
-                action={
-                  ROLE_LEVELS[role] >= ROLE_LEVELS.member && featureFlags.chat ? (
-                      <Button variant="accent" size="sm" asChild>
-                      <Link href="/chat">新建对话</Link>
-                    </Button>
-                  ) : null
-                }
-              />
-            </div>
-          ) : (
-            <div className="divide-y divide-faint">
-              {recentItems.map((item) => {
-                const statusMeta = getSkillRunStatusMeta(item.status);
-                const displayTitle = getSkillRunDisplayTitle(item);
-                const displaySubtitle = getSkillRunDisplaySubtitle(item);
-                return (
-                <Link
-                  key={item.run_id}
-                  href={skillRunDetailHref(item.run_id, "/")}
-                  className="flex items-center gap-[12px] px-[20px] py-[13px] transition-colors hover:bg-surface-hover"
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[13px] font-medium text-foreground truncate">
-                      {displayTitle}
-                    </div>
-                  <div className="text-caption-light text-muted-foreground mt-[2px]">
-                      {displaySubtitle} · {formatDateTime(item.created_at)}
-                    </div>
-                  </div>
-                  <Badge variant={statusMeta.badge}>
-                    {statusMeta.label}
-                  </Badge>
-                </Link>
-                );
-              })}
-            </div>
-          )}
-        </PageSectionCard>
-
-        {/* Admin tools */}
-        {role === "admin" ? (
-          <PageSectionCard
-            title="管理工具"
-            description="集中展示当前角色可用的管理入口。"
-            contentClassName="px-[20px] py-[16px]"
-          >
-            <div className="flex flex-wrap gap-[8px]">
-              {ADMIN_SHORTCUTS.map((item) => (
-                <Button key={item.href} variant="outline" size="sm" asChild>
-                  <Link href={item.href}>
-                    <item.icon className="size-4" />
-                    {item.label}
-                  </Link>
-                </Button>
-              ))}
-            </div>
+            )) : <p className="p-5 text-sm text-muted-foreground">最近的运行里没有已确认的待处理事项。</p>}
           </PageSectionCard>
-        ) : null}
+        )}
       </Main>
     </>
   );

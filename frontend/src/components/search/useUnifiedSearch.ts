@@ -74,6 +74,7 @@ export function useUnifiedSearch(
   const perGroupLimit = options?.perGroupLimit ?? 5;
   const debounceMs = options?.debounceMs ?? 250;
   const [debouncedQuery, setDebouncedQuery] = useState(query);
+  const [requestedQuery, setRequestedQuery] = useState("");
   const [chatBucket, setChatBucket] = useState<SearchBucket<ChatSession>>(() => emptyBucket<ChatSession>());
   const [fileBucket, setFileBucket] = useState<SearchBucket<LibraryFile>>(() => emptyBucket<LibraryFile>());
   const [capabilityBucket, setCapabilityBucket] = useState<SearchBucket<CapabilityLibraryItem>>(() => emptyBucket<CapabilityLibraryItem>());
@@ -104,6 +105,7 @@ export function useUnifiedSearch(
 
   useEffect(() => {
     if (!enabled) {
+      setRequestedQuery("");
       setChatBucket(emptyBucket());
       setFileBucket(emptyBucket());
       setCapabilityBucket(emptyBucket());
@@ -112,6 +114,7 @@ export function useUnifiedSearch(
     }
 
     const trimmed = debouncedQuery.trim();
+    setRequestedQuery(trimmed);
     if (!trimmed) {
       setChatBucket(emptyBucket());
       setFileBucket(emptyBucket());
@@ -224,6 +227,7 @@ export function useUnifiedSearch(
 
   return {
     debouncedQuery,
+    awaitingQuery: query.trim() !== requestedQuery,
     chatBucket,
     fileBucket,
     capabilityBucket,

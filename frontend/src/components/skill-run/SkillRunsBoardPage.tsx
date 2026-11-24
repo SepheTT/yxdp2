@@ -9,11 +9,9 @@ import {
   ClipboardList,
   Download,
   FileSearch,
-  FileText,
   Loader2,
   MoreHorizontal,
   RefreshCcw,
-  RotateCcw,
   Search,
   Undo2,
   XCircle,
@@ -30,27 +28,23 @@ import {
   cancelSkillRun,
   downloadSkillRunsExport,
   listSkillRuns,
-  getFeatureFlagsResult,
 } from "@/lib/api";
 import { downloadBlob } from "@/lib/artifact-export";
-import { executionDuration } from "@/lib/execution-duration";
-import { canAccessProductCapability, matchProductCapability, type ProductRole } from "@/lib/product-capabilities";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { PilotStatusBanner, isTableBatchPilotSchema } from "@/components/PilotStatusBanner";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -73,30 +67,20 @@ import { cn } from "@/lib/utils";
 import { getSkillRunDisplaySubtitle, getSkillRunDisplayTitle } from "@/lib/skill-run-display";
 import {
   getCancelSkillRunToastMessage,
-  getSkillRunStatusMeta,
   isCancellableSkillRunStatus,
   SKILL_RUN_STATUS_META,
 } from "./skillRunStatus";
-
-const OUTCOME_META: Record<
-  string,
-  { badge: "success" | "warning" | "secondary"; label: string }
-> = {
-  normal: { badge: "success", label: "正常输出" },
-  insufficient_info: { badge: "warning", label: "信息不足" },
-  blocked: { badge: "warning", label: "阻断" },
-  issue: { badge: "warning", label: "不符合" },
-  review_needed: { badge: "warning", label: "需复核" },
-  ok: { badge: "success", label: "全部符合" },
-  na: { badge: "secondary", label: "不适用" },
-};
+import { getRunResultStatus } from "@/lib/run-result-status";
+import { executionDuration } from "@/lib/execution-duration";
 
 const ALL_VALUE = "__all__";
+const BATCH_CONCLUSION = "category:batch";
+const CONCLUSION_ORDER = ["进行中", "有问题", "没跑完", "需人工", "未见问题", "已完成"];
 const CONCLUSION_LABELS: Record<string, string> = {
   'category:issue': '有问题', 'category:manual': '需人工', 'category:clear': '未见问题',
-  'category:incomplete': '未完成', 'category:batch': '批量', 'category:other': '其他结论',
+  'category:incomplete': '没跑完', 'category:other': '其他结论',
 };
-const COMPLETION_OPTIONS = [['complete','已完成'],['incomplete','未完成'],
+const COMPLETION_OPTIONS = [['complete','已完成'],['incomplete','没跑完'],
   ['coverage_unknown','完成情况未确认'],['processing','处理中'],['success_incomplete','已结束但有未完成项']];
 const LIMIT_OPTIONS = [['input_cap','一次能处理的资料量'],['cumulative_input_cap','累计处理的资料量'],
   ['output_cap','结果篇幅'],['model_attempt_cap','处理尝试次数'],['max_steps','可执行步骤数'],['max_rounds','可处理轮数'],
@@ -156,19 +140,21 @@ function formatDateTime(value: string): string {
   }
 }
 
-function getActiveFilterCount(query: ReviewQuery): number {
-  return [
-    query.completion,
-    query.limit_code,
-    query.archived,
-    query.status,
-    query.skill_id,
-    query.conclusion,
-    query.edited,
-    query.keyword,
-    query.date_from,
-    query.date_to,
-  ].filter(Boolean).length;
+function listDuration(ms?: number | null): string | undefined {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return undefined;
+  if (ms < 1000) return "不到 1 秒";
+  return ms < 60_000 ? `${Math.round(ms / 1000)} 秒` : executionDuration(ms);
+}
+
+function getAdvancedFilterCount(query: ReviewQuery): number {
+  return [query.completion, query.limit_code, query.archived, query.status,
+    query.edited, query.keyword, query.conclusion === BATCH_CONCLUSION].filter(Boolean).length;
+}
+
+function conclusionRank(record: ReviewListItem): number {
+  const label = getRunResultStatus(record)?.label;
+  const rank = label ? CONCLUSION_ORDER.indexOf(label) : -1;
+  return rank === -1 ? CONCLUSION_ORDER.length : rank;
 }
 
 function sortItems(
@@ -186,9 +172,12 @@ function sortItems(
       return factor * getSkillRunDisplayTitle(left).localeCompare(getSkillRunDisplayTitle(right), "zh-CN");
     }
     if (sortKey === "status") {
-      return factor * (
-        getSkillRunStatusMeta(left.status).order - getSkillRunStatusMeta(right.status).order
-      );
+      const leftRank = conclusionRank(left);
+      const rightRank = conclusionRank(right);
+      if (leftRank === CONCLUSION_ORDER.length || rightRank === CONCLUSION_ORDER.length) {
+        return leftRank - rightRank;
+      }
+      return factor * (leftRank - rightRank);
     }
     const leftTime = new Date(left.created_at).getTime();
     const rightTime = new Date(right.created_at).getTime();
@@ -240,48 +229,15 @@ function SortHeaderButton({
   );
 }
 
-function displayedStatus(record: ReviewListItem) {
-  const status = getSkillRunStatusMeta(record.status);
-  const completion = record.result_completion;
-  if (record.status !== 'success') return status;
-  if (completion?.state === 'incomplete') return { ...status, badge: 'warning' as const, label: '未完成' };
-  if (completion?.state === 'coverage_unknown' && completion.label !== '未知') {
-    return { ...status, badge: 'warning' as const, label: '待核对' };
-  }
-  return status;
-}
-
-function RunConclusion({ record, className }: { record: ReviewListItem; className?: string }) {
-  const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
-  return (
-    <div className={cn("flex flex-col items-start gap-1", className)}>
-      {record.result_completion ? (
-        <Badge variant="outline">{record.result_completion.state === 'coverage_unknown' && record.status === 'success'
-          ? record.result_completion.label === '未知' ? '已有结果，完成情况未记录' : '已有结果，检查范围待核对'
-          : record.result_completion.label}</Badge>
-      ) : outcomeMeta ? (
-        <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
-      ) : record.final_outcome ? (
-        <Badge variant="outline">{record.final_outcome}</Badge>
-      ) : (
-        <span className="text-caption-light text-muted-foreground">—</span>
-      )}
-      {record.edited ? <span className="text-xs text-warning-fg">已修改</span> : null}
-    </div>
-  );
-}
-
 function RunActionsMenu({
   record,
   canCancel,
   onArchive,
-  onView,
   onCancel,
 }: {
   record: ReviewListItem;
   canCancel: boolean;
   onArchive?: () => void;
-  onView: () => void;
   onCancel: (runId: string) => void;
 }) {
   const cancelRequested = record.status === "cancel_requested";
@@ -300,10 +256,6 @@ function RunActionsMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={onView}>
-          <Search className="size-4" />
-          查看详情
-        </DropdownMenuItem>
         {onArchive && <DropdownMenuItem onSelect={onArchive}>{record.archived_at ? "恢复到运行记录" : "归档运行"}</DropdownMenuItem>}
         {canCancel ? (
           <DropdownMenuItem
@@ -358,7 +310,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [loadedCount, setLoadedCount] = useState<{ query: ReviewQuery; total: number } | null>(null);
-  const [schedulerEnabled, setSchedulerEnabled] = useState(false);
+  const [moreFilters, setMoreFilters] = useState(() => getAdvancedFilterCount(query) > 0);
 
   useEffect(() => {
     setKeywordInput(query.keyword ?? "");
@@ -380,14 +332,6 @@ export function SkillRunsBoardPage(): JSX.Element {
   }
 
   useEffect(() => {
-    let active = true;
-    void getFeatureFlagsResult().then((result) => {
-      if (active) setSchedulerEnabled(!result.statusUnknown && result.flags.scheduler);
-    });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
     void load();
     return () => { loadController.current?.abort(); };
   }, [query]);
@@ -407,10 +351,10 @@ export function SkillRunsBoardPage(): JSX.Element {
       setLoadedCount({ query, total: result.total });
       setSkillOptions(result.skills ?? []);
       setConclusionOptions(result.conclusions ?? []);
-    } catch (error) {
+    } catch {
       if (loadController.current !== controller || (controller.signal.aborted && !timedOut)) return;
       const message = timedOut ? "筛选请求超时，请重试。" :
-        `筛选请求失败：${error instanceof Error ? error.message : "服务暂时不可用"}`;
+        "暂时无法读取运行记录，请重试。";
       setLoadError(message);
       toast.error(message);
     } finally {
@@ -515,58 +459,44 @@ export function SkillRunsBoardPage(): JSX.Element {
     setSortDirection(nextKey === "created_at" ? "desc" : "asc");
   }
 
-  const activeFilterCount = getActiveFilterCount(query);
-  // Keep a chosen conclusion selectable even when the latest list no longer offers it.
-  const conclusionChoices =
-    conclusionInput !== ALL_VALUE && !conclusionOptions.includes(conclusionInput)
-      ? [...conclusionOptions, conclusionInput]
-      : conclusionOptions;
+  const advancedCount = getAdvancedFilterCount(query);
+  const hasFilters = Boolean(advancedCount || query.skill_id || query.conclusion || query.date_from || query.date_to);
+  const regularConclusion = conclusionInput === BATCH_CONCLUSION ? ALL_VALUE : conclusionInput;
+  const conclusionChoices = [...new Set([...conclusionOptions, regularConclusion])]
+    .filter(value => value !== BATCH_CONCLUSION && value !== ALL_VALUE);
   const visibleItems = sortItems(items, sortKey, sortDirection);
-  const confirmedTotal = !loading && !loadError && loadedCount?.query === query ? loadedCount.total : null;
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "运行记录" }]}>
-        <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-            {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
-            刷新
-          </Button>
-          <Button size="sm" asChild>
-            <Link href="/my-skills">
-              <ClipboardList className="size-4" />
-              浏览能力
-            </Link>
-          </Button>
-        </div>
-      </Header>
+      <Header />
       <Main>
-        <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-          <nav aria-label="任务分类" className="flex flex-wrap items-center gap-2 rounded-md border border-faint bg-card p-2">
-            <Button size="sm" aria-current="page">运行记录</Button>
-            {schedulerEnabled && authUser && canAccessProductCapability(matchProductCapability("/scheduled-tasks")!, { role: authUser.role as ProductRole, accessProfile: authUser.access_profile, featureFlags: { scheduler: schedulerEnabled } }) ? <Button variant="ghost" size="sm" asChild><Link href="/scheduled-tasks">定时任务</Link></Button> : null}
-            <span className="ml-auto px-2 text-caption-light text-muted-foreground">运行记录展示每次执行的结果；定时任务可设置执行时间并管理调度。</span>
-          </nav>
-          {authUser?.role !== "admin" ? <p className="text-sm text-muted-foreground">{authUser?.role === "viewer" ? "当前账号只能查看和下载运行结果，不能取消、重跑或创建定时任务。" : "只能取消或重跑自己的运行；其他运行可查看和下载。"}</p> : null}
-          <PageSectionCard
-            title="运行记录"
-            description="按能力、结论、状态与时间范围筛选实际运行；选定能力并查询后，可把这段时间的结果导出成 Excel。"
-            action={
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {confirmedTotal !== null ? <Badge variant="secondary">共 {confirmedTotal} 条</Badge> : null}
-                <Badge variant={activeFilterCount > 0 ? "info" : "secondary"}>
-                  已应用筛选 {activeFilterCount}
-                </Badge>
-                <Badge variant="secondary">每页 {query.page_size ?? 10} 条</Badge>
-              </div>
-            }
-          >
+        <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+          <div className="flex items-start justify-between gap-4">
+            <PageHeader title="运行记录" description="查看每次运行的结论。可按能力和日期导出结果。" />
+            <div className="ml-auto flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+                {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
+                刷新
+              </Button>
+              <Button size="sm" asChild>
+                <Link href="/my-skills">
+                  <ClipboardList className="size-4" />
+                  浏览能力
+                </Link>
+              </Button>
+            </div>
+          </div>
+          {authUser?.role === "viewer" ? <p className="text-sm text-muted-foreground">当前账号可查看和下载运行结果。</p> : null}
+          <section className="overflow-hidden rounded-lg border border-faint bg-card">
             <ListToolbar
               actions={
                 <>
                   <Button variant="ghost" size="sm" onClick={resetFilters}>
                     <Undo2 className="size-4" />
-                    重置
+                    清空筛选
+                  </Button>
+                  <Button variant="outline" size="sm" aria-expanded={moreFilters} aria-controls="run-more-filters" onClick={() => setMoreFilters(open => !open)}>
+                    更多筛选{advancedCount ? ` · ${advancedCount}` : ""}
                   </Button>
                   <Button size="sm" onClick={applyFilters}>
                     <Search className="size-4" />
@@ -580,47 +510,11 @@ export function SkillRunsBoardPage(): JSX.Element {
                     title={query.skill_id ? undefined : "先在“能力”里选一个能力并点查询"}
                   >
                     {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-                    导出这个能力的结果（Excel）
+                    导出能力结果
                   </Button>
                 </>
               }
             >
-              <ToolbarField label="状态">
-                <Select value={statusInput} onValueChange={setStatusInput}>
-                  <SelectTrigger className="w-[160px]">
-                    <SelectValue placeholder="全部状态" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL_VALUE}>全部状态</SelectItem>
-                    {Object.entries(SKILL_RUN_STATUS_META).map(([value, meta]) => (
-                      <SelectItem key={value} value={value}>
-                        {meta.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </ToolbarField>
-
-              <ToolbarField label="完成情况">
-                <Select value={completionInput} onValueChange={setCompletionInput}>
-                  <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
-                  <SelectContent>{[[ALL_VALUE,'全部完成情况'],...COMPLETION_OPTIONS].map(([value,label]) =>
-                    <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-                </Select>
-              </ToolbarField>
-              {isAdmin && <ToolbarField label="运行中遇到的限制">
-                <Select value={limitInput} onValueChange={setLimitInput}>
-                  <SelectTrigger className="w-[180px]" aria-label="运行中遇到的限制"><SelectValue /></SelectTrigger>
-                  <SelectContent>{[[ALL_VALUE,'全部限制'],...LIMIT_OPTIONS].map(([value,label]) =>
-                    <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-                </Select>
-              </ToolbarField>}
-              {isAdmin && <ToolbarField label="归档状态">
-                <Select value={archiveInput ? "archived" : "current"} onValueChange={v => setArchiveInput(v === "archived")}>
-                  <SelectTrigger className="w-[145px]" aria-label="归档状态"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="current">当前记录</SelectItem><SelectItem value="archived">已归档</SelectItem></SelectContent>
-                </Select>
-              </ToolbarField>}
               <ToolbarField label="能力">
                 <Select
                   value={skillInput}
@@ -629,77 +523,127 @@ export function SkillRunsBoardPage(): JSX.Element {
                     setSkillInput(value);
                   }}
                 >
-                  <SelectTrigger className="w-[220px]" aria-label="能力">
+                  <SelectTrigger className="w-[190px]" aria-label="能力">
                     <SelectValue placeholder="全部能力" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={ALL_VALUE}>全部能力</SelectItem>
-                    {skillOptions.map((skill) => (
-                      <SelectItem key={skill.skill_id} value={skill.skill_id}>
-                        {skill.skill_name || skill.skill_id}
-                      </SelectItem>
-                    ))}
+                    {skillOptions.map((skill) => {
+                      const name = skill.skill_name?.trim();
+                      const displayName = name && name !== skill.skill_id && !/^[a-z0-9]+(?:[_-][a-z0-9]+){2,}$/i.test(name)
+                        ? name : "未命名能力";
+                      return <SelectItem key={skill.skill_id} value={skill.skill_id}>{displayName}</SelectItem>;
+                    })}
                   </SelectContent>
                 </Select>
               </ToolbarField>
 
               <ToolbarField label="结论">
-                <Select value={conclusionInput} onValueChange={setConclusionInput}>
-                  <SelectTrigger className="w-[180px]" aria-label="结论">
+                <Select value={regularConclusion} onValueChange={setConclusionInput}>
+                  <SelectTrigger className="w-[145px]" aria-label="结论">
                     <SelectValue placeholder="全部结论" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={ALL_VALUE}>全部结论</SelectItem>
                     {conclusionChoices.map((conclusion) => (
                       <SelectItem key={conclusion} value={conclusion}>
-                        {CONCLUSION_LABELS[conclusion] || conclusion}
+                        {CONCLUSION_LABELS[conclusion] || "当前结论筛选"}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </ToolbarField>
 
-              <div className="flex items-end">
-                <label className="flex h-9 cursor-pointer items-center gap-2 text-sm text-foreground">
-                  <Checkbox
-                    checked={editedInput}
-                    onCheckedChange={(checked) => setEditedInput(checked === true)}
+              <ToolbarField label="日期">
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="date"
+                    aria-label="开始日期"
+                    className="w-[130px]"
+                    value={dateFromInput}
+                    onChange={(event) => setDateFromInput(event.target.value)}
                   />
-                  只看改过的
-                </label>
-              </div>
-
-              <ToolbarField label="关键词" className="min-w-[240px] flex-1">
-                <Input
-                  placeholder="上传文件名 / 病案号、住院号等编号 / 能力名称"
-                  value={keywordInput}
-                  onChange={(event) => setKeywordInput(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      applyFilters();
-                    }
-                  }}
-                />
-              </ToolbarField>
-
-              <ToolbarField label="开始日期">
-                <Input
-                  type="date"
-                  className="w-[170px]"
-                  value={dateFromInput}
-                  onChange={(event) => setDateFromInput(event.target.value)}
-                />
-              </ToolbarField>
-
-              <ToolbarField label="结束日期">
-                <Input
-                  type="date"
-                  className="w-[170px]"
-                  value={dateToInput}
-                  onChange={(event) => setDateToInput(event.target.value)}
-                />
+                  <span className="text-xs text-muted-foreground">至</span>
+                  <Input
+                    type="date"
+                    aria-label="结束日期"
+                    className="w-[130px]"
+                    value={dateToInput}
+                    onChange={(event) => setDateToInput(event.target.value)}
+                  />
+                </div>
               </ToolbarField>
             </ListToolbar>
+            <div id="run-more-filters" hidden={!moreFilters}>
+              {moreFilters && <ListToolbar>
+                <ToolbarField label="运行状态">
+                  <Select value={statusInput} onValueChange={setStatusInput}>
+                    <SelectTrigger className="w-[160px]" aria-label="运行状态">
+                      <SelectValue placeholder="全部状态" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_VALUE}>全部状态</SelectItem>
+                      {Object.entries(SKILL_RUN_STATUS_META).map(([value, meta]) => (
+                        <SelectItem key={value} value={value}>
+                          {meta.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </ToolbarField>
+
+                <ToolbarField label="完成情况">
+                  <Select value={completionInput} onValueChange={setCompletionInput}>
+                    <SelectTrigger className="w-[180px]" aria-label="完成情况"><SelectValue /></SelectTrigger>
+                    <SelectContent>{[[ALL_VALUE,'全部完成情况'],...COMPLETION_OPTIONS].map(([value,label]) =>
+                      <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  </Select>
+                </ToolbarField>
+                {isAdmin && <ToolbarField label="运行中遇到的限制">
+                  <Select value={limitInput} onValueChange={setLimitInput}>
+                    <SelectTrigger className="w-[180px]" aria-label="运行中遇到的限制"><SelectValue /></SelectTrigger>
+                    <SelectContent>{[[ALL_VALUE,'全部限制'],...LIMIT_OPTIONS].map(([value,label]) =>
+                      <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  </Select>
+                </ToolbarField>}
+                {isAdmin && <ToolbarField label="归档状态">
+                  <Select value={archiveInput ? "archived" : "current"} onValueChange={v => setArchiveInput(v === "archived")}>
+                    <SelectTrigger className="w-[145px]" aria-label="归档状态"><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="current">当前记录</SelectItem><SelectItem value="archived">已归档</SelectItem></SelectContent>
+                  </Select>
+                </ToolbarField>}
+                <div className="flex items-end">
+                  <label className="flex h-9 cursor-pointer items-center gap-2 text-sm text-foreground">
+                    <Checkbox
+                      checked={editedInput}
+                      onCheckedChange={(checked) => setEditedInput(checked === true)}
+                    />
+                    只看改过的
+                  </label>
+                </div>
+
+                <ToolbarField label="关键词" className="min-w-[240px] flex-1">
+                  <Input
+                    placeholder="上传文件名 / 病案号、住院号等编号 / 能力名称"
+                    value={keywordInput}
+                    onChange={(event) => setKeywordInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        applyFilters();
+                      }
+                    }}
+                  />
+                </ToolbarField>
+
+                <label className="flex h-9 items-center gap-2 self-end text-sm">
+                  <Checkbox
+                    checked={conclusionInput === BATCH_CONCLUSION}
+                    onCheckedChange={checked => setConclusionInput(checked ? BATCH_CONCLUSION : ALL_VALUE)}
+                  />
+                  只看批量
+                </label>
+              </ListToolbar>}
+            </div>
 
             {loadError ? (
               <div role="alert" className="mb-4 rounded-md border p-4 text-sm">
@@ -713,138 +657,42 @@ export function SkillRunsBoardPage(): JSX.Element {
               <div className="px-[20px] py-[24px]">
                 <EmptyState
                   icon={<FileSearch className="size-12" />}
-                  title={activeFilterCount > 0 ? "没有匹配的分析任务" : "尚无分析任务"}
+                  title={hasFilters ? "没有匹配的运行记录" : "还没有运行记录"}
                   description={
-                    activeFilterCount > 0
-                      ? "换一个筛选条件，或清空条件后重新查看全部任务。"
-                      : "上传文档并运行分析后，任务会出现在这里。"
-                  }
-                  action={
-                    activeFilterCount > 0 ? (
-                      <Button variant="outline" size="sm" onClick={resetFilters}>
-                        清空筛选
-                      </Button>
-                    ) : (
-                      <Button variant="accent" size="sm" asChild>
-                        <Link href="/my-skills">浏览能力</Link>
-                      </Button>
-                    )
+                    hasFilters
+                      ? "换一个筛选条件，或清空条件后查看全部记录。"
+                      : "运行一次能力后，结果会出现在这里。"
                   }
                 />
               </div>
             ) : (
               <>
-                <div className="border-b border-faint px-[20px] py-[12px]">
-                  <div className="flex flex-wrap items-center gap-2 text-caption-light text-muted-foreground">
-                    <span>当前页 {visibleItems.length} 条</span>
-                    {sortKey ? (
-                      <Badge variant="outline">
-                        排序: {sortKey === "case_name" ? "任务 / 运行" : sortKey === "status" ? "状态" : "创建时间"}
-                        {sortDirection === "asc" ? " ↑" : " ↓"}
-                      </Badge>
-                    ) : null}
-                    {loading ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <Loader2 className="size-3.5 animate-spin" />
-                        正在刷新
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="grid gap-3 px-[16px] py-[12px] md:hidden">
-                  {visibleItems.map((record) => {
-                    const displayTitle = getSkillRunDisplayTitle(record);
-                    const displaySubtitle = getSkillRunDisplaySubtitle(record);
-                    const duration = executionDuration(record.duration_ms);
-                    const canCancel =
-                      canExecuteOwnedRun(authUser, record.operator) &&
-                      isCancellableSkillRunStatus(record.status);
-                    const isTableBatchPilot = isTableBatchPilotSchema(record.result_schema_version);
-
-                    return (
-                      <article
-                        key={record.run_id}
-                        className="rounded-md border border-border bg-surface px-4 py-4 shadow-sm"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex-1 space-y-2">
-                            <Link
-                              href={skillRunDetailHref(record.run_id, returnHref)}
-                              className="line-clamp-2 text-sm font-semibold leading-5 text-foreground hover:text-primary"
-                            >
-                              {displayTitle}
-                            </Link>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant={displayedStatus(record).badge}>
-                                {displayedStatus(record).label}
-                              </Badge>
-                              {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
-                            </div>
-                          </div>
-                          <RunActionsMenu
-                            record={record}
-                            canCancel={canCancel}
-                            onArchive={isAdmin && record.can_archive && ["success", "failed", "cancelled", "partial_failed"].includes(record.status) ? () => void onArchive(record) : undefined}
-                            onView={() => router.push(skillRunDetailHref(record.run_id, returnHref))}
-                            onCancel={(runId) => void onCancel(runId)}
-                          />
-                        </div>
-
-                        <div className="mt-3 space-y-2">
-                          <div className="flex items-center gap-2 text-xs">
-                            <span className="font-medium text-foreground">结果：</span>
-                            <RunConclusion record={record} className="flex-row flex-wrap items-center gap-2" />
-                          </div>
-                          <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground">
-                            <div>
-                              <span className="font-medium text-foreground">对象：</span>
-                              {displaySubtitle}
-                            </div>
-                            <div>
-                              <span className="font-medium text-foreground">创建时间：</span>
-                              {formatDateTime(record.created_at)}
-                              {duration ? ` · 耗时 ${duration}` : ""}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex gap-2">
-                          <Button size="sm" className="flex-1" asChild>
-                            <Link href={skillRunDetailHref(record.run_id, returnHref)}>查看详情</Link>
-                          </Button>
-                          {null}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-
-                <div className="hidden overflow-x-auto md:block">
+                {loading && <p role="status" className="px-5 py-2 text-caption-light text-muted-foreground">正在刷新</p>}
+                <div className="overflow-x-auto">
                   <Table className="min-w-[960px]">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
                         <TableHead className="w-[280px]">
                           <SortHeaderButton
-                            label="任务 / 运行"
+                            label="能力"
                             active={sortKey === "case_name"}
                             direction={sortDirection}
                             onClick={() => toggleSort("case_name")}
                           />
                         </TableHead>
-                        <TableHead className="w-[170px]">对象</TableHead>
+                        <TableHead className="w-[170px]">材料</TableHead>
                         <TableHead className="w-[120px]">
                           <SortHeaderButton
-                            label="状态"
+                            label="结论"
                             active={sortKey === "status"}
                             direction={sortDirection}
                             onClick={() => toggleSort("status")}
                           />
                         </TableHead>
-                        <TableHead className="w-[160px]">结果</TableHead>
+                        <TableHead className="w-[160px]">问题摘要</TableHead>
                         <TableHead className="w-[220px]">
                           <SortHeaderButton
-                            label="创建时间"
+                            label="运行时间"
                             active={sortKey === "created_at"}
                             direction={sortDirection}
                             onClick={() => toggleSort("created_at")}
@@ -857,7 +705,9 @@ export function SkillRunsBoardPage(): JSX.Element {
                       {visibleItems.map((record) => {
                         const displayTitle = getSkillRunDisplayTitle(record);
                         const displaySubtitle = getSkillRunDisplaySubtitle(record);
-                        const duration = executionDuration(record.duration_ms);
+                        const duration = listDuration(record.duration_ms);
+                        const detailHref = skillRunDetailHref(record.run_id, returnHref);
+                        const conclusion = getRunResultStatus(record);
                         const canCancel =
                           canExecuteOwnedRun(authUser, record.operator) &&
                           isCancellableSkillRunStatus(record.status);
@@ -868,7 +718,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                             <TableCell className="align-top">
                               <div className="space-y-1.5">
                                 <Link
-                                  href={skillRunDetailHref(record.run_id, returnHref)}
+                                  href={detailHref}
                                   className="line-clamp-2 text-caption font-medium text-foreground transition-colors hover:text-primary"
                                 >
                                   {displayTitle}
@@ -877,15 +727,17 @@ export function SkillRunsBoardPage(): JSX.Element {
                               </div>
                             </TableCell>
                             <TableCell className="align-top text-caption-light text-muted-foreground">
-                              {displaySubtitle}
+                              {record.display_subtitle === "文本输入" || !record.display_subtitle && record.runner_scope !== "case" ? "—" : displaySubtitle}
                             </TableCell>
                             <TableCell className="align-top">
-                              <Badge variant={displayedStatus(record).badge}>
-                                {displayedStatus(record).label}
-                              </Badge>
+                              <RunResultStatusBadge run={record} />
                             </TableCell>
-                            <TableCell className="align-top">
-                              <RunConclusion record={record} />
+                            <TableCell className="align-top text-caption-light">
+                              {conclusion?.label === "有问题" ? (
+                                <Link href={detailHref} className="text-primary hover:underline">查看详情了解问题</Link>
+                              ) : record.result_completion?.state === "incomplete" ? (
+                                <Link href={detailHref} className="text-primary hover:underline">查看未完成原因</Link>
+                              ) : "—"}
                             </TableCell>
                             <TableCell className="align-top">
                               <div className="space-y-1">
@@ -901,16 +753,16 @@ export function SkillRunsBoardPage(): JSX.Element {
                             </TableCell>
                             <TableCell className="align-top">
                               <div className="flex items-center justify-end gap-2">
-                                <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
-                                  <Link href={skillRunDetailHref(record.run_id, returnHref)}>查看</Link>
+                                <Button variant="ghost" size="sm" asChild>
+                                  <Link href={detailHref}>查看</Link>
                                 </Button>
                                 <RunActionsMenu
                                   record={record}
                                   canCancel={canCancel}
-                            onArchive={isAdmin && record.can_archive && ["success", "failed", "cancelled", "partial_failed"].includes(record.status) ? () => void onArchive(record) : undefined}
-                                  onView={() => router.push(skillRunDetailHref(record.run_id, returnHref))}
+                                  onArchive={isAdmin && record.can_archive && ["success", "failed", "cancelled", "partial_failed"].includes(record.status) ? () => void onArchive(record) : undefined}
                                   onCancel={(runId) => void onCancel(runId)}
                                 />
+                                {record.edited && <span className="text-xs text-warning-fg">已修改</span>}
                               </div>
                             </TableCell>
                           </TableRow>
@@ -933,7 +785,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                 </div>
               </>
             )}
-          </PageSectionCard>
+          </section>
         </div>
       </Main>
     </>

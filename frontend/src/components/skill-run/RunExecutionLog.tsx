@@ -2,6 +2,8 @@
 
 import { AlertCircle, CheckCircle2, Clock3, Loader2 } from 'lucide-react';
 import type { BusinessRunStage, PacketTrialProgress, SkillRunProgressEvent } from '@/lib/api';
+import { AdminTechnicalDetails } from '@/components/shared/AdminTechnicalDetails';
+import type { BatchProcessProgress } from './batchCompletionCopy';
 import {RunStageSummary} from './RunStageSummary';
 import { isTerminalSkillRunStatus } from './skillRunStatus';
 import { callParameters, phaseElapsed, modelElapsed, groupBusinessProgressEvents, pairProcessCalls, PROCESS_PHASES, runDuration, type ProcessCall } from './runProcess';
@@ -14,14 +16,30 @@ function Icon({ state }: { state: ProcessCall['state'] }) {
   if (state === 'rejected') return <AlertCircle className="size-4 text-warning-fg" />;
   return <Clock3 className="size-4 text-muted-foreground" />;
 }
-export function RunExecutionLog({ events, runStatus, durationMs, eventCount, batchParent = false, technicalAccess = false, packetProgress, businessStages }: {
+export function RunExecutionLog({ runId, events, runStatus, durationMs, eventCount, batchParent = false, batchProgress, technicalAccess = false, packetProgress, businessStages }: {
   runId: string; events: SkillRunProgressEvent[]; runStatus?: string | null;
-  durationMs?: number | null; eventCount?: number; technicalAccess?: boolean; batchParent?: boolean; packetProgress?: PacketTrialProgress | null; businessStages?: BusinessRunStage[];
+  durationMs?: number | null; eventCount?: number; technicalAccess?: boolean; batchParent?: boolean; batchProgress?: BatchProcessProgress; packetProgress?: PacketTrialProgress | null; businessStages?: BusinessRunStage[];
 }) {
   const terminal = isTerminalSkillRunStatus(runStatus);
-  // Parent authorization does not grant access to individual records or queries.
-  const visible = (batchParent ? events.filter(e => ['workflow', 'system'].includes(e.category)) : events)
-    .filter(event => !packetProgress || !['packet_progress', 'packet_stage'].includes(event.event_type));
+  if (batchProgress) {
+    const time = durationMs != null && Number.isFinite(durationMs) && durationMs >= 0 ? runDuration(durationMs) : null;
+    // Parent authorization does not grant access to child events or tool calls.
+    const batchEvents = events.filter(event => event.run_id === runId && (event.category === 'workflow' || event.category === 'system'));
+    return <section className="space-y-2 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="run-execution-log">
+      <p role="status" className="text-sm">
+        {time ? `${terminal ? '共用时' : '已用时'} ${time}，` : ''}{batchProgress.completion}。
+      </p>
+      {batchProgress.reason && <p className="text-sm text-muted-foreground">{batchProgress.reason}</p>}
+      {batchEvents.length > 0 && <AdminTechnicalDetails authorized={technicalAccess} className="border-t border-faint pt-3">
+        {() => <ol className="space-y-2">{batchEvents.map(event => (
+          <li key={event.event_id || event.seq}>{event.title}{event.summary && <p>{event.summary}</p>}</li>
+        ))}</ol>}
+      </AdminTechnicalDetails>}
+    </section>;
+  }
+
+  const visible = events.filter(event => (!batchParent || event.category === 'workflow' || event.category === 'system')
+    && (!packetProgress || !['packet_progress', 'packet_stage'].includes(event.event_type)));
   const calls = technicalAccess ? pairProcessCalls(visible, runStatus) : [];
   const completeEvents = eventCount == null || eventCount === events.length;
   const thinking = terminal && !batchParent && completeEvents ? modelElapsed(calls, durationMs) : null;
@@ -33,7 +51,7 @@ export function RunExecutionLog({ events, runStatus, durationMs, eventCount, bat
   const activePhase = [...calls].reverse().find(c => c.state === 'active')?.phase;
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="run-execution-log">
     <div className="flex justify-between gap-3"><h2 className="font-semibold">做了哪些事</h2>
-      <span className="text-sm text-muted-foreground">{batchParent ? '批量进度' : stageCount ? `已记录 ${stageCount} 个阶段` : '执行记录'}</span></div>
+      <span className="text-sm text-muted-foreground">{stageCount ? `已记录 ${stageCount} 个阶段` : '执行记录'}</span></div>
     {durationMs != null ? <p className="text-sm text-muted-foreground">共用时 {runDuration(durationMs)}{thinking != null ? `，其中分析和整理约 ${runDuration(thinking)}` : ''}</p> : null}
     {!batchParent && <RunStageSummary packet={packetProgress} stages={businessStages}/>}
     {!packetProgress && !businessStages?.length && stages.map(stage => {
