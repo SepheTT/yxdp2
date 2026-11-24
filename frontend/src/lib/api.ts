@@ -207,6 +207,7 @@ export function getPublishGateReadinessFromError(error: unknown): PublishGateRea
 }
 
 export type ReviewListItem = {
+  result_status_facts?: import("./run-result-status").RunResultFacts | null;
   result_completion?: import("./check-result-completion").CheckCompletionValue;
   run_id: string;
   runner_scope?: SkillScope | null;
@@ -1125,6 +1126,7 @@ export type ChatRunOrigin = {
   requested_skill_id?: string; requested_version_id?: string;
 };
 export type ChatSkillRunCardData = {
+  result_status_facts?: import("./run-result-status").RunResultFacts | null;
   schema: 'chat_skill_run_card/v1'; link_id: string; run_id: string; title: string; status: string;
   result_kind: 'check' | 'document' | 'other';
   counts: { issues: number | null; manual: number | null; unfinished: number | null;
@@ -1222,6 +1224,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  result_status_facts?: import("./run-result-status").RunResultFacts | null;
   technical_access?: boolean;
   business_stages?: BusinessRunStage[];
   packet_progress?: PacketTrialProgress | null;

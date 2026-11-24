@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import React from "react";
 import { JSDOM } from "jsdom";
+import type { Root } from "mdast";
+import type { Components } from "react-markdown";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>");
 for (const [name, value] of Object.entries({
@@ -18,6 +20,7 @@ async function main() {
   const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
   const { MarkdownRenderer } = await import("./MarkdownRenderer");
   const { GroundedCitationMarkdown } = await import("./GroundedCitationMarkdown");
+  const { sourceCitationPlugin } = await import("./SourceQaSources");
   let passed = 0;
   let failed = 0;
   async function test(name: string, check: () => void | Promise<void>) {
@@ -85,6 +88,96 @@ async function main() {
       assert.equal(view.container.querySelector("del, s, a"), null);
     });
   }
+
+  await test("MarkdownRenderer: extensions can place sources after blocks without overriding built-in citation and code", async () => {
+    const opened: string[] = [];
+    function sourcePlacement() {
+      return (tree: Root) => {
+        for (const node of tree.children) {
+          if (node.type === "paragraph" && node.children.some(child => String(child.type) === "sourceCitation")) {
+            node.data = { ...node.data, hProperties: { "data-location": "paragraph" } };
+            node.children.push({
+              type: "emphasis", data: { hName: "button", hProperties: { "data-qa-ref": "qa-1" } },
+              children: [{ type: "text", value: "[qa-1]" }],
+            });
+          }
+          if (node.type === "table") node.data = { ...node.data, hProperties: { "data-location": "table" } };
+          if (node.type === "list") {
+            for (const item of node.children) item.data = { hProperties: { "data-location": "list" } };
+          }
+        }
+      };
+    }
+    const view = render(<MarkdownRenderer
+      content={"**结论：**依据 [S1]，范围 1~3。\n\n- 清单项目\n\n| 项目 |\n| --- |\n| 结果 |\n\n```text\n[S1] **原样**\n```"}
+      citationIds={["S1"]}
+      onCitationClick={id => opened.push(id)}
+      remarkPlugins={[sourcePlacement]}
+      components={{
+        p: ({ children, node }) => <><p>{children}</p>{node?.properties?.["data-location"] && <aside>段落出处</aside>}</>,
+        li: ({ children, node }) => <li>{children}{node?.properties?.["data-location"] && <aside>列表出处</aside>}</li>,
+        table: ({ children, node }) => <><table>{children}</table>{node?.properties?.["data-location"] && <aside>表格出处</aside>}</>,
+        button: ({ node }) => <button type="button"
+          onClick={() => opened.push(String(node?.properties?.["data-qa-ref"]))}>自定义出处</button>,
+        pre: () => <pre>自定义代码块</pre>,
+        code: ({ children }) => <code>{children}</code>,
+      }}
+    />);
+    assert.equal(view.container.querySelector("p + aside")?.textContent, "段落出处");
+    assert.equal(view.container.querySelector("li > aside")?.textContent, "列表出处");
+    assert.equal(view.container.querySelector("table + aside")?.textContent, "表格出处");
+    assert.equal(view.container.querySelector("strong")?.textContent, "结论：");
+    assert.match(view.container.querySelector("p")?.textContent ?? "", /1~3/);
+    fireEvent.click(view.getByRole("button", { name: "查看来源S1" }));
+    fireEvent.click(view.getByRole("button", { name: "自定义出处" }));
+    assert.deepEqual(opened, ["S1", "qa-1"]);
+    assert.equal(view.queryByText("自定义代码块"), null);
+    await waitFor(() => assert.equal(view.container.querySelector("pre code")?.textContent?.trim(), "[S1] **原样**"));
+  });
+
+  await test("MarkdownRenderer: closing a custom source card restores focus to the original citation button", () => {
+    const OpenSource = React.createContext<(trigger: HTMLButtonElement) => void>(() => {});
+    const components: Components = {
+      button: function SourceButton({ children }) {
+        const open = React.useContext(OpenSource);
+        return <button type="button" onClick={event => open(event.currentTarget)}>{children}</button>;
+      },
+    };
+    const remarkPlugins = [sourceCitationPlugin(new Set(["S1"]))];
+    function Answer() {
+      const [trigger, setTrigger] = React.useState<HTMLButtonElement | null>(null);
+      return <OpenSource.Provider value={setTrigger}>
+        <MarkdownRenderer content="结论[S1]" components={components} remarkPlugins={remarkPlugins} />
+        {trigger && <aside aria-label="原文">
+          <button type="button" onClick={() => {
+            setTrigger(null);
+            trigger.focus();
+          }}>收起原文</button>
+        </aside>}
+      </OpenSource.Provider>;
+    }
+    const view = render(<Answer />);
+    const cite = view.getByRole("button", { name: "[S1]" });
+    fireEvent.click(cite);
+    const close = view.getByRole("button", { name: "收起原文" });
+    close.focus();
+    fireEvent.click(close);
+    assert.equal(view.queryByRole("button", { name: "收起原文" }), null);
+    assert.ok(document.activeElement === cite, "focus returns to the original citation button");
+  });
+
+  await test("MarkdownRenderer: built-in citation keeps the same button and uses the current callback", () => {
+    const opened: string[] = [];
+    const view = render(<MarkdownRenderer content="结论[S1]" citationIds={["S1"]}
+      onCitationClick={id => opened.push(`old:${id}`)} />);
+    const cite = view.getByRole("button", { name: "查看来源S1" });
+    cite.focus();
+    view.rerender(<MarkdownRenderer content="结论[S1]" citationIds={["S1", "S2"]}
+      onCitationClick={id => opened.push(`current:${id}`)} />);
+    assert.ok(document.activeElement === cite, "a new callback and citation array keep the focused button");
+    fireEvent.click(cite);
+    assert.deepEqual(opened, ["current:S1"]);
+  });
 
   await test("MarkdownRenderer: Chinese punctuation beside bold markers keeps labels and adjacent text", () => {
     const content = "**用法用量：**一次；**资料数：**19。\n\n甲**（适用于检查）**乙。";
