@@ -2,14 +2,12 @@
 
 import React from "react";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { remarkChineseMarkdownBold } from "@/lib/chinese-markdown-bold";
-import { remarkPlainLatex } from "@/lib/plain-latex";
+import { markdownRemarkPlugins } from "@/lib/markdown-utils";
 import { CodeArtifact } from "./CodeArtifact";
 import type { ArtifactPanelData } from "./ArtifactPanel";
 import { sourceCitationPlugin } from "./SourceQaSources";
 
-type MarkdownRendererProps = {
+export type MarkdownRendererProps = {
   content: string;
   /** Show "Open in panel" button on code blocks (only in pages with artifact panel) */
   enableArtifactPanel?: boolean;
@@ -32,7 +30,7 @@ export function MarkdownRenderer({
     <div className={className}>
       <ReactMarkdown
         // Single tildes are literal range separators; only ~~text~~ is deletion.
-        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkChineseMarkdownBold, remarkPlainLatex, ...(citationIds && onCitationClick ? [sourceCitationPlugin(new Set(citationIds))] : [])]}
+        remarkPlugins={[...markdownRemarkPlugins({ recoverChineseBold: true }), ...(citationIds && onCitationClick ? [sourceCitationPlugin(new Set(citationIds))] : [])]}
         components={{
           button: ({ node, children }) => {
             const id = node?.properties?.["data-source-id"] || node?.properties?.dataSourceId;

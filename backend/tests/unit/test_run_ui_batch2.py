@@ -77,7 +77,7 @@ class PublishedVersionDisplayTests(unittest.TestCase):
         import uuid
         import psycopg
         from psycopg.rows import dict_row
-        from app.services.published_version_display import published_version_numbers
+        from app.services.published_version_display import published_version_display_map, published_version_numbers
         sid = 'ordinal-' + uuid.uuid4().hex
         with psycopg.connect(os.environ['TEST_PG_DSN'], row_factory=dict_row) as conn:
             try:
@@ -98,6 +98,12 @@ class PublishedVersionDisplayTests(unittest.TestCase):
                         (sid+'-'+key,skill_id,'package-'+key,created,current,note,digest))
                 expected = {sid+'-old':1,sid+'-snapshot':2,sid+'-current':3,sid+'-other':1}
                 self.assertEqual(published_version_numbers(conn,[sid,sid+'-other']),expected)
+                dates = {sid+'-'+key: created for key, _, created, *_ in fixtures}
+                self.assertEqual(published_version_display_map(conn,[sid,sid+'-other']), {
+                    version_id: {'version_number': number, 'created_at': dates[version_id]}
+                    for version_id, number in expected.items()
+                })
+                self.assertEqual(published_version_display_map(conn,[]), {})
                 # Rollback changes the current pointer, never the version's ordinal.
                 conn.execute('UPDATE skill_versions SET is_published=0,release_note=%s WHERE skill_version_id=%s',('published',sid+'-current'))
                 conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s',(sid+'-old',))

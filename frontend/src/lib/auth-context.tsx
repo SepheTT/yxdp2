@@ -72,6 +72,11 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+/** Optional read access for components that hide their contents without an auth provider. */
+export function useOptionalAuth(): Readonly<Pick<AuthContextType, "user" | "loading">> | null {
+  return useContext(AuthContext);
+}
+
 export function useAuth(): AuthContextType {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");

@@ -1,7 +1,6 @@
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import React, { type ReactNode } from "react";
-import { remarkPlainLatex } from "@/lib/plain-latex";
+import { markdownRemarkPlugins } from "@/lib/markdown-utils";
 import type { ResultSource } from "@/lib/api";
 import { sourceLabel } from "./SourcePanel";
 
@@ -81,7 +80,7 @@ export function AuthorResultBody({ text, refs, selected = null, onSelect, export
   onSelect?: (ids: string[]) => void; exportMode?: boolean; writing?: boolean;
   wordAnchor?: (ids: string[]) => string;
 }) {
-  return <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkPlainLatex, sourcePlugin(refs, writing)]}
+  return <ReactMarkdown remarkPlugins={[...markdownRemarkPlugins(), sourcePlugin(refs, writing)]}
     components={{ button: ({ node }) => {
       const group = String(node?.properties?.["data-source-ids"] || node?.properties?.dataSourceIds || "");
       const ids = group.split(",");
