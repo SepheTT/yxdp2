@@ -1159,7 +1159,9 @@ export default function FileDetailPanel({
       {/* ── 5. 资料信息 ─────────────────────────────────────────────── */}
       <details className="file-detail-metadata" open data-testid="file-detail-info">
         <summary className="file-detail-metadata-summary">资料信息</summary>
-        {identityView ? <DocumentIdentityFields view={identityView} showMaintenance={isAdmin} /> : null}
+        {identityView && (isAdmin || identityView.doc_id === file.doc_id)
+          ? <DocumentIdentityFields view={identityView} showMaintenance={isAdmin} />
+          : null}
         <dl className="file-detail-metadata-body grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
           <dt className="text-muted-foreground">所在目录</dt>
           <dd>{folderName}</dd>
