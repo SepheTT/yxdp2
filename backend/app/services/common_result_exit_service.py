@@ -68,11 +68,12 @@ def verify_submission(result, *, run_id, version_id=None, original_input=None, c
         json.dumps(body, sort_keys=True).encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(str(receipt.get('seal') or ''), expected):
         return False
-    return (receipt['run_id'] == run_id
-        and (version_id is None or receipt['skill_version_id'] == version_id)
-        and (not check_input or receipt['input_hash'] == _digest(original_input))
-        and receipt['result_hash'] == _body(result, run_id, receipt['skill_version_id'], receipt['input_hash'])['result_hash']
-        and receipt['floor_hash'] == _body(result, run_id, receipt['skill_version_id'], receipt['input_hash'])['floor_hash'])
+    if (receipt['run_id'] != run_id
+            or (version_id is not None and receipt['skill_version_id'] != version_id)
+            or (check_input and receipt['input_hash'] != _digest(original_input))):
+        return False
+    computed = _body(result, run_id, receipt['skill_version_id'], receipt['input_hash'])
+    return receipt['result_hash'] == computed['result_hash'] and receipt['floor_hash'] == computed['floor_hash']
 
 
 def _item_marker(version):

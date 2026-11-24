@@ -189,6 +189,45 @@ class SnapshotReadingPGTests(SnapshotPGBase):
             self.assertEqual(location['value'], expected)
             self.assertEqual(detail['data_content'][location['start']:location['end']], expected)
 
+    def test_detail_header_checks_initial_source_after_only_version_is_voided(self):
+        for instid, hospital, corrected_source in (
+            ('4211', 'ABC2', None),
+            ('H-22', 'ABC2', None),
+            ('H-22', 'H-22', None),
+            ('H-22', 'ABC2', 'C-99'),
+        ):
+            with self.subTest(instid=instid, hospital=hospital, corrected_source=corrected_source):
+                source = self.seed()
+                with self.connection() as conn:
+                    conn.execute('UPDATE mda_medcase_info SET instid=%s WHERE id=%s', (instid, source))
+                version = self.read(source)
+                client = self.client()
+                base = '/api/v1/patient-records/versions/' + version['version_id']
+                candidates = client.get(base + '/identity-candidates').json()['data']['candidates']
+                number = next(c for c in candidates if c['field'] == 'medical_record_no')
+                origin = next(c for c in candidates if c['field'] == 'source')
+                values = [
+                    {'field': 'medical_record_no', 'value': number['value'], 'candidate_id': number['candidate_id']},
+                    {'field': 'source', 'value': corrected_source or instid, 'candidate_id': origin['candidate_id']},
+                    {'field': 'hospital', 'value': hospital},
+                ]
+                confirmed = client.post(base + '/identity-confirmation', json={
+                    'revision': 1, 'action': 'new', 'values': values, 'modification_basis': '合成核对依据',
+                })
+                self.assertEqual(confirmed.status_code, 200)
+                data = confirmed.json()['data']
+                path = '/api/v1/patient-records/encounters/' + data['encounter_id']
+                expected = f'{hospital} / {corrected_source}' if corrected_source else hospital
+                self.assertEqual(client.get(path).json()['data']['header_location'], expected)
+                voided = client.post(base + '/void', json={'revision': data['revision']})
+                self.assertEqual(voided.status_code, 200)
+                detail = client.get(path).json()['data']
+                self.assertTrue(detail['voided'])
+                self.assertEqual(detail['source'], corrected_source or instid)
+                self.assertEqual(detail['source_values'], [])
+                self.assertEqual(detail['hospital_values'], [])
+                self.assertEqual(detail['header_location'], expected)
+
     def test_corrupt_missing_unit_and_original_or_directory_hash_fail_closed(self):
         r=self.read(self.seed());v=self.freeze(r);base='/api/v1/patient-records/versions/'+v['version_id']
         with self.connection() as conn:

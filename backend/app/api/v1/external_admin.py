@@ -352,11 +352,12 @@ def create_external_tenant_endpoint(
 @router.get("/tenants/{tenant_id}")
 def get_external_tenant_endpoint(
     tenant_id: str,
+    archived: bool = False,
     conn=Depends(get_db),
-    _current_user: CurrentUser = Depends(require_role("admin")),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
     try:
-        return get_external_tenant(conn, tenant_id)
+        return get_external_tenant(conn, tenant_id, archived=archived, admin_user_id=current_user.user_id)
     except ExternalTenantAdminError as exc:
         raise _tenant_admin_error(exc) from exc
 
@@ -503,6 +504,7 @@ def list_external_skill_runs_endpoint(
     created_from: Optional[str] = Query(default=None),
     created_to: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
+    archived: bool = False,
     conn=Depends(get_db),
     _current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
@@ -517,6 +519,8 @@ def list_external_skill_runs_endpoint(
             created_from=created_from,
             created_to=created_to,
             limit=limit,
+            archived=archived,
+            admin_user_id=_current_user.user_id,
         )
     except ExternalFacadeAdminError as exc:
         raise _admin_error(exc) from exc

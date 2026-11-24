@@ -162,6 +162,17 @@ test('D26 impact list formats its aspect names and retains other registered labe
   await open(true);
   assert.ok(screen.getByText('影响项：核对 U.S.、核对分隔符是否为;、字段原名。。确认只处理本题；不代表院方批准。'));
 });
+test('D27 question preview cleans readback and keeps the quoted source verbatim',async()=>{
+  const question=stored.questionnaire!.questions[0];
+  const raw='核对 U.S.。、核对分隔符是否为;。。';
+  question.readback='本题回读：'+raw;
+  question.answer.sources=[{kind:'author_text',fragment:raw,original_text:raw}];
+  await open(true);
+  const preview=within(document.getElementById('question-question-0')!).getByLabelText('本题回读');
+  assert.ok(within(preview).getByText('本题回读：核对 U.S.、核对分隔符是否为;。'));
+  assert.ok(within(preview).getByText(raw));
+  assert.equal(calls.some(call=>['update','confirm','complete'].includes(call.name)),false);
+});
 test('candidate save is separate from confirmation and preserves negation and newer typing during save',async()=>{
   await open(true);
   const panel=()=>within(document.getElementById('question-question-0')!);

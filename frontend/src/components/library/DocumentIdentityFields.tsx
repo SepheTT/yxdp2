@@ -30,10 +30,39 @@ export function DocumentIdentityFields({
     const isFormalLabel = (view.formal?.doc_type ?? view.card?.proposed_changes?.doc_type) === "drug_label";
     const isDraftLabel = view.draft?.proposed_changes?.doc_type === "drug_label";
     if (!isFormalLabel && !isDraftLabel) return null;
-    const approvalNumber = view.card?.product.approval_number;
-    if (isFormalLabel && view.state === "confirmed" && typeof approvalNumber === "string" && approvalNumber.trim()
-        && !view.stale_filename_fields?.includes("product.approval_number")) return null;
-    return <p className="px-3 pt-2 text-xs leading-5 text-warning-fg">批准文号尚未确认，请核对原件。</p>;
+
+    // Confirmation follows the file, even if a reparse replaced the source locators.
+    const confirmedCard = isFormalLabel && view.state === "confirmed" ? view.card : null;
+    const staleFields = new Set(view.confirmed_stale_filename_fields ?? view.stale_filename_fields);
+    const confirmedFields = fields.flatMap(([key, label]) => {
+      if (staleFields.has(`product.${key}`)) return [];
+      const raw = confirmedCard?.product[key];
+      const value = typeof raw === "string" ? raw.trim()
+        : key === "specifications" && Array.isArray(raw) ? raw.map((item) => item.trim()).filter(Boolean).join("、")
+        : "";
+      return value ? [{ key, label, value }] : [];
+    });
+
+    return (
+      <>
+        {confirmedFields.length > 0 ? (
+          <section className="space-y-2 px-3 pt-2 text-xs" aria-label="资料身份">
+            <h4 className="font-medium text-foreground">资料身份</h4>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+              {confirmedFields.map(({ key, label, value }) => (
+                <div className="contents" key={key}>
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="break-words">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ) : null}
+        {!confirmedFields.some(({ key }) => key === "approval_number") ? (
+          <p className="px-3 pt-2 text-xs leading-5 text-warning-fg">批准文号尚未确认，请核对原件。</p>
+        ) : null}
+      </>
+    );
   }
 
   const card = currentIdentityCard(view);

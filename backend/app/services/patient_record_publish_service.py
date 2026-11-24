@@ -6,6 +6,7 @@ is never approval. No new workflow or registry is introduced.
 import hashlib
 import json
 import uuid
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 
@@ -100,12 +101,28 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
 
     context = record_rejection = None
 
-    def verify_record_before_page_read(report):
+    def verify_record_before_page_read(report, reads):
         nonlocal context, record_rejection
         # The page codec checks its own QA authorization. First preserve this
         # gate's diagnostic for an invalid run owner or frozen record.
         try:
-            context = require_active_record()
+            from app.services.patient_record_bound_snapshot import launch_reading_session
+            from app.services.patient_record_runtime_source import full_validation
+
+            def use_full_validation():
+                reads.close()
+                reads.enter_context(full_validation())
+
+            try:
+                session = reads.enter_context(launch_reading_session(conn, run_id))
+                context = require_active_record()
+                if session is not None:
+                    session.on_proof_reuse_failure = use_full_validation
+            except (ValueError, TypeError, KeyError, AttributeError, OSError):
+                # Historical bindings may not satisfy the fast reader's
+                # snapshot fences. Re-run the original full live check.
+                use_full_validation()
+                context = require_active_record()
             if (report.get('encounter_ref') != {k: context[k] for k in ('encounter_id', 'version_id')}
                     or not _packet_source_identity_matches(report['coverage_snapshot'], context)):
                 raise ValueError('encounter_trial_report_gate_required')
@@ -115,12 +132,18 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
         return True
 
     options = loads_json(run.get('options_json'), {})
+    report = None
+    packet_report_validated = False
     if INTERNAL_KEY in options:
+        report = loads_json(run.get('output_object_json'), {})
         frozen = options[INTERNAL_KEY]
         if isinstance(frozen, dict) and frozen.get('coverage_projection') == SOURCE_ENUMERATION_SUMMARY:
-            audit = packet_trial_audits(conn, run, before_material_read=verify_record_before_page_read)
+            with ExitStack() as reads:
+                audit = packet_trial_audits(conn, run, report=report, options=options,
+                    before_material_read=lambda report: verify_record_before_page_read(report, reads))
         else:
-            audit = packet_trial_audits(conn, run)
+            audit = packet_trial_audits(conn, run, report=report, options=options)
+        packet_report_validated = audit is True
     elif per_object_enabled(version):
         audit = real_trial_audits(conn, run)
     if record_rejection is not None:
@@ -135,14 +158,15 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
             raise ValueError('encounter_trial_real_model') from exc
     if context is None:
         context = require_active_record()
-    report = loads_json(run.get('output_object_json'), None)
+    if report is None:
+        report = loads_json(run.get('output_object_json'), None)
     if isinstance(report, dict) and report.get('analysis_completion') == 'not_completed':
         raise ValueError('encounter_trial_analysis_not_completed')
     trace = loads_json(run.get('trace_json'), {}) or {}
     agent_trace = loads_json(run.get('agent_trace_json'), {}) or {}
     report_gate = (trace.get('patient_record_report') if isinstance(trace, dict) else None) or (
         agent_trace.get('patient_record_report') if isinstance(agent_trace, dict) else None) or {}
-    from app.services.check_items_contract import declaration, validate_saved, SCHEMA
+    from app.services.check_items_contract import declaration, validate_saved, verify_saved_snapshot, SCHEMA
     contract=declaration(version)
     from app.services.material_blocks.record_writing import (
         has_declaration as writing_present, declaration as writing_declaration, writing_source_audit_present,
@@ -196,7 +220,11 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
                 or report.get('encounter_ref')!={k:context[k] for k in ('encounter_id','version_id')}
                 or not verify_submission(proof_result,run_id=run_id,version_id=version_id,original_input=inputs,check_input=True)):
             raise ValueError('encounter_trial_report_gate_required')
-        validate_saved(report,snapshot=stored_trace.get('check_items_snapshot'))
+        saved_snapshot = stored_trace.get('check_items_snapshot')
+        if packet_report_validated:
+            verify_saved_snapshot(report, saved_snapshot)
+        else:
+            validate_saved(report, snapshot=saved_snapshot)
         coverage=report['coverage_snapshot']
         generation_matches = not any(coverage['object_generation'].get(k) != context.get(k)
             for k in ('generation_id','structure_id','parse_run_id','terminology_ref'))
@@ -242,6 +270,10 @@ def encounter_publish_readiness(conn, skill_id, version_id, version, *, lock=Tru
         live_version, proof = trial_proof(conn, skill_id, version_id, run_id, lock=lock)
     except ValueError as exc:
         return str(exc)
+    return _approval_readiness(conn, version_id, live_version, proof)
+
+
+def _approval_readiness(conn, version_id, live_version, proof):
     meta = loads_json(live_version.get('authoring_meta_json'), {}) or {}
     approval = meta.get(APPROVAL_KEY)
     if not isinstance(approval, dict) or not live_version.get('dryrun_approved_at'):
@@ -315,10 +347,13 @@ def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_
     reason = None
     try:
         # A read-only projection: it must not hold the record row a trial start is about to bind.
-        trial_proof(conn, skill_id, version_id, run_id, lock=False)
+        verified = trial_proof(conn, skill_id, version_id, run_id, lock=False)
     except ValueError as exc:
         reason = str(exc)
-    publish_reason = encounter_publish_readiness(conn, skill_id, version_id, version, lock=False)
+    if run_id == version.get('last_dryrun_run_id'):
+        publish_reason = reason if reason is not None else _approval_readiness(conn, version_id, *verified)
+    else:
+        publish_reason = encounter_publish_readiness(conn, skill_id, version_id, version, lock=False)
     return dict(run_id=run_id, trial_valid=reason is None, reason=reason,
         message_zh=readiness_for_publish_gate_error(ValueError(reason))['message_zh'] if reason else None,
         publish_reason=publish_reason,

@@ -537,7 +537,7 @@ def report(snapshot, qualified, findings, missing_reasons=None, metadata=None):
 
 
 def validate_saved(saved, snapshot=None):
-    from app.services.check_items_contract import validate_snapshot
+    from app.services.check_items_contract import validate_snapshot, verify_saved_snapshot
     if (saved.get('schema_version') != 'check_items/v1' or saved.get('record_reading_contract') != 'bound_document_items_v1'
             or saved.get('clinical_review_status') != 'pending_pharmacist_review'):
         raise ValueError('packet_saved_contract_invalid')
@@ -555,8 +555,7 @@ def validate_saved(saved, snapshot=None):
         if delivery_summary(preparation['background_selection'],coverage,required,
                 delivery.get('delivered_by_object',{})) != delivery:
             raise ValueError('background_saved_delivery_invalid')
-    if snapshot is not None and snapshot != coverage:
-        raise ValueError('packet_saved_snapshot_mismatch')
+    verify_saved_snapshot(saved, snapshot)
     from app.services.packet_target_selection import active_pairs
     expected = active_pairs(coverage,preparation.get('target_selection'))
     if [(i['object_id'], i['check_id']) for i in saved['items']] != expected:

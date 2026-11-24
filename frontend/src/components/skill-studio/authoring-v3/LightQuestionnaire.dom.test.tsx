@@ -187,6 +187,29 @@ test('new record workflow only confirms three requirements and offers defaults u
   assert.equal(calls.filter(c=>c.name==='complete').length,1);
 });
 
+test('D27 optional preview and default explanation clean saved readback without changing it',async()=>{
+  stored=clone(snapshots.populated);
+  const questionnaire=stored.questionnaire!;
+  questionnaire.record_core_defaults=true;
+  questionnaire.light_material='record';
+  const row=questionnaire.core_questions!.find(q=>q.key==='C9')!;
+  const original='共同办法用于：核对 U.S.。、核对分隔符是否为;。。';
+  const displayed='共同办法用于：核对 U.S.、核对分隔符是否为;。';
+  row.default_readback=original;
+  row.confirmation={adopted_text:original};
+  row.using_general_default=true;
+  const before=clone(row);
+  window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);
+  render(<Harness recordOnly/>);await settle();
+  const advanced=screen.getByText('进阶（可选）',{selector:'summary',exact:false}).closest('details')!;
+  advanced.open=true;
+  assert.ok(within(advanced).getByText(displayed));
+  await click('修改信息不足时');
+  const defaultSection=screen.getByText('通用做法',{selector:'strong'}).parentElement!;
+  assert.ok(within(defaultSection).getByText(displayed));
+  assert.deepEqual(row,before);
+  assert.equal(calls.some(call=>['update','confirm','complete'].includes(call.name)),false);
+});
 test('record entry suggests a name and automatically fills source-bound candidates without confirming',async()=>{
   await mountRecord();await click('下一步：核对与补充');
   assert.equal(calls.filter(c=>c.name==='lightSuggest').length,1);

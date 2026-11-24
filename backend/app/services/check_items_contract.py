@@ -523,6 +523,13 @@ def render(report):
     return '\n'.join(lines)
 
 
+def verify_saved_snapshot(report, snapshot):
+    if snapshot is not None and report['coverage_snapshot'] != snapshot:
+        if report.get('evidence_policy') == 'layered_evidence/v1':
+            raise ValueError('packet_saved_snapshot_mismatch')
+        raise ValueError('check_items_saved_snapshot_mismatch')
+
+
 def validate_saved(report, *, snapshot=None):
     if isinstance(report, dict) and report.get('evidence_policy') == 'layered_evidence/v1':
         from app.services.packet_layered_evidence import validate_saved as validate_layered
@@ -534,8 +541,7 @@ def validate_saved(report, *, snapshot=None):
     if table != (coverage.get('object_collection') == 'table_objects') or (table and report.get('table_ref') != coverage.get('table_ref')):
         raise ValueError('check_items_saved_domain_invalid')
     validate_snapshot(coverage)
-    if snapshot is not None and coverage != snapshot:
-        raise ValueError('check_items_saved_snapshot_mismatch')
+    verify_saved_snapshot(report, snapshot)
     expected = [(o,c) for o in coverage['object_ids'] for c in coverage['check_ids']]
     items = report.get('items', [])
     if [(i['object_id'],i['check_id']) for i in items] != expected:

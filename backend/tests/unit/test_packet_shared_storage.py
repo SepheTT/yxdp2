@@ -61,6 +61,35 @@ def fixture(count=360):
 
 
 class SharedPreparationStorageTests(TestCase):
+    def test_proof_literal_reuse_does_not_reuse_self_paths_or_skip_a_ref_hash(self):
+        from app.services import packet_storage as codec
+
+        def reference(root, path, value):
+            return {codec.REF: dict(root=root, path=path, hash=codec.wire_hash(value))}
+
+        resource = {'windows': {'k': ['literal']}}
+        cached, shared = {}, {}
+        attempts = [{'page': reference('resource', ['windows', 'k'], ['literal']),
+                     'raw': 'attempt', 'self': reference('self', [0, 'raw'], 'attempt')}]
+        result = {'raw': 'result', 'self': reference('self', ['raw'], 'result'),
+                  'page': reference('resource', ['windows', 'k'], ['literal']),
+                  'adopted': reference('attempts', [0, 'page'], ['literal'])}
+
+        def hydrate(value):
+            roots = {'resource': resource}
+            decoded = codec.unpack(attempts, roots, read_only=True, row_literals=cached, shared_literals=shared)
+            return codec.unpack(value, {**roots, 'attempts': decoded}, read_only=True,
+                row_literals=cached, shared_literals=shared, decoded_roots=('attempts',))
+
+        self.assertEqual(hydrate(result), {'raw': 'result', 'self': 'result',
+                                           'page': ['literal'], 'adopted': ['literal']})
+        result['page'][codec.REF]['hash'] = 'synthetic-drift'
+        with self.assertRaisesRegex(ValueError, '^packet_storage_reference_drift$'):
+            hydrate(result)
+        result['page'] = reference('self', ['page'], None)
+        with self.assertRaisesRegex(ValueError, '^packet_storage_reference_cycle$'):
+            hydrate(result)
+
     def test_shared_wire_restores_locations_and_unknown_rows_from_ordinals(self):
         run, frozen, preparation, windows, physical = fixture()
         conn = object()

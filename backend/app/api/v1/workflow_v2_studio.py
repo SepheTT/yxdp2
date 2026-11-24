@@ -219,6 +219,7 @@ def api_workflow_v2_upgrade_from_v1(
 def api_workflow_v2_test_runs(
     skill_id: str,
     version_id: str,
+    archived: bool = False,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
@@ -229,6 +230,8 @@ def api_workflow_v2_test_runs(
     """
 
     _require_enabled()
+    if archived and current_user.role != "admin":
+        raise HTTPException(403, "admin_filter_required")
     return ok(
         list_workflow_v2_test_runs(
             conn,
@@ -236,6 +239,7 @@ def api_workflow_v2_test_runs(
             version_id=version_id,
             user_id=current_user.user_id,
             is_admin=current_user.role == "admin",
+            archived=archived,
         )
     )
 

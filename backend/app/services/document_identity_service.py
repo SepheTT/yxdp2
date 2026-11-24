@@ -44,9 +44,11 @@ def view(conn, doc_id):
     prefs = json.loads(setting['setting_value_json']) if setting else {'revision': 0, 'products': {}}
     # A readable card never exposes another file's product identity through settings.
     prefs['products'] = {key: value for key, value in prefs['products'].items() if value.get('doc_id') == doc_id}
+    confirmed_stale_fields = stale_filename_fields(card, row)
     return dict(doc_id=doc_id, doc_title=row['doc_title'], source_filename=row.get('source_filename') or row['doc_title'],
         revision=row['identity_card_revision'], state=state, card=card, draft=draft,
-        stale_filename_fields=stale_filename_fields(draft or card, row),
+        stale_filename_fields=stale_filename_fields(draft, row) if draft else confirmed_stale_fields,
+        confirmed_stale_filename_fields=confirmed_stale_fields,
         source_snapshot=snapshot(row), confirmed_by=row.get('identity_confirmed_by'), confirmed_at=row.get('identity_confirmed_at'),
         formal={k: row.get(k) for k in ('doc_type', 'version_label', 'effective_date')},
         access_scope={k:row.get(k) for k in ('kb_tier','visibility_scope','department_id','owner_user_id')},

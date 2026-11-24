@@ -40,6 +40,33 @@ class ApiTests(unittest.TestCase):
         with patch('app.api.v1.library.get_file_or_raise',return_value={'doc_id':'d'}),patch('app.api.v1.library.identity_service.mutate',side_effect=IdentityError('IDENTITY_SOURCE_CHANGED')):
             self.assertEqual(self.client.post('/library/files/f/identity',json={'action':'confirm','operation_id':'op','reason':'checked'},headers={'If-Match':'1'}).status_code,409)
 
+    def test_identity_read_distinguishes_stale_confirmed_fields_from_stale_draft_fields(self):
+        product = {'approval_number': 'synthetic-confirmed-value'}
+        row = dict(doc_id='doc', doc_title='current title', source_filename='current.pdf',
+                   doc_type='drug_label', source_version_state='current', identity_card_revision=4,
+                   identity_card_state='needs_review', _identity_file_matches=True,
+                   _identity_automatic_review=True,
+                   identity_card_json={'product': product, 'provenance': {
+                       'product.approval_number': {'source': 'filename', 'value': 'old.pdf'}}},
+                   identity_card_draft_json={'product': {'manufacturer': 'synthetic-draft-value'},
+                                             'provenance': {'product.manufacturer': {
+                                                 'source': 'title', 'value': 'old title'}}})
+        with patch('app.api.v1.library.get_file_or_raise', return_value={'doc_id': 'doc'}) as acl, \
+                patch('app.services.document_identity_service.load_document', return_value=row), \
+                patch('app.services.document_identity_service.fetch_all', return_value=[]), \
+                patch('app.services.document_identity_service.fetch_one', return_value=None):
+            for role in ('member', 'admin'):
+                with self.subTest(role=role):
+                    self.user = CurrentUser(role, role, 'Test User', 'debug')
+                    result = self.client.get('/library/files/f/identity')
+                    self.assertEqual(result.status_code, 200)
+                    self.assertEqual(acl.call_args.kwargs['is_admin'], role == 'admin')
+                    view = result.json()['data']
+                    self.assertEqual(view['state'], 'confirmed')
+                    self.assertEqual(view['card']['product'], product)
+                    self.assertEqual(view['stale_filename_fields'], ['product.manufacturer'])
+                    self.assertEqual(view['confirmed_stale_filename_fields'], ['product.approval_number'])
+
     def test_identity_and_label_filters_preserve_visibility_and_pagination(self):
         from app.services.library_file_service import list_library_files
         with patch('app.services.library_file_service._visibility_where',return_value=('f.owner_user_id=%s',['member'])), patch('app.services.library_file_service.fetch_one',return_value={'total':0}) as one, patch('app.services.library_file_service.fetch_all',return_value=[]) as all_rows:

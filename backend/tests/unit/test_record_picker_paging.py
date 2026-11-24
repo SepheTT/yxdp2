@@ -79,7 +79,7 @@ class RecordPickerPagingTests(unittest.TestCase):
                      patch.object(records.versioning, 'versions', return_value=[]), \
                      patch.object(records.versioning, 'members', return_value=['e']), \
                      patch.object(records.versioning, 'confirmations', return_value=[
-                         {'confirmed_values_json': json.dumps(values)}
+                         {'confirmed_values_json': json.dumps(values), 'version_status': 'active'}
                      ]):
                     detail = records._encounter_view(None, row)
                     self.assertEqual(detail['header_location'], header)

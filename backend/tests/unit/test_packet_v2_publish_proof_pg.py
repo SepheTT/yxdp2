@@ -1,6 +1,8 @@
 """Publish proofs use real isolated PG/seals and synthetic transports/audits only."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+from os import utime
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -8,6 +10,7 @@ from uuid import uuid4
 from app.core.database import dumps_json, loads_json
 from app.services import per_check_packet_service as packets, patient_record_publish_service as gate
 from app.services.common_result_exit_service import seal_submission
+from app.services import workflow_v2_iteration_store as store
 from app.services.patient_record_models import SKILL_RUN_TASK
 MODEL = 'qwen3.8-27b'
 from tests.unit import test_packet_v2_pg as fixtures
@@ -74,11 +77,12 @@ class PacketV2PublishProofPG(unittest.TestCase):
         conn.execute('UPDATE general_runs SET output_object_json=%s,trace_json=%s,agent_trace_json=%s WHERE run_id=%s',
             (dumps_json(report), dumps_json(result['trace']), dumps_json(result['trace']), self.rid))
 
-    def test_complete_trial_uses_frozen_route_and_admin_can_approve(self):
+    def test_archived_complete_trial_uses_frozen_route_and_admin_can_approve(self):
         self.run_fixture()
         route = loads_json(self.parent['options_json'], {})['_packet_execution']['route_identity']
         self.assertNotEqual(route['model_name'], MODEL)
         with self.connection() as conn:
+            conn.execute('UPDATE general_runs SET archived_at=now() WHERE run_id=%s', (self.rid,))
             self.assertTrue(packets.real_trial_audits(conn, self.parent))
             _, proof = self.proof(conn)
             self.assertEqual(proof['record_version_id'], self.vid)
@@ -92,6 +96,143 @@ class PacketV2PublishProofPG(unittest.TestCase):
                 run_id=self.rid, user_id=self.owner)
             version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (self.version_id,)).fetchone()
             self.assertIsNone(gate.encounter_publish_readiness(conn, self.sid, self.version_id, version, lock=False))
+
+    def test_publish_proof_matches_fully_hydrated_ledger_and_rejects_reference_drift(self):
+        from app.services import packet_storage
+
+        self.run_fixture()
+        with self.connection() as conn:
+            baseline_items = [(row, loads_json(row['frozen_input_json'], {}), loads_json(row['result_json'], {}))
+                              for row in store.packet_items(conn, self.rid)]
+            with patch.object(store, 'packet_proof_items', return_value=iter(baseline_items)):
+                baseline_proof = self.proof(conn)
+            self.assertEqual(self.proof(conn), baseline_proof)
+            optimized = list(store.packet_proof_items(conn, self.rid))
+            self.assertEqual([(r['item_key'], frozen, result) for r, frozen, result in optimized],
+                             [(r['item_key'], frozen, result) for r, frozen, result in baseline_items])
+
+            # Even a non-adopted attempt reference remains part of the integrity check.
+            row = optimized[0][0]
+            history = loads_json(row['attempts_json'], [])
+            history.append({packet_storage.REF: dict(root='resource', path=['frozen'], hash='synthetic-drift')})
+            conn.execute("""UPDATE workflow_v2_iteration_items SET attempts_json=%s
+                WHERE parent_run_id=%s AND item_index=%s AND iteration_node_id='check_packets'""",
+                (dumps_json(history), self.rid, row['item_index']))
+            self.rejected(conn)
+
+    def test_trial_proof_reuses_one_snapshot_and_report_validation(self):
+        from app.services import packet_layered_evidence, patient_record_bound_snapshot, patient_record_runtime_source
+
+        self.run_fixture()
+        with self.connection() as conn:
+            with patch.object(packet_layered_evidence, 'validate_saved',
+                              wraps=packet_layered_evidence.validate_saved) as report_check, \
+                 patch.object(patient_record_runtime_source, '_load_material',
+                              wraps=patient_record_runtime_source._load_material) as source_check:
+                baseline = self.proof(conn)
+            self.assertEqual(report_check.call_count, 1)
+            self.assertEqual(source_check.call_count, 1)
+            self.assertIsNone(patient_record_bound_snapshot.active())
+            with patch.object(patient_record_bound_snapshot, 'launch_reading_session', side_effect=ValueError('synthetic')):
+                self.assertEqual(self.proof(conn), baseline)
+
+            trace = loads_json(self.parent['trace_json'], {})
+            column = 'trace_json' if trace else 'agent_trace_json'
+            if not trace:
+                trace = loads_json(self.parent[column], {})
+            stored = trace.get('agent_trace', trace)
+            stored['check_items_snapshot']['run_id'] = 'wrong-synthetic-run'
+            conn.execute(f"UPDATE general_runs SET {column}=%s WHERE run_id=%s", (dumps_json(trace), self.rid))
+            self.rejected(conn, 'packet_saved_snapshot_mismatch')
+
+    def test_trial_proof_rechecks_the_complete_unit_set_before_reuse(self):
+        from app.services import patient_record_bound_snapshot as bound, patient_record_runtime_source as runtime
+
+        self.run_fixture()
+        with self.connection() as conn, runtime.full_validation():
+            baseline = self.proof(conn)
+        with self.connection() as conn, \
+             patch.object(runtime, '_load_material', wraps=runtime._load_material) as load, \
+             patch.object(bound, 'fetch_all', wraps=bound.fetch_all) as read_units:
+            self.assertEqual(self.proof(conn), baseline)
+        self.assertEqual(load.call_count, 1)
+        checks = [call.args[1] for call in read_units.call_args_list
+                  if 'unit_id' in call.args[1] and 'xmin' in call.args[1] and 'document_content_units' in call.args[1]]
+        self.assertTrue(checks)
+        self.assertTrue(all('ANY' not in sql for sql in checks))
+
+    def test_trial_proof_falls_back_when_unit_content_changes_between_reads(self):
+        from fastapi import HTTPException
+        from app.services import patient_record_runtime_source as runtime
+
+        self.run_fixture()
+        original = store.packet_proof_items
+
+        def proof_items(conn, run_id):
+            conn.execute("""UPDATE document_content_units SET content_json=%s
+                WHERE (parse_run_id,unit_id) = (
+                    SELECT u.parse_run_id,u.unit_id FROM document_content_units u
+                    JOIN encounter_versions v ON v.parse_run_id=u.parse_run_id
+                    WHERE v.version_id=%s ORDER BY u.order_index,u.unit_id LIMIT 1)""",
+                (dumps_json({'synthetic_changed': True}), self.vid))
+            yield from original(conn, run_id)
+
+        def proof_error(conn):
+            with patch.object(store, 'packet_proof_items', side_effect=proof_items), \
+                 self.assertRaises(HTTPException) as raised:
+                self.proof(conn)
+            return raised.exception.status_code, raised.exception.detail
+
+        with self.connection() as conn:
+            with conn.transaction(force_rollback=True), runtime.full_validation():
+                original_error = proof_error(conn)
+            self.assertEqual(original_error, (409, 'PATIENT_RECORD_NOT_READABLE'))
+            with conn.transaction(force_rollback=True):
+                self.assertEqual(proof_error(conn), original_error)
+
+    def test_trial_proof_accepts_timestamp_only_change_after_full_fallback(self):
+        from app.services import patient_record_runtime_source as runtime
+
+        self.run_fixture()
+        original = store.packet_proof_items
+        with self.connection() as conn:
+            file = conn.execute("""SELECT f.stored_path FROM files f
+                JOIN encounter_versions v ON v.file_id=f.file_id WHERE v.version_id=%s""",
+                (self.vid,)).fetchone()
+            path = Path(file['stored_path'])
+            stamp = path.stat()
+
+            def proof_items(conn, run_id):
+                utime(path, ns=(stamp.st_atime_ns, path.stat().st_mtime_ns + 1_000_000_000))
+                yield from original(conn, run_id)
+
+            try:
+                with patch.object(store, 'packet_proof_items', side_effect=proof_items):
+                    with runtime.full_validation():
+                        baseline = self.proof(conn)
+                    with patch.object(runtime, '_load_material', wraps=runtime._load_material) as load:
+                        self.assertEqual(self.proof(conn), baseline)
+                    self.assertGreaterEqual(load.call_count, 2)
+            finally:
+                utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+    def test_page_shared_hash_is_computed_once_but_checked_on_the_second_page(self):
+        from app.services import packet_storage
+
+        self.run_fixture()
+        with self.connection() as conn:
+            with patch.object(packet_storage, '_shared_hash', wraps=packet_storage._shared_hash) as compute:
+                rows = list(store.packet_proof_items(conn, self.rid))
+            compute.assert_called_once()
+            item = rows[1][0]
+            frozen = loads_json(item['frozen_input_json'], {})
+            frozen['_packet_shared']['hash'] = 'synthetic-drift'
+            conn.execute("""UPDATE workflow_v2_iteration_items SET frozen_input_json=%s
+                WHERE parent_run_id=%s AND item_index=%s AND iteration_node_id='check_packets'""",
+                (dumps_json(frozen), self.rid, item['item_index']))
+            with self.assertRaisesRegex(ValueError, '^packet_shared_input_drift$'):
+                list(store.packet_proof_items(conn, self.rid))
+            self.rejected(conn)
 
     def test_every_page_requires_its_own_successful_real_audit(self):
         self.run_fixture(audits=False)
