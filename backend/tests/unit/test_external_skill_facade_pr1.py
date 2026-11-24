@@ -188,7 +188,7 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
             "services/run_artifact_service.py": 1,
             "services/scheduled_task_service.py": 1,
             "services/skill_lifecycle_service.py": 1,
-            "services/skill_run_router_service.py": 5,
+            "services/skill_run_router_service.py": 4,
         }
         actual_counts: dict[str, int] = {}
         for rel, source in sources.items():
@@ -209,7 +209,7 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
                 1,
             ),
             "services/skill_run_router_service.py": (
-                "gr.external_run_id IS NULL",
+                "{alias}.external_run_id IS NULL",
                 1,
             ),
         }

@@ -149,8 +149,8 @@ class RunsBoardSearchPG(unittest.TestCase):
                 department='synthetic-dept', skill_id=self.sid, keyword='SYN-PLAN')
             plans = {}
             for name, select in [('count', 'SELECT COUNT(1)'),
-                                 ('page', 'SELECT srv.run_id')]:
-                suffix = '' if name == 'count' else ' ORDER BY srv.created_at DESC LIMIT 10 OFFSET 0'
+                                 ('page', 'SELECT gr.run_id')]:
+                suffix = '' if name == 'count' else ' ORDER BY gr.created_at DESC LIMIT 10 OFFSET 0'
                 plans[name] = conn.execute('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + select + ' ' +
                     router.RUN_LIST_FROM + where + suffix, params).fetchone()['QUERY PLAN']
             serialized = json.dumps(plans)

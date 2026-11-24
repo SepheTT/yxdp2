@@ -108,6 +108,60 @@ class AttachedRunReadsPG(unittest.TestCase):
             self.assertEqual(first['total'], 5)
             self.assertNotIn('合成患者姓名', json.dumps(first['items'] + second['items'], ensure_ascii=False))
 
+    def test_run_list_snapshot_matches_unrestricted_acl_candidate_scans(self):
+        from app.services import patient_record_run_access as access
+
+        actual_acl = access.bound_run_read_where
+
+        def all_candidates(**kwargs):
+            kwargs.pop('candidate_filter', None)
+            return actual_acl(**kwargs)
+
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET archived_at=now() WHERE run_id=%s", (self.run_id,))
+            conn.execute("UPDATE general_runs SET output_object_json=%s WHERE run_id=%s",
+                         (json.dumps({'overall_verdict': '发现问题，另有2项未完成'}), self.partial))
+            for user, role, extra in [
+                (self.owner, 'member', {}),
+                (self.other, 'member', {'keyword': '合成'}),
+                (self.admin, 'admin', {'archived': True}),
+                (self.admin, 'admin', {'conclusion': 'category:issue'}),
+            ]:
+                with self.subTest(role=role, options=extra):
+                    params = dict(user_id=user, role=role, department=None,
+                                  is_department_head=False, skill_id=self.sid, **extra)
+                    with patch.object(access, 'bound_run_read_where', side_effect=all_candidates):
+                        baseline = routes.list_skill_runs(conn, **params)
+                    self.assertEqual(routes.list_skill_runs(conn, **params), baseline)
+                    if extra.get('conclusion'):
+                        self.assertEqual([row['run_id'] for row in baseline['items']], [self.partial])
+                        self.assertIn('category:issue', baseline['conclusions'])
+
+    def test_single_pass_author_conclusion_matches_original_json_projection(self):
+        original = """CASE WHEN gr.author_result_json::json->>'state' = 'done'
+            THEN COALESCE(gr.author_result_json::json->>'conclusion', '完成')
+            WHEN gr.author_result_json::json->>'state' = 'not_checked' THEN '没查成'
+            ELSE '待人工判断' END"""
+        fixtures = [
+            '{"state":"done","conclusion":"合成结论"}', '{"state":"done","conclusion":null}',
+            '{"state":"done","conclusion":{"a": 5}}', '{"state":"done","conclusion":[1, 2]}',
+            '{"state":"done","conclusion":true}', '{"state":"done","conclusion":""}',
+            '{"state":"not_checked","conclusion":"无关"}', '{"state":"manual_required"}',
+            '{"state":"done","conclusion":"早","conclusion":"晚"}',
+            '{"state":"done","state":"not_checked","conclusion":"无关"}',
+            ' \n \t {"state":"done","conclusion":"含空白"}', 'null', '["done"]', '100', '"text"',
+        ]
+        with self.connection() as conn:
+            rows = conn.execute(
+                f"""SELECT {original} AS original, ({routes.RUN_CONCLUSION_SQL}) AS current
+                   FROM unnest(%s::text[]) AS data(body)
+                   CROSS JOIN LATERAL
+                   (SELECT body AS author_result_json, 'synthetic-test'::text AS run_id,
+                           NULL::text AS output_object_json) gr""",
+                (fixtures,)).fetchall()
+        self.assertEqual(len(rows), len(fixtures))
+        self.assertEqual([row['current'] for row in rows], [row['original'] for row in rows])
+
     def test_another_user_forged_ids_void_and_revocation_never_fall_back_to_run_owner(self):
         client = self.client(self.other)
         self.assertEqual(client.get(f'/api/v1/patient-records/encounters/{self.eid}/runs').status_code, 404)

@@ -28,6 +28,29 @@ const {GlobalSearchCommand}=require('@/components/search/GlobalSearchCommand');
 const {OPEN_GLOBAL_SEARCH_EVENT}=require('@/components/search/global-search-events');
 const {render,waitFor,cleanup,act,fireEvent}=require('@testing-library/react') as typeof import('@testing-library/react');
 void(async()=>{
+  path='/admin-settings';
+  const immediateFetch=globalThis.fetch;
+  for(const role of ['member','admin']){
+    let allowAuth!:()=>void;
+    const authPending=new Promise<void>(resolve=>{allowAuth=resolve;});
+    globalThis.fetch=async (input, init)=>{
+      await authPending;
+      return immediateFetch(input,init);
+    };
+    account={...account,role};
+    const settings=render(<AuthProvider><AuthGuard><p>protected settings</p></AuthGuard></AuthProvider>);
+    assert.ok(settings.getByRole('heading',{name:'系统设置'}));
+    assert.equal(settings.queryByText('protected settings'),null);
+    await act(async()=>allowAuth());
+    if(role==='member'){
+      await waitFor(()=>assert.ok(settings.getByRole('heading',{name:'无权访问'})));
+      assert.equal(settings.queryByText('protected settings'),null);
+    }else{
+      await waitFor(()=>assert.ok(settings.getByText('protected settings')));
+    }
+    cleanup();
+  }
+  globalThis.fetch=immediateFetch;
   for(const role of ['member','viewer']){
     account={...account,role};path='/platform-config';
     const view=render(<AuthProvider><AuthGuard><p>protected content</p></AuthGuard></AuthProvider>);

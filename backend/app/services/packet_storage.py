@@ -101,14 +101,40 @@ def freeze_resource(resource):
         '_packet_shared': dict(hash=wire_hash(common), keys=list(resource))}
 
 
-def restore_resource(resource, shared):
+def restore_resource(resource, shared, *, proof=None):
     ref = resource.get('_packet_shared')
     if ref is None:
         return resource
-    if not shared or ref['hash'] != wire_hash({k: shared[k] for k in FIELDS}):
+    if not shared:
+        raise ValueError('packet_shared_input_drift')
+    expected_hash = proof.shared_hash() if proof is not None and shared is proof.shared else _shared_hash(shared)
+    if ref['hash'] != expected_hash:
         raise ValueError('packet_shared_input_drift')
     expanded = {**resource, **{k: shared[k] for k in FIELDS}}
     return {k: expanded[k] for k in ref['keys']}
+
+
+def _shared_hash(shared):
+    return wire_hash({k: shared[k] for k in FIELDS})
+
+
+class PacketProofRead:
+    """An immutable decoded shared owner, used only inside one proof iterator."""
+    def __init__(self, shared):
+        self.shared = shared
+        self._shared_hash = None
+        self._evidence_hash = None
+        self.literals = {}
+
+    def shared_hash(self):
+        if self._shared_hash is None:
+            self._shared_hash = _shared_hash(self.shared)
+        return self._shared_hash
+
+    def evidence_hash(self):
+        if self._evidence_hash is None:
+            self._evidence_hash = wire_hash(self.shared['windows'])
+        return self._evidence_hash
 
 
 def load_shared(conn, run_id):
@@ -219,22 +245,52 @@ def pack_permanent_result(result, windows):
     return _pack(result, list(_window_candidates(windows, 'evidence', ['windows'])))
 
 
-def unpack(value, roots):
+def unpack(value, roots, *, read_only=False, row_literals=None, shared_literals=None, decoded_roots=()):
     roots = {**roots, 'self': value}
+    resolved_refs = {}
+    references_seen = 0
+
     def visit(node, seen=()):
+        nonlocal references_seen
         if isinstance(node, dict):
-            if set(node) == {REF}:
+            if len(node) == 1 and REF in node:
+                references_seen += 1
                 ref = node[REF]
-                identity = (ref['root'], tuple(ref['path']))
+                name, path = ref['root'], tuple(ref['path'])
+                identity = (name, path)
                 if identity in seen:
                     raise ValueError('packet_storage_reference_cycle')
-                resolved = roots[ref['root']]
-                for key in ref['path']:
-                    resolved = resolved[key]
-                resolved = visit(resolved, (*seen, identity))
-                if wire_hash(resolved) != ref['hash']:
+                if identity in resolved_refs:
+                    resolved, resolved_hash = resolved_refs[identity]
+                else:
+                    target = roots[name]
+                    for key in path:
+                        target = target[key]
+                    # Self and attempts address different roots across decodes. Share
+                    # only literal values, keyed by the object, holding it while cached.
+                    cache = row_literals
+                    if shared_literals is not None and name == 'resource' and path and path[0] in FIELDS:
+                        cache = shared_literals
+                    entry = cache.get(id(target)) if cache is not None else None
+                    if entry is None and cache is row_literals and shared_literals is not None:
+                        entry = shared_literals.get(id(target))
+                    if entry is not None:
+                        _, resolved, resolved_hash = entry
+                    else:
+                        before = references_seen
+                        # Attempts have already been traversed and all their references
+                        # checked, including those the final result does not adopt.
+                        resolved = target if name in decoded_roots else visit(target, (*seen, identity))
+                        resolved_hash = wire_hash(resolved)
+                        if cache is not None and references_seen == before:
+                            cache[id(target)] = (target, resolved, resolved_hash)
+                            if resolved is not target:
+                                cache[id(resolved)] = (resolved, resolved, resolved_hash)
+                    if read_only:
+                        resolved_refs[identity] = (resolved, resolved_hash)
+                if resolved_hash != ref['hash']:
                     raise ValueError('packet_storage_reference_drift')
-                return deepcopy(resolved)
+                return resolved if read_only else deepcopy(resolved)
             return {k: visit(v, seen) for k, v in node.items()}
         return [visit(v, seen) for v in node] if isinstance(node, list) else node
     return visit(value)
@@ -265,20 +321,43 @@ def pack_result(result, resource, attempts):
     return _pack(result, candidates)
 
 
-def hydrate_row(conn, row, shared=None):
+def hydrate_parts(conn, row, shared=None, *, proof=None):
+    """Decode a v2 row. Read-only consumers may share validated reference values."""
     if not row or row.get('profile') != 'per_check_packet/v2' or not row.get('frozen_input_json'):
-        return row
+        return None
+    read_only = proof is not None
+    if proof is not None:
+        shared = proof.shared
     resource = loads_json(row['frozen_input_json'], {})
     if resource.get('process_cleared'):
         evidence = shared or load_shared(conn, row['parent_run_id'])
-        if not evidence or evidence.get('storage') != 'packet_evidence/v1' or evidence['hash'] != wire_hash(evidence['windows']):
+        if not evidence or evidence.get('storage') != 'packet_evidence/v1':
             raise ValueError('packet_shared_evidence_drift')
-        result = unpack(loads_json(row['result_json'], None), {'evidence': evidence})
-        return {**row, 'result_json': dumps_json(result) if result is not None else None}
+        expected_hash = (proof.evidence_hash() if proof is not None and evidence is proof.shared
+                         else wire_hash(evidence['windows']))
+        if evidence['hash'] != expected_hash:
+            raise ValueError('packet_shared_evidence_drift')
+        result = unpack(loads_json(row['result_json'], None), {'evidence': evidence}, read_only=read_only)
+        return resource, None, result
     if '_packet_shared' not in resource:
+        return None
+    resource = restore_resource(resource, shared or load_shared(conn, row['parent_run_id']), proof=proof)
+    row_literals = {} if read_only else None
+    shared_literals = proof.literals if read_only else None
+    attempts = unpack(loads_json(row['attempts_json'], []), {'resource': resource}, read_only=read_only,
+                      row_literals=row_literals, shared_literals=shared_literals)
+    result = unpack(loads_json(row['result_json'], None), {'resource': resource, 'attempts': attempts},
+                    read_only=read_only, row_literals=row_literals, shared_literals=shared_literals,
+                    decoded_roots=('attempts',) if read_only else ())
+    return resource, attempts, result
+
+
+def hydrate_row(conn, row, shared=None):
+    parts = hydrate_parts(conn, row, shared)
+    if parts is None:
         return row
-    resource = restore_resource(resource, shared or load_shared(conn, row['parent_run_id']))
-    attempts = unpack(loads_json(row['attempts_json'], []), {'resource': resource})
-    result = unpack(loads_json(row['result_json'], None), {'resource': resource, 'attempts': attempts})
-    return {**row, 'frozen_input_json': dumps_json(resource), 'attempts_json': dumps_json(attempts),
-        'result_json': dumps_json(result) if result is not None else None}
+    resource, attempts, result = parts
+    decoded = {**row, 'result_json': dumps_json(result) if result is not None else None}
+    if not resource.get('process_cleared'):
+        decoded.update(frozen_input_json=dumps_json(resource), attempts_json=dumps_json(attempts))
+    return decoded

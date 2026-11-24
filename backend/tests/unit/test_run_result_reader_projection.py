@@ -11,6 +11,24 @@ from app.services.skill_result_view_service import member_result_view
 
 
 class RunResultReaders(unittest.TestCase):
+    def test_run_list_prepares_record_acl_once_per_alias(self):
+        def read_rows(conn, sql, params):
+            if ' AS skill_name ' in sql and 'SELECT DISTINCT' in sql:
+                return [{'skill_id': 's', 'skill_name': '合成能力'}]
+            if 'SELECT DISTINCT' in sql:
+                return [{'c': '有问题'}]
+            return []
+
+        with patch('app.services.patient_record_run_access.bound_run_read_where',
+                   return_value=('TRUE', [])) as acl, \
+             patch.object(runs, 'fetch_one', return_value={'total': 0}), \
+             patch.object(runs, 'fetch_all', side_effect=read_rows):
+            result = runs.list_skill_runs(None, user_id='u', role='member', department=None,
+                is_department_head=False, keyword='synthetic', skill_id='s')
+        self.assertEqual(result, dict(items=[], total=0, page=1, page_size=20,
+            skills=[{'skill_id': 's', 'skill_name': '合成能力'}], conclusions=['category:issue']))
+        self.assertEqual([c.kwargs.get('run_alias', 'gr') for c in acl.call_args_list], ['gr', 'child'])
+
     def test_record_presentation_filters_identity_and_preserves_review_digest(self):
         text = '💊甲/乙，分级为Ⅰ类。'
         issue = dict(problem=text, trigger='', reasoning='', recommendation='', fact_ids=['demographics'],
