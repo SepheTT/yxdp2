@@ -5071,6 +5071,8 @@ export type WorkflowV2TestRunSummary = {
   test_scope: WorkflowV2TestScope | null;
   target_node_id: string | null;
   external_write_test_mode: "sample" | "real" | null;
+  archived_at?: string | null;
+  can_archive?: boolean;
 };
 
 export type WorkflowV2TestRunHistory = {
@@ -5086,9 +5088,12 @@ export type WorkflowV2TestRunHistory = {
 export async function listWorkflowV2TestRuns(
   skillId: string,
   versionId: string,
+  archived = false,
 ): Promise<WorkflowV2TestRunHistory> {
   return requestJson<WorkflowV2TestRunHistory>(
-    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/test-runs`,
+    withQuery(`/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/test-runs`, {
+      archived: archived ? "true" : undefined,
+    }),
   );
 }
 
@@ -5699,7 +5704,10 @@ export type AdminExternalRunInspection = {
   internal?: Record<string, unknown> | null;
 };
 
-export type AdminExternalRunSummary = AdminExternalRunInspection["run"];
+export type AdminExternalRunSummary = AdminExternalRunInspection["run"] & {
+  archived_at?: string | null;
+  archive_run_id?: string | null;
+};
 
 export type AdminExposureApiKey = {
   api_key_id?: string;
@@ -5785,8 +5793,10 @@ export async function createAdminExternalTenant(
   );
 }
 
-export async function getAdminExternalTenant(tenantId: string): Promise<AdminExternalTenantDetail> {
-  return requestJson<AdminExternalTenantDetail>(`/admin/external/tenants/${encodeURIComponent(tenantId)}`);
+export async function getAdminExternalTenant(tenantId: string, archived = false): Promise<AdminExternalTenantDetail> {
+  return requestJson<AdminExternalTenantDetail>(withQuery(`/admin/external/tenants/${encodeURIComponent(tenantId)}`, {
+    archived: archived ? "true" : undefined,
+  }));
 }
 
 export async function updateAdminExternalTenant(
@@ -5858,6 +5868,7 @@ export async function listAdminExternalRuns(params?: {
   created_from?: string;
   created_to?: string;
   limit?: number;
+  archived?: boolean;
 }): Promise<{ runs: AdminExternalRunSummary[]; count: number; limit: number }> {
   return requestJson<{ runs: AdminExternalRunSummary[]; count: number; limit: number }>(
     withQuery("/admin/external/skill-runs", {
@@ -5869,6 +5880,7 @@ export async function listAdminExternalRuns(params?: {
       created_from: params?.created_from,
       created_to: params?.created_to,
       limit: params?.limit,
+      archived: params?.archived ? "true" : undefined,
     }),
   );
 }
@@ -7296,10 +7308,14 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   knowledge_grounding?: GeneralTaskDetail["knowledge_grounding"];
 };
 
-export type SavedVersionPreviewHistoryItem = Pick<SavedVersionPreviewDetail, "run_id" | "status" | "started_at" | "created_at">;
-export function listSavedVersionPreviews(skillId: string, versionId: string, page = 1, signal?: AbortSignal) {
+export type SavedVersionPreviewHistoryItem = Pick<SavedVersionPreviewDetail, "run_id" | "status" | "started_at" | "created_at"> & {
+  archived_at?: string | null;
+  can_archive?: boolean;
+};
+export function listSavedVersionPreviews(skillId: string, versionId: string, page = 1, signal?: AbortSignal, archived = false) {
   return requestJson<{items: SavedVersionPreviewHistoryItem[]; total: number; page_size: number}>(withQuery(
-    `/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/previews`, {page}), {signal});
+    `/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/previews`,
+    { page, archived: archived ? "true" : undefined }), {signal});
 }
 
 export async function getSavedVersionPreview(runId: string, signal?: AbortSignal): Promise<SavedVersionPreviewDetail> {
@@ -9705,6 +9721,8 @@ export type ScheduledTaskDetail = ScheduledTask & {
   recent_runs: Array<{
     run_id: string;
     status: string;
+    archived_at?: string | null;
+    can_archive?: boolean;
     runtime_mode?: "default" | "deep_agent" | "workflow" | null;
     started_at: string | null;
     duration_ms: number | null;
@@ -9759,8 +9777,9 @@ export async function listScheduledTasks(params?: {
 
 export async function getScheduledTask(
   taskId: string,
+  archived = false,
 ): Promise<ScheduledTaskDetail> {
-  return requestJson(`/scheduled-tasks/${taskId}`);
+  return requestJson(withQuery(`/scheduled-tasks/${taskId}`, { archived: archived ? "true" : undefined }));
 }
 
 export async function createScheduledTask(

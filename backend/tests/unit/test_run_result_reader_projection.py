@@ -151,16 +151,17 @@ class RunResultReaders(unittest.TestCase):
 
     def test_archive_rejects_runs_outside_the_terminal_formal_scope(self):
         base = dict(run_purpose='production_review', status='success', parent_run_id=None,
-                    runtime_origin='internal', external_run_id=None, archived_at=None)
+                    runtime_origin='internal', external_run_id=None, archived_at=None,
+                    local_can_archive=False, external_candidate=False)
         for changes in ({'status': 'running'}, {'parent_run_id': 'parent'}, {'runtime_origin': 'external'},
-                        {'external_run_id': 'outside'}, {'run_purpose': 'studio_eval'}):
+                        {'external_run_id': 'outside'}, {'run_purpose': 'chat_tool'}):
             with self.subTest(changes=changes), patch.object(runs, 'check_object_read_access', return_value=None), \
                     patch.object(runs, 'fetch_one', return_value={**base, **changes}) as fetch:
                 conn = MagicMock()
                 with self.assertRaises(runs.SkillRunRouteError) as caught:
                     runs.set_run_archived(conn, 'run', archived=True, user_id='admin', role='admin')
                 self.assertEqual(caught.exception.status_code, 409)
-                self.assertIn('FOR UPDATE', fetch.call_args.args[1])
+                self.assertIn('FOR UPDATE OF gr', fetch.call_args.args[1])
                 fetch.assert_called_once()
                 conn.commit.assert_not_called()
 
@@ -175,4 +176,22 @@ class RunResultReaders(unittest.TestCase):
                                                user_id='a', role='member')
         self.assertEqual(visible, rows[1:])
         self.assertIn('AND (user_id=%s OR %s)', fetch.call_args.args[1])
-        self.assertEqual(fetch.call_args.args[2], ('skill', 'exact', 'a', False))
+        self.assertEqual(fetch.call_args.args[2], (False, 'skill', 'exact', 'a', False, False))
+
+    def test_archive_accepts_completed_fixed_skill_chat(self):
+        row = dict(run_purpose='pinned_skill_chat', status='success', parent_run_id=None,
+                   runtime_origin='internal', external_run_id=None, archived_at=None,
+                   local_can_archive=True)
+        with patch.object(runs, 'check_object_read_access', return_value=None), \
+                patch.object(runs, 'fetch_one', return_value=row):
+            conn = MagicMock()
+            self.assertEqual(runs.set_run_archived(
+                conn, 'run', archived=False, user_id='admin', role='admin'),
+                dict(run_id='run', archived_at=None))
+            conn.commit.assert_called_once()
+
+    def test_studio_history_can_select_archived_for_admin(self):
+        with patch.object(runs, 'fetch_all', return_value=[]) as fetch:
+            self.assertEqual(runs.studio_history_rows(
+                None, skill_id='skill', version_id='exact', user_id='admin', role='admin', archived=True), [])
+        self.assertIn('archived_at', fetch.call_args.args[1])

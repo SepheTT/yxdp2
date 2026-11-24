@@ -356,7 +356,9 @@ def create_external_tenant(
     return {"tenant": _load_tenant_summary(conn, tenant_id), "api_key": api_key}
 
 
-def get_external_tenant(conn: Any, tenant_id: str) -> dict[str, Any]:
+def get_external_tenant(
+    conn: Any, tenant_id: str, *, archived: bool = False, admin_user_id: str | None = None,
+) -> dict[str, Any]:
     tenant_id = _required_tenant_id(tenant_id)
     tenant = _load_tenant_summary(conn, tenant_id)
     keys = fetch_all(
@@ -372,7 +374,7 @@ def get_external_tenant(conn: Any, tenant_id: str) -> dict[str, Any]:
         (tenant_id,),
     )
     exposures = list_admin_exposures(conn, tenant_id=tenant_id).get("exposures") or []
-    runs = list_external_skill_runs(conn, tenant_id=tenant_id, limit=20)
+    runs = list_external_skill_runs(conn, tenant_id=tenant_id, limit=20, archived=archived, admin_user_id=admin_user_id)
     return {
         "tenant": tenant,
         "api_keys": [_key_projection(row) for row in keys],

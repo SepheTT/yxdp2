@@ -338,8 +338,16 @@ def get_scheduled_task_raw(conn: Any, task_id: str) -> dict:
     return task
 
 
-def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
+def get_scheduled_task_detail(
+    conn: Any, task_id: str, user_id: str, *, role: str = "member", archived: bool = False,
+) -> dict:
     """Get task detail with recent runs and config_error_reason."""
+    from app.services.skill_run_router_service import (
+        RUN_ARCHIVE_ACL_CANDIDATE_SQL, RUN_ARCHIVE_LOCAL_SQL, run_archive_read_error,
+    )
+
+    if archived and role != "admin":
+        raise PermissionError("admin_filter_required")
     task = _require_owner(conn, task_id, user_id)
 
     # Skill name + version
@@ -353,18 +361,21 @@ def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
     task["skill_version_id"] = pinned_task_version_id(task.get("input_config_json"))
 
     # Recent runs (last 20)
+    archive_acl_sql = RUN_ARCHIVE_ACL_CANDIDATE_SQL if role == 'admin' else 'FALSE'
     runs = fetch_all(
         conn,
-        """SELECT srv.run_id, srv.status, srv.runtime_mode, srv.started_at, srv.duration_ms,
-                  gr.output, gr.error_text, gr.error_stage, gr.options_json
+        f"""SELECT srv.run_id, srv.status, srv.runtime_mode, srv.started_at, srv.duration_ms,
+                  gr.output, gr.error_text, gr.error_stage, gr.options_json, gr.archived_at,
+                  ({RUN_ARCHIVE_LOCAL_SQL}) AS local_can_archive, {archive_acl_sql} AS archive_acl_candidate
            FROM skill_runs_view srv
            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
            WHERE srv.runner_scope = 'general'
              AND srv.run_purpose IN ('production_review', 'scheduled_task')
              AND srv.scheduled_task_id = %s
              AND gr.external_run_id IS NULL
+             AND (gr.archived_at IS NOT NULL) = %s
            ORDER BY srv.created_at DESC LIMIT 20""",
-        (task_id,),
+        (task_id, archived),
     )
     task["recent_runs"] = [
         {
@@ -377,6 +388,11 @@ def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
             "error": r.get("error_text"),
             "error_stage": r.get("error_stage"),
             "retry_attempt": _get_retry_attempt(r),
+            "archived_at": r.get("archived_at"),
+            "can_archive": role == "admin" and bool(r.get("local_can_archive")) and (
+                not r.get("archive_acl_candidate") or
+                not run_archive_read_error(conn, r["run_id"], user_id=user_id, role=role)
+            ),
         }
         for r in runs
     ]

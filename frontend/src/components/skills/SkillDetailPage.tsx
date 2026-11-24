@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
+import { RunArchiveAction, RunArchiveFilter } from "@/components/skill-run/RunArchiveControls";
 import { SavedVersionTrialHistory } from "@/components/skill-run/SavedVersionTrialHistory";
 import { WorkflowCardDetail } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardDetail';
 import { listWorkflowV2TestRuns, type WorkflowV2TestRunSummary } from '@/lib/api';
@@ -76,6 +77,9 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const [trial, setTrial] = useState<SavedVersionPreviewDetail | null>(null);
   const [savedTrials, setSavedTrials] = useState<SavedVersionPreviewHistoryItem[]>([]);
   const [trialPage, setTrialPage] = useState(1);
+  const [trialArchived, setTrialArchived] = useState(false);
+  const [trialReload, setTrialReload] = useState(0);
+  const isAdmin = user?.role === "admin";
   const [trialTotal, setTrialTotal] = useState(0);
   const [workflowTrials, setWorkflowTrials] = useState<WorkflowV2TestRunSummary[]>([]);
   const [trialLoading, setTrialLoading] = useState(false);
@@ -184,7 +188,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
     if (isWorkflow) {
       if (versionId && canAuthor && tab === 'runs') {
         setTrialLoading(true);
-        void listWorkflowV2TestRuns(skillId, versionId).then(value => {
+        void listWorkflowV2TestRuns(skillId, versionId, isAdmin && trialArchived).then(value => {
           if (active && value.skill_id === skillId && value.version_id === versionId) setWorkflowTrials(value.items);
         }).catch(() => { if (active) setTrialError('发布前试跑暂时无法查看，或你没有访问权限。'); })
           .finally(() => { if (active) setTrialLoading(false); });
@@ -195,14 +199,19 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
     if (versionId && canAuthor && tab === 'runs') {
       setTrialLoading(true);
       const abort = new AbortController();
-      void listSavedVersionPreviews(skillId, versionId, trialPage, abort.signal).then(value => {
+      void listSavedVersionPreviews(skillId, versionId, trialPage, abort.signal, isAdmin && trialArchived).then(value => {
         if (active) { setSavedTrials(value.items); setTrialTotal(value.total); }
       }).catch(() => { if (active) setTrialError('暂时无法读取发布前试跑。'); })
         .finally(() => { if (active) setTrialLoading(false); });
       return () => { active = false; abort.abort(); };
     }
     return () => { active = false; };
-  }, [skillId, versionId, canAuthor, tab, retry, isWorkflow, trialPage]);
+  }, [skillId, versionId, canAuthor, tab, retry, isWorkflow, trialPage, trialArchived, trialReload, isAdmin]);
+
+  function refreshTrials() {
+    setTrialPage(1);
+    setTrialReload(value => value + 1);
+  }
 
   useEffect(() => {setTrialPage(1);}, [skillId, versionId]);
 
@@ -339,13 +348,22 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
               {runError ? <p role="alert">{runError}</p> : !runs ? <p role="status">正在加载运行记录…</p> : !runs.items.length ? <EmptyState title="暂无可查看的运行记录" description="这里只显示当前版本且你有权访问的正式运行。" /> : <><Table className="table-fixed"><TableHeader><TableRow><TableHead>运行记录</TableHead><TableHead className="w-28 text-right">操作</TableHead></TableRow></TableHeader><TableBody>{runs.items.map(run => <TableRow key={run.run_id}><TableCell className="min-w-0"><p className="break-words text-sm">{run.display_title || run.case_name}</p><p className="text-xs text-muted-foreground">{date(run.created_at)} · {statusLabels[run.status] || "状态未知"}</p></TableCell><TableCell className="text-right"><Button asChild size="sm" variant="ghost"><Link href={withStudioReturnTo(`/skill-runs/${encodeURIComponent(run.run_id)}`, selfHref)}>查看结果</Link></Button></TableCell></TableRow>)}</TableBody></Table><div className="mt-4 flex items-center justify-between gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>上一页</Button><span className="text-xs">第 {page} 页 · {runs.total} 条</span><Button variant="outline" disabled={page * 10 >= runs.total} onClick={() => setPage(value => value + 1)}>下一页</Button></div></>}
             </Card></TabsContent>
             <TabsContent value="trial"><Card className="min-w-0 space-y-3 p-4">
+              {isAdmin && !readOnly && (
+                <RunArchiveFilter archived={trialArchived} onChange={value => { setTrialPage(1); setTrialArchived(value); }} />
+              )}
               {isWorkflow && <p className="text-sm text-muted-foreground">这里只显示当前精确版本且你有权查看的持久试跑记录。</p>}
               {isWorkflow && canAuthor && workflowTrials.map(item => <div key={item.run_id} className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
                 <p>发布前试跑 · {statusLabels[item.status] || '状态未知'} · {item.test_scope === 'full_workflow' ? '完整试跑' : item.test_scope === 'selected_step' ? '分步试跑' : item.test_scope === 'resume_from' ? '继续试跑' : '范围未记录'} · {item.started_at ? date(item.started_at) : '时间未记录'} · {item.run_id.slice(0, 8)}</p>
-                <Button variant="outline" size="sm" disabled={trialLoading} onClick={() => void openTrial(item.run_id)}>查看这次试跑</Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" disabled={trialLoading} onClick={() => void openTrial(item.run_id)}>查看这次试跑</Button>
+                  {isAdmin && !readOnly && item.can_archive && (
+                    <RunArchiveAction runId={item.run_id} archivedAt={item.archived_at} onChanged={refreshTrials} />
+                  )}
+                </div>
               </div>)}
               {!isWorkflow && canAuthor && <SavedVersionTrialHistory items={savedTrials} total={trialTotal} page={trialPage}
-                busy={trialLoading} onPage={setTrialPage} onOpen={runId => void openTrial(runId)} />}
+                busy={trialLoading} onPage={setTrialPage} onOpen={runId => void openTrial(runId)}
+                onArchiveChanged={isAdmin && !readOnly ? refreshTrials : undefined} />}
               {trialLoading && <p role="status">正在读取试跑记录…</p>}
               {trialError ? <p role="alert">{trialError}</p> : trial ? <><p className="mb-3 text-sm">发布前试跑 · {statusLabels[trial.status] || "状态未知"}</p><RunResultRenderer runPurpose="studio_eval" detail={{...previewRunResultDetail(trial), error: trial.error_text ? savedVersionPreviewErrorMessage(trial.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null}} sourceOwner={generalRunKnowledgeSourceOwner(trial.run_id)} /></> : trialLoading || savedTrials.length > 0 || workflowTrials.length > 0 ? null : <EmptyState title="暂无可查看的发布前试跑" description={isWorkflow ? "这里只显示当前精确版本且你有权查看的持久试跑记录。" : "这里只显示当前版本且你有权查看的试跑。"} />}</Card></TabsContent>
           </Tabs></TabsContent>

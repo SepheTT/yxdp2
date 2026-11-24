@@ -8,6 +8,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from app.api.deps import get_current_user, get_db
+from app.api.v1 import external_admin, scheduled_tasks, skill_test, workflow_v2_studio
 from app.api.v1.skill_runs import router
 from app.core.config import get_settings
 from app.schemas.auth import CurrentUser
@@ -20,7 +21,8 @@ class RunControlsPG(unittest.TestCase):
     connection = fixture.PatientRecordApiTests.connection
 
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, {'FEATURE_GENERAL_ENGINE':'true','FEATURE_RETRY_INHERIT_SNAPSHOT':'true'}))
+        self.enterContext(patch.dict(os.environ, {'FEATURE_GENERAL_ENGINE':'true','FEATURE_RETRY_INHERIT_SNAPSHOT':'true',
+            'FEATURE_SKILL_STUDIO':'true','FEATURE_GENERAL_WORKFLOW_V2':'true'}))
         get_settings.cache_clear(); self.addCleanup(get_settings.cache_clear)
         self.owner, self.other, self.admin, self.viewer = [uuid.uuid4().hex for _ in range(4)]
         self.sid, self.vid, self.rid = [uuid.uuid4().hex for _ in range(3)]
@@ -37,7 +39,10 @@ class RunControlsPG(unittest.TestCase):
                 inputs_json,visibility_scope,department_id,run_purpose) VALUES(%s,%s,%s,%s,'合成输入','success','fixture',%s,'shared','synthetic-dept','production_review')""",
                 (self.rid,self.sid,self.vid,self.owner,json.dumps(self.inputs)))
         self.actor = CurrentUser(user_id=self.owner, display_name='synthetic',auth_method='debug',department='synthetic-dept',role='member')
-        app = FastAPI(); app.include_router(router, prefix='/api/v1')
+        app = FastAPI()
+        for test_router in (router, external_admin.router, scheduled_tasks.router, skill_test.router, workflow_v2_studio.router):
+            app.include_router(test_router, prefix='/api/v1')
+        self.enterContext(patch.object(scheduled_tasks, 'get_conn', self.connection))
         def db():
             with self.connection() as conn:
                 yield conn
@@ -164,3 +169,164 @@ class RunControlsPG(unittest.TestCase):
         self.assertEqual(stopped.json()['data']['status'],'cancelled')
         self.assertIn('上下文',self.controls().json()['data']['rerun_reason'])
         self.assertEqual(self.rerun().status_code,409)
+
+    def archive(self, *, archived=True, run_id=None):
+        return self.client.patch(f'/api/v1/skill-runs/{run_id or self.rid}/archive', json={'archived': archived})
+
+    def test_fixed_skill_archive_and_permission_contract(self):
+        self.update("UPDATE general_runs SET run_purpose='pinned_skill_chat' WHERE run_id=%s")
+        self.assertEqual(self.archive().status_code, 403)
+        self.set_actor(self.admin, 'admin')
+        listing = '/api/v1/skill-runs'
+        detail = f'{listing}/{self.rid}'
+        ids = {'skill_id': self.sid}
+        self.assertEqual(self.archive(run_id='missing').status_code, 404)
+        self.update("UPDATE general_runs SET inputs_json=%s WHERE run_id=%s",
+                    (json.dumps({'_document_sections': {'material_hash': 'missing'}}), self.rid))
+        self.assertFalse(self.client.get(listing, params=ids).json()['data']['items'][0]['can_archive'])
+        self.assertEqual(self.archive().status_code, 403)
+        self.update("UPDATE general_runs SET status='queued',inputs_json=%s WHERE run_id=%s",
+                    (json.dumps(self.inputs), self.rid))
+        self.assertFalse(self.client.get(listing, params=ids).json()['data']['items'][0]['can_archive'])
+        self.assertEqual(self.archive().status_code, 409)
+
+        parent_id = uuid.uuid4().hex
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO general_runs(run_id, skill_id, input_text, created_at, run_purpose)
+                VALUES (%s,%s,'','2026-01-01T00:00:00Z','studio_eval')""", (parent_id, self.sid))
+        self.update("UPDATE general_runs SET status='success',parent_run_id=%s WHERE run_id=%s", (parent_id, self.rid))
+        self.assertEqual(self.archive().status_code, 409)
+        self.update("UPDATE general_runs SET parent_run_id=NULL WHERE run_id=%s")
+
+        def items(**filters):
+            return self.client.get(listing, params={**ids, **filters}).json()['data']['items']
+
+        self.assertTrue(items()[0]['can_archive'])
+        self.assertEqual(self.archive().status_code, 200)
+        self.assertEqual(items(), [])
+        exported = self.client.get(f'{listing}/export', params=ids)
+        self.assertEqual(exported.status_code, 404)
+        self.assertEqual(exported.json()['detail'], 'no_runs_to_export')
+        archived = items(archived=True)
+        self.assertEqual([r['run_id'] for r in archived], [self.rid])
+        self.assertTrue(archived[0]['can_archive'])
+        self.assertEqual(self.client.get(detail).status_code, 200)
+        self.assertEqual(self.client.get(f'{detail}/events').status_code, 200)
+        self.assertEqual(self.archive(archived=False).status_code, 200)
+        self.assertEqual([r['run_id'] for r in items()], [self.rid])
+
+    def test_studio_archive_both_exact_version_histories_and_original_details(self):
+        self.update("UPDATE general_runs SET run_purpose='studio_eval' WHERE run_id=%s")
+        paths = [f'/api/v1/skill-editor/{self.sid}/versions/{self.vid}/previews',
+                 f'/api/v1/workflow-v2/skills/{self.sid}/versions/{self.vid}/test-runs']
+        self.set_actor(self.admin, 'admin')
+        for path in paths:
+            response = self.client.get(path)
+            payload = response.json().get('data', response.json())
+            self.assertTrue(payload['items'][0]['can_archive'], response.text)
+        self.assertEqual(self.archive().status_code, 200)
+        for path in paths:
+            current = self.client.get(path).json()
+            archived = self.client.get(path, params={'archived': 'true'}).json()
+            self.assertEqual(current.get('data', current)['items'], [])
+            self.assertEqual([r['run_id'] for r in archived.get('data', archived)['items']], [self.rid])
+        self.set_actor(self.owner, 'member')
+        self.assertEqual(self.client.get(f'/api/v1/skill-editor/previews/{self.rid}').status_code, 200)
+        self.assertEqual(self.client.get(f'/api/v1/workflow-v2/test-runs/{self.rid}/events').status_code, 200)
+        for path in paths:
+            self.assertEqual(self.client.get(path, params={'archived': 'true'}).status_code, 403)
+        self.set_actor(self.other, 'member')
+        self.assertEqual(self.client.get(f'/api/v1/skill-editor/previews/{self.rid}').status_code, 404)
+        self.set_actor(self.admin, 'admin')
+        self.assertEqual(self.archive(archived=False).status_code, 200)
+
+    def test_scheduled_archive_filters_before_limit_and_preserves_pointer(self):
+        task_id = uuid.uuid4().hex
+        self.set_actor(self.owner, 'admin')
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO scheduled_tasks(task_id,task_name,skill_id,user_id,trigger_type,
+                interval_seconds,config_updated_at,created_at,updated_at,last_run_id)
+                VALUES(%s,'合成定时任务',%s,%s,'interval',3600,'fixture','fixture','fixture',%s)""",
+                (task_id, self.sid, self.owner, self.rid))
+            conn.execute("""UPDATE general_runs SET run_purpose='scheduled_task',scheduled_task_id=%s,
+                created_at='2026-02-01' WHERE run_id=%s""", (task_id, self.rid))
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,user_id,input_text,status,
+                created_at,run_purpose,scheduled_task_id)
+                SELECT %s || n::text,%s,%s,'','success','2026-01-' || lpad(n::text,2,'0'),'scheduled_task',%s
+                FROM generate_series(1,20) n""", (task_id, self.sid, self.owner, task_id))
+        path = f'/api/v1/scheduled-tasks/{task_id}'
+        current = self.client.get(path).json()
+        self.assertEqual(len(current['recent_runs']), 20)
+        self.assertTrue(current['recent_runs'][0]['can_archive'])
+        self.assertEqual(self.archive().status_code, 200)
+        current = self.client.get(path).json()
+        self.assertEqual(current['last_run_id'], self.rid)
+        self.assertEqual(len(current['recent_runs']), 20)
+        self.assertNotIn(self.rid, [r['run_id'] for r in current['recent_runs']])
+        archived = self.client.get(path, params={'archived': 'true'}).json()
+        self.assertEqual([r['run_id'] for r in archived['recent_runs']], [self.rid])
+        self.set_actor(self.owner, 'member')
+        self.assertEqual(self.client.get(path, params={'archived': 'true'}).status_code, 403)
+        self.set_actor(self.admin, 'admin')
+        self.assertEqual(self.client.get(path, params={'archived': 'true'}).status_code, 403)
+        self.assertEqual(self.archive(archived=False).status_code, 200)
+
+    def test_external_archive_requires_exact_link_and_both_terminal(self):
+        from app.services.external_skill_facade_service import ExternalAuthContext, cancel_external_run, get_external_run
+
+        external_id, other_id, tenant_id, key_id, exposure_id = [str(uuid.uuid4()) for _ in range(5)]
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO external_tenants(tenant_id,tenant_name,created_at,updated_at)
+                VALUES(%s,'合成调用方',now(),now())""", (tenant_id,))
+            conn.execute("""INSERT INTO external_api_keys(api_key_id,tenant_id,key_prefix,key_hash,created_at)
+                VALUES(%s,%s,'synthetic',%s,now())""", (key_id, tenant_id, key_id))
+            conn.execute("""INSERT INTO external_skill_exposures(exposure_id,tenant_id,external_skill_id,
+                display_name,skill_id,skill_version_id,adapter_kind,status,created_at,updated_at)
+                VALUES(%s,%s,'synthetic','合成能力',%s,%s,'general_file_skill','active',now(),now())""",
+                (exposure_id, tenant_id, self.sid, self.vid))
+            for ext_id, date in ((external_id, '2026-02-01'), (other_id, '2026-01-01')):
+                conn.execute("""INSERT INTO external_skill_runs(external_run_id,tenant_id,api_key_id,exposure_id,
+                    external_skill_id,mode,status,idempotency_key,facade_user_id,created_at)
+                    VALUES(%s,%s,%s,%s,'synthetic','async','succeeded',%s,%s,%s)""",
+                    (ext_id, tenant_id, key_id, exposure_id, ext_id, self.owner, date))
+            conn.execute("UPDATE general_runs SET external_run_id=%s WHERE run_id=%s", (external_id, self.rid))
+
+        def wrapper(ref, status='succeeded', ext_id=external_id):
+            self.update("UPDATE external_skill_runs SET internal_run_ref_json=%s,status=%s WHERE external_run_id=%s",
+                        (ref, status, ext_id))
+
+        def listed(**filters):
+            response = self.client.get('/api/v1/admin/external/skill-runs', params={
+                'tenant_id': tenant_id, 'limit': 1, **filters})
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()['runs']
+
+        valid = json.dumps({'kind': 'general_run', 'run_id': self.rid})
+        self.set_actor(self.admin, 'admin')
+        for ref, status in ((None, 'succeeded'), ('{broken', 'succeeded'), (valid, 'running'),
+                            (json.dumps({'kind': 'review_run', 'run_id': self.rid}), 'succeeded'),
+                            (json.dumps({'kind': 'general_run', 'run_id': 'wrong'}), 'succeeded')):
+            with self.subTest(status=status, ref=ref):
+                wrapper(ref, status)
+                self.assertIsNone(listed()[0]['archive_run_id'])
+                self.assertEqual(self.archive().status_code, 409)
+        wrapper(valid)
+        wrapper(valid, ext_id=other_id)  # A backlink alone cannot archive that other wrapper.
+        context = ExternalAuthContext(key_id, tenant_id, ['async'], [])
+        for origin in ('external_facade', 'internal'):
+            with self.subTest(origin=origin):
+                self.update("UPDATE general_runs SET runtime_origin=%s WHERE run_id=%s", (origin, self.rid))
+                with self.connection() as conn:
+                    public_before = get_external_run(conn, context, external_id)
+                self.assertEqual(listed()[0]['archive_run_id'], self.rid)
+                self.assertEqual(self.archive().status_code, 200)
+                self.assertEqual(listed()[0]['external_run_id'], other_id)
+                self.assertIsNone(listed()[0]['archive_run_id'])
+                self.assertEqual(listed(archived='true')[0]['archive_run_id'], self.rid)
+                tenant = self.client.get(f'/api/v1/admin/external/tenants/{tenant_id}', params={'archived': 'true'})
+                self.assertEqual(tenant.status_code, 200, tenant.text)
+                self.assertEqual([r['external_run_id'] for r in tenant.json()['runs']], [external_id])
+                with self.connection() as conn:
+                    self.assertEqual(get_external_run(conn, context, external_id), public_before)
+                    self.assertEqual(cancel_external_run(conn, context, external_id), public_before)
+                self.assertEqual(self.archive(archived=False).status_code, 200)

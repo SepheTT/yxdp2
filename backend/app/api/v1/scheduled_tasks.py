@@ -136,12 +136,14 @@ def api_preview_cron(req: PreviewCronRequest):
 @router.get("/{task_id}")
 def api_get_task(
     task_id: str,
+    archived: bool = False,
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     from app.services.scheduled_task_service import get_scheduled_task_detail
     with get_conn() as conn:
         try:
-            return get_scheduled_task_detail(conn, task_id, current_user.user_id)
+            return get_scheduled_task_detail(conn, task_id, current_user.user_id,
+                                             role=current_user.role, archived=archived)
         except ValueError as exc:
             raise HTTPException(404, str(exc))
         except PermissionError as exc:

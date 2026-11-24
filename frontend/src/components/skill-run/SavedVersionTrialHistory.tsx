@@ -2,10 +2,12 @@
 import {Button} from '@/components/ui/button';
 import type {SavedVersionPreviewHistoryItem} from '@/lib/api';
 import {getSkillRunStatusMeta} from './skillRunStatus';
+import {RunArchiveAction} from './RunArchiveControls';
 
-export function SavedVersionTrialHistory({items, total, page, pageSize = 20, busy, onPage, onOpen}: {
+export function SavedVersionTrialHistory({items, total, page, pageSize = 20, busy, onPage, onOpen, onArchiveChanged}: {
   items: SavedVersionPreviewHistoryItem[]; total: number; page: number; pageSize?: number;
   busy: boolean; onPage: (page: number) => void; onOpen: (runId: string) => void;
+  onArchiveChanged?: () => void;
 }) {
   if (!items.length) return null;
   return <section aria-label="发布前试跑记录" className="space-y-3">
@@ -13,7 +15,12 @@ export function SavedVersionTrialHistory({items, total, page, pageSize = 20, bus
       const time = item.started_at || item.created_at;
       return <div key={item.run_id} className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
         <p>{getSkillRunStatusMeta(item.status).label} · {time ? new Date(time).toLocaleString('zh-CN') : '时间未记录'}</p>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpen(item.run_id)}>查看这次试跑</Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpen(item.run_id)}>查看这次试跑</Button>
+          {item.can_archive && onArchiveChanged && (
+            <RunArchiveAction runId={item.run_id} archivedAt={item.archived_at} onChanged={onArchiveChanged} />
+          )}
+        </div>
       </div>;
     })}
     {total > pageSize && <div className="flex items-center justify-between gap-2">
