@@ -12,7 +12,7 @@ test("active run, published issue, unfinished, manual and clear have the specifi
   assert.deepEqual(getRunResultStatus({ status: "running", result_status_facts: problem }), { label: "进行中", variant: "info" });
   assert.equal(getRunResultStatus({
     status: "success", result_status_facts: { ...problem, state: "processing" },
-  }).label, "进行中");
+  })?.label, "进行中");
   assert.deepEqual(getRunResultStatus({ status: "partial_failed", result_status_facts: problem }), { label: "有问题", variant: "danger" });
   assert.deepEqual(getRunResultStatus({
     status: "success", result_status_facts: { ...problem, has_issues: false },
@@ -32,18 +32,25 @@ test("legacy success stays neutral and non-check work uses only its own three st
   });
   assert.equal(getRunResultStatus({
     status: "success", result_status_facts: { kind: "check", state: "complete" },
-  }).variant, "secondary");
+  })?.variant, "secondary");
   for (const status of ["failed", "cancelled", "partial_failed", "blocked", "stopped", "interrupted"]) {
-    assert.equal(getRunResultStatus({ status, result_status_facts: null }).label, "没跑完");
+    assert.equal(getRunResultStatus({ status, result_status_facts: null })?.label, "没跑完");
   }
   const writing: RunResultFacts = { kind: "other", state: "complete", needs_manual: true };
   assert.deepEqual(getRunResultStatus({ status: "success", result_status_facts: writing }), {
     label: "已完成", variant: "success",
   });
-  assert.equal(getRunResultStatus({ status: "queued", result_status_facts: writing }).label, "进行中");
+  assert.equal(getRunResultStatus({ status: "queued", result_status_facts: writing })?.label, "进行中");
   assert.equal(getRunResultStatus({
     status: "success", result_status_facts: { ...writing, state: "incomplete" },
-  }).label, "没跑完");
+  })?.label, "没跑完");
+});
+
+test("unavailable and unrecognized lifecycle states return no status even with stale result facts", () => {
+  for (const status of [null, undefined, "", "unavailable", "loading", "unknown", "future_state"]) {
+    assert.equal(getRunResultStatus({ status }), null);
+    assert.equal(getRunResultStatus({ status, result_status_facts: problem }), null);
+  }
 });
 
 test("only a known administrator can open authorized technical details", () => {

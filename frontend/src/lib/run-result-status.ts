@@ -27,15 +27,24 @@ const activeStatuses = new Set([
   "pending", "enqueueing", "queued", "running", "retrying", "cancel_requested", "cancelling",
 ]);
 const successfulStatuses = new Set(["success", "succeeded", "done", "completed"]);
+const interruptedStatuses = new Set([
+  "failed", "error", "cancelled", "stopped", "blocked", "partial_failed", "interrupted",
+]);
 
-export function getRunResultStatus({ status, result_status_facts: facts }: RunResultStatusInput): RunResultStatus {
-  if (activeStatuses.has(status ?? "") || facts?.state === "processing") {
+export function getRunResultStatus({ status, result_status_facts: facts }: RunResultStatusInput): RunResultStatus | null {
+  if (!status) return null;
+  const active = activeStatuses.has(status);
+  const successful = successfulStatuses.has(status);
+  const interrupted = interruptedStatuses.has(status);
+  if (!active && !successful && !interrupted) return null;
+
+  if (active || facts?.state === "processing") {
     return { label: "进行中", variant: "info" };
   }
   if (facts?.kind === "check" && facts.has_issues === true) {
     return { label: "有问题", variant: "danger" };
   }
-  if (!successfulStatuses.has(status ?? "") || facts?.state === "incomplete") {
+  if (interrupted || facts?.state === "incomplete") {
     return { label: "没跑完", variant: "warning" };
   }
   if (facts?.kind === "check") {

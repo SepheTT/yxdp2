@@ -8,6 +8,7 @@ export type RunResultStatusBadgeProps = {
 };
 
 export function RunResultStatusBadge({ run, className }: RunResultStatusBadgeProps) {
-  const { label, variant } = getRunResultStatus(run);
-  return <Badge variant={variant} className={className}>{label}</Badge>;
+  const status = getRunResultStatus(run);
+  if (!status) return null;
+  return <Badge variant={status.variant} className={className}>{status.label}</Badge>;
 }

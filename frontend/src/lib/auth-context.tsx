@@ -126,52 +126,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const authEpochRef = useRef(0);
 
   useEffect(() => {
+    const startedAtEpoch = authEpochRef.current;
+    let mounted = true;
+    const isCurrent = () => mounted && authEpochRef.current === startedAtEpoch;
     const token = getAuthToken();
-    if (!token) {
-      // No JWT — try debug/legacy path via X-User-Id
-      const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    } else {
       const uid = getUserId();
       if (uid) headers["X-User-Id"] = uid;
-
-      fetch(`${API_BASE}/auth/me`, { headers })
-        .then((r) => (r.ok ? r.json() : Promise.reject()))
-        .then((json) => {
-          const data = json?.data ?? json;
-          if (!data?.user_id || !data?.username || !data?.role) {
-            throw new Error("invalid auth payload");
-          }
-          setUser(normalizeAuthUser(data));
-          if (data?.user_id) setUserId(data.user_id);
-        })
-        .catch(() => {
-          // Debug/legacy probe failed — clear stale user_id to prevent
-          // hasAnyCredential() from keeping user on broken pages
-          clearReviewDocumentSourceMetaCache();
-          setUserId("");
-        })
-        .finally(() => setLoading(false));
-      return;
     }
-    // JWT path
-    fetch(`${API_BASE}/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((json) => {
+    fetch(`${API_BASE}/auth/me`, { headers })
+      .then(async (res) => {
+        if (!isCurrent()) return;
+        if (!res.ok) throw new Error("auth lookup failed");
+        const json = await res.json();
+        if (!isCurrent()) return;
         const data = json?.data ?? json;
         if (!data?.user_id || !data?.username || !data?.role) {
           throw new Error("invalid auth payload");
         }
-        setUser(normalizeAuthUser(data));
-        if (data?.user_id) setUserId(data.user_id);
+        const initialUser = normalizeAuthUser(data);
+        setUser((prev) => isCurrent() && (!prev || prev.user_id === initialUser.user_id) ? initialUser : prev);
+        setUserId(initialUser.user_id);
       })
       .catch(() => {
-        // JWT expired or invalid — clear all stored credentials
+        if (!isCurrent()) return;
+        // Only the request for the current account can clear its credentials.
         clearReviewDocumentSourceMetaCache();
-        setAuthToken("");
+        if (token) setAuthToken("");
         setUserId("");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (isCurrent()) setLoading(false);
+      });
+    return () => { mounted = false; };
   }, []);
 
   const login = useCallback((token: string, u: AuthUser) => {
@@ -180,6 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthToken(token);
     setUserId(u.user_id);
     setUser(normalizeAuthUser(u));
+    setLoading(false);
   }, []);
 
   const logout = useCallback(() => {
@@ -188,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthToken("");
     setUserId("");
     setUser(null);
+    setLoading(false);
     router.replace("/login");
   }, [router]);
 

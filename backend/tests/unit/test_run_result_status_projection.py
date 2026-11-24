@@ -25,6 +25,18 @@ class RunResultStatusProjectionTests(unittest.TestCase):
         self.assertEqual(classify_run_result(declared_kind="other"), "other")
         self.assertEqual(classify_run_result(report={"label": "检查"}), "unknown")
 
+    def test_record_question_uses_saved_material_plan_or_legacy_ledger_mode(self):
+        report = {"encounter_ref": {"version_id": "synthetic"}, "facts": {}, "issues": []}
+        self.assertEqual(classify_run_result(report=report), "check")
+        self.assertEqual(classify_run_result(report={**report, "ledger_status": "not_applicable"}), "other")
+        version = {"_material_plan_snapshot": {"plan": {"ledger_mode": "not_applicable"}}}
+        self.assertEqual(classify_run_result(
+            {"kind": "patient_record_report"}, {**report, "ledger": [{"entry_id": "navigation"}]}, version=version,
+        ), "other")
+        self.assertEqual(classify_run_result(
+            report={**report, "schema_version": "check_items/v1"}, version=version,
+        ), "check")
+
     def test_terminal_run_discards_stale_processing_but_keeps_published_issues(self):
         self.assertEqual(project_run_result_facts("success", "check", completion={"state": "processing", "manual_count": 3}), {
             "kind": "check", "state": "unknown", "has_issues": False,
@@ -50,7 +62,21 @@ class RunResultStatusProjectionTests(unittest.TestCase):
             "success", "other", completion={"state": "incomplete", "record_writing": {"partial_delivery": True}},
         )["state"], "incomplete")
 
-    def test_batch_reuses_same_facts_for_list_and_detail_without_hiding_published_issue(self):
+    def test_lightweight_batch_does_not_publish_candidate_issues_or_clear(self):
+        issue = project_run_result_facts("success", "check",
+            completion={"state": "complete", "issue_count": 1}, has_published_issues=True)
+        clear = project_run_result_facts("success", "check",
+            completion={"state": "complete", "can_claim_clear": True})
+        neutral = {"kind": "check", "state": "unknown", "has_issues": False,
+                   "needs_manual": False, "can_claim_clear": False}
+        for facts in (issue, clear):
+            items = [{"facts": facts, "active_child": False}]
+            self.assertEqual(project_batch_result_facts("success", "check", items, expected_count=1), neutral)
+        self.assertEqual(project_batch_result_facts("success", "other", [])["state"], "unknown")
+        self.assertEqual(project_batch_result_facts("running", "check", [])["state"], "processing")
+        self.assertEqual(project_batch_result_facts("cancelled", "check", [])["state"], "incomplete")
+
+    def test_formal_detail_preserves_published_issue_even_if_the_frozen_ledger_has_missing_rows(self):
         items = [
             {"facts": project_run_result_facts("success", "check",
                 completion={"state": "coverage_unknown"}, has_published_issues=True), "active_child": False},
@@ -59,31 +85,31 @@ class RunResultStatusProjectionTests(unittest.TestCase):
         ]
         expected = {"kind": "check", "state": "incomplete", "has_issues": True,
                     "needs_manual": True, "can_claim_clear": False}
-        # Empty, denied and unopened runs never contribute a synthetic green badge.
-        page = {"table-parent": items, "other-parent": [{"facts": None, "active_child": False}]}
-        listing = {run_id: project_batch_result_facts("success", "check", value) for run_id, value in page.items()}
-        detail = project_batch_result_facts("success", "check", items)
-        self.assertEqual(listing["table-parent"], expected)
+        detail = project_batch_result_facts("success", "check", items, expected_count=4, result_source="formal_detail")
         self.assertEqual(detail, expected)
-        self.assertFalse(listing["other-parent"]["can_claim_clear"])
-        self.assertEqual(listing["other-parent"]["state"], "unknown")
 
     def test_batch_requires_all_clear_proofs_and_only_serves_verified_active_child(self):
         clear = project_run_result_facts("success", "check", completion={
             "state": "complete", "coverage_known": True, "can_claim_clear": True,
         })
         check_item = {"facts": clear, "active_child": False}
-        self.assertTrue(project_batch_result_facts("success", "check", [check_item, check_item])["can_claim_clear"])
+        formal = {"expected_count": 2, "result_source": "formal_detail"}
+        self.assertTrue(project_batch_result_facts("success", "check", [check_item, check_item], **formal)["can_claim_clear"])
+        self.assertFalse(project_batch_result_facts("success", "check", [check_item], **formal)["can_claim_clear"])
+        for count in (None, True, 0, 3):
+            self.assertFalse(project_batch_result_facts(
+                "success", "check", [check_item, check_item], expected_count=count, result_source="formal_detail",
+            )["can_claim_clear"])
         self.assertFalse(project_batch_result_facts("success", "check", [check_item, {
             "facts": None, "active_child": False,
-        }])["can_claim_clear"])
+        }], **formal)["can_claim_clear"])
         active = project_run_result_facts("running", "check")
         self.assertEqual(project_batch_result_facts("success", "check", [
             {"facts": active, "active_child": False}
-        ])["state"], "incomplete")
+        ], **formal)["state"], "incomplete")
         self.assertEqual(project_batch_result_facts("success", "check", [
             {"facts": active, "active_child": True}
-        ])["state"], "processing")
+        ], **formal)["state"], "processing")
 
 
 class BatchResultStatusQueryTests(unittest.TestCase):
@@ -101,13 +127,17 @@ class BatchResultStatusQueryTests(unittest.TestCase):
                 """, (tag, tag))
                 for run_id, parent in [(record, None), (table, None), (wrong_parent, None),
                                        (child, record), (table_child, table)]:
+                    inputs = {
+                        record: {"_batch_check": {"inputs": {"encounters": [{"version_id": "first"}, {"version_id": "second"}]}}},
+                        table: {"_table_review": {"item_count": 3}},
+                    }.get(run_id)
                     conn.execute("""
                         INSERT INTO general_runs(run_id, skill_id, input_text, status, created_at, parent_run_id,
-                                                 completion_state, completion_summary_json, options_json)
-                        VALUES (%s, %s, '', 'success', '2026-01-01', %s, 'coverage_unknown', '{"state":"coverage_unknown"}', %s)
+                                                 completion_state, completion_summary_json, options_json, inputs_json)
+                        VALUES (%s, %s, '', 'success', '2026-01-01', %s, 'coverage_unknown', '{"state":"coverage_unknown"}', %s, %s)
                     """, (run_id, tag, parent, json.dumps({
                         "_table_object_binding": {"item_key": "row-1", "parent_run_id": table}
-                    }) if run_id == table_child else None))
+                    }) if run_id == table_child else None, json.dumps(inputs) if inputs else None))
                 for parent, index, profile, direct_child, result in [
                     (record, 0, "encounter_batch_v1", child, None),
                     (table, 1, "user_table_review/v1", None, '{"result":{"child_run_id":"' + table_child + '"}}'),
@@ -129,11 +159,14 @@ class BatchResultStatusQueryTests(unittest.TestCase):
                 self.assertEqual(single["completion_state"], "coverage_unknown")
                 self.assertEqual(single["bound_item_key"], single["item_key"])
                 self.assertEqual(single["bound_parent_run_id"], table)
+                self.assertEqual(single["expected_count"], 3)
                 self.assertEqual(page[record]["child_run_id"], child)
+                self.assertEqual(page[record]["expected_count"], 2)
                 self.assertNotIn(wrong_parent, page)
                 wrong, = read_batch_result_status_rows(conn, [wrong_parent])
                 self.assertIsNone(wrong["child_run_id"])
                 self.assertIsNone(wrong["completion_summary_json"])
+                self.assertIsNone(wrong["expected_count"])
                 self.assertEqual(read_batch_result_status_rows(conn, []), [])
             finally:
                 conn.rollback()

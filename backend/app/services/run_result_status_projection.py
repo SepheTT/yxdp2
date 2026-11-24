@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Literal, TypedDict
 
 from app.core.database import fetch_all
-from app.services.check_result_completion import ACTIVE, FAILED, is_check_result
+from app.services.check_result_completion import ACTIVE, FAILED, is_check_result, question_report
 from app.services.result_display import is_check_contract
 
 ResultKind = Literal["check", "other", "unknown"]
@@ -35,10 +35,13 @@ def classify_run_result(
     report: dict | None = None,
     *,
     declared_kind: ResultKind | None = None,
+    version: dict | None = None,
 ) -> ResultKind:
     """Use the frozen contract or readable report; a completion summary is not a type."""
     contract = contract or {}
-    if declared_kind == "other" or (isinstance(report, dict) and isinstance(report.get("record_writing"), dict)):
+    if declared_kind == "other" or (isinstance(report, dict) and (
+        isinstance(report.get("record_writing"), dict) or question_report(report, version)
+    )):
         return "other"
     if (declared_kind == "check" or is_check_contract(contract) or is_check_result(report)
             or contract.get("kind") == "check_items_report"
@@ -88,15 +91,30 @@ def project_run_result_facts(
 
 def project_batch_result_facts(
     status: str | None, kind: ResultKind, items: Sequence[BatchResultStatusItem],
+    *,
+    expected_count: int | None = None,
+    result_source: Literal["candidate", "formal_detail"] = "candidate",
 ) -> RunResultFacts:
-    """Aggregate the whole batch after per-item access and binding checks, before pagination."""
+    """Candidate rows only establish parent execution status.
+
+    Use formal_detail only after per-item authorization, binding and evidence
+    checks. Pass the frozen expected count, never the length of the rows read.
+    """
+    if result_source != "formal_detail":
+        facts = project_run_result_facts(status, kind)
+        if status in _SUCCESS:
+            facts["state"] = "unknown"
+        return facts
+
     visible = [item["facts"] for item in items if item["facts"] is not None]
     has_issues = kind == "check" and any(facts["has_issues"] for facts in visible)
     needs_manual = kind == "check" and any(
         facts["needs_manual"] or facts["state"] == "coverage_unknown" for facts in visible
     )
-    all_complete = bool(items) and len(visible) == len(items) and all(
-        facts["state"] == "complete" and facts["kind"] == kind for facts in visible
+    all_complete = (
+        type(expected_count) is int and expected_count > 0
+        and len(items) == len(visible) == expected_count
+        and all(facts["state"] == "complete" and facts["kind"] == kind for facts in visible)
     )
     state: ResultState = "unknown"
     if status in ACTIVE or any(
@@ -125,13 +143,19 @@ def project_batch_result_facts(
 def read_batch_result_status_rows(conn, authorized_parent_ids: Sequence[str]) -> list[dict]:
     """Read small candidate rows in one query. Never serialize these rows to the reader.
 
-    The parent ids have already passed the run ACL. The caller must still check per-item
-    visibility and the frozen child version and object binding before using child facts.
+    The parent ids have already passed the run ACL. The completion summary is
+    not a publication receipt. The frozen expected count is independent of the ledger.
     """
     if not authorized_parent_ids:
         return []
     return fetch_all(conn, """
         SELECT item.parent_run_id, item.item_index, item.profile, item.item_key,
+               CASE
+                   WHEN item.profile = 'encounter_batch_v1'
+                    AND jsonb_typeof(frozen.inputs #> '{_batch_check,inputs,encounters}') = 'array'
+                   THEN to_jsonb(jsonb_array_length(frozen.inputs #> '{_batch_check,inputs,encounters}'))
+                   WHEN item.profile = 'user_table_review/v1' THEN frozen.inputs #> '{_table_review,item_count}'
+               END AS expected_count,
                item.encounter_id, item.version_id, item.status AS item_status,
                link.requested_child_id, child.run_id AS child_run_id,
                child.skill_version_id AS child_skill_version_id,
@@ -141,6 +165,8 @@ def read_batch_result_status_rows(conn, authorized_parent_ids: Sequence[str]) ->
                child.options_json::jsonb->'_table_object_binding'->>'item_key' AS bound_item_key,
                child.options_json::jsonb->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id
           FROM workflow_v2_iteration_items AS item
+          JOIN general_runs AS parent ON parent.run_id = item.parent_run_id
+          CROSS JOIN LATERAL (SELECT parent.inputs_json::jsonb AS inputs) AS frozen
           CROSS JOIN LATERAL (
               SELECT COALESCE(item.child_run_id,
                   CASE WHEN item.profile = 'user_table_review/v1' THEN COALESCE(

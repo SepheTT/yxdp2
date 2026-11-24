@@ -7,6 +7,7 @@ import { AdminTechnicalDetails } from "./AdminTechnicalDetails";
 import { PageHeader } from "./PageHeader";
 import { RunResultStatusBadge } from "./RunResultStatusBadge";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
+import { getAuthToken, getUserId, normalizeAccessProfile, setAuthToken, setUserId } from "@/lib/api";
 import type { RunResultStatusInput } from "@/lib/run-result-status";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
@@ -49,6 +50,15 @@ test("the same run paints the same visible badge in three synthetic surfaces", a
   const badges = screen.getAllByText("有问题");
   assert.equal(badges.length, 3);
   assert.ok(badges.every(node => node.classList.contains("text-danger-fg")));
+});
+
+test("no badge is rendered for an unavailable status; the page can show its own reason", async () => {
+  const { render, screen } = await testing;
+  const view = render(<><p>当前无权查看此运行</p><RunResultStatusBadge run={{
+    status: "unavailable", result_status_facts: { kind: "check", state: "complete", has_issues: true },
+  }} /></>);
+  assert.ok(screen.getByText("当前无权查看此运行"));
+  assert.equal(view.container.querySelector('[data-slot="badge"]'), null);
 });
 
 test("technical details are absent without auth and leave a public reason intact", async () => {
@@ -99,3 +109,57 @@ test("admin disclosure is lazy, intersects the resource grant and drops content 
   assert.equal((await screen.findByTestId("loaded-role")).textContent, "member");
   assert.equal(screen.queryByText("限额技术详情"), null);
 });
+
+for (const credential of ["jwt", "legacy"]) {
+  for (const outcome of ["success", "error"]) {
+    test(`initial ${credential} ${outcome} cannot overwrite a member login in the same provider`, async t => {
+      const { act, render, screen, fireEvent } = await testing;
+      setUserId("old-admin");
+      if (credential === "jwt") setAuthToken("old-fixture");
+
+      let finishBody!: (value: unknown) => void;
+      let rejectBody!: (reason: Error) => void;
+      let bodyRead = false;
+      const body = new Promise((resolve, reject) => {
+        finishBody = resolve;
+        rejectBody = reject;
+      });
+      const fetchMock = t.mock.method(globalThis, "fetch", async (_url: string, _init: RequestInit) => ({
+        ok: true,
+        json: () => {
+          bodyRead = true;
+          return body;
+        },
+      }));
+      function Session() {
+        const { user, loading, login } = useAuth();
+        return <>
+          <button type="button" onClick={() => login("new-fixture", {
+            user_id: "new-member", username: "new-member", role: "member",
+            display_name: null, access_profile: normalizeAccessProfile(null), department: null,
+            is_department_head: false, is_clinical_reviewer: false,
+          })}>切换账号</button>
+          <p>{loading ? "加载账号" : user?.user_id}</p>
+          <AdminTechnicalDetails>仅管理员可读</AdminTechnicalDetails>
+        </>;
+      }
+      await act(async () => {
+        render(<AppRouterContext.Provider value={{} as never}><AuthProvider><Session /></AuthProvider></AppRouterContext.Provider>);
+      });
+      assert.ok(bodyRead);
+      const headers = new Headers(fetchMock.mock.calls[0]?.arguments[1]?.headers);
+      assert.equal(headers.get(credential === "jwt" ? "Authorization" : "X-User-Id"),
+        credential === "jwt" ? "Bearer old-fixture" : "old-admin");
+      fireEvent.click(screen.getByRole("button", { name: "切换账号" }));
+      assert.ok(screen.getByText("new-member"));
+      await act(async () => {
+        if (outcome === "success") finishBody({ data: { user_id: "old-admin", username: "old-admin", role: "admin" } });
+        else rejectBody(new Error("delayed auth response failed"));
+      });
+      assert.ok(screen.getByText("new-member"));
+      assert.equal(screen.queryByText("技术详情"), null);
+      assert.equal(getUserId(), "new-member");
+      assert.equal(getAuthToken(), "new-fixture");
+    });
+  }
+}
