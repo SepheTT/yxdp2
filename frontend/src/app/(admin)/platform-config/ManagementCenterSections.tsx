@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-import type { ProductCapabilityEntry } from "@/lib/product-capabilities";
+import { canAccessProductCapability, PRODUCT_CAPABILITIES } from "@/lib/product-capabilities";
+import type { ProductAccessContext, ProductCapabilityEntry } from "@/lib/product-capabilities";
 
 type ShelfItem = {
   key: string;
@@ -47,6 +48,12 @@ const ENTRY_ICONS: Record<string, LucideIcon> = {
   "operations.offline_delivery": Download,
   "agent_admin.sandbox_settings": Box,
   "agent_admin.assets": PackageOpen,
+  "agent_admin.skills": Building2,
+  "agent_admin.exposure": FileSearch,
+  "agent_admin.market": PackageOpen,
+  "knowledge_admin.kb": BookOpen,
+  "knowledge.rule_assets": FileSearch,
+  "knowledge_admin.distillation": BookOpen,
 };
 
 // Frozen IA order. Registry order is an implementation detail of the JSON file
@@ -56,6 +63,16 @@ const REGISTRY_GROUPS: { id: string; title: string; entryIds: string[] }[] = [
     id: "people",
     title: "人员与权限",
     entryIds: ["people.users", "people.departments"],
+  },
+  {
+    id: "agent_admin",
+    title: "能力管理",
+    entryIds: ["agent_admin.skills", "agent_admin.exposure", "agent_admin.assets", "agent_admin.market"],
+  },
+  {
+    id: "knowledge_admin",
+    title: "知识管理",
+    entryIds: ["knowledge_admin.kb", "knowledge.rule_assets", "knowledge_admin.distillation"],
   },
   {
     id: "platform",
@@ -81,11 +98,20 @@ const REGISTRY_GROUPS: { id: string; title: string; entryIds: string[] }[] = [
   },
 ];
 
-// These links lead to the workspaces that own their governance tools.
-const BUSINESS_GOVERNANCE: ShelfItem[] = [
-  { key: "governance.capabilities", label: "能力治理", description: "创建、发布、测试与资产", route: "/my-skills", icon: Building2 },
-  { key: "governance.knowledge", label: "知识治理", description: "知识库、规则与文档", route: "/library", icon: BookOpen },
-];
+const DIRECTORY_ENTRY_IDS = new Set(REGISTRY_GROUPS.flatMap(({ entryIds }) => entryIds));
+const DIAGNOSTIC_LABELS: Record<string, {label: string; description: string}> = {
+  "agent_admin.exposure": { label: "对话展示检查", description: "查看能力能否用于对话展示" },
+  "knowledge_admin.distillation": { label: "文档知识任务", description: "查看任务与待审核文档" },
+};
+
+export function managementDirectoryEntries(context: ProductAccessContext) {
+  if (context.role !== "admin") return [];
+  return PRODUCT_CAPABILITIES.filter((entry) =>
+    entry.id !== "knowledge_admin.vocabulary" &&
+    (entry.showInManagementDirectory || DIRECTORY_ENTRY_IDS.has(entry.id)) &&
+    canAccessProductCapability(entry, context),
+  );
+}
 
 function toShelfItems(entries: ProductCapabilityEntry[], group: { id: string; entryIds: string[] }): ShelfItem[] {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
@@ -100,8 +126,8 @@ function toShelfItems(entries: ProductCapabilityEntry[], group: { id: string; en
   ));
   return [...ordered, ...remaining].map((entry) => ({
     key: entry.id,
-    label: entry.label,
-    description: entry.description,
+    label: DIAGNOSTIC_LABELS[entry.id]?.label ?? entry.label,
+    description: DIAGNOSTIC_LABELS[entry.id]?.description ?? entry.description,
     route: entry.route,
     icon: ENTRY_ICONS[entry.id] ?? Settings,
   }));
@@ -141,13 +167,19 @@ function ShelfSection({ title, items }: { title: string; items: ShelfItem[] }) {
 export function ManagementCenterSections({ capabilities }: { capabilities: ProductCapabilityEntry[] }) {
   return (
     <div className="space-y-12 lg:space-y-14">
-      {REGISTRY_GROUPS.map((group) => (
-        <ShelfSection key={group.id} title={group.title} items={toShelfItems(capabilities, group)} />
-      ))}
-      <ShelfSection title="业务治理" items={[
-        ...BUSINESS_GOVERNANCE,
-        ...toShelfItems(capabilities, { id: "agent_admin", entryIds: ["agent_admin.assets"] }),
-      ]} />
+      {REGISTRY_GROUPS.map((group) => {
+        const items = toShelfItems(capabilities, group);
+        if (group.id === "agent_admin" && items.length) {
+          items.push({
+            key: "encounter_trials",
+            label: "待核对的病历能力试跑",
+            description: "核对试跑结果与出处",
+            route: "/platform-config/encounter-trials",
+            icon: FileSearch,
+          });
+        }
+        return <ShelfSection key={group.id} title={group.title} items={items} />;
+      })}
     </div>
   );
 }

@@ -852,18 +852,20 @@ async function run() {
   const queue = render(<DocumentKnowledgeTaskPage />);
   await waitFor(() => assert.ok(queue.getByTestId("document-task-table")));
 
-  // Three real columns, not a bare table.
-  assert.ok(queue.getByTestId("document-task-overview"), "left column: 任务概览");
-  assert.ok(queue.getByTestId("document-task-main"), "middle column: 任务列表");
-  assert.ok(queue.getByTestId("document-task-detail"), "right column: 任务详情");
+  // The top bar owns the status tabs. Active tasks keep a list and a detail pane.
+  assert.equal(queue.queryByTestId("document-task-overview"), null);
+  assert.ok(queue.getByTestId("document-task-main"));
+  assert.ok(queue.getByTestId("document-task-detail"));
   assert.ok(queue.getByTestId("document-task-back-to-library"));
 
   // Default tab is 进行中, so only the source task shows.
   assert.ok(queue.queryByTestId("document-task-row-doc-building"), "running tab shows the building source");
   assert.equal(queue.queryByTestId("document-task-row-doc-review"), null, "a review task must not leak into 进行中");
-  assert.equal(queue.getByTestId("document-task-count-review").textContent, "1");
-  assert.equal(queue.getByTestId("document-task-count-running").textContent, "1");
-  assert.equal(queue.getByTestId("document-task-count-attention").textContent, "0");
+  const taskTabs = within(queue.getByTestId("document-task-topbar"));
+  assert.equal(taskTabs.getAllByRole("tab").length, 3);
+  assert.ok(taskTabs.getByRole("tab", { name: "等待审核 1" }));
+  assert.equal(taskTabs.getByRole("tab", { name: "进行中 1" }).getAttribute("aria-selected"), "true");
+  assert.ok(taskTabs.getByRole("tab", { name: "需要处理" }));
 
   // The queue is not a document index: no search, no source filter, no 问答, and
   // — as of this change — no upload entry either.
@@ -1028,16 +1030,20 @@ async function run() {
   assert.equal(rowIds().length, 20);
   cleanup();
 
-  // Nothing unfinished → a per-tab empty state that still keeps the three
-  // columns and points back at 资料库.
+  // Empty tabs show one panel and keep both library destinations.
   workspaceListPayload = { tasks: [], counts: { running: 0, review: 0, attention: 0 }, total: 0 };
   listSearch = "";
+  routerPushes.length = 0;
   const emptyQueue = render(<DocumentKnowledgeTaskPage />);
   await waitFor(() => assert.ok(emptyQueue.getByTestId("document-task-empty")));
-  assert.match(emptyQueue.getByTestId("document-task-empty").textContent || "", /当前没有进行中的任务/);
-  assert.match(emptyQueue.getByTestId("document-task-empty").textContent || "", /资料库/);
-  assert.ok(emptyQueue.getByTestId("document-task-overview"), "the left column survives an empty tab");
-  assert.ok(emptyQueue.getByTestId("document-task-detail-empty"), "so does the right one");
+  assert.equal(emptyQueue.getByTestId("document-task-empty").textContent?.trim(), "暂无进行中的任务。");
+  assert.equal(emptyQueue.container.querySelector(".task-workspace--single")?.children.length, 1);
+  assert.equal(emptyQueue.queryByTestId("document-task-overview"), null);
+  assert.equal(emptyQueue.queryByTestId("document-task-detail"), null);
+  assert.equal(emptyQueue.queryByTestId("document-task-page-indicator"), null);
+  fireEvent.click(emptyQueue.getByRole("button", { name: "返回资料库" }));
+  fireEvent.click(emptyQueue.getByRole("button", { name: "查看可用资料" }));
+  assert.deepEqual(routerPushes, ["/library", "/library?document_knowledge=available"]);
   cleanup();
 
   // The retired `?filter=running` URL still resolves to the running tab.
@@ -1049,7 +1055,7 @@ async function run() {
   listSearch = "filter=running";
   const legacyUrlQueue = render(<DocumentKnowledgeTaskPage />);
   await waitFor(() => assert.ok(legacyUrlQueue.getByTestId("document-task-row-doc-building")));
-  assert.equal(legacyUrlQueue.getByTestId("document-task-tab-running").getAttribute("aria-selected"), "true");
+  assert.equal(legacyUrlQueue.getByRole("tab", { name: "进行中 1" }).getAttribute("aria-selected"), "true");
   cleanup();
 
   console.log("DocumentDistillationProductUx DOM test: passed");

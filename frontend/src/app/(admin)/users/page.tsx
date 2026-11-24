@@ -17,6 +17,7 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
@@ -312,8 +313,9 @@ export default function UsersPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理" }, { label: "用户管理" }]} />
+      <Header />
       <Main className="space-y-6">
+        <PageHeader title="用户管理" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
         {departmentError ? (
           <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             部门暂不可读取
@@ -323,10 +325,6 @@ export default function UsersPage(): JSX.Element {
         <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
           <div className="bg-card px-4 py-3">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">用户管理</h1>
-              </div>
-
               <div className="grid gap-1.5 sm:grid-cols-3 xl:min-w-[456px]">
                 <MetricCard label="总用户数" value={String(total)} hint="按当前查询条件返回的总量。" />
                 <MetricCard label="当前页启用" value={String(activeCount)} hint="当前页内处于正常状态的账号。" tone="success" />
@@ -338,7 +336,6 @@ export default function UsersPage(): JSX.Element {
 
         <PageSectionCard
           title="用户列表"
-          description="支持分页浏览、角色筛选和弹窗编辑用户信息。"
           action={(
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="mr-2 h-4 w-4" />
@@ -416,7 +413,7 @@ export default function UsersPage(): JSX.Element {
                       <TableHead className="w-[200px]">角色</TableHead>
                       <TableHead className="w-[120px]">部门</TableHead>
                       <TableHead className="w-[80px]">主管</TableHead>
-                      <TableHead className="w-[100px]">临床审核</TableHead>
+                      <TableHead className="w-[100px]">临床审核职责</TableHead>
                       <TableHead className="w-[80px]">状态</TableHead>
                       <TableHead className="w-[180px]">创建时间</TableHead>
                       <TableHead className="w-[140px]">操作</TableHead>
@@ -460,7 +457,7 @@ export default function UsersPage(): JSX.Element {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={user.is_active ? "success" : "secondary"}>
+                          <Badge className="whitespace-nowrap" variant={user.is_active ? "success" : "secondary"}>
                             {user.is_active ? "正常" : "停用"}
                           </Badge>
                         </TableCell>
@@ -468,10 +465,12 @@ export default function UsersPage(): JSX.Element {
                         <TableCell>
                           <div className="flex gap-1">
                             <Button variant="ghost" size="sm" onClick={() => openEdit(user)} title="编辑">
-                              <Pencil className="h-4 w-4" />
+                              <Pencil className="h-4 w-4" aria-hidden="true" />
+                              编辑
                             </Button>
                             <Button variant="ghost" size="sm" onClick={() => openResetPassword(user)} title="重置密码">
-                              <KeyRound className="h-4 w-4" />
+                              <KeyRound className="h-4 w-4" aria-hidden="true" />
+                              重置密码
                             </Button>
                           </div>
                         </TableCell>

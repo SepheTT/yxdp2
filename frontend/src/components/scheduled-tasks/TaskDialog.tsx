@@ -34,7 +34,7 @@ import { useSelectableScheduledSkills, type SelectableScheduledSkills } from "./
 import { scheduleConfigError } from "./presentation";
 import { Switch } from "@/components/ui/switch";
 import { Loader2 } from "lucide-react";
-import { oneShotInputValue, oneShotInstant, shanghaiDateTime } from './one-shot';
+import { oneShotInputValue, oneShotInstant, shanghaiMinute } from './one-shot';
 
 const CRON_PRESETS: { label: string; template: string }[] = [
   { label: "每天", template: "{MM} {HH} * * *" },
@@ -279,7 +279,7 @@ export function TaskDialog({
             {catalog.status === "ready" && !skills.length && !pin && (
               <p className="text-sm text-muted-foreground">暂无可选能力，请联系平台管理员开通。</p>
             )}
-            <p className="text-sm text-muted-foreground">需要手动选择病历、表格或上传文件的能力，请在能力页面运行。</p>
+            <p className="text-sm text-muted-foreground">可以选择只需填写文字即可运行的能力。</p>
           </div>
 
           <div>
@@ -337,7 +337,7 @@ export function TaskDialog({
                 {cronError ? <div role="alert" className="text-sm text-danger-fg">{cronError}<Button size="sm" variant="outline" onClick={() => setCronRetry((value) => value + 1)}>重试执行时间预览</Button></div> : null}
                 {cronPreviewRuns.length > 0 && (
                   <p className="text-xs text-muted-foreground">
-                    接下来：{cronPreviewRuns.map((r) => shanghaiDateTime(r)).join("、")}
+                    接下来：{cronPreviewRuns.map(shanghaiMinute).join("、")}
                   </p>
                 )}
               </div>
@@ -397,14 +397,15 @@ export function TaskDialog({
           {/* Notification */}
           <div className="border-t border-faint pt-4">
             <Label className="text-caption font-semibold">通知</Label>
+            <p className="mt-1 text-xs text-muted-foreground">消息发到你的「定时任务通知」对话。对话功能关闭时，可在定时任务中查看执行记录。</p>
             <RadioGroup value={notifyOn} onValueChange={(v) => setNotifyOn(v as "always" | "failure" | "never")} className="flex gap-4 mt-2">
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="failure" id="nf" />
-                <Label htmlFor="nf" className="font-normal">仅失败</Label>
+                <Label htmlFor="nf" className="font-normal">仅失败时</Label>
               </div>
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="always" id="na" />
-                <Label htmlFor="na" className="font-normal">每次</Label>
+                <Label htmlFor="na" className="font-normal">每次执行后</Label>
               </div>
               <div className="flex items-center gap-1.5">
                 <RadioGroupItem value="never" id="nn" />

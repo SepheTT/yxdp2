@@ -22,6 +22,7 @@ import {
 } from "@/lib/branding-admin-state";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { InstitutionIdentity, ProductIdentity } from "@/components/branding/BrandIdentity";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
@@ -166,13 +167,9 @@ export default function BrandingConfigPage() {
 
   return (
     <>
-      <Header fixed>
-        <div className="flex items-center gap-3">
-          <h1 className="text-lg font-semibold">品牌与登录页</h1>
-          <span className="text-sm text-muted-foreground">平台配置</span>
-        </div>
-      </Header>
+      <Header fixed />
       <Main>
+        <PageHeader title="品牌与登录页" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
         <div className="mx-auto grid max-w-6xl gap-5 xl:grid-cols-[minmax(0,1.12fr)_minmax(340px,0.88fr)]">
           <div className="space-y-5">
             <PageSectionCard

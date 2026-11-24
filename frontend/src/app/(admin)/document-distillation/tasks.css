@@ -20,18 +20,9 @@
   min-width: 0;
 }
 
-.task-topbar-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
 .task-workspace {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 310px;
+  grid-template-columns: minmax(0, 1fr) 310px;
   gap: 16px;
   flex: 1;
   min-height: 0;
@@ -80,60 +71,6 @@
 }
 
 /* ─── 左栏：任务概览 ──────────────────────────────────────────────── */
-
-.task-overview-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.task-overview-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 9px 12px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  font-size: 14px;
-  color: var(--text-primary, #111827);
-  cursor: pointer;
-  text-align: left;
-}
-
-.task-overview-item:hover {
-  background: var(--secondary, hsl(var(--muted)));
-}
-
-.task-overview-item--active {
-  background: var(--accent);
-  color: var(--primary);
-  font-weight: 500;
-}
-
-.task-overview-footer {
-  border-top: 1px solid var(--border-faint, rgba(0, 0, 0, 0.06));
-  padding: 12px 14px;
-}
-
-.task-overview-link {
-  border: none;
-  background: none;
-  padding: 0;
-  font-size: 13px;
-  color: var(--primary);
-  cursor: pointer;
-}
-
-.task-overview-link:hover {
-  text-decoration: underline;
-}
 
 /* ─── 中栏：任务表 ────────────────────────────────────────────────── */
 
@@ -317,7 +254,7 @@
 
 @media (max-width: 1439px) {
   .task-workspace {
-    grid-template-columns: 240px minmax(0, 1fr) 280px;
+    grid-template-columns: minmax(0, 1fr) 280px;
   }
 }
 
@@ -341,4 +278,8 @@
     align-items: flex-start;
     gap: 10px;
   }
+}
+
+.task-workspace--single {
+  grid-template-columns: minmax(0, 1fr);
 }

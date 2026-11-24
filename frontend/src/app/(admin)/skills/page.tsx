@@ -24,6 +24,8 @@ import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -47,12 +49,6 @@ import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { cn } from "@/lib/utils";
 import SkillRepoImportPanel from "./SkillRepoImportPanel";
 
-const STATUS_LABEL: Record<string, string> = {
-  draft: "草稿",
-  published: "已发布",
-  archived: "已归档",
-};
-
 function formatDateTime(raw: string | null | undefined): string {
   if (!raw) return "-";
   try {
@@ -64,11 +60,15 @@ function formatDateTime(raw: string | null | undefined): string {
   }
 }
 
-function packageSourceLabel(sourceType?: string | null): string | null {
-  const value = String(sourceType ?? "").trim();
-  if (!value) return null;
-  return `pkg:${value}`;
-}
+const RUN_BLOCK_REASONS = new Map([
+  ["runtime_not_ready", "运行环境还没准备好，请查看能力运行环境。"],
+  ["no_bound_files", "这项能力还没有绑定运行所需的文件。"],
+  ["drift_repair_required", "能力配置需要修复，请检查能力设置。"],
+  ["no_published_version", "没有可运行的已发布版本，请检查发布情况。"],
+  ["not_published", "这项能力还没有生效的发布版本。"],
+  ["install_required", "请先安装这项能力。"],
+  ["skill_not_found", "找不到这项能力，请刷新列表后重试。"],
+]);
 
 function skillRunReadiness(skill: SkillItem): {
   label: string;
@@ -83,12 +83,12 @@ function skillRunReadiness(skill: SkillItem): {
   }
   if (skill.can_run === false) {
     return {
-      label: "需配置",
+      label: "暂不可运行",
       variant: "warning",
-      detail: skill.run_block_reason || "运行条件未满足",
+      detail: RUN_BLOCK_REASONS.get(skill.run_block_reason ?? "") ?? "当前运行条件未满足，请检查能力设置。",
     };
   }
-  return { label: "可运行", variant: "success" };
+  return { label: "已发布", variant: "success" };
 }
 
 function ToolbarField({
@@ -124,6 +124,8 @@ export default function SkillsPage(): JSX.Element {
         source_path: string;
         runtime_mode: string;
         execution_protocol?: string;
+        post_commit_error?: string;
+        missing_dependencies?: string[];
       }
     | {
         mode: "url";
@@ -162,6 +164,12 @@ export default function SkillsPage(): JSX.Element {
   }>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [onlyUnavailable, setOnlyUnavailable] = useState(false);
+  const [focusedSkillId, setFocusedSkillId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFocusedSkillId(new URLSearchParams(window.location.search).get("focus"));
+  }, []);
 
   const categoryOptions = Array.from(
     new Set(skills.map((skill) => skill.skill_category).filter(Boolean)),
@@ -187,9 +195,11 @@ export default function SkillsPage(): JSX.Element {
   }
 
   function applyFilters(): void {
+    setFocusedSkillId(null);
+    setOnlyUnavailable(filterStatus === "unavailable");
     setFilters({
       category: filterCategory === "__all__" ? undefined : filterCategory,
-      status: filterStatus === "__all__" ? undefined : filterStatus,
+      status: filterStatus === "__all__" ? undefined : filterStatus === "unavailable" ? "published" : filterStatus,
       keyword: keyword.trim() || undefined,
       capability_type: filterCapabilityType === "__all__" ? undefined : filterCapabilityType,
       execution_profile: filterExecutionProfile === "__all__" ? undefined : filterExecutionProfile,
@@ -201,6 +211,8 @@ export default function SkillsPage(): JSX.Element {
   }
 
   function resetFilters(): void {
+    setFocusedSkillId(null);
+    setOnlyUnavailable(false);
     setKeyword("");
     setFilterCategory("__all__");
     setFilterStatus("__all__");
@@ -235,16 +247,16 @@ export default function SkillsPage(): JSX.Element {
           source_path: result.source_path,
           runtime_mode: result.runtime_mode,
           execution_protocol: result.execution_protocol,
+          post_commit_error: result.post_commit_error,
+          missing_dependencies: result.missing_dependencies,
         });
-        const message = result.post_commit_error
-          ? `已导入 ${result.source_path}，但 bundle/runtime 尚未就绪：${result.post_commit_error}`
-          : `已导入能力 ${result.source_path}（${result.runtime_mode} / ${result.execution_protocol ?? "code_block_v1"}）`;
-        toast.success(message);
+        if (result.post_commit_error) {
+          toast.warning("能力已导入，运行环境还没准备好，请查看导入结果。");
+        } else {
+          toast.success("能力已导入。");
+        }
         if (result.missing_dependencies?.length) {
-          toast.warning(
-            `沙箱缺失依赖：${result.missing_dependencies.join(", ")}。请前往「沙箱环境」页面添加后重建镜像。`,
-            { duration: 8000 },
-          );
+          toast.warning("运行环境缺少依赖，请检查「能力运行环境」。", { duration: 8000 });
         }
         await load();
         return;
@@ -260,12 +272,10 @@ export default function SkillsPage(): JSX.Element {
         skill_category: result.skill_category,
         validation_result: result.validation_result,
       });
-      toast.success(
-        `已导入能力：${result.skill_name}（${result.skill_category}），校验：${result.validation_result}`,
-      );
+      toast.success(`已导入能力：${result.skill_name}。`);
       await load();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "从 URL 导入失败");
+      toast.error(error instanceof Error ? error.message : "从网址导入失败");
     } finally {
       setImportingUrl(false);
     }
@@ -286,9 +296,7 @@ export default function SkillsPage(): JSX.Element {
     try {
       const result = await importLocalSkillPackage(files, { relative_paths: relativePaths });
       setLastLocalImportResult(result);
-      toast.success(
-        `已注册本地能力包：${result.package_id}（${result.pack_format} / ${result.compatibility_status}）`,
-      );
+      toast.success("本地能力包已导入。");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "本地导入失败");
     } finally {
@@ -297,12 +305,16 @@ export default function SkillsPage(): JSX.Element {
     }
   }
 
-  const paginatedSkills = skills.slice(
+  const visibleSkills = skills.filter((skill) =>
+    (!focusedSkillId || skill.skill_id === focusedSkillId) &&
+    (!onlyUnavailable || (skill.status === "published" && skill.can_run === false)),
+  );
+  const paginatedSkills = visibleSkills.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize,
   );
-  const publishedCount = skills.filter((skill) => skill.status === "published").length;
   const activeFilterCount = [
+    focusedSkillId,
     filters.category,
     filters.status,
     filters.keyword,
@@ -314,16 +326,18 @@ export default function SkillsPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理" }, { label: "能力管理" }]} />
+      <Header />
       <Main>
         <div className="flex flex-col gap-6">
+          <PageHeader title="能力管理" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
+          <details className="rounded-md border border-faint bg-card px-4 py-3">
+            <summary className="cursor-pointer font-medium">导入能力</summary>
           <PageSectionCard
-            title="导入能力"
-            description="支持 URL、仓库和本地包三种导入路径，导入后统一进入能力包管理。"
+            title="选择导入方式"
           >
             <div className="grid grid-cols-1 gap-0 px-6 py-6 xl:grid-cols-[1fr_auto_1fr_auto_1fr]">
               <div id="import-url" className="rounded-md border border-faint bg-secondary p-4">
-                <h4 className="mb-2 text-caption font-medium text-foreground">从 URL 导入</h4>
+                <h4 className="mb-2 text-caption font-medium text-foreground">从网址导入</h4>
                 <form onSubmit={onImportUrl} className="flex flex-col gap-2 sm:flex-row">
                   <Input
                     placeholder="https://clawhub.ai/owner/skill 或 GitHub raw URL"
@@ -348,32 +362,19 @@ export default function SkillsPage(): JSX.Element {
                           ? `最近一次 URL 导入：${lastUrlImportResult.source_path}`
                           : `最近一次 URL 导入：${lastUrlImportResult.skill_name}`}
                       </div>
-                      <div className="flex flex-wrap gap-2 text-badge">
-                        {lastUrlImportResult.mode === "repo" ? (
-                          <>
-                            <Badge variant="secondary">{lastUrlImportResult.runtime_mode}</Badge>
-                            <Badge variant="outline">
-                              {lastUrlImportResult.execution_protocol ?? "code_block_v1"}
-                            </Badge>
-                          </>
-                        ) : (
-                          <>
-                            <Badge variant="secondary">{lastUrlImportResult.skill_category}</Badge>
-                            <Badge variant="outline">
-                              校验：{lastUrlImportResult.validation_result}
-                            </Badge>
-                          </>
-                        )}
-                        {lastUrlImportResult.package_id ? (
-                          <Badge variant="outline" className="font-mono">
-                            {lastUrlImportResult.package_id}
-                          </Badge>
-                        ) : null}
-                      </div>
+                      {lastUrlImportResult.mode === "repo" && lastUrlImportResult.post_commit_error && (
+                        <p className="text-sm text-warning-fg">运行环境还没准备好，请核对后再运行。</p>
+                      )}
+                      {lastUrlImportResult.mode === "repo" && Boolean(lastUrlImportResult.missing_dependencies?.length) && (
+                        <p className="text-sm text-warning-fg">运行环境缺少依赖，请检查「能力运行环境」。</p>
+                      )}
+                      <AdminTechnicalDetails>{() => <pre className="whitespace-pre-wrap break-all">
+                        {JSON.stringify(lastUrlImportResult, null, 2)}
+                      </pre>}</AdminTechnicalDetails>
                       <div className="flex flex-wrap gap-3 text-badge">
                         {lastUrlImportResult.listing_id ? (
                           <Link href="/admin-market" className="text-info-fg hover:underline">
-                            查看 Listing 管理
+                            查看市场条目
                           </Link>
                         ) : null}
                         <Link
@@ -459,33 +460,22 @@ export default function SkillsPage(): JSX.Element {
                 {lastLocalImportResult ? (
                   <Alert className="mt-3 border-success-border bg-success-bg text-foreground">
                     <AlertDescription className="space-y-2">
-                      <div className="font-medium">
-                        最近一次本地导入：{lastLocalImportResult.package.package_id}
-                      </div>
-                      <div className="flex flex-wrap gap-2 text-badge">
-                        <Badge variant="secondary">{lastLocalImportResult.pack_format}</Badge>
-                        <Badge variant="outline">{lastLocalImportResult.compatibility_status}</Badge>
-                        <Badge variant="outline">{lastLocalImportResult.ingest_mode}</Badge>
-                      </div>
+                      <p className="font-medium">本地能力包已导入。</p>
+                      <AdminTechnicalDetails>{() => <pre className="whitespace-pre-wrap break-all">{JSON.stringify({
+                        package_id: lastLocalImportResult.package.package_id, pack_format: lastLocalImportResult.pack_format,
+                        compatibility_status: lastLocalImportResult.compatibility_status, ingest_mode: lastLocalImportResult.ingest_mode,
+                      }, null, 2)}</pre>}</AdminTechnicalDetails>
                     </AlertDescription>
                   </Alert>
                 ) : null}
               </div>
             </div>
           </PageSectionCard>
+          </details>
 
           <PageSectionCard
             title="能力列表"
-            description="保持现有导入与编辑流程，统一列表页工具栏、空态和分页风格。"
-            action={
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Badge variant="secondary">共 {skills.length} 条</Badge>
-                <Badge variant="success">已发布 {publishedCount}</Badge>
-                <Badge variant={activeFilterCount > 0 ? "info" : "secondary"}>
-                  已应用筛选 {activeFilterCount}
-                </Badge>
-              </div>
-            }
+            action={<span className="text-sm text-muted-foreground">共 {visibleSkills.length} 条</span>}
           >
             <ListToolbar
               actions={
@@ -526,7 +516,8 @@ export default function SkillsPage(): JSX.Element {
                     <SelectItem value="__all__">全部状态</SelectItem>
                     <SelectItem value="draft">草稿</SelectItem>
                     <SelectItem value="published">已发布</SelectItem>
-                    <SelectItem value="archived">已归档</SelectItem>
+                    <SelectItem value="archived">已下线</SelectItem>
+                    <SelectItem value="unavailable">暂不可运行</SelectItem>
                   </SelectContent>
                 </Select>
               </ToolbarField>
@@ -665,15 +656,12 @@ export default function SkillsPage(): JSX.Element {
               </div>
             ) : (
               <>
-                <Table className="min-w-[1330px]">
+                <Table className="min-w-[920px]">
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="w-[260px]">能力名称</TableHead>
-                      <TableHead className="w-[220px]">能力标识</TableHead>
-                      <TableHead className="w-[140px]">分类</TableHead>
                       <TableHead className="w-[120px]">当前版本</TableHead>
                       <TableHead className="w-[120px]">状态</TableHead>
-                      <TableHead className="w-[150px]">运行状态</TableHead>
                       <TableHead className="w-[220px]">更新时间</TableHead>
                       <TableHead className="w-[100px] text-right">操作</TableHead>
                     </TableRow>
@@ -681,88 +669,33 @@ export default function SkillsPage(): JSX.Element {
                   <TableBody>
                     {paginatedSkills.map((record) => {
                       const readiness = skillRunReadiness(record);
+                      const versionQuery = new URLSearchParams({ tab: "versions", returnTo: "/skills" });
+                      if (record.runnable_version_id) versionQuery.set("version_id", record.runnable_version_id);
+                      const versionHref = "/skills/" + encodeURIComponent(record.skill_id) + "?" + versionQuery;
+                      const replacement = skills.find((skill) => skill.skill_id === record.replaced_by_skill_id);
                       return (
                         <TableRow key={record.skill_id}>
                           <TableCell className="align-top">
                             <div className="space-y-1">
                               <div className="font-medium text-foreground">{record.skill_name}</div>
-                              <div className="flex flex-wrap gap-1">
-                                {record.skill_kind ? (
-                                  <Badge variant="secondary" className="text-[10px]">
-                                    {record.skill_kind}
-                                  </Badge>
-                                ) : null}
-                                {record.domain_engine ? (
-                                  <Badge variant="outline" className="text-[10px]">
-                                    {record.domain_engine}
-                                  </Badge>
-                                ) : null}
-                                {record.runtime_adapter ? (
-                                  <Badge variant="outline" className="text-[10px]">
-                                    {record.runtime_adapter}
-                                  </Badge>
-                                ) : null}
-                                {record.replaced_by_skill_id ? (
-                                  <Badge variant="warning" className="text-[10px]">
-                                    已替换
-                                  </Badge>
-                                ) : null}
-                                {record.capability_family ? (
-                                  <Badge variant="outline" className="text-[10px]">
-                                    {record.capability_family}
-                                  </Badge>
-                                ) : null}
-                                {packageSourceLabel(record.package_source_type) ? (
-                                  <Badge variant="outline" className="text-[10px]">
-                                    {packageSourceLabel(record.package_source_type)}
-                                  </Badge>
-                                ) : null}
-                                {record.package_pack_format ? (
-                                  <Badge variant="outline" className="text-[10px]">
-                                    {record.package_pack_format}
-                                  </Badge>
-                                ) : null}
-                              </div>
-                              <div className="text-badge text-muted-foreground">
-                                {record.execution_profile || "未设置执行配置"}
-                              </div>
-                              {record.replaced_by_skill_id ? (
-                                <div className="text-badge text-warning-fg">
-                                  替换为{" "}
-                                  <Link
-                                    href={`/skills/${record.replaced_by_skill_id}/edit`}
-                                    className="font-mono underline-offset-2 hover:underline"
-                                  >
-                                    {record.replaced_by_skill_id}
-                                  </Link>
-                                </div>
-                              ) : null}
-                              {(record.package_source_repo || record.package_source_path) ? (
-                                <div className="text-badge text-muted-foreground">
-                                  {[record.package_source_repo, record.package_source_path]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </div>
-                              ) : null}
+                              {record.skill_kind === "workflow" && <Badge variant="secondary">流程</Badge>}
+                              {record.replaced_by_skill_id && (
+                                <Link href={"/skills/" + encodeURIComponent(record.replaced_by_skill_id) + "/edit"} className="text-sm text-primary">
+                                  {replacement ? "替换为 " + replacement.skill_name : "查看替代能力"}
+                                </Link>
+                              )}
+                              <AdminTechnicalDetails>
+                                {() => <div className="break-all">
+                                  <p>{[record.skill_code, record.current_version, record.skill_kind, record.skill_category, record.runtime_adapter, record.package_pack_format, record.package_source_repo, record.package_source_path].filter(Boolean).join(" · ")}</p>
+                                  {record.run_block_reason && <p>运行原因代码 {record.run_block_reason}</p>}
+                                </div>}
+                              </AdminTechnicalDetails>
                             </div>
                           </TableCell>
-                        <TableCell className="align-top font-mono text-badge text-muted-foreground">
-                          {record.skill_code}
-                        </TableCell>
-                        <TableCell className="align-top text-caption-light text-muted-foreground">
-                          {record.skill_category}
-                        </TableCell>
-                        <TableCell className="align-top text-caption-light text-muted-foreground">
-                          {record.current_version || "-"}
-                        </TableCell>
-                        <TableCell className="align-top">
-                          <Badge
-                            variant={record.status === "published" ? "success" : "secondary"}
-                          >
-                            {STATUS_LABEL[record.status] ?? record.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="align-top">
+                          <TableCell className="align-top">
+                            <Link href={versionHref} className="text-primary">查看版本</Link>
+                          </TableCell>
+                          <TableCell className="align-top">
                           <div className="space-y-1">
                             <Badge variant={readiness.variant}>{readiness.label}</Badge>
                             {readiness.detail ? (
@@ -783,7 +716,10 @@ export default function SkillsPage(): JSX.Element {
                           </div>
                         </TableCell>
                         <TableCell className="align-top text-right">
-                          <div className="flex items-center justify-end gap-1">
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            {record.status === "published" && <Button variant="ghost" size="sm" asChild>
+                              <Link href={versionHref}>管理对话自动选用</Link>
+                            </Button>}
                             <Button variant="ghost" size="sm" asChild>
                               <Link href={`/skills/${record.skill_id}/edit`}>编辑</Link>
                             </Button>
@@ -871,7 +807,7 @@ export default function SkillsPage(): JSX.Element {
                   <DataTablePagination
                     page={currentPage}
                     pageSize={pageSize}
-                    total={skills.length}
+                    total={visibleSkills.length}
                     onPageChange={setCurrentPage}
                     onPageSizeChange={(size) => {
                       setPageSize(size);
