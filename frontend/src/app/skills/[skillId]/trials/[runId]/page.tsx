@@ -41,7 +41,11 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
   const { user, loading } = useAuth();
   const versionId = query.get("version_id");
   const readOnly = query.get("view") === "readonly";
-  const returnTo = normalizeStudioReturnHref(query.get("returnTo") || `/skills/${encodeURIComponent(skillId)}?tab=runs`);
+  const requestedReturn = query.get("returnTo");
+  const queueHref = "/platform-config/encounter-trials";
+  const fromQueue = user?.role === "admin" && requestedReturn === queueHref;
+  const returnTo = fromQueue ? queueHref
+    : normalizeStudioReturnHref(requestedReturn || `/skills/${encodeURIComponent(skillId)}?tab=runs`);
   const member = user?.role === "admin" || user?.role === "member";
   const identity = JSON.stringify([user?.user_id, user?.role, skillId, versionId, runId]);
   const [attempt, setAttempt] = useState(0);
@@ -73,10 +77,10 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
   const status = report ? getRunResultStatus(report) : null;
   const unavailable = !loading && (!versionId || !member || current && !report);
   return <>
-    <Header fixed breadcrumbs={[{ label: "能力详情", href: returnTo }, { label: "发布前试跑" }]} />
+    <Header fixed breadcrumbs={[{ label: fromQueue ? "待核对列表" : "能力详情", href: returnTo }, { label: "发布前试跑" }]} />
     <Main className="max-w-[1180px] space-y-4">
       <div className="flex items-center justify-between gap-3"><h1 className="text-page-title">发布前试跑</h1>
-        <Button asChild variant="outline"><Link href={returnTo}>返回能力详情</Link></Button>
+        <Button asChild variant="outline"><Link href={returnTo}>{fromQueue ? "返回待核对列表" : "返回能力详情"}</Link></Button>
       </div>
       {unavailable ? <Card className="space-y-2 p-4">
         <p role="alert">无法读取这次试跑。请确认版本和查看权限。</p>
@@ -92,9 +96,10 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
         {(report.error_text || report.error_stage) && <AdminTechnicalDetails authorized={report.technical_access === true}>
           {() => <pre className="overflow-auto whitespace-pre-wrap">{[report.error_stage, report.error_text].filter(Boolean).join("\n")}</pre>}
         </AdminTechnicalDetails>}
-        {current?.recordTrial && <EncounterTrialReview key={identity} skillId={skillId} versionId={versionId} runId={runId}
-          exactReport={report} disabled={readOnly || user?.role !== "admin"} />}
       </>}
+      {!loading && versionId && (fromQueue || (report && current?.recordTrial)) && <EncounterTrialReview
+        key={identity} skillId={skillId} versionId={versionId} runId={runId}
+        exactReport={report ?? null} disabled={readOnly || user?.role !== "admin"} />}
     </Main>
   </>;
 }

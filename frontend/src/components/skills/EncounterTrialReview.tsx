@@ -14,7 +14,7 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
   id?: string;
   skillId: string; versionId: string; runId?: string | null; revision?: string;
   disabled?: boolean; showResult?: boolean; summaryOnly?: boolean; pendingOnly?: boolean;
-  reportHref?: (runId: string) => string; exactReport?: SavedVersionPreviewDetail;
+  reportHref?: (runId: string) => string; exactReport?: SavedVersionPreviewDetail | null;
   onChange?: (value: EncounterTrialReadiness | null) => void;
 }) {
   const [state, setState] = useState<EncounterTrialReadiness | null>(null);
@@ -36,15 +36,18 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
           if (live && detail.skill_id === skillId && detail.skill_version_id === versionId && detail.run_purpose === 'studio_eval') setResult(detail);
         } catch { if (live) setError('无法读取试跑结果，请重试；核对完整结果后再批准。'); }
       }
-    }).catch(() => { if (live) setError('暂时无法读取试跑核对状态，请重试。'); });
+    }).catch(reason => {
+      if (live) setError(getPublishGateReadinessFromError(reason)?.message_zh || '暂时无法读取试跑核对状态，请重试。');
+    });
     return () => { live = false; };
   }, [skillId, versionId, runId, revision, refresh, showResult]);
-  const exactApproval = !exactReport || (state?.trial_valid && exactReport.run_purpose === 'studio_eval'
+  const exactApproval = exactReport === undefined || (exactReport !== null && state?.trial_valid
+    && exactReport.run_purpose === 'studio_eval'
     && exactReport.skill_id === skillId && exactReport.skill_version_id === versionId
     && exactReport.run_id === state.run_id && exactReport.run_id === runId);
 
   async function approve() {
-    if (!state?.can_approve || !state.run_id || disabled || busy || summaryOnly || !exactApproval || (showResult && !result)) return;
+    if (!state?.trial_valid || !state.can_approve || !state.run_id || disabled || busy || summaryOnly || !exactApproval || (showResult && !result)) return;
     const source = identity; setBusy(true); setError('');
     try {
       await approveEncounterTrial(skillId, versionId, state.run_id, note);
@@ -69,11 +72,11 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
     <h3 className="font-medium">试跑核对</h3>
     {result && <RunResultRenderer markdownOutput sourceOwner={generalRunKnowledgeSourceOwner(result.run_id)} detail={previewRunResultDetail(result)} />}
     {error && <p role="alert">{error}</p>}
-    {!state ? <p role="status">正在读取核对状态…</p> : <>
-      <p role="status">{state.approved ? '管理员已核对批准，可以发布。' : !state.trial_valid ? state.message_zh
-        : state.can_approve ? '请核对试跑报告中的病历事实与出处，再批准用于发布。' : '等待管理员核对批准。'}</p>
-      {state.trial_valid && !state.approved && state.publish_reason !== 'encounter_trial_run_required' && state.publish_message_zh && <p>{state.publish_message_zh}</p>}
-      {state.can_approve && !state.approved && exactApproval && <>
+    {!state ? !error && <p role="status">正在读取核对状态…</p> : <>
+      {(!state.trial_valid || exactApproval) && <p role="status">{!state.trial_valid ? state.message_zh || '这次试跑未通过核对。'
+        : state.approved ? '管理员已核对批准，可以发布。' : state.can_approve ? '请核对试跑报告中的病历事实与出处，再批准用于发布。' : '等待管理员核对批准。'}</p>}
+      {state.trial_valid && exactApproval && !state.approved && state.publish_reason !== 'encounter_trial_run_required' && state.publish_message_zh && <p>{state.publish_message_zh}</p>}
+      {state.trial_valid && state.can_approve && !state.approved && exactApproval && <>
         <label className="block text-sm">核对说明（选填）<Textarea aria-label="核对说明" maxLength={2000} value={note} disabled={busy || disabled} onChange={e => setNote(e.target.value)} /></label>
         <Button disabled={busy || disabled || (showResult && !result)} onClick={() => void approve()}>我已核对病历事实与出处，批准用于发布</Button>
       </>}

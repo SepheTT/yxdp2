@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 import uuid
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 
@@ -100,10 +100,37 @@ def encounter_trial_readiness(skill_id: str, version_id: str, run_id: Optional[s
     version = fetch_one(conn, "SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s", (skill_id, version_id))
     if not version or not has_encounter_input(version):
         raise HTTPException(404, readiness_http_detail_for_publish_gate_error(ValueError('encounter_trial_version_required')))
-    return ok(readiness(conn, skill_id=skill_id, version_id=version_id, version=version, role=current_user.role, run_id=run_id))
+    try:
+        return ok(readiness(conn, skill_id=skill_id, version_id=version_id, version=version,
+                            role=current_user.role, run_id=run_id))
+    except HTTPException as exc:
+        if exc.status_code == 409 and exc.detail == 'PATIENT_RECORD_NOT_READABLE':
+            detail = readiness_http_detail_for_publish_gate_error(ValueError('encounter_trial_active_record_required'))
+            raise HTTPException(exc.status_code, detail=detail, headers=exc.headers) from exc
+        raise
 
 
-@router.get("/encounter-trials/pending")
+class _PendingEncounterTrial(_BaseModel):
+    skill_id: str
+    version_id: str
+    run_id: str
+    skill_name: str
+    version_label: str | None
+    readiness_state: Literal["needs_check"]
+
+
+class _PendingEncounterTrialsData(_BaseModel):
+    items: list[_PendingEncounterTrial]
+
+
+class _PendingEncounterTrialsResponse(_BaseModel):
+    success: Literal[True]
+    data: _PendingEncounterTrialsData
+    error: None = None
+
+
+@router.get("/encounter-trials/pending", response_model=_PendingEncounterTrialsResponse,
+            description="仅管理员可用。返回待核对的候选试跑。打开指定版本和运行的试跑核对接口后才执行完整校验。")
 def pending_encounter_trial_list(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
     from app.services.patient_record_publish_service import pending_encounter_trials
     return ok({'items': pending_encounter_trials(conn)})

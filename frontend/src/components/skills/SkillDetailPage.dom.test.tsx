@@ -78,7 +78,13 @@ mock("@/lib/api", { ...original,
     if (batchStatus === 'error') throw Error('network');
     return {ready: batchStatus === 'ready'};
   },
-  getEncounterTrialReadiness: async (...args: any[]) => { calls.push(["readiness", ...args]); return readiness; },
+  listPendingEncounterTrials: async () => ({ items: [{ skill_id: "s", version_id: "v2", run_id: "preview",
+    skill_name: "合成能力", version_label: "合成版本", readiness_state: "needs_check" }] }),
+  getEncounterTrialReadiness: async (...args: any[]) => {
+    calls.push(["readiness", ...args]);
+    if (readiness instanceof Error) throw readiness;
+    return readiness;
+  },
   approveEncounterTrial: async (...args: any[]) => { calls.push(["approve", ...args]); readiness = { ...readiness, approved: true }; },
   createRecordBatchDraft: async (...args: any[]) => { calls.push(['batch-retry', ...args]); return batchRetryFailure
     ? {record_batch_entry:null,record_batch_message:'批量草稿暂未生成：生成服务暂时不可用，可在能力详情点「生成批量草稿」重试'}
@@ -127,6 +133,7 @@ mock("@/components/skill-run/RunArchiveControls", {
 const { render, screen, fireEvent, cleanup, waitFor, act } = require("@testing-library/react");
 const { SkillDetailPage } = require("./SkillDetailPage");
 const EditEntry = require("@/app/skills/[skillId]/edit/page").default;
+const { PendingEncounterTrials } = require("./PendingEncounterTrials");
 const TrialPage = require("@/app/skills/[skillId]/trials/[runId]/page").default;
 const Studio = require("@/app/(admin)/skill-studio/page").default;
 function reset() {
@@ -671,6 +678,63 @@ test("late file responses cannot replace a different maintenance version", async
   assert.ok(await screen.findByText("原文-v2"));
   assert.equal(screen.queryByText("原文-v1"), null);
 });
+
+test("the pending queue opens the exact trial and shows its full proof only after opening", async () => {
+  for (const valid of [false, true]) {
+    cleanup(); reset(); trialVersion = "v2";
+    versions[1].input_schema = { fields: [{ key: "record", type: "encounter" }] };
+    readiness = {run_id: "preview", trial_valid: valid, approved: !valid, can_approve: valid,
+      message_zh: valid ? null : "材料有更新，请重新试跑。"};
+    await act(async () => { render(<PendingEncounterTrials />); });
+    assert.ok(screen.getByText("待核对"));
+    assert.equal(calls.some(c => c[0] === "readiness" || c[0] === "preview"), false);
+    await openTrialReport(screen.getByRole("link", {name: /合成能力/}).getAttribute("href")!);
+    assert.deepEqual(calls.filter(c => c[0] === "readiness"), [["readiness", "s", "v2", "preview"]]);
+    assert.ok(screen.getByText("试跑原结果"));
+    assert.equal(screen.getByRole("link", {name: "返回待核对列表"}).getAttribute("href"), "/platform-config/encounter-trials");
+    if (valid) {
+      assert.ok(screen.getByRole("button", {name: /批准用于发布/}));
+    } else {
+      assert.ok(screen.getByText("材料有更新，请重新试跑。"));
+      assert.equal(screen.queryByRole("button", {name: /批准用于发布/}), null);
+    }
+  }
+});
+
+test("the pending trial still gets the existing proof reason when its report cannot be read", async () => {
+  reset(); trialVersion = "v2"; trialFailure = true;
+  readiness = new original.ApiRequestError(409, "材料不可用", undefined, undefined, {
+    publish_gate_readiness: {code: "encounter_trial_active_record_required",
+      message_zh: "试跑使用的病历版本已不可用，请选择有效病历重新试跑。"},
+  });
+  await openTrialReport("/skills/s/trials/preview?version_id=v2&returnTo=%2Fplatform-config%2Fencounter-trials");
+  assert.deepEqual(calls.filter(c => c[0] === "readiness"), [["readiness", "s", "v2", "preview"]]);
+  assert.ok(screen.getByText(/病历版本已不可用/));
+  assert.equal(screen.queryByText("正在读取核对状态…"), null);
+  assert.equal(screen.queryByRole("button", {name: /批准用于发布/}), null);
+});
+
+for (const reportState of ["loading", "unavailable", "mismatched"] as const) {
+  test(`the pending trial hides approval while its report is ${reportState}`, async () => {
+    reset();
+    trialVersion = reportState === "mismatched" ? "v1" : "v2";
+    trialFailure = reportState === "unavailable";
+    if (reportState === "loading") previewDelay = () => new Promise(() => {});
+    versions[1].input_schema = {fields: [{key: "record", type: "encounter"}]};
+    const publishMessage = "等待管理员核对病历事实与出处并批准用于发布。";
+    readiness = {run_id: "preview", trial_valid: true, can_approve: true, approved: false,
+      publish_reason: "encounter_trial_fact_check_required", publish_message_zh: publishMessage};
+
+    await openTrialReport("/skills/s/trials/preview?version_id=v2&returnTo=%2Fplatform-config%2Fencounter-trials");
+
+    assert.deepEqual(calls.filter(c => c[0] === "readiness"), [["readiness", "s", "v2", "preview"]]);
+    assert.ok(screen.getByText(reportState === "loading" ? "正在读取试跑报告…" : "无法读取这次试跑。请确认版本和查看权限。"));
+    assert.equal(screen.queryAllByRole("button", {name: /批准用于发布/}).length, 0);
+    assert.equal(screen.queryByRole("textbox", {name: "核对说明"}), null);
+    assert.equal(screen.queryByText("请核对试跑报告中的病历事实与出处，再批准用于发布。"), null);
+    assert.equal(screen.queryByText(publishMessage), null);
+  });
+}
 
 test("a mismatched readiness run cannot be approved from a valid trial report", async () => {
   reset(); trialVersion = "v1";

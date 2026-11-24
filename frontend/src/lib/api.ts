@@ -12268,9 +12268,11 @@ export function approveEncounterTrial(skillId: string, versionId: string, runId:
     method: 'POST', body: JSON.stringify({ run_id: runId, note: note || null }),
   });
 }
-export function listPendingEncounterTrials(): Promise<{ items: (EncounterTrialReadiness & {
-  skill_id: string; version_id: string; skill_name: string; version_label: string;
-})[] }> {
+export type PendingEncounterTrial = {
+  skill_id: string; version_id: string; run_id: string; skill_name: string;
+  version_label: string | null; readiness_state: 'needs_check';
+};
+export function listPendingEncounterTrials(): Promise<{ items: PendingEncounterTrial[] }> {
   return requestJson('/skills/encounter-trials/pending');
 }
 

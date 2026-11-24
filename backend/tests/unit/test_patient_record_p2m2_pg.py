@@ -93,9 +93,21 @@ class PatientRecordM2PGTests(fixture.PatientRecordM1PGTests):
                 state.update(status='complete',result={'kind':'patient_record_qa','qa_run_id':run,'status':'complete','facts':[]})
                 self.store.write_terminal(held,run,state)
                 held.commit()
-            final=await asyncio.wait_for(anext(stream),1)
-            self.assertEqual(final['status'],'complete')
-            await stream.aclose()
+            async def terminal():
+                async for frame in stream:
+                    if frame['status'] in self.store.TERMINAL:
+                        return frame
+                    self.assertEqual(frame['status'], 'running')
+                    self.assertEqual(frame['message_id'], state['message_id'])
+                    self.assertIsNone(frame.get('result'))
+                self.fail('stream ended before delivering the final state')
+
+            try:
+                final = await asyncio.wait_for(terminal(), 3)
+                self.assertEqual(final['status'], 'complete')
+                self.assertEqual(final['result'], state['result'])
+            finally:
+                await stream.aclose()
         asyncio.run(consume())
 
 
