@@ -6,8 +6,7 @@ import {Button} from '@/components/ui/button';
 import {Textarea} from '@/components/ui/textarea';
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from '@/components/ui/dialog';
 import {getDecisionPublishGate,getSavedVersionPreview,getSkillDetail,listSkillVersions,publishSkillVersion,type AuthoringFormApplyResult,type DecisionPublishGate,type SavedVersionPreviewDetail} from '@/lib/api';
-import {previewCanPublish} from './PublishControls';
-import {bridgeError} from './bridge-model';
+import {previewCanPublish,publishError} from './PublishControls';
 
 export function BridgePublishPanel({version,versionNumber,name,detail,stale,disabled,onBusyChange,onResult,onTrial,onReloadTrial,onPublished,published=false}:{
   version:AuthoringFormApplyResult;versionNumber:number;name:string;detail:SavedVersionPreviewDetail<unknown>|null;stale:boolean;disabled:boolean;
@@ -44,7 +43,7 @@ export function BridgePublishPanel({version,versionNumber,name,detail,stale,disa
       if(!previewCanPublish(run,version)){setChecked(false);setError('试跑结果已失效，请重新试跑并核对。');return;}
       await publishSkillVersion(version.skill_id,version.version_id,note);
       if(alive.current){setAlreadyPublished(true);setConfirm(false);onPublished();}
-    }catch(reason){if(alive.current)setError('这次未能发布，当前版本和试跑结果已保留。请重新核对后再试。'+bridgeError(reason));}
+    }catch(reason){if(alive.current)setError(publishError(reason));}
     finally{lock.current=false;if(alive.current){setBusy(false);onBusyChange(false);}}
   }
   const progress=<AuthoringProgressStatus saved trial={stale?undefined:detail?['running','queued'].includes(detail.status)?'running':validPreview?'done':'failed':undefined}

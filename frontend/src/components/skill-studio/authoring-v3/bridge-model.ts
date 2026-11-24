@@ -166,7 +166,8 @@ export function bridgeMaterialView(data:AuthoringBridge,value:BridgeConfirmation
 }
 export const BRIDGE_ADMIN_TRIAL_ONLY='capability_admin_trial_only';
 
-export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitionBasis) {
+export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitionBasis,
+  fallback='操作未完成，草稿和选择已保留，请稍后重试。') {
   if(error instanceof ApiRequestError){
     if(error.status===410)return '生成准备已过期，请重新查看后生成。你的选择已保留。';
     if(error.status===403)return '你目前没有执行这项操作的权限。草稿和选择已保留，请重新核对所选材料。';
@@ -188,28 +189,39 @@ export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitio
     }
     if(code==='bridge_material_suggestion_failed'){
       const detail=error.raw_detail as {issues?:unknown;model_calls_used?:unknown}|null;
+      const guide=detail?.model_calls_used===0?'这次没能整理类别，请按原要求手动填写类别':'助手这次没能给出建议，请按原要求手动填写类别';
+      // Match ISSUE_MESSAGES and SAFE_FIELDS in authoring_material_preparation.py.
       const messages=new Set([
         '类别名称未与引用的作者原句正确对应，请重新整理。',
         '参考记录未从本次可选范围中完整选择，请重新整理。',
         '资料出处未从已确认的原文条目中完整选择，请重新整理。',
+        '有参考资料时，请选择已确认的资料原文。仅在没有参考资料时可单独使用药品说明书或作者定义。',
         materialAspectBindingIssue,
         '作者原文的位置未正确对应，请重新整理。',
         '引用的作者原句无法逐字唯一对应，请重新整理。',
+        '当前检查范围需要确认一个有原文出处的类别，请手动填写或重新整理。',
         '类别建议内容不完整或包含不支持的内容，请按原要求重新整理。',
       ]);
-      const fields=new Set(['items','gaps','kind','definition_quote','author_quote','key','quote','aspect_ids','source_ids','guideline_ids','class_name','message','content']);
+      const fields=new Set(['items','gaps','kind','definition_quote','author_quote','key','quote','purpose',
+        'aspect_ids','source_ids','guideline_ids','definition_basis','class_name','message','content']);
       const issues=detail?.issues;
-      const prefix=detail?.model_calls_used===0?'这次没能整理类别。请按原要求手动填写类别。':'助手这次没能给出建议。请按原要求手动填写类别。';
       if((detail?.model_calls_used===0||detail?.model_calls_used===1||detail?.model_calls_used===2)&&Array.isArray(issues)&&issues.length>0&&issues.length<=2000&&issues.every(value=>{
         if(!value||typeof value!=='object'||Array.isArray(value))return false;
         const item=value as Record<string,unknown>;
         return Object.keys(item).sort().join(',')==='field,item,message,reason_code'
           &&(item.item===null||Number.isInteger(item.item)&&Number(item.item)>=1&&Number(item.item)<=200)
           &&Array.isArray(item.field)&&item.field.length>0&&item.field.length<=6&&item.field.every(part=>typeof part==='string'?fields.has(part):Number.isInteger(part)&&Number(part)>=0&&Number(part)<1000)
-          &&typeof item.reason_code==='string'&&/^(schema_[a-z_]+|author_key_invalid|author_quote_invalid|aspect_binding_invalid|class_not_in_quote|source_not_available|guideline_not_confirmed|source_binding_mismatch|duplicate_item)$/.test(item.reason_code)
+          &&typeof item.reason_code==='string'&&/^(schema_[a-z_]+|author_key_invalid|author_quote_invalid|aspect_binding_invalid|class_not_in_quote|source_not_available|guideline_not_confirmed|source_binding_mismatch|duplicate_item|target_binding_required|target_binding_invalid|definition_basis_not_available|guideline_basis_conflict)$/.test(item.reason_code)
           &&typeof item.message==='string'&&messages.has(item.message);
-      }))return prefix+issues.map(value=>`${value.item===null?'整理结果':`第 ${value.item} 项`}：${value.message===materialAspectBindingIssue?materialAspectBindingAction:value.message}`).join('；');
-      return prefix;
+      })){
+        const reasons=issues.map(value=>{
+          const label=value.item===null?'整理结果':`第 ${value.item} 项`;
+          const message=value.message===materialAspectBindingIssue?materialAspectBindingAction:value.message;
+          return `${label}：${message.replace(/。+$/u,'')}`;
+        }).join('；');
+        return `${guide}：${reasons}。`;
+      }
+      return `${guide}。`;
     }
     const blocking=(error.raw_detail as {blocking?:unknown}|null)?.blocking;
     if(Array.isArray(blocking)&&blocking.includes('material_block_unavailable:record.original_pages'))return '这类检查需要的病历读取能力还没有对普通成员开放，请联系管理员。草稿和选择已保留。';
@@ -242,7 +254,7 @@ export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitio
     const text=detail?.message;
     if(typeof text==='string'&&text.length<=240&&/[\u3400-\u9fff]/.test(text)&&!/[\r\n]|[a-z][a-z0-9]+_[a-z0-9_]+|Traceback|https?:\/\//i.test(text))return text;
   }
-  return '操作未完成，草稿和选择已保留，请稍后重试。';
+  return fallback;
 }
 export function bridgeRequiresRefresh(error:unknown) {
   return error instanceof ApiRequestError&&(error.status===410||error.status===409||['bridge_source_changed','bridge_target_scope_changed','bridge_sample_changed','bridge_reference_changed','bridge_reference_scope_changed'].includes(error.error_code||''));

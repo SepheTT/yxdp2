@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthoringFormDraft, AuthoringQuestion, QuestionAnswer, QuestionnaireEdit, QuestionnaireItem, QuestionGroup } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { formatAspectNameForDisplay } from "@/lib/authoring-light";
+import { formatAspectNameForDisplay, formatReadbackForDisplay } from "@/lib/authoring-light";
 import { blankAnswer, answerSignature, groupNames, itemKinds, questionResolved, questionStatus } from "./questionnaire-model";
 import { QuestionSource } from "./QuestionSource";
 import { useAuthoringLeaveGuard } from "./use-authoring-form";
@@ -99,7 +99,7 @@ export function QuestionAnswerEditor({q, local, onChange, draft, names, busy, ac
       <details><summary>原始需求（创建记录）</summary><pre className="whitespace-pre-wrap break-words">{'authoring_questions' in draft.form ? draft.form.authoring_questions?.original_requirement : ''}</pre></details>
       {q.answer.sources?.map((source, index) => <div key={index}><p>{source.kind === 'author_text' ? '作者原话' : source.kind === 'source_text' ? '资料原条款' : '未采用助手候选'}</p>
         <pre className="whitespace-pre-wrap break-words">{source.original_text}</pre></div>)}
-      <pre className="whitespace-pre-wrap break-words">{q.readback}</pre>
+      <pre className="whitespace-pre-wrap break-words">{formatReadbackForDisplay(q.readback)}</pre>
       <p>将改的正文位置：{q.destination === 'authoring_only' ? '仅创建记录' : q.destination === 'output_shape' ? '③输出结构' : ({purpose:'用途',input:'输入说明',checks:'检查项与判断规则',basis:'依据说明',output:'输出要求',notes:'注意事项',steps:'处理步骤'} as Record<string,string>)[q.target_binding.section]}</p>
       <div className="grid gap-3 sm:grid-cols-2"><div><p>当前有效句</p><pre className="whitespace-pre-wrap break-words">{q.confirmation?.adopted_text || '本题当前无有效正文句'}</pre></div>
         <div><p>{saved ? '本次已保存候选' : '本地新输入（尚未保存）'}</p><pre className="whitespace-pre-wrap break-words">{answer.requested_disposition === 'not_applicable'

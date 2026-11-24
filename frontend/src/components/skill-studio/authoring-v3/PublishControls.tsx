@@ -8,9 +8,10 @@ import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Textarea} from '@/components/ui/textarea';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
-import {getSavedVersionPreview, getSkillDetail, listSkillVersions, publishSkillVersion, getPublishGateReadinessFromError, getDecisionPublishGate,
+import {ApiRequestError, getSavedVersionPreview, getSkillDetail, listSkillVersions, publishSkillVersion, getPublishGateReadinessFromError, getDecisionPublishGate,
   type DecisionPublishGate,
   type AuthoringFormApplyResult, type SavedVersionPreviewDetail as PreviewDetail} from '@/lib/api';
+import {bridgeError} from './bridge-model';
 
 type SavedVersionPreviewDetail = PreviewDetail<unknown>;
 
@@ -26,10 +27,19 @@ export function previewCanPublish(detail: SavedVersionPreviewDetail | null, vers
       && value.stage === 'fill' && Array.isArray(value.objects) && value.objects.length > 0
       && !value.coverage.scope_pending.length && value.objects.every(object=>!object.completion.technical_incomplete));
 }
-export function PublishControls({version, name, detail, stale, disabled, noSample = false, requireFill = false, requiresAdmin = false, adminReviewed, blockedHelp, onPublishingChange, onPublished, formatError}: {
+export function publishError(error: unknown): string {
+  const gate = getPublishGateReadinessFromError(error);
+  if (gate) return gate.message_zh;
+  const raw = error instanceof ApiRequestError ? error.detail || error.error_code || error.message
+    : error instanceof Error ? error.message : '';
+  if (raw.includes('sandbox')) return '当前版本还没有通过运行环境验证，请在专业编辑器中检查并完成验证。';
+  if (error instanceof ApiRequestError && error.status === 403) return '你目前没有发布这项能力的权限，请联系管理员。';
+  return bridgeError(error, undefined, '这次未能发布，当前版本和试跑结果已保留，请稍后重试。');
+}
+export function PublishControls({version, name, detail, stale, disabled, noSample = false, requireFill = false, requiresAdmin = false, adminReviewed, blockedHelp, onPublishingChange, onPublished}: {
   version: AuthoringFormApplyResult; name: string; detail: SavedVersionPreviewDetail | null; stale: boolean; disabled: boolean;
   adminReviewed?: boolean; requiresAdmin?: boolean; noSample?: boolean; requireFill?: boolean; blockedHelp?: ReactNode;
-  formatError?: (error:unknown)=>string; onPublishingChange?: (value:boolean)=>void; onPublished?: (id:string, entry?: import('@/lib/api').RecordBatchEntry | null, message?: string | null, warnings?: string[])=>Promise<void>;
+  onPublishingChange?: (value:boolean)=>void; onPublished?: (id:string, entry?: import('@/lib/api').RecordBatchEntry | null, message?: string | null, warnings?: string[])=>Promise<void>;
 }) {
   const [open,setOpen]=useState(false), [checked,setChecked]=useState(false), [busy,setBusy]=useState(false);
   const [published,setPublished]=useState(false), [note,setNote]=useState(''), [scope,setScope]=useState('正在读取使用范围…'), [error,setError]=useState('');
@@ -83,7 +93,7 @@ export function PublishControls({version, name, detail, stale, disabled, noSampl
       setPublished(true);setOpen(false);toast.success(result.record_batch_entry ? '能力已发布；已生成批量草稿，由管理员试跑后发布' : '能力已发布');
       if(result.warnings?.length)setError(result.warnings.join('；'));
       await onPublished?.(version.version_id, result.record_batch_entry, result.record_batch_message, result.warnings);
-    } catch(reason) {setError(formatError?.(reason) || getPublishGateReadinessFromError(reason)?.message_zh || (reason instanceof Error ? `发布未完成：${reason.message}` : '暂时无法发布，请稍后重试。'));}
+    } catch(reason) {setError(publishError(reason));}
     finally {setBusy(false);onPublishingChange?.(false);}
   }
   return <div className="space-y-3">
