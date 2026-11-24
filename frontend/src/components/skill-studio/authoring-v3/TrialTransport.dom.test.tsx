@@ -71,6 +71,24 @@ test("broken stream recovers real terminal detail and failed persisted status st
   cleanup(); snapshots.length = 0; mode = "failed"; final = await run(); assert.equal(final.detail.status, "failed");
   assert.equal(final.detail.error_text, "authoring_result_text_empty");
 });
+test("the preview API uses the reader reason in the page and keeps the authorized diagnostic", async () => {
+  const originalFetch = globalThis.fetch;
+  const code = "check_items_host_submission_required";
+  const reason = "运行遇到系统错误，请稍后重新运行。";
+  globalThis.fetch = async url => {
+    assert.match(String(url), /\/skill-editor\/previews\/run$/);
+    return new Response(JSON.stringify({ run_id: "run", status: "failed", technical_access: true,
+      error_text: code, reader_error_text: reason, answer_diagnostics: [code], trace: { steps: [{ tool: "read_skill_kb_section" }] } }));
+  };
+  try {
+    const detail = await realApi.getSavedVersionPreview("run");
+    assert.equal(detail.error_text, reason);
+    assert.deepEqual(detail.answer_diagnostics, [code]);
+    assert.deepEqual(detail.trace.steps, [{ tool: "read_skill_kb_section" }]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 test("development strict mode remount neither aborts nor duplicates the auto run", async () => {
   const final = await run(true);
   assert.equal(requests.length, 1); assert.equal(requests[0].signal.aborted, false);

@@ -149,13 +149,16 @@ test('新摘要覆盖逐项结果时不再重复渲染旧停止原因', () => {
 });
 
 test('作者行和章节结果同时保留宿主限额提示与原来已保存的内容', () => {
+  const completion = limitCompletion();
   for (const kind of ['row', 'sections']) {
     const view = {source:'author',schema:'result_view/v1',kind,show:'all',state:'done',
       state_label:'',reasons:[],notes:[],conclusion:null,fields:[],
       sections:[{key:'s',title:'合成结果',text:'已保存内容',sources:[]}],refs:{},
-      revision:0,stale_edits:[],editable:false,result_completion:limitCompletion()};
+      revision:0,stale_edits:[],editable:false,result_completion:completion};
     const page = render(<AuthorResult runId="synthetic" view={view} />);
-    assert.equal(page.getAllByRole('region', {name:'运行限额说明'}).length, 1);
+    const reminders = page.getByRole('region', {name:'需人工核实'});
+    assert.ok(within(reminders).getByText(completion.runtime_limits.message));
+    assert.equal(page.getAllByText(completion.runtime_limits.message).length, 1);
     assert.ok(page.getByText('已保存内容'));
     cleanup();
   }

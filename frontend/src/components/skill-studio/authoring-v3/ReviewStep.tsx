@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { materialCopy } from "./form-content";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -198,16 +197,13 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
                     void onPrepare({ no_concern_requires_tools: { [check.check_id]: value === true ? [...tools, tool] : tools.filter(name => name !== tool) } }); }} />
                 须先查过{label}</label>)}
             </li>)}</ul></details>}</div>
-        <div className="md:col-span-2"><span className="text-muted-foreground">依据资料　</span>
-          {form.basis_file_ids.map(id => basisFiles[id]?.lifecycle_status === "active" ? basisFiles[id].original_name : "已选资料").join("、") || "还没选"}
+        {documents.some(d => !d.candidates.some(c => form.basis_file_ids.includes(c.file_id))) && <div className="md:col-span-2"><span className="text-muted-foreground">你提到的资料　</span>
           {documents.filter(d => !d.candidates.some(c => form.basis_file_ids.includes(c.file_id))).map(doc => <span key={doc.name} className="ml-2">
             ·《{doc.name.replace(/[《》]/g, "")}》{doc.status === "missing" ? <><span className="text-warning-fg">资料库里没有</span>
-              <button type="button" className="ml-1 underline" onClick={onOpenPicker}>从资料库选</button>
               <a className="ml-1 underline" href="/library" target="_blank" rel="noreferrer">去上传</a></>
               : doc.status === "not_ready" ? <span className="text-warning-fg">还没处理好</span>
-              : doc.candidates.length === 1 ? <button type="button" className="ml-1 underline" onClick={() => onSelectBasis([doc.candidates[0].file_id])}>选上</button>
-              : <button type="button" className="ml-1 underline" onClick={onOpenPicker}>有几份相近的，去选</button>}</span>)}
-          <button type="button" className="ml-2 underline" onClick={onOpenPicker}>选资料</button><p className="mt-2 text-xs text-muted-foreground">{materialCopy.basis}</p></div>
+              : doc.candidates.length === 1 ? <button type="button" className="ml-1 underline" disabled={disabled || busy} onClick={() => onSelectBasis([doc.candidates[0].file_id])}>选上</button>
+              : <button type="button" className="ml-1 underline" disabled={disabled || busy} onClick={onOpenPicker}>有几份相近的，去选</button>}</span>)}</div>}
         {review?.split?.needed && <p className="text-warning-fg md:col-span-2">像是几件不同时间或不同用途的事，建议拆成：{review.split.parts.join("；")}</p>}
       </CardContent></Card>
 

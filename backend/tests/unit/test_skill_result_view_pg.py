@@ -122,7 +122,9 @@ class ResultViewTests(unittest.TestCase):
                 view = views.run_view(conn, child, user_id='u1', role='reviewer')
                 self.assertEqual(detail['result_view_source'], source)
                 self.assertEqual(detail['result_view_source'], view['source'])
-                self.assertEqual(detail['analysis_result']['output'], '保存的原始输出')
+                self.assertEqual(detail['analysis_result']['output'], None if status == 'failed' else '保存的原始输出')
+                if status == 'failed':
+                    self.assertTrue(detail['answer_notice'])
             failed_shape = dict(arranged(None, '', state='not_checked', reasons=['整理失败']), organized=False)
             execute(conn, 'UPDATE general_runs SET status=%s,author_result_json=%s WHERE run_id=%s',
                     ('success', json.dumps(failed_shape), child))

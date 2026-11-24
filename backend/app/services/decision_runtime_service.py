@@ -473,11 +473,14 @@ class DecisionSession:
 
 
 def attach_decision(result, session):
+    from app.services.run_answer_projection import clean_answer_text
+
     decision = session.calculate()
     obj = result.get('output_object')
     obj = deepcopy(obj) if isinstance(obj, dict) else {}
     prior = obj.get('decision') or {}
     supplement = prior.get('supplementary_output', result.get('output') or '')
+    supplement = clean_answer_text(supplement, result.get('trace')) or ''
     decision['supplementary_output'] = supplement
     decision['completed'] = result.get('status', 'success') == 'success' and (
         not session.collection.active or session.collection.complete())

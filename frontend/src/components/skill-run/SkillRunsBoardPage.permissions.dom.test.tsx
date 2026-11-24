@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import React from 'react';
 import { JSDOM } from 'jsdom';
+import type { RunResultFacts } from '@/lib/run-result-status';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
 for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,
  DocumentFragment:dom.window.DocumentFragment,localStorage:dom.window.localStorage,HTMLElement:dom.window.HTMLElement,Element:dom.window.Element,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,
@@ -43,6 +44,13 @@ mock('@/lib/api',{...realApi,
  if(listHang)return new Promise((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new Error('aborted'))));
  await pendingList;
  return {items:totalOverride===0?[]:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'},{skill_id:'skill-old',skill_name:'synthetic-three-part'}],conclusions:['category:issue','category:manual','category:clear','category:incomplete','category:batch','category:other']};},
+ getUnifiedSkillRunDetail:async(runId:string)=>{
+  const run=records.find(record=>record.run_id===runId);
+  assert.ok(run);
+  return {...run,capability_name:'合成能力甲',events:[]};
+ },
+ getUnifiedSkillRunProgress:async()=>({events:[],event_count:0}),
+ getSkillRunControls:async()=>({can_stop:false,can_rerun:false,stop_requested:false}),
  downloadSkillRunsExport:async(q:any)=>{
   exportQueries.push(q);
   const originalFetch=globalThis.fetch;
@@ -56,6 +64,7 @@ mock('@/lib/api',{...realApi,
  },
  getFeatureFlagsResult:async()=>({flags:{}})});
 const {SkillRunsBoardPage}=require('./SkillRunsBoardPage');
+const {SkillRunDetailPage}=require('./SkillRunDetailPage');
 const {render,waitFor,cleanup,fireEvent,within}=require('@testing-library/react') as typeof import('@testing-library/react');
 const HomePage=require('../../app/page').default;
 void(async()=>{
@@ -206,6 +215,38 @@ void(async()=>{
   cleanup();
   for(const row of saved) Object.assign(row,{status:'running',result_status_facts:undefined});
   user={...user,user_id:'owner'};
+ }
+ {
+  const saved={...records[0]};
+  user={...user,role:'member'};
+  const scenarios: Array<{ status:string; facts:RunResultFacts; label:string }> = [
+   {status:'success',facts:{kind:'check',state:'incomplete',has_issues:true,needs_manual:true},label:'有问题'},
+   {status:'success',facts:{kind:'check',state:'coverage_unknown'},label:'需人工'},
+   {status:'success',facts:{kind:'check',state:'complete',can_claim_clear:true},label:'未见问题'},
+   {status:'success',facts:{kind:'other',state:'complete'},label:'已完成'},
+   {status:'failed',facts:{kind:'other',state:'incomplete'},label:'没跑完'},
+  ];
+  for (const {status,facts,label} of scenarios) {
+   const run=Object.assign(records[0],{status,result_status_facts:facts});
+   const home=render(<HomePage/>);
+   const resume=await home.findByRole('link',{name:/合成运行 0.*(接着查看|查看结果)/});
+   const homeBadge=within(resume).getByText(label);
+   const badgeClass=homeBadge.className;
+   assert.equal(new URL(resume.getAttribute('href')!,window.location.href).pathname,`/skill-runs/${run.run_id}`);
+   cleanup();
+   const list=render(<SkillRunsBoardPage/>);
+   const runLink=await list.findByRole('link',{name:'合成运行 0'});
+   assert.equal(within(runLink.closest('tr')!).getByText(label).className,badgeClass);
+   cleanup();
+   const detail=render(<SkillRunDetailPage runId={run.run_id}/>);
+   const detailHeader=within(await detail.findByTestId('run-result-header'));
+   assert.equal(detailHeader.getByText(label).className,badgeClass);
+   if (facts.has_issues) assert.ok(detailHeader.getByText('另有内容没跑完，另有内容需人工核对。'));
+   if (facts.kind==='other') assert.equal(detailHeader.queryByText('这次没有记录检查结论'),null);
+   cleanup();
+  }
+  records[0]=saved;
+  console.log('PASS same run on home, run board and detail: 有问题 / 需人工 / 未见问题 / 已完成 / 没跑完');
  }
  records.splice(0,records.length,{...records[0],runner_scope:'general',status:'success'});user={...user,role:'member'};
  Object.assign(records[0],{result_completion:{state:'incomplete',label:'还有内容未完成'}});

@@ -31,8 +31,7 @@ export const assetRoles: { key: AuthoringFormAssetRole; title: string; folder: s
 ];
 export const materialCopy = {
   title: "有现成材料？可以一起放进来（可选）",
-  basis: "要查原文、标出处，选依据资料（进知识库，可以引用页码）；只是随技能带走、供读取的，放参考材料（不能检索、不出页码）。",
-  review: "这一步只核对你写的文字要求，不读附件内容。",
+  review: "核对做法时，只看你写的要求。",
   shape: "请自己对照；系统不会自动按模板套格式。",
   workflow: "流程里的附件不会自动传给各步骤的技能。",
   empty: "还没有随附文件，可以先保存文字。",

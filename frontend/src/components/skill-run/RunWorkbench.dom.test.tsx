@@ -138,8 +138,8 @@ const detail: SkillRunDetail = {
       created_at: "2026-08-12T10:00:01Z",
     },
   ];
-  const view = render(<RunExecutionLog runId="run-1" events={groupedEvents} runStatus="success" eventCount={2} />);
-  assert.equal(view.container.querySelectorAll("article").length, 1, "one workflow step is rendered as one business record");
+  const view = render(<RunExecutionLog runId="run-1" events={groupedEvents} runStatus="success" />);
+  assert.equal(view.getByRole("list", {name: "流程阶段"}).children.length, 1);
   assert.match(view.container.textContent || "", /生成回答已完成/);
   assert.doesNotMatch(view.container.textContent || "", /正在执行生成回答/);
   cleanup();
@@ -158,10 +158,11 @@ const detail: SkillRunDetail = {
     summary: `已完成第 ${index + 1} 项处理`,
     created_at: "2026-08-12T10:00:00Z",
   }));
-  const view = render(<RunExecutionLog runId="run-1" events={events} runStatus="success" eventCount={500} />);
+  const view = render(<RunExecutionLog runId="run-1" events={events} runStatus="success" />);
   assert.match(view.container.textContent || "", /业务步骤 1/);
-  assert.match(view.container.textContent || "", /业务步骤 500/);
-  assert.equal(view.container.querySelectorAll("article").length, 500, "all 500 business records stay accessible");
+  assert.match(view.container.textContent || "", /业务步骤 499/);
+  assert.equal(view.getByRole("list", {name: "流程阶段"}).children.length, 499);
+  assert.doesNotMatch(view.container.textContent || "", /业务步骤 500|已完成第/);
   assert.doesNotMatch(view.container.textContent || "", /payload|command|\/output\//);
   cleanup();
 }
@@ -171,12 +172,13 @@ const detail: SkillRunDetail = {
   const view = render(
     <RunWorkbenchShell
       title="制度问答助手"
-      statusLabel="运行完成"
+      status={<span>已完成</span>}
       actions={<button onClick={() => { rerunRequested = true; }}>用这份材料再跑一次</button>}
       workspace={<div>模块化结果</div>}
       records={<div>文字执行记录</div>}
     />,
   );
+  assert.ok(view.getByText("已完成"));
   fireEvent.click(view.getByRole("button", { name: "用这份材料再跑一次" }));
   assert.equal(rerunRequested, true);
   assert.match(view.container.textContent || "", /模块化结果/);

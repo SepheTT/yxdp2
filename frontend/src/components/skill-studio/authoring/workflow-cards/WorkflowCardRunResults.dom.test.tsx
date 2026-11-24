@@ -16,7 +16,7 @@ mock('@/lib/api',{ getUnifiedSkillRunDetail:async(id:string)=>{calls.push('ordin
 mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:any)=><div>子运行原结果：{detail.analysis_result.output}{detail.result_view && <p>统一作者结果：{detail.result_view.fields[0].value}</p>}</div>});
 mock('@/components/knowledge-sources/AnswerSourcesWithPreview',{AnswerSourcesWithPreview:({grounding}:any)=><div data-sources>{grounding.sources.map((s:any)=>s.title).join(',')}</div>});
 mock('@/components/skill-studio/authoring-v3/TrialCompare',{OutputSample:({file}:any)=><div>参考样例内容：{file?.inline_context}</div>});
-const {render,screen,fireEvent,cleanup,waitFor}=require('@testing-library/react');
+const {render,screen,fireEvent,cleanup,waitFor,within}=require('@testing-library/react');
 const {WorkflowCardRunResults}=require('./WorkflowCardRunResults');
 const {WorkflowCardDetail}=require('./WorkflowCardDetail');
 const {WorkflowReferenceSamples}=require('./WorkflowReferenceSamples');
@@ -73,6 +73,17 @@ test('child access failure never substitutes parent or another result',async()=>
   child=new Error('403');render(<WorkflowCardRunResults snapshot={snapshot} trace={trace} status="success" purpose="studio_eval" runId="parent"/>);
   fireEvent.click(screen.getByRole('button',{name:'打开子运行完整结果',hidden:true}));await waitFor(()=>assert.ok(screen.queryByText(/没有访问权限/)));
   assert.equal(screen.queryByText(/子运行原结果/),null);
+});
+test('a member opening a failed step sees the projected reason without an error code',()=>{
+  const reason = '这一步缺少用于检查的原文。';
+  const failedEntry = {node_id:'body', iteration_index:1, label:'初评', status:'failed', error_message:reason};
+  render(<WorkflowCardRunResults snapshot={snapshot} trace={{...trace,nodes:[...trace.nodes.slice(0,2),failedEntry]}}
+    status="failed" purpose="production_review" runId="parent"/>);
+  (screen.getByText(/批量初评 · 部分对象未完成/).closest('details') as HTMLDetailsElement).open=true;
+  const failedStep = screen.getByText('对象 2 · 失败').closest('details') as HTMLDetailsElement;
+  failedStep.open=true;
+  assert.equal(within(failedStep).getByRole('alert').textContent,reason);
+  assert.equal(within(failedStep).queryByText(/workflow_skill_failed/),null);
 });
 test('formal child links target existing exact result route',()=>{
   render(<WorkflowCardRunResults snapshot={snapshot} trace={trace} status="success" purpose="production_review" runId="parent"/>);

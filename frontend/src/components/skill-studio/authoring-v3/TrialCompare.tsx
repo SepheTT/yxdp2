@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EncounterTrialReview } from "@/components/skills/EncounterTrialReview";
 import { RecordBatchDraft } from "@/components/skills/RecordBatchDraft";
 import { PublishControls } from "./PublishControls";
@@ -10,18 +10,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import TestRunner from "@/components/skill-editor/TestRunner";
 import { EncounterSelector, type EncounterInput } from "@/components/skill-run/EncounterSelector";
-import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
-import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
-import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
   getSavedVersionPreview, listSkillVersions, getTrialConditions, type TrialConditions,
-  uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
+  uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail } from "@/lib/api";
 import { GeneralInputFields, decisionUserFields, type GeneralValues } from "@/components/skill-run/GeneralInputFields";
 import {serviceInterrupted,interruptionMessage} from "@/lib/run-interruption";
-import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 import { isPartialWritingCompletion } from "@/lib/check-result-completion";
+import { TrialResult, trialResultAnchor, type TrialReadback } from "./TrialResult";
 
 export function trialMatches(detail: SavedVersionPreviewDetail | null, version: AuthoringFormApplyResult) {
   return !!detail && detail.skill_id === version.skill_id && detail.skill_version_id === version.version_id
@@ -31,10 +28,6 @@ export function trialCanPublish(detail: SavedVersionPreviewDetail | null, versio
   return trialMatches(detail, version) && detail?.status === "success" && !detail.error_text && !detail.cancel_requested_at
     && !isPartialWritingCompletion(detail.result_view?.result_completion)
     && !!(detail.output?.trim() || detail.output_object || detail.artifacts.length);
-}
-function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
-  return { ...previewRunResultDetail(detail),
-    error: detail.error_text ? savedVersionPreviewErrorMessage(detail.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null };
 }
 const TEXT_SAMPLE = /\.(md|markdown|txt|csv|tsv|json|yaml|yml)$/i;
 export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
@@ -61,7 +54,7 @@ export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
 
 export type StartedTrial = { runId: string; versionId: string; label: string; input: { inputs: Record<string, unknown>; input_files: string[] } };
 
-export function TrialCompare({ formDraftId, revision, version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished, onPublishedChange, checklist = [], onTrialStarted }: {
+export function TrialCompare({ formDraftId, revision, version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished, onPublishedChange, checklist = [], onTrialStarted, onChooseBasis, onShownRunChange, draftBasisMissing = false }: {
   formDraftId?: string; revision?: number; version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
   stale: boolean;
   /** The page's own next step towards a fresh draft (check, then generate); an expired trial offers it in place. */
@@ -73,6 +66,9 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
   checklist?: string[];
   /** Each new trial, with the exact input it ran on, so a round can be run again on a later version. */
   onTrialStarted?: (trial: StartedTrial) => void;
+  onChooseBasis?: () => void;
+  onShownRunChange?: (detail: TrialReadback | null) => void;
+  draftBasisMissing?: boolean;
 }) {
   const documentEntry = form.processing === "document" ? singleVersion.document_batch_entry : undefined;
   const version = documentEntry || singleVersion;
@@ -86,7 +82,8 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
   const [inputFile, setInputFile] = useState(form.assets.find(a => a.role === "input_sample")?.file_id || "");
   const [encounter, setEncounter] = useState<EncounterInput | null>(null);
   const [encounterLabel, setEncounterLabel] = useState("");
-  const [detail, setDetail] = useState<SavedVersionPreviewDetail | null>(null);
+  const [detail, setDetail] = useState<TrialReadback | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [linking, setLinking] = useState(false);
   const [running, setRunning] = useState(false);
   const [runnerStopped, setRunnerStopped] = useState(false);
@@ -108,12 +105,20 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
   const [batchMessage, setBatchMessage] = useState<string | null>(null);
   const obsolete = stale || inputStale || form.processing === "document" && !documentEntry;
   const reconcilingRunId = !running && trackedRunId && (!detail || ["running", "queued"].includes(detail.status)) ? trackedRunId : null;
-  const active = checking || uploadingInput || running || Boolean(reconcilingRunId) || detail?.status === "running" || detail?.status === "queued";
+  const active = restoring || checking || uploadingInput || running || Boolean(reconcilingRunId) || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
   const runEpoch = useRef(0);
   const inputText = useRef<HTMLTextAreaElement>(null);
   const hasRun = useRef(false);
   const seenRun = useRef<string | null>(null);
+  const observedPointer = useRef<string | null>(null);
+  const shownDetail = form.decision ? null : detail;
+  useLayoutEffect(() => {
+    onShownRunChange?.(shownDetail);
+    return () => onShownRunChange?.(null);
+  }, [onShownRunChange, shownDetail]);
+  const sameMissingBasis = draftBasisMissing && !obsolete && detail?.run_id === previewRunId
+    && detail?.basis_material_unavailable === true && detail.basis_scope_empty === true;
   const record = useRef(recordPreview); record.current = recordPreview;
   const started = useRef(onTrialStarted); started.current = onTrialStarted;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
@@ -146,7 +151,7 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
     } catch (err) {setError(err instanceof Error ? err.message : '无法核对试跑条件，请重试。');starting.current=false;return;}
     finally {setChecking(false);}
     setConditions(null);
-    hasRun.current = true; setRunnerStopped(false); setTrackedRunId(null); setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
+    hasRun.current = true; setRunnerStopped(false); setTrackedRunId(null); setDetail(null); setError(null); setInputStale(false); setRestoring(false); setToken(++runEpoch.current);
   };
 
   useEffect(() => {
@@ -166,13 +171,32 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
     return () => { live = false; };
   }, [version.skill_id, version.version_id]);
   useEffect(() => {
-    if (!previewRunId || hasRun.current) return;
+    if (!previewRunId || observedPointer.current === previewRunId) return;
+    if (seenRun.current === previewRunId) {
+      observedPointer.current = previewRunId;
+      return;
+    }
+    // This version's draft may be updated by a rerun from the round below.
+    // Retire callbacks from the previous run before reading the new pointer.
+    const epoch = ++runEpoch.current;
     let live = true;
+    starting.current = false;
+    setRunnerStopped(true); setRunning(false); setTrackedRunId(null);
+    setRestoring(true); setDetail(null); setError(null);
     void getSavedVersionPreview(previewRunId).then(value => {
-      if (!live || hasRun.current) return;
-      if (!trialMatches(value, version)) { setError("保存的试跑与当前版本不一致，请重新试跑。"); return; }
+      if (!live || epoch !== runEpoch.current) return;
+      if (value.run_id !== previewRunId || !trialMatches(value, version)) {
+        setError("保存的试跑与当前版本不一致，请重新试跑。"); return;
+      }
       setDetail(value); seenRun.current = value.run_id;
-    }).catch(() => { if (live) setError("无法恢复保存的试跑结果，请重新试跑。"); });
+    }).catch(() => {
+      if (live && epoch === runEpoch.current) setError("无法恢复保存的试跑结果，请重新试跑。");
+    }).finally(() => {
+      if (live && epoch === runEpoch.current) {
+        observedPointer.current = previewRunId;
+        setRestoring(false);
+      }
+    });
     return () => { live = false; };
   }, [previewRunId, version]);
   // A dropped HTTP stream says nothing about the executing run. Follow the
@@ -182,11 +206,12 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
     if (!pendingRunId) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
+    const epoch = runEpoch.current;
     const poll = async () => {
       try {
         const value = await getSavedVersionPreview(pendingRunId);
-        if (!live) return;
-        if (!trialMatches(value, version)) {
+        if (!live || epoch !== runEpoch.current) return;
+        if (value.run_id !== pendingRunId || !trialMatches(value, version)) {
           setTrackedRunId(null); setDetail(null);
           setError("返回的试跑与当前版本不一致，请重新试跑。"); return;
         }
@@ -195,9 +220,9 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
           setRunnerStopped(true); starting.current = false; return;
         }
       } catch {
-        if (live) setError("暂时无法读取试跑状态，正在继续核对，请勿重复运行。");
+        if (live && epoch === runEpoch.current) setError("暂时无法读取试跑状态，正在继续核对，请勿重复运行。");
       }
-      if (live) timer = setTimeout(() => void poll(), 1000);
+      if (live && epoch === runEpoch.current) timer = setTimeout(() => void poll(), 1000);
     };
     timer = setTimeout(() => void poll(), 1000);
     return () => { live = false; clearTimeout(timer); };
@@ -246,11 +271,15 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
       </section>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}
       {published && publishWarnings.length > 0 && <p role="status" className="text-sm">{publishWarnings.join('；')}</p>}
-      {!published && checklist.length > 0 && <section aria-label="发布前" className="space-y-1 rounded-md border border-faint p-3 text-sm">
+      {!published && (checklist.length > 0 || draftBasisMissing) && <section aria-label="发布前" className="space-y-1 rounded-md border border-faint p-3 text-sm">
         <h3 className="font-medium">发布前</h3>
-        {checklist.map(item => <p key={item} className={item.startsWith("!") ? "text-warning-fg" : ""}>{item.replace(/^[✓!]\s*/, "")}</p>)}
-        <p>{obsolete ? "填写内容或试跑输入已变化，请用当前版本重新试跑。"
+        {checklist.filter(Boolean).map(item => <p key={item} className={item.startsWith("!") ? "text-warning-fg" : ""}>{item.replace(/^[✓!]\s*/, "")}</p>)}
+        {draftBasisMissing && !sameMissingBasis && <p className="text-warning-fg">
+          {form.processing === "document" ? "当前草稿还没选要整理的文档。" : "当前草稿还没选依据资料。"}
+        </p>}
+        {!(valid && form.processing === "encounter" && !approvalForTrial?.approved && !approval?.approved) && <p>{obsolete ? "填写内容或试跑输入已变化，请用当前版本重新试跑。"
           : previewRunId && error && !detail ? "暂时无法核对当前版本的试跑，请重试。"
+          : restoring ? "正在读取保存的试跑，稍后即可核对。"
           : active ? "试跑正在进行，完成后可核对结果。"
           : form.processing === "encounter" && approval?.approved
             ? detail?.run_id && approval.approval?.run_id && approval.approval.run_id !== detail.run_id
@@ -259,7 +288,7 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
           : form.processing === "encounter" && (approval?.trial_valid || trialCanPublish(detail, version)) ? "已有试跑结果，发布前需管理员核对事实和出处并批准。"
           : form.processing === "encounter" && !approval ? "请在下方查看当前版本的试跑核对状态。"
           : !trialCanPublish(detail, version) ? "发布前须用当前版本完成可核对的试跑。"
-          : "当前版本已有可核对的试跑结果。"}</p>
+          : "当前版本已有可核对的试跑结果。"}</p>}
       </section>}
       {published && <PublishHandoff skillId={version.skill_id} versionId={version.version_id} processing={form.processing || "material"} />}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
@@ -300,14 +329,17 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
             return !current.current.disabled;
           }} onSavedVersionRunChange={onRunChange} />}
         <div className="flex flex-wrap gap-2">
-          {active ? <Button variant="outline" disabled={!detail?.run_id && !trackedRunId} onClick={() => {
+          {restoring ? null : active ? <Button variant="outline" disabled={!detail?.run_id && !trackedRunId} onClick={() => {
             const runId = detail?.run_id || trackedRunId;
-            if (runId) void cancelSavedVersionPreview(runId).then(() => getSavedVersionPreview(runId)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
+            const epoch = runEpoch.current;
+            if (runId) void cancelSavedVersionPreview(runId).then(() => getSavedVersionPreview(runId)).then(value => {
+              if (epoch === runEpoch.current && value.run_id === runId) setDetail(value);
+            }).catch(() => { if (epoch === runEpoch.current) setError("停止请求未完成，请稍后重试。"); });
           }}>停止试跑</Button> : valid ? <><PublishControls adminReviewed={approvalForTrial?.approved} requiresAdmin={form.processing === "encounter"} version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approvalForTrial?.approved}
               blockedHelp={form.processing === "encounter" && !approvalForTrial?.approved ? <>
                 <span className="text-sm text-muted-foreground">{approvalForTrial?.trial_valid && approvalForTrial.can_approve
                   ? '请先核对病历事实与出处并批准。'
-                  : approvalForTrial?.trial_valid ? '发布前需由管理员核对并批准。' : '请查看试跑核对状态。'}</span>
+                  : '发布前，请管理员核对病历事实和出处。'}</span>
                 <Button asChild variant="link" size="sm" className="px-0"><a href={`#${reviewId}`}>前往试跑核对</a></Button>
               </> : undefined}
               onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
@@ -321,9 +353,11 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
       {published && form.processing === 'encounter' && <RecordBatchDraft key={`${version.skill_id}:${version.version_id}`} skillId={version.skill_id}
         versionId={version.version_id} entry={batchEntry} message={batchMessage} disabled={disabled || publishing} />}
       <div data-testid="trial-compare" className={`grid min-w-0 gap-4 ${outputSamples.length ? "lg:grid-cols-2" : ""}`}>
-        <section aria-label="试跑结果" className="min-w-0 space-y-3 overflow-x-auto"><h3 className="font-medium">试跑结果</h3>
-          {form.decision ? <p>试跑结果在下方“这一轮试跑”中逐项核对。</p> : detail ? <RunResultRenderer markdownOutput detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
-            : <p role="status" className="text-sm text-muted-foreground">{active ? "正在试跑，结果会从保存的运行记录读取…" : "试跑后在这里查看结果、来源与生成文件。"}</p>}
+        <section id={shownDetail ? trialResultAnchor(shownDetail.run_id) : undefined} aria-label="试跑结果" className="min-w-0 space-y-3 overflow-x-auto"><h3 className="font-medium">试跑结果</h3>
+          {form.decision ? <p>试跑结果在下方“这一轮试跑”中逐项核对。</p> : detail ? <TrialResult key={detail.run_id} detail={detail} sameMissingBasis={sameMissingBasis}
+            onAuthorViewChange={view => setDetail(current => current?.run_id === detail.run_id ? { ...current, result_view: view } : current)}
+            onChooseBasis={!active && !publishing && !disabled ? onChooseBasis : undefined} />
+            : <p role="status" className="text-sm text-muted-foreground">{restoring ? "正在读取已保存的试跑结果…" : active ? "正在试跑，结果会从保存的运行记录读取…" : "试跑后在这里查看结果、来源与生成文件。"}</p>}
           <p className="text-xs text-muted-foreground">发布后在对话结果面板可下载 Markdown（.md）、Word（.doc）或 PDF；这里显示试跑正文和实际生成的文件。</p>
           {form.processing === "encounter" && <EncounterTrialReview id={reviewId} skillId={version.skill_id} versionId={version.version_id}
             runId={detail?.run_id} revision={detail?.status} disabled={obsolete || active || disabled || publishing || !trialCanPublish(detail, version)} onChange={setApproval} />}

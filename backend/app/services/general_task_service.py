@@ -4481,7 +4481,8 @@ def _build_skill_runtime_tools(
             from app.services.ingest_service import extract_inline_context
 
             stored = require_local_path(match)
-            content = extract_inline_context(stored, max_chars=16000)
+            delivery: dict[str, Any] = {}
+            content = extract_inline_context(stored, max_chars=16000, delivery=delivery)
             if not content:
                 if receipt_registry is not None:
                     receipt_registry.record_access(
@@ -4494,6 +4495,9 @@ def _build_skill_runtime_tools(
                     ensure_ascii=False,
                 )
             payload: dict[str, Any] = {
+                # Keep the host's actual truncation fact in the bounded tool trace,
+                # even when the text which follows fills the preview.
+                **({"truncated": True} if delivery.get("truncated") else {}),
                 "file_name": match["original_name"],
                 "content": content,
                 "chars": len(content),

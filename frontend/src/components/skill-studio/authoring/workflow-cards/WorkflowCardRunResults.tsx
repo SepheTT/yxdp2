@@ -42,6 +42,10 @@ function NodeResult({ entry, purpose, grounding, sourceOwner, summariesHidden }:
   const [detail, setDetail] = useState<SkillRunDetail | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
+  const readerReason = typeof entry.error_message === 'string' ? entry.error_message.trim() : '';
+  const failureReason = entry.error_code
+    ? workflowV2ReasonMessage(entry.error_code, '这一步未能完成，请核对输入及该次运行。')
+    : /[\u3400-\u9fff]/.test(readerReason) ? readerReason : null;
   async function openChild() {
     if (!child) return;
     setOpen(true); setDetail(null); setError('');
@@ -54,7 +58,7 @@ function NodeResult({ entry, purpose, grounding, sourceOwner, summariesHidden }:
   }
   return <div className="space-y-2 rounded-md border p-3 text-sm">
     <p>{entry.label || '处理步骤'} · {entry.status === 'success' ? child || entry.type === 'skill' ? checkCompletionLabel(entry.result_completion as CheckCompletionValue) : '已处理' : entry.status === 'failed' ? '失败' : '未完成'}</p>
-    {entry.error_code && <p role="alert">{workflowV2ReasonMessage(entry.error_code, '这一步未能完成，请核对输入及该次运行。')}</p>}
+    {failureReason && <p role="alert">{failureReason}</p>}
     <p className="text-xs text-muted-foreground">{inputs.length ? '这里只显示本次输入和结果的部分摘要' : '这里只显示部分结果摘要，本步没有保存输入摘要'}；完整结果请打开对应运行。</p>
     {!summariesHidden && inputs.map(i => <p key={i.label}>{i.label}：{i.value}</p>)}
     {!summariesHidden && mapping?.preview && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">查看本次表格的列设置</summary><pre className="mt-2 whitespace-pre-wrap break-words">{mapping.preview}</pre></details>}

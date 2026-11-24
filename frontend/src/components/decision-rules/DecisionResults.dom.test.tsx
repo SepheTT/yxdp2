@@ -18,7 +18,7 @@ const walkthrough = require('./__fixtures__/decision-result-walkthrough.json');
 const realDecision = () => structuredClone(walkthrough.decision) as DecisionResult;
 const actual=require('@/lib/api');const id=require.resolve('@/lib/api');
 require.cache[id]={id,filename:id,loaded:true,exports:{...actual,
-  getResultViewItems:async (_:string,q: {display?:string;problem?:string})=>{calls.push(['list',q]);return batch(q);},
+  getResultViewItems:async (_:string,q: {display?:string;display_bucket?:string;problem?:string})=>{calls.push(['list',q]);return batch(q);},
   getResultView:async()=>({source:'legacy'}),
   markDecisionReview:async (_:string,index:number,stage:string)=>{calls.push(['review',index,stage]);if(failReview) throw Error('failed');if(stage==='complete') reviewed=true;return {reviewed};},
   downloadResultView:async (_:string,q:unknown)=>{calls.push(['export',q]);return new Blob(['fixture']);},
@@ -31,12 +31,15 @@ const {inputDependencies,calculationText,conditionText}=require('./presentation'
 function decision(rules=a):DecisionResult {
   return {schema_version:'decision_result/v1',rules,completed:true,conclusion:{id:'weak',label:'弱推荐',reasons:[]},calculations:{efficacy_score:20,economy_score:2,total:62},checks:{},trace:[{step:'selected',node_id:'conclusion',row_id:'a_weak',result:'weak'},{step:'default',id:'economy',status:'absent',result:'low',basis:{author_text:'缺资料按最低档计分'}}],source_catalog:{doc:[{document_name:'说明书',page_no:6,excerpt:'合成临床试验原文'}]},accepted_facts:{efficacy:{status:'value',value:'high',sources:[{source_ref:'doc'}]}},supplementary_output:'## 后续建议\n补充内容不参与评分'};
 }
-function batch(q: {display?:string;problem?:string}={}) {
+function batch(q: {display?:string;display_bucket?:string;problem?:string}={}) {
   const d=batchDecision ? structuredClone(batchDecision) : decision(b);
   if(!batchDecision){d.conclusion={id:'a',label:'甲级',reasons:[]};d.checks={copy_check:{hit:true,hit_count:2,unknown_count:0}};}
   const rows=[{bucket:'problem',summary:batchDecision?'甲级；原因尚未分类 1 项':'甲级；复制雷同',item_index:0,label:'住院号 0418',display:'甲级',state:'done',child_run_id:'child',decision:d,reviewed,reasons:batchDecision ? d.conclusion.reasons : [],view:null}, {bucket:'manual',summary:'待人工判断',item_index:1,label:'住院号 0533',display:'待人工判断',state:'manual_required',child_run_id:'manual',decision:{...d,conclusion:{id:'manual',label:'待人工判断',reasons:['查房时间两处记录不一致']}},reviewed:false,reasons:['查房时间两处记录不一致'],view:null},{bucket:'not_finished',summary:'没查完：运行未完成',item_index:2,label:'住院号 0611',display:'未完成',state:'not_checked',child_run_id:null,reviewed:false,reasons:['运行未完成'],view:null}];
-  const picked=rows.filter(r=>(!q.display || (r.bucket===q.display||r.display===q.display))&&(!q.problem || r.item_index===0));
-  return {run_id:'batch',rows:picked,total:3,filtered:picked.length,offset:0,counts:{problem:1,manual:1,not_finished:1,clear:0},shape:null,unfinished:false,decision_projection:{total:3,completed:2,manual:1,unfinished:1,conclusions:{a:{label:'甲级',count:1}},checks:{copy_check:{label:'复制雷同',records:1,occurrences:2,unknown_records:0}}}};
+  const picked=rows.filter(r=>(!q.display || r.display===q.display)&&(!q.problem || r.item_index===0));
+  const counts=Object.fromEntries(picked.map(r=>[r.bucket,1]));
+  const filtered=picked.filter(r=>!q.display_bucket || r.bucket===q.display_bucket)
+    .map(r=>({...r,display_bucket:r.bucket,...(!batchDecision && r.item_index===0 ? {representative_issue:'主要问题：住院号 0418·复制雷同'} : {})}));
+  return {run_id:'batch',rows:filtered,total:3,filtered:filtered.length,offset:0,counts,display_counts:counts,display_total:picked.length,shape:null,unfinished:false,decision_projection:{total:3,completed:2,manual:1,unfinished:1,conclusions:{a:{label:'甲级',count:1}},checks:{copy_check:{label:'复制雷同',records:1,occurrences:2,unknown_records:0}}}};
 }
 afterEach(()=>{cleanup();calls.length=0;reviewed=false;failReview=false;batchDecision=null;});
 test('certain result, concrete reason, missing-data notice and clickable source panel',()=>{
@@ -69,10 +72,11 @@ test('readonly rule view supports search and chapter filtering',()=>{
 });
 test('batch counts, filters, export and explicit persistent review',async()=>{
   await act(async()=>{render(<DecisionBatchResults runId="batch" canReview/>);});
-  assert.ok(screen.getByText('3 份：有问题 1、需人工 1、未完成 1、正常 0'));
+  assert.equal(screen.getAllByRole('group',{name:'按结果筛选'}).length,1);
+  assert.ok(screen.getByText('主要问题：住院号 0418·复制雷同'));
   assert.equal(screen.getAllByText('未核对').length,3);assert.equal(calls.some(c=>c[0]==='review'),false);
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'需人工 1'})));assert.equal(screen.getAllByText('未核对').length,1);
-  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));assert.deepEqual(calls.find(c=>c[0]==='export')?.[1],{display:'manual',problem:''});
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));assert.deepEqual(calls.find(c=>c[0]==='export')?.[1],{display:'',display_bucket:'manual',problem:''});
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'全部 3'})));
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'1 份'})));assert.ok(screen.getByRole('button',{name:'住院号 0418'}));
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'住院号 0418'}).closest('tr')!.children[1]));assert.ok(calls.some(c=>c[0]==='review'&&c[2]==='opened'));assert.equal(reviewed,false);

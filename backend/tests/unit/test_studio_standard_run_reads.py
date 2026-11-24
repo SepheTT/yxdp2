@@ -29,6 +29,12 @@ class StudioReadTests(unittest.TestCase):
         self.stack.enter_context(patch('app.services.patient_record_run_access.bound_run_version_status',return_value=None))
         self.stack.enter_context(patch('app.services.skill_result_view_service.result_view_source',return_value='raw'))
         self.stack.enter_context(patch('app.services.check_result_completion.for_saved_run',return_value=None))
+        self.status_facts = dict(kind='unknown', state='unknown', has_issues=False,
+                                 needs_manual=False, can_claim_clear=False)
+        self.status_read = self.stack.enter_context(patch(
+            'app.services.saved_run_status.read_authorized_run_status_facts',
+            return_value={'trial': self.status_facts},
+        ))
         self.stack.enter_context(patch.object(runs,'list_general_run_events',return_value=[]))
         self.stack.enter_context(patch.object(runs,'summarize_general_run_events',return_value={}))
         self.stack.enter_context(patch.object(runs,'read_business_progress',return_value=[]))
@@ -41,9 +47,12 @@ class StudioReadTests(unittest.TestCase):
     def test_owner_and_admin_can_read_unpublished_trial_without_production_list_change(self):
         for user,role in [('owner','member'),('admin','admin')]:
             with self.subTest(user=user):
+                self.status_read.reset_mock()
                 detail=self.call('detail',user,role)
                 self.assertEqual(detail['analysis_result']['output'],'原始结果')
                 self.assertEqual(detail['skill_version_snapshot']['version_label'],'未发布草稿')
+                self.assertEqual(detail['result_status_facts'], self.status_facts)
+                self.status_read.assert_called_once_with(None, ['trial'])
                 self.task.assert_called_with(None,'trial',include_studio=True)
                 self.assertEqual(self.call('progress',user,role)['status'],'success')
                 if role == 'admin':
@@ -62,6 +71,7 @@ class StudioReadTests(unittest.TestCase):
             self.assertEqual(error.exception.status_code,404)
         self.acl.assert_not_called()
         self.task.assert_not_called()
+        self.status_read.assert_not_called()
 
     def test_bound_record_revocation_and_technical_event_gate_still_apply(self):
         self.acl.return_value='not_found'
@@ -72,6 +82,7 @@ class StudioReadTests(unittest.TestCase):
         with self.assertRaises(runs.SkillRunRouteError) as error:
             self.call('events')
         self.assertEqual(error.exception.status_code,403)
+        self.status_read.assert_not_called()
 
     def test_studio_standard_readers_check_frozen_attachment_access(self):
         self.saved['input_files_json'] = '[{"file_id":"private-file"}]'
@@ -81,3 +92,4 @@ class StudioReadTests(unittest.TestCase):
                 self.call(kind, 'admin', 'admin')
             self.assertEqual(error.exception.status_code, 403)
         self.task.assert_not_called()
+        self.status_read.assert_not_called()

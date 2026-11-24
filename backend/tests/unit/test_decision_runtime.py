@@ -204,6 +204,39 @@ class DecisionRuntimeTests(TestCase):
         self.assertEqual(changed['conclusion'], '不选用')
         self.assertEqual(result['output_object']['decision']['conclusion']['label'], '强推荐')
 
+    def test_decision_supplement_is_clean_at_published_and_author_boundaries(self):
+        from app.services.author_result_service import organize
+
+        self.version['output_schema']['author_shape'] = dict(kind='row', conclusion=dict(options=['强推荐', '不选用']))
+        self.session = DecisionSession(self.version, run_id='run', original_text='合成材料')
+        facts = sources(a_facts())
+        facts['efficacy']['sources'][0]['quote'] = '合成材料'
+        self.session.submit(dict(inputs=facts))
+        body = '## 事实说明\n合成业务正文。[[source:run_input]]\n'
+        diagnostic = '- 调用工具：`search_skill_kb` · `retrieval_deadline_exceeded`\n'
+        trace = dict(steps=[dict(tool='search_skill_kb',
+            result_preview=dict(ok=False, error_code='retrieval_deadline_exceeded'))])
+        early = submit_result(dict(output=body + diagnostic), version=self.version,
+            run_id='run', original_input='合成材料', decision_session=self.session)
+        self.assertIn('search_skill_kb', early['output_object']['decision']['supplementary_output'])
+        result = submit_result(dict(output=body + diagnostic, output_object=early['output_object'], trace=trace), version=self.version,
+            run_id='run', original_input='合成材料', decision_session=self.session)
+        decision = result['output_object']['decision']
+        self.assertEqual(decision['conclusion']['label'], '强推荐')
+        self.assertIn('[[source:run_input]]', decision['supplementary_output'])
+        self.assertNotIn('retrieval_deadline_exceeded', decision['supplementary_output'])
+        self.assertNotIn('search_skill_kb', result['output'])
+        self.assertTrue(verify_submission(result, run_id='run', version_id='version'))
+        self.assertEqual(submit_result(result, version=self.version, run_id='run')['output'], result['output'])
+
+        arranged = organize(self.version, result, call_model=lambda *a: self.fail('规则报告不应另发整理请求'))
+        section, = arranged['supplementary_sections']
+        self.assertEqual(section['title'], '事实说明')
+        self.assertIn('合成业务正文。', section['text'])
+        self.assertNotIn('search_skill_kb', section['text'])
+        self.assertTrue(section['sources'])
+        self.assertIn('合成材料', [arranged['refs'][ref]['quote'] for ref in section['sources']])
+
     def test_unsupported_version_rejected_and_plain_skill_has_no_decision(self):
         self.version['output_schema']['decision_rules']['executor_version'] = 'future'
         with self.assertRaisesRegex(ValueError, '不支持'): self.finish()

@@ -4,8 +4,8 @@ import {useId, useMemo, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {MarkedText} from '@/components/result-view/MarkedText';
 import {ItemReviewControl, useHasItemReview} from '@/components/result-view/ItemReviews';
-import type {CheckItemsReportValue} from './CheckItemsReport';
-import {buildPacketResultModel, reportSummary, type Finding, type ReportItem} from './packet-result-model';
+import type {CheckItemsReportValue, TableSourceOwner} from './CheckItemsReport';
+import {buildPacketResultModel, reportSummary, type Finding, type ReportItem, type PacketResultSummary} from './packet-result-model';
 import {ItemDetail, reportItemExplanation} from './packet-result/ItemDetail';
 import {NotesLine} from './packet-result/NotesLine';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
@@ -25,24 +25,39 @@ const stopReasons: Record<string, string> = {
 type Selection = {itemIndex: number; sourceIndex?: number};
 type Model = ReturnType<typeof buildPacketResultModel>;
 
-export function PacketCheckItemsReport({report, inProgress, readOnly}: {
-  report: CheckItemsReportValue; inProgress: boolean; readOnly: boolean;
+export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId}: {
+  report: CheckItemsReportValue; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
+  packetSummary?: PacketResultSummary; authorReferenceId?: string;
 }) {
   const model = useMemo(() => buildPacketResultModel(report), [report]);
-  const summary = reportSummary(report, model, inProgress);
+  const summary = packetSummary || reportSummary(report, model, inProgress);
   const detailHeading = useId();
   const [selection, select] = useState<Selection>();
   const selected = selection && model.entries[selection.itemIndex];
   const current = selected || model.issues[0]?.items[0] || model.manual[0]?.items[0] || model.unfinished[0];
-  const names = [...new Set([...model.issues, ...model.manual].map(group => `${group.aspect.label} · ${group.name}`))];
+  const table = !!report.table_review_contract;
   const c = report.completion;
   const coverage = report.result_completion;
+  const scopeNote = summary.scopeReview || coverage?.scope_note;
   const stop = c?.stop_reason && (stopReasons[c.stop_reason] || '本次已停止，请查看逐项未完成原因');
   const runtimeLimit = coverage?.runtime_limits;
-  const attention = coverage?.reader_attention?.filter(item => item.text !== coverage.label &&
-    item.sources.some(source => ['coverage_gap', 'runtime_limits', 'stop_reasons'].includes(source)));
+  const unfinishedGroups = new Map<string, {explanation: ReturnType<typeof reportItemExplanation>; entries: ReportItem[]}>();
+  for (const entry of model.unfinished) {
+    const explanation = reportItemExplanation(entry, report);
+    const key = explanation.title === '尚未形成可用的检查结果' ? `item-${entry.itemIndex}`
+      : JSON.stringify([explanation.title, explanation.reason, explanation.next]);
+    const group = unfinishedGroups.get(key) || {explanation, entries: []};
+    group.entries.push(entry);
+    unfinishedGroups.set(key, group);
+  }
+  const stopGrouped = [...unfinishedGroups.values()].some(group => group.explanation.title === stop
+    || c.stop_reason === 'time_cap' && group.explanation.title === '检查时间已用完');
+  const attention = coverage?.reader_attention?.filter(item => item.text !== coverage.label && item.text !== scopeNote &&
+    item.text !== summary.referenceReason && item.sources.some(source => ['coverage_gap', 'runtime_limits', 'stop_reasons'].includes(source))
+    && !(stopGrouped && (item.text === runtimeLimit?.message
+      || item.text.includes(stop || '\0') || item.text.includes('检查时间已用完') && c.stop_reason === 'time_cap')));
   const hasProjectedStop = runtimeLimit?.message || attention?.some(item => item.sources.includes('stop_reasons'));
-  const stopNote = !hasProjectedStop && stop && `${stop}${report.table_review_contract && summary.complete && !c.host_missing_pairs ? '（各项结论已全部提交）' : ''}`;
+  const stopNote = !stopGrouped && !hasProjectedStop && stop && `${stop}${table && summary.complete && !c.host_missing_pairs ? '（各项结论已全部提交）' : ''}`;
   const limitMessages = [runtimeLimit?.message, ...(runtimeLimit?.info_messages || [])];
   const stopNotes = [...new Set([...(attention?.map(item => item.text) || []), stopNote]
     .filter((note): note is string => typeof note === 'string' && !!note && !limitMessages.includes(note)))];
@@ -52,18 +67,23 @@ export function PacketCheckItemsReport({report, inProgress, readOnly}: {
       <div className="min-w-0 space-y-5">
         <section className="space-y-1">
           <h2 className={`text-xl font-semibold ${model.issues.length ? 'text-danger-fg' : model.manual.length || model.unfinishedCount ? 'text-warning-fg' : ''}`}>
-            {summary.heading}
+            {[summary.heading, summary.authorReferenceReview && '报告中有内容未核实'].filter(Boolean).join('，')}
           </h2>
-          {!!names.length && <p>{names.slice(0, 3).join('、')}{names.length > 3 ? `等 ${names.length} 项` : ''}</p>}
+          {summary.detailNote && <p className="text-sm text-muted-foreground">{summary.detailNote}</p>}
+          {(summary.referenceReason || authorReferenceId) && <p className="text-sm text-warning-fg">
+            {summary.referenceReason}
+            {authorReferenceId && <> <a className="text-primary underline" href={`#${authorReferenceId}`}>查看报告中未核实的内容</a></>}
+          </p>}
           <p className="text-sm text-muted-foreground">
             <strong>检查范围</strong>　{model.objects.length} 个对象，{model.aspects.length} 个方面
             {model.unfinishedCount ? `，${model.unfinishedCount} 项未完成`
               : coverage?.state === 'incomplete' ? '，本次检查未完成'
                 : summary.complete && !summary.empty && !summary.excluded ? '，全部已检查' : ''}
           </p>
+          {summary.referenceReview && <p className="text-sm text-warning-fg">{summary.referenceReview}</p>}
           <p className="text-sm text-muted-foreground"><strong>判断标准</strong>　{summary.standard}</p>
-          {coverage?.scope_note && <p className="text-sm text-muted-foreground">{coverage.scope_note}</p>}
-          <RuntimeLimitNotice simple value={runtimeLimit}/>
+          {scopeNote && <p className="text-sm text-muted-foreground">{scopeNote}</p>}
+          <RuntimeLimitNotice simple value={runtimeLimit} hideMessage={stopGrouped}/>
           {stopNotes.map(note => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
           {report.object_scope && <section aria-label="范围核对汇总" className="text-sm text-muted-foreground">
             {report.overall_verdict && <p>{report.overall_verdict}</p>}
@@ -72,16 +92,17 @@ export function PacketCheckItemsReport({report, inProgress, readOnly}: {
           {model.layered && <NotesLine report={report}/>}
         </section>
         {!!model.objects.length && <CoverageMatrix model={model} current={current} detailHeading={detailHeading} select={select}/>}
-        <FindingSection title="存在问题" groups={model.issues} readOnly={readOnly} select={select}/>
-        <FindingSection title="需人工确认" groups={model.manual} readOnly={readOnly} select={select}/>
+        <FindingSection title="存在问题" groups={model.issues} readOnly={readOnly} select={select} table={table}/>
+        <FindingSection title="需人工确认" groups={model.manual} readOnly={readOnly} select={select} table={table}/>
         {model.unfinishedCount > 0 && <section aria-label="未完成的检查">
           <h3 className="mb-2 font-semibold">未完成的检查</h3>
           <ul className="space-y-2 text-sm">
-            {model.unfinished.map(entry => <li key={entry.itemIndex}>
-              <button type="button" className="text-primary underline" onClick={() => select({itemIndex: entry.itemIndex})}>
-                {entry.object.name} · {entry.object.label} · {entry.aspect.label}
-              </button>
-              <p>{reportItemExplanation(entry, report).title}</p>
+            {[...unfinishedGroups.values()].map(({explanation, entries}) => <li key={entries[0].itemIndex}>
+              <p>{entries.length > 1 ? `${entries.length} 项未完成 · ` : ''}{explanation.title}</p>
+              {entries.map(entry => <button type="button" key={entry.itemIndex} className="block text-primary underline"
+                onClick={() => select({itemIndex: entry.itemIndex})}>
+                {table && entry.object.rowLabel ? entry.object.rowLabel : `${entry.object.name} · ${entry.object.label}`} · {entry.aspect.label}
+              </button>)}
             </li>)}
           </ul>
           {model.unfinishedCount > model.unfinished.length && <p className="text-sm text-muted-foreground">
@@ -91,7 +112,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly}: {
         </section>}
       </div>
       <ItemDetail entry={current} report={report} sourceIndex={selected ? selection?.sourceIndex : undefined}
-        headingId={detailHeading} referenceGapShown={summary.referenceGapShown}/>
+        headingId={detailHeading} referenceGapShown={summary.referenceGapShown} tableSource={tableSource}/>
     </div>
   </div>;
 }
@@ -134,20 +155,22 @@ function CoverageMatrix({model, current, detailHeading, select}: {
   </section>;
 }
 
-function FindingSection({title, groups, readOnly, select}: {
-  title: string; groups: Finding[]; readOnly: boolean; select: (selection: Selection) => void;
+function FindingSection({title, groups, readOnly, select, table}: {
+  title: string; groups: Finding[]; readOnly: boolean; select: (selection: Selection) => void; table: boolean;
 }) {
   if (!groups.length) return null;
   return <section aria-label={title}>
     <h3 className="mb-2 font-semibold">{title}</h3>
     <ol className="space-y-3">{groups.map((group, index) =>
       <li key={group.items[0].itemIndex} className="space-y-1.5 border-t border-faint pt-3 text-sm">
-        <h4 className="font-semibold">{index + 1}. {group.aspect.label} · {group.name}</h4>
+        {!table && <h4 className="font-semibold">{index + 1}. {group.aspect.label} · {group.name}</h4>}
         {group.items.map(entry => <div key={entry.itemIndex} className="space-y-1">
-          <p className="whitespace-pre-wrap"><span className="font-medium">{entry.object.label}</span>
-            {entry.reason && <> · <MarkedText text={entry.reason}/></>}</p>
-          {entry.reviewReasons.length > 0 && <p className="whitespace-pre-wrap text-muted-foreground">
-            <strong>转人工原因 </strong><MarkedText text={entry.reviewReasons.join('；')}/>
+          {table ? <><h4 className="font-semibold">{entry.object.rowLabel || entry.object.name} · {entry.aspect.label}</h4>
+            {entry.reason && <p className="whitespace-pre-wrap"><MarkedText text={entry.reason}/></p>}
+          </> : <p className="whitespace-pre-wrap"><span className="font-medium">{entry.object.label}</span>
+            {entry.reason && <> · <MarkedText text={entry.reason}/></>}</p>}
+          {entry.reviewReasons.some(reason => reason !== entry.reason) && <p className="whitespace-pre-wrap text-muted-foreground">
+            <strong>转人工原因 </strong><MarkedText text={entry.reviewReasons.filter(reason => reason !== entry.reason).join('；')}/>
           </p>}
           <div className="flex flex-wrap gap-1.5">
             {entry.item.basis.map((basis, sourceIndex) =>

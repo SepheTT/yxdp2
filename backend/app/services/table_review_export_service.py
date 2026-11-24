@@ -161,9 +161,9 @@ def append_completion_sheet(book,projection):
 
 
 def append_check_items_sheets(book, report, *, prefix='', record_label='', technical=True):
-    from copy import deepcopy
     from app.services.result_display import object_label, reader_text
-    report = deepcopy(report)
+    from app.services.skill_result_view_service import without_rejected_packet_answers
+    report = without_rejected_packet_answers(report)
     object_ids = list(dict.fromkeys(i['object_id'] for i in report['items']))
     for item in report['items']:
         item['object_name'] = object_label(item['object_name'], object_ids.index(item['object_id'])+1)

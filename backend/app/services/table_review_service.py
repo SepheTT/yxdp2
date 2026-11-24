@@ -163,6 +163,55 @@ def summary_item(conn, run_id, item_index, *, user_id):
     from app.services.author_result_edits import result_hash
     return {**found, 'item_review_report_hash': result_hash(table_report(loads_json((saved or {}).get('result_json'), {})))}
 
+
+def item_source_table(conn, run_id, item_index, *, user_id, role):
+    from app.services.table_review_entry_service import frozen_source_table
+
+    child = None
+    if item_index == 'current':
+        from app.services.object_access_policy import check_object_read_access
+
+        if check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run_id,
+                                    user_id=user_id, role=role, owner_column='user_id'):
+            raise HTTPException(404, '对象不存在。')
+        child = fetch_one(conn, '''SELECT run_id, parent_run_id, skill_version_id,
+            options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
+            options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id
+            FROM general_runs WHERE run_id=%s''', (run_id,))
+        if not child or not child['parent_run_id'] or not child['bound_item_key']:
+            raise HTTPException(404, '对象不存在。')
+        run_id = child['parent_run_id']
+    authorized, error = read_access(conn, run_id, user_id)
+    if not authorized or error:
+        raise HTTPException(403, 'TABLE_REVIEW_ACCESS_DENIED')
+    _, marker = marker_for(conn, run_id, ACCESS_COLUMNS)
+    if child:
+        from app.services.check_items_batch_report import _child_id
+        from app.services.skill_result_view_service import ResultViewError, _child_matches, _frozen_child_versions
+
+        items = fetch_all(conn, '''SELECT profile, item_key, child_run_id, result_json, frozen_input_json
+            FROM workflow_v2_iteration_items WHERE parent_run_id=%s AND profile='user_table_review/v1'
+            AND item_key=%s LIMIT 2''', (run_id, child['bound_item_key']))
+        if len(items) != 1:
+            raise HTTPException(404, '对象不存在。')
+        item = items[0]
+        try:
+            adopted = _child_id(item, loads_json(item['result_json'], {}) or {})
+        except ResultViewError:
+            adopted = None
+        version = _frozen_child_versions(conn, run_id).get(item['profile'])
+        if adopted != child['run_id'] or not _child_matches(item, child, None, run_id, version):
+            raise HTTPException(404, '对象不存在。')
+    else:
+        item = fetch_one(conn, '''SELECT frozen_input_json FROM workflow_v2_iteration_items
+            WHERE parent_run_id=%s AND item_index=%s AND profile='user_table_review/v1' ''', (run_id, item_index))
+        if not item:
+            raise HTTPException(404, '对象不存在。')
+    frozen = loads_json(item['frozen_input_json'], {}) or {}
+    source = frozen_source_table(conn, marker, frozen, user_id=user_id, is_admin=role == 'admin')
+    return {'source_table': source} if source else {}
+
+
 def cancel_table(conn, run_id, *, user_id):
     row, _ = authorize(conn, run_id, user_id)
     if row['status'] in ('queued', 'running'):

@@ -53,10 +53,12 @@ const buckets: Record<string, string> = { partial: "problem", not_applicable: "c
 function resultView(runId: string) {
   const items = (detail.analysis_result!.batch_check_summary as BatchSummary).items;
   const rows = items.map((item) => ({ item_index: item.item_index, label: item.record_label || "", child_run_id: null,
-    state: item.status === "not_run" ? "running" : "legacy", display: displays[item.status], bucket: buckets[item.status], summary: "", view: null }));
+    state: item.status === "not_run" ? "running" : "legacy", display: displays[item.status], bucket: buckets[item.status],
+    display_bucket: buckets[item.status], summary: "", view: null }));
   const counts: Record<string, number> = { problem: 0, manual: 0, not_finished: 0, clear: 0 };
   for (const row of rows) counts[row.bucket] += 1;
   return { schema: "result_view/v1", source: "batch", run_id: runId, total: rows.length, counts, filtered: rows.length,
+    display_counts: counts, display_total: rows.length,
     offset: 0, rows, shape: null, unfinished: rows.some((row) => row.state === "running") };
 }
 const realApi = require("@/lib/api");
@@ -82,7 +84,8 @@ mock("@/lib/api", { ...realApi,
 });
 mock("@/lib/artifact-export", { downloadBlob: (blob: Blob, filename: string) => downloads.push({ blob, filename }) });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
-mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
+const memberAuth = () => ({ user: { user_id: 'test-owner', role: 'member' } });
+mock('@/lib/auth-context', { useAuth: memberAuth, useOptionalAuth: memberAuth, canExecuteOwnedRun });
 const { SkillRunDetailPage } = require("./SkillRunDetailPage") as typeof import("./SkillRunDetailPage");
 const { render, cleanup, waitFor, fireEvent, within, screen } = require("@testing-library/react") as typeof import("@testing-library/react");
 
@@ -105,8 +108,8 @@ async function batchCase() {
   const rows = () => [...section.querySelectorAll("tbody tr")];
   await waitFor(() => assert.equal(rows().length, 3));
   assert.equal(view.getByRole("tab", { name: "结果" }).getAttribute("aria-selected"), "true");
-  await view.findByText("3 份：有问题 1、需人工 0、未完成 1、正常 1");
-  for (const name of ["全部 3", "有问题 1", "未完成 1", "正常 1"]) assert.ok(view.getByRole("button", { name }));
+  await view.findByRole("group", { name: "按结果筛选" });
+  for (const name of ["全部 3", "有问题 1", "没跑完 1", "未见问题 1"]) assert.ok(view.getByRole("button", { name }));
   assert.doesNotMatch(view.container.textContent || "", /分析结果包含 1 个字段/);
   for (const [i, item] of batchSummary.items.entries()) {
     const sheet = await openRecord(rows()[i]);
@@ -186,8 +189,7 @@ async function queuedBatchCase() {
   await waitFor(() => assert.ok(view.queryByTestId("batch-check-summary")));
   const section = view.getByTestId("batch-check-summary");
   await waitFor(() => assert.equal(section.querySelectorAll("tbody tr").length, 3));
-  await view.findByText("3 份：有问题 0、需人工 0、未完成 3、正常 0");
-  assert.ok(view.getByRole("button", { name: "未完成 3" }));
+  await view.findByRole("button", { name: "没跑完 3" });
   assert.match(view.container.textContent || "", /正在逐份处理/);
   for (const row of [...section.querySelectorAll("tbody tr")]) {
     assert.equal(within(await openRecord(row)).queryAllByRole("link", { name: "查看子报告" }).length, 0);
@@ -273,13 +275,16 @@ void (async () => {
   assert.equal(interruptedView.queryByText('正在准备材料'),null);
   cleanup();
   console.log('PASS interrupted terminal page exposes original-input rerun and no active spinner');
-  detail={...batchDetail,status:'success',analysis_result:{output:'合成未完报告'},result_completion:{state:'incomplete',label:'未完成',can_claim_clear:false,coverage_known:true,expected:2,checked:0,manual_count:0,issue_count:0,pending:[],manual:[],stop_reasons:[]}} as typeof detail;
+  detail={...batchDetail,status:'success',analysis_result:{output:'合成未完报告'},
+    result_status_facts:{kind:'check',state:'incomplete'},
+    result_completion:{state:'incomplete',label:'未完成',can_claim_clear:false,coverage_known:true,expected:2,checked:0,manual_count:0,issue_count:0,pending:[],manual:[],stop_reasons:[]}};
   const unfinishedView=render(<SkillRunDetailPage runId={detail.run_id}/>);
-  await waitFor(()=>assert.ok(unfinishedView.queryByText('没查完')));
-  assert.equal(unfinishedView.queryByText('已完成'),null);
+  const unfinishedHeader=within(await unfinishedView.findByTestId('run-result-header'));
+  assert.match(unfinishedHeader.getByText('没跑完').className,/bg-warning-bg/);
+  assert.equal(unfinishedHeader.queryByText('已完成'),null);
   cleanup();
   console.log('PASS successful execution with unfinished check never has a completed page header');
-  detail = { ...batchDetail, status: 'success', analysis_result: null, result_completion: undefined, result_status_facts: undefined };
+  detail = { ...detail, result_status_facts: undefined };
   const recordedExecution = render(<SkillRunDetailPage runId={detail.run_id} />);
   const neutralHeader = within(await recordedExecution.findByTestId('run-result-header'));
   assert.match(neutralHeader.getByText('已完成').className, /bg-surface-subtle/);

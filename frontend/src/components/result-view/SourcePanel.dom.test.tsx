@@ -13,15 +13,28 @@ let pageContent: any = {units: []};
 let pageContentsByView: Record<string, any> | null = null;
 let pageFailure = false, imageFailure = false, detailFailure = false;
 let detailText = '前文😀目标片段后文', unitText = '目标片段';
+let detailOverride: Record<string, unknown> = {};
+let supplementOverride: Record<string, unknown> = {};
 let labelVersion = 'pkg-v1', labelFailure = false, labelOriginal = '说明书原文，完整后文';
+let tableProjection: import('@/lib/api').TableSourceDisplay | undefined;
+let tableDenied = false;
 const api = require('@/lib/api'), apiId = require.resolve('@/lib/api');
 require.cache[apiId] = {id: apiId, filename: apiId, loaded: true, exports: {...api,
   patientRecordPageImage: async (...args: unknown[]) => {reads.push(['image', ...args]); if (imageFailure) throw Error('read failed'); return 'blob:record-page';},
   getPatientRecordPageContent: async (...args: unknown[]) => {reads.push(['page', ...args]); if (pageFailure) throw Error('read failed'); return pageContentsByView?.[String(args[3] || 'reading')] || pageContent;},
-  getPatientRecordSnapshotDetail: async (...args: unknown[]) => {reads.push(['his', ...args]); if (detailFailure) throw Error('denied'); return {data_content: detailText};},
+  getPatientRecordSnapshotDetail: async (...args: unknown[]) => {
+    reads.push(['his', ...args]);
+    if (detailFailure) throw Error('denied');
+    return {version_id: args[0], detail_id: args[1], parse_run_id: args[2], data_content: detailText, ...detailOverride};
+  },
   getPatientRecordUnitExcerpt: async (...args: unknown[]) => {reads.push(['his-unit', ...args]); if (detailFailure) throw Error('denied'); return {text: unitText};},
-  getTableReviewItem: async (...args: unknown[]) => {reads.push(['table', ...args]); return {rows: [{row: 3, fields: {'药品': '合成药', '剂量': '5mg'}}]};},
-  getSupplementSource: async (...args: unknown[]) => {reads.push(['supplement', ...args]); return {excerpt: '前文目标片段后文'};},
+  getTableReviewItem: async (...args: unknown[]) => {reads.push(['table', ...args]); if (tableDenied) throw Error('403');
+    return {source_table: tableProjection};},
+  getSupplementSource: async (...args: unknown[]) => {
+    reads.push(['supplement', ...args]);
+    return {general_run_id:args[0], source_ref:args[1], file_id:'f1',
+      location:{sheet:'合成表',row:3}, start:10, end:18, excerpt:'前文目标片段后文', ...supplementOverride};
+  },
   getSkillRunKnowledgeSourceMeta: async (...args: unknown[]) => {reads.push(['kb', ...args]); return {preview_supported: 'pdf'};},
   getLabelLibraryLabel: async (...args: unknown[]) => {reads.push(['label', ...args]); if (labelFailure) throw Error('403');
     return {label_id: 'test:1', package_version: labelVersion,
@@ -39,8 +52,13 @@ const {SourcePanel} = require('./SourcePanel');
 const source = (extra: any = {}) => ({source_kind: 'record', version_id: 'v1', parse_run_id: 'frozen-parse', page_no: 2,
   unit_id: 'u1', quote: '目标片段', ...extra});
 function panel(value: any) {return render(<SourcePanel id="R1" source={value} refs={{R1: value}} runId="run1" />);}
+function pdfPage(units: Record<string, unknown>[], page = 2) {
+  return {version_id:'v1', parse_run_id:'frozen-parse', page:{page_no:page, parse_run_id:'frozen-parse'},
+    units:units.map(unit => ({page_no: page, ...unit}))};
+}
 afterEach(() => {cleanup(); reads.length = 0; pageContent = {units: []}; pageContentsByView = null; pageFailure = false; imageFailure = false; detailFailure = false; detailText = '前文😀目标片段后文';
-  unitText = '目标片段'; labelVersion = 'pkg-v1'; labelFailure = false; labelOriginal = '说明书原文，完整后文';});
+  detailOverride = {}; supplementOverride = {}; unitText = '目标片段'; labelVersion = 'pkg-v1'; labelFailure = false; labelOriginal = '说明书原文，完整后文';
+  tableProjection = undefined; tableDenied = false;});
 
 test('package label opens its existing member-authorized owner, preserving product, version and section', async () => {
   panel({source_kind:'kb', source_ref:'src1-token', document_id:'label:pkg-v1:test:1',
@@ -58,14 +76,16 @@ test('denied, changed-package and changed-text labels keep only the saved excerp
     labelOriginal = failure === 'text' ? '与引用不符的文字' : '说明书原文，完整后文';
     panel(value); await screen.findByRole('status');
     assert.equal(screen.queryByText('与引用不符的文字'), null);
-    assert.equal(document.querySelector('blockquote mark')?.textContent, '说明书原文'); cleanup();
+    assert.equal(document.querySelector('blockquote')?.textContent, '说明书原文');
+    assert.equal(document.querySelector('mark'), null); cleanup();
   }
   assert.equal(reads.some(r => r[0] === 'kb'), false);
 });
 
 test('PDF original has a yellow unit box using the frozen parse and existing coordinate conversion', async () => {
-  pageContent.units = [{unit_id: 'u1', coordinates: {bbox: [100, 200, 400, 500], coordinate_space: 'mineru_normalized_1000',
-    can_highlight: true, geometry: {display_width: 600, display_height: 800}}}];
+  pageContent = pdfPage([{unit_id: 'u1', full_text:'目标片段', coordinates: {
+    bbox: [100, 200, 400, 500], coordinate_space: 'mineru_normalized_1000',
+    can_highlight: true, geometry: {display_width: 600, display_height: 800}}}]);
   panel(source());
   const box = await screen.findByTestId('source-unit-highlight');
   assert.equal(box.style.left, '10%'); assert.equal(box.style.top, '20%');
@@ -80,7 +100,7 @@ for (const subject of ['医嘱', '检验', '收费']) test(`PDF ${subject} citat
   const unit = {unit_id:'26:blocks:15', full_text:quote, coordinates:{
     bbox:[100,200,400,500], coordinate_space:'mineru_normalized_1000', can_highlight:true,
     geometry:{display_width:600,display_height:800}}};
-  pageContentsByView = {reading:{units:[]}, all:{units:[unit]}};
+  pageContentsByView = {reading:pdfPage([],26), all:pdfPage([unit],26)};
   panel(source({page_no:26,unit_id:unit.unit_id,quote}));
   const box = await screen.findByTestId('source-unit-highlight');
   assert.equal(box.style.left,'10%');assert.equal(box.style.top,'20%');
@@ -93,12 +113,12 @@ for (const subject of ['医嘱', '检验', '收费']) test(`PDF ${subject} citat
   assert.equal(screen.getByText(quote).tagName,'MARK');
 });
 
-test('missing or unusable geometry falls back to the page and highlighted excerpt', async () => {
-  pageContent.units = [{unit_id: 'u1', coordinates: {can_highlight: false, bbox: [1, 2, 3, 4]}}];
+test('missing geometry keeps the verified excerpt and the original page', async () => {
+  pageContent = pdfPage([{unit_id: 'u1', full_text:'目标片段', coordinates: {can_highlight: false, bbox: [1, 2, 3, 4]}}]);
   panel(source());
   await screen.findByRole('img');
   assert.equal(screen.queryByTestId('source-unit-highlight'), null);
-  assert.equal(screen.getByText('目标片段').tagName, 'MARK');
+  await waitFor(() => assert.equal(screen.getByText('目标片段').tagName, 'MARK'));
 });
 
 test('coordinate read failure keeps the page; original read failure keeps the excerpt', async () => {
@@ -107,7 +127,23 @@ test('coordinate read failure keeps the page; original read failure keeps the ex
   await screen.findByText('定位信息读取失败，以下保留原页和摘录。');
   cleanup(); imageFailure = true;
   panel(source()); await screen.findByText('原页读取失败，以下保留已保存的摘录。');
-  assert.equal(screen.getByText('目标片段').tagName, 'MARK');
+  assert.equal(screen.getByText('目标片段').tagName, 'BLOCKQUOTE');
+});
+
+test('PDF unit coordinates never mark a different file, parsed page, or quoted window', async () => {
+  const unit = {unit_id:'u1', full_text:'保留目标片段前文', coordinates:{bbox:[100,200,400,500],
+    coordinate_space:'mineru_normalized_1000', can_highlight:true, geometry:{display_width:600,display_height:800}}};
+  for (const mismatch of ['file', 'parse', 'page', 'text', 'window', 'locator']) {
+    pageContent = pdfPage([mismatch === 'text' ? {...unit, full_text:'内容不同'} : unit], mismatch === 'page' ? 3 : 2);
+    if (mismatch === 'file') pageContent.version_id = 'other-file';
+    if (mismatch === 'parse') pageContent.parse_run_id = 'other-parse';
+    panel(source(mismatch === 'window' ? {start:0, end:2} : mismatch === 'locator' ? {locator:{version_id:'other-file'}} : {}));
+    await screen.findByText('这段摘录无法定位到原文中的唯一位置。');
+    assert.ok(await screen.findByRole('img', {name:'病历原页 · 第2页'}));
+    assert.equal(screen.queryByTestId('source-unit-highlight'), null);
+    assert.equal(document.querySelector('mark'), null);
+    cleanup();
+  }
 });
 
 test('HIS data_content highlights absolute mapped offsets, including Unicode and multiple excerpts', async () => {
@@ -125,7 +161,23 @@ test('HIS unit offsets add the detail offset and source failures retain the quot
   cleanup(); detailFailure = true;
   panel(source({locator: {kind: 'snapshot_detail', detail_id: 'd1'}}));
   await screen.findByText('原记录读取失败，以下保留已保存的摘录。');
-  assert.equal(screen.getByText('目标片段').tagName, 'MARK');
+  assert.equal(screen.getByText('目标片段').tagName, 'BLOCKQUOTE');
+});
+
+test('HIS highlights just the unique quote inside a saved window and never searches outside a mismatched window', async () => {
+  const value = (start: number, end: number) => source({page_no:undefined, quote:'目标片段',
+    original_locations:[{locator:{kind:'snapshot_detail',detail_id:'d1'},start,end}]});
+  panel(value(1, 8));
+  await waitFor(() => assert.equal(document.querySelector('div.leading-7 mark')?.textContent, '目标片段'));
+  cleanup();
+  for (const [range, metadata] of [[[7, 9],{}], [[1, 8],{version_id:'other-file'}], [[1, 8],{detail_id:'other-detail'}]] as const) {
+    detailOverride = metadata;
+    panel(value(range[0], range[1]));
+    await screen.findByText('这段摘录无法定位到原文中的唯一位置。');
+    assert.equal(document.querySelector('mark'), null);
+    assert.equal(document.querySelector('blockquote')?.textContent, '目标片段');
+    cleanup();
+  }
 });
 
 test('compact HIS citation requests just its frozen unit-relative slice and does not fall back', async () => {
@@ -171,39 +223,158 @@ test('compact HIS Markdown keeps external labels and HTML inert', async () => {
   assert.equal(document.querySelector('a, img'), null);
 });
 
-test('table shows every column and only the identified cell is yellow when values repeat', () => {
-  panel({source_kind: 'table_object', row: 2, column_name: '备注', cell_ref: 'c2', fields: {'药品': '同值', '备注': '同值'}, quote: '同值'});
-  const cells = [...screen.getByRole('table').querySelectorAll('td')] as HTMLTableCellElement[];
-  assert.deepEqual(cells.map(c => c.textContent), ['同值', '同值']);
-  assert.equal(cells[0].className.includes('bg-yellow-200'), false);
-  assert.equal(cells[1].className.includes('bg-yellow-200'), true);
+function frozenTable() {
+  return {
+    file_id:'table-file', file_hash:'verified-frozen-hash', sheet: '合成表', header_rows: [1, 2],
+    columns: [
+      {column: 'A', field: 'column_B', levels: [{text:'实际记录', anchor:'A1'}, {text:'频次', anchor:'A2'}]},
+      {column: 'B', field: 'column_A', levels: [{text:'实际记录', anchor:'A1'}, {text:'频次', anchor:'B2'}]},
+      {column: 'C', field: '备注', levels: [{text:'备注', anchor:'C1'}, {text:'备注', anchor:'C1'}]},
+    ],
+    rows: [{row: 3, reference_text:'column_B：0；column_A：0；备注：', cells: [
+      {column:'A', coordinate:'A3', anchor:'A3', text:'0', value:'0', cell_ref:'c1'},
+      {column:'B', coordinate:'B3', anchor:'B3', text:'0', value:'0', cell_ref:'c2'},
+      {column:'C', coordinate:'C3', anchor:'C3', text:'', value:'', cell_ref:'c3'},
+    ]}],
+  };
+}
+const tableRef = {file_id:'table-file', file_hash:'verified-frozen-hash', sheet:'合成表', row_indices:[3]};
+
+test('table shows verified headers, merge spans and physical order, including duplicate names, zero and blank', async () => {
+  tableProjection = frozenTable();
+  panel({source_kind: 'table_object', row: 3, table_ref: tableRef, location:{sheet:'合成表',row:3},
+    source_ref:'sourced-row', file_id:'table-file',
+    column_name: 'column_A', cell_ref: 'c2', fields: {'column_A': '0', 'column_B': '0'}, quote: '0'});
+  const table = await screen.findByRole('table', {name:'表格原行'}) as HTMLTableElement;
+  const cells = [...table.querySelectorAll('td')];
+  assert.deepEqual(cells.map(c => c.textContent), ['0', '0', '']);
+  assert.equal(table.querySelector('th[colspan="2"]')?.textContent, '实际记录');
+  assert.equal(table.querySelector('th[rowspan="2"]')?.textContent, '备注');
+  assert.match(table.textContent || '', /频次A 列频次B 列/);
+  assert.doesNotMatch(table.textContent || '', /column_/);
+  assert.deepEqual(cells.map(c => c.classList.contains('bg-yellow-200')), [false, true, false]);
+  assert.deepEqual(reads, [['table', 'run1', 'current', true]]);
 });
 
-test('table without cell identity highlights only the excerpt; frozen rows can use the existing item endpoint', async () => {
-  panel({source_kind: 'table_object', parent_run_id: 'parent', item_index: 4, row: 3, quote: '合成药'});
-  const table = await screen.findByRole('table', {name: '原表第3行'});
-  assert.deepEqual(reads, [['table', 'parent', 4]]);
-  assert.equal(table.querySelectorAll('td.bg-yellow-200').length, 0);
+test('denied, missing or mismatched table identity only keeps the saved row location and plain excerpt', async () => {
+  const value = {source_kind: 'table_object', parent_run_id: 'parent', item_index: 4, row: 3,
+    table_ref: tableRef, fields: {column_A:'不得冒用的值'}, quote: '合成摘录 > 5'};
+  for (const outcome of ['denied','missing','sheet','file','hash','missing-sheet', 'row']) {
+    tableDenied = outcome === 'denied';
+    tableProjection = outcome === 'missing' ? undefined : {...frozenTable(),
+      ...(outcome === 'sheet' && {sheet:'其他表'}), ...(outcome === 'file' && {file_id:'其他文件'}),
+      ...(outcome === 'hash' && {file_hash:'另一个版本'})};
+    panel({...value, ...(outcome === 'missing-sheet' && {table_ref:{...tableRef,sheet:undefined}}),
+      ...(outcome === 'row' && {location:{row:4,sheet:'合成表'}})});
+    await screen.findByText('第 3 行 · 这次没有能核对的表头');
+    assert.equal(screen.queryByRole('table'), null);
+    assert.ok(screen.getByText('合成摘录 > 5'));
+    assert.equal(screen.queryByText(/不得冒用/), null);
+    assert.equal(document.querySelector('mark'), null);
+    cleanup();
+  }
+  assert.deepEqual(reads, Array.from({length:7}, () => ['table', 'parent', 4, true]));
 });
 
-test('KB opens the corresponding PDF page through the existing viewer and keeps excerpt highlighting', async () => {
+test('worksheet preserves an authorized original row without marking unchecked text or a conflicting cell alias', async () => {
+  tableProjection = frozenTable();
+  const value = {source_kind:'table_object', table_ref:tableRef, row:3, column_name:'column_A', cell_ref:'c2', quote:'0'};
+  for (const candidate of [{...value, quote:'不一致'}, {...value, cell_ref:'c1'}, {...value, quote:undefined},
+    {...value, column_name:'对象原文', cell_ref:undefined, quote:'原表没有的文字'}]) {
+    panel(candidate);
+    const table = await screen.findByRole('table', {name:'表格原行'}) as HTMLTableElement;
+    assert.deepEqual(Array.from(table.querySelectorAll('td'), cell => cell.textContent), ['0', '0', '']);
+    assert.equal(document.querySelector('.bg-yellow-200, mark'), null);
+    assert.ok(screen.getByText('这段摘录无法定位到原文中的唯一位置。'));
+    cleanup();
+  }
+  panel({...value, column_name:'对象原文', cell_ref:undefined, quote:'column_A：0'});
+  const table = await screen.findByRole('table', {name:'表格原行'}) as HTMLTableElement;
+  assert.equal(table.querySelector('tbody tr')?.classList.contains('bg-yellow-200'), true);
+});
+
+test('PDF row requires the frozen page, same unit, explicit header and matching row scope', async () => {
+  const cells = (header: boolean, ...values: string[]) => values.map(text => ({
+    text, header, row_span: 1, col_span: 1, state: 'text',
+  }));
+  const value = source({representation:'table_text', row_no:1, quote:'😀样本 0', start:6, end:11});
+  pageContent = pdfPage([{
+    unit_id:'u1', table_rows:[cells(true,'项目','数值'), cells(false,'😀样本','0')], raw_table_text:'项目 数值\n😀样本 0',
+    coordinates:{bbox:[100,200,400,500], coordinate_space:'mineru_normalized_1000',
+      can_highlight:true, geometry:{display_width:600,display_height:800}},
+  }]);
+  panel(value);
+  const table = await screen.findByRole('table', {name:'第 2 行原文'}) as HTMLTableElement;
+  assert.deepEqual(Array.from(table.querySelectorAll('th'), cell => cell.textContent), ['项目','数值']);
+  assert.equal(table.querySelector('tbody tr')?.classList.contains('bg-yellow-200'), true);
+  assert.deepEqual(table.querySelectorAll('td').length, 2);
+  assert.equal(screen.queryByTestId('source-unit-highlight'), null);
+  cleanup();
+  panel({...value, quote:'😀样本'});
+  const excerptTable = await screen.findByRole('table', {name:'第 2 行原文'}) as HTMLTableElement;
+  assert.equal(excerptTable.querySelector('mark')?.textContent, '😀样本');
+  assert.equal(excerptTable.querySelector('tbody tr.bg-yellow-200'), null);
+  cleanup();
+  panel({...value, quote:'😀样本', start:10, end:11});
+  await screen.findByText('这次没有能核对的表头或原句位置。');
+  assert.equal(screen.queryByRole('table'), null);
+  assert.ok(screen.getByText('😀样本'));
+  assert.equal(document.querySelector('mark'), null);
+  cleanup();
+  pageContent.units[0].table_rows[0] = cells(false,'项目','数值');
+  panel(value);
+  await screen.findByText('这次没有能核对的表头或原句位置。');
+  assert.equal(screen.queryByRole('table'), null);
+  assert.ok(screen.getByText('😀样本 0'));
+});
+
+test('HIS unique wording is highlighted once and repeated wording retains the stored excerpt', async () => {
+  const value = source({page_no:undefined, quote:'目标片段', locator:{kind:'snapshot_detail', detail_id:'id'}});
+  panel(value);
+  await waitFor(() => assert.equal(document.querySelector('div.leading-7 mark')?.textContent, '目标片段'));
+  assert.equal(document.querySelector('blockquote'), null);
+  cleanup();
+  detailText = '目标片段与目标片段';
+  panel(value);
+  await screen.findByText('这段摘录无法定位到原文中的唯一位置。');
+  assert.equal(document.querySelector('div.leading-7 mark'), null);
+  assert.equal(document.querySelector('blockquote')?.textContent, '目标片段');
+  assert.equal(document.querySelector('blockquote mark'), null);
+});
+
+test('KB opens the corresponding PDF page through the existing viewer without marking an unchecked location', async () => {
   panel({source_kind: 'receipt', document_id: 'doc', source_ref: 'kb-ref', document_name: '指南.pdf', page_no: 7, quote: '指南原文'});
   fireEvent.click(screen.getByRole('button', {name: '打开对应页'}));
   await waitFor(() => assert.match(document.querySelector('iframe')?.src || '', /#page=7&view=FitH$/));
   assert.deepEqual(reads, [['kb', 'run1', 'kb-ref']]);
-  assert.equal(screen.getByText('指南原文').tagName, 'MARK');
+  assert.equal(screen.getByText('指南原文').tagName, 'BLOCKQUOTE');
+  assert.ok(screen.getByText('已打开资料；这段摘录在原页上的位置还未核对。'));
 });
 
-test('supplements, local rules and decision catalog excerpts stay readable and highlighted', async () => {
-  panel({source_kind: 'supplement', file_id: 'f1', source_ref: 'sup-ref', quote: '目标片段'});
+test('supplements highlight verified originals; local rules and decision catalog excerpts stay readable', async () => {
+  panel({source_kind: 'supplement', file_id: 'f1', source_ref: 'sup-ref', quote: '目标片段',
+    location:{sheet:'合成表',row:3}, start:11, end:17});
   await waitFor(() => assert.equal(document.querySelector('div.leading-7 mark')?.textContent, '目标片段'));
   assert.deepEqual(reads, [['supplement', 'run1', 'sup-ref']]);
   cleanup();
   panel({source_kind: 'skill_rule', rule_id: 'local', quote: '本院规则原文'});
-  assert.equal(screen.getByText('本院规则原文').tagName, 'MARK');
+  assert.equal(screen.getByText('本院规则原文').tagName, 'BLOCKQUOTE');
   cleanup();
   panel({source_kind: 'run_input', excerpt: '规则包完整出处目录中的原文'});
-  assert.equal(screen.getByText('规则包完整出处目录中的原文').tagName, 'MARK');
+  assert.equal(screen.getByText('规则包完整出处目录中的原文').tagName, 'BLOCKQUOTE');
+});
+
+test('supplement original only marks matching frozen file and position', async () => {
+  const value = {source_kind:'supplement', file_id:'f1', source_ref:'sup-ref', quote:'目标片段',
+    location:{sheet:'合成表',row:3}, start:11, end:17};
+  for (const response of [{file_id:'other'}, {location:{sheet:'other',row:3}}, {location:{sheet:'合成表',row:4}}]) {
+    supplementOverride = response;
+    panel(value);
+    await screen.findByText('这段摘录的位置未能与补充资料对应。');
+    assert.equal(document.querySelector('mark'), null);
+    assert.equal(screen.getByText('目标片段').tagName,'BLOCKQUOTE');
+    cleanup();
+  }
 });
 
 test("zoom region covers the cited boxes, is at least 30% wide and stays on the page", () => {

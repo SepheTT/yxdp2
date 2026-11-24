@@ -817,6 +817,7 @@ def list_skill_runs(
 ) -> dict[str, Any]:
     from functools import lru_cache
     from app.services.patient_record_run_access import bound_run_read_where
+    from app.services.saved_run_status import read_authorized_run_status_facts
 
     @lru_cache(maxsize=2)
     def record_access(alias):
@@ -851,8 +852,11 @@ def list_skill_runs(
         + "FROM page_keys JOIN general_runs gr USING (run_id) LEFT JOIN skills s ON s.skill_id=gr.skill_id"
         " ORDER BY gr.created_at DESC",
         tuple([*params, page_size, max(page - 1, 0) * page_size]))
-    subjects = _run_list_subjects(conn, [row['run_id'] for row in rows])
+    page_run_ids = [row['run_id'] for row in rows]
+    subjects = _run_list_subjects(conn, page_run_ids)
+    result_facts = read_authorized_run_status_facts(conn, page_run_ids)
     for row in rows:
+        row['result_status_facts'] = result_facts.get(row['run_id'])
         if row.pop('archive_acl_candidate', False) and row['can_archive']:
             row['can_archive'] = not run_archive_read_error(conn, row['run_id'], user_id=user_id, role=role)
         row['display_subtitle'] = subjects.get(row['run_id'], '文本输入')
@@ -1370,9 +1374,8 @@ def get_skill_run_detail(
             analysis['patient_record_report_view'] = {**analysis['patient_record_report_view'], 'result_completion': c}
         if normalized.get('result_view'):
             normalized['result_view']['result_completion'] = c
-    if normalized.get('result_view'):
-        normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'),
-            admin=role == 'admin', uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
+    from app.services.saved_run_status import read_authorized_run_status_facts
+    normalized['result_status_facts'] = read_authorized_run_status_facts(conn, [run_id]).get(run_id)
     from app.services.skill_result_view_service import result_reader_view
     normalized['technical_access'] = role == 'admin'
     if role != 'admin':
@@ -1381,6 +1384,12 @@ def get_skill_run_detail(
             analysis['output_object'] = analysis['patient_record_report_view']
             analysis.pop('evidence_floor', None)
             analysis['output'] = None
+    from app.services.run_answer_projection import project_run_answer
+    project_run_answer(normalized, detail, trace=detail.get('trace'),
+        technical_access=normalized['technical_access'], analysis=normalized['analysis_result'])
+    if normalized.get('result_view'):
+        normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'),
+            admin=role == 'admin', uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
     return result_reader_view(normalized, role=role)
 
 

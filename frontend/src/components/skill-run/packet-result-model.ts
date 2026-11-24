@@ -15,12 +15,12 @@ export function legacyCheckCategory(item: CheckItem): PacketCategory {
   return Object.prototype.hasOwnProperty.call(packetLabels, status) ? status as PacketCategory : 'not_checked';
 }
 
-type CheckObject = {id: string; name: string; label: string};
+type CheckObject = {id: string; name: string; label: string; rowLabel?: string};
 type Aspect = {id: string; label: string};
 export type ReportItem = {
   item: CheckItem; itemIndex: number; category: PacketCategory;
   object: CheckObject; aspect: Aspect; reason: string; recommendation: string; rawReason: string; sourceLabels: string[];
-  reviewReasons: string[];
+  reviewReasons: string[]; blockedOriginal: boolean;
 };
 export type Finding = {items: ReportItem[]; name: string; aspect: Aspect; recommendation: string};
 
@@ -39,10 +39,16 @@ function objectsFor(report: CheckItemsReportValue, ids: string[]) {
     const members = saved?.members || [];
     const fields = [...members.map(member => member.raw_fields), saved?.raw_fields].filter((value): value is Record<string, unknown> => !!value);
     const dates = [...members.flatMap(member => member.sources || []), ...(saved?.sources || [])].map(source => source.source_date);
-    const rows = [...new Set(items.flatMap(item => item.basis.flatMap(basis =>
-      basis.role === 'object_original' && Number.isSafeInteger(basis.row) && (basis.row ?? 0) > 0 ? [basis.row!] : [])))].sort((a, b) => a - b);
+    const evidencedRows = items.flatMap(item => item.basis.flatMap(basis =>
+      basis.role === 'object_original' && Number.isSafeInteger(basis.row) && (basis.row ?? 0) > 0 ? [basis.row!] : []));
+    const frozenRows = report.table_review_contract && ids.length === 1 ? report.table_ref?.row_indices || [] : [];
+    const rows = [...new Set(evidencedRows.length ? evidencedRows
+      : frozenRows.filter(row => Number.isSafeInteger(row) && row > 0))].sort((a, b) => a - b);
+    const rowNames = rows.length > 1 && rows.at(-1)! - rows[0] + 1 === rows.length
+      ? `${rows[0]} 至 ${rows.at(-1)}` : rows.join('、');
+    const rowLabel = rows.length ? `第 ${rowNames} 行` : undefined;
     return {id, name: resultObjectLabel(!name || name === id ? '' : name, index + 1),
-      label: report.table_review_contract ? rows.length ? `原表第 ${rows.join('、')} 行` : '' : frozenRecordLabel(fields, dates)};
+      label: report.table_review_contract ? evidencedRows.length ? `原表${rowLabel}` : '' : frozenRecordLabel(fields, dates), rowLabel};
   });
   const counts = new Map<string, number>();
   for (const object of objects) {
@@ -200,11 +206,14 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
     const referenceLabels = layered ? reportEvidenceRefLabels(item, excerpts) : undefined;
     const showText = (text: unknown) => typeof text !== 'string' ? '' :
       layered ? displayProse(text, item, report, handles, referenceLabels) : text;
-    const raw = category === 'not_checked' ? item.raw_answer?.reason ?? (item.origin === 'host_missing' ? '' : item.reason) : '';
+    const blockedOriginal = [...(item.hard_failures || []), ...(item.rejected_citations || []).map(value => value.code)]
+      .some(code => /evidence|citation|quote|source|basis|cross_object|unsent/.test(code));
+    const raw = category === 'not_checked' && !blockedOriginal
+      ? item.raw_answer?.reason ?? (item.origin === 'host_missing' ? '' : item.reason) : '';
     const reviewReasons = !layered && category === 'manual_required'
       ? [...new Set(item.review_reasons || [])].filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason)) : [];
     return {item, itemIndex, category, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
-      sourceLabels, reviewReasons, reason: showText(item.reason), rawReason: showText(raw), recommendation: showText(item.recommendation)};
+      sourceLabels, reviewReasons, blockedOriginal, reason: showText(item.reason), rawReason: showText(raw), recommendation: showText(item.recommendation)};
   });
   const {counts} = resultVisibility(entries, report.display, entry => entry.category);
   const rows = new Map<string, Map<string, ReportItem>>();
@@ -224,7 +233,7 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
   const groups = [...findings.values()];
   const issues = groups.filter(group => group.items[0].category === 'issue');
   const manual = groups.filter(group => group.items[0].category === 'manual_required');
-  const unfinished = entries.filter(entry => entry.category === 'not_checked');
+  const unfinished = [...rows.values()].flatMap(cells => [...cells.values()].filter(entry => entry.category === 'not_checked'));
   const missing = Math.max(0, (report.completion?.expected_pairs ?? 0) - entries.length,
     objects.length * aspects.length - [...rows.values()].reduce((sum, cells) => sum + cells.size, 0));
   const unfinishedCount = Math.max(unfinished.length + missing, report.completion?.uncompleted_pairs ?? 0,
@@ -253,7 +262,9 @@ export function evidenceWarningText(code: string): string | null {
   return text[code] || '有些内容需要结合原文核对。';
 }
 
-export function reportSummary(report: CheckItemsReportValue, model: ReturnType<typeof buildPacketResultModel>, inProgress = false) {
+export type PacketResultSummary = ReturnType<typeof reportSummary>;
+
+export function reportSummary(report: CheckItemsReportValue, model: ReturnType<typeof buildPacketResultModel>, inProgress = false, authorUnverified = false) {
   const completion = report.result_completion;
   const processing = completion ? completion.state === 'processing' : inProgress;
   const complete = !processing && !model.unfinishedCount && (completion
@@ -264,22 +275,34 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
   const problemText = `发现 ${issues.groups} 个问题${withRecords(issues)}`;
   const manualText = `${manual.groups} 项需人工确认${withRecords(manual)}`;
   const empty = model.objects.length === 0 && (completion?.expected ?? report.completion?.expected_pairs) === 0;
-  let heading = '检查范围待核对';
+  const applicable = model.entries.filter(entry => !['not_checked', 'not_applicable'].includes(entry.category));
+  const missingReferenceCodes = ['literal_quote_unverified', 'quote_missing', 'reference_original_basis_missing'];
+  const referenceWarning = applicable.flatMap(({item}) => item.evidence_warnings || [])
+    .find(warning => missingReferenceCodes.includes(warning.code));
+  const referenceGap = !!referenceWarning || applicable.some(({item, category}) =>
+    ['unverified', 'partial', 'blocked'].includes(item.basis_status.reference_original)
+    || (category === 'issue' || category === 'manual_required') && item.basis_status.reference_original === 'not_found');
+  const referenceReason = referenceWarning ? evidenceWarningText(referenceWarning.code)
+    : referenceGap ? '请打开对应检查项，核对引用和原文。' : null;
+  const referenceReview = referenceGap ? '部分引用仍需人工核对' : '';
+  const authorReferenceReview = authorUnverified ? '部分内容未核实' : '';
+
+  let heading = '已完成';
+  let scopeReview: string | null = null;
   if (processing) heading = ['检查中', issues.groups && problemText, manual.groups && manualText].filter(Boolean).join('，');
   else if (issues.groups) heading = manual.groups ? `${problemText}，另有 ${manualText}` : problemText;
   else if (model.unfinishedCount || completion?.state === 'incomplete' || !completion && report.completion.status === 'not_completed')
     heading = manual.groups ? `检查未完成，已有 ${manualText}` : '检查未完成';
   else if (empty && complete) heading = '未找到符合条件的对象';
   else if (excluded && complete) heading = '本次检查均不涉及';
-  else if (manual.groups) heading = complete ? `未发现问题，${manualText}` : manualText;
-  else if (complete && model.counts.no_concern && (completion?.can_claim_clear ?? true)) heading = '未发现问题';
+  else if (manual.groups && complete) heading = `未发现问题，${manualText}`;
+  else if (model.counts.no_concern) {
+    const scopeUnconfirmed = !complete || completion?.can_claim_clear === false;
+    heading = scopeUnconfirmed || referenceGap || authorUnverified ? '已检查项中未见问题' : '未发现问题';
+    if (manual.groups) heading += `，${manualText}`;
+    if (scopeUnconfirmed) scopeReview = completion?.scope_note || '尚未确认是否已覆盖全部检查范围。';
+  } else if (manual.groups) heading = manualText;
 
-  const referenceGap = model.entries.some(entry =>
-    (entry.category === 'issue' || entry.category === 'manual_required') &&
-    (entry.item.basis_status.reference_original === 'not_found'
-      || entry.item.basis_status.reference_original === 'unverified'
-      || entry.item.evidence_warnings?.some(warning => warning.code === 'reference_original_basis_missing')));
-  const applicable = model.entries.filter(entry => !['not_checked', 'not_applicable'].includes(entry.category));
   const general = applicable.filter(entry => model.layered && usesGeneralPolicy(entry.item));
   const hasRule = applicable.some(entry => entry.item.basis.some(basis => basis.role === 'local_rule_original'));
   const hasReference = applicable.some(entry => entry.item.basis.some(basis => basis.role === 'reference_original'));
@@ -289,5 +312,6 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
     : materials ? `采用${materials}` : '';
   const gapText = referenceGapShown ? (materials ? '部分项目未引用指南原文' : '未引用指南原文') : '';
   const standard = [knownStandard, gapText].filter(Boolean).join('，') || '请查看各项出处';
-  return {heading, complete, empty, excluded, processing, standard, referenceGapShown};
+  const detailNote = heading === '已完成' ? '这次没有记录检查结论' : '';
+  return {heading, complete, empty, excluded, processing, standard, referenceGapShown, referenceReason, referenceReview, authorReferenceReview, scopeReview, detailNote};
 }

@@ -12,6 +12,34 @@ from app.services import result_item_review_service as reviews
 
 
 class ResultExportTests(unittest.TestCase):
+    def test_native_reader_workbook_withholds_conflicted_child_and_keeps_other_results(self):
+        for profile in ('_batch_check', '_table_review'):
+            with self.subTest(profile=profile):
+                rows = [dict(item_index=0, label='合成未核对资料', result_unverified=True, execution_status='success'),
+                        dict(item_index=1, label='合成已核对资料')]
+                if profile == '_batch_check':
+                    fields = dict.fromkeys(('issue_count', 'blocked_issue_count', 'not_checked_count',
+                        'ledger_status', 'expected_complete', 'record_evidence_status', 'basis_status',
+                        'clinical_review_status', 'report_url'))
+                    items = [{**fields, 'item_index': index, 'record_label': row['label'], 'status':'success',
+                              'execution_status':'success', 'issues':[], 'summary_notes':[text], 'safe_reason':None}
+                             for index, (row, text) in enumerate(zip(rows, ['有冲突的子报告文字', '有效子报告文字']))]
+                else:
+                    items = [dict(item_index=index, row_indices=[index+2],
+                                  result=dict(findings=[dict(verdict='不合理', reason=text)]))
+                             for index, text in enumerate(['有冲突的子报告文字', '有效子报告文字'])]
+                summary = dict(kind='user_table_review/v1', status='success', unfinished=False, counts={}, items=items)
+                summary_module = 'batch_check_service' if profile == '_batch_check' else 'table_review_service'
+                with patch.object(reviews, '_read_run'), \
+                        patch.object(reviews, 'fetch_one', return_value=dict(inputs_json=json.dumps({profile: True}))), \
+                        patch(f'app.services.{summary_module}.summary', return_value=summary):
+                    data = reviews.result_workbook(None, 'r', user_id='u', role='member', rows=rows)
+                book = load_workbook(BytesIO(data))
+                cells = repr([list(sheet.values) for sheet in book])
+                self.assertNotIn('有冲突的子报告文字', cells)
+                self.assertIn('这份检查结果未能核对。', cells)
+                self.assertIn('有效子报告文字', cells)
+
     def test_result_view_export_passes_role_to_both_native_workbooks(self):
         from app.api.v1.skill_runs import export_result_view_endpoint
 

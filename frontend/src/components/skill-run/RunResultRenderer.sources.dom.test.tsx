@@ -4,6 +4,7 @@ import React from 'react';
 import {JSDOM} from 'jsdom';
 import type {SkillRunDetail} from '@/lib/api';
 import type {KnowledgeGroundingSource} from '@/lib/knowledge-grounding';
+import type {KnowledgeSourceOwner} from '@/lib/knowledge-source-preview';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {url:'http://localhost/skill-runs/r'});
 for (const [key, value] of Object.entries({window:dom.window, document:dom.window.document, navigator:dom.window.navigator,
@@ -16,6 +17,8 @@ for (const [key, value] of Object.entries({window:dom.window, document:dom.windo
   Object.defineProperty(globalThis,key,{value, configurable:true, writable:true});
 }
 function mock(path:string, exports:object) {const id=require.resolve(path); require.cache[id]={id,filename:id,loaded:true,exports} as never;}
+let role: 'member' | 'admin' = 'member';
+mock('@/lib/auth-context', {...require('@/lib/auth-context'), useOptionalAuth: () => ({user: {role}, loading: false})});
 // Keep the real PDF preview dialog and its page controls. Only replace PDF drawing.
 mock('next/dynamic',{__esModule:true,default:()=>function PdfDrawing({pageNumber,onDocumentLoadSuccess}:any) {
   React.useEffect(()=>{onDocumentLoadSuccess?.(9);},[]);
@@ -23,15 +26,24 @@ mock('next/dynamic',{__esModule:true,default:()=>function PdfDrawing({pageNumber
 }});
 const sections=['用法用量','注意事项','禁忌','药物相互作用'];
 const reads:unknown[][]=[];
+let allowed = true;
+const downloads:Blob[]=[];
+mock('@/lib/artifact-export',{...require('@/lib/artifact-export'), downloadBlob:(blob:Blob)=>{downloads.push(blob);}});
 const api=require('@/lib/api');
 mock('@/lib/api',{...api,
   getLabelLibraryLabel:async(id:string)=>{reads.push(['label',id]);return {label_id:'test:1',package_version:'pkg-v1',
     sections:sections.map((section,i)=>({section,text:`原文${i+1}，完整章节${i+1}`,items:[]}))};},
   getSkillRunKnowledgeSourceMeta:async(...args:unknown[])=>{reads.push(['pdf-meta',...args]);return {preview_supported:'pdf',original_name:'合成指南.pdf'};},
-  getSkillRunKnowledgeSourceDownloadUrl:()=>'/synthetic.pdf', userHeaders:()=>({}),
+  getGeneralRunKnowledgeSourceMeta:async(...args:unknown[])=>{
+    reads.push(['preview-meta',...args]);
+    if (!allowed) throw new api.ApiRequestError(404,'source unavailable');
+    return {preview_supported:'pdf',original_name:'合成指南.pdf'};
+  },
+  getGeneralRunKnowledgeSourceDownloadUrl:()=>'/synthetic.pdf', getSkillRunKnowledgeSourceDownloadUrl:()=>'/synthetic.pdf', userHeaders:()=>({}),
 });
 const {render,cleanup,fireEvent,screen}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {RunResultRenderer}=require('./RunResultRenderer');
+const {previewRunResultDetail}=require('./runResultDetail') as typeof import('./runResultDetail');
 const labels:KnowledgeGroundingSource[]=sections.map((section,i)=>({source_ref:`src${i+1}-token`,source_kind:'kb',
   document_id:'label:pkg-v1:test:1',document_name:'合成说明书',chunk_id:`test:1#${section}`,locator_kind:'chunk',
   excerpt:`原文${i+1}`,usage:'citation'}));
@@ -41,7 +53,7 @@ function show(sources:KnowledgeGroundingSource[]) {return render(<RunResultRende
   status:'success',events:[],analysis_result:{output:'已核对正文'},knowledge_grounding:{status:'used',scope:'skill_kb',sources}} as SkillRunDetail}/>);}
 async function openDocument(index:number) {fireEvent.click(screen.getAllByTestId('answer-source-chip')[index]);
   fireEvent.click(await screen.findByTestId('answer-source-open'));}
-afterEach(()=>{cleanup();reads.length=0;});
+afterEach(()=>{cleanup();reads.length=0;downloads.length=0;role='member';allowed=true;});
 
 test('one label document opens all four adopted chapters',async()=>{
   show(labels);assert.equal(screen.getAllByTestId('answer-source-chip').length,1);
@@ -60,4 +72,99 @@ test('a mixed label and PDF result keeps the real PDF dialog and access to anoth
   fireEvent.click(screen.getByRole('button',{name:'上一页'}));
   await screen.findByText('PDF page 6');
   assert.deepEqual(reads,[['pdf-meta','r','src5-token']]);
+});
+
+test('formal and saved preview show the same Markdown, reader reason and authorized source', async()=>{
+  const output = '## 检索情况说明\n\n**条件已核对。**\n\n下一步使用 `search_skill_kb` 示例。';
+  const answer_notice = '附加资料没能核对，可稍后重试。';
+  const grounding = {status:'used',scope:'skill_kb',sources:pdfs} as const;
+  const knowledge_grounding = {...grounding,sources:[...grounding.sources]};
+  const common = {run_id:'r',status:'success',answer_notice,knowledge_grounding} as const;
+  const formal: SkillRunDetail = {...common,runner_scope:'general',events:[],analysis_result:{output}};
+  const trial = previewRunResultDetail({...common,skill_id:'s',skill_version_id:'v',runtime_mode:'default',
+    run_purpose:'studio_eval',output,artifacts:[],warnings:[]});
+  const previewOwner: KnowledgeSourceOwner = {runtime:'general_run',runId:'r'};
+  assert.equal(Object.prototype.hasOwnProperty.call(trial,'output'),false);
+  for (const detail of [formal, trial]) {
+    const page = render(<RunResultRenderer detail={detail} sourceOwner={detail === trial ? previewOwner : undefined} />);
+    assert.ok(screen.getByRole('heading',{name:'检索情况说明'}));
+    assert.equal(screen.getByText('条件已核对。').tagName,'STRONG');
+    assert.equal(screen.getByText('search_skill_kb').tagName,'CODE');
+    assert.equal(screen.queryByText(/retrieval_deadline_exceeded/),null);
+    assert.equal(screen.getAllByText(answer_notice).length,1);
+    await openDocument(0);
+    await screen.findByText('PDF page 2');
+    page.unmount();
+  }
+  assert.deepEqual(reads,[['pdf-meta','r','src5-token'],['preview-meta','r','src5-token']]);
+  allowed = false;
+  render(<RunResultRenderer detail={trial} sourceOwner={previewOwner} />);
+  await openDocument(0);
+  await screen.findByText('原文已不可用');
+  assert.equal(screen.queryByTestId('pdf-drawing'),null);
+  assert.ok(screen.getByText('条件已核对。'));
+});
+
+test('the exact diagnostic opens only when both the run and the administrator session authorize it',async()=>{
+  const diagnostic = '调用工具：search_skill_kb · retrieval_deadline_exceeded';
+  const detail: SkillRunDetail = {run_id:'r',runner_scope:'general',status:'success',events:[],
+    technical_access:true,answer_diagnostics:[diagnostic],analysis_result:{output:'已经核对的答复。'}};
+  const page = render(<RunResultRenderer detail={detail} />);
+  assert.equal(screen.queryByText('技术详情'),null);
+  role='admin';
+  page.rerender(<RunResultRenderer detail={{...detail,technical_access:false}} />);
+  assert.equal(screen.queryByText('技术详情'),null);
+  page.rerender(<RunResultRenderer detail={detail} />);
+  const summary = screen.getByText('技术详情');
+  assert.equal(screen.queryByText(diagnostic),null);
+  const disclosure = summary.closest('details')!;
+  disclosure.open = true;
+  fireEvent(disclosure,new Event('toggle'));
+  assert.ok(await screen.findByText(diagnostic));
+});
+
+test('legacy text download reads the same public answer and a diagnostic-only answer has one reason',async()=>{
+  const output = '**已核对的正文。**';
+  const diagnostic = '调用工具：search_skill_kb · retrieval_deadline_exceeded';
+  const detail: SkillRunDetail = {run_id:'r',runner_scope:'general',status:'success',events:[],
+    result_view_source:'legacy',technical_access:true,answer_diagnostics:[diagnostic],analysis_result:{output}};
+  role='admin';
+  const page = render(<RunResultRenderer detail={detail} />);
+  fireEvent.click(screen.getByRole('button',{name:'下载原始结果'}));
+  assert.equal(await downloads[0].text(),output);
+  const notice = '这次没有可查看的答复，请核对任务要求后重试。';
+  role='member';
+  page.rerender(<RunResultRenderer detail={{...detail,status:'failed',error:'synthetic_error',answer_notice:notice,analysis_result:{output:null}}} />);
+  assert.equal(screen.getAllByText(notice).length,1);
+  assert.equal(screen.queryByText(diagnostic),null);
+  assert.equal(screen.queryByText('查看错误原文'),null);
+  assert.equal(screen.queryByText('运行结果将在完成后显示在这里。'),null);
+});
+
+test('failed draft shows the specific business reason and keeps the tool diagnostic folded for admins', async()=>{
+  const business = '缺少签章页，无法核对这份申请。';
+  const diagnostic = '调用工具：search_skill_kb · retrieval_deadline_exceeded';
+  const detail: SkillRunDetail = {run_id:'r',runner_scope:'general',status:'failed',events:[],
+    error:business,answer_notice:'这次没有可查看的答复，请核对任务要求后重试。',
+    analysis_result:{output:null}};
+  const page = render(<RunResultRenderer detail={detail} />);
+  assert.equal(screen.getAllByText(business).length,1);
+  assert.equal(screen.queryByText(detail.answer_notice!),null);
+  assert.equal(screen.queryByText(diagnostic),null);
+  role='admin';
+  page.rerender(<RunResultRenderer detail={{...detail,technical_access:true,answer_diagnostics:[diagnostic]}} />);
+  assert.equal(screen.getAllByText(business).length,1);
+  assert.equal(screen.queryByText(diagnostic),null);
+  const disclosure = screen.getByText('技术详情').closest('details')!;
+  disclosure.open = true;
+  fireEvent(disclosure,new Event('toggle'));
+  assert.ok(await screen.findByText(diagnostic));
+});
+
+test('the result page displays every named required field in the projected failure',()=>{
+  const reason = '答复缺少必填内容：summary、decision_items。';
+  render(<RunResultRenderer detail={{run_id:'r',runner_scope:'general',status:'failed',events:[],
+    technical_access:false,error:reason,analysis_result:{output:null}}} />);
+  assert.ok(screen.getByText(reason));
+  assert.equal(screen.queryByText(/运行遇到系统错误/),null);
 });

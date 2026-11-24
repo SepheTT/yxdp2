@@ -13,7 +13,7 @@ function mock(path:string,exports:object){const id=require.resolve(path);require
 mock('@/components/knowledge-sources/KnowledgeSourcePreviewDialog',{KnowledgeSourcePreviewDialog:()=>null});
 const reviewHash='a'.repeat(64);
 const getItemReviews=async()=>({report_hash:reviewHash,editable:true,total:2,pending_count:2,
- items:['合成问题','合成人工'].map((title,index)=>({item_key:`table/0/cells/${index}`,item_hash:'b'.repeat(64),title,
+ items:['合成问题','合成人工'].map((title,index)=>({item_key:`cells/${index}`,item_hash:'b'.repeat(64),title,
   conclusion:index===0?'问题提示':'需人工',reason:'合成原因',status:'pending',note:'',revision:0,user_label:null,updated_at:null,history:[]}))});
 // Reports import the shared review context too, so install its read stub before loading them.
 mock('@/lib/api',{...require('@/lib/api'),getItemReviews});
@@ -73,20 +73,26 @@ const s=render(<CheckRunnerSummary summary={summary}/>);
 assert.match(s.container.textContent || '',/其余 2 项未见问题/);
 assert.match(s.container.textContent || '',/未检查 1/);
 cleanup();
-mock('@/lib/api',{getTableReviewSummary:async()=>({status:'success',owner_user_id:'owner',counts:{total:1},
- check_runner_summary:summary,items:[{item_index:0,group_key:'合成组',row_indices:[2],status:'success',execution_status:'success',
- item_review_report_hash:reviewHash,result:{verdict:'不合理',findings:[],check_runner_report:report},tool_calls:[],deliveries:[]}]}),
- // The batch table row for the same object, with its one-line problem summary.
- getResultViewItems:async()=>({schema:'result_view/v1',source:'batch',run_id:'r1',total:1,counts:{不合理:1},filtered:1,offset:0,
-  rows:[{item_index:0,label:'合成组',child_run_id:null,state:'legacy',display:'不合理',summary:'合成问题：数量超出合成范围',view:null,review_scope:'table_item',review_pending_count:2}],shape:null,unfinished:false}),
+mock('@/lib/api',{...require('@/lib/api'),getBatchReport:async()=>({status:'not_supported',can_generate:false}),
+ getTableReviewSummary:async()=>({status:'success',owner_user_id:'owner',counts:{total:1,technical_failures:1},
+ check_runner_summary:summary,items:[{item_index:0,group_key:'合成组',row_indices:[2],status:'technical_failures',execution_status:'failed',
+ child_run:{run_id:'r1',skill_id:'skill',skill_version_id:'version'}}]}),
+ getResultViewItems:async()=>({schema:'result_view/v1',source:'batch',run_id:'batch',total:1,counts:{problem:1},filtered:1,offset:0,
+  display_counts:{problem:1},display_total:1,rows:[{item_index:0,label:'合成组',child_run_id:'r1',state:'not_checked',bucket:'problem',
+   display:'有问题',display_bucket:'problem',representative_issue:'合成组 · 合成问题',view:null,review_scope:'run',review_pending_count:2,
+   result_completion:{state:'incomplete',manual_count:1,reader_attention:[{group:'coverage',text:'合成未完成',sources:['pending']}]}}],shape:null,unfinished:false}),
+ getUnifiedSkillRunDetail:async(runId:string)=>({run_id:runId,status:'failed',events:[],item_review_report_hash:reviewHash,
+  analysis_result:{output_object:report}}),
  getItemReviews,
  downloadTableReview:async()=>new Blob(),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>({})});
 mock('@/lib/auth-context',{useAuth:()=>({user:{user_id:'owner',role:'member'}}),canExecuteOwnedRun:()=>true});
 const {UserTableReviewSummary}=require('./UserTableReviewSummary');
 void(async()=>{
- const table=render(<UserTableReviewSummary runId="r1"/>);
+ const table=render(<UserTableReviewSummary runId="batch"/>);
  await waitFor(()=>assert.ok(table.getByText('合成组')));
- assert.match(table.getByText('合成组').closest('tr')?.textContent || '',/不合理合成问题：数量超出合成范围/);
+ const rowText=table.getByText('合成组').closest('tr')?.textContent || '';
+ assert.match(rowText,/有问题.*另有内容没跑完.*另有内容需人工核对.*合成组 · 合成问题/);
+ assert.doesNotMatch(rowText,/数量超出合成范围/);
  assert.match(table.container.textContent || '',/其余 2 项未见问题/);
  // Saved table findings now open in place so each issue/manual item can be reviewed.
  fireEvent.click(table.getByText('合成组'));

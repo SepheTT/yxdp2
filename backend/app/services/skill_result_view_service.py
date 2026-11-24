@@ -667,13 +667,26 @@ _DIAGNOSTIC_FIELDS = {
 }
 
 
-def member_result_view(value):
-    """Strip known diagnostic channels after computing business and evidence projections."""
+def _audience_result_view(value, *, technical, reader):
+    """Project public prose after the saved result and evidence have been verified."""
     if isinstance(value, list):
-        return [member_result_view(item) for item in value]
+        return [_audience_result_view(item, technical=technical, reader=reader) for item in value]
     if not isinstance(value, dict):
         return value
-    cleaned = {k: member_result_view(v) for k, v in value.items() if k not in _DIAGNOSTIC_FIELDS}
+    if reader and value.get('object_id') and value.get('check_id') and value.get('adoption_status'):
+        value = {key: item for key, item in value.items() if key != 'prior_answers'}
+        if value['adoption_status'] == 'rejected' and value.get('rejected_citations'):
+            # The draft can repeat a hard-blocked claim outside the citation object.
+            # Retain adopted evidence and the code, but omit the failed prose channels.
+            value = {key: item for key, item in value.items() if key not in ('raw_answer', 'unverified_mentions')}
+            value.update(reason='本项引用未通过核对，原回答未采用。', recommendation='',
+                         rejected_citations=[{'code': rejection['code']} for rejection in value['rejected_citations']],
+                         evidence_warnings=[{k: warning[k] for k in ('code', 'ref') if k in warning}
+                                            for warning in value.get('evidence_warnings') or []])
+    cleaned = {k: _audience_result_view(v, technical=technical, reader=reader) for k, v in value.items()
+               if technical or k not in _DIAGNOSTIC_FIELDS}
+    if technical:
+        return cleaned
     if isinstance(value.get('raw_answer'), dict):
         cleaned['raw_answer'] = {key: value['raw_answer'][key] for key in
                                  ('label', 'reason', 'recommendation') if key in value['raw_answer']}
@@ -690,7 +703,17 @@ def member_result_view(value):
 def result_reader_view(value, *, role, reader=True):
     if reader:
         value = reader_explanations(value)
-    return value if role == 'admin' else member_result_view(value)
+    technical = role == 'admin'
+    return value if technical and not reader else _audience_result_view(value, technical=technical, reader=reader)
+
+
+def member_result_view(value):
+    return _audience_result_view(value, technical=False, reader=True)
+
+
+def without_rejected_packet_answers(value):
+    """Apply the hard-citation prose gate without changing the export's columns or permissions."""
+    return _audience_result_view(value, technical=True, reader=True)
 
 
 def run_view(conn, run_id, *, user_id, role) -> dict:
@@ -945,10 +968,10 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
     if error:
         raise ResultViewError('access_denied', 403)
     from app.core.database import fetch_all
+    from app.services.check_items_batch_report import _child_id
     # The saved contract is also needed for the same coverage projection as the
     # batch page and export. It never travels as a raw report on the row list.
-    items = fetch_all(conn, '''SELECT item_index, item_key, profile, status, error_code, safe_reason, encounter_id, version_id, frozen_input_json, result_json,
-        COALESCE(child_run_id, r.doc->'result'->>'child_run_id', r.doc->'child_run'->>'run_id') AS child_id,
+    items = fetch_all(conn, '''SELECT item_index, item_key, profile, status, error_code, safe_reason, encounter_id, version_id, frozen_input_json, result_json, child_run_id,
         r.doc->'result'->>'verdict' AS legacy_verdict,
         (SELECT json_agg(json_build_object('l', f->>'check_label', 'r', left(f->>'reason', 80)))::text
            FROM json_array_elements(CASE WHEN json_typeof(r.doc->'result'->'findings') = 'array'
@@ -958,8 +981,17 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
         LEFT JOIN LATERAL (SELECT CASE WHEN profile = 'user_table_review/v1' THEN result_json::json END AS doc) r ON TRUE
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
         (parent_run_id, list(BATCH_PROFILES)))
+    conflicted = set()
+    for item in items:
+        try:
+            item['child_id'] = _child_id(item, loads_json(item['result_json'], {}))
+        except ResultViewError:
+            if not reader:
+                raise
+            conflicted.add(item['item_index'])
+            item['child_id'] = None
     ids = [i['child_id'] for i in items if i['child_id']]
-    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, input_files_json, output_artifacts_json, output_file_id, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, options_json, error_text, started_at, ended_at, duration_ms, cancel_requested_at,
+    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, input_files_json, output_artifacts_json, output_file_id, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, inputs_json, options_json, error_text, started_at, ended_at, duration_ms, cancel_requested_at,
         options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
         options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN
@@ -974,8 +1006,8 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
           COALESCE((output_object_json::json->'completion'->'counts'->>'issue')::int, 0) > 0
         END AS legacy_issue_items
         FROM general_runs WHERE run_id = ANY(%s)''', (ids,))} if ids else {}
-    bound = {r['run_id']: r['version_id'] for r in fetch_all(conn,
-        'SELECT run_id, version_id FROM encounter_run_bindings WHERE run_id = ANY(%s)', (ids,))} if ids else {}
+    bound = {r['run_id']: r for r in fetch_all(conn,
+        'SELECT run_id, encounter_id, version_id FROM encounter_run_bindings WHERE run_id = ANY(%s)', (ids,))} if ids else {}
     edits = {}
     for edit in (fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id = ANY(%s) ORDER BY revision', (ids,)) if ids else []):
         edits.setdefault(edit['run_id'], []).append(edit)
@@ -983,20 +1015,32 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
     rows, shape = [], None
     parent_row = fetch_one(conn, 'SELECT status,inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) or {}
     parent_status = parent_row.get('status')
-    decision_batch = bool(((loads_json(parent_row.get('inputs_json'), {}) or {}).get('_batch_check') or {}).get('decision_rules'))
+    parent_inputs = loads_json(parent_row.get('inputs_json'), {}) or {}
+    decision_batch = bool((parent_inputs.get('_batch_check') or {}).get('decision_rules'))
+    # check_object_read_access above dispatches a marked table parent to read_access.
+    table_marker = parent_inputs.get('_table_review') or {}
+    table_readable = table_marker.get('kind') == 'user_table_review/v1'
+    table_inputs = table_marker.get('inputs') if reader and table_readable else None
+    table_mapping = loads_json(table_inputs.get('mapping'), {}) if isinstance(table_inputs, dict) else None
+    table_tool_inputs = table_mapping.get('tool_inputs') if isinstance(table_mapping, dict) else None
     has_records = bool(items and items[0]['profile'] == 'encounter_batch_v1')
     frozen = _frozen_child_versions(conn, parent_run_id) if children or has_records else {}
     record_version = frozen.get('encounter_batch_v1') if has_records and not decision_batch else None
-    writing_batch = False
-    if record_version:
-        from app.services.material_blocks.record_writing import enabled
-        version = fetch_one(conn, 'SELECT skill_config_json FROM skill_versions WHERE skill_version_id=%s',
-                            (record_version,))
-        writing_batch = enabled(version or {})
+    from app.services.material_blocks.record_writing import enabled
+    version_ids = (sorted({version for version in frozen.values() if version}) if reader
+                   else [record_version] if record_version else [])
+    versions = {r['skill_version_id']: r for r in fetch_all(conn,
+        'SELECT skill_version_id, skill_config_json, output_schema_json FROM skill_versions WHERE skill_version_id = ANY(%s)',
+        (version_ids,))} if version_ids else {}
+    writing_batch = bool(record_version and enabled(versions.get(record_version) or {}))
+    display_reports = {}
     for item in items:
         child = children.get(item['child_id'])
-        if child and not _child_matches(item, child, bound.get(child['run_id']), parent_run_id, frozen.get(item['profile'])):
-            raise ResultViewError('batch_child_identity_invalid', 409)
+        if child:
+            binding = bound.get(child['run_id'], {})
+            if (not _child_matches(item, child, binding.get('version_id'), parent_run_id, frozen.get(item['profile']))
+                    or item['profile'] == 'encounter_batch_v1' and binding.get('encounter_id') != item['encounter_id']):
+                raise ResultViewError('batch_child_identity_invalid', 409)
         if item['profile'] == 'encounter_batch_v1':
             from app.services.batch_check_service import item_record_readable
             from app.services.patient_record_run_context import load_user
@@ -1007,6 +1051,11 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
             label = identity.get('label', '病历不可查看')
         else:
             readable, label = True, _object_label(item)
+        if readable and item['item_index'] in conflicted:
+            rows.append(dict(item_index=item['item_index'], label=label, child_run_id=None, view=None,
+                execution_status=item['status'], state='not_checked', display=NOT_CHECKED,
+                reasons=['这份检查结果未能核对。'], result_unverified=True, decision_batch=decision_batch))
+            continue
         row = _row(item, child, edits.get(item['child_id'], []), label=label, readable=readable,
                    parent_status=parent_status, technical=role == 'admin', reader=reader)
         row['object_attributes'] = (
@@ -1019,12 +1068,19 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
             row['decision_batch'] = True
             if not row.get('decision') and row.get('state') != 'running':
                 row.update(display='未完成', state='not_checked', reviewed=False)
+        if reader and readable and child and (item['profile'] != 'user_table_review/v1' or table_readable):
+            display_reports[item['item_index']] = _verified_display_report(
+                item, child, versions.get(frozen.get(item['profile'])), table_tool_inputs=table_tool_inputs)
         rows.append(row)
     # A readable saved result can identify an older batch whose version was removed.
     writing_batch = writing_batch or (has_records and not decision_batch and any(
         (row.get('view') or {}).get('writing_metrics') is not None for row in rows))
     for row in rows:
         project_batch_row(row, writing_batch=writing_batch, reader=reader)
+        if reader:
+            row['display_bucket'], representative = display_outcome(row, display_reports.get(row['item_index']))
+            if representative:
+                row['representative_issue'] = representative
         if reader and row.get('view'):
             child = children[row['child_run_id']]
             row['view'] = with_run_warnings(row['view'], loads_json(child.get('warnings_json'), []), admin=role == 'admin',
@@ -1036,6 +1092,147 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
 
 BUCKET_LABELS = dict(problem='有问题', manual='需人工', running='运行中', not_finished='未完成', clear='正常')
 WRITING_BUCKET_LABELS = dict(clear='已完成', running='进行中', not_finished='未完成')
+DISPLAY_BUCKETS = ('running', 'problem', 'not_finished', 'manual', 'clear', 'completed')
+
+
+def _verified_checker_display_report(item, child, original_input, version, frozen, adopted, tool_inputs):
+    from app.services.check_items_batch_report import with_decoded_trace
+    from app.services.check_runner.report import binding_for, validate_declaration
+    from app.services.common_result_exit_service import adopt_child_result
+
+    report = adopted.get('check_runner_report')
+    contract = version.get('_check_runner_contract')
+    if (not isinstance(report, dict) or report.get('schema_version') != 'check_runner/v1'
+            or not contract or frozen.get('item_key') != item['item_key'] or child['status'] not in TERMINAL):
+        return None
+    if report != loads_json(child.get('output_object_json'), None):
+        return None
+    # Reconstruct the object the checker signed from the same frozen cells and mapping it used to run.
+    identities = {(cell['file_id'], cell['file_hash'], cell['sheet']) for cell in frozen['cell_refs'].values()}
+    if len(identities) != 1:
+        return None
+    file_id, file_hash, sheet = next(iter(identities))
+    obj = dict(frozen, file_id=file_id, file_hash=file_hash, sheet=sheet, source_type='spreadsheet')
+    if tool_inputs is not None:
+        obj['tool_inputs'] = tool_inputs
+    run_id, version_id = child['run_id'], child['skill_version_id']
+    if report['binding'] != binding_for(run_id=run_id, version_id=version_id, obj=obj):
+        return None
+    adopt_child_result(dict(output=child.get('output') or '', output_object=report,
+                            trace=with_decoded_trace(child)['trace_json']),
+                       run_id=run_id, version_id=version_id, original_input=original_input, check_input=True)
+    validate_declaration(report, contract)
+    return report
+
+
+def _verified_display_report(item, child, frozen_version, *, table_tool_inputs=None):
+    from app.services.check_items_batch_report import _verified_report, with_decoded_trace
+
+    try:
+        original_input = loads_json(child.get('inputs_json'), None)
+        if not isinstance(original_input, dict):
+            return None
+        version = loads_json(child.get('skill_version_snapshot_json'), {}) or {}
+        frozen = loads_json(item.get('frozen_input_json'), {}) or {}
+        adopted = (loads_json(item.get('result_json'), {}) or {}).get('result') or {}
+        if item['profile'] == 'user_table_review/v1' and adopted.get('check_runner_report'):
+            return _verified_checker_display_report(item, child, original_input, version, frozen, adopted, table_tool_inputs)
+        plan = version.get('_material_plan_snapshot') or {}
+        schema = loads_json(plan.get('output_schema', (frozen_version or {}).get('output_schema_json')), {}) or {}
+        contract = schema.get('result_contract') or {}
+        checks = contract.get('checks') or []
+        expected = 'patient_record_report' if item['profile'] == 'encounter_batch_v1' else 'table_review_report'
+        if contract.get('schema_version') != 'check_items/v1' or contract.get('kind') != expected or not checks:
+            return None
+        report, _ = _verified_report(item, with_decoded_trace(child), frozen, adopted, {check['check_id'] for check in checks})
+        return report
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def _reader_issue_name(object_name, aspect_name):
+    from app.services.result_display import reader_text
+
+    names = [reader_text(name) for name in (object_name, aspect_name)]
+    if all(name and not re.fullmatch(r'(?:sha256:|rs_)?[a-fA-F0-9-]{32,}', name) for name in names):
+        return ' · '.join(names)
+    return None
+
+
+def _checker_problem(report, object_label):
+    from app.services.check_runner.ledger import TECHNICAL_GAPS
+
+    issues = {(cell['target_id'], cell['check_id']) for cell in report['cells']
+              if cell['code'] == 'issue' and cell['gap'] not in TECHNICAL_GAPS}
+    if not issues:
+        return None
+    # A checker's unit text can contain the whole original table row.
+    targets = [unit['unit_id'] for unit in report['units']]
+    targets.append(report['group']['group_id'])
+    for target_id in targets:
+        for check in report['checks']:
+            if (target_id, check['check_id']) in issues:
+                representative = _reader_issue_name(object_label, check['label'])
+                if representative:
+                    return 'problem', representative
+    return 'problem', None
+
+
+def display_outcome(row, report):
+    """Reader status and representative problem, separate from the workbook classification."""
+    from app.services.check_items_batch_report import _item_status
+
+    c, view, decision = row.get('result_completion') or {}, row.get('view') or {}, row.get('decision') or {}
+    status = row.get('execution_status')
+    if row.get('result_unverified'):
+        if status in TERMINAL:
+            return ('completed' if status == 'success' else 'not_finished'), None
+        return ('running' if status in RUNNING else None), None
+    if row.get('state') == 'running':
+        return 'running', None
+    if row.get('result_kind') == 'writing':
+        if status not in (*TERMINAL, *RUNNING):
+            return None, None
+        return ('completed' if row['bucket'] == 'clear' else 'not_finished'), None
+    if report and report.get('schema_version') == 'check_runner/v1':
+        if problem := _checker_problem(report, row['label']):
+            return problem
+    elif report:
+        coverage = report['coverage_snapshot']
+        objects = {obj['object_id']: obj.get('name') for obj in coverage.get('objects') or []}
+        aspects = {check['check_id']: check.get('label') for check in coverage['checks']}
+        layered = report.get('evidence_policy') == 'layered_evidence/v1'
+        issues = {(item['object_id'], item['check_id']) for item in report['items']
+                  if _item_status(item, layered) == 'issue'}
+        if issues:
+            for object_id in coverage['object_ids']:
+                for check_id in coverage['check_ids']:
+                    if (object_id, check_id) in issues:
+                        representative = _reader_issue_name(objects.get(object_id), aspects.get(check_id))
+                        if representative:
+                            return 'problem', representative
+            return 'problem', None
+    if decision:
+        for check in decision['rules']['checks']:
+            if (decision['checks'].get(check['id'], {}).get('hit_count') or 0) > 0:
+                return 'problem', _reader_issue_name(row['label'], check['label'])
+    if ((status in TERMINAL and status != 'success') or (c.get('state') == 'incomplete' and (
+            report or c.get('stop_reasons') or view.get('organized') is False or row.get('state') == 'not_checked'))):
+        return 'not_finished', None
+    if status in RUNNING:
+        return ('not_finished' if row.get('state') == 'not_checked' else 'running'), None
+    if status != 'success':
+        return None, None
+    if decision:
+        return ('manual' if row['bucket'] == 'manual' else 'clear'), None
+    if (row.get('state') == 'manual_required' or any(f.get('unverified') for f in (
+            *(view.get('fields') or []), *(view.get('sections') or [])))):
+        return 'manual', None
+    if report and (c.get('manual_count') or c.get('state') == 'coverage_unknown'):
+        return 'manual', None
+    if report and c.get('can_claim_clear') is True:
+        return 'clear', None
+    return 'completed', None
 
 
 def row_bucket(row):
@@ -1162,15 +1359,30 @@ def project_batch_row(row, *, writing_batch=False, reader=True):
     return row
 
 
-def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None, problem=None, only_pending=False) -> dict:
+def filter_batch_rows(rows, *, display=None, problem=None, only_pending=False, display_bucket=None):
+    from app.services.decision_result_presentation import picked
+
+    selected = picked(rows, display, problem)
+    if only_pending:
+        selected = [r for r in selected if (r.get('review_pending_count') or 0) > 0]
+    if display_bucket:
+        selected = [r for r in selected if r.get('display_bucket') == display_bucket]
+    return selected
+
+
+def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None, problem=None,
+               only_pending=False, display_bucket=None) -> dict:
     rows, shape = batch_rows(conn, parent_run_id, user_id=user_id, role=role)
     counts = dict.fromkeys(BUCKET_LABELS, 0)
     for row in rows:
         counts[row['bucket']] += 1
-    from app.services.decision_result_presentation import picked as filter_rows
-    picked = filter_rows(rows, display, problem)
-    if only_pending:
-        picked = [r for r in picked if (r.get('review_pending_count') or 0) > 0]
+    eligible = filter_batch_rows(rows, display=display, problem=problem, only_pending=only_pending)
+    display_counts = dict.fromkeys(DISPLAY_BUCKETS, 0)
+    for row in eligible:
+        bucket = row.get('display_bucket')
+        if bucket is not None:
+            display_counts[bucket] += 1
+    picked = filter_batch_rows(eligible, display_bucket=display_bucket) if display_bucket else eligible
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))
     from app.services.runtime_limit_visibility import safe_batch_counts as batch_counts
     diagnostic = {}
@@ -1183,11 +1395,14 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
     decision = any(r.get('decision') or r.get('decision_batch') for r in rows)
     from app.services.decision_result_presentation import batch_rules
     rules = batch_rules(conn, parent_run_id, rows) if decision else None
+    page = [{**row, 'child_run_id': None} if row.get('reasons') == ['病历不可查看'] else row
+            for row in picked[offset:offset + limit]]
     return dict(**diagnostic, schema=VIEW_SCHEMA, source='batch', run_id=parent_run_id, total=len(rows), counts=counts,
+                display_total=len(eligible), display_counts=display_counts,
                 **({'result_kind': 'writing'} if any(r.get('result_kind') == 'writing' for r in rows) else {}),
                 **({'decision_projection': batch_projection(rows, rules=rules), 'decision_rules_unavailable': rules is None} if decision else {}),
                 completion_counts=completion_counts,
-                filtered=len(picked), offset=offset, rows=picked[offset:offset + limit], shape=shape,
+                filtered=len(picked), offset=offset, rows=page, shape=shape,
                 unfinished=bool(counts['running']))
 
 

@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
+import { getRunResultStatus } from "@/lib/run-result-status";
+import { trialResultAnchor, type TrialReadback } from "./TrialResult";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -60,7 +63,8 @@ export function trialSummary(detail?: SavedVersionPreviewDetail | null): { concl
 const conclusionOf = (detail?: SavedVersionPreviewDetail | null) =>
   detail?.result_view && detail.result_view.source === "author" ? detail.result_view.conclusion?.display || detail.result_view.conclusion?.value || null : null;
 
-export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, stale, disabled, onAssist, onApplyEdit, onRegenerate, onGoReview, onGoShape, onOpenPicker, register, onRunStarted, decision, revision, rulesHash, onGoRule }: {
+export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, stale, disabled, onAssist, onApplyEdit, onRegenerate, onGoReview, onGoShape, onOpenPicker, register, onRunStarted, decision, revision, rulesHash, onGoRule, shownDetail }: {
+  shownDetail?: TrialReadback | null;
   formDraftId: string; versionId: string; skillId: string; shape: AuthorShapeValue | null | undefined; assist: AuthoringAssist;
   stale: boolean; disabled: boolean; decision?: DecisionRules | null; revision?: number; rulesHash?: string | null; onGoRule?: (id:string)=>void;
   onAssist: (next: AuthoringAssist) => void; onApplyEdit: (edit: ReviewEdit) => boolean;
@@ -75,7 +79,10 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
   const rounds = assist.trial_rounds || [];
   const [exampleRefresh,setExampleRefresh]=useState(0);
   const [roundsSaving,setRoundsSaving]=useState(false);
-  const [details, setDetails] = useState<Record<string, SavedVersionPreviewDetail>>({});
+  const [savedDetails, setDetails] = useState<Record<string, TrialReadback>>({});
+  const shownRunId = shownDetail?.run_id;
+  const details = useMemo(() => shownDetail ? { ...savedDetails, [shownDetail.run_id]: shownDetail } : savedDetails,
+    [savedDetails, shownDetail]);
   const [fixing, setFixing] = useState<string | null>(null);
   const [kind, setKind] = useState<TrialFeedbackKind>("not_a_problem");
   const [text, setText] = useState("");
@@ -192,12 +199,12 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
     setFixing(null); setDiagnosis(null); setText("");
   }
   async function saveExamples() {
-    const runs = (current?.runs || []).filter(r => r.verdict);
+    if (unconfirmedExamples) return;
     setWorking("examples"); setError(null);
     try {
-      for (const run of runs) {
+      for (const run of markedRuns) {
         const got = conclusionOf(details[run.run_id]) || "";
-        const conclusion = run.verdict === "right" ? got : expected[run.run_id] || "";
+        const conclusion = exampleChoices.has(run.run_id) ? expected[run.run_id] : run.verdict === "right" ? got : "";
         // A result without a conclusion (a guide, a letter) is kept by what the author said about it.
         const note = run.verdict === "wrong" ? run.feedback?.text || (conclusion ? "" : "作者认定这次结果不对")
           : conclusion ? "" : `作者认定这次结果是对的：${trialSummary(details[run.run_id]).text}`;
@@ -222,7 +229,23 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
   }
 
   const options = shape?.conclusion?.options || [];
-  const verdictCount = (current?.runs || []).filter(r => r.verdict).length;
+  const markedRuns = (current?.runs || []).filter(r => r.verdict);
+  const verdictCount = markedRuns.length;
+  const exampleChoices = new Map<string, { value: string; label: string }[]>();
+  for (const run of markedRuns) {
+    const conclusion = details[run.run_id]?.result_view?.conclusion;
+    if (run.verdict === "wrong" && options.length) {
+      exampleChoices.set(run.run_id, [...options, "待人工判断"].map(value => ({ value, label: value })));
+    } else if (run.verdict === "right" && conclusion?.value && conclusion.display && conclusion.value !== conclusion.display) {
+      exampleChoices.set(run.run_id, [
+        { value: conclusion.display, label: `平台核验结论：${conclusion.display}` },
+        { value: conclusion.value, label: `作者选项：${conclusion.value}` },
+      ]);
+    }
+  }
+  const unconfirmedExamples = markedRuns.some(run => !details[run.run_id] || (
+    exampleChoices.has(run.run_id) && !exampleChoices.get(run.run_id)?.some(option => option.value === expected[run.run_id])
+  ));
   const wrong = (current?.runs || []).filter(r => r.verdict === "wrong");
   const compared = previous && current && current.change !== undefined
     // The latest run of the same material is what the change led to; earlier attempts are superseded.
@@ -240,11 +263,18 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
         <th className="px-2 py-1">材料</th><th className="px-2 py-1">上一轮</th><th className="px-2 py-1">这一轮</th><th className="px-2 py-1">变化</th></tr></thead>
         <tbody>{compared.map(({ before, after }) => {
           const a = trialSummary(details[before.run_id]), b = trialSummary(after ? details[after.run_id] : null);
-          const changed = after && details[after.run_id] && TERMINAL.has(details[after.run_id].status) && (a.conclusion !== b.conclusion || a.text !== b.text);
+          const change = a.conclusion !== b.conclusion ? "结论变了" : a.text !== b.text ? "摘要内容变了" : "";
+          const changed = !!after && !!details[after.run_id] && TERMINAL.has(details[after.run_id].status) && !!change;
           return <tr key={before.run_id} className="border-t border-faint align-top"><td className="px-2 py-1">{before.label}</td>
-            <td className="px-2 py-1"><span className={changed ? "line-through text-muted-foreground" : ""}>{a.conclusion ? `${a.conclusion} · ` : ""}{a.text}</span></td>
-            <td className="px-2 py-1">{after ? `${b.conclusion ? `${b.conclusion} · ` : ""}${b.text}` : "还没重跑"}</td>
-            <td className="px-2 py-1">{!after ? "—" : changed ? "变了" : TERMINAL.has(details[after.run_id]?.status || "") ? "没变" : "…"}</td></tr>;
+            <td className="px-2 py-1">{details[before.run_id] ? <RunResultStatusBadge run={details[before.run_id]} /> : "正在读取…"}</td>
+            <td className="px-2 py-1">{after ? details[after.run_id] ? <RunResultStatusBadge run={details[after.run_id]} /> : "正在读取…" : "还没重跑"}</td>
+            <td className="px-2 py-1">
+              {!after ? "—" : changed ? change : TERMINAL.has(details[after.run_id]?.status || "") ? "没变" : "…"}
+              {after && <div className="mt-1 space-x-2">
+                <a className="text-primary underline" href={`/skill-runs/${encodeURIComponent(before.run_id)}`}>看上次结果</a>
+                <a className="text-primary underline" href={shownRunId === after.run_id ? `#${trialResultAnchor(after.run_id)}` : `/skill-runs/${encodeURIComponent(after.run_id)}`}>看这次结果</a>
+              </div>}
+            </td></tr>;
         })}</tbody></table></div></section>}
     {(current?.runs || []).map(run => {
       const detail=details[run.run_id];
@@ -252,11 +282,19 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
         disabled={disabled || stale || roundsSaving} onAssist={onAssist} onGoRule={onGoRule!} onExampleSaved={()=>setExampleRefresh(v=>v+1)}/>;
       if(decision)return <article id={`trial-${run.run_id}`} key={run.run_id}><p role="status">{run.label}：{detail && TERMINAL.has(detail.status)?serviceInterrupted(detail.status,detail.error_text)?interruptionMessage:'这次没形成可核对的规则结果，请重新试跑。':'正在读取试跑结果…'}</p>
         {detail && TERMINAL.has(detail.status) && <Button disabled={disabled || stale || !!working} onClick={()=>void rerunRound('原输入重新试跑',[run])}>用原输入重新试跑</Button>}</article>;
-      const summary = trialSummary(detail);
+      const summary = detail && getRunResultStatus(detail);
       const settled = details[run.run_id] && TERMINAL.has(details[run.run_id].status);
       return <article id={`trial-${run.run_id}`} key={run.run_id} aria-label={`试跑 ${run.label}`} className={`space-y-2 rounded-md border p-3 ${run.verdict === "wrong" ? "border-danger-border" : ""}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p><span className="font-medium">{run.label}</span>　{summary.conclusion ? <span className="rounded-full bg-secondary px-2">{summary.conclusion}</span> : null} <span className="text-muted-foreground">{summary.text}</span></p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{run.label}</span>
+            {shownRunId === run.run_id ? <a href={`#${trialResultAnchor(run.run_id)}`} className="text-primary underline">查看上方结果</a>
+              : <>
+                {detail && summary ? <><RunResultStatusBadge run={detail} />{summary.detailNote && <span className="text-muted-foreground">{summary.detailNote}</span>}</>
+                  : !detail && <span className="text-muted-foreground">正在读取…</span>}
+                <a href={`/skill-runs/${encodeURIComponent(run.run_id)}`} className="text-primary underline">查看本次结果</a>
+              </>}
+          </div>
           <div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">结果对吗？</span>
             <Button size="sm" variant={run.verdict === "right" ? "default" : "outline"} disabled={disabled || !settled}
               onClick={() => mark(run, run.verdict === "right" ? null : "right", null, null)}>对</Button>
@@ -301,11 +339,11 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
       <h3 className="font-medium">对照例子</h3>
       <p className="text-xs text-muted-foreground">把你标过对错的试跑存下来，连同你认定的结论。以后改描述或发新版前跑一遍，结论和你认定的不一样就会标出来。</p>
       {!decision && verdictCount > 0 && <div className="space-y-2">
-        {wrong.filter(r => options.length).map(run => <label key={run.run_id} className="flex flex-wrap items-center gap-2 text-xs">{run.label} 你认定的结论
+        {markedRuns.filter(run => exampleChoices.has(run.run_id)).map(run => <label key={run.run_id} className="flex flex-wrap items-center gap-2 text-xs">{run.label} 你认定的结论
           <select aria-label={`${run.label} 你认定的结论`} className="h-8 rounded-md border px-2" value={expected[run.run_id] || ""}
             onChange={event => setExpected(value => ({ ...value, [run.run_id]: event.target.value }))}>
-            <option value="">请选</option>{[...options, "待人工判断"].map(o => <option key={o} value={o}>{o}</option>)}</select></label>)}
-        <Button size="sm" variant="outline" disabled={disabled || working === "examples" || wrong.some(r => options.length && !expected[r.run_id])}
+            <option value="">请选</option>{exampleChoices.get(run.run_id)?.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>)}
+        <Button size="sm" variant="outline" disabled={disabled || working === "examples" || unconfirmedExamples}
           onClick={() => void saveExamples()}>{working === "examples" ? "正在保存…" : `存为对照例子（${verdictCount} 份）`}</Button></div>}
       {!decision && examples.length > 0 && <div className="space-y-1">
         {examples.map(example => {

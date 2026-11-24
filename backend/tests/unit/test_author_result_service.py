@@ -2,6 +2,7 @@ from tests.support import test_env  # noqa: F401
 
 import json
 import unittest
+from copy import deepcopy
 
 from pydantic import ValidationError
 
@@ -419,10 +420,91 @@ class OrganizeTests(unittest.TestCase):
                            call_model=lambda *a: self.fail('no call'))
         self.assertEqual(out['state'], 'manual_required')
 
+    def test_unadopted_item_prose_never_reaches_the_author_sections(self):
+        shape = dict(kind='sections', sections=[dict(key='report', title='本次结果')])
+        valid = {**item('合成方面甲', 'issue', '发现合法问题', [KB_BASIS]), 'adoption_status': 'adopted'}
+        rejected = dict(item('合成方面乙', 'not_checked', '未完成'), adoption_status='rejected',
+                        reason='硬拦理由样本', recommendation='硬拦建议样本',
+                        rejected_citations=[dict(code='source_ref_unknown_or_unsent', claim={'quote': '硬拦出处样本'})])
+        withheld = dict(item('合成方面丙', 'not_checked', '未完成'), adoption_status='not_adopted',
+                        raw_answer=dict(reason='未采纳原理由样本'), reason='未采纳理由样本', recommendation='未采纳建议样本')
+        result = dict(status='success', output_object=check_items(valid, rejected, withheld))
+        stored = deepcopy(result)
+
+        def model(messages, _):
+            text = messages[1]['content']
+            self.assertIn('发现合法问题', text)
+            self.assertIn('建议合成方面甲', text)
+            self.assertIn('合成方面乙｜未检查｜原因：', text)
+            self.assertIn('合成方面丙｜未检查｜原因：', text)
+            self.assertNotRegex(text, r'硬拦(?:理由|建议|出处)样本|未采纳(?:原理由|理由|建议)样本')
+            return reply({'本次结果': '发现合法问题，另有未完成项。', '_sources': {}})
+
+        from app.services.skill_result_view_service import author_view
+        view = author_view(svc.organize(version(shape), result, call_model=model))
+        self.assertEqual(view['sections'][0]['text'], '发现合法问题，另有未完成项。')
+        self.assertEqual(result['output_object'], stored['output_object'])
+
+    def test_record_author_shape_receives_gap_instead_of_blocked_issue_or_clear_claim(self):
+        report = dict(analysis_completion='completed', facts=[], issues=[{
+            'record_evidence_status': 'blocked', 'problem': '硬拦问题原文',
+            'reasoning': '硬拦理由原文', 'recommendation': '硬拦建议原文',
+        }])
+        shape = dict(kind='sections', sections=[dict(key='report', title='本次结果')])
+
+        def model(messages, _):
+            text = messages[1]['content']
+            self.assertNotIn('硬拦', text)
+            self.assertNotIn('记录里没有发现问题', text)
+            return reply({'本次结果': '需要人工复核。', '_sources': {}})
+
+        arranged = svc.organize(version(shape), dict(status='success', output_object=report), call_model=model)
+        self.assertEqual(arranged['state'], 'manual_required')
+        self.assertIn('部分问题未通过原文核对，请人工复核。', arranged['notes'])
+
 
 
 class BoundedOrganizeTests(unittest.TestCase):
     """The arrangement step at a run's end: its own time budget, and no model call once cancel is asked."""
+
+    def test_saved_author_sections_use_clean_text_and_keep_adopted_source(self):
+        from contextlib import nullcontext
+        from unittest.mock import MagicMock, patch
+        from app.services import general_task_service as runs
+        from app.services.common_result_exit_service import seal_submission, verify_submission
+        from app.services.skill_result_view_service import author_view
+
+        shape = dict(kind='sections', sections=[dict(key='letter', title='申诉理由', cited=True)])
+        legitimate = '合成业务材料已核对'
+        diagnostic = '调用工具：search_skill_kb · retrieval_deadline_exceeded'
+        trace = {'steps': [dict(tool='search_skill_kb', result_preview=dict(
+            ok=False, error='知识库检索超时，请稍后重新提问。', error_code='retrieval_deadline_exceeded'))]}
+        kb_basis = dict(kind='kb', **KB_BASIS)
+        floor = dict(schema_version='evidence_floor/v1',
+                     findings=[dict(conclusion=diagnostic, basis=[kb_basis])],
+                     original_output=diagnostic, needs_manual=False)
+        result = seal_submission(dict(status='success', output=f'{legitimate}。\n{diagnostic}\n',
+                                      output_object=floor, trace=trace),
+                                 run_id='run-1', version={'skill_version_id': 'v1'})
+
+        def model(messages, _, **kwargs):
+            self.assertFalse(kwargs['should_stop']())
+            text = messages[1]['content']
+            self.assertIn(legitimate, text)
+            self.assertIn('指导原则.pdf', text)
+            self.assertNotIn('调用工具', text)
+            self.assertNotIn('retrieval_deadline_exceeded', text)
+            return reply({'申诉理由': legitimate, '_sources': {'申诉理由': ['B1']}})
+
+        with patch.object(runs, '_call_llm_with_tools', side_effect=model), \
+                patch.object(runs, 'get_conn', return_value=nullcontext(MagicMock())), \
+                patch.object(runs, 'fetch_one', return_value=None):
+            arranged = json.loads(runs._author_result_json(version(shape), result, run_id='run-1'))
+        view = author_view(arranged)
+        self.assertEqual(view['sections'][0]['text'], legitimate)
+        self.assertEqual(view['refs']['B1']['quote'], KB_BASIS['excerpt'])
+        self.assertNotIn(diagnostic, json.dumps(view, ensure_ascii=False))
+        self.assertTrue(verify_submission(result, run_id='run-1', version_id='v1'))
 
     def run_hook(self, *, cancel=None, seconds=None, parent_left=None, run_parent_left=None):
         from contextlib import nullcontext

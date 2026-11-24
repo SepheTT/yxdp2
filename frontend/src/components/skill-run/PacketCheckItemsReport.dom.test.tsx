@@ -79,15 +79,32 @@ test('zero objects, all excluded and missing cells never claim all clear', () =>
 test('outer success does not hide unfinished entries or publish rejected replies', () => {
   const v=report('partial');
   v.items[4].raw_answer={reason:'可能有问题 E0009'};
-  v.items[4].basis=[{...v.items[0].basis[0],quote:'# 逐字摘录\n\n- 原字段：甲'}];
+  const quote='# 药品信息\n- 药品名称: 合成样品\n- 剂量: 40mg\n- 限值： > 5\n- 备注: **原样** &lt;';
+  v.items[4].basis=[{...v.items[0].basis[0],quote}];
   const view=render(<CheckItemsReport report={v}/>);
   assert.match(view.container.textContent||'',/3 项未完成/);
   assert.equal(within(screen.getByRole('region',{name:'未完成的检查'})).getAllByRole('listitem').length,3);
   pick(/记录5.*未完成/);
-  assert.ok(detail().getByText('病程整理未完成'));
+  assert.ok(screen.getByText('病程整理未完成'));
+  assert.ok(detail().getByText('相关病程还没有整理完成，这一项暂时没有结果。'));
   assert.ok(detail().getByText('可能有问题 其他材料').closest('details'));
-  assert.equal(detail().getByText(/逐字摘录/).textContent,v.items[4].basis[0].quote);
+  const excerpt=within(detail().getByRole('heading',{name:'药品信息'}).closest('blockquote')!);
+  assert.deepEqual(excerpt.getAllByRole('listitem').map(line=>line.textContent),
+    ['药品名称: 合成样品','剂量: 40mg','限值： > 5','备注: **原样** &lt;']);
+  assert.equal(v.items[4].basis[0].quote,quote);
   assert.equal(screen.queryByText(/查看原始摘录/),null);
+});
+test('unstructured originals retain comparison signs and literal Markdown characters', () => {
+  const values=['> 5','# 注意\n- 没有键和值\n> 5'];
+  for (const quote of values) {
+    const entry=item(1,'issue');
+    entry.basis=[{...entry.basis[0],source_ref:'table_synthetic',quote}];
+    const view=render(<CheckItemsReport report={value([entry])}/>);
+    const excerpt=view.getByRole('complementary',{name:'理由与原文'}).querySelector('blockquote');
+    assert.equal(excerpt?.textContent,quote);
+    assert.equal(excerpt?.querySelector('h1,h2,h3,h4,h5,h6,ul,blockquote'),null);
+    view.unmount();
+  }
 });
 test('50×6 table keeps findings and incomplete rows in view and can expand the rest',()=>{
   const v=value(Array.from({length:50},(_,n)=>Array.from({length:6},(_,aspect)=>({
@@ -161,10 +178,216 @@ test('object and array reasons on rejected answers leave the report and unfinish
   assert.ok(detail().getByText('已完成的问题仍可查看'));
   for (const name of [/记录2.*未完成/, /记录3.*未完成/]) {
     pick(name);
-    assert.ok(detail().getByText('回答内容不完整，未采用', {selector:'p.font-medium'}));
+    assert.ok(screen.getByText('2 项未完成 · 回答内容不完整，未采用'));
+    assert.ok(detail().getByText(/请核对涉及的原文后重试/));
     assert.equal(detail().queryByText('原回答（未采用）'), null);
   }
   assert.doesNotMatch(view.container.textContent || '', /不得显示的原值|\[object Object\]/);
+});
+
+test('six known causes are counted once, an unknown cause stays independent, and safe original reasoning is available', () => {
+  const fixture = value([
+    ...Array.from({length: 6}, (_, n) => ({...item(n+1,'not_checked'), gap_reasons:['input_cap'],
+      raw_answer: {reason: `第 ${n+1} 项的原理由`}})),
+    {...item(7,'not_checked'), gap_reasons: ['new_unknown_code']},
+    {...item(8,'not_checked'), adoption_status:'rejected',
+      hard_failures:['cross_object_reference'], rejected_citations:[{code:'cross_object_reference'}],
+      raw_answer:{reason:'其他对象的硬拦原文'}, proposed_conclusion:'硬拦结论'},
+  ]);
+  fixture.completion.stop_reason = 'input_cap';
+  const page = render(<CheckItemsReport report={fixture}/>);
+  assert.equal(screen.getAllByText(/资料太多，超出一次能处理的量/).length, 1);
+  assert.ok(screen.getByText('6 项未完成 · 资料太多，超出一次能处理的量'));
+  assert.ok(screen.getByText('尚未形成可用的检查结果'));
+  pick(/记录6.*未完成/);
+  const original = detail().getByText('原回答（未采用）').closest('details')!;
+  fireEvent.click(original.querySelector('summary')!);
+  assert.ok(within(original).getByText('第 6 项的原理由'));
+  pick(/记录8.*未完成/);
+  assert.ok(screen.getByText('回答引用了其他对象的原文，未采用'));
+  assert.doesNotMatch(page.container.textContent || '', /硬拦原文|硬拦结论/);
+});
+
+for (const [kind, heading, text] of [
+  ['row', '报告说明', '本次报告的说明'],
+  ['row', '理由', ''],
+  ['sections', '核验记录', '本次报告的说明'],
+] as const) test(`author ${kind} verification flags reach both headings and the local reason for ${heading}`, () => {
+  const RunResultRenderer = require('./RunResultRenderer').RunResultRenderer as typeof import('./RunResultRenderer').RunResultRenderer;
+  const reason = '部分内容未能找到对应的已核实原文，请人工核对。';
+  const result = value([item(1, 'no_concern')]);
+  const completion: NonNullable<CheckItemsReportValue['result_completion']> = {
+    reader_attention:[], state:'complete', label:'全部已检查', coverage_known:true, expected:1, checked:1,
+    manual_count:0, issue_count:0, pending:[], manual:[], stop_reasons:[], can_claim_clear:true,
+  };
+  result.result_completion = completion;
+  const view = {
+    schema:'result_view/v1', source:'author', kind, show:'problems_only', revision:0, stale_edits:[], editable:false,
+    state:'manual_required', state_label:'需人工', organized:true, reasons:[reason], notes:[], refs:{},
+    attention:[{text:reason, sources:['reasons'], group:'manual'}],
+    fields:kind === 'row' ? [{key:'notes', label:heading, type:'cited_text', value:text, options:[],
+      multi:false, sources:[], unverified:true}, {key:'optional', label:'空的已核对说明', type:'cited_text', value:'', options:[],
+      multi:false, sources:[], unverified:false}] : [],
+    sections:kind === 'sections' ? [{key:'notes', title:heading, text, cited:true, sources:[], unverified:true}] : [],
+    conclusion:{label:'结果', options:[], value:null, display:'需人工'},
+  } satisfies import('@/lib/api').AuthorResultView;
+  render(<RunResultRenderer detail={{run_id:'author-b', status:'success', runner_scope:'general', events:[],
+    result_completion:completion, result_view:view,
+    analysis_result:{output_object:result}}} />);
+  const author = within(screen.getByTestId('author-result'));
+  const disclosure = screen.getByTestId('original-record') as HTMLDetailsElement;
+  disclosure.open = true;
+  const original = within(disclosure);
+  assert.ok(author.getByRole('heading', {name:'已检查项中未见问题，部分内容未核实'}));
+  assert.ok(original.getByRole('heading', {name:'已检查项中未见问题，报告中有内容未核实'}));
+  const link = original.getByRole('link', {name:'查看报告中未核实的内容'});
+  const target = document.getElementById(link.getAttribute('href')!.slice(1));
+  assert.match(target?.textContent || '', /未能找到对应的已核实原文/);
+  assert.equal(target?.closest('section')?.querySelector('h3')?.textContent, heading);
+  assert.equal(author.queryByText('空的已核对说明'), null);
+  assert.equal(screen.getAllByText(reason).length, 1);
+});
+
+test('standalone packet explains its own structured quotation warning', () => {
+  const checked = item(1, 'no_concern');
+  const result = value([{...checked, evidence_warnings:[{code:'literal_quote_unverified'}]}]);
+  render(<CheckItemsReport report={result} />);
+  assert.ok(screen.getByRole('heading', {name:'已检查项中未见问题'}));
+  assert.ok(screen.getByText('部分引用仍需人工核对'));
+  assert.ok(screen.getByText('这段引文没能在原文中逐字找到，请打开原文核对。'));
+  assert.equal(screen.queryByRole('link', {name:'查看报告中未核实的内容'}), null);
+});
+
+test('author and original headings distinguish all clear from a reference or scope gap', () => {
+  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+  const view = {
+    schema:'result_view/v1', source:'author', kind:'row', show:'problems_only', revision:0, stale_edits:[], editable:false,
+    state:'done', state_label:'', organized:true, reasons:[], notes:[], refs:{}, fields:[], sections:[],
+    conclusion:{label:'结论', options:[], value:'未发现问题', display:'未发现问题'},
+  } satisfies import('@/lib/api').AuthorResultView;
+  const scopeNote = '还有一类资料尚未确认是否需要检查。';
+  for (const scenario of ['clear', 'reference', 'scope'] as const) {
+    const checked = item(1, 'no_concern');
+    if (scenario === 'reference') checked.evidence_warnings = [{code:'literal_quote_unverified'}];
+    const report = value([checked]);
+    const hasScopeGap = scenario === 'scope';
+    const completion: NonNullable<CheckItemsReportValue['result_completion']> = {
+      state:hasScopeGap ? 'coverage_unknown' : 'complete', label:hasScopeGap ? '覆盖范围待核对' : '已完成',
+      coverage_known:!hasScopeGap, expected:hasScopeGap ? null : 1, checked:1, manual_count:0, issue_count:0,
+      pending:[], manual:[], stop_reasons:[], can_claim_clear:!hasScopeGap,
+      scope_note:hasScopeGap ? scopeNote : null,
+    };
+    const page = render(<RunResultRenderer detail={{run_id:'author-scope', status:'success', runner_scope:'general', events:[],
+      result_completion:completion, result_view:view, analysis_result:{output_object:report}}} />);
+    const original = page.getByTestId('original-record') as HTMLDetailsElement;
+    original.open = true;
+    for (const area of [within(page.getByTestId('author-result')), within(original)]) {
+      const clear = scenario === 'clear';
+      assert.ok(area.getByRole('heading', {name:clear ? '未发现问题' : '已检查项中未见问题'}));
+      assert.equal(area.queryByText(clear ? '已检查项中未见问题' : '未发现问题'), null);
+      assert.equal(area.queryAllByText('部分引用仍需人工核对').length, scenario === 'reference' ? 1 : 0);
+      assert.equal(area.queryAllByText(scopeNote).length, hasScopeGap ? 1 : 0);
+    }
+    page.unmount();
+  }
+});
+
+test('table findings use frozen rows and criteria and open the verified physical cells on demand', async () => {
+  const table = {file_id:'table', file_hash:'verified-frozen-hash', sheet:'结果', row_indices:[12,13], source_type:'spreadsheet'};
+  const checked = item(1,'issue');
+  const fixture = value([{...checked, check_label:'频次一致性', reason:'两次记录的频次不一致',
+    recommendation:'核对原表', basis: [
+      {...checked.basis[0], table_ref:table, row:12, column_name:'column_B', cell_ref:'c1', quote:'每日1次'},
+      {...checked.basis[0], table_ref:table, row:13, column_name:'column_A', cell_ref:'c4', quote:'每日2次'},
+    ],
+  }]);
+  fixture.coverage_snapshot = undefined;
+  fixture.table_review_contract = 'frozen_table_items_v1';
+  fixture.table_ref = table;
+  const requests: string[] = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    requests.push(String(url));
+    return Response.json({source_table:{
+      file_id:'table', file_hash:'verified-frozen-hash', sheet:'结果', header_rows:[1],
+      columns:[{column:'A', field:'column_B', levels:[{text:'频次', anchor:'A1'}]},
+        {column:'B', field:'column_A', levels:[{text:'频次', anchor:'B1'}]}],
+      rows:[{row:12,reference_text:'column_B：每日1次；column_A：',cells:[
+        {column:'A',coordinate:'A12',anchor:'A12',text:'每日1次',value:'每日1次',cell_ref:'c1'},
+        {column:'B',coordinate:'B12',anchor:'B12',text:'',value:'',cell_ref:'c2'}]},
+      {row:13,reference_text:'column_B：0；column_A：每日2次',cells:[
+        {column:'A',coordinate:'A13',anchor:'A13',text:'0',value:'0',cell_ref:'c3'},
+        {column:'B',coordinate:'B13',anchor:'B13',text:'每日2次',value:'每日2次',cell_ref:'c4'}]}],
+    }});
+  };
+  try {
+    render(<CheckItemsReport report={fixture} tableSource={{runId:'parent-run', itemIndex:4}}/>);
+    const findings = within(screen.getByRole('region',{name:'存在问题'}));
+    assert.ok(findings.getByRole('heading',{name:'第 12 至 13 行 · 频次一致性'}));
+    assert.equal(screen.getAllByText('两次记录的频次不一致').length, 1);
+    assert.equal(detail().queryByText('核对原表'), null);
+    assert.deepEqual(requests, []);
+    fireEvent.click(findings.getByRole('button',{name:'本条原文（2）'}));
+    assert.deepEqual(requests, []);
+    const selected = detail().getByText('每日2次').closest('section')!;
+    fireEvent.click(within(selected).getByRole('button',{name:'查看原行'}));
+    const original = await detail().findByRole('table',{name:'表格原行'});
+    assert.deepEqual(requests.map(url => new URL(url).pathname + new URL(url).search),
+      ['/api/v1/skill-runs/parent-run/table-review/items/4?include_source=true']);
+    assert.deepEqual(Array.from(original.querySelectorAll('td.bg-yellow-200'), cell => cell.textContent), ['每日1次','每日2次']);
+    assert.deepEqual(Array.from(original.querySelectorAll('td'), cell => cell.textContent), ['每日1次','','0','每日2次']);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('a PDF original link gets a unit only when the current quote and position are verified', async () => {
+  const row = item(1, 'issue');
+  const basis: CheckItem['basis'][number] = {...row.basis[0], source_kind:'pdf', representation:'table_text', unit_id:'table-7',
+    page_no:7, row_no:1, version_id:'record-a', parse_run_id:'frozen-parse', quote:'样本'};
+  const cells = (header: boolean, ...values: string[]) => values.map(text => ({text, header, row_span:1, col_span:1}));
+  const fetch = globalThis.fetch;
+  const requests: URL[] = [];
+  globalThis.fetch = async input => {
+    requests.push(new URL(String(input)));
+    return Response.json({version_id:'record-a', parse_run_id:'frozen-parse',
+      page:{page_no:7, parse_run_id:'frozen-parse'}, units:[{
+        unit_id:'table-7', page_no:7, raw_table_text:'项目 数值\n样本 0',
+        table_rows:[cells(true, '项目', '数值'), cells(false, '样本', '0')],
+      }]});
+  };
+  try {
+    const pageLink = '/patient-records/encounter-a?version=record-a&page=7';
+    const href = () => detail().getByRole('link', {name:'打开原文'}).getAttribute('href');
+    const matched = render(<CheckItemsReport report={value([{...row, basis:[{...basis, start:6, end:8}]}])}/>);
+    assert.equal(href(), pageLink);
+    assert.equal(requests.length, 0);
+    fireEvent.click(detail().getByRole('button', {name:'查看原行'}));
+    assert.equal(href(), pageLink);
+    const original = await detail().findByRole('table', {name:'第 2 行原文'});
+    assert.equal(original.querySelector('mark')?.textContent, '样本');
+    assert.equal(href(), pageLink + '&unit=table-7');
+
+    const mismatched = <CheckItemsReport report={value([{...row, basis:[{...basis, start:9, end:10}]}])}/>;
+    matched.rerender(mismatched);
+    assert.equal(href(), pageLink);
+    assert.ok(detail().getByText('这次没有能核对的表头或原句位置。'));
+    matched.unmount();
+
+    render(mismatched);
+    fireEvent.click(detail().getByRole('button', {name:'查看原行'}));
+    await detail().findByText('这次没有能核对的表头或原句位置。');
+    const link = detail().getByRole('link', {name:'打开原文'});
+    assert.equal(link.getAttribute('href'), pageLink);
+    assert.equal(link.closest('section')?.querySelector('mark,.bg-yellow-200'), null);
+    assert.equal(requests.length, 2);
+    for (const url of requests) {
+      assert.match(url.pathname, /\/patient-records\/versions\/record-a\/pages\/7\/content$/);
+      assert.equal(url.searchParams.get('parse_run_id'), 'frozen-parse');
+    }
+  } finally {
+    globalThis.fetch = fetch;
+  }
 });
 
 test('supplemental PDF uses its own endpoint; the actual record link still opens the frozen record page', async () => {
@@ -192,7 +415,7 @@ test('supplemental PDF uses its own endpoint; the actual record link still opens
     render(<CheckItemsReport report={value([row])}/>);
     const originals = detail().getAllByRole('link', {name:'打开原文'});
     assert.deepEqual(originals.map(link => link.getAttribute('href')), [
-      '/patient-records/encounter-a?version=record-a&page=7&unit=record-unit',
+      '/patient-records/encounter-a?version=record-a&page=7',
     ]);
     const pdf = detail().getByText('合成补充 PDF 摘录').closest('section')!;
     fireEvent.click(within(pdf).getByRole('button', {name:'查看补充原文'}));

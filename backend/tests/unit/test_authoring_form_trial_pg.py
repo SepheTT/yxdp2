@@ -62,6 +62,75 @@ class AuthoringFormTrialPGTests(unittest.TestCase):
                 with self.connection() as conn:
                     self.assertEqual(_project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)['status'], 'failed')
 
+    def test_saved_trial_keeps_published_issue_when_other_items_are_unfinished(self):
+        _, result = self.setup_version()
+        run_id = self.trial(result)
+        report = {
+            'schema_version': 'check_runner/v1', 'kind': 'object', 'units': [],
+            'checks': [{'check_id': 'a', 'label': '登记单位'}, {'check_id': 'b', 'label': '核对类别'}],
+            'cells': [
+                {'check_id': 'a', 'code': 'issue', 'target_label': '样例一'},
+                {'check_id': 'b', 'code': 'not_checked', 'target_label': '样例一', 'explanation': '缺少原文'},
+            ],
+            'completion': {'total': 2},
+        }
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET output_object_json=%s WHERE run_id=%s", (json.dumps(report), run_id))
+            detail = _project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
+            self.assertEqual(detail['result_status_facts'], {
+                'kind': 'check', 'state': 'incomplete', 'has_issues': True, 'needs_manual': False,
+                'can_claim_clear': False,
+            })
+            self.assertTrue(detail['result_completion']['pending'])
+            conn.execute("UPDATE general_runs SET output_object_json=%s WHERE run_id=%s",
+                (json.dumps({**report, 'cells': [], 'completion': {'total': 0}}), run_id))
+            detail = _project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
+            self.assertFalse(detail['result_status_facts']['has_issues'])
+            self.assertFalse(detail['result_status_facts']['can_claim_clear'])
+
+    def test_saved_current_item_report_with_scope_only_does_not_claim_clear(self):
+        from app.api.v1.skill_test import _saved_preview_status_facts
+        from app.services.check_result_completion import derive
+        from app.services.common_result_exit_service import seal_submission
+        from app.services.record_per_object_fanout import aggregate
+        from tests.unit.test_per_object_scope_service import ScopeValidation
+
+        decisions, snapshot, _ = ScopeValidation().validate(n=21)
+        result = seal_submission(aggregate(snapshot, {}, {}, scope_decisions=decisions),
+                                 run_id='r', version={'skill_version_id': 'v'}, original_input={})
+        report = result['output_object']
+        completion = derive(report, status='success')
+        self.assertEqual(report['completion']['assessed_pairs'], 0)
+        self.assertEqual(completion['checked'], 84)
+        self.assertTrue(completion['can_claim_clear'])
+        row = dict(run_id='r', skill_version_id='v', status='success', output=result['output'],
+                   trace_json=result['trace'], inputs_json={})
+        facts = _saved_preview_status_facts(row, report, completion, {})
+        self.assertEqual(facts['kind'], 'check')
+        self.assertEqual(facts['state'], 'complete')
+        self.assertFalse(facts['can_claim_clear'])
+
+    def test_writing_trial_status_uses_the_body_verification_downgrade(self):
+        _, result = self.setup_version()
+        run_id = self.trial(result)
+        report = {'record_writing': {'checkpoint_version': 'fixture'}}
+        before = dict(state='complete', label='已完成', record_writing=report['record_writing'])
+        after = dict(state='incomplete', label='未完成',
+                     record_writing=dict(reading={'completed': False}, sections={'expected': 1, 'completed': 1},
+                                         segments={'unreviewed': 1}),
+                     pending=[{'label': '正文', 'reason': '缺少已核对的正文', 'next_step': '人工核对'}])
+        verified_author = dict(kind='sections', state='not_checked', sections=[], result_completion=after)
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET output_object_json=%s,author_result_json=%s WHERE run_id=%s",
+                         (json.dumps(report), json.dumps({'shape': {'kind': 'sections'}}), run_id))
+            with patch('app.services.runtime_limit_visibility.safe_for_saved_run', return_value=before), \
+                    patch('app.services.skill_result_view_service.author_view', return_value=verified_author):
+                detail = _project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
+        self.assertEqual(detail['result_completion']['state'], 'incomplete')
+        self.assertEqual(detail['result_view']['result_completion']['state'], 'incomplete')
+        self.assertEqual(detail['result_status_facts']['kind'], 'other')
+        self.assertEqual(detail['result_status_facts']['state'], 'incomplete')
+
     def test_historical_incomplete_projection_is_preserved_in_current_studio_preview(self):
         draft, result = self.setup_version()
         run_id = self.trial(result)

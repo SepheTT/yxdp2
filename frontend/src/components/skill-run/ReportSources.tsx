@@ -1,28 +1,43 @@
 import React from 'react';
-import {citationLocationLabel,citationTargets,citationHref,hasPdfRowLocation} from '@/lib/patient-record-location';
+import {citationLocationLabel,citationTargets} from '@/lib/patient-record-location';
 export type OriginalSource = {
   source_date?:string|null; source_ref: string; excerpt: string; page_no?: number|null; locator?:import("@/lib/api").SnapshotLocator|null;
   row_no?: number|null; representation?: string;
   locators?:(import("@/lib/api").SnapshotLocator & {start?:number;end?:number;unit_start?:number;unit_end?:number;chunk_start?:number;chunk_end?:number})[];
   original_locations?:{locator:import("@/lib/api").SnapshotLocator;start:number;end:number}[]; unit_id?: string; original_page_url?: string;
-  document_name?: string; source_kind?: string; record_evidence_status?: string;
+  document_name?: string; source_kind?: string; record_evidence_status?: string; version_id?: string;
   physical_spans?: { unit_id: string; chunk_start: number; chunk_end: number }[];
   start?: number; end?: number;
 };
-export function originalSourceLinks(source: OriginalSource, encounterRef: {encounter_id: string; version_id: string}): {url: string; label: string}[] {
-  const pdfRow = hasPdfRowLocation(source);
-  const spans = (source.physical_spans || []).filter(s =>
-    (source.end === undefined || s.chunk_start < source.end) && (source.start === undefined || s.chunk_end > source.start));
-  const units = [...new Set(pdfRow ? [source.unit_id] : spans.length ? spans.map(s => s.unit_id) : [source.unit_id])];
+export function originalSourceLinks(
+  source: OriginalSource, encounterRef: {encounter_id: string; version_id: string}, verifiedPdfUnit?: string,
+): {url: string; label: string}[] {
+  const url = `/patient-records/${encodeURIComponent(encounterRef.encounter_id)}`;
+  const page = source.page_no;
+  if (source.source_kind === 'pdf' || (page != null && source.source_kind !== 'mda_medcase')) {
+    if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 || !encounterRef.version_id
+        || (source.version_id && source.version_id !== encounterRef.version_id)
+        || source.source_kind === 'basis' || source.source_kind === 'unlocated') return [];
+    const query = new URLSearchParams({version:encounterRef.version_id, page:String(page)});
+    if (verifiedPdfUnit && verifiedPdfUnit === source.unit_id) query.set('unit', verifiedPdfUnit);
+    return [{
+      url: `${url}?${query}`,
+      label: `查看原页 · 第 ${page} 页`,
+    }];
+  }
   const targets = citationTargets(source);
-  const links = targets.length ? targets.map(t => citationHref(encounterRef.encounter_id, t))
-    : source.source_kind === 'basis' || source.source_kind === 'unlocated' ? [] : units.map(unit =>
-      `/patient-records/${encodeURIComponent(encounterRef.encounter_id)}?${new URLSearchParams({
-        version: encounterRef.version_id, page: String(source.page_no), ...(unit ? {unit} : {}),
-        ...(pdfRow && Number.isSafeInteger(source.start) && Number.isSafeInteger(source.end) && source.start! >= 0 && source.end! > source.start!
-          ? {start: String(source.start), end: String(source.end), representation: source.representation!} : {})})}`);
-  if (!links.length && source.original_page_url) links.push(source.original_page_url);
-  return links.map((url, n) => ({url, label: `${targets.length ? '查看原文' : '查看原页'} · ${citationLocationLabel(source)}${links.length > 1 ? ` · 来源 ${n + 1}` : ''}`}));
+  const details = targets.length ? targets : source.page_no == null
+    ? (source.original_locations?.map(span => span.locator) || source.locators || [source.locator])
+        .flatMap(loc => loc?.version_id && loc.detail_id && loc.unit_id
+          ? [{version:loc.version_id, detail:loc.detail_id, unit:loc.unit_id}] : [])
+    : [];
+  if (details.length) {
+    return details.map((t, n) => ({
+      url: `${url}?${new URLSearchParams({version:t.version, detail:t.detail, unit:t.unit})}`,
+      label: `查看原文 · ${citationLocationLabel(source)}${details.length > 1 ? ` · 来源 ${n + 1}` : ''}`,
+    }));
+  }
+  return source.original_page_url ? [{url:source.original_page_url, label:`查看原页 · ${citationLocationLabel(source)}`}] : [];
 }
 export function ReportSources({ sources, encounterRef }: { sources: OriginalSource[];
   encounterRef: { encounter_id: string; version_id: string } }) {

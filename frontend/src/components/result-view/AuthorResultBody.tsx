@@ -2,7 +2,7 @@ import ReactMarkdown from "react-markdown";
 import React, { type ReactNode } from "react";
 import { markdownRemarkPlugins } from "@/lib/markdown-utils";
 import type { ResultSource } from "@/lib/api";
-import { sourceLabel } from "./SourcePanel";
+import { sourceIdentity, sourceLabel } from "./SourcePanel";
 
 const { renderToStaticMarkup } = require("react-dom/server") as { renderToStaticMarkup: (body: ReactNode) => string };
 
@@ -19,11 +19,22 @@ type MarkdownNode = {
   data?: Record<string, unknown>;
 };
 
-function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean) {
+function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fallbackSources: string[]) {
   const text = (value: string): MarkdownNode => ({ type: "text", value });
-  const source = (ids: string[]): MarkdownNode => ({ type: "resultSource", data: {
-    hName: "button", hProperties: { "data-source-ids": ids.join(",") }, hChildren: [],
-  } });
+  const cited = new Set<string>();
+  let inParagraph = new Set<string>();
+  const source = (ids: string[]): MarkdownNode[] => {
+    const remaining = ids.filter(id => {
+      const identity = sourceIdentity(refs[id], id, refs);
+      if (inParagraph.has(identity)) return false;
+      inParagraph.add(identity);
+      cited.add(identity);
+      return true;
+    });
+    return remaining.length ? [{ type: "resultSource", data: {
+      hName: "button", hProperties: { "data-source-ids": remaining.join(",") }, hChildren: [],
+    } }] : [];
+  };
   const inline = (value: string): MarkdownNode[] => {
     if (writing) return value ? [text(value)] : [];
     const parts: MarkdownNode[] = [];
@@ -32,7 +43,7 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean) {
       if (!Object.prototype.hasOwnProperty.call(refs, match[1])) continue;
       const at = match.index ?? 0;
       if (at > end) parts.push(text(value.slice(end, at)));
-      parts.push(source([match[1]]));
+      parts.push(...source([match[1]]));
       end = at + match[0].length;
     }
     if (end < value.length) parts.push(text(value.slice(end)));
@@ -47,8 +58,8 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean) {
       const matched = (writing ? match[0] : match[1]).match(/[PBRFS]\d+/g) || [];
       const ids = writing ? [...new Set(matched)] : matched;
       const valid = ids.filter(id => Object.prototype.hasOwnProperty.call(refs, id));
-      if (writing && valid.length) parts.push(source(valid));
-      if (!writing) for (const id of valid) parts.push(source([id]));
+      if (writing && valid.length) parts.push(...source(valid));
+      if (!writing) for (const id of valid) parts.push(...source([id]));
       if (valid.length < ids.length) parts.push(text("（出处未核实）"));
       end = at + match[0].length;
     }
@@ -59,13 +70,20 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean) {
     const walk = (node: MarkdownNode) => {
       if (["link", "linkReference", "code", "inlineCode", "html"].includes(node.type)) return;
       if (!node.children) return;
+      const previous = inParagraph;
+      if (["paragraph", "heading", "tableCell"].includes(node.type)) inParagraph = new Set<string>();
       node.children = node.children.flatMap(child => {
         if (child.type === "text" && typeof child.value === "string") return replace(child.value);
         walk(child);
         return [child];
       });
+      inParagraph = previous;
     };
     walk(tree);
+    if (!tree.children || !fallbackSources.length) return;
+    const remaining = fallbackSources.filter(id => refs[id] && !cited.has(sourceIdentity(refs[id], id, refs)));
+    const buttons = remaining.flatMap(id => source([id]));
+    if (buttons.length) tree.children.push({ type: "paragraph", children: buttons });
   };
 }
 
@@ -75,12 +93,13 @@ function sourceKind(source: ResultSource) {
     : source.source_kind === "table_object" ? "原表" : "依据";
 }
 
-export function AuthorResultBody({ text, refs, selected = null, onSelect, exportMode = false, writing = false, wordAnchor }: {
+export function AuthorResultBody({ text, refs, fallbackSources = [], selected = null, onSelect, exportMode = false, writing = false, wordAnchor }: {
   text: string; refs: Record<string, ResultSource>; selected?: string | null;
+  fallbackSources?: string[];
   onSelect?: (ids: string[]) => void; exportMode?: boolean; writing?: boolean;
   wordAnchor?: (ids: string[]) => string;
 }) {
-  return <ReactMarkdown remarkPlugins={[...markdownRemarkPlugins(), sourcePlugin(refs, writing)]}
+  return <ReactMarkdown remarkPlugins={[...markdownRemarkPlugins(), sourcePlugin(refs, writing, fallbackSources)]}
     components={{ button: ({ node }) => {
       const group = String(node?.properties?.["data-source-ids"] || node?.properties?.dataSourceIds || "");
       const ids = group.split(",");
@@ -89,8 +108,8 @@ export function AuthorResultBody({ text, refs, selected = null, onSelect, export
       if (!source) return null;
       const kinds = new Set(ids.map(ref => sourceKind(refs[ref])));
       const kind = kinds.size === 1 ? sourceKind(source) : "出处";
-      const entry = ids.length > 1 ? `${kind}·${ids.length}` : kind;
       const label = ids.length > 1 ? `查看本句 ${ids.length} 处原文` : sourceLabel(source, id, refs);
+      const entry = ids.length > 1 ? `${kind}·${ids.length}` : label;
       if (exportMode && wordAnchor) return <a href={wordAnchor(ids)}>（{entry}）</a>;
       if (exportMode) return <span>（{label}）</span>;
       return <button type="button" onClick={() => onSelect?.(ids)} aria-pressed={selected === group}
@@ -101,6 +120,6 @@ export function AuthorResultBody({ text, refs, selected = null, onSelect, export
     } }}>{text}</ReactMarkdown>;
 }
 
-export function authorBodyWordHtml(text: string, refs: Record<string, ResultSource>, wordAnchor?: (ids: string[]) => string): string {
-  return renderToStaticMarkup(<AuthorResultBody text={text} refs={refs} writing={!!wordAnchor} wordAnchor={wordAnchor} exportMode />);
+export function authorBodyWordHtml(text: string, refs: Record<string, ResultSource>, wordAnchor?: (ids: string[]) => string, fallbackSources?: string[]): string {
+  return renderToStaticMarkup(<AuthorResultBody text={text} refs={refs} fallbackSources={fallbackSources} writing={!!wordAnchor} wordAnchor={wordAnchor} exportMode />);
 }
