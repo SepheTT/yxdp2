@@ -100,6 +100,45 @@ class Schedule(unittest.TestCase):
             write=self.setup_schedule(stack,{**pointer(),'status':'pending','attempts':2})
             self.assertEqual(jobs.schedule_version(None,'v'),'v');write.assert_not_called()
 
+    def test_preparation_records_only_terminal_codes_without_a_projection(self):
+        for exc, code in (
+            (ValueError('PATIENT_RECORD_NOT_READABLE'), 'PATIENT_RECORD_NOT_READABLE'),
+            (HTTPException(409, 'PATIENT_RECORD_NOT_READABLE'), 'PATIENT_RECORD_NOT_READABLE'),
+            (ValueError('SNAPSHOT_MANIFEST_CORRUPT'), 'SNAPSHOT_MANIFEST_CORRUPT'),
+            (ValueError('synthetic unclassified detail'), 'PATIENT_RECORD_INDEX_INVALID_INPUT'),
+        ):
+            with self.subTest(code=code, exception=type(exc).__name__), ExitStack() as stack:
+                write = self.setup_schedule(stack)
+                stack.enter_context(patch.object(index, 'index_context', side_effect=exc))
+                self.assertIsNone(jobs.schedule_version(None, 'v'))
+                write.assert_called_once()
+                self.assertIn("'failed'", write.call_args.args[1])
+                self.assertEqual(write.call_args.args[2], ('v', 'pr-sourceqa-prepare-failed', 'c', code))
+
+    def test_retryable_preparation_error_keeps_pending_row_without_resetting_budget(self):
+        for error in (TimeoutError('timeout'), OSError('io'), ValueError('SNAPSHOT_DIRECTORY_NOT_READY')):
+            with self.subTest(exception=type(error).__name__), ExitStack() as stack:
+                write = self.setup_schedule(stack, {**pointer(), 'status': 'pending', 'attempts': 2})
+                stack.enter_context(patch.object(index, 'index_context', side_effect=error))
+                with self.assertRaises(type(error)) as raised:
+                    jobs.schedule_version(None, 'v')
+                self.assertIs(raised.exception, error)
+                write.assert_not_called()
+
+    def test_preparation_failure_cannot_write_after_version_changes_or_during_active_lease(self):
+        for stamps, row in (
+            (('before', 'after'), None),
+            (('same', 'same'), {**pointer(), 'status': 'running'}),
+        ):
+            with self.subTest(stamps=stamps), ExitStack() as stack:
+                write = self.setup_schedule(stack, row)
+                stack.enter_context(patch.object(index, 'index_context',
+                                                 side_effect=ValueError('PATIENT_RECORD_NOT_READABLE')))
+                stack.enter_context(patch.object(index, 'metadata_stamp', side_effect=stamps))
+                stack.enter_context(patch.object(jobs.jobs, 'locked_version', return_value=VERSION))
+                self.assertIsNone(jobs.schedule_version(MagicMock(), 'v'))
+                write.assert_not_called()
+
     def test_fast_scan_selects_only_database_candidates(self):
         old=datetime(2026,9,30,0,tzinfo=timezone.utc)
         new=datetime(2026,9,30,2,tzinfo=timezone.utc)

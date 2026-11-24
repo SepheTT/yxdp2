@@ -19,6 +19,17 @@ from app.services.patient_record_runtime_source import metadata
 from app.services import patient_record_job_process as jobs
 
 ATTEMPTS = 3
+PREPARATION_FAILED_PROJECTION = 'pr-sourceqa-prepare-failed'
+
+
+def _has_terminal_structure(conn, version_id, parse_run_id, *, newer_than=None):
+    sql = """SELECT 1 FROM patient_record_structures
+        WHERE version_id=%s AND parse_run_id=%s AND status IN ('complete','failed')"""
+    params = (version_id, parse_run_id)
+    if newer_than is not None:
+        sql += ' AND updated_at::timestamptz>%s'
+        params += (newer_than,)
+    return fetch_one(conn, sql + ' LIMIT 1', params) is not None
 
 
 def schedule_version(conn, version_id):
@@ -28,20 +39,55 @@ def schedule_version(conn, version_id):
     if version.get('source_kind')=='mda_medcase':
         if metadata(version).get('processing_mode')!='full': return None
     run=parsing.bound_run(conn,version)
-    structure=(structures.readable_row(conn,version_id,run['parse_run_id'])
-               or structures.current_row(conn,version_id,run['parse_run_id']))
-    if not structure or structure['status'] not in {'complete','failed'}: return None
+    parse_run_id = run['parse_run_id']
     stamp=index.metadata_stamp(conn,version)
-    context,_=index.index_context(conn,version)
-    projection=index.projection(context); collection=get_settings().qdrant_collection
+    if conn is not None and not _has_terminal_structure(conn, version_id, parse_run_id):
+        return None
+    collection = get_settings().qdrant_collection
+    preparation_error = None
+    try:
+        structure = (structures.readable_row(conn, version_id, parse_run_id)
+                     or structures.current_row(conn, version_id, parse_run_id))
+        if not structure or structure['status'] not in {'complete', 'failed'}:
+            return None
+        context, _ = index.index_context(conn, version)
+        projection = index.projection(context)
+    except Exception as exc:
+        error, retryable = failure(exc)
+        if error == 'STRUCTURE_ARTIFACT_MISSING_OR_CORRUPT' and isinstance(exc.__cause__, OSError):
+            raise
+        # At preparation there is no claim or retry budget yet. Wait for a
+        # new structure when the current material reports that it is unreadable.
+        unreadable = error == 'PATIENT_RECORD_NOT_READABLE' or (
+            isinstance(exc, HTTPException) and exc.status_code == 409
+            and exc.detail == 'PATIENT_RECORD_NOT_READABLE')
+        if retryable and not unreadable:
+            raise
+        preparation_error = 'PATIENT_RECORD_NOT_READABLE' if unreadable else error
     # Projection may read a large immutable snapshot. Fence after that work,
     # without holding the QA publication row during artifact IO/CPU work.
     if conn is not None:
         locked=jobs.locked_version(conn,version_id)
         if not locked or index.metadata_stamp(conn,locked)!=stamp: return None
     row=index.index_row(conn,version_id)
+    if row and row['status']=='running': return None
+    if preparation_error:
+        if row and conn is not None:
+            complete = row['status'] == 'complete' and row['chunk_count'] > 0
+            recorded_failure = (row['status'] == 'failed' and row['projection_id'] == PREPARATION_FAILED_PROJECTION
+                                and row.get('error_code') == preparation_error)
+            if (complete or recorded_failure) and not _has_terminal_structure(
+                    conn, version_id, parse_run_id, newer_than=row['updated_at']):
+                return None
+        execute(conn, """INSERT INTO patient_record_sourceqa_indexes
+            (version_id,projection_id,chunk_count,collection_name,status,error_code)
+            VALUES(%s,%s,0,%s,'failed',%s) ON CONFLICT(version_id) DO UPDATE SET
+            projection_id=EXCLUDED.projection_id,collection_name=EXCLUDED.collection_name,
+            chunk_count=0,status='failed',error_code=EXCLUDED.error_code,
+            lease_token=NULL,lease_until=0,updated_at=now()""",
+            (version_id, PREPARATION_FAILED_PROJECTION, collection, preparation_error))
+        return None
     if row:
-        if row['status']=='running': return None
         if row['status']=='failed' and row['projection_id']==projection:
             # A recovered interruption spends the remaining budget, never a new
             # budget for the same input. Other unchanged failures stay terminal.
