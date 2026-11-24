@@ -1127,6 +1127,7 @@ test('saved trial result uses the host completion for two submitted manual check
   await mount('result',savedBridge(),d);
   const result=within(screen.getByTestId('patient-record-report'));
   assert.ok(result.getByRole('heading',{level:2,name:'未发现问题，2 项需人工确认'}));
+  assert.ok(result.getByText('部分引用仍需人工核对'));
   assert.equal(result.getAllByRole('button',{name:/需人工$/}).length,2);
   assert.equal(result.queryByRole('region',{name:'未完成的检查'}),null);
   assert.equal(calls.some(call=>call.name==='read-run' && call.payload===run.run_id),true);

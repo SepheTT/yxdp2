@@ -817,6 +817,7 @@ def list_skill_runs(
 ) -> dict[str, Any]:
     from functools import lru_cache
     from app.services.patient_record_run_access import bound_run_read_where
+    from app.services.saved_run_status import read_authorized_run_status_facts
 
     @lru_cache(maxsize=2)
     def record_access(alias):
@@ -851,8 +852,11 @@ def list_skill_runs(
         + "FROM page_keys JOIN general_runs gr USING (run_id) LEFT JOIN skills s ON s.skill_id=gr.skill_id"
         " ORDER BY gr.created_at DESC",
         tuple([*params, page_size, max(page - 1, 0) * page_size]))
-    subjects = _run_list_subjects(conn, [row['run_id'] for row in rows])
+    page_run_ids = [row['run_id'] for row in rows]
+    subjects = _run_list_subjects(conn, page_run_ids)
+    result_facts = read_authorized_run_status_facts(conn, page_run_ids)
     for row in rows:
+        row['result_status_facts'] = result_facts.get(row['run_id'])
         if row.pop('archive_acl_candidate', False) and row['can_archive']:
             row['can_archive'] = not run_archive_read_error(conn, row['run_id'], user_id=user_id, role=role)
         row['display_subtitle'] = subjects.get(row['run_id'], '文本输入')
@@ -1370,26 +1374,8 @@ def get_skill_run_detail(
             analysis['patient_record_report_view'] = {**analysis['patient_record_report_view'], 'result_completion': c}
         if normalized.get('result_view'):
             normalized['result_view']['result_completion'] = c
-    from app.services.run_result_status_projection import classify_run_result, project_run_result_facts
-
-    version = loads_json(author.get('skill_version_snapshot_json'), {})
-    version = version if isinstance(version, dict) else {}
-    schema = loads_json(version.get('output_schema') or version.get('output_schema_json'), {}) or {}
-    contract = schema.get('result_contract') if isinstance(schema, dict) else None
-    kind = classify_run_result(contract if isinstance(contract, dict) else None, report, version=version,
-                               declared_kind='other' if c and c.get('record_writing') else None)
-    # Check-item reports reaching here have already passed the identity and submission checks above.
-    verified_items = isinstance(report, dict) and report.get('schema_version') == 'check_items/v1'
-    has_published_issues = False
-    if verified_items:
-        from app.services.check_items_batch_report import _item_status
-
-        layered = report.get('evidence_policy') == 'layered_evidence/v1'
-        has_published_issues = any(_item_status(item, layered) == 'issue' for item in report['items'])
-    normalized['result_status_facts'] = project_run_result_facts(
-        normalized.get('status'), kind, completion=c if verified_items or kind == 'other' else None,
-        has_published_issues=has_published_issues,
-    )
+    from app.services.saved_run_status import read_authorized_run_status_facts
+    normalized['result_status_facts'] = read_authorized_run_status_facts(conn, [run_id]).get(run_id)
     from app.services.skill_result_view_service import result_reader_view
     normalized['technical_access'] = role == 'admin'
     if role != 'admin':

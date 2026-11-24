@@ -275,16 +275,6 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
   const problemText = `发现 ${issues.groups} 个问题${withRecords(issues)}`;
   const manualText = `${manual.groups} 项需人工确认${withRecords(manual)}`;
   const empty = model.objects.length === 0 && (completion?.expected ?? report.completion?.expected_pairs) === 0;
-  let heading = '已完成';
-  if (processing) heading = ['检查中', issues.groups && problemText, manual.groups && manualText].filter(Boolean).join('，');
-  else if (issues.groups) heading = manual.groups ? `${problemText}，另有 ${manualText}` : problemText;
-  else if (model.unfinishedCount || completion?.state === 'incomplete' || !completion && report.completion.status === 'not_completed')
-    heading = manual.groups ? `检查未完成，已有 ${manualText}` : '检查未完成';
-  else if (empty && complete) heading = '未找到符合条件的对象';
-  else if (excluded && complete) heading = '本次检查均不涉及';
-  else if (manual.groups) heading = model.counts.no_concern ? `已检查项中未见问题，${manualText}` : manualText;
-  else if (model.counts.no_concern) heading = '已检查项中未见问题';
-
   const applicable = model.entries.filter(entry => !['not_checked', 'not_applicable'].includes(entry.category));
   const missingReferenceCodes = ['literal_quote_unverified', 'quote_missing', 'reference_original_basis_missing'];
   const referenceWarning = applicable.flatMap(({item}) => item.evidence_warnings || [])
@@ -296,6 +286,23 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
     : referenceGap ? '请打开对应检查项，核对引用和原文。' : null;
   const referenceReview = referenceGap ? '部分引用仍需人工核对' : '';
   const authorReferenceReview = authorUnverified ? '部分内容未核实' : '';
+
+  let heading = '已完成';
+  let scopeReview: string | null = null;
+  if (processing) heading = ['检查中', issues.groups && problemText, manual.groups && manualText].filter(Boolean).join('，');
+  else if (issues.groups) heading = manual.groups ? `${problemText}，另有 ${manualText}` : problemText;
+  else if (model.unfinishedCount || completion?.state === 'incomplete' || !completion && report.completion.status === 'not_completed')
+    heading = manual.groups ? `检查未完成，已有 ${manualText}` : '检查未完成';
+  else if (empty && complete) heading = '未找到符合条件的对象';
+  else if (excluded && complete) heading = '本次检查均不涉及';
+  else if (manual.groups && complete) heading = `未发现问题，${manualText}`;
+  else if (model.counts.no_concern) {
+    const scopeUnconfirmed = !complete || completion?.can_claim_clear === false;
+    heading = scopeUnconfirmed || referenceGap || authorUnverified ? '已检查项中未见问题' : '未发现问题';
+    if (manual.groups) heading += `，${manualText}`;
+    if (scopeUnconfirmed) scopeReview = completion?.scope_note || '尚未确认是否已覆盖全部检查范围。';
+  } else if (manual.groups) heading = manualText;
+
   const general = applicable.filter(entry => model.layered && usesGeneralPolicy(entry.item));
   const hasRule = applicable.some(entry => entry.item.basis.some(basis => basis.role === 'local_rule_original'));
   const hasReference = applicable.some(entry => entry.item.basis.some(basis => basis.role === 'reference_original'));
@@ -306,5 +313,5 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
   const gapText = referenceGapShown ? (materials ? '部分项目未引用指南原文' : '未引用指南原文') : '';
   const standard = [knownStandard, gapText].filter(Boolean).join('，') || '请查看各项出处';
   const detailNote = heading === '已完成' ? '这次没有记录检查结论' : '';
-  return {heading, complete, empty, excluded, processing, standard, referenceGapShown, referenceReason, referenceReview, authorReferenceReview, detailNote};
+  return {heading, complete, empty, excluded, processing, standard, referenceGapShown, referenceReason, referenceReview, authorReferenceReview, scopeReview, detailNote};
 }

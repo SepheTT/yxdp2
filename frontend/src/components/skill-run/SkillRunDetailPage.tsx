@@ -13,6 +13,7 @@ import { batchProcessProgress, type BatchCompletionSummary } from './batchComple
 import { getRunResultStatus } from "@/lib/run-result-status";
 import { formatVersionDisplay } from "@/lib/version-label";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
 import { normalizeRunReturnHref } from "@/lib/skill-studio-navigation";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -161,18 +162,16 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
   }
 
   const batchKind = batchResultKind(detail);
-  const completion = detail.result_completion;
   const resultFacts = detail.result_status_facts;
   const resultStatus = getRunResultStatus(detail);
   const active = resultStatus?.label === "进行中";
-  const detailNote = resultStatus?.detailNote;
   const additionalNote = resultStatus?.label === "有问题"
     ? [
         resultFacts?.state === "incomplete" ? "另有内容没跑完" : "",
         resultFacts?.needs_manual || resultFacts?.state === "coverage_unknown" ? "另有内容需人工核对" : "",
       ].filter(Boolean).join("，")
     : "";
-  const statusNote = detailNote || (additionalNote && `${additionalNote}。`)
+  const statusNote = (!batchKind && resultStatus?.detailNote) || (additionalNote && `${additionalNote}。`)
     || (detail.status === "cancelled" ? "已取消" : undefined);
   const calls = pairProcessCalls(events, detail.status);
   const current = [...calls].reverse().find(c => c.state === 'active');
@@ -196,8 +195,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
     <Header />
     <Main><div className="mx-auto max-w-[1240px]">
       <RunWorkbenchShell overview={batchOverview} title={title} breadcrumbs={breadcrumbs} keepWorkspaceMounted={Boolean(batchKind)}
-        statusLabel={resultStatus?.label}
-        statusBadge={resultStatus?.variant}
+        status={resultStatus ? <RunResultStatusBadge run={detail} /> : null}
         statusNote={statusNote}
         objectLabel={detail.object_display_name} objectLabelTitle={resultFacts?.kind === 'other' ? '材料' : undefined}
         versionLabel={batchKind ? null : formatVersionDisplay({ versionNumber: detail.capability_version_number })}
@@ -218,7 +216,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
         records={showResult => <RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed}
           technicalAccess={technicalAccess} batchProgress={batchKind ? batchProcessProgress(detail.status, batchSummary) : undefined}
           packetProgress={runStages.packet_progress} businessStages={runStages.business_stages}
-          incompleteResult={resultFacts?.state === 'incomplete'} partialResult={isPartialWritingCompletion(completion)}
+          incompleteResult={resultFacts?.state === 'incomplete'} partialResult={isPartialWritingCompletion(detail.result_completion)}
           onViewResult={!batchKind && (!active || detail.error) ? showResult : undefined} />}
       />
     </div></Main>

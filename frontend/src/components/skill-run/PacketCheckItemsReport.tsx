@@ -38,6 +38,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
   const table = !!report.table_review_contract;
   const c = report.completion;
   const coverage = report.result_completion;
+  const scopeNote = summary.scopeReview || coverage?.scope_note;
   const stop = c?.stop_reason && (stopReasons[c.stop_reason] || '本次已停止，请查看逐项未完成原因');
   const runtimeLimit = coverage?.runtime_limits;
   const unfinishedGroups = new Map<string, {explanation: ReturnType<typeof reportItemExplanation>; entries: ReportItem[]}>();
@@ -51,7 +52,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
   }
   const stopGrouped = [...unfinishedGroups.values()].some(group => group.explanation.title === stop
     || c.stop_reason === 'time_cap' && group.explanation.title === '检查时间已用完');
-  const attention = coverage?.reader_attention?.filter(item => item.text !== coverage.label &&
+  const attention = coverage?.reader_attention?.filter(item => item.text !== coverage.label && item.text !== scopeNote &&
     item.text !== summary.referenceReason && item.sources.some(source => ['coverage_gap', 'runtime_limits', 'stop_reasons'].includes(source))
     && !(stopGrouped && (item.text === runtimeLimit?.message
       || item.text.includes(stop || '\0') || item.text.includes('检查时间已用完') && c.stop_reason === 'time_cap')));
@@ -66,7 +67,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
       <div className="min-w-0 space-y-5">
         <section className="space-y-1">
           <h2 className={`text-xl font-semibold ${model.issues.length ? 'text-danger-fg' : model.manual.length || model.unfinishedCount ? 'text-warning-fg' : ''}`}>
-            {[summary.heading, summary.referenceReview, summary.authorReferenceReview && '报告中有内容未核实'].filter(Boolean).join('，')}
+            {[summary.heading, summary.authorReferenceReview && '报告中有内容未核实'].filter(Boolean).join('，')}
           </h2>
           {summary.detailNote && <p className="text-sm text-muted-foreground">{summary.detailNote}</p>}
           {(summary.referenceReason || authorReferenceId) && <p className="text-sm text-warning-fg">
@@ -79,8 +80,9 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
               : coverage?.state === 'incomplete' ? '，本次检查未完成'
                 : summary.complete && !summary.empty && !summary.excluded ? '，全部已检查' : ''}
           </p>
+          {summary.referenceReview && <p className="text-sm text-warning-fg">{summary.referenceReview}</p>}
           <p className="text-sm text-muted-foreground"><strong>判断标准</strong>　{summary.standard}</p>
-          {coverage?.scope_note && <p className="text-sm text-muted-foreground">{coverage.scope_note}</p>}
+          {scopeNote && <p className="text-sm text-muted-foreground">{scopeNote}</p>}
           <RuntimeLimitNotice simple value={runtimeLimit} hideMessage={stopGrouped}/>
           {stopNotes.map(note => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
           {report.object_scope && <section aria-label="范围核对汇总" className="text-sm text-muted-foreground">

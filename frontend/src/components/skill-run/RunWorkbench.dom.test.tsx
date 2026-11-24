@@ -172,12 +172,13 @@ const detail: SkillRunDetail = {
   const view = render(
     <RunWorkbenchShell
       title="制度问答助手"
-      statusLabel="运行完成"
+      status={<span>已完成</span>}
       actions={<button onClick={() => { rerunRequested = true; }}>用这份材料再跑一次</button>}
       workspace={<div>模块化结果</div>}
       records={<div>文字执行记录</div>}
     />,
   );
+  assert.ok(view.getByText("已完成"));
   fireEvent.click(view.getByRole("button", { name: "用这份材料再跑一次" }));
   assert.equal(rerunRequested, true);
   assert.match(view.container.textContent || "", /模块化结果/);

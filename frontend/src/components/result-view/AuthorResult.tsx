@@ -229,7 +229,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   const hasReferenceTarget = Boolean(referenceField || referenceSection);
   const localNotes = new Set(visibleSections.flatMap(section => sectionNotes(section.title)));
   const runtime = view.result_completion?.runtime_limits;
-  const shownStates = [writing ? view.result_completion?.scope_note : null, view.conclusion?.display, view.state_label, packetSummary?.heading];
+  const shownStates = [writing ? view.result_completion?.scope_note : null, view.conclusion?.display, view.state_label,
+    packetSummary?.heading, packetSummary?.scopeReview];
   const publicReminders = [...new Set([
     ...attention.filter(item => !localNotes.has(item)).map(item => item.text),
     ...(!attention.some(item => item.sources.includes("runtime_limits")) && runtime?.message ? [runtime.message] : []),
@@ -237,7 +238,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   ])].filter(text => !shownStates.includes(text));
   const stateBadge = view.state === "done" ? null
     : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
-  const packetHeading = packetSummary && [packetSummary.heading, packetSummary.authorReferenceReview || packetSummary.referenceReview]
+  const packetHeading = packetSummary && [packetSummary.heading, packetSummary.authorReferenceReview]
     .filter(Boolean).join("，");
   const packetReason = packetSummary?.referenceReason;
   if (packetReason && !publicReminders.includes(packetReason)) publicReminders.push(packetReason);
@@ -247,6 +248,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     <div className={`min-w-0 space-y-5 ${writing ? "flex-[3_1_460px]" : "flex-[3_1_560px]"}`}>
       {packetHeading && <div className="space-y-1"><h2 className="text-lg font-semibold">{packetHeading}</h2>
         {packetSummary?.detailNote && <p className="text-sm text-muted-foreground">{packetSummary.detailNote}</p>}
+        {packetSummary?.referenceReview && <p className="text-sm text-warning-fg">{packetSummary.referenceReview}</p>}
+        {packetSummary?.scopeReview && <p className="text-sm text-muted-foreground">{packetSummary.scopeReview}</p>}
       </div>}
       {view.conclusion && (showAuthorConclusion || view.editable || view.conclusion.edit) ? <div className="group space-y-2">
         <div className="flex flex-wrap items-center gap-3">

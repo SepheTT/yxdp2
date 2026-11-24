@@ -252,9 +252,44 @@ test('standalone packet explains its own structured quotation warning', () => {
   const checked = item(1, 'no_concern');
   const result = value([{...checked, evidence_warnings:[{code:'literal_quote_unverified'}]}]);
   render(<CheckItemsReport report={result} />);
-  assert.ok(screen.getByRole('heading', {name:'已检查项中未见问题，部分引用仍需人工核对'}));
+  assert.ok(screen.getByRole('heading', {name:'已检查项中未见问题'}));
+  assert.ok(screen.getByText('部分引用仍需人工核对'));
   assert.ok(screen.getByText('这段引文没能在原文中逐字找到，请打开原文核对。'));
   assert.equal(screen.queryByRole('link', {name:'查看报告中未核实的内容'}), null);
+});
+
+test('author and original headings distinguish all clear from a reference or scope gap', () => {
+  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+  const view = {
+    schema:'result_view/v1', source:'author', kind:'row', show:'problems_only', revision:0, stale_edits:[], editable:false,
+    state:'done', state_label:'', organized:true, reasons:[], notes:[], refs:{}, fields:[], sections:[],
+    conclusion:{label:'结论', options:[], value:'未发现问题', display:'未发现问题'},
+  } satisfies import('@/lib/api').AuthorResultView;
+  const scopeNote = '还有一类资料尚未确认是否需要检查。';
+  for (const scenario of ['clear', 'reference', 'scope'] as const) {
+    const checked = item(1, 'no_concern');
+    if (scenario === 'reference') checked.evidence_warnings = [{code:'literal_quote_unverified'}];
+    const report = value([checked]);
+    const hasScopeGap = scenario === 'scope';
+    const completion: NonNullable<CheckItemsReportValue['result_completion']> = {
+      state:hasScopeGap ? 'coverage_unknown' : 'complete', label:hasScopeGap ? '覆盖范围待核对' : '已完成',
+      coverage_known:!hasScopeGap, expected:hasScopeGap ? null : 1, checked:1, manual_count:0, issue_count:0,
+      pending:[], manual:[], stop_reasons:[], can_claim_clear:!hasScopeGap,
+      scope_note:hasScopeGap ? scopeNote : null,
+    };
+    const page = render(<RunResultRenderer detail={{run_id:'author-scope', status:'success', runner_scope:'general', events:[],
+      result_completion:completion, result_view:view, analysis_result:{output_object:report}}} />);
+    const original = page.getByTestId('original-record') as HTMLDetailsElement;
+    original.open = true;
+    for (const area of [within(page.getByTestId('author-result')), within(original)]) {
+      const clear = scenario === 'clear';
+      assert.ok(area.getByRole('heading', {name:clear ? '未发现问题' : '已检查项中未见问题'}));
+      assert.equal(area.queryByText(clear ? '已检查项中未见问题' : '未发现问题'), null);
+      assert.equal(area.queryAllByText('部分引用仍需人工核对').length, scenario === 'reference' ? 1 : 0);
+      assert.equal(area.queryAllByText(scopeNote).length, hasScopeGap ? 1 : 0);
+    }
+    page.unmount();
+  }
 });
 
 test('table findings use frozen rows and criteria and open the verified physical cells on demand', async () => {

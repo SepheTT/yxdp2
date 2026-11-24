@@ -58,6 +58,12 @@ test('card badge uses the shared status, while the card keeps the coverage notic
   assert.ok(markup(published).includes(base.coverage_note!));
   assert.doesNotMatch(markup(published), /这次没有记录检查结论/);
   assert.match(markup({ ...published, status: 'running' }), />进行中</);
+  for (const unit of ['record', 'object'] as const) {
+    const batch = markup({ ...base, counts: { ...base.counts!, unit },
+      result_status_facts: { kind: 'check', state: 'unknown' } });
+    assert.match(batch, />已完成</);
+    assert.doesNotMatch(batch, /这次没有记录检查结论/);
+  }
   const unknown = markup({ ...published, status: 'unknown', progress_label: '有问题' });
   assert.doesNotMatch(unknown, />有问题<|>没跑完<|>已完成<|这次没有记录检查结论/);
   assert.match(unknown, /查看完整报告/);

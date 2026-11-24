@@ -276,8 +276,8 @@ test('a never-started batch shows its actual execution without rewriting parent 
 test('a closed parent with a stopped queued item does not imply a running check',()=>{
  const {batchReportCompletionMessage}=require('./batchCompletionCopy');
  const summary={status:'success',items:[{execution_status:'queued',started_at:null,stop_requested:true}]};
- assert.match(batchReportCompletionMessage(summary),/有 1 份未完成/);
- assert.match(batchReportCompletionMessage({status:'success',items:[{execution_status:'running',started_at:'saved-start',stop_requested:true}]}),/仍有 1 份检查在运行/);
+ assert.match(batchReportCompletionMessage(summary),/^有 1 份未完成/);
+ assert.match(batchReportCompletionMessage({status:'success',items:[{execution_status:'running',started_at:'saved-start',stop_requested:true}]}),/^仍有 1 份检查在运行/);
 });
 test('a restarted parent without child counts does not claim that checks ended',async()=>{
  state={status:'failed',can_generate:false,failure_code:'batch_report_children_running'};

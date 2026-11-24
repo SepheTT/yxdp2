@@ -1491,7 +1491,9 @@ test("walkthrough: generating moves to the trial; uploaded runtime file and Mark
   await React.act(async () => { runnerProps.onSavedVersionRunChange({ runId: preview.run_id, running: false, detail: preview }); });
   assert.ok(screen.getByRole("heading", { name: "合成结果" }));
   assert.equal(screen.getByText("已读取").tagName, "STRONG");
-  assert.ok(screen.getByRole("table")); assert.ok(screen.getByText("查看原文"));
+  assert.ok(screen.getByRole("table"));
+  assert.equal(screen.queryByText("查看原文"), null);
+  assert.equal(screen.queryByText("技术详情"), null);
   assert.ok(screen.getByText(/发布后在对话结果面板可下载/));
 });
 

@@ -1,9 +1,8 @@
 "use client";
 
 import Link from 'next/link';
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { PageHeader, type PageHeaderProps } from '@/components/shared/PageHeader';
-import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
 type WorkbenchTab = 'workspace' | 'records';
@@ -14,12 +13,12 @@ export type RunWorkbenchShellProps = {
   keepWorkspaceMounted?: boolean;
   objectLabelTitle?: string;
   title: string; versionLabel?: string | null;
-  statusLabel?: string; statusBadge?: ComponentProps<typeof Badge>['variant']; statusSummary?: string | null;
+  status?: ReactNode; statusSummary?: string | null;
   durationLabel?: string | null;
   workspace: ReactNode; records: ReactNode | ((showResult: () => void) => ReactNode); defaultTab?: WorkbenchTab; actions?: ReactNode; objectLabel?: string | null;
   startedLabel?: string; startedAt?: string | null; operatorLabel?: string | null; active?: boolean;
 };
-export function RunWorkbenchShell({title, statusLabel, statusBadge = 'secondary', versionLabel, workspace, records,
+export function RunWorkbenchShell({title, status, versionLabel, workspace, records,
   defaultTab = 'workspace', actions, objectLabel, startedLabel = '开始时间', startedAt, operatorLabel, active,
   statusSummary, durationLabel, overview, breadcrumbs, statusNote, keepWorkspaceMounted = false, objectLabelTitle = "检查对象"}: RunWorkbenchShellProps) {
   const [tab, setTab] = useState<WorkbenchTab>(defaultTab);
@@ -40,8 +39,8 @@ export function RunWorkbenchShell({title, statusLabel, statusBadge = 'secondary'
             </nav>
           ) : null}
           <PageHeader title={title} />
-          {(statusLabel || objectLabel) ? <div className="flex flex-wrap items-center gap-3">
-            {statusLabel ? <Badge variant={statusBadge}>{statusLabel}</Badge> : null}
+          {(status || objectLabel) ? <div className="flex flex-wrap items-center gap-3">
+            {status}
             {objectLabel ? <p className="text-sm text-muted-foreground">{objectLabelTitle}：{objectLabel}</p> : null}
           </div> : null}
           {statusNote && <p className="text-sm text-muted-foreground">{statusNote}</p>}

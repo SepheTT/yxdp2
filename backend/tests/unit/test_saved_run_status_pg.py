@@ -1,0 +1,172 @@
+"""Run badges use the same authorized and sealed facts on each formal read."""
+from tests.support import test_env  # noqa: F401
+
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from unittest import TestCase
+from unittest.mock import patch
+from uuid import uuid4
+
+from app.core.config import get_settings
+from app.core.database import dumps_json, get_conn
+from app.services import saved_run_status
+from app.services.check_items_contract import LABELS, build_check_items_report, freeze, table_declaration
+from app.services.common_result_exit_service import seal_submission
+from app.services.evidence_floor_service import qualify_item
+from app.services.skill_run_router_service import get_skill_run_detail, list_skill_runs, SkillRunRouteError
+from tests.support.pg_temp_schema import set_up_temp_pg_schema
+
+
+class SavedRunStatusPg(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        set_up_temp_pg_schema(cls, prefix='run_status')
+
+    def setUp(self):
+        self.actor = dict(user_id=uuid4().hex, role='member', department=None, is_department_head=False)
+        self.skill_id, self.check_version, self.text_version = (uuid4().hex for _ in range(3))
+        self.now = datetime.now(timezone.utc)
+        self.sequence = 0
+        self.conn = self.enterContext(get_conn())
+        settings = replace(get_settings(), feature_general_engine=True)
+        self.enterContext(patch('app.services.skill_run_router_service.get_settings', return_value=settings))
+        self.enterContext(patch('app.services.packet_result_recovery_service.schedule_terminal_packet_recovery'))
+        self.conn.execute("""INSERT INTO users(user_id, username, password_hash, role, created_at, updated_at)
+            VALUES (%s, %s, 'synthetic', 'member', %s, %s)""",
+            (self.actor['user_id'], self.actor['user_id'], self.now, self.now))
+        self.conn.execute("""INSERT INTO skills(skill_id, skill_name, skill_code, skill_category,
+            applicable_review_type, status, created_at, updated_at)
+            VALUES (%s, '合成能力', %s, 'general', 'general', 'published', %s, %s)""",
+            (self.skill_id, self.skill_id, self.now, self.now))
+        for version_id, kind in ((self.check_version, 'table_review_report'), (self.text_version, 'text')):
+            self.conn.execute("""INSERT INTO skill_versions(skill_version_id, skill_id, version_label,
+                output_schema_json, created_at) VALUES (%s, %s, '1', %s, %s)""",
+                (version_id, self.skill_id, dumps_json({'result_contract': {'kind': kind}}), self.now))
+
+    def insert_run(self, *, codes=None, status='success', owner=None, batch=False, bad_seal=False):
+        run_id = uuid4().hex
+        version_id = self.text_version if codes is None else self.check_version
+        inputs = {'input_text': '合成输入', 'input_files': [], 'options': {}}
+        if batch:
+            inputs['_table_review'] = {'kind': 'user_table_review/v1', 'inputs': {}}
+        result = {'output': '合成正文', 'output_object': None, 'trace': {}}
+        if codes is not None:
+            checks = [dict(check_id=f'c{i}', label='合成检查', instruction='核对合成材料') for i in range(len(codes))]
+            contract = table_declaration(checks, description='合成用例')
+            ref = dict(item_key='test-row', file_id='test-file', file_hash='test-hash',
+                       sheet='原表', row_indices=[7], source_type='spreadsheet')
+            snapshot = freeze(contract, {'test-row': {'name': '合成对象'}}, complete=True, generation={},
+                context={'general_run_id': run_id, 'table_ref': ref}, version_id=version_id)
+            items, findings = {}, {}
+            for check, code in zip(contract['checks'], codes):
+                if code is None:
+                    continue
+                key = ('test-row', check['check_id'])
+                basis = [dict(role='object_original', document_name='原表', row_no=7, quote='原文')]
+                if code == 'issue':
+                    basis.append(dict(role='reference_original', document_name='规则', page_no=1, quote='依据'))
+                draft = dict(object_id=key[0], check_id=key[1], conclusion_code=code, conclusion=LABELS[code],
+                             reason=f'【{LABELS[code]}】合成原因', recommendation='合成建议')
+                items[key], findings[key] = qualify_item(draft, check, basis, object_collection='table_objects')
+            report, floor = build_check_items_report(snapshot, items, findings)
+            result['output_object'] = report
+            result['trace']['evidence_floor'] = floor
+            seal_submission(result, run_id=run_id, version={'skill_version_id': version_id}, original_input=inputs)
+            if bad_seal:
+                result['output'] += '篡改'
+        self.sequence += 1
+        self.conn.execute("""INSERT INTO general_runs(run_id, skill_id, skill_version_id, user_id,
+            input_text, status, created_at, inputs_json, output, output_object_json, trace_json,
+            completion_summary_json, visibility_scope, run_purpose)
+            VALUES (%s, %s, %s, %s, '合成输入', %s, %s, %s, %s, %s, %s, %s, 'user', 'production_review')""",
+            (run_id, self.skill_id, version_id, owner or self.actor['user_id'], status,
+             self.now + timedelta(seconds=self.sequence), dumps_json(inputs), result['output'],
+             dumps_json(result['output_object']), dumps_json({'agent_trace': result['trace']}),
+             dumps_json(dict(state='complete', issue_count=999, can_claim_clear=True))))
+        return run_id
+
+    def get_list(self, **filters):
+        return list_skill_runs(self.conn, skill_id=self.skill_id, **self.actor, **filters)
+
+    def get_detail(self, run_id):
+        return get_skill_run_detail(self.conn, run_id, **self.actor)
+
+    def assert_facts(self, run_id, *, kind, state, issues=False, manual=False, clear=False):
+        expected = dict(kind=kind, state=state, has_issues=issues, needs_manual=manual, can_claim_clear=clear)
+        row = next(row for row in self.get_list()['items'] if row['run_id'] == run_id)
+        self.assertEqual(row['result_status_facts'], expected)
+        self.assertEqual(self.get_detail(run_id)['result_status_facts'], expected)
+
+    def test_published_issue_survives_other_item_not_checked(self):
+        self.assert_facts(self.insert_run(codes=('issue', None)), kind='check', state='incomplete', issues=True)
+
+    def test_cancelled_ledger_only_promotes_verified_published_issues(self):
+        self.assert_facts(self.insert_run(codes=('issue', None), status='cancelled'),
+                          kind='check', state='incomplete', issues=True)
+        self.assert_facts(self.insert_run(codes=('no_concern', None), status='cancelled'),
+                          kind='check', state='incomplete')
+
+    def test_clear_and_manual_use_the_validated_items(self):
+        self.assert_facts(self.insert_run(codes=('no_concern',)), kind='check', state='complete', clear=True)
+        self.assert_facts(self.insert_run(codes=('manual_required',)), kind='check', state='complete', manual=True)
+
+    def test_tampered_seal_cannot_publish_an_issue_or_green_opening(self):
+        run_id = self.insert_run(codes=('issue',), bad_seal=True)
+        self.assertEqual(self.get_list()['items'][0]['result_status_facts'], dict(kind='check', state='unknown',
+            has_issues=False, needs_manual=False, can_claim_clear=False))
+        with self.assertRaises(SkillRunRouteError) as denied:
+            self.get_detail(run_id)
+        self.assertEqual(denied.exception.status_code, 409)
+
+    def test_only_authorized_paginated_keys_enter_one_projection_query(self):
+        old = self.insert_run(codes=('no_concern',))
+        self.insert_run(codes=('issue',), owner=uuid4().hex)
+        recent = self.insert_run(codes=('issue', None))
+        with patch.object(saved_run_status, 'fetch_all', wraps=saved_run_status.fetch_all) as query:
+            result = self.get_list(page_size=1)
+            query.assert_called_once()
+            self.assertEqual(query.call_args.args[2][-1], [recent])
+            self.assertEqual(result['total'], 2)
+        with patch.object(saved_run_status, 'fetch_all', wraps=saved_run_status.fetch_all) as query:
+            self.assertEqual(self.get_list(page=2, page_size=1)['items'][0]['run_id'], old)
+            query.assert_called_once()
+            self.assertEqual(query.call_args.args[2][-1], [old])
+        with patch.object(saved_run_status, 'fetch_all', wraps=saved_run_status.fetch_all) as query:
+            self.assertEqual(self.get_list(page=3, page_size=1)['items'], [])
+            query.assert_not_called()
+
+    def test_batch_remains_candidate_and_non_checks_follow_execution(self):
+        self.assert_facts(self.insert_run(codes=('issue',), batch=True), kind='check', state='unknown')
+        self.assert_facts(self.insert_run(), kind='other', state='complete')
+        self.assert_facts(self.insert_run(status='failed'), kind='other', state='incomplete')
+
+    def test_record_report_uses_verified_run_binding_and_published_issues(self):
+        run_id = self.insert_run()
+        encounter_id, version_id, document_id, file_id = (uuid4().hex for _ in range(4))
+        self.conn.execute('INSERT INTO encounters(encounter_id, uploaded_by, created_at) VALUES (%s, %s, %s)',
+            (encounter_id, self.actor['user_id'], self.now))
+        self.conn.execute("""INSERT INTO files(file_id, original_name, file_sha256, file_size_bytes,
+            created_at, storage_backend, source_channel)
+            VALUES (%s, '合成材料', 'test', 1, %s, 'virtual', 'patient_record_upload')""", (file_id, self.now))
+        self.conn.execute("INSERT INTO documents(document_id, owner_kind, created_at) VALUES (%s, 'encounter', %s)",
+            (document_id, self.now))
+        self.conn.execute("""INSERT INTO encounter_versions(version_id, encounter_id, document_id, file_id, file_sha256,
+            uploaded_by, upload_sequence, idempotency_key, created_at) VALUES (%s, %s, %s, %s, 'test', %s, 1, %s, %s)""",
+            (version_id, encounter_id, document_id, file_id, self.actor['user_id'], version_id, self.now))
+        self.conn.execute("""INSERT INTO encounter_run_bindings(run_id, encounter_id, version_id, context_json, created_at)
+            VALUES (%s, %s, %s, '{}', %s)""", (run_id, encounter_id, version_id, self.now))
+
+        report = dict(encounter_ref=dict(encounter_id=encounter_id, version_id=version_id),
+            record_evidence_status='verified', clinical_review_status='pending_pharmacist_review',
+            facts=[dict(fact_id='f1', assertion='合成材料内容')],
+            issues=[dict(problem='合成问题', fact_ids=['f1'], record_evidence_status='verified', basis_status='source_verified')],
+            ledger=[dict(entry_id='e', verdict='not_checked', reason='合成缺口')])
+        result = dict(output='合成正文', output_object=report,
+            trace=dict(patient_record_report=dict(step='patient_record_result_contract', status='success',
+                record_evidence_status='verified')))
+        for expected, reference in ((True, version_id), (False, uuid4().hex)):
+            report['encounter_ref']['version_id'] = reference
+            seal_submission(result, run_id=run_id, version={'skill_version_id': self.text_version}, original_input='合成输入')
+            self.conn.execute('UPDATE general_runs SET output = %s, output_object_json = %s, trace_json = %s WHERE run_id = %s',
+                (result['output'], dumps_json(report), dumps_json({'agent_trace': result['trace']}), run_id))
+            self.assert_facts(run_id, kind='check', state='incomplete' if expected else 'unknown', issues=expected)

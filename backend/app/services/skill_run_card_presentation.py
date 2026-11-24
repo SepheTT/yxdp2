@@ -30,6 +30,8 @@ def present_card(conn, link, detail, *, current_user):
         coverage_note=None,
         # The report page's runAgainHref uses these same attributed skill IDs.
         can_rerun=failed and bool(detail.get('capability_skill_id') or detail.get('primary_skill_id') or detail.get('skill_id')))
+    if detail.get('result_status_facts') is not None:
+        card['result_status_facts'] = detail['result_status_facts']
     record_batch = analysis.get('batch_check_summary')
     table_batch = analysis.get('table_review_summary')
     if record_batch or table_batch:
