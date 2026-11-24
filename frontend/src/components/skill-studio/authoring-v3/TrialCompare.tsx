@@ -15,8 +15,8 @@ import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
-import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
-  getPublishGateReadinessFromError, getSavedVersionPreview, listSkillVersions, getTrialConditions, type TrialConditions,
+import { cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
+  getSavedVersionPreview, listSkillVersions, getTrialConditions, type TrialConditions,
   uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
 import { GeneralInputFields, decisionUserFields, type GeneralValues } from "@/components/skill-run/GeneralInputFields";
 import {serviceInterrupted,interruptionMessage} from "@/lib/run-interruption";
@@ -31,15 +31,6 @@ export function trialCanPublish(detail: SavedVersionPreviewDetail | null, versio
   return trialMatches(detail, version) && detail?.status === "success" && !detail.error_text && !detail.cancel_requested_at
     && !isPartialWritingCompletion(detail.result_view?.result_completion)
     && !!(detail.output?.trim() || detail.output_object || detail.artifacts.length);
-}
-export function publishError(error: unknown): string {
-  const gate = getPublishGateReadinessFromError(error);
-  if (gate) return gate.message_zh;
-  const raw = error instanceof ApiRequestError ? error.detail || error.error_code || error.message
-    : error instanceof Error ? error.message : "暂时无法发布，请稍后重试。";
-  if (raw.includes("sandbox")) return "当前版本还没有通过运行环境验证，请在专业编辑器中检查并完成验证。";
-  if (error instanceof ApiRequestError && error.status === 403) return "你目前没有发布这项能力的权限，请联系管理员。";
-  return `发布未完成：${raw}`;
 }
 function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
   return { ...previewRunResultDetail(detail),
@@ -319,7 +310,7 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
                   : approvalForTrial?.trial_valid ? '发布前需由管理员核对并批准。' : '请查看试跑核对状态。'}</span>
                 <Button asChild variant="link" size="sm" className="px-0"><a href={`#${reviewId}`}>前往试跑核对</a></Button>
               </> : undefined}
-              formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
+              onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
               onPublished={async (id, entry, message, warnings) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublishWarnings(warnings || []); setPublished(true); await onPublished?.(id); }} />
             <Button variant="outline" disabled={linking} onClick={() => void startTrial()}>重新试跑</Button></>
             : stale ? <Button disabled={regenerate.blocked || publishing || linking} onClick={() => void regenerate.run()}>

@@ -14,7 +14,7 @@ Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});d
 const api=require('@/lib/api') as typeof import('@/lib/api');
 function mock(path:string,exports:unknown){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 let versionRows=[skillVersion()],versionWait:Promise<void>|null=null;
-let stored:AuthoringBridge=bridge(),run=detail('partial'),saveFailure:unknown=null,generateFailure:unknown=null,saveWait:Promise<void>|null=null,generateWait:Promise<void>|null=null,gateReady=false,gateWaiting=true,publishFailure=false,trialMode='success';
+let stored:AuthoringBridge=bridge(),run=detail('partial'),saveFailure:unknown=null,generateFailure:unknown=null,saveWait:Promise<void>|null=null,generateWait:Promise<void>|null=null,gateReady=false,gateWaiting=true,publishFailure:Error|null=null,trialMode='success';
 let generationStatus:BridgeGenerationStatus|undefined,statusFailure:unknown=null;
 const calls:{name:string;payload:any}[]=[],edited:(string|undefined)[]=[],downloads:{blob:Blob;name:string}[]=[];
 let runnerProps:any=null,previewResult:BridgePreview|null=null;
@@ -82,7 +82,7 @@ mock('@/lib/api',{...api,
   getSavedVersionPreview:async()=>{calls.push({name:'read-run',payload:run.run_id});return clone(run);},
   cancelSavedVersionPreview:async(id:string)=>{calls.push({name:'cancel',payload:id});return {run_id:id,cancel_requested:true,status:'running',cancelled:false};},
   getDecisionPublishGate:async()=>{calls.push({name:'gate',payload:null});return {ready:gateReady,items:[{code:'record_admin_review',passed:gateReady,message:gateReady?'管理员已核对批准，可以发布。':gateWaiting?'等待管理员核对批准。':'请先完成符合发布要求的试跑。'},{code:'trial_ready',passed:gateReady||gateWaiting,message:'试跑记录已核对。'}]};},
-  publishSkillVersion:async(...args:any[])=>{calls.push({name:'publish',payload:args});if(publishFailure)throw Error('synthetic publish failure');return {};},
+  publishSkillVersion:async(...args:any[])=>{calls.push({name:'publish',payload:args});if(publishFailure)throw publishFailure;return {};},
 });
 mock('@/components/layout/header',{Header:()=>null});
 mock('@/components/chat/PatientRecordPicker',{PatientRecordPicker:({open,onSelect,onClose,title}:any)=>open?<section role="dialog" aria-label={title}><button onClick={()=>{onSelect({encounterId:'encounter-a',versionId:'record-a',label:'样例甲'});onClose();}}>使用样例甲</button><button onClick={()=>{onSelect({encounterId:'encounter-b',versionId:'record-b',label:'样例乙'});onClose();}}>使用样例乙</button></section>:null});
@@ -96,6 +96,18 @@ async function settle(ms=20){for(const style of document.querySelectorAll('style
 const onDraft=(_d:AuthoringFormDraft)=>{};const onRecordPreview=async(id:string)=>{calls.push({name:'attach',payload:id});};
 async function mount(step='draft',data:AuthoringBridge=bridge(),savedDraft=draft()){stored=clone(data);window.history.replaceState(null,'',`/skill-studio/create?draft_id=draft-synthetic&bridge_step=${step}`);render(<BridgeWorkspace draft={savedDraft} returnTo="/skill-studio" onEdit={key=>edited.push(key)} onDraft={onDraft} onRecordPreview={onRecordPreview}/>);await settle();}
 async function click(name:string|RegExp){fireEvent.click(screen.getByRole('button',{name}));await settle();}
+test('D27 saved requirements dialog cleans readback without editing the stored draft',async()=>{
+  const savedDraft=draft();
+  const original='共同办法用于：核对 U.S.。、核对分隔符是否为;。。';
+  savedDraft.questionnaire={core_questions:[{key:'C9',title:'信息不足时',readback:original}]} as AuthoringFormDraft['questionnaire'];
+  const before=clone(savedDraft);
+  await mount('draft',bridge(),savedDraft);
+  await click('查看已保存内容');
+  const dialog=screen.getByRole('dialog',{name:'查看已保存内容'});
+  assert.ok(within(dialog).getByText('共同办法用于：核对 U.S.、核对分隔符是否为;。'));
+  assert.deepEqual(savedDraft,before);
+  assert.equal(calls.some(call=>call.name==='save'),false);
+});
 test('D23 completed draft card displays both legacy and clean server readbacks',async()=>{
   const example=JSON.parse(readFileSync('../tasks/b1-authoring/d23-readback-fixture.json','utf8'));
   for(const readback of [example.baseline_readbacks.C1,example.display_readbacks.C1]){
@@ -143,7 +155,7 @@ function drugClassResult(data:AuthoringBridge):AuthoringBridge {
   }]};
   return next;
 }
-afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;generationStatus=undefined;statusFailure=null;saveWait=null;delayedSaveReply=null;generateWait=null;suggestionWait=null;suggestionFailure=null;targetWait=null;targetFailure=null;targetUnsupported=false;materialWait=null;materialFailure=null;materialResult=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;previewWait=null;trialMode='success';});
+afterEach(()=>{versionWait=null;versionRows=[skillVersion()];cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;generationStatus=undefined;statusFailure=null;saveWait=null;delayedSaveReply=null;generateWait=null;suggestionWait=null;suggestionFailure=null;targetWait=null;targetFailure=null;targetUnsupported=false;materialWait=null;materialFailure=null;materialResult=null;gateReady=false;gateWaiting=true;publishFailure=null;runnerProps=null;previewResult=null;previewWait=null;trialMode='success';});
 test('zero-guide drug target requests automatic suggestions and still needs adoption and a sample check',async()=>{
   const data=drugClassBridge();
   materialResult=drugClassResult(data);
@@ -277,7 +289,7 @@ test('manual fallback binds a material category only to author text and confirme
   materialFailure=new api.ApiRequestError(502,'failed','bridge_material_suggestion_failed');
   await mount('generate',data);
   await click('整理类别建议');
-  assert.ok(screen.getByText(/助手这次没能给出建议/));
+  assert.equal(screen.getByRole('alert').textContent,'助手这次没能给出建议，请按原要求手动填写类别。');
   assert.equal(screen.queryByRole('button',{name:'重试生成'}),null);
   await click('手动填写类别');
   const dialog=screen.getByRole('dialog',{name:'手动填写类别'});
@@ -376,15 +388,51 @@ test('material suggestions follow background, expose actual scope and do not ado
   assert.equal(within(card).queryByText(/material-class|proposal_hash|canonical_name/),null);
   assert.equal(calls.some(c=>c.name==='material-suggest'),false);assert.equal(Object.prototype.hasOwnProperty.call(stored.confirmation!,'material_selection'),false);
 });
-test('material correction failure uses the existing error area and retains all host issues and draft choices',async()=>{
+test('D27 material correction failure gives the manual next step and every known reason in one sentence',async()=>{
   await mount('generate',materialBridge('not_suggested'));
-  const issues=Array.from({length:12},(_,i)=>({item:i+1,field:['items',i,'source_ids'],reason_code:'source_not_available',message:'参考记录未从本次可选范围中完整选择，请重新整理。'}));
-  materialFailure=new api.ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{issues,model_calls_used:2,message:'raw private-document-uuid'});
+  const reason='参考记录未从本次可选范围中完整选择，请重新整理';
+  const issues=Array.from({length:12},(_,i)=>({item:i+1,field:['items',i,'source_ids'],reason_code:'source_not_available',message:reason+'。'}));
+  const reasons=issues.map(issue=>'第 '+issue.item+' 项：'+reason).join('；');
+  for(const [model_calls_used,lead] of [[2,'助手这次没能给出建议'],[0,'这次没能整理类别']] as const){
+    materialFailure=new api.ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{issues,model_calls_used,message:'raw private-document-uuid'});
+    await click('整理类别建议');
+    const text=screen.getByRole('alert').textContent!;
+    assert.equal(text,lead+'，请按原要求手动填写类别：'+reasons+'。');
+    assert.doesNotMatch(text,/。；|source_ids|reason_code|source_not_available|private-document-uuid/);
+  }
+  materialFailure=new api.ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{model_calls_used:0});
   await click('整理类别建议');
-  const text=screen.getAllByRole('alert').map(node=>node.textContent).join('');
-  assert.ok(text.length>240);assert.ok(text.includes('第 12 项'));assert.equal(/source_ids|private-document-uuid/.test(text),false);
+  assert.equal(screen.getByRole('alert').textContent,'这次没能整理类别，请按原要求手动填写类别。');
   assert.equal(calls.some(c=>c.name==='generate'),false);
   assert.equal(stored.confirmation!.target.mode,'author_scope');
+});
+test('D27 closure 2 shows the required target and reference source reasons together',async()=>{
+  await mount('generate',materialBridge('not_suggested'));
+  const issues=[
+    {item:null,field:['purpose'],reason_code:'target_binding_required',message:'当前检查范围需要确认一个有原文出处的类别，请手动填写或重新整理。'},
+    {item:1,field:['items',0,'source_ids'],reason_code:'source_not_available',message:'参考记录未从本次可选范围中完整选择，请重新整理。'},
+  ];
+  materialFailure=new api.ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{issues,model_calls_used:2});
+  await click('整理类别建议');
+  const text=screen.getByRole('alert').textContent!;
+  assert.equal(text,'助手这次没能给出建议，请按原要求手动填写类别：整理结果：当前检查范围需要确认一个有原文出处的类别，请手动填写或重新整理；第 1 项：参考记录未从本次可选范围中完整选择，请重新整理。');
+  assert.doesNotMatch(text,/。；|purpose|target_binding_required|source_ids/);
+
+  issues[0].message='不在白名单的任意后端文字。';
+  await click('整理类别建议');
+  assert.equal(screen.getByRole('alert').textContent,'助手这次没能给出建议，请按原要求手动填写类别。');
+});
+test('D27 closure 2 shows the definition basis and guideline conflict reasons',async()=>{
+  await mount('generate',materialBridge('not_suggested'));
+  const issues=[
+    {item:1,field:['items',0,'definition_basis'],reason_code:'definition_basis_not_available',message:'有参考资料时，请选择已确认的资料原文。仅在没有参考资料时可单独使用药品说明书或作者定义。'},
+    {item:1,field:['items',0,'guideline_ids'],reason_code:'guideline_basis_conflict',message:'资料出处未从已确认的原文条目中完整选择，请重新整理。'},
+  ];
+  materialFailure=new api.ApiRequestError(502,'failed','bridge_material_suggestion_failed',undefined,{issues,model_calls_used:0});
+  await click('整理类别建议');
+  const text=screen.getByRole('alert').textContent!;
+  assert.equal(text,'这次没能整理类别，请按原要求手动填写类别：第 1 项：有参考资料时，请选择已确认的资料原文。仅在没有参考资料时可单独使用药品说明书或作者定义；第 1 项：资料出处未从已确认的原文条目中完整选择，请重新整理。');
+  assert.doesNotMatch(text,/。；|definition_basis|guideline_basis_conflict|guideline_ids/);
 });
 test('one use choice, individual removal and the existing bottom action save exact material IDs and restore on refresh',async()=>{
   await mount('generate',materialBridge());fireEvent.click(screen.getByRole('radio',{name:/本版使用下列建议/}));await settle();
@@ -1120,7 +1168,33 @@ test('a late active response cannot return a saved failed trial to the running p
   assert.equal(calls.filter(c=>c.name==='attach').length,1);
 });
 test('publication waiting state uses server gate; author cannot self-approve or fake readiness from a complete report',async()=>{render(<BridgePublishPanel version={generated} versionNumber={1} name="记录核对" detail={detail('success')} stale={false} disabled={false} onBusyChange={()=>{}} onResult={()=>{}} onTrial={()=>{}} onPublished={()=>{}}/>);await settle();assert.ok(screen.getAllByText('等待管理员核对').length);assert.ok(screen.getByRole('button',{name:'刷新核对状态'}));assert.equal(screen.queryByRole('button',{name:'发布第 1 版'}),null);assert.equal(screen.queryByRole('button',{name:'自行批准'}),null);});
-test('server-passed publish still requires existing confirmation and rechecks gate/run; failure retains version and note',async()=>{gateReady=true;publishFailure=true;render(<BridgePublishPanel version={generated} versionNumber={1} name="记录核对" detail={detail('success')} stale={false} disabled={false} onBusyChange={()=>{}} onResult={()=>{}} onTrial={()=>{}} onPublished={()=>{}}/>);await settle();await click('发布第 1 版');assert.equal((screen.getByRole('button',{name:'确认发布'}) as HTMLButtonElement).disabled,true);fireEvent.change(screen.getByLabelText('版本说明（选填）'),{target:{value:'作者的版本说明'}});fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'}));await click('确认发布');assert.ok(screen.getAllByText(/这次未能发布，当前版本和试跑结果已保留/).length>0);assert.equal((screen.getByLabelText('版本说明（选填）') as HTMLTextAreaElement).value,'作者的版本说明');assert.equal(calls.filter(c=>c.name==='publish').length,1);assert.ok(calls.filter(c=>c.name==='gate').length>=2);});
+test('D27 bridge publish reports one mapped message and retains the version note',async()=>{
+  gateReady=true;
+  render(<BridgePublishPanel version={generated} versionNumber={1} name="记录核对" detail={detail('success')} stale={false} disabled={false}
+    onBusyChange={()=>{}} onResult={()=>{}} onTrial={()=>{}} onPublished={()=>{}}/>);
+  await settle();
+  await click('发布第 1 版');
+  assert.equal((screen.getByRole('button',{name:'确认发布'}) as HTMLButtonElement).disabled,true);
+  fireEvent.change(screen.getByLabelText('版本说明（选填）'),{target:{value:'作者的版本说明'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'}));
+  const dialog=screen.getByRole('dialog',{name:'发布第 1 版'});
+  const gateReason='等待管理员核对病历事实与出处并批准用于发布。';
+  const reason='请先核对这次试跑使用的材料。';
+  const failures=[
+    [new Error('synthetic_publish_failure'),'这次未能发布，当前版本和试跑结果已保留，请稍后重试。'],
+    [new api.ApiRequestError(403,'forbidden'),'你目前没有发布这项能力的权限，请联系管理员。'],
+    [new api.ApiRequestError(422,'gate',undefined,undefined,{publish_gate_readiness:{code:'encounter_trial_fact_check_required',message_zh:gateReason}}),gateReason],
+    [new api.ApiRequestError(422,'synthetic_publish_failure','synthetic_publish_failure',undefined,{message:reason}),reason],
+  ] as const;
+  for(const [failure,message] of failures){
+    publishFailure=failure;
+    await click('确认发布');
+    assert.equal(within(dialog).getByRole('alert').textContent,message);
+  }
+  assert.equal((screen.getByLabelText('版本说明（选填）') as HTMLTextAreaElement).value,'作者的版本说明');
+  assert.equal(calls.filter(c=>c.name==='publish').length,failures.length);
+  assert.ok(calls.filter(c=>c.name==='gate').length>=failures.length+1);
+});
 
 test('failed save preserves adopted range and retries the same idempotency key',async()=>{await mount('generate');await adopt();saveFailure=Error('synthetic uncertain save');await click('保存，稍后继续');assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));saveFailure=null;await click('保存，稍后继续');const saves=calls.filter(c=>c.name==='save');assert.equal(saves.length,2);assert.equal(saves[0].payload.request_id,saves[1].payload.request_id);assert.equal(stored.confirmation!.target.mode,'author_scope');});
 test('capability-blocked generation explains the gate and retains saved choices without exposing raw details',async()=>{
