@@ -11,6 +11,7 @@ from app.api.deps import get_current_user, get_db
 from app.schemas.auth import CurrentUser
 
 _ADMIN_USER = CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test")
+_MEMBER_USER = CurrentUser(user_id="member-1", role="member", display_name="Member", auth_method="test")
 _VIEWER_USER = CurrentUser(user_id="viewer-1", role="viewer", display_name="Viewer", auth_method="test")
 
 
@@ -50,6 +51,17 @@ class TestAuditsRequireAdmin(unittest.TestCase):
         resp = client.get("/audits")
         self.assertEqual(resp.status_code, 403)
 
+    @patch("app.api.v1.audits.list_general_task_audits", return_value={"items": [], "total": 0, "page": 1, "page_size": 50})
+    def test_current_audit_only_calls_service_for_admin(self, mock_service):
+        for user, expected_status in ((None, 401), (_VIEWER_USER, 403), (_MEMBER_USER, 403)):
+            with self.subTest(user=user):
+                with _make_client(user=user) as client:
+                    self.assertEqual(client.get("/audits/general-tasks").status_code, expected_status)
+        mock_service.assert_not_called()
+        with _make_client(user=_ADMIN_USER) as client:
+            self.assertEqual(client.get("/audits/general-tasks").status_code, 200)
+        mock_service.assert_called_once()
+
     @patch("app.api.v1.audits.list_review_document_access_audits", return_value={"items": [], "total": 0, "page": 1, "page_size": 50})
     def test_document_access_audits_admin_returns_200(self, _mock_svc):
         client = _make_client(user=_ADMIN_USER)
@@ -61,6 +73,7 @@ class TestAuditsRequireAdmin(unittest.TestCase):
         client = _make_client(user=_VIEWER_USER)
         resp = client.get("/audits/document-access")
         self.assertEqual(resp.status_code, 403)
+        _mock_svc.assert_not_called()
 
 
 if __name__ == "__main__":

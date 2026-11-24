@@ -5,7 +5,8 @@ import { scheduleLabel, scheduleTimezone } from "./presentation";
 
 test("EX-015 history filter options are independent from the creation catalog", () => {
   const page = readFileSync("src/app/(reviewer)/scheduled-tasks/page.tsx", "utf8");
-  assert.match(page, /可选能力\s*\{availableCount\}/);
+  assert.match(page, /canCreateTask\s*=\s*catalog\.status\s*===\s*"ready"\s*&&\s*availableCount\s*>\s*0/);
+  assert.doesNotMatch(page, /可选能力\s*\{availableCount\}/);
   assert.match(page, /distinctSkills\.map/);
   assert.doesNotMatch(page, /可选能力\s*\{distinctSkills\.length\}/);
 });

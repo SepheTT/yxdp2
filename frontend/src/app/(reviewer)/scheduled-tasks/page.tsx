@@ -4,8 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
-  CalendarClock,
-  CheckCircle2,
   Loader2,
   MoreHorizontal,
   PauseCircle,
@@ -15,16 +13,15 @@ import {
   Search,
   ShieldAlert,
   TimerReset,
-  XCircle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
-import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
-import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
 import {
   getFeatureFlags,
   listScheduledTasks,
@@ -97,23 +94,11 @@ const STATUS_META: Record<
     description: string;
   }
 > = {
-  active: { variant: "success", label: "已启用", description: "会按计划持续调度" },
+  active: { variant: "success", label: "等待下次运行", description: "会按计划持续调度" },
   paused: { variant: "secondary", label: "已暂停", description: "任务被手动停用" },
-  executing: { variant: "info", label: "本次执行中", description: "当前有一次任务实例正在运行" },
-  error: { variant: "danger", label: "配置异常", description: "能力版本或运行条件异常" },
+  executing: { variant: "info", label: "本次进行中", description: "当前有一次任务实例正在运行" },
+  error: { variant: "danger", label: "配置有问题", description: "能力版本或运行条件异常" },
   completed: { variant: 'secondary', label: '已完成', description: '一次性计划已结束，不会再次调度' },
-};
-
-const RUN_BADGE: Record<string, "success" | "danger" | "info"> = {
-  success: "success",
-  failed: "danger",
-  running: "info",
-};
-
-const RUN_LABEL: Record<string, string> = {
-  success: "成功",
-  failed: "失败",
-  running: "执行中",
 };
 
 function relativeTime(iso: string | null): string {
@@ -150,41 +135,6 @@ function ToolbarField({
     <div className={`space-y-1.5 ${className ?? ""}`}>
       <div className="text-badge text-muted-foreground">{label}</div>
       {children}
-    </div>
-  );
-}
-
-function SummaryCard({
-  label,
-  value,
-  hint,
-  tone = "default",
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  tone?: "default" | "success" | "danger";
-}) {
-  return (
-    <div
-      className={[
-        "rounded-xl border px-3 py-3 shadow-sm",
-        tone === "success"
-          ? "border-success-border bg-success-bg"
-          : tone === "danger"
-            ? "border-danger-border bg-danger-bg"
-            : "border-faint bg-background/80",
-      ].join(" ")}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-badge tracking-wide text-muted-foreground">{label}</div>
-          {hint ? (
-            <div className="mt-1 text-[11px] leading-5 text-muted-foreground">{hint}</div>
-          ) : null}
-        </div>
-        <div className="shrink-0 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      </div>
     </div>
   );
 }
@@ -332,39 +282,15 @@ export default function ScheduledTasksPage() {
   const activeFilterCount = Number(!showHistory && statusFilter !== "current")
     + Number(skillFilter !== "all")
     + Number(keyword.trim().length > 0);
-  const pageStats = useMemo(() => {
-    return items.reduce(
-      (acc, task) => {
-        const status = deriveDisplayStatus(task);
-        acc[status] += 1;
-        return acc;
-      },
-      { active: 0, paused: 0, executing: 0, error: 0, completed: 0 } as Record<TaskDisplayStatus, number>,
-    );
-  }, [items]);
+  const canCreateTask = catalog.status === "ready" && availableCount > 0;
+  const emptyCurrent = !showHistory && !!data && !loading && !error && total === 0 && activeFilterCount === 0;
 
   if (featureOk === null) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "首页" }, { label: "定时任务" }]} />
+        <Header />
         <Main className="space-y-6">
-          <section className="rounded-2xl border border-faint px-5 py-4 shadow-sm">
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
-              <div className="space-y-3">
-                <div className="h-8 w-44 rounded bg-muted" />
-                <div className="flex flex-wrap gap-2">
-                  <div className="h-6 w-28 rounded-full bg-muted" />
-                  <div className="h-6 w-28 rounded-full bg-muted" />
-                  <div className="h-6 w-28 rounded-full bg-muted" />
-                </div>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <div key={index} className="h-20 rounded-xl border border-faint bg-background/80" />
-                ))}
-              </div>
-            </div>
-          </section>
+          <PageHeader title="定时任务" />
           <PageSectionCard title="定时任务列表">
             <SectionSkeleton rows={6} variant="table" />
           </PageSectionCard>
@@ -420,76 +346,16 @@ export default function ScheduledTasksPage() {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "首页" }, { label: "定时任务" }]}>
-        {catalog.status === "ready" && availableCount > 0 && (
-          <Button size="sm" onClick={() => openTaskDialog(null)}>
-            <Plus className="h-4 w-4 mr-1" /> 新建定时任务
-          </Button>
-        )}
-      </Header>
+      <Header />
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-faint px-5 py-4 shadow-sm">
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
-            <div className="space-y-3">
-              <h1 className="text-section-heading text-foreground">
-                定时任务
-              </h1>
-              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">
-                  筛选结果 {total} 条
-                </Badge>
-                <Badge variant="secondary" className="bg-background/80">
-                  本页运行中 {pageStats.active + pageStats.executing} 条
-                </Badge>
-                {catalog.status === "ready" && <Badge variant="secondary" className="bg-background/80">
-                  可选能力 {availableCount} 项
-                </Badge>}
-                {catalog.status === "loading" && <span role="status">正在加载可选能力…</span>}
-                {activeFilterCount > 0 ? (
-                  <Badge variant="warning" className="bg-background/80">
-                    已启用 {activeFilterCount} 个筛选条件
-                  </Badge>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <SummaryCard
-                label="运行中"
-                value={String(pageStats.active)}
-                hint=""
-                tone="success"
-              />
-              <SummaryCard
-                label="执行中"
-                value={String(pageStats.executing)}
-                hint=""
-              />
-              <SummaryCard
-                label="已暂停"
-                value={String(pageStats.paused)}
-                hint=""
-              />
-              <SummaryCard
-                label="异常"
-                value={String(pageStats.error)}
-                hint=""
-                tone="danger"
-              />
-            </div>
-          </div>
-        </section>
-
+        <PageHeader title="定时任务" />
+        {catalog.status === "loading" && <p role="status" className="text-sm text-muted-foreground">正在加载可选能力…</p>}
         {catalog.status === "error" && <Alert variant="destructive">
           <AlertTitle>暂时无法加载可选能力</AlertTitle>
           <AlertDescription><Button variant="outline" size="sm" onClick={catalog.retry}>重试加载能力</Button></AlertDescription>
         </Alert>}
         {catalog.status === "ready" && availableCount === 0 && <Alert>
-          <AlertTitle>当前没有可以定时运行的能力</AlertTitle>
-          <AlertDescription>
-            定时任务只能发送文字。需要手动选择病历、表格或上传文件的能力，请在能力页面运行。
-            请联系平台管理员，为你开通支持定时运行的能力。
-          </AlertDescription>
+          <AlertTitle>暂无能定时运行的能力，请联系管理员开通。</AlertTitle>
         </Alert>}
         {handoffUnavailable && <Alert>
           <AlertTitle>这个版本目前无法定时运行</AlertTitle>
@@ -503,6 +369,9 @@ export default function ScheduledTasksPage() {
           title={showHistory ? "已下线任务历史" : "定时任务列表"}
           action={(
             <div className="flex gap-2">
+              {!emptyCurrent && !showHistory && canCreateTask && (
+                <Button size="sm" onClick={() => openTaskDialog(null)}><Plus className="mr-1 h-4 w-4" />新建定时任务</Button>
+              )}
               <Button variant="outline" size="sm" onClick={() => { setShowHistory(!showHistory); setPage(0); }}>
                 {showHistory ? "返回当前任务" : "查看已下线任务历史"}
               </Button>
@@ -513,7 +382,7 @@ export default function ScheduledTasksPage() {
             </div>
           )}
         >
-          <ListToolbar
+          {!emptyCurrent && <ListToolbar
             actions={(
               <>
                 <Button
@@ -553,11 +422,11 @@ export default function ScheduledTasksPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="current">当前任务</SelectItem>
-                  <SelectItem value="active">已启用</SelectItem>
-                  <SelectItem value="executing">本次执行中</SelectItem>
+                  <SelectItem value="active">等待下次运行</SelectItem>
+                  <SelectItem value="executing">本次进行中</SelectItem>
                   <SelectItem value="paused">已暂停</SelectItem>
                   <SelectItem value="completed">已结束（一次性）</SelectItem>
-                  <SelectItem value="error">配置异常</SelectItem>
+                  <SelectItem value="error">配置有问题</SelectItem>
                 </SelectContent>
               </Select>
             </ToolbarField>}
@@ -577,7 +446,7 @@ export default function ScheduledTasksPage() {
                 </SelectContent>
               </Select>
             </ToolbarField>
-          </ListToolbar>
+          </ListToolbar>}
 
           {error ? (
             <div className="px-6 pt-4">
@@ -597,13 +466,14 @@ export default function ScheduledTasksPage() {
           {loading && !data ? (
             <SectionSkeleton rows={6} variant="table" />
           ) : items.length === 0 ? (
-            <div className="px-6 py-6">
-              <EmptyState
-                icon={<CalendarClock className="h-10 w-10" />}
-                title={activeFilterCount ? "没有符合筛选条件的任务" : showHistory ? "还没有已下线任务" : "还没有定时任务"}
-                description={activeFilterCount ? "请调整筛选条件。" : !showHistory && availableCount > 0 ? "新建任务后，可以在这里查看执行记录。" : ""}
-              />
-            </div>
+            error || (emptyCurrent && !canCreateTask) ? null : (
+              <div className="space-y-3 px-6 py-8 text-center">
+                <p className="text-sm text-muted-foreground">
+                  {activeFilterCount ? "没有符合筛选条件的任务。" : showHistory ? "还没有已下线任务。" : "还没有定时任务，可以新建一个。"}
+                </p>
+                {emptyCurrent && <Button size="sm" onClick={() => openTaskDialog(null)}>新建定时任务</Button>}
+              </div>
+            )
           ) : (
             <>
               <div className="overflow-x-auto">
@@ -682,14 +552,9 @@ export default function ScheduledTasksPage() {
                           <TableCell>
                             <div className="space-y-2">
                               {task.last_run_status ? (
-                                <Badge variant={RUN_BADGE[task.last_run_status] || "secondary"}>
-                                  {task.last_run_status === "success"
-                                    ? <CheckCircle2 className="h-3 w-3" />
-                                    : <XCircle className="h-3 w-3" />}
-                                  {RUN_LABEL[task.last_run_status] || getSkillRunStatusMeta(task.last_run_status).label}
-                                </Badge>
+                                <RunResultStatusBadge run={{ status: task.last_run_status }} />
                               ) : (
-                                <span className="text-caption-light text-muted-foreground">暂无执行记录</span>
+                                <span className="text-caption-light text-muted-foreground">尚未运行</span>
                               )}
                               <div className="text-badge text-muted-foreground">
                                 {task.last_run_at ? `${relativeTime(task.last_run_at)} · ${formatDateTime(task.last_run_at)}` : "等待首次执行"}

@@ -456,8 +456,10 @@ export function ExternalConnectionsWorkspace() {
                     </Button>
                   </div>
                   {detail.operations.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">还没有配置可用操作。能力和流程只能使用这里配置的操作。</p>
-                  ) : null}
+                    <p className="text-sm text-muted-foreground">还没有配置可用操作。</p>
+                  ) : (
+                    <p className="text-caption-light text-muted-foreground">能力和流程只能使用这里配置的操作。</p>
+                  )}
                   <ul className="space-y-3">
                     {detail.operations.map((operation) => (
                       <li key={operation.operation_id} className="rounded-lg border border-border-faint p-3">
@@ -560,7 +562,6 @@ export function ExternalConnectionsWorkspace() {
                       onSubmit={(draft) => void submitOperation(draft)}
                     />
                   ) : null}
-                  <p className="text-caption-light text-muted-foreground">能力和流程只能使用这里配置的操作。</p>
                 </section>
 
                 <Separator />

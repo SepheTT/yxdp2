@@ -4,6 +4,8 @@ import React from "react";
 import { mock } from "@/components/chat/entry-audit-test-support";
 import type { UpdateUserPayload, UserItem } from "@/lib/api";
 
+Object.defineProperty(globalThis, "self", { value: window, configurable: true });
+
 const assignedId = "ada20443-f108-427f-963e-7e07857e0b02";
 const unknownId = "102f80e3-4d41-4d6f-b82a-de450f40bf08";
 const departments = [

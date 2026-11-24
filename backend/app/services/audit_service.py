@@ -192,7 +192,7 @@ def list_general_task_audits(
     count_row = fetch_one(conn, f"SELECT COUNT(1) AS cnt FROM production_skill_runs_view srv LEFT JOIN general_runs gr ON gr.run_id = srv.run_id{where_clause}", tuple(params))
     total = count_row["cnt"] if count_row else 0
 
-    query += where_clause + " ORDER BY srv.created_at DESC LIMIT %s OFFSET %s"
+    query += where_clause + " ORDER BY srv.created_at DESC, srv.run_id DESC LIMIT %s OFFSET %s"
     params.extend([page_size, (page - 1) * page_size])
     rows = fetch_all(conn, query, tuple(params))
 
@@ -275,7 +275,9 @@ def list_review_document_access_audits(
           rdal.created_at,
           rr.status AS run_status,
           rr.case_id,
-          COALESCE(case_file.original_name, kb_file.original_name, kd.doc_title) AS source_name,
+          CASE WHEN rdal.source_kind = 'case' THEN '病历原件'
+               ELSE COALESCE(kb_file.original_name, kd.doc_title)
+          END AS source_name,
           COALESCE(case_file.file_size_bytes, kb_file.file_size_bytes) AS source_file_size_bytes
         {query}{where_clause}
         ORDER BY rdal.created_at DESC

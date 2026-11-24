@@ -24,9 +24,10 @@ import {
   updateMarketListing,
 } from "@/lib/api";
 import { publishStatusBadgeVariant, trustBadgeVariant } from "@/lib/badge-styles";
-import { getSkillEntryShellLabel } from "@/lib/skill-launch";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
@@ -85,38 +86,11 @@ function MetricCard({
   );
 }
 
-function canonicalBadges(item: {
-  skill_kind?: string | null;
-  domain_engine?: string | null;
-  runtime_adapter?: string | null;
-  capability_family?: string | null;
-}): string[] {
-  return [
-    item.skill_kind ? `类型:${item.skill_kind}` : null,
-    item.domain_engine ? `领域:${item.domain_engine}` : null,
-    item.runtime_adapter ? `运行:${item.runtime_adapter}` : null,
-    item.capability_family ? `能力:${item.capability_family}` : null,
-  ].filter((value): value is string => Boolean(value));
-}
-
-function packageSourceLabel(sourceType?: string | null): string | null {
-  const value = String(sourceType ?? "").trim().toLowerCase();
-  if (!value) {
-    return null;
-  }
-  switch (value) {
-    case "github":
-      return "GitHub";
-    case "upload_file":
-      return "上传文件";
-    case "studio":
-      return "Studio";
-    case "api":
-      return "API";
-    default:
-      return sourceType ?? null;
-  }
-}
+const LISTING_STATUS: Record<string, string> = { draft: "草稿", published: "已发布", archived: "已下线" };
+const TRUST_LEVEL: Record<string, string> = { official: "官方", community: "社区", untrusted: "未认证" };
+const LISTING_SOURCE: Record<string, string> = {
+  github: "GitHub", local: "本地导入", studio: "创作中心", upload_file: "上传文件", api: "接口导入",
+};
 
 export default function AdminMarketPage(): JSX.Element {
   const [listings, setListings] = useState<MarketListing[]>([]);
@@ -163,7 +137,7 @@ export default function AdminMarketPage(): JSX.Element {
       const result = await listMarketListings({ include_all: true });
       setListings(result);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 listings 失败");
+      toast.error("无法加载市场条目，请重试。");
     } finally {
       setLoading(false);
     }
@@ -181,7 +155,7 @@ export default function AdminMarketPage(): JSX.Element {
   async function handleCreate(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (!formSkillId) {
-      toast.error("请选择技能");
+      toast.error("请选择能力");
       return;
     }
     setCreating(true);
@@ -196,7 +170,7 @@ export default function AdminMarketPage(): JSX.Element {
           : [],
       };
       await createMarketListing(payload);
-      toast.success("Listing 已创建");
+      toast.success("市场条目已创建");
       setModalOpen(false);
       resetForm();
       await loadListings();
@@ -213,7 +187,7 @@ export default function AdminMarketPage(): JSX.Element {
   ): Promise<void> {
     try {
       await updateMarketListing(listingId, { status: newStatus });
-      toast.success(`状态已更新为 ${newStatus}`);
+      toast.success("条目已下线");
       await loadListings();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "更新失败");
@@ -249,13 +223,13 @@ export default function AdminMarketPage(): JSX.Element {
     missing_dependencies?: string[];
   }): void {
     if (result.post_commit_error) {
-      toast.warning(`已拉取候选版本，但尚未就绪：${result.post_commit_error}`);
+      toast.warning("候选版本已保存。运行环境暂不可用，请核对后再发布。");
     } else {
-      toast.success(`已拉取候选版本 ${result.source_ref?.slice(0, 7)}，发布后生效`);
+      toast.success("已拉取候选版本，发布后生效。");
     }
     if (result.missing_dependencies?.length) {
       toast.warning(
-        `沙箱缺失依赖：${result.missing_dependencies.join(", ")}。请前往「沙箱环境」页面添加后重建镜像。`,
+        "运行环境缺少依赖，请检查「能力运行环境」。",
         { duration: 8000 },
       );
     }
@@ -280,7 +254,7 @@ export default function AdminMarketPage(): JSX.Element {
     } catch (error) {
       if (error instanceof ApiRequestError && error.error_code === "runtime_upgrade_required") {
         const confirmed = window.confirm(
-          "需要升级运行模式\n\n该技能新版本需要升级到 deep_agent 运行模式，是否确认升级？",
+          "这个新版本需要升级运行方式。是否继续刷新？",
         );
         if (confirmed) {
           try {
@@ -314,9 +288,7 @@ export default function AdminMarketPage(): JSX.Element {
       if (result.runtime_status === "ready") {
         toast.success("运行校验通过");
       } else {
-        toast.warning(
-          `运行状态：${result.runtime_status}${result.runtime_error_text ? ` — ${result.runtime_error_text}` : ""}`,
-        );
+        toast.warning("运行条件未满足，请检查条目和运行环境。");
       }
       await loadListings();
     } catch (error) {
@@ -333,15 +305,12 @@ export default function AdminMarketPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "市场条目管理" }]} />
+      <Header />
       <Main className="space-y-6">
+        <PageHeader title="市场管理" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
         <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
           <div className="bg-card px-4 py-3">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">市场条目管理</h1>
-              </div>
-
               <div className="grid gap-1.5 sm:grid-cols-3 xl:min-w-[456px]">
                 <MetricCard label="全部条目" value={String(listings.length)} hint="包含草稿、已发布和已归档。" />
                 <MetricCard label="线上可见" value={String(publishedCount)} hint="当前对外可安装的市场项。" tone="success" />
@@ -377,7 +346,7 @@ export default function AdminMarketPage(): JSX.Element {
               <EmptyState
                 icon={<Store className="h-10 w-10" />}
                 title="还没有市场条目"
-                description="创建第一条条目后，就可以在市场中发布、校验和管理技能展示项。"
+                description="创建条目后，可在市场中发布和管理能力。"
                 action={<Button onClick={() => setModalOpen(true)}>创建条目</Button>}
               />
             </div>
@@ -389,34 +358,13 @@ export default function AdminMarketPage(): JSX.Element {
                     <div className="font-medium">
                       最近一次刷新：{lastRefreshResult.listingName}
                     </div>
-                    <div className="flex flex-wrap gap-2 text-badge">
-                      {lastRefreshResult.runtimeMode ? (
-                        <Badge variant="secondary">{lastRefreshResult.runtimeMode}</Badge>
-                      ) : null}
-                      {lastRefreshResult.executionProtocol ? (
-                        <Badge variant="outline">{lastRefreshResult.executionProtocol}</Badge>
-                      ) : null}
-                      {lastRefreshResult.packageId ? (
-                        <Badge variant="outline" className="font-mono">
-                          {lastRefreshResult.packageId}
-                        </Badge>
-                      ) : null}
-                      {lastRefreshResult.sourceRef ? (
-                        <Badge variant="outline">
-                          ref:{lastRefreshResult.sourceRef.slice(0, 7)}
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <div className="text-badge text-muted-foreground">
+                    <p className="text-sm">
                       {lastRefreshResult.postCommitError
-                        ? `候选版本已落库，但运行环境尚未就绪：${lastRefreshResult.postCommitError}`
-                        : "候选版本已写入 latest_imported_version_id，发布候选后才会正式生效。"}
-                    </div>
-                    {lastRefreshResult.missingDependencies?.length ? (
-                      <div className="text-badge text-warning-fg">
-                        沙箱缺失依赖：{lastRefreshResult.missingDependencies.join(", ")}
-                      </div>
-                    ) : null}
+                        ? "候选版本已保存。运行环境暂不可用，请核对后再发布。"
+                        : "候选版本已保存，发布后生效。"}
+                    </p>
+                    {lastRefreshResult.missingDependencies?.length ? <p className="text-sm text-warning-fg">运行环境缺少依赖，请检查能力运行环境。</p> : null}
+                    <AdminTechnicalDetails>{() => <pre className="whitespace-pre-wrap break-all">{JSON.stringify(lastRefreshResult, null, 2)}</pre>}</AdminTechnicalDetails>
                     <div className="flex flex-wrap gap-3 text-badge">
 
                       <Link href="/admin-market" className="text-info-fg hover:underline">
@@ -426,7 +374,7 @@ export default function AdminMarketPage(): JSX.Element {
                         href={`/skills/${lastRefreshResult.skillId}/edit`}
                         className="text-info-fg hover:underline"
                       >
-                        打开技能
+                        打开能力
                       </Link>
                     </div>
                   </AlertDescription>
@@ -452,37 +400,26 @@ export default function AdminMarketPage(): JSX.Element {
                       record.latest_imported_version_id &&
                       record.latest_imported_version_id !== record.version_id,
                     );
-                    const metadataBadges = canonicalBadges(record);
                     return (
                       <TableRow key={record.listing_id}>
                         <TableCell>
                           <div className="space-y-1">
                             <div className="text-caption font-medium text-foreground">
-                              {record.display_name || record.skill_name || record.skill_id}
+                              {record.display_name || record.skill_name || "名称未记录"}
                             </div>
-                            <div className="text-badge text-muted-foreground">{record.skill_id}</div>
-                            {metadataBadges.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {metadataBadges.map((badge) => (
-                                  <Badge key={badge} variant="outline">{badge}</Badge>
-                                ))}
-                                {getSkillEntryShellLabel(record.preferred_entry_shell ?? null, record.launch_contract) ? (
-                                  <Badge variant="outline">
-                                    入口:{getSkillEntryShellLabel(record.preferred_entry_shell ?? null, record.launch_contract)}
-                                  </Badge>
-                                ) : null}
-                              </div>
-                            ) : null}
+                            <AdminTechnicalDetails>{() => <p className="break-all">
+                              {[record.skill_id, record.listing_id, record.skill_kind, record.domain_engine, record.runtime_adapter, record.capability_family, record.package_pack_format, record.package_source_type, record.source_repo, record.source_path].filter(Boolean).join(" · ")}
+                            </p>}</AdminTechnicalDetails>
                           </div>
                         </TableCell>
                         <TableCell>
                           <Badge variant={publishStatusBadgeVariant(record.status)}>
-                            {record.status}
+                            {LISTING_STATUS[record.status] || "状态待核对"}
                           </Badge>
                         </TableCell>
                         <TableCell>
                           <Badge variant={trustBadgeVariant(record.trust_level)}>
-                            {record.trust_level}
+                            {TRUST_LEVEL[record.trust_level] || "待认证"}
                           </Badge>
                         </TableCell>
                         <TableCell>
@@ -493,29 +430,7 @@ export default function AdminMarketPage(): JSX.Element {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <div className="space-y-1.5">
-                            <div className="flex flex-wrap gap-1">
-                              <Badge variant={record.source_type === "github" ? "accent" : "secondary"}>
-                                {record.source_type}
-                              </Badge>
-                              {record.package_pack_format ? (
-                                <Badge variant="outline">{record.package_pack_format}</Badge>
-                              ) : null}
-                              {packageSourceLabel(record.package_source_type) ? (
-                                <Badge variant="outline">
-                                  {packageSourceLabel(record.package_source_type)}
-                                </Badge>
-                              ) : null}
-                            </div>
-                            {(record.source_repo || record.source_path) ? (
-                              <div className="text-badge text-muted-foreground">
-                                {[record.source_repo, record.source_path]
-                                  .filter((value): value is string => Boolean(String(value ?? "").trim()))
-                                  .join(" / ")}
-                              </div>
-                            ) : null}
-
-                          </div>
+                          <Badge variant={isGitHub ? "accent" : "secondary"}>{LISTING_SOURCE[record.source_type] || "来源待核对"}</Badge>
                         </TableCell>
                         <TableCell>{record.install_count}</TableCell>
                         <TableCell>
@@ -596,10 +511,10 @@ export default function AdminMarketPage(): JSX.Element {
             </DialogHeader>
             <form onSubmit={handleCreate} className="flex flex-col gap-4">
               <div>
-                <label className="mb-1.5 block text-caption font-medium">选择技能</label>
+                <label className="mb-1.5 block text-caption font-medium">选择能力</label>
                 <Select value={formSkillId} onValueChange={setFormSkillId}>
                   <SelectTrigger>
-                    <SelectValue placeholder="选择一个技能" />
+                    <SelectValue placeholder="选择一个能力" />
                   </SelectTrigger>
                   <SelectContent>
                     {skills.map((skill) => (
@@ -613,7 +528,7 @@ export default function AdminMarketPage(): JSX.Element {
               <div>
                 <label className="mb-1.5 block text-caption font-medium">展示名称</label>
                 <Input
-                  placeholder="留空则使用技能名称"
+                  placeholder="留空则使用能力名称"
                   value={formDisplayName}
                   onChange={(e) => setFormDisplayName(e.target.value)}
                 />
@@ -629,9 +544,9 @@ export default function AdminMarketPage(): JSX.Element {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="untrusted">untrusted</SelectItem>
-                    <SelectItem value="community">community</SelectItem>
-                    <SelectItem value="official">official</SelectItem>
+                    <SelectItem value="untrusted">未认证</SelectItem>
+                    <SelectItem value="community">社区</SelectItem>
+                    <SelectItem value="official">官方</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

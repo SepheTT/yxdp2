@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -122,7 +123,7 @@ export default function DepartmentsPage(): JSX.Element {
       <Header />
       <Main>
         <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-2xl font-bold tracking-tight">部门管理</h1>
+          <PageHeader title="部门管理" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-2 h-4 w-4" />
             新建部门

@@ -28,6 +28,8 @@ import { externalBlockerLabel, externalReadinessCounts, externalReadinessLabel, 
 import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -108,12 +110,14 @@ function runBadgeVariant(status: string | null | undefined): "default" | "second
   }
 }
 
-function blockerText(item: ExternalExposureReadiness): string {
-  const blockers = item.blockers ?? [];
+const MISSING_EXTERNAL_INPUT = "EXTERNAL_INPUT_CONTRACT_MISSING";
+
+function blockerText(item: ExternalExposureReadiness, commonCode?: string): string {
+  const blockers = (item.blockers ?? []).filter((blocker) => blocker.code !== commonCode);
   if (!blockers.length) return "-";
   return blockers
     .map((blocker) => {
-      return externalBlockerLabel(blocker);
+      return externalBlockerLabel(blocker).replace(/技能/g, "能力");
     })
     .join("\n");
 }
@@ -479,6 +483,9 @@ export default function ExternalApisPage(): JSX.Element {
     return Array.from(values).sort();
   }, [items]);
 
+  const commonBlocker = items.length > 1 && items.every((item) =>
+    item.blockers?.some((blocker) => blocker.code === MISSING_EXTERNAL_INPUT),
+  ) ? MISSING_EXTERNAL_INPUT : undefined;
   const counts = externalReadinessCounts(items);
   const readyCount = counts.ready;
   const setupCount = counts.setup_required;
@@ -486,12 +493,12 @@ export default function ExternalApisPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理中心", href: "/platform-config" }, { label: "向外部系统开放能力" }]} />
+      <Header />
       <Main>
+        <PageHeader title="向外部系统开放能力" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
         <div className="flex flex-col gap-6">
           <PageSectionCard
-            title="向外部系统开放能力"
-            description="集中查看可开放技能版本、推荐外部接口、阻断原因和已开放配置。"
+            title="开放情况"
             headerClassName="py-3"
             action={
               <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading || exposuresLoading || runsLoading}>
@@ -574,7 +581,10 @@ export default function ExternalApisPage(): JSX.Element {
                   )}
                 </PageSectionCard>
               ) : null}
-          <PageSectionCard title="候选与阻断" description="展示可开放的技能版本，以及当前还需要补齐的配置。">
+          <PageSectionCard title="候选能力">
+            {commonBlocker && <p className="m-4 rounded-md bg-warning-bg px-3 py-2 text-sm text-warning-fg">
+              本页能力还没设置外部调用所需的输入，暂不能开放。请先配置输入要求。
+            </p>}
             <ListToolbar>
               <div className="space-y-1.5">
                     <div className="text-badge text-muted-foreground">外部系统访问账号</div>
@@ -673,7 +683,7 @@ export default function ExternalApisPage(): JSX.Element {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>技能</TableHead>
+                      <TableHead>能力</TableHead>
                       <TableHead>接口档案</TableHead>
                       <TableHead>开放状态</TableHead>
                       <TableHead>文件限制</TableHead>
@@ -686,16 +696,10 @@ export default function ExternalApisPage(): JSX.Element {
                     {items.map((item) => (
                       <TableRow key={`${item.skill_id}:${item.skill_version_id}`}>
                         <TableCell className="align-top">
-                          <div className="font-medium text-foreground">{item.skill_name || item.skill_id}</div>
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            {item.capability_type || "-"} · {item.version_label || item.skill_version_id}
-                          </div>
+                          <div className="font-medium text-foreground">{item.skill_name || "名称未记录"}</div>
                         </TableCell>
                         <TableCell className="align-top">
                           <div className="text-sm text-foreground">{item.interface?.label || "-"}</div>
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            {item.profile?.profile_id || item.contract_source || "-"}
-                          </div>
                           {item.profile?.materialization_status ? (
                             <Badge className="mt-2" variant={item.profile.materialization_status === "drift" ? "danger" : "outline"}>
                               {({missing:'未配置',ready:'已准备',drift:'配置待更新',materialized:'已配置'} as Record<string,string>)[item.profile.materialization_status] || '配置待确认'}
@@ -714,8 +718,12 @@ export default function ExternalApisPage(): JSX.Element {
                           {formatExistingExposure(item)}
                         </TableCell>
                         <TableCell className="max-w-[260px] align-top text-xs text-muted-foreground">
-                          <pre className="whitespace-pre-wrap font-sans text-xs leading-5">{blockerText(item)}</pre>
-                          {item.blockers?.length ? <details className="mt-1"><summary>技术详情</summary><pre className="whitespace-pre-wrap">{JSON.stringify(item.blockers,null,2)}</pre></details> : null}
+                          <pre className="whitespace-pre-wrap font-sans text-xs leading-5">{blockerText(item, commonBlocker)}</pre>
+                          <AdminTechnicalDetails className="mt-1">
+                            {() => <pre className="whitespace-pre-wrap break-all">{JSON.stringify({
+                              reasons: item.blockers, kind: item.capability_type, version: item.version_label, profile: item.profile?.profile_id,
+                            }, null, 2)}</pre>}
+                          </AdminTechnicalDetails>
                         </TableCell>
                         <TableCell className="align-top text-right">
                           <Button variant="ghost" size="sm" asChild>
@@ -774,7 +782,7 @@ export default function ExternalApisPage(): JSX.Element {
                     <TableHeader>
                       <TableRow>
                         <TableHead>开放配置</TableHead>
-                        <TableHead>技能</TableHead>
+                        <TableHead>能力</TableHead>
                         <TableHead>状态</TableHead>
                         <TableHead>密钥</TableHead>
                         <TableHead className="text-right">操作</TableHead>

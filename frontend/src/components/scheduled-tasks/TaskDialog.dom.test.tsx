@@ -29,6 +29,8 @@ void (async () => {
   fireEvent.click(view.getByRole('radio', { name: '按日历重复' }));
   assert.ok(view.getByText(/例如：每天早上 8 点执行/));
   assert.doesNotMatch(view.container.textContent || '', /Cron/);
+  assert.ok(view.getByText(/只需填写文字即可运行/));
+  assert.ok(view.getByText(/发到你的「定时任务通知」对话/));
   await waitFor(() => assert.equal((view.getByRole('button', { name: '创建任务' }) as HTMLButtonElement).disabled, false));
   fireEvent.change(view.getByPlaceholderText('例如：药事制度重点提示'), { target: { value: '合成一次性任务' } });
   fireEvent.click(view.getByRole('radio', { name: '只执行一次' }));

@@ -53,6 +53,7 @@ class AuditServiceTests(unittest.TestCase):
         self.assertIn("FROM production_skill_runs_view srv", query_sql)
         self.assertIn("gr.external_run_id IS NULL", query_sql)
         self.assertIn("srv.skill_version_id", query_sql)
+        self.assertIn("ORDER BY srv.created_at DESC, srv.run_id DESC", query_sql)
         self.assertEqual(query_params, ("skill-1", "ver-2", 10, 10))
         self.assertEqual(result["items"][0]["skill_version_id"], "ver-2")
 
@@ -109,7 +110,9 @@ class AuditServiceTests(unittest.TestCase):
         query_sql = mock_fetch_all.call_args.args[1]
         query_params = mock_fetch_all.call_args.args[2]
         self.assertIn("LEFT JOIN kb_documents kd", query_sql)
-        self.assertIn("COALESCE(case_file.original_name, kb_file.original_name, kd.doc_title) AS source_name", query_sql)
+        self.assertIn("CASE WHEN rdal.source_kind = 'case' THEN '病历原件'", query_sql)
+        self.assertIn("ELSE COALESCE(kb_file.original_name, kd.doc_title)", query_sql)
+        self.assertNotIn("case_file.original_name", query_sql)
         self.assertEqual(query_params, ("run-1", "admin-1", "kb", "doc-1", "download", 10, 10))
         self.assertEqual(result["items"][0]["source_name"], "药学指南.pdf")
         self.assertEqual(result["items"][0]["source_chunk_id"], "chunk-9")
