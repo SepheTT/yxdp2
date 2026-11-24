@@ -30,10 +30,13 @@ assert.doesNotMatch(newTask, /evaluateFastReferencedFileEligibility/);
 assert.doesNotMatch(newTask, /fastReferencedFileBlockingMessage/);
 assert.match(chatView, /session\.session_type === "chat"[\s\S]*\? "messages"/);
 
-// Knowledge Query is created only from the knowledge area and owns /fast-answer.
-assert.match(libraryPage, /知识库快速查证/);
-assert.match(libraryPage, /session_type: "knowledge_query"/);
-assert.match(libraryPage, /快速查询当前知识库，并显示可核验来源/);
+// The reviewed E1 interim entry opens only an explicitly chosen document.
+assert.match(libraryPage, /createLibraryDocumentChatSession\(fileId\)/);
+assert.match(libraryPage, /onAskDocument=\{handleAskDocument\}/);
+assert.doesNotMatch(libraryPage, /createControlledEvidenceChatSession|session_type: "knowledge_query"/);
+assert.match(newTask, /setSourceQaEnabled\(Boolean\(modelResult\.catalog\?\.source_qa_enabled\)\)/);
+assert.match(newTask, /sourceQaMode: composerSourceQaMode/);
+// Existing Knowledge Query sessions still own /fast-answer.
 assert.match(chatView, /session\.session_type === "knowledge_query"[\s\S]*\? "fast_answer"/);
 assert.match(chatView, /知识库快速查证/);
 assert.match(chatView, /只看原文/);

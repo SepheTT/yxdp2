@@ -131,7 +131,7 @@ test('refresh restores only the recommendation turn record; use-this revalidates
   show(recordHistory());
   assert.equal(recordChecks.length, 0); assert.equal(posts.length, 0);
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText('病案号 SENT-001 · 固定版本 · 可处理')));
+  await waitFor(() => assert.ok(screen.getByText('病案号 SENT-001 · 可处理')));
   assert.deepEqual(recordChecks, ['SENT_RECORD']);
   assert.equal(screen.queryByText(/还缺：一次就诊/), null);
   assert.equal(posts.length, 0);
@@ -141,7 +141,7 @@ test('restored record without current access stays missing and never POSTs', asy
   recordRequired = recordDenied = true; show(recordHistory());
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
   await waitFor(() => assert.ok(screen.getByText(/还缺：一次就诊.*无权访问所选病历/)));
-  assert.equal(screen.queryByText(/固定版本 · 可处理/), null);
+  assert.equal(screen.queryByText(/病案号 .* · 可处理/), null);
   assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, true);
   assert.equal(posts.length, 0);
 });
@@ -149,9 +149,9 @@ test('restored record without current access stays missing and never POSTs', asy
 test('the current explicitly chosen record wins over the recommendation snapshot', async () => {
   recordRequired = true; show(recordHistory()); await chooseMaterialRecord();
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText('病案号 LOCAL-002 · 固定版本 · 可处理')));
+  await waitFor(() => assert.ok(screen.getByText('病案号 LOCAL-002 · 可处理')));
   assert.deepEqual(recordChecks, ['LOCAL_ONLY_RECORD']);
-  assert.equal(screen.queryByText('病案号 SENT-001 · 固定版本 · 可处理'), null);
+  assert.equal(screen.queryByText('病案号 SENT-001 · 可处理'), null);
   assert.equal(posts.length, 0);
 });
 
@@ -159,19 +159,19 @@ test('a missing fixed version stays missing even when a newer runnable version e
   recordRequired = fixedVersionMissing = true; show(recordHistory());
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
   await waitFor(() => assert.ok(screen.getByText(/还缺：一次就诊.*预选病历暂不可运行/)));
-  assert.equal(screen.queryByText(/固定版本 · 可处理/), null);
+  assert.equal(screen.queryByText(/病案号 .* · 可处理/), null);
   assert.equal(posts.length, 0);
 });
 
 test('a newly chosen record replaces the record retained by cancelling the checklist', async () => {
   recordRequired = true; show(recordHistory());
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText('病案号 SENT-001 · 固定版本 · 可处理')));
+  await waitFor(() => assert.ok(screen.getByText('病案号 SENT-001 · 可处理')));
   fireEvent.click(screen.getByRole('button', { name: '取消选择 材料整理' }));
   await chooseMaterialRecord();
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText('病案号 LOCAL-002 · 固定版本 · 可处理')));
-  assert.equal(screen.queryByText('病案号 SENT-001 · 固定版本 · 可处理'), null);
+  await waitFor(() => assert.ok(screen.getByText('病案号 LOCAL-002 · 可处理')));
+  assert.equal(screen.queryByText('病案号 SENT-001 · 可处理'), null);
   assert.equal(screen.queryByText(/份病历将逐份检查/), null);
   assert.equal(posts.length, 0);
 });

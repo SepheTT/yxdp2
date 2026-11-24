@@ -89,7 +89,7 @@ class FrozenDirectoryTests(fpg.HisFactsPGTests):
         client = self.client()
         doc = client.get(base + '/documents').json()['data']['items'][0]
         did = doc['detail_ids'][0]
-        self.assertEqual(doc['detail_labels'][did]['title'], '甲药 · 1 mg')
+        self.assertEqual(doc['detail_labels'][did]['title'], '甲药')
         self.assertEqual(doc['detail_labels'][did]['date'], '2026-01-01')
         for suffix in ('/documents/' + doc['document_id'], '/snapshot/details/' + did,
                        '/units/' + doc['unit_ids'][0] + '/content'):
@@ -102,7 +102,7 @@ class FrozenDirectoryTests(fpg.HisFactsPGTests):
         response = client.get(base + '/search', params={'q': '甲药'})
         self.assertEqual(response.status_code, 200)
         hit = response.json()['data']['items'][0]
-        self.assertEqual(hit['detail_title'], '甲药 · 1 mg')
+        self.assertEqual(hit['detail_title'], '甲药')
         self.assertEqual(hit['detail_date'], '2026-01-01')
         from app.services import patient_record_structure_storage as structures
         with self.connection() as conn:

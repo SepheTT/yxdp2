@@ -51,6 +51,7 @@ const ENTRY_ICONS: Record<string, LucideIcon> = {
   "agent_admin.skills": Building2,
   "agent_admin.exposure": FileSearch,
   "agent_admin.market": PackageOpen,
+  "agent_admin.encounter_trials": FileSearch,
   "knowledge_admin.kb": BookOpen,
   "knowledge.rule_assets": FileSearch,
   "knowledge_admin.distillation": BookOpen,
@@ -67,7 +68,10 @@ const REGISTRY_GROUPS: { id: string; title: string; entryIds: string[] }[] = [
   {
     id: "agent_admin",
     title: "能力管理",
-    entryIds: ["agent_admin.skills", "agent_admin.exposure", "agent_admin.assets", "agent_admin.market"],
+    entryIds: [
+      "agent_admin.skills", "agent_admin.exposure", "agent_admin.assets",
+      "agent_admin.market", "agent_admin.encounter_trials",
+    ],
   },
   {
     id: "knowledge_admin",
@@ -167,19 +171,9 @@ function ShelfSection({ title, items }: { title: string; items: ShelfItem[] }) {
 export function ManagementCenterSections({ capabilities }: { capabilities: ProductCapabilityEntry[] }) {
   return (
     <div className="space-y-12 lg:space-y-14">
-      {REGISTRY_GROUPS.map((group) => {
-        const items = toShelfItems(capabilities, group);
-        if (group.id === "agent_admin" && items.length) {
-          items.push({
-            key: "encounter_trials",
-            label: "待核对的病历能力试跑",
-            description: "核对试跑结果与出处",
-            route: "/platform-config/encounter-trials",
-            icon: FileSearch,
-          });
-        }
-        return <ShelfSection key={group.id} title={group.title} items={items} />;
-      })}
+      {REGISTRY_GROUPS.map((group) => (
+        <ShelfSection key={group.id} title={group.title} items={toShelfItems(capabilities, group)} />
+      ))}
     </div>
   );
 }

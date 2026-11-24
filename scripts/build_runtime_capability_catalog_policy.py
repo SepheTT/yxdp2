@@ -210,6 +210,8 @@ NEW_CODE_KEYS = {
     ('rag_dependencies', 'patient_record_snapshots.version'): 'source.rag_dependencies/patient_record_snapshots.version',
     ('frontend_navigation', 'knowledge_admin.vocabulary'): 'source.frontend_navigation/knowledge_admin.vocabulary',
     ('frontend_navigation', 'agent_admin.structured_create'): 'source.frontend_navigation/agent_admin.structured_create',
+    ('frontend_navigation', 'agent_admin.encounter_trials'): 'source.frontend_navigation/agent_admin.encounter_trials',
+    ('frontend_navigation', 'agents.skill_trial'): 'source.frontend_navigation/agents.skill_trial',
     ('policy_references', 'rule_asset_manager_owner_clinical_acl'): 'source.policy_references/rule_asset_manager_owner_clinical_acl',
     ('policy_references', 'terminology_admin_or_clinical_source_acl'): 'source.policy_references/terminology_admin_or_clinical_source_acl',
     ('workflow_v2', 'table_prepare'): 'workflow.table_prepare',
@@ -366,6 +368,8 @@ def compile_policy(snapshot: bytes):
                           'tasks/patient-record-platform/his-source-plan-2026-10-08.md#7; user-authorized-batch1-continuation' if source == 'rag_dependencies' and item in {'artifact_paths.patient_record_snapshots', 'patient_record_snapshots.version'} else
                           'tasks/platform-capability/document-identity-cards-plan.md#已确认决定; user-approved-Now1-2026-10-06' if source == 'rag_dependencies' else
                           'tasks/platform-capability/authoring-v3-phase1-implementation-plan.md#4.6; user-approved-2026-10-09' if (source,item)==('frontend_navigation','agent_admin.structured_create') else
+                          'frontend/src/app/(admin)/platform-config/encounter-trials/page.tsx; ux8-admin-2aafcfa11' if (source,item)==('frontend_navigation','agent_admin.encounter_trials') else
+                          'frontend/src/app/skills/[skillId]/trials/[runId]/page.tsx; ux8-skills-d459cdbc2' if (source,item)==('frontend_navigation','agents.skill_trial') else
                           'backend/app/api/v1/rule_assets.py::require_rule_asset_manager; fix59-WP-A-c58beb295' if (source,item)==('policy_references','rule_asset_manager_owner_clinical_acl') else
                           'tasks/platform-capability/vocabulary/vocabulary-plan.v1.md#7; user-approved-S5-2026-10-05' if source in {'frontend_navigation', 'policy_references'} else
                           'tasks/ppi-review/ppi-review-workflow-plan.v1.md#8; user-authorized-S3S4' if source == 'workflow_v2' else

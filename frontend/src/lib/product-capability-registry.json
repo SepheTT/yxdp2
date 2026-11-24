@@ -969,6 +969,28 @@
       "backendPolicyRef": "authenticated_member"
     },
     {
+      "id": "agent_admin.encounter_trials",
+      "label": "待核对的病历能力试跑",
+      "description": "核对试跑结果与出处",
+      "route": "/platform-config/encounter-trials",
+      "sourceFile": "src/app/(admin)/platform-config/encounter-trials/page.tsx",
+      "ownerDomain": "agent_admin",
+      "audience": [
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [],
+      "parentId": "platform.directory",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": true,
+      "managementGroup": "agent_admin",
+      "showInGlobalSearch": false,
+      "entrySurface": "management_directory",
+      "backendPolicyRef": "authenticated_admin"
+    },
+    {
       "id": "agent_admin.assets",
       "label": "内容发布",
       "description": "打包、安装和启用能力与资料",

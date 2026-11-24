@@ -5320,6 +5320,19 @@
     },
     {
       "binding_scope": "support",
+      "canonical_ref": "source.frontend_navigation/agent_admin.encounter_trials",
+      "decision_ref": "frontend/src/app/(admin)/platform-config/encounter-trials/page.tsx; ux8-admin-2aafcfa11",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "agent_admin.encounter_trials",
+        "source_id": "frontend_navigation"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
       "canonical_ref": "source.frontend_navigation/agent_admin.eval",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
@@ -5756,6 +5769,19 @@
         "contract_revision": null,
         "environment": "code",
         "item_id": "agents.skill_run_compat",
+        "source_id": "frontend_navigation"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
+      "canonical_ref": "source.frontend_navigation/agents.skill_trial",
+      "decision_ref": "frontend/src/app/skills/[skillId]/trials/[runId]/page.tsx; ux8-skills-d459cdbc2",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "agents.skill_trial",
         "source_id": "frontend_navigation"
       },
       "verdict": "canonical"
@@ -13660,6 +13686,9 @@
     "source.frontend_navigation/agent_admin.capability_matrix": {
       "scope": "support"
     },
+    "source.frontend_navigation/agent_admin.encounter_trials": {
+      "scope": "support"
+    },
     "source.frontend_navigation/agent_admin.eval": {
       "scope": "support"
     },
@@ -13754,6 +13783,9 @@
       "scope": "support"
     },
     "source.frontend_navigation/agents.skill_run_compat": {
+      "scope": "support"
+    },
+    "source.frontend_navigation/agents.skill_trial": {
       "scope": "support"
     },
     "source.frontend_navigation/agents.skill_workspace_compat": {

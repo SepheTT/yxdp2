@@ -33,7 +33,7 @@ async function main(){
       await waitFor(()=>assert.ok(screen.getByText('加载已安装能力列表失败，请重试')));
       await waitFor(()=>assert.ok(screen.getByRole('button',{name:'安装'})));
       assert.equal((screen.getByRole('button',{name:'安装'}) as HTMLButtonElement).disabled,true);
-      fireEvent.mouseDown(screen.getByRole('tab',{name:'我的已安装'}),{button:0,ctrlKey:false});
+      fireEvent.mouseDown(screen.getByRole('tab',{name:'我的安装'}),{button:0,ctrlKey:false});
       assert.equal(screen.queryByText('尚未安装任何能力'),null);
       const before=installLoads;installFailure=false;fireEvent.click(screen.getByRole('button',{name:'重试加载已安装能力'}));
       await waitFor(()=>assert.ok(screen.getByText(empty?'尚未安装任何能力':'合成已安装能力')));
