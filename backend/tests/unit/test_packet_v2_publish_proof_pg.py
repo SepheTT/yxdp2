@@ -47,14 +47,15 @@ class PacketV2PublishProofPG(unittest.TestCase):
                 for page in self.ledger:
                     self.add_audit(conn, page)
 
-    def add_audit(self, conn, page):
+    def add_audit(self, conn, page, *, run_id=None):
         route = loads_json(self.parent['options_json'], {})['_packet_execution']['route_identity']
+        run_id = run_id or self.rid
         aid = uuid4().hex
         conn.execute('''INSERT INTO llm_call_audit(audit_call_id,logical_call_id,source_kind,source_id,run_id,
             task_name,capability,provider_id,provider_name,api_base_fingerprint,model_id,model_alias,model_name,
             config_version,status_code,request_hash,generation_params_json)
             VALUES(%s,%s,'general_run',%s,%s,%s,'chat',%s,'synthetic',%s,%s,'synthetic',%s,%s,200,'synthetic',%s::jsonb)''',
-            (aid, aid, self.rid, self.rid, SKILL_RUN_TASK, route['provider_id'], route['api_base_fingerprint'],
+            (aid, aid, run_id, run_id, SKILL_RUN_TASK, route['provider_id'], route['api_base_fingerprint'],
              route['model_id'], route['model_name'], route['config_version'], dumps_json(dict(audit_metadata=dict(
                  stage='check_packet_v2', batch_id=page['item_key'], segment_index=page['item_index'])))))
 
@@ -96,6 +97,108 @@ class PacketV2PublishProofPG(unittest.TestCase):
                 run_id=self.rid, user_id=self.owner)
             version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (self.version_id,)).fetchone()
             self.assertIsNone(gate.encounter_publish_readiness(conn, self.sid, self.version_id, version, lock=False))
+
+    def test_pending_queue_filters_lightweight_candidates_on_postgresql(self):
+        self.run_fixture()
+        with self.connection() as conn:
+            def candidate():
+                return next((item for item in gate.pending_encounter_trials(conn)
+                             if item['version_id'] == self.version_id), None)
+
+            with patch.object(gate, 'trial_proof', side_effect=AssertionError('queue must not verify the report')):
+                item = candidate()
+                self.assertEqual(item['run_id'], self.rid)
+                self.assertEqual(item['readiness_state'], 'needs_check')
+                self.assertEqual(set(item), {'skill_id', 'version_id', 'run_id', 'skill_name',
+                                            'version_label', 'readiness_state'})
+                exclusions = [
+                    ("UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s", (self.version_id,)),
+                    ("UPDATE skills SET status='archived' WHERE skill_id=%s", (self.sid,)),
+                    ("UPDATE general_runs SET status='failed' WHERE run_id=%s", (self.rid,)),
+                    ("UPDATE general_runs SET archived_at=now() WHERE run_id=%s", (self.rid,)),
+                    ("UPDATE llm_call_audit SET request_hash='' WHERE run_id=%s", (self.rid,)),
+                    ("UPDATE llm_call_audit SET source_id='other' WHERE run_id=%s", (self.rid,)),
+                    ("UPDATE skill_versions SET input_schema_json='{}' WHERE skill_version_id=%s", (self.version_id,)),
+                ]
+                for sql, params in exclusions:
+                    with self.subTest(sql=sql), conn.transaction(force_rollback=True):
+                        conn.execute(sql, params)
+                        self.assertIsNone(candidate())
+                with conn.transaction(force_rollback=True):
+                    conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,
+                        input_text,status,run_purpose,created_at)
+                        VALUES(%s,%s,%s,'','failed','studio_eval','2999-01-01')""",
+                        (uuid4().hex, self.sid, self.version_id))
+                    self.assertIsNone(candidate())
+
+            with conn.transaction(force_rollback=True):
+                gate.approve_encounter_trial(conn, skill_id=self.sid, version_id=self.version_id,
+                    run_id=self.rid, user_id=self.owner)
+                with patch.object(gate, 'trial_proof', side_effect=AssertionError('queue must not verify approval')):
+                    self.assertIsNone(candidate())
+
+    def test_pending_queue_lists_new_success_after_approval_of_an_older_trial(self):
+        self.run_fixture()
+        newer_run = uuid4().hex
+        with self.connection() as conn:
+            gate.approve_encounter_trial(conn, skill_id=self.sid, version_id=self.version_id,
+                run_id=self.rid, user_id=self.owner)
+            with patch.object(gate, 'trial_proof', side_effect=AssertionError('queue must stay light')):
+                self.assertNotIn(self.rid, [item['run_id'] for item in gate.pending_encounter_trials(conn)])
+                conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,
+                    input_text,status,run_purpose,created_at)
+                    VALUES(%s,%s,%s,%s,'','success','studio_eval','2999-01-01')""",
+                    (newer_run, self.sid, self.version_id, self.owner))
+                self.add_audit(conn, self.ledger[0], run_id=newer_run)
+                hits = [item['run_id'] for item in gate.pending_encounter_trials(conn)
+                        if item['version_id'] == self.version_id]
+                self.assertEqual(hits, [newer_run])
+
+    def test_opening_and_approving_a_candidate_still_require_the_complete_proof(self):
+        self.run_fixture()
+        with self.connection() as conn:
+            conn.execute("""DELETE FROM llm_call_audit WHERE run_id=%s
+                AND generation_params_json->'audit_metadata'->>'batch_id'=%s""",
+                (self.rid, self.ledger[1]['item_key']))
+            self.assertIn(self.rid, [item['run_id'] for item in gate.pending_encounter_trials(conn)])
+            with patch.object(gate, 'trial_proof', wraps=gate.trial_proof) as proof:
+                ready = gate.encounter_trial_readiness(conn, skill_id=self.sid, version_id=self.version_id,
+                    version=self.version, role='admin', run_id=self.rid)
+                proof.assert_any_call(conn, self.sid, self.version_id, self.rid, lock=False)
+                self.assertFalse(ready['trial_valid'])
+                self.assertFalse(ready['can_approve'])
+                self.assertIn('请重新试跑', ready['message_zh'])
+                with self.assertRaisesRegex(ValueError, '^encounter_trial_real_model_required$'):
+                    gate.approve_encounter_trial(conn, skill_id=self.sid, version_id=self.version_id,
+                        run_id=self.rid, user_id=self.owner)
+                proof.assert_called_with(conn, self.sid, self.version_id, self.rid)
+            row = conn.execute("SELECT dryrun_approved_at FROM skill_versions WHERE skill_version_id=%s",
+                               (self.version_id,)).fetchone()
+            self.assertIsNone(row['dryrun_approved_at'])
+
+    def test_pending_queue_uses_trial_parent_with_a_real_child_call(self):
+        self.run_fixture()
+        child_id = uuid4().hex
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,
+                input_text,status,run_purpose,created_at,parent_run_id)
+                SELECT %s,skill_id,skill_version_id,user_id,'','success',run_purpose,'2999-01-01',run_id
+                FROM general_runs WHERE run_id=%s""", (child_id, self.rid))
+            conn.execute('UPDATE llm_call_audit SET run_id=%s, source_id=%s WHERE run_id=%s',
+                         (child_id, child_id, self.rid))
+
+            def trial_ids():
+                with patch.object(gate, 'trial_proof', side_effect=AssertionError('queue must not verify receipts')):
+                    return [item['run_id'] for item in gate.pending_encounter_trials(conn)
+                            if item['version_id'] == self.version_id]
+
+            self.assertEqual(trial_ids(), [self.rid])
+            conn.execute("UPDATE general_runs SET user_id='system' WHERE run_id=%s", (child_id,))
+            self.assertEqual(trial_ids(), [])
+            with conn.transaction(force_rollback=True):
+                conn.execute('ALTER TABLE general_runs ALTER COLUMN user_id DROP NOT NULL')
+                conn.execute('UPDATE general_runs SET user_id=NULL WHERE run_id IN (%s,%s)', (self.rid, child_id))
+                self.assertEqual(trial_ids(), [self.rid])
 
     def test_publish_proof_matches_fully_hydrated_ledger_and_rejects_reference_drift(self):
         from app.services import packet_storage

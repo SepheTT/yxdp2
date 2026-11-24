@@ -362,21 +362,51 @@ def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_
         approval=(loads_json(version.get('authoring_meta_json'), {}) or {}).get(APPROVAL_KEY))
 
 
+def _has_saved_encounter_approval(version):
+    meta = loads_json(version.get('authoring_meta_json'), {})
+    approval = meta.get(APPROVAL_KEY) if isinstance(meta, dict) else None
+    approved_at = _timestamp(version.get('dryrun_approved_at'))
+    return (isinstance(approval, dict) and approved_at is not None
+            and bool(version.get('last_dryrun_run_id'))
+            and approval.get('run_id') == version['last_dryrun_run_id'] == version['run_id']
+            and approval.get('skill_id') == version['skill_id']
+            and approval.get('skill_version_id') == version['skill_version_id']
+            and approval.get('scope') == APPROVAL_SCOPE and approval.get('approver_role') == 'admin'
+            and _timestamp(approval.get('approved_at')) == approved_at)
+
+
 def pending_encounter_trials(conn):
-    """Admin-only caller: list latest unpublished record trials using the same gate."""
-    rows = fetch_all(conn, """SELECT sv.*,s.skill_name FROM skill_versions sv
-        JOIN skills s ON s.skill_id=sv.skill_id
+    """Admin queue of candidates. The exact trial is proved on open and approval."""
+    from app.core.forbidden_models import is_forbidden_model
+    from app.services.patient_record_models import SKILL_RUN_TASK
+
+    rows = fetch_all(conn, """SELECT sv.skill_id, sv.skill_version_id, sv.version_label, s.skill_name,
+            sv.input_schema_json, sv.authoring_meta_json, sv.last_dryrun_run_id, sv.dryrun_approved_at,
+            trial.run_id, audit.model_name
+        FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
+        JOIN LATERAL (
+            SELECT r.run_id, r.user_id, r.status, r.archived_at FROM general_runs r
+            WHERE r.skill_id=sv.skill_id AND r.skill_version_id=sv.skill_version_id AND r.run_purpose='studio_eval'
+              AND r.parent_run_id IS NULL
+            ORDER BY r.created_at DESC, r.run_id DESC LIMIT 1
+        ) trial ON trial.status='success' AND trial.archived_at IS NULL
+        JOIN LATERAL (
+            SELECT a.model_name FROM (
+                SELECT trial.run_id
+                UNION ALL
+                SELECT child.run_id FROM general_runs child
+                WHERE child.parent_run_id=trial.run_id AND child.skill_id=sv.skill_id
+                  AND child.skill_version_id=sv.skill_version_id AND child.user_id IS NOT DISTINCT FROM trial.user_id
+                  AND child.run_purpose='studio_eval' AND child.status='success'
+            ) source JOIN llm_call_audit a ON a.run_id=source.run_id AND a.source_id=source.run_id
+            WHERE a.source_kind='general_run'
+              AND a.task_name=%s AND a.status_code BETWEEN 200 AND 299 AND a.error_kind IS NULL
+              AND BTRIM(a.request_hash)<>'' AND BTRIM(a.model_name)<>''
+            ORDER BY a.created_at DESC, a.audit_call_id DESC LIMIT 1
+        ) audit ON TRUE
         WHERE sv.is_published=0 AND s.status IS DISTINCT FROM 'archived'
-          AND EXISTS (SELECT 1 FROM general_runs r
-            WHERE r.skill_id=sv.skill_id AND r.skill_version_id=sv.skill_version_id AND r.run_purpose='studio_eval')
-        ORDER BY sv.created_at DESC,sv.skill_version_id DESC""")
-    items = []
-    for version in rows:
-        if not has_encounter_input(version):
-            continue
-        readiness = encounter_trial_readiness(conn, skill_id=version['skill_id'],
-            version_id=version['skill_version_id'], version=version, role='admin')
-        if readiness['trial_valid'] and not readiness['approved']:
-            items.append(dict(skill_id=version['skill_id'], version_id=version['skill_version_id'],
-                skill_name=version['skill_name'], version_label=version.get('version_label'), **readiness))
-    return items
+        ORDER BY sv.created_at DESC, sv.skill_version_id DESC""", (SKILL_RUN_TASK,))
+    return [dict(skill_id=row['skill_id'], version_id=row['skill_version_id'], run_id=row['run_id'],
+                 skill_name=row['skill_name'], version_label=row['version_label'], readiness_state='needs_check')
+            for row in rows if has_encounter_input(row) and not is_forbidden_model(row['model_name'])
+            and not _has_saved_encounter_approval(row)]
