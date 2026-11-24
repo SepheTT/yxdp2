@@ -57,6 +57,9 @@ import {
 } from "@/lib/document-availability";
 import { Header } from "@/components/layout/header";
 import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
+import { DOCUMENT_TYPES } from "@/lib/document-types";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
@@ -68,11 +71,31 @@ import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { Input } from "@/components/ui/input";
 
 const STRATEGY_LABELS: Record<string, string> = {
-  fast: "Fast",
-  vlm_ocr: "选择性 OCR",
-  force_vlm_ocr: "强制全页 OCR",
-  mineru_table_first: "MinerU 精确解析（表格优先）",
+  fast: "快速读取",
+  vlm_ocr: "按需识别图中文字",
+  force_vlm_ocr: "逐页识别文字",
+  mineru_table_first: "优先识别表格",
 };
+
+const PROCESSING_LABELS: Record<string, string> = {
+  pending: "待处理", queued: "待处理", running: "处理中", processing: "处理中",
+  success: "已识别", failed: "识别失败", partial: "部分内容已识别", uploaded: "已上传",
+};
+
+function documentStatusLabel(document: KbDocument): string {
+  const status = ingestStageBadge(document);
+  if (status.state === "deferred") return "等待恢复";
+  if (status.state !== "processing") return status.label;
+  const stage = document.latest_ingest_stage;
+  if (document.latest_ingest_request_status !== "running" || (stage && stage !== "request_created")) return "处理中";
+  const progress = document.parse_progress;
+  if (progress && Number.isInteger(progress.total_pages) && progress.total_pages > 0
+    && Number.isInteger(progress.recognized_pages) && progress.recognized_pages >= 0
+    && progress.recognized_pages <= progress.total_pages) {
+    return `已识别 ${progress.recognized_pages}/${progress.total_pages} 页`;
+  }
+  return "处理中";
+}
 
 function MetricCard({
   label,
@@ -165,7 +188,6 @@ export default function KbPage(): JSX.Element {
   async function loadDocumentsOnly(): Promise<void> {
     setLoadingDocs(true);
     const attempts = 3;
-    let lastError: unknown = null;
     for (let i = 1; i <= attempts; i += 1) {
       try {
         const docs = await listKbDocuments();
@@ -173,11 +195,10 @@ export default function KbPage(): JSX.Element {
         setLoadingDocs(false);
         return;
       } catch (error) {
-        lastError = error;
         if (i < attempts) await sleep(350 * i);
       }
     }
-    toast.error(lastError instanceof Error ? `加载文档失败: ${lastError.message}` : "加载文档失败");
+    toast.error("知识文档暂时无法加载，请重试。");
     setLoadingDocs(false);
   }
 
@@ -222,7 +243,7 @@ export default function KbPage(): JSX.Element {
       setUploadEffectiveDate("");
       await loadDocumentsOnly();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "上传失败");
+      toast.error("上传未完成，请检查文件后重试。");
       // Refresh list even on error — failed docs may have been created
       await loadDocumentsOnly();
     } finally {
@@ -247,7 +268,7 @@ export default function KbPage(): JSX.Element {
           preflight: await reparseSupplementPreflight(docId, "kb_reparse"),
         });
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : "无法检查正文版本。");
+        toast.error("暂时无法检查正文版本，请重试。");
       }
       return;
     }
@@ -255,14 +276,14 @@ export default function KbPage(): JSX.Element {
     try {
       if (action === "reparse") {
         await reparseKbDocument(docId, proof);
-        toast.success("已加入重解析队列");
+        toast.success("已提交重新处理");
       } else {
         await reindexKbDocument(docId);
-        toast.success("已加入重建索引队列");
+        toast.success("已提交重新准备检索");
       }
       await loadDocumentsOnly();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "操作失败");
+      toast.error("资料处理未完成，请稍后重试。");
     } finally {
       setDocActionLoading((prev) => {
         const next = { ...prev };
@@ -275,8 +296,8 @@ export default function KbPage(): JSX.Element {
   function isDocLocked(doc: KbDocument): boolean {
     // Deferred documents carry `parse_status='pending'` by contract but nothing
     // is queued for them. They are locked for a different reason: creating a
-    // request is exactly what the paused mode exists to prevent, so 重解析 /
-    // 重建索引 must stay disabled until ingest is resumed.
+    // request is exactly what the paused mode exists to prevent, so reprocessing
+    // must stay disabled until ingest is resumed.
     if (!canReprocessDocument(doc)) return true;
     return (
       doc.parse_status === "pending" ||
@@ -317,26 +338,21 @@ export default function KbPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "知识库" }]} />
+      <Header />
       <Main className="space-y-6">
+        <PageHeader title="知识库文档中心" breadcrumbs={[{ label: "资料库", href: "/library" }]}
+          description="这里按系统、科室及早期共享的知识文档统计，资料库按文件统计，两处数量可能不同。" />
         <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
           <div className="bg-card px-4 py-3">
-            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">知识库文档中心</h1>
-                <Badge variant="secondary" className="bg-background/80">
-                  病例 / 沙箱默认 {engineInfo ? STRATEGY_LABELS[engineInfo.default_engine] || engineInfo.default_engine : "读取中"}
-                </Badge>
-                {selectedFiles.length > 0 ? (
-                  <Badge variant="warning" className="bg-background/80">待上传 {selectedFiles.length} 份</Badge>
-                ) : null}
-              </div>
-
-              <div className="grid gap-1.5 sm:grid-cols-2 xl:min-w-[608px] xl:grid-cols-3">
+            <div className="space-y-2.5">
+              {selectedFiles.length > 0 ? (
+                <Badge variant="warning" className="bg-background/80">待上传 {selectedFiles.length} 份</Badge>
+              ) : null}
+              <div className="grid gap-1.5 sm:grid-cols-3 xl:grid-cols-6">
                 <MetricCard
-                  label="已可检索"
+                  label="可查到"
                   value={String(readyCount)}
-                  hint="解析和索引都成功，适合直接绑定到 Skill。"
+                  hint="资料已准备好，可以供能力使用。"
                   tone="success"
                 />
                 <MetricCard
@@ -347,21 +363,21 @@ export default function KbPage(): JSX.Element {
                 <MetricCard
                   label="处理中"
                   value={String(processingCount)}
-                  hint="仍在解析或索引，建议先观察队列进度。"
+                  hint="资料正在准备，稍后可再查看。"
                 />
                 <MetricCard
-                  label="索引暂缓"
+                  label="等待恢复"
                   value={String(deferredCount)}
-                  hint="已接收但未入队：索引处于暂缓模式，恢复后才会自动处理，其间不能重解析。"
+                  hint="文件已接收，恢复后会自动处理。"
                 />
                 <MetricCard
                   label="需要修复"
                   value={String(failedCount)}
-                  hint="解析或索引失败，可在下方触发重解析或重建索引。"
+                  hint="资料准备失败，可在下方重新处理。"
                   tone="danger"
                 />
                 <MetricCard
-                  label="已绑定 Skill"
+                  label="被能力引用"
                   value={String(boundCount)}
                   hint="至少已和一个能力建立引用关系。"
                 />
@@ -373,9 +389,9 @@ export default function KbPage(): JSX.Element {
         {engineInfo && !engineInfo.vlm_ocr_enabled ? (
           <Alert>
             <Info className="h-4 w-4" />
-            <AlertTitle>OCR adapter 当前未启用</AlertTitle>
+            <AlertTitle>扫描件文字识别暂未启用</AlertTitle>
             <AlertDescription>
-              你仍然可以继续使用当前可用的解析方式；OCR provider 和默认策略请在系统设置中统一维护。
+              已有可读文字的资料仍可处理。需要调整时可打开系统设置。
             </AlertDescription>
           </Alert>
         ) : null}
@@ -383,27 +399,27 @@ export default function KbPage(): JSX.Element {
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_360px]">
           <PageSectionCard
             title="文档上传"
-            description="上传文档后可以查看入队状态、索引进度和处理反馈。"
+            description="上传后可查看资料是否准备好。"
           >
             <div className="space-y-5 px-6 py-5">
               <form onSubmit={(e) => void handleUpload(e)} className="space-y-5">
                 <div className="grid gap-4 md:grid-cols-2 mb-4">
                   <div className="space-y-1.5">
-                    <label className="text-badge text-muted-foreground">知识库层级</label>
+                    <label htmlFor="kb-upload-scope" className="text-badge text-muted-foreground">可见范围</label>
                     <Select value={uploadKbTier} onValueChange={(v) => { setUploadKbTier(v as "system" | "department" | "personal"); if (v !== "department") setUploadDeptId(""); }}>
-                      <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
+                      <SelectTrigger id="kb-upload-scope" className="h-10"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="system">全局（所有用户可读）</SelectItem>
-                        <SelectItem value="department">部门级（仅同部门可读）</SelectItem>
+                        <SelectItem value="system">系统（所有用户可读）</SelectItem>
+                        <SelectItem value="department">科室（仅同科室可读）</SelectItem>
                         <SelectItem value="personal">个人（仅上传者可读）</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                   {uploadKbTier === "department" ? (
                     <div className="space-y-1.5">
-                      <label className="text-badge text-muted-foreground">目标部门</label>
+                      <label htmlFor="kb-upload-department" className="text-badge text-muted-foreground">上传到科室</label>
                       <Select value={uploadDeptId} onValueChange={setUploadDeptId}>
-                        <SelectTrigger className="h-10"><SelectValue placeholder="选择部门" /></SelectTrigger>
+                        <SelectTrigger id="kb-upload-department" className="h-10"><SelectValue placeholder="选择科室" /></SelectTrigger>
                         <SelectContent>
                           {deptList.map((d) => (
                             <SelectItem key={d.department_id} value={d.department_id}>{d.name}</SelectItem>
@@ -415,16 +431,16 @@ export default function KbPage(): JSX.Element {
                 </div>
                 <div className="grid gap-4 md:grid-cols-3">
                   <div className="space-y-1.5">
-                    <label className="text-badge text-muted-foreground">文档类型</label>
+                    <label htmlFor="kb-upload-doc-type" className="text-badge text-muted-foreground">文档类型</label>
                     <Select value={uploadDocType} onValueChange={(value) => setUploadDocType(value as "guideline" | "paper" | "consensus" | "policy")}>
-                      <SelectTrigger className="h-10">
+                      <SelectTrigger id="kb-upload-doc-type" className="h-10">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="guideline">指南 guideline</SelectItem>
-                        <SelectItem value="paper">文献 paper</SelectItem>
-                        <SelectItem value="consensus">共识 consensus</SelectItem>
-                        <SelectItem value="policy">医保政策 policy</SelectItem>
+                        <SelectItem value="guideline">指南</SelectItem>
+                        <SelectItem value="paper">文献</SelectItem>
+                        <SelectItem value="consensus">共识</SelectItem>
+                        <SelectItem value="policy">医保政策</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -494,24 +510,16 @@ export default function KbPage(): JSX.Element {
           <div className="space-y-6">
             {engineInfo ? (
               <PageSectionCard
-                title="病例分析 / 沙箱 PDF 默认配置"
-                description="以下默认策略仅用于病例分析与沙箱；不影响本页通过资料库上传的 PDF。"
+                title="文件识别设置"
+                description="这里的默认设置供其他场景使用，本页上传的文档有自己的处理方式。"
               >
                 <div className="space-y-4 px-6 py-5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">
-                      病例 / 沙箱默认 {STRATEGY_LABELS[engineInfo.default_engine] || engineInfo.default_engine}
-                    </Badge>
-                    <Badge variant={engineInfo.ocr_adapter_ready ? "success" : "secondary"}>
-                      {engineInfo.ocr_provider_label || "未知 OCR provider"}
-                    </Badge>
-                    <Badge variant={engineInfo.vlm_ocr_enabled ? "success" : "secondary"}>
-                      OCR {engineInfo.vlm_ocr_enabled ? "enabled" : "disabled"}
-                    </Badge>
-                  </div>
-                  <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-caption-light leading-6 text-muted-foreground">
-                    本页上传通过统一资料库入库，PDF 固定使用 MinerU 精确解析（表格优先），不随病例 / 沙箱默认策略切换。已有文档不会因更改默认设置自动重解析；需要更新原文时，请到资料库查看文件的解析状态和可用恢复操作。
-                  </div>
+                  <p className="text-sm text-muted-foreground">本页上传的文档优先识别表格。改动默认设置后，已上传的文档仍需重新处理才能更新。</p>
+                  <AdminTechnicalDetails>
+                    <p>默认识别方式：{STRATEGY_LABELS[engineInfo.default_engine] || "暂未记录"}</p>
+                    <p>文字识别服务：{engineInfo.ocr_provider_label || "未记录"}</p>
+                    <p>文字识别状态：{engineInfo.vlm_ocr_enabled ? "已启用" : "未启用"}</p>
+                  </AdminTechnicalDetails>
                   <Button variant="outline" size="sm" asChild>
                     <Link href="/admin-settings">
                       <FileSearch className="mr-2 h-4 w-4" />
@@ -521,7 +529,7 @@ export default function KbPage(): JSX.Element {
                 </div>
               </PageSectionCard>
             ) : (
-              <PageSectionCard title="病例分析 / 沙箱 PDF 默认配置" description="读取设置接口中。">
+              <PageSectionCard title="文件识别设置" description="正在读取设置…">
                 <SectionSkeleton rows={3} variant="list" />
               </PageSectionCard>
             )}
@@ -534,16 +542,16 @@ export default function KbPage(): JSX.Element {
                 <div className="rounded-2xl border border-faint bg-secondary px-4 py-4">
                   <div className="flex items-center gap-2 text-caption font-medium text-foreground">
                     <FileSearch className="h-4 w-4 text-muted-foreground" />
-                    建议先观察解析状态
+                    上传后可查看处理进度
                   </div>
                   <p className="mt-2 text-caption-light leading-6 text-muted-foreground">
-                    解析和索引都成功后，文档才更适合用于检索和绑定。失败文档可以在下方直接加入重解析或重建索引队列。
+                    准备好的文档可供能力引用。处理失败时可从列表重试。
                   </p>
                 </div>
                 <div className="rounded-2xl border border-faint bg-secondary px-4 py-4">
                   <div className="flex items-center gap-2 text-caption font-medium text-foreground">
                     <ShieldAlert className="h-4 w-4 text-muted-foreground" />
-                    绑定 Skill 前先确认版本
+                    引用前先确认版本
                   </div>
                   <p className="mt-2 text-caption-light leading-6 text-muted-foreground">
                     如果同名指南有多个版本，建议补全版本号和生效日期，方便后续溯源与绑定管理。
@@ -556,7 +564,6 @@ export default function KbPage(): JSX.Element {
 
         <PageSectionCard
           title={`知识库文档列表（${documents.length}）`}
-          description="沿用当前文档明细与操作接口，重点提升状态扫描效率和异常可见性。"
           action={(
             <Button variant="outline" size="sm" onClick={() => void loadDocumentsOnly()} disabled={loadingDocs}>
               {loadingDocs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
@@ -571,7 +578,7 @@ export default function KbPage(): JSX.Element {
               <EmptyState
                 icon={<FileClock className="h-10 w-10" />}
                 title="知识库里还没有文档"
-                description="上传第一批指南或文献后，这里会显示解析状态、索引结果和已绑定 Skill。"
+                description="上传后可在这里查看文档是否已准备好，以及哪些能力会用到它。"
                 action={(
                   <Button variant="outline" onClick={() => void loadDocumentsOnly()}>
                     <RefreshCcw className="mr-2 h-4 w-4" />
@@ -589,12 +596,12 @@ export default function KbPage(): JSX.Element {
                       <TableRow>
                         <TableHead className="w-[240px]">文档标题</TableHead>
                         <TableHead className="w-[100px]">类型</TableHead>
-                        <TableHead className="w-[120px]">解析引擎</TableHead>
+                        <TableHead className="w-[120px]">识别方式</TableHead>
                         <TableHead className="w-[280px]">状态</TableHead>
-                        <TableHead className="w-[300px]">已绑定 Skill</TableHead>
+                        <TableHead className="w-[300px]">被能力引用</TableHead>
                         <TableHead className="w-[80px]">总页数</TableHead>
-                        <TableHead className="w-[80px]">OCR 页</TableHead>
-                        <TableHead className="w-[90px]">失败页</TableHead>
+                        <TableHead className="w-[80px]">识别页</TableHead>
+                        <TableHead className="w-[90px]">未识别页</TableHead>
                         <TableHead className="w-[210px]">操作</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -614,11 +621,11 @@ export default function KbPage(): JSX.Element {
                                 </div>
                               </TooltipTrigger>
                               <TooltipContent>
-                                <p className="font-mono text-xs">{record.doc_id}</p>
+                                <p className="text-xs">{record.doc_title}</p>
                               </TooltipContent>
                             </Tooltip>
                           </TableCell>
-                          <TableCell>{record.doc_type}</TableCell>
+                          <TableCell>{DOCUMENT_TYPES.find(type => type.value === record.doc_type)?.label ?? "其他"}</TableCell>
                           <TableCell>
                             <Badge variant="outline" className="text-xs">
                               {STRATEGY_LABELS[record.parse_strategy || ""] || "—"}
@@ -626,24 +633,10 @@ export default function KbPage(): JSX.Element {
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-wrap gap-1">
-                              <Badge variant="secondary" className="text-xs">{record.upload_status}</Badge>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span>
-                                    <Badge
-                                      variant={record.parse_status === "failed" ? "danger" : record.parse_status === "success" ? "success" : "secondary"}
-                                      className="cursor-default text-xs"
-                                    >
-                                      {record.parse_status}
-                                    </Badge>
-                                  </span>
-                                </TooltipTrigger>
-                                {record.last_parse_error_text ? (
-                                  <TooltipContent className="max-w-xs">
-                                    <p className="text-xs">{record.last_parse_error_text}</p>
-                                  </TooltipContent>
-                                ) : null}
-                              </Tooltip>
+                              <Badge variant="secondary" className="text-xs">{PROCESSING_LABELS[record.upload_status] ?? "上传状态待确认"}</Badge>
+                              <Badge variant={record.parse_status === "failed" ? "danger" : "secondary"} className="text-xs">
+                                {PROCESSING_LABELS[record.parse_status] ?? "识别状态待确认"}
+                              </Badge>
                               {/* Availability, not the raw `index_status`
                                   value: `ingest_deferred` is an internal token
                                   and must never reach the screen, and
@@ -665,41 +658,37 @@ export default function KbPage(): JSX.Element {
                                       className="cursor-default text-xs"
                                       data-testid={`kb-availability-${ingestStageBadge(record).state}`}
                                     >
-                                      {ingestStageBadge(record).label}
+                                      {documentStatusLabel(record)}
                                     </Badge>
                                   </span>
                                 </TooltipTrigger>
                                 {record.last_index_error_text || warningMessages(record).length > 0 ? (
                                   <TooltipContent className="max-w-xs">
-                                    {record.last_index_error_text ? (
-                                      <p className="text-xs">{record.last_index_error_text}</p>
-                                    ) : null}
+                                    {record.last_index_error_text && (
+                                      <p className="text-xs">准备检索时遇到问题，可从列表重试。</p>
+                                    )}
                                     {warningMessages(record).map((message) => (
-                                      <p key={message} className="text-xs">{message}</p>
+                                      <p key={message} className="text-xs">{record.ingest_warning_codes?.includes(message) ? "部分内容待核对，请查看原件。" : message}</p>
                                     ))}
                                   </TooltipContent>
                                 ) : null}
                               </Tooltip>
                             </div>
+                            {record.last_parse_error_text || record.last_index_error_text ? (
+                              <AdminTechnicalDetails className="mt-2">
+                                <p>文档编号：{record.doc_id}</p>
+                                {record.last_parse_error_text && <p className="break-all">{record.last_parse_error_text}</p>}
+                                {record.last_index_error_text && <p className="break-all">{record.last_index_error_text}</p>}
+                              </AdminTechnicalDetails>
+                            ) : null}
                           </TableCell>
                           <TableCell>
                             {!record.bound_skills?.length ? (
-                              <Badge variant="secondary" className="text-xs">未绑定</Badge>
+                              <Badge variant="secondary" className="text-xs">暂无引用</Badge>
                             ) : (
                               <div className="flex flex-wrap gap-1">
                                 {record.bound_skills.map((skill) => (
-                                  <Tooltip key={`${skill.skill_id}-${skill.skill_code}`}>
-                                    <TooltipTrigger asChild>
-                                      <span>
-                                        <Badge variant="info" className="cursor-default text-xs">
-                                          {skill.skill_name}
-                                        </Badge>
-                                      </span>
-                                    </TooltipTrigger>
-                                    <TooltipContent>
-                                      <p>{skill.skill_id}</p>
-                                    </TooltipContent>
-                                  </Tooltip>
+                                  <Badge key={skill.skill_id} variant="info" className="text-xs">{skill.skill_name}</Badge>
                                 ))}
                               </div>
                             )}
@@ -729,7 +718,7 @@ export default function KbPage(): JSX.Element {
                                 {docActionLoading[record.doc_id] === "reparse" ? (
                                   <Loader2 className="mr-1 h-3 w-3 animate-spin" />
                                 ) : null}
-                                重解析
+                                重新处理
                               </Button>
                               {record.parse_status === "success" && record.index_status === "failed" ? (
                                 <Button
@@ -741,7 +730,7 @@ export default function KbPage(): JSX.Element {
                                   {docActionLoading[record.doc_id] === "reindex" ? (
                                     <Loader2 className="mr-1 h-3 w-3 animate-spin" />
                                   ) : null}
-                                  重建索引
+                                  重新准备检索
                                 </Button>
                               ) : null}
                             </div>

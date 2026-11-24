@@ -242,49 +242,56 @@ export function SupplementText({ page, unit, text }: { page: number; unit: strin
   parts.push(points.slice(end).join(""));
   return <>{parts}</>;
 }
-export function LibraryPageSupplementPanel({ file, page }: { file: LibraryFile; page: number }) {
+export function LibraryPreviewSupplements({ docId, onJump }: { docId: string; onJump: (page: number) => void }) {
   const [trace, setTrace] = useState<SupplementTrace | null>(null);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
   useEffect(() => {
+    let live = true;
     setTrace(null);
     setError("");
-    let live = true;
-    if (file.doc_id)
-      void listTextSupplements(file.doc_id)
-        .then((r) => getSupplementTrace(file.doc_id!, page, r.expected_active_pair))
-        .then((r) => {
-          if (live) setTrace(r);
-        })
-        .catch((e) => {
-          if (live)
-            setError(
-              e?.status === 403
-                ? "你没有查看这份资料正文补录的权限。"
-                : "本页正文补录加载失败，请重新打开预览重试。",
-            );
-        });
-    return () => {
-      live = false;
-    };
-  }, [file.doc_id, page]);
-  if (error)
-    return (
-      <aside className="w-80 shrink-0 border-l p-4">
-        <p role="alert" className="text-sm text-danger-fg">
-          {error}
-        </p>
-      </aside>
-    );
-  if (!trace?.items.length) return null;
+    void (async () => {
+      try {
+        const listing = await listTextSupplements(docId);
+        if (!live) return;
+        const result = await getSupplementTrace(docId, 0, listing.expected_active_pair);
+        if (live) setTrace(result);
+      } catch (failure) {
+        if (live) setError((failure as { status?: number })?.status === 403
+          ? "你没有权限查看这份资料的正文补录。"
+          : "正文补录暂时无法加载，请重试。");
+      }
+    })();
+    return () => { live = false; };
+  }, [docId, retry]);
+
+  if (!error && !trace?.items.length) return null;
+
+  const pages = new Map<number, SupplementTrace["items"]>();
+  for (const item of trace?.items ?? []) {
+    const group = pages.get(item.page_no);
+    if (group) group.push(item);
+    else pages.set(item.page_no, [item]);
+  }
+
   return (
-    <aside className="w-80 shrink-0 space-y-3 overflow-auto border-l p-4">
-      <h3 className="text-sm font-semibold">本页正文补录（{trace.items.length}）</h3>
-      <p className="text-xs text-muted-foreground">原件未改动，以下是对照这页补录的文字。</p>
-      {trace.items.map((op) => (
-        <div className="rounded border p-2 text-sm" key={op.operation_id}>
-          <p>{op.effective_text ?? op.text}</p>
-          <SupplementDetail doc={file.doc_id!} item={op} />
-        </div>
+    <aside aria-label="正文补录" className="w-64 shrink-0 space-y-3 overflow-auto border-l p-4">
+      <h3 className="text-sm font-semibold">正文补录</h3>
+      {error && <div className="space-y-2">
+        <p role="alert" className="text-xs text-danger-fg">{error}</p>
+        <Button size="sm" variant="outline" onClick={() => setRetry(n => n + 1)}>重试</Button>
+      </div>}
+      {[...pages.entries()].sort(([a], [b]) => a - b).map(([page, operations]) => (
+        <section className="space-y-2 border-t pt-2" key={page}>
+          <Button variant="link" className="h-auto p-0" onClick={() => onJump(page)}>查看第 {page} 页原件</Button>
+          {operations.map(operation => (
+            <div className="rounded border p-2 text-sm" key={operation.operation_id}>
+              <p>{operation.effective_text ?? operation.text}</p>
+              <SupplementDetail doc={docId} item={operation} />
+            </div>
+          ))}
+        </section>
       ))}
     </aside>
   );

@@ -25,7 +25,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
-import { toast } from "sonner";
 import type {
   DocumentTargetActivitySummary,
   LibraryDocumentProjection,
@@ -42,15 +41,12 @@ import {
 import {
   libraryProjectionDocumentIds,
   resolveLibraryDocumentKnowledgeCell,
-  resolveLibraryQaStatus,
-  type LibraryDocumentKnowledgeCell,
-  type LibraryQaStatus,
 } from "@/lib/library-document-knowledge-column";
-import { getFileAvailabilityLabel } from "@/components/library/storage-status";
 import { resolveAvailabilityState } from "@/lib/document-availability";
-import { UNFILED_FOLDER_ID, systemSourceLabel } from "@/lib/library-file-navigation";
+import { UNFILED_FOLDER_ID } from "@/lib/library-file-navigation";
+import { getLibraryFileQaAvailability, libraryFileQaLabel } from "./file-qa-availability";
 import BatchFileActions from "./BatchFileActions";
-import { qualityStateLabel, isLibraryUsageIssue } from "./LibraryDocumentQuality";
+import { qualityStateLabel } from "./LibraryDocumentQuality";
 import { useLibrarySearch, useLatestLibraryRequest } from "@/hooks/use-library-search";
 
 type FileTableProps = {
@@ -60,7 +56,7 @@ type FileTableProps = {
   folderId: string | null;
   scope: string | null;
   selectedFileId: string | null;
-  onSelectFile: (file: LibraryFile) => void;
+  onSelectFile: (file: LibraryFile, trigger?: HTMLElement) => void;
   onRefreshSelectedFile?: (file: LibraryFile) => void;
   onFilesChanged?: () => void;
   initialSearchText?: string;
@@ -98,20 +94,12 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
-const QA_TONE_VARIANT = {
-  success: "success",
-  warning: "warning",
-  info: "info",
-  danger: "danger",
-  secondary: "secondary",
-} as const;
-
 type FilterOption = { value: string; label: string };
 
 /** The index filter reports processing, independently of actual question availability. */
 const QA_FILTER_OPTIONS: FilterOption[] = [
-  { value: "success", label: "索引已完成" },
-  { value: "pending", label: "正在处理" },
+  { value: "success", label: "已处理" },
+  { value: "pending", label: "处理中" },
   { value: "failed", label: "处理失败" },
 ];
 const LIFECYCLE_OPTIONS: FilterOption[] = [
@@ -185,81 +173,6 @@ function FilterPills({
   );
 }
 
-/** Small line under the pill when the original file itself has a problem. */
-function sourceProblemLine(label: string): { text: string; className: string } | null {
-  if (label === "可用") return null;
-  if (label === "源文件缺失") return { text: "原文件丢失", className: "text-danger-fg" };
-  if (label === "待确认") return { text: "原文件待确认", className: "text-warning-fg" };
-  return { text: label, className: "text-muted-foreground" };
-}
-
-/**
- * The merged「能否问答」cell: one plain-word pill, an optional source-file
- * problem line, and a grey 文档知识 line only when there is something real to say.
- */
-function QaStatusCell({
-  status,
-  title,
-  sourceLine,
-  cell,
-  hasDocument,
-}: {
-  status: LibraryQaStatus;
-  title: string;
-  sourceLine: { text: string; className: string } | null;
-  cell: LibraryDocumentKnowledgeCell;
-  hasDocument: boolean;
-}) {
-  const secondary = cell.secondary;
-  return (
-    <div className="flex min-h-[38px] flex-col justify-center gap-1" data-testid="library-qa-cell">
-      <div className="flex items-center gap-1.5">
-        <Badge
-          variant={QA_TONE_VARIANT[status.tone]}
-          className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5"
-          data-testid="library-file-status"
-          title={title}
-        >
-          {status.label}
-        </Badge>
-        {status.progressPercent !== null ? (
-          <span className="text-[11px] tabular-nums text-muted-foreground" data-testid="library-qa-progress">
-            {status.progressPercent}%
-          </span>
-        ) : null}
-      </div>
-      {sourceLine ? (
-        <div className={cn("text-[10px] leading-4", sourceLine.className)} data-testid="library-source-status">
-          {sourceLine.text}
-        </div>
-      ) : null}
-      {secondary.kind === "skeleton" && hasDocument ? (
-        <div className="h-4 w-20 animate-pulse rounded bg-secondary" data-testid="document-knowledge-secondary-skeleton" />
-      ) : secondary.kind === "text" || (secondary.kind === "unavailable" && hasDocument) ? (
-        <div className="flex items-center gap-1.5">
-          <span
-            className={cn(
-              "whitespace-nowrap text-[11px] leading-4 text-muted-foreground",
-              secondary.kind === "unavailable" && "italic",
-            )}
-            data-testid="document-knowledge-secondary"
-          >
-            {secondary.label}
-          </span>
-          {secondary.kind === "text" && secondary.progressPercent !== null ? (
-            <div className="h-1 w-12 overflow-hidden rounded-full bg-secondary">
-              <div
-                className="h-full rounded-full bg-primary"
-                style={{ width: `${Math.min(100, secondary.progressPercent)}%` }}
-              />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 export default function FileTable({
   currentUserId,
   isAdmin = false,
@@ -302,7 +215,8 @@ export default function FileTable({
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
   const { searchText, setSearchText, query: searchQuery, pending: searchPending, inputProps: searchInputProps } = useLibrarySearch(initialSearchText);
   const [lifecycleFilter, setLifecycleFilter] = useState<string>(DEFAULT_LIFECYCLE);
   const [storageStatusFilter, setStorageStatusFilter] = useState<string>(DEFAULT_STORAGE);
@@ -341,7 +255,10 @@ export default function FileTable({
     if (searchPending) return;
     const isCurrent = beginFileRequest();
     const background = options.background === true;
-    if (!background) setLoading(true);
+    if (!background) {
+      setLoading(true);
+      setListError("");
+    }
     try {
       const query: LibraryFileQuery = {
         category,
@@ -382,7 +299,7 @@ export default function FileTable({
       setTotal(res.total);
     } catch (err: any) {
       if (isCurrent() && !background) {
-        toast.error(err?.status === 403 ? "没有权限查看此文件夹的内容" : "加载文件列表失败");
+        setListError(err?.status === 403 ? "没有权限查看此文件夹的内容。" : "文件列表加载失败，请重试。");
       }
     } finally {
       if (isCurrent()) {
@@ -513,6 +430,7 @@ export default function FileTable({
     setIdentityFilter(undefined);
     setQualityFilter(undefined);
     setDocumentKnowledgeFilter(undefined);
+    setIndexFilter(undefined);
   }
   function clearAllFilters() {
     resetMoreFilters();
@@ -524,13 +442,13 @@ export default function FileTable({
   // a narrowed list never silently looks like the whole directory.
   const filterChips: Array<{ key: string; label: string; clear: () => void }> = [];
   if (isAdmin && qualityFilter) {
-    filterChips.push({ key: "quality", label: qualityStateLabel(qualityFilter), clear: () => setQualityFilter(undefined) });
+    filterChips.push({ key: "quality", label: qualityFilter === "needs_attention" ? "待核对资料" : qualityStateLabel(qualityFilter), clear: () => setQualityFilter(undefined) });
   }
   if (docTypeFilter) {
     filterChips.push({ key: "doc-type", label: `资料类型：${documentTypeLabel(docTypeFilter)}`, clear: () => setDocTypeFilter(undefined) });
   }
   if (indexFilter) {
-    filterChips.push({ key: "qa", label: `能否问答：${optionLabel(QA_FILTER_OPTIONS, indexFilter)}`, clear: () => setIndexFilter(undefined) });
+    filterChips.push({ key: "qa", label: `问答准备进度：${optionLabel(QA_FILTER_OPTIONS, indexFilter)}`, clear: () => setIndexFilter(undefined) });
   }
   if (lifecycleFilter !== DEFAULT_LIFECYCLE) {
     filterChips.push({ key: "lifecycle", label: `文件状态：${optionLabel(LIFECYCLE_OPTIONS, lifecycleFilter)}`, clear: () => setLifecycleFilter(DEFAULT_LIFECYCLE) });
@@ -616,29 +534,6 @@ export default function FileTable({
             {DOCUMENT_TYPES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}{t.value === "drug_label" ? "（含候选）" : ""}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select
-          value={indexFilter ?? ALL}
-          onValueChange={(v) => setIndexFilter(v === ALL ? undefined : v)}
-        >
-          <SelectTrigger
-            className="h-8 w-auto min-w-[136px] text-caption-light"
-            data-testid="library-index-filter"
-            aria-label="索引处理"
-          >
-            <span>索引处理：{indexFilter ? optionLabel(QA_FILTER_OPTIONS, indexFilter) : "全部"}</span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>全部</SelectItem>
-            {QA_FILTER_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {isAdmin ? <Button variant={qualityFilter === "needs_attention" ? "default" : "outline"} size="sm" className="h-8 whitespace-nowrap"
-          aria-pressed={qualityFilter === "needs_attention"} data-testid="library-quality-filter"
-          onClick={() => { setPage(1); setQualityFilter(qualityFilter === "needs_attention" ? undefined : "needs_attention"); }}>
-          待处理质量问题
-        </Button> : null}
         <Popover open={moreFiltersOpen} onOpenChange={setMoreFiltersOpen}>
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="h-8" data-testid="library-more-filters">
@@ -648,10 +543,12 @@ export default function FileTable({
           </PopoverTrigger>
           <PopoverContent align="end" className="w-80 space-y-3" aria-label="更多筛选"
             onOpenAutoFocus={(event) => event.preventDefault()}>
+            <FilterPills title="问答准备进度" options={[{ value: ALL, label: "全部" }, ...QA_FILTER_OPTIONS]}
+              value={indexFilter ?? ALL} onChange={v => setIndexFilter(v === ALL ? undefined : v)} />
             <FilterPills title="文件状态" options={LIFECYCLE_OPTIONS} value={lifecycleFilter} onChange={setLifecycleFilter} />
             <FilterPills title="原文件" options={STORAGE_OPTIONS} value={storageStatusFilter} onChange={setStorageStatusFilter} />
             {isAdmin ? <>
-            <FilterPills title="资料核对" options={[
+            <FilterPills title="待核对资料" options={[
               { value: ALL, label: "全部" }, { value: "needs_attention", label: "待处理" },
               { value: "reviewed_with_limits", label: "已核对，仍有限制" },
               { value: "clear", label: "暂无维护待办" },
@@ -716,9 +613,17 @@ export default function FileTable({
         <div className="flex justify-center py-12">
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         </div>
+      ) : listError ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm" role="alert">
+          {listError}
+          <Button variant="outline" size="sm" onClick={() => void loadFiles()}>重试</Button>
+        </div>
       ) : files.length === 0 ? (
-        <div className="flex justify-center py-12 text-caption-light text-muted-foreground">
-          暂无文件
+        <div className="space-y-1 py-12 text-center text-caption-light text-muted-foreground">
+          <p>{searchQuery || filterChips.length ? "没有符合条件的文件" : category === "ai_generated" ? "暂无已保存的生成文件" : "暂无文件"}</p>
+          {!searchQuery && !filterChips.length && category === "ai_generated" && (
+            <p>在对话结果的文件旁点“保存到资料库”，文件就会出现在这里。</p>
+          )}
         </div>
       ) : (
         <>
@@ -733,32 +638,29 @@ export default function FileTable({
                     }); }}/></TableHead>}
                   <TableHead>文件名</TableHead>
                   <TableHead className="w-[92px]">类型</TableHead>
-                  {isSystemKb ? <TableHead className="w-[112px] whitespace-nowrap">来源</TableHead> : null}
                   <TableHead className="w-[176px] whitespace-nowrap">能否问答</TableHead>
-                  <TableHead className="w-[200px] whitespace-nowrap">{isAdmin ? "资料核对" : "使用提示"}</TableHead>
                   <TableHead className="w-[104px] whitespace-nowrap">上传时间</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {files.map((file) => {
-                  const sourceAvailability = getFileAvailabilityLabel(file);
+                  const qa = getLibraryFileQaAvailability(file);
                   const documentId = file.document_knowledge_summary?.document_id || "";
-                  const cell: LibraryDocumentKnowledgeCell = resolveLibraryDocumentKnowledgeCell({
-                    availability: file.document_knowledge_summary?.availability,
-                    sourceQaState: file.document_source_qa_summary?.state,
-                    projection: documentId ? projections[documentId] : null,
-                    projectionEnabled: enableDocumentKnowledgeProjection && !file.is_authoring_attachment,
-                    projectionLoading,
-                    projectionFailed,
-                    hasDocument: Boolean(documentId),
-                  });
-                  const qaStatus = resolveLibraryQaStatus(file, cell);
-                  const memberUsage = file.document_quality?.state === "not_applicable"
-                    ? qualityStateLabel("not_applicable")
-                    : file.document_quality?.issues.filter(isLibraryUsageIssue).map(issue => issue.title).join("；");
-                  const qaTitle = file.doc_id && !file.is_authoring_attachment
-                    ? `原文件已上传；${qaStatus.detail ?? qaStatus.label}`
-                    : sourceAvailability.detail;
+                  const maintenanceHint = isAdmin && qualityFilter
+                    ? file.document_quality?.issues[0]?.title
+                      || (file.document_quality ? qualityStateLabel(file.document_quality.state) : "暂未取得核对情况")
+                    : null;
+                  const organizationHint = isAdmin && documentKnowledgeFilter && !maintenanceHint
+                    ? resolveLibraryDocumentKnowledgeCell({
+                        availability: file.document_knowledge_summary?.availability,
+                        sourceQaState: file.document_source_qa_summary?.state,
+                        projection: documentId ? projections[documentId] : null,
+                        projectionEnabled: enableDocumentKnowledgeProjection && !file.is_authoring_attachment,
+                        projectionLoading,
+                        projectionFailed,
+                        hasDocument: Boolean(documentId),
+                      }).secondary
+                    : null;
                   return (
                   <TableRow
                     key={file.file_id}
@@ -767,7 +669,7 @@ export default function FileTable({
                       "cursor-pointer hover:bg-secondary",
                       file.file_id === selectedFileId && "bg-secondary"
                     )}
-                    onClick={() => onSelectFile(file)}
+                    onClick={event => onSelectFile(file, event.currentTarget.querySelector<HTMLElement>("[data-file-trigger]") ?? undefined)}
                   >
                     {batchEnabled && <TableCell onClick={e => e.stopPropagation()}>
                       <input type="checkbox" aria-label={`选择 ${file.original_name}`} checked={checked.has(file.file_id)} disabled={selectionBusy || !canSelectFile(file) || (checked.size >= 100 && !checked.has(file.file_id))} onChange={e => {
@@ -777,9 +679,11 @@ export default function FileTable({
                     </TableCell>}
                     <TableCell className="max-w-[240px]">
                       <span className="flex items-center gap-1.5">
-                        <span className="truncate" title={file.original_name}>
+                        <button type="button" className="min-w-0 truncate rounded-sm text-left font-medium hover:underline"
+                          data-file-trigger title={file.original_name}
+                          onClick={event => { event.stopPropagation(); onSelectFile(file, event.currentTarget); }}>
                           {file.original_name}
-                        </span>
+                        </button>
                         {file.document_identity_conflict ? <Badge variant="warning" title={file.document_identity_conflict.message}>主体待核对</Badge> : null}
                         {file.visibility_scope === "system" && !isSystemKb && (
                           <Badge variant="info" className="shrink-0 text-[10px] px-1 py-0 h-4">
@@ -787,37 +691,26 @@ export default function FileTable({
                           </Badge>
                         )}
                       </span>
+                      {maintenanceHint && <p className="mt-1 text-xs text-muted-foreground" data-testid="library-file-quality">{maintenanceHint}</p>}
+                      {(organizationHint?.kind === "text" || organizationHint?.kind === "unavailable") && (
+                        <p className="mt-1 text-xs text-muted-foreground" data-testid="document-knowledge-secondary">
+                          {organizationHint.kind === "unavailable" ? "暂时无法读取整理情况" : organizationHint.label}
+                        </p>
+                      )}
+                      {organizationHint?.kind === "empty" && (documentKnowledgeFilter === "none" || documentId) && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {documentKnowledgeFilter === "none" ? "还没整理" : "已有整理成果"}
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {file.doc_type ? <Badge variant={file.doc_type === "drug_label" ? "info" : file.doc_type === "paper" ? "accent" : "secondary"} className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5">{documentTypeLabel(file.doc_type)}</Badge> : <span className="text-muted-foreground">-</span>}
                     </TableCell>
-                    {isSystemKb ? (
-                      <TableCell className="whitespace-nowrap">
-                        <Badge variant="outline" className="text-[11px] px-1.5 py-0 h-5" data-testid="library-file-source">
-                          {systemSourceLabel(file.source_channel)}
-                        </Badge>
-                      </TableCell>
-                    ) : null}
                     <TableCell>
-                      <QaStatusCell
-                        status={qaStatus}
-                        title={qaTitle}
-                        sourceLine={sourceProblemLine(sourceAvailability.label)}
-                        cell={cell}
-                        hasDocument={Boolean(documentId)}
-                      />
-                    </TableCell>
-                    <TableCell data-testid="library-file-quality" className="text-xs">
-                      {!isAdmin
-                        ? (memberUsage || "—")
-                        : file.document_quality ? <div className="space-y-1">
-                        <span className={file.document_quality.state === "needs_attention" ? "text-warning-fg" : "text-muted-foreground"}>
-                          {qualityStateLabel(file.document_quality.state)}
-                        </span>
-                        {file.document_quality.issues.length > 0 && <p className="text-muted-foreground">
-                          {file.document_quality.issues.map(issue => issue.title).join("；")}
-                        </p>}
-                      </div> : <span className="text-muted-foreground">暂未取得核对状态</span>}
+                      <Badge variant={qa.kind === "available" ? "success" : qa.kind === "failed" ? "destructive" : "secondary"}
+                        className="whitespace-nowrap" data-testid="library-file-status">
+                        {libraryFileQaLabel(qa.kind)}
+                      </Badge>
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{formatDate(file.created_at)}</TableCell>
                   </TableRow>

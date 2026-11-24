@@ -1,10 +1,5 @@
 /* ─── Library Page Layout ─────────────────────────────────────────── */
 
-/*
- * One compact row: 标题 + 来源 tabs on the left, 管理 + 上传文件 on the right.
- * The old hero stacked a title, a paragraph, a tab row and up to six status
- * chips — two to three rows of chrome above a three-pane workspace.
- */
 .library-topbar {
   display: flex;
   align-items: center;
@@ -25,15 +20,6 @@
   min-width: 0;
 }
 
-.library-topbar-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
 .library-topbar-actions {
   display: flex;
   align-items: center;
@@ -44,7 +30,7 @@
 
 .library-page {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr) 310px;
+  grid-template-columns: 260px minmax(0, 1fr);
   gap: 16px;
   flex: 1;
   min-height: 0;
@@ -52,7 +38,7 @@
 }
 
 .library-page--flat {
-  grid-template-columns: minmax(0, 1fr) 310px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .library-page.label-library-page {
@@ -60,8 +46,7 @@
 }
 
 .library-sidebar,
-.library-main,
-.library-detail {
+.library-main {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -245,31 +230,13 @@
   overflow: auto;
 }
 
-.file-detail-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  padding: 24px;
-  color: var(--text-tertiary, #8b93a2);
-  font-size: 13px;
-  text-align: center;
-}
-
-/* ─── Responsive ─────────────────────────────────────────────────── */
-
-/*
- * 1280 keeps all three panes. Dropping the detail here — as the old rule did at
- * 1279 — removes a third of the page's meaning at a laptop width the reference
- * layout explicitly covers. Only below 1100 do the side panes become sheets.
- */
 @media (max-width: 1439px) {
   .library-page {
-    grid-template-columns: 240px minmax(0, 1fr) 268px;
+    grid-template-columns: 240px minmax(0, 1fr);
   }
 
   .library-page--flat {
-    grid-template-columns: minmax(0, 1fr) 268px;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .file-table-container {

@@ -56,7 +56,7 @@ require.cache[authPath] = {
   id: authPath,
   filename: authPath,
   loaded: true,
-  exports: { useAuth: () => ({ user: { role: "admin", user_id: "admin-1" } }) },
+  exports: { useAuth: () => ({ user: { role: "admin", user_id: "admin-1" } }), useOptionalAuth: () => ({ user: { role: "admin", user_id: "admin-1" }, loading: false }) },
 } as never;
 
 

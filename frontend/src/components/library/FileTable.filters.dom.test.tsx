@@ -46,9 +46,15 @@ function systemFile(fileId: string, sourceChannel: string) {
 }
 
 const urls: string[] = [];
+let generatedError = false;
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown) => {
-    urls.push(String(input));
+    const url = String(input);
+    urls.push(url);
+    if (url.includes("category=ai_generated")) {
+      if (generatedError) return new Response(JSON.stringify({ detail: "INTERNAL" }), { status: 500 });
+      return new Response(JSON.stringify({ success: true, data: { items: [], total: 0, page: 1, page_size: 20 } }));
+    }
     const items = [
       systemFile("upload", "system_kb_upload"),
       systemFile("release", "content_release"),
@@ -80,17 +86,10 @@ async function main() {
   assert.match(view.getByTestId("library-location").textContent || "", /未归类/);
   assert.equal(view.getByTestId("library-location-count").textContent, "3 份");
 
-  // 来源 column, and no redundant 系统 badge on the system tab.
-  assert.ok(view.getAllByRole("columnheader").some((cell) => cell.textContent === "来源"));
-  assert.equal(within(view.getByTestId("library-file-row-upload")).getByTestId("library-file-source").textContent, "资料库上传");
-  assert.equal(within(view.getByTestId("library-file-row-release")).getByTestId("library-file-source").textContent, "随内容发布导入");
-  assert.equal(within(view.getByTestId("library-file-row-legacy")).getByTestId("library-file-source").textContent, "早期导入");
+  assert.ok(!view.getAllByRole("columnheader").some(cell => ["来源", "资料核对"].includes(cell.textContent || "")));
   assert.equal(within(view.getByTestId("library-file-row-upload")).queryByText("系统"), null);
-  assert.equal(within(view.getByTestId("library-file-row-upload")).getByTestId("library-file-status").textContent, "仅供查阅，不参与问答");
-
-  // Toolbar triggers carry their current value.
+  assert.equal(within(view.getByTestId("library-file-row-upload")).getByTestId("library-file-status").textContent, "不能");
   assert.match(view.getByTestId("library-doc-type-filter").textContent || "", /资料类型：全部/);
-  assert.match(view.getByTestId("library-index-filter").textContent || "", /索引处理：全部/);
 
   // Defaults show no chips.
   assert.equal(view.queryByTestId("library-filter-chips"), null);
@@ -98,6 +97,9 @@ async function main() {
   // 更多筛选 applies on click and each choice becomes a chip.
   fireEvent.click(view.getByRole("button", { name: "更多筛选" }));
   await waitFor(() => assert.ok(view.getByRole("group", { name: "文件状态" })));
+  fireEvent.click(within(view.getByRole("group", { name: "问答准备进度" })).getByRole("button", { name: "处理中" }));
+  await waitFor(() => assert.match(lastList(), /index_status=pending/));
+  assert.equal(view.getByTestId("library-filter-chip-qa").textContent, "问答准备进度：处理中");
   const lifecycle = within(view.getByRole("group", { name: "文件状态" }));
   assert.equal(lifecycle.getByRole("button", { name: "在用" }).getAttribute("aria-pressed"), "true");
   fireEvent.click(lifecycle.getByRole("button", { name: "已归档" }));
@@ -133,11 +135,13 @@ async function main() {
   fireEvent.click(view.getByRole("button", { name: "恢复默认" }));
   await waitFor(() => assert.equal(view.queryByTestId("library-filter-chips"), null));
   fireEvent.click(view.getByRole("button", { name: "完成" }));
-  fireEvent.click(view.getByTestId("library-quality-filter"));
+  fireEvent.click(view.getByRole("button", { name: "更多筛选" }));
+  fireEvent.click(within(view.getByRole("group", { name: "待核对资料" })).getByRole("button", { name: "待处理" }));
   await waitFor(() => assert.match(lastList(), /quality_state=needs_attention/));
-  assert.equal(view.getByTestId("library-quality-filter").getAttribute("aria-pressed"), "true");
-  assert.equal(view.getByTestId("library-filter-chip-quality").textContent, "待处理质量问题");
-  fireEvent.click(view.getByRole("button", { name: "移除筛选 待处理质量问题" }));
+  assert.ok(view.getAllByTestId("library-file-quality").length > 0);
+  assert.equal(view.getByTestId("library-filter-chip-quality").textContent, "待核对资料");
+  fireEvent.click(view.getByRole("button", { name: "完成" }));
+  fireEvent.click(view.getByRole("button", { name: "移除筛选 待核对资料" }));
   await waitFor(() => assert.doesNotMatch(lastList(), /quality_state=/));
   cleanup();
 
@@ -147,12 +151,26 @@ async function main() {
   assert.doesNotMatch(lastList(), /document_knowledge=|quality_state=|identity_state=/);
   assert.equal(member.queryByTestId("library-quality-filter"), null);
   fireEvent.click(member.getByRole("button", { name: "更多筛选" }));
-  for (const name of ["资料核对", "文档身份", "整理成果"]) {
+  for (const name of ["待核对资料", "文档身份", "整理成果"]) {
     assert.equal(member.queryByRole("group", { name }), null);
   }
   cleanup();
 
-  console.log("FileTable filters DOM test: passed");
+  generatedError = true;
+  const generated = render(<FileTable category="ai_generated" folderId={null} scope={null}
+    selectedFileId={null} onSelectFile={() => {}} refreshKey={0} />);
+  await generated.findByRole("alert");
+  assert.equal(generated.queryByText("暂无已保存的生成文件"), null);
+  generatedError = false;
+  fireEvent.click(generated.getByRole("button", { name: "重试" }));
+  await generated.findByText("暂无已保存的生成文件");
+  assert.ok(generated.getByText(/保存到资料库/));
+  fireEvent.change(generated.getByRole("textbox", { name: "搜索文件名" }), { target: { value: "示例" } });
+  await generated.findByText("没有符合条件的文件");
+  assert.equal(generated.queryByText(/保存到资料库/), null);
+  cleanup();
+
+  console.log("FileTable filters and generated empty states DOM: passed");
 }
 
 void main().catch((error) => {
