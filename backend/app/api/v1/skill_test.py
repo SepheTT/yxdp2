@@ -269,6 +269,44 @@ def _cancel_saved_version_preview_run(
     }
 
 
+def _saved_preview_status_facts(row, report, completion, snapshot):
+    from app.services.run_result_status_projection import classify_run_result, project_run_result_facts
+
+    raw_schema = snapshot.get('output_schema') or snapshot.get('output_schema_json')
+    schema = loads_json(raw_schema, {}) if isinstance(raw_schema, (dict, str)) else {}
+    contract = schema.get('result_contract') if isinstance(schema, dict) else None
+    contract = contract if isinstance(contract, dict) else {}
+    kind = classify_run_result(contract, report, version=snapshot)
+    if kind == 'unknown' and contract.get('kind') in ('text', 'file'):
+        kind = 'other'
+
+    has_published_issues = bool((completion or {}).get('issue_count'))
+    if isinstance(report, dict) and report.get('schema_version') == 'check_items/v1':
+        from app.services.check_items_contract import validate_saved
+        from app.services.common_result_exit_service import verify_submission
+
+        # Use the report seal and contract checks required by the formal detail.
+        # A failed check only downgrades the status fact for a historical preview.
+        try:
+            trial = dict(output=row.get('output'), output_object=report, trace=loads_json(row.get('trace_json'), {}) or {})
+            if not verify_submission(trial, run_id=row['run_id'], version_id=row['skill_version_id'],
+                    original_input=loads_json(row.get('inputs_json'), {}) or {}, check_input=True):
+                return project_run_result_facts(row.get('status'), 'unknown')
+            validate_saved(report)
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            return project_run_result_facts(row.get('status'), 'unknown')
+
+        scope = report.get('object_scope') or {}
+        assessed_pairs = report['completion'].get('assessed_pairs')
+        if completion and scope.get('mode') == 'scope_first/v1' and assessed_pairs == 0:
+            # Scope-only rows count as resolved, but nobody checked those items.
+            completion = {**completion, 'can_claim_clear': False}
+
+    if completion and completion.get('expected') == 0 and completion.get('checked') == 0:
+        completion = {**completion, 'can_claim_clear': False}
+    return project_run_result_facts(row.get('status'), kind, completion=completion, has_published_issues=has_published_issues)
+
+
 def _project_saved_version_preview(
     conn,
     run_id: str,
@@ -295,7 +333,7 @@ def _project_saved_version_preview(
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
                started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json,
-               author_result_json, inputs_json, input_files_json, options_json, process_cleared_at
+               author_result_json, inputs_json, input_files_json, options_json, output_file_id, process_cleared_at
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -365,7 +403,8 @@ def _project_saved_version_preview(
         payload["workflow_trace"] = workflow_trace
     from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
     from app.services.patient_record_access import saved_writing_excerpt_reader
-    read_excerpt = saved_writing_excerpt_reader(conn, user_id, payload.get('output_object'))
+    result_report = payload['output_object']
+    read_excerpt = saved_writing_excerpt_reader(conn, user_id, result_report)
     completion = for_saved_run(dict(row), error_target=payload,
         **({'read_writing_excerpt': read_excerpt} if read_excerpt else {}))
     from app.services.workflow_result_completion import project_saved
@@ -377,7 +416,12 @@ def _project_saved_version_preview(
     if completion:
         payload['result_completion'] = completion
     author_result = _loads('author_result_json', None)
-    from app.services.skill_result_view_service import result_view_source, result_reader_view
+    from app.services.skill_result_view_service import (
+        NO_KNOWLEDGE_DOCS, attention_text, result_view_source, result_reader_view,
+        run_uses_files, run_without_knowledge_scope, with_run_warnings,
+    )
+    warning_options = dict(admin=is_admin, uses_files=run_uses_files(dict(row)),
+        empty_knowledge_scope=run_without_knowledge_scope(dict(row)))
     payload['technical_access'] = is_admin
     if isinstance(saved_report, dict):
         payload['item_review_report_hash'] = result_hash(saved_report)
@@ -385,14 +429,19 @@ def _project_saved_version_preview(
     if isinstance(author_result, dict) and author_result.get('shape'):
         # A trial is shown exactly as the published result will be; the trial runner may edit it.
         from app.services.author_result_edits import run_edits
-        from app.services.skill_result_view_service import author_view, completion_view, with_run_warnings
+        from app.services.skill_result_view_service import author_view, completion_view
         payload['result_view'] = completion_view(
             author_view(author_result, run_edits(conn, run_id), editable=True,
                 run_id=run_id, version_id=row.get('skill_version_id'), read_writing_excerpt=read_excerpt),
-            payload.get('output_object'), completion=completion)
+            result_report, completion=completion)
+        writing = result_report.get('record_writing') if isinstance(result_report, dict) else None
+        if completion and completion.get('record_writing') and isinstance(writing, dict):
+            from app.services.material_blocks.record_writing import writing_checkpoint_present
+            if writing_checkpoint_present(writing):
+                completion = payload['result_view'].get('result_completion') or completion
+                payload['result_completion'] = completion
         if 'item_review_report_hash' in payload:
             payload['result_view']['item_review_report_hash'] = payload['item_review_report_hash']
-    result_report = payload['output_object']
     if isinstance(result_report, dict):
         from app.services.patient_record_report_presentation import report_view
         view = report_view(result_report, technical=is_admin)
@@ -403,6 +452,8 @@ def _project_saved_version_preview(
         if result_report.get('encounter_ref') and not is_admin:
             payload['output'] = None
     snapshot = _loads('skill_version_snapshot_json', {}) or {}
+    payload['result_status_facts'] = _saved_preview_status_facts(
+        row, result_report, completion, snapshot if isinstance(snapshot, dict) else {})
     if isinstance(snapshot, dict):
         payload['skill_version_snapshot'] = {k: snapshot[k] for k in
             ('skill_id', 'skill_version_id', 'version_label', 'workflow_cards_display_snapshot',
@@ -415,9 +466,19 @@ def _project_saved_version_preview(
         payload["knowledge_grounding"] = validated
     from app.services.run_answer_projection import project_run_answer
     project_run_answer(payload, {**row, 'output_object': result_report}, trace=agent_trace, technical_access=is_admin)
-    if payload.get('result_view'):
-        payload['result_view'] = with_run_warnings(payload['result_view'], payload['warnings'], admin=is_admin)
-    return result_reader_view(payload, role='admin' if is_admin else 'member')
+    # Project the cleaned warnings with the saved scope before the generic reader pass.
+    warnings = payload.pop('warnings')
+    result_view = payload.get('result_view')
+    warning_view = with_run_warnings(result_view or {}, warnings, **warning_options)
+    if result_view is not None:
+        payload['result_view'] = warning_view
+    reader_warnings = warning_view['warning_messages']
+    payload['basis_material_unavailable'] = attention_text(NO_KNOWLEDGE_DOCS) in reader_warnings
+    payload['basis_scope_empty'] = warning_options['empty_knowledge_scope']
+    reader_payload = result_reader_view(payload, role='admin' if is_admin else 'member')
+    reader_payload['warnings'] = warnings if is_admin else reader_warnings
+    reader_payload['reader_warnings'] = reader_warnings
+    return reader_payload
 
 
 class CheckRunnerTrialInspectRequest(BaseModel):

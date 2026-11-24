@@ -25,7 +25,7 @@ export function writingSourcePriorities(parts: Part[]): AbilityAuthoringFormInpu
 /** The writing form owns the chapters and requirements together. Step ③ only
  * previews this same value; it cannot silently propose another business shape. */
 export function WritingRequirementsWorkspace({state, returnTo, names, materials, trial, published, generationBlocked, onGenerate, onSelectReferences, onReviseRequirement}: {
-  state: State; returnTo: string; names: Record<string,string>; materials: ReactNode; trial: (stale: boolean) => ReactNode;
+  state: State; returnTo: string; names: Record<string,string>; materials: ReactNode; trial: (stale: boolean, onChooseBasis: () => void) => ReactNode;
   published: boolean; generationBlocked: boolean; onGenerate: () => Promise<unknown>;
   onSelectReferences: () => void; onReviseRequirement: () => Promise<void>;
 }) {
@@ -155,7 +155,7 @@ export function WritingRequirementsWorkspace({state, returnTo, names, materials,
           {!confirmed&&<p className="text-sm text-muted-foreground">先回③确认当前的章节和内容要求。</p>}
           <Button disabled={generateBlocked} onClick={()=>void generate()}>{state.busy?'正在生成…':'生成试跑版本'}</Button></CardContent></Card>}
         {state.prepared?.issues.length?<Card><CardContent className="space-y-2 pt-6">{state.prepared.issues.map((issue,index)=><p key={index}>{'message_template' in issue?issue.message_template:'请核对当前要求后重新生成。'}</p>)}</CardContent></Card>:null}
-        {trial(localUnsaved)}
+        {trial(localUnsaved, () => { open(2); onSelectReferences(); })}
       </div>}
       {step===2&&<details className="rounded-md border bg-card p-4"><summary className="cursor-pointer text-sm">随附样例、模板与文件</summary><div className="mt-3">{materials}</div></details>}
       {fixedSources}

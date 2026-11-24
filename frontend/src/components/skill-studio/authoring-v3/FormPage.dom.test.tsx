@@ -109,6 +109,7 @@ let guideAccess = true;
 let savedFocusLabel: string | undefined;
 let savedDecisionFields: Record<string, unknown>[] = [];
 let preview = trial();
+let previewsById: Record<string, ReturnType<typeof trial>> = {};
 let chatUploadReady = true;
 let publishFailure: Error | null = null;
 let previewFailure: Error | null = null;
@@ -329,7 +330,7 @@ mock("@/lib/api", { ...api,
   listSkillVersions: async () => versionPublished || savedFocusLabel !== undefined || savedDecisionFields.length ? [{ skill_version_id: "version-one", is_published: versionPublished,
     input_schema: { fields: [{ key: "focus_scope", label: savedFocusLabel, type: "textarea" }, ...savedDecisionFields] } }] : [],
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
-  getSavedVersionPreview: async (...args: any[]) => { calls.push({ name: "preview", args }); if (previewFailure) throw previewFailure; return clone(preview); },
+  getSavedVersionPreview: async (...args: any[]) => { calls.push({ name: "preview", args }); if (previewFailure) throw previewFailure; return clone(previewsById[args[0]] ?? preview); },
   getLibraryFileTextPreview: async (id: string) => ({ file_id: id, original_name: "样例.md", content: "期望的样例正文", truncated: false }),
   cancelSavedVersionPreview: async () => { preview = { ...preview, status: "cancelled", cancel_requested_at: "today" }; return {}; },
   publishSkillVersion: async (...args: any[]) => { calls.push({ name: "publish", args }); if (publishFailure) throw publishFailure;
@@ -354,7 +355,8 @@ let availabilityDelay: Promise<{ available: boolean }> | null = null;
 let trialRole = "admin";
 let encounterApproved = false;
 let encounterApprovalRun: string | undefined;
-mock("@/lib/auth-context", { useAuth: () => ({ user: { role: trialRole, access_profile: "standard" } }) });
+const authoringAuth = () => ({ loading: false, user: { role: trialRole, access_profile: "standard" } });
+mock("@/lib/auth-context", { useAuth: authoringAuth, useOptionalAuth: authoringAuth });
 mock("next/navigation", { useSearchParams: () => new URL(window.location.href).searchParams, useRouter: () => ({ push: (href: string) => calls.push({ name: 'navigate', args: [href] }) }) });
 mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
@@ -470,7 +472,7 @@ afterEach(() => {
   savedFocusLabel = undefined; savedDecisionFields = [];
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; capabilityStale = false; encounterApproved = false; encounterApprovalRun = undefined; batchMissing = false;
   cleanup(); canonicalFixture = null; describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
-  normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; batchAutosaveChecksConfirmation = false; guideAccess = true; chatUploadReady = true; dom.window.confirm = () => true;
+  normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); previewsById = {}; publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; batchAutosaveChecksConfirmation = false; guideAccess = true; chatUploadReady = true; dom.window.confirm = () => true;
   reviewResult = null; proposalResult = null; diagnosisResult = null; roundsGate = null; looks = 0; assigned = []; window.sessionStorage.clear();
   nodeMock.timers.reset();
 });
@@ -715,7 +717,7 @@ test("upload on ④ goes through library then explicit role confirmation before 
   fakeTimers();
   await mount(true); await goStep(4);
   fireEvent.change(screen.getByLabelText("上传随附文件"), { target: { files: [new dom.window.File(["text"], "sample.md")] } }); await settle();
-  assert.ok(screen.getByText("这些文件用来做什么？")); assert.equal(calls.filter(call => call.name === "update").length, 0);
+  assert.ok(screen.getByText("核对这批文件")); assert.equal(calls.filter(call => call.name === "update").length, 0);
   await click("确认用途"); await advance(1600);
   assert.deepEqual(calls.find(call => call.name === "update")!.args[1].form.assets, [{ file_id: "uploaded", role: "input_sample" }]);
   assert.equal(calls.find(call => call.name === "upload")!.args[0].library_category, "my_files");
@@ -742,11 +744,34 @@ test("basis picker is restricted to reference documents and selected IDs persist
   assert.deepEqual(stored.form.assets, []); assert.ok(screen.getByText("指南.pdf"));
   cleanup(); await mount(true);
   // ② names the chosen document and opens the same restricted picker.
-  assert.match(reviewText(), /依据资料　指南\.pdf/);
-  fireEvent.click(reviewStep().getByRole("button", { name: "选资料" })); await settle();
+  const materials = within(screen.getByRole("region", { name: "随附文件" }));
+  assert.ok(materials.getByText("指南.pdf"));
+  fireEvent.click(materials.getByRole("button", { name: /查原文、标出处/ })); await settle();
   assert.equal(pickerProps.open, true); assert.equal(pickerProps.referenceDocumentsOnly, true);
   await click("选定指南");
   await goStep(1); await click("移除依据 指南.pdf"); await advance(1600); assert.deepEqual(stored.form.basis_file_ids, []);
+});
+test("step ② keeps the required document picker distinct from a reference attachment", async () => {
+  fakeTimers();
+  stored = draft(fullForm({ processing: "document" }));
+  await mount(true); await goStep(2);
+  const materials = within(screen.getByRole("region", { name: "随附文件" }));
+  const required = within(screen.getByRole("region", { name: "要整理的文档" }));
+  assert.ok(required.getByText("要整理的文档（必选）"));
+  assert.ok(required.getByText("请先选择要整理的文档。"));
+  assert.equal(materials.queryByRole("button", { name: "选择要整理的文档" }), null);
+  fireEvent.click(materials.getByRole("button", { name: /只附上供阅读/ }));
+  fireEvent.change(screen.getByLabelText("上传随附文件"), { target: { files: [new dom.window.File(["text"], "sample.md")] } });
+  await settle(); await click("确认用途"); await advance(1600);
+  assert.deepEqual(stored.form.assets, [{ file_id: "uploaded", role: "reference" }]);
+  assert.deepEqual(stored.form.basis_file_ids, []);
+  assert.ok(required.getByText("请先选择要整理的文档。"));
+  fireEvent.click(required.getByRole("button", { name: "选择要整理的文档" })); await settle();
+  assert.equal(pickerProps.referenceDocumentsOnly, true);
+  await click("选定指南"); await advance(1600);
+  assert.deepEqual(stored.form.basis_file_ids, ["guide"]);
+  assert.deepEqual(stored.form.assets, [{ file_id: "uploaded", role: "reference" }]);
+  assert.equal(required.queryByText("请先选择要整理的文档。"), null);
 });
 test("partial form autosaves with a stable draft ID and later saves use the latest revision", async () => {
   fakeTimers();
@@ -1544,7 +1569,7 @@ test("organizing fills sections, type and name, saves at once and the assistant 
   await advance(1600);
   assert.equal(calls.filter(c => c.name === "review").length, 1, "the first look starts once, by itself");
   assert.equal(calls.filter(c => c.name === "create" || c.name === "update").length, 2);
-  await goStep(1); assert.ok(describeBox()); await goStep(2); fireEvent.click(screen.getByText("名称、材料和依据")); assert.equal(screen.getByRole("radio", { name: /表格逐行或分组/ }).getAttribute("aria-checked"), "true");
+  await goStep(1); assert.ok(describeBox()); await goStep(2); fireEvent.click(screen.getByText("名称和材料类型")); assert.equal(screen.getByRole("radio", { name: /表格逐行或分组/ }).getAttribute("aria-checked"), "true");
   await goStep(4); assert.ok(screen.getByText("材料核对/"));
 });
 test("switching to the workflow tab the first time brings the ability's words along; switching back keeps both", async () => {
@@ -2157,10 +2182,22 @@ test("four steps ④: a result the platform left for a person is kept as 待人�
     conclusion: { label: "结论", options: ["合理", "不合理"], value: "合理", display: "待人工判断" },
     fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: false } });
   await startTrial(); await readRuns();
+  const main = within(screen.getByRole("region", { name: "试跑结果" }));
+  assert.ok(main.getByText("平台核验结论").parentElement?.textContent?.includes("待人工判断"));
+  assert.ok(main.getByText("作者原选项：合理"));
   const rounds = () => within(screen.getByTestId("trial-rounds"));
   fireEvent.click(within(rounds().getByRole("article", { name: "试跑 处方正文" })).getByRole("button", { name: "对" })); await settle();
-  fireEvent.click(rounds().getByRole("button", { name: /存为对照例子/ })); await settle();
-  assert.equal(calls.find(c => c.name === "example")!.args[1].conclusion, "待人工判断");
+  const save = rounds().getByRole("button", { name: /存为对照例子/ }) as HTMLButtonElement;
+  assert.equal(save.disabled, true);
+  const choice = rounds().getByRole("combobox", { name: "处方正文 你认定的结论" });
+  assert.ok(within(choice).getByRole("option", { name: "平台核验结论：待人工判断" }));
+  assert.ok(within(choice).getByRole("option", { name: "作者选项：合理" }));
+  for (const value of ["待人工判断", "合理"]) {
+    fireEvent.change(choice, { target: { value } }); await settle();
+    assert.equal(save.disabled, false);
+    fireEvent.click(save); await settle();
+    assert.equal(calls.filter(c => c.name === "example").at(-1)!.args[1].conclusion, value);
+  }
 });
 test("four steps ③: a one-sentence change on a confirmed shape shows the changed layout, not the saved one", async () => {
   stored = draft(shaped({ ...emptyForm, purpose: "用途", input: "输入", output: "输出" }));
@@ -2190,6 +2227,11 @@ test("four steps ④: when the run did not read the right pages, 重跑看看 re
   fireEvent.click(run().getByRole("button", { name: "让助手看看原因" })); await settle();
   assert.ok(run().getByText(/可以重跑看看，或换一份材料/));
   const generated = calls.filter(c => c.name === "generate").length;
+  const parent = within(screen.getByTestId("trial-rounds"));
+  const firstAnchor = run().getByRole("link", { name: "查看上方结果" }).getAttribute("href");
+  assert.equal(firstAnchor, "#authoring-trial-result-preview-one");
+  assert.match(document.getElementById(firstAnchor!.slice(1))!.textContent!, /实际试跑答案/);
+  previewsById["rerun-one"] = trial({ run_id: "rerun-one", output: "重跑后得到的新结果" });
   fireEvent.click(run().getByRole("button", { name: "重跑看看" })); await settle(); await readRuns();
   const reruns = calls.filter(c => c.name === "rerun");
   assert.equal(reruns.length, 1);
@@ -2198,6 +2240,122 @@ test("four steps ④: when the run did not read the right pages, 重跑看看 re
   assert.deepEqual(rounds.at(-1)!.runs.map(r => r.run_id), ["preview-one", "rerun-one"]);
   // The rerun is kept as the version's trial, as a run started from the trial panel is.
   assert.ok(calls.some(c => c.name === "update" && c.args[1].preview_run_id === "rerun-one"));
+  const [first, second] = parent.getAllByRole("article", { name: "试跑 处方正文" });
+  assert.equal(within(first).getByRole("link", { name: "查看本次结果" }).getAttribute("href"), "/skill-runs/preview-one");
+  const latestAnchor = within(second).getByRole("link", { name: "查看上方结果" }).getAttribute("href");
+  assert.equal(latestAnchor, "#authoring-trial-result-rerun-one");
+  assert.match(document.getElementById(latestAnchor!.slice(1))!.textContent!, /重跑后得到的新结果/);
+  assert.equal(document.getElementById(firstAnchor!.slice(1)), null);
+});
+test("step ④ keeps a published issue and the author's editable option while the round avoids the same summary", async () => {
+  const missingBasis = "本次没有可读取的参考资料，未进行参考资料检索。";
+  preview = trial({
+    basis_material_unavailable: true,
+    warnings: [missingBasis],
+    result_status_facts: {kind:"check", state:"incomplete", has_issues:true, needs_manual:false, can_claim_clear:false},
+    result_view: {schema:"result_view/v1", source:"author", kind:"row", show:"problems_only", state:"done",
+      state_label:"", reasons:[], notes:[], revision:0, stale_edits:[], editable:true, organized:true,
+      attention:[{text:missingBasis, sources:["warnings"], group:"manual"},
+        {text:"有一条原文没能读取。", sources:["coverage_gap"], group:"coverage"}],
+      attention_technical:["tool_runtime_search_skill_kb_no_readable_docs"],
+      conclusion:{label:"结论", options:["ok","需复核"], value:"ok", display:"未完成"},
+      fields:[{key:"problem",label:"缺少单位",type:"text",value:"请核对原表。",sources:["F1"],options:[],multi:false,unverified:false}],
+      sections:[], refs:{F1:{source_kind:"receipt",document_name:"合成表.pdf",page_no:2,quote:"这一行没有单位。"}},
+    },
+  });
+  await generate(); await startTrial(); await readRuns();
+  const main = within(screen.getByRole("region", { name: "试跑结果" }));
+  assert.equal(main.getAllByText("有问题").length, 1);
+  assert.ok(main.getByText("有一条原文没能读取。"));
+  assert.ok(main.getByText(/这次没有可查阅的依据资料/));
+  assert.equal(main.queryByText(missingBasis), null);
+  assert.equal(main.queryByText("技术详情"), null);
+  assert.ok(main.getByRole("button", {name:"改结论"}));
+  assert.ok(main.getByRole("button", {name:"改这一格"}));
+  fireEvent.click(main.getByRole("button",{name:"合成表.pdf 第2页"}));
+  assert.ok(main.getByText("这一行没有单位。"));
+  fireEvent.click(main.getByRole("button",{name:"改结论"}));
+  assert.ok(main.getByRole("button",{name:"ok"}));
+  const round = within(screen.getByTestId("trial-rounds"));
+  assert.ok(round.getByRole("link",{name:"查看上方结果"}));
+  assert.equal(round.queryByText("ok"), null);
+  assert.equal(round.queryByText("有问题"), null);
+  fireEvent.click(main.getByRole("button",{name:"去选依据资料"})); await settle();
+  assert.equal(pickerProps.open,true);
+  assert.ok(screen.getByRole("button",{name:/查原文、标出处/}));
+});
+test("step ④ deduplicates the missing draft basis only for the same verified trial scope", async () => {
+  for (const [warning, emptyScope] of [[false, false], [true, false], [true, true]] as const) {
+    await generate();
+    assert.ok(checklist().includes("当前草稿还没选依据资料。"));
+    preview = trial({ basis_material_unavailable: warning, basis_scope_empty: emptyScope });
+    await startTrial();
+    const main = within(screen.getByRole("region", { name: "试跑结果" }));
+    assert.equal(checklist().includes("当前草稿还没选依据资料。"), !emptyScope);
+    assert.equal(!!main.queryByText(/这次没有可查阅的依据资料/), warning && !emptyScope);
+    assert.equal(!!main.queryByText(/当前草稿还没选依据资料，这次试跑没有使用依据资料/), emptyScope);
+    cleanup();
+  }
+});
+test("step ④ opens existing workflow parts and child results before the final text exists", async () => {
+  await generate();
+  preview = trial({ output: null, workflow_trace: {format: "general_workflow_v2", nodes: [
+    {node_id:"first-part", type:"skill", status:"success", label:"已检查的部分", child_run_id:"child-studio", child_run_purpose:"studio_eval"},
+  ]}});
+  previewsById["child-studio"] = trial({run_id: "child-studio", output:"子运行保存的正文"});
+  await startTrial();
+  const main = within(screen.getByRole("region", { name: "试跑结果" }));
+  const part = within(main.getByRole("region", {name:"已检查的部分"}));
+  assert.ok(part.getByText("子运行保存的正文"));
+  assert.equal(part.getByRole("link", {name:"打开该部分完整结果"}).getAttribute("href"), "/skill-runs/child-studio");
+});
+test("step ④ keeps a standalone public limit reason and the authorized numbers", async () => {
+  const limits = {visibility_version:1, message:"资料太多，部分内容没查完。",
+    info_messages:["已保留查完的部分。"], frozen_ref:null,
+    hits:[{code:"fixture_limit", raw_codes:["fixture_limit"], limit_key:"fixture", phase:"run",
+      effective_value:73, unit:"files", used:70, attempted:4, reserved:2, measurement:"files",
+      source:"frozen", origin:"environment", enforced:true, effect:"incomplete",owner:{},constraints:[],unfinished:[],
+      next_step:{action:"review", available:true, text:"请核对没查完的内容。"},evidence_refs:[]}]};
+  for (const role of ["member", "admin"] as const) {
+    trialRole = role;
+    await generate();
+    preview = trial({ output:null, technical_access:role === "admin",
+      result_completion:{state:"incomplete",label:"未完成",runtime_limits:limits} });
+    await startTrial();
+    const main = within(screen.getByRole("region", { name: "试跑结果" }));
+    assert.ok(main.getByText("资料太多，部分内容没查完。"));
+    assert.ok(main.getByText("已保留查完的部分。"));
+    assert.equal(main.queryByText(/实际上限/), null);
+    if (role === "admin") {
+      const details = main.getByText("技术详情").closest("details")!;
+      details.open = true;
+      fireEvent(details, new dom.window.Event("toggle"));
+      await settle();
+      assert.ok(main.getByText("限额技术详情"));
+      assert.ok(main.getByText(/实际上限：73 文件/));
+    } else {
+      assert.equal(main.queryByText("技术详情"), null);
+    }
+    cleanup();
+  }
+});
+test("step ④ shows the reason on imported skills and only links to an editable source picker", async () => {
+  for (const editable of [false, true]) {
+    stored = draft({...emptyForm,name:"导入资料示例",body:"原正文"});
+    stored.preserved_runtime = {runtime_mode:"deep_agent", reference_editable:editable, files:[]};
+    stored.generation = {...prepared(), apply_result:{skill_id:"skill-one",version_id:"version-one",editor_url:"/skills/skill-one/edit"}, preview_run_id:"preview-one"};
+    preview = trial({basis_material_unavailable:true});
+    await mount(true);
+    const main = within(screen.getByRole("region", {name:"试跑结果"}));
+    assert.ok(main.getByText(/这次没有可查阅的依据资料/));
+    const choose = main.queryByRole("button",{name:"去选依据资料"});
+    assert.equal(!!choose,editable);
+    if (choose) {
+      fireEvent.click(choose); await settle();
+      assert.equal(pickerProps.open,true);
+    }
+    cleanup();
+  }
 });
 test("four steps ④: each trial lands in this round; marking it right or wrong, with the assistant's reason, is saved as trial_rounds", async () => {
   diagnosisResult = { status: "done", run_id: "preview-one", cause: "rule_gap", cause_label: "规则没写到", evidence: "规则里没写短程用药怎么算",
@@ -2225,9 +2383,9 @@ test("four steps ④: each trial lands in this round; marking it right or wrong,
 });
 test("four steps ④: before publishing the trial lists what was confirmed, left or tried; after publishing it says where the skill is used", async () => {
   await generate();
-  assert.deepEqual(checklist(), ["结果样子已确认", "没选依据资料：结果里引不到资料原文", "发布前须用当前版本完成可核对的试跑。"]);
+  assert.deepEqual(checklist(), ["结果样子已确认", "当前草稿还没选依据资料。", "发布前须用当前版本完成可核对的试跑。"]);
   await startTrial();
-  assert.deepEqual(checklist(), ["结果样子已确认", "没选依据资料：结果里引不到资料原文", "草稿登记了 1 次试跑", "当前版本已有可核对的试跑结果。"]);
+  assert.deepEqual(checklist(), ["结果样子已确认", "草稿登记了 1 次试跑", "当前草稿还没选依据资料。", "当前版本已有可核对的试跑结果。"]);
   assert.equal(!!screen.queryByRole("region", { name: "发布后怎么用" }), false);
   await click("发布能力"); fireEvent.click(screen.getByRole("checkbox", { name: "我已看过检查项和试跑结果" })); await settle();
   await click("确认发布"); assert.ok(screen.getByText("已发布。可在能力页查看和使用。"));
@@ -2344,7 +2502,7 @@ for (const role of assetRoles.filter(role => ["input_sample", "output_sample", "
     assert.equal(new URL(window.location.href).searchParams.get("draft_id"), "draft-one");
     await click("帮我整理"); await advance(50);
     assert.equal(currentStep(), 2);
-    assert.ok(screen.getByText("这一步只核对你写的文字要求，不读附件内容。"));
+    assert.ok(screen.getByText("核对做法时，只看你写的要求。"));
     assert.ok(materials().getByText("sample.md"));
     const shapeFile = ["output_sample", "template"].includes(role.key);
     for (const step of [1, 3, 4]) {
@@ -2597,7 +2755,7 @@ test('changing material shape retains original words and attachment roles in the
   fakeTimers();
   stored=draft({...emptyForm,purpose:'合成要求',authoring_entry:{original_text:'  最初原话\n不丢。 ',route:'material'},
     assets:[{file_id:'synthetic-file',role:'template'}],basis_file_ids:['guide']});
-  await mount(true);fireEvent.click(screen.getByText('名称、材料和依据'));
+  await mount(true);fireEvent.click(screen.getByText('名称和材料类型'));
   // Changing the processing shape leaves the same original words and attachments in place.
   fireEvent.click(screen.getByRole('radio',{name:/表格逐行或分组/}));await advance(1600);
   assert.ok(stored.form.mode!=='workflow');assert.equal(stored.form.processing,'table');
@@ -3039,6 +3197,18 @@ test('entry writing adopts exact original chapters, confirms and uses existing r
   assert.equal((screen.getByLabelText('第2节标题') as HTMLInputElement).value,'病历基本信息');
   assert.equal((screen.getByLabelText('第2节内容要求') as HTMLTextAreaElement).value,'保留病历记载的基本信息');
   assert.equal(calls.filter(c=>c.name==='describe').length,1);
+});
+test("a writing trial opens its own second step and reference picker from a saved material warning", async () => {
+  fakeTimers(); describeResult = writingDescription(); await rootCreation();
+  fireEvent.change(describeBox(), {target:{value:writingOriginal}}); await click("帮我整理");
+  await click("下一步：看结果样子"); await click("样子对了，确认"); await goStep(4);
+  await click("生成试跑版本");
+  preview = trial({basis_material_unavailable:true});
+  await click("选择固定病历"); await click("开始试跑");
+  await click("去选依据资料");
+  assert.equal(currentStep(),2);
+  assert.equal(pickerProps.open,true);
+  assert.ok(screen.getByRole("button",{name:"选择参考资料"}));
 });
 test('writing adopts and confirms the author’s ordered source list, and keeps edits on save and reload', async () => {
   fakeTimers();

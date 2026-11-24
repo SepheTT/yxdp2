@@ -22,7 +22,7 @@ export function AssetRoleDialog({ files, initialRole = "input_sample", onConfirm
   const [roles, setRoles] = useState<Record<string, AuthoringFormAssetRole>>({});
   return <Dialog open={files.length > 0} onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-xl">
-      <DialogHeader><DialogTitle>这些文件用来做什么？</DialogTitle><DialogDescription>{materialCopy.roleDialog}</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>核对这批文件</DialogTitle><DialogDescription>{materialCopy.roleDialog}</DialogDescription></DialogHeader>
       <div className="space-y-3">{files.map(file => <div key={file.file_id} className="min-w-0 space-y-2 rounded-md border p-3">
         <p className="break-all text-sm font-medium">{file.original_name}</p>
         <AssetRoleSelect role={roles[file.file_id] || initialRole} name={file.original_name}

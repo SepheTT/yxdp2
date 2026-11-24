@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, X } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -25,8 +25,9 @@ import { DirectoryPreview } from "./DirectoryPreview";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { TrialPanel } from "./TrialPanel";
 import { TrialCompare } from "./TrialCompare";
+import type { TrialReadback } from "./TrialResult";
 import { SectionFields } from "./SectionFields";
-import { assetName, materialCopy, processingOptions, sections, emptyForm } from "./form-content";
+import { assetName, mainAssetRoles, materialCopy, processingOptions, sections, emptyForm } from "./form-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { normalizeStudioReturnHref, workflowChildFormHref, workflowParentFormHref, workflowCardEditingHref } from "@/lib/skill-studio-navigation";
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
@@ -145,6 +146,7 @@ function FormEntryPage() {
   }
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [shownTrial, setShownTrial] = useState<TrialReadback | null>(null);
   const [resumeOpen, setResumeOpen] = useState(false);
   const [files, setFiles] = useState<Record<string, LibraryFile>>({});
   const [names, setNames] = useState<Record<string, string>>({});
@@ -421,10 +423,8 @@ function FormEntryPage() {
     }) : state.prepare();
   }
 
-  const basisField = <div className="space-y-3 border-t pt-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm">知识库中的指南 / 共识 / 说明书</p>
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPickerOpen(true)}>选择依据资料</Button></div>
-    <p className="text-xs leading-5 text-muted-foreground">{materialCopy.basis}</p>
+  const basisField = (includeAction = true) => <div className="space-y-3">
+    {includeAction && <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPickerOpen(true)}>{form.mode !== "workflow" && form.processing === "document" ? "选择要整理的文档（必选）" : "选择依据资料"}</Button>}
     {state.draft?.reference_scope && <div className="space-y-1 text-xs" role="status">
       <p>当前正式依据 {state.draft.reference_scope.current.length} 份；草稿依据 {new Set(form.basis_file_ids).size} 份。</p>
       <p>资料变更在发布时生效。生成后先用草稿资料试跑；发布前的正式运行、批量和流程继续使用当前正式依据。发布时请避开仍在执行的旧任务。</p>
@@ -504,14 +504,33 @@ function FormEntryPage() {
     const nav = <StepNav step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes} hasRules={hasRules}
       onOpen={target => { if (!state.recordAdopting && state.draft && (!showDescribe || entry?.suggestion || entry?.route)) { setDescribing(false); setStep(target); } }} />;
     if (showDescribe) return <>{nav}{describeCard()}</>;
-    if (step === 1) return <>{nav}{childReturn}{saveFailed}<DescribeSettings mode={modeTabs} name={nameCard} processing={processingCard} basis={basisField} materials={materialsCard()} onNext={() => setStep(2)} /></>;
+    if (step === 1) return <>{nav}{childReturn}{saveFailed}<DescribeSettings mode={modeTabs} name={nameCard} processing={processingCard} basis={basisField()} materials={materialsCard()} onNext={() => setStep(2)} /></>;
     if (step === 2) return <>{nav}{childReturn}{saveFailed}{planCard}
       {form.mode !== "workflow" && !workflowChild && entry?.original_text && (form.processing === "encounter" || form.processing === "table") &&
         routeSwitch("batch")}
       {filled?.multiStep && !entry?.suggestion?.batch_plan && <p role="note" className="rounded-md border p-4 text-sm">你的描述像是要分几步做，可以改用流程模式（你写的描述会一起带过去）。
         <button type="button" className="ml-1 underline" onClick={switchToWorkflow}>改用流程模式</button></p>}
-      <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm">名称、材料和依据</summary><div className="mt-3 space-y-4">{modeTabs}{nameCard}{processingCard}{basisField}</div></details>
-      {materialsCard({ note: materialCopy.review })}
+      <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm">名称和材料类型</summary><div className="mt-3 space-y-4">{modeTabs}{nameCard}{processingCard}</div></details>
+      {abilityProcessing === "document" && <Card role="region" aria-label="要整理的文档">
+        <CardHeader><CardTitle className="text-base">要整理的文档（必选）</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <Button type="button" variant="outline" disabled={disabled || busy} onClick={() => setPickerOpen(true)}>选择要整理的文档</Button>
+          {!form.basis_file_ids.length && <p className="text-sm text-warning-fg">请先选择要整理的文档。</p>}
+          {basisField(false)}
+        </CardContent>
+      </Card>}
+      {materialsCard({ note: materialCopy.review, buttons: mainAssetRoles.filter(role => role !== "reference"), choices: <div className="space-y-3 border-b pb-3">
+        {abilityProcessing !== "document" && <h3 className="text-sm font-medium">这份资料要怎么用？</h3>}
+        <div className="grid grid-cols-2 gap-3">
+          {abilityProcessing !== "document" && <Button type="button" variant="outline" className="h-auto flex-col items-start whitespace-normal p-3 text-left" disabled={disabled || busy} onClick={() => setPickerOpen(true)}>
+            查原文、标出处<span className="text-xs font-normal text-muted-foreground">从资料库选择。有页码时可显示页码。</span>
+          </Button>}
+          <Button type="button" variant="outline" className="h-auto flex-col items-start whitespace-normal p-3 text-left" disabled={disabled || busy || uploading} onClick={() => openAttachmentUpload("reference")}>
+            只附上供阅读<span className="text-xs font-normal text-muted-foreground">上传后随能力保存。</span>
+          </Button>
+        </div>
+        {abilityProcessing !== "document" && basisField(false)}
+      </div> })}
       <ReviewStep draft={state.draft} form={form as AbilityAuthoringFormInput} prepared={prepared} assist={assist} dirty={dirty} busy={busy}
         hasRules={hasRules}
         disabled={disabled} basisFiles={files} suggestionFor={suggestionFor} onAssist={setAssist} onAdopt={state.adoptAssistEdit} onChange={update} retryChecksOnOpen={retryChecksOnReview}
@@ -554,7 +573,7 @@ function FormEntryPage() {
         versionId={trialTarget.version_id} skillId={trialTarget.skill_id} decision={hasRules?(form as AbilityAuthoringFormInput).decision:null} revision={state.draft.revision} rulesHash={state.draft.decision_hash}
         onGoRule={id=>{setRuleFocus(v=>({id,seq:(v?.seq || 0)+1}));setShapeTab('rules');setStep(3);}} shape={"author_shape" in form ? form.author_shape : null} assist={assist}
         stale={!trialFresh} disabled={busy || disabled} onAssist={setAssist} onApplyEdit={takeEdit} onRegenerate={generateTrialVersion}
-        onGoReview={() => setStep(2)} onGoShape={() => setStep(3)} onOpenPicker={() => setPickerOpen(true)} register={registerTrial}
+        shownDetail={shownTrial} onGoReview={() => setStep(2)} onGoShape={() => setStep(3)} onOpenPicker={() => setPickerOpen(true)} register={registerTrial}
         onRunStarted={runId => void state.recordPreview(runId).catch(() => undefined)} />}
       <details className="rounded-md border p-4"><summary className="cursor-pointer text-sm">{materialCopy.generated}</summary>
         <div className="mt-4">{directoryCard}</div></details>
@@ -606,12 +625,16 @@ function FormEntryPage() {
           }} />}
         </CardContent>
       </Card>;
-  function materialsCard({ note, buttons, advanced = false, onlyButtons = false }: { note?: string; buttons?: AuthoringFormAssetRole[]; advanced?: boolean; onlyButtons?: boolean } = {}) {
+  function openAttachmentUpload(role: AuthoringFormAssetRole) {
+    setUploadRole(role);
+    uploadRef.current?.click();
+  }
+  function materialsCard({ note, buttons, choices, advanced = false, onlyButtons = false }: { note?: string; buttons?: AuthoringFormAssetRole[]; choices?: ReactNode; advanced?: boolean; onlyButtons?: boolean } = {}) {
     if (preserved && preserved.runtime_mode !== "deep_agent") return null;
     return <AttachedMaterials assets={form.assets} names={names} files={files} prepared={prepared} appliedAssets={appliedAssets}
       operations={form.mode !== "workflow" ? form.asset_operations || [] : []} inherited={!workflow && (!!state.generated || !!preserved)} workflow={workflow}
-      disabled={disabled || busy} uploading={uploading} error={uploadError} note={note} buttons={buttons} advanced={advanced} onlyButtons={onlyButtons}
-      onUpload={role => { setUploadRole(role); uploadRef.current?.click(); }} onRemove={removeAsset} onReplace={replaceAsset}
+      disabled={disabled || busy} uploading={uploading} error={uploadError} note={note} choices={choices} buttons={buttons} advanced={advanced} onlyButtons={onlyButtons}
+      onUpload={openAttachmentUpload} onRemove={removeAsset} onReplace={replaceAsset}
       onRoleChange={(fileId, role) => {
         if (state.generated && appliedAssets.some(f => f.source_file_id === fileId)) { setUploadError(materialCopy.roleChangeBlocked); return; }
         update({ assets: formRef.current.assets.map(item => item.file_id === fileId ? { ...item, role } : item) });
@@ -628,12 +651,19 @@ function FormEntryPage() {
           }} /> : <DirectoryPreview form={form} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />;
   const issuesCard = !!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
             {prepared.issues.map((issue, index) => <p key={index} className="break-words">{"message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>;
-  const renderTrialBlock = (localStale = false) => !workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{!writing && trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
+  const canChooseTrialBasis = !disabled && !busy && !uploading && (!preserved || preserved.reference_editable);
+  const renderTrialBlock = (localStale = false, chooseWritingBasis?: () => void) => !workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{!writing && trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
         revision={state.draft?.revision || 0} onNotesChange={notes => update({ notes })} stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={async id => { updatePublication(id, true); if (returning.childContext) await returning.finish("complete", id); }} /> : <TrialCompare formDraftId={state.draft?.form_draft_id} revision={state.draft?.revision} key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
         stale={state.generationStale || dirty || pending.length > 0 || uploading || localStale}
         regenerate={ability ? { ready: true, blocked: busy || disabled || writing && (!shapeConfirmed || dirty || localStale || uploading || pending.length > 0), run: generateTrialVersion } : { ready: readyToGenerate, blocked: draftStepBlocked, run: runDraftStep }}
         onTrialStarted={ability ? trial => addTrial.current?.(trial) : undefined}
-        checklist={[...(shapeRequired ? [shapeConfirmed ? "✓ 结果样子已确认" : "! 请先到 ③ 确认结果样子"] : []), writing ? "✓ 本次病历事实保留原文出处" : form.basis_file_ids.length ? `✓ 依据资料已选 ${form.basis_file_ids.length} 份` : "! 没选依据资料：结果里引不到资料原文",
+        onShownRunChange={setShownTrial}
+        draftBasisMissing={!writing && !form.basis_file_ids.length && (!preserved || !!preserved.reference_editable)}
+        onChooseBasis={canChooseTrialBasis ? writing ? chooseWritingBasis : () => {
+          if (!preserved) setStep(2);
+          setPickerOpen(true);
+        } : undefined}
+        checklist={[...(shapeRequired ? [shapeConfirmed ? "✓ 结果样子已确认" : "! 请先到 ③ 确认结果样子"] : []), writing ? "✓ 本次病历事实保留原文出处" : form.basis_file_ids.length ? `✓ 依据资料已选 ${form.basis_file_ids.length} 份` : "",
           ...skippedItems.map(item => `! 第 ${item.no} 条建议你选了先不管：${item.skip || item.text}`),
           ...(ability && !writing ? trialChecklist(assist, trialVersionId) : [])]} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? async id => { updatePublication(id, true); await returning.finish("complete", id); } : undefined}
           onPublishedChange={isWorkflowChild ? undefined : value => updatePublication(state.generated!.version_id, value)} />}</div>;
@@ -754,7 +784,7 @@ function FormEntryPage() {
   </>;
   if (!workflow && form.authoring_questions&&!showDescribe) return <>
     <QuestionnaireWorkspace key={state.draft?.form_draft_id || 'new-questionnaire'} state={state} names={names}
-      name={nameCard} processing={processingCard} basis={basisField} returnTo={returnTo} onLoad={id=>{newEntrySession.current=false;setDescribing(false);void state.load(id);}}/>
+      name={nameCard} processing={processingCard} basis={basisField()} returnTo={returnTo} onLoad={id=>{newEntrySession.current=false;setDescribing(false);void state.load(id);}}/>
     <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100}
       excludeFileIds={new Set(form.basis_file_ids)} onClose={()=>setPickerOpen(false)} onConfirm={selection=>{
         selectBasis(selection.map(item=>item.file.file_id));setPickerOpen(false);
@@ -844,11 +874,11 @@ function FormEntryPage() {
         <div className="min-w-0 space-y-4">
           {nameCard}
           {preserved ? <PreservedBodyFields body={body} disabled={disabled} hasDirectory={preserved.runtime_mode === "deep_agent"}
-            basis={preserved.reference_editable ? basisField : undefined}
+            basis={preserved.reference_editable ? basisField() : undefined}
             basisNames={form.basis_file_ids.map(id => names[id] || "文件信息暂不可用")}
             onChange={body => update({ body })} /> : <SectionFields form={form} disabled={disabled} analysis={analysis}
             stepsSlot={workflow ? <WorkflowCardForm analysis={analysis} cards={form.cards} disabled={disabled || busy || uploading || pending.length > 0} onChange={cards => state.change({ ...form, cards })} onCreateAbility={id => void returning.create(id)} /> : undefined} onChange={(key, value) => update({ [key]: value })}
-            checks={null} basis={basisField} />}
+            checks={null} basis={basisField()} />}
           {materialsCard({ note: workflow ? materialCopy.workflow : undefined, advanced: true })}
         </div>
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
