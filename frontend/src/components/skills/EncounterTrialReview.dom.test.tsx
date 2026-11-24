@@ -18,7 +18,7 @@ mock('@/lib/api',{...api,
     publish_reason:'encounter_trial_run_required',publish_message_zh:'等待管理员核对批准。'}),
   approveEncounterTrial:async(...args:unknown[])=>{approvals.push(args);approved=true;},
   getSavedVersionPreview:async()=>{if(previewFails)throw new Error('unavailable');return {result_view:trialView,result_view_source:trialView?'author':null,skill_id:'s',skill_version_id:'v',run_id:'run',run_purpose:'studio_eval',status:'success',output:'合成试跑报告',artifacts:[]};},
-  listPendingEncounterTrials:async()=>{if(queueFails)throw new Error('unavailable');return {items:[{skill_id:'s',version_id:'v',skill_name:'合成能力',version_label:'v1'}]};},
+  listPendingEncounterTrials:async()=>{if(queueFails)throw new Error('unavailable');return {items:[{skill_id:'s',version_id:'v',run_id:'run',skill_name:'合成能力',version_label:'v1',readiness_state:'needs_check'}]};},
 });
 mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:any)=> <><p>合成试跑报告和出处</p>{detail.result_view && <p>统一作者结果：{detail.result_view.fields[0].value}</p>}</>});
 const {render,screen,fireEvent,cleanup}=require('@testing-library/react') as typeof import('@testing-library/react');
@@ -57,7 +57,11 @@ test('detail review cannot approve when result cannot be read',async()=>{
 });
 test('management queue links to the exact version and offers retry on failure',async()=>{
   render(<PendingEncounterTrials/>);await settle();
-  assert.equal(screen.getByRole('link',{name:/合成能力/}).getAttribute('href'),'/skills/s?version_id=v&tab=runs');
+  assert.ok(screen.getByText('待核对'));
+  const url = new URL(screen.getByRole('link',{name:/合成能力/}).getAttribute('href')!, 'http://localhost');
+  assert.equal(url.pathname, '/skills/s/trials/run');
+  assert.equal(url.searchParams.get('version_id'), 'v');
+  assert.equal(url.searchParams.get('returnTo'), '/platform-config/encounter-trials');
   queueFails=true;fireEvent.click(screen.getByRole('button',{name:'刷新待核对列表'}));await settle();
   assert.ok(screen.queryByRole('alert'));
 });

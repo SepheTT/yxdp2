@@ -217,16 +217,19 @@ class ReadinessProjectionTests(unittest.TestCase):
         self.assertIn('禁用', readiness['message_zh'])
         self.assertNotIn('encounter_', readiness['message_zh'])
 
-    def test_pending_queue_reuses_gate_and_omits_approved_invalid_and_nonrecord(self):
+    def test_pending_queue_never_proves_the_list_and_returns_only_candidates(self):
         from app.services import patient_record_publish_service as gate
-        base = dict(skill_id='s', skill_version_id='v', skill_name='合成能力',
-            input_schema={'fields':[{'type':'encounter'}]})
-        for valid, approved, expected in [(True,False,1),(False,False,0),(True,True,0)]:
-            with patch.object(gate, 'fetch_all', return_value=[base, {'skill_id':'text'}]), \
-                 patch.object(gate, 'encounter_trial_readiness', return_value=dict(run_id='r',trial_valid=valid,approved=approved)) as readiness:
-                items = gate.pending_encounter_trials(None)
-                self.assertEqual(len(items), expected)
-                readiness.assert_called_once()
+
+        base = dict(skill_id='s', skill_version_id='v', run_id='r', skill_name='合成能力',
+            version_label='合成版本', input_schema_json={'fields': [{'type': 'encounter'}]}, model_name='synthetic')
+        with patch.object(gate, 'fetch_all', return_value=[base, {**base, 'input_schema_json': {'fields': []}}]), \
+             patch.object(gate, 'encounter_trial_readiness', return_value={'trial_valid': False, 'approved': False}) as readiness, \
+             patch.object(gate, 'trial_proof') as proof:
+            result = gate.pending_encounter_trials(None)
+        readiness.assert_not_called()
+        proof.assert_not_called()
+        self.assertEqual(result, [dict(skill_id='s', version_id='v', run_id='r',
+            skill_name='合成能力', version_label='合成版本', readiness_state='needs_check')])
 
     def test_readiness_reuses_exact_same_readonly_trial_proof(self):
         from app.services import patient_record_publish_service as gate
@@ -318,16 +321,35 @@ class ApprovalApiTests(unittest.TestCase):
         self.app.dependency_overrides[get_current_user] = lambda: self.actor
         self.client = TestClient(self.app)
 
-    def test_member_cannot_list_or_approve_and_admin_list_uses_shared_readiness(self):
+    def test_member_cannot_list_or_approve_and_admin_gets_candidate_contract(self):
         from app.schemas.auth import CurrentUser
         from app.services import patient_record_publish_service as gate
         self.assertEqual(self.client.get('/api/v1/skills/encounter-trials/pending').status_code, 403)
         self.assertEqual(self.client.post('/api/v1/skills/s/versions/v/encounter-trial-approval', json={'run_id':'r'}).status_code,403)
         self.actor = CurrentUser(user_id='admin', role='admin', display_name='合成管理员', auth_method='debug', access_profile='standard')
-        with patch.object(gate, 'pending_encounter_trials', return_value=[{'skill_id':'s','version_id':'v'}]):
+        item = dict(skill_id='s', version_id='v', run_id='r', skill_name='合成能力',
+                    version_label=None, readiness_state='needs_check')
+        with patch.object(gate, 'pending_encounter_trials', return_value=[item]):
             response = self.client.get('/api/v1/skills/encounter-trials/pending')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.json()['data']['items']), 1)
+        self.assertEqual(response.json(), {'success': True, 'data': {'items': [item]}, 'error': None})
+
+    def test_opening_trial_returns_chinese_reason_when_saved_record_is_unreadable(self):
+        from fastapi import HTTPException
+        from app.schemas.auth import CurrentUser
+        from app.services import patient_record_publish_service as gate
+
+        self.actor = CurrentUser(user_id='admin', role='admin', display_name='合成管理员',
+                                 auth_method='debug', access_profile='standard')
+        with patch('app.api.v1.skills.fetch_one', side_effect=[
+            {'skill_id': 's'}, {'input_schema': {'fields': [{'type': 'encounter'}]}},
+        ]), patch.object(gate, 'encounter_trial_readiness',
+                         side_effect=HTTPException(409, 'PATIENT_RECORD_NOT_READABLE')) as check:
+            response = self.client.get('/api/v1/skills/s/versions/v/encounter-trial-readiness?run_id=r')
+        self.assertEqual(check.call_args.kwargs['run_id'], 'r')
+        self.assertEqual(response.status_code, 409)
+        reason = response.json()['detail']['publish_gate_readiness']
+        self.assertIn('病历版本已不可用', reason['message_zh'])
 
     def test_approval_rejections_return_the_backend_chinese_error_envelope(self):
         from app.schemas.auth import CurrentUser
