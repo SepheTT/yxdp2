@@ -2226,13 +2226,23 @@ test("four steps ④: marks saved in quick succession reach the server in order,
 });
 test("four steps ④: a result the platform left for a person is kept as 待人工判断, not as the option the model picked", async () => {
   await generate();
-  preview = trial({ result_view: { schema: "result_view/v1", source: "author", kind: "row", show: "problems_only", state: "manual_required",
-    state_label: "待人工判断", reasons: ["查出的问题都需人工确认，结论待人工判断"], notes: [],
-    conclusion: { label: "结论", options: ["合理", "不合理"], value: "合理", display: "待人工判断" },
-    fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: false } });
+  const manualReason = "查出的问题都需人工确认，结论待人工判断";
+  preview = trial({
+    result_status_facts: { kind: "check", state: "complete", has_issues: false, needs_manual: true, can_claim_clear: false },
+    result_view: { schema: "result_view/v1", source: "author", kind: "row", show: "problems_only", state: "manual_required",
+      state_label: "待人工判断", reasons: [manualReason], notes: [],
+      attention: [{ text: manualReason, sources: ["reasons"], group: "manual" }],
+      conclusion: { label: "结论", options: ["合理", "不合理"], value: "合理", display: "待人工判断" },
+      fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: false },
+  });
   await startTrial(); await readRuns();
   const main = within(screen.getByRole("region", { name: "试跑结果" }));
-  assert.ok(main.getByText("平台核验结论").parentElement?.textContent?.includes("待人工判断"));
+  const body = within(main.getByTestId("author-result"));
+  assert.equal(main.getAllByText("需人工").length, 1);
+  assert.equal(body.queryByText("需人工"), null);
+  assert.equal(main.queryByText("待人工判断"), null);
+  assert.equal(main.queryByText("合理"), null);
+  assert.ok(within(body.getByRole("region", { name: "需人工核实" })).getByText(manualReason));
   assert.ok(main.getByText("作者原选项：合理"));
   const rounds = () => within(screen.getByTestId("trial-rounds"));
   fireEvent.click(within(rounds().getByRole("article", { name: "试跑 处方正文" })).getByRole("button", { name: "对" })); await settle();
@@ -2320,9 +2330,15 @@ test("step ④ keeps a published issue and the author's editable option while th
   assert.equal(main.queryByText(missingBasis), null);
   assert.equal(main.queryByText("技术详情"), null);
   assert.ok(main.getByRole("button", {name:"改结论"}));
-  assert.ok(main.getByRole("button", {name:"改这一格"}));
   fireEvent.click(main.getByRole("button",{name:"合成表.pdf 第2页"}));
   assert.ok(main.getByText("这一行没有单位。"));
+  const issue = within(main.getByRole("heading", {name:"缺少单位"}).closest("section")!);
+  fireEvent.click(issue.getByRole("button", {name:"修改此段"}));
+  const editor = issue.getByRole("textbox", {name:"修改内容"}) as HTMLTextAreaElement;
+  assert.equal(editor.value, "请核对原表。");
+  fireEvent.change(editor, {target:{value:"请核对原表中的单位。"}});
+  assert.equal(editor.value, "请核对原表中的单位。");
+  fireEvent.click(issue.getByRole("button", {name:"取消"}));
   fireEvent.click(main.getByRole("button",{name:"改结论"}));
   assert.ok(main.getByRole("button",{name:"ok"}));
   const round = within(screen.getByTestId("trial-rounds"));
