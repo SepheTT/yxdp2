@@ -113,12 +113,12 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
     {/* The table reads its rows at once, alongside the summary; later summary refreshes reload it. */}
     {summary && <BatchResultTable runId={runId} legacyDetailAvailable onOverviewChange={onOverviewChange} refreshKey={refreshes > 1 ? refreshes : 0}
       legacyDetail={row => { const item = summary?.items.find(i => i.item_index === row.item_index);
-        return item ? <TableObjectReport runId={runId} item={item} active={active} /> : <p role="status">{summary ? "这一份还没有结果。" : "正在读取…"}</p>; }} />}
+        return item ? <TableObjectReport runId={runId} item={item} /> : <p role="status">{summary ? "这一份还没有结果。" : "正在读取…"}</p>; }} />}
   </section>;
 }
 
 // The table carries one row per object; an older-format report is fetched when the reader opens that object.
-function TableObjectReport({ runId, item, active }: { runId: string; item: Item; active: boolean }) {
+function TableObjectReport({ runId, item }: { runId: string; item: Item }) {
   const [loaded, setLoaded] = useState<{ key: string; value: Item } | null>(null);
   const [failed, setFailed] = useState(false);
   // Refetch when the object changes state (e.g. finishes while open); a list that already carries the report needs no fetch.
@@ -134,11 +134,15 @@ function TableObjectReport({ runId, item, active }: { runId: string; item: Item;
     return () => { current = false; };
   }, [full, key, runId, item.item_index]);
   const i = full;
+  const itemReport = i?.result?.check_items_report;
+  const checkItems = i?.result?.check_runner_report?.schema_version !== 'check_runner/v1' && !!itemReport;
+  const processing = ['queued', 'pending', 'running', 'retrying', 'cancel_requested'].includes(i?.execution_status || i?.status || '')
+    && itemReport?.completion.status !== 'complete';
   return <div className="space-y-3">
-    <p className="text-sm text-muted-foreground">原表第 {item.row_indices.join('、')} 行</p>
+    {!checkItems && <p className="text-sm text-muted-foreground">原表第 {item.row_indices.join('、')} 行</p>}
     {failed ? <p role="alert">读取该对象结果失败，请关闭后重试。</p> : !i ? <p role="status">正在读取…</p> : <>
-      <ItemReviewProvider runId={runId} itemIndex={item.item_index} reportHash={i.item_review_report_hash}>
-      {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} showDiagnostics={false} inProgress={active} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
+      <ItemReviewProvider runId={runId} itemIndex={item.item_index} reportHash={i.item_review_report_hash} hidePendingCount={checkItems}>
+      {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} inProgress={processing} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
       </ItemReviewProvider>
       {(i.tool_calls || i.deliveries || i.child_run) && <details><summary>技术详情（排查用）</summary>
         {i.child_run ? <p>子运行：<a className="underline" href={`/skill-runs/${i.child_run.run_id}`}>{i.child_run.run_id}</a> · 版本 {i.child_run.skill_version_id}</p> : null}

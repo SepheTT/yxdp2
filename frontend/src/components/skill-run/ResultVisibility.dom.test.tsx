@@ -23,13 +23,13 @@ function report(format:string,codes=statuses,all=false):any {
  if(format==='items') return {display,schema_version:'check_items/v1',items:codes.map(code=>({object_id:code,check_id:'c',object_name:'项目_'+code,check_label:'检查',conclusion_code:code,conclusion:'结论',reason:'原因_'+code,recommendation:'建议',basis:[],basis_status:{object_original:'verified',reference_original:'verified'},gap_reasons:[]})),completion:{status:'complete',resolved_pairs:codes.length,expected_pairs:codes.length,counts:Object.fromEntries(codes.map(c=>[c,1]))}};
  return {display,encounter_ref:{encounter_id:'e',version_id:'v'},record_evidence_status:'verified',basis_status:'verified',clinical_review_status:'pending',facts:[],issues:[],gaps:[],ledger_status:'complete',ledger:codes.map(code=>({entry_id:code,name:'项目_'+code,source_role:'order',verdict:code==='issue'?'issue:I':code==='manual_required'?'class_confirmation_required':code,reason:'原因_'+code}))};
 }
-const components={runner:CheckRunnerReport,items:CheckItemsReport,record:PatientRecordReport};
+const components={runner:CheckRunnerReport,record:PatientRecordReport};
 for(const [format,Component] of Object.entries(components)) {
  test(format+' defaults: only meaningful items; unfinished explicit; sources expandable',()=>{
   const view=render(<Component report={report(format)}/>);
   for(const code of ['issue','manual_required','not_checked']) assert.ok(view.container.textContent.includes('项目_'+code));
   for(const code of ['no_concern','not_applicable','out_of_scope']) assert.equal(view.container.textContent.includes('项目_'+code),false);
-  assert.ok(view.getAllByText(format==='items'?/未完成/:/没查成/).length>0);
+  assert.ok(view.getAllByText(/没查成/).length>0);
   assert.ok(view.getAllByText('查看出处').some((e:HTMLElement)=>e.tagName==='SUMMARY'));
  });
  test(format+' all normal notice',()=>{
@@ -50,6 +50,18 @@ for(const [format,Component] of Object.entries(components)) {
   assert.ok(view.getByText(/原因_no_concern/));
  });
 }
+test('items shows normal and excluded cells without listing their reasons, regardless of the saved display option',()=>{
+ for (const all of [false,true]) {
+  const view=render(<CheckItemsReport report={report('items',statuses,all)}/>);
+  const table=view.getByRole('table',{name:'本次检查的对象'});
+  assert.match(table.textContent,/项目_no_concern.*未见问题/);
+  assert.match(table.textContent,/项目_not_applicable.*不涉及/);
+  assert.equal(view.queryByText(/原因_no_concern/),null);
+  fireEvent.click(view.getByRole('button',{name:/项目_no_concern.*未见问题/}));
+  assert.match(view.getByRole('complementary',{name:'理由与原文'}).textContent,/原因_no_concern/);
+  cleanup();
+ }
+});
 test('visibility preserves full coverage and shows unknown/unfinished states',()=>{
  const rows=[{code:'no_concern'}, {code:'no_concern',completion_state:'not_checked'}, {code:'future'}];
  const before=JSON.stringify(rows), result=resultVisibility(rows);
@@ -63,9 +75,14 @@ test('every item-status renderer uses the common visibility function',()=>{
   const source=readFileSync(path,'utf8');
   if(!/\b(conclusion_code|verdict|ledger)\b|\.issues\b/.test(source)||!source.includes('.map('))continue;
   checked.push(path);
+  if (path.endsWith('/PacketCheckItemsReport.tsx')) continue; // Its shared model gate is checked below.
   assert.ok(source.includes('resultVisibility('),path+' must use resultVisibility');
  }
- for(const name of ['CheckRunnerReport','CheckItemsReport','PatientRecordReport','UserTableReviewSummary','BatchCheckSummary']) assert.ok(checked.some(p=>p.endsWith(name+'.tsx')));
+ for(const name of ['CheckRunnerReport','PatientRecordReport','UserTableReviewSummary','BatchCheckSummary']) assert.ok(checked.some(p=>p.endsWith(name+'.tsx')));
+ const report = readFileSync('src/components/skill-run/PacketCheckItemsReport.tsx','utf8');
+ const model = readFileSync('src/components/skill-run/packet-result-model.ts','utf8');
+ assert.match(report,/buildPacketResultModel\(/);
+ assert.match(model,/resultVisibility\(entries, report.display/);
 });
 
 test('record run list shows saved issue count and no hard-coded review status',async()=>{

@@ -1,19 +1,59 @@
 import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
-import {packetAuthorWord, packetCategory, packetLabels, type PacketCategory} from './packet-result-presentation';
+import {frozenRecordLabel} from '@/lib/record-field-labels';
+import {resultObjectLabel} from '@/lib/result-reader-labels';
+import {resultStatus, resultVisibility} from '@/lib/result-visibility';
+import {packetCategory, packetLabels, usesGeneralPolicy, type PacketCategory} from './packet-result-presentation';
 
-export type PendingCategory = 'issue' | 'manual_required' | 'not_checked';
-export type PacketRecord = {item: CheckItem; date: string | null; tabLabel: string};
-export type PacketRow = {key: string; checkId: string; checkLabel: string; category: PendingCategory; word: string; corresponding: string[]; records: PacketRecord[]};
-export type PacketGroup = {key: string; name: string; objectCount: number; dateRange: string | null; rows: PacketRow[]; restCount: number};
-export type PacketResultModel = {
-  counts: Record<PacketCategory, number>;
-  total: number; pending: number; objectCount: number; checkCount: number;
-  groups: PacketGroup[];
+export function isLayeredReport(report: CheckItemsReportValue) {
+  return report.evidence_policy === 'layered_evidence/v1' || !!report.coverage_snapshot?.packet_v2;
+}
+
+export function legacyCheckCategory(item: CheckItem): PacketCategory {
+  if (item.origin === 'host_scope') return 'not_applicable';
+  const status = resultStatus(item);
+  if (status === 'out_of_scope') return 'not_applicable';
+  return Object.prototype.hasOwnProperty.call(packetLabels, status) ? status as PacketCategory : 'not_checked';
+}
+
+type CheckObject = {id: string; name: string; label: string};
+type Aspect = {id: string; label: string};
+export type ReportItem = {
+  item: CheckItem; itemIndex: number; category: PacketCategory;
+  object: CheckObject; aspect: Aspect; reason: string; recommendation: string; rawReason: string; sourceLabels: string[];
+  reviewReasons: string[];
 };
+export type Finding = {items: ReportItem[]; name: string; aspect: Aspect; recommendation: string};
 
-const priority: Record<PendingCategory, number> = {issue: 0, manual_required: 1, not_checked: 2};
+function objectsFor(report: CheckItemsReportValue, ids: string[]) {
+  const frozen = new Map(report.coverage_snapshot?.objects?.map(o => [o.object_id, o]));
+  const byObject = new Map<string, CheckItem[]>();
+  for (const item of report.items) {
+    const items = byObject.get(item.object_id);
+    if (items) items.push(item);
+    else byObject.set(item.object_id, [item]);
+  }
+  const objects = ids.map((id, index) => {
+    const saved = frozen.get(id);
+    const items = byObject.get(id) || [];
+    const name = items.map(item => item.object_name?.trim()).find(value => value && value !== id) || saved?.name?.trim();
+    const members = saved?.members || [];
+    const fields = [...members.map(member => member.raw_fields), saved?.raw_fields].filter((value): value is Record<string, unknown> => !!value);
+    const dates = [...members.flatMap(member => member.sources || []), ...(saved?.sources || [])].map(source => source.source_date);
+    const rows = [...new Set(items.flatMap(item => item.basis.flatMap(basis =>
+      basis.role === 'object_original' && Number.isSafeInteger(basis.row) && (basis.row ?? 0) > 0 ? [basis.row!] : [])))].sort((a, b) => a - b);
+    return {id, name: resultObjectLabel(!name || name === id ? '' : name, index + 1),
+      label: report.table_review_contract ? rows.length ? `原表第 ${rows.join('、')} 行` : '' : frozenRecordLabel(fields, dates)};
+  });
+  const counts = new Map<string, number>();
+  for (const object of objects) {
+    const key = JSON.stringify([object.name, object.label]);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return objects.map((object, index) => ({...object, label: !object.label || (counts.get(JSON.stringify([object.name, object.label])) || 0) > 1
+      ? [object.label, `记录 ${index + 1}`].filter(Boolean).join(' · ') : object.label}));
+}
 
-/** Only the frozen object snapshot supplies record dates; citation dates describe excerpts. */
+// The trial text export retains its existing object-handle formatting.
 export function objectDates(report: CheckItemsReportValue): Map<string, string> {
   const dates = new Map<string, string>();
   for (const object of report.coverage_snapshot?.objects || []) {
@@ -25,31 +65,17 @@ export function objectDates(report: CheckItemsReportValue): Map<string, string> 
   return dates;
 }
 
-/** Number each object once, so references and tabs agree across checks and categories. */
-function objectDisplayLabels(report: CheckItemsReportValue, dates: Map<string, string>) {
-  const names = new Map<string, string>();
-  for (const item of report.items) {
-    if (!names.has(item.object_id)) names.set(item.object_id, '');
-    if (!names.get(item.object_id) && item.object_name?.trim()) names.set(item.object_id, item.object_name);
-  }
-  for (const object of report.coverage_snapshot?.objects || []) {
-    if (!names.get(object.object_id)) names.set(object.object_id, object.name?.trim() ? object.name : '');
-  }
-  const labels = new Map<string, {name: string; dateLabel: string | null}>();
-  const seenDates = new Map<string, number>();
-  for (const [id, objectName] of names) {
-    const name = objectName || '未命名记录', short = dates.get(id)?.slice(5);
-    const key = JSON.stringify([name, short]);
-    const n = short ? (seenDates.get(key) || 0) + 1 : 0;
-    if (short) seenDates.set(key, n);
-    labels.set(id, {name, dateLabel: short ? short + (n > 1 ? `（${n}）` : '') : null});
-  }
-  return labels;
-}
-
 export function objectHandleLabels(report: CheckItemsReportValue): Map<string, string> {
-  return new Map([...objectDisplayLabels(report, objectDates(report))].map(([id, {name, dateLabel}]) =>
-    [id, dateLabel ? `${name}（${dateLabel}）` : name]));
+  const dates = objectDates(report), names = new Map<string, string>();
+  for (const item of report.items) if (!names.get(item.object_id)) names.set(item.object_id, item.object_name?.trim() || '');
+  for (const object of report.coverage_snapshot?.objects || []) if (!names.get(object.object_id)) names.set(object.object_id, object.name?.trim() || '');
+  const seen = new Map<string, number>();
+  return new Map([...names].map(([id, value]) => {
+    const name = value || '未命名记录', date = dates.get(id)?.slice(5);
+    const key = JSON.stringify([name, date]), number = (seen.get(key) || 0) + 1;
+    seen.set(key, number);
+    return [id, date ? `${name}（${date}${number > 1 ? `（${number}）` : ''}）` : name];
+  }));
 }
 
 export function replaceObjectHandles(text: string, labels: Map<string, string>): string {
@@ -73,6 +99,56 @@ const CODE_CATEGORY: Record<string, PacketCategory> = {issue: 'issue', no_concer
   not_applicable: 'not_applicable', out_of_scope: 'not_applicable', not_checked: 'not_checked'};
 
 /** Request-local evidence numbers mapped to what the detail page shows for this item; the numbering follows its 依据原文 list. */
+export function isSkillRule(basis: CheckItem['basis'][number], report: CheckItemsReportValue) {
+  const marker = report.coverage_snapshot?.local_rule_snapshot?.skill_rule_basis;
+  return basis.rule_origin === 'skill_check' || marker === 'author_check_quote/v1' || marker === 'author_check_quote/v2';
+}
+
+type EvidenceLabel = {base: string; ordinals: number[]};
+
+function formatEvidenceLabel({base, ordinals}: EvidenceLabel): string {
+  return ordinals.length ? `${base}（${ordinals.join('、')}）` : base;
+}
+
+function evidenceLabels(item: CheckItem, unfinished: boolean, report: CheckItemsReportValue): EvidenceLabel[] {
+  let number = 0;
+  const labels = item.basis.map(basis => {
+    if (unfinished || basis.role !== 'object_original') number++;
+    if (basis.role === 'object_original') return '本条原文';
+    if (basis.role === 'local_rule_original') return isSkillRule(basis, report) ? '技能规则原文' : '本院规则原文';
+    const name = basis.document_name?.trim();
+    if (basis.role === 'reference_original' && name) return `依据资料《${name}》`;
+    const description = name || (basis.role === 'background' && typeof basis.quote === 'string' ? basis.quote.split('\n')[0].slice(0, 24) : '');
+    return [`依据原文第${number}条`, description].filter(Boolean).join(' · ');
+  });
+  const counts = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
+  const seen = new Map<string, number>();
+  return labels.map(base => {
+    if (counts.get(base) === 1) return {base, ordinals: []};
+    const ordinal = (seen.get(base) || 0) + 1;
+    seen.set(base, ordinal);
+    return {base, ordinals: [ordinal]};
+  });
+}
+
+function reportEvidenceRefLabels(item: CheckItem, excerpts: EvidenceLabel[]): Map<string, string> {
+  const byRef = new Map<string, Map<string, number[]>>();
+  for (const [index, {wire_ref: ref}] of item.basis.entries()) {
+    if (!ref) continue;
+    const excerpt = excerpts[index];
+    const byBase = byRef.get(ref) ?? new Map<string, number[]>();
+    const ordinals = byBase.get(excerpt.base) ?? [];
+    ordinals.push(...excerpt.ordinals);
+    byBase.set(excerpt.base, ordinals);
+    byRef.set(ref, byBase);
+  }
+  return new Map([...byRef].map(([ref, labels]) => [
+    ref, [...labels].map(([base, ordinals]) => formatEvidenceLabel({base, ordinals})).join('、'),
+  ]));
+}
+
+/** The existing citation labels for trial text exports. */
 export function evidenceRefLabels(item: CheckItem): Map<string, string> {
   const listed = packetCategory(item) === 'not_checked' ? item.basis : item.basis.filter(b => b.role !== 'object_original');
   const labels = new Map<string, string>();
@@ -88,9 +164,9 @@ export function evidenceRefLabels(item: CheckItem): Map<string, string> {
 }
 
 /** Display-only, deterministic: saved reason/raw answers are never rewritten. Unmatched numbers are not guessed. */
-export function displayProse(text: string, item: CheckItem, report: CheckItemsReportValue, handleLabels: Map<string, string>): string {
+export function displayProse(text: string, item: CheckItem, report: CheckItemsReportValue, handleLabels: Map<string, string>, referenceLabels?: ReadonlyMap<string, string>): string {
   if (!text) return text;
-  const refs = evidenceRefLabels(item);
+  const refs = referenceLabels ?? evidenceRefLabels(item);
   const aliases = report.coverage_snapshot?.packet_v2?.answer_contract?.label_aliases || {};
   return replaceObjectHandles(text, handleLabels)
     .replace(EVIDENCE_RANGE, '多条材料')
@@ -101,77 +177,71 @@ export function displayProse(text: string, item: CheckItem, report: CheckItemsRe
     });
 }
 
-export function buildPacketResultModel(report: CheckItemsReportValue): PacketResultModel {
-  const counts: Record<PacketCategory, number> = {issue: 0, manual_required: 0, not_checked: 0, no_concern: 0, not_applicable: 0};
-  const dates = objectDates(report);
-  const displayLabels = objectDisplayLabels(report, dates);
-  const itemObjectCount = new Set(report.items.map(i => i.object_id)).size;
-  const targetSelection = report.preparation_coverage?.target_selection, targetCounts = targetSelection?.counts;
-  const validTargetCounts = targetCounts && (['candidate','included','excluded','unknown'] as const)
-    .every(key => Number.isSafeInteger(targetCounts[key]) && targetCounts[key] >= 0)
-    && targetCounts.candidate === targetCounts.included + targetCounts.excluded + targetCounts.unknown;
-  const objectCount = targetSelection !== undefined
-    ? validTargetCounts ? targetCounts.included + targetCounts.unknown : itemObjectCount
-    : report.coverage_snapshot?.object_ids?.length ?? itemObjectCount;
-  const groups = new Map<string, {group: PacketGroup; ids: Set<string>; dates: Set<string>; rows: Map<string, PacketRow>}>();
-  const checkOrder = new Map((report.coverage_snapshot?.check_ids || []).map((id, index) => [id, index]));
-  for (const item of report.items) {
-    const category = packetCategory(item);
-    counts[category]++;
-    const name = item.object_name?.trim() ? item.object_name : '未命名记录';
-    let entry = groups.get(name);
-    if (!entry) {
-      entry = {group: {key: name, name, objectCount: 0, dateRange: null, rows: [], restCount: 0}, ids: new Set(), dates: new Set(), rows: new Map()};
-      groups.set(name, entry);
-    }
-    entry.ids.add(item.object_id);
-    const date = dates.get(item.object_id) || null;
-    if (date) entry.dates.add(date);
-    if (category === 'no_concern' || category === 'not_applicable') { entry.group.restCount++; continue; }
-    const key = `${name}|${item.check_id}|${category}`;
-    let row = entry.rows.get(key);
-    if (!row) {
-      row = {key, checkId: item.check_id, checkLabel: item.check_label, category, ...packetAuthorWord(item, report), records: []};
-      entry.rows.set(key, row);
-    }
-    row.records.push({item, date, tabLabel: ''});
+export function buildPacketResultModel(report: CheckItemsReportValue) {
+  const snapshot = report.coverage_snapshot, target = report.preparation_coverage?.target_selection;
+  const excluded = new Set(target?.decisions?.filter(decision => decision.state === 'excluded').map(decision => decision.object_id));
+  const items = report.items || [];
+  const itemIds = new Set(items.map(item => item.object_id));
+  const frozenIds = snapshot?.object_ids || snapshot?.objects?.map(object => object.object_id) || [];
+  const ids = [...new Set([...frozenIds.filter(id => !excluded.has(id) && (!target || target.decisions || itemIds.has(id))), ...itemIds])];
+  const objects = objectsFor({...report, items}, ids);
+  const byId = new Map(objects.map(object => [object.id, object]));
+  const handles = new Map(objects.map(object => [object.id, `${object.name}（${object.label}）`]));
+  const itemAspects = new Map(items.map(item => [item.check_id, item.check_label]));
+  const checks = new Map(snapshot?.checks?.map(check => [check.check_id, check.label]));
+  const aspectIds = [...new Set([...(snapshot?.check_ids || checks.keys()), ...itemAspects.keys()])];
+  const aspects = aspectIds.map((id, index) => ({id, label: checks.get(id) || itemAspects.get(id) || `检查方面 ${index + 1}`}));
+  const aspectById = new Map(aspects.map(aspect => [aspect.id, aspect]));
+  const layered = isLayeredReport(report), categoryOf = layered ? packetCategory : legacyCheckCategory;
+  const entries = items.map((item, itemIndex): ReportItem => {
+    const category = categoryOf(item);
+    const excerpts = evidenceLabels(item, category === 'not_checked', report);
+    const sourceLabels = excerpts.map(formatEvidenceLabel);
+    const referenceLabels = layered ? reportEvidenceRefLabels(item, excerpts) : undefined;
+    const showText = (text: unknown) => typeof text !== 'string' ? '' :
+      layered ? displayProse(text, item, report, handles, referenceLabels) : text;
+    const raw = category === 'not_checked' ? item.raw_answer?.reason ?? (item.origin === 'host_missing' ? '' : item.reason) : '';
+    const reviewReasons = !layered && category === 'manual_required'
+      ? [...new Set(item.review_reasons || [])].filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason)) : [];
+    return {item, itemIndex, category, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
+      sourceLabels, reviewReasons, reason: showText(item.reason), rawReason: showText(raw), recommendation: showText(item.recommendation)};
+  });
+  const {counts} = resultVisibility(entries, report.display, entry => entry.category);
+  const rows = new Map<string, Map<string, ReportItem>>();
+  const findings = new Map<string, Finding>();
+  for (const entry of entries) {
+    const {object, aspect, category} = entry;
+    const cells = rows.get(object.id) || new Map<string, ReportItem>();
+    if (!cells.has(aspect.id)) cells.set(aspect.id, entry);
+    rows.set(object.id, cells);
+    if (category !== 'issue' && category !== 'manual_required') continue;
+    const recommendation = (entry.recommendation || '').trim().replace(/\r\n/g, '\n');
+    const key = JSON.stringify([category, object.name, aspect.id, recommendation]);
+    const group = findings.get(key) || {name: object.name, aspect, recommendation, items: []};
+    group.items.push(entry);
+    findings.set(key, group);
   }
-  const result: PacketGroup[] = [];
-  for (const {group, ids, dates: groupDates, rows} of groups.values()) {
-    if (!rows.size) continue;
-    group.objectCount = ids.size;
-    const sortedDates = [...groupDates].sort();
-    group.dateRange = sortedDates.length > 1 ? `${sortedDates[0].slice(5)} 至 ${sortedDates.at(-1)!.slice(5)}` : sortedDates[0]?.slice(5) || null;
-    group.rows = [...rows.values()].sort((a, b) => priority[a.category] - priority[b.category]
-      || (checkOrder.get(a.checkId) ?? Infinity) - (checkOrder.get(b.checkId) ?? Infinity));
-    for (const row of group.rows) {
-      row.records.forEach((record, index) => {
-        record.tabLabel = displayLabels.get(record.item.object_id)?.dateLabel || `记录 ${index + 1}`;
-      });
-      // Same category may have several author words. Do not pick one for the whole merged row.
-      const words = row.records.map(r => packetAuthorWord(r.item, report));
-      if (words.some(w => w.word !== row.word)) {
-        row.word = packetLabels[row.category];
-        row.corresponding = [...new Set(words.flatMap(w => w.corresponding.length ? w.corresponding : [w.word]))];
-      }
-    }
-    result.push(group);
-  }
-  result.sort((a, b) => priority[a.rows[0].category] - priority[b.rows[0].category]);
-  counts.not_checked = report.completion.uncompleted_pairs ?? counts.not_checked;
-  return {counts, total: Object.values(counts).reduce((sum, n) => sum + n, 0), pending: counts.issue + counts.manual_required,
-    objectCount,
-    checkCount: report.coverage_snapshot?.check_ids?.length ?? new Set(report.items.map(i => i.check_id)).size, groups: result};
+  const groups = [...findings.values()];
+  const issues = groups.filter(group => group.items[0].category === 'issue');
+  const manual = groups.filter(group => group.items[0].category === 'manual_required');
+  const unfinished = entries.filter(entry => entry.category === 'not_checked');
+  const missing = Math.max(0, (report.completion?.expected_pairs ?? 0) - entries.length,
+    objects.length * aspects.length - [...rows.values()].reduce((sum, cells) => sum + cells.size, 0));
+  const unfinishedCount = Math.max(unfinished.length + missing, report.completion?.uncompleted_pairs ?? 0,
+    report.completion?.host_missing_pairs ?? 0);
+  return {layered, objects, aspects, rows, entries, counts, issues, manual, unfinished, unfinishedCount};
 }
 
-export function filterRows(model: PacketResultModel, category: PendingCategory | null): PacketGroup[] {
-  return model.groups.map(group => ({...group, rows: group.rows.filter(row => category === null || row.category === category)})).filter(group => group.rows.length > 0);
+export function findingCount(groups: Finding[]) {
+  const items = groups.flatMap(group => group.items);
+  return {groups: groups.length, records: new Set(items.map(entry => entry.item.object_id)).size,
+    grouped: items.length > groups.length};
 }
 
 export function evidenceWarningText(code: string): string | null {
   if (code === 'basis_extra_fields_ignored' || code === 'packet_duplicate_json_key_ignored') return null;
   const text: Record<string, string> = {
-    object_original_basis_missing: '这条结论没有引用被检查记录本身的原文，请打开病历核对。',
+    object_original_basis_missing: '这条结论没有引用被检查记录本身的原文，请打开原文核对。',
     reference_original_basis_missing: '这条结论没有引用依据资料或作者规则的原文，判断标准请自行核对。',
     literal_claim_unverified: '有些说法没能在原文中找到对应文字，请结合原文核对。',
     literal_quote_unverified: '这段引文没能在原文中逐字找到，请打开原文核对。',
@@ -181,4 +251,43 @@ export function evidenceWarningText(code: string): string | null {
     background_role_normalized: '部分引用来自其他记录，已作为参考材料展示。',
   };
   return text[code] || '有些内容需要结合原文核对。';
+}
+
+export function reportSummary(report: CheckItemsReportValue, model: ReturnType<typeof buildPacketResultModel>, inProgress = false) {
+  const completion = report.result_completion;
+  const processing = completion ? completion.state === 'processing' : inProgress;
+  const complete = !processing && !model.unfinishedCount && (completion
+    ? completion.state === 'complete' && completion.coverage_known : report.completion.status === 'complete');
+  const excluded = model.entries.length > 0 && model.entries.every(entry => entry.category === 'not_applicable');
+  const issues = findingCount(model.issues), manual = findingCount(model.manual);
+  const withRecords = ({grouped, records}: ReturnType<typeof findingCount>) => grouped ? `（涉及 ${records} 条记录）` : '';
+  const problemText = `发现 ${issues.groups} 个问题${withRecords(issues)}`;
+  const manualText = `${manual.groups} 项需人工确认${withRecords(manual)}`;
+  const empty = model.objects.length === 0 && (completion?.expected ?? report.completion?.expected_pairs) === 0;
+  let heading = '检查范围待核对';
+  if (processing) heading = ['检查中', issues.groups && problemText, manual.groups && manualText].filter(Boolean).join('，');
+  else if (issues.groups) heading = manual.groups ? `${problemText}，另有 ${manualText}` : problemText;
+  else if (model.unfinishedCount || completion?.state === 'incomplete' || !completion && report.completion.status === 'not_completed')
+    heading = manual.groups ? `检查未完成，已有 ${manualText}` : '检查未完成';
+  else if (empty && complete) heading = '未找到符合条件的对象';
+  else if (excluded && complete) heading = '本次检查均不涉及';
+  else if (manual.groups) heading = complete ? `未发现问题，${manualText}` : manualText;
+  else if (complete && model.counts.no_concern && (completion?.can_claim_clear ?? true)) heading = '未发现问题';
+
+  const referenceGap = model.entries.some(entry =>
+    (entry.category === 'issue' || entry.category === 'manual_required') &&
+    (entry.item.basis_status.reference_original === 'not_found'
+      || entry.item.basis_status.reference_original === 'unverified'
+      || entry.item.evidence_warnings?.some(warning => warning.code === 'reference_original_basis_missing')));
+  const applicable = model.entries.filter(entry => !['not_checked', 'not_applicable'].includes(entry.category));
+  const general = applicable.filter(entry => model.layered && usesGeneralPolicy(entry.item));
+  const hasRule = applicable.some(entry => entry.item.basis.some(basis => basis.role === 'local_rule_original'));
+  const hasReference = applicable.some(entry => entry.item.basis.some(basis => basis.role === 'reference_original'));
+  const referenceGapShown = referenceGap || (general.length > 0 && !hasReference && !hasRule);
+  const materials = [hasReference && '依据资料', hasRule && '规则原文'].filter(Boolean).join('和');
+  const knownStandard = general.length ? materials ? `部分项目使用${materials}，其余按通用标准判断` : '通用标准'
+    : materials ? `采用${materials}` : '';
+  const gapText = referenceGapShown ? (materials ? '部分项目未引用指南原文' : '未引用指南原文') : '';
+  const standard = [knownStandard, gapText].filter(Boolean).join('，') || '请查看各项出处';
+  return {heading, complete, empty, excluded, processing, standard, referenceGapShown};
 }

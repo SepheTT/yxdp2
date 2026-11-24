@@ -1066,7 +1066,24 @@ test('expired generation submission keeps author choices and requires rereading 
   assert.ok(screen.getByRole('button',{name:'已采用这个范围'}));
   assert.equal((screen.getByRole('button',{name:'确认并生成第 1 版'}) as HTMLButtonElement).disabled,true);
 });
-test('saved partial results restore by exact run/version and remain partial on an outer success response',async()=>{const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);assert.ok(screen.getByText('另有 3 项未完成，不算正常'));assert.ok(screen.getByRole('heading',{name:'需要处理 2 项'}));assert.equal(screen.getAllByText(/结果需人工复核/).length,1);assert.ok(screen.getByRole('button',{name:'查看发布前核对'}));assert.equal(calls.some(c=>c.name==='runner'),false);});
+test('saved partial results restore by exact run/version and remain partial on an outer success response',async()=>{const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);assert.ok(screen.getByText(/3 项未完成/));assert.ok(screen.getByRole('heading',{name:'发现 1 个问题，另有 1 项需人工确认'}));assert.equal(screen.queryByText(/结果需人工复核/),null);assert.ok(screen.getByRole('button',{name:'查看发布前核对'}));assert.equal(calls.some(c=>c.name==='runner'),false);});
+test('saved trial result uses the host completion for two submitted manual checks', async()=>{
+  const cases=JSON.parse(readFileSync('../backend/tests/fixtures/check_result_completion.json','utf8'));
+  const sample=cases.find((row:{name:string})=>row.name==='manual');
+  assert.equal(sample.report.completion.status,'not_completed');
+  assert.equal(sample.completion.state,'complete');
+  assert.equal(sample.completion.manual_count,2);
+  run={...detail('success'),output_object:sample.report,result_completion:sample.completion};
+  const d=draft();
+  d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};
+  await mount('result',savedBridge(),d);
+  const result=within(screen.getByTestId('patient-record-report'));
+  assert.ok(result.getByRole('heading',{level:2,name:'未发现问题，2 项需人工确认'}));
+  assert.equal(result.getAllByRole('button',{name:/需人工$/}).length,2);
+  assert.equal(result.queryByRole('region',{name:'未完成的检查'}),null);
+  assert.equal(calls.some(call=>call.name==='read-run' && call.payload===run.run_id),true);
+  assert.equal(calls.some(call=>call.name==='runner'),false);
+});
 test('result download retains denominator, individual unfinished causes, general policy and deduplicated preparation warnings',async()=>{run=detail('partial');const result=run.output_object!;result.items[0].policy_notice='notice';result.items[0].policy_applied=true;result.items[0].preparation_warnings=[{code:'narrative_proposals_discarded',notice:'不能据此认定原文没有相关记载。',discarded_count:1,discarded:[{segment_id:'segment-a',proposal_index:1}]}];const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);await click('下载本次结果');assert.equal(downloads.length,1);const text=await downloads[0].blob.text();for(const expected of ['已完成 3 项；未完成 3 项','未见问题 1；有问题 1；需人工核对 1；未完成 3；不涉及 0','资料太多，超出一次能处理的量','病程整理未完成','有 1 项按通用标准判断（未设定本院标准）','有 1 条要点找不回原文','不代表原文没有相关记载'])assert.ok(text.includes(expected),expected);});
 test('result download omits the general-policy line when the adopted citations used an author rule',async()=>{run=detail('partial');const result=run.output_object!;result.items[0].policy_notice='notice';result.items[0].policy_applied=true;result.items[0].basis_mode='mixed';const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);await click('下载本次结果');const text=await downloads[0].blob.text();assert.ok(text.includes('已完成 3 项；未完成 3 项'));assert.equal(text.includes('按通用标准判断（未设定本院标准）'),false);});
 test('D26 trial shows the cleaned aspect names and downloads the original labels',async()=>{
@@ -1076,7 +1093,7 @@ test('D26 trial shows the cleaned aspect names and downloads the original labels
   const d=draft();
   d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};
   await mount('result',savedBridge(),d);
-  assert.ok(screen.getByText('核对 U.S.、核对分隔符是否为; 按通用标准判断'));
+  assert.ok(screen.getByText(/通用标准，未引用指南原文/));
   await click('下载本次结果');
   const text=await downloads[0].blob.text();
   assert.ok(text.includes('涉及方面：核对 U.S.。、核对分隔符是否为;。。'));
@@ -1471,7 +1488,7 @@ test('terminal recovery reload in trial reads the saved partial report without s
   run={...detail('partial'),status:'failed'};await click('重新读取结果');
   assert.ok(calls.filter(c=>c.name==='read-run').length>reads);
   assert.equal(screen.queryByText(savingPartial),null);await click('查看结果');
-  assert.ok(screen.getByText('另有 3 项未完成，不算正常'));
+  assert.ok(screen.getByText(/3 项未完成/));
   assert.equal(calls.some(c=>c.name==='runner'),false);
 });
 test('terminal recovery reload in result replaces the notice with the stored partial report',async()=>{
@@ -1480,7 +1497,7 @@ test('terminal recovery reload in result replaces the notice with the stored par
   run={...detail('partial'),status:'cancelled'};await click('重新读取结果');
   assert.ok(calls.filter(c=>c.name==='read-run').length>reads);
   assert.equal(screen.queryByText(partialNeedsAdmin),null);
-  assert.ok(screen.getByText('另有 3 项未完成，不算正常'));
+  assert.ok(screen.getByText(/3 项未完成/));
   assert.ok(screen.getByRole('button',{name:'下载本次结果'}));
   assert.equal(calls.some(c=>c.name==='runner'),false);
 });
@@ -1493,7 +1510,7 @@ test('technical warnings are hidden and an existing report takes precedence over
   const saved=clone(run.output_object);await mount('result',recoveryBridge());
   assert.equal(screen.queryByText(technical),null);assert.equal(screen.queryByText(savingPartial),null);
   assert.equal(screen.queryByText(partialNeedsAdmin),null);
-  assert.ok(screen.getByText('另有 3 项未完成，不算正常'));assert.deepEqual(run.output_object,saved);
+  assert.ok(screen.getByText(/3 项未完成/));assert.deepEqual(run.output_object,saved);
 });
 
 

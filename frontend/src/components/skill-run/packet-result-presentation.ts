@@ -60,10 +60,3 @@ export function unfinishedExplanation(item: CheckItem, hasColumns=true) {
   if ((!hasColumns && codes.some(c=>c==='material_preparation_incomplete'||c.startsWith('narrative_'))) || codes.some(c=>/missing_material|read_incomplete|input_incomplete/.test(c))) return {title:'必需材料没有读全',reason:'这项需要的材料没有读全，暂时无法完成判断。',next:'核对材料后再次试跑。'};
   return {title:'尚未形成可用的检查结果',reason:'系统未能给出这项可用的结果。',next:'可再次试跑；已完成的其他结果仍保留。'};
 }
-
-export function unfinishedGroups(items: CheckItem[], hasColumns=true) {
-  const groups=new Map<string,{explanation:ReturnType<typeof unfinishedExplanation>;items:CheckItem[]}>();
-  for(const item of items){const explanation=unfinishedExplanation(item,hasColumns),key=JSON.stringify([explanation.title,explanation.next]);
-    const group=groups.get(key)||{explanation,items:[]};group.items.push(item);groups.set(key,group);}
-  return [...groups.values()];
-}

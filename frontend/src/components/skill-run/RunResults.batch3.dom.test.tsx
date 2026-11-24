@@ -694,9 +694,9 @@ test('member details show citation-specific warnings and the warning derived fro
    ['合成其他出处','这段依据原本用于其他方面的判断，请结合原文核对。'],
    ['合成仅标记待核的出处','这段引用文字尚未与原文对应，请打开原文核对。'],
  ]) {
-   const card=screen.getByText(quote).closest<HTMLElement>('.pr-source');
+   const card=screen.getByText(quote).closest<HTMLElement>('section');
    assert.ok(card,quote);
-   assert.deepEqual([...card.querySelectorAll('.pr-evidence-warning')].map(warning=>warning.textContent),[notice]);
+   assert.deepEqual([...card.querySelectorAll('p.text-warning-fg')].map(warning=>warning.textContent),[notice]);
  }
  assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
 });
@@ -823,4 +823,22 @@ for (const kind of ['record', 'table'] as const) test(`${kind} ended batch shows
  await waitFor(()=>assert.ok(within(screen.getByTestId('run-result-header')).getByText('已完成')));
  assert.equal(within(screen.getByTestId('run-result-header')).queryByText('部分完成 · 7 份未完成'),null);
  await waitFor(()=>assert.match(screen.getByRole('region',{name:'汇总报告'}).textContent||'',/检查已结束，可重新生成汇总报告/));
+});
+
+test('an organized check-items run uses the one existing original disclosure with sources',()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer');
+ const {report}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+ const source={source_kind:'kb' as const,source_ref:'check-source',document_id:'label:pkg-v1:check:1',
+  document_name:'合成参考资料',chunk_id:'check:1#依据',locator_kind:'chunk' as const,excerpt:'合成参考原文',usage:'citation' as const};
+ const detail:SkillRunDetail={...run(),item_review_report_hash:'r-hash',result_view:{...result(),organized:true},
+  analysis_result:{output_object:report('success')},knowledge_grounding:{status:'used',scope:'skill_kb',sources:[source]}};
+ const view=render(<RunResultRenderer detail={detail}/>);
+ const original=view.getByTestId('original-record');
+ assert.equal(original.hasAttribute('open'),false);
+ assert.match(original.querySelector('summary')?.textContent || '',/查看整理前的内容.*含逐条复核/);
+ assert.equal(view.container.querySelectorAll('table[aria-label="本次检查的对象"]').length,1);
+ assert.equal(within(original).getAllByTestId('answer-source-chip').length,1);
+ view.rerender(<RunResultRenderer detail={{...detail,result_view:{...detail.result_view,organized:false}}}/>);
+ assert.equal(original.hasAttribute('open'),true);
+ assert.equal(view.container.querySelectorAll('table[aria-label="本次检查的对象"]').length,1);
 });

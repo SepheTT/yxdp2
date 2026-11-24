@@ -11,18 +11,27 @@ let failedReruns=0;
 let itemReport: Record<string, unknown> | null = null;
 let itemsOverride: Record<string, unknown>[] | null = null;
 let parentStatus = 'success';
+const reviewSaves: {runId: string; body: Record<string, unknown>}[] = [];
+const reviews = (index?: number) => {
+  if (index !== 4 && index !== 9) return {total:0,items:[]};
+  return {total:1,pending_count:1,editable:true,report_hash:'hash-'+index,items:[{
+    item_key:`table/${index}/items/0`,item_hash:'item-'+index,status:'pending',note:'',revision:index,title:'核对收费',history:[],
+  }]};
+};
 const items=()=>itemsOverride || [{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',
  result:itemReport ? {findings:[],check_items_report:itemReport} : {verdict:'待核对',check_runner_report:{completion:{technical_incomplete:true}},findings:[{check_label:'检查一',verdict:'待核对',reason:'部分结果',basis_text:'原文一'}]},tool_calls:[],deliveries:[]}];
 // The batch table reads one row per object from the result view; rows mirror the same synthetic objects.
 function display(item:any){const run=item.execution_status || item.status;return ['pending','queued','running'].includes(run) ? '运行中' : run==='success' ? item.result?.verdict : '没查成';}
 function resultView(){
  const rows=items().map((item:any)=>({item_index:item.item_index,label:item.group_key,child_run_id:null,state:display(item)==='运行中'?'running':display(item)==='没查成'?'not_checked':'legacy',bucket:display(item)==='合理'?'clear':'not_finished',display:display(item),
-   summary:(item.result?.findings || []).map((f:any)=>f.reason).join('；'),view:null}));
+   review_scope:item.review_scope,summary:(item.result?.findings || []).map((f:any)=>f.reason).join('；'),view:null}));
  const counts:Record<string,number>={problem:0,manual:0,not_finished:0,clear:0};for(const row of rows) counts[row.bucket]++;
  return {schema:'result_view/v1',source:'batch',run_id:'run',total:rows.length,counts,filtered:rows.length,offset:0,rows,shape:null,unfinished:rows.some(r=>r.display==='运行中')};
 }
 mock('@/lib/api', {getTableReviewSummary:async()=>({status:parentStatus,can_continue:parentStatus!=='running' && items().some((i:any)=>(i.execution_status || i.status)!=='success'),owner_user_id:'owner',counts:{total:1,technical_failures:1},items:items().map((i:any)=>({...i,retry_available:parentStatus!=='running' && (i.execution_status || i.status)!=='success'}))}),
  getResultViewItems:async()=>resultView(),
+ getItemReviews:async(_runId:string,index?:number)=>reviews(index),
+ saveItemReview:async(runId:string,body:Record<string,unknown>)=>{reviewSaves.push({runId,body}); return reviews(body.item_index as number);},
  continueBatchCheck:async()=>{retries++;},rerunFailedTableGroups:async()=>{failedReruns++;},downloadTableReview:async()=>new Blob(),cancelSkillRun:async()=>({})});
 mock('@/lib/auth-context',{useAuth:()=>({user:{user_id:'owner',role:'member'}}),canExecuteOwnedRun:()=>true});
 const {render,fireEvent,waitFor,cleanup,screen,within}=require('@testing-library/react');
@@ -51,10 +60,11 @@ void(async()=>{
   render(<UserTableReviewSummary runId="run-items"/>);
   await waitFor(()=>assert.ok(screen.getByText('组1')));
   const itemsSheet=await openObject('组1');
-  await waitFor(()=>assert.ok(within(itemsSheet).getByRole('region',{name:'逐项检查结果'})));
-  assert.ok(within(itemsSheet).getByText(/未查成对象/));assert.equal(within(itemsSheet).queryByText(/正常明细不展开/),null);
-  assert.match(itemsSheet.textContent || '',/正常 1 项/);
-  cleanup();console.log('Batch summary preserves check_items report and shows normal counts only: passed');
+  await waitFor(()=>assert.ok(within(itemsSheet).getByRole('table',{name:'本次检查的对象'})));
+  assert.ok(within(itemsSheet).getByRole('rowheader',{name:/未查成对象/}));
+  assert.ok(within(itemsSheet).getByRole('rowheader',{name:/正常明细不展开/}));
+  assert.match(itemsSheet.textContent || '',/1 项未完成/);
+  cleanup();console.log('Batch summary preserves check_items report and status-only normal rows: passed');
   // A finished parent can still owe queued objects; they rerun until the third attempt.
   parentStatus='failed';itemReport=null;
   itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'合理',execution_status:'success',attempt:1,result:{verdict:'合理',findings:[]},tool_calls:[],deliveries:[]},
@@ -89,4 +99,37 @@ void(async()=>{
   await waitFor(()=>assert.ok(running.getByRole('button',{name:'停止'})));
   assert.equal(running.queryByRole('button',{name:/补跑未完成的/}),null);cleanup();
   console.log('Failed-only rerun shows only for a finished batch with failed groups and asks first: passed');
+  // Actual frozen table shape: one iteration binds a single object, whose own citations may cover two rows.
+  const {item,report:checkReport}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+  function tableObject(index:number,rows:number[]) {
+    const saved=checkReport('success');
+    delete saved.evidence_policy; delete saved.coverage_snapshot.packet_v2;
+    const one={...item(1,'issue'),object_id:`table-object-${index}`,object_name:'床位费',check_label:'核对收费'};
+    one.basis=rows.map((row)=>({...one.basis[0],row,source_ref:`row-${row}`,quote:`收费原文 ${row}`}));
+    return {item_index:index,group_key:`收费组 ${index}`,row_indices:rows,status:'有问题',execution_status:'success',
+     review_scope:'table_item',item_review_report_hash:'hash-'+index,result:{verdict:'有问题',findings:[],check_items_report:{
+      ...saved,table_review_contract:'frozen_table_items_v1',table_ref:{file_id:'file',sheet:'收费明细',row_indices:[...rows,999],source_type:'spreadsheet'},
+      completion:{...saved.completion,expected_pairs:1,resolved_pairs:1},items:[one]}}};
+  }
+  itemsOverride=[tableObject(4,[12,19]),tableObject(9,[21]),{item_index:10,group_key:'另一份仍在跑',row_indices:[30],status:'running',execution_status:'running'}];
+  render(<UserTableReviewSummary runId="run-table" runStatus="running"/>);
+  await screen.findByText('收费组 4');
+  const sheet=await openObject('收费组 4');
+  const contents=within(sheet);
+  const table=within(await contents.findByRole('table',{name:'本次检查的对象'}));
+  assert.equal(table.getAllByRole('rowheader').length,1);
+  assert.match(table.getByRole('rowheader').textContent,/原表第 12、19 行/);
+  assert.doesNotMatch(table.getByRole('rowheader').textContent,/999/);
+  assert.equal(contents.queryByRole('heading',{name:/检查中/}),null);
+  for(const index of [4,9]) {
+   if(index===9) fireEvent.click(contents.getByRole('button',{name:/下一份/}));
+   const control=await contents.findByRole('combobox');
+   fireEvent.change(control,{target:{value:'resolved'}});
+   fireEvent.click(contents.getByRole('button',{name:'保存处理'}));
+   await waitFor(()=>assert.deepEqual(reviewSaves.at(-1),{runId:'run-table', body:{
+    item_key:`table/${index}/items/0`,item_hash:'item-'+index,expected_revision:index,status:'resolved',note:'',item_index:index,
+   }}));
+  }
+  cleanup();
+  console.log('One saved table object owns its cited rows and review key even while another group runs: passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
