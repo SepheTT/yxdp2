@@ -153,6 +153,15 @@ test('all questions remain in the directory while only one answer is edited and 
   assert.deepEqual(forbiddenCalls(),[]);
 });
 
+test('D26 impact list formats its aspect names and retains other registered labels',async()=>{
+  const aspect=stored.registered_items![0];
+  aspect.label='核对 U.S.。';
+  stored.registered_items!.push({...aspect,id:'another-aspect',label:'核对分隔符是否为;。'},
+    {...aspect,id:'field-one',kind:'field',label:'字段原名。',aspect_ids:[aspect.id]});
+  stored.questionnaire!.questions[0].bindings=[aspect.id,'another-aspect','field-one'];
+  await open(true);
+  assert.ok(screen.getByText('影响项：核对 U.S.、核对分隔符是否为;、字段原名。。确认只处理本题；不代表院方批准。'));
+});
 test('candidate save is separate from confirmation and preserves negation and newer typing during save',async()=>{
   await open(true);
   const panel=()=>within(document.getElementById('question-question-0')!);

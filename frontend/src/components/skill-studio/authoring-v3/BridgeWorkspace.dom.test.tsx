@@ -472,6 +472,30 @@ test('saved material history uses its own author text scope and aspect labels ra
   assert.ok(screen.getByText('只纳入作者定义的范围甲。'));assert.ok(screen.getByText('评价方面：方面乙'));
   assert.equal(screen.queryByText('当前草稿的新定义，不属于旧版。'),null);assert.equal(screen.queryByText(/当前已改的方面名称/),null);
 });
+test('D26 saved version joins check labels and saved material aspect names for display',async()=>{
+  const labels=['核对 U.S.。','核对分隔符是否为;'];
+  const checked=skillVersion();
+  checked.output_schema={...checked.output_schema,result_contract:{checks:labels.map(label=>({label}))}};
+  versionRows=[checked];
+  const data=savedBridge();
+  data.generations[0].summary.material_items=clone(materialBridge().material_proposal!.items);
+  data.generations[0].summary.material_items[0].aspect_labels=labels;
+  await mount('version',data);
+  assert.equal(screen.getByText('检查方面',{selector:'dt'}).nextElementSibling?.textContent,'核对 U.S.、核对分隔符是否为;');
+  assert.ok(screen.getByText('评价方面：核对 U.S.、核对分隔符是否为;'));
+});
+test('D26 generation shows the aspect lists for material and preparation columns',async()=>{
+  const data=materialBridge();
+  data.aspects[0].label='合成方面甲。';
+  data.aspects[1].label='合成方面乙。';
+  data.confirmation!.columns![0].aspect_ids=data.aspects.map(a=>a.id);
+  data.material_proposal!.items[0].aspect_ids=data.aspects.map(a=>a.id);
+  data.material_proposal!.items[0].aspect_labels=data.aspects.map(a=>a.label);
+  await mount('generate',data);
+  assert.ok(screen.getByText('用于：合成方面甲、合成方面乙'));
+  const material=screen.getByRole('heading',{name:'作者类别甲'}).closest('article')!;
+  assert.ok(within(material).getByText('合成方面甲、合成方面乙'));
+});
 test('editing a material original returns to the actual indexed author question',async()=>{
   await mount('generate',materialBridge());const category=screen.getByRole('heading',{name:'作者类别甲'}).closest('article')!;
   fireEvent.click(within(category).getByText('展开原文与出处'));await settle();
@@ -1045,6 +1069,18 @@ test('expired generation submission keeps author choices and requires rereading 
 test('saved partial results restore by exact run/version and remain partial on an outer success response',async()=>{const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);assert.ok(screen.getByText('另有 3 项未完成，不算正常'));assert.ok(screen.getByRole('heading',{name:'需要处理 2 项'}));assert.equal(screen.getAllByText(/结果需人工复核/).length,1);assert.ok(screen.getByRole('button',{name:'查看发布前核对'}));assert.equal(calls.some(c=>c.name==='runner'),false);});
 test('result download retains denominator, individual unfinished causes, general policy and deduplicated preparation warnings',async()=>{run=detail('partial');const result=run.output_object!;result.items[0].policy_notice='notice';result.items[0].policy_applied=true;result.items[0].preparation_warnings=[{code:'narrative_proposals_discarded',notice:'不能据此认定原文没有相关记载。',discarded_count:1,discarded:[{segment_id:'segment-a',proposal_index:1}]}];const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);await click('下载本次结果');assert.equal(downloads.length,1);const text=await downloads[0].blob.text();for(const expected of ['已完成 3 项；未完成 3 项','未见问题 1；有问题 1；需人工核对 1；未完成 3；不涉及 0','资料太多，超出一次能处理的量','病程整理未完成','有 1 项按通用标准判断（未设定本院标准）','有 1 条要点找不回原文','不代表原文没有相关记载'])assert.ok(text.includes(expected),expected);});
 test('result download omits the general-policy line when the adopted citations used an author rule',async()=>{run=detail('partial');const result=run.output_object!;result.items[0].policy_notice='notice';result.items[0].policy_applied=true;result.items[0].basis_mode='mixed';const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);await click('下载本次结果');const text=await downloads[0].blob.text();assert.ok(text.includes('已完成 3 项；未完成 3 项'));assert.equal(text.includes('按通用标准判断（未设定本院标准）'),false);});
+test('D26 trial shows the cleaned aspect names and downloads the original labels',async()=>{
+  const result=run.output_object!;
+  const labels=['核对 U.S.。','核对分隔符是否为;。'];
+  labels.forEach((check_label,i)=>Object.assign(result.items[i],{check_label,policy_notice:'通用标准',policy_applied:true}));
+  const d=draft();
+  d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};
+  await mount('result',savedBridge(),d);
+  assert.ok(screen.getByText('核对 U.S.、核对分隔符是否为; 按通用标准判断'));
+  await click('下载本次结果');
+  const text=await downloads[0].blob.text();
+  assert.ok(text.includes('涉及方面：核对 U.S.。、核对分隔符是否为;。。'));
+});
 test('result download replaces handles in reason and suggestion while retaining source text',async()=>{
   run=detail('success');const result=run.output_object!,handle='rs_28f73e2fdcbe44a115c991a0ad96181f';
   result.items[0].object_id=handle;result.items[0].object_name='被引用记录';

@@ -438,6 +438,26 @@ test('source choices preserve author text, use exact selected documents and copy
   fireEvent.click(screen.getByText('让几个方面使用相同依据'));change('复制哪一个方面的依据？','a');fireEvent.click(screen.getByLabelText('乙方面'));await click('应用到所选方面');assert.equal(latest.standards.find((s:any)=>s.aspect_id==='b').file_ids[0],'f');assert.equal(calls.length,0);
 });
 
+test('D26 copied standard confirmation joins aspect names and preserves selectable labels',async()=>{
+  const aspects=[{id:'a',label:'甲方面'},{id:'b',label:'乙方面。'},{id:'c',label:'丙方面。'}];
+  const answer:CoreAnswer={key:'C3',advanced_question_ids:[],standards:[{...model.blankBasis('a'),mode:'own',method:'核对原文。'}]};
+  render(<LightCoreEditor answer={answer} onChange={()=>{}} aspects={aspects} labels={[]} files={[]} confirmedScopes={[]}
+    onGo={()=>{}} onSources={()=>{}} onAdded={()=>{}} errorId="error"/>);
+  fireEvent.click(screen.getByText('让几个方面使用相同依据'));
+  change('复制哪一个方面的依据？','a');
+  for(const aspect of aspects.slice(1))fireEvent.click(screen.getByLabelText(aspect.label));
+  await click('应用到所选方面');
+  assert.ok(screen.getByText('已应用到：乙方面、丙方面。请核对后确认这一题。'));
+});
+
+test('D26 single-record preview joins only the excluded aspect labels',()=>{
+  const aspects=[{id:'a',label:'甲方面'},{id:'b',label:'核对 U.S.。'},{id:'c',label:'核对分隔符是否为;'}];
+  const answer:CoreAnswer={key:'C5',advanced_question_ids:[],mode:'partial',aspect_ids:['a'],note:''};
+  render(<LightCoreEditor answer={answer} onChange={()=>{}} aspects={aspects} labels={[]} files={[]} confirmedScopes={[]}
+    onGo={()=>{}} onSources={()=>{}} onAdded={()=>{}} errorId="error"/>);
+  assert.ok(screen.getByText('其余方面在一次性记录中不评：核对 U.S.、核对分隔符是否为;。其他对象仍按各自适用方面检查。'));
+});
+
 test('information gap continuation has no label value and sparse differences keep per-aspect scope',async()=>{let latest:any;function Editor(){const [a,setA]=useState<CoreAnswer>({key:'C9',advanced_question_ids:[],aspect_ids:['a','b'],common:model.blankGap(),diffs:[]});latest=a;return <LightCoreEditor answer={a} onChange={setA} aspects={[{id:'a',label:'甲方面'},{id:'b',label:'乙方面'}]} labels={[{id:'label-x',word:'作者结论词'}]} files={[]} confirmedScopes={['C2','C5']} onGo={()=>{}} onSources={()=>{}} onAdded={()=>{}} errorId="error"/>;}render(<Editor/>);change('怎么处理？','continue');change('为什么仍能继续判断？','已有其他记录支持该方面。');assert.equal(latest.common.label_id,'');assert.ok(screen.getByText('继续核对，结论仍按既定标准判断，不代表正常。'));await click('添加差异');change('缺少什么，或有什么矛盾？','作者描述的缺口');fireEvent.click(screen.getByLabelText('乙方面'));assert.deepEqual(latest.diffs[0].aspect_ids,['b']);assert.equal(latest.diffs[0].handling.mode,'');assert.equal(calls.length,0);});
 
 test('boundary display choice never changes participation and no-time mode keeps previously typed evidence',async()=>{let latest:any;function Editor(){const [a,setA]=useState<CoreAnswer>({key:'C6',advanced_question_ids:[],mode:'background',note:'作者原话',separate:false,diffs:[]});latest=a;return <LightCoreEditor answer={a} onChange={setA} aspects={[]} labels={[]} files={[]} confirmedScopes={[]} onGo={()=>{}} onSources={()=>{}} onAdded={()=>{}} errorId="error"/>;}render(<Editor/>);fireEvent.click(screen.getByLabelText('需要单独列出来说明'));assert.equal(latest.mode,'background');assert.equal(latest.separate,true);fireEvent.click(screen.getByLabelText(/^不涉及：范围外记录和计划不参与判断。/));assert.equal(latest.note,'作者原话');assert.equal(screen.queryByLabelText('补充说明'),null);});

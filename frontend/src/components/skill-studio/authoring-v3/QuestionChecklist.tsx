@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthoringFormDraft, AuthoringQuestion, QuestionAnswer, QuestionnaireEdit, QuestionnaireItem, QuestionGroup } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { formatAspectNameForDisplay } from "@/lib/authoring-light";
 import { blankAnswer, answerSignature, groupNames, itemKinds, questionResolved, questionStatus } from "./questionnaire-model";
 import { QuestionSource } from "./QuestionSource";
 import { useAuthoringLeaveGuard } from "./use-authoring-form";
@@ -39,11 +40,16 @@ export function QuestionAnswerEditor({q, local, onChange, draft, names, busy, ac
   function text(value: string) {
     update({text: value, ...(choice === 'author' ? {sources: [{kind: 'author_text', fragment: value, original_text: value}]} : {})});
   }
+  const affectedLabels = q.bindings.flatMap(id => {
+    const item = draft.registered_items?.find(i => i.id === id);
+    if (!item?.label) return [];
+    return item.kind === 'aspect' ? formatAspectNameForDisplay(item.label) : item.label;
+  });
   return <div className="space-y-4" id={'question-' + q.question_id} tabIndex={-1} ref={errorRef}>
     <h3 className="font-medium">{q.prompt}</h3>
     <p role="status">{questionStatus[q.status]}{q.unexpanded ? ' · 所需清单尚未展开；请先登记，确实不涉及须说明理由' : ''}</p>
     {q.source_unavailable && <p role="alert">原出处已无法读取。缓存原文已隐藏，请重新选择资料或明确填写作者规定，不能沿用旧确认。</p>}
-    <p className="text-sm">影响项：{q.bindings.map(id => draft.registered_items?.find(i => i.id === id)?.label).filter(Boolean).join('、') || '整项任务'}。确认只处理本题；不代表院方批准。</p>
+    <p className="text-sm">影响项：{affectedLabels.join('、') || '整项任务'}。确认只处理本题；不代表院方批准。</p>
     {q.template_id === 'G1.aspects' && <div className="rounded border p-3"><p>本次确认的登记清单（空白类别仍需逐题说明，不自动当作没有）：</p>
       <ul>{draft.registered_items?.map(i=><li key={i.id}>{itemKinds[i.kind]}：{i.label}</li>)}</ul></div>}
     {q.template_id === 'G2.facts' && <div className="rounded border p-3"><p>本方面当前登记的必要字段：</p>
