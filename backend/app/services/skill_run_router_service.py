@@ -757,6 +757,29 @@ def _run_list_subjects(conn: Any, run_ids: list[str]) -> dict[str, str]:
     return subjects
 
 
+RUN_ARCHIVE_TERMINAL_PARENT_SQL = """gr.parent_run_id IS NULL
+    AND gr.status IN ('success', 'failed', 'cancelled', 'partial_failed')"""
+RUN_ARCHIVE_LOCAL_SQL = f"""{RUN_ARCHIVE_TERMINAL_PARENT_SQL}
+    AND gr.external_run_id IS NULL AND gr.runtime_origin = 'internal'
+    AND (gr.run_purpose IN ('production_review', 'studio_eval', 'pinned_skill_chat')
+        OR (gr.run_purpose = 'scheduled_task' AND EXISTS (
+            SELECT 1 FROM scheduled_tasks st
+            WHERE st.task_id = gr.scheduled_task_id AND st.skill_id = gr.skill_id AND st.user_id = gr.user_id
+        )))"""
+# Only these rows can take a specialized ACL path before ordinary admin access.
+RUN_ARCHIVE_ACL_CANDIDATE_SQL = """(
+    strpos(COALESCE(gr.inputs_json, ''), '"_document_sections"') > 0
+    OR strpos(COALESCE(gr.inputs_json, ''), '"_table_review"') > 0
+    OR strpos(COALESCE(gr.inputs_json, ''), '"_batch_check"') > 0
+    OR EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id = gr.run_id)
+)"""
+
+
+def run_archive_read_error(conn, run_id, *, user_id, role):
+    return check_object_read_access(conn, table_name='general_runs', id_column='run_id',
+                                    id_value=run_id, user_id=user_id, role=role, owner_column='user_id')
+
+
 def list_skill_runs(
     conn: Any,
     *,
@@ -782,6 +805,7 @@ def list_skill_runs(
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword,
         conclusion=conclusion, edited=edited, completion=completion, limit_code=limit_code, archived=archived)
     base = RUN_LIST_FROM
+    archive_acl_sql = RUN_ARCHIVE_ACL_CANDIDATE_SQL if role == 'admin' else 'FALSE'
     total = fetch_one(conn, "SELECT COUNT(1) AS total "+base+where, tuple(params))
     rows = fetch_all(conn, """SELECT srv.run_id,srv.runner_scope,srv.skill_id AS primary_skill_id,
         COALESCE(s.skill_name,'') AS skill_name,COALESCE(s.skill_code,'') AS skill_code,
@@ -792,10 +816,13 @@ def list_skill_runs(
         EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id
                 WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id) AS edited,srv.created_at,srv.duration_ms,
         COALESCE(gr.user_id,'system') AS operator, gr.completion_summary_json, """+RUN_LIST_COMPLETION_STATE_SQL+"""
-        AS display_completion_state, gr.archived_at, (srv.run_purpose='production_review') AS can_archive """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
-        tuple([*params,page_size,max(page-1,0)*page_size]))
+        AS display_completion_state, gr.archived_at, (%s AND ("""+RUN_ARCHIVE_LOCAL_SQL+""")) AS can_archive,
+        """+archive_acl_sql+""" AS archive_acl_candidate """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
+        tuple([role == 'admin', *params,page_size,max(page-1,0)*page_size]))
     subjects = _run_list_subjects(conn, [row['run_id'] for row in rows])
     for row in rows:
+        if row.pop('archive_acl_candidate', False) and row['can_archive']:
+            row['can_archive'] = not run_archive_read_error(conn, row['run_id'], user_id=user_id, role=role)
         row['display_subtitle'] = subjects.get(row['run_id'], '文本输入')
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
     # Only small saved summaries, including unknown for pre-backfill rows.
@@ -827,17 +854,24 @@ def set_run_archived(conn, run_id, *, archived, user_id, role):
     from app.services.general_run_event_service import append_general_run_event
     if role != 'admin':
         raise SkillRunRouteError(403, 'admin_required')
-    error = check_object_read_access(conn, table_name='general_runs', id_column='run_id',
-                                     id_value=run_id, user_id=user_id, role=role, owner_column='user_id')
+    error = run_archive_read_error(conn, run_id, user_id=user_id, role=role)
     if error:
         raise SkillRunRouteError(404 if error == 'not_found' else 403, 'run_unavailable')
-    row = fetch_one(conn, """SELECT run_purpose, status, parent_run_id, external_run_id, runtime_origin, archived_at
-                            FROM general_runs WHERE run_id=%s FOR UPDATE""", (run_id,))
+    row = fetch_one(conn, f"""SELECT gr.archived_at, ({RUN_ARCHIVE_LOCAL_SQL}) AS local_can_archive,
+                            ({RUN_ARCHIVE_TERMINAL_PARENT_SQL} AND gr.external_run_id IS NOT NULL
+                             AND gr.run_purpose = 'production_review') AS external_candidate
+                            FROM general_runs gr WHERE gr.run_id=%s FOR UPDATE OF gr""", (run_id,))
     if not row:
         raise SkillRunRouteError(404, 'run_unavailable')
-    if (row['run_purpose'] != 'production_review' or row['parent_run_id'] is not None
-            or row['external_run_id'] is not None or row['runtime_origin'] != 'internal'
-            or row['status'] not in ('success', 'failed', 'cancelled', 'partial_failed')):
+    can_archive = row['local_can_archive']
+    if not can_archive and row['external_candidate']:
+        from app.services.external_skill_facade_admin_runtime_service import (
+            EXTERNAL_GENERAL_RUN_LINK_SQL, EXTERNAL_ARCHIVE_TERMINAL_SQL,
+        )
+        can_archive = fetch_one(conn, f"""SELECT r.external_run_id FROM general_runs gr
+            JOIN external_skill_runs r ON {EXTERNAL_GENERAL_RUN_LINK_SQL}
+            WHERE gr.run_id = %s AND {EXTERNAL_ARCHIVE_TERMINAL_SQL} FOR SHARE OF r""", (run_id,))
+    if not can_archive:
         raise SkillRunRouteError(409, 'run_archive_not_available')
     result = {'run_id': run_id, 'archived_at': row['archived_at']}
     if (row['archived_at'] is not None) != archived:
@@ -1048,13 +1082,17 @@ def _run_reader_error(conn, base, *, user_id, role):
         id_value=base['run_id'], user_id=user_id, role=role, owner_column='user_id')
 
 
-def studio_history_rows(conn, *, skill_id, version_id, user_id, role):
-    rows = fetch_all(conn, """SELECT run_id, user_id, run_purpose, inputs_json, input_files_json, status, started_at,
-            ended_at, duration_ms, created_at, skill_version_snapshot_json
-        FROM general_runs WHERE skill_id=%s AND skill_version_id=%s
+def studio_history_rows(conn, *, skill_id, version_id, user_id, role, archived=False):
+    if archived and role != 'admin':
+        raise SkillRunRouteError(403, 'admin_filter_required')
+    rows = fetch_all(conn, f"""SELECT run_id, user_id, run_purpose, inputs_json, input_files_json, status, started_at,
+            ended_at, duration_ms, created_at, skill_version_snapshot_json, archived_at,
+            (%s AND ({RUN_ARCHIVE_LOCAL_SQL})) AS can_archive
+        FROM general_runs gr WHERE skill_id=%s AND skill_version_id=%s
           AND run_purpose='studio_eval' AND parent_run_id IS NULL AND external_run_id IS NULL
-          AND (user_id=%s OR %s) ORDER BY created_at DESC, run_id DESC""",
-        (skill_id, version_id, user_id, role == 'admin'))
+          AND (user_id=%s OR %s) AND (archived_at IS NOT NULL) = %s
+          ORDER BY created_at DESC, run_id DESC""",
+        (role == 'admin', skill_id, version_id, user_id, role == 'admin', archived))
     return [row for row in rows if not studio_run_read_error(conn, row, user_id=user_id, role=role)]
 
 

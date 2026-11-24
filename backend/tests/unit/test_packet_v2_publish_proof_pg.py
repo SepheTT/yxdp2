@@ -74,11 +74,12 @@ class PacketV2PublishProofPG(unittest.TestCase):
         conn.execute('UPDATE general_runs SET output_object_json=%s,trace_json=%s,agent_trace_json=%s WHERE run_id=%s',
             (dumps_json(report), dumps_json(result['trace']), dumps_json(result['trace']), self.rid))
 
-    def test_complete_trial_uses_frozen_route_and_admin_can_approve(self):
+    def test_archived_complete_trial_uses_frozen_route_and_admin_can_approve(self):
         self.run_fixture()
         route = loads_json(self.parent['options_json'], {})['_packet_execution']['route_identity']
         self.assertNotEqual(route['model_name'], MODEL)
         with self.connection() as conn:
+            conn.execute('UPDATE general_runs SET archived_at=now() WHERE run_id=%s', (self.rid,))
             self.assertTrue(packets.real_trial_audits(conn, self.parent))
             _, proof = self.proof(conn)
             self.assertEqual(proof['record_version_id'], self.vid)

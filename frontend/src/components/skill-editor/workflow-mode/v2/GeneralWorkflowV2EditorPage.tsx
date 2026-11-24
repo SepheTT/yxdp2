@@ -706,6 +706,7 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
           skillId={skillId}
           versionId={versionId}
           versionLabel={version.version_label}
+          isAdmin={user?.role === "admin"}
           definition={definition}
           catalog={catalog}
           referenceSamples={version.workflow_cards_display_snapshot ? <WorkflowReferenceSamples skillId={skillId} versionId={versionId}

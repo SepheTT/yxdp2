@@ -3,7 +3,7 @@ import { normalizeRunReturnHref } from "@/lib/skill-studio-navigation";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyRound, Loader2, RefreshCcw, Search, Settings2, ShieldAlert, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -23,6 +23,7 @@ import {
   type AdminExternalRunSummary,
   type ExternalExposureReadiness,
 } from "@/lib/api";
+import { RunArchiveAction, RunArchiveFilter } from "@/components/skill-run/RunArchiveControls";
 import { ExternalRunResultView } from "@/components/external-runs/ExternalRunResultView";
 import { externalBlockerLabel, externalReadinessCounts, externalReadinessLabel, filePolicySummary, internalRunHref } from "@/lib/external-facade";
 import { getStatusLabel } from "@/lib/i18n/status-map";
@@ -185,6 +186,9 @@ export default function ExternalApisPage(): JSX.Element {
   const [rotatingExposureId, setRotatingExposureId] = useState<string | null>(null);
   const [rotatedKey, setRotatedKey] = useState<string | null>(null);
   const [runs, setRuns] = useState<AdminExternalRunSummary[]>([]);
+  const [runsArchived, setRunsArchived] = useState(false);
+  const [runsRevision, setRunsRevision] = useState(0);
+  const runsRequest = useRef(0);
   const [runsLoading, setRunsLoading] = useState(false);
   const [runStatus, setRunStatus] = useState(initialRunStatus || "__all__");
   const [runExternalSkillId, setRunExternalSkillId] = useState(initialExternalSkillId);
@@ -241,6 +245,7 @@ export default function ExternalApisPage(): JSX.Element {
   }
 
   async function loadRuns(): Promise<void> {
+    const request = ++runsRequest.current;
     setRunsLoading(true);
     try {
       const result = await listAdminExternalRuns({
@@ -252,12 +257,15 @@ export default function ExternalApisPage(): JSX.Element {
         created_from: runCreatedFrom.trim() || undefined,
         created_to: runCreatedTo.trim() || undefined,
         limit: 50,
+        archived: runsArchived,
       });
-      setRuns(result.runs);
+      if (request === runsRequest.current) setRuns(result.runs);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载调用历史失败");
+      if (request === runsRequest.current) {
+        toast.error(error instanceof Error ? error.message : "加载调用历史失败");
+      }
     } finally {
-      setRunsLoading(false);
+      if (request === runsRequest.current) setRunsLoading(false);
     }
   }
 
@@ -302,7 +310,7 @@ export default function ExternalApisPage(): JSX.Element {
 
   useEffect(() => {
     void loadRuns();
-  }, [tenantId, runStatus, runExternalSkillId, runSkillId, runExposureId, runCreatedFrom, runCreatedTo]);
+  }, [tenantId, runStatus, runExternalSkillId, runSkillId, runExposureId, runCreatedFrom, runCreatedTo, runsArchived, runsRevision]);
 
   useEffect(() => {
     const next = new URLSearchParams();
@@ -908,6 +916,10 @@ export default function ExternalApisPage(): JSX.Element {
           <PageSectionCard title="调用历史" description="最近 50 条审计视图（最多 100 条）；按调用方、技能、开放配置、状态和时间范围过滤。">
             <ListToolbar>
               <div className="space-y-1.5">
+                <div className="text-badge text-muted-foreground">归档状态</div>
+                <RunArchiveFilter archived={runsArchived} onChange={setRunsArchived} />
+              </div>
+              <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">运行状态</div>
                 <Select value={runStatus} onValueChange={setRunStatus}>
                   <SelectTrigger className="w-48">
@@ -979,6 +991,7 @@ export default function ExternalApisPage(): JSX.Element {
                   setRunExposureId("");
                   setRunCreatedFrom("");
                   setRunCreatedTo("");
+                  setRunsArchived(false);
                 }}
               >
                 清空过滤
@@ -993,7 +1006,7 @@ export default function ExternalApisPage(): JSX.Element {
                 {runsLoading ? (
                   <SectionSkeleton rows={5} />
                 ) : runs.length === 0 ? (
-                  <EmptyState title="暂无调用历史" description="真实外部调用或测试运行后会显示在这里。" />
+                  <EmptyState title={runsArchived ? "暂无已归档记录" : "暂无调用历史"} description="真实外部调用或测试运行后会显示在这里。" />
                 ) : (
                   <Table>
                     <TableHeader>
@@ -1024,6 +1037,10 @@ export default function ExternalApisPage(): JSX.Element {
                               <Button variant="ghost" size="sm" onClick={() => void handleInspectRun(run.external_run_id)}>
                                 查看
                               </Button>
+                              {run.archive_run_id && (
+                                <RunArchiveAction runId={run.archive_run_id} archivedAt={run.archived_at}
+                                  onChanged={() => setRunsRevision(value => value + 1)} />
+                              )}
                               <Button
                                 variant="outline"
                                 size="sm"

@@ -140,9 +140,10 @@ class RecordDeploymentApprovalTests(unittest.TestCase):
         self.conn.commit()
         return run_id
 
-    def test_record_admin_validation_and_unchanged_table_pair_activate(self):
+    def test_archived_record_trial_validates_and_unchanged_table_pair_activates(self):
         old, dep, record, table = self.mixed_deployment()
         run = self.record_proof(dep, record)
+        self.conn.execute('UPDATE general_runs SET archived_at=now() WHERE run_id=%s', (run,))
         self.conn.execute("""INSERT INTO users(user_id,username,password_hash,role,is_active,created_at,updated_at)
             VALUES('cr-reviewer','cr-reviewer','fixture','admin',TRUE,'fixture','fixture') ON CONFLICT DO NOTHING""")
         result = service.validate_content_deployment_asset(self.conn, dep, asset_key=record['asset_key'],
