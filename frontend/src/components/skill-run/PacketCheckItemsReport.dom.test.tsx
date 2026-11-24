@@ -79,15 +79,31 @@ test('zero objects, all excluded and missing cells never claim all clear', () =>
 test('outer success does not hide unfinished entries or publish rejected replies', () => {
   const v=report('partial');
   v.items[4].raw_answer={reason:'可能有问题 E0009'};
-  v.items[4].basis=[{...v.items[0].basis[0],quote:'# 逐字摘录\n\n- 原字段：甲'}];
+  const quote='# 药品信息\n- 药品名称: 合成样品\n- 剂量: 40mg\n- 限值： > 5\n- 备注: **原样** &lt;';
+  v.items[4].basis=[{...v.items[0].basis[0],quote}];
   const view=render(<CheckItemsReport report={v}/>);
   assert.match(view.container.textContent||'',/3 项未完成/);
   assert.equal(within(screen.getByRole('region',{name:'未完成的检查'})).getAllByRole('listitem').length,3);
   pick(/记录5.*未完成/);
   assert.ok(detail().getByText('病程整理未完成'));
   assert.ok(detail().getByText('可能有问题 其他材料').closest('details'));
-  assert.equal(detail().getByText(/逐字摘录/).textContent,v.items[4].basis[0].quote);
+  const excerpt=within(detail().getByRole('heading',{name:'药品信息'}).closest('blockquote')!);
+  assert.deepEqual(excerpt.getAllByRole('listitem').map(line=>line.textContent),
+    ['药品名称: 合成样品','剂量: 40mg','限值： > 5','备注: **原样** &lt;']);
+  assert.equal(v.items[4].basis[0].quote,quote);
   assert.equal(screen.queryByText(/查看原始摘录/),null);
+});
+test('unstructured originals retain comparison signs and literal Markdown characters', () => {
+  const values=['> 5','# 注意\n- 没有键和值\n> 5'];
+  for (const quote of values) {
+    const entry=item(1,'issue');
+    entry.basis=[{...entry.basis[0],source_ref:'table_synthetic',quote}];
+    const view=render(<CheckItemsReport report={value([entry])}/>);
+    const excerpt=view.getByRole('complementary',{name:'理由与原文'}).querySelector('blockquote');
+    assert.equal(excerpt?.textContent,quote);
+    assert.equal(excerpt?.querySelector('h1,h2,h3,h4,h5,h6,ul,blockquote'),null);
+    view.unmount();
+  }
 });
 test('50×6 table keeps findings and incomplete rows in view and can expand the rest',()=>{
   const v=value(Array.from({length:50},(_,n)=>Array.from({length:6},(_,aspect)=>({

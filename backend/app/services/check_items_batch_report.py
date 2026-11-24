@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from io import BytesIO
+import re
 
 from app.core.database import fetch_all, loads_json
 from app.services import check_result_completion as completion, workflow_v2_iteration_store as store
@@ -23,6 +24,10 @@ OBJECT_LABELS = dict(issue='有问题', manual='需人工确认', unfinished='�
 INVALID_RESULT = '这份检查结果未能核对，请查看单份结果。'
 MISSING_RESULT = '这份检查没有可用结果，请查看单份结果。'
 GROUP_GAP = '原表行缺少分组号，检查范围未判定。'
+MANUAL_PLACEHOLDERS = {'需要人工核对，原因见该项', '模型判为需人工，理由见该项'}
+# Match the evidence-number boundaries and ranges in packet-result-model.ts.
+EVIDENCE_RANGE = re.compile(r'(?<![A-Za-z0-9_])E[0-9]{3,6}\s*(?:-|~|～|—|–|至|到)\s*E?[0-9]{3,6}(?![0-9])')
+EVIDENCE_REF = re.compile(r'(?<![A-Za-z0-9_])E[0-9]{3,6}(?![0-9])')
 
 
 @dataclass
@@ -130,38 +135,103 @@ def _item_status(item, layered):
     return code
 
 
-def _locations(item, number):
+def _rule_name(source, skill_rules):
+    return '技能规则' if skill_rules or source.get('rule_origin') == 'skill_check' else '本院规则'
+
+
+def _evidence_labels(item, skill_rules):
+    basis = item.get('basis') or []
+    bases = []
+    number = 0
+    for source in basis:
+        role = source.get('role')
+        name = _readable(source.get('document_name'))
+        if role != 'object_original':
+            number += 1
+        if role == 'object_original':
+            label = '本条原文'
+        elif role == 'local_rule_original':
+            label = _rule_name(source, skill_rules) + '原文'
+        elif role == 'reference_original' and name:
+            label = f'依据资料《{name}》'
+        else:
+            quote = source.get('quote')
+            if not name and role == 'background' and isinstance(quote, str):
+                # Match the detail page's first 24 UTF-16 units without emitting a partial surrogate.
+                first_line = quote.split('\n', 1)[0]
+                name = _readable(first_line.encode('utf-16-le')[:48].decode('utf-16-le', errors='ignore'))
+            label = f'依据原文第{number}条' + (f' · {name}' if name else '')
+        bases.append(label)
+
+    counts, seen = Counter(bases), Counter()
+    by_ref = {}
+    for source, label in zip(basis, bases):
+        seen[label] += 1
+        ref = source.get('wire_ref')
+        if ref:
+            ordinals = by_ref.setdefault(ref, {}).setdefault(label, [])
+            if counts[label] > 1:
+                ordinals.append(str(seen[label]))
+    return {ref: '、'.join(label + (f'（{"、".join(ordinals)}）' if ordinals else '')
+                          for label, ordinals in labels.items()) for ref, labels in by_ref.items()}
+
+
+def _display_prose(text, labels):
+    return EVIDENCE_REF.sub(lambda match: labels.get(match[0], '其他材料'), EVIDENCE_RANGE.sub('多条材料', text))
+
+
+def _manual_reason(item, reason):
+    punctuation = '。；！？，.;!?, \t\r\n'
+    key = reason.strip(punctuation)
+    if not key or key in MANUAL_PLACEHOLDERS:
+        reason = ''
+    existing = {key, *(part.strip(punctuation) for part in re.split(r'[。；！？\n]', reason))}
+    distinct = {}
+    for part in item.get('review_reasons') or pending_reason(item).split('；'):
+        note = _readable(part).rstrip('；;')
+        key = note.strip(punctuation)
+        if key and key not in MANUAL_PLACEHOLDERS and key not in existing:
+            distinct.setdefault(key, note)
+    if not distinct:
+        return reason or '需要人工核对。'
+    notes = ([reason.rstrip('；;')] if reason else []) + list(distinct.values())
+    return ''.join(note if note.endswith(('。', '！', '？', '.', '!', '?')) else f'{note}。' for note in notes)
+
+
+def _locations(item, number, skill_rules):
     positions = []
     for source in item.get('basis') or []:
         position = source.get('location') or {}
-        name = source.get('document_name') or position.get('sheet')
+        name = _readable(source.get('document_name')) or _readable(position.get('sheet'))
         page = source.get('page_no')
         row = source.get('row_no') or source.get('row') or position.get('row')
-        rule = source.get('rule_name')
+        rule = _readable(source.get('rule_name'))
         if not name and not rule and source.get('role') == 'local_rule_original':
-            rule = '该方面的技能规则'
+            rule = _rule_name(source, skill_rules)
         label = ' · '.join(_readable(value) for value in (
             name, f'第 {page} 页' if type(page) is int else '',
             f'第 {row} 行' if type(row) is int else '', rule,
         ) if value)
         if label:
             positions.append(label)
-    positions.append(f'理由与原文见第 {number} 份单份结果。')
-    return '；'.join(dict.fromkeys(positions))
+    pointer = f'理由与原文见第 {number} 份单份结果。'
+    return f'依据：{"、".join(dict.fromkeys(positions))}。{pointer}' if positions else pointer
 
 
-def _detail(item, number, name, aspect, status):
+def _detail(item, number, name, aspect, status, *, display_packet_refs=False, skill_rules=False):
     if status == 'not_checked':
         reason = pending_reason(dict(conclusion_code='not_checked', gap_reasons=item_failure_codes(item)))
         return (f'第 {number} 份', name, aspect, '未完成', reason, '', '')
     reason = _readable(item.get('reason'))
     if status == 'manual_required':
-        why = _readable(pending_reason(item))
-        if why and why not in reason:
-            reason = '；'.join(filter(None, (reason, why)))
+        reason = _manual_reason(item, reason)
+    recommendation = _readable(item.get('recommendation'))
+    if display_packet_refs:
+        labels = _evidence_labels(item, skill_rules)
+        reason = _display_prose(reason, labels)
+        recommendation = _display_prose(recommendation, labels)
     return (f'第 {number} 份', name, aspect, _readable(item.get('conclusion')) or
-            ('有问题' if status == 'issue' else '需人工确认'), reason,
-            _readable(item.get('recommendation')), _locations(item, number))
+            ('有问题' if status == 'issue' else '需人工确认'), reason, recommendation, _locations(item, number, skill_rules))
 
 
 def _object_result(report, child, composition_gap, group_gap):
@@ -295,7 +365,12 @@ def _summarize(contract, entries):
             states = Counter()
             problem_aspects = set()
             layered = report.get('evidence_policy') == 'layered_evidence/v1'
-            names = {key: index for index, key in enumerate(report['coverage_snapshot']['object_ids'], 1)}
+            coverage = report['coverage_snapshot']
+            # Same display gate as isLayeredReport. Keep adoption classification on its own contract.
+            display_packet_refs = layered or isinstance(coverage.get('packet_v2'), dict)
+            rule_marker = (coverage.get('local_rule_snapshot') or {}).get('skill_rule_basis')
+            skill_rules = rule_marker in ('author_check_quote/v1', 'author_check_quote/v2')
+            names = {key: index for index, key in enumerate(coverage['object_ids'], 1)}
             for found in report['items']:
                 key = found['check_id']
                 aspect = aspects[key]
@@ -303,7 +378,8 @@ def _summarize(contract, entries):
                 states[status] += 1
                 if status in details:
                     name = _readable(object_label(found['object_name'], names[found['object_id']]))
-                    details[status].append(_detail(found, number, name, aspect[0], status))
+                    details[status].append(_detail(found, number, name, aspect[0], status,
+                                                   display_packet_refs=display_packet_refs, skill_rules=skill_rules))
                 if status == 'issue':
                     aspect[2] += 1
                     problem_aspects.add(key)

@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {MarkedText} from '@/components/result-view/MarkedText';
+import {RecordExcerpt} from '@/components/result-view/RecordExcerpt';
 import {citationLocationLabel} from '@/lib/patient-record-location';
 import {downloadSupplementSource, getSupplementSource} from '@/lib/api';
 import type {CheckItem, CheckItemsReportValue} from '../CheckItemsReport';
@@ -62,7 +63,9 @@ function SourceCard({entry, index, report}: {entry: ReportItem; index: number; r
       <p className="text-xs text-muted-foreground">{isSkillRule(basis, report) ? '技能规则' : '本院规则'}引文：引文已核对</p>}
     {unchecked && !warnings.some(warning => ['literal_quote_unverified', 'quote_missing'].includes(warning.code)) &&
       <p className="text-sm text-warning-fg">这段引用文字尚未与原文对应，请打开原文核对。</p>}
-    {basis.quote ? <blockquote className="mt-1 whitespace-pre-wrap break-words rounded-md bg-secondary/50 px-3 py-2 text-sm">{basis.quote}</blockquote>
+    {basis.quote ? <blockquote className="mt-1 whitespace-pre-wrap break-words rounded-md bg-secondary/50 px-3 py-2 text-sm">
+      {basis.role === 'object_original' ? <RecordExcerpt text={basis.quote} highlighted={false} format="record-fields"/> : basis.quote}
+    </blockquote>
       : <p className="text-sm text-muted-foreground">本项未提供原文摘录。</p>}
     {supplementary && <Supplement source={basis}/>}
     {warnings.map((warning, index) => <Warning key={index} code={warning.code}/>)}

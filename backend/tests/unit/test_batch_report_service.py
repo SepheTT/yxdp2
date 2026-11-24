@@ -28,6 +28,56 @@ def docx_bytes():
     return stream.getvalue()
 
 
+class BatchReportPresentationTests(unittest.TestCase):
+    def test_summary_word_and_excel_use_readable_sources_and_one_manual_reason(self):
+        from collections import Counter
+        from copy import deepcopy
+        from openpyxl import load_workbook
+        from app.services import check_items_batch_report as summary
+
+        item = dict(
+            reason='根据E0002（病案摘要），参照E0079和E0096，无法形成确定结论。',
+            recommendation='参照E0079、E0030、E0020、E0087–E0138和XE0002。',
+            gap_reasons=['manual_required'],
+            basis=[dict(role='background', wire_ref='E0002', quote='合成背景材料标题\n不得带出第二行原文'),
+                   dict(role='local_rule_original', wire_ref='E0079', rule_origin='skill_check', quote='合成规则正文不得写入'),
+                   dict(role='local_rule_original', wire_ref='E0079', rule_origin='skill_check', quote='合成第二条规则不得写入'),
+                   dict(role='local_rule_original', wire_ref='E0030', quote='合成本院规则正文'),
+                   dict(role='reference_original', wire_ref='E0020', document_name='合成资料', page_no=5)],
+        )
+        before = deepcopy(item)
+        details = {status: [] for status, _ in summary.DETAILS}
+        details['manual_required'] = [summary._detail(item, 1, name, '检查方面', 'manual_required', display_packet_refs=True)
+                                      for name in ('合成用药', '合成收费项', '合成检验')]
+        projected = summary.Summary([('第 1 份', '需人工确认', '')], [], details, Counter(manual=1), 0, [])
+        reason = '根据依据原文第1条 · 合成背景材料标题（病案摘要），参照技能规则原文（1、2）和其他材料，无法形成确定结论。'
+        advice = '参照技能规则原文（1、2）、本院规则原文、依据资料《合成资料》、多条材料和XE0002。'
+        location = '依据：技能规则、本院规则、合成资料 · 第 5 页。理由与原文见第 1 份单份结果。'
+        doc = Document(BytesIO(summary.document(projected)))
+        word = [p.text for p in doc.paragraphs]
+        self.assertEqual(word.count(reason), 3)
+        self.assertEqual(word.count('建议：' + advice), 3)
+        self.assertEqual(word.count(location), 3)
+        book = load_workbook(BytesIO(summary.workbook(projected)), read_only=True)
+        try:
+            self.assertEqual([row[4:] for row in list(book['需人工确认'].values)[1:]], [(reason, advice, location)] * 3)
+        finally:
+            book.close()
+        self.assertEqual(item, before)
+
+    def test_missing_manual_reason_and_unlocated_source_have_plain_fallbacks(self):
+        from app.services.check_items_batch_report import _detail
+
+        item = dict(basis=[dict(role='object_original', wire_ref='E0001', quote='合成正文')],
+                    gap_reasons=['manual_required'])
+        self.assertEqual(_detail(item, 2, '合成对象', '方面', 'manual_required')[4:],
+                         ('需要人工核对。', '', '理由与原文见第 2 份单份结果。'))
+        item['review_reasons'] = ['没有规范资料。', '需要人工核对，原因见该项', '需确认记录日期。']
+        self.assertEqual(_detail(item, 2, '合成对象', '方面', 'manual_required')[4], '没有规范资料。需确认记录日期。')
+        item.update(reason='首条判断未收到冲突结果。', review_reasons=['收到冲突结果'])
+        self.assertEqual(_detail(item, 2, '合成对象', '方面', 'manual_required')[4], '首条判断未收到冲突结果。收到冲突结果。')
+
+
 class BatchReportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -429,7 +479,7 @@ class BatchReportTests(unittest.TestCase):
             for cid in saved['check_ids']:
                 items['o1', cid], findings['o1', cid] = layered.host_item(saved, ('o1', cid), proof)
         else:
-            fixture.submit(answer(label='有问题', reason='保存的检查理由', basis=[
+            fixture.submit(answer(label='有问题', reason='保存的检查理由见E0001。', basis=[
                 dict(ref='E0001', role='object_original', quote='合成原行1')]))
             fixture.submit(answer(cid='c2', label='有问题', reason='拒绝后不得进入汇总的理由', basis=[
                 dict(ref='E9999', role='object_original', quote='拒绝的引用')]))
@@ -500,6 +550,26 @@ class BatchReportTests(unittest.TestCase):
                     (self.parent,))
         self.assertFalse(self.get()['confirmed'])
 
+    def test_check_items_table_keeps_charge_code_and_independent_review_reason(self):
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report()
+        item = report['items'][1]
+        reason = '登记了收费编码 E1234。'
+        advice = '请核对收费编码 E1234。'
+        conflict = '同一对象检查项收到冲突结果，保留首条并需人工核实'
+        item.update(reason=reason, recommendation=advice)
+        item['basis'][0]['source_ref'] = 'table_synthetic'
+        review_reasons = [reason.rstrip('。'), '需要人工核对，原因见该项', conflict, conflict + '。']
+        for entry in (item, report['evidence_floor']['findings'][1]):
+            entry['review_reasons'] = review_reasons
+            entry['gap_reasons'].append('result_conflict')
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        self.assertIn(reason + conflict + '。', [p.text for p in doc.paragraphs])
+        self.assertIn('建议：' + advice, [p.text for p in doc.paragraphs])
+        self.assertEqual(list(book['需人工确认'].values)[1][4:6], (reason + conflict + '。', advice))
+
     def test_check_items_records_omit_rejected_text_and_respect_scope(self):
         profile = self.set_check_items_version(records=True, count=4)
         for index in range(4):
@@ -517,7 +587,9 @@ class BatchReportTests(unittest.TestCase):
         self.assertIn('这份检查结果未能核对', word)
         self.assertNotIn('拒绝后不得进入汇总的理由', word)
         self.assertNotIn('合成原行1', word)
+        self.assertIn('保存的检查理由见本条原文。', word)
         self.assertEqual(list(book['发现的问题'].values)[0], ('资料', '对象', '方面', '结论', '理由', '建议', '出处'))
+        self.assertEqual(list(book['发现的问题'].values)[1][4], '保存的检查理由见本条原文。')
         self.assertEqual(list(book['按方面汇总'].values)[3], ('检查3', 0, 0, 0, 1))
         with get_conn() as conn:
             event = fetch_one(conn, 'SELECT payload_json FROM general_run_events WHERE run_id=%s', (self.parent,))
