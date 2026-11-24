@@ -855,7 +855,8 @@ async function run() {
   // The top bar owns the status tabs. Active tasks keep a list and a detail pane.
   assert.equal(queue.queryByTestId("document-task-overview"), null);
   assert.ok(queue.getByTestId("document-task-main"));
-  assert.ok(queue.getByTestId("document-task-detail"));
+  // The detail pane renders after the first task is selected; wait instead of racing it under load.
+  await waitFor(() => assert.ok(queue.getByTestId("document-task-detail")));
   assert.ok(queue.getByTestId("document-task-back-to-library"));
 
   // Default tab is 进行中, so only the source task shows.
