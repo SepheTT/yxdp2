@@ -297,7 +297,13 @@ class GeneratorTests(unittest.TestCase):
         # trial ones stay admin/dev-only.
         self.assertTrue(all(t['status'] == 'accepted' for t in member['templates']))
         self.assertTrue(all(b['catalog_status'] == 'accepted' for b in member['material_blocks']))
-        self.assertTrue(all(e['status'] == 'accepted' for e in member['entries'] if e['kind'] in ('template', 'block')))
+        for entry in (e for e in member['entries'] if e['kind'] in ('template', 'block')):
+            visible = [b for b in entry['bindings'] if b['availability']['available']]
+            self.assertTrue(visible, entry['id'])
+            for binding in visible:
+                self.assertTrue(any(
+                    r['kind'] == 'real_data' and r['status'] in ('passed', 'stale') and r['approved_by']
+                    for r in binding['acceptance_refs']), binding['id'])
         self.assertTrue(any(t['status'] == 'trial' for t in admin['templates']))
         self.assertFalse({(t['id'], t['variant']) for t in admin['templates'] if t['status'] == 'trial'}
                          & {(t['id'], t['variant']) for t in member['templates']})
