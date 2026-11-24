@@ -138,7 +138,7 @@ export default function DuplicateFileManagerDialog({
         <DialogHeader className="shrink-0 border-b border-border px-5 py-3.5 pr-14 text-left sm:pr-16">
           <div className="flex flex-col gap-3 pr-2 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <DialogTitle>整理相同文件</DialogTitle>
+              <DialogTitle>查找重复文件</DialogTitle>
               <DialogDescription className="mt-1">
                 这里列出你保存的相同文件。整理时保留建议版本，其余文件归档，原有引用仍可使用。
               </DialogDescription>

@@ -69,7 +69,9 @@ process.env.NEXT_PUBLIC_API_BASE_URL = "http://localhost/api/v1";
 // ── module stand-ins ──────────────────────────────────────────────────
 const routerPushes: string[] = [];
 const fileListQueries: string[] = [];
+let duplicateRequests = 0;
 let searchParamString = "category=my_files&file_id=file-1&folder_id=synthetic-folder";
+let role = "admin";
 const navigationPath = require.resolve("next/navigation");
 require.cache[navigationPath] = {
   id: navigationPath,
@@ -90,7 +92,7 @@ require.cache[authPath] = {
   id: authPath,
   filename: authPath,
   loaded: true,
-  exports: { useAuth: () => ({ user: { role: "admin", user_id: "owner-1" } }) },
+  exports: { useAuth: () => ({ user: { role, user_id: "owner-1" } }) },
 } as never;
 
 const toastErrors: string[] = [];
@@ -272,6 +274,10 @@ Object.defineProperty(globalThis, "fetch", {
           : { ...libraryFile, file_id: detail[1], original_name: `${detail[1]}.pdf` },
       );
     }
+    if (url.endsWith("/library/duplicates")) {
+      duplicateRequests += 1;
+      return ok({ groups: [], total_groups: 0, total_files: 0, total_duplicate_extras: 0 });
+    }
     if (url.includes("/library/files")) { fileListQueries.push(url); return ok({ items: [], total: 0, page: 1, page_size: 20 }); }
     if (url.includes("/library/folders")) return ok({ folders: [] });
     return ok({});
@@ -282,6 +288,24 @@ Object.defineProperty(globalThis, "fetch", {
 async function run() {
   const { act, cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
   const { default: LibraryPage } = await import("./page");
+
+  // A real member on 我的文件 still has both actions after their move into 更多.
+  {
+    const previousSearchParams = searchParamString;
+    searchParamString = "category=my_files";
+    role = "member";
+    const view = render(<LibraryPage />);
+    fireEvent.keyDown(view.getByRole("button", { name: "更多" }), { key: "ArrowDown" });
+    const approval = await view.findByRole("menuitem", { name: "资料上传审批" });
+    assert.equal(approval.getAttribute("href"), "/kb-submissions");
+    fireEvent.click(view.getByRole("menuitem", { name: "查找重复文件" }));
+    await view.findByTestId("duplicate-file-manager-dialog");
+    await view.findByText("当前没有需要处理的重复文件");
+    assert.equal(duplicateRequests, 1);
+    cleanup();
+    searchParamString = previousSearchParams;
+    role = "admin";
+  }
 
   /** 按目标整理 and its recovery live in the detail's ⋯ menu: open it when closed. */
   function menuAction(view: ReturnType<typeof render>) {
@@ -303,6 +327,7 @@ async function run() {
     chatCalls = 0;
     toastErrors.length = 0;
     const view = render(<LibraryPage />);
+    assert.equal(view.queryByTestId("library-knowledge-query-action"), null);
     await waitFor(() => assert.ok(fileListQueries.some(url => new URL(url).searchParams.get("folder_id") === "synthetic-folder")));
     await waitFor(() => assert.ok(menuAction(view)));
     return view;
@@ -458,7 +483,7 @@ async function run() {
     // state update: leaving that update outside act is what produced the
     // "not wrapped in act" warning, and swallowing the warning instead of the
     // update would be hiding a real unflushed render.
-    fireEvent.click(view.getByLabelText("关闭详情"));
+    fireEvent.click(view.getByRole("button", { name: "关闭" }));
     // The close is already committed — the detail is gone from the DOM — so the
     // reply is about to land against the current selection, not a stale one.
     assert.equal(view.queryByTestId("document-knowledge-action"), null);
@@ -602,7 +627,7 @@ async function run() {
     await waitFor(() => assert.equal(identityPosts.length, 1));
     await waitFor(() => assert.ok(detailFetches > detailsBefore, "the selected file's detail is re-read"));
     await waitFor(() => assert.ok(fileListQueries.length > listsBefore, "the list is refreshed"));
-    assert.ok(view.getByLabelText("关闭详情"), "saving the identity must keep the detail open");
+    assert.equal(view.getByTestId("library-file-detail-drawer").getAttribute("data-state"), "open", "saving keeps the file detail below the identity modal");
     assert.ok(view.getByTestId("document-identity-drawer"), "and keep the admin on the same drawer");
     cleanup();
   }

@@ -80,6 +80,9 @@ const askedFileIds: string[] = [];
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown) => {
     const url = String(input);
+    if (url.endsWith("/library/files/file-1/download?inline=1")) {
+      return new Response(new Blob(["%PDF fixture"], { type: "application/pdf" }));
+    }
     if (url.includes("/text-supplements") || url.includes("/body-versions")) supplementRequests += 1;
     if (url.includes("/identity")) {
       identityRequests += 1;
@@ -173,7 +176,7 @@ require.cache[authPath] = {
   id: authPath,
   filename: authPath,
   loaded: true,
-  exports: { useAuth: () => ({ user: { role: currentRole, user_id: "owner-1" } }) },
+  exports: { useAuth: () => ({ user: { role: currentRole, user_id: "owner-1" } }), useOptionalAuth: () => ({ user: { role: currentRole, user_id: "owner-1" }, loading: false }) },
 } as never;
 
 function makeFile(overrides: Record<string, unknown> = {}) {
@@ -239,7 +242,7 @@ async function mount(
 }
 
 async function run() {
-  const { cleanup, render, waitFor, fireEvent } = await import("@testing-library/react");
+  const { cleanup, render, waitFor, fireEvent, within } = await import("@testing-library/react");
 
   /** Download / 查看系统识别的内容 / 按目标整理 live in the ⋯ menu. */
   function openMenu(view: Awaited<ReturnType<typeof mount>>) {
@@ -312,11 +315,11 @@ async function run() {
     );
     // One plain-word status card: exactly one 能否问答 answer, no second badge.
     assert.equal(view.getAllByTestId("file-availability-badge").length, 1);
-    assert.equal(view.getByTestId("file-availability-badge").textContent, "可以问答 · 部分内容待核对");
+    assert.equal(view.getByTestId("file-availability-badge").textContent, "能否问答：能");
     assert.match(view.getByTestId('file-subject-conflict').textContent || '', /主体不一致/);
-    assert.equal(view.getByTestId("file-detail-availability-summary").getAttribute("data-tone"), "warning");
+    assert.equal(view.getByTestId("file-detail-availability-summary").getAttribute("data-tone"), "success");
     assert.doesNotMatch(view.container.textContent || "", /原文问答：|整理结果：/);
-    assert.match(view.getByTestId("file-detail-qa-explanation").textContent || "", /部分内容（如表格）识别没把握/);
+    assert.match(view.getByTestId("file-detail-qa-explanation").textContent || "", /部分内容需要对照原件核对/);
     // Nothing organised yet: no 整理成果 row at all.
     assert.equal(view.queryByTestId("file-detail-organization-result"), null);
     assert.doesNotMatch(view.container.textContent || "", /整理成果/);
@@ -327,7 +330,7 @@ async function run() {
     openMenu(view);
     await waitFor(() => assert.ok(view.getByTestId("document-parsed-content-action")));
     const contentButton = view.getByTestId("document-parsed-content-action");
-    assert.equal(contentButton.textContent?.replace(/\s+/g, ""), "查看系统识别的内容");
+    assert.equal(contentButton.textContent?.replace(/\s+/g, ""), "查看识别内容");
     assert.equal(view.queryByText("查看资料库索引切片"), null);
     assert.equal(view.queryByText("查看原文切片"), null);
     assert.equal(view.queryByText("查看文档知识"), null);
@@ -335,28 +338,23 @@ async function run() {
 
     fireEvent.click(contentButton);
     await waitFor(() => assert.ok(view.getByTestId("document-parsed-content-drawer")));
-    await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
-    assert.equal(view.getByRole("tab", { name: "文档结构" }).getAttribute("aria-selected"), "true");
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /文档结构概览/);
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /章节结构/);
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /左侧选择章节，右侧查看层级、页码和完整性状态/);
-    assert.ok(view.getByText("检索证据正文"));
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /结构覆盖.*95%/);
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /3 处内容的章节范围或原文位置待核对/);
-    assert.equal(parsedContentUrls.length, 0);
-    assert.ok(view.getByTestId("parsed-content-ask-document"));
-    fireEvent.click(view.getByTestId("parsed-content-ask-document"));
-    assert.deepEqual(askedFileIds.splice(0), ["file-1"]);
-    const rawTab = view.getByRole("tab", { name: "原文内容" });
-    fireEvent.pointerDown(rawTab, { button: 0, ctrlKey: false });
-    fireEvent.click(rawTab);
-    await waitFor(() => assert.ok(view.getByText("原文正文")));
-    assert.equal(rawTab.getAttribute("aria-selected"), "true");
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /原文内容/);
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /按页查看/);
+    const chapter = await view.findByRole("treeitem", { name: /1.1 用药原则/ });
+    await view.findByText("原文正文");
+    assert.ok(view.getByRole("complementary", { name: "目录" }));
+    assert.equal(view.queryByTestId("parsed-content-ask-document"), null);
+    assert.ok(view.getByRole("button", { name: "查看原件" }));
     assert.ok(view.getByRole("button", { name: "显示页眉页脚" }));
-    assert.equal(parsedContentUrls.length, 1);
-    assert.match(parsedContentUrls[0], /\/library\/files\/file-1\/parsed-content/);
+    fireEvent.click(chapter);
+    await waitFor(() => assert.ok(parsedContentUrls.some(url => url.includes("page_no=2"))));
+    await view.findByRole("heading", { name: "第 2 页", level: 3 });
+    const previewTrigger = view.getByRole("button", { name: "查看原件" });
+    fireEvent.click(previewTrigger);
+    const preview = await view.findByTestId("library-file-preview-dialog");
+    await waitFor(() => assert.match(preview.querySelector("iframe")?.getAttribute("src") || "", /#page=2&view=FitH$/));
+    fireEvent.click(within(preview).getByRole("button", { name: "关闭" }));
+    await waitFor(() => assert.equal(view.queryByTestId("library-file-preview-dialog"), null));
+    await waitFor(() => assert.equal(dom.window.document.activeElement, previewTrigger));
+    assert.ok(view.getByRole("dialog", { name: /识别内容/ }));
     const tableCard = view.getByTestId("parsed-content-table");
     assert.match(tableCard.textContent || "", /结构不可信/);
     assert.match(tableCard.textContent || "", /表注.*低危≤7分.*急性和慢性肝炎/);
@@ -365,8 +363,7 @@ async function run() {
     await waitFor(() => assert.equal(view.getAllByText("[未知]").length, 4));
     assert.match(tableCard.textContent || "", /已展开表格识别结果/);
     assert.match(tableCard.textContent || "", /表注.*低危≤7分.*急性和慢性肝炎/);
-    assert.equal(parsedContentUrls.length, 2);
-    assert.match(parsedContentUrls[1], /\/parsed-content\/tables\/t1$/);
+    assert.match(parsedContentUrls.at(-1) || "", /\/parsed-content\/tables\/t1$/);
     fireEvent.click(view.getByRole("button", { name: "查看结构状态" }));
     await waitFor(() => assert.ok(view.getByRole("button", { name: "确认无误" })));
     assert.ok(view.getByRole("button", { name: "需要修改" }));
@@ -383,8 +380,6 @@ async function run() {
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
     openMenu(view);
     fireEvent.click(view.getByTestId("document-parsed-content-action"));
-    await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
-    fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     const tableCard = view.getByTestId("parsed-content-table");
     fireEvent.click(view.getByRole("button", { name: "查看表格识别结果" }));
@@ -402,12 +397,11 @@ async function run() {
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
     openMenu(view);
     fireEvent.click(view.getByTestId("document-parsed-content-action"));
-    await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
-    fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     const tableCard = view.getByTestId("parsed-content-table");
     fireEvent.click(view.getByRole("button", { name: "查看表格识别结果" }));
-    await waitFor(() => assert.match(tableCard.textContent || "", /表格行列待核对.*matrix_dimensions_missing/));
+    await waitFor(() => assert.match(tableCard.textContent || "", /表格行列待核对，可查看原件/));
+    assert.doesNotMatch(tableCard.textContent || "", /matrix_dimensions_missing/);
     assert.equal(tableCard.querySelector("table"), null);
     cleanup();
     parsedTableDetailMode = "empty";
@@ -462,14 +456,14 @@ async function run() {
   // A file without a document or active parse cannot open an empty drawer.
   {
     const view = await mount(makeFile(), NO_KNOWLEDGE);
-    assert.equal(view.getByTestId("file-availability-badge").textContent, "仅供查阅，不参与问答");
+    assert.equal(view.getByTestId("file-availability-badge").textContent, "能否问答：不能");
     assert.match(view.getByTestId("file-detail-tags").textContent || "", /仅自己可见/);
     assert.equal(view.queryByTestId("file-detail-source-tag"), null);
     // Normal or archive-only: no extra explanation, no 需要注意 block.
-    assert.equal(view.queryByTestId("file-detail-qa-explanation"), null);
+    assert.match(view.getByTestId("file-detail-qa-explanation").textContent || "", /仅供查阅|暂不支持问原文/);
     assert.equal(view.queryByTestId("file-detail-attention"), null);
     openMenu(view);
-    assert.ok(isDisabled(view.getByTestId("document-parsed-content-action")));
+    assert.equal(view.queryByTestId("document-parsed-content-action"), null);
     cleanup();
   }
 
@@ -502,10 +496,9 @@ async function run() {
     assert.ok(view.getByRole("menuitem", { name: "重命名…" }));
     assert.match(view.getByTestId("library-document-quality").textContent || "", /17 张表格识别结果尚未核准/);
     fireEvent.click(view.getByTestId("document-parsed-content-action"));
-    await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
     assert.equal(view.queryByText("显示补录痕迹"), null);
     assert.equal(view.queryByText("正文版本记录"), null);
-    assert.equal(view.queryByText("高级信息（技术）"), null);
+    assert.equal(view.queryByText("技术详情"), null);
     assert.equal(supplementRequests, 0);
     cleanup();
     currentRole = "admin";
@@ -520,7 +513,6 @@ async function run() {
       file={{ ...file, active_parse_run_id: parse, active_retrieval_projection_id: projection }} />;
     const view = render(drawer("parse-1", "proj-1"));
     await waitFor(() => assert.ok(view.getByRole("treeitem", { name: /用药原则/ })));
-    fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     for (const [parse, projection, title, text, previousTitle, previousText] of [
       ["parse-1", "proj-2", "新版章节", "新版正文", "用药原则", "原文正文"],
@@ -533,7 +525,6 @@ async function run() {
       await waitFor(() => assert.ok(view.getByRole("treeitem", { name: new RegExp(title) })));
       assert.equal(Boolean(view.queryByRole("treeitem", { name: new RegExp(previousTitle) })), false);
       assert.doesNotMatch(structureUrls.at(-1) || "", /cursor=/);
-      fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
       await waitFor(() => assert.ok(view.getByText(text)));
       assert.doesNotMatch(parsedContentUrls.at(-1) || "", /cursor=/);
     }
@@ -559,7 +550,11 @@ async function run() {
       NO_KNOWLEDGE,
     );
     await openMaintenance(view);
-    const summary = view.getByTestId("document-structure-summary");
+    const disclosure = Array.from(view.getByTestId("file-maintenance-drawer").querySelectorAll("details"))
+      .find(item => item.querySelector("summary")?.textContent === "技术详情")!;
+    disclosure.open = true;
+    fireEvent(disclosure, new Event("toggle"));
+    const summary = await view.findByTestId("document-structure-summary");
     assert.match(summary.textContent || "", /8 个内容块 · 2 张表格 · 18 个单元格/);
     assert.match(summary.textContent || "", /1 张表格需要限制/);
     assert.doesNotMatch(summary.textContent || "", /LangExtract|AnyDoc|\bLEX\b|\bADX\b/i);
@@ -628,7 +623,11 @@ async function run() {
     assert.match(view.getByTestId("file-detail-version-entry").textContent || "", /已被替代/);
     assert.equal(identityRequests, 1, "identity is read once per file");
     const maintenance = await openMaintenance(view);
-    assert.match(maintenance.textContent || "", /所有者编号/);
+    assert.doesNotMatch(maintenance.textContent || "", /所有者编号/);
+    const technical = Array.from(maintenance.querySelectorAll("details")).find(item => item.querySelector("summary")?.textContent === "技术详情")!;
+    technical.open = true;
+    fireEvent(technical, new Event("toggle"));
+    await waitFor(() => assert.match(maintenance.textContent || "", /所有者编号/));
     assert.doesNotMatch(maintenance.textContent || "", /\bsuccess\b|\bactive\b/);
     cleanup();
     identityResponse = {};
@@ -641,7 +640,7 @@ async function run() {
       makeFile({ source_channel: "library_upload", doc_id: "kb-failed", availability_state: "failed", index_status: "failed", parse_status: "failed" }),
       NO_KNOWLEDGE,
     );
-    assert.equal(view.getByTestId("file-availability-badge").textContent, "处理失败");
+    assert.equal(view.getByTestId("file-availability-badge").textContent, "能否问答：不能");
     assert.equal(view.getByTestId("file-detail-availability-summary").getAttribute("data-tone"), "danger");
     assert.ok(view.getByTestId("file-detail-reprocess-primary"));
     assert.equal(view.queryByTestId("library-document-ask-primary"), null);

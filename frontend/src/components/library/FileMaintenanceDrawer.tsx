@@ -4,6 +4,7 @@ import { libraryTableUsageNotice } from "./LibraryDocumentQuality";
 
 import { Loader2 } from "lucide-react";
 
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyableId } from "@/components/ui/CopyableId";
@@ -95,13 +96,18 @@ export function FileMaintenanceDrawer({
         data-testid="file-maintenance-drawer"
       >
         <SheetHeader className="border-b border-faint px-5 py-4 pr-12">
-          <SheetTitle>诊断与维护</SheetTitle>
+          <SheetTitle>排查处理问题</SheetTitle>
           <SheetDescription className="truncate">{file.original_name}</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
           {tableUsageNotice ? <p className="text-sm text-warning-fg">{tableUsageNotice}</p> : null}
-          <details className="space-y-3">
-            <summary className="cursor-pointer text-sm font-medium">技术信息</summary>
+          {availability.state === "deferred" && <p className="text-sm text-muted-foreground">
+            {isActivationBlockedDeferred(file) ? activationBlockedReasonLabel(file.latest_ingest_failure_code)
+              : "文件已接收，恢复后会自动处理。"}
+          </p>}
+          {ingestWarnings.length > 0 && <p className="text-sm text-warning-fg">{[...new Set(ingestWarnings.map(message => file.ingest_warning_codes?.includes(message) ? "部分内容待核对，请查看原件。" : message))].join("。")}</p>}
+          {structure && structure.status !== "ready" && <p className="text-sm text-muted-foreground">部分识别内容待核对，可先查看原件。</p>}
+          <AdminTechnicalDetails>
             {structure ? (
               <section
                 data-testid="document-structure-summary"
@@ -167,20 +173,6 @@ export function FileMaintenanceDrawer({
                           >
                             {availability.label}
                           </Badge>
-                          {availability.state === "deferred" ? (
-                            <div className="text-muted-foreground">
-                              {isActivationBlockedDeferred(file)
-                                ? activationBlockedReasonLabel(file.latest_ingest_failure_code)
-                                : "已接收，索引暂缓；恢复后会自动处理。"}
-                            </div>
-                          ) : null}
-                          {ingestWarnings.length > 0 ? (
-                            <ul className="list-disc pl-4 text-muted-foreground">
-                              {ingestWarnings.map((message) => (
-                                <li key={message}>{message}</li>
-                              ))}
-                            </ul>
-                          ) : null}
                         </>
                       ) : (
                         "未建立资料库索引"
@@ -235,6 +227,8 @@ export function FileMaintenanceDrawer({
               </div>
             </section>
 
+          </AdminTechnicalDetails>
+
             <section className="space-y-2">
               <div className="file-detail-section-title">引用统计</div>
               {loadingRefs ? (
@@ -242,7 +236,7 @@ export function FileMaintenanceDrawer({
               ) : refs ? (
                 <div className="flex flex-wrap gap-3 text-xs" data-testid="file-maintenance-refs">
                   <span>
-                    技能 <strong>{refs.skill_count}</strong>
+                    能力 <strong>{refs.skill_count}</strong>
                   </span>
                   <span>
                     对话 <strong>{refs.chat_count}</strong>
@@ -258,8 +252,6 @@ export function FileMaintenanceDrawer({
                 <span className="text-xs text-muted-foreground">引用统计加载失败</span>
               )}
             </section>
-
-          </details>
 
           {showIndexDiagnostics || canReprocess || canMineruRebuild ? (
             <section className="space-y-2">

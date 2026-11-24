@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { localTime } from "@/lib/local-time";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -47,7 +48,7 @@ import { ReparseGuardDialog } from "./text-supplement/ReparseGuardDialog";
 import { reparseSupplementPreflight, type ReparsePreflight } from "@/lib/api";
 import {
   TextSupplementAttention,
-  LibraryPageSupplementPanel,
+  LibraryPreviewSupplements,
 } from "./text-supplement/LibrarySupplements";
 import { DocumentParsedContentDrawer } from "@/components/library/DocumentParsedContentDrawer";
 import { LibraryDocumentQuality, libraryTableUsageNotice } from "./LibraryDocumentQuality";
@@ -77,15 +78,11 @@ import {
   ingestStageBadge,
   canRebuildWithMinerU,
   canReprocessDocument,
-  PARTIAL_QA_EXPLANATION,
   hasNewerFailedAttempt,
   isActivationBlockedDeferred,
   actionableWarningMessages,
 } from "@/lib/document-availability";
-import {
-  resolveLibraryDocumentKnowledgeCell,
-  resolveLibraryQaStatus,
-} from "@/lib/library-document-knowledge-column";
+import { getLibraryFileQaAvailability, libraryFileQaLabel, supportsLibraryDocumentSource } from "./file-qa-availability";
 import { documentTypeLabel } from "@/lib/document-types";
 import { systemSourceLabel } from "@/lib/library-file-navigation";
 import type {
@@ -116,6 +113,7 @@ type FileDetailPanelProps = {
   /** Which 资料库 category the file was opened from; 文档知识 is only offered from 我的文件. */
   category?: string;
   onClose: () => void;
+  inSheet?: boolean;
   /** The file is gone (deleted): refresh the list; the panel closes itself. */
   onFileChanged: () => void;
   /**
@@ -145,8 +143,6 @@ type FileDetailPanelProps = {
   documentKnowledgeProjection?: LibraryDocumentProjection | null;
 };
 
-/** Source formats the document pipeline can parse. */
-const SOURCE_EXTENSIONS = [".pdf", ".docx", ".md", ".txt"];
 
 /**
  * 整理成果 in plain words, or null when nothing has been organised yet — the
@@ -244,6 +240,7 @@ export default function FileDetailPanel({
   file,
   category,
   onClose,
+  inSheet = false,
   onFileChanged,
   onFileUpdated,
   onOpenDocumentKnowledge,
@@ -275,7 +272,14 @@ export default function FileDetailPanel({
   const [moveOpen, setMoveOpen] = useState(false);
   const [targetFolder, setTargetFolder] = useState<string | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewPage, setPreviewPage] = useState<number | null>(null);
+  const previewTrigger = useRef<HTMLElement | null>(null);
+  const parsedContentTrigger = useRef<HTMLElement | null>(null);
+
+  function openPreview(page: number | undefined, trigger: HTMLElement) {
+    previewTrigger.current = trigger;
+    setPreviewPage(page && Number.isInteger(page) && page > 0 ? page : 1);
+  }
   const [indexDiagnosticsOpen, setIndexDiagnosticsOpen] = useState(false);
   const [reparseGuard, setReparseGuard] = useState<{
     preflight: ReparsePreflight;
@@ -321,7 +325,7 @@ export default function FileDetailPanel({
   }, [loadRefs]);
 
   useEffect(() => {
-    setPreviewOpen(false);
+    setPreviewPage(null);
     setIndexDiagnosticsOpen(false);
     setParsedContentOpen(false);
     setIdentityOpen(false);
@@ -672,9 +676,7 @@ export default function FileDetailPanel({
   // the detail can never disagree about whether a file is usable.
   const fileAvailability = getFileAvailabilityLabel(file);
 
-  const documentKnowledgeSupported = SOURCE_EXTENSIONS.some((ext) =>
-    file.original_name.toLowerCase().endsWith(ext),
-  );
+  const documentKnowledgeSupported = supportsLibraryDocumentSource(file.original_name);
   // 按目标整理 is admin-only and only meaningful for one's own active source files.
   const showDocumentKnowledge =
     isAdmin
@@ -683,11 +685,8 @@ export default function FileDetailPanel({
     && file.owner_user_id === getUserId()
     && file.lifecycle_status === "active"
     && documentKnowledgeSupported;
-  const sourceQaState = file.document_source_qa_summary?.state ?? "none";
-  const sourceQaReady = ["available", "available_with_limits"].includes(sourceQaState);
-  // Anyone who can see the file may ask its 原文; the server re-checks access.
-  const showSourceQa = file.lifecycle_status === "active" && documentKnowledgeSupported;
-  const canAskDocument = showSourceQa && sourceQaReady;
+  const qa = getLibraryFileQaAvailability(file);
+  const canAskDocument = qa.kind === "available";
   const knowledgeStatus = refs?.document_knowledge_relationship_status ?? null;
   const knowledgeAction = knowledgeStatus
     ? getDocumentKnowledgeFileAction({
@@ -717,21 +716,7 @@ export default function FileDetailPanel({
   const knowledgeReady = ["available", "available_with_limits"].includes(knowledgeAvailability)
     && !!knowledgeDocumentId;
   const organizationLabel = showDocumentKnowledge ? organizationResultLabel(documentKnowledgeProjection) : null;
-  // The same「能否问答」answer the list row shows.
-  const qaStatus = resolveLibraryQaStatus(
-    file,
-    resolveLibraryDocumentKnowledgeCell({
-      availability: file.document_knowledge_summary?.availability,
-      sourceQaState: file.document_source_qa_summary?.state,
-      projection: documentKnowledgeProjection ?? null,
-      projectionEnabled: false,
-      projectionLoading: false,
-      projectionFailed: false,
-    }),
-  );
-  // Same rule as the list's 能否问答 column: routine notes (e.g. figures not
-  // reviewed one by one) never turn a usable file into "部分内容待核对".
-  const qaLimited = qaStatus.limited;
+  const qaTone = canAskDocument ? "success" : qa.kind === "failed" ? "danger" : "secondary";
   const sourceProblem = fileAvailability.label === "源文件缺失"
     ? "原文件丢失"
     : fileAvailability.label === "待确认"
@@ -764,31 +749,36 @@ export default function FileDetailPanel({
   const identityView = identity.view;
   const tableUsageNotice = libraryTableUsageNotice(file);
   const missingBody = file.document_quality?.issues.some(issue => issue.code === "missing_body");
-  const qaFailed = qaStatus.tone === "danger";
-  const showReprocessPrimary = qaFailed && supportsReprocess && canWriteFile;
-
+  const showReprocessPrimary = qa.kind === "failed" && supportsReprocess && canWriteFile;
+  const qaLimits = [...new Set([
+    ...actionableWarningMessages(file)
+      .map(note => file.ingest_warning_codes?.includes(note) ? "部分内容待核对" : note)
+      .filter(note => !tableUsageNotice || !note.includes("表格")),
+    ...(missingBody ? ["正文有缺页"] : []),
+  ])];
   let qaExplanation: string | null = null;
-  if (qaStatus.detail && sourceQaState !== 'available' && sourceQaState !== 'available_with_limits') {
-    qaExplanation = qaStatus.detail;
-  } else if (!qaFailed && (qaLimited || tableUsageNotice || missingBody)) {
-    const warnings = actionableWarningMessages(file);
-    const limits = [...new Set([...warnings, ...(missingBody ? ["正文有缺页"] : [])])];
-    qaExplanation = limits.length
-      ? `需要注意：${limits.join("；")}。使用这些内容时请对照原文。`
-      : PARTIAL_QA_EXPLANATION;
-  } else if (qaStatus.tone === "info") {
-    qaExplanation = "正在识别，处理完就能问，不用刷新。";
-  } else if (qaFailed) {
-    // fileAvailability.detail describes the stored file, not why parsing failed.
-    qaExplanation = sourceProblem
-      ? null
-      : showReprocessPrimary
-        ? "上次处理没有成功，可以重新处理一次；仍不行请联系管理员。"
-        : "上次处理没有成功，请联系管理员处理。";
-  } else if (availability.state === "deferred" && hasLibraryIndex) {
-    qaExplanation = isActivationBlockedDeferred(file)
-      ? activationBlockedReasonLabel(file.latest_ingest_failure_code)
-      : "已接收，索引暂缓；恢复后会自动处理。";
+  switch (qa.kind) {
+    case "available":
+      qaExplanation = qaLimits.length
+        ? `${qaLimits.join("。")}。使用这些内容时请对照原文。`
+        : qa.limited && !tableUsageNotice ? "部分内容需要对照原件核对。" : null;
+      break;
+    case "processing":
+      qaExplanation = "资料正在准备，稍后可再查看。";
+      break;
+    case "failed":
+      qaExplanation = showReprocessPrimary ? "上次处理没有成功，可以重新处理。" : "上次处理没有成功，请联系资料管理员。";
+      break;
+    case "deferred":
+      qaExplanation = isActivationBlockedDeferred(file)
+        ? activationBlockedReasonLabel(file.latest_ingest_failure_code)
+        : "文件已接收，问答准备已暂停，恢复后会自动处理。";
+      break;
+    case "unavailable":
+      qaExplanation = qa.reason;
+  }
+  if (!canAskDocument && qaLimits.length) {
+    qaExplanation = `${qaExplanation ?? ""} ${qaLimits.join("。")}，请对照原件查看。`.trim();
   }
 
   const attention: Array<{ key: string; node: ReactNode }> = [];
@@ -872,11 +862,11 @@ export default function FileDetailPanel({
   return (
     <div className="file-detail-panel">
       {/* ── 1. 头部 ─────────────────────────────────────────────────── */}
-      <div className="file-detail-header">
+      <div className={cn("file-detail-header", inSheet && "pr-8")}>
         <div className="min-w-0 flex-1">
-          <h3 className="file-detail-title" title={file.original_name}>
-            {file.original_name}
-          </h3>
+          {inSheet
+            ? <SheetTitle className="file-detail-title" title={file.original_name}>{file.original_name}</SheetTitle>
+            : <h3 className="file-detail-title" title={file.original_name}>{file.original_name}</h3>}
           <p className="mt-1 text-xs text-muted-foreground" data-testid="file-detail-tags">
             {metaParts.join(" · ")}
             {file.visibility_scope === "system" ? (
@@ -908,13 +898,6 @@ export default function FileDetailPanel({
                 onSelect={() => void handleDownload()}
               >
                 下载原文件
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                data-testid="document-parsed-content-action"
-                disabled={!parsedContentAvailable}
-                onSelect={() => setParsedContentOpen(true)}
-              >
-                查看系统识别的内容
               </DropdownMenuItem>
               {showDocumentKnowledge ? (
                 refsError ? null : loadingRefs || !knowledgeAction ? (
@@ -1000,15 +983,12 @@ export default function FileDetailPanel({
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button
+          {!inSheet && <Button
             variant="ghost"
             className="file-detail-close h-7 w-7 p-0"
             onClick={onClose}
-            title="关闭"
             aria-label="关闭详情"
-          >
-            ×
-          </Button>
+          >×</Button>}
         </div>
       </div>
 
@@ -1016,24 +996,19 @@ export default function FileDetailPanel({
       <div
         className={cn(
           "file-detail-summary rounded-md border px-3 py-2.5",
-          STATUS_CARD_TONE[qaStatus.tone] ?? STATUS_CARD_TONE.secondary,
+          STATUS_CARD_TONE[qaTone] ?? STATUS_CARD_TONE.secondary,
         )}
         data-testid="file-detail-availability-summary"
-        data-tone={qaStatus.tone}
+        data-tone={qaTone}
       >
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={cn("text-sm font-medium", STATUS_LABEL_TONE[qaStatus.tone])}
+            className={cn("text-sm font-medium", STATUS_LABEL_TONE[qaTone])}
             data-testid="file-availability-badge"
           >
-            {qaStatus.label}
+            能否问答：{libraryFileQaLabel(qa.kind)}
           </span>
-          {qaStatus.progressPercent !== null ? (
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {qaStatus.progressPercent}%
-            </span>
-          ) : null}
-          {ingest.state === "processing" && file.doc_id && !file.is_authoring_attachment ? (
+          {qa.kind === "processing" && ingest.state === "processing" ? (
             <span
               className="text-xs text-muted-foreground tabular-nums"
               data-testid="file-detail-parse-progress"
@@ -1043,44 +1018,8 @@ export default function FileDetailPanel({
             </span>
           ) : null}
         </div>
-        {qaStatus.tone === "info" && qaStatus.progressPercent !== null ? (
-          <div
-            className="h-1 w-full overflow-hidden rounded-full bg-info-border/40"
-            role="progressbar"
-            aria-valuenow={qaStatus.progressPercent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div
-              className="h-full bg-info-fg transition-all"
-              style={{ width: `${Math.min(100, Math.max(0, qaStatus.progressPercent))}%` }}
-            />
-          </div>
-        ) : null}
-        {qaExplanation ? (
-          <p
-            className="text-xs leading-5 text-muted-foreground"
-            data-testid="file-detail-qa-explanation"
-          >
-            {qaExplanation}
-            {qaLimited && parsedContentAvailable ? (
-              <button
-                type="button"
-                className="ml-1 text-primary underline-offset-2 hover:underline"
-                onClick={() => setParsedContentOpen(true)}
-              >
-                查看系统识别的内容
-              </button>
-            ) : null}
-          </p>
-        ) : null}
-        {sourceProblem ? (
-          <p className="text-xs leading-5 text-danger-fg" data-testid="file-detail-source-problem">
-            {sourceProblem}
-            {sourceProblemDetail ? `：${sourceProblemDetail}` : `：${fileAvailability.detail}`}
-          </p>
-        ) : null}
-        <div className="flex gap-2 pt-0.5">
+        {qaExplanation && <p className="text-xs leading-5 text-muted-foreground" data-testid="file-detail-qa-explanation">{qaExplanation}</p>}
+        <div className="flex flex-wrap gap-2 pt-0.5">
           {showReprocessPrimary ? (
             <Button
               className="flex-1"
@@ -1111,17 +1050,27 @@ export default function FileDetailPanel({
             size="sm"
             className={showReprocessPrimary || canAskDocument ? undefined : "flex-1"}
             disabled={!sourceFileAvailable}
-            onClick={() => setPreviewOpen(true)}
+            onClick={event => openPreview(undefined, event.currentTarget)}
           >
             预览
           </Button>
+          {parsedContentAvailable && (
+            <Button variant="ghost" size="sm" data-testid="document-parsed-content-action" onClick={event => {
+              parsedContentTrigger.current = event.currentTarget;
+              setParsedContentOpen(true);
+            }}>查看识别内容</Button>
+          )}
         </div>
+        {sourceProblem && <p className="text-xs leading-5 text-danger-fg" data-testid="file-detail-source-problem">
+          {sourceProblemDetail || sourceProblem}
+        </p>}
       </div>
 
       {/* ── 3. 需要注意：只在有事时出现 ─────────────────────────────── */}
       <LibraryDocumentQuality key={file.file_id} fileId={file.file_id} summary={file.document_quality}
         useNotice={tableUsageNotice} showMaintenance={isAdmin}
-        canWrite={isAdmin || canWriteFile} canOpenIdentity={isAdmin} canReprocess={supportsReprocess && canWriteFile}
+        canWrite={isAdmin || canWriteFile} canOpenIdentity={isAdmin && !!file.doc_id} canReprocess={supportsReprocess && canWriteFile}
+        hiddenActions={[...(isAdmin && file.doc_id ? ["identity" as const] : []), ...(parsedContentAvailable ? ["content" as const, "supplement" as const] : []), ...(showReprocessPrimary ? ["reprocess" as const] : [])]}
         onChanged={onFileUpdated} onAction={action => {
           if (action === "identity") setIdentityOpen(true);
           else if (action === "reprocess") { if (supportsReprocess) void handleReprocess(); }
@@ -1169,7 +1118,7 @@ export default function FileDetailPanel({
           </dd>
           {refs ? (
             <>
-              <dt className="text-muted-foreground">被技能引用</dt>
+              <dt className="text-muted-foreground">被能力引用</dt>
               <dd>{refs.skill_count} 个</dd>
             </>
           ) : null}
@@ -1195,7 +1144,7 @@ export default function FileDetailPanel({
                 onClick={() => setIdentityOpen(true)}
               />
               <AdminRow
-                label="管理版本"
+                label="查看和更换版本"
                 testId="file-detail-version-entry"
                 status={
                   identityView
@@ -1209,7 +1158,7 @@ export default function FileDetailPanel({
             </>
           ) : null}
           <AdminRow
-            label="诊断与维护"
+            label="排查处理问题"
             testId="file-detail-maintenance-entry"
             onClick={() => setMaintenanceOpen(true)}
           />
@@ -1304,7 +1253,7 @@ export default function FileDetailPanel({
           <AlertDialogHeader>
             <AlertDialogTitle>确定删除此文件？</AlertDialogTitle>
             <AlertDialogDescription>
-              删除后文件将被标记为已删除。当前引用：技能 {refs?.skill_count ?? 0}、对话{" "}
+              删除后文件将被标记为已删除。当前引用：能力 {refs?.skill_count ?? 0}、对话{" "}
               {refs?.chat_count ?? 0}、分析 {refs?.review_count ?? 0}、文档知识{" "}
               {refs?.document_knowledge_count ?? 0}。{nonCascadeNotice}
             </AlertDialogDescription>
@@ -1355,10 +1304,17 @@ export default function FileDetailPanel({
         }}
       />
       <LibraryFilePreviewDialog
-        open={previewOpen}
-        onOpenChange={setPreviewOpen}
+        open={previewPage !== null}
+        onOpenChange={open => { if (!open) setPreviewPage(null); }}
         file={file}
-        sidebar={isAdmin ? page => <LibraryPageSupplementPanel file={file} page={page} /> : undefined}
+        libraryMode
+        initialPage={previewPage ?? undefined}
+        returnFocusTo={previewTrigger}
+        sidebar={isAdmin && sourceFileAvailable && file.doc_id
+          ? onJump => <LibraryPreviewSupplements
+              key={JSON.stringify([file.file_id, file.active_parse_run_id, file.active_retrieval_projection_id])}
+              docId={file.doc_id!} onJump={onJump} />
+          : undefined}
       />
       <KbPreviewDrawer
         open={indexDiagnosticsOpen}
@@ -1370,8 +1326,9 @@ export default function FileDetailPanel({
         onOpenChange={setParsedContentOpen}
         onChanged={onFileUpdated}
         file={file}
-        onAskDocument={canAskDocument ? () => onAskDocument?.(file.file_id) : undefined}
-        askDocumentBusy={askDocumentBusy}
+        onOpenPreview={sourceFileAvailable ? openPreview : undefined}
+        originalUnavailableReason={sourceProblemDetail ?? undefined}
+        returnFocusTo={parsedContentTrigger}
       />
       {isAdmin ? (
         <FileMaintenanceDrawer

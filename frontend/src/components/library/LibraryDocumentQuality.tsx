@@ -32,7 +32,7 @@ const actionLabel = {
   reprocess: "重新识别",
 };
 
-export function LibraryDocumentQuality({ fileId, summary, useNotice, showMaintenance = true, canWrite, canOpenIdentity = true, canReprocess = true, onAction, onChanged }: {
+export function LibraryDocumentQuality({ fileId, summary, useNotice, showMaintenance = true, canWrite, canOpenIdentity = true, canReprocess = true, hiddenActions = [], onAction, onChanged }: {
   fileId: string;
   summary?: Quality | null;
   useNotice?: string;
@@ -40,6 +40,7 @@ export function LibraryDocumentQuality({ fileId, summary, useNotice, showMainten
   canWrite: boolean;
   canOpenIdentity?: boolean;
   canReprocess?: boolean;
+  hiddenActions?: readonly (keyof typeof actionLabel)[];
   onAction: (action: Quality["issues"][number]["action"]) => void;
   onChanged: () => void;
 }) {
@@ -89,8 +90,8 @@ export function LibraryDocumentQuality({ fileId, summary, useNotice, showMainten
     {issues.map(issue => <div key={issue.code} className="space-y-1.5">
       <div className="font-medium">{issue.title}</div>
       <p className="leading-5 text-muted-foreground">{issue.description}</p>
-      <Button size="sm" variant="outline" disabled={busy || (issue.action === "reprocess" && (!canWrite || !canReprocess)) || (issue.action === "identity" && !canOpenIdentity)}
-        onClick={() => onAction(issue.action)}>{actionLabel[issue.action]}</Button>
+      {!hiddenActions.includes(issue.action) && <Button size="sm" variant="outline" disabled={busy || (issue.action === "reprocess" && (!canWrite || !canReprocess)) || (issue.action === "identity" && !canOpenIdentity)}
+        onClick={() => onAction(issue.action)}>{actionLabel[issue.action]}</Button>}
       {issue.action === "identity" && !canOpenIdentity && <p className="text-muted-foreground">请联系资料管理员校对身份。</p>}
       {issue.action === "reprocess" && (!canWrite || !canReprocess) && <p className="text-muted-foreground">请联系资料负责人处理。</p>}
     </div>)}

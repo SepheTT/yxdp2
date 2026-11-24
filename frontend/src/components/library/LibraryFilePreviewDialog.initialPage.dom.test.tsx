@@ -51,7 +51,7 @@ Object.defineProperty(globalThis, "ResizeObserver", {
 });
 
 async function run() {
-  const { cleanup, render, waitFor } = await import("@testing-library/react");
+  const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
   const { LibraryFilePreviewDialog } = await import("./LibraryFilePreviewDialog");
   const file = {
     file_id: "file-preview-1",
@@ -94,7 +94,30 @@ async function run() {
     assert.equal(dialog.getAttribute("data-page-input"), "5");
   });
 
-  console.log("LibraryFilePreviewDialog initialPage DOM test: passed");
+  cleanup();
+
+  let fetches = 0;
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async () => {
+    fetches++;
+    return new Response(new Blob(["%PDF fixture"], { type: "application/pdf" }));
+  } });
+  const preview = render(<LibraryFilePreviewDialog open libraryMode onOpenChange={onOpenChange} file={file}
+    initialPage={3} sidebar={jump => <button onClick={() => jump(2)}>查看第 2 页原件</button>} />);
+  const frame = async (page: number) => waitFor(() => {
+    const element = preview.getByTitle(file.original_name) as HTMLIFrameElement;
+    assert.ok(element.src.endsWith(`#page=${page}&view=FitH`));
+    assert.match(element.className, /h-full/);
+    return element;
+  });
+  await frame(3);
+  assert.equal(preview.queryByRole("button", { name: "下一页" }), null);
+  fireEvent.click(preview.getByText("查看第 2 页原件"));
+  const first = await frame(2);
+  fireEvent.click(preview.getByText("查看第 2 页原件"));
+  const second = await frame(2);
+  assert.notEqual(first, second, "the same target remounts the native reader");
+  assert.equal(fetches, 1, "jumping retains the original blob");
+  console.log("LibraryFilePreviewDialog initialPage and grouped source jump DOM: passed");
   cleanup();
 }
 
