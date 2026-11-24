@@ -8,6 +8,8 @@ import { Component, type ReactNode, useId, useMemo, useState } from "react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { RunWarningContent } from "./RunWarningContent";
+import { runWarningPresentation } from "@/lib/run-warning-presentation";
+import { evidenceFloorMarkdown, resultTableBreaks } from "@/lib/result-markdown";
 import { WorkflowCardRunResults } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults';
 import { isPatientRecordReport, patientRecordReportText } from "@/lib/patient-record-report";
 
@@ -32,7 +34,7 @@ import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
 import { UserTableReviewSummary } from './UserTableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
-import { RunArtifactDownload } from './RunArtifactDownload';
+import { RunArtifactDownload, runArtifactDisplayName } from './RunArtifactDownload';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
 import { DocumentSectionResult } from './DocumentSectionResult';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
@@ -70,10 +72,6 @@ export function RunResultRenderer(props: Omit<Parameters<typeof RunResultContent
     hidePendingCount={inlineReviews} fallback={!!props.detail.result_view && !inlineReviews}>
     <RunResultContent {...props} inlineReviews={inlineReviews}/>
   </ItemReviewProvider>;
-}
-
-function displayName(value: Record<string, unknown>, index: number): string {
-  return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
 function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, headerExports = false, statusInHeader = headerExports, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { inlineReviews: boolean; onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; statusInHeader?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail & {reader_warnings?: unknown[]}; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
@@ -138,12 +136,14 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
         : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
         : patientReport ? <PatientRecordReport key={detail.run_id} technical={detail.technical_access}
           report={{...patientReport,result_completion:packetSummary ? packetCompletion : detail.result_completion || patientReport.result_completion}}
-          runId={detail.run_id} packetSummary={packetSummary} authorReferenceId={authorReferenceId} headerStatus={headerStatus} /> : hasOutput ? (
+          runId={detail.run_id} packetSummary={packetSummary} authorReferenceId={authorReferenceId} headerStatus={headerStatus}
+          referenceReasonInAuthor={!!authorView && !decision} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (
             <div className="rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
-              <MarkdownRenderer content={patientRecordReportText(output)} />
+              <MarkdownRenderer content={evidenceFloor ? evidenceFloorMarkdown(patientRecordReportText(output))
+                : patientRecordReportText(output)} remarkPlugins={[resultTableBreaks]} />
             </div>
           ) : (
             <StructuredResultPreview value={output} label="结构化结果" />
@@ -159,7 +159,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   // Sources stay outside the legacy report boundary: a report that fails to
   // render must not hide independently stored, still-valid sources.
   const sources = <>
-      {!composite && !runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor} />}
+      {!composite && !runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor} compact={!!authorView?.evidence_review?.length} />}
 
       {labelSources ? <>
         <AnswerSources grounding={detail.knowledge_grounding}
@@ -179,7 +179,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   </>;
   const original = <>{reportBody}{sources}</>;
 
-  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} onSummaryChange={onBatchSummaryChange} />;
+  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} technicalAccess={detail.technical_access} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} onSummaryChange={onBatchSummaryChange} />;
 
 
   if ((analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1') {
@@ -187,22 +187,36 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   }
 
   const legacy = !composite && detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision;
+  const limits = detail.result_completion?.runtime_limits;
+  const stop = limits?.message?.replace(/^停止原因：/, "");
+  const complete = detail.result_completion?.state === "complete" && detail.result_completion.coverage_known
+    && detail.result_completion.pending?.length === 0;
+  const publicLimits = limits && stop?.startsWith("工具和参数连续重复")
+    ? {...limits, message: complete ? "" : "部分内容没查完，请人工核对。"}
+    : limits && stop?.startsWith("一致性复核只查看了部分引用")
+      ? {...limits, message: "这份结果还有引用需要对照原文核对。"}
+      : limits;
   const legacyResultProps = { runId: detail.run_id, output, outputObject: analysis.output_object, technicalAccess: detail.technical_access };
-  const reminders = !authorView && warnings.length > 0 ? (
+  const publicWarnings = warnings.filter(warning => runWarningPresentation(warning).message);
+  const technicalWarnings = warnings.filter(warning => !runWarningPresentation(warning).message);
+  const reminders = !authorView && (publicWarnings.length > 0 || detail.technical_access && technicalWarnings.length > 0) ? (
     <section className="space-y-2">
-      <h2 className="flex items-center gap-2 text-base font-semibold text-warning-fg">
+      {!!publicWarnings.length && <h2 className="flex items-center gap-2 text-base font-semibold text-warning-fg">
         <AlertTriangle className="size-4" />
         提醒
-      </h2>
-      {warnings.map((warning, index) => (
+      </h2>}
+      {publicWarnings.map((warning, index) => (
         <Alert key={index}>
           <AlertDescription><RunWarningContent warning={warning} technicalAccess={detail.technical_access} /></AlertDescription>
         </Alert>
       ))}
+      {!!technicalWarnings.length && <AdminTechnicalDetails authorized={detail.technical_access === true}>
+        {() => <pre className="whitespace-pre-wrap break-words">{technicalWarnings.map(w => runWarningPresentation(w).technical).join("\n")}</pre>}
+      </AdminTechnicalDetails>}
     </section>
   ) : null;
   if (legacy && !patientReport && !runnerReport && !documentSections) {
-    return <><RuntimeLimitNotice technical={detail.technical_access} value={detail.result_completion?.runtime_limits} />
+    return <><RuntimeLimitNotice technical={detail.technical_access} value={publicLimits} />
       <LegacyRunResult {...legacyResultProps} />{answerNotice && <p className="text-sm text-muted-foreground">{answerNotice}</p>}
       {answerDiagnostics}{reminders}</>;
   }
@@ -210,7 +224,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   return (
     <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
       {(decision || !authorView && !runnerReport && !patientReport && !documentSections) &&
-        <RuntimeLimitNotice technical={detail.technical_access} value={detail.result_completion?.runtime_limits} />}
+        <RuntimeLimitNotice technical={detail.technical_access} value={publicLimits} />}
       {detail.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
       {detail.error ? (
         <Alert variant="destructive">
@@ -257,18 +271,18 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
         <section className="space-y-3">
           <h2 className="text-base font-semibold">生成文件</h2>
           <div className="space-y-2">
-            {artifacts.map((artifact, index) => (
-              <div key={`${displayName(artifact, index)}-${index}`} className="flex items-center gap-3 rounded-[10px] border border-faint px-4 py-3">
+            {artifacts.map((artifact, index) => {
+              const name = runArtifactDisplayName(artifact, detail.capability_name, detail.started_at || detail.created_at);
+              return <div key={`${name}-${index}`} className="flex items-center gap-3 rounded-[10px] border border-faint px-4 py-3">
                 <div className="flex size-8 items-center justify-center rounded-[8px] bg-secondary text-primary">
                   <FileText className="size-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{displayName(artifact, index)}</div>
-                  <div className="text-xs text-muted-foreground">运行产物</div>
+                  <div className="truncate text-sm font-medium">{name}</div>
                 </div>
-                <RunArtifactDownload runId={detail.run_id} artifact={artifact} />
-              </div>
-            ))}
+                <RunArtifactDownload runId={detail.run_id} artifact={artifact} name={name} />
+              </div>;
+            })}
           </div>
         </section>
       ) : null}

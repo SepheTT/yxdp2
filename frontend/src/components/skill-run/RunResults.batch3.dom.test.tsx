@@ -223,14 +223,14 @@ test('one attention box deduplicates exact text while keeping coverage, per-prob
  const box=screen.getByRole('region',{name:'需人工核实'});
  assert.equal(within(box).getAllByText('缺出院小结').length,1);
  for(const text of ['作者选择待人工判断','第 4 条要人工确认','停止原因：时间到了','问题 4：出处没对上'])assert.ok(within(box).getByText(text));
- assert.ok(screen.getByText('这一格未能找到对应的已核实原文，请人工核对。'));
+ assert.ok(screen.getByText('待核'));
  assert.match(screen.getByText(/已修改 ·/).textContent||'',/原文：原值/);
 });
 
 test('one grouped source opens the original on the right',()=>{
  render(<AuthorResult runId="r" view={result()}/>);
  const source=screen.getByRole('button',{name:'指南 第7页'});
- assert.ok(source.parentElement?.parentElement?.querySelector('h3'));
+ assert.ok(source.closest('section')?.querySelector('h3'));
  assert.equal(screen.getAllByRole('button',{name:'指南 第7页'}).length,1);
  fireEvent.click(source);assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('合成原文'));
 });
@@ -338,7 +338,7 @@ test('batch table has server conclusion counts/filtering, separate manual and co
  assert.ok(screen.getByRole('columnheader',{name:'结论'}));
  const problemRow=screen.getByText('病历 A').closest('tr')!;
  assert.ok(within(problemRow).getByText('有问题'));
- assert.ok(within(problemRow).getByText('另有内容没跑完，另有内容需人工核对，仍需核对合成依据'));
+ assert.ok(within(problemRow).getByText('另有内容没跑完，另有内容需人工核对'));
  assert.ok(within(problemRow).getByText('主要问题：合成对象·合成方面'));
  assert.ok(screen.getByRole('columnheader',{name:'用时'}));assert.ok(screen.getByText('2 分 10 秒'));
  assert.equal(document.querySelectorAll('tbody tr').length,3);
@@ -486,7 +486,7 @@ test('both batch summaries explain saved gaps once and put retry scope beside bu
    let page=render(<Component runId="batch"/>);await screen.findByText('病历 A');
    assert.equal(screen.getAllByTestId('batch-result-overview').length,1);
    assert.equal(screen.getAllByRole('group',{name:'按结果筛选'}).length, 1);
-   if(Component===UserTableReviewSummary) assert.equal(screen.getByText('逐项检查情况').closest('details')!.open,false);
+   if(Component===UserTableReviewSummary) assert.equal(screen.queryByText('逐项检查情况'),null);
    assert.equal(screen.queryByRole('button',{name:/补跑未完成的/}),null);
    assert.doesNotMatch(page.container.textContent||'',/临床结论待药师审核|不会自动补跑/);page.unmount();
    rows={...rows,completion_counts:{...rows.completion_counts!,manual:0,incomplete:0,coverage_unknown:0}};
@@ -911,4 +911,30 @@ test('an organized check-items run uses the one existing original disclosure wit
  view.rerender(<RunResultRenderer detail={{...detail,result_view:{...detail.result_view,organized:false}}}/>);
  assert.equal(original.hasAttribute('open'),true);
  assert.equal(view.container.querySelectorAll('table[aria-label="本次检查的对象"]').length,1);
+});
+
+test('table object diagnostics require both the administrator role and technical access', async () => {
+  for (const [role, authorized] of [['member', true], ['admin', false], ['admin', true]] as const) {
+    runRole = role;
+    rows = batchRows();
+    rows = {...rows, rows: rows.rows.map((row, index) => index === 0 ? {...row, review_scope:'table_item'} : row)};
+    batch = {status:'success', counts:{}, owner_user_id:'owner', items:[{
+      item_index:rows.rows[0].item_index, row_indices:[3], status:'success', result:{findings:[]},
+      error_code:'sensitive-synthetic-error', tool_calls:['sensitive-synthetic-tool'],
+      child_run:{run_id:'sensitive-synthetic-child', skill_version_id:'sensitive-synthetic-version'},
+    }]};
+    const page = render(<UserTableReviewSummary runId="batch" technicalAccess={authorized} />);
+    const row = (await screen.findByText(rows.rows[0].label)).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', {name:'查看'}));
+    const drawer = screen.getByRole('dialog');
+    assert.doesNotMatch(drawer.textContent || '', /sensitive-synthetic-/);
+    const disclosure = within(drawer).queryByText('技术详情（排查用）')?.closest('details');
+    assert.equal(!!disclosure, role === 'admin' && authorized);
+    if (disclosure) {
+      disclosure.open = true;
+      fireEvent(disclosure, new window.Event('toggle'));
+      assert.match(disclosure.textContent || '', /sensitive-synthetic-tool/);
+    }
+    page.unmount();
+  }
 });

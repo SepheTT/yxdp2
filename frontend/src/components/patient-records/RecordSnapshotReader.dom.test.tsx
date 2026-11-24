@@ -18,6 +18,11 @@ require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports
     normalized: {}, quality: "confirmed", combination_unclear: false, sources: [{
       version_id: v, parse_run_id: "r", unit_id: "unit:1", page_no: null, document_type: "医嘱单",
       locator: { version_id: v, parse_run_id: "r", detail_id: "detail:1", detail_start: 2, detail_end: 4, segment_index: 0 },
+      ...(v === "fact-details" ? {
+        document_type:"医嘱单（临时）",date_raw:"2026-02-23",
+        field_sources:{ dose:{locator:{version_id:v, parse_run_id:"r", detail_id:"detail:1",
+          record_document_id:"doc:1", segment_index:0, detail_start:2, detail_end:4}} },
+      } : {}),
     }],
   }] }),
   getPatientRecordDirectory: async (v: string) => { calls.push(`directory:${v}`); return { version_id: v, items: empty ? [] : [node], total: empty ? 0 : 1, document_structure: { status: "complete" } }; },
@@ -62,6 +67,10 @@ test("snapshot workspace reads exact version text/raw JSON, highlights code poin
  const view = render(<RecordWorkspace {...props} />);
  await waitFor(() => assert.equal(screen.getByLabelText("冻结原文").textContent, "前😀目标\n后"));
  assert.equal(document.querySelector("mark")?.textContent, "目标");
+ view.rerender(<RecordWorkspace {...props} highlightEnd={99} />);
+ await waitFor(() => assert.equal(screen.getByLabelText("冻结原文").querySelector("mark"),null));
+ view.rerender(<RecordWorkspace {...props} />);
+ await waitFor(() => assert.equal(screen.getByLabelText("冻结原文").querySelector("mark")?.textContent,"目标"));
  assert.doesNotMatch(document.body.textContent ?? "", /尚未开放/);
  assert.ok(screen.getByRole("button",{name:/明细 1 · 甲药 · 2026-01-01/}));
  assert.equal(screen.queryByText(/第 1 页/), null);
@@ -149,4 +158,94 @@ test("HIS medication facts load first and open a pinpointed source without readi
  fireEvent.keyDown(dialog, { key: "Escape" });
  await waitFor(() => assert.ok(document.activeElement === origin, "关闭原文后还原触发按钮焦点"));
  cleanup();
+});
+
+test("a grouped field opens its original document title, date and exact excerpt", async () => {
+ const { render, screen, fireEvent, cleanup, within } = await import("@testing-library/react");
+ const { RecordSnapshotReader } = await import("./RecordSnapshotReader");
+ calls = []; role = "member";
+ render(<RecordSnapshotReader versionId="fact-details" hasPublished />);
+ try {
+   await screen.findByText("示例药");
+   const details = screen.getByText("明细与核对").closest("details")!;
+   details.open = true;
+   const document = within(details).getByText("医嘱单（临时） · 2026-02-23");
+   document.closest("details")!.open = true;
+   fireEvent.click(within(details).getByRole("button",{name:"剂量"}));
+   const dialog = within(await screen.findByRole("dialog"));
+   assert.ok(dialog.getByRole("heading",{name:"医嘱单（临时）"}));
+   assert.ok(dialog.getByText("2026-02-23"));
+   assert.equal((await dialog.findByLabelText("冻结原文")).querySelector("mark")?.textContent,"目标");
+   assert.deepEqual(calls,["detail:fact-details:detail:1"]);
+ } finally { cleanup(); }
+});
+
+test("HIS headings, fields with spaces and continuations render with cross-line highlights", async () => {
+ const { render, screen, cleanup, within } = await import("@testing-library/react");
+ const { SnapshotText } = await import("./RecordSnapshotReader");
+ const text = "# 医嘱内容\n- 给药 途径: 😀静滴\n  继续观察\n# 补充说明\n- 备注: 已记录\n> 5\n<script>原字</script>";
+ try {
+   const view = render(<SnapshotText text={text} start={0} end={Array.from(text).length} />);
+   const check = () => {
+     const body = screen.getByLabelText("冻结原文");
+     assert.deepEqual(within(body).getAllByRole("heading").map(heading=>heading.textContent),["医嘱内容","补充说明"]);
+     const fields = within(body).getAllByRole("listitem");
+     assert.match(fields[0].textContent || "",/给药 途径: 😀静滴\n  继续观察/);
+     assert.ok([...body.querySelectorAll("mark")].some(mark=>mark.textContent==="  继续观察"));
+     assert.doesNotMatch(body.textContent || "", /# |- 给药|- 备注/);
+     assert.match(body.textContent || "", /> 5/);
+     assert.equal(body.querySelector("script"),null);
+   };
+   check();
+   const wrapped = JSON.stringify(text);
+   view.rerender(<SnapshotText text={wrapped} start={1} end={Array.from(wrapped).length-1} />);
+   check();
+   view.rerender(<SnapshotText text={"# 单标题\n普通行与负值 -5"} />);
+   assert.ok(screen.getByRole("heading",{name:"单标题"}));
+   assert.match(view.container.textContent || "", /普通行与负值 -5/);
+ } finally { cleanup(); }
+});
+
+test("a HIS highlight includes the newline and the matching characters on both sides", async () => {
+ const { render, screen, cleanup } = await import("@testing-library/react");
+ const { SnapshotText } = await import("./RecordSnapshotReader");
+ const text = "# 医嘱内容\n- 字段 名：甲😀\n  乙丙\n- 备注：尾";
+ const start = Array.from(text.slice(0,text.indexOf("😀"))).length;
+ try {
+   const page = render(<SnapshotText text={text} start={start} end={start + 5} />);
+   const body = screen.getByLabelText("冻结原文");
+   assert.deepEqual([...body.querySelectorAll("mark")].map(mark=>mark.textContent),["😀\n","  乙"]);
+   page.rerender(<SnapshotText text={text} start={start} end={Array.from(text).length} />);
+   assert.deepEqual([...body.querySelectorAll("mark")].map(mark=>mark.textContent),["😀\n","  乙丙","\n","备注：尾"]);
+ } finally { cleanup(); }
+});
+
+test("snapshot rejects invalid ranges before unwrapping or splitting the original", async () => {
+ const { render, screen, cleanup } = await import("@testing-library/react");
+ const { SnapshotText } = await import("./RecordSnapshotReader");
+ const raw = "甲😀\n乙";
+ try {
+   const page = render(<SnapshotText text="" />);
+   for (const text of [raw, JSON.stringify(raw)]) {
+     for (const [start,end] of [[1,99],[-1,3],[1.5,4],[2,2],[3,1]]) {
+       page.rerender(<SnapshotText text={text} start={start} end={end} />);
+       const body = screen.getByLabelText("冻结原文");
+       assert.equal(body.textContent,raw);
+       assert.equal(body.querySelector("mark"),null);
+     }
+   }
+ } finally { cleanup(); }
+});
+
+test("signed values with reference ranges keep the original sign", async () => {
+ const { render, screen, cleanup } = await import("@testing-library/react");
+ const { SnapshotText } = await import("./RecordSnapshotReader");
+ const text = "- 2 mmol/L（参考：0～1）\n+ .2 mmol/L（参考：0～1）";
+ try {
+   render(<SnapshotText text={text} start={0} end={3} />);
+   const body = screen.getByLabelText("冻结原文");
+   assert.equal(body.textContent,text);
+   assert.equal(body.querySelector("mark")?.textContent,"- 2");
+   assert.equal(body.querySelector("li"),null);
+ } finally { cleanup(); }
 });

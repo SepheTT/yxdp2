@@ -693,7 +693,7 @@ def _writing_body_length(text):
 
 
 def _record_writing_projection(shape, report, version, *, body_lengths=None, run_id=None, version_id=None,
-                               read_writing_excerpt=None):
+                               read_writing_excerpt=None, reader_parts=None):
     """One display projection for execution and frozen saved author results."""
     from app.services.material_blocks.record_writing import (
         SEMANTIC_REVIEW_NOTICE, windowed_writing_present, writing_source_audit_present,
@@ -729,6 +729,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     sections, sources = {}, {}
     for part in parts:
         fragments, cited, body_length = [], [], 0
+        marks = {}
         has_blocked_claim = False
         claims = {s['segment_id']: s for s in part['claims']}
         if part['mapping_valid']:
@@ -781,7 +782,10 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 group = '【出处：' + '、'.join(dict.fromkeys(sentence_refs)) + '】' if sentence_refs else ''
                 mark = ''
                 if status in ('flagged', 'unreviewed'):
-                    mark = '（待核：' + _writing_check_reason(claim if source_audit or status == 'flagged' else {}) + '）'
+                    reason = _writing_check_reason(claim if source_audit or status == 'flagged' else {})
+                    mark = '（待核：' + reason + '）'
+                    if reader_parts is not None:
+                        marks[len(fragments)] = (rendered.rstrip() + group, reason, text[len(text.rstrip()):])
                 # Preserve original whitespace, even when a citation was the
                 # last thing on a Markdown line or at a sentence boundary.
                 fragments.append(rendered.rstrip() + group + mark + text[len(text.rstrip()):])
@@ -795,6 +799,15 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 fragments.append('\n\n本节未生成' + failure)
         sections[part['key']] = ''.join(fragments).strip()
         sources[part['key']] = list(dict.fromkeys(cited))
+        if reader_parts is not None and marks:
+            pieces = []
+            for index, fragment in enumerate(fragments):
+                if index in marks:
+                    body, reason, tail = marks[index]
+                    pieces.extend((dict(text=body, reason=reason), dict(text=tail)))
+                else:
+                    pieces.append(dict(text=fragment))
+            reader_parts[part['key']] = pieces
         if body_lengths is not None:
             body_lengths[part['key']] = body_length
     completion = _record_writing_completion(report, version=version, writing_parts=writing_parts)
@@ -829,10 +842,10 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None, rea
     shape = AuthorShape.model_validate(view['shape'])
     if shape.kind != 'sections':
         return view
-    body_lengths = {}
+    body_lengths, reader_parts = {}, {}
     projected = _record_writing_projection(shape, dict(record_writing=writing),
         dict(author_shape=view['shape']), body_lengths=body_lengths, run_id=run_id, version_id=version_id,
-        read_writing_excerpt=read_writing_excerpt)
+        read_writing_excerpt=read_writing_excerpt, reader_parts=reader_parts)
     edited = {s.key for s in shape.sections if 'sections.' + s.key in view.get('edits', {})}
     reading = projected['result_completion']['record_writing']['reading']
     invalid_checkpoint = writing_checkpoint_present(writing) and reading.get('range_encoding') != CHECKPOINT_VERSION
@@ -851,12 +864,17 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None, rea
     sections, sources = dict(view.get('sections') or {}), dict(view.get('sources') or {})
     for key, text in projected['sections'].items():
         if key in edited:
+            reader_parts.pop(key, None)
             if invalid_checkpoint:
                 sources[key] = []
             body_lengths[key] = _writing_body_length(sections.get(key) or '')
             continue
-        sections[key] = re.sub(r'【出处：([^】]+)】',
-            lambda match: '【出处：' + '、'.join(remap.get(ref, ref) for ref in match[1].split('、')) + '】', text)
+        def remap_sources(body):
+            return re.sub(r'【出处：([^】]+)】',
+                lambda match: '【出处：' + '、'.join(remap.get(ref, ref) for ref in match[1].split('、')) + '】', body)
+        sections[key] = remap_sources(text)
+        for piece in reader_parts.get(key, ()):
+            piece['text'] = remap_sources(piece['text'])
         sources[key] = [remap.get(ref, ref) for ref in projected['sources'].get(key, [])]
     notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE]
     notes = list(dict.fromkeys([*notes, *projected['notes']]))
@@ -866,7 +884,8 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None, rea
         source_count=len({ref for key in body_lengths for ref in sources.get(key, []) if ref in refs}),
         pending_sentence_count=sum(counts[key] for key in ('flagged', 'unreviewed', 'blocked')))
     return {**view, **{key: projected[key] for key in ('state', 'reasons', 'result_completion')},
-        'sections': sections, 'sources': sources, 'refs': refs, 'notes': notes, 'writing_metrics': metrics}
+        'sections': sections, 'sources': sources, 'refs': refs, 'notes': notes, 'writing_metrics': metrics,
+        'reader_parts': reader_parts}
 
 
 def organize(version, result, *, call_model) -> dict | None:

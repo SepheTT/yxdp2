@@ -34,8 +34,8 @@ export function BatchRowConclusion({row, includeReason = true}: {row: BatchResul
   } else if (includeReason && bucket && !['clear', 'completed', 'running'].includes(bucket)) {
     if (bucket === 'problem' && completion?.state === 'incomplete') notes.add('另有内容没跑完');
     if (bucket === 'problem' && (completion?.manual_count || completion?.state === 'coverage_unknown')) notes.add('另有内容需人工核对');
-    const reason = completion?.reader_attention?.find(item => item.group === 'coverage' || item.group === 'manual')?.text
-      || row.reasons?.[0] || completion?.stop_reasons?.[0];
+    const reason = completion?.reader_attention?.find(item => item.group === 'coverage')?.text
+      || (bucket === 'not_finished' ? '请查看这份结果的未完成原因。' : undefined);
     if (reason) notes.add(reason);
   }
   return <div className="space-y-1">

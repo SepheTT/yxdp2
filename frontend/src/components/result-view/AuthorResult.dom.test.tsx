@@ -186,12 +186,12 @@ test("a report keeps prose and tables intact and locates the first section needi
   const footer = box.getByRole("region", { name: "需人工核实" });
   const body = box.getByRole("table");
   assert.equal(within(body).getByRole("cell", { name: "有效性" }).textContent, "有效性");
-  assert.equal(box.getAllByText("有内容待人工判断").length, 1);
+  assert.equal(box.getAllByRole("button", {name: "查看待核内容"}).length, 1);
   assert.ok(box.getByText("成立").compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.ok(footer.compareDocumentPosition(box.getByText("最后一段原文")) & Node.DOCUMENT_POSITION_FOLLOWING);
-  fireEvent.click(within(footer).getByRole("button", {name: "查看需核对处"}));
+  fireEvent.click(within(footer).getByRole("button", {name: "查看待核内容"}));
   assert.equal(document.activeElement, body.closest("section"));
-  assert.ok(within(body.closest("section")!).getByText("未能找到对应的已核实原文，请人工核对。"));
+  assert.ok(within(body.closest("section")!).getByText("待核"));
   assert.ok(within(box.getByText("待核对金额").closest("section")!).getByText("发票金额与记录不一致。"));
   const { sectionsWordHtml } = require("./AuthorResult");
   const html = sectionsWordHtml(report);
@@ -283,7 +283,7 @@ test("Markdown leaves citations inside links, code and raw HTML inert on page an
   const section = screen.getByText("申诉理由").closest("section")!;
   assert.equal(section.querySelectorAll("button[aria-pressed]").length, 0);
   assert.equal(within(section).getByRole("link", { name: "R1" }).getAttribute("href"), "https://example.test/R1");
-  assert.equal(section.querySelector("pre code")?.textContent, "R1 **保留星号**\n");
+  assert.equal(section.querySelector("pre code")?.textContent?.trimEnd(), "R1 **保留星号**");
   assert.equal(section.querySelector("script, img"), null);
   assert.ok(section.textContent!.includes('<script>R1</script>'));
   const { sectionsWordHtml } = require("./AuthorResult");
@@ -326,23 +326,21 @@ test("Word export works in an independent process without global React", () => {
   assert.ok(child.stdout.includes("出处：诊疗规范.pdf 第7页：胃镜检查适用于……"));
 });
 
-test("writing counts appear once on page and Word and exclude headings from sentence totals", () => {
+test("writing keeps each structured review marker and drops the count banner in page and Word", () => {
   const report = written();
-  report.sections[0].text = "**纯小标题**\n\n正文。";
-  report.result_completion = { record_writing: { heading_count: 9, subheading_count: 3,
-    segments: { source_checked: 2, verified: 1, flagged: 1, unreviewed: 4, blocked: 1, heading: 99 } } };
-  const summary = "正文 9 句，其中 6 句待核；小标题 3 处";
-  const { sectionsWordHtml } = require("./AuthorResult");
-  render(<AuthorResult runId="r" view={report} />);
-  assert.equal(screen.getAllByText(summary).length, 1);
-  assert.equal((sectionsWordHtml(report).match(/正文 9 句，其中 6 句待核；小标题 3 处/g) || []).length, 1);
-  for (const result of [written(), { ...report, kind: "row" },
-    { ...report, result_completion: { record_writing: { subheading_count: -1, segments: report.result_completion.record_writing.segments } } },
-    { ...report, result_completion: { record_writing: { subheading_count: 3, segments: { unreviewed: "4" } } } }]) {
-    cleanup();
-    render(<AuthorResult runId="r" view={result} />);
-    assert.equal(screen.queryByText(/正文 \d+ 句，其中/), null);
-    assert.equal(/正文 \d+ 句，其中/.test(sectionsWordHtml(result)), false);
+  report.sections[0].text = "**纯小标题**\n\n保留普通括号（待核：作者原字）。核对这句（待核：缺出处）。";
+  report.sections[0].reader_parts = [
+    {text:"**纯小标题**\n\n保留普通括号（待核：作者原字）。核对这句", reason:"缺出处"},
+    {text:"。"},
+  ];
+  report.result_completion = {record_writing:{subheading_count:3, segments:{source_checked:2, flagged:1, unreviewed:0, blocked:0}}};
+  const {sectionsWordHtml} = require("./AuthorResult");
+  const page = render(<AuthorResult runId="r" view={report} />);
+  const word = new JSDOM(sectionsWordHtml(report)).window.document.body;
+  for (const body of [page.container, word]) {
+    assert.match(body.textContent || "", /作者原字.*核对这句（待核）/);
+    assert.doesNotMatch(body.textContent || "", /待核：缺出处|正文 \d+ 句，其中/);
+    assert.equal(body.querySelector("strong")?.textContent, "纯小标题");
   }
 });
 
@@ -376,7 +374,7 @@ test("source chips name distinct originals and hide empty blocks while edit cont
   assert.equal(second.title, '病历原文 · 第2页');
   fireEvent.click(second);
   assert.ok(within(screen.getByRole('complementary', {name: '出处'})).getByText('第二处'));
-  for (const name of ['改这一格', '改结论']) {
+  for (const name of ['修改此段', '改结论']) {
     const button = screen.getByRole('button', {name});
     assert.match(button.className, /group-hover:opacity-100/);
     assert.match(button.className, /group-focus-within:opacity-100/);
@@ -417,7 +415,7 @@ test("text floor reasons are shown in a separate manual review footer", () => {
     { conclusion: "安全性", verdict: "需人工", gap_reasons: ["basis_missing"], review_reasons: ["缺少原文依据"] }
   ] }} /></>);
   const footer = box.getByRole("region", { name: "需人工核实" });
-  assert.ok(footer.textContent!.includes("待人工判断 · 安全性"));
+  assert.ok(/第 1 处 · 待核.*安全性/s.test(footer.textContent!));
   assert.ok(footer.textContent!.includes("缺少原文依据"));
   assert.equal(footer.textContent!.includes("有效性"), false);
 });
@@ -454,4 +452,95 @@ test("only an administrator with explicit access can open technical details", as
   assert.match(details.textContent || "", /tool_call_protocol_recovered/);
   assert.equal(screen.queryByRole("region", {name: "需人工核实"}), null);
   assert.equal(screen.queryByRole("region", {name: "补充说明"}), null);
+});
+
+test("the coverage and evidence summaries are independently visible", () => {
+  const view = {...written(), attention: [
+    {text:"有些资料没有读完。", group:"coverage" as const, sources:["runtime_limits"]},
+    {text:"这份结果还有引用需要对照原文核对。", group:"manual" as const, sources:["evidence"]},
+    {text:"资料范围见逐项记录。", group:"coverage" as const, sources:["pending"]},
+  ]};
+  render(<AuthorResult runId="r" view={view} />);
+  const summary = screen.getByRole("region",{name:"需人工核实"});
+  for (const text of view.attention.slice(0,2).map((item: {text:string}) => item.text)) {
+    assert.equal(within(summary).getByText(text).closest("details"), null);
+  }
+  assert.equal(within(summary).getByText(view.attention[2].text).closest("details")?.open, false);
+});
+
+test("result Markdown allows table breaks and repairs only unedited host headings", () => {
+  const body = "【需人工】## 评价结果总览\n\n|方面|结论|\n|---|---|\n|范围|第一项<br />第二项<img src=x onerror=alert(1)>|\n\n```text\n【需人工】## 围栏里的原字\n```";
+  const view = {...written(), evidence_review:[{number:1,text:"需要核对的内容",reasons:[]}],
+    sections:[{...written().sections[0],text:body,sources:[]}]};
+  const page = render(<AuthorResult runId="r" view={view} />);
+  assert.ok(screen.getByRole("heading",{name:"评价结果总览 （待核）"}));
+  assert.equal(page.container.querySelectorAll("td br").length,1);
+  assert.equal(page.container.querySelector("td img"),null);
+  assert.match(page.container.querySelector("pre code")?.textContent || "", /【需人工】## 围栏里的原字/);
+  page.rerender(<AuthorResult runId="r" view={{...view,sections:[{...view.sections[0],
+    edit:{user_id:"synthetic",at:"2026-11-25",original:"旧内容"}}]}} />);
+  assert.equal(screen.queryByRole("heading",{name:/评价结果总览/}),null);
+  assert.match(page.container.textContent || "", /【需人工】## 评价结果总览/);
+});
+
+test("a string array deduplicates only the fallback references across items", () => {
+  const result = view();
+  result.fields = [{key:"review", label:"需人工核对", type:"cited_text", options:[], multi:false,
+    unverified:false, value:JSON.stringify(["第一项（F2/F5）","第二项（病历原文/）【出处：F3】","第三项（F2/F5）"]),
+    sources:["F2","F3","F5","R6"]}];
+  const first = {source_kind:"record", document_name:"合成医嘱单", source_ref:"first", quote:"第一处原文", page_no:1};
+  result.refs = {F2:first, F3:{...first}, F5:{...first, source_ref:"second", quote:"第二处原文", page_no:2},
+    R6:{...first, source_ref:"third", document_name:"合成护理单", quote:"第三处原文", page_no:3}};
+  render(<AuthorResult runId="r" view={result} />);
+  const field = screen.getByRole("heading",{name:"需人工核对"}).closest("section")!;
+  const list = within(field).getByRole("list");
+  assert.equal(within(list).getAllByRole("listitem").length,3);
+  assert.doesNotMatch(field.textContent || "", /病历原文\/|F2|F3|F5/);
+  assert.equal(within(field).getAllByRole("button",{pressed:false}).length,4);
+  fireEvent.click(within(within(list).getAllByRole("listitem")[0]).getByRole("button",{name:"查看本句 2 处原文"}));
+  const sources = within(screen.getByRole("complementary",{name:"出处"}));
+  assert.ok(sources.getByText("第一处原文"));
+  assert.ok(sources.queryByRole("heading",{name:/合成医嘱单.*第2页/}));
+});
+
+test("an array item opens its entire source group even when a prior item used one of the sources", () => {
+  const result = view();
+  result.fields = [{key:"review", label:"需人工核对", type:"cited_text", options:[], multi:false,
+    unverified:false, value:JSON.stringify(["第一项（F2）【出处：F3】", "第二项（F2/F5）\n\n复述（F5/F2）"]),
+    sources:["F2","F3","F5","R6"]}];
+  const first = {source_kind:"record", document_name:"合成医嘱单", source_ref:"first", quote:"第一处原文", page_no:1};
+  result.refs = {F2:first, F3:{...first}, F5:{...first, source_ref:"second", quote:"第二处原文", page_no:2},
+    R6:{...first, source_ref:"third", document_name:"合成护理单", quote:"第三处原文", page_no:3}};
+  render(<AuthorResult runId="r" view={result} />);
+  const field = screen.getByRole("heading",{name:"需人工核对"}).closest("section")!;
+  const [firstItem, secondItem] = within(field).getAllByRole("listitem");
+  assert.equal(within(firstItem).getAllByRole("button").length,1);
+  fireEvent.click(within(secondItem).getByRole("button",{name:"查看本句 2 处原文"}));
+  const sources = within(screen.getByRole("complementary",{name:"出处"}));
+  assert.ok(sources.getByText("第一处原文"));
+  assert.ok(sources.getByText("第二处原文"));
+  assert.equal(field.querySelectorAll("button[aria-pressed]").length,3);
+});
+
+test("a non-writing section groups the parenthesized references and removes an empty record wrapper", () => {
+  const result = written();
+  result.sections[0].text = "正文（F2/F5）\n\n说明（病历原文/）";
+  result.sections[0].sources = ["F2","F5"];
+  result.refs = {F2:{source_kind:"record", document_name:"合成医嘱单", quote:"第一项"},
+    F5:{source_kind:"record", document_name:"合成病程", quote:"第二项"}};
+  const page = render(<AuthorResult runId="r" view={result} />);
+  assert.doesNotMatch(page.container.textContent || "", /病历原文\/|F2|F5/);
+  const group = screen.getByRole("button",{name:"查看本句 2 处原文"});
+  fireEvent.click(group);
+  assert.ok(screen.getByRole("button",{name:"查看本句 2 处原文",pressed:true}));
+});
+
+test("grouped check targets are escaped and exported alongside their reminder", () => {
+  const result = written();
+  result.attention = [{text:"以下项目缺少依据，请逐项确认。",group:"manual",sources:["check_review"],
+    targets:["给药途径","<b>费用说明</b>"]}];
+  const {sectionsWordHtml} = require("./AuthorResult") as typeof import("./AuthorResult");
+  const word = new JSDOM(sectionsWordHtml(result)).window.document;
+  assert.deepEqual([...word.querySelectorAll("li > ul > li")].map(item=>item.textContent),["给药途径","<b>费用说明</b>"]);
+  assert.equal(word.querySelector("li > ul > li > b"),null);
 });

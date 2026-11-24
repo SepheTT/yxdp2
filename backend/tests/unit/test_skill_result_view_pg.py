@@ -220,5 +220,116 @@ class ResultViewTests(unittest.TestCase):
         self.assertEqual(denied.exception.status, 403)
 
 
+class ReaderAttentionTests(unittest.TestCase):
+    def test_floor_review_compacts_only_the_same_run_notes_and_keeps_item_identity(self):
+        from app.services.evidence_floor_service import manual_review
+
+        missing = '答案没有给出可核对的资料原文。'
+        findings = [
+            dict(conclusion='可定位的原句', gap_reasons=['answer_source_missing'], review_reasons=[missing]),
+            dict(conclusion='不可公开的引用', gap_reasons=['citation_rejected'], review_reasons=['引用未通过核对。']),
+        ]
+        report = dict(schema_version='evidence_floor/v1', findings=findings, manual_review=manual_review(findings))
+        exact_notes = [f"{item['label']}：{' '.join(item['reasons'])}" for item in report['manual_review']['items']]
+        view = dict(notes=[*exact_notes, '补充资料冲突，请人工核对。'])
+        shown = views.completion_view(view, report)
+        self.assertEqual(shown['notes'], ['补充资料冲突，请人工核对。'])
+        self.assertEqual(len(shown['evidence_review']), 2)
+        self.assertEqual(shown['evidence_review'][0]['text'], '可定位的原句')
+        self.assertEqual(shown['evidence_review'][1]['text'], '')
+        self.assertIn('部分内容缺少可核对的资料原文。', [m['text'] for m in shown['attention']])
+        missing_binding = views.completion_view(dict(notes=exact_notes[:1]), report)
+        self.assertNotIn('evidence_review', missing_binding)
+        self.assertEqual(missing_binding['notes'], exact_notes[:1])
+        self.assertEqual(view['notes'][:2], exact_notes)
+
+    def test_coverage_and_reference_are_independent_and_full_completion_gates_stop(self):
+        from app.services.runtime_limits import stop_label
+
+        stop = stop_label('tool_call_repeated')
+        evidence = views.ATTENTION_WORDS['consistency_review_incomplete']
+        for completion, hides_stop in (
+                (dict(state='complete', coverage_known=True, pending=[]), True),
+                (dict(state='complete', coverage_known=False, pending=[]), False),
+                (dict(state='complete', coverage_known=True), False),
+                (dict(state='incomplete', coverage_known=True, pending=[]), False)):
+            result = views.attention_messages(dict(result_completion={**completion,
+                'stop_reasons': [stop], 'runtime_limits': {'message': '一致性复核只查看了部分引用，尚未核对完整依据。'}}))
+            self.assertEqual(sum(entry['text'] == evidence for entry in result), 1)
+            self.assertEqual(any(entry['group'] == 'coverage' for entry in result), not hides_stop)
+            self.assertFalse(any(stop in entry['text'] for entry in result))
+
+
+    def test_reader_check_reasons_groups_only_unambiguous_matches(self):
+        cause = '缺少本项规范资料原文依据'
+        items = [
+            dict(conclusion_code='manual_required', object_name='合成项目', check_label=label, review_reasons=[cause])
+            for label in ('剂量', '途径', '频次', '频次', '疗程')
+        ]
+        entries = [dict(label=f'合成项目 · {label}', reason=cause) for label in ('剂量', '途径', '频次')]
+        entries.append(dict(label='合成项目 · 疗程', reason='缺少用药时间'))
+        result = views._reader_check_reasons({}, {'items':items}, {'manual':entries})
+        self.assertEqual(result['check_review_groups'], {cause:['合成项目 · 剂量', '合成项目 · 途径']})
+        result['result_completion'] = {'state':'complete', 'manual':entries}
+        messages = views.attention_messages(result)
+        self.assertIn('合成项目 · 频次：' + cause, [m['text'] for m in messages])
+        self.assertIn('合成项目 · 疗程：缺少用药时间', [m['text'] for m in messages])
+
+    def test_reader_attention_keeps_all_targets_when_reason_text_coalesces(self):
+        messages = views.attention_messages({'check_review_groups': {
+            '资料待核。':['合成检查甲'], '资料待核':['合成检查乙', '合成检查甲'],
+        }})
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0]['targets'], ['合成检查甲', '合成检查乙'])
+
+    def test_record_source_labels_verify_role_permission_and_frozen_bindings(self):
+        from copy import deepcopy
+        from fastapi import HTTPException
+        from app.schemas.auth import CurrentUser
+        from app.services import patient_record_access, patient_record_run_context, patient_record_snapshots
+
+        actor = CurrentUser(user_id='reader', display_name='reader', role='admin', auth_method='debug')
+        locator = dict(kind='snapshot_detail', version_id='record-v', parse_run_id='parse-v',
+                       detail_id='detail-v', record_document_id='doc-v')
+        source = dict(locator=locator, version_id='record-v', parse_run_id='parse-v')
+        result = {'refs': {'R1': source, 'R2': deepcopy(source)}}
+        directory = {'items': [dict(document_id='doc-v', document_type='医嘱单',
+                                    detail_ids=['detail-v'], date_raw='2026-11-25')]}
+        with patch.object(patient_record_run_context, 'load_user', return_value=actor) as load, \
+                patch.object(patient_record_access, 'parse_binding', return_value=({'source_kind':'mda_medcase'}, {})) as read, \
+                patch.object(patient_record_snapshots, 'snapshot_directory', return_value=directory) as snapshot:
+            returned = views.with_record_source_labels(None, result, user_id='reader', role='member')
+            self.assertEqual([(s['document_name'], s['source_date']) for s in returned['refs'].values()],
+                             [('医嘱单', '2026-11-25')] * 2)
+            self.assertNotIn('document_name', source)
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(snapshot.call_count, 1)
+            self.assertEqual(read.call_args.args[1:4:2], ('record-v', 'parse-v'))
+            self.assertFalse(read.call_args.args[2].is_admin)
+
+            for location_key in ('version_id', 'parse_run_id', 'detail_id', 'record_document_id'):
+                with self.subTest(location_key=location_key):
+                    candidate = deepcopy(source)
+                    candidate['locator'][location_key] = 'other'
+                    self.assertEqual(views.with_record_source_labels(None, {'refs':{'R1':candidate}},
+                        user_id='reader', role='member'), {'refs':{'R1':candidate}})
+
+            snapshot.reset_mock()
+            read.side_effect = HTTPException(404, 'PATIENT_RECORD_VERSION_NOT_FOUND')
+            self.assertEqual(views.with_record_source_labels(None, result, user_id='reader', role='member'), result)
+            snapshot.assert_not_called()
+            read.side_effect = HTTPException(404, 'PATIENT_RECORD_PARSE_NOT_FOUND')
+            self.assertEqual(views.with_record_source_labels(None, result, user_id='reader', role='member'), result)
+            snapshot.assert_not_called()
+
+            actor.role = 'member'
+            read.reset_mock()
+            self.assertEqual(views.with_record_source_labels(None, result, user_id='reader', role='admin'), result)
+            read.assert_not_called()
+            load.side_effect = HTTPException(403, 'PATIENT_RECORD_ACTOR_INACTIVE')
+            self.assertEqual(views.with_record_source_labels(None, result, user_id='reader', role='member'), result)
+            read.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

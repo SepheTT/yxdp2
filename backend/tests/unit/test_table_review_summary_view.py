@@ -126,5 +126,30 @@ class TableReviewSummaryViewTests(unittest.TestCase):
             source.assert_not_called()
 
 
+    def test_table_endpoints_strip_error_code_from_non_admin_payloads(self):
+        from app.api.v1.skill_runs import get_table_review_item_endpoint, get_table_review_summary_endpoint
+        from app.schemas.auth import CurrentUser
+        from app.services import table_review_service
+
+        full = self.full()
+        item = full['items'][0]
+        item.update(error_code='synthetic_private_code', safe_reason='资料暂时无法读取')
+        for role in ('viewer', 'member', 'admin'):
+            with self.subTest(role=role), patch.object(table_review_service, 'summary', return_value=full), \
+                    patch.object(table_review_service, 'summary_item', return_value=item):
+                actor = CurrentUser(user_id='reader', display_name='reader', role=role, auth_method='debug')
+                summary = get_table_review_summary_endpoint('r', conn=None, current_user=actor)['data']['items'][0]
+                detail = get_table_review_item_endpoint('r', 0, conn=None, current_user=actor)['data']
+                for result in (summary, detail):
+                    self.assertEqual('error_code' in result, role == 'admin')
+                    self.assertEqual(result['safe_reason'], '资料暂时无法读取')
+                if role == 'admin':
+                    self.assertEqual(detail['error_code'], item['error_code'])
+                else:
+                    for key in ('tool_calls', 'deliveries', 'child_run'):
+                        self.assertNotIn(key, detail)
+                self.assertEqual(item['error_code'], 'synthetic_private_code')
+
+
 if __name__ == '__main__':
     unittest.main()

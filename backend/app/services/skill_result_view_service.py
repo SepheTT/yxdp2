@@ -32,6 +32,8 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None, 
         # PR3's completed/manual contract owns decision results, not the legacy checker.
         return with_attention({**view, 'decision': report['decision'],
             **({'result_completion': completion} if completion else {})})
+    if reader and isinstance(report, dict) and report.get('schema_version') == 'evidence_floor/v1':
+        view = _floor_review_notes(view, report)
     if not is_check_result(report) and completion is None:
         return with_attention(view)
     c = completion or derive(report, status=status, trace=trace, error_target=view)
@@ -45,6 +47,8 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None, 
                 and author_reading.get('range_encoding') != CHECKPOINT_VERSION):
             c = author_completion
     view = {**view, 'result_completion': c}
+    if reader and isinstance(report, dict) and report.get('schema_version') == 'check_items/v1':
+        view = _reader_check_reasons(view, report, c)
     if reader and view.get('notes'):
         view['notes'] = _reader_notes(view['notes'], report, c)
     if isinstance(report.get('record_writing'), dict):
@@ -57,6 +61,62 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None, 
     if reader:
         view = _reader_summary_notes(view, report)
     return with_attention(view)
+
+
+def _floor_review_notes(view, report):
+    from collections import Counter
+    from app.services.evidence_floor_service import manual_review
+
+    findings = [f for f in report.get('findings') or [] if f.get('gap_reasons')]
+    expected = manual_review(findings)['items']
+    if not expected or (report.get('manual_review') or {}).get('items', expected) != expected:
+        return view
+    note_counts = Counter(view.get('notes') or [])
+    generated = [(item['label'] or '本次结果') + '：' + ' '.join(item['reasons']) for item in expected]
+    # Only remove the exact notes associated with this run and account for duplicates.
+    if Counter(generated) - note_counts:
+        return view
+    remaining = Counter(generated)
+    notes = []
+    for note in view.get('notes') or []:
+        if remaining[note]:
+            remaining[note] -= 1
+        else:
+            notes.append(note)
+    review = [dict(number=index, text='' if f.get('rejected_citations') or 'citation_rejected' in f['gap_reasons']
+                   else item['label'], reasons=item['reasons'])
+              for index, (item, f) in enumerate(zip(expected, findings), 1)]
+    return {**view, 'notes': notes, 'evidence_review': review}
+
+def _reader_check_reasons(view, report, completion):
+    from app.services.runtime_limits import pending_reason
+    from app.services.author_result_service import STATUS_LABEL
+
+    notes = view.get('notes') or []
+    items = report.get('items') or []
+    counts = {label: sum(i.get('conclusion_code') == code for i in items)
+              for code, label in STATUS_LABEL.items() if code in ('no_concern', 'not_applicable', 'out_of_scope')}
+    normal = '仅计数，不逐条展开：' + '、'.join(f'{k}{v}项' for k, v in counts.items() if v)
+    # Retain recorded counts in the report, without the organizer's instruction.
+    if normal in notes:
+        view = {**view, 'notes': [note for note in notes if note != normal]}
+    entries = {}
+    for item in items:
+        if item.get('conclusion_code') == 'manual_required':
+            label = (item.get('object_name') or '') + ' · ' + (item.get('check_label') or '检查项')
+            entries.setdefault(label, []).append(item)
+    grouped = {}
+    for entry in completion.get('manual') or []:
+        matches = entries.get(entry['label']) or []
+        if len(matches) != 1 or pending_reason(matches[0]) != entry['reason']:
+            continue
+        item = matches[0]
+        reasons = [reason for reason in item.get('review_reasons') or [] if reason in entry['reason']]
+        if not reasons or '；'.join(dict.fromkeys(reasons)) != entry['reason']:
+            continue
+        for reason in reasons:
+            grouped.setdefault(reason, []).append(entry['label'])
+    return {**view, 'check_review_groups': grouped} if grouped else view
 
 
 def _reader_notes(notes, report, completion):
@@ -138,7 +198,7 @@ ATTENTION_WORDS = {
     '没查全的地方：病历缺少所需记载': '病历里缺少判断所需的记载，已查出的问题仍保留。',
     'patient_record_unreferenced_mentions': '部分病历内容没能对上原文，已查出的问题仍保留。',
     '平台底线规则变化：缺少本次已核对依据的判断改为需人工。': '有些判断缺少核对过的依据，已列为待人工判断。',
-    'consistency_review_incomplete': '结论没有完成二次核对，请药师核对。',
+    'consistency_review_incomplete': '这份结果还有引用需要对照原文核对。',
     '有内容的出处没有对上本次已核对的依据': '部分内容未能找到对应的已核实原文，请人工核对。',
     'tool_runtime_file_operations_unavailable': '本次无法读取或保存文件，请核对所需材料和结果是否齐全。',
     'tool_runtime_network_tools_disabled': '本次没有开放联网查询；需要网上资料时，请先补充资料再运行。',
@@ -255,6 +315,13 @@ def _material_shortfall(text):
     return ('material_shortfall', int(match[1])) if match else None
 
 
+def completed_tool_stop(completion, reason):
+    from app.services.runtime_limits import stop_label
+    return bool(completion.get('state') == 'complete' and completion.get('coverage_known')
+                and completion.get('pending') == [] and
+                reason.startswith(stop_label('tool_call_repeated')))
+
+
 def attention_messages(view, *, reader=True):
     """Group plain-language reasons; keep source categories and every original for review."""
     messages = {}
@@ -282,9 +349,18 @@ def attention_messages(view, *, reader=True):
                 item['originals'].append(value)
         if source not in item['sources']:
             item['sources'].append(source)
+        return item
     label, scope = c.get('label'), c.get('scope_note')
     original_scope = scope
     limit_message = limits.get('message') or ''
+    if reader and limit_message.removeprefix('停止原因：').startswith(
+            '工具和参数连续重复，已停止继续读取'):
+        if not completed_tool_stop(c, limit_message.removeprefix('停止原因：')):
+            add(_OPEN_GAP_TEXT, 'runtime_limits', 'coverage', [limit_message])
+        limit_message = ''
+    if reader and limit_message.startswith('一致性复核只查看了部分引用'):
+        add(ATTENTION_WORDS['consistency_review_incomplete'], 'evidence', originals=[limit_message])
+        limit_message = ''
     shortfalls = {}
     if reader and not writing:
         for item in c.get('pending') or []:
@@ -335,15 +411,29 @@ def attention_messages(view, *, reader=True):
         add(limit, 'runtime_limits', 'coverage', [limits['message']])
     from app.services.runtime_limits import stop_label
     for reason in stops:
+        if reader and completed_tool_stop(c, reason):
+            continue
+        if reader and reason.startswith(stop_label('tool_call_repeated')):
+            add(_OPEN_GAP_TEXT, 'stop_reasons', 'coverage', [reason])
+            continue
         if writing and reason == stop_label(None):
             continue  # The run banner carries the error, and the coverage summary shows what is missing.
         notice = _reader_stop(reason) if reader and not writing else None
         add(notice or '停止原因：' + reason, 'stop_reasons' if reader else 'coverage',
             'coverage', ['停止原因：' + reason], cause=notice)
+    check_groups = view.get('check_review_groups') or {}
     for category in (('manual',) if writing else ('pending', 'manual')):
         for item in c.get(category) or []:
             item_label, reason = item['label'], item['reason']
             text = f'{item_label}：{reason}'
+            if reader and category == 'manual' and check_groups:
+                matched = [cause for cause, labels in check_groups.items() if item_label in labels and cause in reason]
+                if matched and '；'.join(matched) == reason:
+                    continue
+            if reader and category == 'manual' and writing and any(
+                    section['title'] == item_label and section.get('reader_parts')
+                    for section in view.get('sections') or []):
+                continue
             originals = [f"{text}；下一步：{item.get('next_step')}"]
             if reader and category == 'pending' and item_label in ('本次检查', '检查范围'):
                 # These are whole-run reasons, while distinct pending objects keep their own labels.
@@ -378,13 +468,36 @@ def attention_messages(view, *, reader=True):
         add(text, 'notes', 'coverage' if coverage else 'manual', [note] + ([generic] if gaps and note == gaps[0] and generic in notes else []))
     if not writing and view.get('state') != 'done':
         for reason in view.get('reasons') or []:
+            if reader and view.get('evidence_review') and reason in {
+                    '原文里有判断没有可核对的出处，平台已标“需人工”',
+                    '有内容的出处没有对上本次已核对的依据'}:
+                continue
             add(reason, 'reasons')
     for i, warning in enumerate(view.get('warning_messages') or []):
+        if reader and view.get('evidence_review') and warning in {
+                '部分判断缺少已核对依据，已标为需人工。',
+                ATTENTION_WORDS['平台底线规则变化：缺少本次已核对依据的判断改为需人工。']}:
+            continue
         raw = (view.get('warning_originals') or [])[i:i+1]
+        if reader and warning.removeprefix('停止原因：').startswith(stop_label('tool_call_repeated')):
+            if not completed_tool_stop(c, warning.removeprefix('停止原因：')):
+                add(_OPEN_GAP_TEXT, 'stop_reasons', 'coverage', raw)
+            continue
         stop = _reader_stop(warning.removeprefix('停止原因：')) if reader and not writing else None
         add(stop or warning, 'warnings',
             'coverage' if warning == ATTENTION_WORDS['patient_record_unreferenced_mentions'] or stop else 'manual',
             raw, cause=stop)
+    for cause, labels in check_groups.items():
+        text = '以下项目缺少可核对的依据，请逐项确认。' if cause == '缺少本项规范资料原文依据' else attention_text(cause)
+        message = add(text, 'check_review')
+        if message:
+            message['targets'] = list(dict.fromkeys([*message.get('targets', []), *labels]))
+    if reader and writing and any(section.get('reader_parts') for section in view.get('sections') or []):
+        add('有些句子的出处需要核对。', 'evidence')
+    if view.get('evidence_review'):
+        add('部分内容缺少可核对的资料原文。' if any(
+            '答案没有给出可核对的资料原文。' in item['reasons'] for item in view['evidence_review'])
+            else '部分内容的出处需要核对。', 'evidence_review')
     if view.get('kind') == 'sections':
         for section in view.get('sections') or []:
             if section.get('unverified'):
@@ -611,7 +724,9 @@ def author_view(author_result, edits=(), *, editable=False, run_id=None, version
                    edit=view['edits'].get('values.' + f.key)) for f in shape.fields]
     sections = [dict(key=s.key, title=s.title, cited=s.cited, text=(view.get('sections') or {}).get(s.key, ''),
                      sources=(view.get('sources') or {}).get(s.key, []), unverified=s.key in (view.get('unverified') or []),
-                     edit=view['edits'].get('sections.' + s.key)) for s in shape.sections]
+                     edit=view['edits'].get('sections.' + s.key),
+                     **({'reader_parts': view['reader_parts'][s.key]} if s.key in view.get('reader_parts', {}) else {}))
+                for s in shape.sections]
     supplementary = [dict(s, text=(view.get('sections') or {}).get(s['key'], s['text']),
                           edit=view['edits'].get('sections.' + s['key'])) for s in view.get('supplementary_sections') or []]
     blocks = [(field, 'value') for field in fields] + [(section, 'text') for section in sections]
@@ -717,6 +832,59 @@ def without_rejected_packet_answers(value):
     return _audience_result_view(value, technical=True, reader=True)
 
 
+def with_record_source_labels(conn, view, *, user_id, role):
+    """Name frozen HIS excerpts using the same authorization as the original reader."""
+    candidates = {}
+    for ref, source in view.get('refs', {}).items():
+        loc = source.get('locator') or {}
+        if not isinstance(loc, dict) or loc.get('kind') != 'snapshot_detail' or source.get('document_name'):
+            continue
+        version, parse, detail, document = (loc.get(k) for k in
+            ('version_id', 'parse_run_id', 'detail_id', 'record_document_id'))
+        if not all(isinstance(key, str) and key for key in (version, parse, detail, document)):
+            continue
+        if source.get('version_id', version) != version or source.get('parse_run_id', parse) != parse:
+            continue
+        candidates[ref] = (version, parse, detail, document)
+    if not candidates:
+        return view
+    from fastapi import HTTPException
+    from app.services.patient_record_access import parse_binding
+    from app.services.patient_record_run_context import load_user
+    from app.services.patient_record_snapshots import snapshot_directory
+    try:
+        user = load_user(conn, user_id)
+    except HTTPException:
+        return view
+    from dataclasses import replace
+    # Use the request's role, bounded by the user's current patient-record role.
+    roles = {'viewer': 0, 'member': 1, 'admin': 2}
+    if role not in roles or user.role not in roles or roles[role] > roles[user.role]:
+        return view
+    user = replace(user, role=role)
+    refs = dict(view['refs'])
+    directories = {}
+    for ref, (version, parse, detail, document) in candidates.items():
+        binding = (version, parse)
+        if binding not in directories:
+            directories[binding] = {}
+            try:
+                selected, _ = parse_binding(conn, version, user, parse)
+                if selected.get('source_kind') == 'mda_medcase':
+                    directory = snapshot_directory(conn, selected, include_display=True)
+                    directories[binding] = {doc['document_id']: doc for doc in directory['items']}
+            except (HTTPException, OSError, KeyError, ValueError, TypeError):
+                pass
+        doc = directories[binding].get(document)
+        if not doc or detail not in doc.get('detail_ids', []):
+            continue
+        day = (doc.get('detail_labels') or {}).get(detail, {}).get('date') or doc.get('date_raw')
+        if doc.get('document_type'):
+            refs[ref] = {**refs[ref], 'document_name': doc['document_type'],
+                         **({'source_date': day} if isinstance(day, str) else {})}
+    return {**view, 'refs': refs}
+
+
 def run_view(conn, run_id, *, user_id, role) -> dict:
     """Read access is the run's own; edit rights are the runner's or an admin's."""
     from app.services.object_access_policy import check_object_read_access
@@ -742,6 +910,7 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
         view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable,
             run_id=run_id, version_id=run['skill_version_id'], read_writing_excerpt=read_excerpt),
             report, completion=for_saved_run(run, read_writing_excerpt=read_excerpt))
+        view = with_record_source_labels(conn, view, user_id=user_id, role=role)
         from app.services.decision_result_presentation import review_fingerprint
         payload = dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin',
             uses_files=run_uses_files(run), empty_knowledge_scope=run_without_knowledge_scope(run)), header=header,

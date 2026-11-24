@@ -66,12 +66,13 @@ function SourceCard({entry, index, report, tableSource}: {
   const recordSource = basis.role === 'object_original' || basis.role === 'background';
   const supplementary = basis.source_kind === 'supplement' || basis.channel?.startsWith('supplement');
   const location = basis.role === 'local_rule_original'
-    ? [basis.rule_id, basis.skill_version_id && `技能版本 ${basis.skill_version_id}`].filter(Boolean).join(' · ')
+    ? ''
     : report.table_review_contract && basis.role === 'object_original' ? (basis.row ? `第 ${basis.row} 行` : '')
       : basis.role === 'calculation' ? '' : citationLocationLabel(basis);
   const readerTableSource = (value: Basis): ResultSource => ({
     ...value, page_no: value.page_no ?? undefined, locator: value.locator ?? undefined,
     version_id: value.version_id || report.encounter_ref?.version_id,
+    table_ref: value.table_ref ?? report.table_ref,
   });
   const spreadsheet = !unchecked && !!report.table_review_contract && basis.role === 'object_original' && !!basis.row;
   const pdf = !unchecked && !spreadsheet && recordSource && report.encounter_ref && hasPdfRowLocation(basis)
@@ -106,7 +107,8 @@ function SourceCard({entry, index, report, tableSource}: {
       {pdfSource.quote && <RecordExcerpt text={pdfSource.quote} highlighted={false} format="record-fields"/>}
     </>)}
     {!tableOpened && !pdfSource && (basis.quote ? <blockquote className="mt-1 whitespace-pre-wrap break-words rounded-md bg-secondary/50 px-3 py-2 text-sm">
-      {basis.role === 'object_original' ? <RecordExcerpt text={basis.quote} highlighted={false} format="record-fields"/> : basis.quote}
+      {/^[\s]*["[{#*-]/.test(basis.quote) ? <RecordExcerpt text={basis.quote} highlighted={false}
+        format="record-fields" /> : basis.quote}
     </blockquote>
       : <p className="text-sm text-muted-foreground">本项未提供原文摘录。</p>)}
     {supplementary && <Supplement source={basis}/>}
@@ -119,24 +121,24 @@ export function reportItemExplanation(entry: ReportItem, report: CheckItemsRepor
   return unfinishedExplanation(entry.item, columns?.columns?.length !== 0);
 }
 
-export function ItemDetail({entry, report, sourceIndex, headingId, referenceGapShown, tableSource}: {
-  entry?: ReportItem; report: CheckItemsReportValue; sourceIndex?: number; headingId: string; referenceGapShown: boolean; tableSource?: TableSourceOwner;
+export function ItemDetail({entry, report, sourceIndex, headingId, tableSource, expanded = false}: {
+  entry?: ReportItem; report: CheckItemsReportValue; sourceIndex?: number; headingId: string; tableSource?: TableSourceOwner; expanded?: boolean;
 }) {
   const target = useRef<HTMLElement>(null);
   useEffect(() => {
     if (sourceIndex !== undefined) target.current?.scrollIntoView?.({block: 'nearest'});
   }, [entry?.itemIndex, sourceIndex]);
   return <aside className="pr-detail space-y-3" aria-labelledby={headingId}>
-    <h3 id={headingId} className="font-semibold">理由与原文</h3>
+    <h3 id={headingId} className="font-semibold">原文</h3>
     {entry ? <DetailBody key={entry.itemIndex} entry={entry} report={report} sourceIndex={sourceIndex}
-      selectedSource={target} referenceGapShown={referenceGapShown} tableSource={tableSource}/> :
+      selectedSource={target} tableSource={tableSource} expanded={expanded}/> :
       <p className="rounded-md border border-dashed border-faint p-3 text-sm text-muted-foreground">点表格中的状态，查看对应的理由和原文。</p>}
   </aside>;
 }
 
-function DetailBody({entry, report, sourceIndex, selectedSource, referenceGapShown, tableSource}: {
-  entry: ReportItem; report: CheckItemsReportValue; sourceIndex?: number; selectedSource: React.Ref<HTMLElement>; referenceGapShown: boolean;
-  tableSource?: TableSourceOwner;
+function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, expanded}: {
+  entry: ReportItem; report: CheckItemsReportValue; sourceIndex?: number; selectedSource: React.Ref<HTMLElement>;
+  tableSource?: TableSourceOwner; expanded: boolean;
 }) {
   const {item, category} = entry;
   const unfinished = category === 'not_checked';
@@ -144,11 +146,10 @@ function DetailBody({entry, report, sourceIndex, selectedSource, referenceGapSho
   const explanation = unfinished ? reportItemExplanation(entry, report) : undefined;
   const raw = entry.rawReason;
   const warnings = (item.evidence_warnings || []).filter(warning =>
-    !(referenceGapShown && warning.code === 'reference_original_basis_missing') && (
-      !warning.ref || !item.basis.some(basis => warning.ref === basis.wire_ref || warning.ref === basis.source_ref)));
+    !warning.ref || !item.basis.some(basis => warning.ref === basis.wire_ref || warning.ref === basis.source_ref));
   const missingOriginal = layered && !unfinished && !item.basis.some(basis => basis.role === 'object_original');
   const word = layered && !unfinished ? packetAuthorWord(item, report).word : item.conclusion;
-  const reasonInFindings = !!report.table_review_contract && (category === 'issue' || category === 'manual_required');
+  const reasonInFindings = category === 'issue' || category === 'manual_required';
   return <div className="space-y-3 break-words rounded-md border border-faint p-3 text-sm">
     <div><h4 className="font-semibold">{entry.object.name} · {entry.aspect.label}</h4>
       <p className="text-xs text-muted-foreground">{entry.object.label}</p></div>
@@ -170,11 +171,14 @@ function DetailBody({entry, report, sourceIndex, selectedSource, referenceGapSho
       ...item, gap_reasons: [warning.code], execution_errors: [], hard_failures: [], format_errors: [], rejected_citations: [],
     }).title))].filter(title => title !== explanation?.title && !explanation?.reason.includes(title)).map(title =>
       <p key={title} className="text-warning-fg">出处需核对：{title}</p>)}
-    {item.basis.map((basis, index) => <section key={`${basis.source_ref}:${index}`}
+    {!!item.basis.length && <details open={expanded}>
+      <summary className="cursor-pointer text-primary">查看原文</summary>
+      {item.basis.map((basis, index) => <section key={`${basis.source_ref}:${index}`}
       ref={sourceIndex === index ? selectedSource : undefined} data-source-selected={sourceIndex === index || undefined}
       className={`border-t pt-2 ${sourceIndex === index ? 'border-primary' : 'border-faint'}`}>
       <SourceCard entry={entry} index={index} report={report} tableSource={tableSource}/>
     </section>)}
+    </details>}
     {!item.basis.length && <p className="text-muted-foreground">这项没有可查看的原文。</p>}
   </div>;
 }
