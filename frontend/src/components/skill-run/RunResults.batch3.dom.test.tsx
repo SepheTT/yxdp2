@@ -164,6 +164,48 @@ test('old results only replace header; unknown publication number hides technica
  assert.match(screen.getByRole('link',{name:'用这份材料再跑一次'}).getAttribute('href')||'',/file_id=file-1/);
 });
 
+test('formal detail keeps one status and preserves the reason and per-item review on a saved result', async () => {
+ const saved = result();
+ author={...saved,state:'not_checked',
+  state_label:'未完成',conclusion:{...saved.conclusion!,label:'结论',display:'未完成'},
+  attention:[{text:'原表有一项没有提供计费依据。',sources:['pending'],group:'coverage'}]};
+ detail={...run(),result_view:author,result_status_facts:{kind:'unknown',state:'unknown'}};
+ render(<SkillRunDetailPage runId="r"/>);
+ const header = within(await screen.findByTestId('run-result-header'));
+ assert.ok(header.getByText('已完成'));
+ assert.equal(screen.getAllByText('这次没有记录检查结论').length,1);
+ const body = within(await screen.findByTestId('author-result'));
+ assert.equal(body.queryByText('未完成'),null);
+ assert.ok(body.getByText('原表有一项没有提供计费依据。'));
+ assert.ok(body.getByText('这一格未能找到对应的已核实原文，请人工核对。'));
+});
+
+test('author display hides competing platform labels and keeps the arranged conclusion on a read-only result', () => {
+ const saved=result();
+ const conclusion={...saved.conclusion!,display:'未发现问题',value:'作者整理出的判断'};
+ const view=render(<AuthorResult runId="r" headerStatus="没跑完" view={{...saved,state:'done',editable:false,conclusion}} />);
+ assert.equal(view.queryByText('未发现问题'),null);
+ view.rerender(<AuthorResult runId="r" headerStatus="没跑完" view={{
+  ...saved, editable:false, state:'not_checked', result_completion:undefined, conclusion:{...conclusion,display:'未完成'},
+ }} />);
+ assert.equal(view.queryByText('未完成'),null);
+ assert.ok(view.getByText('整理时给的：作者整理出的判断'));
+});
+
+test('legacy record completion keeps reasons without repeating a contradictory status label', () => {
+ const {PatientRecordReport}=require('./PatientRecordReport') as typeof import('./PatientRecordReport');
+ const report: import('./PatientRecordReport').PatientRecordReportValue={
+  encounter_ref:{encounter_id:'e',version_id:'v'},record_evidence_status:'verified',
+  basis_status:'verified',clinical_review_status:'pending',facts:[],issues:[],
+  result_completion:{state:'incomplete',label:'未完成',pending:[],manual:[],can_claim_clear:false,
+   stop_reasons:['合成材料缺失'],coverage_known:false,expected:null,checked:0,issue_count:0,manual_count:0},
+ };
+ const view=render(<PatientRecordReport report={report} headerStatus="有问题" />);
+ const completion=within(view.getByRole('region',{name:'检查完成情况'}));
+ assert.equal(completion.queryByText('未完成'),null);
+ assert.ok(completion.getByText('停止原因：合成材料缺失'));
+});
+
 test('table rerun link carries source run, original file and exact capability version', async()=>{
  author=result();rows=batchRows();batch={kind:'user_table_review/v1',owner_user_id:'owner',status:'success',counts:{total:3},items:[]};
  detail={...run(),result_view:null,material_encounter_id:null,material_record_version_id:null,material_file_id:'file-1',analysis_result:{table_review_summary:batch}};
@@ -495,7 +537,8 @@ test('trial-style text audit keeps the manual marker in the first cell and reaso
  assert.ok(body.compareDocumentPosition(footer)&Node.DOCUMENT_POSITION_FOLLOWING);
  assert.ok(footer.textContent?.includes('安全性'));
  assert.ok(footer.textContent?.includes('没有可核对的原文'));
- assert.ok(box.getByRole('heading',{name:/结果\s*待人工判断/}));
+ assert.ok(box.getByRole('heading',{name:'结果'}));
+ assert.equal(box.queryByRole('heading',{name:/结果\s*待人工判断/}),null);
 });
 
 test('author sections use arranged prose while the marked output stays in the original record',()=>{

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { RunResultFacts } from "@/lib/run-result-status";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { mock, setRole } from "@/components/chat/entry-audit-test-support";
@@ -8,6 +9,7 @@ Object.defineProperty(globalThis, "self", { value: window, configurable: true })
 const calls: Array<{ path: string; query?: Record<string, unknown> }> = [];
 const syntheticFilename = "PRIVATE_SYNTHETIC_INPUT_NAME.pdf";
 let currentStatus = "success";
+let currentFacts: RunResultFacts | undefined;
 
 mock("@/lib/auth-context", {
   useAuth: () => ({ user: { role: "admin" } }),
@@ -16,7 +18,7 @@ mock("@/lib/auth-context", {
 mock("@/lib/api", {
   listGeneralTaskAudits: async (query: Record<string, unknown>) => {
     calls.push({ path: "current", query });
-    return { total: 1, items: [{ run_id: "run-new", skill_name: "合成能力", status: currentStatus, created_at: "2026-11-19T08:00:00Z" }] };
+    return { total: 1, items: [{ run_id: "run-new", skill_name: "合成能力", status: currentStatus, result_status_facts: currentFacts, created_at: "2026-11-19T08:00:00Z" }] };
   },
   getGeneralTask: async (runId: string) => {
     calls.push({ path: runId });
@@ -48,7 +50,7 @@ mock("@/components/layout/header", { Header: () => null });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
 const Page = require("./page").default;
 const { cleanup, render, fireEvent, waitFor, within } = require("@testing-library/react") as typeof import("@testing-library/react");
-afterEach(() => { cleanup(); calls.length = 0; currentStatus = "success"; setRole("admin"); });
+afterEach(() => { cleanup(); calls.length = 0; currentStatus = "success"; currentFacts = undefined; setRole("admin"); });
 
 test("uses the current production audit first, applying real execution and capability filters", async () => {
   window.history.replaceState({}, "", "/audits?skill_id=demo-skill&status=success&date_from=2026-11-01");
@@ -77,6 +79,17 @@ test("opens current audit details with an unknown status and shows the output wi
   await view.findByText("合成运行输出");
   assert.ok(calls.some((call) => call.path === "run-new"));
   assert.equal(view.queryByText(/已完成|没跑完|未见问题|没有记录检查结论/), null);
+});
+
+test("uses the saved check facts both in the audit row and when expanded", async () => {
+  currentFacts = { kind: "check", state: "complete", needs_manual: true };
+  window.history.replaceState({}, "", "/audits");
+  const view = render(<Page />);
+  assert.ok(await view.findByText("需人工"));
+  fireEvent.click(view.getByRole("button", { name: "查看详情" }));
+  await view.findByText("合成运行输出");
+  assert.equal(view.queryByText("已完成"), null);
+  assert.equal(view.queryByText("这次没有记录检查结论"), null);
 });
 
 test("opens historical details for unknown and successful executions", async () => {

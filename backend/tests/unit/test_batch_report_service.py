@@ -463,7 +463,7 @@ class BatchReportTests(unittest.TestCase):
         report, _ = build_check_items_report(snapshot, items, findings)
         return obj, report
 
-    def record_check_report(self, index, label='样例用药', *, excluded=False, empty=False):
+    def record_check_report(self, index, label='样例用药', *, excluded=False, empty=False, clear=False):
         from tests.unit.test_packet_v2 import EvidenceTests
         from tests.support.packet_v2 import answer, frozen, row, snapshot, version
         from app.services import packet_fact_preparation as facts, packet_layered_evidence as layered
@@ -475,6 +475,15 @@ class BatchReportTests(unittest.TestCase):
         saved, items, findings = fixture.s, fixture.acc.item_rows, fixture.acc.item_findings
         if empty:
             saved = snapshot([])
+        elif clear:
+            record = row(1)
+            saved = snapshot([record])
+            fixture.submit(answer(basis=[dict(ref='E0001', role='object_original', quote='合成原行1')]))
+            policy = saved['packet_v2']['fact_preparation']
+            peers = facts.prepare_sets([record], policy, complete=True)['peers']
+            proof = facts.event_shape(peers, dict(object_id='o1', members=[record]), policy['scope_annotation'], policy['value_sets'])
+            for cid in ('c2', 'c3'):
+                items['o1', cid], findings['o1', cid] = layered.host_item(saved, ('o1', cid), proof)
         elif excluded:
             declared = version()
             record = row(1)
@@ -503,6 +512,80 @@ class BatchReportTests(unittest.TestCase):
         saved['snapshot_hash'] = digest({k: v for k, v in saved.items() if k != 'snapshot_hash'})
         report, _ = build_check_items_report(saved, items, findings)
         return report
+
+    def test_batch_status_requires_every_frozen_child_to_be_readable_before_marking_clear(self):
+        from app.services.skill_result_view_service import batch_status, batch_view
+
+        profile = self.set_check_items_version(records=True, count=2)
+        for index in range(2):
+            child = self.insert_check_items(profile, index, report=self.record_check_report(index, clear=True))
+            self.make_record_binding(index, child)
+            self.update("UPDATE files SET source_channel='patient_record_upload' WHERE file_id=%s", (child + '-file',))
+        args = dict(user_id=self.owner, role='member')
+        with get_conn() as conn:
+            self.assertTrue(batch_status(conn, self.parent, **args)['can_claim_clear'])
+            self.assertEqual(batch_view(conn, self.parent, **args)['display_counts']['clear'], 2)
+        self.update('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s',
+                    (self.other, self.record_refs(1)['encounter_id']))
+        self.update('UPDATE encounter_versions SET uploaded_by=%s WHERE version_id=%s',
+                    (self.other, self.record_refs(1)['version_id']))
+        with get_conn() as conn:
+            facts = batch_status(conn, self.parent, **args)
+            self.assertFalse(facts['can_claim_clear'])
+            self.assertFalse(facts['has_issues'])
+            self.assertEqual(facts['state'], 'unknown')
+            self.assertEqual(batch_view(conn, self.parent, **args)['display_counts']['clear'], 1)
+
+    def test_batch_status_uses_saved_children_only_on_detail_and_never_uses_record_access_copy_as_summary(self):
+        from app.services.saved_run_status import read_authorized_run_detail_status
+        from app.services.skill_result_view_service import batch_view
+        from app.services.audit_service import list_general_task_audits
+        from app.services.skill_run_router_service import list_skill_runs
+
+        profile = self.set_check_items_version(records=True)
+        child = self.insert_check_items(profile, 0, report=self.record_check_report(0, 'a' * 40))
+        self.make_record_binding(0, child)
+        self.update("UPDATE files SET source_channel='patient_record_upload' WHERE file_id=%s", (child + '-file',))
+        self.update("UPDATE general_runs SET run_purpose='production_review' WHERE run_id=%s", (self.parent,))
+        with get_conn() as conn:
+            assert_inputs = json.loads(fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s',
+                (self.parent,))['inputs_json'])
+            detail = read_authorized_run_detail_status(conn, self.parent, user_id=self.owner, role='member',
+                                                        inputs=assert_inputs)
+            self.assertTrue(detail['has_issues'])
+            self.assertNotIn('病历不可查看', detail.get('summary', ''))
+            view = batch_view(conn, self.parent, user_id=self.owner, role='member')
+            self.assertEqual(view['display_counts']['problem'], 1)
+            with patch('app.services.skill_result_view_service.batch_rows', side_effect=AssertionError('batch rows opened')):
+                listed = list_skill_runs(conn, skill_id=self.skill, page_size=20, include_legacy_outcome=False,
+                    user_id=self.owner, role='member', department=None, is_department_head=False)
+                audited = list_general_task_audits(conn, skill_id=self.skill, page_size=50, user_id=self.admin)
+            for page in (listed, audited):
+                [run] = page['items']
+                self.assertEqual(run['run_id'], self.parent)
+                self.assertEqual(run['result_status_facts']['state'], 'unknown')
+                self.assertFalse(run['result_status_facts']['has_issues'])
+                self.assertNotIn('summary', run['result_status_facts'])
+
+    def test_batch_status_recognizes_old_writing_from_the_saved_view(self):
+        from app.services.author_result_service import project_record_writing
+        from app.services.skill_result_view_service import batch_status, batch_view
+        from tests.unit.test_record_writing_presentation import saved_report
+
+        profile = self.set_check_items_version(records=True)
+        version, report = saved_report()
+        child = self.insert_check_items(profile, 0, report=report, trace_floor={})
+        self.make_record_binding(0, child)
+        self.update("UPDATE files SET source_channel='patient_record_upload' WHERE file_id=%s", (child + '-file',))
+        self.update("UPDATE general_runs SET author_result_json=%s WHERE run_id=%s",
+                    (json.dumps(project_record_writing(version, report)), child))
+        with get_conn() as conn:
+            args = dict(user_id=self.owner, role='member')
+            view = batch_view(conn, self.parent, **args)
+            facts = batch_status(conn, self.parent, **args)
+            self.assertEqual(view['result_kind'], 'writing')
+            self.assertEqual(facts['kind'], 'other')
+            self.assertEqual(facts['state'], 'complete' if view['display_counts']['completed'] else 'incomplete')
 
     def finish_check_items(self):
         with patch.object(reports, 'generate_document') as model, patch.object(reports, 'generate_decision_document') as decision:

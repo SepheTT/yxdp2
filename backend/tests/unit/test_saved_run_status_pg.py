@@ -91,24 +91,28 @@ class SavedRunStatusPg(TestCase):
     def get_detail(self, run_id):
         return get_skill_run_detail(self.conn, run_id, **self.actor)
 
-    def assert_facts(self, run_id, *, kind, state, issues=False, manual=False, clear=False):
+    def assert_facts(self, run_id, *, kind, state, issues=False, manual=False, clear=False, summary=None):
         expected = dict(kind=kind, state=state, has_issues=issues, needs_manual=manual, can_claim_clear=clear)
+        if summary:
+            expected['summary'] = summary
         row = next(row for row in self.get_list()['items'] if row['run_id'] == run_id)
         self.assertEqual(row['result_status_facts'], expected)
         self.assertEqual(self.get_detail(run_id)['result_status_facts'], expected)
 
     def test_published_issue_survives_other_item_not_checked(self):
-        self.assert_facts(self.insert_run(codes=('issue', None)), kind='check', state='incomplete', issues=True)
+        self.assert_facts(self.insert_run(codes=('issue', None)), kind='check', state='incomplete', issues=True,
+                          summary='合成对象 · 合成检查')
 
     def test_cancelled_ledger_only_promotes_verified_published_issues(self):
         self.assert_facts(self.insert_run(codes=('issue', None), status='cancelled'),
-                          kind='check', state='incomplete', issues=True)
+                          kind='check', state='incomplete', issues=True, summary='合成对象 · 合成检查')
         self.assert_facts(self.insert_run(codes=('no_concern', None), status='cancelled'),
-                          kind='check', state='incomplete')
+                          kind='check', state='incomplete', summary='本次运行已停止')
 
     def test_clear_and_manual_use_the_validated_items(self):
         self.assert_facts(self.insert_run(codes=('no_concern',)), kind='check', state='complete', clear=True)
-        self.assert_facts(self.insert_run(codes=('manual_required',)), kind='check', state='complete', manual=True)
+        self.assert_facts(self.insert_run(codes=('manual_required',)), kind='check', state='complete', manual=True,
+                          summary='合成对象 · 合成检查')
 
     def test_tampered_seal_cannot_publish_an_issue_or_green_opening(self):
         run_id = self.insert_run(codes=('issue',), bad_seal=True)
@@ -138,7 +142,33 @@ class SavedRunStatusPg(TestCase):
     def test_batch_remains_candidate_and_non_checks_follow_execution(self):
         self.assert_facts(self.insert_run(codes=('issue',), batch=True), kind='check', state='unknown')
         self.assert_facts(self.insert_run(), kind='other', state='complete')
-        self.assert_facts(self.insert_run(status='failed'), kind='other', state='incomplete')
+        self.assert_facts(self.insert_run(status='failed'), kind='other', state='incomplete',
+                          summary='处理过程中出错，打开结果可查看详情')
+
+    def test_home_selects_own_runs_before_pagination(self):
+        own = self.insert_run()
+        other = self.insert_run(owner=uuid4().hex)
+        actor = {**self.actor, 'role': 'admin'}
+        all_results = list_skill_runs(self.conn, skill_id=self.skill_id, page_size=1, **actor)
+        own_results = list_skill_runs(self.conn, skill_id=self.skill_id, page_size=1, only_mine=True, **actor)
+        self.assertEqual(all_results['items'][0]['run_id'], other)
+        self.assertEqual(own_results['items'][0]['run_id'], own)
+        self.assertEqual(own_results['total'], 1)
+
+    def test_trial_and_formal_read_share_verified_result_facts(self):
+        from app.api.v1.skill_test import _project_saved_version_preview
+
+        run_id = self.insert_run(codes=('issue', None))
+        self.conn.execute("""UPDATE general_runs SET run_purpose='studio_eval',runtime_origin='internal'
+            WHERE run_id=%s""", (run_id,))
+        preview = _project_saved_version_preview(self.conn, run_id, user_id=self.actor['user_id'], is_admin=False)
+        detail = self.get_detail(run_id)
+        self.assertEqual(preview['result_status_facts'], detail['result_status_facts'])
+        self.assertTrue(preview['result_status_facts']['has_issues'])
+        self.conn.execute("UPDATE general_runs SET output='tampered' WHERE run_id=%s", (run_id,))
+        preview = _project_saved_version_preview(self.conn, run_id, user_id=self.actor['user_id'], is_admin=False)
+        self.assertFalse(preview['result_status_facts']['has_issues'])
+        self.assertFalse(preview['result_status_facts']['can_claim_clear'])
 
     def test_record_report_uses_verified_run_binding_and_published_issues(self):
         run_id = self.insert_run()
@@ -169,4 +199,5 @@ class SavedRunStatusPg(TestCase):
             seal_submission(result, run_id=run_id, version={'skill_version_id': self.text_version}, original_input='合成输入')
             self.conn.execute('UPDATE general_runs SET output = %s, output_object_json = %s, trace_json = %s WHERE run_id = %s',
                 (result['output'], dumps_json(report), dumps_json({'agent_trace': result['trace']}), run_id))
-            self.assert_facts(run_id, kind='check', state='incomplete' if expected else 'unknown', issues=expected)
+            self.assert_facts(run_id, kind='check', state='incomplete' if expected else 'unknown', issues=expected,
+                              summary='合成问题' if expected else None)

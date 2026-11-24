@@ -3,13 +3,13 @@ import {type CheckCompletionValue} from '@/lib/check-result-completion';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 import {attentionGroups} from '@/components/result-view/resultAttention';
 
-export function CheckCompletion({value,summaryOnly=false,technical=false}: {value?: CheckCompletionValue;summaryOnly?:boolean;technical?:boolean}) {
+export function CheckCompletion({value,summaryOnly=false,technical=false,showStatus=true}: {value?: CheckCompletionValue;summaryOnly?:boolean;technical?:boolean;showStatus?:boolean}) {
   const attention = value?.reader_attention?.filter(item => item.text !== value.label
     && (!summaryOnly || item.sources.some(source => ['coverage', 'runtime_limits', 'stop_reasons', 'coverage_gap'].includes(source))));
   return <section aria-label="检查完成情况" className="space-y-2 text-sm">
     <RuntimeLimitNotice technical={technical} simple={summaryOnly} value={value?.runtime_limits}
       hideMessage={attention?.some(item => item.sources.includes('runtime_limits'))} />
-    <p role="status" className="font-medium">{value?.label || '检查范围待核对'}</p>
+    {showStatus && <p role="status" className="font-medium">{value?.label || '检查范围待核对'}</p>}
     {attention ? attentionGroups(attention).map(group => <div key={group.title}>
       {!summaryOnly && <p>{group.title}</p>}<ul>{group.items.map(item => <li key={item.text}>{item.text}</li>)}</ul>
     </div>) : <>

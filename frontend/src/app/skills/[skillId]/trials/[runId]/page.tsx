@@ -88,7 +88,7 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
       </Card> : !report || !versionId ? <p role="status">正在读取试跑报告…</p> : <>
         <RunResultStatusBadge run={report} />
         {status?.detailNote && <p className="text-sm text-muted-foreground">{status.detailNote}</p>}
-        <RunResultRenderer runPurpose="studio_eval" markdownOutput detail={{
+        <RunResultRenderer runPurpose="studio_eval" markdownOutput statusInHeader detail={{
           ...previewRunResultDetail(report),
           error: report.error_text ? trialFailureReason(report.error_text, report.error_stage) : null,
           error_stage: null,

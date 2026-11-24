@@ -154,16 +154,17 @@ void(async()=>{
  }
  {
   const saved = [...records];
-  Object.assign(records[0], {status:'success', result_status_facts:{kind:'check',state:'incomplete',has_issues:true}});
-  Object.assign(records[1], {status:'success', result_status_facts:{kind:'check',state:'coverage_unknown'}});
+  Object.assign(records[0], {status:'success', result_status_facts:{kind:'check',state:'incomplete',has_issues:true,summary:'合成药品 · 给药途径'}});
+  Object.assign(records[1], {status:'success', result_status_facts:{kind:'check',state:'coverage_unknown',summary:'合成检验 · 采样时间'}});
   user={...user,role:'viewer'};
   const home=render(<HomePage/>);
   await waitFor(()=>assert.ok(home.getByText('有问题')));
+  assert.equal(listQueries.at(-1).only_mine,true);
   assert.equal(home.queryByText('合成运行 1'),null);
   assert.equal(new URL(home.getByRole('link',{name:/接着查看/}).getAttribute('href')!,'http://localhost').searchParams.get('returnTo'),'/');
   assert.equal(home.queryByText('常用入口'),null);
   cleanup();
-  const unknown={...records[0],run_id:'run-unknown',case_name:'状态未知',operator:'legacy',status:'not_a_known_state'};
+  const unknown={...records[0],run_id:'run-unknown',case_name:'状态未知',operator:'legacy',status:'not_a_known_state',result_status_facts:undefined};
   const missing={...unknown,run_id:'run-missing',case_name:'缺少状态'};
   Object.assign(missing,{status:undefined});
   records.splice(0,records.length,unknown,missing,records[1],records[0]);
@@ -174,13 +175,14 @@ void(async()=>{
   assert.ok(unknownHome.getByText('最近的运行里没有已确认的待处理事项。'));
   cleanup();
   const knownList=render(<SkillRunsBoardPage/>);
-  const issueLink=await knownList.findByRole('link',{name:'查看详情了解问题'});
+  const issueLink=await knownList.findByRole('link',{name:'合成药品 · 给药途径'});
   assert.ok(within(issueLink.closest('tr')!).getByText('有问题'));
+  assert.ok(within(knownList.getByRole('link',{name:'合成检验 · 采样时间'}).closest('tr')!).getByText('需人工'));
   const orderedNames=()=>Array.from(knownList.container.querySelectorAll('tbody tr'),row=>row.querySelector('td')?.textContent);
   assert.deepEqual(orderedNames(),['状态未知','缺少状态','合成运行 1','合成运行 0']);
   for (const name of ['状态未知','缺少状态']) {
    const cells=within(knownList.getByRole('link',{name}).closest('tr')!).getAllByRole('cell');
-   assert.deepEqual(cells.slice(2,4).map(cell=>cell.textContent),['','—']);
+   assert.deepEqual(cells.slice(2,4).map(cell=>cell.textContent),['','']);
   }
   fireEvent.click(knownList.getByRole('button',{name:/结论/}));
   assert.deepEqual(orderedNames(),['合成运行 0','合成运行 1','状态未知','缺少状态']);
@@ -196,12 +198,12 @@ void(async()=>{
   cleanup();
   user={...user,user_id:'third'};
   const noOwn=render(<HomePage/>);
-  await waitFor(()=>assert.ok(noOwn.getByText('最近的记录里没有你的运行。')));
+  await waitFor(()=>assert.ok(noOwn.getByText('暂无你发起的运行可以查看。')));
   assert.ok(noOwn.getByRole('link',{name:'查看全部运行记录'}));
   cleanup();
   totalOverride=0;
   const empty=render(<HomePage/>);
-  await waitFor(()=>assert.ok(empty.getByText('还没有运行记录。')));
+  await waitFor(()=>assert.ok(empty.getByText('暂无你发起的运行可以查看。')));
   cleanup();
   totalOverride=undefined;
   listFailure=true;
@@ -211,7 +213,7 @@ void(async()=>{
   assert.equal(failure.queryByText('待我处理'),null);
   listFailure=false;
   fireEvent.click(failure.getByRole('button',{name:'重试'}));
-  await waitFor(()=>assert.ok(failure.getByText('最近的记录里没有你的运行。')));
+  await waitFor(()=>assert.ok(failure.getByText('暂无你发起的运行可以查看。')));
   cleanup();
   for(const row of saved) Object.assign(row,{status:'running',result_status_facts:undefined});
   user={...user,user_id:'owner'};
@@ -253,7 +255,7 @@ void(async()=>{
  const successful=render(<SkillRunsBoardPage/>);await waitFor(()=>assert.ok(successful.getAllByRole('link',{name:'查看'}).length));
  assert.equal(successful.queryAllByText('成功').filter(el=>el.tagName!=='OPTION').length,0);
  assert.equal(successful.queryByText('还有内容未完成'),null);
- assert.ok(successful.getByRole('link',{name:'查看未完成原因'}));
+ assert.equal(successful.queryByRole('link',{name:'查看未完成原因'}),null);
  assert.ok(successful.getByText('已完成'));
  assert.equal(successful.queryByText('点击名称查看运行详情'),null);
  assert.equal(successful.queryByRole('button',{name:'更多操作'}),null);assert.equal(successful.queryByRole('button',{name:'查看详情'}),null);cleanup();

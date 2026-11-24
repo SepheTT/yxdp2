@@ -252,6 +252,7 @@ export type ReviewListResponse = {
 };
 
 export type ReviewQuery = {
+  only_mine?: boolean;
   archived?: boolean;
   completion?: string;
   limit_code?: string;
@@ -2776,6 +2777,7 @@ export function listPatientRecordEncounterVersions(id: string) {
   return requestJson<{ items: PatientRecordVersion[]; total: number }>(patientRecordPath(`encounters/${recordId(id)}/versions`));
 }
 export type PatientRecordRun = {
+  result_status_facts?: import("./run-result-status").RunResultFacts | null;
   result_completion?: import("./check-result-completion").CheckCompletionValue;
   record_version_status: "active" | "voided";
   run_id: string; skill_id: string; skill_version_id: string; skill_name: string;
@@ -3210,12 +3212,14 @@ export async function getChatFileParseStatus(fileId: string): Promise<{
 export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: string }, signal?: AbortSignal): Promise<ReviewListResponse> {
   return requestJson<ReviewListResponse>(
     withQuery("/skill-runs", {
+      include_legacy_outcome: "false",
       status: query.status,
       conclusion: query.conclusion,
       edited: query.edited ? "true" : undefined,
       completion: query.completion,
       limit_code: query.limit_code,
       archived: query.archived ? "true" : undefined,
+      only_mine: query.only_mine ? "true" : undefined,
       date_from: query.date_from,
       date_to: query.date_to,
       keyword: query.keyword,
@@ -7366,6 +7370,7 @@ export async function listMcpAudits(
 // --- General Task Audit ---
 
 export type GeneralTaskAuditItem = {
+  result_status_facts?: import("./run-result-status").RunResultFacts | null;
   run_id: string;
   skill_id?: string | null;
   skill_version_id?: string | null;

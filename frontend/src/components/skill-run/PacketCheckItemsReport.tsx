@@ -9,6 +9,7 @@ import {buildPacketResultModel, reportSummary, type Finding, type ReportItem, ty
 import {ItemDetail, reportItemExplanation} from './packet-result/ItemDetail';
 import {NotesLine} from './packet-result/NotesLine';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
+import {isPlatformResultState} from '@/lib/run-result-status';
 
 const states = {
   issue: '有问题', manual_required: '需人工', not_checked: '未完成', no_concern: '未见问题', not_applicable: '不涉及',
@@ -25,9 +26,9 @@ const stopReasons: Record<string, string> = {
 type Selection = {itemIndex: number; sourceIndex?: number};
 type Model = ReturnType<typeof buildPacketResultModel>;
 
-export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId}: {
+export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus}: {
   report: CheckItemsReportValue; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
-  packetSummary?: PacketResultSummary; authorReferenceId?: string;
+  packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string;
 }) {
   const model = useMemo(() => buildPacketResultModel(report), [report]);
   const summary = packetSummary || reportSummary(report, model, inProgress);
@@ -61,15 +62,15 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
   const limitMessages = [runtimeLimit?.message, ...(runtimeLimit?.info_messages || [])];
   const stopNotes = [...new Set([...(attention?.map(item => item.text) || []), stopNote]
     .filter((note): note is string => typeof note === 'string' && !!note && !limitMessages.includes(note)))];
+  const heading = [!(headerStatus && isPlatformResultState(summary.heading)) && summary.heading,
+    summary.authorReferenceReview && '报告中有内容未核实'].filter(Boolean).join('，');
   return <div className="pr-report min-w-0 break-words" data-testid={model.layered ? 'packet-check-items-report' : 'patient-record-report'}>
     <style>{reportStyles}</style>
     <div className="pr-columns">
       <div className="min-w-0 space-y-5">
         <section className="space-y-1">
-          <h2 className={`text-xl font-semibold ${model.issues.length ? 'text-danger-fg' : model.manual.length || model.unfinishedCount ? 'text-warning-fg' : ''}`}>
-            {[summary.heading, summary.authorReferenceReview && '报告中有内容未核实'].filter(Boolean).join('，')}
-          </h2>
-          {summary.detailNote && <p className="text-sm text-muted-foreground">{summary.detailNote}</p>}
+          {heading && <h2 className={`text-xl font-semibold ${model.issues.length ? 'text-danger-fg' : model.manual.length || model.unfinishedCount ? 'text-warning-fg' : ''}`}>{heading}</h2>}
+          {!headerStatus && summary.detailNote && <p className="text-sm text-muted-foreground">{summary.detailNote}</p>}
           {(summary.referenceReason || authorReferenceId) && <p className="text-sm text-warning-fg">
             {summary.referenceReason}
             {authorReferenceId && <> <a className="text-primary underline" href={`#${authorReferenceId}`}>查看报告中未核实的内容</a></>}
@@ -77,7 +78,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
           <p className="text-sm text-muted-foreground">
             <strong>检查范围</strong>　{model.objects.length} 个对象，{model.aspects.length} 个方面
             {model.unfinishedCount ? `，${model.unfinishedCount} 项未完成`
-              : coverage?.state === 'incomplete' ? '，本次检查未完成'
+              : coverage?.state === 'incomplete' ? headerStatus ? '' : '，本次检查未完成'
                 : summary.complete && !summary.empty && !summary.excluded ? '，全部已检查' : ''}
           </p>
           {summary.referenceReview && <p className="text-sm text-warning-fg">{summary.referenceReview}</p>}
@@ -86,7 +87,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
           <RuntimeLimitNotice simple value={runtimeLimit} hideMessage={stopGrouped}/>
           {stopNotes.map(note => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
           {report.object_scope && <section aria-label="范围核对汇总" className="text-sm text-muted-foreground">
-            {report.overall_verdict && <p>{report.overall_verdict}</p>}
+            {report.overall_verdict && !(headerStatus && isPlatformResultState(report.overall_verdict)) && <p>{report.overall_verdict}</p>}
             <p>范围外对象 {report.object_scope.excluded_objects} 个 · 范围已核对 {c.scope_checked_pairs ?? 0} 项 · 检查已执行 {c.assessed_pairs ?? 0} 项</p>
           </section>}
           {model.layered && <NotesLine report={report}/>}

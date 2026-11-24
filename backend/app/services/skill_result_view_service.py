@@ -177,6 +177,7 @@ _STOP_COPY = {
     **dict.fromkeys(('max_steps', 'max_rounds', 'model_attempt_cap'),
                     '本次可处理的次数已用完，部分内容没查完，请人工核对。'),
     'prefetch_time_cap': '资料准备时间已用完，部分资料还没读到，请人工核对。',
+    'tool_call_repeated': '重复读取同一份资料，已停止继续处理。',
 }
 _OPEN_GAP_TEXT = '部分内容没查完，请人工核对。'
 _OLD_GAP = '存在未交付原文、未完成检查或预算收尾，需人工复核'
@@ -958,7 +959,7 @@ def _child_matches(item, child, bound_version, parent_run_id, child_version) -> 
             and child.get('bound_parent_run_id') == parent_run_id)
 
 
-def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list[dict], dict | None]:
+def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=False) -> tuple[list[dict], dict | None]:
     """Every object of a table or record batch, in order, each in its own author shape when it has one."""
     from app.services.object_access_policy import check_object_read_access
     error = check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=parent_run_id,
@@ -971,7 +972,8 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
     from app.services.check_items_batch_report import _child_id
     # The saved contract is also needed for the same coverage projection as the
     # batch page and export. It never travels as a raw report on the row list.
-    items = fetch_all(conn, '''SELECT item_index, item_key, profile, status, error_code, safe_reason, encounter_id, version_id, frozen_input_json, result_json, child_run_id,
+    items = fetch_all(conn, """SELECT item_index, item_key, profile, status, error_code, safe_reason,
+        encounter_id, version_id, frozen_input_json, result_json, child_run_id,
         r.doc->'result'->>'verdict' AS legacy_verdict,
         (SELECT json_agg(json_build_object('l', f->>'check_label', 'r', left(f->>'reason', 80)))::text
            FROM json_array_elements(CASE WHEN json_typeof(r.doc->'result'->'findings') = 'array'
@@ -979,7 +981,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
           WHERE COALESCE(f->>'verdict', '') <> '合理') AS legacy_problems
         FROM workflow_v2_iteration_items
         LEFT JOIN LATERAL (SELECT CASE WHEN profile = 'user_table_review/v1' THEN result_json::json END AS doc) r ON TRUE
-        WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
+        WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index""",
         (parent_run_id, list(BATCH_PROFILES)))
     conflicted = set()
     for item in items:
@@ -991,9 +993,12 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
             conflicted.add(item['item_index'])
             item['child_id'] = None
     ids = [i['child_id'] for i in items if i['child_id']]
-    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, input_files_json, output_artifacts_json, output_file_id, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, inputs_json, options_json, error_text, started_at, ended_at, duration_ms, cancel_requested_at,
+    children = {r['run_id']: r for r in fetch_all(conn, """SELECT run_id, parent_run_id, status,
+        skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, inputs_json, started_at,
         options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
         options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
+        author_result_json, warnings_json, input_files_json, output_artifacts_json, output_file_id,
+        options_json, error_text, ended_at, duration_ms, cancel_requested_at,
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN
           (SELECT json_agg(left(i->>'problem', 80))::text FROM json_array_elements(
              CASE WHEN json_typeof(output_object_json::json->'issues') = 'array' THEN output_object_json::json->'issues' ELSE '[]'::json END) i)
@@ -1005,11 +1010,12 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN
           COALESCE((output_object_json::json->'completion'->'counts'->>'issue')::int, 0) > 0
         END AS legacy_issue_items
-        FROM general_runs WHERE run_id = ANY(%s)''', (ids,))} if ids else {}
+        FROM general_runs WHERE run_id = ANY(%s)""", (ids,))} if ids else {}
     bound = {r['run_id']: r for r in fetch_all(conn,
         'SELECT run_id, encounter_id, version_id FROM encounter_run_bindings WHERE run_id = ANY(%s)', (ids,))} if ids else {}
     edits = {}
-    for edit in (fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id = ANY(%s) ORDER BY revision', (ids,)) if ids else []):
+    for edit in (fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id = ANY(%s) ORDER BY revision', (ids,))
+                 if ids else []):
         edits.setdefault(edit['run_id'], []).append(edit)
     actor = None
     rows, shape = [], None
@@ -1034,6 +1040,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
         (version_ids,))} if version_ids else {}
     writing_batch = bool(record_version and enabled(versions.get(record_version) or {}))
     display_reports = {}
+    readable_items = set()
     for item in items:
         child = children.get(item['child_id'])
         if child:
@@ -1047,10 +1054,12 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
             from app.services.patient_record_report_presentation import record_identity
             actor = actor or load_user(conn, user_id)
             readable = item_record_readable(conn, dict(item, child_run_id=item['child_id']), actor, user_id)
-            identity = record_identity(conn, item['version_id']) if readable else {}
+            identity = record_identity(conn, item['version_id']) if readable and not status_only else {}
             label = identity.get('label', '病历不可查看')
         else:
             readable, label = True, _object_label(item)
+        if status_only and readable:
+            label = None
         if readable and item['item_index'] in conflicted:
             rows.append(dict(item_index=item['item_index'], label=label, child_run_id=None, view=None,
                 execution_status=item['status'], state='not_checked', display=NOT_CHECKED,
@@ -1071,23 +1080,93 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True) -> tuple[list
         if reader and readable and child and (item['profile'] != 'user_table_review/v1' or table_readable):
             display_reports[item['item_index']] = _verified_display_report(
                 item, child, versions.get(frozen.get(item['profile'])), table_tool_inputs=table_tool_inputs)
+        if readable:
+            readable_items.add(item['item_index'])
         rows.append(row)
     # A readable saved result can identify an older batch whose version was removed.
     writing_batch = writing_batch or (has_records and not decision_batch and any(
         (row.get('view') or {}).get('writing_metrics') is not None for row in rows))
+    status_items = []
     for row in rows:
         project_batch_row(row, writing_batch=writing_batch, reader=reader)
+        child = children.get(row.get('child_run_id'))
+        report = display_reports.get(row['item_index'])
+        if status_only:
+            status_items.append(_batch_status_item(row, report, child, parent_status,
+                readable=row['item_index'] in readable_items, writing=writing_batch))
+            continue
         if reader:
-            row['display_bucket'], representative = display_outcome(row, display_reports.get(row['item_index']))
+            row['display_bucket'], representative = display_outcome(row, report, child=child)
             if representative:
                 row['representative_issue'] = representative
         if reader and row.get('view'):
-            child = children[row['child_run_id']]
             row['view'] = with_run_warnings(row['view'], loads_json(child.get('warnings_json'), []), admin=role == 'admin',
                 uses_files=run_uses_files(child), empty_knowledge_scope=run_without_knowledge_scope(child))
+    if status_only:
+        expected_records = (parent_inputs.get('_batch_check') or {}).get('inputs', {}).get('encounters')
+        expected = len(expected_records) if isinstance(expected_records, list) else table_marker.get('item_count')
+        if any(item['item_index'] != index for index, item in enumerate(items)) or (
+            has_records and isinstance(expected_records, list) and any(
+                item[key] != record.get(key) for item, record in zip(items, expected_records)
+                for key in ('encounter_id', 'version_id'))):
+            expected = None
+        return status_items, dict(status=parent_status, kind='other' if writing_batch else 'check', expected_count=expected)
     from app.services.result_item_review_service import batch_counts
     batch_counts(conn, parent_run_id, rows, items, children)
     return result_reader_view(rows, role=role, reader=reader), shape
+
+
+def _batch_status_item(row, report, child, parent_status, *, readable, writing):
+    from app.services.run_result_status_projection import project_run_result_facts
+    from app.services.saved_run_status import project_verified_report
+
+    if not readable or row.get('result_unverified'):
+        return dict(facts=None, active_child=False)
+    status = row.get('execution_status')
+    active = bool(child and child.get('started_at') and parent_status in RUNNING and status in RUNNING)
+    if status in RUNNING and not active:
+        status = 'stopped' if parent_status in TERMINAL else None
+    if report and not writing:
+        facts = project_verified_report(status, 'check', report, trace=completion_trace(child),
+            version=loads_json(child.get('skill_version_snapshot_json'), {}) or {})
+    else:
+        bucket, summary = display_outcome(row, None, child=child)
+        completion = None
+        if row.get('decision_batch') or row.get('decision') or writing:
+            if bucket == 'not_finished':
+                completion = {'state': 'incomplete'}
+            elif bucket in ('clear', 'manual', 'problem', 'completed'):
+                completion = {'state': 'complete', 'can_claim_clear': bucket == 'clear',
+                              'manual_count': int(bucket == 'manual' or row.get('state') == 'manual_required')}
+        facts = project_run_result_facts(status, 'other' if writing else 'check', completion=completion,
+            has_published_issues=bool(row.get('decision') and bucket == 'problem'))
+        if summary:
+            facts['summary'] = summary
+    return dict(facts=facts, active_child=active)
+
+
+def batch_status(conn, run_id, *, user_id, role):
+    from app.services.run_result_status_projection import project_batch_result_facts
+    from app.services.saved_run_status import _unfinished_summary
+
+    rows, batch = batch_rows(conn, run_id, user_id=user_id, role=role, status_only=True)
+    if not rows:
+        return None
+    facts = project_batch_result_facts(batch['status'], batch['kind'], rows,
+        expected_count=batch['expected_count'], result_source='formal_detail')
+    visible = [row['facts'] for row in rows if row['facts']]
+    if facts['has_issues']:
+        summary = next((result.get('summary') for result in visible
+                        if result['has_issues'] and result.get('summary')), None)
+    elif facts['state'] == 'incomplete':
+        summary = next((result['summary'] for result in visible
+                        if result['state'] == 'incomplete' and result.get('summary')),
+                       _unfinished_summary(batch['status']))
+    else:
+        summary = next((result['summary'] for result in visible if result.get('summary')), None)
+    if summary:
+        facts['summary'] = summary
+    return facts
 
 
 BUCKET_LABELS = dict(problem='有问题', manual='需人工', running='运行中', not_finished='未完成', clear='正常')
@@ -1155,33 +1234,42 @@ def _reader_issue_name(object_name, aspect_name):
 
     names = [reader_text(name) for name in (object_name, aspect_name)]
     if all(name and not re.fullmatch(r'(?:sha256:|rs_)?[a-fA-F0-9-]{32,}', name) for name in names):
-        return ' · '.join(names)
+        return ' · '.join(re.sub(r'\s+', ' ', name)[:48] for name in names)
     return None
 
 
-def _checker_problem(report, object_label):
+def representative_report_item(report, status, object_label=None):
+    """First reader-visible object and aspect from a verified report."""
     from app.services.check_runner.ledger import TECHNICAL_GAPS
-
-    issues = {(cell['target_id'], cell['check_id']) for cell in report['cells']
-              if cell['code'] == 'issue' and cell['gap'] not in TECHNICAL_GAPS}
-    if not issues:
-        return None
-    # A checker's unit text can contain the whole original table row.
-    targets = [unit['unit_id'] for unit in report['units']]
-    targets.append(report['group']['group_id'])
-    for target_id in targets:
-        for check in report['checks']:
-            if (target_id, check['check_id']) in issues:
-                representative = _reader_issue_name(object_label, check['label'])
-                if representative:
-                    return 'problem', representative
-    return 'problem', None
-
-
-def display_outcome(row, report):
-    """Reader status and representative problem, separate from the workbook classification."""
     from app.services.check_items_batch_report import _item_status
 
+    if report.get('schema_version') == 'check_runner/v1':
+        matches = {(cell['target_id'], cell['check_id']) for cell in report['cells']
+                   if cell['code'] == status and cell['gap'] not in TECHNICAL_GAPS}
+        # A checker's unit text can contain the whole original table row.
+        for target_id in [*(unit['unit_id'] for unit in report['units']), report['group']['group_id']]:
+            for check in report['checks']:
+                if (target_id, check['check_id']) in matches:
+                    if name := _reader_issue_name(object_label or '原表条目', check['label']):
+                        return name
+        return None
+
+    coverage = report['coverage_snapshot']
+    objects = {obj['object_id']: obj.get('name') for obj in coverage.get('objects') or []}
+    aspects = {check['check_id']: check.get('label') for check in coverage['checks']}
+    layered = report.get('evidence_policy') == 'layered_evidence/v1'
+    matches = {(item['object_id'], item['check_id']): item for item in report['items'] if _item_status(item, layered) == status}
+    for object_id in coverage['object_ids']:
+        for check_id in coverage['check_ids']:
+            if item := matches.get((object_id, check_id)):
+                for name in (objects.get(object_id), item.get('object_name'), object_label):
+                    if representative := _reader_issue_name(name, aspects.get(check_id) or item.get('check_label')):
+                        return representative
+    return None
+
+
+def display_outcome(row, report, *, child=None):
+    """Reader status and representative problem, separate from the workbook classification."""
     c, view, decision = row.get('result_completion') or {}, row.get('view') or {}, row.get('decision') or {}
     status = row.get('execution_status')
     if row.get('result_unverified'):
@@ -1190,34 +1278,30 @@ def display_outcome(row, report):
         return ('running' if status in RUNNING else None), None
     if row.get('state') == 'running':
         return 'running', None
+    if row.get('decision_batch') and not decision:
+        return 'not_finished', None
     if row.get('result_kind') == 'writing':
         if status not in (*TERMINAL, *RUNNING):
             return None, None
         return ('completed' if row['bucket'] == 'clear' else 'not_finished'), None
-    if report and report.get('schema_version') == 'check_runner/v1':
-        if problem := _checker_problem(report, row['label']):
-            return problem
-    elif report:
-        coverage = report['coverage_snapshot']
-        objects = {obj['object_id']: obj.get('name') for obj in coverage.get('objects') or []}
-        aspects = {check['check_id']: check.get('label') for check in coverage['checks']}
-        layered = report.get('evidence_policy') == 'layered_evidence/v1'
-        issues = {(item['object_id'], item['check_id']) for item in report['items']
-                  if _item_status(item, layered) == 'issue'}
-        if issues:
-            for object_id in coverage['object_ids']:
-                for check_id in coverage['check_ids']:
-                    if (object_id, check_id) in issues:
-                        representative = _reader_issue_name(objects.get(object_id), aspects.get(check_id))
-                        if representative:
-                            return 'problem', representative
-            return 'problem', None
+    if report:
+        from app.services.saved_run_status import project_verified_report
+
+        facts = project_verified_report(status, 'check', report, trace=completion_trace(child or {}),
+            version=loads_json((child or {}).get('skill_version_snapshot_json'), {}) or {}, object_label=row['label'])
+        if facts['has_issues']:
+            return 'problem', facts.get('summary')
+        if facts['state'] == 'incomplete':
+            return 'not_finished', None
+        if facts['needs_manual'] or facts['state'] == 'coverage_unknown':
+            return 'manual', facts.get('summary')
+        return ('clear' if facts['can_claim_clear'] else 'completed'), None
     if decision:
         for check in decision['rules']['checks']:
             if (decision['checks'].get(check['id'], {}).get('hit_count') or 0) > 0:
                 return 'problem', _reader_issue_name(row['label'], check['label'])
     if ((status in TERMINAL and status != 'success') or (c.get('state') == 'incomplete' and (
-            report or c.get('stop_reasons') or view.get('organized') is False or row.get('state') == 'not_checked'))):
+            c.get('stop_reasons') or view.get('organized') is False or row.get('state') == 'not_checked'))):
         return 'not_finished', None
     if status in RUNNING:
         return ('not_finished' if row.get('state') == 'not_checked' else 'running'), None
@@ -1228,10 +1312,6 @@ def display_outcome(row, report):
     if (row.get('state') == 'manual_required' or any(f.get('unverified') for f in (
             *(view.get('fields') or []), *(view.get('sections') or [])))):
         return 'manual', None
-    if report and (c.get('manual_count') or c.get('state') == 'coverage_unknown'):
-        return 'manual', None
-    if report and c.get('can_claim_clear') is True:
-        return 'clear', None
     return 'completed', None
 
 

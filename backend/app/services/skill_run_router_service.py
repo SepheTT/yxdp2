@@ -637,7 +637,7 @@ def _top_level_run_filters(alias, archived):
 
 def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_version_id=None, status=None,
                     date_from=None, date_to=None, keyword=None, conclusion=None, edited=False,
-                    completion=None, limit_code=None, archived=False, record_access=None):
+                    completion=None, limit_code=None, archived=False, only_mine=False, record_access=None):
     """The top-level runs a reader may list; shared by the list page and its export."""
     if (limit_code is not None or archived) and role != 'admin':
         raise SkillRunRouteError(403, 'admin_filter_required')
@@ -654,6 +654,9 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
         f"((NOT EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id) AND {visible}) OR {record_sql})",
         "(NOT EXISTS (SELECT 1 FROM workflow_v2_iteration_items bi WHERE bi.parent_run_id=gr.run_id) OR gr.user_id=%s OR %s='admin')"]
     params = [*params, *record_params, user_id, role]
+    if only_mine:
+        clauses.append("gr.user_id=%s")
+        params.append(user_id)
     for column, value in (("gr.skill_id",skill_id),("gr.skill_version_id",skill_version_id),("gr.status",status)):
         if value:
             clauses.append(column+"=%s")
@@ -781,12 +784,13 @@ RUN_ARCHIVE_LOCAL_SQL = f"""{RUN_ARCHIVE_TERMINAL_PARENT_SQL}
             WHERE st.task_id = gr.scheduled_task_id AND st.skill_id = gr.skill_id AND st.user_id = gr.user_id
         )))"""
 # Only these rows can take a specialized ACL path before ordinary admin access.
-RUN_ARCHIVE_ACL_CANDIDATE_SQL = """(
+RUN_ARCHIVE_SPECIAL_ACL_SQL = """(
     strpos(COALESCE(gr.inputs_json, ''), '"_document_sections"') > 0
     OR strpos(COALESCE(gr.inputs_json, ''), '"_table_review"') > 0
     OR strpos(COALESCE(gr.inputs_json, ''), '"_batch_check"') > 0
-    OR EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id = gr.run_id)
 )"""
+RUN_ARCHIVE_ACL_CANDIDATE_SQL = f"""({RUN_ARCHIVE_SPECIAL_ACL_SQL}
+    OR EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id))"""
 
 
 def run_archive_read_error(conn, run_id, *, user_id, role):
@@ -803,6 +807,8 @@ def list_skill_runs(
     completion: str | None = None,
     limit_code: str | None = None,
     archived: bool = False,
+    only_mine: bool = False,
+    include_legacy_outcome: bool = True,
     date_from: str | None = None,
     date_to: str | None = None,
     keyword: str | None = None,
@@ -829,9 +835,11 @@ def list_skill_runs(
     where, params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword,
         conclusion=conclusion, edited=edited, completion=completion, limit_code=limit_code, archived=archived,
-        record_access=record_access)
+        only_mine=only_mine, record_access=record_access)
     base = RUN_LIST_FROM
-    archive_acl_sql = RUN_ARCHIVE_ACL_CANDIDATE_SQL if role == 'admin' else 'FALSE'
+    # Paging has already applied the same current patient-record and attachment ACL.
+    archive_acl_sql = RUN_ARCHIVE_SPECIAL_ACL_SQL if role == 'admin' else 'FALSE'
+    legacy_outcome_sql = RUN_CONCLUSION_SQL if include_legacy_outcome else 'NULL'
     # Server-side role flag as a literal keeps the page-key placeholders in order.
     admin_sql = 'TRUE' if role == 'admin' else 'FALSE'
     total = fetch_one(conn, "SELECT COUNT(1) AS total "+base+where, tuple(params))
@@ -843,7 +851,7 @@ def list_skill_runs(
         NULL AS case_id,COALESCE(NULLIF(s.skill_name,''),s.skill_code,gr.skill_id,gr.run_id) AS case_name,
         COALESCE(NULLIF(s.skill_name,''),'能力运行') AS display_title,
         COALESCE(s.skill_code,'GENERAL') AS patient_id_masked,'[]' AS review_types_json,
-        gr.status,NULL AS result_schema_version,COALESCE(("""+RUN_CONCLUSION_SQL+"""),'') AS final_outcome,
+        gr.status,NULL AS result_schema_version,COALESCE(("""+legacy_outcome_sql+"""),'') AS final_outcome,
         EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id
                 WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id) AS edited,gr.created_at,gr.duration_ms,
         COALESCE(gr.user_id,'system') AS operator, gr.completion_summary_json, """+RUN_LIST_COMPLETION_STATE_SQL+"""
@@ -854,15 +862,15 @@ def list_skill_runs(
         tuple([*params, page_size, max(page - 1, 0) * page_size]))
     page_run_ids = [row['run_id'] for row in rows]
     subjects = _run_list_subjects(conn, page_run_ids)
-    result_facts = read_authorized_run_status_facts(conn, page_run_ids)
     for row in rows:
-        row['result_status_facts'] = result_facts.get(row['run_id'])
         if row.pop('archive_acl_candidate', False) and row['can_archive']:
             row['can_archive'] = not run_archive_read_error(conn, row['run_id'], user_id=user_id, role=role)
         row['display_subtitle'] = subjects.get(row['run_id'], '文本输入')
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
+    result_facts = read_authorized_run_status_facts(conn, page_run_ids)
     # Only small saved summaries, including unknown for pre-backfill rows.
     for row in rows:
+        row['result_status_facts'] = result_facts.get(row['run_id'])
         summary = loads_json(row.pop('completion_summary_json'), None)
         state = row.pop('display_completion_state', None)
         if state == 'incomplete' and (summary or {}).get('state') != 'incomplete':
@@ -875,12 +883,12 @@ def list_skill_runs(
     # Filter choices follow the data the reader can see: skills over every visible run, conclusions
     # over the runs of the chosen skill (an author's options differ from skill to skill).
     every, every_params = _run_list_where(conn, user_id=user_id, role=role, department=department, archived=archived,
-        record_access=record_access)
+        only_mine=only_mine, record_access=record_access)
     skills = fetch_all(conn, "SELECT DISTINCT gr.skill_id, COALESCE(NULLIF(s.skill_name,''),gr.skill_id) AS skill_name "
                        + base + every + " ORDER BY skill_name", tuple(every_params))
     scoped, scoped_params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword, archived=archived,
-        record_access=record_access)
+        only_mine=only_mine, record_access=record_access)
     # Compute each visible run's conclusion once before filtering and categorizing it.
     present = {r['c'] for r in fetch_all(conn, f"WITH visible_conclusions AS MATERIALIZED ("
         f"SELECT ({RUN_CONCLUSION_SQL}) AS conclusion " + base + scoped + ") "
@@ -1374,8 +1382,9 @@ def get_skill_run_detail(
             analysis['patient_record_report_view'] = {**analysis['patient_record_report_view'], 'result_completion': c}
         if normalized.get('result_view'):
             normalized['result_view']['result_completion'] = c
-    from app.services.saved_run_status import read_authorized_run_status_facts
-    normalized['result_status_facts'] = read_authorized_run_status_facts(conn, [run_id]).get(run_id)
+    from app.services.saved_run_status import read_authorized_run_detail_status
+    normalized['result_status_facts'] = read_authorized_run_detail_status(
+        conn, run_id, user_id=user_id, role=role, inputs=detail.get('inputs') or {})
     from app.services.skill_result_view_service import result_reader_view
     normalized['technical_access'] = role == 'admin'
     if role != 'admin':
