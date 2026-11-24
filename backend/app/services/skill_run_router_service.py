@@ -1339,6 +1339,7 @@ def get_skill_run_detail(
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import (
             author_view, completion_view, run_uses_files, run_without_knowledge_scope, with_run_warnings,
+            with_record_source_labels,
         )
         from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
         normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
@@ -1346,6 +1347,7 @@ def get_skill_run_detail(
             run_id=run_id, version_id=detail.get('skill_version_id'), read_writing_excerpt=read_excerpt),
             detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized,
                 read_writing_excerpt=read_excerpt))
+        normalized['result_view'] = with_record_source_labels(conn, normalized['result_view'], user_id=user_id, role=role)
     from app.services.skill_result_view_service import result_view_source
     normalized['result_view_source'] = result_view_source({**detail, **author}, author_result, conn)
     from app.services.patient_record_run_access import bound_run_version_status

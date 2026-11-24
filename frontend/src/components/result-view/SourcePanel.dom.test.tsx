@@ -266,7 +266,8 @@ test('denied, missing or mismatched table identity only keeps the saved row loca
       ...(outcome === 'hash' && {file_hash:'另一个版本'})};
     panel({...value, ...(outcome === 'missing-sheet' && {table_ref:{...tableRef,sheet:undefined}}),
       ...(outcome === 'row' && {location:{row:4,sheet:'合成表'}})});
-    await screen.findByText('第 3 行 · 这次没有能核对的表头');
+    await screen.findByText(outcome === 'denied' ? '原表暂时无法读取。' : outcome === 'missing'
+      ? '这份原表没有可核对的表头。' : '这段摘录未能与原表对应。');
     assert.equal(screen.queryByRole('table'), null);
     assert.ok(screen.getByText('合成摘录 > 5'));
     assert.equal(screen.queryByText(/不得冒用/), null);

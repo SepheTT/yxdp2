@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RecordExcerpt } from "./RecordExcerpt";
+import { cleanSourceTitle } from "@/lib/result-markdown";
+import { RecordExcerpt, SnapshotText } from "./RecordExcerpt";
 import { getPatientRecordPageContent, patientRecordPageImage, getPatientRecordSnapshotDetail, getPatientRecordUnitExcerpt,
   getTableReviewItem, getSupplementSource, getSkillRunKnowledgeSourceMeta, getSkillRunKnowledgeSourceDownloadUrl,
   getLabelLibraryLabel,
@@ -80,10 +81,12 @@ export function sourceLabel(source: ResultSource | undefined, id: string, refs?:
       return otherDate && otherDate.slice(0, 4) !== date.slice(0, 4);
     });
     const row = Number.isSafeInteger(loc.row_no) && Number(loc.row_no) >= 0 ? `第${Number(loc.row_no) + 1}行` : '';
-    return [source.document_name || "病历原文", date ? (crossYear ? date : date.slice(5)) : '', page ? `第${page}页` : '', row].filter(Boolean).join(' · ');
+    const number = refs && loc.kind === "snapshot_detail" ? Object.entries(refs).filter(([, ref]) => ref?.source_kind === source.source_kind)
+      .findIndex(([ref]) => ref === id) + 1 : 0;
+    return [source.document_name ? cleanSourceTitle(source.document_name) : `病历原文${number > 0 ? ` ${number}` : ""}`, date ? (crossYear ? date : date.slice(5)) : '', page ? `第${page}页` : '', row].filter(Boolean).join(' · ');
   }
   if (source.source_kind === "table_object") return source.row ? `原表第${source.row}行${source.column_name && source.column_name !== '对象原文' ? ` · ${source.column_name}` : ''}` : "原表";
-  return `${source.document_name || (source.source_kind === 'skill_rule' ? '本院规则' : '资料出处')}${page ? ` 第${page}页` : ''}`;
+  return `${cleanSourceTitle(source.document_name || (source.source_kind === 'skill_rule' ? '本院规则' : '资料出处'))}${page ? ` 第${page}页` : ''}`;
 }
 
 type TextRange = [number, number];
@@ -124,8 +127,12 @@ function LocatedExcerpt({text, source, start, end}: {text: string; source: Resul
 
 function Excerpt({source, highlighted = false}: {source: ResultSource; highlighted?: boolean}) {
   const quote = savedQuote(source) || '（这条出处没有保存原文片段）';
+  const formatted = /^\s*(?:["[{]|#{1,6} |[-*] )/.test(quote);
   return <blockquote className="whitespace-pre-wrap break-words rounded-md border border-faint px-3 py-2 text-sm leading-7">
-    {highlighted ? <mark className="bg-yellow-200 text-foreground">{quote}</mark> : quote}
+    {formatted ? (["record", "record_fact", "mda_medcase"].includes(source.source_kind || "")
+      ? <SnapshotText text={quote} end={highlighted ? Array.from(quote).length : 0} />
+      : <RecordExcerpt text={quote} highlighted={highlighted} />)
+      : highlighted ? <mark className="bg-yellow-200 text-foreground">{quote}</mark> : quote}
   </blockquote>;
 }
 
@@ -261,8 +268,13 @@ function SnapshotRecord({locators, source}: {locators: Location[]; source: Resul
     return () => {active = false;};
   }, [locators]);
   const returned = loaded?.locators === locators ? loaded.rows : undefined;
-  const rows = returned?.map((row, index) => row && typeof row.data_content === 'string'
-    && row.version_id === locators[index].version_id && row.detail_id === locators[index].detail_id ? row : null);
+  const rows = returned?.map((row, index) => {
+    const loc = locators[index];
+    return row && typeof row.data_content === 'string' && row.version_id === loc.version_id
+      && row.detail_id === loc.detail_id && (!loc.parse_run_id || row.parse_run_id === loc.parse_run_id)
+      && !recordIdentityConflict(source, loc)
+      && (!loc.record_document_id || row.document?.document_id === loc.record_document_id) ? row : null;
+  });
   const windows = rows?.map((row, index): TextRange | null => {
     const loc = locators[index];
     if (!row || recordIdentityConflict(source, loc) || !loc.parse_run_id || row.parse_run_id !== loc.parse_run_id
@@ -280,7 +292,8 @@ function SnapshotRecord({locators, source}: {locators: Location[]; source: Resul
       const window = windows?.[index];
       offset += (excerpts[index]?.length || 0) + 1;
       const range: TextRange | null = window && start < end ? [window[0] + start, window[0] + end] : null;
-      return <div key={index} className="whitespace-pre-wrap break-words text-sm leading-7"><MarkedOriginal text={row.data_content} range={range} /></div>;
+      const [from, to] = range ? range.map(value => Array.from(row.data_content.slice(0, value)).length) : [0, 0];
+      return <SnapshotText key={index} text={row.data_content} start={from} end={to} />;
     })}
     {!match && <>
       {returned?.some(row => !row) ? <p role="status">原记录读取失败，以下保留已保存的摘录。</p>
@@ -401,12 +414,12 @@ export function TableRecord({source, related = [], runId, itemIndex}: {
   const owner = itemIndex === undefined ? source.parent_run_id || runId : runId;
   const index = itemIndex ?? source.item_index ?? 'current';
   const request = owner ? `${owner}:${index}` : null;
-  const [response, setResponse] = useState<{request: string; table?: TableSourceDisplay}>();
+  const [response, setResponse] = useState<{request: string; table?: TableSourceDisplay; failed?: boolean}>();
   useEffect(() => {
     let active = true;
     if (owner && request) void getTableReviewItem(owner, index, true)
       .then(value => {if (active) setResponse({request, table: value.source_table});})
-      .catch(() => {if (active) setResponse({request});});
+      .catch(() => {if (active) setResponse({request, failed: true});});
     return () => {active = false;};
   }, [owner, index, request]);
   const current = response?.request === request ? response : undefined;
@@ -414,7 +427,8 @@ export function TableRecord({source, related = [], runId, itemIndex}: {
   const original = current?.table && spreadsheetSource(current.table, [source, ...related]);
   return <div className="space-y-2">{original || <>
     {loading ? <p role="status" className="text-xs text-muted-foreground">正在读取原表…</p> : <p className="text-xs text-muted-foreground">
-      {source.row ? `第 ${source.row} 行 · ` : ''}这次没有能核对的表头
+      {current?.failed || !request ? '原表暂时无法读取。' : current?.table
+        ? '这段摘录未能与原表对应。' : '这份原表没有可核对的表头。'}
     </p>}
     {savedQuote(source) && <RecordExcerpt text={savedQuote(source)} highlighted={false} format="record-fields" />}
   </>}</div>;

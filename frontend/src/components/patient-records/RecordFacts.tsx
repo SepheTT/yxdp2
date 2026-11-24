@@ -162,6 +162,18 @@ function FactDetails({ fact, onLocate, canReadRaw }: {
     });
     return sources.length ? [{ key, label, sources }] : [];
   });
+  const byDocument = new Map<string, {source: PatientRecordFactSource; fields: Map<string, {label: string; source: PatientRecordFactSource}>}>();
+  for (const {label, sources} of bindings) {
+    for (const source of sources) {
+      const loc = source.locator;
+      if (!loc) continue;
+      const key = JSON.stringify([loc.version_id, loc.parse_run_id, loc.record_document_id || loc.detail_id]);
+      const doc = byDocument.get(key) ?? {source, fields: new Map()};
+      const position = JSON.stringify([label, loc.detail_id, loc.unit_id, loc.start, loc.end, source.json_pointer]);
+      doc.fields.set(position, {label, source});
+      byDocument.set(key, doc);
+    }
+  }
   const type = recordFieldValue(fact.fields.order_type);
   const frequency = recordFieldValue(fact.fields.frequency);
   const realFrequency = isOrderType(frequency) ? "" : frequency;
@@ -171,7 +183,12 @@ function FactDetails({ fact, onLocate, canReadRaw }: {
     <div className="mt-1 space-y-1">
       {type ? <p>医嘱类型：{type}</p> : null}
       {realFrequency ? <p>频次：{realFrequency}</p> : null}
-      {bindings.map(({ key, label, sources }) => <div key={key}>{label}<SourceLinks sources={sources} onLocate={onLocate} canReadRaw={canReadRaw} /></div>)}
+      {[...byDocument].map(([key, {source, fields}]) => <details key={key}>
+        <summary className="cursor-pointer text-primary">{sourceTitle(source)}</summary>
+        <ul className="pl-4">{[...fields].map(([position, {label, source: fieldSource}]) => <li key={position}>
+          <button type="button" className="text-primary underline" onClick={() => onLocate(fieldSource)}>{label}</button>
+        </li>)}</ul>
+      </details>)}
     </div>
   </details>;
 }

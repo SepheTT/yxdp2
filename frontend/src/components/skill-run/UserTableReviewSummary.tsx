@@ -1,4 +1,5 @@
 "use client";
+import {AdminTechnicalDetails} from "@/components/shared/AdminTechnicalDetails";
 import {ItemReviewControl,ItemReviewProvider} from "@/components/result-view/ItemReviews";
 import { resultVisibility, resultVisibilityNotice, type ResultDisplay } from "@/lib/result-visibility";
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -22,7 +23,7 @@ export function tableReviewDownloadName(date = new Date()) {
   const pad = (n: number) => String(n).padStart(2,'0');
   return `明细总表-${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}.xlsx`;
 }
-export function UserTableReviewSummary({ runId, runStatus, embedded = false, onReady, onOverviewChange, onSummaryChange }: { onSummaryChange?: (summary: BatchCompletionSummary | null) => void; onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean }) {
+export function UserTableReviewSummary({ runId, runStatus, embedded = false, technicalAccess, onReady, onOverviewChange, onSummaryChange }: { onSummaryChange?: (summary: BatchCompletionSummary | null) => void; onOverviewChange?: (overview: import("react").ReactNode) => void; onReady?: (ready: boolean) => void; runId: string; runStatus?: string; embedded?: boolean; technicalAccess?: boolean }) {
   const { user } = useAuth();
   const [stopPhase,setStopPhase]=useState<'idle' | 'requesting' | 'waiting'>('idle');
   const stopRequest = useRef<string | null>(null);
@@ -109,16 +110,15 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
     {stopPhase === 'waiting' ? <p role="status">已请求停止，正在等待审核结束；结果会自动刷新。</p> : null}
     {active && <p className="text-sm" role="status">自动刷新中 · {updatedAt ? `上次更新 ${updatedAt.toLocaleTimeString('zh-CN',{hour12:false})}` : '正在读取首个结果'}</p>}
     {summary?.check_runner_summary && <details><summary className="cursor-pointer text-sm text-muted-foreground">检查明细汇总</summary><CheckRunnerSummary summary={summary.check_runner_summary}/></details>}
-    {summary && !active && summary.completion ? <details><summary className="cursor-pointer text-sm text-muted-foreground">逐项检查情况</summary><p className="text-sm">{summary.completion.notice}</p></details> : null}
     {/* The table reads its rows at once, alongside the summary; later summary refreshes reload it. */}
     {summary && <BatchResultTable runId={runId} legacyDetailAvailable onOverviewChange={onOverviewChange} refreshKey={refreshes > 1 ? refreshes : 0}
       legacyDetail={row => { const item = summary?.items.find(i => i.item_index === row.item_index);
-        return item ? <TableObjectReport runId={runId} item={item} /> : <p role="status">{summary ? "这一份还没有结果。" : "正在读取…"}</p>; }} />}
+        return item ? <TableObjectReport runId={runId} item={item} technicalAccess={technicalAccess === true} /> : <p role="status">{summary ? "这一份还没有结果。" : "正在读取…"}</p>; }} />}
   </section>;
 }
 
 // The table carries one row per object; an older-format report is fetched when the reader opens that object.
-function TableObjectReport({ runId, item }: { runId: string; item: Item }) {
+function TableObjectReport({ runId, item, technicalAccess }: { runId: string; item: Item; technicalAccess: boolean }) {
   const [loaded, setLoaded] = useState<{ key: string; value: Item } | null>(null);
   const [failed, setFailed] = useState(false);
   // Refetch when the object changes state (e.g. finishes while open); a list that already carries the report needs no fetch.
@@ -145,11 +145,11 @@ function TableObjectReport({ runId, item }: { runId: string; item: Item }) {
       {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} inProgress={processing}
         tableSource={{runId, itemIndex: i.item_index}} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
       </ItemReviewProvider>
-      {(i.tool_calls || i.deliveries || i.child_run) && <details><summary>技术详情（排查用）</summary>
+      {(i.tool_calls || i.deliveries || i.child_run) && <AdminTechnicalDetails authorized={technicalAccess} title="技术详情（排查用）">{() => <>
         {i.child_run ? <p>子运行：<a className="underline" href={`/skill-runs/${i.child_run.run_id}`}>{i.child_run.run_id}</a> · 版本 {i.child_run.skill_version_id}</p> : null}
         {i.error_code ? <p>技术失败：{i.error_code}</p> : null}
         <pre className="whitespace-pre-wrap text-xs">{JSON.stringify({tools:i.tool_calls,deliveries:i.deliveries,child_run:i.child_run,completion:i.result?.check_runner_report?.completion || i.result?.check_items_report?.completion},null,2)}</pre>
-      </details>}
+      </>}</AdminTechnicalDetails>}
     </>}
   </div>;
 }

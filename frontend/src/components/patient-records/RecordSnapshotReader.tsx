@@ -1,101 +1,20 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
-import { HIS_FIELD_LABELS } from "@/lib/record-field-labels";
+import { SnapshotText } from "@/components/result-view/RecordExcerpt";
+export { SnapshotText } from "@/components/result-view/RecordExcerpt";
 import { getPatientRecordDirectory, getPatientRecordSnapshotDetail, getPatientRecordUnitContent,
   downloadPatientRecordOriginal, type PatientRecordDirectory, type PatientRecordSnapshotDocument,
   type PatientRecordSnapshotDetail, type PatientRecordSearchHit, type PatientRecordFactSource, type PatientRecordProgress } from "@/lib/api";
-import { codePointParts, locationLabel } from "@/lib/patient-record-location";
+import { locationLabel } from "@/lib/patient-record-location";
 import { patientRecordError, EMPTY_HIS_MESSAGE } from "@/lib/patient-records";
 import { RecordDirectory } from "./RecordDirectory";
 import { RecordSearch } from "./RecordSearch";
 import { RecordFacts } from "./RecordFacts";
-
-function parseStructuredText(text: string): object | null {
-  if (!/^\s*[\[{]/.test(text)) return null;
-  try {
-    const value: unknown = JSON.parse(text);
-    return value !== null && typeof value === "object" ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function JsonSnapshotText({ text, fields, start, end }: {
-  text: string; fields: Record<string, unknown>; start: number; end: number;
-}) {
-  const tokens = [...text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]:,]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/g)];
-  const positions = new Map<string, RegExpMatchArray[]>();
-  let depth = 0;
-  for (const [index, token] of tokens.entries()) {
-    if (token[0] === "{" || token[0] === "[") depth++;
-    else if (token[0] === "}" || token[0] === "]") depth--;
-    else if (token[0] === ":" && depth === 1) {
-      const key = JSON.parse(tokens[index - 1][0]) as string;
-      const matches = positions.get(key) ?? [];
-      matches.push(tokens[index + 1]);
-      positions.set(key, matches);
-    }
-  }
-  const rows = Object.entries(fields).flatMap(([key, field]) => {
-    if (!Object.prototype.hasOwnProperty.call(HIS_FIELD_LABELS, key) ||
-        (typeof field !== "string" && typeof field !== "number") ||
-        (typeof field === "string" && parseStructuredText(field))) return [];
-    const matches = positions.get(key);
-    if (matches?.length !== 1) return [];
-    const token = matches[0];
-    const isString = typeof field === "string";
-    const original = isString ? token[0].slice(1, -1) : token[0];
-    const offset = Array.from(text.slice(0, token.index! + (isString ? 1 : 0))).length;
-    const left = Math.max(0, start - offset);
-    const right = Math.min(Array.from(original).length, end - offset);
-    const parts = left < right && original === String(field)
-      ? codePointParts(original, left, right) : [String(field), "", ""];
-    return [{ key, parts, fieldMark: left < right && original !== String(field) }];
-  });
-  return rows.length ? <dl className="space-y-1 break-words" aria-label="冻结原文">
-    {rows.map(({ key, parts: [before, match, after], fieldMark }) => <div key={key} className="flex gap-2">
-      <dt className="font-medium">{HIS_FIELD_LABELS[key]}</dt>
-      <dd className="whitespace-pre-wrap">{fieldMark ? <mark title="定位到字段">{before}</mark> : <>{before}{match ? <mark>{match}</mark> : null}{after}</>}</dd>
-    </div>)}
-  </dl> : <p>这段原文暂无法直接阅读。</p>;
-}
-
-export function SnapshotText({ text, start = 0, end = 0 }: { text: string; start?: number; end?: number }) {
-  const parsed = parseStructuredText(text);
-  if (parsed) {
-    if (Array.isArray(parsed) || !Object.keys(parsed).length) return <p>这段原文暂无法直接阅读。</p>;
-    return <JsonSnapshotText text={text} fields={parsed as Record<string, unknown>} start={start} end={end} />;
-  }
-  const [prefixText, markedText, restText] = codePointParts(text, start, end);
-  if (markedText.includes("\n")) return <div className="break-words whitespace-pre-wrap leading-7" aria-label="冻结原文">
-    {prefixText}<mark>{markedText}</mark>{restText}
-  </div>;
-  let offset = 0;
-  const lines = text.split("\n");
-  return <div className="break-words whitespace-pre-wrap leading-7" aria-label="冻结原文">
-    {lines.map((line, index) => {
-      const length = Array.from(line).length;
-      const heading = /^#{1,6}\s+/.exec(line);
-      const field = /^[-*]\s+(?=.*[:：])/.exec(line);
-      const prefix = (heading || field)?.[0].length ?? 0;
-      const left = Math.max(0, start - offset), right = Math.min(length, end - offset);
-      const hidden = right > left && left < prefix ? 0 : prefix;
-      const visible = line.slice(hidden);
-      const [before, match, after] = right > left
-        ? codePointParts(visible, Math.max(0, left - hidden), right - hidden) : [visible, "", ""];
-      offset += length + 1;
-      const content = <>{before}{match ? <mark>{match}</mark> : null}{after}</>;
-      if (heading) return <div key={index} className="font-semibold" role="heading" aria-level={3}>{content}</div>;
-      if (field) return <div key={index} className="border-b border-border pl-2">{content}</div>;
-      return <Fragment key={index}>{content}{index + 1 < lines.length ? "\n" : ""}</Fragment>;
-    })}
-  </div>;
-}
 
 export function RecordSnapshotReader({ versionId, detailId, unitId, highlightStart, highlightEnd, refreshKey,
   showEmptySourceMessage = true, canReadRaw = false, onLocation, hasPublished, progress, onOrganized }: { versionId: string; detailId?: string | null; unitId?: string | null;

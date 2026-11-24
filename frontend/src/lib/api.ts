@@ -11920,10 +11920,11 @@ export type ResultViewHeader = { run_id: string; skill_id: string; skill_version
 export type ResultFieldView = { key: string; label: string; type: 'choice' | 'text' | 'cited_text'; options: string[];
   multi: boolean; value: string | string[]; sources: string[]; unverified: boolean; edit?: ResultEditMark | null };
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
-  unverified: boolean; edit?: ResultEditMark | null };
+  unverified: boolean; edit?: ResultEditMark | null; reader_parts?: {text: string; reason?: string}[] };
 export type AuthorResultView = {
+  evidence_review?: {number: number; text: string; reasons: string[]}[];
   supplementary_notes?: string[];
-  item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
+  item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[]; targets?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
   writing_metrics?: { section_count: number; character_count: number; source_count: number; pending_sentence_count: number };
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
   conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;
@@ -12306,7 +12307,7 @@ export type BatchReport = {
   confirmed?: boolean;
   can_confirm?: boolean;
   delivery_scope?: {check: string; summary: string; verification: string} | null;
-  delivery_facts?: {check: 'complete' | 'incomplete' | 'unknown'; summary: 'complete' | 'incomplete' | 'unknown'; verification: 'needs_review' | 'unknown'};
+  delivery_facts?: {check: 'complete' | 'incomplete' | 'unknown'; summary: 'complete' | 'incomplete' | 'unknown'; verification: 'needs_review' | 'unknown' | 'verified'};
   delivery_details?: {label: string; item_index: number; child_run_id?: string | null; check?: string; verification?: string}[];
   runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   parent_run_id: string;

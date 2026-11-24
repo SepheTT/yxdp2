@@ -12,7 +12,7 @@ const {CheckItemsReport}=require('./CheckItemsReport') as typeof import('./Check
 const {report,item}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support') as typeof import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
 afterEach(cleanup);
 const matrix = () => within(screen.getByRole('table',{name:'本次检查的对象'}));
-const detail = () => within(screen.getByRole('complementary',{name:'理由与原文'}));
+const detail = () => within(screen.getByRole('complementary',{name:'原文'}));
 const pick = (name: RegExp) => fireEvent.click(matrix().getByRole('button',{name}));
 const notes = () => fireEvent.click(screen.getByRole('button',{name:/更多说明/}));
 function value(items: CheckItem[]): CheckItemsReportValue {
@@ -38,7 +38,7 @@ test('groups the headline, preserves each record reason and binds both sources t
   const source = detail().getByText('参考片段 2').closest('section');
   assert.equal(source?.dataset.sourceSelected,'true');
   assert.ok(within(source!).getByRole('link',{name:'打开原文'}));
-  assert.ok(detail().getByText(/原因 2 见 依据原文第1条/));
+  assert.equal(detail().queryByText(/原因 2 见 依据原文第1条/), null);
   assert.equal(detail().queryByText('参考片段 1'),null);
   assert.deepEqual(v,saved);
 });
@@ -94,17 +94,14 @@ test('outer success does not hide unfinished entries or publish rejected replies
   assert.equal(v.items[4].basis[0].quote,quote);
   assert.equal(screen.queryByText(/查看原始摘录/),null);
 });
-test('unstructured originals retain comparison signs and literal Markdown characters', () => {
-  const values=['> 5','# 注意\n- 没有键和值\n> 5'];
-  for (const quote of values) {
-    const entry=item(1,'issue');
-    entry.basis=[{...entry.basis[0],source_ref:'table_synthetic',quote}];
-    const view=render(<CheckItemsReport report={value([entry])}/>);
-    const excerpt=view.getByRole('complementary',{name:'理由与原文'}).querySelector('blockquote');
-    assert.equal(excerpt?.textContent,quote);
-    assert.equal(excerpt?.querySelector('h1,h2,h3,h4,h5,h6,ul,blockquote'),null);
-    view.unmount();
-  }
+test('originals format headings and lists while keeping comparison signs and literal prose', () => {
+  const entry=item(1,'issue');
+  entry.basis=[{...entry.basis[0],source_ref:'table_synthetic',quote:'# 注意\n> 5\n- 5\n- 没有键和值\n**原字**'}];
+  const view=render(<CheckItemsReport report={value([entry])}/>);
+  const excerpt=within(view.getByRole('complementary',{name:'原文'}).querySelector('blockquote')!);
+  assert.ok(excerpt.getByRole('heading',{name:'注意'}));
+  assert.equal(excerpt.getByRole('listitem').textContent,'没有键和值\n**原字**');
+  assert.ok(excerpt.getByText(/> 5 - 5/));
 });
 test('50×6 table keeps findings and incomplete rows in view and can expand the rest',()=>{
   const v=value(Array.from({length:50},(_,n)=>Array.from({length:6},(_,aspect)=>({
@@ -125,14 +122,15 @@ test('author words and soft evidence warnings do not change manual or issue cate
   assert.ok(detail().getByText('待核'));
   assert.ok(detail().getByText('有些说法没能在原文中找到对应文字，请结合原文核对。'));
 });
-test('the judgment standard and guideline gap are stated once at the report top', () => {
+test('reference gaps appear once at the report top and remain attached to the affected item', () => {
   const v=value([1,2].map(n=>({...item(n,'issue'),policy_applied:true,policy_notice:'通用标准',
     basis_status:{object_original:'verified',reference_original:'not_found'},
     evidence_warnings:[{code:'reference_original_basis_missing'}]})));
   render(<CheckItemsReport report={v}/>);
-  assert.ok(screen.getByText(/通用标准，未引用指南原文/));
-  assert.equal(screen.getAllByText('判断标准').length,1);
-  assert.equal(detail().queryByText(/没有引用依据资料/),null);
+  assert.equal(screen.getAllByText('部分检查项的出处需要核对，请查看对应项。').length, 1);
+  assert.equal(screen.queryByText('判断标准'), null);
+  pick(/记录1.*有问题/);
+  assert.ok(detail().getByText(/没有引用依据资料/));
 });
 test('D26 joins aspect names while leaving frozen records untouched', () => {
   const labels=['核对指标一。','核对 U.S.。','核对字段分隔符是否为;','核对指标、日期、'];
@@ -175,7 +173,7 @@ test('object and array reasons on rejected answers leave the report and unfinish
   ]);
   const view = render(<CheckItemsReport report={v}/>);
   assert.ok(screen.getByRole('heading', {name:'发现 1 个问题'}));
-  assert.ok(detail().getByText('已完成的问题仍可查看'));
+  assert.ok(within(screen.getByRole('region', {name:'存在问题'})).getByText(/已完成的问题仍可查看/));
   for (const name of [/记录2.*未完成/, /记录3.*未完成/]) {
     pick(name);
     assert.ok(screen.getByText('2 项未完成 · 回答内容不完整，未采用'));
@@ -242,7 +240,7 @@ for (const [kind, heading, text] of [
   assert.ok(original.getByRole('heading', {name:'已检查项中未见问题，报告中有内容未核实'}));
   const link = original.getByRole('link', {name:'查看报告中未核实的内容'});
   const target = document.getElementById(link.getAttribute('href')!.slice(1));
-  assert.match(target?.textContent || '', /未能找到对应的已核实原文/);
+  assert.match(target?.textContent || '', /待核/);
   assert.equal(target?.closest('section')?.querySelector('h3')?.textContent, heading);
   assert.equal(author.queryByText('空的已核对说明'), null);
   assert.equal(screen.getAllByText(reason).length, 1);
@@ -253,9 +251,60 @@ test('standalone packet explains its own structured quotation warning', () => {
   const result = value([{...checked, evidence_warnings:[{code:'literal_quote_unverified'}]}]);
   render(<CheckItemsReport report={result} />);
   assert.ok(screen.getByRole('heading', {name:'已检查项中未见问题'}));
-  assert.ok(screen.getByText('部分引用仍需人工核对'));
-  assert.ok(screen.getByText('这段引文没能在原文中逐字找到，请打开原文核对。'));
+  assert.ok(screen.getByText('部分检查项的出处需要核对，请查看对应项。'));
+  pick(/记录1.*未见问题/);
+  assert.ok(detail().getByText('这段引文没能在原文中逐字找到，请打开原文核对。'));
   assert.equal(screen.queryByRole('link', {name:'查看报告中未核实的内容'}), null);
+});
+
+test('a run without an author view shows coverage and reference gaps alongside other manual findings', () => {
+  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+  const coverage = '还有一类资料尚未确认是否需要检查。';
+  const reference = '部分检查项的出处需要核对，请查看对应项。';
+  const manual = '补充资料冲突，请人工核对。';
+  const report = value([{...item(1, 'issue'), evidence_warnings:[{code:'literal_quote_unverified'}]},
+    {...item(2, 'manual_required'), reason:manual}]);
+  const result_completion: NonNullable<CheckItemsReportValue['result_completion']> = {
+    state:'coverage_unknown', label:'覆盖范围待核对', scope_note:coverage, coverage_known:false, expected:null,
+    checked:2, manual_count:1, issue_count:1, pending:[], manual:[{label:'记录2', reason:manual, next_step:'核对原文'}],
+    stop_reasons:[], can_claim_clear:false,
+  };
+  const page = render(<RunResultRenderer detail={{run_id:'standalone', status:'success', runner_scope:'general', events:[],
+    result_completion, analysis_result:{output_object:report}}} />);
+  assert.equal(page.queryByTestId('author-result'),null);
+  assert.equal(page.queryByTestId('original-record'),null);
+  const summary = screen.getByRole('heading',{name:/发现 1 个问题/}).closest('section')!;
+  const coverageLine = within(summary).getByText(coverage);
+  const referenceLine = within(summary).getByText(reference);
+  assert.equal(coverageLine.tagName,'P');
+  assert.equal(referenceLine.tagName,'P');
+  assert.notEqual(coverageLine,referenceLine);
+  assert.equal(screen.getAllByText(reference).length,1);
+  assert.ok(within(screen.getByRole('region',{name:'需人工确认'})).getByText(new RegExp(manual)));
+  fireEvent.click(within(screen.getByRole('region',{name:'存在问题'})).getByRole('button',{name:'出处待核'}));
+  assert.ok(detail().getByText('这段引文没能在原文中逐字找到，请打开原文核对。'));
+});
+
+test('a prefixed repeated-tool stop is replaced only by its own coverage reminder or known completion', () => {
+  const reason = '停止原因：工具和参数连续重复，已停止继续读取';
+  const reminder = '部分内容没查完，请人工核对。';
+  const report = value([item(1, 'no_concern')]);
+  const completion: NonNullable<CheckItemsReportValue['result_completion']> = {
+    state:'coverage_unknown', label:'', coverage_known:false, expected:null, checked:1, pending:[], manual:[],
+    manual_count:0, issue_count:0, stop_reasons:[], can_claim_clear:false,
+    runtime_limits:{message:reason, visibility_version:1, hits:[], frozen_ref:null},
+  };
+  const result = (patch: Partial<typeof completion>) =>
+    <CheckItemsReport report={{...report, result_completion:{...completion,...patch}}} />;
+  const page = render(result({reader_attention:[{text:'另有材料需要核对。', sources:['coverage_gap']}]}));
+  assert.ok(screen.getByText(reason));
+  page.rerender(result({reader_attention:[{text:reminder, sources:['runtime_limits']}]}));
+  assert.equal(screen.queryByText(reason),null);
+  assert.equal(screen.getAllByText(reminder).length,1);
+  page.rerender(result({state:'complete', coverage_known:true}));
+  assert.equal(screen.queryByText(reason),null);
+  page.rerender(result({state:'complete', coverage_known:true, pending:[{label:'待查材料',reason:'未取到',next_step:'请核对原文'}]}));
+  assert.ok(screen.getByText(reason));
 });
 
 test('author and original headings distinguish all clear from a reference or scope gap', () => {
@@ -266,27 +315,38 @@ test('author and original headings distinguish all clear from a reference or sco
     conclusion:{label:'结论', options:[], value:'未发现问题', display:'未发现问题'},
   } satisfies import('@/lib/api').AuthorResultView;
   const scopeNote = '还有一类资料尚未确认是否需要检查。';
-  for (const scenario of ['clear', 'reference', 'scope'] as const) {
+  for (const scenario of ['clear', 'reference', 'scope', 'both'] as const) {
     const checked = item(1, 'no_concern');
-    if (scenario === 'reference') checked.evidence_warnings = [{code:'literal_quote_unverified'}];
+    const hasReferenceGap = scenario === 'reference' || scenario === 'both';
+    if (hasReferenceGap) checked.evidence_warnings = [{code:'literal_quote_unverified'}];
     const report = value([checked]);
-    const hasScopeGap = scenario === 'scope';
+    const hasScopeGap = scenario === 'scope' || scenario === 'both';
     const completion: NonNullable<CheckItemsReportValue['result_completion']> = {
       state:hasScopeGap ? 'coverage_unknown' : 'complete', label:hasScopeGap ? '覆盖范围待核对' : '已完成',
       coverage_known:!hasScopeGap, expected:hasScopeGap ? null : 1, checked:1, manual_count:0, issue_count:0,
       pending:[], manual:[], stop_reasons:[], can_claim_clear:!hasScopeGap,
       scope_note:hasScopeGap ? scopeNote : null,
     };
+    const manual = '补充资料冲突，请人工核对。';
+    const evidence = '部分检查项的出处需要核对，请查看对应项。';
+    const viewWithAttention = scenario === 'both' ? {...view,
+      attention:[{text:manual, group:'manual' as const, sources:['notes']}]} : view;
     const page = render(<RunResultRenderer detail={{run_id:'author-scope', status:'success', runner_scope:'general', events:[],
-      result_completion:completion, result_view:view, analysis_result:{output_object:report}}} />);
+      result_completion:completion, result_view:viewWithAttention, analysis_result:{output_object:report}}} />);
     const original = page.getByTestId('original-record') as HTMLDetailsElement;
     original.open = true;
-    for (const area of [within(page.getByTestId('author-result')), within(original)]) {
+    for (const [index, area] of [within(page.getByTestId('author-result')), within(original)].entries()) {
       const clear = scenario === 'clear';
       assert.ok(area.getByRole('heading', {name:clear ? '未发现问题' : '已检查项中未见问题'}));
       assert.equal(area.queryByText(clear ? '已检查项中未见问题' : '未发现问题'), null);
-      assert.equal(area.queryAllByText('部分引用仍需人工核对').length, scenario === 'reference' ? 1 : 0);
+      assert.equal(area.queryAllByText(evidence).length,
+        hasReferenceGap && index === 0 ? 1 : 0);
       assert.equal(area.queryAllByText(scopeNote).length, hasScopeGap ? 1 : 0);
+      if (scenario === 'both' && index === 0) {
+        assert.equal(area.getByText(scopeNote).closest('details'), null);
+        assert.equal(area.getByText(evidence).closest('details'), null);
+        assert.ok(area.getByText(manual).closest('details'));
+      }
     }
     page.unmount();
   }
@@ -413,6 +473,7 @@ test('supplemental PDF uses its own endpoint; the actual record link still opens
   };
   try {
     render(<CheckItemsReport report={value([row])}/>);
+    pick(/记录1.*有问题/);
     const originals = detail().getAllByRole('link', {name:'打开原文'});
     assert.deepEqual(originals.map(link => link.getAttribute('href')), [
       '/patient-records/encounter-a?version=record-a&page=7',
@@ -440,7 +501,7 @@ test('legacy report preserves business codes and shows the reason saved for manu
   assert.ok(finding.getByText(/检查编码 E1234 的业务条件/));
   assert.ok(finding.getByText(/资料未覆盖编码 E1234，需核对原始说明/));
   assert.ok(finding.getByText('请复核项目 E4321'));
-  assert.ok(detail().getByText('检查编码 E1234 的业务条件'));
+  assert.equal(detail().queryByText('检查编码 E1234 的业务条件'), null);
   assert.equal(screen.queryByText(/其他材料/), null);
 });
 
@@ -480,7 +541,7 @@ test('one reference in prose points to all its excerpts; the second chip selects
   assert.ok(findings.getByRole('button', {name:'依据资料《合成资料》（1）'}));
   fireEvent.click(findings.getByRole('button', {name:'依据资料《合成资料》（2）'}));
 
-  assert.ok(detail().getByText('依据资料《合成资料》（1、2） 记载「第二段摘录」'));
+  assert.equal(detail().queryByText('依据资料《合成资料》（1、2） 记载「第二段摘录」'), null);
   const first = detail().getByRole('heading', {name:'依据资料《合成资料》（1）'}).closest('section')!;
   const second = detail().getByRole('heading', {name:'依据资料《合成资料》（2）'}).closest('section')!;
   assert.equal(first.dataset.sourceSelected, undefined);
