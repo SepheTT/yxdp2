@@ -598,7 +598,15 @@ def continue_parent(conn, run_id, *, user_id):
     validate_packet_snapshot(frozen,run_id=run_id,version_id=parent['skill_version_id'])
     version=fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(parent['skill_version_id'],))
     if not version or version_fingerprint(version)!=frozen['content_hash']:raise HTTPException(409,'PACKET_FREEZE_DRIFT')
-    if parent['run_purpose']=='studio_eval' and load_user(conn,parent['user_id']).role!='admin':raise HTTPException(403,'PACKET_ADMIN_TRIAL_REQUIRED')
+    if parent['run_purpose'] == 'studio_eval' and load_user(conn, parent['user_id']).role != 'admin':
+        from app.services.per_check_packet_contract import object_value
+        from app.services.runtime_capability_catalog_service import assert_packet_v2_catalog_selection
+        try:
+            approved = assert_packet_v2_catalog_selection(object_value(version, 'skill_config'))
+        except ValueError:
+            approved = False
+        if not approved:
+            raise HTTPException(403, 'PACKET_ADMIN_TRIAL_REQUIRED')
     if frozen['object_collection'] in ('medication_entries', 'record_source_rows'):start_run_context(conn,run_id)
     conn.commit()
     with store.executor_lock(conn,run_id) as free:
