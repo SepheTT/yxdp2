@@ -4,10 +4,12 @@ import { localTime } from "@/lib/local-time";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
+import { getRunResultStatus, type RunResultStatusInput } from "@/lib/run-result-status";
+import { formatVersionDisplay } from "@/lib/version-label";
 import { listSkills, listPatientRecordRuns, type SkillItem, type PatientRecordRun } from "@/lib/api";
 import { patientRecordError } from "@/lib/patient-records";
-import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
+
 
 export function RecordRunEntry({ encounterId, versionId, disabled, unavailableReason }: {
   encounterId: string; versionId: string; disabled: boolean; unavailableReason?: string;
@@ -41,7 +43,7 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
         }}>
         <option value="">请选择能力</option>
         {skills.map((skill) => <option key={skill.skill_id} value={skill.skill_id} disabled={skill.run_available === false}>
-          {skill.skill_name}{skill.run_available === false ? "（暂不可用）" : ""} · {skill.runnable_version_number ? `第 ${skill.runnable_version_number} 版` : "已发布"}
+          {skill.skill_name}{skill.run_available === false ? "（暂不可用）" : ""} · {formatVersionDisplay({ versionNumber: skill.runnable_version_number }) ?? "已发布"}
         </option>)}
       </select>
       {loading ? <p role="status">正在读取可运行能力…</p> : !skills.length && !error ? <p>暂无可运行的病历能力。</p> : null}
@@ -51,34 +53,46 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
   </div>;
 }
 
-function RunLine({ run }: { run: PatientRecordRun }) {
-  return <div className="flex flex-wrap items-center gap-3">
-    <span>{run.result_completion ? <Badge variant="outline">{run.result_completion.label}</Badge> : run.conclusion ? <Badge variant="outline">{run.conclusion}</Badge> : <span>{getSkillRunStatusMeta(run.status).label}{run.report_status === "partial" ? " · 部分结果" : ""}</span>}</span>
-    <span className="text-muted-foreground">{run.published_version_number ? `第 ${run.published_version_number} 版` : "历史版本"} · 病历第 {run.upload_sequence} 版</span>
+type RecordRun = PatientRecordRun & RunResultStatusInput;
+
+function RunLine({ run, details = false }: { run: RecordRun; details?: boolean }) {
+  const facts = run.result_status_facts;
+  const status = getRunResultStatus(run);
+  const evidenceNote = facts?.kind === "check" && (
+    facts.state === "incomplete" && facts.needs_manual ? "有部分内容没查全，还有内容需要人工核对。"
+      : facts.state === "incomplete" ? "有部分内容没查全。"
+      : facts.needs_manual || facts.state === "coverage_unknown" ? "有部分内容需要人工核对。" : ""
+  );
+  const note = [status?.detailNote, evidenceNote || (run.record_evidence_status === "partial" ? "已有部分结果，仍有出处需要核对。" : "")].filter(Boolean).join(" · ");
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <RunResultStatusBadge run={run} />
+    <time className="text-muted-foreground" dateTime={run.created_at}>{localTime(run.created_at)}</time>
+    <a className="text-primary hover:underline" href={`/skill-runs/${encodeURIComponent(run.run_id)}`}>查看结果</a>
+    {details ? <span className="text-muted-foreground">
+      能力{formatVersionDisplay({ versionNumber: run.published_version_number }) ?? "历史版本"} · 病历{formatVersionDisplay({ versionNumber: run.upload_sequence }) ?? "历史版本"}
+    </span> : null}
     {run.record_version_status === "voided" ? <span className="text-warning-fg">引用的病历版本已作废</span> : null}
-    <time dateTime={run.created_at}>{localTime(run.created_at)}</time>
-    <a className="text-primary underline" href={`/skill-runs/${encodeURIComponent(run.run_id)}`}>查看结果</a>
-    {run.conclusion ? null : <span className="text-muted-foreground">问题：{run.issue_count == null ? "尚未形成结果" : `${run.issue_count} 项`}</span>}
+    {note ? <p className="basis-full text-xs text-muted-foreground">{note}</p> : null}
   </div>;
 }
 
-function SkillHistory({ encounterId, skillId }: { encounterId: string; skillId: string }) {
+function SkillHistory({ encounterId, skillId, currentRunId }: { encounterId: string; skillId: string; currentRunId: string }) {
   const [runs, setRuns] = useState<PatientRecordRun[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
-    void listPatientRecordRuns(encounterId, 100, 0, { skillId }).then(result => { if (live) setRuns(result.items.slice(1)); })
+    void listPatientRecordRuns(encounterId, 100, 0, { skillId }).then(result => { if (live) setRuns(result.items.filter(run => run.run_id !== currentRunId)); })
       .catch(reason => { if (live) setError(patientRecordError(reason)); });
     return () => { live = false; };
-  }, [encounterId, skillId]);
+  }, [encounterId, skillId, currentRunId]);
   if (error) return <p role="alert">{error}</p>;
   if (!runs) return <p role="status">正在读取历史…</p>;
-  return <ol className="space-y-2 border-l border-border pl-3">{runs.map(run => <li key={run.run_id}><RunLine run={run} /></li>)}</ol>;
+  return <ol className="space-y-2 border-l border-border pl-3">{runs.map(run => <li key={run.run_id}><RunLine run={run} details /></li>)}</ol>;
 }
 
 // One line per skill: its newest result; earlier runs of that skill stay folded.
 export function RecordRunResults({ encounterId }: { encounterId: string }) {
-  const [runs, setRuns] = useState<PatientRecordRun[]>([]);
+  const [runs, setRuns] = useState<RecordRun[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [refresh, setRefresh] = useState(0);
@@ -94,24 +108,35 @@ export function RecordRunResults({ encounterId }: { encounterId: string }) {
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [encounterId, offset, refresh]);
-  return <section className="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="分析结果">
-    <div className="flex items-center justify-between"><h2 className="font-semibold">分析结果</h2>
-      <Button variant="outline" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>刷新结果</Button></div>
-    <p className="text-xs text-muted-foreground">每个能力只显示最近一次，历史收起。</p>
-    {loading ? <p role="status">正在读取分析结果…</p> : error ? <p role="alert">{error}</p>
-      : !runs.length ? <p className="text-sm text-muted-foreground">暂无分析结果。</p> : <ol className="divide-y divide-border">
-        {runs.map((run) => <li key={run.run_id} className="space-y-2 py-3 text-sm">
-          <div className="flex flex-wrap items-center gap-3"><span className="font-medium">{run.skill_name}</span>
-            {(run.history_count ?? 1) > 1 ? <button type="button" className="text-xs text-primary underline" aria-expanded={open === run.skill_id}
-              onClick={() => setOpen(open === run.skill_id ? null : run.skill_id)}>历史 {(run.history_count ?? 1) - 1} 次</button> : null}</div>
-          <RunLine run={run} />
-          {open === run.skill_id ? <SkillHistory encounterId={encounterId} skillId={run.skill_id} /> : null}
+  const checks = runs.filter(run => run.result_status_facts?.kind === "check").slice(0, 2);
+  return <section className="space-y-2 rounded-lg border border-border bg-card p-3" aria-label="这份病历的检查结果">
+    <h2 className="font-semibold">这份病历的检查结果</h2>
+    {loading ? <p role="status" className="text-sm">正在读取运行记录…</p> : error ? <p role="alert" className="text-sm">{error}</p>
+      : !total ? <p className="text-sm text-muted-foreground">这份病历暂无运行记录。</p>
+      : checks.length ? <ul className="divide-y divide-border">
+        {checks.map(run => <li key={run.run_id} className="flex flex-wrap items-start justify-between gap-x-3 py-1.5 text-sm">
+          <strong>{run.skill_name}</strong><RunLine run={run} />
         </li>)}
-      </ol>}
-    <div className="flex items-center gap-3">
-      <Button variant="outline" disabled={loading || offset === 0} onClick={() => setOffset((value) => Math.max(0, value - 20))}>上一页</Button>
-      <span className="text-sm">共 {total} 个能力</span>
-      <Button variant="outline" disabled={loading || offset + 20 >= total} onClick={() => setOffset((value) => value + 20)}>下一页</Button>
-    </div>
+      </ul> : <p className="text-sm text-muted-foreground">本页暂无可确认的检查结果，可查看全部运行。</p>}
+    <details className="text-sm">
+      <summary className="cursor-pointer text-primary">查看全部运行</summary>
+      <div className="mt-2 space-y-2">
+        <Button size="sm" variant="outline" disabled={loading} onClick={() => setRefresh(value => value + 1)}>刷新结果</Button>
+        {!loading && !error && runs.length ? <ol className="divide-y divide-border">
+          {runs.map(run => <li key={run.run_id} className="space-y-1 py-2">
+            <div className="flex flex-wrap items-center gap-3"><span className="font-medium">{run.skill_name}</span>
+              {(run.history_count ?? 1) > 1 ? <button type="button" className="text-xs text-primary hover:underline" aria-expanded={open === run.skill_id}
+                onClick={() => setOpen(open === run.skill_id ? null : run.skill_id)}>历史 {(run.history_count ?? 1) - 1} 次</button> : null}</div>
+            <RunLine run={run} details />
+            {open === run.skill_id ? <SkillHistory key={run.run_id} encounterId={encounterId} skillId={run.skill_id} currentRunId={run.run_id} /> : null}
+          </li>)}
+        </ol> : null}
+        {total > 20 ? <div className="flex items-center gap-3">
+          <Button variant="outline" disabled={loading || offset === 0} onClick={() => setOffset(value => Math.max(0, value - 20))}>上一页</Button>
+          <span>共 {total} 个能力</span>
+          <Button variant="outline" disabled={loading || offset + 20 >= total} onClick={() => setOffset(value => value + 20)}>下一页</Button>
+        </div> : null}
+      </div>
+    </details>
   </section>;
 }

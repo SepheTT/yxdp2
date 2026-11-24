@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   getPatientRecordDirectory, getPatientRecordPageContent, listPatientRecordPages, retryPatientRecordPages,
   type PatientRecordDirectory, type PatientRecordDocument, type PatientRecordPage,
   type PatientRecordPageContent, type PatientRecordSearchHit, type PatientRecordUnit,
-  type PatientRecordFactSource,
+  type PatientRecordFactSource, type PatientRecordProgress,
 } from "@/lib/api";
 import { patientRecordError } from "@/lib/patient-records";
 import type { PageFilter, ReadMode } from "@/lib/patient-record-reading";
@@ -95,8 +96,7 @@ function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPa
   initialUnitId?: string | null; onLocateUnit?: (page: number, unitId: string) => void;
   canRetry: boolean; refreshKey?: string | number; originalRequest?: number; onRetry?: () => void;
 }) {
-  const [mode, setMode] = useState<ReadMode | "facts">("compare");
-  const [factsOpened, setFactsOpened] = useState(false);
+  const [mode, setMode] = useState<ReadMode>("compare");
   const [listOpen, setListOpen] = useState(false);
   const [sidebar, setSidebar] = useState<"documents" | "pages">("documents");
   const [directory, setDirectory] = useState<PatientRecordDirectory | null>(null);
@@ -208,22 +208,6 @@ function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPa
     if (hit.source_kind === "mda_medcase") return;
     locate(hit.page_no, hit.unit_id);
   }
-  function locateFact(source: PatientRecordFactSource) {
-    if (source.page_no === null) return;
-    if (source.can_highlight && source.unit_id) locate(source.page_no, source.unit_id);
-    else {
-      setTarget(null);
-      setSelected(null);
-      setMode("compare");
-      onPage(source.page_no);
-    }
-  }
-  function locateFactPage(pageNo: number) {
-    setTarget(null);
-    setSelected(null);
-    setMode("compare");
-    onPage(pageNo);
-  }
   function changePage(next: number) {
     setTarget(null); setSelected(null); onPage(next);
   }
@@ -241,14 +225,13 @@ function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPa
           {listOpen ? "收起目录" : "展开目录"}
         </Button>
         <div role="group" aria-label="阅读方式" className="flex flex-wrap gap-1">
-          {(["original", "transcript", "compare", "facts"] as const).map((choice) => (
+          {(["original", "transcript", "compare"] as const).map((choice) => (
             <Button key={choice} size="sm" variant={mode === choice ? "default" : "outline"}
               aria-pressed={mode === choice} onClick={() => {
-                if (choice === "facts") setFactsOpened(true);
                 if (choice === "compare" && mode !== "compare") setListOpen(false);
                 setMode(choice);
               }}>
-              {{ original: "原件", transcript: "转录", compare: "对照", facts: "分类信息" }[choice]}
+              {{ original: "原件", transcript: "转录", compare: "对照" }[choice]}
             </Button>
           ))}
         </div>
@@ -259,11 +242,7 @@ function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPa
           <Button variant="outline" size="sm" onClick={() => setReload((value) => value + 1)}>重试</Button>
         </p>
       ) : null}
-      {factsOpened ? <div className={mode === "facts" ? "" : "hidden"}>
-        <RecordFacts versionId={versionId} onLocate={locateFact} onPage={locateFactPage} />
-      </div> : null}
-      <div className={`${mode === "facts" ? "hidden" : ""} ${listOpen ?
-        "grid min-w-0 gap-3 xl:grid-cols-[220px_minmax(0,1fr)]" : "min-w-0"}`}>
+      <div className={listOpen ? "grid min-w-0 gap-3 xl:grid-cols-[220px_minmax(0,1fr)]" : "min-w-0"}>
         {listOpen ? (
           <div className="min-w-0 space-y-2">
             <div role="tablist" aria-label="目录视图" className="flex gap-1">
@@ -286,7 +265,7 @@ function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPa
           className={mode === "compare" ? "grid min-w-0 items-start gap-3 xl:grid-cols-2" : "min-w-0"}>
           {mode !== "transcript" ? (
             <RecordReader versionId={versionId} page={page} pageCount={pageCount}
-              onPage={changePage} selectedUnit={currentSelected} pageQuality={currentContent?.page} keyboardEnabled={mode !== "facts"} />
+              onPage={changePage} selectedUnit={currentSelected} pageQuality={currentContent?.page} />
           ) : null}
           {mode !== "original" ? (
             <div className="min-w-0">
@@ -319,12 +298,54 @@ function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPa
 }
 
 
-export function RecordWorkspace(props: React.ComponentProps<typeof PdfRecordWorkspace> & {
+type WorkspaceProps = React.ComponentProps<typeof PdfRecordWorkspace> & {
   sourceKind?: "pdf" | "mda_medcase"; detailId?: string | null; highlightStart?: number; highlightEnd?: number;
   showEmptySourceMessage?: boolean; canReadRaw?: boolean;
+  hasPublished?: boolean; progress?: PatientRecordProgress | null; explicitPage?: boolean;
   onSnapshotLocation?: (detailId: string, unitId?: string, start?: number, end?: number) => void;
-}) {
+};
+
+function PdfRecordOverview(props: WorkspaceProps) {
+  const [open, setOpen] = useState(Boolean(props.initialUnitId || props.explicitPage || props.filter !== "all"));
+  const [source, setSource] = useState<PatientRecordFactSource | null>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (props.initialUnitId || props.explicitPage || props.filter !== "all" || props.originalRequest) setOpen(true);
+  }, [props.initialUnitId, props.explicitPage, props.filter, props.originalRequest]);
+  useEffect(() => { setSource(null); }, [props.progress?.facts?.status, props.progress?.updated_at]);
+  return <div className="space-y-3">
+    <RecordFacts versionId={props.versionId} hasPublished={props.hasPublished} progress={props.progress} onOrganized={props.onRetry}
+      onPage={page => { setOpen(true); props.onPage(page); }}
+      onLocate={item => {
+        if (item.version_id !== props.versionId || !item.page_no) return;
+        trigger.current = document.activeElement as HTMLElement;
+        setSource(item);
+      }} />
+    <details className="space-y-3 rounded-lg border border-border bg-card p-3" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-primary">文书原文</summary>
+      {open ? <PdfRecordWorkspace {...props} /> : null}
+    </details>
+    <Dialog open={Boolean(source)} onOpenChange={value => { if (!value) setSource(null); }}>
+      {source?.page_no ? <DialogContent aria-describedby={undefined} className="max-h-[85vh] overflow-auto lg:max-w-6xl" onCloseAutoFocus={event => {
+        event.preventDefault();
+        trigger.current?.focus();
+      }}>
+        <DialogTitle>{source.document_type || "来源原文"} · 第 {source.page_no} 页</DialogTitle>
+        <PdfFactSource props={props} source={source} />
+      </DialogContent> : null}
+    </Dialog>
+  </div>;
+}
+
+function PdfFactSource({ props, source }: { props: WorkspaceProps; source: PatientRecordFactSource }) {
+  const [page, setPage] = useState(source.page_no!);
+  return <PdfRecordWorkspace {...props} page={page} onPage={setPage} onLocateUnit={undefined}
+    originalRequest={0} initialUnitId={page === source.page_no && source.can_highlight ? source.unit_id : null} />;
+}
+
+export function RecordWorkspace(props: WorkspaceProps) {
   return props.sourceKind === "mda_medcase" ? <RecordSnapshotReader versionId={props.versionId}
     detailId={props.detailId} unitId={props.initialUnitId} highlightStart={props.highlightStart} highlightEnd={props.highlightEnd}
-    canReadRaw={props.canReadRaw} refreshKey={props.refreshKey} showEmptySourceMessage={props.showEmptySourceMessage} onLocation={props.onSnapshotLocation} /> : <PdfRecordWorkspace {...props} />;
+    hasPublished={props.hasPublished} progress={props.progress} onOrganized={props.onRetry} canReadRaw={props.canReadRaw} refreshKey={props.refreshKey}
+    showEmptySourceMessage={props.showEmptySourceMessage} onLocation={props.onSnapshotLocation} /> : <PdfRecordOverview {...props} />;
 }

@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { BATCH_OBJECT_MAX, listSkills, type SkillItem } from '@/lib/api';
-import { patientRecordNotReadyReason } from "@/lib/patient-records";
+import { formatVersionDisplay } from "@/lib/version-label";
 import type { BatchResource } from '@/components/skill-run/batch-check-types';
 
-export function BatchRecordLaunch({ resources, disabled = false, unavailableReason }: { resources: BatchResource[]; disabled?: boolean; unavailableReason?: string }) {
+export function BatchRecordLaunch({ resources, onClear }: { resources: BatchResource[]; onClear?: () => void }) {
   const router = useRouter();
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [skillId, setSkillId] = useState('');
@@ -29,12 +29,11 @@ export function BatchRecordLaunch({ resources, disabled = false, unavailableReas
   const selectedSkill = skills.find(skill => skill.skill_id === skillId);
   const blocked = resources.length > 0 && selectedSkill?.run_available === false;
   const notice = error || (checking ? '正在核对可运行能力…'
-    : disabled ? (unavailableReason || patientRecordNotReadyReason())
     : blocked ? selectedSkill?.run_block_message || '所选病历暂不能运行这个能力'
-    : !resources.length ? '勾选病历后核对运行条件' : '');
+    : '');
   function launch() {
     const skill = skills.find((s) => s.skill_id === skillId);
-    if (disabled || checking || !skill?.runnable_version_id || skill.run_available === false || !resources.length || resources.length > BATCH_OBJECT_MAX) return;
+    if (checking || !skill?.runnable_version_id || skill.run_available === false || !resources.length || resources.length > BATCH_OBJECT_MAX) return;
     const key = crypto.randomUUID();
     try {
       sessionStorage.setItem(`batch-check-selection:${key}`, JSON.stringify(resources));
@@ -45,8 +44,8 @@ export function BatchRecordLaunch({ resources, disabled = false, unavailableReas
     <div className="flex items-center gap-3"><span className="text-sm">已选 {resources.length} / {BATCH_OBJECT_MAX} 份</span>
       <select aria-label="选择已发布的能力" value={skillId} onChange={(e) => setSkillId(e.target.value)} className="h-10 min-w-0 max-w-[36rem] flex-1 rounded-md border border-border bg-background px-3">
         <option value="">选择已发布的能力</option>
-        {skills.map((s) => <option key={s.skill_id} value={s.skill_id} disabled={resources.length > 0 && s.run_available === false}>{s.skill_name}{resources.length > 0 && s.run_available === false ? "（暂不可用）" : ""} · {s.runnable_version_number ? `第 ${s.runnable_version_number} 版` : "已发布"}</option>)}
-      </select><Button disabled={disabled || checking || Boolean(error) || !selectedSkill || blocked || !resources.length || resources.length > BATCH_OBJECT_MAX} onClick={launch}>批量检查</Button></div>
+        {skills.map((s) => <option key={s.skill_id} value={s.skill_id} disabled={resources.length > 0 && s.run_available === false}>{s.skill_name}{resources.length > 0 && s.run_available === false ? "（暂不可用）" : ""} · {formatVersionDisplay({ versionNumber: s.runnable_version_number }) ?? "已发布"}</option>)}
+      </select><Button disabled={checking || Boolean(error) || !selectedSkill || blocked || !resources.length || resources.length > BATCH_OBJECT_MAX} onClick={launch}>批量检查</Button>{onClear ? <Button variant="ghost" onClick={onClear}>清空选择</Button> : null}</div>
     <p role={error ? "alert" : "status"} className="h-6 overflow-hidden text-ellipsis whitespace-nowrap text-sm text-muted-foreground" title={notice}>{notice}</p>
   </div>;
 }

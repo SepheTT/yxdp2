@@ -14,7 +14,7 @@ const PAGE_SIZE = 50; // Existing query API's page size.
 const NO_DETAILS = "院内病案没有明细，无法读入。";
 const READ_CONCURRENCY = 3;
 
-type ReadProgress = { state: "waiting" | "reading" | "done" | "failed"; reason?: string };
+type ReadProgress = { state: "waiting" | "reading" | "done" | "failed"; reason?: string; versionId?: string };
 const PROGRESS_LABEL: Record<ReadProgress["state"], string> = { waiting: "待读入", reading: "读入中…", done: "已读入", failed: "失败" };
 
 type Props = { from: string; page: number; onPageChange: (page: number) => void };
@@ -68,6 +68,14 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
           return;
         }
         setRows(result.items);
+        setProgress(current => {
+          const next = { ...current };
+          for (const row of result.items) {
+            const item = next[row.source_record_id];
+            if (item?.state === "done" && row.last_version_id === item.versionId) delete next[row.source_record_id];
+          }
+          return next;
+        });
         setTotal(result.total);
         setLoading(false);
       })
@@ -135,10 +143,10 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
         if (!keys.current.has(id)) keys.current.set(id, crypto.randomUUID());
         setProgress((value) => ({ ...value, [id]: { state: "reading" } }));
         try {
-          await readHisSourceRecord(id, keys.current.get(id)!);
+          const result = await readHisSourceRecord(id, keys.current.get(id)!);
           keys.current.delete(id);
           finished.push(id);
-          setProgress((value) => ({ ...value, [id]: { state: "done" } }));
+          setProgress((value) => ({ ...value, [id]: { state: "done", versionId: result.version.version_id } }));
         } catch (reason) {
           setProgress((value) => ({ ...value, [id]: { state: "failed", reason: patientRecordError(reason) } }));
         }
@@ -198,7 +206,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
       {capNotice ? <span role="status" className="text-sm text-muted-foreground">{capNotice}</span> : null}
       {states.length ? <span role="status" className="text-sm text-muted-foreground">
         已读入 {counted("done")} 份 · 失败 {counted("failed")} 份 · 未完成 {counted("waiting") + counted("reading")} 份
-        {counted("failed") && !batchReading ? "；失败的仍在已选中，可再次读入" : ""}
+        {[...selected.keys()].some(id => progress[id]?.state === "failed") && !batchReading ? "；失败的仍在已选中，可再次读入" : ""}
       </span> : null}
     </div> : null}
     {loading ? <p role="status" className="text-sm text-muted-foreground">正在读取院内病案列表…</p> : null}
@@ -210,8 +218,8 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
       <Table>
         <TableHeader><TableRow>
           <TableHead className="w-12">选择</TableHead>
-          <TableHead>病案号</TableHead><TableHead>就诊类型</TableHead><TableHead>就诊日期</TableHead>
-          <TableHead>预计读入规模</TableHead><TableHead>读入情况</TableHead><TableHead>本次读入</TableHead>
+          <TableHead>病案号</TableHead><TableHead>就诊日期</TableHead>
+          <TableHead>明细</TableHead><TableHead>读入情况</TableHead>
           <TableHead className="w-32">操作</TableHead>
         </TableRow></TableHeader>
         <TableBody>{rows.map((row) => <TableRow key={row.source_record_id}>
@@ -221,14 +229,15 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
             disabled={batchReading || row.detail_count === 0 || (!selected.has(row.source_record_id) && selected.size >= BATCH_OBJECT_MAX)}
             onChange={() => toggle(row)} /></TableCell>
           <TableCell className="font-medium">{row.mc_code ?? "未提供"}</TableCell>
-          <TableCell>{row.visit_type === 2 ? "住院" : row.visit_type === 1 ? "门诊" : "未知"}</TableCell>
-          <TableCell>{row.visit_date ?? "未提供"}</TableCell>
+          <TableCell>{row.visit_date ?? "未提供"}
+            {row.visit_type === 2 || row.visit_type === 1 ? <div className="text-xs text-muted-foreground">{row.visit_type === 2 ? "住院" : "门诊"}</div> : null}
+          </TableCell>
           <TableCell><div>约 {new Intl.NumberFormat('zh-CN').format(row.detail_count)} 条明细</div>{row.detail_count === 0 ?
             <div className="text-xs font-normal text-muted-foreground">无明细</div> : null}</TableCell>
-          <TableCell>{row.read_state === "restricted" ? "同事已读入，你暂无权限查看" : row.last_version_id
+          <TableCell>{progress[row.source_record_id] ? <ReadStatus item={progress[row.source_record_id]} />
+            : row.read_state === "restricted" ? "同事已读入，你暂无权限查看" : row.last_version_id
             ? row.last_read_at ? `已读入 · ${patientRecordReadTime(row.last_read_at)}` : "已读入"
             : row.last_read_at ? "最近读入 · " + patientRecordReadTime(row.last_read_at) : "尚未读入"}</TableCell>
-          <TableCell><ReadStatus item={progress[row.source_record_id]} /></TableCell>
           <TableCell><div className="flex items-center gap-1">
             {row.last_version_id ? <>
               <Button variant="link" size="sm" asChild>

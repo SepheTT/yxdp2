@@ -1,5 +1,6 @@
 import React from "react";
 import type { PatientRecordIdentityState, PatientRecordVersion } from "@/lib/api";
+import { formatVersionDisplay } from "@/lib/version-label";
 
 export function RecordStatusBanner({
   version,
@@ -14,7 +15,7 @@ export function RecordStatusBanner({
         role="status"
         className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
       >
-        当前查看的第 {version.upload_sequence} 版已作废，可在已作废列表中恢复。原件仍可查看。
+        当前查看的{formatVersionDisplay({ versionNumber: version.upload_sequence, createdAt: version.created_at }) ?? "版本"}已作废，可在已作废列表中恢复。原件仍可查看。
       </div>
     );
   if (version.encounter_id)

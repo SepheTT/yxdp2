@@ -910,11 +910,29 @@ def publish_directory(conn, version, snapshot):
 def detail_label(detail):
     fields=detail.get('data_json') or {}
     fields=fields if isinstance(fields,dict) else {}
-    title=' · '.join(str(fields[k]) for k in ('drug_name','dose') if fields.get(k))
-    if not title:
-        title=next((line.strip().lstrip('- ').strip() for line in detail['data_content'].splitlines() if line.strip()),'空明细')
-    date=detail.get('visit_date') or fields.get('execution_date') or fields.get('order_start_date')
-    return dict(title=title.strip().lstrip('#').strip()[:80],date=str(date) if date else None)
+    def readable_title(value):
+        if not isinstance(value, str):
+            return None
+        value = value.strip(' \r\n\t#-*')
+        # A literal bracket in a clinical heading is fine. Drop complete JSON arrays.
+        if value.startswith('['):
+            try:
+                if isinstance(json.loads(value), list):
+                    return None
+            except ValueError:
+                pass
+        value = value.splitlines()[0].strip() if value else ''
+        if not value or re.search(r'[{}｛｝]|^"[a-zA-Z_][\w.-]*"\s*:|^[a-z][a-z0-9]*(?:[_.][a-z0-9]+)+\s*[:：]', value):
+            return None
+        return value[:80]
+
+    content = detail['data_content']
+    name = fields.get('drug_name')
+    title = (readable_title(name) if isinstance(name, str) and name in content else None) or readable_title(content)
+    date = detail.get('visit_date') or fields.get('execution_date') or fields.get('order_start_date')
+    return dict(title=title or ('空明细' if not content.strip() else '原文'),
+                date=readable_title(str(date)) if date is not None else None)
+
 
 
 def canonical_directory_items(items):

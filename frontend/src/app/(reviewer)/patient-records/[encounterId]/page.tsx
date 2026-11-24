@@ -20,13 +20,14 @@ import { RecordMergeDialog } from "@/components/patient-records/RecordMergeDialo
 import {
   changePatientRecordVersionStatus, getPatientRecordEncounter, getPatientRecordVersion,
   listPatientRecordEncounterVersions, readPatientRecordVersion, voidPatientRecordEncounter,
-  type PatientRecordEncounter, type PatientRecordVersion,
+  type PatientRecordEncounter, type PatientRecordVersion, type PatientRecordProgress,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import {
   FIELD_LABEL, canWritePatientRecords, canManagePatientRecord, identifierExcerpt, patientRecordDisplay, patientRecordError,
   safeListReturn, uniqueIdentifiers, voidVersionSummary,
 } from "@/lib/patient-records";
+import { formatVersionDisplay } from "@/lib/version-label";
 import type { PageFilter } from "@/lib/patient-record-reading";
 
 type Action = { kind: "void-version" | "restore-version"; versionId: string } | { kind: "void-all" };
@@ -64,7 +65,7 @@ export default function PatientRecordDetailPage() {
   const lastRefresh = useRef(-1);
   const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState<PageFilter>("all");
-  const [progressStamp, setProgressStamp] = useState("");
+  const [progress, setProgress] = useState<PatientRecordProgress | null>(null);
   const [readingRefresh, setReadingRefresh] = useState(0);
   const [originalRequest, setOriginalRequest] = useState(0);
   const setQuery = useCallback((patch: Record<string, string | null>) => {
@@ -117,7 +118,7 @@ export default function PatientRecordDetailPage() {
       setLoading(false);
       setSwitchingId(null);
       setFilter("all");
-      setProgressStamp("");
+      setProgress(null);
       displayedLocation.current = { page: requestedPage, unit: requestedUnit };
       if (!requestedVersion) setQueryRef.current({ version: detail.version_id });
     })().catch((reason) => {
@@ -173,6 +174,8 @@ export default function PatientRecordDetailPage() {
   const display = encounter ? patientRecordDisplay(encounter, "header") : null;
   const subtitle = display?.subtitle || otherIdentifiers;
   const emptySource = version?.status === "active" && patientRecordHasEmptySource(version);
+  const versionLabel = formatVersionDisplay({ versionNumber: version?.upload_sequence, createdAt: version?.created_at });
+  const actionVersionLabel = formatVersionDisplay({ versionNumber: actionVersion?.upload_sequence, createdAt: actionVersion?.created_at });
   const wholeVoidDescription =
     `将作废当前共 ${encounter?.active_version_count ?? 0} 个有效上传版本，并从默认列表隐藏。` +
     "原件和处理结果保留，可在“已作废”中恢复。";
@@ -184,7 +187,7 @@ export default function PatientRecordDetailPage() {
   return (
     <>
       <Header breadcrumbs={[{ label: "病历", href: from }, { label: "病历详情" }]} />
-      <Main className="max-w-none space-y-5">
+      <Main className="max-w-none space-y-3">
         {loading ? (
           <p role="status" className="text-sm">正在读取病历…</p>
         ) : error || !encounter || !version ? (
@@ -220,7 +223,7 @@ export default function PatientRecordDetailPage() {
                   versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching}
                   unavailableReason={!patientRecordRunReady(version) ? patientRecordNotReadyReason(version) : undefined} />
                 <Button ref={versionTrigger} variant="outline" onClick={() => setPanelOpen(true)}>
-                  上传版本 · 第 {version.upload_sequence} 版
+                  上传版本{versionLabel ? ` · ${versionLabel}` : ""}
                 </Button>
                 {canManage && !redirectId ? (
                   <DropdownMenu modal={false}>
@@ -252,7 +255,7 @@ export default function PatientRecordDetailPage() {
               evidenceHref={field => visitEvidenceHref(encounter.encounter_id, version.version_id, field)} />
             {notice ? <p role="status" className="rounded-md border border-border p-3 text-sm">{notice}</p> : null}
             {switchError ? <p role="alert" className="rounded-md border border-destructive p-3 text-sm">{switchError}</p> : null}
-            {switchingId ? <p role="status" className="text-sm">正在切换版本，当前内容仍为第 {version.upload_sequence} 版。</p> : null}
+            {switchingId ? <p role="status" className="text-sm">正在切换版本，当前内容仍为{versionLabel ?? "原先查看的版本"}。</p> : null}
             {version.status === "voided" ? <RecordStatusBanner version={version} /> : null}
             {encounter.voided ? (
               <p role="status" className="rounded-md border border-border bg-card p-3 text-sm">
@@ -261,7 +264,7 @@ export default function PatientRecordDetailPage() {
             ) : null}
             {version.version_id !== encounter.default_readable_version_id && encounter.default_readable_version_id ? (
               <div role="status" className="rounded-md border border-border bg-card p-3 text-sm">
-                当前查看：第{version.upload_sequence}版。后续上传不会改变这里的内容。
+                当前查看：{versionLabel ?? "已固定的版本"}。后续上传不会改变这里的内容。
                 <Button variant="link" onClick={() => setQuery({
                   version: encounter.default_readable_version_id, page: "1", unit: null,
                 })}>查看最新有效版本</Button>
@@ -277,8 +280,10 @@ export default function PatientRecordDetailPage() {
                 setOriginalRequest((value) => value + 1);
                 setQuery({ page: String(next), unit: null });
               }}
+              compact
               onUpdate={(value) => {
-                setProgressStamp(`${value.updated_at}:${value.document_structure?.status ?? "waiting"}:${value.facts?.status ?? "waiting"}`);
+                if (value.version_id !== version.version_id) return;
+                setProgress(value);
                 if (value.facts?.status === "published" && !patientRecordRunReady(version)) {
                   void getPatientRecordVersion(version.version_id).then((detail) => {
                     if (shownVersion.current?.version_id === detail.version_id) {
@@ -290,10 +295,15 @@ export default function PatientRecordDetailPage() {
               onRetry={() => setReadingRefresh((value) => value + 1)}
               refreshKey={readingRefresh}
             />
+            <RecordRunResults key={encounter.resolved_encounter_id || encounter.encounter_id}
+              encounterId={encounter.resolved_encounter_id || encounter.encounter_id} />
             <RecordWorkspace
               key={version.version_id}
               versionId={version.version_id}
               sourceKind={version.source_kind}
+              hasPublished={version.processing?.classification?.has_published}
+              progress={progress?.version_id === version.version_id ? progress : null}
+              explicitPage={params.has("page")}
               canReadRaw={user?.role === "admin"}
               showEmptySourceMessage={!emptySource}
               detailId={params.get("detail")}
@@ -308,12 +318,10 @@ export default function PatientRecordDetailPage() {
               filter={filter}
               onFilter={setFilter}
               canRetry={canManage && version.status === "active"}
-              refreshKey={`${readingRefresh}:${version.source_kind === "mda_medcase" ? progressStamp.split(":").at(-2) || "" : progressStamp}`}
+              refreshKey={`${readingRefresh}:${version.source_kind === "mda_medcase" ? progress?.document_structure?.status ?? "" : progress?.updated_at ?? ""}`}
               originalRequest={originalRequest}
               onRetry={() => setReadingRefresh((value) => value + 1)}
             />
-            <RecordRunResults key={encounter.resolved_encounter_id || encounter.encounter_id}
-              encounterId={encounter.resolved_encounter_id || encounter.encounter_id} />
           </>
         )}
       </Main>
@@ -337,7 +345,7 @@ export default function PatientRecordDetailPage() {
           description={!actionStillAvailable ? "内容已变化，这项操作现在无需再做。请关闭后核对最新状态。" :
             action.kind === "void-all" ? wholeVoidDescription :
             action.kind === "void-version" && actionVersion ? voidVersionSummary(actionVersion, versions) :
-              `仅恢复第 ${actionVersion?.upload_sequence} 版；同一次就诊的其他作废版本不会自动恢复。`}
+              `仅恢复${actionVersionLabel ?? "这个版本"}，同一次就诊的其他作废版本不会自动恢复。`}
           action={action.kind === "restore-version" ? "确认恢复" : "确认作废"}
           canConfirm={Boolean(actionStillAvailable)}
           onConflict={reloadAfterConflict}

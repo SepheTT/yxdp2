@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 import type { PatientRecordDirectory, PatientRecordPage, PatientRecordPageContent, PatientRecordUnit } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "getComputedStyle", "Event", "MouseEvent", "DOMParser"]) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "getComputedStyle", "Event", "MouseEvent", "KeyboardEvent", "CustomEvent", "NodeFilter", "HTMLInputElement", "DOMParser"]) {
   Object.defineProperty(globalThis, name, {
     value: name === "window" ? dom.window : (dom.window as unknown as Record<string, unknown>)[name],
     configurable: true,
@@ -83,7 +83,7 @@ require.cache[apiPath] = {
       facts: { status: "published", completed: 1, total: 1, failed: 0 }, failures: [],
     }),
     getPatientRecordProgress: async () => ({ document_structure: { status: "complete" } }),
-    listPatientRecordFacts: async () => ({ items: [{
+    listPatientRecordFacts: async (version_id: string) => ({ version_id, items: [{
       fact_id: "f1", dimension: "basic_info", fields: { name: "血型", value: "A型", date: null },
       normalized: {}, quality: "confirmed", combination_unclear: false,
       sources: [{ source_id: "s1", version_id: "v", parse_run_id: "run", unit_id: "1:blocks:0",
@@ -106,7 +106,7 @@ test("reading modes retain page and selected block; unsafe table markup stays in
   const { RecordWorkspace } = await import("./RecordWorkspace");
   const props = { versionId: "v", pageCount: 5, filter: "all" as const,
     onFilter: () => {}, onPage: () => {}, canRetry: true };
-  const view = render(<RecordWorkspace {...props} page={1} />);
+  const view = render(<RecordWorkspace {...props} explicitPage page={1} />);
   assert.equal(screen.getByRole("button", { name: "展开目录" }).getAttribute("aria-expanded"), "false");
   await waitFor(() => assert.ok(screen.getAllByText("血常规结果")[0]));
   assert.equal(screen.queryByText("定位这段内容"), null);
@@ -131,7 +131,7 @@ test("reading modes retain page and selected block; unsafe table markup stays in
   fireEvent.click(screen.getAllByText("血常规结果")[0]);
   assert.ok(screen.getByLabelText("病历原件"));
   assert.equal(screen.getByRole("button", { name: "展开目录" }).getAttribute("aria-expanded"), "false");
-  view.rerender(<RecordWorkspace {...props} page={1} originalRequest={1} />);
+  view.rerender(<RecordWorkspace {...props} explicitPage page={1} originalRequest={1} />);
   assert.match(screen.getByLabelText("病历原件").textContent ?? "", /1:blocks:0/);
   fireEvent.click(screen.getByRole("button", { name: "对照" }));
   assert.match(screen.getByLabelText("病历原件").textContent ?? "", /1:blocks:0/);
@@ -145,7 +145,7 @@ test("reading modes retain page and selected block; unsafe table markup stays in
   fireEvent.click(screen.getByRole("button", { name: "原件" }));
   fireEvent.click(screen.getByRole("button", { name: "对照" }));
   assert.equal(screen.getByRole("button", { name: "展开目录" }).getAttribute("aria-expanded"), "false");
-  view.rerender(<RecordWorkspace {...props} page={2} />);
+  view.rerender(<RecordWorkspace {...props} explicitPage page={2} />);
   await waitFor(() => assert.ok(screen.getByText(/这一页识别失败/)));
   assert.match(screen.getByLabelText("病历原件").textContent ?? "", /原页 2/);
   fireEvent.click(screen.getByRole("button", { name: "重试识别" }));
@@ -153,7 +153,7 @@ test("reading modes retain page and selected block; unsafe table markup stays in
   await waitFor(() => assert.ok(screen.getByText(/这一页还在处理/)));
   cleanup();
   Object.defineProperty(dom.window, "innerWidth", { value: 1440, configurable: true });
-  render(<RecordWorkspace {...props} page={1} />);
+  render(<RecordWorkspace {...props} explicitPage page={1} />);
   assert.equal(screen.getByRole("button", { name: "展开目录" }).getAttribute("aria-expanded"), "false");
   assert.match(screen.getByLabelText("原件与转录对照").className, /xl:grid-cols-2/);
   cleanup();
@@ -166,38 +166,39 @@ test("quality summary filters the page list without labelling reliable pages", a
   let chosen = "all";
   const props = { versionId: "v", page: 1, pageCount: 5, canRetry: false,
     onPage: () => {}, onFilter: (value: string) => { chosen = value; } };
-  const view = render(<RecordWorkspace {...props} filter="all" />);
+  const view = render(<RecordWorkspace {...props} explicitPage filter="all" />);
   fireEvent.click(screen.getByRole("button", { name: "展开目录" }));
   fireEvent.click(screen.getByRole("tab", { name: "页面" }));
   await waitFor(() => assert.ok(screen.getByRole("button", { name: "需核对 1 页" })));
   fireEvent.click(screen.getByRole("button", { name: "需核对 1 页" }));
   assert.equal(chosen, "needs_review");
-  view.rerender(<RecordWorkspace {...props} filter="needs_review" />);
+  view.rerender(<RecordWorkspace {...props} explicitPage filter="needs_review" />);
   await waitFor(() => assert.equal(screen.getByRole("button", { name: "第 1 页 · 需核对" }).getAttribute("aria-current"), "page"));
   assert.equal(screen.queryByRole("button", { name: "第 3 页" }), null);
   cleanup();
 });
 
-test("a source returns to comparison, selects its block, and calls the location callback", async () => {
-  const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
+test("PDF facts open the same-version source in comparison and restore the origin focus", async () => {
+  const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
   const { RecordWorkspace } = await import("./RecordWorkspace");
-  const located: Array<[number, string]> = [];
-  const pages: number[] = [];
-  const view = render(<RecordWorkspace versionId="v" page={1} pageCount={5} filter="all"
-    onFilter={() => {}} onPage={(page) => pages.push(page)}
-    onLocateUnit={(page, unitId) => located.push([page, unitId])} canRetry={false} />);
-  fireEvent.click(screen.getByRole("button", { name: "分类信息" }));
-  await waitFor(() => assert.ok(screen.getByText("A型")));
-  assert.match(view.container.querySelector("[aria-label='病历阅读区'] .hidden")?.className || "", /hidden/);
-  fireEvent.click(screen.getAllByRole("button", { name: "第 1 页" })[0]);
-  assert.deepEqual(located, [[1, "1:blocks:0"]]);
-  assert.equal(screen.getByRole("button", { name: "对照" }).getAttribute("aria-pressed"), "true");
-  await waitFor(() => assert.match(screen.getByLabelText("病历原件").textContent || "", /1:blocks:0/));
-  fireEvent.click(screen.getByRole("button", { name: "分类信息" }));
-  fireEvent.click(screen.getByText("查看全部 2 处来源"));
-  fireEvent.click(screen.getByRole("button", { name: "第 2 页 · 只能定位到页" }));
-  assert.deepEqual(pages, [2]);
-  assert.deepEqual(located, [[1, "1:blocks:0"]]);
+  render(<RecordWorkspace versionId="v" page={1} pageCount={5} filter="all" hasPublished
+    onFilter={() => {}} onPage={() => assert.fail("preview should not navigate the parent")}
+    onLocateUnit={() => assert.fail("preview should not change the parent selection")} canRetry={false} />);
+  assert.equal(screen.queryByLabelText("病历原件"), null);
+  fireEvent.click(screen.getByRole("button", { name: "基本信息" }));
+  await screen.findByText("A型");
+  const first = screen.getByRole("button", { name: "来源文书 · 第 1 页" });
+  first.focus();
+  fireEvent.click(first);
+  const dialog = await screen.findByRole("dialog");
+  assert.equal(within(dialog).getByRole("button", { name: "对照" }).getAttribute("aria-pressed"), "true");
+  await waitFor(() => assert.match(within(dialog).getByLabelText("病历原件").textContent || "", /1:blocks:0/));
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => assert.ok(document.activeElement === first, "关闭原文后还原触发按钮焦点"));
+  fireEvent.click(screen.getByText("其他出处"));
+  fireEvent.click(screen.getByRole("button", { name: /第 2 页 · 只能定位到页/ }));
+  const fallback = await screen.findByRole("dialog");
+  assert.match(within(fallback).getByLabelText("病历原件").textContent || "", /原页 2 · 未选中/);
   cleanup();
 });
 
@@ -206,7 +207,7 @@ test("directory starts at its first block; search stays open across hits and sep
   const { RecordWorkspace } = await import("./RecordWorkspace");
   const props = { versionId: "v", page: 1, pageCount: 5, filter: "all" as const,
     onFilter: () => {}, onPage: () => {}, canRetry: false };
-  render(<RecordWorkspace {...props} />);
+  render(<RecordWorkspace {...props} explicitPage />);
   fireEvent.click(screen.getByRole("button", { name: "展开目录" }));
   await waitFor(() => assert.ok(screen.getByRole("button", { name: /检验报告.*边界待核对/ })));
   assert.ok(screen.getByText("类型待核对"));
@@ -259,7 +260,7 @@ test("page list uses coverage grade and the reading view shows its hint", async 
   page1.quality_reasons = ["本页可能有内容未识别，请查看原页"];
   page1.quality_signals = [{ code: "uncovered_content", triggered: true }];
   try {
-    render(<RecordWorkspace versionId="v" page={1} pageCount={5} filter="all" onFilter={() => {}} onPage={() => {}} canRetry={false} />);
+    render(<RecordWorkspace versionId="v" explicitPage page={1} pageCount={5} filter="all" onFilter={() => {}} onPage={() => {}} canRetry={false} />);
     await screen.findByText("本页可能有内容未识别，请查看原页");
     fireEvent.click(screen.getByRole("button", { name: "展开目录" }));
     fireEvent.click(screen.getByRole("tab", { name: "页面" }));
@@ -273,7 +274,7 @@ test("comparison and transcription both show the scan origin of a selected text 
   const prior = content1.units[0].scan_origin;
   content1.units[0].scan_origin = true;
   try {
-    render(<RecordWorkspace versionId="v" page={1} pageCount={5} filter="all"
+    render(<RecordWorkspace versionId="v" explicitPage page={1} pageCount={5} filter="all"
       onFilter={() => {}} onPage={() => {}} canRetry={false} />);
     await screen.findAllByText("血常规结果");
     assert.match(screen.getByLabelText("原件与转录对照").textContent ?? "", /扫描识别，关键内容请看原件/);

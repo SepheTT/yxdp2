@@ -64,6 +64,7 @@ test('formal picker uses a safe title and links the version summary without hosp
   await screen.findByRole('checkbox', { name: '选择病案号 CASE-0' });
   assert.equal(screen.queryByLabelText('医院或来源'), null);
   assert.equal(screen.queryByText('患者0'), null);
+  fireEvent.click(screen.getByText("就诊概要出处"));
   assert.equal(screen.getByRole('link', { name: '合成诊断' }).getAttribute('href'),
     '/patient-records/e0?version=v0&detail=visit-detail&start=2&end=6');
   assert.equal(screen.getByRole('link', { name: '合成甲术；合成乙术' }).getAttribute('href'),

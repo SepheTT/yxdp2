@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { formatVersionDisplay } from "@/lib/version-label";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { PatientRecordVersion } from "@/lib/api";
@@ -45,7 +46,7 @@ export function RecordVersionPanel({ open, onOpenChange, versions, currentId, de
               : "";
             return <li key={item.version_id} className="space-y-2 py-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <strong>第 {item.upload_sequence} 版</strong>
+                <strong>{formatVersionDisplay({ versionNumber: item.upload_sequence, createdAt: item.created_at }) ?? "上传版本"}</strong>
                 <time dateTime={item.created_at} className="text-xs text-muted-foreground">
                   {item.source_kind === "mda_medcase" ? `读取时间：${patientRecordReadTime(item.read_at ?? item.created_at)}` : `${uploadTime(item.created_at)} 上传`}
                 </time>
