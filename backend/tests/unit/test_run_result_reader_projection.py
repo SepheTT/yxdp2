@@ -55,6 +55,7 @@ class RunResultReaders(unittest.TestCase):
                       ledger=[], audit_blob={'secret': 'synthetic-audit'})
         detail = dict(run_id='r', status='success', output_object=report,
                       trace={'patient_record_report': {'facts': [identity]}})
+        facts = dict(kind='check', state='unknown', has_issues=False, needs_manual=False, can_claim_clear=False)
         from contextlib import ExitStack
         with ExitStack() as stack:
             for name, value in {'fetch_one': {'run_id': 'r'}, '_run_reader_error': None,
@@ -64,6 +65,8 @@ class RunResultReaders(unittest.TestCase):
             stack.enter_context(patch.object(presentation, 'record_identity', return_value={'label': '病历'}))
             stack.enter_context(patch('app.services.patient_record_run_access.bound_run_version_status', return_value=None))
             stack.enter_context(patch('app.services.patient_record_access.saved_writing_excerpt_reader', return_value=None))
+            stack.enter_context(patch('app.services.saved_run_status.read_authorized_run_status_facts',
+                                      return_value={'r': facts}))
             result = runs.get_skill_run_detail(None, 'r', user_id='m', role='member', department=None,
                                                is_department_head=False)
         encoded = json.dumps(result, ensure_ascii=False)
@@ -71,6 +74,7 @@ class RunResultReaders(unittest.TestCase):
         self.assertNotIn('synthetic-audit', encoded)
         self.assertNotIn('patient_record_report', result['analysis_result'])
         self.assertEqual(result['analysis_result']['output_object']['facts'], [])
+        self.assertEqual(result['result_status_facts'], facts)
 
     def test_identity_boundary_and_history_keep_clinical_prose(self):
         from app.services.skill_result_view_service import author_view

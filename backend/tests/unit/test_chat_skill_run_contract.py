@@ -52,6 +52,11 @@ class ChatSkillRunContract(unittest.TestCase):
         self.assertEqual(missing['counts']['issues'], None)
         self.assertFalse(missing['counts']['coverage_known'])
 
+    def test_formal_card_keeps_report_status_facts_without_inference(self):
+        facts = dict(kind='check', state='incomplete', has_issues=True, needs_manual=False, can_claim_clear=False)
+        self.assertEqual(self.card(result_status_facts=facts)['result_status_facts'], facts)
+        self.assertNotIn('result_status_facts', self.card(completion=dict(issue_count=1)))
+
     def test_coverage_unknown_success_does_not_claim_clear(self):
         c = self.card(dict(schema_version='check_items/v1', items=[]),
                       dict(state='coverage_unknown', coverage_known=False, issue_count=0, manual_count=0))

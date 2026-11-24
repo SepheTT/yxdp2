@@ -191,32 +191,17 @@ test('settled children without unfinished work replace a stale wait with regener
   completion_counts:{...completion_counts,completed:10,incomplete:0},items:[{execution_status:'success'}]}}/>);
  assert.equal((await screen.findByRole('alert')).textContent,'检查已结束，可重新生成汇总报告。');
 });
-test('batch badges require complete coverage; manual conclusions do not mean an unfinished execution',()=>{
- const {batchCompletionStatus}=require('./batchCompletionCopy');
- assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:10,incomplete:0}}).label,'已完成');
- assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:0,incomplete:10}}).label,'未完成 · 10 份未完成');
- assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,completed:9,incomplete:0,coverage_unknown:1}}).label,'检查范围待核对');
- assert.equal(batchCompletionStatus('success').label,'检查范围待核对');
- assert.equal(batchCompletionStatus('cancelled').label,'已取消');
- assert.equal(batchCompletionStatus('failed').label,'失败');
- assert.equal(batchCompletionStatus('success',{completion_counts:{...completion_counts,processing:1,incomplete:6}}).label,'仍有 1 份检查在运行');
- // Execution truth wins over a parent-derived completion projection when cancellation is still settling.
- assert.equal(batchCompletionStatus('success',{...endedSummary(),items:[{execution_status:'cancel_requested'}]}).label,'仍有 1 份检查在运行');
- assert.equal(batchCompletionStatus('success',{status:'running',...endedSummary()}).label,'运行中');
-});
 test('a never-started batch shows its actual execution without rewriting parent status',()=>{
- const {batchCompletionStatus,batchReportCompletionMessage}=require('./batchCompletionCopy');
+ const {batchReportCompletionMessage}=require('./batchCompletionCopy');
  const summary={status:'success',execution_status:'not_run',safe_reason:'本批病历均未开始检查，请查看逐份原因后重新提交。'};
- assert.equal(batchCompletionStatus('success',summary).label,'未开始检查');
  assert.equal(batchReportCompletionMessage(summary),summary.safe_reason);
  assert.equal(summary.status,'success');
 });
 test('a closed parent with a stopped queued item does not imply a running check',()=>{
- const {batchCompletionStatus,batchReportCompletionMessage}=require('./batchCompletionCopy');
+ const {batchReportCompletionMessage}=require('./batchCompletionCopy');
  const summary={status:'success',items:[{execution_status:'queued',started_at:null,stop_requested:true}]};
- assert.equal(batchCompletionStatus('success',summary).label,'未完成 · 1 份未完成');
- assert.doesNotMatch(batchReportCompletionMessage(summary),/仍有.*运行/);
- assert.equal(batchCompletionStatus('success',{status:'success',items:[{execution_status:'running',started_at:'saved-start',stop_requested:true}]}).label,'仍有 1 份检查在运行');
+ assert.match(batchReportCompletionMessage(summary),/^有 1 份未完成/);
+ assert.match(batchReportCompletionMessage({status:'success',items:[{execution_status:'running',started_at:'saved-start',stop_requested:true}]}),/^仍有 1 份检查在运行/);
 });
 test('a restarted parent without child counts does not claim that checks ended',async()=>{
  state={status:'failed',can_generate:false,failure_code:'batch_report_children_running'};
@@ -224,11 +209,9 @@ test('a restarted parent without child counts does not claim that checks ended',
  assert.equal((await screen.findByRole('alert')).textContent,'逐项检查进行中，结束后可重新生成汇总报告。');
 });
 test('a cancelled parent with never-started objects does not tell the user to keep waiting',async()=>{
- const {batchCompletionStatus}=require('./batchCompletionCopy');
  const summary={status:'cancelled',completion_counts:{...completion_counts,total:2,completed:0,incomplete:0,processing:2},
   items:[{execution_status:'pending'},{execution_status:'pending'}]};
  state={status:'failed',can_generate:true,failure_code:'batch_report_children_running'};
  render(<BatchReportCard runId="r" runStatus="cancelled" canContinue batchSummary={summary}/>);
  assert.match((await screen.findByRole('alert')).textContent||'',/有 2 份未完成/);
- assert.equal(batchCompletionStatus('cancelled',summary).label,'未完成 · 2 份未完成');
 });

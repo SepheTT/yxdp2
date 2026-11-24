@@ -36,7 +36,8 @@ export function ChatSkillRunCard({ initialCard, sessionId }: { initialCard: Chat
     setCard(await getChatSkillRunCard(sessionId, card.run_id));
   } catch { setError('停止未确认，请重试'); } finally { setBusy(false); } };
   const completedCheck = card.status === 'success' && card.result_kind === 'check';
-  const detailNote = card.result_kind === 'check' ? getRunResultStatus(card)?.detailNote : undefined;
+  const detailNote = card.result_kind === 'check' && (!card.counts || card.counts.unit === 'item')
+    ? getRunResultStatus(card)?.detailNote : undefined;
   const stats = completedCheck && card.counts ? [
     ['问题', card.counts.issues], ['需人工', card.counts.manual], ['未查完', card.counts.unfinished],
   ].filter(([, value]) => value !== null && value !== undefined).map(([label, value]) => `${label} ${value}`) : [];

@@ -325,17 +325,19 @@ test('incomplete writing explains capacity once at the top and keeps one short m
  assert.doesNotMatch(document.body.textContent || '', /系统错误|本节正文位置尚未核实|章节结果缺失或重复|没查全的地方/);
 });
 
-test('the writing batch header uses the same completion counts as its result table', async () => {
+test('the writing batch keeps per-object completion in its result and report', async () => {
  rows = {...batchRows(), result_kind: 'writing', total: 2, filtered: 2, counts: {clear: 1, running: 0, not_finished: 1},
   rows: [{...batchRows().rows[0], bucket: 'clear', display: '已完成'}, {...batchRows().rows[2], display: '未完成'}]};
  batch = {owner_user_id: 'owner', kind: 'encounter_batch_summary_v1', status: 'success', counts: {}, items: [],
   completion_counts: {...rows.completion_counts, total: 2, completed: 0, incomplete: 2, processing: 0}};
  reportState = {status: 'waiting', can_generate: true};
- detail = {...run(), run_id: 'batch', result_view: null, analysis_result: {batch_check_summary: batch}};
+ detail = {...run(), run_id: 'batch', result_view: null, analysis_result: {batch_check_summary: batch},
+  result_status_facts: {kind:'other',state:'unknown'}};
  render(<SkillRunDetailPage runId="batch" />);
  const header = await screen.findByTestId('run-result-header');
- await within(header).findByText('部分完成 · 1 份未完成');
- assert.equal(within(header).queryByText('未完成 · 2 份未完成'), null);
+ assert.match(within(header).getByText('已完成').className,/bg-surface-subtle/);
+ assert.equal(within(header).queryByText('这次没有记录检查结论'),null);
+ await screen.findByTestId('batch-result-table');
  assert.ok(within(screen.getByRole('region', {name: '汇总报告'})).getByText('有 1 份未完成。请查看逐份结果中的未完成原因。'));
 });
 
@@ -802,10 +804,12 @@ for (const kind of ['record', 'table'] as const) test(`${kind} ended batch shows
   items:rows.rows.map((row,i)=>({...row,status:i<3?'success':'not_completed',execution_status:i<3?'success':i<9?'cancelled':'failed',
    retry_available:i>=3,row_indices:[i+2],issues:[]}))};
  reportState={status:'failed',can_generate:true,failure_code:'batch_report_children_running',reason:'还有检查正在结束，请稍后重新生成汇总报告。'};
- detail={...run(),run_id:'batch',result_view:null,analysis_result:kind==='record'?{batch_check_summary:batch}:{table_review_summary:{kind:batch.kind}}};
+ detail={...run(),run_id:'batch',result_view:null,analysis_result:kind==='record'?{batch_check_summary:batch}:{table_review_summary:{kind:batch.kind}},
+  result_status_facts:{kind:'unknown',state:'unknown'}};
  render(<SkillRunDetailPage runId="batch"/>); await screen.findByText('合成资料 1');
- await waitFor(()=>assert.ok(within(screen.getByTestId('run-result-header')).getByText('部分完成 · 7 份未完成')));
- assert.equal(within(screen.getByTestId('run-result-header')).queryByText('已完成'),null);
+ const header=within(screen.getByTestId('run-result-header'));
+ assert.match(header.getByText('已完成').className,/bg-surface-subtle/);
+ assert.equal(header.queryByText('这次没有记录检查结论'),null);
  const card=screen.getByRole('region',{name:'汇总报告'});
  assert.match(card.textContent||'',/有 7 份未完成（按执行状态：已取消 6 份、失败 1 份）/);
  assert.match(card.textContent||'',/点击“补跑未完成的”/);
@@ -816,13 +820,12 @@ for (const kind of ['record', 'table'] as const) test(`${kind} ended batch shows
   fs.mkdirSync(process.env.BATCHCOPY_SNAPSHOT_DIR,{recursive:true});
   fs.writeFileSync(path.join(process.env.BATCHCOPY_SNAPSHOT_DIR,`${kind}-partial.html`),document.body.innerHTML);
  }
- // Refreshing the existing summary updates the badge too, even when the parent was already terminal.
+ // Refresh still updates the detailed advice without turning the parent badge into a check conclusion.
  batch={...batch,completion_counts:{...rows.completion_counts,completed:10,incomplete:0},can_continue:false,
   items:batch.items.map((item:any)=>({...item,status:'success',execution_status:'success',retry_available:false}))};
  fireEvent.click(screen.getByRole('button',{name:'刷新结果'}));
- await waitFor(()=>assert.ok(within(screen.getByTestId('run-result-header')).getByText('已完成')));
- assert.equal(within(screen.getByTestId('run-result-header')).queryByText('部分完成 · 7 份未完成'),null);
  await waitFor(()=>assert.match(screen.getByRole('region',{name:'汇总报告'}).textContent||'',/检查已结束，可重新生成汇总报告/));
+ assert.match(header.getByText('已完成').className,/bg-surface-subtle/);
 });
 
 test('an organized check-items run uses the one existing original disclosure with sources',()=>{
