@@ -311,22 +311,25 @@ def get_result_view_endpoint(run_id: str, conn=Depends(get_db),
 
 @router.get("/{run_id}/result-view/items")
 def get_result_view_items_endpoint(run_id: str, offset: int = 0, limit: int = 50, display: Optional[str] = None, problem: Optional[str] = None, only_pending: bool = False,
+    display_bucket: Optional[str] = None,
     conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.skill_result_view_service import ResultViewError, batch_view
     try:
         view = batch_view(conn, run_id, user_id=current_user.user_id, role=current_user.role,
-                          offset=offset, limit=limit, display=display, problem=problem, only_pending=only_pending)
+                          offset=offset, limit=limit, display=display, problem=problem, only_pending=only_pending,
+                          display_bucket=display_bucket)
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     return JSONResponse(ok(view), headers={'Cache-Control': 'private, no-store'})
 
 
 @router.get("/{run_id}/result-view/export")
-def export_result_view_endpoint(run_id: str, display: Optional[str] = None, problem: Optional[str] = None, only_pending: bool = False, conn=Depends(get_db),
+def export_result_view_endpoint(run_id: str, display: Optional[str] = None, problem: Optional[str] = None, only_pending: bool = False,
+    display_bucket: Optional[str] = None, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     """One row per object; rule results and author-shaped results retain their own columns."""
     from app.services.batch_export_presentation import register_export
-    from app.services.skill_result_view_service import ResultViewError, author_rows_xlsx, batch_rows, run_view
+    from app.services.skill_result_view_service import ResultViewError, author_rows_xlsx, batch_rows, filter_batch_rows, run_view
     from app.core.database import fetch_one, loads_json
     saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
     inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
@@ -349,7 +352,6 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
                 d = view['decision']
                 rows = [dict(label=run_id[:8], display=d['conclusion']['label'], decision=d,
                     effective_conclusion=d['conclusion'], reasons=d['conclusion'].get('reasons') or [], view=None)]
-        from app.services.decision_result_presentation import picked
         decision_export = any(r.get('decision') or r.get('decision_batch') for r in rows)
         from app.services.decision_result_presentation import effective_conclusion
         for row in rows:
@@ -358,9 +360,7 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
         from app.services.decision_result_presentation import batch_rules
         export_rules = (next((r['decision']['rules'] for r in rows if r.get('decision')), None)
             or batch_rules(conn, run_id, rows, required=True)) if decision_export else None
-        rows = picked(rows, display, problem)
-        if only_pending:
-            rows = [r for r in rows if (r.get('review_pending_count') or 0) > 0]
+        rows = filter_batch_rows(rows, display=display, problem=problem, only_pending=only_pending, display_bucket=display_bucket)
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     from app.services.decision_result_presentation import decision_xlsx
@@ -378,12 +378,13 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
 
 
 @router.get("/{run_id}/batch-report")
-def get_batch_report_endpoint(run_id: str, conn=Depends(get_db),
+def get_batch_report_endpoint(run_id: str, include_details: bool = False, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.batch_report_service import get_report
     from app.services.skill_result_view_service import ResultViewError
     try:
-        value = get_report(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+        value = get_report(conn, run_id, user_id=current_user.user_id, role=current_user.role,
+                           include_details=include_details)
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     return JSONResponse(ok(value), headers={'Cache-Control': 'private, no-store'})
@@ -723,10 +724,16 @@ def get_table_review_summary_endpoint(run_id: str, conn=Depends(get_db),
 
 
 @router.get("/{run_id}/table-review/items/{item_index}")
-def get_table_review_item_endpoint(run_id: str, item_index: int, conn=Depends(get_db),
+def get_table_review_item_endpoint(run_id: str, item_index: int | Literal['current'], conn=Depends(get_db),
+    include_source: bool = False,
     current_user: CurrentUser = Depends(require_role("viewer"))):
-    from app.services.table_review_service import summary_item
+    from app.services.table_review_service import item_source_table, summary_item
     from app.services.skill_result_view_service import result_reader_view
+    if include_source:
+        source = item_source_table(conn, run_id, item_index, user_id=current_user.user_id, role=current_user.role)
+        return JSONResponse(ok(source), headers={'Cache-Control': 'private, no-store'})
+    if item_index == 'current':
+        raise HTTPException(404, '对象不存在。')
     item = summary_item(conn, run_id, item_index, user_id=current_user.user_id)
     return ok(result_reader_view(item, role=current_user.role))
 

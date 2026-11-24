@@ -1,11 +1,15 @@
 """Private table inspection and preview; execution stays on the public V2 path."""
 import csv
+import hashlib
+import io
 import json
 import re
 from itertools import islice
 from pathlib import Path
+from zipfile import BadZipFile
 from openpyxl import load_workbook
 from openpyxl.utils.cell import get_column_letter
+from openpyxl.utils.exceptions import InvalidFileException
 from fastapi import HTTPException
 from app.core.database import loads_json
 from app.core.storage import require_local_path
@@ -44,21 +48,26 @@ def file_path_and_name(conn, file_id, user_id, is_admin):
     return require_local_path(row), str(row.get('original_name') or '')
 
 
-def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None):
+def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None, source_bytes=None,
+                  confirmed_data_rows=(), confirmed_data_columns=()):
     """Inspect user columns; merged headers resolve from their source anchor."""
     # A creation-time projection must only access explicitly confirmed rows.
     if confirmed_header_rows is not None:
-        if (len(confirmed_header_rows) not in (1, 2)
+        if (not isinstance(confirmed_header_rows, (list, tuple)) or len(confirmed_header_rows) not in (1, 2)
                 or any(type(r) is not int or r < 1 for r in confirmed_header_rows)
                 or list(confirmed_header_rows) != sorted(set(confirmed_header_rows))
                 or (len(confirmed_header_rows) == 2
                     and confirmed_header_rows[1] != confirmed_header_rows[0] + 1)):
             raise ValueError('invalid_header_rows')
+        if any(type(row) is not int or not (max(confirmed_header_rows) < row <= MAX_ROWS + 20)
+               for row in confirmed_data_rows):
+            raise ValueError('invalid_data_rows')
     path = Path(path)
+    data_rows = frozenset(confirmed_data_rows)
     book = None
     try:
         if path.suffix.lower() == '.xlsx':
-            book = load_workbook(path, data_only=False)
+            book = load_workbook(path if source_bytes is None else io.BytesIO(source_bytes), data_only=False)
             sheets = book.sheetnames
             sheet = sheet or sheets[0]
             if sheet not in sheets: raise ValueError('sheet_not_found')
@@ -66,7 +75,6 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None)
             if ws.max_row > MAX_ROWS + 20 or ws.max_column > MAX_COLUMNS: raise ValueError('table_bounds_exceeded')
             anchors = {}
             for area in ws.merged_cells.ranges:
-                header_limit = max(confirmed_header_rows) if confirmed_header_rows else 20
                 for r in range(area.min_row, area.max_row + 1):
                     for c in range(area.min_col, area.max_col + 1): anchors[r, c] = (area.min_row, area.min_col)
             def value(r, c):
@@ -75,16 +83,21 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None)
             def original(r, c):
                 cell = ws.cell(*anchors.get((r, c), (r, c)))
                 ar, ac = anchors.get((r, c), (r, c))
+                text = '' if cell.data_type == 'f' or cell.value is None else str(cell.value)
+                if r in data_rows and isinstance(cell.value, float) and cell.value.is_integer():
+                    text = str(int(cell.value))
                 return {'coordinate': f'{get_column_letter(c)}{r}',
                         'anchor': f'{get_column_letter(ac)}{ar}',
-                        'text': '' if cell.data_type == 'f' or cell.value is None else str(cell.value),
+                        'text': text,
                         'formula': cell.data_type == 'f'}
             width, height = ws.max_column, ws.max_row
         elif path.suffix.lower() in ('.csv', '.tsv'):
             delimiter = '\t' if path.suffix.lower() == '.tsv' else ','
-            with path.open(encoding='utf-8-sig', newline='') as handle:
+            handle = (path.open(encoding='utf-8-sig', newline='') if source_bytes is None else
+                      io.TextIOWrapper(io.BytesIO(source_bytes), encoding='utf-8-sig', newline=''))
+            with handle:
                 reader = csv.reader(handle, delimiter=delimiter)
-                matrix = list(islice(reader, max(confirmed_header_rows))) if confirmed_header_rows else list(reader)
+                matrix = list(islice(reader, max((*confirmed_header_rows, *confirmed_data_rows)))) if confirmed_header_rows else list(reader)
             sheets = ['TSV' if delimiter == '\t' else 'CSV']
             if confirmed_header_rows and sheet is not None and sheet not in sheets:
                 raise ValueError('sheet_not_found')
@@ -99,14 +112,18 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None)
                         'formula': text.startswith('=')}
         else: raise ValueError('unsupported_table_format')
         if confirmed_header_rows:
-            if max(confirmed_header_rows) > height:
+            if max((*confirmed_header_rows, *confirmed_data_rows)) > height:
                 raise ValueError('header_out_of_bounds')
             columns = [{'column': get_column_letter(c),
                         'levels': [original(r, c) for r in confirmed_header_rows]}
                        for c in range(1, width + 1)]
             if not any(v['text'].strip() or v['formula'] for col in columns for v in col['levels']):
                 raise ValueError('empty_table')
-            return {'sheet': sheet, 'header_rows': list(confirmed_header_rows), 'columns': columns}
+            selected = [(c, col['column']) for c, col in enumerate(columns, 1)
+                        if not confirmed_data_columns or col['column'] in confirmed_data_columns]
+            return {'sheet': sheet, 'header_rows': list(confirmed_header_rows), 'columns': columns,
+                    **({'rows': {r: {column: original(r, c) for c, column in selected}
+                                  for r in confirmed_data_rows}} if confirmed_data_rows else {})}
         r = next((row for row in range(1, min(height, 20)+1)
                   if any(value(row,c) for c in range(1,width+1))
                   and not (book and any(a.min_row == row and a.max_row == row
@@ -177,6 +194,73 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None)
                 'data_start_row': max(recommended_headers)+1, 'column_mapping': mapping, 'mapping_version': 'user-table-coordinates/v1', 'group_key_field': None}}
     finally:
         if book: book.close()
+
+
+def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
+    """Materialize only the mapped, frozen columns and rows with proven physical coordinates."""
+    from app.services.table_submission_codec import table_cells, table_row_original
+
+    try:
+        inputs = marker['inputs']
+        mapping = loads_json(inputs['mapping'], {})
+        header_rows, columns, sheet = mapping['header_rows'], mapping['column_mapping'], mapping['sheet']
+        file_id = inputs['file']
+        row_indices = frozen['row_indices']
+        refs = frozen['cell_refs']
+        if not (file_id and sheet and header_rows and columns and row_indices and refs):
+            return None
+        data_start = mapping['data_start_row']
+        if type(data_start) is not int or data_start <= max(header_rows) or min(row_indices) < data_start:
+            return None
+        columns = {field: col.upper() for field, col in columns.items()}
+        if len(set(columns.values())) != len(columns) or row_indices != sorted(set(row_indices)):
+            return None
+        identities = {(ref['file_id'], ref['file_hash'], ref['sheet']) for ref in refs.values()}
+        if len(identities) != 1:
+            return None
+        frozen_file, frozen_hash, frozen_sheet = next(iter(identities))
+        if (frozen_file, frozen_sheet) != (file_id, sheet) or not frozen_hash:
+            return None
+        # Require exactly one frozen coordinate for every displayed grid position.
+        coords = {f'{col}{row}': field for row in row_indices for field, col in columns.items()}
+        cells = {ref['coordinate']: ref for ref in refs.values()}
+        if (len(cells) != len(refs) or cells.keys() != coords.keys()
+                or any(cells[coord]['field'] != field for coord, field in coords.items())):
+            return None
+        frozen_rows = {row['row']: row for row in frozen['rows']}
+        if sorted(frozen_rows) != row_indices or len(frozen_rows) != len(frozen['rows']):
+            return None
+        aliases = {(cell['row'], cell['column']): cell for cell in table_cells(frozen)}
+        path = Path(file_path(conn, file_id, user_id, is_admin))
+        source_bytes = path.read_bytes()
+        if hashlib.sha256(source_bytes).hexdigest() != frozen_hash:
+            return None
+        fields = {col: field for field, col in columns.items()}
+        inspected = inspect_table(path, sheet, confirmed_header_rows=header_rows, source_bytes=source_bytes,
+                                  confirmed_data_rows=row_indices, confirmed_data_columns=fields)
+        headers = [{'column': col['column'], 'field': fields[col['column']],
+                    'levels': [{'text': level['text'], 'anchor': level['anchor']} for level in col['levels']]}
+                   for col in inspected['columns'] if col['column'] in fields]
+        if (len(headers) != len(columns) or not any(level['text'].strip() for col in headers for level in col['levels'])):
+            return None
+        rows = []
+        for row, values in inspected['rows'].items():
+            shown = []
+            for col in headers:
+                physical = values[col['column']]
+                saved = cells[physical['coordinate']]
+                alias = aliases[row, col['field']]
+                if (physical['formula'] or physical['anchor'] != saved.get('anchor')
+                        or physical['text'] != saved.get('raw_text')
+                        or alias['quote'] != saved.get('value') or alias['quote'] != physical['text'].strip()):
+                    return None
+                shown.append({'column': col['column'], 'cell_ref': alias['cell_ref'], 'value': alias['quote'],
+                             **{k: physical[k] for k in ('coordinate', 'anchor', 'text')}})
+            rows.append({'row': row, 'reference_text': table_row_original(frozen_rows[row]), 'cells': shown})
+        return {'file_id': file_id, 'file_hash': frozen_hash, 'sheet': sheet, 'header_rows': header_rows,
+                'columns': headers, 'rows': rows}
+    except (AttributeError, BadZipFile, HTTPException, InvalidFileException, KeyError, OSError, TypeError, ValueError):
+        return None
 
 
 def preview(conn, *, file_id, mapping, user_id, generic=True, tool_definitions=None):

@@ -22,8 +22,12 @@ const resolved = require.resolve("@/lib/api");
 require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports: { ...realApi,
   getUnifiedSkillRunDetail: () => {childReads++;return new Promise(() => {});},
   downloadResultView: async (_id: string, query: any) => { exportsCalled.push(query); return new Blob(['xlsx']); },
-  getResultViewItems: (_runId: string, { display, offset, only_pending }: { display: string | null; offset: number; only_pending?: boolean }) => new Promise(resolve => {
-    calls.push({ display, offset, only_pending, finish: () => resolve(responseForQuery ? responseForQuery({display,offset,only_pending}) : responseOverride ? {...responseOverride, rows: responseOverride.rows.filter((r:any) => !display || r.bucket === display), filtered: display ? responseOverride.counts[display] : responseOverride.total} : view(display)) });
+  getResultViewItems: (_runId: string, { display_bucket: display, offset, only_pending }: { display_bucket: string | null; offset: number; only_pending?: boolean }) => new Promise(resolve => {
+    calls.push({ display, offset, only_pending, finish: () => {
+      const result = responseForQuery ? responseForQuery({display,offset,only_pending}) : responseOverride ? {...responseOverride, rows: responseOverride.rows.filter((r:any) => !display || (r.display_bucket || r.bucket) === display), filtered: display ? responseOverride.counts[display] : responseOverride.total} : view(display);
+      resolve({...result, display_total: result.total, display_counts: result.counts,
+        rows: result.rows.map((row: any) => ({display_bucket: row.bucket, ...row}))});
+    } });
   }),
 } } as never;
 const exportPath = require.resolve('@/lib/artifact-export');
@@ -49,22 +53,42 @@ test("polls during a slow read wait for it instead of discarding it", async () =
   assert.equal(calls.length, 2);
 });
 
+test('a row with conflicting source references shows the neutral state and only a reader explanation', async () => {
+  responseOverride = {...view(null), counts:{completed:1}, rows:[{
+    item_index:0,label:'编号冲突对象',state:'not_checked',bucket:'not_finished',display_bucket:'completed',
+    result_unverified:true,child_run_id:null,view:null,reasons:['这份检查结果未能核对。'],
+  }]};
+  let legacyReads = 0;
+  render(<BatchResultTable runId="b" legacyDetailAvailable legacyDetail={() => {legacyReads++; return null;}} />);
+  await act(async () => calls[0].finish());
+  assert.ok(screen.getByText('已完成'));
+  assert.ok(screen.getByText('这份检查结果未能核对。'));
+  fireEvent.click(screen.getByRole('button', {name:'查看'}));
+  assert.ok(within(screen.getByRole('dialog')).getByText('这份检查结果未能核对。'));
+  assert.equal(legacyReads,0);
+  assert.equal(childReads,0);
+});
 
-test('four fixed buckets show server summaries and export the selected bucket', async()=>{
+
+test('one group filters the four display buckets and exports the same selection', async()=>{
   responseOverride = {schema:'result_view/v1',source:'batch',run_id:'b',total:4,
     counts:{problem:1,manual:1,not_finished:1,clear:1},offset:0,unfinished:false,shape:{kind:'row',fields:[{key:'misleading',label:'风险猜测'}]},
     rows:['problem','manual','not_finished','clear'].map((bucket,i)=>({item_index:i,label:`对象${i}`,bucket,state:'done',display:'已保存',
-      summary:`服务端摘要${i}`,view:{fields:[{key:'misleading',value:'前端不应选取的字段'}],sections:[]},child_run_id:null}))};
+      summary:`服务端旧摘要${i}`,...(i===0?{representative_issue:'主要问题：合成对象·合成方面'}:{}),
+      view:{fields:[{key:'misleading',value:'前端不应选取的字段'}],sections:[]},child_run_id:null}))};
   render(<BatchResultTable runId="b" legacyDetail={()=>null}/>);await act(async()=>calls.at(-1)!.finish());
-  assert.ok(screen.getByText('4 份：有问题 1、需人工 1、未完成 1、正常 1'));
-  assert.equal(screen.queryByRole('button', {name:'运行中 0'}), null);
+  assert.equal(screen.getAllByRole('group', {name:'按结果筛选'}).length, 1);
+  assert.ok(screen.getByRole('button', {name:'全部 4'}));
+  assert.equal(screen.queryByRole('button', {name:'进行中 0'}), null);
   assert.equal(screen.queryByText('前端不应选取的字段'),null);
-  for(const [bucket,label,i] of [['problem','有问题',0],['manual','需人工',1],['not_finished','未完成',2],['clear','正常',3]] as const){
+  for(const [bucket,label,i] of [['problem','有问题',0],['manual','需人工',1],['not_finished','没跑完',2],['clear','未见问题',3]] as const){
     fireEvent.click(screen.getByRole('button',{name:`${label} 1`}));await act(async()=>calls.at(-1)!.finish());
     assert.equal(calls.at(-1)!.display,bucket);assert.equal(document.querySelectorAll('tbody tr').length,1);
-    assert.ok(screen.getByText(`服务端摘要${i}`));
+    assert.ok(screen.getByText(`对象${i}`));
+    assert.equal(screen.queryByText(`服务端旧摘要${i}`), null);
+    assert.equal(Boolean(screen.queryByText('主要问题：合成对象·合成方面')), bucket === 'problem');
     await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));
-    assert.deepEqual(exportsCalled.at(-1),{display:bucket});
+    assert.deepEqual(exportsCalled.at(-1),{display_bucket:bucket});
   }
 });
 
@@ -74,23 +98,22 @@ test('active objects are counted and filtered as running, then move to unfinishe
     rows:[0,1].map(i=>({item_index:i,label:`对象${i}`,bucket:'running',state:'running',display:'运行中',summary:'',view:null}))};
   const {rerender} = render(<BatchResultTable runId="b" refreshKey={0} legacyDetail={()=>null}/>);
   await act(async()=>calls.at(-1)!.finish());
-  assert.ok(screen.getByText('2 份：有问题 0、需人工 0、运行中 2、未完成 0、正常 0'));
+  assert.ok(screen.getByRole('button', {name:'全部 2'}));
   for (const row of document.querySelectorAll('tbody tr')) {
-    assert.equal(row.children[1].textContent, '运行中');
-    assert.equal(row.children[2].textContent, '运行中');
-    assert.equal(row.children[3].textContent, '');
+    assert.equal(row.children[1].textContent, '进行中');
+    assert.equal(row.children[2].textContent, '—');
   }
-  fireEvent.click(screen.getByRole('button',{name:'运行中 2'}));
+  fireEvent.click(screen.getByRole('button',{name:'进行中 2'}));
   await act(async()=>calls.at(-1)!.finish());
   assert.equal(calls.at(-1)!.display,'running');
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));
-  assert.deepEqual(exportsCalled.at(-1),{display:'running'});
+  assert.deepEqual(exportsCalled.at(-1),{display_bucket:'running'});
   responseOverride = {...responseOverride, counts:{running:0,not_finished:2},unfinished:false,
     rows:responseOverride.rows.map((r:any)=>({...r,bucket:'not_finished',state:'not_checked',display:'未完成'}))};
   rerender(<BatchResultTable runId="b" refreshKey={1} legacyDetail={()=>null}/>);
   await act(async()=>calls.at(-1)!.finish());
-  assert.equal(screen.queryByRole('button',{name:/运行中/}),null);
-  assert.ok(screen.getByText('2 份：有问题 0、需人工 0、未完成 2、正常 0'));
+  assert.equal(screen.getByRole('button',{name:'进行中 0'}).getAttribute('aria-pressed'), 'true');
+  assert.ok(screen.getByRole('button',{name:'没跑完 2'}));
 });
 
 function headerRows() {
@@ -122,15 +145,14 @@ test('open-in-new-page links to the child run',async()=>{
   assert.equal(link.getAttribute('href'),'/skill-runs/child%2Fa');assert.equal(link.getAttribute('target'),'_blank');
   fireEvent.click(screen.getByRole('button',{name:'下一份 ›'}));assert.equal(within(screen.getByRole('dialog')).queryByRole('link',{name:'在新页面打开'}),null);
 });
-test('keeps the open row after the table reloads',async()=>{
+test('refresh updates the open row and closes it if no longer readable',async()=>{
   headerRows();const view=await mountDrawer();fireEvent.click(screen.getByRole('button',{name:'下一份 ›'}));
   responseOverride={...responseOverride,rows:[responseOverride.rows[2],{...responseOverride.rows[1],label:'刷新后的当前记录',display:'待人工'},responseOverride.rows[0]]};
   view.rerender(<BatchResultTable runId="b" refreshKey={1} legacyDetail={(row:any)=><p>明细：{row.label}</p>}/>);await act(async()=>calls.at(-1)!.finish());
   const drawer=screen.getByRole('dialog');assert.ok(within(drawer).getByText('明细：刷新后的当前记录'));assert.ok(within(drawer).getByText('第 2 / 3 份'));
   responseOverride={...responseOverride,rows:[responseOverride.rows[0],responseOverride.rows[2]],total:2};
   view.rerender(<BatchResultTable runId="b" refreshKey={2} legacyDetail={(row:any)=><p>明细：{row.label}</p>}/>);await act(async()=>calls.at(-1)!.finish());
-  assert.ok(within(drawer).getByText('明细：刷新后的当前记录'));
-  assert.equal(within(drawer).getByRole('button',{name:'‹ 上一份'}).disabled,true);assert.equal(within(drawer).getByRole('button',{name:'下一份 ›'}).disabled,true);
+  assert.equal(screen.queryByRole('dialog'), null);
 });
 test('drawer no longer repeats the verdict under the title',async()=>{
   headerRows();await mountDrawer();const drawer=screen.getByRole('dialog');
@@ -181,5 +203,5 @@ test('handling the last row on page two returns to the remaining fifty pending r
   assert.ok(screen.getByText('待复核对象1'));
   assert.equal(screen.queryByText('没有待处理的已出结果。检查未完成的项目仍可在全部结果中查看。'),null);
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));
-  assert.deepEqual(exportsCalled.at(-1),{display:null,only_pending:true});
+  assert.deepEqual(exportsCalled.at(-1),{display_bucket:null,only_pending:true});
 });

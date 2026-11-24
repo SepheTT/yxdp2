@@ -66,9 +66,16 @@ def _readable(value):
 
 
 def _child_id(item, saved):
-    adopted = saved.get('result') or {}
-    child = saved.get('child_run') or {}
-    ids = {key for key in (item['child_run_id'], adopted.get('child_run_id'), child.get('run_id')) if key}
+    if not isinstance(saved, dict):
+        raise ResultViewError('batch_report_ledger_invalid', 409)
+    adopted = saved.get('result')
+    child = saved.get('child_run')
+    if any(value is not None and not isinstance(value, dict) for value in (adopted, child)):
+        raise ResultViewError('batch_report_ledger_invalid', 409)
+    references = (item['child_run_id'], (adopted or {}).get('child_run_id'), (child or {}).get('run_id'))
+    if any(value is not None and not isinstance(value, str) for value in references):
+        raise ResultViewError('batch_report_ledger_invalid', 409)
+    ids = {key for key in references if key}
     if len(ids) > 1:
         raise ResultViewError('batch_report_ledger_invalid', 409)
     return next(iter(ids), None)
@@ -117,6 +124,11 @@ def _verified_report(item, child, frozen_input, adopted, check_ids):
         return report, ''
     except (ValueError, TypeError, KeyError, AttributeError):
         return None, INVALID_RESULT
+
+
+def with_decoded_trace(child):
+    trace = loads_json(child['trace_json'], {})
+    return {**child, 'trace_json': trace if isinstance(trace, dict) else {}}
 
 
 def _item_status(item, layered):
@@ -320,9 +332,7 @@ def read_summary(conn, parent, contract, profile, *, user_id, lock_children=Fals
     if not authorized or error:
         raise ResultViewError('access_denied', 403)
 
-    for child in children.values():
-        trace = loads_json(child['trace_json'], {})
-        child['trace_json'] = trace if isinstance(trace, dict) else {}
+    children = {cid: with_decoded_trace(child) for cid, child in children.items()}
     return _summarize(contract, zip(items, saved, ids, (children.get(cid) for cid in ids)))
 
 

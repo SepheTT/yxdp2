@@ -1295,9 +1295,26 @@ def get_skill_run_detail(
             analysis['patient_record_report_view'] = {**analysis['patient_record_report_view'], 'result_completion': c}
         if normalized.get('result_view'):
             normalized['result_view']['result_completion'] = c
-    if normalized.get('result_view'):
-        normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'),
-            admin=role == 'admin', uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
+    from app.services.run_result_status_projection import classify_run_result, project_run_result_facts
+
+    version = loads_json(author.get('skill_version_snapshot_json'), {})
+    version = version if isinstance(version, dict) else {}
+    schema = loads_json(version.get('output_schema') or version.get('output_schema_json'), {}) or {}
+    contract = schema.get('result_contract') if isinstance(schema, dict) else None
+    kind = classify_run_result(contract if isinstance(contract, dict) else None, report, version=version,
+                               declared_kind='other' if c and c.get('record_writing') else None)
+    # Check-item reports reaching here have already passed the identity and submission checks above.
+    verified_items = isinstance(report, dict) and report.get('schema_version') == 'check_items/v1'
+    has_published_issues = False
+    if verified_items:
+        from app.services.check_items_batch_report import _item_status
+
+        layered = report.get('evidence_policy') == 'layered_evidence/v1'
+        has_published_issues = any(_item_status(item, layered) == 'issue' for item in report['items'])
+    normalized['result_status_facts'] = project_run_result_facts(
+        normalized.get('status'), kind, completion=c if verified_items or kind == 'other' else None,
+        has_published_issues=has_published_issues,
+    )
     from app.services.skill_result_view_service import result_reader_view
     normalized['technical_access'] = role == 'admin'
     if role != 'admin':
@@ -1306,6 +1323,12 @@ def get_skill_run_detail(
             analysis['output_object'] = analysis['patient_record_report_view']
             analysis.pop('evidence_floor', None)
             analysis['output'] = None
+    from app.services.run_answer_projection import project_run_answer
+    project_run_answer(normalized, detail, trace=detail.get('trace'),
+        technical_access=normalized['technical_access'], analysis=normalized['analysis_result'])
+    if normalized.get('result_view'):
+        normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'),
+            admin=role == 'admin', uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
     return result_reader_view(normalized, role=role)
 
 

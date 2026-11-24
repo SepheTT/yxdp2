@@ -11,7 +11,7 @@ import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { BatchReportCard } from "./BatchReportCard";
 import type { BatchCompletionSummary, BatchWritingCounts } from './batchCompletionCopy';
 import { Button } from '@/components/ui/button';
-import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck, downloadResultView } from '@/lib/api';
+import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck, downloadResultView, type BatchDisplayBucket } from '@/lib/api';
 import { BatchResultTable } from '@/components/result-view/BatchResultTable';
 import { downloadBlob } from '@/lib/artifact-export';
 import { type BatchItem, type BatchSummary, batchStatusLabel, verificationLabel } from './batch-check-types';
@@ -24,7 +24,7 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
   const displaySummary = useMemo(() => summary && writingCounts ? { ...summary, writing_counts: writingCounts } : summary,
     [summary, writingCounts]);
   useEffect(() => { onSummaryChange?.(displaySummary); }, [displaySummary, onSummaryChange]);
-  const [display, setDisplay] = useState<string | null>(null);
+  const [display, setDisplay] = useState<BatchDisplayBucket | null>(null);
   const [decisionFilter, setDecisionFilter] = useState<DecisionBatchFilter>({display:'',problem:'',offset:0});
   useEffect(() => {setDecisionFilter({display:'',problem:'',offset:0});}, [runId]);
   const [busy, setBusy] = useState(false);
@@ -65,8 +65,8 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
   const resumePreparation=summary?.preparation_status==='pending' && summary.can_continue===true;
   const sourceUpdated=summary?.preparation_status==='source_updated';
   const capacityCount=sourceUpdated ? 0 : summary?.items.filter(i=>i.retry_block_reason).length||0;
-  return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="batch-check-summary">
-    <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-base font-semibold">多份运行结果</h2>
+  return <section aria-label="批量结果" className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="batch-check-summary">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>刷新结果</Button>
       {(resumePreparation || retryCount>0)&&<Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>{resumePreparation ? '继续准备' : `补跑未完成的（${retryCount}）`}</Button>}
       </div>

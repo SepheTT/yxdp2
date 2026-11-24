@@ -54,5 +54,77 @@ class TableReviewSummaryViewTests(unittest.TestCase):
         self.assertEqual(summary_view(full)['items'][0]['runtime_limits_error'],diagnostic)
 
 
+    def test_confirmed_source_shows_original_headings_and_cells_in_physical_order(self):
+        from copy import deepcopy
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from openpyxl import Workbook
+        from app.services import table_review_entry_service as entry
+        from app.services.table_prescription_material import prepare_table_prescriptions
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'test.xlsx'
+            book = Workbook()
+            sheet = book.active
+            sheet.title = '冻结原表'
+            sheet.append(['用法信息', None, '内部列'])
+            sheet.merge_cells('A1:B1')
+            sheet.append(['频次', '频次', '非映射列'])
+            sheet.append([0, '  ', '不属于所查对象'])
+            book.save(path)
+            mapping = dict(sheet='冻结原表', header_rows=[1, 2], data_start_row=3,
+                           column_mapping=dict(column_A='B', column_B='A'))
+            marker = {'inputs': {'file': 'source', 'mapping': mapping}}
+            frozen = prepare_table_prescriptions(path, file_id='source', **mapping)['objects'][0]
+
+            with patch.object(entry, 'file_path', return_value=path) as resolve:
+                source = entry.frozen_source_table(None, marker, frozen, user_id='reader', is_admin=False)
+                resolve.assert_called_once_with(None, 'source', 'reader', False)
+                self.assertEqual((source['file_id'], source['file_hash'], source['sheet']),
+                                 ('source', next(iter(frozen['cell_refs'].values()))['file_hash'], '冻结原表'))
+                self.assertEqual([(c['column'], c['field'], [l['text'] for l in c['levels']])
+                                  for c in source['columns']], [('A', 'column_B', ['用法信息', '频次']),
+                                                               ('B', 'column_A', ['用法信息', '频次'])])
+                self.assertEqual([c['levels'][0]['anchor'] for c in source['columns']], ['A1', 'A1'])
+                self.assertEqual([(cell['coordinate'], cell['text']) for cell in source['rows'][0]['cells']],
+                                 [('A3', '0'), ('B3', '  ')])
+                self.assertEqual([(cell['cell_ref'], cell['value']) for cell in source['rows'][0]['cells']],
+                                 [('c2', '0'), ('c1', '')])
+                self.assertEqual(source['rows'][0]['reference_text'], 'column_A：；column_B：0')
+                self.assertNotIn('不属于所查对象', str(source))
+                tampered = deepcopy(marker)
+                tampered['inputs']['mapping']['sheet'] = '其他工作表'
+                self.assertIsNone(entry.frozen_source_table(None, tampered, frozen, user_id='reader', is_admin=False))
+                tampered = deepcopy(marker)
+                tampered['inputs']['mapping']['column_mapping'] = dict(column_A='A', column_B='B')
+                self.assertIsNone(entry.frozen_source_table(None, tampered, frozen, user_id='reader', is_admin=False))
+                self.assertIsNone(entry.frozen_source_table(None, marker, {'row_indices': [3]}, user_id='reader', is_admin=False))
+                tampered_input = deepcopy(frozen)
+                tampered_input['rows'][0]['fields']['column_B'] = '不在原表的文字'
+                self.assertIsNone(entry.frozen_source_table(None, marker, tampered_input, user_id='reader', is_admin=False))
+                tampered = deepcopy(marker)
+                tampered['inputs']['mapping'].pop('header_rows')
+                self.assertIsNone(entry.frozen_source_table(None, tampered, frozen, user_id='reader', is_admin=False))
+                path.write_bytes(path.read_bytes() + b'changed')
+                self.assertIsNone(entry.frozen_source_table(None, marker, frozen, user_id='reader', is_admin=False))
+            with patch.object(entry, 'file_path', side_effect=ValueError('revoked')):
+                self.assertIsNone(entry.frozen_source_table(None, marker, frozen, user_id='reader', is_admin=False))
+
+    def test_source_lookup_is_lazy_and_never_opens_an_unreadable_batch(self):
+        from fastapi import HTTPException
+        from app.api.v1.skill_runs import get_table_review_item_endpoint
+        from app.schemas.auth import CurrentUser
+        from app.services import table_review_entry_service as entry, table_review_service as table
+
+        actor = CurrentUser(user_id='reader', display_name='reader', role='member', auth_method='debug')
+        with patch.object(entry, 'frozen_source_table') as source, patch.object(table, 'summary_item', return_value={}), \
+                patch.object(table, 'read_access', return_value=(True, 'revoked')):
+            get_table_review_item_endpoint('parent', 0, conn=None, current_user=actor)
+            with self.assertRaises(HTTPException) as blocked:
+                get_table_review_item_endpoint('parent', 0, conn=None, include_source=True, current_user=actor)
+            self.assertEqual(blocked.exception.status_code, 403)
+            source.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

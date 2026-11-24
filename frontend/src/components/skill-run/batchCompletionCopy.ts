@@ -1,5 +1,5 @@
 import type { CheckCompletionCounts, CheckCompletionValue } from '@/lib/check-result-completion';
-import { getSkillRunStatusMeta, isTerminalSkillRunStatus } from './skillRunStatus';
+import { isTerminalSkillRunStatus } from './skillRunStatus';
 
 export type BatchWritingCounts = { completed: number; running: number; unfinished: number };
 
@@ -89,31 +89,6 @@ export function batchProcessProgress(runStatus: string, summary?: BatchCompletio
     reason: reasons.length ? `${reasons.join("，")}，可查看逐份结果。`
       : unfinished || unknown ? "可在逐份结果里查看原因。" : undefined,
   };
-}
-
-export function batchCompletionStatus(runStatus: string, summary?: BatchCompletionSummary | null) {
-  const status = getSkillRunStatusMeta(summary?.status || runStatus);
-  if (summary?.writing_counts) {
-    const {completed, running, unfinished} = summary.writing_counts;
-    if (running || !isTerminalSkillRunStatus(summary.status || runStatus))
-      return { ...status, badge: 'info' as const, label: '进行中' };
-    if (unfinished) return { ...status, badge: 'warning' as const,
-      label: `${completed ? '部分完成' : '未完成'} · ${unfinished} 份未完成` };
-    if (completed) return { ...status, badge: 'success' as const, label: '已完成' };
-    return { ...status, badge: 'warning' as const, label: '未完成' };
-  }
-  if (!isTerminalSkillRunStatus(summary?.status || runStatus)) return status;
-  if (summary?.execution_status === 'not_run')
-    return { ...status, badge: 'warning' as const, label: '未开始检查' };
-  const { counts, running, incomplete } = completionFacts(summary);
-  if (running) return { ...status, badge: 'info' as const, label: `仍有 ${running} 份检查在运行` };
-  if (incomplete) return { ...status, badge: 'warning' as const,
-    label: `${counts?.completed ? '部分完成' : '未完成'} · ${incomplete} 份未完成` };
-  // A successful wrapper alone cannot prove that every object was checked.
-  if (counts && counts.total > 0 && counts.completed === counts.total && !counts.coverage_unknown)
-    return { ...status, badge: 'success' as const, label: '已完成' };
-  if (!counts && (summary?.status || runStatus) !== 'success') return status;
-  return { ...status, badge: 'warning' as const, label: '检查范围待核对' };
 }
 
 export function batchReportCompletionMessage(summary: BatchCompletionSummary, canContinue?: boolean) {

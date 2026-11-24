@@ -4,16 +4,18 @@ import { LegacyRunResult } from "./LegacyRunResult";
 import { RunFailureMessage } from './RunFailureMessage';
 import { DecisionResultView } from "@/components/decision-rules/DecisionResultView";
 import type { DecisionResult } from "@/components/decision-rules/types";
-import { Component, type ReactNode, useState } from "react";
+import { Component, type ReactNode, useId, useMemo, useState } from "react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { RunWarningContent } from "./RunWarningContent";
 import { WorkflowCardRunResults } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults';
 import { isPatientRecordReport, patientRecordReportText } from "@/lib/patient-record-report";
 
 import type { CheckItemsReportValue } from "./CheckItemsReport";
+import { buildPacketResultModel, reportSummary } from "./packet-result-model";
 import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
 import { AlertTriangle, FileText } from "lucide-react";
-import type { AuthorResultView, SkillRunDetail } from "@/lib/api";
+import type { AuthorResultView, RunStatus, SkillRunDetail } from "@/lib/api";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
 import { type KnowledgeSourceOwner, skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
@@ -24,7 +26,7 @@ import {
   getGeneralRunArtifacts,
   getSkillRunAnalysisResult,
 } from "./skillRunReportShell";
-import { getSkillRunStatusMeta } from "./skillRunStatus";
+import { getSkillRunStatusMeta, TERMINAL_SKILL_RUN_STATUSES } from "./skillRunStatus";
 import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
 import { UserTableReviewSummary } from './UserTableReviewSummary';
@@ -73,8 +75,7 @@ function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
-function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, markdownOutput = false, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { inlineReviews: boolean; onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail & {reader_warnings?: unknown[]}; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
-  const [rawOpen, setRawOpen] = useState(false);
+function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, headerExports = false, onAuthorViewChange, onBatchReadyChange, onBatchOverviewChange, onBatchSummaryChange }: { inlineReviews: boolean; onBatchSummaryChange?: (summary: import('./batchCompletionCopy').BatchCompletionSummary | null) => void; onBatchOverviewChange?: (overview: import("react").ReactNode) => void; onBatchReadyChange?: (ready: boolean) => void; headerExports?: boolean; onAuthorViewChange?: (view: AuthorResultView) => void; markdownOutput?: boolean; detail: SkillRunDetail & {reader_warnings?: unknown[]}; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const [selectedSource, setSelectedSource] = useState<{runId: string; ref: string} | null>(null);
   const sourceRunId = sourceOwner?.runtime === 'skill_run' ? sourceOwner.runId : detail.run_id;
   const labelSources = (sourceOwner === undefined || sourceOwner?.runtime === 'skill_run')
@@ -97,7 +98,13 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, mark
     ...(Array.isArray(analysis.warnings) ? analysis.warnings : []),
   ].filter(Boolean)));
   const statusMeta = getSkillRunStatusMeta(detail.status);
-  const hasOutput = output !== undefined && output !== null && output !== "";
+  const hasOutput = typeof output === "string" ? Boolean(output.trim()) : output !== undefined && output !== null;
+  const answerNotice = detail.answer_notice;
+  const answerDiagnostics = detail.technical_access === true && !!detail.answer_diagnostics?.length ? (
+    <AdminTechnicalDetails key={detail.run_id} authorized={detail.technical_access}>
+      {() => <pre className="whitespace-pre-wrap break-words">{detail.answer_diagnostics?.join("\n")}</pre>}
+    </AdminTechnicalDetails>
+  ) : null;
   // A general run carries empty output/artifact/warning slots from the start; those are no result yet.
   const hasAnalysis = Object.values(analysis).some(value => value !== undefined && value !== null && value !== ""
     && !(Array.isArray(value) && value.length === 0)
@@ -109,6 +116,18 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, mark
   const patientReport = isPatientRecordReport(recordReport)
     || (recordReport as {schema_version?: string} | undefined)?.schema_version === "check_items/v1"
     ? recordReport as PatientRecordReportValue | CheckItemsReportValue : null;
+  const packetReport = patientReport as CheckItemsReportValue | null;
+  const packetCompletion = detail.result_completion || packetReport?.result_completion || authorView?.result_completion;
+  const authorUnverified = Boolean(authorView?.fields.some(field => field.unverified)
+    || authorView?.sections.some(section => section.unverified));
+  const packetActive = detail.result_status_facts?.state === "processing" || detail.status === "running" || detail.status === "cancel_requested";
+  const packetSummary = useMemo(() => {
+    if (packetReport?.schema_version !== "check_items/v1" || !packetReport.completion || !Array.isArray(packetReport.items)) return undefined;
+    const report = {...packetReport, result_completion: packetCompletion};
+    return reportSummary(report, buildPacketResultModel(report), packetActive, authorUnverified);
+  }, [packetReport, packetCompletion, authorUnverified, packetActive]);
+  const attentionAnchor = useId();
+  const authorReferenceId = authorView && !decision && packetSummary?.authorReferenceReview ? attentionAnchor : undefined;
   const composite = !documentSections && !analysis.table_review_summary && !analysis.batch_check_summary && workflowReportParts(detail.workflow_trace).length > 0;
 
   const evidenceFloor = analysis.evidence_floor || ((analysis.output_object as { schema_version?: string } | undefined)?.schema_version === 'evidence_floor/v1' ? analysis.output_object : undefined);
@@ -116,20 +135,20 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, mark
       {composite ? <WorkflowReportParts trace={detail.workflow_trace} completion={detail.result_completion} />
         : documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
         : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
-        : patientReport ? <PatientRecordReport technical={detail.technical_access} report={{...patientReport,result_completion:detail.result_completion || patientReport.result_completion}} /> : hasOutput ? (
+        : patientReport ? <PatientRecordReport key={detail.run_id} technical={detail.technical_access}
+          report={{...patientReport,result_completion:packetSummary ? packetCompletion : detail.result_completion || patientReport.result_completion}}
+          runId={detail.run_id} packetSummary={packetSummary} authorReferenceId={authorReferenceId} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果{(evidenceFloor as { needs_manual?: boolean } | undefined)?.needs_manual ? <Badge variant="warning" className="ml-2">待人工判断</Badge> : null}</h2>
           {typeof output === "string" ? (
-            <div className="whitespace-pre-wrap rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
-              {markdownOutput ? <><MarkdownRenderer content={patientRecordReportText(output)} />
-                {detail.technical_access && <details className="mt-3" onToggle={event => setRawOpen(event.currentTarget.open)}><summary className="cursor-pointer text-xs">查看原文</summary>{rawOpen && <pre className="whitespace-pre-wrap break-words">{output}</pre>}</details>}</>
-                : patientRecordReportText(output)}
+            <div className="rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
+              <MarkdownRenderer content={patientRecordReportText(output)} />
             </div>
           ) : (
             <StructuredResultPreview value={output} label="结构化结果" />
           )}
         </section>
-      ) : hasAnalysis ? (
+      ) : hasAnalysis && !answerNotice ? (
         <section className="space-y-3">
           <h2 className="text-base font-semibold text-primary">分析结果</h2>
           <StructuredResultPreview value={detail.analysis_result} label="分析结果" />
@@ -183,7 +202,8 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, mark
   ) : null;
   if (legacy && !patientReport && !runnerReport && !documentSections) {
     return <><RuntimeLimitNotice technical={detail.technical_access} value={detail.result_completion?.runtime_limits} />
-      <LegacyRunResult {...legacyResultProps} />{reminders}</>;
+      <LegacyRunResult {...legacyResultProps} />{answerNotice && <p className="text-sm text-muted-foreground">{answerNotice}</p>}
+      {answerDiagnostics}{reminders}</>;
   }
 
   return (
@@ -194,7 +214,8 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, mark
       {detail.error ? (
         <Alert variant="destructive">
           <AlertDescription>
-            <RunFailureMessage status={String(detail.status)} error={detail.error} stage={detail.error_stage} />
+            <RunFailureMessage status={String(detail.status)} error={detail.error} stage={detail.error_stage}
+              userMessage={!hasOutput ? answerNotice : undefined} technicalAccess={detail.technical_access} />
           </AlertDescription>
         </Alert>
       ) : null}
@@ -204,17 +225,19 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, mark
       </details> : <WorkflowCardRunResults snapshot={detail.skill_version_snapshot?.workflow_cards_display_snapshot}
         trace={detail.workflow_trace} status={String(detail.status)} runId={detail.run_id} grounding={detail.knowledge_grounding} purpose={runPurpose} />}
 
-      {!hasOutput && !hasAnalysis && !detail.error ? (
+      {!hasOutput && !hasAnalysis && !detail.error && !answerNotice ? (
         <div className="rounded-[10px] border border-dashed border-faint px-4 py-10 text-center">
           <Badge variant={statusMeta.badge}>{statusMeta.label}</Badge>
-          <p className="mt-3 text-sm text-muted-foreground">运行结果将在完成后显示在这里。</p>
+          <p className="mt-3 text-sm text-muted-foreground">{TERMINAL_SKILL_RUN_STATUSES.has(detail.status as RunStatus)
+            ? "这次没有可查看的运行结果。" : "运行结果将在完成后显示在这里。"}</p>
           {(detail.packet_progress || !!detail.business_stages?.length) &&
             <RunStageSummary packet={detail.packet_progress} stages={detail.business_stages} />}
         </div>
       ) : null}
 
-      {composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
-        <AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
+      {composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={detail.technical_access} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
+        <AuthorResult key={detail.run_id} runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={detail.technical_access}
+          packetSummary={packetSummary} attentionId={authorReferenceId} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
       </> : legacy ? <>
         <LegacyReportBoundary key={detail.run_id} fallback={
           <LegacyRunResult {...legacyResultProps} showDownload={Boolean(detail.technical_access)} />
@@ -225,6 +248,8 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, mark
         {sources}
       </> : original}
 
+      {answerNotice && (hasOutput || !detail.error) && <p className="text-sm text-muted-foreground">{answerNotice}</p>}
+      {answerDiagnostics}
       {reminders}
 
       {artifacts.length > 0 ? (
@@ -251,7 +276,8 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, mark
       {!composite && authorView ? <>
         {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
         <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
-          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容" : "查看整理前的内容"}{inlineReviews && authorView.organized !== false && "（含逐条复核）"}</summary>
+          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容"
+            : packetSummary ? "查看逐项检查与原文" : "查看整理前的内容"}{inlineReviews && authorView.organized !== false && "（含逐条复核）"}</summary>
           <div className="mt-4 space-y-6">{original}</div>
         </details>
       </> : null}

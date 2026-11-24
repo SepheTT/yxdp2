@@ -265,7 +265,7 @@ class SearchReceiptTests(unittest.TestCase):
 
 
 class ReferenceFileReceiptTests(unittest.TestCase):
-    def _build(self, registry):
+    def _build(self, registry, *, original_path=Path('/kb/abx.pdf'), extractor=None):
         from app.services.general_task_service import _build_skill_runtime_tools
         from app.services.tool_runtime import search_skill_kb_tool as sk
 
@@ -284,15 +284,29 @@ class ReferenceFileReceiptTests(unittest.TestCase):
              patch.object(sk, "_resolve_bound_doc_ids", return_value=[]), \
              patch(f"{_GTS}.fetch_all", return_value=ref_rows), \
              patch("app.core.database.fetch_one", return_value=None), \
-             patch(f"{_GTS}.require_local_path", return_value=Path("/kb/abx.pdf")), \
+             patch(f"{_GTS}.require_local_path", return_value=original_path), \
              patch(
                  "app.services.ingest_service.extract_inline_context",
-                 return_value="第 3.2 条：术前预防用药不超过 24 小时。",
+                 side_effect=extractor, return_value="第 3.2 条：术前预防用药不超过 24 小时。",
              ):
             _, executors, _ = _build_skill_runtime_tools(
                 conn, "skill-1", receipt_registry=registry
             )
             return json.loads(executors["read_reference_file"]({"file_id": "file-1"}))
+
+    def test_truncation_fact_survives_the_bounded_tool_preview(self):
+        from tempfile import TemporaryDirectory
+        from app.services.ingest_service import extract_inline_context
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'fixture.md'
+            path.write_text('合成原文' * 5000, encoding='utf-8')
+            payload = self._build(_registry(), original_path=path, extractor=extract_inline_context)
+        preview = json.dumps(payload, ensure_ascii=False)[:500]
+        self.assertTrue(preview.startswith('{"truncated": true,'))
+        self.assertNotIn('[内容已截断]', preview)
+        self.assertTrue(payload['content'].endswith('[内容已截断]'))
+        self.assertNotIn('truncated', self._build(_registry()))
 
     def test_reference_file_receipt_has_no_invented_locator(self):
         registry = _registry()

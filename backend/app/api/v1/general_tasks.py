@@ -96,6 +96,8 @@ def get_task_endpoint(
         if isinstance(report, dict) and report.get('encounter_ref'):
             result['output_object'] = report_view(report)
             result['output'] = None
+    from app.services.run_answer_projection import project_run_answer
+    project_run_answer(result, result, trace=result.get('trace'), technical_access=current_user.role == 'admin')
     return ok(result_reader_view(result, role=current_user.role))
 
 

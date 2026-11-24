@@ -5,8 +5,10 @@ import { RecordExcerpt } from "./RecordExcerpt";
 import { getPatientRecordPageContent, patientRecordPageImage, getPatientRecordSnapshotDetail, getPatientRecordUnitExcerpt,
   getTableReviewItem, getSupplementSource, getSkillRunKnowledgeSourceMeta, getSkillRunKnowledgeSourceDownloadUrl,
   getLabelLibraryLabel,
-  userHeaders, type ResultSource, type PatientRecordPageContent } from "@/lib/api";
+  userHeaders, type ResultSource, type PatientRecordPageContent, type PatientRecordSnapshotDetail,
+  type SupplementSource, type TableSourceDisplay } from "@/lib/api";
 import { unitBoxPercent } from "@/lib/patient-record-reading";
+import { hasPdfRowLocation } from "@/lib/patient-record-location";
 import { PdfPageViewer } from "@/components/review-detail/PdfPageViewer";
 
 type Location = Record<string, unknown>;
@@ -14,60 +16,169 @@ const object = (value: unknown): Location => value && typeof value === "object" 
 const string = (value: unknown) => typeof value === "string" ? value : undefined;
 const pageNumber = (value: unknown) => Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : undefined;
 
+function recordIdentityConflict(source: ResultSource, bound: Location) {
+  return (['version_id', 'parse_run_id'] as const).some(key =>
+    [source[key], source.location?.[key], source.locator?.[key]].some(value => value != null && value !== bound[key]));
+}
+
 function locations(source: ResultSource): Location[] {
   // original_locations carries absolute HIS detail offsets; locators can span units/pages.
   const base = { ...source.location, ...source.locator, ...source };
   if (source.original_locations?.length)
     return source.original_locations.map(span => ({ ...base, ...object(span.locator), ...span, absoluteRange: true }));
   const spans = source.locators?.length ? source.locators : source.physical_spans?.length ? source.physical_spans : [base];
-  return spans.flatMap(span => {
+  const mapped = spans.flatMap(span => {
     const loc: Location = { ...base, ...object(span.locator), ...span };
     if (loc.kind !== 'snapshot_detail') return [loc];
     // A snapshot unit starts inside data_content; receipt offsets are unit/fragment-relative.
     const start = source.start, end = source.end;
     if (typeof start !== 'number' || typeof end !== 'number' || typeof loc.detail_start !== 'number')
-      return [{ ...loc, start: undefined, end: undefined }];
+      return [{ ...loc, start: undefined, end: undefined, absoluteRange: start !== undefined || end !== undefined }];
     const chunkStart = typeof loc.chunk_start === 'number' ? loc.chunk_start : 0;
     const chunkEnd = typeof loc.chunk_end === 'number' ? loc.chunk_end : end;
     const a = Math.max(start, chunkStart), b = Math.min(end, chunkEnd);
     const offset = loc.detail_start + (typeof loc.unit_start === 'number' ? loc.unit_start : 0);
     return a < b ? [{ ...loc, start: offset + a - chunkStart, end: offset + b - chunkStart, absoluteRange: true }] : [];
   });
+  return mapped.length ? mapped : spans.map(span => ({
+    ...base, ...object(span.locator), ...span, start: undefined, end: undefined, absoluteRange: true,
+  }));
+}
+
+function sourceDate(source: ResultSource): string | undefined {
+  return (source.source_date || string(locations(source)[0]?.source_date))?.match(/^\d{4}-\d{2}-\d{2}(?=$|[T\s])/)?.[0];
+}
+
+export function sourceIdentity(source: ResultSource, id: string, refs: Record<string, ResultSource>): string {
+  if (source.source_kind === 'record_fact' && source.refs?.length)
+    return JSON.stringify(['fact', source.quote, source.refs.filter(ref => refs[ref]).sort()]);
+  const bound = locations(source).map(loc => {
+    const file = loc.file_id || source.table_ref?.file_id;
+    const physical = loc.version_id && loc.parse_run_id && (loc.detail_id || loc.unit_id)
+      || loc.document_id && loc.chunk_id || file && loc.row;
+    return [loc.version_id, loc.parse_run_id, loc.document_id, file, loc.detail_id, loc.unit_id, loc.chunk_id,
+      physical ? null : loc.source_ref, loc.page_no, loc.row ?? loc.row_no, loc.column_name, loc.start, loc.end,
+      source.table_ref?.sheet || loc.sheet, source.table_ref?.file_hash];
+  });
+  return bound.some(loc => loc.slice(0, 8).some(Boolean))
+    ? JSON.stringify([source.source_kind, bound, source.quote || source.excerpt])
+    : id;
 }
 
 export function sourceLabel(source: ResultSource | undefined, id: string, refs?: Record<string, ResultSource>): string {
   if (!source) return id;
   if (source.source_kind === 'record_fact' && refs && source.refs?.length) {
-    const labels = source.refs.filter(ref => refs[ref]?.source_kind !== 'record_fact').map(ref => sourceLabel(refs[ref], ref));
+    const labels = source.refs.filter(ref => refs[ref] && refs[ref].source_kind !== 'record_fact').map(ref => sourceLabel(refs[ref], ref, refs));
     if (labels.length) return labels.join('；');
   }
   const loc = locations(source)[0] || {};
   const page = pageNumber(loc.page_no);
-  if (source.source_kind === "record" || source.source_kind === "record_fact" || source.source_kind === "mda_medcase")
-    return `${source.document_name || "病历原文"}${page ? ` · 第${page}页` : ""}`;
+  if (source.source_kind === "record" || source.source_kind === "record_fact" || source.source_kind === "mda_medcase") {
+    const date = sourceDate(source);
+    const crossYear = date && refs && Object.values(refs).some(ref => {
+      const otherDate = sourceDate(ref);
+      return otherDate && otherDate.slice(0, 4) !== date.slice(0, 4);
+    });
+    const row = Number.isSafeInteger(loc.row_no) && Number(loc.row_no) >= 0 ? `第${Number(loc.row_no) + 1}行` : '';
+    return [source.document_name || "病历原文", date ? (crossYear ? date : date.slice(5)) : '', page ? `第${page}页` : '', row].filter(Boolean).join(' · ');
+  }
   if (source.source_kind === "table_object") return source.row ? `原表第${source.row}行${source.column_name && source.column_name !== '对象原文' ? ` · ${source.column_name}` : ''}` : "原表";
   return `${source.document_name || (source.source_kind === 'skill_rule' ? '本院规则' : '资料出处')}${page ? ` 第${page}页` : ''}`;
 }
 
-/** Python offsets count Unicode code points. Only highlight actual text, falling back to the literal excerpt. */
-function Highlight({ text, quote, start, end }: {text: string; quote: string; start?: unknown; end?: unknown}) {
+type TextRange = [number, number];
+const savedQuote = (source: ResultSource) => source.quote || source.excerpt || '';
+const originalLocationNotice = '这段摘录无法定位到原文中的唯一位置。';
+
+/** The source's stored windows use Python code-point offsets. Render with JS offsets. */
+function windowRange(text: string, start: unknown, end: unknown): TextRange | null {
   const chars = Array.from(text);
-  const valid = typeof start === 'number' && typeof end === 'number' && Number.isInteger(start) && Number.isInteger(end)
-    && start >= 0 && end > start && end <= chars.length;
-  const fragment = valid ? chars.slice(start, end).join('') : '';
-  if (valid && (!quote || fragment === quote || fragment.includes(quote))) return <>{chars.slice(0, start).join('')}<mark className="bg-yellow-200 text-foreground">{fragment}</mark>{chars.slice(end).join('')}</>;
-  const index = quote ? text.indexOf(quote) : -1;
-  if (index >= 0 && text.indexOf(quote, index + 1) < 0) return <>{text.slice(0, index)}<mark className="bg-yellow-200 text-foreground">{quote}</mark>{text.slice(index + quote.length)}</>;
-  return <>{text}</>;
+  if (typeof start !== 'number' || typeof end !== 'number' || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)
+      || start < 0 || end <= start || end > chars.length) return null;
+  return [chars.slice(0, start).join('').length, chars.slice(0, end).join('').length];
 }
 
-function Excerpt({source}: {source: ResultSource}) {
+function literalRange(text: string, quote: string, start?: unknown, end?: unknown): TextRange | null {
+  if (!quote.trim()) return null;
+  const window: TextRange | null = start === undefined && end === undefined ? [0, text.length] : windowRange(text, start, end);
+  if (!window) return null;
+  const fragment = text.slice(...window);
+  const offset = fragment.indexOf(quote);
+  return offset >= 0 && fragment.indexOf(quote, offset + 1) < 0
+    ? [window[0] + offset, window[0] + offset + quote.length] : null;
+}
+
+function MarkedOriginal({text, range}: {text: string; range: TextRange | null}) {
+  return range
+    ? <>{text.slice(0, range[0])}<mark className="bg-yellow-200 text-foreground">{text.slice(...range)}</mark>{text.slice(range[1])}</>
+    : text;
+}
+
+function LocatedExcerpt({text, source, start, end}: {text: string; source: ResultSource; start?: unknown; end?: unknown}) {
+  const range = literalRange(text, savedQuote(source), start, end);
+  return <>
+    <div className="whitespace-pre-wrap break-words text-sm leading-7"><MarkedOriginal text={text} range={range} /></div>
+    {!range && <><p className="text-xs text-muted-foreground">{originalLocationNotice}</p><Excerpt source={source} highlighted={false} /></>}
+  </>;
+}
+
+function Excerpt({source, highlighted = false}: {source: ResultSource; highlighted?: boolean}) {
+  const quote = savedQuote(source) || '（这条出处没有保存原文片段）';
   return <blockquote className="whitespace-pre-wrap break-words rounded-md border border-faint px-3 py-2 text-sm leading-7">
-    <mark className="bg-yellow-200 text-foreground">{source.quote || source.excerpt || '（这条出处没有保存原文片段）'}</mark>
+    {highlighted ? <mark className="bg-yellow-200 text-foreground">{quote}</mark> : quote}
   </blockquote>;
 }
 
-function RecordPage({ version, page, parse, units }: {version: string; page: number; parse?: string; units: string[]}) {
+function isFrozenPage(content: PatientRecordPageContent, version: string | undefined, parse: string | undefined, page: number) {
+  return !!version && !!parse && content.version_id === version && content.parse_run_id === parse
+    && content.page?.page_no === page && content.page.parse_run_id === parse;
+}
+
+export function PdfRowTable({content, source}: {content: PatientRecordPageContent; source: ResultSource}) {
+  if (recordIdentityConflict(source, source)
+      || !isFrozenPage(content, source.version_id, source.parse_run_id, Number(source.page_no))) return null;
+  const unit = content.units.find(item => item.unit_id === source.unit_id && item.page_no === Number(source.page_no));
+  const rows = unit?.structure_defect ? null : unit?.table_rows;
+  const target = source.row_no ?? -1;
+  const selected = rows?.[target];
+  if (!rows || !selected || selected.some(cell => cell.header || cell.row_span !== 1)) return null;
+  const headingEnd = rows.findIndex(row => !row.every(cell => cell.header));
+  if (headingEnd < 1 || target < headingEnd) return null;
+  const headers = rows.slice(0, headingEnd);
+  if (headers.some((row, i) => row.some(cell => i + cell.row_span > headingEnd))
+      || rows.slice(headingEnd, target).some((row, i) => row.some(cell => headingEnd + i + cell.row_span > target))
+      || headers[0].reduce((sum, cell) => sum + cell.col_span, 0) !== selected.reduce((sum, cell) => sum + cell.col_span, 0)) return null;
+  const lines = rows.map(row => row.map(cell => cell.text).join(' '));
+  const prefix = lines.slice(0, target).join('\n') + '\n';
+  const start = Array.from(prefix).length;
+  const end = start + Array.from(lines[target]).length;
+  if (unit?.raw_table_text !== lines.join('\n')
+      || typeof source.start !== 'number' || typeof source.end !== 'number'
+      || source.start < start || source.end > end + 1 || source.end <= source.start) return null;
+  const match = literalRange(unit.raw_table_text, savedQuote(source), source.start, source.end);
+  if (!match || match[0] < prefix.length || match[1] > prefix.length + lines[target].length) return null;
+  const fullRow = match[0] === prefix.length && match[1] === prefix.length + lines[target].length;
+  let offset = prefix.length;
+  const cellRanges = selected.map(cell => {
+    const start = Math.max(0, match[0] - offset), end = Math.min(cell.text.length, match[1] - offset);
+    offset += cell.text.length + 1;
+    return start < end ? [start, end] as TextRange : null;
+  });
+  return <div className="overflow-auto"><table aria-label={`第 ${target + 1} 行原文`} className="w-full border-collapse text-sm">
+    <thead>{headers.map((row, index) => <tr key={index}>{row.map((cell, col) =>
+      <th key={col} scope={cell.col_span > 1 ? 'colgroup' : 'col'} rowSpan={cell.row_span} colSpan={cell.col_span}
+        className="border border-faint px-2 py-1 text-left">{cell.text}</th>)}</tr>)}</thead>
+    <tbody><tr className={fullRow ? 'bg-yellow-200 text-black' : undefined}>{selected.map((cell, col) =>
+      <td key={col} colSpan={cell.col_span} className="whitespace-pre-wrap border border-faint px-2 py-1">
+        <MarkedOriginal text={cell.text} range={fullRow ? null : cellRanges[col]} />
+      </td>)}</tr></tbody>
+  </table></div>;
+}
+
+function RecordPage({version, page, parse, locators, source, rowCitation, showExcerpt}: {
+  version: string; page: number; parse?: string; locators: Location[]; source: ResultSource;
+  rowCitation: boolean; showExcerpt: boolean;
+}) {
   const [image, setImage] = useState('');
   const [content, setContent] = useState<PatientRecordPageContent | null>(null);
   const [imageError, setImageError] = useState('');
@@ -85,7 +196,15 @@ function RecordPage({ version, page, parse, units }: {version: string; page: num
     return () => { active = false; if (url) URL.revokeObjectURL(url); };
   }, [version, page, parse]);
   const [size, setSize] = useState<{w: number; h: number} | null>(null);
-  const boxes = (content?.units || []).filter(unit => units.includes(unit.unit_id))
+  const frozen = content && isFrozenPage(content, version, parse, page) ? content : null;
+  const table = rowCitation && frozen ? PdfRowTable({content: frozen, source}) : null;
+  const locatedUnits = (frozen?.units || []).filter(unit => rowCitation
+    ? !!table && unit.unit_id === source.unit_id
+    : locators.some(loc => !recordIdentityConflict(source, loc) && loc.unit_id === unit.unit_id && unit.page_no === page && (
+      typeof unit.full_text === 'string' && !!literalRange(unit.full_text, savedQuote(source), loc.start, loc.end)
+    )));
+  const matchingUnits = locatedUnits.length === 1 ? locatedUnits : [];
+  const boxes = (rowCitation ? [] : matchingUnits)
     .map(unit => ({id: unit.unit_id, box: unitBoxPercent(unit)})).filter((b): b is {id: string; box: [number, number, number, number]} => !!b.box);
   const region = zoomRegion(boxes.map(b => b.box));
   return <div className="space-y-2">
@@ -110,6 +229,12 @@ function RecordPage({ version, page, parse, units }: {version: string; page: num
             style={{left: `${box[0]}%`, top: `${box[1]}%`, width: `${box[2]}%`, height: `${box[3]}%`}} />)}
       </div> : !imageError ? <p className="text-sm text-muted-foreground">正在加载原页…</p> : null}
     {imageError || contentError ? <p role="status" className="text-xs text-muted-foreground">{imageError || contentError}</p> : null}
+    {table}
+    {(content || contentError) && !matchingUnits.length &&
+      <p className="text-xs text-muted-foreground">{rowCitation ? '这次没有能核对的表头或原句位置。' : originalLocationNotice}</p>}
+    {showExcerpt && !table && (rowCitation
+      ? <RecordExcerpt text={savedQuote(source)} highlighted={false} format="record-fields" />
+      : <Excerpt source={source} highlighted={matchingUnits.length > 0} />)}
   </div>;
 }
 
@@ -125,21 +250,43 @@ export function zoomRegion(boxes: [number, number, number, number][]): {x: numbe
   return {x, y, w, h};
 }
 
-function SnapshotRecord({loc, source}: {loc: Location; source: ResultSource}) {
-  const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const version = string(loc.version_id), detail = string(loc.detail_id), parse = string(loc.parse_run_id);
+function SnapshotRecord({locators, source}: {locators: Location[]; source: ResultSource}) {
+  const [loaded, setLoaded] = useState<{locators: Location[]; rows: (PatientRecordSnapshotDetail | null)[]}>();
   useEffect(() => {
     let active = true;
-    setText(null); setError('');
-    if (version && detail) void getPatientRecordSnapshotDetail(version, detail, parse).then(value => {if (active) setText(value.data_content);})
-      .catch(() => {if (active) setError('原记录读取失败，以下保留已保存的摘录。');});
+    void Promise.all(locators.map(loc => {
+      const version = string(loc.version_id), detail = string(loc.detail_id), parse = string(loc.parse_run_id);
+      return version && detail ? getPatientRecordSnapshotDetail(version, detail, parse).catch(() => null) : null;
+    })).then(rows => {if (active) setLoaded({locators, rows});});
     return () => {active = false;};
-  }, [version, detail, parse]);
+  }, [locators]);
+  const returned = loaded?.locators === locators ? loaded.rows : undefined;
+  const rows = returned?.map((row, index) => row && typeof row.data_content === 'string'
+    && row.version_id === locators[index].version_id && row.detail_id === locators[index].detail_id ? row : null);
+  const windows = rows?.map((row, index): TextRange | null => {
+    const loc = locators[index];
+    if (!row || recordIdentityConflict(source, loc) || !loc.parse_run_id || row.parse_run_id !== loc.parse_run_id
+        || (loc.record_document_id && row.document?.document_id !== loc.record_document_id)) return null;
+    return loc.absoluteRange ? windowRange(row.data_content, loc.start, loc.end) : [0, row.data_content.length];
+  });
+  const excerpts = windows?.every(Boolean) ? windows.map((window, index) => rows![index]!.data_content.slice(...window!)) : [];
+  const match = excerpts.length ? literalRange(excerpts.join('\n'), savedQuote(source)) : null;
+  let offset = 0;
   return <div className="space-y-2"><h4 className="text-sm font-medium">HIS 原记录</h4>
-    {text !== null ? <div className="whitespace-pre-wrap break-words text-sm leading-7"><Highlight text={text} quote={loc.absoluteRange ? '' : source.quote || source.excerpt || ''} start={loc.start} end={loc.end} /></div> : null}
-    {error ? <p role="status">{error}</p> : null}
-    <Excerpt source={source} />
+    {rows?.map((row, index) => {
+      if (!row) return null;
+      const start = match ? Math.max(0, match[0] - offset) : 0;
+      const end = match ? Math.min(excerpts[index].length, match[1] - offset) : 0;
+      const window = windows?.[index];
+      offset += (excerpts[index]?.length || 0) + 1;
+      const range: TextRange | null = window && start < end ? [window[0] + start, window[0] + end] : null;
+      return <div key={index} className="whitespace-pre-wrap break-words text-sm leading-7"><MarkedOriginal text={row.data_content} range={range} /></div>;
+    })}
+    {!match && <>
+      {returned?.some(row => !row) ? <p role="status">原记录读取失败，以下保留已保存的摘录。</p>
+        : rows && <p className="text-xs text-muted-foreground">{originalLocationNotice}</p>}
+      <Excerpt source={source} highlighted={false} />
+    </>}
   </div>;
 }
 
@@ -165,25 +312,112 @@ function SnapshotUnitExcerpt({source}: {source: ResultSource}) {
   </div>;
 }
 
-function TableRecord({source, runId}: {source: ResultSource; runId?: string}) {
-  const [fetchedRows, setRows] = useState<{row: number; fields: Record<string, unknown>}[]>([]);
-  const rows = source.rows || (source.fields ? [{row: Number(source.row), fields: source.fields}] : fetchedRows);
-  const [error, setError] = useState('');
+type SourceTableCell = {text: string; anchor: string; marked?: boolean; suffix?: string};
+
+function gridRow(grid: SourceTableCell[][], row: number, header = false) {
+  return grid[row].map((cell, col) => {
+    if (cell.anchor === grid[row - 1]?.[col]?.anchor || cell.anchor === grid[row][col - 1]?.anchor) return null;
+    let width = 1, height = 1;
+    while (grid[row][col + width]?.anchor === cell.anchor) width++;
+    while (grid[row + height]?.slice(col, col + width).length === width
+      && grid[row + height].slice(col, col + width).every(item => item.anchor === cell.anchor)) height++;
+    const Tag = header ? 'th' : 'td';
+    const marked = grid.slice(row, row + height).some(line => line.slice(col, col + width).some(item => item.marked));
+    return <Tag key={col} colSpan={width} rowSpan={height} scope={header ? (width > 1 ? 'colgroup' : 'col') : undefined}
+      className={`whitespace-pre-wrap break-words border border-faint px-2 py-1 text-left ${marked ? 'bg-yellow-200 text-black' : ''}`}>
+      {cell.text}{cell.suffix && <span className="ml-1 text-xs text-muted-foreground">{cell.suffix}</span>}
+    </Tag>;
+  });
+}
+
+function matchesWorksheet(source: ResultSource, table: TableSourceDisplay, row: number) {
+  const ref = source.table_ref, location = source.location;
+  return !!table.file_id && !!table.file_hash && !!table.sheet && ref?.file_id === table.file_id
+    && ref.file_hash === table.file_hash && ref.sheet === table.sheet
+    && (source.file_id === undefined || source.file_id === table.file_id)
+    && (location?.sheet === undefined || location.sheet === table.sheet)
+    && (location?.row === undefined || location.row === row)
+    && (ref.row_indices === undefined || Array.isArray(ref.row_indices) && ref.row_indices.includes(row));
+}
+
+type SpreadsheetRow = TableSourceDisplay['rows'][number];
+type SpreadsheetCell = SpreadsheetRow['cells'][number];
+
+function sheetMatch(source: ResultSource, table: TableSourceDisplay, row: SpreadsheetRow): 'row' | SpreadsheetCell | null {
+  const quote = savedQuote(source);
+  if (!matchesWorksheet(source, table, row.row) || Number(source.row) !== row.row || !quote.trim()) return null;
+  if (!source.cell_ref && (!source.column_name || source.column_name === '对象原文')) {
+    return literalRange(row.reference_text, quote, source.start, source.end) ? 'row' : null;
+  }
+  const column = table.columns.find(item => item.field === source.column_name);
+  const cell = column && row.cells.find(item => item.column === column.column && item.coordinate === `${column.column}${row.row}`);
+  if (!column || !cell || quote !== cell.value || cell.text.trim() !== cell.value) return null;
+  if (typeof source.cell_ref === 'string') {
+    return source.cell_ref === cell.cell_ref || source.cell_ref === column.field ? cell : null;
+  }
+  const locator = object(source.cell_ref);
+  const rowKeys = ['row', '行'].filter(key => key in locator);
+  const columnKeys = ['column', '列'].filter(key => key in locator);
+  return rowKeys.length && columnKeys.length && rowKeys.length + columnKeys.length === Object.keys(locator).length
+    && rowKeys.every(key => locator[key] === row.row) && columnKeys.every(key => locator[key] === column.field) ? cell : null;
+}
+
+function spreadsheetSource(table: TableSourceDisplay, sources: ResultSource[]) {
+  const primary = sources[0];
+  const primaryRow = table.rows.find(row => row.row === Number(primary.row));
+  if (!primaryRow || !matchesWorksheet(primary, table, primaryRow.row)
+      || !table.columns.length || !table.header_rows.length) return null;
+  const confirmed = !!sheetMatch(primary, table, primaryRow);
+  const rows = table.rows.flatMap(row => {
+    const hits = confirmed ? sources.map(source => sheetMatch(source, table, row)).filter(Boolean) : [];
+    return row === primaryRow || hits.length ? [{row, hits}] : [];
+  });
+  const path = (column: TableSourceDisplay['columns'][number]) => column.levels.map(level => level.text).join('\n');
+  const headers = table.header_rows.map((_, index) => table.columns.map((column, c): SourceTableCell => {
+    const level = column.levels[index];
+    const ambiguous = index === table.header_rows.length - 1 && table.columns.some(other => other !== column && path(other) === path(column));
+    const endOfMerge = ambiguous && table.columns.some(other => other !== column && other.levels[index]?.anchor === level?.anchor);
+    return {text: level?.text || '', anchor: level?.anchor || `header-${index}-${c}`,
+      suffix: ambiguous && !endOfMerge ? `${column.column} 列` : undefined};
+  }));
+  const body = rows.map(({row, hits}) => table.columns.map(column => {
+    const cell = row.cells.find(item => item.column === column.column);
+    const marked = !!cell && hits.includes(cell);
+    return {text: cell?.text ?? '', anchor: cell?.anchor || `${column.column}${row.row}`, marked};
+  }));
+  return <>
+    <div className="overflow-auto"><table className="w-full border-collapse text-sm" aria-label="表格原行">
+      <thead>{headers.map((_, index) => <tr key={index}><th className="border border-faint px-2" scope="col">行</th>{gridRow(headers, index, true)}</tr>)}</thead>
+      <tbody>{rows.map(({row, hits}, index) => <tr key={row.row} className={hits.includes('row') ? 'bg-yellow-200 text-black' : undefined}>
+        <th scope="row" className="border border-faint px-2">{row.row}</th>{gridRow(body, index)}</tr>)}</tbody>
+    </table></div>
+    {!confirmed && <><p className="text-xs text-muted-foreground">{originalLocationNotice}</p><Excerpt source={primary} highlighted={false} /></>}
+  </>;
+}
+
+export function TableRecord({source, related = [], runId, itemIndex}: {
+  source: ResultSource; related?: ResultSource[]; runId?: string; itemIndex?: number | 'current';
+}) {
+  const owner = itemIndex === undefined ? source.parent_run_id || runId : runId;
+  const index = itemIndex ?? source.item_index ?? 'current';
+  const request = owner ? `${owner}:${index}` : null;
+  const [response, setResponse] = useState<{request: string; table?: TableSourceDisplay}>();
   useEffect(() => {
     let active = true;
-    setRows([]); setError('');
-    if (!source.rows && !source.fields && runId && source.item_index !== undefined) void getTableReviewItem(source.parent_run_id || runId, source.item_index)
-      .then(value => {if (active) setRows(Array.isArray(value.rows) ? value.rows : []);})
-      .catch(() => {if (active) setError('原表行读取失败，以下保留已保存的摘录。');});
+    if (owner && request) void getTableReviewItem(owner, index, true)
+      .then(value => {if (active) setResponse({request, table: value.source_table});})
+      .catch(() => {if (active) setResponse({request});});
     return () => {active = false;};
-  }, [source, runId]);
-  const cell = object(source.cell_ref);
-  const column = source.column_name !== '对象原文' ? source.column_name || cell.column : cell.column;
-  const selectedRow = cell.row ?? source.row;
-  return <div className="space-y-2">{rows.map((row, index) => <table key={index} aria-label={`原表第${row.row}行`} className="w-full border-collapse text-sm">
-    <tbody>{Object.entries(row.fields).map(([name, value]) => <tr key={name}><th className="border p-2 text-left font-medium">{name}</th>
-      <td className={`whitespace-pre-wrap break-words border p-2 ${column === name && String(row.row) === String(selectedRow) ? 'bg-yellow-200' : ''}`}>{String(value ?? '')}</td></tr>)}</tbody>
-  </table>)}{error ? <p role="status">{error}</p> : null}<Excerpt source={source} /></div>;
+  }, [owner, index, request]);
+  const current = response?.request === request ? response : undefined;
+  const loading = !!request && !current;
+  const original = current?.table && spreadsheetSource(current.table, [source, ...related]);
+  return <div className="space-y-2">{original || <>
+    {loading ? <p role="status" className="text-xs text-muted-foreground">正在读取原表…</p> : <p className="text-xs text-muted-foreground">
+      {source.row ? `第 ${source.row} 行 · ` : ''}这次没有能核对的表头
+    </p>}
+    {savedQuote(source) && <RecordExcerpt text={savedQuote(source)} highlighted={false} format="record-fields" />}
+  </>}</div>;
 }
 
 function LabelOriginal({source}: {source: ResultSource}) {
@@ -210,8 +444,8 @@ function LabelOriginal({source}: {source: ResultSource}) {
     return () => {active = false;};
   }, [source]);
   return <div className="space-y-2"><h4 className="text-sm font-medium">说明书原文</h4>
-    {text !== null ? <div className="whitespace-pre-wrap break-words text-sm leading-7"><Highlight text={text} quote={source.quote || source.excerpt || ''} /></div> : null}
-    {error ? <p role="status" className="text-xs text-muted-foreground">{error}</p> : null}<Excerpt source={source} />
+    {text !== null ? <LocatedExcerpt text={text} source={source} />
+      : <>{error && <p role="status" className="text-xs text-muted-foreground">{error}</p>}<Excerpt source={source} highlighted={false} /></>}
   </div>;
 }
 
@@ -232,41 +466,62 @@ function KnowledgePage({source, runId}: {source: ResultSource; runId: string}) {
     <button type="button" onClick={() => void show()} className="text-sm text-primary underline">{page ? '打开对应页' : '打开资料'}</button>
     {open ? <PdfPageViewer url={getSkillRunKnowledgeSourceDownloadUrl(runId, source.source_ref!)} headers={headers}
       pageNumber={page || 1} pageWidth={640} title={`${source.document_name || '资料'}${page ? ` · 第${page}页` : ''}`} onDocumentLoadSuccess={loaded} onDocumentLoadError={failed} /> : null}
-    {error ? <p role="status">{error}</p> : null}<Excerpt source={source} />
+    {error ? <p role="status">{error}</p> : open && <p className="text-xs text-muted-foreground">已打开资料；这段摘录在原页上的位置还未核对。</p>}
+    <Excerpt source={source} />
   </div>;
 }
 
 function SourceOriginal({source, runId}: {source: ResultSource; runId?: string}) {
   const locs = locations(source);
-  const [supplement, setSupplement] = useState('');
+  const [supplement, setSupplement] = useState<SupplementSource | null>(null);
   const [supplementError, setSupplementError] = useState('');
-  const supplemental = source.source_kind === 'supplement' || !!source.location && !!source.file_id && !source.version_id && !source.document_id;
+  const tableSource = source.source_kind === 'table_object' || !!source.fields || !!source.rows;
+  const supplemental = !tableSource && (source.source_kind === 'supplement'
+    || !!source.location && !!source.file_id && !source.version_id && !source.document_id);
   useEffect(() => {
     let active = true;
-    setSupplement(''); setSupplementError('');
+    setSupplement(null); setSupplementError('');
     if (supplemental && runId && source.source_ref) void getSupplementSource(runId, source.source_ref)
-      .then(value => {if (active) setSupplement(value.excerpt);})
+      .then(value => {
+        if (!active) return;
+        const location: Location = {page_no: source.page_no, row: source.row, ...source.location};
+        if (value.source_ref !== source.source_ref || value.general_run_id !== runId
+            || !source.file_id || value.file_id !== source.file_id
+            || (['sheet', 'row', 'page_no', 'cell'] as const).some(key =>
+              location[key] != null && value.location?.[key] !== location[key])) {
+          setSupplementError('这段摘录的位置未能与补充资料对应。');
+          return;
+        }
+        setSupplement(value);
+      })
       .catch(() => {if (active) setSupplementError('补充资料读取失败，以下保留已保存的摘录。');});
     return () => {active = false;};
   }, [source, runId, supplemental]);
-  if (source.source_kind === 'table_object' || source.fields || source.rows) return <TableRecord source={source} runId={runId} />;
+  if (tableSource) return <TableRecord source={source} runId={runId} />;
   if (source.document_id?.startsWith('label:')) return <LabelOriginal source={source} />;
   const snapshots = locs.filter(loc => loc.kind === 'snapshot_detail');
   if (source.checkpoint_locator_only && source.representation === 'full_text' &&
       source.locator?.kind === 'snapshot_detail') return <SnapshotUnitExcerpt source={source} />;
-  if (snapshots.length) return <>{snapshots.map((loc, i) => <SnapshotRecord key={i} loc={loc} source={source} />)}</>;
-  const pages = new Map<string, {version: string; page: number; parse?: string; units: string[]}>();
+  if (snapshots.length) return <SnapshotRecord locators={snapshots} source={source} />;
+  const pages = new Map<string, {version: string; page: number; parse?: string; locators: Location[]}>();
   for (const loc of locs) {
     const version = string(loc.version_id), page = pageNumber(loc.page_no), parse = string(loc.parse_run_id);
     if (!version || !page) continue;
-    const key = `${version}:${parse}:${page}`, group = pages.get(key) || {version, page, parse, units: []};
-    if (typeof loc.unit_id === 'string') group.units.push(loc.unit_id);
+    const key = `${version}:${parse}:${page}`, group = pages.get(key) || {version, page, parse, locators: []};
+    group.locators.push(loc);
     pages.set(key, group);
   }
-  if (pages.size) return <>{[...pages].map(([key, props]) => <RecordPage key={key} {...props} />)}<Excerpt source={source} /></>;
+  if (pages.size) {
+    const {source_kind, page_no, row_no, unit_id, representation} = source;
+    const pdfRow = pages.size === 1 && hasPdfRowLocation({source_kind, page_no: pageNumber(page_no), row_no, unit_id, representation});
+    return <>{[...pages].map(([key, props]) => <RecordPage key={key} {...props} source={source} rowCitation={pdfRow} showExcerpt={pages.size === 1} />)}
+      {pages.size > 1 && <Excerpt source={source} highlighted={false} />}</>;
+  }
   if (!supplemental && source.source_kind !== 'skill_rule' && !source.rule_id && runId && source.source_ref && source.document_id)
     return <KnowledgePage source={source} runId={runId} />;
-  return supplement ? <div className="whitespace-pre-wrap break-words text-sm leading-7"><Highlight text={supplement} quote={source.quote || source.excerpt || ''} start={source.start} end={source.end} /></div>
+  return supplement ? <LocatedExcerpt text={supplement.excerpt} source={source}
+    start={source.start === undefined ? undefined : source.start - supplement.start}
+    end={source.end === undefined ? undefined : source.end - supplement.start} />
     : <>{supplementError && <p role="status" className="text-xs text-muted-foreground">{supplementError}</p>}<Excerpt source={source} /></>;
 }
 

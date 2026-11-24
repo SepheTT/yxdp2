@@ -11,6 +11,7 @@ let failedReruns=0;
 let itemReport: Record<string, unknown> | null = null;
 let itemsOverride: Record<string, unknown>[] | null = null;
 let parentStatus = 'success';
+let confirmations = 0;
 const reviewSaves: {runId: string; body: Record<string, unknown>}[] = [];
 const reviews = (index?: number) => {
   if (index !== 4 && index !== 9) return {total:0,items:[]};
@@ -21,14 +22,22 @@ const reviews = (index?: number) => {
 const items=()=>itemsOverride || [{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',
  result:itemReport ? {findings:[],check_items_report:itemReport} : {verdict:'待核对',check_runner_report:{completion:{technical_incomplete:true}},findings:[{check_label:'检查一',verdict:'待核对',reason:'部分结果',basis_text:'原文一'}]},tool_calls:[],deliveries:[]}];
 // The batch table reads one row per object from the result view; rows mirror the same synthetic objects.
-function display(item:any){const run=item.execution_status || item.status;return ['pending','queued','running'].includes(run) ? '运行中' : run==='success' ? item.result?.verdict : '没查成';}
 function resultView(){
- const rows=items().map((item:any)=>({item_index:item.item_index,label:item.group_key,child_run_id:null,state:display(item)==='运行中'?'running':display(item)==='没查成'?'not_checked':'legacy',bucket:display(item)==='合理'?'clear':'not_finished',display:display(item),
-   review_scope:item.review_scope,summary:(item.result?.findings || []).map((f:any)=>f.reason).join('；'),view:null}));
- const counts:Record<string,number>={problem:0,manual:0,not_finished:0,clear:0};for(const row of rows) counts[row.bucket]++;
- return {schema:'result_view/v1',source:'batch',run_id:'run',total:rows.length,counts,filtered:rows.length,offset:0,rows,shape:null,unfinished:rows.some(r=>r.display==='运行中')};
+ const rows=items().map((item:any)=>{
+    const status=item.execution_status || item.status;
+    const running = parentStatus==='running' && ['pending','queued','running'].includes(status);
+    const bucket = running ? 'running' : status==='success' ? item.result?.verdict==='有问题' ? 'problem' : 'completed' : 'not_finished';
+    return {item_index:item.item_index,label:item.group_key,child_run_id:null,state:running?'running':status==='success'?'legacy':'not_checked',
+      display_bucket:bucket,review_scope:'table_item',view:null};
+ });
+ const displayCounts:Record<string,number>={};for(const row of rows) displayCounts[row.display_bucket]=(displayCounts[row.display_bucket] || 0)+1;
+ return {schema:'result_view/v1',source:'batch',run_id:'run',total:rows.length,display_counts:displayCounts,display_total:rows.length,
+   filtered:rows.length,offset:0,rows,shape:null,unfinished:rows.some(r=>r.display_bucket==='running')};
 }
+const authorReport = (runId: string) => ({parent_run_id:runId,report_kind:'author',status:'done',can_confirm:true,can_generate:true});
 mock('@/lib/api', {getTableReviewSummary:async()=>({status:parentStatus,can_continue:parentStatus!=='running' && items().some((i:any)=>(i.execution_status || i.status)!=='success'),owner_user_id:'owner',counts:{total:1,technical_failures:1},items:items().map((i:any)=>({...i,retry_available:parentStatus!=='running' && (i.execution_status || i.status)!=='success'}))}),
+ getBatchReport:async(runId:string)=>runId==='run1'?authorReport(runId):{status:'not_supported',can_generate:false},
+ confirmBatchReport:async(runId:string)=>{confirmations++;return {...authorReport(runId),confirmed:true};},
  getResultViewItems:async()=>resultView(),
  getItemReviews:async(_runId:string,index?:number)=>reviews(index),
  saveItemReview:async(runId:string,body:Record<string,unknown>)=>{reviewSaves.push({runId,body}); return reviews(body.item_index as number);},
@@ -42,9 +51,11 @@ void(async()=>{
  const view=render(<UserTableReviewSummary runId="run1"/>);
  await waitFor(()=>assert.ok(view.getByRole('region',{name:'汇总报告'})));
  assert.equal(view.getAllByRole('button',{name:'导出全部明细 Excel'}).length,1);
+ fireEvent.click(await view.findByRole('button',{name:'我已核对汇总与明细一致'}));
+ assert.ok(await view.findByRole('button',{name:'已核对汇总与明细一致'}));
+ assert.equal(confirmations,1);
  await waitFor(()=>assert.ok(view.getByRole('button',{name:/补跑未完成的/})));
- await waitFor(()=>assert.ok(view.getByRole('button',{name:'未完成 1'})));
- assert.match(view.container.textContent || '',/1 份：有问题 0、需人工 0、未完成 1、正常 0/);
+ await waitFor(()=>assert.ok(view.getByRole('button',{name:'没跑完 1'})));
  fireEvent.click(view.getByRole('button',{name:/补跑未完成的/}));
  await waitFor(()=>assert.equal(failedReruns,1));
  const report=(await openObject('组1')).textContent || '';
@@ -71,14 +82,14 @@ void(async()=>{
     {item_index:1,group_key:'组2',row_indices:[3],status:'pending',execution_status:'pending',attempt:0,tool_calls:[],deliveries:[]}];
   const queued=render(<UserTableReviewSummary runId="run-queued"/>);
   await waitFor(()=>assert.ok(queued.getByRole('button',{name:/补跑未完成的/})));
-  await waitFor(()=>assert.ok(queued.getByRole('button',{name:'未完成 1'})));
-  assert.match(queued.container.textContent || '',/2 份：有问题 0、需人工 0、未完成 1、正常 1/);
+  await waitFor(()=>assert.ok(queued.getByRole('button',{name:'没跑完 1'})));
+  assert.ok(queued.getByRole('button',{name:'已完成 1'}));
   fireEvent.click(queued.getByRole('button',{name:/补跑未完成的/}));
   await waitFor(()=>assert.equal(failedReruns,2));
   cleanup();
   itemsOverride=[{...itemsOverride[1],execution_status:'failed',status:'technical_failures',attempt:3}];
   const exhausted=render(<UserTableReviewSummary runId="run-exhausted"/>);
-  await waitFor(()=>assert.ok(exhausted.getByRole('button',{name:'未完成 1'})));
+  await waitFor(()=>assert.ok(exhausted.getByRole('button',{name:'没跑完 1'})));
   assert.equal((exhausted.getByRole('button',{name:/补跑未完成的/}) as HTMLButtonElement).disabled,false);
   // Exhausted failures can still be re-reviewed on their own, after a confirm that keeps successes.
   const prompts:string[]=[];let answer=false;
@@ -91,8 +102,7 @@ void(async()=>{
   // No failed group, or a batch still running: no failed-only rerun.
   itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'合理',execution_status:'success',attempt:1,result:{verdict:'合理',findings:[]},tool_calls:[],deliveries:[]}];
   const clean=render(<UserTableReviewSummary runId="run-clean"/>);
-  await waitFor(()=>assert.ok(clean.getByRole('button',{name:'正常 1'})));
-  assert.ok(clean.getByRole('button',{name:'正常 1'}));
+  await waitFor(()=>assert.ok(clean.getByRole('button',{name:'已完成 1'})));
   assert.equal(clean.queryByRole('button',{name:/补跑未完成的/}),null);cleanup();
   parentStatus='running';itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',attempt:3,tool_calls:[],deliveries:[]}];
   const running=render(<UserTableReviewSummary runId="run-running"/>);

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {checkCompletionLabel, isPartialWritingCompletion} from '@/lib/check-result-completion';
+import {isPartialWritingCompletion} from '@/lib/check-result-completion';
 import { Button } from "@/components/ui/button";
 import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
 import { sectionsWordHtml } from "@/components/result-view/AuthorResult";
@@ -9,7 +9,7 @@ import { batchResultKind, runAgainHref, prepareRunAgain, exportRunExcel } from "
 import { pairProcessCalls, runDuration } from "./runProcess";
 import {serviceInterrupted} from "@/lib/run-interruption";
 import { RunControls } from "./RunControls";
-import { batchCompletionStatus, batchProcessProgress, type BatchCompletionSummary } from './batchCompletionCopy';
+import { batchProcessProgress, type BatchCompletionSummary } from './batchCompletionCopy';
 import { getRunResultStatus } from "@/lib/run-result-status";
 import { formatVersionDisplay } from "@/lib/version-label";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -17,6 +17,7 @@ import { normalizeRunReturnHref } from "@/lib/skill-studio-navigation";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ApiRequestError,
   type SkillRunDetail,
   type SkillRunProgressEvent,
   getUnifiedSkillRunDetail,
@@ -70,16 +71,17 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
   const [detail, setDetail] = useState<SkillRunDetail | null>(null);
   const [events, setEvents] = useState<SkillRunProgressEvent[]>([]);
   const [runStages, setRunStages] = useState<Pick<import('@/lib/api').SkillRunProgressResponse, 'packet_progress' | 'business_stages'>>({});
-  const [eventCount, setEventCount] = useState(0);
   const [technicalAccess, setTechnicalAccess] = useState(false);
   const [loading, setLoading] = useState(true);
   const latestRequest = useRef(0);
   const [error, setError] = useState<string | null>(null);
+  const [unverifiable, setUnverifiable] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     const request = ++latestRequest.current;
     if (!silent) setLoading(true);
     setError(null);
+    setUnverifiable(false);
     try {
       const [detailResult, progressResult] = await Promise.all([
         getUnifiedSkillRunDetail(runId),
@@ -88,15 +90,16 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
       if (request !== latestRequest.current) return;
       setDetail(detailResult);
       setEvents(progressResult.events || []);
-      setEventCount(progressResult.event_count || 0);
       setRunStages({packet_progress: progressResult.packet_progress, business_stages: progressResult.business_stages});
       setTechnicalAccess(Boolean(progressResult.technical_access));
-    } catch {
+    } catch (cause) {
       if (request !== latestRequest.current) return;
       setDetail(null);
       updateBatchReady(false);
       setTechnicalAccess(false);
-      setError("暂时无法读取运行详情，请重试。");
+      if (cause instanceof ApiRequestError && cause.status === 409
+          && cause.error_code === "check_items_submission_invalid") setUnverifiable(true);
+      else setError("暂时无法读取运行详情，请重试。");
     } finally {
       if (request === latestRequest.current) setLoading(false);
     }
@@ -149,9 +152,9 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
         <Header />
         <Main>
           <PageHeader title="运行详情" breadcrumbs={breadcrumbs} className="mb-4" />
-          <Alert variant="destructive">
+          {unverifiable ? <Alert><AlertDescription>这次的检查结果无法核对，暂时无法展示。</AlertDescription></Alert> : <Alert variant="destructive">
             <AlertDescription>{error || "运行详情加载失败"} <Button variant="outline" size="sm" onClick={() => void load(false)}>重试</Button></AlertDescription>
-          </Alert>
+          </Alert>}
         </Main>
       </>
     );
@@ -162,15 +165,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
   const resultFacts = detail.result_status_facts;
   const resultStatus = getRunResultStatus(detail);
   const active = resultStatus?.label === "进行中";
-  // Keep recorded legacy completion details during the D27-P projection handoff.
-  const legacyBatchStatus = resultStatus && !resultFacts && batchKind && batchSummary
-    ? batchCompletionStatus(detail.status, batchSummary) : null;
-  const legacySingleLabel = resultStatus && !resultFacts && !batchKind && detail.status === "success" && completion
-    ? (isPartialWritingCompletion(completion) ? completion.label : checkCompletionLabel(completion)) : null;
-  const legacyBatchBadge = legacyBatchStatus?.badge === "success" ? "secondary" : legacyBatchStatus?.badge;
-  const statusBadge = legacyBatchBadge ?? (legacySingleLabel
-    ? (completion?.can_claim_clear ? "success" : "warning") : resultStatus?.variant);
-  const detailNote = legacyBatchStatus || legacySingleLabel ? undefined : resultStatus?.detailNote;
+  const detailNote = resultStatus?.detailNote;
   const additionalNote = resultStatus?.label === "有问题"
     ? [
         resultFacts?.state === "incomplete" ? "另有内容没跑完" : "",
@@ -178,7 +173,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
       ].filter(Boolean).join("，")
     : "";
   const statusNote = detailNote || (additionalNote && `${additionalNote}。`)
-    || (detail.status === "cancelled" && legacyBatchStatus?.label !== "已取消" ? "已取消" : undefined);
+    || (detail.status === "cancelled" ? "已取消" : undefined);
   const calls = pairProcessCalls(events, detail.status);
   const current = [...calls].reverse().find(c => c.state === 'active');
   const start = detail.started_at || detail.created_at;
@@ -201,15 +196,15 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
     <Header />
     <Main><div className="mx-auto max-w-[1240px]">
       <RunWorkbenchShell overview={batchOverview} title={title} breadcrumbs={breadcrumbs} keepWorkspaceMounted={Boolean(batchKind)}
-        statusLabel={legacyBatchStatus?.label ?? legacySingleLabel ?? resultStatus?.label}
-        statusBadge={statusBadge}
+        statusLabel={resultStatus?.label}
+        statusBadge={resultStatus?.variant}
         statusNote={statusNote}
         objectLabel={detail.object_display_name} objectLabelTitle={resultFacts?.kind === 'other' ? '材料' : undefined}
         versionLabel={batchKind ? null : formatVersionDisplay({ versionNumber: detail.capability_version_number })}
         startedLabel={batchKind ? '本轮开始' : '开始时间'}
         startedAt={start ? new Date(start).toLocaleString('zh-CN', {hour12: false}) : null}
         operatorLabel={detail.operator_display_name} durationLabel={runDuration(elapsed)} active={active}
-        statusSummary={batchKind ? '正在逐份处理材料' : runStages.packet_progress?.label || runStages.business_stages?.find(stage => stage.state === 'running')?.label || (current ? `正在${current.phase}` : events[events.length-1]?.title) || '正在准备材料'}
+        statusSummary={batchKind ? '正在逐份处理材料' : runStages.packet_progress?.label || runStages.business_stages?.find(stage => stage.state === 'running')?.label || (current ? `正在${current.phase}` : '正在准备材料')}
         actions={<>
           {(detail.result_view || batchKind) ? <Button variant="outline" disabled={exporting || !!batchKind && !batchReady} onClick={() => void excel()}>导出 Excel</Button> : null}
           {detail.result_view?.kind === 'sections' ? <Button variant="outline" onClick={() => downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(detail.result_view!))], {type: 'application/msword'}), '结果.doc')}>导出 Word</Button> : null}
@@ -220,7 +215,11 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
           <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} stopOnly={!interrupted} preparationRetry="hide" />
         </>}
         workspace={<><RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} preparationRetry="only" /><RunResultRenderer detail={detail} headerExports onBatchReadyChange={updateBatchReady} onBatchSummaryChange={updateBatchSummary} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
-        records={<RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed} eventCount={eventCount} technicalAccess={technicalAccess} batchProgress={batchKind ? batchProcessProgress(detail.status, batchSummary) : undefined} packetProgress={runStages.packet_progress} businessStages={runStages.business_stages} />}
+        records={showResult => <RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed}
+          technicalAccess={technicalAccess} batchProgress={batchKind ? batchProcessProgress(detail.status, batchSummary) : undefined}
+          packetProgress={runStages.packet_progress} businessStages={runStages.business_stages}
+          incompleteResult={resultFacts?.state === 'incomplete'} partialResult={isPartialWritingCompletion(completion)}
+          onViewResult={!batchKind && (!active || detail.error) ? showResult : undefined} />}
       />
     </div></Main>
   </>;

@@ -3,6 +3,9 @@ import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import type {ResultDisplay} from "@/lib/result-visibility";
 import type {OriginalSource} from "./ReportSources";
 import {PacketCheckItemsReport} from "./PacketCheckItemsReport";
+import type {PacketResultSummary} from "./packet-result-model";
+
+export type TableSourceOwner = {runId: string; itemIndex: number | 'current'};
 
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
@@ -10,7 +13,8 @@ export type CheckItem = {
   origin?: 'model' | 'host_missing' | 'host_scope';
   completion_state?: 'done' | 'manual_required' | 'not_checked';
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
-  basis: (OriginalSource & { quote: string; wire_ref?: string; role: 'object_original' | 'reference_original' | 'local_rule_original' | 'background' | 'calculation'; source_role?: string; rule_id?: string; rule_origin?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number })[];
+  basis: (OriginalSource & { quote: string; wire_ref?: string; role: 'object_original' | 'reference_original' | 'local_rule_original' | 'background' | 'calculation'; source_role?: string; rule_id?: string; rule_origin?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number;
+    version_id?: string; parse_run_id?: string; table_ref?: Record<string, unknown>; column_name?: string; cell_ref?: import('@/lib/api').ResultSource['cell_ref'] })[];
   basis_status: { object_original: string; reference_original: string; local_rule_original?: string }; evidence_floor_verdict: string;
   execution_errors?: string[]; hard_failures?: string[]; format_errors?: string[];
   gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
@@ -46,9 +50,11 @@ export type CheckItemsReportValue = {
   clinical_review_status: string;
 };
 
-export function CheckItemsReport({report, inProgress = false, readOnly = false}: {
-  report: CheckItemsReportValue; inProgress?: boolean; readOnly?: boolean;
+export function CheckItemsReport({report, inProgress = false, readOnly = false, tableSource, packetSummary, authorReferenceId}: {
+  report: CheckItemsReportValue; inProgress?: boolean; readOnly?: boolean; tableSource?: TableSourceOwner;
+  packetSummary?: PacketResultSummary; authorReferenceId?: string;
 }) {
   if (!report.completion || !Array.isArray(report.items)) throw new Error('Invalid saved check report');
-  return <PacketCheckItemsReport report={report} inProgress={inProgress} readOnly={readOnly} />;
+  return <PacketCheckItemsReport report={report} inProgress={inProgress} readOnly={readOnly}
+    tableSource={tableSource} packetSummary={packetSummary} authorReferenceId={authorReferenceId} />;
 }

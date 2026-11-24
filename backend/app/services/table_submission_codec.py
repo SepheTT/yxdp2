@@ -73,6 +73,10 @@ def source_refs(payload, registry, *, compact=False):
     return visit(payload)
 
 
+def table_row_original(row):
+    return row.get('original_text') or '；'.join(f'{key}：{value}' for key, value in row['fields'].items())
+
+
 def table_cells(obj):
     """Stable cell numbers within the frozen object; columns alone must be unique."""
     cells = []
