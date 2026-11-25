@@ -197,6 +197,9 @@ def question_report(report, version=None):
     return mode == 'not_applicable' or mode is None and report.get('ledger_status') == 'not_applicable' and not report.get('ledger')
 
 
+QUESTION_SCOPE_NOTE = '这份结果按本次问题整理，其他资料没有全读，如需核对请查看原文。'
+
+
 def question_scoped_delivery(report, version=None):
     if report.get('schema_version') or report.get('decision'):
         return False
@@ -823,8 +826,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
     scope_note = ('此技能无逐项清单，覆盖范围由技能自述' if question else None if known else
         '没有可核对的逐项结果，查了哪些还需确认。')
     if question_scoped_delivery(report, version) and material_delivery_missing(report):
-        scope_note = ('本次按问题读取；其余预先整理的条目未全读，尚未确认是否属于本次要求。'
-            '完成判断另以明确缺口、执行中断及实际提交为准。')
+        scope_note = QUESTION_SCOPE_NOTE
     from collections import Counter
     return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
         **(dict(unfinished_reasons=[dict(reason=why, count=count) for why, count in Counter(unfinished_reasons).items()]) if unfinished_reasons else {}),

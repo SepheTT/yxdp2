@@ -31,7 +31,8 @@ import {
 } from "./skillRunReportShell";
 import { TERMINAL_SKILL_RUN_STATUSES } from "./skillRunStatus";
 import { AuthorResult } from "@/components/result-view/AuthorResult";
-import { readerLimitMessage } from "@/components/result-view/resultAttention";
+import { readerLimitMessage, resultAttention } from "@/components/result-view/resultAttention";
+import { tableCapacityAttention } from "./packet-result-presentation";
 import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
 import { UserTableReviewSummary } from './UserTableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
@@ -133,14 +134,28 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   const body = typeof output === "string" ? patientRecordReportText(output) : "";
   const reportMarkdown = evidenceFloor ? evidenceFloorMarkdown(body) : body;
   const headerStatus = statusInHeader ? getRunResultStatus(detail)?.label : undefined;
+  const authorAttention = authorView && !decision ? resultAttention(authorView) : [];
+  const packetCapacity = packetReport?.schema_version === 'check_items/v1' && packetReport?.completion
+    ? tableCapacityAttention({...packetReport, result_completion: packetCompletion}) : undefined;
+  const capacityReasonInAuthor = !!packetCapacity && authorAttention.some(item => item.text === packetCapacity.text);
+  const recordCompletion = detail.result_completion || patientReport?.result_completion;
+  const scopeNote = recordCompletion?.state === 'coverage_unknown' ? recordCompletion.scope_note : null;
+  const scopeInAuthor = scopeNote && authorAttention.find(
+    item => item.group === 'coverage' && item.text.endsWith(scopeNote));
+  const originalCompletion = recordCompletion && scopeNote && scopeInAuthor ? {
+    ...recordCompletion, scope_note: null,
+    reader_attention: recordCompletion.reader_attention?.filter(item => item.text !== scopeInAuthor.text),
+    runtime_limits: recordCompletion.runtime_limits?.message?.endsWith(scopeNote)
+      ? {...recordCompletion.runtime_limits, message: ''} : recordCompletion.runtime_limits,
+  } : recordCompletion;
   const reportBody = <>
       {composite ? <WorkflowReportParts trace={detail.workflow_trace} completion={detail.result_completion} />
         : documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
         : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
         : patientReport ? <PatientRecordReport key={detail.run_id} technical={detail.technical_access}
-          report={{...patientReport,result_completion:packetSummary ? packetCompletion : detail.result_completion || patientReport.result_completion}}
+          report={{...patientReport,result_completion:packetSummary ? packetCompletion : originalCompletion}}
           runId={detail.run_id} packetSummary={packetSummary} authorReferenceId={authorReferenceId} headerStatus={headerStatus}
-          referenceReasonInAuthor={!!authorView && !decision} /> : hasOutput ? (
+          referenceReasonInAuthor={!!authorView && !decision} capacityReasonInAuthor={capacityReasonInAuthor} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (

@@ -59,14 +59,32 @@ export function packetNotices(report: CheckItemsReportValue) {
   return {generalCount:general.length,generalNormalCount:general.filter(i=>packetCategory(i)==='no_concern').length,generalAspects:[...new Set(general.map(i=>i.check_label))],
     discardedCount:count,preparationAspects:[...aspects],preparationMessages:[...messages]};
 }
-export function unfinishedExplanation(item: CheckItem, hasColumns=true) {
+type CapacityStop = 'input_cap' | 'cumulative_input_cap';
+type UnfinishedExplanation = {title: string; reason: string; next: string; capacity?: CapacityStop | 'budget_exhausted'};
+
+export function tableCapacityStop(report: CheckItemsReportValue): CapacityStop | undefined {
+  const stop = report.completion.stop_reason;
+  const incomplete = report.result_completion
+    ? report.result_completion.state === 'incomplete' : report.completion.status === 'not_completed';
+  if (report.table_review_contract && incomplete
+    && (stop === 'input_cap' || stop === 'cumulative_input_cap')) return stop;
+}
+
+export function tableCapacityAttention(report: CheckItemsReportValue) {
+  if (!tableCapacityStop(report)) return undefined;
+  return report.result_completion?.reader_attention?.find(item =>
+    item.sources.includes('runtime_limits') && item.sources.includes('stop_reasons'));
+}
+
+export function unfinishedExplanation(item: CheckItem, hasColumns=true): UnfinishedExplanation {
   const codes=[...(item.gap_reasons || []),...(item.execution_errors || []),...(item.hard_failures || []),...(item.format_errors || []),...(item.rejected_citations || []).map(r=>r.code)];
   if (codes.includes('packet_reference_scope_reconfirmation_required')) return {title:'参考资料范围需要重新确认',reason:'参考资料内容或读取权限已变化，这一项没有继续判断。',next:'请在创建页查看原文、重新确认参考范围，再生成新版本试跑。'};
-  if (codes.some(c=>['packet_single_object_capacity_blocked','packet_context_length_rejected','input_cap'].includes(c))) return {title:'资料太多，超出一次能处理的量',reason:'这项需要一起查看的材料太多，本次没有处理完。',next:'可以在技能里缩小参考资料或背景记录的范围后重新生成版本。'};
+  if (codes.some(c=>['packet_single_object_capacity_blocked','packet_context_length_rejected','input_cap'].includes(c))) return {title:'资料太多，超出一次能处理的量',reason:'这项需要一起查看的材料太多，本次没有处理完。',next:'可以在技能里缩小参考资料或背景记录的范围后重新生成版本。',capacity:'input_cap'};
   if (hasColumns && codes.some(c=>c==='material_preparation_incomplete'||c.startsWith('narrative_'))) return {title:'病程整理未完成',reason:'相关病程还没有整理完成，这一项暂时没有结果。',next:'可稍后再次试跑；仍未完成时联系管理员。'};
   if (codes.some(c=>['cancelled','user_cancelled','cancel_requested'].includes(c))) return {title:'检查已停止',reason:'本次检查已停止，这一项尚未完成。',next:'可重新试跑；其他已完成的结果仍保留。'};
   if (codes.some(c=>['time_cap','object_timeout','record_object_parent_budget_exhausted'].includes(c))) return {title:'检查时间已用完',reason:'本次检查时间已用完，剩余项目未完成。',next:'查看已完成结果，可重新试跑。'};
-  if (codes.some(c=>['cumulative_input_cap','total_token_cap','budget_exhausted'].includes(c))) return {title:'本次检查已达到使用限额',reason:'本次检查已达到使用限额，剩余项目未完成。',next:'查看已完成结果，可重新试跑。'};
+  if (codes.some(c=>['cumulative_input_cap','total_token_cap','budget_exhausted'].includes(c))) return {title:'本次检查已达到使用限额',reason:'本次检查已达到使用限额，剩余项目未完成。',next:'查看已完成结果，可重新试跑。',
+    capacity: codes.some(c=>c==='cumulative_input_cap'||c==='total_token_cap') ? 'cumulative_input_cap' : 'budget_exhausted'};
   const rejected:Record<string,string>={
     object_or_evidence_role_mismatch:'回答引用的原文与本条不符，未采用',
     invalid_basis_claim:'回答的出处说明不完整，未采用',basis_shape_invalid:'回答的出处说明不完整，未采用',basis_structure_incomplete:'回答的出处说明不完整，未采用',

@@ -145,6 +145,52 @@ class SavedRunStatusPg(TestCase):
         self.assert_facts(self.insert_run(status='failed'), kind='other', state='incomplete',
                           summary='处理过程中出错，打开结果可查看详情')
 
+    def test_saved_author_completion_agrees_in_detail_list_home_and_audit(self):
+        from app.services.audit_service import list_general_task_audits
+
+        def save_author(run_id, completion, organized=True):
+            result = dict(schema='author_result/v1', shape=dict(kind='row',
+                          fields=[dict(key='reason', label='理由', type='text')], sections=[]),
+                          state='manual_required', organized=organized, reasons=['合成出处待核'])
+            self.conn.execute("""UPDATE general_runs SET author_result_json=%s, completion_summary_json=%s WHERE run_id=%s""",
+                (dumps_json(result), dumps_json(completion) if completion is not None else None, run_id))
+
+        run = self.insert_run()
+        uncounted = self.insert_run()
+        unorganized = self.insert_run()
+        missing = self.insert_run()
+        parent = self.insert_run(batch=True)
+        save_author(run, dict(state='coverage_unknown', label='待人工判断', manual_count=1))
+        save_author(uncounted, dict(state='complete', manual_count=0))
+        save_author(unorganized, dict(state='complete', manual_count=0), organized=False)
+        save_author(missing, None)
+        save_author(parent, dict(state='complete', manual_count=2))
+        self.assert_facts(run, kind='other', state='complete', manual=True, summary='1 项需要核对')
+        self.assert_facts(uncounted, kind='other', state='complete', manual=True, summary='打开结果查看待核内容')
+        self.assert_facts(unorganized, kind='other', state='complete')
+        self.assert_facts(missing, kind='other', state='complete')
+        self.assert_facts(parent, kind='other', state='unknown')
+        facts = self.get_detail(run)['result_status_facts']
+        home = self.get_list(only_mine=True)
+        audit = list_general_task_audits(self.conn, skill_id=self.skill_id, user_id=self.actor['user_id'])
+        for outlet in (home, audit):
+            row = next(row for row in outlet['items'] if row['run_id'] == run)
+            self.assertEqual(row['result_status_facts'], facts)
+
+    def test_saved_title_does_not_require_a_version_for_a_known_capability(self):
+        run = self.insert_run()
+        self.conn.execute('UPDATE general_runs SET skill_version_id=NULL WHERE run_id=%s', (run,))
+        self.assertEqual(self.get_detail(run)['capability_name'], '合成能力')
+
+    def test_scheduled_detail_supplies_the_bound_task_name(self):
+        run, task = self.insert_run(), uuid4().hex
+        self.conn.execute("""INSERT INTO scheduled_tasks(task_id, user_id, skill_id, task_name,
+            config_updated_at, created_at, updated_at) VALUES (%s,%s,%s,'科室会议纪要',%s,%s,%s)""",
+            (task, self.actor['user_id'], self.skill_id, self.now, self.now, self.now))
+        self.conn.execute("""UPDATE general_runs SET run_purpose='scheduled_task', runtime_origin='internal',
+            scheduled_task_id=%s WHERE run_id=%s""", (task, run))
+        self.assertEqual(self.get_detail(run)['task_display_name'], '科室会议纪要')
+
     def test_home_selects_own_runs_before_pagination(self):
         own = self.insert_run()
         other = self.insert_run(owner=uuid4().hex)

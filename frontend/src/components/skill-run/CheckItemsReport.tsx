@@ -50,13 +50,15 @@ export type CheckItemsReportValue = {
   clinical_review_status: string;
 };
 
-export function CheckItemsReport({report, inProgress = false, readOnly = false, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, technicalAccess}: {
+export function CheckItemsReport({report, inProgress = false, readOnly = false, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, technicalAccess}: {
   report: CheckItemsReportValue; inProgress?: boolean; readOnly?: boolean; tableSource?: TableSourceOwner;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
+  capacityReasonInAuthor?: boolean;
   technicalAccess?: boolean;
 }) {
   if (!report.completion || !Array.isArray(report.items)) throw new Error('Invalid saved check report');
   return <PacketCheckItemsReport report={report} inProgress={inProgress} readOnly={readOnly}
     tableSource={tableSource} packetSummary={packetSummary} authorReferenceId={authorReferenceId} headerStatus={headerStatus}
-    referenceReasonInAuthor={referenceReasonInAuthor} technicalAccess={technicalAccess} />;
+    referenceReasonInAuthor={referenceReasonInAuthor} capacityReasonInAuthor={capacityReasonInAuthor}
+    technicalAccess={technicalAccess} />;
 }

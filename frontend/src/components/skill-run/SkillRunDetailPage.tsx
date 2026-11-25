@@ -11,6 +11,7 @@ import {serviceInterrupted} from "@/lib/run-interruption";
 import { RunControls } from "./RunControls";
 import { batchProcessProgress, type BatchCompletionSummary } from './batchCompletionCopy';
 import { additionalCheckNote, getRunResultStatus } from "@/lib/run-result-status";
+import { getSkillRunDetailTitle } from "@/lib/skill-run-display";
 import { formatVersionDisplay } from "@/lib/version-label";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
@@ -178,8 +179,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
   const ended = detail.ended_at ? Date.parse(detail.ended_at) : NaN;
   const elapsed = active && start ? Math.max(0, now - new Date(start).getTime())
     : detail.duration_ms ?? (Number.isFinite(started) && Number.isFinite(ended) && ended >= started ? ended - started : null);
-  const capabilityName = detail.capability_name?.trim();
-  const title = capabilityName && !/^[a-z0-9]+(?:[_-][a-z0-9]+){2,}$/i.test(capabilityName) ? capabilityName : "能力运行";
+  const title = getSkillRunDetailTitle(detail);
   const interrupted = serviceInterrupted(String(detail.status),detail.error);
   const href = interrupted ? null : runAgainHref(detail);
   async function excel() {

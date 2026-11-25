@@ -34,7 +34,7 @@ def _unfinished_summary(status, completion=None, error_stage=None):
     return '还有内容没处理完'
 
 
-def project_verified_report(status, kind, report, *, trace, version=None, object_label=None):
+def project_verified_report(status, kind, report, *, trace, version=None, object_label=None, author_completion=None):
     from app.services.skill_result_view_service import representative_report_item
 
     ledger = report
@@ -49,7 +49,7 @@ def project_verified_report(status, kind, report, *, trace, version=None, object
     ):
         completion['can_claim_clear'] = False
     facts = project_run_result_facts(status, kind, completion=completion,
-                                    has_published_issues=bool(completion['issue_count']))
+                                    has_published_issues=bool(completion['issue_count']), author_completion=author_completion)
     summary = None
     if facts['state'] == 'incomplete' and not facts['has_issues']:
         summary = _unfinished_summary(status, completion)
@@ -89,7 +89,11 @@ def _project_saved_run(row):
     kind = classify_run_result(contract, report, declared_kind=declared_kind, version=version)
     if kind == 'unknown' and (row.get('is_floor_report') or contract.get('kind') in ('text', 'json', 'file')):
         kind = 'other'
-    fallback = project_run_result_facts(row['status'], kind)
+    author_completion = None
+    if kind == 'other' and row.get('has_author_result'):
+        author_completion = _object(row.get('completion_summary_json'))
+        author_completion['needs_manual'] = row.get('author_needs_manual') is True
+    fallback = project_run_result_facts(row['status'], kind, author_completion=author_completion)
     if fallback['state'] == 'incomplete':
         fallback['summary'] = _unfinished_summary(row['status'], error_stage=row.get('error_stage'))
     record_question = kind == 'other' and question_report(report, version)
@@ -133,7 +137,8 @@ def _project_saved_run(row):
                     or gate.get('record_evidence_status') != report['record_evidence_status']):
                 return fallback
 
-        return project_verified_report(row['status'], kind, report, trace=trace, version=version)
+        return project_verified_report(row['status'], kind, report, trace=trace, version=version,
+                                       author_completion=author_completion)
     except (ValueError, KeyError, TypeError, AttributeError):
         # A saved row that fails proof contributes only its execution state.
         return fallback
@@ -162,6 +167,9 @@ def read_authorized_run_status_facts(conn, authorized_run_ids):
                      THEN COALESCE(json_typeof(r.inputs_json::json -> '_batch_check') = 'object', false)
                        OR COALESCE(json_typeof(r.inputs_json::json -> '_table_review') = 'object', false)
                      ELSE false END AS is_batch,
+                COALESCE(substring(r.author_result_json from 1 for 100) ~
+                    '^[[:space:]]*[{][[:space:]]*"schema"[[:space:]]*:[[:space:]]*"author_result/v1"', false)
+                    AS has_author_result,
                 r.status <> ALL(%s)
                 AND NOT CASE WHEN r.skill_version_snapshot_json IS JSON OBJECT
                     THEN COALESCE(r.skill_version_snapshot_json::json #>>
@@ -183,6 +191,9 @@ def read_authorized_run_status_facts(conn, authorized_run_ids):
              WHERE r.run_id = ANY(%s)
         )
         SELECT c.*, v.output_schema_json,
+               a.state = 'manual_required' AND a.organized IS DISTINCT FROM 'false' AS author_needs_manual,
+               CASE WHEN NOT c.is_batch AND c.has_author_result
+                    THEN r.completion_summary_json END AS completion_summary_json,
                CASE WHEN c.has_report AND NOT c.is_batch THEN r.output END AS output,
                CASE WHEN c.has_report AND NOT c.is_batch THEN r.output_object_json END AS output_object_json,
                CASE WHEN c.has_report AND NOT c.is_batch THEN r.inputs_json END AS inputs_json,
@@ -192,6 +203,11 @@ def read_authorized_run_status_facts(conn, authorized_run_ids):
                     THEN r.agent_trace_json END AS agent_trace_json
           FROM candidates c JOIN general_runs r USING (run_id)
           LEFT JOIN skill_versions v ON v.skill_id = c.skill_id AND v.skill_version_id = c.skill_version_id
+          LEFT JOIN LATERAL json_to_record(CASE WHEN NOT c.is_batch AND c.has_author_result
+                    AND c.status = 'success' AND r.completion_summary_json IS NOT NULL
+                    AND strpos(r.author_result_json, '"manual_required"') > 0
+                    AND r.author_result_json IS JSON OBJECT THEN r.author_result_json::json END
+                ) AS a(state text, organized text) ON TRUE
     """, (sorted(ACTIVE), interrupted, interrupted, list(authorized_run_ids)))
     return {row['run_id']: _project_saved_run(row) for row in rows}
 

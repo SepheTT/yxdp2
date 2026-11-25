@@ -234,7 +234,8 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
     const raw = category === 'not_checked' && !blockedOriginal
       ? item.raw_answer?.reason ?? (item.origin === 'host_missing' ? '' : item.reason) : '';
     const reviewReasons = !layered && category === 'manual_required'
-      ? [...new Set((item.review_reasons || []).filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason))
+      ? [...new Set((item.review_reasons || []).filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason)
+          && reason.trim().replace(/。$/, '') !== '该项分析仍需人工核查')
           .map(readerCitationNotice))] : [];
     return {item, itemIndex, category, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
       sourceLabels, reviewReasons, blockedOriginal, reason: showText(item.reason), rawReason: showText(raw), recommendation: showText(item.recommendation)};

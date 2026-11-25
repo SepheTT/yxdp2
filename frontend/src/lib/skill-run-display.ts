@@ -1,4 +1,4 @@
-import type { ReviewListItem } from "@/lib/api";
+import type { ReviewListItem, SkillRunDetail } from "@/lib/api";
 
 function cleanText(value: string | null | undefined): string {
   return String(value || "").trim();
@@ -25,6 +25,13 @@ export function getSkillRunDisplayTitle(record: ReviewListItem): string {
     return caseName;
   }
   return readableGeneralText(cleanText(record.skill_name)) || (record.runner_scope === "general" ? "能力运行" : "未命名运行");
+}
+
+export function getSkillRunDetailTitle(detail: Pick<SkillRunDetail, "capability_name" | "task_display_name">): string {
+  const capability = readableGeneralText(cleanText(detail.capability_name));
+  return (capability === "能力运行" ? "" : capability)
+    || readableGeneralText(cleanText(detail.task_display_name))
+    || "能力运行";
 }
 
 export function getSkillRunDisplaySubtitle(record: ReviewListItem): string {

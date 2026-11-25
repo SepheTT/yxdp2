@@ -137,7 +137,7 @@ async function batchCase() {
 async function ordinaryCase() {
   reads.length = 0;
   detail = { ...batchDetail, status: "success", capability_name: "meeting-minutes-generator", capability_version_number: 3,
-    result_status_facts: { kind: "other", state: "complete" },
+    task_display_name: "科室会议纪要", result_status_facts: { kind: "unknown", state: "unknown" },
     analysis_result: { output: "普通工作流结果", batch_check_summary: { kind: "unknown" } },
   };
   const view = render(<SkillRunDetailPage runId={detail.run_id} />);
@@ -149,7 +149,7 @@ async function ordinaryCase() {
   assert.equal(within(breadcrumb.getByRole('list')).getByRole('listitem', { current: 'page' }).textContent, '运行详情');
   assert.equal(view.queryByTestId("table-review-summary"), null);
   const header=within(view.getByTestId("run-result-header"));
-  assert.ok(header.getByRole("heading", {name:"能力运行"}));
+  assert.ok(header.getByRole("heading", {name:"科室会议纪要"}));
   assert.ok(header.getByText("第 3 版"));
   assert.ok(header.getByText("已完成"));
   assert.equal(header.queryByText(/检查范围/), null);
@@ -291,7 +291,7 @@ void (async () => {
   const recordedExecution = render(<SkillRunDetailPage runId={detail.run_id} />);
   const neutralHeader = within(await recordedExecution.findByTestId('run-result-header'));
   assert.match(neutralHeader.getByText('已完成').className, /bg-surface-subtle/);
-  assert.ok(neutralHeader.getByText('这次没有记录检查结论'));
+  assert.equal(neutralHeader.queryByText('这次没有记录检查结论'), null);
   cleanup();
   detail = { ...detail, status: 'not_a_known_state' as SkillRunDetail['status'],
     result_status_facts: { kind: 'check', state: 'complete', has_issues: true } };
