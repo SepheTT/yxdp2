@@ -7,13 +7,11 @@ import {ItemReviewControl, useHasItemReview} from '@/components/result-view/Item
 import type {CheckItemsReportValue, TableSourceOwner} from './CheckItemsReport';
 import {buildPacketResultModel, reportSummary, type Finding, type ReportItem, type PacketResultSummary} from './packet-result-model';
 import {ItemDetail, reportItemExplanation} from './packet-result/ItemDetail';
+import {packetLabels} from './packet-result-presentation';
 import {NotesLine} from './packet-result/NotesLine';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 import {isPlatformResultState} from '@/lib/run-result-status';
 
-const states = {
-  issue: '有问题', manual_required: '需人工', not_checked: '未完成', no_concern: '未见问题', not_applicable: '不涉及',
-};
 const stateStyles = {
   issue: 'bg-danger-bg text-danger-fg', manual_required: 'bg-warning-bg text-warning-fg',
   not_checked: 'bg-warning-bg text-warning-fg', no_concern: 'text-muted-foreground', not_applicable: 'text-muted-foreground',
@@ -150,9 +148,9 @@ function CoverageMatrix({model, current, detailHeading, select}: {
             const entry = model.rows.get(object.id)?.get(aspect.id);
             return <td key={aspect.id}>{entry ? <button type="button"
               className={`whitespace-nowrap rounded-md px-2 py-1 text-xs hover:underline ${stateStyles[entry.category]}`}
-              aria-label={`${object.name}，${object.label}，${aspect.label}，${states[entry.category]}`}
+              aria-label={`${object.name}，${object.label}，${aspect.label}，${packetLabels[entry.category]}`}
               aria-describedby={detailHeading} aria-pressed={current?.itemIndex === entry.itemIndex}
-              onClick={() => select({itemIndex: entry.itemIndex})}>{states[entry.category]}</button>
+              onClick={() => select({itemIndex: entry.itemIndex})}>{packetLabels[entry.category]}</button>
               : <span className="text-muted-foreground">—</span>}</td>;
           })}
         </tr>)}</tbody>

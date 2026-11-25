@@ -21,16 +21,10 @@ def _bound_record(row, report):
 
 
 def _unfinished_summary(status, completion=None, error_stage=None):
-    from app.services.result_display import reader_text
-    from app.services.skill_result_view_service import _reader_stop, _sentence
+    from app.services.skill_result_view_service import completion_reason_summary, first_completion_reason
 
-    completion = completion or {}
-    stops = completion.get('stop_reasons') or []
-    pending = completion.get('pending') or []
-    reason = next(iter(stops), None) or next((item.get('reason') for item in pending if item.get('reason')), None)
-    if reason:
-        notice = _reader_stop(reason)
-        return _sentence(reader_text(notice.split('，', 1)[0] if notice else reason))[:100]
+    if reason := first_completion_reason(completion or {}):
+        return completion_reason_summary(reason)[:100]
     if status == 'cancelled':
         return '本次运行已停止'
     if error_stage in ('preparation', 'prepare'):

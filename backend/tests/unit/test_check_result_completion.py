@@ -268,7 +268,7 @@ class CompletionTests(unittest.TestCase):
         c = derive(dict(encounter_ref='e', facts=[], issues=[issue], gaps=[]))
         self.assertEqual(c['manual'][0]['label'], '儿童单次剂量未按体重核对')
         self.assertEqual(c['pending'], [])
-        self.assertIn('没有可核验的逐项检查结果', c['scope_note'])
+        self.assertEqual(c['scope_note'], '没有可核对的逐项结果，查了哪些还需确认。')
         self.assertIn(c['scope_note'], explanation(c))
 
     def test_normal_finish_is_not_listed_as_a_stop(self):

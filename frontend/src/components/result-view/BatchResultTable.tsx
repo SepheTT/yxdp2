@@ -12,7 +12,7 @@ import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { LegacyRunResult } from "@/components/skill-run/LegacyRunResult";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
 import { downloadBlob } from "@/lib/artifact-export";
-import { isPlatformResultState } from "@/lib/run-result-status";
+import { additionalCheckNote, isPlatformResultState } from "@/lib/run-result-status";
 
 const PAGE = 50;
 const resultLabel: Record<BatchDisplayBucket, string> = {
@@ -32,8 +32,11 @@ export function BatchRowConclusion({row, includeReason = true}: {row: BatchResul
   if (includeReason && row.result_unverified) {
     if (row.reasons?.[0]) notes.add(row.reasons[0]);
   } else if (includeReason && bucket && !['clear', 'completed', 'running'].includes(bucket)) {
-    if (bucket === 'problem' && completion?.state === 'incomplete') notes.add('另有内容没跑完');
-    if (bucket === 'problem' && (completion?.manual_count || completion?.state === 'coverage_unknown')) notes.add('另有内容需人工核对');
+    if (bucket === 'problem') {
+      const additionalNote = additionalCheckNote(completion?.state === 'incomplete',
+        !!completion?.manual_count || completion?.state === 'coverage_unknown');
+      if (additionalNote) notes.add(additionalNote);
+    }
     const reason = completion?.reader_attention?.find(item => item.group === 'coverage')?.text
       || (bucket === 'not_finished' ? '请查看这份结果的未完成原因。' : undefined);
     if (reason) notes.add(reason);

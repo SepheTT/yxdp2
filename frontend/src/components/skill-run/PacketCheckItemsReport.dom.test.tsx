@@ -122,6 +122,16 @@ test('author words and soft evidence warnings do not change manual or issue cate
   assert.ok(detail().getByText('待核'));
   assert.ok(detail().getByText('有些说法没能在原文中找到对应文字，请结合原文核对。'));
 });
+test('the old default manual label uses the shared status in the matrix and the original panel', () => {
+  const v = value([{...item(1, 'manual_required'), conclusion: '待人工', raw_answer: {label: 'manual_required'}}]);
+  v.coverage_snapshot!.packet_v2!.answer_contract!.label_aliases = {'待人工': 'manual_required'};
+  const saved = structuredClone(v);
+  render(<CheckItemsReport report={v}/>);
+  pick(/记录1.*需人工/);
+  assert.ok(detail().getByText('需人工'));
+  assert.equal(detail().queryByText('待人工'), null);
+  assert.deepEqual(v, saved);
+});
 test('reference gaps appear once at the report top and remain attached to the affected item', () => {
   const v=value([1,2].map(n=>({...item(n,'issue'),policy_applied:true,policy_notice:'通用标准',
     basis_status:{object_original:'verified',reference_original:'not_found'},

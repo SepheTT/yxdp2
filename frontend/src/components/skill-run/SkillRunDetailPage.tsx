@@ -10,7 +10,7 @@ import { pairProcessCalls, runDuration } from "./runProcess";
 import {serviceInterrupted} from "@/lib/run-interruption";
 import { RunControls } from "./RunControls";
 import { batchProcessProgress, type BatchCompletionSummary } from './batchCompletionCopy';
-import { getRunResultStatus } from "@/lib/run-result-status";
+import { additionalCheckNote, getRunResultStatus } from "@/lib/run-result-status";
 import { formatVersionDisplay } from "@/lib/version-label";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
@@ -166,10 +166,8 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
   const resultStatus = getRunResultStatus(detail);
   const active = resultStatus?.label === "进行中";
   const additionalNote = resultStatus?.label === "有问题"
-    ? [
-        resultFacts?.state === "incomplete" ? "另有内容没跑完" : "",
-        resultFacts?.needs_manual || resultFacts?.state === "coverage_unknown" ? "另有内容需人工核对" : "",
-      ].filter(Boolean).join("，")
+    ? additionalCheckNote(resultFacts?.state === "incomplete",
+        resultFacts?.needs_manual === true || resultFacts?.state === "coverage_unknown")
     : "";
   const statusNote = (!batchKind && resultStatus?.detailNote) || (additionalNote && `${additionalNote}。`)
     || (detail.status === "cancelled" ? "已取消" : undefined);

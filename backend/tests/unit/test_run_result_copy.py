@@ -64,6 +64,34 @@ class RunningBucketTests(unittest.TestCase):
 
 
 class PlainLanguageTests(unittest.TestCase):
+    def test_optional_read_windows_do_not_sound_like_an_unfinished_run(self):
+        from app.services.runtime_limit_visibility import build_visibility, hit
+        entries = [hit('read_window_cap', effect='unknown', phase='read', unfinished=[dict(
+            kind='unread', known=True, remaining=10, scope_ref=dict(kind='file', file_id=file_id))])
+            for file_id in ('first', 'second')]
+        value = build_visibility(status='success', trace=dict(limit_hits=entries))
+        self.assertEqual(value['message'], '有些资料只读了部分，如需确认，请查看原文。')
+        self.assertEqual(value['result_completion']['state'], 'coverage_unknown')
+        self.assertEqual(len(value['hits']), 2)
+
+    def test_saved_unfinished_reason_uses_the_same_copy_in_all_reader_projections(self):
+        from app.services.saved_run_status import _unfinished_summary
+
+        raw = ('尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查')
+        for prefix, plain in (('', '没有能对照原文的可用结果'),
+                              ('未读取病历原文，', '没读到病历原文，没有可用的检查结果')):
+            with self.subTest(prefix=prefix):
+                reason = prefix + raw
+                completion = dict(state='incomplete', label='未完成', pending=[
+                    dict(label='检查范围', reason=reason, next_step='人工核对')])
+                row = dict(bucket='not_finished', is_check_result=True, result_completion=completion)
+                self.assertEqual(_unfinished_summary('success', completion), plain)
+                self.assertEqual(views.row_summary(row), '未完成：' + plain)
+                self.assertIn(reason, views.row_summary(row, reader=False))
+                message = views.completion_reader_view(completion)['reader_attention'][-1]
+                self.assertEqual(message['text'], '检查范围：' + plain)
+                self.assertIn(reason, message['originals'][0])
+
     def test_character_remainder_is_kept_in_details_not_presented_as_unfinished_characters(self):
         from app.services.runtime_limit_visibility import build_visibility, hit
         entry = hit('read_window_cap', effect='incomplete', unfinished=[dict(

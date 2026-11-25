@@ -242,6 +242,11 @@ _STOP_COPY = {
 _OPEN_GAP_TEXT = '部分内容没查完，请人工核对。'
 _OLD_GAP = '存在未交付原文、未完成检查或预算收尾，需人工复核'
 _OLD_SCOPE_RULE = '完成判断另以明确缺口、执行中断及实际提交为准。'
+_NO_VERIFIABLE_RESULT = '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'
+_CHECK_REASON_COPY = {
+    _NO_VERIFIABLE_RESULT: '没有能对照原文的可用结果',
+    '未读取病历原文，' + _NO_VERIFIABLE_RESULT: '没读到病历原文，没有可用的检查结果',
+}
 
 
 def _reader_stop(reason):
@@ -268,6 +273,8 @@ def _reference_warning(text):
 def attention_text(text, *, reader=True):
     import re
     text = str(text or '').strip()
+    if reader and (plain := _CHECK_REASON_COPY.get(text.rstrip('。'))):
+        return plain
     text = text.replace('（模型说明，不可引用）', '')
     code = text.split(':', 1)[0]
     if reader and code in _READER_SEARCH_WARNINGS:
@@ -449,7 +456,7 @@ def attention_messages(view, *, reader=True):
             if reader and category == 'pending':
                 if item_label in ('所需材料', '材料交付范围'):
                     cause = _material_shortfall(reason)
-                text = _reader_material_words(text)
+                text = _reader_material_words(f'{item_label}：{attention_text(reason)}')
             step = item.get('next_step')
             if step and (step != '人工核对' or (category == 'pending' and shortfalls)):
                 text += '；下一步：' + step
@@ -1527,6 +1534,21 @@ def _sentence(value):
     return re.split(r'[。；;]', text, maxsplit=1)[0].strip()
 
 
+def first_completion_reason(completion):
+    return (next(iter(completion.get('stop_reasons') or []), None)
+            or next((item['reason'] for item in completion.get('pending') or [] if item.get('reason')), None))
+
+
+def completion_reason_summary(reason, *, reader=True):
+    from app.services.result_display import reader_text
+
+    if not reader:
+        return _sentence(reason)
+    if notice := _reader_stop(reason):
+        reason = notice.split('，', 1)[0]
+    return _sentence(reader_text(attention_text(reason)))
+
+
 def row_summary(row, *, reader=True):
     """A bounded first sentence from the saved conclusion and first populated problem field."""
     view, c = row.get('view') or {}, row.get('result_completion') or {}
@@ -1536,9 +1558,8 @@ def row_summary(row, *, reader=True):
     if row.get('is_check_result'):
         from app.services.runtime_limits import UNFINISHED_REASONS
 
-        reason = next(iter(c.get('stop_reasons') or []), '')
-        notice = _reader_stop(reason) if reader else None
-        stop = _sentence(notice.split('，', 1)[0] if notice else reason)
+        reason = first_completion_reason(c)
+        stop = completion_reason_summary(reason, reader=reader)
         generic_reason = UNFINISHED_REASONS['result_not_submitted']
         groups = c.get('unfinished_reasons') or []
         unfinished = '；'.join(f"{g['count']} 项未完成：{stop if stop and g['reason'] == generic_reason else g['reason']}"
@@ -1554,12 +1575,10 @@ def row_summary(row, *, reader=True):
             parts.append(unfinished)
         return '；'.join(parts)
     if row['bucket'] == 'not_finished':
-        reasons = (row.get('reasons') or view.get('reasons') or c.get('stop_reasons')
-                   or [p.get('reason') for p in c.get('pending') or []] or ['这一份尚未完成'])
+        reasons = row.get('reasons') or view.get('reasons')
+        reason = reasons[0] if reasons else first_completion_reason(c) or '这一份尚未完成'
         status = '运行失败' if row.get('execution_status') == 'failed' else '未完成'
-        notice = _reader_stop(reasons[0]) if reader else None
-        reason = notice.split('，', 1)[0] if notice else reasons[0]
-        return (status + '：' + _sentence(reason))[:60]
+        return (status + '：' + completion_reason_summary(reason, reader=reader))[:60]
     problem = ''
     if row['bucket'] != 'clear':
         blocks = [*(view.get('fields') or []), *(view.get('sections') or [])]
