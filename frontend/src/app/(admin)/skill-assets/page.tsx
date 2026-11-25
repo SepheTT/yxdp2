@@ -247,18 +247,22 @@ function Stepper({ current, viewed, onView }: { current: number; viewed: number;
 function ItemStatus({ item }: { item: ContentDeploymentItem }) {
   const passed = ["validated", "activated"].includes(item.status);
   const failed = Boolean(item.error_code) || item.status.includes("failed");
+  const payload = item.target_refs.source_payload as { skill?: { skill_name?: string } } | undefined;
+  const name = payload?.skill?.skill_name || FAMILY_LABELS[item.family] || "发布内容";
   return (
     <div className="flex items-start gap-3 rounded-md border border-border bg-background px-3 py-2.5">
       {passed ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : failed ? <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-3">
-          <span className="truncate text-sm font-medium">{FAMILY_LABELS[item.family] || item.family}</span>
+          <span className="truncate text-sm font-medium">{name}</span>
           <Badge variant={passed ? "success" : failed ? "destructive" : "secondary"}>{passed ? "通过" : failed ? "未通过" : "待完成"}</Badge>
         </div>
-        <div className="mt-1 break-all text-xs text-muted-foreground">{item.asset_key}</div>
-        {item.target_refs.skill_version_id ? <p className="mt-1 break-all text-xs text-muted-foreground">目标版本：{String(item.target_refs.skill_version_id)}</p> : null}
-        {item.target_refs.kb_doc_id ? <p className="mt-1 break-all text-xs text-muted-foreground">目标资料：{String(item.target_refs.kb_doc_id)}</p> : null}
-        {item.proof_refs.run_id ? <p className="mt-1 break-all text-xs text-muted-foreground">验证运行：{String(item.proof_refs.run_id)}</p> : null}
+        <AdminTechnicalDetails className="mt-1">
+          <p className="break-all">内容编号 {item.asset_key}</p>
+          {item.target_refs.skill_version_id ? <p className="break-all">目标版本 {String(item.target_refs.skill_version_id)}</p> : null}
+          {item.target_refs.kb_doc_id ? <p className="break-all">目标资料编号 {String(item.target_refs.kb_doc_id)}</p> : null}
+          {item.proof_refs.run_id ? <p className="break-all">验证运行编号 {String(item.proof_refs.run_id)}</p> : null}
+        </AdminTechnicalDetails>
         {Boolean(item.target_refs.publication) ? <p className="mt-1 text-xs text-muted-foreground">{(item.target_refs.publication as {stage?: string}).stage === "published" ? (item.family === "general_skill" ? "单对象已正式发布" : "批量已正式发布") : "发布尚未完成"}</p> : null}
         {item.error_detail ? <p className="mt-1 break-words text-xs text-destructive">{item.error_detail}</p> : null}
       </div>
@@ -632,6 +636,10 @@ export default function ContentReleasePage() {
   const statusLabel = deployment ? STATUS_LABELS[deployment.error_code || ""] || STATUS_LABELS[deployment.status] || "发布状态待确认" : "尚未上传发布包";
   const isFailed = Boolean(deployment?.error_code) || Boolean(deployment?.blockers?.length) || ["install_failed", "validation_failed", "publish_failed", "batch_prepare_failed", "activated_degraded", "restore_required"].includes(deployment?.status || "");
   const isDone = deployment?.status === "activated";
+  const checkExplanation = releaseErrorLabel(deployment?.error_code) || deployment?.error_detail
+    || (isDone ? "本次内容已启用，启用后检查与回执均已完成。"
+      : deployment?.status === "activated_degraded" ? "可以重试启用后检查，或下载恢复交接文件退出维护窗口。"
+      : currentAction === "upload" && !packageFile ? "请选择从测试平台导出的发布包。" : null);
 
   return (
     <>
@@ -706,7 +714,7 @@ export default function ContentReleasePage() {
           <>
             <Stepper current={currentStep} viewed={viewedStep} onView={setViewedStep} />
             {deployment ? <PackageStrip deployment={deployment} onDetails={() => setDetailsOpen(true)} /> : (
-              <section className="flex min-h-[104px] items-center gap-4 rounded-lg border border-dashed border-border bg-card px-5 py-4"><div className="grid size-11 place-items-center rounded-md bg-muted"><FileArchive className="size-5 text-muted-foreground" /></div><div><h2 className="font-semibold">等待内容发布包</h2><p className="mt-1 text-sm text-muted-foreground">选择从测试平台导出的 ZIP；上传前不会创建任何业务资产。</p></div></section>
+              <section className="flex min-h-[104px] items-center gap-4 rounded-lg border border-dashed border-border bg-card px-5 py-4"><div className="grid size-11 place-items-center rounded-md bg-muted"><FileArchive className="size-5 text-muted-foreground" /></div><div><h2 className="font-semibold">等待内容发布包</h2></div></section>
             )}
 
             <div className="grid min-h-[360px] gap-4 xl:grid-cols-[minmax(0,64fr)_minmax(320px,36fr)]">
@@ -740,7 +748,7 @@ export default function ContentReleasePage() {
                 <div className="border-b border-border px-5 py-4"><h2 className="font-semibold">检查结论</h2></div>
                 <div className="flex flex-1 flex-col p-5">
                   <div className={`rounded-md border p-4 ${isFailed ? "border-destructive/35 bg-destructive/5" : isDone ? "border-emerald-600/35 bg-emerald-500/5" : "border-border bg-muted/35"}`}>
-                    <div className="flex items-start gap-3">{isFailed ? <AlertTriangle className="mt-0.5 size-5 text-destructive" /> : isDone ? <CheckCircle2 className="mt-0.5 size-5 text-emerald-600" /> : <ShieldCheck className="mt-0.5 size-5 text-primary" />}<div><div className="font-medium">{statusLabel}</div><p className="mt-1 break-words text-sm leading-6 text-muted-foreground">{releaseErrorLabel(deployment?.error_code) || deployment?.error_detail || (isDone ? "本次内容已启用，启用后检查与回执均已完成。" : deployment?.status === "activated_degraded" ? "可以重试启用后检查，或下载恢复交接文件退出维护窗口。" : "完成左侧证据要求后，系统只开放一个可执行的下一步。")}</p></div></div>
+                    <div className="flex items-start gap-3">{isFailed ? <AlertTriangle className="mt-0.5 size-5 text-destructive" /> : isDone ? <CheckCircle2 className="mt-0.5 size-5 text-emerald-600" /> : <ShieldCheck className="mt-0.5 size-5 text-primary" />}<div><div className="font-medium">{statusLabel}</div>{checkExplanation && <p className="mt-1 break-words text-sm leading-6 text-muted-foreground">{checkExplanation}</p>}</div></div>
                   </div>
                   {viewedStep !== currentStep ? <Button className="mt-auto" onClick={() => setViewedStep(currentStep)}>回到当前第 {currentStep} 步</Button> : (
                     <div className="mt-auto space-y-2 pt-5">
