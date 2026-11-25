@@ -55,6 +55,69 @@ class AuditServicePostgresTests(unittest.TestCase):
             [["run-a", "run-c"], ["run-b", "run-z"]],
         )
 
+    def test_audit_skill_options_use_exact_visible_audit_history_and_hide_retired_skills(self):
+        with self.conn.cursor() as cursor:
+            cursor.executemany("""
+                INSERT INTO skills(skill_id, skill_code, skill_name, skill_category, applicable_review_type,
+                                   status, archived_at, replaced_by_skill_id, created_at, updated_at)
+                VALUES (%s, %s, %s, 'general', 'general_task', %s, %s, %s, 'fixture', 'fixture')
+            """, [(key, key, name, state, archived, replaced) for key, name, state, archived, replaced in [
+                ("current", "正式能力", "published", None, None),
+                ("history", "历史能力", "published", None, None),
+                ("missing", "没有运行", "published", None, None),
+                ("trial", "只有试跑", "draft", None, None),
+                ("child", "只有子运行", "published", None, None),
+                ("outside", "只有外部运行", "published", None, None),
+                ("archived", "已归档", "archived", None, None),
+                ("legacy-archived", "已归档的旧记录", "published", "fixture", None),
+                ("replaced", "已由新版替换", "published", None, "current"),
+            ]])
+            cursor.executemany("""
+                INSERT INTO general_runs(run_id, skill_id, input_text, status, created_at, run_purpose,
+                                         parent_run_id, external_run_id)
+                VALUES (%s, %s, '', 'success', 'fixture', %s, %s, %s)
+            """, [
+                ("run-current", "current", "production_review", None, None),
+                ("run-archived", "archived", "production_review", None, None),
+                ("run-legacy-archived", "legacy-archived", "production_review", None, None),
+                ("run-replaced", "replaced", "production_review", None, None),
+                ("run-trial", "trial", "studio_eval", None, None),
+                ("run-child", "child", "production_review", "run-current", None),
+                ("run-outside", "outside", "production_review", None, "external-fixture"),
+            ])
+            cursor.execute("INSERT INTO review_cases(case_id,case_name,patient_id_masked,created_at) VALUES ('filter-case','合成病例','***','fixture')")
+            cursor.executemany("""
+                INSERT INTO review_runs(run_id,case_id,review_types_json,status,created_at)
+                VALUES (%s,'filter-case','["general_task"]','success','fixture')
+            """, [(run,) for run in ("review-history", "review-other", "review-unbound")])
+            cursor.executemany("""
+                INSERT INTO audit_runs(audit_id,run_id,skill_version_bundle_json,kb_snapshot_id,model_name,created_at)
+                VALUES (%s,%s,%s,'fixture','synthetic','fixture')
+            """, [
+                ("audit-history", "review-history", json.dumps([{"skill_id": "history"}, {"skill_id": "archived"}])),
+                ("audit-other", "review-other", json.dumps([{"skill_id": "missing-deleted-id"}])),
+                ("audit-unbound", "review-unbound", "invalid-old-json"),
+            ])
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_db] = lambda: self.conn
+        actor = "member"
+        def current_user():
+            return CurrentUser(user_id="audit-user", role=actor, display_name="合成账号", auth_method="test")
+        app.dependency_overrides[get_current_user] = current_user
+        with TestClient(app) as client:
+            self.assertEqual(client.get("/audits/skills?kind=general").status_code, 403)
+            actor = "admin"
+            self.assertEqual(client.get("/audits/skills?kind=invalid").status_code, 422)
+            self.assertEqual(client.get("/audits/skills?kind=general").json()["data"],
+                             [{"skill_id": "current", "skill_name": "正式能力"}])
+            self.assertEqual(client.get("/audits/skills?kind=review").json()["data"],
+                             [{"skill_id": "history", "skill_name": "历史能力"}])
+        self.assertEqual(list_audits(self.conn)["total"], 3)
+        self.assertEqual([row["run_id"] for row in list_audits(self.conn, skill_id="history")["items"]],
+                         ["review-history"])
+        self.assertEqual(list_general_task_audits(self.conn, skill_id="archived")["total"], 1)
+
     def test_historical_audit_projects_operator_and_only_the_masked_object(self):
         self.conn.execute("""INSERT INTO users(user_id,username,password_hash,role,display_name,created_at,updated_at)
             VALUES('operator','operator','test-only','member','合成运行人','fixture','fixture')""")

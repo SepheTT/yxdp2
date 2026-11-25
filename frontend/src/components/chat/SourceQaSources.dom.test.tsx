@@ -59,6 +59,20 @@ async function main() {
   assert.equal(container.querySelector("code")?.textContent, "$C_min$");
   assert.ok(screen.getByRole("button", {name:"复核资料 · 第 3 页"}));
   cleanup();
+  const longTitle = "用于查证的合成说明书文件名称附带一串很长的生产厂家和用药版本信息.pdf";
+  const repeated = Object.fromEntries(Array.from({ length: 4 }, (_, index) => [
+    `S${index + 1}`, { title: longTitle, page: index + 1 },
+  ]));
+  globalThis.fetch = async () => Response.json({ ...repeated.S4, text: "第 4 页的合成原文" });
+  render(<SourceQaSources sessionId="s" value={{version:"source-qa/v2", turn_id:"repeated", sources:repeated}}
+    body="第一句[S1]。第二句[S2]。第三句[S3]。第四句[S4]。" />);
+  const compact = screen.getAllByRole("button", { name: /… · 第 [1-4] 页/ });
+  assert.equal(compact.length, 4);
+  assert.doesNotMatch(compact.map(button => button.textContent).join(" "), /\.pdf|生产厂家/);
+  fireEvent.click(compact[3]);
+  assert.ok(await screen.findByText("第 4 页的合成原文"));
+  assert.ok(screen.getByRole("region", {name:`原文 · ${longTitle} · 第 4 页`}));
+  cleanup();
   const limits: import("@/lib/runtime-limit-visibility").RuntimeLimitVisibility={visibility_version:1,message:'本次模型调用次数已用完；请缩小范围重新运行。',frozen_ref:null,hits:[{
     code:'model_attempt_cap',raw_codes:['model_attempt_cap'],limit_key:'max_calls',phase:'assess',
     effective_value:5,used:5,attempted:1,reserved:null,measurement:'actual',unit:'calls',source:'frozen',origin:'unknown',

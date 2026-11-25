@@ -85,9 +85,6 @@ function UnitList({ units, page, selectedId, onSelect, onTable }: {
     <ol className="space-y-1">
       {units.map((unit) => (
         <li key={unit.unit_id}>
-          {(unit.scan_origin || unit.table_scan_origin) ? (
-            <p className="text-sm text-amber-700 dark:text-amber-300">扫描识别，关键内容请看原件</p>
-          ) : null}
           <div role="button" tabIndex={0}
             aria-label={`定位第 ${page.page_no} 页的第 ${unit.order_index + 1} 段：${unit.full_text.slice(0, 80)}`}
             aria-pressed={selectedId === unit.unit_id}
@@ -131,6 +128,9 @@ export function RecordTranscript({ content, selectedId, onSelect, onTable, onOri
     <section className="max-h-[75vh] min-w-0 overflow-y-auto rounded-lg border border-border bg-card p-4"
       aria-label="如实转录">
       <h2 className="mb-3 text-base font-semibold">第 {page.page_no} 页 · 如实转录</h2>
+      {page.status !== "failed" && [...units, ...otherText].some(unit => unit.scan_origin || unit.table_scan_origin) && (
+        <p className="mb-3 text-sm text-amber-700 dark:text-amber-300">扫描识别，关键内容请看原件</p>
+      )}
       {inlineHandwriting ? <p className="mb-3 text-sm text-amber-700 dark:text-amber-300">本页含手写内容，关键内容请看原页</p> : handwriting ? <p className="mb-3 text-sm text-amber-700 dark:text-amber-300">本页疑似手写，关键内容请看原件</p> : null}
       {uncovered ? (
         <div role="status" className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
