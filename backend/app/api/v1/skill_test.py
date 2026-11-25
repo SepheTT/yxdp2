@@ -417,7 +417,7 @@ def _project_saved_version_preview(
     from app.services.saved_run_status import read_authorized_run_detail_status
     payload['result_status_facts'] = read_authorized_run_detail_status(
         conn, run_id, user_id=user_id, role='admin' if is_admin else 'member',
-        inputs=_loads('inputs_json', {}) or {})
+        inputs=_loads('inputs_json', {}) or {}, report=result_report, completion=completion)
     if isinstance(snapshot, dict):
         payload['skill_version_snapshot'] = {k: snapshot[k] for k in
             ('skill_id', 'skill_version_id', 'version_label', 'workflow_cards_display_snapshot',

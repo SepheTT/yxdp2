@@ -16,6 +16,7 @@ mock('@/lib/api',{
   startTableReview:async()=>{throw new Error('Studio preparation must not start production');},
   getTableReviewSummary:async()=>({kind:'user_table_review/v1',can_continue:failure,owner_user_id:'test-owner',status:'success',completion:{notice:'已给出结论 1/2 项（已核对 0，需人工 1，未检查 1）。未检查：结果 1 项——本次检查已达到使用限额。需人工：结果 1 项——依据未核实'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{...savedItem,status:failure?'technical_failures':'需人工',execution_status:failure?'failed':'success',retry_available:failure}]}),
   getTableReviewItem:async()=>({...savedItem,status:'需人工',execution_status:'success',
+    unchecked_checks:[{label:'核对数量',reason:'本次检查已达到使用限额'}],
     result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'结果',basis:[{kind:'record',row:2,column_name:'名称',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]}}),
   // An older saved finding remains readable in its authorized item detail; it has no verified batch verdict.
   getResultViewItems:async()=>{
@@ -106,14 +107,16 @@ void(async()=>{
   const summary=render(<UserTableReviewSummary runId="run"/>);
   await waitFor(()=>assert.ok(summary.getByText('x')));
   const resultRow = within(summary.getByText('x').closest('tr')!);
-  assert.deepEqual(resultRow.getAllByRole('cell').slice(0,3).map(cell=>cell.textContent),['x','已完成','—']);
+  assert.deepEqual(resultRow.getAllByRole('cell').slice(0,3).map(cell=>cell.textContent),['x','已完成','']);
   assert.ok(summary.getByRole('button',{name:'已完成 1'}));
-  assert.match(summary.container.textContent || '',/已给出结论 1\/2 项/);
+  assert.equal(summary.queryByText(/已给出结论 1\/2 项/),null);
   // The object's full report opens in the side sheet.
   fireEvent.click(resultRow.getByRole('button',{name:'查看'}));
   const sheet=await screen.findByRole('dialog');
   const report=()=>sheet.textContent || '';
   await waitFor(()=>assert.match(report(),/需人工 · 依据未核实/));
+  const unchecked = within(sheet).getByRole('region',{name:'未完成的检查'});
+  assert.equal(within(unchecked).getAllByText('核对数量：本次检查已达到使用限额').length,1);
   fireEvent.click(within(sheet).getByText('查看出处'));
   fireEvent.click(within(sheet).getByText('展开依据（2）'));
   assert.match(report(),/原表第 2 行 · 名称/);

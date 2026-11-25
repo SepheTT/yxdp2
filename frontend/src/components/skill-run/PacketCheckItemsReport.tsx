@@ -26,9 +26,10 @@ const stopReasons: Record<string, string> = {
 type Selection = {itemIndex: number; sourceIndex?: number};
 type Model = ReturnType<typeof buildPacketResultModel>;
 
-export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor}: {
+export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, technicalAccess}: {
   report: CheckItemsReportValue; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
+  technicalAccess?: boolean;
 }) {
   const model = useMemo(() => buildPacketResultModel(report), [report]);
   const summary = packetSummary || reportSummary(report, model, inProgress);
@@ -121,7 +122,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
         </section>}
       </div>
       <ItemDetail entry={current} report={report} sourceIndex={selected ? selection?.sourceIndex : undefined}
-        headingId={detailHeading} tableSource={tableSource} expanded={!!selected}/>
+        headingId={detailHeading} tableSource={tableSource} expanded={!!selected} technicalAccess={technicalAccess}/>
     </div>
   </div>;
 }

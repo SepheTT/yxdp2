@@ -97,7 +97,9 @@ void(async()=>{
  slowRead=false; await act(async()=>{releaseRead!();});
  currentStatus='success'; await act(async()=>{timers.values().next().value!();});
  await waitFor(()=>assert.equal(timers.size,0));
- assert.equal(view.queryByText(/自动刷新中/),null); assert.match(view.container.textContent || '',/已给出结论/);
+ assert.equal(view.queryByText(/自动刷新中/),null);
+ assert.equal(view.queryByText(/已给出结论/),null);
+ assert.equal(view.getAllByText('请查看这份结果的未完成原因。').length,2);
  await waitFor(()=>assert.ok(view.getByRole('button',{name:'没跑完 2'})));
  fireEvent.click(view.getByRole('button',{name:'导出全部明细 Excel'}));
  await waitFor(()=>assert.match(downloaded,/^明细总表-\d{8}-\d{4}\.xlsx$/));

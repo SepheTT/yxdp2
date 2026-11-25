@@ -19,9 +19,14 @@ const view = render(<EvidenceFloorPanel value={value} />);
 assert.match(view.container.textContent || '', /必须有资料原文/);
 assert.match(view.container.textContent || '', /资料原文 · 通用标准 第3页/);
 assert.match(view.container.textContent || '', /原表第 2 行 · 剂量/);
-const details = view.container.querySelector('details')!;
+const review = view.getByText('查看待核内容').closest('details')!;
+assert.equal(review.open, false);
+fireEvent.click(view.getByText('查看待核内容')); assert.equal(review.open, true);
+const disclosure = view.getByText('展开依据（2）');
+const details = disclosure.closest('details')!;
 assert.equal(details.open, false);
-fireEvent.click(view.getByText('展开依据（2）')); assert.equal(details.open, true);
+fireEvent.click(disclosure); assert.equal(details.open, true);
+assert.ok(view.getByText('第 1 处 · 待核'));
 assert.match(details.textContent || '', /80mg/); assert.match(details.textContent || '', /真实返回资料原文/);
 cleanup();
 const result = render(<RunResultRenderer detail={{ run_id: 'run', runner_scope: 'general', status: 'success',

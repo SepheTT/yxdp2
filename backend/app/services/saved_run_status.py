@@ -202,7 +202,7 @@ def read_authorized_run_status_facts(conn, authorized_run_ids):
     return {row['run_id']: _project_saved_run(row) for row in rows}
 
 
-def read_authorized_run_detail_status(conn, run_id, *, user_id, role, inputs):
+def read_authorized_run_detail_status(conn, run_id, *, user_id, role, inputs, report=None, completion=None):
     """Detail alone can verify the batch's child results."""
     facts = read_authorized_run_status_facts(conn, [run_id]).get(run_id)
     if facts and facts['state'] != 'processing' and (inputs.get('_batch_check') or inputs.get('_table_review')):
@@ -212,4 +212,13 @@ def read_authorized_run_detail_status(conn, run_id, *, user_id, role, inputs):
             return batch_status(conn, run_id, user_id=user_id, role=role) or facts
         except ResultViewError:
             pass
+    writing = report.get('record_writing') if isinstance(report, dict) else None
+    if (facts and facts['kind'] == 'other' and facts['state'] == 'complete'
+            and isinstance(writing, dict) and completion and completion.get('record_writing')
+            and completion['state'] == 'incomplete'):
+        from app.services.material_blocks.record_writing import writing_checkpoint_present
+
+        if writing_checkpoint_present(writing):
+            # Only the authorized detail has checked the saved body and its source excerpts.
+            return {**facts, 'state': 'incomplete', 'summary': _unfinished_summary('success', completion)}
     return facts

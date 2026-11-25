@@ -105,7 +105,7 @@ export function PatientRecordReport({ report, technical, runId, packetSummary, a
 }) {
   if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={report}
     tableSource={runId ? {runId, itemIndex: 'current'} : undefined} packetSummary={packetSummary} authorReferenceId={authorReferenceId}
-    headerStatus={headerStatus} referenceReasonInAuthor={referenceReasonInAuthor} />;
+    headerStatus={headerStatus} referenceReasonInAuthor={referenceReasonInAuthor} technicalAccess={technical} />;
   return <LegacyPatientRecordReport report={report as PatientRecordReportValue} technical={technical} headerStatus={headerStatus} />;
 }
 

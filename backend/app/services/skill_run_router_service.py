@@ -1406,7 +1406,7 @@ def get_skill_run_detail(
             normalized['result_view']['result_completion'] = c
     from app.services.saved_run_status import read_authorized_run_detail_status
     normalized['result_status_facts'] = read_authorized_run_detail_status(
-        conn, run_id, user_id=user_id, role=role, inputs=detail.get('inputs') or {})
+        conn, run_id, user_id=user_id, role=role, inputs=detail.get('inputs') or {}, report=report, completion=c)
     from app.services.skill_result_view_service import result_reader_view
     normalized['technical_access'] = role == 'admin'
     if role != 'admin':

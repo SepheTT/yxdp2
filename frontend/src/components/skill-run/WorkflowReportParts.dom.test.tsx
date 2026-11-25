@@ -101,7 +101,7 @@ test('two embedded reports isolate source selection; the full child uses its own
  }
  try {
   const view=render(<RunResultRenderer detail={{...fixtures.parent,workflow_trace:{format:'general_workflow_v2',nodes:[node('a',c),node('b',c)]}}}/>);
-  await waitFor(()=>assert.equal(screen.getAllByRole('complementary',{name:'理由与原文'}).length,2));
+  await waitFor(()=>assert.equal(screen.getAllByRole('complementary',{name:'原文'}).length,2));
   const a=within(screen.getByRole('region',{name:'逐项部分'}));
   const b=within(screen.getByRole('region',{name:'整体部分'}));
   const secondFinding=within(b.getByRole('region',{name:'存在问题'})).getAllByRole('listitem')[1];

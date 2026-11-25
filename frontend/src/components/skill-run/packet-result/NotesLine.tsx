@@ -8,16 +8,17 @@ export function NotesLine({report}: {report: CheckItemsReportValue}) {
   const [open, setOpen] = useState(false);
   const notices = packetNotices(report), background = report.preparation_coverage?.background_delivery;
   const preparation = notices.discardedCount > 0 || notices.preparationMessages.length > 0;
-  if (!background && !preparation) return null;
+  if (!background && !preparation && !notices.generalCount) return null;
   return <div className="pr-notes">
     <div className="pr-notes-line">
       <div className="pr-notes-text">
         {background && <span>{background.all_retained_fallback && background.unread_count === 0 ? '这次没能完成挑选，其他记录已全部参考' : `参考了 ${background.referenced_count} 条其他记录`}</span>}
         {background && background.unread_count > 0 && <span className="text-warning-fg">还有 {background.unread_count} 条其他记录没看完，相关判断未完成</span>}
         {preparation && <span className="text-warning-fg">有整理提醒</span>}
-
+        {notices.generalCount > 0 && <span>有 {notices.generalCount} 项按通用标准判断，未引用指南原文。</span>}
       </div>
-      <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收起说明 ▴' : '更多说明 ▾'}</Button>
+      {(background || preparation) && <Button type="button" variant="outline" size="sm" aria-expanded={open}
+        onClick={() => setOpen(!open)}>{open ? '收起说明 ▴' : '更多说明 ▾'}</Button>}
     </div>
     {open && <div className="pr-notes-panel">
       {background && <section><h3>参考的记录</h3>

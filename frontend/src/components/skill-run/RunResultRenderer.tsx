@@ -31,6 +31,7 @@ import {
 } from "./skillRunReportShell";
 import { TERMINAL_SKILL_RUN_STATUSES } from "./skillRunStatus";
 import { AuthorResult } from "@/components/result-view/AuthorResult";
+import { readerLimitMessage } from "@/components/result-view/resultAttention";
 import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
 import { UserTableReviewSummary } from './UserTableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
@@ -188,14 +189,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
 
   const legacy = !composite && detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision;
   const limits = detail.result_completion?.runtime_limits;
-  const stop = limits?.message?.replace(/^停止原因：/, "");
-  const complete = detail.result_completion?.state === "complete" && detail.result_completion.coverage_known
-    && detail.result_completion.pending?.length === 0;
-  const publicLimits = limits && stop?.startsWith("工具和参数连续重复")
-    ? {...limits, message: complete ? "" : "部分内容没查完，请人工核对。"}
-    : limits && stop?.startsWith("一致性复核只查看了部分引用")
-      ? {...limits, message: "这份结果还有引用需要对照原文核对。"}
-      : limits;
+  const publicLimits = limits && {...limits, message: readerLimitMessage(detail.result_completion)};
   const legacyResultProps = { runId: detail.run_id, output, outputObject: analysis.output_object, technicalAccess: detail.technical_access };
   const publicWarnings = warnings.filter(warning => runWarningPresentation(warning).message);
   const technicalWarnings = warnings.filter(warning => !runWarningPresentation(warning).message);

@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {MarkedText} from '@/components/result-view/MarkedText';
 import {RecordExcerpt} from '@/components/result-view/RecordExcerpt';
+import {AdminTechnicalDetails} from '@/components/shared/AdminTechnicalDetails';
 import {PdfRowTable, TableRecord} from '@/components/result-view/SourcePanel';
 import {citationLocationLabel, hasPdfRowLocation} from '@/lib/patient-record-location';
 import {downloadSupplementSource, getPatientRecordPageContent, getSupplementSource, type PatientRecordPageContent, type ResultSource} from '@/lib/api';
@@ -52,8 +53,9 @@ function usePdfPage(source: ResultSource | undefined) {
   return page;
 }
 
-function SourceCard({entry, index, report, tableSource}: {
+function SourceCard({entry, index, report, tableSource, technicalAccess}: {
   entry: ReportItem; index: number; report: CheckItemsReportValue; tableSource?: TableSourceOwner;
+  technicalAccess?: boolean;
 }) {
   const [showTable, setShowTable] = useState(false);
   const {item} = entry, basis = item.basis[index];
@@ -113,6 +115,10 @@ function SourceCard({entry, index, report, tableSource}: {
       : <p className="text-sm text-muted-foreground">本项未提供原文摘录。</p>)}
     {supplementary && <Supplement source={basis}/>}
     {warnings.map((warning, index) => <Warning key={index} code={warning.code}/>)}
+    {technicalAccess === true && basis.role === 'local_rule_original' && (basis.rule_id || basis.skill_version_id) &&
+      <AdminTechnicalDetails authorized title="出处技术详情">{() => <p>
+        {[basis.rule_id, basis.skill_version_id && `技能版本 ${basis.skill_version_id}`].filter(Boolean).join(' · ')}
+      </p>}</AdminTechnicalDetails>}
   </>;
 }
 
@@ -121,8 +127,9 @@ export function reportItemExplanation(entry: ReportItem, report: CheckItemsRepor
   return unfinishedExplanation(entry.item, columns?.columns?.length !== 0);
 }
 
-export function ItemDetail({entry, report, sourceIndex, headingId, tableSource, expanded = false}: {
+export function ItemDetail({entry, report, sourceIndex, headingId, tableSource, expanded = false, technicalAccess}: {
   entry?: ReportItem; report: CheckItemsReportValue; sourceIndex?: number; headingId: string; tableSource?: TableSourceOwner; expanded?: boolean;
+  technicalAccess?: boolean;
 }) {
   const target = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -131,14 +138,14 @@ export function ItemDetail({entry, report, sourceIndex, headingId, tableSource, 
   return <aside className="pr-detail space-y-3" aria-labelledby={headingId}>
     <h3 id={headingId} className="font-semibold">原文</h3>
     {entry ? <DetailBody key={entry.itemIndex} entry={entry} report={report} sourceIndex={sourceIndex}
-      selectedSource={target} tableSource={tableSource} expanded={expanded}/> :
+      selectedSource={target} tableSource={tableSource} expanded={expanded} technicalAccess={technicalAccess}/> :
       <p className="rounded-md border border-dashed border-faint p-3 text-sm text-muted-foreground">点表格中的状态，查看对应的理由和原文。</p>}
   </aside>;
 }
 
-function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, expanded}: {
+function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, expanded, technicalAccess}: {
   entry: ReportItem; report: CheckItemsReportValue; sourceIndex?: number; selectedSource: React.Ref<HTMLElement>;
-  tableSource?: TableSourceOwner; expanded: boolean;
+  tableSource?: TableSourceOwner; expanded: boolean; technicalAccess?: boolean;
 }) {
   const {item, category} = entry;
   const unfinished = category === 'not_checked';
@@ -176,7 +183,7 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
       {item.basis.map((basis, index) => <section key={`${basis.source_ref}:${index}`}
       ref={sourceIndex === index ? selectedSource : undefined} data-source-selected={sourceIndex === index || undefined}
       className={`border-t pt-2 ${sourceIndex === index ? 'border-primary' : 'border-faint'}`}>
-      <SourceCard entry={entry} index={index} report={report} tableSource={tableSource}/>
+      <SourceCard entry={entry} index={index} report={report} tableSource={tableSource} technicalAccess={technicalAccess}/>
     </section>)}
     </details>}
     {!item.basis.length && <p className="text-muted-foreground">这项没有可查看的原文。</p>}

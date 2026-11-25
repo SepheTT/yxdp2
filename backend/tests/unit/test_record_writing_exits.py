@@ -282,6 +282,14 @@ class RecordWritingExitTests(unittest.TestCase):
             # Word uses the shared attention wording while retaining the
             # original saved note in the exact same view contract.
             self.assertIn(escape(views.attention_text(note)), rendered.stdout)
+        reasons = {}
+        for section in view['sections']:
+            for part in section.get('reader_parts', []):
+                if part.get('reason'):
+                    reasons.setdefault(part['reason'], {}).setdefault(section['title'], None)
+        for reason, sections in reasons.items():
+            line = f'<li>{escape(reason)}（{escape("、".join(sections))}）</li>'
+            self.assertEqual(rendered.stdout.count(line), 1)
         return rendered.stdout
 
     def test_word_export_reads_the_saved_view_without_regenerating_text_or_sources(self):
@@ -293,8 +301,8 @@ class RecordWritingExitTests(unittest.TestCase):
         rendered = self.word_html(self.saved_view(saved), expected_fragments=(
             '活动仍处于筹备阶段，开放时间待确认。', '票务款项尚未结算，建议先核对订单。'))
         self.assertIn('未完成', rendered)
-        self.assertIn('待核：订单日期尚未核实', rendered)
-        self.assertIn('待核：', rendered)
+        self.assertRegex(rendered, '票务款项尚未结算，建议先核对订单。[^\n]*（待核）</p>')
+        self.assertIn('<li>订单日期尚未核实（票务安排）</li>', rendered)
         self.assertIn('出处未实际送达', rendered)
         self.assertIn('未作为有效正文展示', rendered)
         self.assertNotIn('硬拦后只能留审计', rendered)
@@ -323,7 +331,8 @@ class RecordWritingExitTests(unittest.TestCase):
                     # an earlier checked proof cannot hide that loss of scope.
                     self.assertIn('未见交接日期记载', rendered)
                     self.assertIn('[S5]', rendered)
-                    self.assertIn('待核：', rendered)
+                    self.assertIn('本次范围核查未见交接日期记载。[S5]（待核）', rendered)
+                    self.assertIn('<li>这句还没有核对完（场地交接）</li>', rendered)
                     self.assertEqual(view['result_completion']['state'], 'incomplete')
 
     def test_unknown_mixed_marker_cannot_gain_credit_from_saved_view_or_word(self):
@@ -339,7 +348,8 @@ class RecordWritingExitTests(unittest.TestCase):
         self.assertIn(text, arranged['record_writing']['prose'])
         self.assertIn('混写未知标记的句子', rendered)
         self.assertIn('[X1]', rendered)
-        self.assertIn('待核：', rendered)
+        self.assertRegex(rendered, r'混写未知标记的句子不得授信。\[X1\][^\n]*（待核）</p>')
+        self.assertIn('<li>这句还没有核对完（场地交接）</li>', rendered)
         self.assertEqual(len(arranged['sources']['handoff']), 1)
         self.assertEqual(view['result_completion']['record_writing']['segments']['unreviewed'], 1)
 
@@ -361,9 +371,10 @@ class RecordWritingExitTests(unittest.TestCase):
         self.assertEqual(arranged['record_writing']['segments'], before['segments'])
         for text, section in zip(texts, view['sections']):
             self.assertIn(text.strip(), section['text'])
-            self.assertIn(text.strip(), rendered)
+            self.assertIn(escape(text.strip()) + '（待核）', rendered)
             self.assertIn('（待核：', section['text'])
-        self.assertEqual(rendered.count('（待核：'), 3)
+            self.assertTrue(any(part.get('reason') for part in section['reader_parts']))
+        self.assertEqual(rendered.count('（待核）'), 3)
         self.assertEqual(view['refs'], {})
         self.assertEqual(view['result_completion']['record_writing']['segments'],
             dict(verified=0, flagged=0, unreviewed=3, blocked=0))

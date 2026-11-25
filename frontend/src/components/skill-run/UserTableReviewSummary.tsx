@@ -17,7 +17,7 @@ import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerRep
 import { CheckRunnerSummary, type CheckRunnerSummaryValue } from './CheckRunnerSummary';
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
-type Item = { item_review_report_hash?: string; retry_available?: boolean; retry_block_reason?: string | null; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
+type Item = { item_review_report_hash?: string; retry_available?: boolean; retry_block_reason?: string | null; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; unchecked_checks?: {label: string; reason: string}[]; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
 type Summary = { can_continue?: boolean; completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
 export function tableReviewDownloadName(date = new Date()) {
   const pad = (n: number) => String(n).padStart(2,'0');
@@ -143,8 +143,12 @@ function TableObjectReport({ runId, item, technicalAccess }: { runId: string; it
     {failed ? <p role="alert">读取该对象结果失败，请关闭后重试。</p> : !i ? <p role="status">正在读取…</p> : <>
       <ItemReviewProvider runId={runId} itemIndex={item.item_index} reportHash={i.item_review_report_hash} hidePendingCount={checkItems}>
       {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} inProgress={processing}
-        tableSource={{runId, itemIndex: i.item_index}} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
+        tableSource={{runId, itemIndex: i.item_index}} technicalAccess={technicalAccess} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
       </ItemReviewProvider>
+      {!!i.unchecked_checks?.length && <section aria-label="未完成的检查" className="space-y-1">
+        <h3 className="font-medium">未完成的检查</h3>
+        <ul>{i.unchecked_checks.map(({label, reason}, index) => <li key={index}>{label}：{reason}</li>)}</ul>
+      </section>}
       {(i.tool_calls || i.deliveries || i.child_run) && <AdminTechnicalDetails authorized={technicalAccess} title="技术详情（排查用）">{() => <>
         {i.child_run ? <p>子运行：<a className="underline" href={`/skill-runs/${i.child_run.run_id}`}>{i.child_run.run_id}</a> · 版本 {i.child_run.skill_version_id}</p> : null}
         {i.error_code ? <p>技术失败：{i.error_code}</p> : null}

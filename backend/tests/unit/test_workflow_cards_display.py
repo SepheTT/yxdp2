@@ -94,6 +94,7 @@ class CardsDisplayTests(unittest.TestCase):
             skill_version_snapshot_json=json.dumps(dict(build_skill_version_snapshot(self.version()), _runtime_limits={'private':True}, reference_basis_hash='basis')))
         with patch('app.api.v1.skill_test.fetch_one', return_value=row), \
                 patch('app.services.skill_run_router_service.check_object_read_access', return_value=None), \
+                patch('app.services.saved_run_status.fetch_all', return_value=[]) as status_query, \
                 patch('app.services.skill_run_router_service.read_business_progress', return_value=[]):
             result=_project_saved_version_preview(object(),'trial',user_id='u',is_admin=False)
             self.assertIn('workflow_cards_display_snapshot',result['skill_version_snapshot'])
@@ -102,3 +103,4 @@ class CardsDisplayTests(unittest.TestCase):
             self.assertEqual(result['skill_version_snapshot']['reference_basis_hash'],'basis')
             with self.assertRaises(HTTPException) as error: _project_saved_version_preview(object(),'trial',user_id='other',is_admin=False)
             self.assertEqual(error.exception.status_code,404)
+            status_query.assert_called_once()

@@ -29,7 +29,7 @@ class SnapshotContractTests(unittest.TestCase):
                    read_state='readable'),
               dict(source_record_id='empty',mc_code=None,visit_type=1,visit_date=None,
                    detail_count=0,last_read_at=None,last_version_id=None,last_encounter_id=None,read_state='unread')]
-        with patch.object(service,'fetch_one',return_value={'n':2}), patch.object(service,'fetch_all',return_value=rows) as query:
+        with patch.object(service,'fetch_one',return_value={'n':2}), patch.object(service,'fetch_all',side_effect=[rows, []]) as query:
             result=service.list_source_records(None,'current-user',mc_code='00012345',visit_date='2026-01-01',limit=50,offset=50)
         self.assertEqual(result['total'],2)
         self.assertEqual(result['items'][0]['last_version_id'],str(version))
@@ -38,7 +38,8 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertIsNone(result['items'][1]['last_version_id'])
         self.assertIsNone(result['items'][1]['last_encounter_id'])
         self.assertEqual([row['read_state'] for row in result['items']], ['readable', 'unread'])
-        sql, parameters = query.call_args.args[1:]
+        sql, parameters = query.call_args_list[0].args[1:]
+        self.assertEqual(query.call_args_list[1].args[2], (['s', 'empty'],))
         version_acl, version_args = read_where(user_id='current-user', role='member', table_alias='v')
         encounter_acl, encounter_args = read_where(user_id='current-user', role='member', table_alias='e')
         self.assertIn(version_acl, sql)

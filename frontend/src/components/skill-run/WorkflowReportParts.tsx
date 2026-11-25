@@ -53,7 +53,7 @@ function Part({entry}: {entry: WorkflowV2TraceNode}) {
     {(!structured || !detail) && <CheckCompletion value={completion} />}
     {!id ? <p>这部分尚未产生可读取的结果。</p> : saved && saved.id === id && saved.error ? <p role="alert">无法读取这部分结果，或你没有访问权限。请打开完整结果核对。</p>
       : !detail ? <p role="status">正在读取这部分结果…</p>
-      : report?.schema_version === 'check_items/v1' ? <CheckItemsReport report={{...report, result_completion:completion} as CheckItemsReportValue} readOnly />
+      : report?.schema_version === 'check_items/v1' ? <CheckItemsReport report={{...report, result_completion:completion} as CheckItemsReportValue} readOnly technicalAccess={detail.technical_access} />
       : report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={{...report, result_completion:completion} as CheckRunnerReportValue} />
       : structured ? <PatientRecordReport report={{...report, result_completion:completion} as PatientRecordReportValue} />
       : detail.result_view ? <AuthorResult runId={id} view={detail.result_view} />
