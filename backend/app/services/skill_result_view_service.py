@@ -1340,7 +1340,7 @@ def _batch_status_item(row, report, child, parent_status, *, readable, writing):
 
 
 def batch_status(conn, run_id, *, user_id, role):
-    from app.services.run_result_status_projection import project_batch_result_facts
+    from app.services.run_result_status_projection import get_run_result_status_key, project_batch_result_facts
     from app.services.saved_run_status import _unfinished_summary
 
     rows, batch = batch_rows(conn, run_id, user_id=user_id, role=role, status_only=True)
@@ -1348,6 +1348,7 @@ def batch_status(conn, run_id, *, user_id, role):
         return None
     facts = project_batch_result_facts(batch['status'], batch['kind'], rows,
         expected_count=batch['expected_count'], result_source='formal_detail')
+    facts['status_key'] = get_run_result_status_key(batch['status'], facts)
     visible = [row['facts'] for row in rows if row['facts']]
     if facts['has_issues']:
         summary = next((result.get('summary') for result in visible

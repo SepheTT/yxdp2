@@ -15,12 +15,7 @@ import { getRunResultStatus } from "@/lib/run-result-status";
 import { getSkillRunDisplayTitle } from "@/lib/skill-run-display";
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
-const RECENT_LIMIT = 5;
-
-function needsAttention(run: ReviewListItem) {
-  const label = getRunResultStatus(run)?.label;
-  return label === "需人工" || (run.result_status_facts?.kind === "check" && label === "没跑完");
-}
+const ATTENTION_LIMIT = 5;
 
 function RecentRun({ run, label }: { run: ReviewListItem; label: string }) {
   return (
@@ -48,25 +43,30 @@ export default function HomePage() {
   const { user } = useAuth();
   const userId = user?.user_id;
   const [recent, setRecent] = useState<RecentRuns | null>(null);
+  const [attention, setAttention] = useState<RecentRuns | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!userId) return;
     const controller = new AbortController();
-    void listSkillRuns({ page: 1, page_size: RECENT_LIMIT, only_mine: true }, controller.signal).then(
-      result => { if (!controller.signal.aborted) setRecent({ userId, result }); },
-      () => { if (!controller.signal.aborted) setRecent({ userId, failed: true }); },
-    );
+    for (const [query, update] of [
+      [{ page_size: 1 }, setRecent],
+      [{ page_size: ATTENTION_LIMIT, result_status: "attention" }, setAttention],
+    ] as const) {
+      void listSkillRuns({ ...query, page: 1, only_mine: true, include_filter_choices: false }, controller.signal).then(
+        result => { if (!controller.signal.aborted) update({ userId, result }); },
+        () => { if (!controller.signal.aborted) update({ userId, failed: true }); },
+      );
+    }
     return () => controller.abort();
   }, [userId, attempt]);
 
   const current = recent?.userId === userId ? recent : null;
   const result = current && "result" in current ? current.result : null;
-  const mine = result?.items.filter(run => run.operator === userId) ?? [];
-  const pending = mine.filter(needsAttention);
-  const resume = mine.find(run => !needsAttention(run));
-  const emptyResume = mine.length === 0 ? "暂无你发起的运行可以查看。"
-    : "最近的运行都在下方。";
+  const resume = result?.items[0];
+  const currentAttention = attention?.userId === userId ? attention : null;
+  const pending = currentAttention && "result" in currentAttention ? currentAttention.result : null;
+  const retry = () => { setRecent(null); setAttention(null); setAttempt(value => value + 1); };
 
   return (
     <>
@@ -78,27 +78,34 @@ export default function HomePage() {
             : !result ? (
               <div role="alert" className="flex items-center gap-3 p-5 text-sm">
                 <span>暂时无法读取最近运行。</span>
-                <Button variant="outline" size="sm" onClick={() => { setRecent(null); setAttempt(value => value + 1); }}>重试</Button>
+                <Button variant="outline" size="sm" onClick={retry}>重试</Button>
               </div>
             ) : resume ? <RecentRun run={resume} label="接着查看" />
               : (
                 <div className="flex items-center justify-between gap-3 p-5 text-sm text-muted-foreground">
-                  <p>{emptyResume}</p>
+                  <p>暂无你发起的运行可以查看。</p>
                   <Button asChild variant="ghost" size="sm"><Link href="/skill-runs">查看全部运行记录</Link></Button>
                 </div>
               )}
         </div>
-        {result && (
-          <PageSectionCard title="待我处理" contentClassName="divide-y divide-faint">
-            {pending.length ? pending.map(run => (
+        <PageSectionCard title="待我处理" contentClassName="divide-y divide-faint">
+          {!currentAttention ? <SectionSkeleton variant="table" rows={1} />
+            : !pending ? <div role="alert" className="flex items-center gap-3 p-5 text-sm">
+              <span>暂时无法读取待处理运行。</span>
+              <Button variant="outline" size="sm" onClick={retry}>重试</Button>
+            </div> : pending.items.length ? pending.items.map(run => (
               <RecentRun
                 key={run.run_id}
                 run={run}
                 label={getRunResultStatus(run)?.label === "没跑完" ? "查看未完成原因" : "查看结果"}
               />
-            )) : <p className="p-5 text-sm text-muted-foreground">最近的运行里没有已确认的待处理事项。</p>}
-          </PageSectionCard>
-        )}
+            )) : <p className="p-5 text-sm text-muted-foreground">暂无待处理的运行。</p>}
+          {pending && pending.total > pending.items.length && <div className="flex justify-end px-5 py-2">
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/skill-runs?result_status=attention&only_mine=true">查看全部 {pending.total} 条</Link>
+            </Button>
+          </div>}
+        </PageSectionCard>
       </Main>
     </>
   );

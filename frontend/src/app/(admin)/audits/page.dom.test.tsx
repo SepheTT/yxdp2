@@ -56,14 +56,14 @@ const Page = require("./page").default;
 const { cleanup, render, fireEvent, waitFor, within } = require("@testing-library/react") as typeof import("@testing-library/react");
 afterEach(() => { cleanup(); calls.length = 0; currentStatus = "success"; currentFacts = undefined; includeHistoricalSubjects = false; detailOutput = "合成运行输出"; setRole("admin"); });
 
-test("uses the current production audit first, applying real execution and capability filters", async () => {
+test("uses the current production audit first and maps old execution URLs to result filters", async () => {
   window.history.replaceState({}, "", "/audits?skill_id=demo-skill&status=success&date_from=2026-11-01");
   const view = render(<Page />);
-  const status = await view.findByText("已完成");
+  const status = within(await view.findByRole("cell", { name:"已完成" })).getByText("已完成");
   assert.match(status.className, /bg-surface-subtle/);
   assert.doesNotMatch(status.className, /bg-success-bg/);
   assert.deepEqual(calls[0], {
-    path: "current", query: { skill_id: "demo-skill", status: "success", date_from: "2026-11-01", date_to: undefined, page: 1, page_size: 30 },
+    path: "current", query: { skill_id: "demo-skill", result_status: "completed", date_from: "2026-11-01", date_to: undefined, page: 1, page_size: 30 },
   });
   assert.equal(calls.some((call) => call.path === "historical"), false);
   await waitFor(() => assert.ok(calls.some((call) => call.path === "skills-general")));
@@ -75,6 +75,16 @@ test("uses the current production audit first, applying real execution and capab
   fireEvent.click(view.getByRole("button", { name: "查看详情" }));
   assert.ok(await view.findByText("合成运行输出"));
   assert.equal(view.queryByText("这次没有记录检查结论"), null);
+});
+
+test("the audit request and filter display the same manual state as the row", async () => {
+  currentFacts = {kind:"other",state:"complete",needs_manual:true,status_key:"manual"};
+  window.history.replaceState({}, "", "/audits?result_status=manual");
+  const view = render(<Page />);
+  assert.ok(await view.findByRole("cell", {name:"需人工"}));
+  assert.equal(view.getByRole("combobox", {name:"结果状态"}).textContent, "需人工");
+  assert.equal(calls[0].query?.result_status, "manual");
+  assert.equal(view.queryByText("执行成功"), null);
 });
 
 test("audit report names the original page and reserves raw paths for technical details", async () => {
@@ -99,17 +109,17 @@ test("opens current audit details with an unknown status and shows the output wi
   fireEvent.click(await view.findByRole("button", { name: "查看详情" }));
   await view.findByText("合成运行输出");
   assert.ok(calls.some((call) => call.path === "run-new"));
-  assert.equal(view.queryByText(/已完成|没跑完|未见问题|没有记录检查结论/), null);
+  assert.equal(within(view.getByRole("table")).queryByText(/已完成|没跑完|未见问题|没有记录检查结论/), null);
 });
 
 for (const kind of ["check", "other"] as const) test(`uses the saved ${kind} facts both in the audit row and when expanded`, async () => {
   currentFacts = { kind, state: "complete", needs_manual: true };
   window.history.replaceState({}, "", "/audits");
   const view = render(<Page />);
-  assert.ok(await view.findByText("需人工"));
+  assert.ok(await view.findByRole("cell", { name:"需人工" }));
   fireEvent.click(view.getByRole("button", { name: "查看详情" }));
   await view.findByText("合成运行输出");
-  assert.equal(view.queryByText("已完成"), null);
+  assert.equal(within(view.getByRole("table")).queryByText("已完成"), null);
   assert.equal(view.queryByText("这次没有记录检查结论"), null);
 });
 

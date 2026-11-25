@@ -16,6 +16,7 @@ from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.skill_runs import SkillRunCreateRequest, BatchCheckCreateRequest, ChatRunOrigin
+from app.services.run_result_status_projection import RunResultStatusFilter
 from app.services.skill_run_router_service import (
     SkillRunRouteError,
     cancel_skill_run,
@@ -199,6 +200,7 @@ def get_skill_runs_maintenance_status_endpoint(
 @router.get("")
 def list_skill_runs_endpoint(
     status: Optional[str] = Query(default=None),
+    result_status: RunResultStatusFilter | None = Query(default=None),
     conclusion: Optional[str] = Query(default=None),
     edited: bool = Query(default=False),
     completion: Optional[str] = Query(default=None),
@@ -206,6 +208,7 @@ def list_skill_runs_endpoint(
     archived: bool = Query(default=False),
     only_mine: bool = False,
     include_legacy_outcome: bool = True,
+    include_filter_choices: bool = True,
     date_from: Optional[str] = Query(default=None),
     date_to: Optional[str] = Query(default=None),
     keyword: Optional[str] = Query(default=None),
@@ -220,6 +223,7 @@ def list_skill_runs_endpoint(
         result = list_skill_runs(
             conn,
             status=status,
+            result_status=result_status,
             conclusion=conclusion,
             edited=edited,
             completion=completion,
@@ -227,6 +231,7 @@ def list_skill_runs_endpoint(
             archived=archived,
             only_mine=only_mine,
             include_legacy_outcome=include_legacy_outcome,
+            include_filter_choices=include_filter_choices,
             date_from=date_from,
             date_to=date_to,
             keyword=keyword,

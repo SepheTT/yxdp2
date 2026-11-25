@@ -5,7 +5,7 @@ from app.services.check_result_completion import (
     ACTIVE, FAILED, derive, is_published_record_issue, question_report, record_issue_review_item, saved_trace,
 )
 from app.services.run_result_status_projection import (
-    classify_run_result, project_batch_result_facts, project_run_result_facts,
+    classify_run_result, get_run_result_status_key, project_batch_result_facts, project_run_result_facts,
 )
 
 
@@ -68,6 +68,10 @@ def project_verified_report(status, kind, report, *, trace, version=None, object
 
 
 def _project_saved_run(row):
+    if row.get('writing_partial_delivery') is True:
+        facts = project_run_result_facts(row['status'], 'other', completion={'state': 'incomplete'})
+        return {**facts, 'summary': _unfinished_summary(row['status'])}
+
     version = _object(row.get('skill_version_snapshot_json'))
     material = _object(version.get('_material_plan_snapshot'))
     schema = (_object(material.get('output_schema')) or _object(version.get('output_schema'))
@@ -192,6 +196,11 @@ def read_authorized_run_status_facts(conn, authorized_run_ids):
         )
         SELECT c.*, v.output_schema_json,
                a.state = 'manual_required' AND a.organized IS DISTINCT FROM 'false' AS author_needs_manual,
+               CASE WHEN NOT c.is_batch AND c.status = 'success' AND r.completion_state = 'incomplete'
+                          AND strpos(COALESCE(r.completion_summary_json, ''), '"partial_delivery"') > 0
+                          AND r.completion_summary_json IS JSON OBJECT
+                    THEN (r.completion_summary_json::json #> '{record_writing,partial_delivery}')::text = 'true'
+                    ELSE false END AS writing_partial_delivery,
                CASE WHEN NOT c.is_batch AND c.has_author_result
                     THEN r.completion_summary_json END AS completion_summary_json,
                CASE WHEN c.has_report AND NOT c.is_batch THEN r.output END AS output,
@@ -209,7 +218,32 @@ def read_authorized_run_status_facts(conn, authorized_run_ids):
                     AND r.author_result_json IS JSON OBJECT THEN r.author_result_json::json END
                 ) AS a(state text, organized text) ON TRUE
     """, (sorted(ACTIVE), interrupted, interrupted, list(authorized_run_ids)))
-    return {row['run_id']: _project_saved_run(row) for row in rows}
+    facts_by_id = {}
+    for row in rows:
+        facts = _project_saved_run(row)
+        facts['status_key'] = get_run_result_status_key(row['status'], facts)
+        facts_by_id[row['run_id']] = facts
+    return facts_by_id
+
+
+def filter_run_result_page(conn, candidates, *, result_status, page, page_size, read_facts=read_authorized_run_status_facts):
+    """Filter the exact saved badge before paging and keep facts only for returned rows."""
+    wanted = {'manual', 'unfinished'} if result_status == 'attention' else {result_status}
+    start = (page - 1) * page_size
+    total, selected = 0, {}
+    # Bound the proofs loaded together, even when an account has a long history.
+    for offset in range(0, len(candidates), 50):
+        group = candidates[offset:offset + 50]
+        facts_by_id = read_facts(conn, [row['run_id'] for row in group])
+        for row in group:
+            run_id = row['run_id']
+            facts = facts_by_id.get(run_id)
+            key = facts['status_key'] if facts else get_run_result_status_key(row['status'])
+            if key in wanted:
+                if start <= total < start + page_size:
+                    selected[run_id] = facts
+                total += 1
+    return total, selected
 
 
 def read_authorized_run_detail_status(conn, run_id, *, user_id, role, inputs, report=None, completion=None):
@@ -229,6 +263,7 @@ def read_authorized_run_detail_status(conn, run_id, *, user_id, role, inputs, re
         from app.services.material_blocks.record_writing import writing_checkpoint_present
 
         if writing_checkpoint_present(writing):
-            # Only the authorized detail has checked the saved body and its source excerpts.
-            return {**facts, 'state': 'incomplete', 'summary': _unfinished_summary('success', completion)}
+            # Detail can also detect missing sources when reading the full result.
+            partial = {**facts, 'state': 'incomplete', 'summary': _unfinished_summary('success', completion)}
+            return {**partial, 'status_key': get_run_result_status_key('success', partial)}
     return facts

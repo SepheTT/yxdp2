@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
+from app.services.run_result_status_projection import RunResultStatusKey
 from app.services.audit_service import (
     list_audit_skills,
     list_audits,
@@ -66,6 +67,7 @@ def get_mcp_audits(
 @router.get("/general-tasks")
 def get_general_task_audits(
     status: Optional[str] = Query(default=None),
+    result_status: RunResultStatusKey | None = Query(default=None),
     skill_id: Optional[str] = Query(default=None),
     skill_version_id: Optional[str] = Query(default=None),
     date_from: Optional[str] = Query(default=None),
@@ -76,7 +78,7 @@ def get_general_task_audits(
     _current_user: CurrentUser = Depends(require_role("admin")),
 ):
     return ok(list_general_task_audits(
-        conn, status=status, skill_id=skill_id, skill_version_id=skill_version_id,
+        conn, status=status, result_status=result_status, skill_id=skill_id, skill_version_id=skill_version_id,
         date_from=date_from, date_to=date_to,
         page=page, page_size=page_size, user_id=_current_user.user_id,
     ))

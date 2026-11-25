@@ -8,6 +8,7 @@ from psycopg.rows import dict_row
 
 from app.services.run_result_status_projection import (
     classify_run_result,
+    get_run_result_status_key,
     project_batch_result_facts,
     project_run_result_facts,
     read_batch_result_status_rows,
@@ -66,7 +67,7 @@ class RunResultStatusProjectionTests(unittest.TestCase):
         for state, count in (("complete", 1), ("coverage_unknown", 3)):
             facts = project_run_result_facts("success", "other", author_completion={"state": state, "manual_count": count})
             self.assertTrue(facts["needs_manual"])
-            self.assertEqual(facts["summary"], f"{count} 项需要核对")
+            self.assertNotIn("summary", facts)
             self.assertFalse(facts["can_claim_clear"])
         for state, count in (("complete", 0), ("complete", True), ("complete", "3"), ("processing", 3)):
             self.assertFalse(project_run_result_facts(
@@ -75,10 +76,21 @@ class RunResultStatusProjectionTests(unittest.TestCase):
         manual = project_run_result_facts("success", "other",
             author_completion={"state": "complete", "needs_manual": True})
         self.assertTrue(manual["needs_manual"])
-        self.assertEqual(manual["summary"], "打开结果查看待核内容")
+        self.assertNotIn("summary", manual)
         self.assertFalse(project_run_result_facts(
             "success", "other", author_completion={"needs_manual": True}
         )["needs_manual"])
+
+    def test_result_status_precedes_fallback_execution_and_matches_public_filters(self):
+        check = {"kind": "check", "state": "incomplete", "has_issues": True, "needs_manual": True}
+        self.assertEqual(get_run_result_status_key("running", check), "running")
+        self.assertEqual(get_run_result_status_key("cancelled", check), "issue")
+        self.assertEqual(get_run_result_status_key("success", {**check, "has_issues": False}), "unfinished")
+        self.assertEqual(get_run_result_status_key("success", {"kind": "other", "needs_manual": True}), "manual")
+        self.assertEqual(get_run_result_status_key("success", {"kind": "check", "state": "coverage_unknown"}), "manual")
+        self.assertEqual(get_run_result_status_key("success", {"kind": "check", "state": "complete", "can_claim_clear": True}), "clear")
+        self.assertEqual(get_run_result_status_key("success"), "completed")
+        self.assertIsNone(get_run_result_status_key("unknown", check))
 
     def test_lightweight_batch_does_not_publish_candidate_issues_or_clear(self):
         issue = project_run_result_facts("success", "check",

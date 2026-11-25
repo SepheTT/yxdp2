@@ -258,6 +258,8 @@ export type ReviewListResponse = {
 
 export type ReviewQuery = {
   only_mine?: boolean;
+  result_status?: import("./run-result-status").RunResultStatusFilter;
+  include_filter_choices?: boolean;
   archived?: boolean;
   completion?: string;
   limit_code?: string;
@@ -3224,7 +3226,9 @@ export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: st
   return requestJson<ReviewListResponse>(
     withQuery("/skill-runs", {
       include_legacy_outcome: "false",
+      include_filter_choices: query.include_filter_choices === false ? "false" : undefined,
       status: query.status,
+      result_status: query.result_status,
       conclusion: query.conclusion,
       edited: query.edited ? "true" : undefined,
       completion: query.completion,
@@ -7407,7 +7411,8 @@ export type GeneralTaskAuditItem = {
 };
 
 export async function listGeneralTaskAudits(
-  query?: { status?: string; skill_id?: string; skill_version_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
+  query?: { status?: string; result_status?: import("./run-result-status").RunResultStatusKey;
+    skill_id?: string; skill_version_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
 ): Promise<{ items: GeneralTaskAuditItem[]; total: number; page: number; page_size: number }> {
   return requestJson(withQuery("/audits/general-tasks", query ?? {}));
 }

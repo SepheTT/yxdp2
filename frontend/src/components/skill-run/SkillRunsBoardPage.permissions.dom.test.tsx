@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import React from 'react';
 import { JSDOM } from 'jsdom';
-import type { RunResultFacts } from '@/lib/run-result-status';
+import { getRunResultStatusKey, type RunResultFacts } from '@/lib/run-result-status';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
 for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,
  DocumentFragment:dom.window.DocumentFragment,localStorage:dom.window.localStorage,HTMLElement:dom.window.HTMLElement,Element:dom.window.Element,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,
@@ -43,7 +43,15 @@ mock('@/lib/api',{...realApi,
  if(listFailure)throw new Error('HTTP 504');
  if(listHang)return new Promise((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new Error('aborted'))));
  await pendingList;
- return {items:totalOverride===0?[]:records,total:totalOverride??records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'},{skill_id:'skill-old',skill_name:'synthetic-three-part'}],conclusions:['category:issue','category:manual','category:clear','category:incomplete','category:batch','category:other']};},
+ const matching = records.filter(run => {
+  if (q.only_mine && run.operator !== user.user_id) return false;
+  const key = getRunResultStatusKey(run);
+  return !q.result_status || (q.result_status === 'attention' ? key === 'manual' || key === 'unfinished' : key === q.result_status);
+ });
+ const offset = ((q.page ?? 1) - 1) * (q.page_size ?? 10);
+ const items = q.only_mine || q.result_status ? matching.slice(offset, offset+(q.page_size ?? 10)) : matching;
+ return {items:totalOverride===0?[]:items,total:totalOverride??matching.length,
+  page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'},{skill_id:'skill-old',skill_name:'synthetic-three-part'}],conclusions:['category:issue','category:manual','category:clear','category:incomplete','category:batch','category:other']};},
  getUnifiedSkillRunDetail:async(runId:string)=>{
   const run=records.find(record=>record.run_id===runId);
   assert.ok(run);
@@ -101,7 +109,7 @@ void(async()=>{
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
   assert.equal(view.queryByText('超常处方'),null);
   assert.equal(view.getAllByText('已修改').length,1);
-  assert.equal(view.getAllByText('进行中').length,2);
+  assert.equal(within(view.getByRole('table')).getAllByText('进行中').length,2);
   assert.ok(view.getByRole('columnheader',{name:'问题摘要'}));
   assert.ok(view.getByRole('columnheader',{name:'结论'}));
   assert.equal(view.queryByRole('columnheader',{name:'结果'}),null);
@@ -172,7 +180,7 @@ void(async()=>{
   const unknownHome=render(<HomePage/>);
   const resume=await unknownHome.findByRole('link',{name:/状态未知.*接着查看/});
   assert.doesNotMatch(resume.textContent ?? '',/not_a_known_state|进行中|没跑完|已完成/);
-  assert.ok(unknownHome.getByText('最近的运行里没有已确认的待处理事项。'));
+  assert.ok(unknownHome.getByText('暂无待处理的运行。'));
   cleanup();
   const knownList=render(<SkillRunsBoardPage/>);
   const issueLink=await knownList.findByRole('link',{name:'合成药品 · 给药途径'});
@@ -192,7 +200,7 @@ void(async()=>{
   records.splice(0,records.length,...saved);
   user={...user,user_id:'other'};
   const pending=render(<HomePage/>);
-  await waitFor(()=>assert.ok(pending.getByText('最近的运行都在下方。')));
+  assert.ok(await pending.findByRole('link',{name:/合成运行 1.*接着查看/}));
   assert.ok(pending.getByRole('link',{name:/合成运行 1.*查看结果/}));
   assert.equal(pending.queryByText('合成运行 0'),null);
   cleanup();
@@ -208,11 +216,10 @@ void(async()=>{
   totalOverride=undefined;
   listFailure=true;
   const failure=render(<HomePage/>);
-  assert.equal(failure.queryByText('待我处理'),null);
   await waitFor(()=>assert.ok(failure.getByText('暂时无法读取最近运行。')));
-  assert.equal(failure.queryByText('待我处理'),null);
+  assert.ok(failure.getByText('暂时无法读取待处理运行。'));
   listFailure=false;
-  fireEvent.click(failure.getByRole('button',{name:'重试'}));
+  fireEvent.click(failure.getAllByRole('button',{name:'重试'})[0]);
   await waitFor(()=>assert.ok(failure.getByText('暂无你发起的运行可以查看。')));
   cleanup();
   for(const row of saved) Object.assign(row,{status:'running',result_status_facts:undefined});
@@ -226,14 +233,16 @@ void(async()=>{
    {status:'success',facts:{kind:'check',state:'coverage_unknown'},label:'需人工'},
    {status:'success',facts:{kind:'check',state:'complete',can_claim_clear:true},label:'未见问题'},
    {status:'success',facts:{kind:'other',state:'complete'},label:'已完成'},
-   {status:'success',facts:{kind:'other',state:'complete',needs_manual:true,summary:'1 项需要核对'},label:'需人工'},
+   {status:'success',facts:{kind:'other',state:'complete',needs_manual:true,status_key:'manual'},label:'需人工'},
    {status:'failed',facts:{kind:'other',state:'incomplete'},label:'没跑完'},
   ];
   for (const {status,facts,label} of scenarios) {
    const run=Object.assign(records[0],{status,result_status_facts:facts});
    const home=render(<HomePage/>);
-   const pendingExpected=label==='需人工'||(facts.kind==='check'&&label==='没跑完');
-   const resume=await home.findByRole('link',{name:new RegExp(`合成运行 0.*${pendingExpected?(label==='没跑完'?'查看未完成原因':'查看结果'):'接着查看'}`)});
+   const resume=await home.findByRole('link',{name:/合成运行 0.*接着查看/});
+   if (label === '需人工' || label === '没跑完') {
+     assert.ok(await home.findByRole('link',{name:new RegExp(`合成运行 0.*${label==='没跑完'?'查看未完成原因':'查看结果'}`)}));
+   }
    const homeBadge=within(resume).getByText(label);
    const badgeClass=homeBadge.className;
    assert.equal(new URL(resume.getAttribute('href')!,window.location.href).pathname,`/skill-runs/${run.run_id}`);
@@ -242,7 +251,7 @@ void(async()=>{
    const runLink=await list.findByRole('link',{name:'合成运行 0'});
    assert.equal(within(runLink.closest('tr')!).getByText(label).className,badgeClass);
    if (facts.kind === 'other' && facts.needs_manual) {
-     assert.ok(within(runLink.closest('tr')!).getByText('1 项需要核对'));
+     assert.equal(within(runLink.closest('tr')!).queryByText(/项需要核对/), null);
    }
    cleanup();
    const detail=render(<SkillRunDetailPage runId={run.run_id}/>);
@@ -255,14 +264,29 @@ void(async()=>{
   records[0]=saved;
   {
    const backup=[...records];
-   records.splice(0,records.length,
-    {...backup[0],run_id:'run-a',case_name:'合成运行 A',operator:'owner',status:'success',result_status_facts:{kind:'other',state:'complete'}} as any,
-    {...backup[0],run_id:'run-b',case_name:'合成运行 B',operator:'owner',status:'success',result_status_facts:{kind:'other',state:'complete',needs_manual:true,summary:'1 项需要核对'}} as any);
+   const newer = Array.from({length:6}, (_,i)=>({...backup[0],run_id:`recent-${i}`,case_name:`较新运行 ${i}`,operator:'owner',status:'success'}));
+   const pending = Array.from({length:26}, (_,i)=>({...backup[0],run_id:`attention-${i}`,case_name:`待核运行 ${i}`,operator:'owner',status:'success',
+     result_status_facts:{kind:'other',state:'complete',needs_manual:true,status_key:'manual'}}));
+   records.splice(0,records.length,...newer,...pending);
    const home=render(<HomePage/>);
-   await home.findByRole('link',{name:/合成运行 A.*接着查看/});
-   assert.ok(home.getByRole('link',{name:/合成运行 B.*查看结果/}));
-   assert.equal(home.queryByText('最近的运行里没有已确认的待处理事项。'),null);
+   await home.findByRole('link',{name:/较新运行 0.*接着查看/});
+   assert.equal(home.getAllByRole('link',{name:/待核运行 .*查看结果/}).length,5);
+   const all=home.getByRole('link',{name:'查看全部 26 条'});
+   assert.equal(all.getAttribute('href'),'/skill-runs?result_status=attention&only_mine=true');
+   assert.deepEqual(listQueries.at(-2),{page_size:1,page:1,only_mine:true,include_filter_choices:false});
+   assert.deepEqual(listQueries.at(-1),{page_size:5,result_status:'attention',page:1,only_mine:true,include_filter_choices:false});
    cleanup();
+   navigate(all.getAttribute('href')!);
+   const board=render(<SkillRunsBoardPage/>);
+   await board.findByRole('link',{name:'待核运行 0'});
+   assert.equal(listQueries.at(-1).result_status,'attention');
+   assert.equal(listQueries.at(-1).only_mine,true);
+   const state=board.getByRole('option',{name:'待处理'}).closest('select')!;
+   fireEvent.change(state,{target:{value:'manual'}});
+   fireEvent.click(board.getByRole('button',{name:'查询'}));
+   await waitFor(()=>assert.equal(listQueries.at(-1).result_status,'manual'));
+   cleanup();
+   navigate('/skill-runs');
    records.splice(0,records.length,...backup);
   }
   console.log('PASS same run on home, run board and detail: 有问题 / 需人工 / 未见问题 / 已完成 / 没跑完');
@@ -273,7 +297,7 @@ void(async()=>{
  assert.equal(successful.queryAllByText('成功').filter(el=>el.tagName!=='OPTION').length,0);
  assert.equal(successful.queryByText('还有内容未完成'),null);
  assert.equal(successful.queryByRole('link',{name:'查看未完成原因'}),null);
- assert.ok(successful.getByText('已完成'));
+ assert.ok(successful.getByRole('cell',{name:'已完成'}));
  assert.equal(successful.queryByText('点击名称查看运行详情'),null);
  assert.equal(successful.queryByRole('button',{name:'更多操作'}),null);assert.equal(successful.queryByRole('button',{name:'查看详情'}),null);cleanup();
  {

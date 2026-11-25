@@ -56,11 +56,13 @@ class TestAuditsRequireAdmin(unittest.TestCase):
         for user, expected_status in ((None, 401), (_VIEWER_USER, 403), (_MEMBER_USER, 403)):
             with self.subTest(user=user):
                 with _make_client(user=user) as client:
-                    self.assertEqual(client.get("/audits/general-tasks").status_code, expected_status)
+                    self.assertEqual(client.get("/audits/general-tasks?result_status=manual").status_code, expected_status)
         mock_service.assert_not_called()
         with _make_client(user=_ADMIN_USER) as client:
-            self.assertEqual(client.get("/audits/general-tasks").status_code, 200)
+            self.assertEqual(client.get("/audits/general-tasks?result_status=manual").status_code, 200)
+            self.assertEqual(client.get("/audits/general-tasks?result_status=invalid").status_code, 422)
         mock_service.assert_called_once()
+        self.assertEqual(mock_service.call_args.kwargs["result_status"], "manual")
 
     @patch("app.api.v1.audits.list_review_document_access_audits", return_value={"items": [], "total": 0, "page": 1, "page_size": 50})
     def test_document_access_audits_admin_returns_200(self, _mock_svc):
