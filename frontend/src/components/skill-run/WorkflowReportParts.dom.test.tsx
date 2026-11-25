@@ -64,9 +64,11 @@ test('zero objects uses a proven denominator; failed child read stays explicit',
 
 test('empty issues show incomplete/manual gaps and never the empty analysis claim',()=>{
  render(<PatientRecordReport report={legacy(completion({state:'incomplete',can_claim_clear:false}))}/>);
- assert.ok(screen.getByText(/本次没查完，已核结果保留/));assert.equal(screen.queryByText('暂无可展示的分析结果。'),null);
- cleanup();render(<PatientRecordReport report={legacy(completion({manual_count:1,can_claim_clear:false}))}/>);
- assert.ok(screen.getByText(/仍有未完成或需人工核对的内容/));
+ assert.ok(screen.getByText(/合成检查尚有范围未完成/));assert.equal(screen.queryByText('暂无可展示的分析结果。'),null);
+ cleanup();render(<PatientRecordReport report={legacy(completion({label:'已完成，需人工 1 项',manual_count:1,can_claim_clear:false,
+  manual:[{label:'合成条目',reason:'合成原因',next_step:'请对照原文'}]}))}/>);
+ assert.ok(screen.getByText('已完成，需人工 1 项'));assert.ok(screen.getByText(/合成条目：合成原因/));
+ assert.equal(screen.queryByText('暂无可展示的分析结果。'),null);
 });
 
 test('adopted record evidence reuses frozen original links, table evidence stays a row citation',()=>{

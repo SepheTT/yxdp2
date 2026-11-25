@@ -96,7 +96,7 @@ test('record run list without result facts shows neutral completion, no legacy i
   const {RecordRunResults}=require('@/components/patient-records/RecordRunSection');
   const view=render(<RecordRunResults encounterId="e"/>);
   await React.act(async()=>{await Promise.resolve();await Promise.resolve();});
-  assert.equal(view.getAllByText('已完成').length,3);assert.equal(view.getAllByText(/这次没有记录检查结论/).length,3);
+  assert.equal(view.getAllByText('已完成').length,3);assert.equal(view.queryAllByText(/这次没有记录检查结论/).length,0);
   assert.equal(view.queryByText(/问题：/),null);assert.equal(view.queryByText(/待药师审核/),null);
  } finally {require.cache[apiId]=original;}
 });

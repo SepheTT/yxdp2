@@ -305,11 +305,8 @@ export default function KbPage(): JSX.Element {
     <>
       <Header />
       <Main className="space-y-6">
-        <div className="space-y-2">
-          <Link href="/library" className="text-sm text-primary hover:underline">返回资料库</Link>
-          <PageHeader title="知识库文档中心"
+        <PageHeader title="知识库文档中心" breadcrumbs={[{ label: "资料库", href: "/library" }]}
           description="这里按系统、科室及早期共享的知识文档统计，资料库按文件统计，两处数量可能不同。" />
-        </div>
         {engineInfo && !engineInfo.vlm_ocr_enabled ? (
           <Alert>
             <Info className="h-4 w-4" />

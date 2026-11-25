@@ -920,7 +920,7 @@ class QuestionScopedCompletionTests(unittest.TestCase):
         completion = derive(report,status='success')
         self.assertEqual(report['analysis_completion'],'completed')
         self.assertEqual(completion['state'],'coverage_unknown')
-        self.assertIn('按问题读取',completion['scope_note'])
+        self.assertIn('按本次问题整理',completion['scope_note'])
         projected = project_item(item(),dict(run_id='c',status='success'),report)
         self.assertEqual((projected['status'],projected['analysis_completion']),('success','completed'))
         self.assertEqual(projected['result_completion']['state'],'coverage_unknown')
