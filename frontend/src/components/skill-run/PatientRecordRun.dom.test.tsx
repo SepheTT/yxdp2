@@ -107,7 +107,10 @@ require.cache[authPath] = {
   id: authPath,
   filename: authPath,
   loaded: true,
-  exports: { useAuth: () => ({ user: { user_id: "u1", role: "admin" } }) },
+  exports: {
+    useAuth: () => ({ user: { user_id: "u1", role: "admin" } }),
+    useOptionalAuth: () => ({ user: { user_id: "u1", role: "admin" } }),
+  },
 } as never;
 
 let query = new URLSearchParams();

@@ -44,7 +44,9 @@ class BatchReportOwnershipTests(unittest.TestCase):
         self.assertIn('结果分类', values[0], 'report must receive the same exclusive buckets as the page')
         column = values[0].index('结果分类')
         self.assertEqual([r[column] for r in values[1:]], ['有问题', '需人工', '未完成', '正常'])
-        self.assertIn(message, ' '.join(str(c) for c in values[1]))
+        text = ' '.join(str(c) for c in values[1])
+        self.assertIn('这份结果还有引用需要对照原文核对。', text)
+        self.assertNotIn(message, text)
         # Limits describe what still needs review; they do not erase an already found problem.
         self.assertEqual([views.BUCKET_LABELS[views.row_bucket(r)] for r in rows], [r[column] for r in values[1:]])
 
@@ -67,10 +69,15 @@ class BatchReportOwnershipTests(unittest.TestCase):
                     result_completion=completion)
         rows = [dict(label='第一份',state='done',display='通过',view=view,result_completion=completion)]
         sheet = load_workbook(BytesIO(views.author_rows_xlsx(shape,rows))).active
-        self.assertIn(message, ' '.join(str(c) for r in sheet.values for c in r))
+        public = '这份结果还有引用需要对照原文核对。'
+        text = ' '.join(str(c) for r in sheet.values for c in r)
+        self.assertIn(public, text)
+        self.assertNotIn(message, text)
         raw=BytesIO(); Document().save(raw)
         doc=Document(BytesIO(reports.append_host_accounting(raw.getvalue(),rows)))
-        self.assertIn(message, '\n'.join(p.text for p in doc.paragraphs))
+        text = '\n'.join(p.text for p in doc.paragraphs)
+        self.assertIn(public, text)
+        self.assertNotIn(message, text)
         self.assertEqual(views.row_bucket(rows[0]),'manual','unverified coverage must not count as clear')
         completion['runtime_limits'] = dict(message='曾省略的内容已在本次运行内补齐。',hits=[{'effect':'continued'}])
         self.assertEqual(views.row_bucket(rows[0]),'clear','recovered delivery does not leave a coverage gap')

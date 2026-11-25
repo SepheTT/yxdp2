@@ -10,26 +10,36 @@ for (const name of ["window", "document", "navigator", "HTMLElement", "Element",
 }
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, React });
 Object.defineProperty(globalThis, "self", { value: dom.window, configurable: true });
+let role: "admin" | "member" = "member";
+const authId = require.resolve("@/lib/auth-context");
+require.cache[authId] = {id: authId, filename: authId, loaded: true, exports: {
+  useOptionalAuth: () => ({user: {role}, loading: false}),
+}} as never;
 const { render, cleanup } = require("@testing-library/react");
 const { RunWarningContent } = require("./RunWarningContent");
 const { RunResultRenderer } = require("./RunResultRenderer");
 try {
   for (const [warning, expected] of [
-    ["consistency_review_incomplete", "一致性复核未完成（部分或全部条目未复核），结论未经过复核，请药师核对。"],
+    ["consistency_review_incomplete", "这份结果还有引用需要对照原文核对。"],
     ["tool_runtime_file_operations_unavailable", "本次运行无法使用文件操作工具。"],
     ["patient_record_items_repaired_or_omitted", "部分病历报告条目已修正或省略，请结合原文核对。"],
-    ["future_unknown_code", "本次运行存在需要核对的提示，请查看技术详情。"],
+    ["future_unknown_code", "本次还有内容需要核对。"],
     ["completion_contract_failed:missing_file", "本次结果未满足完成要求。"],
     [{ code: "patient_record_items_repaired_or_omitted", count: 2 }, "部分病历报告条目已修正或省略，请结合原文核对。"],
   ] as const) {
+    role = "admin";
     const view = render(<RunWarningContent warning={warning} technicalAccess />);
     assert.ok(view.getByText(expected));
     const details = view.container.querySelector("details")!;
     assert.equal(details.open, false);
     assert.equal(details.querySelector("summary")?.textContent, "技术详情");
+    assert.equal(details.querySelector("pre"), null);
+    details.open = true;
+    require("@testing-library/react").fireEvent(details, new window.Event("toggle"));
     assert.equal(details.querySelector("pre")?.textContent, typeof warning === "string" ? warning : JSON.stringify(warning));
     cleanup();
-    const member = render(<RunWarningContent warning={warning} />);
+    role = "member";
+    const member = render(<RunWarningContent warning={warning} technicalAccess />);
     assert.equal(member.container.querySelector('details'), null);
     cleanup();
   }
@@ -39,6 +49,7 @@ try {
   const original = "病历分析报告\n病历引用状态：not_found\n问题提示；病历引用状态：partial；依据状态：source_verified\n原文：病历引用状态：not_found";
   assert.equal(patientRecordReportText(original), "病历分析报告\n病历引用状态：未找到\n问题提示；病历引用状态：部分未核实；依据状态：来源已核实\n原文：病历引用状态：not_found");
   assert.equal(patientRecordReportText("普通模型输出 病历引用状态：not_found"), "普通模型输出 病历引用状态：not_found");
+  role = "admin";
   const result = render(<RunResultRenderer detail={{ run_id: "run", status: "success", runner_scope: "general", events: [], technical_access:true,
     warnings: ["tool_runtime_file_operations_unavailable"], analysis_result: { output: original,
       warnings: [{ code: "patient_record_items_repaired_or_omitted", count: 2 }] } }} />);

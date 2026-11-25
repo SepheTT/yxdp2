@@ -41,7 +41,7 @@ export function TrialResult({ detail, sameMissingBasis, onChooseBasis, onAuthorV
     !detail.basis_material_unavailable || message !== noReadableBasis);
   const technicalWarnings = view?.attention_technical ?? detail.warnings;
   const attention = view?.attention?.filter(message => message.text !== noReadableBasis || !detail.basis_material_unavailable);
-  const report = <RunResultRenderer key={view?.revision} markdownOutput detail={{
+  const report = <RunResultRenderer key={view?.revision} markdownOutput statusInHeader detail={{
     ...root,
     reader_warnings: publicWarnings,
     result_completion: completion && { ...completion, runtime_limits: publicLimits },

@@ -40,6 +40,8 @@ def list_audits(
     base = """
     FROM review_runs rr
     LEFT JOIN audit_runs ar ON ar.run_id = rr.run_id
+    LEFT JOIN users u ON u.user_id = rr.owner_user_id
+    LEFT JOIN review_cases c ON c.case_id = rr.case_id
     """
     where_parts: list[str] = []
     params: list[str | int] = []
@@ -69,6 +71,8 @@ def list_audits(
 
     query = f"""
     SELECT rr.run_id, rr.case_id, rr.status, rr.started_at, rr.ended_at,
+           NULLIF(BTRIM(u.display_name), '') AS operator_display_name,
+           NULLIF(BTRIM(c.patient_id_masked), '') AS object_display_name,
            ar.skill_version_bundle_json, ar.kb_snapshot_id, ar.model_name,
            ar.prompt_hash, ar.retrieval_trace_json, ar.insufficient_judgement_count,
            ar.error_type,
@@ -153,16 +157,18 @@ def list_general_task_audits(
     date_to: Optional[str] = None,
     page: int = 1,
     page_size: int = 50,
+    user_id: str | None = None,
 ) -> dict:
     """List general task runs for audit purposes."""
     query = """
     SELECT srv.run_id, srv.skill_id, srv.skill_version_id, srv.user_id, srv.status, gr.runtime_mode,
            gr.error_text, gr.error_stage, srv.duration_ms,
            srv.started_at, srv.ended_at, srv.created_at,
-           s.skill_name, s.skill_code
+           s.skill_name, s.skill_code, NULLIF(BTRIM(u.display_name), '') AS operator_display_name
     FROM production_skill_runs_view srv
     LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
     LEFT JOIN skills s ON s.skill_id = srv.skill_id
+    LEFT JOIN users u ON u.user_id = srv.user_id
     """
     where_parts: list[str] = []
     params: list[str | int] = []
@@ -195,7 +201,30 @@ def list_general_task_audits(
     query += where_clause + " ORDER BY srv.created_at DESC, srv.run_id DESC LIMIT %s OFFSET %s"
     params.extend([page_size, (page - 1) * page_size])
     rows = fetch_all(conn, query, tuple(params))
+    if user_id is not None and rows:
+        from app.services.patient_record_run_access import bound_run_read_where
+        from app.services.saved_run_status import read_authorized_run_status_facts
 
+        page_ids = [row['run_id'] for row in rows]
+        bound, params = bound_run_read_where(conn=conn, user_id=user_id,
+            candidate_filter='report_run.run_id=ANY(%s)', candidate_params=(page_ids,))
+        # A document result has its own source ACL; this audit projection
+        # can report its execution status without opening that result.
+        readable = fetch_all(conn, f"""
+            SELECT gr.run_id FROM general_runs gr
+            WHERE gr.run_id=ANY(%s)
+              AND strpos(COALESCE(gr.inputs_json, ''), '"_document_sections"')=0
+              AND ({bound} OR NOT EXISTS (
+                  SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id))
+        """, (page_ids, *params))
+        facts = read_authorized_run_status_facts(conn, [row['run_id'] for row in readable])
+        for row in rows:
+            row['result_status_facts'] = facts.get(row['run_id'])
+
+    from app.services.skill_run_router_service import _run_list_subjects
+    subjects = _run_list_subjects(conn, [row['run_id'] for row in rows], mask_record_numbers=True)
+    for row in rows:
+        row['object_display_name'] = subjects.get(row['run_id'])
     return {"items": [dict(r) for r in rows], "total": total, "page": page, "page_size": page_size}
 
 

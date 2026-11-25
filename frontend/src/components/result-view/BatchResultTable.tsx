@@ -12,6 +12,7 @@ import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { LegacyRunResult } from "@/components/skill-run/LegacyRunResult";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
 import { downloadBlob } from "@/lib/artifact-export";
+import { isPlatformResultState } from "@/lib/run-result-status";
 
 const PAGE = 50;
 const resultLabel: Record<BatchDisplayBucket, string> = {
@@ -33,13 +34,13 @@ export function BatchRowConclusion({row, includeReason = true}: {row: BatchResul
   } else if (includeReason && bucket && !['clear', 'completed', 'running'].includes(bucket)) {
     if (bucket === 'problem' && completion?.state === 'incomplete') notes.add('另有内容没跑完');
     if (bucket === 'problem' && (completion?.manual_count || completion?.state === 'coverage_unknown')) notes.add('另有内容需人工核对');
-    const reason = completion?.reader_attention?.find(item => item.group === 'coverage' || item.group === 'manual')?.text
-      || row.reasons?.[0] || completion?.stop_reasons?.[0];
+    const reason = completion?.reader_attention?.find(item => item.group === 'coverage')?.text
+      || (bucket === 'not_finished' ? '请查看这份结果的未完成原因。' : undefined);
     if (reason) notes.add(reason);
   }
   return <div className="space-y-1">
     {bucket && label ? <Badge variant={resultColor[bucket]}>{label}</Badge> : <span>—</span>}
-    {author && author !== label && <p className="text-xs">{author}</p>}
+    {author && author !== label && (row.effective_conclusion || !isPlatformResultState(author)) && <p className="text-xs">{author}</p>}
     {notes.size > 0 && <p className="text-xs text-muted-foreground">{[...notes].join('，')}</p>}
   </div>;
 }
@@ -64,7 +65,7 @@ function ChildResult({ runId }: { runId: string }) {
     return () => { current = false; };
   }, [runId]);
   if (failed) return <p role="alert">读取这一份结果失败，请关闭后重试。</p>;
-  return detail ? <RunResultRenderer detail={detail} /> : <p role="status">正在读取…</p>;
+  return detail ? <RunResultRenderer detail={detail} statusInHeader /> : <p role="status">正在读取…</p>;
 }
 
 /** The list has one row per object. Exports retain the confirmed author shape. */
@@ -155,7 +156,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
             onClick={() => setOpen(row)} onKeyDown={e => { if (e.key === "Enter") setOpen(row); }}>
           <td className="whitespace-nowrap px-3 py-2">{row.label}</td>
           <td className="px-3 py-2 font-medium"><BatchRowConclusion row={row} /></td>
-          <td className="px-3 py-2 leading-6">{(writing ? row.summary : row.representative_issue) || '—'}</td>
+          <td className="px-3 py-2 leading-6">{writing ? row.summary : row.representative_issue}</td>
           {writing && WRITING_COLUMNS.map(([key]) => <td key={key} className="whitespace-nowrap px-3 py-2">{row.view?.writing_metrics?.[key] ?? "—"}</td>)}
           {hasReviewCounts && <td className="whitespace-nowrap px-3 py-2">{typeof row.review_pending_count === "number" ? `${row.review_pending_count} 条` : "—"}</td>}<td className="whitespace-nowrap px-3 py-2">{runDuration(row.duration_ms)}</td>
           <td className="whitespace-nowrap px-3 py-2"><button type="button" className="text-primary underline" onClick={e => { e.stopPropagation(); setOpen(row); }}>查看</button>{edited(row) ? <span className="ml-2 text-xs text-warning-fg">已修改</span> : null}</td>

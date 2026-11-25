@@ -63,36 +63,46 @@ class AuthoringFormTrialPGTests(unittest.TestCase):
                     self.assertEqual(_project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)['status'], 'failed')
 
     def test_saved_trial_keeps_published_issue_when_other_items_are_unfinished(self):
+        from app.services.check_runner import report as checker
+        from app.services.check_runner.model import Cell, CheckItem, Group, Scope, ScopeDecision, Unit
+        from app.services.common_result_exit_service import seal_submission
+        from tests.unit.test_check_runner_report import object_input
+
         _, result = self.setup_version()
         run_id = self.trial(result)
-        report = {
-            'schema_version': 'check_runner/v1', 'kind': 'object', 'units': [],
-            'checks': [{'check_id': 'a', 'label': '登记单位'}, {'check_id': 'b', 'label': '核对类别'}],
-            'cells': [
-                {'check_id': 'a', 'code': 'issue', 'target_label': '样例一'},
-                {'check_id': 'b', 'code': 'not_checked', 'target_label': '样例一', 'explanation': '缺少原文'},
-            ],
-            'completion': {'total': 2},
-        }
+        obj = object_input()
+        binding = checker.binding_for(run_id=run_id, version_id=result['version_id'], obj=obj)
+        report = checker.object_report(binding=binding, group=Group('g1', '样例一', ('u1',)),
+            units=[Unit('u1', 'g1', '合成条目', obj['rows'][0]['fields'], {'row': 2})],
+            scopes=[Scope('s1', '所有条目', 'each')],
+            checks=[CheckItem('a', '登记单位', '核对单位', 's1'), CheckItem('b', '核对类别', '核对类别', 's1')],
+            decisions=[ScopeDecision('u1', ['s1'], '已纳入', '在范围内')],
+            cells=[Cell('a', 'u1', 'issue', '存在合成问题', unit_ids=['u1']),
+                   Cell('b', 'u1', 'not_checked', '缺少原文', origin='host', gap='not_submitted')],
+            pairs=[], basis=[], basis_gaps={}, ddi_package=None, result_scope='all')
+        sealed = seal_submission(dict(output='synthetic output', output_object=report,
+            trace=dict(evidence_floor=checker.evidence_floor(report))),
+            run_id=run_id, version={'skill_version_id': result['version_id']}, original_input={})
         with self.connection() as conn:
-            conn.execute("UPDATE general_runs SET output_object_json=%s WHERE run_id=%s", (json.dumps(report), run_id))
+            conn.execute("UPDATE general_runs SET output_object_json=%s,trace_json=%s WHERE run_id=%s",
+                (json.dumps(report), json.dumps(sealed['trace']), run_id))
             detail = _project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
-            self.assertEqual(detail['result_status_facts'], {
+            facts = detail['result_status_facts']
+            self.assertEqual({key: value for key, value in facts.items() if key != 'summary'}, {
                 'kind': 'check', 'state': 'incomplete', 'has_issues': True, 'needs_manual': False,
                 'can_claim_clear': False,
             })
             self.assertTrue(detail['result_completion']['pending'])
-            conn.execute("UPDATE general_runs SET output_object_json=%s WHERE run_id=%s",
-                (json.dumps({**report, 'cells': [], 'completion': {'total': 0}}), run_id))
+            conn.execute("UPDATE general_runs SET trace_json='{}' WHERE run_id=%s", (run_id,))
             detail = _project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
             self.assertFalse(detail['result_status_facts']['has_issues'])
             self.assertFalse(detail['result_status_facts']['can_claim_clear'])
 
     def test_saved_current_item_report_with_scope_only_does_not_claim_clear(self):
-        from app.api.v1.skill_test import _saved_preview_status_facts
         from app.services.check_result_completion import derive
         from app.services.common_result_exit_service import seal_submission
         from app.services.record_per_object_fanout import aggregate
+        from app.services.saved_run_status import _project_saved_run
         from tests.unit.test_per_object_scope_service import ScopeValidation
 
         decisions, snapshot, _ = ScopeValidation().validate(n=21)
@@ -104,8 +114,9 @@ class AuthoringFormTrialPGTests(unittest.TestCase):
         self.assertEqual(completion['checked'], 84)
         self.assertTrue(completion['can_claim_clear'])
         row = dict(run_id='r', skill_version_id='v', status='success', output=result['output'],
-                   trace_json=result['trace'], inputs_json={})
-        facts = _saved_preview_status_facts(row, report, completion, {})
+                   trace_json=result['trace'], inputs_json={}, output_object_json=report, is_batch=False,
+                   encounter_id='e', record_version_id='ev')
+        facts = _project_saved_run(row)
         self.assertEqual(facts['kind'], 'check')
         self.assertEqual(facts['state'], 'complete')
         self.assertFalse(facts['can_claim_clear'])

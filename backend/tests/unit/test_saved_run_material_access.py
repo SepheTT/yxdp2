@@ -84,18 +84,17 @@ class SupplementReportAccess(TestCase):
                 supplements.readable_file(object(), 'f', user)
 
     def test_report_permission_does_not_read_or_hash_original_bytes(self):
-        report = {'facts': [{'record_refs': [{'channel': 'supplemental_patient_data', 'file_id': 'f'}]}]}
         user = SimpleNamespace(user_id='owner', role='member')
-        with mock.patch.object(supplements, 'fetch_one', return_value={'output_object_json': report}), \
-                mock.patch.object(supplements, 'frozen_inputs', return_value=[]), \
+        conn = object()
+        with mock.patch.object(supplements, 'fetch_all', return_value=[{'run_id': 'run', 'file_id': 'f'}]) as query, \
                 mock.patch.object(supplements, 'load_user', return_value=user), \
                 mock.patch.object(supplements, 'readable_file', return_value=({}, None)) as readable:
-            self.assertIsNone(supplements.check_report_access(object(), 'run', 'owner'))
-        readable.assert_called_once_with(mock.ANY, 'f', user, verify_content=False)
+            self.assertIsNone(supplements.check_report_access(conn, 'run', 'owner'))
+        query.assert_called_once_with(conn, mock.ANY, (['run'],))
+        readable.assert_called_once_with(conn, 'f', user, verify_content=False)
 
     def test_revoked_supplement_permission_still_denies_saved_report(self):
-        with mock.patch.object(supplements, 'fetch_one', return_value={'output_object_json': {'facts': []}}), \
-                mock.patch.object(supplements, 'frozen_inputs', return_value=[{'file_id': 'f'}]), \
+        with mock.patch.object(supplements, 'fetch_all', return_value=[{'run_id': 'run', 'file_id': 'f'}]), \
                 mock.patch.object(supplements, 'load_user', return_value=SimpleNamespace(user_id='other', role='member')), \
                 mock.patch.object(supplements, 'readable_file', side_effect=HTTPException(403, 'denied')):
             self.assertIn('SUPPLEMENT_REPORT_ACCESS_DENIED', supplements.check_report_access(object(), 'run', 'other'))

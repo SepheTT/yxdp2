@@ -12,6 +12,7 @@ let itemReport: Record<string, unknown> | null = null;
 let itemsOverride: Record<string, unknown>[] | null = null;
 let parentStatus = 'success';
 let confirmations = 0;
+let authRole = 'member';
 const reviewSaves: {runId: string; body: Record<string, unknown>}[] = [];
 const reviews = (index?: number) => {
   if (index !== 4 && index !== 9) return {total:0,items:[]};
@@ -42,7 +43,8 @@ mock('@/lib/api', {getTableReviewSummary:async()=>({status:parentStatus,can_cont
  getItemReviews:async(_runId:string,index?:number)=>reviews(index),
  saveItemReview:async(runId:string,body:Record<string,unknown>)=>{reviewSaves.push({runId,body}); return reviews(body.item_index as number);},
  continueBatchCheck:async()=>{retries++;},rerunFailedTableGroups:async()=>{failedReruns++;},downloadTableReview:async()=>new Blob(),cancelSkillRun:async()=>({})});
-mock('@/lib/auth-context',{useAuth:()=>({user:{user_id:'owner',role:'member'}}),canExecuteOwnedRun:()=>true});
+const useAuth = () => ({user:{user_id:'owner',role:authRole}});
+mock('@/lib/auth-context',{useAuth,useOptionalAuth:useAuth,canExecuteOwnedRun:()=>true});
 const {render,fireEvent,waitFor,cleanup,screen,within}=require('@testing-library/react');
 const {UserTableReviewSummary}=require('./UserTableReviewSummary');
 // Clicking an object's row opens its full report in the side sheet.
@@ -64,6 +66,36 @@ void(async()=>{
  assert.match(report,/原文一/);
  assert.doesNotMatch(document.body.textContent || '',/check_label|basis_text|not_checked/);
  cleanup(); console.log('Partial report remains visible and failed object is retryable');
+ const {item,report:checkReport}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+ const checked = item(1,'issue');
+ checked.basis.push({role:'local_rule_original',source_ref:'frozen-rule',quote:'本院合成规则原文。',
+  rule_id:'synthetic_rule_id',skill_version_id:'synthetic_rule_version'});
+ itemReport = {...checkReport('success'),items:[checked]};
+ for (const [role, technicalAccess] of [['member', true], ['admin', false], ['admin', true]] as const) {
+  authRole = role;
+  itemsOverride = items().map(item => ({...item, error_code:'synthetic_item_error',
+    tool_calls:[{step:'synthetic_tool_step'}]}));
+  render(<UserTableReviewSummary runId="run-technical" technicalAccess={technicalAccess}/>);
+  await screen.findByText('组1');
+  const dialog = await openObject('组1');
+  const sheet = within(dialog);
+  fireEvent.click(sheet.getByRole('button',{name:'本院规则原文'}));
+  assert.ok(sheet.getByText('本院合成规则原文。'));
+  if (role === 'admin' && technicalAccess) {
+   fireEvent.click(sheet.getByText('技术详情（排查用）'));
+   assert.ok(await sheet.findByText('技术失败：synthetic_item_error'));
+   assert.ok(sheet.getByText(/synthetic_tool_step/));
+   fireEvent.click(sheet.getByText('出处技术详情'));
+   assert.ok(await sheet.findByText('synthetic_rule_id · 技能版本 synthetic_rule_version'));
+  } else {
+   assert.equal(sheet.queryByText('技术详情（排查用）'), null);
+   assert.equal(sheet.queryByText('出处技术详情'),null);
+   assert.doesNotMatch(dialog.textContent || '', /synthetic_item_error|synthetic_tool_step|synthetic_rule_id|synthetic_rule_version/);
+  }
+  cleanup();
+ }
+ authRole = 'member';
+ itemsOverride = null;
   itemReport={schema_version:'check_items/v1',clinical_review_status:'pending',
     completion:{status:'partial',expected_pairs:2,addressed_pairs:2,resolved_pairs:1,model_submitted_pairs:2,host_missing_pairs:0,stop_reason:null,counts:{no_concern:1,not_checked:1}},
     items:(['no_concern','not_checked'] as const).map(code=>({object_id:code,check_id:'check',object_name:code==='no_concern'?'正常明细不展开':'未查成对象',check_label:'检查项',conclusion_code:code,
@@ -110,7 +142,6 @@ void(async()=>{
   assert.equal(running.queryByRole('button',{name:/补跑未完成的/}),null);cleanup();
   console.log('Failed-only rerun shows only for a finished batch with failed groups and asks first: passed');
   // Actual frozen table shape: one iteration binds a single object, whose own citations may cover two rows.
-  const {item,report:checkReport}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
   function tableObject(index:number,rows:number[]) {
     const saved=checkReport('success');
     delete saved.evidence_policy; delete saved.coverage_snapshot.packet_v2;

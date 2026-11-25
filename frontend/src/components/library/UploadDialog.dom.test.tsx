@@ -244,7 +244,8 @@ async function run() {
     await waitFor(() => assert.ok(view.getByRole("region", { name: "资料身份" })));
     const summary = view.getByRole("region", { name: "资料身份" });
     assert.match(summary.textContent || "", /修改中草稿/);
-    assert.match(summary.textContent || "", /示例片 正文/);
+    assert.match(summary.textContent || "", /通用名示例片/);
+    assert.doesNotMatch(summary.textContent || "", /示例片 正文/);
     assert.match(summary.textContent || "", /5mg 文件名/);
     assert.match(summary.textContent || "", /示例批准号/);
     assert.doesNotMatch(summary.textContent || "", /旧文件名中的厂/);

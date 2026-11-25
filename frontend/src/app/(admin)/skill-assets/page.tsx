@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { Main } from "@/components/layout/main";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -620,10 +621,8 @@ export default function ContentReleasePage() {
       <Header fixed />
       <Main className="space-y-4 pb-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2"><PackageOpen className="size-5 text-primary" /><h1 className="text-2xl font-semibold tracking-tight">内容发布</h1></div>
-            <p className="mt-1 text-sm text-muted-foreground">将能力与所需资料打包，送入目标环境，验证后启用。</p>
-          </div>
+          <PageHeader title="内容发布" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]}
+            description="将能力与所需资料打包，送入目标环境，验证后启用。" />
           <div className="inline-flex rounded-md border border-border bg-muted/40 p-1" aria-label="工作模式">
             <Button size="sm" variant={mode === "deploy" ? "default" : "ghost"} onClick={() => setMode("deploy")}>院内部署</Button>
             <Button size="sm" variant={mode === "export" ? "default" : "ghost"} onClick={() => setMode("export")}>测试平台导出</Button>

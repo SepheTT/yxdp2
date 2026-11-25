@@ -12,7 +12,8 @@ const source={source_ref:'s',excerpt:'甲😀\n乙',page_no:null,unit_id:'intern
 const targets=citationTargets({...source,start:5,end:9});assert.equal(targets.length,1);assert.equal(targets[0].detail,'two');assert.equal(targets[0].start,30);
 const report:CheckItemsReportValue={schema_version:'check_items/v1',encounter_ref:{encounter_id:'e',version_id:'latest'},clinical_review_status:'pending',completion:{status:'partial',expected_pairs:1,addressed_pairs:1,resolved_pairs:0,model_submitted_pairs:1,host_missing_pairs:0,stop_reason:null,counts:{}},items:[{object_id:'o',check_id:'c',object_name:'合成药物',check_label:'合成检查',conclusion_code:'manual_required',conclusion:'需复核',reason:'缺规范',recommendation:'补资料',basis:[{...source,quote:source.excerpt,role:'object_original'}],basis_status:{object_original:'verified',reference_original:'not_found'},evidence_floor_verdict:'blocked',gap_reasons:['缺规范'],review_reasons:['缺规范'],clinical_review_status:'pending'}]};
 const html=renderToStaticMarkup(<CheckItemsReport report={report}/>);
-assert.match(html,/未引用指南原文/);
+assert.match(html,/部分检查项的出处需要核对，请查看对应项。/);
+assert.match(html,/>需人工<\/button>/);
 assert.match(html,/本条原文/);
 assert.doesNotMatch(html,/已核实|已核对依据/);
 assert.match(html,/1 项需人工确认/);assert.match(html,/院内明细/);assert.match(html,/version=frozen-v/);assert.match(html,/detail=one/);assert.match(html,/detail=two/);assert.doesNotMatch(html,/page=null|第.*null.*页|version=latest/);
@@ -38,20 +39,21 @@ console.log('Scope-first exclusion list, separate counters and all-excluded labe
 const ruleReport:CheckItemsReportValue={...report,coverage_snapshot:{local_rule_snapshot:{}},items:[{...report.items[0],basis_status:{object_original:'verified',reference_original:'not_found',local_rule_original:'verified'},basis:[...report.items[0].basis,{source_ref:'rule-r',excerpt:'测试用本院规定',quote:'测试用本院规定',role:'local_rule_original',rule_id:'TEST-R1',skill_version_id:'rule-version'},{source_ref:'guide-r',excerpt:'合成指南',quote:'合成指南',document_name:'合成指南',role:'reference_original',page_no:4}]}]};
 const ruleHtml=renderToStaticMarkup(<CheckItemsReport report={ruleReport}/>);
 assert.match(ruleHtml,/本院规则原文/);assert.match(ruleHtml,/依据资料《合成指南》/);assert.doesNotMatch(ruleHtml,/指南·说明书原文/);assert.match(ruleHtml,/本条原文/);
-assert.match(ruleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(ruleHtml,/本院规则引文：引文已核对/);
-const ruleStart=ruleHtml.indexOf('TEST-R1 · 技能版本 rule-version');
+assert.doesNotMatch(ruleHtml,/TEST-R1|rule-version/);assert.match(ruleHtml,/本院规则引文：引文已核对/);
+const ruleStart=ruleHtml.indexOf('本院规则引文：引文已核对');
 const ruleBlock=ruleHtml.slice(ruleStart,ruleHtml.indexOf('</section>',ruleStart));
 assert.doesNotMatch(ruleBlock,/第.*页|page=|查看补充原文|下载原文件/);
-console.log('Local rule roles, version, rule id and no fabricated PDF location passed');
+assert.match(ruleBlock,/测试用本院规定/);
+console.log('Local rule source roles, exact excerpts and no fabricated PDF location passed');
 
 const skillRuleReport:CheckItemsReportValue={...ruleReport,table_review_contract:'frozen_table_items_v1',
  table_ref:{file_id:'synthetic',sheet:'明细表',row_indices:[2],source_type:'spreadsheet'},items:ruleReport.items.map(item=>({...item,
   basis:item.basis.map(b=>b.role==='local_rule_original'?{...b,rule_origin:'skill_check',document_name:'作者检查项',quote:'同一项目不能重复收费。'}:b)}))};
 const skillRuleHtml=renderToStaticMarkup(<CheckItemsReport report={skillRuleReport}/>);
 assert.match(skillRuleHtml,/技能规则原文/);assert.match(skillRuleHtml,/技能规则引文：引文已核对/);
-assert.match(skillRuleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(skillRuleHtml,/同一项目不能重复收费/);
+assert.doesNotMatch(skillRuleHtml,/TEST-R1|rule-version/);assert.match(skillRuleHtml,/同一项目不能重复收费/);
 assert.doesNotMatch(skillRuleHtml,/本院规则原文|本院规则引文/);
-console.log('Table author rules retain their own label and exact skill version: passed');
+console.log('Table author rules retain their own label and verbatim source: passed');
 
 for (const marker of ['author_check_quote/v1', 'author_check_quote/v2']) {
  const markedReport: CheckItemsReportValue = {...ruleReport,
@@ -86,9 +88,9 @@ assert.doesNotMatch(unfinishedReference,/href="[^"]*patient-records/,'reference 
 console.log('Grouped unfinished references retain quotes without inventing current-record links: passed');
 
 const groupedRule=renderToStaticMarkup(<CheckItemsReport report={{...ruleReport,items:[{...ruleReport.items[0],conclusion_code:'not_checked',gap_reasons:['invalid_basis_claim']}]}}/>);
-assert.match(groupedRule,/本院规则原文/);assert.match(groupedRule,/TEST-R1 · 技能版本 rule-version/);
+assert.match(groupedRule,/本院规则原文/);assert.doesNotMatch(groupedRule,/TEST-R1|rule-version/);
 assert.match(groupedRule,/测试用本院规定/);assert.match(groupedRule,/依据资料《合成指南》/);
-console.log('Grouped unfinished sources reuse original role labels and frozen rule identity: passed');
+console.log('Grouped unfinished sources reuse original role labels and verbatim excerpts: passed');
 
 const supplemental=renderToStaticMarkup(<CheckItemsReport report={{...report,items:[{...report.items[0],
   proposed_conclusion:'待核合成判断',basis:[{...report.items[0].basis[0],channel:'supplement_table',general_run_id:'run-synthetic'}]}]}}/>);

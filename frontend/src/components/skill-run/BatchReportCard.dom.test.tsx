@@ -147,7 +147,7 @@ test('author details recheck access on each expansion and never render stale row
   assert.equal(screen.queryByText(/不可再看的/), null);
   resolveDetails({ ...state, delivery_details: [readable] });
   assert.equal((await screen.findByRole('link',{name:'合成资料'})).getAttribute('href'),'/skill-runs/synthetic-child');
-  assert.ok(screen.getByText('有一项材料没查到 这句出处仍需核对'));
+  assert.equal(screen.queryByText(/有一项材料没查到|这句出处仍需核对/), null);
   assert.equal(screen.queryByText(/不可再看的/), null);
   fireEvent.click(disclosure);
   assert.equal(screen.queryByText('合成资料'), null);
@@ -290,4 +290,16 @@ test('a cancelled parent with never-started objects does not tell the user to ke
  state={status:'failed',can_generate:true,failure_code:'batch_report_children_running'};
  render(<BatchReportCard runId="r" runStatus="cancelled" canContinue batchSummary={summary}/>);
  assert.match((await screen.findByRole('alert')).textContent||'',/有 2 份未完成/);
+});
+
+test('an author summary states each unknown independently and honours explicit verification', async () => {
+  state = {report_kind:'author',status:'done',
+    delivery_facts:{check:'unknown',summary:'unknown',verification:'unknown'}};
+  const page = render(<BatchReportCard runId="r" runStatus="success" />);
+  const status = await screen.findByText(/检查范围还未确认/);
+  assert.match(status.textContent || '', /汇总是否齐全还未确认/);
+  assert.match(status.textContent || '', /请到逐份结果核对引用/);
+  state = {...state,delivery_facts:{check:'complete',summary:'complete',verification:'verified'}};
+  page.rerender(<BatchReportCard runId="r" runStatus="cancelled" />);
+  await screen.findByText('汇总已生成。');
 });

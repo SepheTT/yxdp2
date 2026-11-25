@@ -165,6 +165,10 @@ export function boundKnowledgeGroundingFromMessage(
   return { messageId, grounding };
 }
 
+export function knowledgeSourcesInCitationOrder(grounding: KnowledgeGrounding | null | undefined) {
+  return isKnowledgeGrounding(grounding) && grounding.status === "used" ? grounding.sources.map(normalizeSource) : [];
+}
+
 function locatorLabel(source: KnowledgeGroundingSource): string {
   if (source.locator_kind === "reference_file") return REFERENCE_FILE_LOCATOR_LABEL;
   if (source.page_no !== null && source.page_no !== undefined) return `第 ${source.page_no} 页`;

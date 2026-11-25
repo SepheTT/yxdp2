@@ -185,7 +185,8 @@ test("real batch controls validate only current selections and clear on request,
   eligibilityRequests.length = 0;
   try {
     const view = render(<Page />);
-    await screen.findByText("可运行检查");
+    await screen.findByRole("checkbox", { name: "选择病历 病案号 自身-001" });
+    assert.equal(screen.queryByRole("columnheader", { name: "病历状态" }), null);
     const choose = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "选择病历 病案号 自身-001" });
     const batch = () => screen.queryByRole("button", { name: "批量检查" });
     const applyURL = async () => { await act(async () => view.rerender(<Page />)); };
@@ -207,7 +208,8 @@ test("real batch controls validate only current selections and clear on request,
     assert.equal(batch(), null);
     fireEvent.change(screen.getByLabelText("记录"), { target: { value: "active" } });
     await applyURL();
-    await screen.findByText("可运行检查");
+    await screen.findByRole("checkbox", { name: "选择病历 病案号 自身-001" });
+    assert.equal(screen.queryByRole("columnheader", { name: "病历状态" }), null);
     assert.equal(choose().checked, false);
     assert.equal(batch(), null);
     fireEvent.click(choose());
@@ -219,7 +221,8 @@ test("real batch controls validate only current selections and clear on request,
     versions = [...versions, { ...versions[0], version_id: "v2" }];
     fireEvent.mouseDown(screen.getByRole("tab", { name: "可查看病历" }), { button: 0, ctrlKey: false });
     await applyURL();
-    await screen.findByText("可运行检查");
+    await screen.findByRole("checkbox", { name: "选择病历 病案号 自身-001" });
+    assert.equal(screen.queryByRole("columnheader", { name: "病历状态" }), null);
     assert.equal(choose().checked, false);
     assert.equal(batch(), null);
     assert.deepEqual(eligibilityRequests, [["v1"], ["v1"], ["v1"]]);

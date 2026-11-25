@@ -2,14 +2,14 @@ import { WARNING_LABELS as DOCUMENT_WARNING_LABELS } from "@/lib/document-availa
 
 const WARNING_LABELS: Record<string, string> = {
   ...DOCUMENT_WARNING_LABELS,
-  consistency_review_incomplete: "一致性复核未完成（部分或全部条目未复核），结论未经过复核，请药师核对。",
+  consistency_review_incomplete: "这份结果还有引用需要对照原文核对。",
   tool_runtime_file_operations_unavailable: "本次运行无法使用文件操作工具。",
   patient_record_items_repaired_or_omitted: "部分病历报告条目已修正或省略，请结合原文核对。",
   patient_record_note_omitted: "部分病历说明格式不完整，已省略，请人工核对。",
   patient_record_note_fact_unverified: "病历说明引用的部分事实未核实到原文。",
   patient_record_model_text_unverified: "模型分析中的部分内容未核实到原文，请药师核对。",
   patient_record_items_omitted_needs_manual: "部分报告条目未通过核实，已省略，需要人工核对。",
-  wrapped_output_unwrapped: "报告的额外包装格式已自动整理。",
+  wrapped_output_unwrapped: "",
   tool_runtime_network_tools_disabled: "本次未开放联网查询。",
   tool_runtime_sqlite_tools_disabled: "本次运行未开放本地数据库工具。",
   tool_runtime_validation_tools_disabled: "本次运行未开放校验工具。",
@@ -19,8 +19,8 @@ const WARNING_LABELS: Record<string, string> = {
   tool_runtime_search_skill_kb_no_readable_docs: "本次没有可读取的参考资料，未进行参考资料检索。",
   tool_runtime_web_search_no_host_conn: "联网搜索连接不可用。",
   tool_runtime_web_search_config_error: "联网搜索配置异常。",
-  tool_call_protocol_recovered: "工具调用格式异常已恢复。",
-  tool_runtime_tool_call_batch_truncated: "本轮部分工具调用未执行。",
+  tool_call_protocol_recovered: "",
+  tool_runtime_tool_call_batch_truncated: "本次有些内容没有处理完，请核对未完成范围。",
   tool_runtime_document_report_assemble_failed: "文档报告未能完成组装。",
   tool_runtime_evidence_contract_failed: "结果未通过证据校验。",
   tool_runtime_required_coverage_failed: "结果未覆盖全部必需内容。",
@@ -37,9 +37,9 @@ export function runWarningPresentation(warning: unknown): { message: string; tec
   const raw = typeof warning === "string" ? warning : JSON.stringify(warning) ?? "";
   const code = typeof record?.code === "string" ? record.code : typeof warning === "string" ? warning : "";
   const message = typeof record?.message === "string" ? record.message : typeof warning === "string" ? warning : "";
-  const label = WARNING_LABELS[code] || WARNING_LABELS[code.split(":", 1)[0]];
+  const label = WARNING_LABELS[code] ?? WARNING_LABELS[code.split(":", 1)[0]];
   return {
-    message: label || (/[\u3400-\u9fff]/.test(message) ? message : "本次运行存在需要核对的提示，请查看技术详情。"),
+    message: label ?? (/[\u3400-\u9fff]/.test(message) ? message : "本次还有内容需要核对。"),
     technical: raw,
   };
 }

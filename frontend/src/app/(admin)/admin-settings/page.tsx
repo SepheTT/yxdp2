@@ -40,6 +40,8 @@ import {
   getLibraryMineruReadiness,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -52,7 +54,7 @@ import { Activity, Archive, BrainCircuit, Check, Database, FileSearch, FileText,
 import { toast } from "sonner";
 import { RunProcessRetentionPanel } from "./RunProcessRetentionPanel";
 import { RerankerSettingsPanel } from "./RerankerSettingsPanel";
-import { ModelConfigurationWorkspace } from "./ModelConfigurationWorkspace";
+import { ModelConfigurationWorkspace, MODEL_SETTINGS_TABS, isModelSettingsTab } from "./ModelConfigurationWorkspace";
 
 const PDF_STRATEGY_LABELS: Record<string, string> = {
   fast: "快速解析",
@@ -157,26 +159,11 @@ export default function AdminSettingsPage() {
   // KB upload approval mode
   const [kbApprovalMode, setKbApprovalMode] = useState<KbUploadApprovalMode>("disabled");
   const [savingKbMode, setSavingKbMode] = useState(false);
-  const [activeSettingsTab, setActiveSettingsTab] = useState("models");
+  const [activeSettingsTab, setActiveSettingsTab] = useState("usage");
   const configuredRegistryMode = modelInfo?.model_registry_enabled ?? registry?.model_registry_enabled ?? "false";
   const modelRegistryMode = modelInfo?.effective_model_registry_mode ?? registry?.effective_model_registry_mode ?? configuredRegistryMode;
   const registryForcedDisabled = Boolean(modelInfo?.registry_forced_disabled ?? registry?.registry_forced_disabled);
-  const enabledProviderCount = registry?.providers.filter((provider) => provider.status === "enabled").length ?? 0;
-  const enabledProviderIds = new Set(registry?.providers.filter((provider) => provider.status === "enabled").map((provider) => provider.provider_id) ?? []);
-  const enabledModelCount = registry?.models.filter((model) => model.status === "enabled" && enabledProviderIds.has(model.provider_id)).length ?? 0;
   const routingStatusLabel = modelRegistryMode === "true" ? "已接管" : modelRegistryMode === "shadow" ? "观察中" : "未接管";
-  const internetStatusLabel = webSearchSettings ? WEB_SEARCH_STATUS_LABELS[webSearchSettings.status] : "加载中";
-  const pdfStatusLabel = pdfEngineInfo
-    ? PDF_STRATEGY_LABELS[pdfEngineInfo.default_engine] || pdfEngineInfo.default_engine
-    : "加载中";
-  const kbApprovalLabel =
-    kbApprovalMode === "disabled"
-      ? "关闭审批"
-      : kbApprovalMode === "personal_direct"
-        ? "仅允许个人"
-        : kbApprovalMode === "admin_review"
-          ? "管理员审批"
-          : "部门主管审批";
 
   const loadModelInfo = useCallback(async () => {
     try {
@@ -552,87 +539,18 @@ export default function AdminSettingsPage() {
 
   return (
     <>
-      <Header fixed>
-        <div className="flex items-center gap-3">
-          <h1 className="text-lg font-semibold">系统设置</h1>
-        </div>
-      </Header>
+      <Header fixed />
 
       <Main>
         <div className="space-y-5">
-          <section className="rounded-md border bg-surface px-5 py-4 border-faint">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-              <div className="min-w-0">
-                <h2 className="text-base font-semibold">配置中心</h2>
-                <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                  集中管理模型、互联网检索、文档解析和知识库审批。常用状态在这里先看清楚，具体设置再进入对应标签。
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Badge variant={modelRegistryMode === "true" ? "success" : modelRegistryMode === "shadow" ? "warning" : "secondary"}>
-                  模型路由 {routingStatusLabel}
-                </Badge>
-                <Badge variant={webSearchSettings?.status === "ready" ? "success" : webSearchSettings?.status === "env_disabled" ? "warning" : "secondary"}>
-                  互联网 {internetStatusLabel}
-                </Badge>
-                <Badge variant={pdfEngineInfo?.ocr_adapter_ready ? "success" : "secondary"}>
-                  文档解析 {pdfStatusLabel}
-                </Badge>
-              </div>
-            </div>
-            <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
-                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <BrainCircuit className="size-4" />
-                  模型服务
-                </div>
-                <div className="mt-2 text-sm font-semibold">
-                  {loading ? "加载中" : `${enabledModelCount} 个可用模型`}
-                </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {loading ? "正在读取配置" : `${enabledProviderCount} 个服务商已启用`}
-                </div>
-              </div>
-              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
-                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <Globe2 className="size-4" />
-                  互联网检索
-                </div>
-                <div className="mt-2 text-sm font-semibold">{internetStatusLabel}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  每个能力仍需单独获准访问互联网
-                </div>
-              </div>
-              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
-                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <FileText className="size-4" />
-                  文档解析
-                </div>
-                <div className="mt-2 text-sm font-semibold">{pdfStatusLabel}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {pdfEngineInfo?.ocr_adapter_ready ? "部署 OCR 服务可用" : "部署 OCR 服务未就绪"}
-                </div>
-              </div>
-              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
-                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <Database className="size-4" />
-                  知识库上传
-                </div>
-                <div className="mt-2 text-sm font-semibold">{kbApprovalLabel}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  控制非管理员上传是否需要审批
-                </div>
-              </div>
-            </div>
-          </section>
-
+          <PageHeader title="系统设置" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
+          <AdminTechnicalDetails>
+            <p>模型路由 {routingStatusLabel}</p>
+          </AdminTechnicalDetails>
           <Tabs value={activeSettingsTab} onValueChange={setActiveSettingsTab} className="space-y-4">
             <div className="-mx-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
               <TabsList className="min-w-max pr-4 sm:pr-0">
-                <TabsTrigger value="models">
-                  <BrainCircuit className="mr-2 size-4" />
-                  模型设置
-                </TabsTrigger>
+                {MODEL_SETTINGS_TABS.map(([value, label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
                 <TabsTrigger value="reranker">检索重排</TabsTrigger>
                 <TabsTrigger value="retention">运行过程保留</TabsTrigger>
                 <TabsTrigger value="internet">
@@ -654,8 +572,10 @@ export default function AdminSettingsPage() {
           <div className="space-y-4">
             {activeSettingsTab === "reranker" ? <RerankerSettingsPanel /> : null}
             {activeSettingsTab === "retention" ? <RunProcessRetentionPanel /> : null}
-            {activeSettingsTab === "models" ? (
+            {isModelSettingsTab(activeSettingsTab) ? (
               <ModelConfigurationWorkspace
+                activeTab={activeSettingsTab}
+                onTabChange={setActiveSettingsTab}
                 registry={registry}
                 modelInfo={modelInfo}
                 loading={loading}

@@ -495,11 +495,15 @@ class TerminalReadbackTests(unittest.TestCase):
                 patch('app.services.skill_run_router_service.studio_run_read_error', return_value=None), \
                 patch('app.services.skill_run_router_service.read_business_progress', return_value=[]), \
                 patch('app.services.packet_v2_progress.read_progress', return_value=None), \
+                patch('app.services.saved_run_status.fetch_all', return_value=[{
+                    'run_id': self.f['run_id'], 'status': 'failed', 'is_batch': False,
+                }]), \
                 patch('app.services.workflow_result_completion.project_saved', return_value=None):
             preview = skill_test._project_saved_version_preview(self.conn, self.f['run_id'],
                 user_id='synthetic-owner', is_admin=False)
         self.assertEqual(preview['output_object'], detail['output_object'])
         self.assertEqual(preview['status'], 'failed')
+        self.assertEqual(preview['result_status_facts']['state'], 'incomplete')
         self.assertFalse((preview.get('result_completion') or {}).get('can_claim_clear'))
         self.assertEqual(schedule.call_count, 2)
         self.assertIn('正在保存', preview['warnings'][-1])

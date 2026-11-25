@@ -53,7 +53,7 @@ export default function HomePage() {
   useEffect(() => {
     if (!userId) return;
     const controller = new AbortController();
-    void listSkillRuns({ page: 1, page_size: RECENT_LIMIT }, controller.signal).then(
+    void listSkillRuns({ page: 1, page_size: RECENT_LIMIT, only_mine: true }, controller.signal).then(
       result => { if (!controller.signal.aborted) setRecent({ userId, result }); },
       () => { if (!controller.signal.aborted) setRecent({ userId, failed: true }); },
     );
@@ -65,9 +65,8 @@ export default function HomePage() {
   const mine = result?.items.filter(run => run.operator === userId) ?? [];
   const pending = mine.filter(needsAttention);
   const resume = mine.find(run => !needsAttention(run));
-  const emptyResume = result?.total === 0 ? "还没有运行记录。"
-    : mine.length === 0 ? "最近的记录里没有你的运行。"
-      : "最近的运行都在下方。";
+  const emptyResume = mine.length === 0 ? "暂无你发起的运行可以查看。"
+    : "最近的运行都在下方。";
 
   return (
     <>

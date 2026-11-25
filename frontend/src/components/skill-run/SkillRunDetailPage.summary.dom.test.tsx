@@ -252,14 +252,17 @@ void (async () => {
   cleanup();
   console.log("PASS result-page Chinese warnings and historical report status without member technical details");
   artifactDownloads.length = 0;
-  detail = { ...batchDetail, analysis_result: { output: { rows: [{ status: "已核对依据" }],
+  detail = { ...batchDetail, capability_name: '科室/核对\\用药:*?"<>|\u0000',
+    started_at:"2026-11-19T16:30:00Z", analysis_result: { output: { rows: [{ status: "已核对依据" }],
     completion: { status: "partial", reason: "output_truncated" } },
     artifacts: [{ name: "整理结果.xlsx", path: "整理结果.xlsx", size_bytes: 1234 }] } };
   const view = render(<SkillRunDetailPage runId={detail.run_id} />);
   await waitFor(() => assert.ok(view.getByRole("button", { name: "下载文件" })));
   fireEvent.click(view.getByRole("button", { name: "下载文件" }));
   await waitFor(() => assert.equal(artifactDownloads.length, 1));
-  assert.deepEqual(artifactDownloads[0], { runId: detail.run_id, path: "整理结果.xlsx", name: "整理结果.xlsx" });
+  const expectedFilename = "科室 核对 用药结果 · 2026-11-20.xlsx";
+  assert.ok(view.getByText(expectedFilename));
+  assert.deepEqual(artifactDownloads[0], { runId: detail.run_id, path: "整理结果.xlsx", name: expectedFilename });
   artifactDownloadError = true;
   await waitFor(() => assert.equal(view.getByRole("button", { name: "下载文件" }).hasAttribute("disabled"), false));
   fireEvent.click(view.getByRole("button", { name: "下载文件" }));

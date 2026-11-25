@@ -189,6 +189,7 @@ class TargetRecoveryClosure(unittest.TestCase):
             stack.enter_context(patch('app.services.packet_v2_progress.read_progress',return_value=None))
             stack.enter_context(patch('app.services.workflow_result_completion.project_saved',return_value=None))
             stack.enter_context(patch('app.services.skill_result_view_service.result_view_source',return_value=None))
+            stack.enter_context(patch('app.services.saved_run_status.fetch_all', return_value=[]))
             for reader in (lambda:tasks.get_general_task(None,'run',include_studio=True),
                     lambda:skill_test._project_saved_version_preview(None,'run',user_id='owner',is_admin=False)):
                 with self.subTest(reader=reader):self.assertIsNone(reader()['output_object'])

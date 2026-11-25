@@ -1,8 +1,9 @@
+import {cleanSourceTitle} from "@/lib/result-markdown";
 import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
 import {frozenRecordLabel} from '@/lib/record-field-labels';
 import {resultObjectLabel} from '@/lib/result-reader-labels';
 import {resultStatus, resultVisibility} from '@/lib/result-visibility';
-import {packetCategory, packetLabels, usesGeneralPolicy, type PacketCategory} from './packet-result-presentation';
+import {packetCategory, packetLabels, type PacketCategory} from './packet-result-presentation';
 
 export function isLayeredReport(report: CheckItemsReportValue) {
   return report.evidence_policy === 'layered_evidence/v1' || !!report.coverage_snapshot?.packet_v2;
@@ -122,7 +123,7 @@ function evidenceLabels(item: CheckItem, unfinished: boolean, report: CheckItems
     if (unfinished || basis.role !== 'object_original') number++;
     if (basis.role === 'object_original') return '本条原文';
     if (basis.role === 'local_rule_original') return isSkillRule(basis, report) ? '技能规则原文' : '本院规则原文';
-    const name = basis.document_name?.trim();
+    const name = cleanSourceTitle(basis.document_name || "");
     if (basis.role === 'reference_original' && name) return `依据资料《${name}》`;
     const description = name || (basis.role === 'background' && typeof basis.quote === 'string' ? basis.quote.split('\n')[0].slice(0, 24) : '');
     return [`依据原文第${number}条`, description].filter(Boolean).join(' · ');
@@ -282,9 +283,7 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
   const referenceGap = !!referenceWarning || applicable.some(({item, category}) =>
     ['unverified', 'partial', 'blocked'].includes(item.basis_status.reference_original)
     || (category === 'issue' || category === 'manual_required') && item.basis_status.reference_original === 'not_found');
-  const referenceReason = referenceWarning ? evidenceWarningText(referenceWarning.code)
-    : referenceGap ? '请打开对应检查项，核对引用和原文。' : null;
-  const referenceReview = referenceGap ? '部分引用仍需人工核对' : '';
+  const referenceReason = referenceGap ? '部分检查项的出处需要核对，请查看对应项。' : null;
   const authorReferenceReview = authorUnverified ? '部分内容未核实' : '';
 
   let heading = '已完成';
@@ -303,15 +302,6 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
     if (scopeUnconfirmed) scopeReview = completion?.scope_note || '尚未确认是否已覆盖全部检查范围。';
   } else if (manual.groups) heading = manualText;
 
-  const general = applicable.filter(entry => model.layered && usesGeneralPolicy(entry.item));
-  const hasRule = applicable.some(entry => entry.item.basis.some(basis => basis.role === 'local_rule_original'));
-  const hasReference = applicable.some(entry => entry.item.basis.some(basis => basis.role === 'reference_original'));
-  const referenceGapShown = referenceGap || (general.length > 0 && !hasReference && !hasRule);
-  const materials = [hasReference && '依据资料', hasRule && '规则原文'].filter(Boolean).join('和');
-  const knownStandard = general.length ? materials ? `部分项目使用${materials}，其余按通用标准判断` : '通用标准'
-    : materials ? `采用${materials}` : '';
-  const gapText = referenceGapShown ? (materials ? '部分项目未引用指南原文' : '未引用指南原文') : '';
-  const standard = [knownStandard, gapText].filter(Boolean).join('，') || '请查看各项出处';
   const detailNote = heading === '已完成' ? '这次没有记录检查结论' : '';
-  return {heading, complete, empty, excluded, processing, standard, referenceGapShown, referenceReason, referenceReview, authorReferenceReview, scopeReview, detailNote};
+  return {heading, complete, empty, excluded, processing, referenceReason, authorReferenceReview, scopeReview, detailNote};
 }

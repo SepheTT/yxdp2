@@ -12,12 +12,13 @@ import { getBatchReport, regenerateBatchReport, confirmBatchReport, downloadChat
 function authorReportStatus(report: BatchReport) {
   const facts = report.delivery_facts;
   const gaps = [
-    facts?.check === 'incomplete' && '部分对象还没处理完',
-    facts?.summary === 'incomplete' && '汇总内容未整理全',
-    facts?.verification === 'needs_review' && '部分对象的引用仍需核对',
+    facts?.check === 'incomplete' ? '部分结果还没查完' : facts?.check === 'unknown' && '检查范围还未确认',
+    facts?.summary === 'incomplete' ? '汇总内容未整理全' : facts?.summary === 'unknown' && '汇总是否齐全还未确认',
+    facts?.verification === 'needs_review' ? '部分对象的引用仍需核对'
+      : facts?.verification !== 'verified' && '请到逐份结果核对引用',
   ].filter(Boolean);
   if (gaps.length) return `汇总已生成，${gaps.join('，')}。`;
-  return '汇总已生成，引用核对情况未记录。';
+  return '汇总已生成。';
 }
 
 function AuthorReportDetails({ runId }: { runId: string }) {
@@ -37,11 +38,10 @@ function AuthorReportDetails({ runId }: { runId: string }) {
   if (!report) return <p role="status">正在核对可查看的详情…</p>;
   if (report.status !== 'done' || report.report_kind !== 'author') return <p>汇总报告已更新，请刷新结果后重试。</p>;
   return <>
-    <RuntimeLimitNotice simple value={report.runtime_limits} />
     {report.delivery_details?.length ? <ul className="space-y-2">
       {report.delivery_details.map(item => <li key={item.item_index}>
-        {item.child_run_id ? <Link className="underline" href={`/skill-runs/${encodeURIComponent(item.child_run_id)}`}>{item.label}</Link> : <strong>{item.label}</strong>}
-        {(item.check || item.verification) && <p>{[...new Set([item.check, item.verification].filter(Boolean))].join(' ')}</p>}
+        {item.child_run_id ? <Link className="underline" href={`/skill-runs/${encodeURIComponent(item.child_run_id)}`}>{item.label}</Link>
+          : <><strong>{item.label}</strong>{(item.check || item.verification) && <p>{[item.check, item.verification].filter(Boolean).join(' ')}</p>}</>}
       </li>)}
     </ul> : <p>没有可查看的逐份详情。</p>}
     <p>人工修改结果后，请重新生成汇总报告。</p>

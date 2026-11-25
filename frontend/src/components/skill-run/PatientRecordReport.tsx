@@ -99,16 +99,17 @@ function issueText(report: PatientRecordReportValue, issue: Issue, field: "probl
   });
 }
 
-export function PatientRecordReport({ report, technical, runId, packetSummary, authorReferenceId }: {
+export function PatientRecordReport({ report, technical, runId, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor }: {
   report: PatientRecordReportValue | CheckItemsReportValue; technical?: boolean; runId?: string;
-  packetSummary?: PacketResultSummary; authorReferenceId?: string;
+  packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
 }) {
   if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={report}
-    tableSource={runId ? {runId, itemIndex: 'current'} : undefined} packetSummary={packetSummary} authorReferenceId={authorReferenceId} />;
-  return <LegacyPatientRecordReport report={report as PatientRecordReportValue} technical={technical} />;
+    tableSource={runId ? {runId, itemIndex: 'current'} : undefined} packetSummary={packetSummary} authorReferenceId={authorReferenceId}
+    headerStatus={headerStatus} referenceReasonInAuthor={referenceReasonInAuthor} technicalAccess={technical} />;
+  return <LegacyPatientRecordReport report={report as PatientRecordReportValue} technical={technical} headerStatus={headerStatus} />;
 }
 
-function LegacyPatientRecordReport({ report, technical }: { report: PatientRecordReportValue; technical?: boolean }) {
+function LegacyPatientRecordReport({ report, technical, headerStatus }: { report: PatientRecordReportValue; technical?: boolean; headerStatus?: string }) {
   const gaps = report.gaps ?? [];
   const {shown: ledger, counts} = resultVisibility(report.ledger || [], report.display);
   const notice = (report.ledger_missing_entries || []).length ? `没查成 ${(report.ledger_missing_entries || []).length} 项（缺失台账）` : report.issues.length || gaps.length || !report.result_completion?.can_claim_clear ? '' : resultVisibilityNotice(counts, (report.ledger || []).length);
@@ -128,7 +129,7 @@ function LegacyPatientRecordReport({ report, technical }: { report: PatientRecor
   }
   return <div className="space-y-5" data-testid="patient-record-report">
     <p className="font-medium">{report.record_identity?.label || "病历"}</p>
-    <CheckCompletion technical={technical} value={report.result_completion} />
+    <CheckCompletion technical={technical} value={report.result_completion} showStatus={!headerStatus} />
     <StatusLine value={report} />
     <details className="space-y-3" aria-label="已核实原文事实"><summary>查看出处（已核实原文事实 {verified.length} 项）</summary>
       <h2 className="text-base font-semibold text-primary">已核实原文事实</h2>

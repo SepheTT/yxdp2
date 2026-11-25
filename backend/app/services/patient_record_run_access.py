@@ -47,29 +47,22 @@ def _record_read_where(*, user_id, run_alias):
     )""", [user_id, *encounter_params, *version_params]
 
 
-def _has_supplements(alias):
-    # Candidate selection only; the existing validator remains the authority.
-    return (f"(COALESCE({alias}.inputs_json,'') LIKE '%%\"supplementary_files\"%%' OR "
-            f"COALESCE({alias}.output_object_json,'') LIKE '%%\"supplemental_patient_data\"%%' OR "
-            f"COALESCE({alias}.output_object_json,'') LIKE '%%\"supplement_reference\"%%')")
-
-
-def bound_run_read_where(*, user_id, run_alias='gr', conn, candidate_filter='TRUE'):
+def bound_run_read_where(*, user_id, run_alias='gr', conn, candidate_filter='TRUE', candidate_params=()):
     """Current record and attachment ACL, before counts, paging and exports."""
     clause, params = _record_read_where(user_id=user_id, run_alias=run_alias)
     allowed = []
     if conn is not None:
         from app.core.database import fetch_all
-        from app.services.material_blocks.supplements import check_report_access
-        candidates, candidate_params = _record_read_where(user_id=user_id, run_alias='report_run')
+        from app.services.material_blocks.supplements import report_access_errors
+        candidates, record_params_for_query = _record_read_where(user_id=user_id, run_alias='report_run')
         # Freeze visible runs through projection, including an ordinary run
         # which could acquire attachment text before the final read. The final
         # count/page/membership queries only use IDs, never large report JSON.
-        rows = fetch_all(conn, f'SELECT report_run.run_id, {_has_supplements("report_run")} AS needs_check '
+        rows = fetch_all(conn, 'SELECT report_run.run_id '
             f'FROM general_runs report_run WHERE ({candidate_filter}) AND {candidates} FOR SHARE OF report_run',
-            tuple(candidate_params))
-        allowed = [row['run_id'] for row in rows if not row['needs_check'] or
-                   not check_report_access(conn, row['run_id'], user_id)]
+            (*candidate_params, *record_params_for_query))
+        errors = report_access_errors(conn, [row['run_id'] for row in rows], user_id)
+        allowed = [row['run_id'] for row in rows if row['run_id'] not in errors]
     return f"({clause} AND {run_alias}.run_id=ANY(%s))", [*params, allowed]
 
 

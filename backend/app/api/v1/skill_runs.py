@@ -204,6 +204,8 @@ def list_skill_runs_endpoint(
     completion: Optional[str] = Query(default=None),
     limit_code: Optional[str] = Query(default=None),
     archived: bool = Query(default=False),
+    only_mine: bool = False,
+    include_legacy_outcome: bool = True,
     date_from: Optional[str] = Query(default=None),
     date_to: Optional[str] = Query(default=None),
     keyword: Optional[str] = Query(default=None),
@@ -223,6 +225,8 @@ def list_skill_runs_endpoint(
             completion=completion,
             limit_code=limit_code,
             archived=archived,
+            only_mine=only_mine,
+            include_legacy_outcome=include_legacy_outcome,
             date_from=date_from,
             date_to=date_to,
             keyword=keyword,
@@ -720,7 +724,11 @@ def get_table_review_summary_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.table_review_service import summary, summary_view
     from app.services.skill_result_view_service import result_reader_view
-    return ok(result_reader_view(summary_view(summary(conn, run_id, user_id=current_user.user_id)), role=current_user.role))
+    view = summary_view(summary(conn, run_id, user_id=current_user.user_id))
+    if current_user.role != 'admin':
+        for item in view['items']:
+            item.pop('error_code', None)
+    return ok(result_reader_view(view, role=current_user.role))
 
 
 @router.get("/{run_id}/table-review/items/{item_index}")
@@ -735,6 +743,8 @@ def get_table_review_item_endpoint(run_id: str, item_index: int | Literal['curre
     if item_index == 'current':
         raise HTTPException(404, '对象不存在。')
     item = summary_item(conn, run_id, item_index, user_id=current_user.user_id)
+    if current_user.role != 'admin':
+        item = {key: value for key, value in item.items() if key != 'error_code'}
     return ok(result_reader_view(item, role=current_user.role))
 
 

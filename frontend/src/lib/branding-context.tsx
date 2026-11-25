@@ -1,11 +1,13 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -26,17 +28,19 @@ type BrandingContextValue = {
 const BrandingContext = createContext<BrandingContextValue | null>(null);
 
 export function BrandingProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [branding, setBranding] = useState<PlatformBranding>(DEFAULT_PLATFORM_BRANDING);
   const [isLoaded, setIsLoaded] = useState(false);
+  const lastBranding = useRef(DEFAULT_PLATFORM_BRANDING);
 
   const refreshBranding = useCallback(async () => {
     try {
       const next = await getPlatformBranding();
+      lastBranding.current = next;
       setBranding(next);
       return next;
     } catch {
-      setBranding(DEFAULT_PLATFORM_BRANDING);
-      return DEFAULT_PLATFORM_BRANDING;
+      return lastBranding.current;
     } finally {
       setIsLoaded(true);
     }
@@ -47,10 +51,8 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   }, [refreshBranding]);
 
   useEffect(() => {
-    if (typeof document !== "undefined") {
-      document.title = branding.app_name || DEFAULT_PLATFORM_BRANDING.app_name;
-    }
-  }, [branding.app_name]);
+    document.title = branding.app_name || DEFAULT_PLATFORM_BRANDING.app_name;
+  }, [branding.app_name, pathname]);
 
   const value = useMemo(
     () => ({ branding, isLoaded, refreshBranding }),

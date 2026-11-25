@@ -1163,6 +1163,11 @@ def get_skill_versions(
     if version_id and not items:
         raise HTTPException(404, "skill version not found")
     items = [filter_skill_version_fields(v, current_user, skill) for v in items]
+    if items:
+        from app.services.published_version_display import published_version_numbers
+        numbers = published_version_numbers(conn, [skill_id])
+        for item in items:
+            item["published_version_number"] = numbers.get(item["skill_version_id"])
     return ok(items)
 
 

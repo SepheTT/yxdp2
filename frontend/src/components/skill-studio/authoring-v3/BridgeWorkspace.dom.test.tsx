@@ -1127,8 +1127,11 @@ test('saved trial result uses the host completion for two submitted manual check
   await mount('result',savedBridge(),d);
   const result=within(screen.getByTestId('patient-record-report'));
   assert.ok(result.getByRole('heading',{level:2,name:'未发现问题，2 项需人工确认'}));
-  assert.ok(result.getByText('部分引用仍需人工核对'));
-  assert.equal(result.getAllByRole('button',{name:/需人工$/}).length,2);
+  assert.equal(result.getAllByText('部分检查项的出处需要核对，请查看对应项。').length,1);
+  const matrix = within(result.getByRole('table',{name:'本次检查的对象'}));
+  const findings = within(result.getByRole('region',{name:'需人工确认'}));
+  assert.equal(matrix.getAllByRole('button',{name:/需人工$/}).length,2);
+  assert.equal(findings.getAllByRole('button',{name:'需人工'}).length,2);
   assert.equal(result.queryByRole('region',{name:'未完成的检查'}),null);
   assert.equal(calls.some(call=>call.name==='read-run' && call.payload===run.run_id),true);
   assert.equal(calls.some(call=>call.name==='runner'),false);
@@ -1142,7 +1145,7 @@ test('D26 trial shows the cleaned aspect names and downloads the original labels
   const d=draft();
   d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};
   await mount('result',savedBridge(),d);
-  assert.ok(screen.getByText(/通用标准，未引用指南原文/));
+  assert.ok(screen.getByText('有 2 项按通用标准判断，未引用指南原文。'));
   await click('下载本次结果');
   const text=await downloads[0].blob.text();
   assert.ok(text.includes('涉及方面：核对 U.S.。、核对分隔符是否为;。。'));
@@ -1156,7 +1159,10 @@ test('result download replaces handles in reason and suggestion while retaining 
   result.items[1].raw_answer=raw;
   result.items[1].basis[0].quote=`原文保留${handle}。`;const before=clone(result);
   const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};
-  await mount('result',savedBridge(),d);assert.ok(screen.getByText('同被引用记录（05-21），请核对。'));
+  await mount('result',savedBridge(),d);
+  const findings=within(screen.getByRole('region',{name:'存在问题'}));
+  assert.ok(findings.getByText(/同被引用记录（05-21），请核对。/));
+  assert.ok(findings.getByText(/请参考被引用记录（05-21）及其他材料。/));
   await click('下载本次结果');assert.equal(downloads.length,1);const text=await downloads[0].blob.text();
   assert.ok(text.includes('\n同被引用记录（05-21），请核对。\n请参考被引用记录（05-21）及其他材料。\n'));
   assert.ok(text.includes(`原文保留${handle}。`));assert.deepEqual(result,before);

@@ -26,7 +26,7 @@ afterEach(() => { cleanup(); hasRun = true; role = "admin"; chat = false; });
 for (const currentRole of ["admin", "member", "viewer"]) {
   for (const enabled of [false, true]) test(`B15 ${currentRole} chat=${enabled}: home content only offers run navigation`, async () => {
     role = currentRole; chat = enabled; const v = render(<Home />);
-    await v.findByText("还没有运行记录。");
+    await v.findByText("暂无你发起的运行可以查看。");
     assert.equal(v.getByRole("link", { name: "查看全部运行记录" }).getAttribute("href"), "/skill-runs");
     assert.equal(v.container.querySelector('a[href="/chat"]'), null);
     assert.equal(v.queryByText("新建对话"), null);

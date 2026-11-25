@@ -1,3 +1,4 @@
+import { DEFAULT_PLATFORM_APP_NAME } from "@/lib/branding-defaults";
 import type { DocumentParseProgress } from "@/lib/document-availability";
 import type { WorkflowCardsDisplaySnapshot } from '@/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection';
 import type { RunProgressState } from "@/lib/run-progress";
@@ -207,6 +208,10 @@ export function getPublishGateReadinessFromError(error: unknown): PublishGateRea
 }
 
 export type ReviewListItem = {
+  capability_version_id?: string | null;
+  capability_version_number?: number | null;
+  capability_version_created_at?: string | null;
+  capability_version_published_at?: string | null;
   result_status_facts?: import("./run-result-status").RunResultFacts | null;
   result_completion?: import("./check-result-completion").CheckCompletionValue;
   run_id: string;
@@ -252,6 +257,7 @@ export type ReviewListResponse = {
 };
 
 export type ReviewQuery = {
+  only_mine?: boolean;
   archived?: boolean;
   completion?: string;
   limit_code?: string;
@@ -1379,6 +1385,7 @@ export type WorkflowValidationIssue = {
 };
 
 export type SkillVersion = {
+  published_version_number?: number | null;
   workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot;
   published_at?: string | null;
   snapshot_digest?: string | null;
@@ -1816,6 +1823,8 @@ export type KbDocument = {
 };
 
 export type AuditItem = {
+  operator_display_name?: string | null;
+  object_display_name?: string | null;
   run_id: string;
   case_id: string;
   status: RunStatus;
@@ -2146,7 +2155,7 @@ export type PlatformBranding = {
 
 export const DEFAULT_PLATFORM_BRANDING: PlatformBranding = {
   institution_name: "",
-  app_name: "MedAI OS",
+  app_name: DEFAULT_PLATFORM_APP_NAME,
   app_subtitle: "AI Skill Workspace",
   login_hero_title: "知识有据，\n行动有章。",
   login_hero_description: "把组织经验沉淀为可执行、可追溯的能力。",
@@ -2776,6 +2785,7 @@ export function listPatientRecordEncounterVersions(id: string) {
   return requestJson<{ items: PatientRecordVersion[]; total: number }>(patientRecordPath(`encounters/${recordId(id)}/versions`));
 }
 export type PatientRecordRun = {
+  result_status_facts?: import("./run-result-status").RunResultFacts | null;
   result_completion?: import("./check-result-completion").CheckCompletionValue;
   record_version_status: "active" | "voided";
   run_id: string; skill_id: string; skill_version_id: string; skill_name: string;
@@ -3210,12 +3220,14 @@ export async function getChatFileParseStatus(fileId: string): Promise<{
 export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: string }, signal?: AbortSignal): Promise<ReviewListResponse> {
   return requestJson<ReviewListResponse>(
     withQuery("/skill-runs", {
+      include_legacy_outcome: "false",
       status: query.status,
       conclusion: query.conclusion,
       edited: query.edited ? "true" : undefined,
       completion: query.completion,
       limit_code: query.limit_code,
       archived: query.archived ? "true" : undefined,
+      only_mine: query.only_mine ? "true" : undefined,
       date_from: query.date_from,
       date_to: query.date_to,
       keyword: query.keyword,
@@ -7366,6 +7378,9 @@ export async function listMcpAudits(
 // --- General Task Audit ---
 
 export type GeneralTaskAuditItem = {
+  result_status_facts?: import("./run-result-status").RunResultFacts | null;
+  operator_display_name?: string | null;
+  object_display_name?: string | null;
   run_id: string;
   skill_id?: string | null;
   skill_version_id?: string | null;
@@ -11920,10 +11935,11 @@ export type ResultViewHeader = { run_id: string; skill_id: string; skill_version
 export type ResultFieldView = { key: string; label: string; type: 'choice' | 'text' | 'cited_text'; options: string[];
   multi: boolean; value: string | string[]; sources: string[]; unverified: boolean; edit?: ResultEditMark | null };
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
-  unverified: boolean; edit?: ResultEditMark | null };
+  unverified: boolean; edit?: ResultEditMark | null; reader_parts?: {text: string; reason?: string}[] };
 export type AuthorResultView = {
+  evidence_review?: {number: number; text: string; reasons: string[]}[];
   supplementary_notes?: string[];
-  item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
+  item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[]; targets?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
   writing_metrics?: { section_count: number; character_count: number; source_count: number; pending_sentence_count: number };
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
   conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;
@@ -12064,6 +12080,7 @@ export function mutateDocumentSourceVersion(fileId: string, revision: number, bo
 
 export type HisSourceRecord = {
   source_record_id: string; mc_code: string | null; visit_type: number; visit_date: string | null;
+  department?: string; primary_diagnosis?: string; diagnosis?: string;
   detail_count: number; last_read_at: string | null; read_state?: 'readable' | 'restricted' | 'unread';
   last_version_id: string | null; last_encounter_id: string | null;
 };
@@ -12306,7 +12323,7 @@ export type BatchReport = {
   confirmed?: boolean;
   can_confirm?: boolean;
   delivery_scope?: {check: string; summary: string; verification: string} | null;
-  delivery_facts?: {check: 'complete' | 'incomplete' | 'unknown'; summary: 'complete' | 'incomplete' | 'unknown'; verification: 'needs_review' | 'unknown'};
+  delivery_facts?: {check: 'complete' | 'incomplete' | 'unknown'; summary: 'complete' | 'incomplete' | 'unknown'; verification: 'needs_review' | 'unknown' | 'verified'};
   delivery_details?: {label: string; item_index: number; child_run_id?: string | null; check?: string; verification?: string}[];
   runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   parent_run_id: string;

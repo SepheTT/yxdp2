@@ -44,7 +44,8 @@ function resultView(runId: string, displayBucket?: string | null) {
   resultReads.push(displayBucket);
   const rows = summary.items.map((item) => ({ item_index: item.item_index, label: item.record_label, child_run_id: null, view: null,
     ...(item.status === "not_completed"
-      ? { state: "not_checked", bucket: "not_finished", display_bucket: "not_finished", display: "没查成", reasons: ["这份病历没有全部查完"] }
+      ? { state: "not_checked", bucket: "not_finished", display_bucket: "not_finished", display: "没查成",
+          result_completion: { reader_attention: [{group:"coverage", text:"这份病历没有全部查完", sources:["coverage_gap"]}] } }
       : { state: "legacy", bucket: "clear", display_bucket: "completed", display: "未见问题" }) }));
   const picked = rows.filter(row => !displayBucket || row.display_bucket === displayBucket);
   return { schema: "result_view/v1", source: "batch", run_id: runId, total: rows.length,

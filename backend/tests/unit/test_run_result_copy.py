@@ -167,7 +167,8 @@ class AttentionPlainTextTests(unittest.TestCase):
         self.assertFalse(any('未能说明具体原因' in t for t in texts))
         time_notice = '检查时间已用完，部分内容没查完，请人工核对。'
         self.assertIn(time_notice, texts)
-        self.assertIn('停止原因：' + stop_label('tool_call_repeated'), texts)
+        self.assertIn('部分内容没查完，请人工核对。', texts)
+        self.assertFalse(any(stop_label('tool_call_repeated') in text for text in texts))
         self.assertIn(views.ATTENTION_WORDS['patient_record_note_fact_unverified'], texts)
         self.assertIn(views.ATTENTION_WORDS['patient_record_basis_unverified'], texts)
         self.assertIn(views.REPORT_LEVEL_WORDS['issue_kept_without_sourceless_fact'], texts)

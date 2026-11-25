@@ -269,44 +269,6 @@ def _cancel_saved_version_preview_run(
     }
 
 
-def _saved_preview_status_facts(row, report, completion, snapshot):
-    from app.services.run_result_status_projection import classify_run_result, project_run_result_facts
-
-    raw_schema = snapshot.get('output_schema') or snapshot.get('output_schema_json')
-    schema = loads_json(raw_schema, {}) if isinstance(raw_schema, (dict, str)) else {}
-    contract = schema.get('result_contract') if isinstance(schema, dict) else None
-    contract = contract if isinstance(contract, dict) else {}
-    kind = classify_run_result(contract, report, version=snapshot)
-    if kind == 'unknown' and contract.get('kind') in ('text', 'file'):
-        kind = 'other'
-
-    has_published_issues = bool((completion or {}).get('issue_count'))
-    if isinstance(report, dict) and report.get('schema_version') == 'check_items/v1':
-        from app.services.check_items_contract import validate_saved
-        from app.services.common_result_exit_service import verify_submission
-
-        # Use the report seal and contract checks required by the formal detail.
-        # A failed check only downgrades the status fact for a historical preview.
-        try:
-            trial = dict(output=row.get('output'), output_object=report, trace=loads_json(row.get('trace_json'), {}) or {})
-            if not verify_submission(trial, run_id=row['run_id'], version_id=row['skill_version_id'],
-                    original_input=loads_json(row.get('inputs_json'), {}) or {}, check_input=True):
-                return project_run_result_facts(row.get('status'), 'unknown')
-            validate_saved(report)
-        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
-            return project_run_result_facts(row.get('status'), 'unknown')
-
-        scope = report.get('object_scope') or {}
-        assessed_pairs = report['completion'].get('assessed_pairs')
-        if completion and scope.get('mode') == 'scope_first/v1' and assessed_pairs == 0:
-            # Scope-only rows count as resolved, but nobody checked those items.
-            completion = {**completion, 'can_claim_clear': False}
-
-    if completion and completion.get('expected') == 0 and completion.get('checked') == 0:
-        completion = {**completion, 'can_claim_clear': False}
-    return project_run_result_facts(row.get('status'), kind, completion=completion, has_published_issues=has_published_issues)
-
-
 def _project_saved_version_preview(
     conn,
     run_id: str,
@@ -452,8 +414,10 @@ def _project_saved_version_preview(
         if result_report.get('encounter_ref') and not is_admin:
             payload['output'] = None
     snapshot = _loads('skill_version_snapshot_json', {}) or {}
-    payload['result_status_facts'] = _saved_preview_status_facts(
-        row, result_report, completion, snapshot if isinstance(snapshot, dict) else {})
+    from app.services.saved_run_status import read_authorized_run_detail_status
+    payload['result_status_facts'] = read_authorized_run_detail_status(
+        conn, run_id, user_id=user_id, role='admin' if is_admin else 'member',
+        inputs=_loads('inputs_json', {}) or {}, report=result_report, completion=completion)
     if isinstance(snapshot, dict):
         payload['skill_version_snapshot'] = {k: snapshot[k] for k in
             ('skill_id', 'skill_version_id', 'version_label', 'workflow_cards_display_snapshot',

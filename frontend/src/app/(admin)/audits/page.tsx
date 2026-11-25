@@ -180,6 +180,9 @@ function ReviewAuditTab() {
   const [dateTo, setDateTo] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const pageSize = 30;
+  const hasOperator = items.some(row => row.operator_display_name);
+  const hasObject = items.some(row => row.object_display_name);
+  const columnCount = 8 + Number(hasOperator) + Number(hasObject);
 
   const load = useCallback(async (p = page) => {
     setLoading(true);
@@ -262,6 +265,8 @@ function ReviewAuditTab() {
               <TableRow>
                 <TableHead className="w-8" />
                 <TableHead className="w-[100px]">记录</TableHead>
+                {hasOperator && <TableHead>运行人</TableHead>}
+                {hasObject && <TableHead>对象</TableHead>}
                 <TableHead className="w-[90px]">状态</TableHead>
                 <TableHead className="w-[80px]">发现数</TableHead>
                 <TableHead className="w-[140px]" title="至少有一个出处链接的发现数 ÷ 发现总数；仅表示链接覆盖，不代表原文已核验">有出处的发现占比</TableHead>
@@ -272,7 +277,7 @@ function ReviewAuditTab() {
             </TableHeader>
             <TableBody>
               {items.length === 0 ? (
-                <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">暂无审计记录</TableCell></TableRow>
+                <TableRow><TableCell colSpan={columnCount} className="text-center py-8 text-muted-foreground">暂无审计记录</TableCell></TableRow>
               ) : items.map((row) => (
                 <Collapsible key={row.run_id} asChild open={expandedId === row.run_id} onOpenChange={(open) => setExpandedId(open ? row.run_id : null)}>
                   <>
@@ -283,6 +288,8 @@ function ReviewAuditTab() {
                         </CollapsibleTrigger>
                       </TableCell>
                       <TableCell className="text-xs">历史审查</TableCell>
+                      {hasOperator && <TableCell>{row.operator_display_name || "—"}</TableCell>}
+                      {hasObject && <TableCell>{row.object_display_name || "—"}</TableCell>}
                       <TableCell><RunResultStatusBadge run={row} /></TableCell>
                       <TableCell>{row.finding_count ?? "-"}</TableCell>
                       <TableCell title={`${row.linked_finding_count ?? 0} / ${row.finding_count ?? 0} 条发现有出处`}><EvidenceBar rate={row.evidence_link_rate} /></TableCell>
@@ -296,7 +303,7 @@ function ReviewAuditTab() {
                     </TableRow>
                     <CollapsibleContent asChild>
                       <TableRow className="bg-secondary">
-                        <TableCell colSpan={8}>
+                        <TableCell colSpan={columnCount}>
                           <RunAuditStatusNote run={row} />
                           <AdminTechnicalDetails>
                           {() => <div className="grid grid-cols-2 md:grid-cols-4 gap-3 py-2 text-badge">
@@ -585,7 +592,7 @@ function GeneralTaskAuditTab() {
         <>
           <Table>
             <TableHeader><TableRow>
-              <TableHead>能力</TableHead><TableHead>运行状态</TableHead><TableHead>时间</TableHead><TableHead>操作</TableHead>
+              <TableHead>能力</TableHead><TableHead>运行人</TableHead><TableHead>对象</TableHead><TableHead>运行状态</TableHead><TableHead>时间</TableHead><TableHead>操作</TableHead>
             </TableRow></TableHeader>
             <TableBody>
               {items.map((row) => {
@@ -594,6 +601,8 @@ function GeneralTaskAuditTab() {
                 return <Fragment key={row.run_id}>
                     <TableRow>
                       <TableCell>{row.skill_name || "能力名未记录"}</TableCell>
+                      <TableCell>{row.operator_display_name || "—"}</TableCell>
+                      <TableCell className="max-w-60 break-words">{row.object_display_name || "—"}</TableCell>
                       <TableCell>
                         <RunResultStatusBadge run={row} />
                         {row.error_text && <p className="mt-1 text-xs text-muted-foreground">这次运行遇到问题，可查看运行诊断。</p>}
@@ -606,7 +615,7 @@ function GeneralTaskAuditTab() {
                         <Link href={diagnosticsHref} className="text-sm text-primary">查看运行诊断</Link>
                       </TableCell>
                     </TableRow>
-                    {expandedId === row.run_id && <TableRow className="bg-secondary"><TableCell colSpan={4}>
+                    {expandedId === row.run_id && <TableRow className="bg-secondary"><TableCell colSpan={6}>
                       <GeneralTaskAuditDetail detailState={details[row.run_id]} row={row} />
                     </TableCell></TableRow>}
                 </Fragment>;
@@ -660,7 +669,7 @@ function GeneralTaskAuditDetail({
   return (
     <div className="space-y-4 py-3">
       <p className="text-sm">开始于 {fmt(detail.started_at || detail.created_at)}{detail.ended_at && " · 结束于 " + fmt(detail.ended_at)}</p>
-      <RunAuditStatusNote run={{ status: detail.status ?? row.status }} />
+      <RunAuditStatusNote run={row} />
       {detail.output && <MarkdownRenderer content={detail.output} />}
       {detail.error && <p className="text-sm text-danger-fg">这次运行遇到问题，请查看运行诊断。</p>}
       {detail.artifacts.length > 0 && <p className="text-sm">产出文件 {detail.artifacts.length} 份</p>}

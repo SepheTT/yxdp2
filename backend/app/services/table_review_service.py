@@ -154,9 +154,18 @@ def summary_item(conn, run_id, item_index, *, user_id):
         authorize(conn, run_id, user_id)
         saved = fetch_one(conn, '''SELECT result_json FROM workflow_v2_iteration_items
             WHERE parent_run_id=%s AND item_index=%s AND profile='user_table_review/v1' FOR SHARE''', (run_id, item_index))
-    found = next((i for i in summary(conn, run_id, user_id=user_id)['items'] if i['item_index'] == item_index), None)
+    full = summary(conn, run_id, user_id=user_id)
+    found = next((i for i in full['items'] if i['item_index'] == item_index), None)
     if found is None:
         raise HTTPException(404, '对象不存在。')
+    result = found.get('result') or {}
+    if not (result.get('check_items_report') or result.get('check_runner_report')):
+        # Older findings list only submitted results; the host's coverage holds the missing checks.
+        pending = [dict(label=row['label'], reason=row['reason'])
+                   for row in (full.get('completion') or {}).get('items', [])
+                   if row.get('object_id') == str(item_index) and row.get('status') == 'not_checked']
+        if pending:
+            found = {**found, 'unchecked_checks': pending}
     if conn is None:
         return found
     from app.services.result_item_review_service import table_report

@@ -597,9 +597,12 @@ def encounter_runs(encounter_id: str, version_id: str | None = None, skill_id: s
             {base} WHERE {condition} ORDER BY gr.created_at DESC,gr.run_id DESC LIMIT %s OFFSET %s''',
             tuple([*params, limit, offset]))
     from app.services.published_version_display import published_version_numbers
+    from app.services.saved_run_status import read_authorized_run_status_facts
     numbers = published_version_numbers(conn, list({row['skill_id'] for row in rows}))
+    facts = read_authorized_run_status_facts(conn, [row['run_id'] for row in rows])
     for row in rows:
         row['published_version_number'] = numbers.get(row['skill_version_id'])
+        row['result_status_facts'] = facts.get(row['run_id'])
         _present_encounter_run(row)
     return ok({'items': rows, 'total': total})
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Literal, TypedDict
+from typing_extensions import NotRequired
 
 from app.core.database import fetch_all
 from app.services.check_result_completion import ACTIVE, FAILED, is_check_result, question_report
@@ -21,6 +22,7 @@ class RunResultFacts(TypedDict):
     has_issues: bool
     needs_manual: bool
     can_claim_clear: bool
+    summary: NotRequired[str]
 
 
 class BatchResultStatusItem(TypedDict):

@@ -9,6 +9,7 @@ import {buildPacketResultModel, reportSummary, type Finding, type ReportItem, ty
 import {ItemDetail, reportItemExplanation} from './packet-result/ItemDetail';
 import {NotesLine} from './packet-result/NotesLine';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
+import {isPlatformResultState} from '@/lib/run-result-status';
 
 const states = {
   issue: '有问题', manual_required: '需人工', not_checked: '未完成', no_concern: '未见问题', not_applicable: '不涉及',
@@ -25,12 +26,14 @@ const stopReasons: Record<string, string> = {
 type Selection = {itemIndex: number; sourceIndex?: number};
 type Model = ReturnType<typeof buildPacketResultModel>;
 
-export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId}: {
+export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, technicalAccess}: {
   report: CheckItemsReportValue; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
-  packetSummary?: PacketResultSummary; authorReferenceId?: string;
+  packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
+  technicalAccess?: boolean;
 }) {
   const model = useMemo(() => buildPacketResultModel(report), [report]);
   const summary = packetSummary || reportSummary(report, model, inProgress);
+  const referenceReason = referenceReasonInAuthor ? null : summary.referenceReason;
   const detailHeading = useId();
   const [selection, select] = useState<Selection>();
   const selected = selection && model.entries[selection.itemIndex];
@@ -39,7 +42,9 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
   const c = report.completion;
   const coverage = report.result_completion;
   const scopeNote = summary.scopeReview || coverage?.scope_note;
-  const stop = c?.stop_reason && (stopReasons[c.stop_reason] || '本次已停止，请查看逐项未完成原因');
+  const completeBeforeStop = coverage?.state === 'complete' && coverage.coverage_known && coverage.pending?.length === 0;
+  const stop = c?.stop_reason === 'tool_call_repeated' && completeBeforeStop ? null
+    : c?.stop_reason && (stopReasons[c.stop_reason] || '本次已停止，请查看逐项未完成原因');
   const runtimeLimit = coverage?.runtime_limits;
   const unfinishedGroups = new Map<string, {explanation: ReturnType<typeof reportItemExplanation>; entries: ReportItem[]}>();
   for (const entry of model.unfinished) {
@@ -53,40 +58,45 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
   const stopGrouped = [...unfinishedGroups.values()].some(group => group.explanation.title === stop
     || c.stop_reason === 'time_cap' && group.explanation.title === '检查时间已用完');
   const attention = coverage?.reader_attention?.filter(item => item.text !== coverage.label && item.text !== scopeNote &&
-    item.text !== summary.referenceReason && item.sources.some(source => ['coverage_gap', 'runtime_limits', 'stop_reasons'].includes(source))
+    item.text !== summary.referenceReason && item.sources.some(source => ['coverage_gap', 'runtime_limits', 'stop_reasons', 'evidence'].includes(source))
     && !(stopGrouped && (item.text === runtimeLimit?.message
       || item.text.includes(stop || '\0') || item.text.includes('检查时间已用完') && c.stop_reason === 'time_cap')));
+  const limitText = runtimeLimit?.message?.replace(/^停止原因：/, "");
+  const hideLimitMessage = limitText?.startsWith('工具和参数连续重复')
+    ? completeBeforeStop || attention?.some(item => item.text === '部分内容没查完，请人工核对。'
+        && item.sources.some(source => source === 'runtime_limits' || source === 'stop_reasons'))
+    : limitText?.startsWith('一致性复核只查看了部分引用')
+      ? attention?.some(item => item.text === '这份结果还有引用需要对照原文核对。' && item.sources.includes('evidence'))
+      : stopGrouped;
   const hasProjectedStop = runtimeLimit?.message || attention?.some(item => item.sources.includes('stop_reasons'));
   const stopNote = !stopGrouped && !hasProjectedStop && stop && `${stop}${table && summary.complete && !c.host_missing_pairs ? '（各项结论已全部提交）' : ''}`;
   const limitMessages = [runtimeLimit?.message, ...(runtimeLimit?.info_messages || [])];
   const stopNotes = [...new Set([...(attention?.map(item => item.text) || []), stopNote]
     .filter((note): note is string => typeof note === 'string' && !!note && !limitMessages.includes(note)))];
+  const heading = [!(headerStatus && isPlatformResultState(summary.heading)) && summary.heading,
+    summary.authorReferenceReview && '报告中有内容未核实'].filter(Boolean).join('，');
   return <div className="pr-report min-w-0 break-words" data-testid={model.layered ? 'packet-check-items-report' : 'patient-record-report'}>
     <style>{reportStyles}</style>
     <div className="pr-columns">
       <div className="min-w-0 space-y-5">
         <section className="space-y-1">
-          <h2 className={`text-xl font-semibold ${model.issues.length ? 'text-danger-fg' : model.manual.length || model.unfinishedCount ? 'text-warning-fg' : ''}`}>
-            {[summary.heading, summary.authorReferenceReview && '报告中有内容未核实'].filter(Boolean).join('，')}
-          </h2>
-          {summary.detailNote && <p className="text-sm text-muted-foreground">{summary.detailNote}</p>}
-          {(summary.referenceReason || authorReferenceId) && <p className="text-sm text-warning-fg">
-            {summary.referenceReason}
+          {heading && <h2 className={`text-xl font-semibold ${model.issues.length ? 'text-danger-fg' : model.manual.length || model.unfinishedCount ? 'text-warning-fg' : ''}`}>{heading}</h2>}
+          {!headerStatus && summary.detailNote && <p className="text-sm text-muted-foreground">{summary.detailNote}</p>}
+          {(referenceReason || authorReferenceId) && <p className="text-sm text-warning-fg">
+            {referenceReason}
             {authorReferenceId && <> <a className="text-primary underline" href={`#${authorReferenceId}`}>查看报告中未核实的内容</a></>}
           </p>}
           <p className="text-sm text-muted-foreground">
             <strong>检查范围</strong>　{model.objects.length} 个对象，{model.aspects.length} 个方面
             {model.unfinishedCount ? `，${model.unfinishedCount} 项未完成`
-              : coverage?.state === 'incomplete' ? '，本次检查未完成'
+              : coverage?.state === 'incomplete' ? headerStatus ? '' : '，本次检查未完成'
                 : summary.complete && !summary.empty && !summary.excluded ? '，全部已检查' : ''}
           </p>
-          {summary.referenceReview && <p className="text-sm text-warning-fg">{summary.referenceReview}</p>}
-          <p className="text-sm text-muted-foreground"><strong>判断标准</strong>　{summary.standard}</p>
           {scopeNote && <p className="text-sm text-muted-foreground">{scopeNote}</p>}
-          <RuntimeLimitNotice simple value={runtimeLimit} hideMessage={stopGrouped}/>
+          <RuntimeLimitNotice simple value={runtimeLimit} hideMessage={hideLimitMessage}/>
           {stopNotes.map(note => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
           {report.object_scope && <section aria-label="范围核对汇总" className="text-sm text-muted-foreground">
-            {report.overall_verdict && <p>{report.overall_verdict}</p>}
+            {report.overall_verdict && !(headerStatus && isPlatformResultState(report.overall_verdict)) && <p>{report.overall_verdict}</p>}
             <p>范围外对象 {report.object_scope.excluded_objects} 个 · 范围已核对 {c.scope_checked_pairs ?? 0} 项 · 检查已执行 {c.assessed_pairs ?? 0} 项</p>
           </section>}
           {model.layered && <NotesLine report={report}/>}
@@ -112,7 +122,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
         </section>}
       </div>
       <ItemDetail entry={current} report={report} sourceIndex={selected ? selection?.sourceIndex : undefined}
-        headingId={detailHeading} referenceGapShown={summary.referenceGapShown} tableSource={tableSource}/>
+        headingId={detailHeading} tableSource={tableSource} expanded={!!selected} technicalAccess={technicalAccess}/>
     </div>
   </div>;
 }
@@ -169,6 +179,11 @@ function FindingSection({title, groups, readOnly, select, table}: {
             {entry.reason && <p className="whitespace-pre-wrap"><MarkedText text={entry.reason}/></p>}
           </> : <p className="whitespace-pre-wrap"><span className="font-medium">{entry.object.label}</span>
             {entry.reason && <> · <MarkedText text={entry.reason}/></>}</p>}
+          {(entry.category === 'manual_required' || entry.item.evidence_warnings?.length
+            || entry.item.rejected_citations?.length) ? <button type="button" className="text-xs text-warning-fg underline"
+              onClick={() => select({itemIndex: entry.itemIndex})}>
+                {entry.category === 'manual_required' ? '需人工' : '出处待核'}
+              </button> : null}
           {entry.reviewReasons.some(reason => reason !== entry.reason) && <p className="whitespace-pre-wrap text-muted-foreground">
             <strong>转人工原因 </strong><MarkedText text={entry.reviewReasons.filter(reason => reason !== entry.reason).join('；')}/>
           </p>}

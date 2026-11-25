@@ -58,7 +58,7 @@ test('items shows normal and excluded cells without listing their reasons, regar
   assert.match(table.textContent,/项目_not_applicable.*不涉及/);
   assert.equal(view.queryByText(/原因_no_concern/),null);
   fireEvent.click(view.getByRole('button',{name:/项目_no_concern.*未见问题/}));
-  assert.match(view.getByRole('complementary',{name:'理由与原文'}).textContent,/原因_no_concern/);
+  assert.match(view.getByRole('complementary',{name:'原文'}).textContent,/原因_no_concern/);
   cleanup();
  }
 });

@@ -44,6 +44,21 @@ class TableReviewSummaryViewTests(unittest.TestCase):
                 table_review_service.summary_item(None, 'r', 5, user_id='o')
         self.assertEqual(caught.exception.status_code, 404)
 
+    def test_legacy_object_exposes_only_its_own_unchecked_checks(self):
+        from app.services.table_review_service import summary_item, summary_view
+        full = self.full()
+        full['items'][0]['result'] = {'findings': [{'verdict': '需人工'}]}
+        full['completion']['items'] = [
+            dict(object_id='0', status='manual_required', label='需人工项', reason='已经给出判断'),
+            dict(object_id='0', status='not_checked', label='数量', reason='还没有收到结论'),
+            dict(object_id='1', status='not_checked', label='另一个对象', reason='未检查'),
+        ]
+        with patch('app.services.table_review_service.summary', return_value=full):
+            item = summary_item(None, 'r', 0, user_id='o')
+        self.assertEqual(item['unchecked_checks'], [dict(label='数量', reason='还没有收到结论')])
+        self.assertNotIn('unchecked_checks', summary_view(full)['items'][0])
+        self.assertNotIn('unchecked_checks', full['items'][0])
+
     def test_optional_projection_error_is_only_present_when_it_exists(self):
         from app.services.table_review_service import summary_view
         full = self.full()
@@ -124,6 +139,31 @@ class TableReviewSummaryViewTests(unittest.TestCase):
                 get_table_review_item_endpoint('parent', 0, conn=None, include_source=True, current_user=actor)
             self.assertEqual(blocked.exception.status_code, 403)
             source.assert_not_called()
+
+
+    def test_table_endpoints_strip_error_code_from_non_admin_payloads(self):
+        from app.api.v1.skill_runs import get_table_review_item_endpoint, get_table_review_summary_endpoint
+        from app.schemas.auth import CurrentUser
+        from app.services import table_review_service
+
+        full = self.full()
+        item = full['items'][0]
+        item.update(error_code='synthetic_private_code', safe_reason='资料暂时无法读取')
+        for role in ('viewer', 'member', 'admin'):
+            with self.subTest(role=role), patch.object(table_review_service, 'summary', return_value=full), \
+                    patch.object(table_review_service, 'summary_item', return_value=item):
+                actor = CurrentUser(user_id='reader', display_name='reader', role=role, auth_method='debug')
+                summary = get_table_review_summary_endpoint('r', conn=None, current_user=actor)['data']['items'][0]
+                detail = get_table_review_item_endpoint('r', 0, conn=None, current_user=actor)['data']
+                for result in (summary, detail):
+                    self.assertEqual('error_code' in result, role == 'admin')
+                    self.assertEqual(result['safe_reason'], '资料暂时无法读取')
+                if role == 'admin':
+                    self.assertEqual(detail['error_code'], item['error_code'])
+                else:
+                    for key in ('tool_calls', 'deliveries', 'child_run'):
+                        self.assertNotIn(key, detail)
+                self.assertEqual(item['error_code'], 'synthetic_private_code')
 
 
 if __name__ == '__main__':

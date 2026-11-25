@@ -1,7 +1,9 @@
 """Shared read projection for run lists and the authorized formal detail."""
 
 from app.core.database import fetch_all, loads_json
-from app.services.check_result_completion import ACTIVE, FAILED, derive, question_report, saved_trace
+from app.services.check_result_completion import (
+    ACTIVE, FAILED, derive, is_published_record_issue, question_report, record_issue_review_item, saved_trace,
+)
 from app.services.run_result_status_projection import (
     classify_run_result, project_batch_result_facts, project_run_result_facts,
 )
@@ -16,6 +18,59 @@ def _bound_record(row, report):
     return bool(row.get('record_version_id') and report.get('encounter_ref') == {
         'encounter_id': row.get('encounter_id'), 'version_id': row['record_version_id'],
     })
+
+
+def _unfinished_summary(status, completion=None, error_stage=None):
+    from app.services.result_display import reader_text
+    from app.services.skill_result_view_service import _reader_stop, _sentence
+
+    completion = completion or {}
+    stops = completion.get('stop_reasons') or []
+    pending = completion.get('pending') or []
+    reason = next(iter(stops), None) or next((item.get('reason') for item in pending if item.get('reason')), None)
+    if reason:
+        notice = _reader_stop(reason)
+        return _sentence(reader_text(notice.split('，', 1)[0] if notice else reason))[:100]
+    if status == 'cancelled':
+        return '本次运行已停止'
+    if error_stage in ('preparation', 'prepare'):
+        return '所需材料尚未准备好'
+    if status in FAILED or status == 'partial_failed':
+        return '处理过程中出错，打开结果可查看详情'
+    return '还有内容没处理完'
+
+
+def project_verified_report(status, kind, report, *, trace, version=None, object_label=None):
+    from app.services.skill_result_view_service import representative_report_item
+
+    ledger = report
+    if report.get('evidence_policy') == 'layered_evidence/v1':
+        # Raw answers remain available for review; only adopted results can publish findings.
+        report = {**report, 'items': [item if item['adoption_status'] == 'adopted'
+            else {**item, 'completion_state': 'not_checked'} for item in report['items']]}
+    completion = derive(report, status=status, trace=trace, version=version)
+    if not completion['expected'] or (
+        (report.get('object_scope') or {}).get('mode') == 'scope_first/v1'
+        and (report.get('completion') or {}).get('assessed_pairs') == 0
+    ):
+        completion['can_claim_clear'] = False
+    facts = project_run_result_facts(status, kind, completion=completion,
+                                    has_published_issues=bool(completion['issue_count']))
+    summary = None
+    if facts['state'] == 'incomplete' and not facts['has_issues']:
+        summary = _unfinished_summary(status, completion)
+    elif ledger.get('schema_version') in ('check_items/v1', 'check_runner/v1'):
+        code = 'issue' if facts['has_issues'] else 'manual_required'
+        summary = representative_report_item(ledger, code, object_label)
+    elif kind == 'check' and report.get('encounter_ref'):
+        if facts['has_issues']:
+            summary = next((record_issue_review_item(issue)['label'] for issue in report.get('issues') or []
+                            if is_published_record_issue(issue)), None)
+        elif facts['needs_manual']:
+            summary = next((item['label'] for item in completion['manual']), None)
+    if summary:
+        facts['summary'] = summary
+    return facts
 
 
 def _project_saved_run(row):
@@ -38,8 +93,13 @@ def _project_saved_run(row):
         return project_batch_result_facts(row['status'], classify_run_result(contract, declared_kind=declared_kind), [])
 
     kind = classify_run_result(contract, report, declared_kind=declared_kind, version=version)
+    if kind == 'unknown' and (row.get('is_floor_report') or contract.get('kind') in ('text', 'json', 'file')):
+        kind = 'other'
     fallback = project_run_result_facts(row['status'], kind)
-    if kind != 'check' or not report or row['status'] in ACTIVE or not row.get('skill_version_id'):
+    if fallback['state'] == 'incomplete':
+        fallback['summary'] = _unfinished_summary(row['status'], error_stage=row.get('error_stage'))
+    record_question = kind == 'other' and question_report(report, version)
+    if (kind != 'check' and not record_question) or not report or row['status'] in ACTIVE or not row.get('skill_version_id'):
         return fallback
 
     try:
@@ -61,10 +121,6 @@ def _project_saved_run(row):
                     or report.get('record_reading_contract') and not _bound_record(row, report)
                     or report['evidence_floor'] != agent.get('evidence_floor')):
                 return fallback
-            if report.get('evidence_policy') == 'layered_evidence/v1':
-                # Raw answers remain available for review; only the adopted result can publish an issue.
-                report = {**report, 'items': [item if item['adoption_status'] == 'adopted'
-                    else {**item, 'completion_state': 'not_checked'} for item in report['items']]}
         elif report.get('schema_version') == 'check_runner/v1':
             from app.services.check_runner import report as check_runner
             binding = report.get('binding') or {}
@@ -83,12 +139,7 @@ def _project_saved_run(row):
                     or gate.get('record_evidence_status') != report['record_evidence_status']):
                 return fallback
 
-        completion = derive(report, status=row['status'], trace=trace, version=version)
-        # An empty checklist cannot establish that the reader's material is clear.
-        if not completion['expected']:
-            completion['can_claim_clear'] = False
-        return project_run_result_facts(row['status'], kind, completion=completion,
-                                        has_published_issues=bool(completion['issue_count']))
+        return project_verified_report(row['status'], kind, report, trace=trace, version=version)
     except (ValueError, KeyError, TypeError, AttributeError):
         # A saved row that fails proof contributes only its execution state.
         return fallback
@@ -107,8 +158,10 @@ def read_authorized_run_status_facts(conn, authorized_run_ids):
     interrupted = sorted(FAILED | {'partial_failed', 'interrupted'})
     rows = fetch_all(conn, r"""
         WITH candidates AS MATERIALIZED (
-            SELECT r.run_id, r.status, r.skill_version_id, r.skill_id, r.skill_version_snapshot_json,
+            SELECT r.run_id, r.status, r.error_stage, r.skill_version_id, r.skill_id, r.skill_version_snapshot_json,
                 b.encounter_id, b.version_id AS record_version_id,
+                substring(r.output_object_json from 1 for 100) ~
+                    '^[[:space:]]*[{][[:space:]]*"schema_version"[[:space:]]*:[[:space:]]*"evidence_floor/v1"' AS is_floor_report,
                 CASE WHEN (strpos(COALESCE(r.inputs_json, ''), '"_batch_check"') > 0
                        OR strpos(COALESCE(r.inputs_json, ''), '"_table_review"') > 0)
                        AND r.inputs_json IS JSON OBJECT
@@ -147,3 +200,25 @@ def read_authorized_run_status_facts(conn, authorized_run_ids):
           LEFT JOIN skill_versions v ON v.skill_id = c.skill_id AND v.skill_version_id = c.skill_version_id
     """, (sorted(ACTIVE), interrupted, interrupted, list(authorized_run_ids)))
     return {row['run_id']: _project_saved_run(row) for row in rows}
+
+
+def read_authorized_run_detail_status(conn, run_id, *, user_id, role, inputs, report=None, completion=None):
+    """Detail alone can verify the batch's child results."""
+    facts = read_authorized_run_status_facts(conn, [run_id]).get(run_id)
+    if facts and facts['state'] != 'processing' and (inputs.get('_batch_check') or inputs.get('_table_review')):
+        from app.services.skill_result_view_service import ResultViewError, batch_status
+
+        try:
+            return batch_status(conn, run_id, user_id=user_id, role=role) or facts
+        except ResultViewError:
+            pass
+    writing = report.get('record_writing') if isinstance(report, dict) else None
+    if (facts and facts['kind'] == 'other' and facts['state'] == 'complete'
+            and isinstance(writing, dict) and completion and completion.get('record_writing')
+            and completion['state'] == 'incomplete'):
+        from app.services.material_blocks.record_writing import writing_checkpoint_present
+
+        if writing_checkpoint_present(writing):
+            # Only the authorized detail has checked the saved body and its source excerpts.
+            return {**facts, 'state': 'incomplete', 'summary': _unfinished_summary('success', completion)}
+    return facts

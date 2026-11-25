@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
-import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormSectionKey, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type AuthoringFormAssetRole, type SkillTableColumn } from "@/lib/api";
+import { getCapabilityEditor, getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormSectionKey, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type AuthoringFormAssetRole, type SkillTableColumn } from "@/lib/api";
 import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, type UploadedAsset } from "./AssetRoleDialog";
 import { AttachedMaterials } from "./AttachedMaterials";
@@ -27,7 +27,7 @@ import { TrialPanel } from "./TrialPanel";
 import { TrialCompare } from "./TrialCompare";
 import type { TrialReadback } from "./TrialResult";
 import { SectionFields } from "./SectionFields";
-import { assetName, mainAssetRoles, materialCopy, processingOptions, sections, emptyForm } from "./form-content";
+import { assetName, mainAssetRoles, materialCopy, processingOptions, referenceAssetRole, sections, emptyForm } from "./form-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { normalizeStudioReturnHref, workflowChildFormHref, workflowParentFormHref, workflowCardEditingHref } from "@/lib/skill-studio-navigation";
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
@@ -76,6 +76,29 @@ export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; v
 function FormEntryPage() {
   const router = useRouter();
   const state = useAuthoringForm();
+  const params = useSearchParams();
+  const restoreSkillId = params.get("skill_id");
+  const restoreVersionId = params.get("version_id");
+  const restoreUnavailable = state.loadErrorCode === "form_version_source_unavailable";
+  const [publishedEditor, setPublishedEditor] = useState<{ skillId: string; restoreVersionId: string | null; href: string } | null>(null);
+  const publishedEditorHref = publishedEditor?.skillId === restoreSkillId && publishedEditor.restoreVersionId === restoreVersionId
+    ? publishedEditor.href : null;
+
+  useEffect(() => {
+    setPublishedEditor(null);
+    if (!restoreUnavailable || !restoreSkillId) return;
+    let live = true;
+    void listSkillVersions(restoreSkillId).then(versions => {
+      const published = versions.find(version => version.is_published);
+      if (!published || published.skill_version_id === restoreVersionId) return null;
+      return getCapabilityEditor(restoreSkillId, published.skill_version_id);
+    }).then(editor => {
+      if (live && editor?.editor_kind === "form" && editor.editor_url) {
+        setPublishedEditor({ skillId: restoreSkillId, restoreVersionId, href: editor.editor_url });
+      }
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [restoreUnavailable, restoreSkillId, restoreVersionId]);
   const [returnTo, setReturnTo] = useState("/skill-studio");
   const [recordEntry, setRecordEntry] = useState(false);
   const [recordChoice, setRecordChoice] = useState<{text: string; kind: 'clarify' | 'unavailable'; question?: string} | null>(null);
@@ -95,7 +118,7 @@ function FormEntryPage() {
   const childGenerated = state.generationStale || state.dirty ? null : state.generated;
   const childSkillId = childGenerated?.skill_id;
   const childVersionId = childGenerated?.version_id;
-  const isWorkflowChild = !!useSearchParams().get('workflow_context');
+  const isWorkflowChild = !!params.get('workflow_context');
   const publicationRead = useRef(0);
   const updatePublication = useCallback((id: string, published: boolean) => {
     publicationRead.current++;
@@ -423,14 +446,18 @@ function FormEntryPage() {
     }) : state.prepare();
   }
 
+  const referenceScope = state.draft?.reference_scope;
+  const draftBasis = new Set(form.basis_file_ids);
+  const currentBasis = new Set(referenceScope?.current.flatMap(item => item.file_id ? [item.file_id] : []));
+  const addedBasis = [...draftBasis].filter(id => !currentBasis.has(id)).length;
+  const removedBasis = [...currentBasis].filter(id => !draftBasis.has(id)).length;
   const basisField = (includeAction = true) => <div className="space-y-3">
     {includeAction && <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPickerOpen(true)}>{form.mode !== "workflow" && form.processing === "document" ? "选择要整理的文档（必选）" : "选择依据资料"}</Button>}
-    {state.draft?.reference_scope && <div className="space-y-1 text-xs" role="status">
-      <p>当前正式依据 {state.draft.reference_scope.current.length} 份；草稿依据 {new Set(form.basis_file_ids).size} 份。</p>
-      <p>资料变更在发布时生效。生成后先用草稿资料试跑；发布前的正式运行、批量和流程继续使用当前正式依据。发布时请避开仍在执行的旧任务。</p>
-      {state.draft.reference_scope.baseline_changed && <p>正式版本或资料已有变化，请保留草稿原文，从当前已发布版重新核对资料后生成。</p>}
-      <p>待发布：新增 {form.basis_file_ids.filter(id => !state.draft!.reference_scope!.current.some(item => item.file_id === id)).length} 份，移除 {state.draft.reference_scope.current.filter(item => item.file_id && !form.basis_file_ids.includes(item.file_id)).length} 份。</p>
-      {state.draft.reference_scope.current.filter(item => item.status !== '可用').map(item => <p key={item.doc_id}>{item.file_id ? names[item.file_id] || item.file_id : item.doc_id}：{item.status}</p>)}
+    {referenceScope && <div className="space-y-1 text-xs" role="status">
+      <p>当前正式依据 {referenceScope.current.length} 份；草稿依据 {draftBasis.size} 份。</p>
+      {addedBasis + removedBasis > 0 && <p>待发布：新增 {addedBasis} 份，移除 {removedBasis} 份。试跑先用草稿资料。</p>}
+      {referenceScope.baseline_changed && <p>正式版本或资料已有变化，请保留草稿原文，从当前已发布版重新核对资料后生成。</p>}
+      {referenceScope.current.filter(item => item.status !== '可用').map(item => <p key={item.doc_id}>{(item.file_id && names[item.file_id]) || "依据资料"}：{item.file_id ? item.status : "找不到原文件，暂时无法更改"}</p>)}
     </div>}
     {form.basis_file_ids.map(id => <div key={id} className="flex min-w-0 items-start gap-2 rounded-md bg-secondary p-3 text-xs">
       <FileText className="size-4 shrink-0" /><div className="min-w-0 flex-1"><p className="break-all">{names[id] || "文件信息暂不可用"}</p>
@@ -526,7 +553,7 @@ function FormEntryPage() {
             查原文、标出处<span className="text-xs font-normal text-muted-foreground">从资料库选择。有页码时可显示页码。</span>
           </Button>}
           <Button type="button" variant="outline" className="h-auto flex-col items-start whitespace-normal p-3 text-left" disabled={disabled || busy || uploading} onClick={() => openAttachmentUpload("reference")}>
-            只附上供阅读<span className="text-xs font-normal text-muted-foreground">上传后随能力保存。</span>
+            {referenceAssetRole.title}<span className="text-xs font-normal text-muted-foreground">{referenceAssetRole.hint}</span>
           </Button>
         </div>
         {abilityProcessing !== "document" && basisField(false)}
@@ -769,7 +796,13 @@ function FormEntryPage() {
     && (new URL(window.location.href).searchParams.has('draft_id')
       || new URL(window.location.href).searchParams.has('skill_id'));
   if (awaitingRestore) return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'继续填写'}]}/><Main>
-    {state.error ? <div role="alert"><p>{state.error}</p><Button variant="outline" onClick={()=>void state.load(state.loadFailedId||new URL(window.location.href).searchParams.get('draft_id')||'version')}>重新加载填写内容</Button></div>
+    {state.error ? <div role="alert" className="space-y-3">
+      <p>{state.error}</p>
+      {restoreUnavailable ? <div className="flex gap-2">
+        <Button asChild variant="outline"><a href="/skill-studio/create">新建能力</a></Button>
+        {publishedEditorHref && <Button asChild><a href={publishedEditorHref}>从当前发布版重新编辑</a></Button>}
+      </div> : <Button variant="outline" onClick={() => void state.load(state.loadFailedId || params.get("draft_id") || "version")}>重新加载填写内容</Button>}
+    </div>
       : <p role="status">正在加载保存的填写内容…</p>}
   </Main></>;
   if(!workflow&&form.creation_intent?.kind==='writing'&&!showDescribe)return <>

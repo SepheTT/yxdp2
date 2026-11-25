@@ -1,7 +1,9 @@
 """Offline regression for the exact private-install read grant and run ownership."""
-import sqlite3
+import os
 import unittest
 from unittest.mock import patch
+import psycopg
+from psycopg.rows import dict_row
 from fastapi import HTTPException
 from app.api.v1.skills import get_skill_item, get_skill_versions
 from app.schemas.auth import CurrentUser
@@ -11,26 +13,20 @@ from app.services import skill_service, skill_resources_service as resources
 
 class EntryAuditPermissionsTests(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
-        self.conn.row_factory = sqlite3.Row
-        self.conn.executescript('''CREATE TABLE skill_versions(
+        self.conn = psycopg.connect(os.environ['TEST_PG_DSN'], row_factory=dict_row)
+        self.addCleanup(self.conn.close)
+        self.conn.execute('''CREATE TEMP TABLE skill_versions(
                 skill_version_id TEXT, skill_id TEXT, is_published INT, version_label TEXT,
-                created_at TEXT DEFAULT '2026-10-13');
-            CREATE TABLE skill_installs(installed_skill_id TEXT, installed_version_id TEXT, user_id TEXT, status TEXT, installed_at TEXT);
+                created_at TEXT DEFAULT '2026-10-13', release_note TEXT, snapshot_digest TEXT);
+            CREATE TEMP TABLE skill_installs(installed_skill_id TEXT, installed_version_id TEXT, user_id TEXT, status TEXT, installed_at TEXT);
             INSERT INTO skill_versions (skill_version_id, skill_id, is_published, version_label)
             VALUES ('installed','private',1,'installed'),('other','private',1,'other'),
                    ('draft','private',0,'draft'),('foreign','another',1,'foreign');
             INSERT INTO skill_installs VALUES ('private','installed','installer','active','2026-10-13');''')
         self.skill = {'skill_id': 'private', 'owner_user_id': 'owner', 'updated_by': 'editor', 'visibility_scope': 'user'}
         self.actor = CurrentUser(user_id='installer', role='member', display_name='synthetic', auth_method='test')
-        self.grant = patch('app.services.skill_access_policy.fetch_one', side_effect=self.fetch)
-        self.grant.start()
-        self.addCleanup(self.grant.stop)
-        self.addCleanup(self.conn.close)
-
     def fetch(self, _conn, query, params):
-        row = self.conn.execute(query.replace('%s', '?'), params).fetchone()
-        return dict(row) if row else None
+        return self.conn.execute(query, params).fetchone()
 
     def test_install_reads_only_published_pin_and_public_fields(self):
         versions = [{'skill_id': 'private', 'skill_version_id': vid, 'is_published': vid != 'draft',
@@ -41,6 +37,7 @@ class EntryAuditPermissionsTests(unittest.TestCase):
         self.assertEqual([v['skill_version_id'] for v in result], ['installed'])
         self.assertNotIn('compiled_dsl', result[0])
         self.assertNotIn('authoring_meta', result[0])
+        self.assertEqual(result[0]['published_version_number'], 1)
         self.assertEqual(result[0]['workflow_cards_display_snapshot'], {'public': True})
         self.assertEqual(listing.call_args.kwargs['version_id'], 'installed')
 

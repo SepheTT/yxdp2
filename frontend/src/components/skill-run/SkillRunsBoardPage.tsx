@@ -70,7 +70,7 @@ import {
   isCancellableSkillRunStatus,
   SKILL_RUN_STATUS_META,
 } from "./skillRunStatus";
-import { getRunResultStatus } from "@/lib/run-result-status";
+import { getRunResultStatus, getRunResultSummary } from "@/lib/run-result-status";
 import { executionDuration } from "@/lib/execution-duration";
 
 const ALL_VALUE = "__all__";
@@ -707,7 +707,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                         const displaySubtitle = getSkillRunDisplaySubtitle(record);
                         const duration = listDuration(record.duration_ms);
                         const detailHref = skillRunDetailHref(record.run_id, returnHref);
-                        const conclusion = getRunResultStatus(record);
+                        const summary = getRunResultSummary(record);
                         const canCancel =
                           canExecuteOwnedRun(authUser, record.operator) &&
                           isCancellableSkillRunStatus(record.status);
@@ -733,11 +733,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                               <RunResultStatusBadge run={record} />
                             </TableCell>
                             <TableCell className="align-top text-caption-light">
-                              {conclusion?.label === "有问题" ? (
-                                <Link href={detailHref} className="text-primary hover:underline">查看详情了解问题</Link>
-                              ) : record.result_completion?.state === "incomplete" ? (
-                                <Link href={detailHref} className="text-primary hover:underline">查看未完成原因</Link>
-                              ) : "—"}
+                              {summary && <Link href={detailHref} className="text-primary hover:underline">{summary}</Link>}
                             </TableCell>
                             <TableCell className="align-top">
                               <div className="space-y-1">

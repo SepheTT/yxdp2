@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 import React from "react";
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost' });
-for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document,
+for (const [key, value] of Object.entries({ window: dom.window, self: dom.window, document: dom.window.document,
   navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, Node: dom.window.Node,
   NodeFilter: dom.window.NodeFilter, DocumentFragment: dom.window.DocumentFragment,
   MutationObserver: dom.window.MutationObserver, Event: dom.window.Event, CustomEvent: dom.window.CustomEvent,
