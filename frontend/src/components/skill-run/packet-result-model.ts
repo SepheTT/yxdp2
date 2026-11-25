@@ -1,4 +1,4 @@
-import {cleanSourceTitle} from "@/lib/result-markdown";
+import {cleanSourceTitle, readerCitationNotice} from "@/lib/result-markdown";
 import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
 import {frozenRecordLabel} from '@/lib/record-field-labels';
 import {resultObjectLabel} from '@/lib/result-reader-labels';
@@ -25,6 +25,16 @@ export type ReportItem = {
 };
 export type Finding = {items: ReportItem[]; name: string; aspect: Aspect; recommendation: string};
 
+function tableObjectName(items: CheckItem[]) {
+  const fields = items.flatMap(item => item.basis.flatMap(basis =>
+    basis.role === 'object_original' && basis.fields ? [basis.fields] : []));
+  for (const key of ['名称', '项目名称', '药品名称', '检验项目', '检查项目', '收费项目', '条目名称', '行标识']) {
+    const names = new Set(fields.map(row => row[key]).flatMap(value =>
+      typeof value === 'string' && value.trim() ? [value.trim()] : []));
+    if (names.size === 1) return [...names][0];
+  }
+}
+
 function objectsFor(report: CheckItemsReportValue, ids: string[]) {
   const frozen = new Map(report.coverage_snapshot?.objects?.map(o => [o.object_id, o]));
   const byObject = new Map<string, CheckItem[]>();
@@ -48,16 +58,21 @@ function objectsFor(report: CheckItemsReportValue, ids: string[]) {
     const rowNames = rows.length > 1 && rows.at(-1)! - rows[0] + 1 === rows.length
       ? `${rows[0]} 至 ${rows.at(-1)}` : rows.join('、');
     const rowLabel = rows.length ? `第 ${rowNames} 行` : undefined;
-    return {id, name: resultObjectLabel(!name || name === id ? '' : name, index + 1),
-      label: report.table_review_contract ? evidencedRows.length ? `原表${rowLabel}` : '' : frozenRecordLabel(fields, dates), rowLabel};
+    const readable = name && name !== id && !/^(?:对象\s*|记录\s+)\d+$/.test(resultObjectLabel(name, index + 1)) ? name : '';
+    const displayName = report.table_review_contract ? tableObjectName(items) || readable || rowLabel : name === id ? '' : name;
+    return {id, name: resultObjectLabel(displayName || '', index + 1),
+      label: report.table_review_contract ? evidencedRows.length && displayName !== rowLabel ? `原表${rowLabel}` : '' : frozenRecordLabel(fields, dates), rowLabel};
   });
   const counts = new Map<string, number>();
   for (const object of objects) {
     const key = JSON.stringify([object.name, object.label]);
     counts.set(key, (counts.get(key) || 0) + 1);
   }
-  return objects.map((object, index) => ({...object, label: !object.label || (counts.get(JSON.stringify([object.name, object.label])) || 0) > 1
-      ? [object.label, `记录 ${index + 1}`].filter(Boolean).join(' · ') : object.label}));
+  return objects.map((object, index) => {
+    const repeated = (counts.get(JSON.stringify([object.name, object.label])) || 0) > 1;
+    const needsNumber = !object.label && object.name !== object.rowLabel || repeated;
+    return {...object, label:needsNumber ? [object.label, `记录 ${index + 1}`].filter(Boolean).join(' · ') : object.label};
+  });
 }
 
 // The trial text export retains its existing object-handle formatting.
@@ -125,7 +140,7 @@ function evidenceLabels(item: CheckItem, unfinished: boolean, report: CheckItems
     if (basis.role === 'local_rule_original') return isSkillRule(basis, report) ? '技能规则原文' : '本院规则原文';
     const name = cleanSourceTitle(basis.document_name || "");
     if (basis.role === 'reference_original' && name) return `依据资料《${name}》`;
-    const description = name || (basis.role === 'background' && typeof basis.quote === 'string' ? basis.quote.split('\n')[0].slice(0, 24) : '');
+    const description = name || (basis.role === 'background' && typeof basis.quote === 'string' ? cleanSourceTitle(basis.quote.split('\n')[0]).slice(0, 24) : '');
     return [`依据原文第${number}条`, description].filter(Boolean).join(' · ');
   });
   const counts = new Map<string, number>();
@@ -145,9 +160,10 @@ function reportEvidenceRefLabels(item: CheckItem, excerpts: EvidenceLabel[]): Ma
     if (!ref) continue;
     const excerpt = excerpts[index];
     const byBase = byRef.get(ref) ?? new Map<string, number[]>();
-    const ordinals = byBase.get(excerpt.base) ?? [];
+    const base = excerpt.base.startsWith('依据原文第') ? excerpt.base.split(' · ', 1)[0] : excerpt.base;
+    const ordinals = byBase.get(base) ?? [];
     ordinals.push(...excerpt.ordinals);
-    byBase.set(excerpt.base, ordinals);
+    byBase.set(base, ordinals);
     byRef.set(ref, byBase);
   }
   return new Map([...byRef].map(([ref, labels]) => [
@@ -175,13 +191,19 @@ export function displayProse(text: string, item: CheckItem, report: CheckItemsRe
   if (!text) return text;
   const refs = referenceLabels ?? evidenceRefLabels(item);
   const aliases = report.coverage_snapshot?.packet_v2?.answer_contract?.label_aliases || {};
-  return replaceObjectHandles(text, handleLabels)
+  return displayFindingProse(replaceObjectHandles(text, handleLabels))
     .replace(EVIDENCE_RANGE, '多条材料')
     .replace(EVIDENCE_REF, ref => refs.get(ref) ?? '其他材料')
+    .replace(/背景资料\s*依据原文第(\d+)条/g, '背景资料第$1条')
+    .replace(/规则\s*((?:本院|技能)规则原文)/g, '$1')
     .replace(LABEL_CODE, code => {
       const words = Object.entries(aliases).filter(([, value]) => value === code).map(([word]) => word);
       return words.length === 1 ? words[0] : packetLabels[CODE_CATEGORY[code]];
     });
+}
+
+export function displayFindingProse(text: string) {
+  return readerCitationNotice(text).replace(/^(\s*(?:【需人工】\s*)?)I\d+\s*[:：]\s*/gm, '$1').trim();
 }
 
 export function buildPacketResultModel(report: CheckItemsReportValue) {
@@ -212,7 +234,8 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
     const raw = category === 'not_checked' && !blockedOriginal
       ? item.raw_answer?.reason ?? (item.origin === 'host_missing' ? '' : item.reason) : '';
     const reviewReasons = !layered && category === 'manual_required'
-      ? [...new Set(item.review_reasons || [])].filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason)) : [];
+      ? [...new Set((item.review_reasons || []).filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason))
+          .map(readerCitationNotice))] : [];
     return {item, itemIndex, category, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
       sourceLabels, reviewReasons, blockedOriginal, reason: showText(item.reason), rawReason: showText(raw), recommendation: showText(item.recommendation)};
   });
@@ -303,5 +326,6 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
   } else if (manual.groups) heading = manualText;
 
   const detailNote = heading === '已完成' ? '这次没有记录检查结论' : '';
-  return {heading, complete, empty, excluded, processing, referenceReason, authorReferenceReview, scopeReview, detailNote};
+  const tableIssueTypes = report.table_review_contract ? [...new Set(model.issues.map(group => group.aspect.label))] : undefined;
+  return {heading, complete, empty, excluded, processing, referenceReason, authorReferenceReview, scopeReview, detailNote, tableIssueTypes};
 }

@@ -14,7 +14,7 @@ export type CheckItem = {
   completion_state?: 'done' | 'manual_required' | 'not_checked';
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
   basis: (OriginalSource & { quote: string; wire_ref?: string; role: 'object_original' | 'reference_original' | 'local_rule_original' | 'background' | 'calculation'; source_role?: string; rule_id?: string; rule_origin?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number;
-    version_id?: string; parse_run_id?: string; table_ref?: Record<string, unknown>; column_name?: string; cell_ref?: import('@/lib/api').ResultSource['cell_ref'] })[];
+    version_id?: string; parse_run_id?: string; table_ref?: Record<string, unknown>; column_name?: string; fields?: Record<string, unknown>; cell_ref?: import('@/lib/api').ResultSource['cell_ref'] })[];
   basis_status: { object_original: string; reference_original: string; local_rule_original?: string }; evidence_floor_verdict: string;
   execution_errors?: string[]; hard_failures?: string[]; format_errors?: string[];
   gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
@@ -23,7 +23,7 @@ export type CheckItem = {
   execution_status?: 'completed' | 'uncompleted' | 'host_completed';
   policy_applied?: boolean; policy_notice?: string; general_policy_topic_refs?: string[]; basis_mode?: string | null;
   evidence_warnings?: {code: string; ref?: string; mentions?: unknown}[];
-  preparation_warnings?: {code: string; notice: string; discarded_count: number; discarded: {segment_id: string; proposal_index: number; code?: string; relation_gap?: unknown}[]}[];
+  preparation_warnings?: {code: string; notice?: string; discarded_count?: number; discarded?: {segment_id: string; proposal_index: number; code?: string; relation_gap?: unknown}[]}[];
 };
 export type CheckItemsReportValue = {
   result_completion?: CheckCompletionValue;

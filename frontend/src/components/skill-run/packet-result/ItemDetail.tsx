@@ -34,9 +34,18 @@ function Supplement({source}: {source: Basis}) {
   </div>;
 }
 
-function Warning({code}: {code: string}) {
-  const text = evidenceWarningText(code);
-  return text ? <p className="text-sm text-warning-fg">{text}</p> : null;
+function sourceReview(item: CheckItem, basis: Basis) {
+  const warnings = (item.evidence_warnings || []).filter(warning => !!warning.ref &&
+    (warning.ref === basis.wire_ref || warning.ref === basis.source_ref));
+  const status = basis.record_evidence_status || (basis.role === 'object_original' ? item.basis_status.object_original
+    : basis.role === 'reference_original' ? item.basis_status.reference_original : basis.role === 'local_rule_original' ? item.basis_status.local_rule_original : undefined);
+  const unchecked = ['unverified', 'blocked', 'not_found', 'partial'].includes(status || '')
+    || warnings.some(warning => warning.code === 'literal_quote_unverified' || warning.code === 'quote_missing');
+  const messages = warnings.map(warning => evidenceWarningText(warning.code)).filter((text): text is string => !!text);
+  if (unchecked && !warnings.some(warning => ['literal_quote_unverified', 'quote_missing'].includes(warning.code))) {
+    messages.push('这段引用文字尚未与原文对应，请打开原文核对。');
+  }
+  return {status, unchecked, messages};
 }
 
 function usePdfPage(source: ResultSource | undefined) {
@@ -53,18 +62,13 @@ function usePdfPage(source: ResultSource | undefined) {
   return page;
 }
 
-function SourceCard({entry, index, report, tableSource, technicalAccess}: {
+function SourceCard({entry, index, report, tableSource, technicalAccess, localNotice}: {
   entry: ReportItem; index: number; report: CheckItemsReportValue; tableSource?: TableSourceOwner;
-  technicalAccess?: boolean;
+  technicalAccess?: boolean; localNotice?: string;
 }) {
   const [showTable, setShowTable] = useState(false);
   const {item} = entry, basis = item.basis[index];
-  const warnings = (item.evidence_warnings || []).filter(warning => !!warning.ref &&
-    (warning.ref === basis.wire_ref || warning.ref === basis.source_ref));
-  const status = basis.record_evidence_status || (basis.role === 'object_original' ? item.basis_status.object_original
-    : basis.role === 'reference_original' ? item.basis_status.reference_original : basis.role === 'local_rule_original' ? item.basis_status.local_rule_original : undefined);
-  const unchecked = ['unverified', 'blocked', 'not_found', 'partial'].includes(status || '')
-    || warnings.some(warning => warning.code === 'literal_quote_unverified' || warning.code === 'quote_missing');
+  const {status, unchecked, messages} = sourceReview(item, basis);
   const recordSource = basis.role === 'object_original' || basis.role === 'background';
   const supplementary = basis.source_kind === 'supplement' || basis.channel?.startsWith('supplement');
   const location = basis.role === 'local_rule_original'
@@ -94,8 +98,7 @@ function SourceCard({entry, index, report, tableSource, technicalAccess}: {
     </div>
     {!isLayeredReport(report) && basis.role === 'local_rule_original' && ['verified', '已核对依据'].includes(status || '') &&
       <p className="text-xs text-muted-foreground">{isSkillRule(basis, report) ? '技能规则' : '本院规则'}引文：引文已核对</p>}
-    {unchecked && !warnings.some(warning => ['literal_quote_unverified', 'quote_missing'].includes(warning.code)) &&
-      <p className="text-sm text-warning-fg">这段引用文字尚未与原文对应，请打开原文核对。</p>}
+    {messages.length > 0 && !localNotice && <span className="text-xs text-warning-fg" title={messages.join(' ')}>出处待核</span>}
     {(spreadsheet || pdf) && <button type="button" className="text-sm text-primary underline" aria-expanded={showTable}
       onClick={() => setShowTable(!showTable)}>{showTable ? '收起原行' : '查看原行'}</button>}
     {tableOpened && <TableRecord source={readerTableSource(basis)} runId={tableSource?.runId} itemIndex={tableSource?.itemIndex}
@@ -114,7 +117,7 @@ function SourceCard({entry, index, report, tableSource, technicalAccess}: {
     </blockquote>
       : <p className="text-sm text-muted-foreground">本项未提供原文摘录。</p>)}
     {supplementary && <Supplement source={basis}/>}
-    {warnings.map((warning, index) => <Warning key={index} code={warning.code}/>)}
+    {localNotice && <p className="text-sm text-warning-fg">{localNotice}</p>}
     {technicalAccess === true && basis.role === 'local_rule_original' && (basis.rule_id || basis.skill_version_id) &&
       <AdminTechnicalDetails authorized title="出处技术详情">{() => <p>
         {[basis.rule_id, basis.skill_version_id && `技能版本 ${basis.skill_version_id}`].filter(Boolean).join(' · ')}
@@ -148,13 +151,35 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
   tableSource?: TableSourceOwner; expanded: boolean; technicalAccess?: boolean;
 }) {
   const {item, category} = entry;
+  const [originalOpen, setOriginalOpen] = useState(expanded);
+  useEffect(() => { setOriginalOpen(expanded); }, [expanded, sourceIndex]);
   const unfinished = category === 'not_checked';
   const layered = isLayeredReport(report);
   const explanation = unfinished ? reportItemExplanation(entry, report) : undefined;
   const raw = entry.rawReason;
-  const warnings = (item.evidence_warnings || []).filter(warning =>
-    !warning.ref || !item.basis.some(basis => warning.ref === basis.wire_ref || warning.ref === basis.source_ref));
-  const missingOriginal = layered && !unfinished && !item.basis.some(basis => basis.role === 'object_original');
+  const version = report.encounter_ref?.version_id;
+  const hasRecordExcerpt = item.basis.some(basis => basis.role === 'object_original' ||
+    basis.role === 'background' && !!version && !!basis.quote && (basis.locator?.version_id === version ||
+      basis.locators?.some(locator => locator.version_id === version)));
+  const missingOriginal = !unfinished && !hasRecordExcerpt && (layered ||
+    item.evidence_warnings?.some(warning => warning.code === 'object_original_basis_missing'));
+  const warnings = (item.evidence_warnings || []).filter(warning => warning.code !== 'object_original_basis_missing' &&
+    (!warning.ref || !item.basis.some(basis => warning.ref === basis.wire_ref || warning.ref === basis.source_ref)));
+  const rejected = [...new Set((item.rejected_citations || []).map(warning => unfinishedExplanation({
+    ...item, gap_reasons: [warning.code], execution_errors: [], hard_failures: [], format_errors: [], rejected_citations: [],
+  }).title))].filter(title => title !== explanation?.title && !explanation?.reason.includes(title));
+  const itemNotices = [
+    ...(missingOriginal ? [evidenceWarningText('object_original_basis_missing')] : []),
+    ...warnings.map(warning => evidenceWarningText(warning.code)),
+    ...rejected.map(title => '出处需核对：' + title),
+  ].filter((text): text is string => !!text);
+  const sourceNotices = item.basis.map(basis => sourceReview(item, basis).messages);
+  const affectedIndices = sourceNotices.flatMap((messages, index) => messages.length ? [index] : []);
+  const localIndex = originalOpen && !itemNotices.length && affectedIndices.length === 1 ? affectedIndices[0] : -1;
+  const messages = [...new Set([...itemNotices, ...sourceNotices.flat()])];
+  const notice = messages.length > 1 ? messages.map(text => text.replace(
+    /，(?:请(?:打开原文|结合原文)核对|判断标准请自行核对)。$|。$/, '',
+  )).join('，') + '，请对照原文核对。' : messages[0];
   const word = layered && !unfinished ? packetAuthorWord(item, report).word : item.conclusion;
   const reasonInFindings = category === 'issue' || category === 'manual_required';
   return <div className="space-y-3 break-words rounded-md border border-faint p-3 text-sm">
@@ -171,19 +196,14 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
       {!reasonInFindings && entry.recommendation && <p className="whitespace-pre-wrap"><strong>建议 </strong><MarkedText text={entry.recommendation}/></p>}
     </div>}
     {item.proposed_conclusion && !entry.blockedOriginal && <p>待核原判断：<MarkedText text={item.proposed_conclusion}/></p>}
-    {missingOriginal && !warnings.some(warning => warning.code === 'object_original_basis_missing') &&
-      <Warning code="object_original_basis_missing"/>}
-    {warnings.map((warning, index) => <Warning key={index} code={warning.code}/>)}
-    {[...new Set((item.rejected_citations || []).map(warning => unfinishedExplanation({
-      ...item, gap_reasons: [warning.code], execution_errors: [], hard_failures: [], format_errors: [], rejected_citations: [],
-    }).title))].filter(title => title !== explanation?.title && !explanation?.reason.includes(title)).map(title =>
-      <p key={title} className="text-warning-fg">出处需核对：{title}</p>)}
-    {!!item.basis.length && <details open={expanded}>
+    {notice && localIndex < 0 && <p className="text-sm text-warning-fg">{notice}</p>}
+    {!!item.basis.length && <details open={originalOpen} onToggle={event => setOriginalOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer text-primary">查看原文</summary>
       {item.basis.map((basis, index) => <section key={`${basis.source_ref}:${index}`}
       ref={sourceIndex === index ? selectedSource : undefined} data-source-selected={sourceIndex === index || undefined}
       className={`border-t pt-2 ${sourceIndex === index ? 'border-primary' : 'border-faint'}`}>
-      <SourceCard entry={entry} index={index} report={report} tableSource={tableSource} technicalAccess={technicalAccess}/>
+      <SourceCard entry={entry} index={index} report={report} tableSource={tableSource} technicalAccess={technicalAccess}
+        localNotice={index === localIndex ? notice : undefined}/>
     </section>)}
     </details>}
     {!item.basis.length && <p className="text-muted-foreground">这项没有可查看的原文。</p>}

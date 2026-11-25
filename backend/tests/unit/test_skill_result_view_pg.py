@@ -221,6 +221,13 @@ class ResultViewTests(unittest.TestCase):
 
 
 class ReaderAttentionTests(unittest.TestCase):
+    def test_reader_citation_notice_preserves_a_check_prefix_and_punctuation(self):
+        old = '部分引用未通过本次交付原文核对'
+        new = '部分引用没能对照原文核实'
+        for prefix, suffix in (('', ''), ('', '。'), ('给药途径：', '，需要复核。')):
+            with self.subTest(prefix=prefix, suffix=suffix):
+                self.assertEqual(views.attention_text(prefix + old + suffix), prefix + new + suffix)
+
     def test_floor_review_compacts_only_the_same_run_notes_and_keeps_item_identity(self):
         from app.services.evidence_floor_service import manual_review
 

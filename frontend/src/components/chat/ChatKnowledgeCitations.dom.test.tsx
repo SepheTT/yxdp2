@@ -20,11 +20,13 @@ const grounding: KnowledgeGrounding = {
 };
 const owner: KnowledgeSourceOwner = { runtime: "chat", sessionId: "session", messageId: "message" };
 
-function show(content: string, options: { fast?: boolean; owner?: KnowledgeSourceOwner } = {}) {
+function show(content: string, options: { fast?: boolean; owner?: KnowledgeSourceOwner; sourceExcerpt?: string } = {}) {
   return render(<MessageBubble
     message={{ id: "message", role: "assistant", content }}
     artifactPanelState={{ isOpen: false }} sessionId="session"
-    knowledgeGrounding={grounding} knowledgeSourceOwner={options.owner}
+    knowledgeGrounding={options.sourceExcerpt === undefined ? grounding : {
+      ...grounding, sources: grounding.sources.map((source, index) => index === 0 ? {...source, excerpt:options.sourceExcerpt} : source),
+    }} knowledgeSourceOwner={options.owner}
     kbFastAnswer={options.fast ? {
       answerMode: "fast_answer", status: "succeeded", rawStatus: "succeeded", selectedDocumentIds: [], selectedCollectionIds: [],
     } : null}
@@ -44,6 +46,16 @@ test("ordinary KB answer renders all bound excerpts inline and omits the footer"
   assert.ok(detail.getByText("合成指导说明 · 第 2 页"));
   assert.ok(detail.getByRole("button", { name: "查看文件" }));
   assert.equal(screen.queryByText(/application\/octet-stream/), null);
+});
+
+test("citation preview hides a list marker and keeps a signed value", () => {
+  const view = show("合成说明 [1]", {owner, sourceExcerpt:"- 来自原文的说明"});
+  fireEvent.click(screen.getByTestId("pi-inline-citation"));
+  assert.equal(screen.getByTestId("inline-citation-excerpt").querySelector("blockquote")?.textContent, "来自原文的说明");
+  view.unmount();
+  show("合成说明 [1]", {owner, sourceExcerpt:"- 2 mmol/L"});
+  fireEvent.click(screen.getByTestId("pi-inline-citation"));
+  assert.equal(screen.getByTestId("inline-citation-excerpt").querySelector("blockquote")?.textContent, "- 2 mmol/L");
 });
 
 test("a fast answer without inline references keeps all three sources available", () => {
