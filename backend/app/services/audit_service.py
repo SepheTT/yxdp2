@@ -180,10 +180,33 @@ def list_mcp_audits(
 # ─── General Task Audit ────────────────────────────────────────────
 
 
+def _general_audit_result_read_where(conn, run_ids, *, user_id):
+    from app.services.patient_record_run_access import bound_run_read_where
+
+    bound, params = bound_run_read_where(conn=conn, user_id=user_id,
+        candidate_filter='report_run.run_id=ANY(%s)', candidate_params=(run_ids,))
+    return f"""(strpos(COALESCE(gr.inputs_json, ''), '"_document_sections"')=0
+          AND ({bound} OR NOT EXISTS (
+              SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id)))""", params
+
+
+def _read_general_audit_facts(conn, run_ids, *, user_id):
+    if user_id is None or not run_ids:
+        return {}
+    from app.services.saved_run_status import read_authorized_run_status_facts
+
+    permitted, params = _general_audit_result_read_where(conn, run_ids, user_id=user_id)
+    # Keep execution-only audit rows when the result itself has a separate read ACL.
+    readable = fetch_all(conn, 'SELECT gr.run_id FROM general_runs gr '
+        f'WHERE gr.run_id=ANY(%s) AND {permitted}', (run_ids, *params))
+    return read_authorized_run_status_facts(conn, [row['run_id'] for row in readable])
+
+
 def list_general_task_audits(
     conn: Any,
     *,
     status: Optional[str] = None,
+    result_status: Optional[str] = None,
     skill_id: Optional[str] = None,
     skill_version_id: Optional[str] = None,
     date_from: Optional[str] = None,
@@ -226,29 +249,31 @@ def list_general_task_audits(
 
     where_clause = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 
-    count_row = fetch_one(conn, f"SELECT COUNT(1) AS cnt FROM production_skill_runs_view srv LEFT JOIN general_runs gr ON gr.run_id = srv.run_id{where_clause}", tuple(params))
-    total = count_row["cnt"] if count_row else 0
+    base = ' FROM production_skill_runs_view srv LEFT JOIN general_runs gr ON gr.run_id = srv.run_id'
+    order = " ORDER BY srv.created_at DESC, srv.run_id DESC"
+    if result_status:
+        from app.services.saved_run_status import filter_run_result_page
 
-    query += where_clause + " ORDER BY srv.created_at DESC, srv.run_id DESC LIMIT %s OFFSET %s"
-    params.extend([page_size, (page - 1) * page_size])
-    rows = fetch_all(conn, query, tuple(params))
-    if user_id is not None and rows:
-        from app.services.patient_record_run_access import bound_run_read_where
-        from app.services.saved_run_status import read_authorized_run_status_facts
-
-        page_ids = [row['run_id'] for row in rows]
-        bound, params = bound_run_read_where(conn=conn, user_id=user_id,
-            candidate_filter='report_run.run_id=ANY(%s)', candidate_params=(page_ids,))
-        # A document result has its own source ACL; this audit projection
-        # can report its execution status without opening that result.
-        readable = fetch_all(conn, f"""
-            SELECT gr.run_id FROM general_runs gr
-            WHERE gr.run_id=ANY(%s)
-              AND strpos(COALESCE(gr.inputs_json, ''), '"_document_sections"')=0
-              AND ({bound} OR NOT EXISTS (
-                  SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id))
-        """, (page_ids, *params))
-        facts = read_authorized_run_status_facts(conn, [row['run_id'] for row in readable])
+        candidates = fetch_all(conn, "SELECT srv.run_id,srv.status" + base + where_clause + order, tuple(params))
+        total, facts = filter_run_result_page(conn, candidates, result_status=result_status, page=page, page_size=page_size,
+            read_facts=lambda conn, ids: _read_general_audit_facts(conn, ids, user_id=user_id))
+        # Apply the result ACL again to rows selected from report facts.
+        result_ids = [run_id for run_id, fact in facts.items() if fact is not None]
+        execution_ids = [run_id for run_id, fact in facts.items() if fact is None]
+        page_where = 'srv.run_id=ANY(%s)'
+        page_params = [execution_ids]
+        if result_ids:
+            permitted, read_params = _general_audit_result_read_where(conn, result_ids, user_id=user_id)
+            page_where += f' OR (srv.run_id=ANY(%s) AND {permitted})'
+            page_params.extend([result_ids, *read_params])
+        rows = fetch_all(conn, query + where_clause + f' AND ({page_where})' + order, (*params, *page_params))
+    else:
+        count_row = fetch_one(conn, "SELECT COUNT(1) AS cnt" + base + where_clause, tuple(params))
+        total = count_row["cnt"] if count_row else 0
+        rows = fetch_all(conn, query + where_clause + order + " LIMIT %s OFFSET %s",
+                         (*params, page_size, (page - 1) * page_size))
+        facts = _read_general_audit_facts(conn, [row['run_id'] for row in rows], user_id=user_id)
+    if user_id is not None:
         for row in rows:
             row['result_status_facts'] = facts.get(row['run_id'])
 

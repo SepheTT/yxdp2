@@ -70,7 +70,7 @@ import {
   isCancellableSkillRunStatus,
   SKILL_RUN_STATUS_META,
 } from "./skillRunStatus";
-import { getRunResultStatus, getRunResultSummary } from "@/lib/run-result-status";
+import { getRunResultStatus, getRunResultSummary, isRunResultStatusKey, RUN_RESULT_STATUS_OPTIONS, type RunResultStatusFilter } from "@/lib/run-result-status";
 import { executionDuration } from "@/lib/execution-duration";
 
 const ALL_VALUE = "__all__";
@@ -99,6 +99,9 @@ function readRunBoardQuery(search: string): ReviewQuery {
   }
   const status = params.get("status");
   if (status && Object.prototype.hasOwnProperty.call(SKILL_RUN_STATUS_META, status)) result.status = status as RunStatus;
+  const resultStatus = params.get("result_status");
+  if (resultStatus === "attention" || isRunResultStatusKey(resultStatus)) result.result_status = resultStatus;
+  if (params.get("only_mine") === "true") result.only_mine = true;
   for (const [key, options] of [["completion", COMPLETION_OPTIONS], ["limit_code", LIMIT_OPTIONS]] as const) {
     const value = params.get(key);
     if (value && options.some(([option]) => option === value)) result[key] = value;
@@ -117,7 +120,7 @@ function readRunBoardQuery(search: string): ReviewQuery {
 
 function runBoardHref(pathname: string, search: string, query: ReviewQuery): string {
   const params = new URLSearchParams(search);
-  for (const key of ["keyword", "skill_id", "status", "completion", "limit_code", "conclusion", "edited", "archived", "date_from", "date_to", "page", "page_size"] as const) {
+  for (const key of ["keyword", "skill_id", "status", "result_status", "only_mine", "completion", "limit_code", "conclusion", "edited", "archived", "date_from", "date_to", "page", "page_size"] as const) {
     const value = query[key];
     if (!value || (key === "page" && value === 1) || (key === "page_size" && value === 10)) params.delete(key);
     else params.set(key, String(value));
@@ -147,7 +150,7 @@ function listDuration(ms?: number | null): string | undefined {
 }
 
 function getAdvancedFilterCount(query: ReviewQuery): number {
-  return [query.completion, query.limit_code, query.archived, query.status,
+  return [query.completion, query.limit_code, query.archived, query.status, query.only_mine,
     query.edited, query.keyword, query.conclusion === BATCH_CONCLUSION].filter(Boolean).length;
 }
 
@@ -296,6 +299,8 @@ export function SkillRunsBoardPage(): JSX.Element {
   const loadController = useRef<AbortController | null>(null);
   const [keywordInput, setKeywordInput] = useState(query.keyword ?? "");
   const [statusInput, setStatusInput] = useState<string>(query.status || ALL_VALUE);
+  const [resultStatusInput, setResultStatusInput] = useState<string>(query.result_status || ALL_VALUE);
+  const [onlyMineInput, setOnlyMineInput] = useState(query.only_mine === true);
   const [completionInput, setCompletionInput] = useState<string>(query.completion || ALL_VALUE);
   const [archiveInput, setArchiveInput] = useState(query.archived === true);
   const [limitInput, setLimitInput] = useState<string>(query.limit_code || ALL_VALUE);
@@ -315,6 +320,8 @@ export function SkillRunsBoardPage(): JSX.Element {
   useEffect(() => {
     setKeywordInput(query.keyword ?? "");
     setStatusInput(query.status || ALL_VALUE);
+    setResultStatusInput(query.result_status || ALL_VALUE);
+    setOnlyMineInput(query.only_mine === true);
     setCompletionInput(query.completion || ALL_VALUE);
     setLimitInput(query.limit_code || ALL_VALUE);
     setArchiveInput(query.archived === true);
@@ -377,6 +384,8 @@ export function SkillRunsBoardPage(): JSX.Element {
     setQuery((prev) => ({
       ...prev,
       status: (statusInput === ALL_VALUE ? "" : statusInput) as RunStatus | "",
+      result_status: resultStatusInput === ALL_VALUE ? undefined : resultStatusInput as RunResultStatusFilter,
+      only_mine: onlyMineInput || undefined,
       completion: completionInput === ALL_VALUE ? undefined : completionInput,
       limit_code: !isAdmin || limitInput === ALL_VALUE ? undefined : limitInput,
       archived: isAdmin && archiveInput || undefined,
@@ -393,6 +402,8 @@ export function SkillRunsBoardPage(): JSX.Element {
   function resetFilters(): void {
     setKeywordInput("");
     setStatusInput(ALL_VALUE);
+    setResultStatusInput(ALL_VALUE);
+    setOnlyMineInput(false);
     setCompletionInput(ALL_VALUE);
     setLimitInput(ALL_VALUE);
     setArchiveInput(false);
@@ -404,6 +415,8 @@ export function SkillRunsBoardPage(): JSX.Element {
     setQuery((prev) => ({
       ...prev,
       status: "",
+      result_status: undefined,
+      only_mine: undefined,
       completion: undefined,
       limit_code: undefined,
       archived: undefined,
@@ -460,7 +473,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   }
 
   const advancedCount = getAdvancedFilterCount(query);
-  const hasFilters = Boolean(advancedCount || query.skill_id || query.conclusion || query.date_from || query.date_to);
+  const hasFilters = Boolean(advancedCount || query.result_status || query.skill_id || query.conclusion || query.date_from || query.date_to);
   const regularConclusion = conclusionInput === BATCH_CONCLUSION ? ALL_VALUE : conclusionInput;
   const conclusionChoices = [...new Set([...conclusionOptions, regularConclusion])]
     .filter(value => value !== BATCH_CONCLUSION && value !== ALL_VALUE);
@@ -538,6 +551,17 @@ export function SkillRunsBoardPage(): JSX.Element {
                 </Select>
               </ToolbarField>
 
+              <ToolbarField label="结果状态">
+                <Select value={resultStatusInput} onValueChange={setResultStatusInput}>
+                  <SelectTrigger className="w-[135px]" aria-label="结果状态"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_VALUE}>全部结果状态</SelectItem>
+                    <SelectItem value="attention">待处理</SelectItem>
+                    {RUN_RESULT_STATUS_OPTIONS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </ToolbarField>
+
               <ToolbarField label="结论">
                 <Select value={regularConclusion} onValueChange={setConclusionInput}>
                   <SelectTrigger className="w-[145px]" aria-label="结论">
@@ -576,9 +600,9 @@ export function SkillRunsBoardPage(): JSX.Element {
             </ListToolbar>
             <div id="run-more-filters" hidden={!moreFilters}>
               {moreFilters && <ListToolbar>
-                <ToolbarField label="运行状态">
+                <ToolbarField label="执行状态">
                   <Select value={statusInput} onValueChange={setStatusInput}>
-                    <SelectTrigger className="w-[160px]" aria-label="运行状态">
+                    <SelectTrigger className="w-[160px]" aria-label="执行状态">
                       <SelectValue placeholder="全部状态" />
                     </SelectTrigger>
                     <SelectContent>
@@ -621,6 +645,11 @@ export function SkillRunsBoardPage(): JSX.Element {
                     只看改过的
                   </label>
                 </div>
+
+                <label className="flex h-9 items-center gap-2 self-end text-sm">
+                  <Checkbox checked={onlyMineInput} onCheckedChange={checked => setOnlyMineInput(checked === true)} />
+                  只看我发起的
+                </label>
 
                 <ToolbarField label="关键词" className="min-w-[240px] flex-1">
                   <Input

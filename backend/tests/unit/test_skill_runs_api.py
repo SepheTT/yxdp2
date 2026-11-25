@@ -410,6 +410,14 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(kwargs["status"], "success")
         self.assertEqual(kwargs["keyword"], "病例A")
         self.assertEqual(kwargs["user_id"], _TEST_USER_ID)
+        filtered = self.client.get("/api/v1/skill-runs", params={"result_status":"attention", "only_mine":"true",
+                                                                  "include_filter_choices":"false"})
+        self.assertEqual(filtered.status_code, 200)
+        kwargs = mock_list_skill_runs.call_args.kwargs
+        self.assertEqual(kwargs["result_status"], "attention")
+        self.assertTrue(kwargs["only_mine"])
+        self.assertFalse(kwargs["include_filter_choices"])
+        self.assertEqual(self.client.get("/api/v1/skill-runs", params={"result_status":"invalid"}).status_code, 422)
 
     @patch("app.services.skill_run_router_service.get_general_task")
     @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)

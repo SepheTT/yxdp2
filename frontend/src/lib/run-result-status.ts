@@ -1,5 +1,23 @@
 export type RunResultKind = "check" | "other" | "unknown";
 
+const statusMeta = {
+  running: { label: "进行中", variant: "info" },
+  issue: { label: "有问题", variant: "danger" },
+  unfinished: { label: "没跑完", variant: "warning" },
+  manual: { label: "需人工", variant: "warning" },
+  clear: { label: "未见问题", variant: "success" },
+  completed: { label: "已完成", variant: "secondary" },
+} as const;
+
+export type RunResultStatusKey = keyof typeof statusMeta;
+export type RunResultStatusFilter = RunResultStatusKey | "attention";
+export const RUN_RESULT_STATUS_OPTIONS = (Object.keys(statusMeta) as RunResultStatusKey[])
+  .map(value => ({ value, label: statusMeta[value].label }));
+
+export function isRunResultStatusKey(value: unknown): value is RunResultStatusKey {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(statusMeta, value);
+}
+
 export type RunResultFacts = {
   kind: RunResultKind;
   /** Processing must come from the live run or a verified active child, never a saved summary alone. */
@@ -9,6 +27,7 @@ export type RunResultFacts = {
   needs_manual?: boolean;
   can_claim_clear?: boolean;
   summary?: string;
+  status_key?: RunResultStatusKey | null;
 };
 
 export type RunResultStatusInput = {
@@ -46,7 +65,9 @@ export function additionalCheckNote(incomplete: boolean, needsManual: boolean): 
   return [incomplete ? "部分没查完" : "", needsManual ? "部分需人工" : ""].filter(Boolean).join("、");
 }
 
-export function getRunResultStatus({ status, result_status_facts: facts, result_kind }: RunResultStatusInput): RunResultStatus | null {
+export function getRunResultStatusKey({ status, result_status_facts: facts }: RunResultStatusInput): RunResultStatusKey | null {
+  if (facts?.status_key !== undefined) return facts.status_key;
+  // Older payloads and lifecycle-only surfaces may have no saved badge key.
   if (!status) return null;
   const active = activeStatuses.has(status);
   const successful = successfulStatuses.has(status);
@@ -54,22 +75,28 @@ export function getRunResultStatus({ status, result_status_facts: facts, result_
   if (!active && !successful && !interrupted) return null;
 
   if (active || facts?.state === "processing") {
-    return { label: "进行中", variant: "info" };
+    return "running";
   }
   if (facts?.kind === "check" && facts.has_issues === true) {
-    return { label: "有问题", variant: "danger" };
+    return "issue";
   }
   if (interrupted || facts?.state === "incomplete") {
-    return { label: "没跑完", variant: "warning" };
+    return "unfinished";
   }
   if (facts?.needs_manual === true || facts?.kind === "check" && facts.state === "coverage_unknown") {
-    return { label: "需人工", variant: "warning" };
+    return "manual";
   }
-  if (facts?.kind === "check") {
-    if (facts.state === "complete" && facts.can_claim_clear === true) {
-      return { label: "未见问题", variant: "success" };
-    }
+  if (facts?.kind === "check" && facts.state === "complete" && facts.can_claim_clear === true) {
+    return "clear";
   }
+  return "completed";
+}
+
+export function getRunResultStatus(run: RunResultStatusInput): RunResultStatus | null {
+  const key = getRunResultStatusKey(run);
+  if (!key) return null;
+  if (key !== "completed") return statusMeta[key];
+  const { result_status_facts: facts, result_kind } = run;
   if (facts?.kind === "other" && facts.state === "complete") {
     return { label: "已完成", variant: "success" };
   }

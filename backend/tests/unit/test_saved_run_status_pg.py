@@ -8,7 +8,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, get_conn
+from app.core.database import dumps_json, get_conn, loads_json
 from app.services import saved_run_status
 from app.services.check_items_contract import LABELS, build_check_items_report, freeze, table_declaration
 from app.services.common_result_exit_service import seal_submission
@@ -96,6 +96,7 @@ class SavedRunStatusPg(TestCase):
         if summary:
             expected['summary'] = summary
         row = next(row for row in self.get_list()['items'] if row['run_id'] == run_id)
+        expected['status_key'] = saved_run_status.get_run_result_status_key(row['status'], expected)
         self.assertEqual(row['result_status_facts'], expected)
         self.assertEqual(self.get_detail(run_id)['result_status_facts'], expected)
 
@@ -117,7 +118,7 @@ class SavedRunStatusPg(TestCase):
     def test_tampered_seal_cannot_publish_an_issue_or_green_opening(self):
         run_id = self.insert_run(codes=('issue',), bad_seal=True)
         self.assertEqual(self.get_list()['items'][0]['result_status_facts'], dict(kind='check', state='unknown',
-            has_issues=False, needs_manual=False, can_claim_clear=False))
+            has_issues=False, needs_manual=False, can_claim_clear=False, status_key='completed'))
         with self.assertRaises(SkillRunRouteError) as denied:
             self.get_detail(run_id)
         self.assertEqual(denied.exception.status_code, 409)
@@ -165,17 +166,137 @@ class SavedRunStatusPg(TestCase):
         save_author(unorganized, dict(state='complete', manual_count=0), organized=False)
         save_author(missing, None)
         save_author(parent, dict(state='complete', manual_count=2))
-        self.assert_facts(run, kind='other', state='complete', manual=True, summary='1 项需要核对')
-        self.assert_facts(uncounted, kind='other', state='complete', manual=True, summary='打开结果查看待核内容')
+        self.assert_facts(run, kind='other', state='complete', manual=True)
+        self.assert_facts(uncounted, kind='other', state='complete', manual=True)
         self.assert_facts(unorganized, kind='other', state='complete')
         self.assert_facts(missing, kind='other', state='complete')
         self.assert_facts(parent, kind='other', state='unknown')
         facts = self.get_detail(run)['result_status_facts']
-        home = self.get_list(only_mine=True)
-        audit = list_general_task_audits(self.conn, skill_id=self.skill_id, user_id=self.actor['user_id'])
+        home = self.get_list(only_mine=True, result_status='manual')
+        audit = list_general_task_audits(self.conn, skill_id=self.skill_id, user_id=self.actor['user_id'],
+                                         result_status='manual')
         for outlet in (home, audit):
+            self.assertEqual(outlet['total'], 2)
             row = next(row for row in outlet['items'] if row['run_id'] == run)
             self.assertEqual(row['result_status_facts'], facts)
+
+    def test_attention_filters_before_paging_and_keeps_the_same_owner_scope(self):
+        from app.services.audit_service import list_general_task_audits
+
+        manual = self.insert_run(codes=('manual_required',))
+        unfinished = self.insert_run(status='failed')
+        issue = self.insert_run(codes=('issue', None))
+        another_owner = self.insert_run(codes=('manual_required',), owner=uuid4().hex)
+        latest = None
+        for _ in range(52):
+            latest = self.insert_run()
+        actor = {**self.actor, 'role': 'admin'}
+        def list_page(**filters):
+            return list_skill_runs(self.conn, skill_id=self.skill_id, include_filter_choices=False, **actor, **filters)
+        self.assertEqual(list_page(only_mine=True, page_size=1)['items'][0]['run_id'], latest)
+        for page, run_id, label in ((1, unfinished, 'unfinished'), (2, manual, 'manual')):
+            result = list_page(only_mine=True, result_status='attention', page=page, page_size=1)
+            self.assertEqual(result['total'], 2)
+            self.assertEqual([row['run_id'] for row in result['items']], [run_id])
+            self.assertEqual(result['items'][0]['result_status_facts']['status_key'], label)
+            self.assertNotIn('conclusions', result)
+        self.assertEqual(list_page(only_mine=True, result_status='attention', page=3, page_size=1)['items'], [])
+        result = list_page(result_status='manual')
+        self.assertEqual({row['run_id'] for row in result['items']}, {another_owner, manual})
+        audit = list_general_task_audits(self.conn, skill_id=self.skill_id, user_id=self.actor['user_id'],
+                                         result_status='issue', page_size=1)
+        self.assertEqual(audit['total'], 1)
+        self.assertEqual(audit['items'][0]['run_id'], issue)
+
+    def test_attention_endpoint_returns_owned_pending_results_from_pg(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.api.deps import get_current_user, get_db
+        from app.api.v1.skill_runs import router
+        from app.schemas.auth import CurrentUser
+
+        manual = self.insert_run(codes=('manual_required',))
+        unfinished = self.insert_run(status='failed')
+        self.insert_run(codes=('manual_required',), owner=uuid4().hex)
+        self.insert_run(codes=('issue', None))
+        for _ in range(6):
+            self.insert_run()
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_db] = lambda: self.conn
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            **{**self.actor, 'role': 'admin'}, display_name='合成账号', auth_method='test')
+        with TestClient(app) as client:
+            response = client.get('/skill-runs', params=dict(result_status='attention', only_mine=True,
+                include_legacy_outcome=False, include_filter_choices=False, page_size=5))
+        self.assertEqual(response.status_code, 200)
+        result = response.json()['data']
+        self.assertEqual(result['total'], 2)
+        self.assertEqual([(row['run_id'], row['result_status_facts']['status_key']) for row in result['items']],
+            [(unfinished, 'unfinished'), (manual, 'manual')])
+
+    def test_successful_partial_writing_uses_saved_completion_in_all_outlets(self):
+        from app.services.audit_service import list_general_task_audits
+        from app.services.general_run_persistence import execute_run_write
+        from tests.unit.test_record_writing_window_recovery import synthetic_window_result
+
+        engine, written = synthetic_window_result('capacity')
+        self.assertEqual(written['status'], 'success')
+        run_id = engine.run_ctx.run_id
+        snapshot = {**engine.version, '_material_plan_snapshot': {'creation_intent': {'kind': 'writing'}}}
+        execute_run_write(self.conn, """INSERT INTO general_runs(run_id, skill_id, user_id, input_text, status,
+            created_at, inputs_json, output, output_object_json, trace_json, author_result_json,
+            skill_version_snapshot_json, visibility_scope, run_purpose)
+            VALUES (%s, %s, %s, '合成输入', %s, %s, '{}', %s, %s, %s, %s, %s, 'user', 'production_review')""",
+            (run_id, self.skill_id, self.actor['user_id'], written['status'], self.now, written['output'],
+             dumps_json(written['output_object']), dumps_json({'agent_trace': written['trace']}),
+             dumps_json(written['author_result']), dumps_json(snapshot)))
+        self.bind_record(run_id, self.actor['user_id'], **written['output_object']['encounter_ref'])
+        saved = self.conn.execute('SELECT completion_state,completion_summary_json FROM general_runs WHERE run_id=%s',
+                                  (run_id,)).fetchone()
+        self.assertEqual(saved['completion_state'], 'incomplete')
+        self.assertIs(loads_json(saved['completion_summary_json'], {})['record_writing']['partial_delivery'], True)
+
+        self.assert_facts(run_id, kind='other', state='incomplete', summary='还有内容没处理完')
+        expected = self.get_detail(run_id)['result_status_facts']
+        home = self.get_list(only_mine=True, result_status='attention', include_filter_choices=False)
+        audit = list_general_task_audits(self.conn, skill_id=self.skill_id, user_id=self.actor['user_id'],
+                                         result_status='unfinished')
+        for outlet in (home, audit):
+            self.assertEqual(outlet['total'], 1)
+            self.assertEqual([row['run_id'] for row in outlet['items']], [run_id])
+            self.assertEqual(outlet['items'][0]['status'], 'success')
+            self.assertEqual(outlet['items'][0]['result_status_facts'], expected)
+
+    def test_result_filtered_pages_recheck_record_access_when_department_changes(self):
+        from app.services.audit_service import list_general_task_audits
+
+        owner = uuid4().hex
+        self.conn.execute("""INSERT INTO users(user_id,username,password_hash,role,department,created_at,updated_at)
+            VALUES (%s,%s,'synthetic','member','合成科室',%s,%s)""", (owner, owner, self.now, self.now))
+        run_id = self.insert_run(status='failed', owner=owner)
+        self.bind_record(run_id, owner)
+        filter_page = saved_run_status.filter_run_result_page
+
+        def revoke_after_selection(*args, **kwargs):
+            total, selected = filter_page(*args, **kwargs)
+            self.assertEqual((total, list(selected)), (1, [run_id]))
+            self.assertIsNotNone(selected[run_id])
+            self.conn.execute("UPDATE users SET department='另一科室' WHERE user_id=%s", (self.actor['user_id'],))
+            return total, selected
+
+        def audit(**filters):
+            return list_general_task_audits(self.conn, skill_id=self.skill_id, user_id=self.actor['user_id'], **filters)
+
+        for outlet in (self.get_list, audit):
+            with self.subTest(outlet=outlet.__name__):
+                self.conn.execute("UPDATE users SET department='合成科室' WHERE user_id=%s", (self.actor['user_id'],))
+                with patch.object(saved_run_status, 'filter_run_result_page', side_effect=revoke_after_selection):
+                    result = outlet(result_status='unfinished')
+                self.assertEqual(result['total'], 1)
+                self.assertEqual(result['items'], [])
+        self.assertIsNone(audit(result_status='unfinished')['items'][0]['result_status_facts'])
 
     def test_saved_title_does_not_require_a_version_for_a_known_capability(self):
         run = self.insert_run()
@@ -216,11 +337,11 @@ class SavedRunStatusPg(TestCase):
         self.assertFalse(preview['result_status_facts']['has_issues'])
         self.assertFalse(preview['result_status_facts']['can_claim_clear'])
 
-    def test_record_report_uses_verified_run_binding_and_published_issues(self):
-        run_id = self.insert_run()
-        encounter_id, version_id, document_id, file_id = (uuid4().hex for _ in range(4))
+    def bind_record(self, run_id, owner, *, encounter_id=None, version_id=None):
+        encounter_id, version_id = encounter_id or uuid4().hex, version_id or uuid4().hex
+        document_id, file_id = uuid4().hex, uuid4().hex
         self.conn.execute('INSERT INTO encounters(encounter_id, uploaded_by, created_at) VALUES (%s, %s, %s)',
-            (encounter_id, self.actor['user_id'], self.now))
+            (encounter_id, owner, self.now))
         self.conn.execute("""INSERT INTO files(file_id, original_name, file_sha256, file_size_bytes,
             created_at, storage_backend, source_channel)
             VALUES (%s, '合成材料', 'test', 1, %s, 'virtual', 'patient_record_upload')""", (file_id, self.now))
@@ -228,10 +349,14 @@ class SavedRunStatusPg(TestCase):
             (document_id, self.now))
         self.conn.execute("""INSERT INTO encounter_versions(version_id, encounter_id, document_id, file_id, file_sha256,
             uploaded_by, upload_sequence, idempotency_key, created_at) VALUES (%s, %s, %s, %s, 'test', %s, 1, %s, %s)""",
-            (version_id, encounter_id, document_id, file_id, self.actor['user_id'], version_id, self.now))
+            (version_id, encounter_id, document_id, file_id, owner, version_id, self.now))
         self.conn.execute("""INSERT INTO encounter_run_bindings(run_id, encounter_id, version_id, context_json, created_at)
             VALUES (%s, %s, %s, '{}', %s)""", (run_id, encounter_id, version_id, self.now))
+        return encounter_id, version_id
 
+    def test_record_report_uses_verified_run_binding_and_published_issues(self):
+        run_id = self.insert_run()
+        encounter_id, version_id = self.bind_record(run_id, self.actor['user_id'])
         report = dict(encounter_ref=dict(encounter_id=encounter_id, version_id=version_id),
             record_evidence_status='verified', clinical_review_status='pending_pharmacist_review',
             facts=[dict(fact_id='f1', assertion='合成材料内容')],

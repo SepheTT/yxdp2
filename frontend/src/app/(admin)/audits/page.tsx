@@ -51,7 +51,8 @@ import { Main } from "@/components/layout/main";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
-import { getRunResultStatus, type RunResultStatusInput } from "@/lib/run-result-status";
+import { getRunResultStatus, getRunResultStatusKey, isRunResultStatusKey, RUN_RESULT_STATUS_OPTIONS,
+  type RunResultStatusInput, type RunResultStatusKey } from "@/lib/run-result-status";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import {
@@ -467,13 +468,13 @@ function McpAuditTab() {
 
 // ─── General Task Audit Tab ─────────────────────────────────────────
 
-type AuditFilters = { skillId: string; status: string; dateFrom: string; dateTo: string };
-const EMPTY_AUDIT_FILTERS: AuditFilters = { skillId: "", status: "", dateFrom: "", dateTo: "" };
+type AuditFilters = { skillId: string; resultStatus: RunResultStatusKey | ""; dateFrom: string; dateTo: string };
+const EMPTY_AUDIT_FILTERS: AuditFilters = { skillId: "", resultStatus: "", dateFrom: "", dateTo: "" };
 
 function auditQuery(filters: AuditFilters, page: number) {
   const query = new URLSearchParams({ view: "general" });
   if (filters.skillId) query.set("skill_id", filters.skillId);
-  if (filters.status) query.set("status", filters.status);
+  if (filters.resultStatus) query.set("result_status", filters.resultStatus);
   if (filters.dateFrom) query.set("date_from", filters.dateFrom);
   if (filters.dateTo) query.set("date_to", filters.dateTo);
   if (page > 1) query.set("page", String(page));
@@ -497,9 +498,9 @@ function GeneralTaskAuditTab() {
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
-    const status = query.get("status");
-    const filters = {
-      status: status && SKILL_RUN_STATUS_OPTIONS.some((option) => option.value === status) ? status : "",
+    const resultStatus = query.get("result_status");
+    const filters: AuditFilters = {
+      resultStatus: isRunResultStatusKey(resultStatus) ? resultStatus : getRunResultStatusKey({ status: query.get("status") }) ?? "",
       skillId: query.get("skill_id") || "",
       dateFrom: query.get("date_from") || "",
       dateTo: query.get("date_to") || "",
@@ -525,7 +526,7 @@ function GeneralTaskAuditTab() {
     setLoading(true);
     setLoadFailed(false);
     void listGeneralTaskAudits({
-      status: filters.status || undefined,
+      result_status: filters.resultStatus || undefined,
       skill_id: filters.skillId || undefined,
       date_from: filters.dateFrom || undefined,
       date_to: filters.dateTo || undefined,
@@ -583,14 +584,13 @@ function GeneralTaskAuditTab() {
           </Select>
         </div>
         <div>
-          <label className="mb-1 block text-xs">执行状态</label>
-          <Select value={draft.status || ALL} onValueChange={(value) => setDraft({ ...draft, status: value === ALL ? "" : value })}>
-            <SelectTrigger aria-label="执行状态" className="w-36"><SelectValue /></SelectTrigger>
+          <label className="mb-1 block text-xs">结果状态</label>
+          <Select value={draft.resultStatus || ALL} onValueChange={(value) =>
+            setDraft({ ...draft, resultStatus: isRunResultStatusKey(value) ? value : "" })}>
+            <SelectTrigger aria-label="结果状态" className="w-36"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>全部执行状态</SelectItem>
-              {SKILL_RUN_STATUS_OPTIONS.map(({ value, label }) => <SelectItem key={value} value={value}>
-                {value === "success" ? "执行成功" : value === "enqueueing" ? "正在入队" : label}
-              </SelectItem>)}
+              <SelectItem value={ALL}>全部状态</SelectItem>
+              {RUN_RESULT_STATUS_OPTIONS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
