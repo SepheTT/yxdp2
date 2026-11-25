@@ -265,12 +265,13 @@ test('an unfinished table says the shared capacity cause once and keeps each unf
   const fixture = value([
     ...Array.from({length: 6}, (_, n) => ({...item(n+1,'not_checked'), gap_reasons:['budget_exhausted']})),
     {...item(7,'not_checked'), format_errors:['answer_structure_incomplete']},
+    {...item(8,'manual_required'), reason:'【需人工】请对照合成材料。'},
   ]);
   fixture.table_review_contract = 'frozen_table_items_v1';
   fixture.completion.stop_reason = 'input_cap';
   const cause = '资料太多，部分内容没查完，请人工核对。';
   fixture.result_completion = {
-    state:'incomplete', label:'未完成', coverage_known:true, expected:7, checked:0, manual_count:0,
+    state:'incomplete', label:'未完成', coverage_known:true, expected:8, checked:1, manual_count:1,
     issue_count:0, pending:[], manual:[], stop_reasons:[], can_claim_clear:false,
     reader_attention:[{text:cause, sources:['runtime_limits','stop_reasons'], group:'coverage'}],
     runtime_limits:{message:'单次输入放不下本次所需内容', visibility_version:1, hits:[], frozen_ref:null},
@@ -278,14 +279,18 @@ test('an unfinished table says the shared capacity cause once and keeps each unf
   const view = render(<CheckItemsReport report={fixture} headerStatus="没跑完"/>);
   assert.equal(view.getAllByText(cause).length, 1);
   assert.doesNotMatch(view.container.textContent || '', /单次输入放不下|本次检查已达到使用限额|本次还有内容需要核对/);
-  const pending = within(view.getByRole('region',{name:'未完成的检查'}));
-  assert.equal(pending.getAllByRole('button',{name:/未完成$/}).length, 6);
-  assert.ok(pending.getByText('回答内容不完整，未采用'));
-  fireEvent.click(pending.getAllByRole('button',{name:/未完成$/})[0]);
+  assert.equal(view.queryByRole('region',{name:'未完成的检查'}),null);
+  assert.equal(matrix().getAllByRole('button',{name:/未完成$/}).length,7);
+  assert.ok(view.getByText('请对照合成材料。'));
+  assert.doesNotMatch(view.container.textContent || '',/【需人工】/);
+  assert.equal(fixture.items[7].reason,'【需人工】请对照合成材料。');
+  pick(/记录7.*未完成/);
+  assert.ok(detail().getByText('回答内容不完整，未采用'));
+  pick(/记录1.*未完成/);
   assert.ok(detail().getByText('未完成'));
   view.rerender(<CheckItemsReport report={fixture} headerStatus="没跑完" capacityReasonInAuthor/>);
   assert.equal(view.queryByText(cause), null);
-  assert.equal(pending.getAllByRole('button',{name:/未完成$/}).length, 6);
+  assert.equal(matrix().getAllByRole('button',{name:/未完成$/}).length,7);
 });
 
 test('manual items retain concrete reasons and the marker when the only text is generic', () => {

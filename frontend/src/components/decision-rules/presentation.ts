@@ -273,7 +273,7 @@ export function decisionScoreChapters(d: DecisionResult): ScoreChapter[] {
   return [...chapters.map(n => ({label:n.group || '评分', node:n, lines:expand(n,n.id,'chapter')})),
     ...totals.filter(n => !context.inactive.has(n.id)).map(n => ({label:'总分', node:n, lines:[line(n,n.id,'total')]}))];
 }
-const valueText = (v: unknown): string => v === true ? '有' : v === false ? '没有' : Array.isArray(v) ? v.map(valueText).join('、') : String(v ?? '待人工判断');
+const valueText = (v: unknown): string => v === true ? '有' : v === false ? '没有' : Array.isArray(v) ? v.map(valueText).join('、') : String(v ?? '需人工');
 export function operandText(value: Operand, rules: DecisionRules): string {
   if ('literal' in value) return valueText(value.literal);
   const suffix = /\.(hit_count|unknown_count|hit|value)$/.exec(value.ref);
@@ -325,7 +325,7 @@ export function inputValueText(node: RuleNode | undefined, value: unknown): stri
 }
 export function missingText(node: RuleNode): string {
   const m = node.missing;
-  return m?.action === 'use_value' ? `${(m.statuses || []).map(s => statusText[s]).join('、')}时，按 ${inputValueText(node, m.value)} 处理（证据不足）${m.basis?.quote ? `；依据：${m.basis.quote}` : ''}` : '找不到判断依据、看不清或原文互相矛盾时，待人工判断';
+  return m?.action === 'use_value' ? `${(m.statuses || []).map(s => statusText[s]).join('、')}时，按 ${inputValueText(node, m.value)} 处理（证据不足）${m.basis?.quote ? `；依据：${m.basis.quote}` : ''}` : '找不到判断依据、看不清或原文互相矛盾时，需人工';
 }
 export function scoreValueText(value: RuleNode['value'], rules: DecisionRules): string {
   if (value && typeof value === 'object') return `取 ${operandText(value, rules)}${value.ref.endsWith('.value') || /得分$/.test(operandText(value,rules)) ? '' : '得分'}`;
@@ -333,7 +333,7 @@ export function scoreValueText(value: RuleNode['value'], rules: DecisionRules): 
 }
 export function selectedScoreText(t: {row_id?: string; selected_ref?: string; result?: unknown; reasons?: string[]}, node: RuleNode, rules: DecisionRules): string {
   const row=node.rows?.find(r=>r.id===t.row_id);
-  return `本次${row?.when ? `：${conditionText(row.when,rules)}时，` : '：'}${t.selected_ref ? scoreValueText({ref:t.selected_ref},rules) : `得 ${String(t.result ?? '待人工判断')} 分`}；取到 ${String(t.result ?? '待人工判断')} 分${t.reasons?.length ? `；${t.reasons.join('；')}` : ''}`;
+  return `本次${row?.when ? `：${conditionText(row.when,rules)}时，` : '：'}${t.selected_ref ? scoreValueText({ref:t.selected_ref},rules) : `得 ${String(t.result ?? '需人工')} 分`}；取到 ${String(t.result ?? '需人工')} 分${t.reasons?.length ? `；${t.reasons.join('；')}` : ''}`;
 }
 export function calculationText(n: RuleNode, rules: DecisionRules): string {
   if (n.op === 'select') return `${n.mode === 'first_match' ? '按以下顺序，以首个满足的条件计分；后面的不再采用。' : ''}${(n.rows || []).map(r => `${r.when ? conditionText(r.when, rules) : r.label}时，${typeof r.value==='object'?scoreValueText(r.value,rules):`${r.value} ${unitText(n.unit) || '分'}`}`).join('；')}`;
@@ -390,7 +390,7 @@ export function simpleSumMaximum(n:RuleNode,rules:DecisionRules):number | undefi
 }
 
 export function ratioTraceText(t: {numerator?: number | null; denominator?: number | null; scale?: number; raw_result?: number | null; clipped_result?: number | null; result?: unknown; reasons?: string[]}, unit?: string | null): string {
-  const value = (v: unknown) => v == null ? '待人工判断' : String(v);
+  const value = (v: unknown) => v == null ? '需人工' : String(v);
   return `本次代入：${value(t.numerator)} ÷ ${value(t.denominator)} × ${t.scale ?? 1}；计算值 ${value(t.raw_result)}；截取后 ${value(t.clipped_result)}；最终 ${value(t.result)} ${unitText(unit)}${t.reasons?.length ? `；${t.reasons.join('；')}` : ''}`;
 }
 export function conclusionRuleText(n: RuleNode, rules: DecisionRules): string {
@@ -402,7 +402,7 @@ export function ruleSections(rules: DecisionRules) {
     {title:'评分 / 扣分标准', rows:rules.calculations.map(n => ({...n, text:calculationText(n, rules)}))},
     {title:'质控问题', rows:rules.checks.map(n => ({...n, text:n.when ? conditionText(n.when, rules) : ''}))},
     {title:'等级 / 建议标准（含单项否决）', rows:rules.conclusion.rows.map(n => ({...n, text:conclusionRuleText(n, rules)}))},
-    {title:'哪些情况需要人工判断', rows:[...rules.manual.map(n => ({...n, text:`${n.when ? conditionText(n.when, rules) : ''}：${n.reason}`})), {id:'unmatched', label:'没有符合的等级 / 建议', text:'待人工判断'}]},
+    {title:'哪些情况需要人工判断', rows:[...rules.manual.map(n => ({...n, text:`${n.when ? conditionText(n.when, rules) : ''}：${n.reason}`})), {id:'unmatched', label:'没有符合的等级 / 建议', text:'需人工'}]},
   ];
 }
 

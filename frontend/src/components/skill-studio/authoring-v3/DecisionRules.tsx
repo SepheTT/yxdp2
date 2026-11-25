@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect, useRef, useState} from 'react';
+import {readerManualLabel} from '@/lib/run-result-copy';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
@@ -52,7 +53,7 @@ function NodeControls({node,rules,onChange,disabled}: {node:DecisionNode;rules:R
     {node.type==='datetime' && <label className="block text-sm">时间从哪件事、哪个时刻算起<Input aria-label={`${node.label}的时间含义`} disabled={disabled} value={node.meaning || ''} onChange={e=>onChange({...node,meaning:e.target.value})}/></label>}
     {node.missing && <label className="block text-sm">找不到判断依据时<select className={`${selectClass} ml-2`} aria-label={`${node.label}找不到判断依据时`} disabled={disabled} value={node.missing.action}
       onChange={e=>onChange({...node,missing:e.target.value==='unknown'?{action:'unknown'}:{action:'use_value',statuses:['absent','incomplete'],value:node.type==='boolean'?false:node.type==='choice'?(node.options?.[0]?.id??''):node.type==='events'?[]:0,basis:{author_text:''}}})}>
-      <option value="unknown">待人工判断</option>{node.type!=='datetime' && node.type!=='text' && <option value="use_value">按本院明确的处理办法计分</option>}</select>
+      <option value="unknown">需人工</option>{node.type!=='datetime' && node.type!=='text' && <option value="use_value">按本院明确的处理办法计分</option>}</select>
       {node.missing.action==='use_value' && <span className="mt-2 block space-y-2">
         {node.type==='choice' || node.type==='boolean'?<select aria-label={`${node.label}缺资料时采用的内容`} className={selectClass} disabled={disabled} value={String(node.missing.value)} onChange={e=>{
           const value=node.type==='boolean'?e.target.value==='true':e.target.value;
@@ -182,7 +183,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
               {editing===node.id && <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={()=>{setEditing(null);setEdited(null);}}>取消</Button>
                 {edited && <Button disabled={locked} onClick={()=>void action(async()=>save(replaceRule(rules,node.id,edited)))}>保存修改</Button>}</div>}
             </CardContent>}</Card></div>;
-        })}{!all.length && <p className="text-sm text-muted-foreground">找不到判断依据、看不清或原文互相矛盾时，待人工判断。</p>}</div>}
+        })}{!all.length && <p className="text-sm text-muted-foreground">找不到判断依据、看不清或原文互相矛盾时，需人工。</p>}</div>}
       </section>;
     })}
     {filter==='edited' && !changed.length && <p className="text-sm">还没有修改过评分规则。</p>}
@@ -236,8 +237,8 @@ export function DecisionCalculator({rules,draft,disabled}: {rules:Rules;draft:Au
       onChange={value=>{setFacts(v=>({...v,[node.id]:value}));setResult(null);setExample(false);setTrialLabel('');}}/>} /></fieldset>
     <Button disabled={disabled || busy} onClick={async()=>{setBusy(true);setError('');const at=identity;try{const value=await calculateDecisionRules(draft.form_draft_id,draft.revision,rules,facts);if(live.current===at)setResult(value);}
       catch(reason){setError(decisionError(reason));}finally{setBusy(false);}}}>{busy?'正在试算…':'试算'}</Button>
-    {result && <div role="status" className="space-y-2 rounded-md border p-3"><b>试算结果 · {result.conclusion.label}</b>
-      {result.scores.map((score,i)=><p key={i} className="text-sm">{score.label}：{score.value===null?'资料不足，待人工判断':Array.isArray(score.value)?'已按每次记录分别计算':score.value}</p>)}<p className="text-sm">依据：{result.explanation}</p></div>}
+    {result && <div role="status" className="space-y-2 rounded-md border p-3"><b>试算结果 · {readerManualLabel(result.conclusion.label)}</b>
+      {result.scores.map((score,i)=><p key={i} className="text-sm">{score.label}：{score.value===null?'资料不足，需人工':Array.isArray(score.value)?'已按每次记录分别计算':score.value}</p>)}<p className="text-sm">依据：{result.explanation}</p></div>}
     {error && <p role="alert">{error}</p>}
   </div></details>;
 }

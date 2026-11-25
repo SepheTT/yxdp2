@@ -24,13 +24,16 @@ try {
     ["consistency_review_incomplete", "这份结果还有引用需要对照原文核对。"],
     ["tool_runtime_file_operations_unavailable", "本次运行无法使用文件操作工具。"],
     ["patient_record_items_repaired_or_omitted", "部分病历报告条目已修正或省略，请结合原文核对。"],
-    ["future_unknown_code", "本次还有内容需要核对。"],
+    ["future_unknown_code", null],
     ["completion_contract_failed:missing_file", "本次结果未满足完成要求。"],
+    ["tool_runtime_document_report_assemble_failed", "文档报告未能完成组装。"],
+    ["document_report_autofill_failed", "文档报告未能完成组装。"],
     [{ code: "patient_record_items_repaired_or_omitted", count: 2 }, "部分病历报告条目已修正或省略，请结合原文核对。"],
   ] as const) {
     role = "admin";
     const view = render(<RunWarningContent {...warningProps(warning)} technicalAccess />);
-    assert.ok(view.getByText(expected));
+    if (expected) assert.ok(view.getByText(expected));
+    else assert.equal(view.queryByText('本次还有内容需要核对。'),null);
     const details = view.container.querySelector("details")!;
     assert.equal(details.open, false);
     assert.equal(details.querySelector("summary")?.textContent, "技术详情");
@@ -41,6 +44,7 @@ try {
     cleanup();
     role = "member";
     const member = render(<RunWarningContent {...warningProps(warning)} technicalAccess />);
+    if (expected) assert.ok(member.getByText(expected));
     assert.equal(member.container.querySelector('details'), null);
     cleanup();
   }

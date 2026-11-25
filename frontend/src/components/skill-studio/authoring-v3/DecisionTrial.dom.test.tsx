@@ -38,7 +38,7 @@ function examples(){const item=(id:string,comparison:any)=>({example_id:id,skill
 function exampleView(){return render(<DecisionExamples formDraftId="d" revision={3} versionId="version-1" rules={rules()} rulesHash={'a'.repeat(64)} refresh={0} disabled={false} onGoRule={(id:string)=>record('go',[id])} onRerun={async(r:TrialRun[])=>record('rerun',[r])}/>);}
 afterEach(()=>{cleanup();calls=[];fail=false;trialData=null;});
 test('rule trial uses the host manual conclusion, confirmed deductions, concrete time meanings and only two item actions',()=>{
-  view();assert.ok(screen.getByRole('heading',{name:'待人工判断'}));assert.match(screen.getByLabelText('本次评价结论').textContent,/已确认扣分 16 分，暂得 84 分.*可能影响等级/);
+  view();assert.ok(screen.getByRole('heading',{name:'需人工'}));assert.match(screen.getByLabelText('本次评价结论').textContent,/已确认扣分 16 分，暂得 84 分.*可能影响等级/);
   const check=screen.getByRole('heading',{name:'首次病程记录超时 · 已确认 1 次'}).closest('article');assert.deepEqual(within(check).getAllByRole('button').map((b:HTMLElement)=>b.textContent),['查看原文','有问题']);
   const time=screen.getByLabelText('首次病程耗时');assert.match(time.textContent,/入院时间.*2026-10-03.*首次病程记录完成.*2026-10-04.*相隔：12 小时.*不超过 8 小时/);
   fireEvent.click(within(check).getByRole('button',{name:'查看原文'}));assert.ok(screen.getAllByText(/病程记录/).length);

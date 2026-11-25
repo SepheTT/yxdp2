@@ -2231,9 +2231,19 @@ test("four steps ④: marks saved in quick succession reach the server in order,
   assert.equal(stored.assist!.trial_rounds!.at(-1)!.runs[0].verdict, "wrong");
   assert.ok(screen.getByText(/1 份你标了“不对”/));
 });
+test('trial comparison distinguishes the authored manual word from the reserved platform conclusion', () => {
+  const {trialSummary} = require('./TrialRounds') as typeof import('./TrialRounds');
+  const detail = (display: string) => trial({result_view:{source:'author', fields:[], sections:[{text:'相同摘要'}],
+    conclusion:{display}}});
+  const authored = trialSummary(detail('需人工'));
+  const platform = trialSummary(detail('待人工判断'));
+  assert.equal(authored.text, platform.text);
+  assert.notEqual(authored.conclusion, platform.conclusion);
+});
+
 test("four steps ④: a result the platform left for a person is kept as 待人工判断, not as the option the model picked", async () => {
   await generate();
-  const manualReason = "查出的问题都需人工确认，结论待人工判断";
+  const manualReason = "请逐条核对列出的问题。";
   preview = trial({
     result_status_facts: { kind: "check", state: "complete", has_issues: false, needs_manual: true, can_claim_clear: false },
     result_view: { schema: "result_view/v1", source: "author", kind: "row", show: "problems_only", state: "manual_required",

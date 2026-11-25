@@ -42,16 +42,16 @@ function view(): any {
 afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; role = "member"; });
 
 test("all-manual result shows an explicit undecided conclusion and its reason on screen and Word", () => {
-  const result = { ...view(), kind: "sections", reasons: ["查出的问题都需人工确认，结论待人工判断"],
+  const result = { ...view(), kind: "sections", reasons: ["请逐条核对列出的问题。"],
     conclusion: { label: "综合评价", options: ["合理", "部分合理", "不合理"], value: "待人工判断", display: "待人工判断" },
-    attention: [{ text: "查出的问题都需人工确认，结论待人工判断", sources: ["reasons"], group: "manual" }] };
+    attention: [{ text: "请逐条核对列出的问题。", sources: ["reasons"], group: "manual" }] };
   render(<AuthorResult runId="trial" view={result} />);
   assert.ok(screen.getByText("综合评价"));
-  assert.ok(screen.getByText("待人工判断"));
+  assert.ok(screen.getByText("需人工"));
   assert.ok(screen.getByText(result.reasons[0]));
   const { sectionsWordHtml } = require("@/components/result-view/AuthorResult");
   const html = sectionsWordHtml(result);
-  assert.ok(html.includes("综合评价：</b>待人工判断"));
+  assert.ok(html.includes("综合评价：</b>需人工"));
   assert.ok(html.includes(result.reasons[0]));
 });
 
@@ -139,7 +139,7 @@ test("a written result exports as a Word document of what is shown", async () =>
 test("a manual result shows the platform state once and keeps the arranged conclusion beside it", () => {
   render(<AuthorResult runId="run-1" view={view()} />);
   const box = screen.getByTestId("author-result");
-  assert.equal((box.textContent!.match(/待人工判断/g) || []).length, 1);
+  assert.equal((box.textContent!.match(/需人工/g) || []).length, 1);
   assert.ok(within(box).getByText("整理时给的：不合理"));
 });
 
@@ -156,6 +156,21 @@ test("confirming the arranged conclusion is a real edit that starts from what pe
   assert.deepEqual(edits.map(e => [e.runId, e.body.path, e.body.value, e.body.reason, e.body.expected_revision]),
     [["run-1", "conclusion", "不合理", "药师确认", 0]]);
   assert.equal(changed.at(-1).conclusion.display, "不合理");
+});
+
+test('the authored manual label and the reserved platform value remain distinct edit choices', async () => {
+  const original = view();
+  original.conclusion.options = ['需人工'];
+  for (const option of ['需人工', '待人工判断']) {
+    const page = render(<AuthorResult runId="trial" view={original} />);
+    fireEvent.click(page.getByRole('button', {name:'改结论'}));
+    const choices = within(page.getByRole('group', {name:'选择'}));
+    assert.deepEqual(choices.getAllByRole('button').map((button: HTMLElement)=>button.textContent), ['需人工','待人工判断']);
+    fireEvent.click(choices.getByRole('button', {name:option}));
+    await act(async()=>{fireEvent.click(page.getByRole('button', {name:'保存'}));});
+    assert.equal(edits.at(-1)?.body.value, option);
+    page.unmount();
+  }
 });
 
 test("backend attention is authoritative and raw warnings never regenerate a frontend notice", () => {
@@ -196,7 +211,7 @@ test("a report keeps prose and tables intact and locates the first section needi
   const { sectionsWordHtml } = require("./AuthorResult");
   const html = sectionsWordHtml(report);
   assert.ok(html.indexOf("需人工核实") > html.indexOf("最后一段原文"));
-  assert.ok(html.includes("申诉理由 · 待人工判断"));
+  assert.ok(html.includes("申诉理由 · 待核"));
   assert.match(html, /<table>[\s\S]*<td>有效性<\/td>[\s\S]*<\/table>/);
 });
 
@@ -468,28 +483,28 @@ test("mixed-case citations in author prose and supplements bind to the saved sou
   assert.ok(sources.getByText("合成事实甲"));
   assert.ok(sources.getByText("合成事实乙"));
   const authored = within(page.container).getByText(/正文/);
-  assert.match(authored.textContent || "", /正文甲文书 · 第4页（出处未核实）。整理序号乙文书 · 第4页。/);
-  fireEvent.click(within(authored).getByRole("button", {name:"甲文书 · 第4页"}));
+  assert.match(authored.textContent || "", /正文甲文书 · 第4页 · 1（出处未核实）。整理序号乙文书 · 第4页。/);
+  fireEvent.click(within(authored).getByRole("button", {name:"甲文书 · 第4页 · 1"}));
   assert.ok(sources.getByText(/合成事实甲/));
   assert.equal(sources.queryByText(/合成事实乙/), null);
   const same = within(page.container).getByText(/同一出处/);
   assert.doesNotMatch(same.textContent || "", /\[|\]/);
-  assert.equal(within(same).getAllByRole("button", {name:"甲文书 · 第4页"}).length,1);
+  assert.equal(within(same).getAllByRole("button", {name:"甲文书 · 第4页 · 1"}).length,1);
   const different = within(page.container).getByText(/同页不同原文/);
   assert.doesNotMatch(different.textContent || "", /\[|\]/);
-  const excerpts = within(different).getAllByRole("button", {name:"甲文书 · 第4页"});
+  const excerpts = within(different).getAllByRole("button", {name:/^甲文书 · 第4页 · [12]$/});
   assert.equal(excerpts.length,2);
   fireEvent.click(excerpts[0]);
   assert.ok(sources.getByText("合成同一原文"));
-  fireEvent.click(within(different).getAllByRole("button", {name:"甲文书 · 第4页"})[1]);
+  fireEvent.click(within(different).getByRole("button", {name:"甲文书 · 第4页 · 2"}));
   assert.ok(sources.getByText("合成同页另一段"));
 
   const {sectionsWordHtml} = require("./AuthorResult") as typeof import("./AuthorResult");
   const word = new JSDOM(sectionsWordHtml(result)).window.document;
-  assert.match(word.body.textContent || "", /正文（甲文书 · 第4页）（出处未核实）。整理序号（乙文书 · 第4页）。/);
+  assert.match(word.body.textContent || "", /正文（甲文书 · 第4页 · 1）（出处未核实）。整理序号（乙文书 · 第4页）。/);
   const wordNotes = [...word.querySelectorAll("h2")].find(h=>h.textContent === "补充说明")?.nextElementSibling;
   assert.ok(wordNotes);
-  assert.match(wordNotes.textContent || "", /原报告序号（甲文书 · 第4页）。缺出处（出处未核实）。普通用语：维生素b1、依据B12缺乏、\[B12\]。/);
+  assert.match(wordNotes.textContent || "", /原报告序号（甲文书 · 第4页 · 1）。缺出处（出处未核实）。普通用语：维生素b1、依据B12缺乏、\[B12\]。/);
 });
 
 test("naked lowercase clinical terms and unbound square brackets stay verbatim beside bound sources", () => {

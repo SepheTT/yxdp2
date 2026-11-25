@@ -36,6 +36,23 @@ def sample():
 
 
 class ReportTests(unittest.TestCase):
+    def test_download_uses_existing_manual_label_without_repeating_stored_explanation_prefix(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from app.services.user_table_review_export_service import render_check_runner_workbook
+
+        value = sample()
+        explanation = '【待人工核对】合成出处未对上'
+        value['cells'][0].update(code='manual_required', code_label='需人工', explanation=explanation)
+        data = render_check_runner_workbook(dict(items=[dict(row_indices=[2], result=dict(check_runner_report=value))]))
+        with BytesIO(data) as buffer:
+            workbook = load_workbook(buffer)
+            try:
+                self.assertEqual(list(workbook['核查清单'].values)[1][3:5], ('需人工', '合成出处未对上'))
+            finally:
+                workbook.close()
+        self.assertEqual(value['cells'][0]['explanation'], explanation)
+
     def test_fields_labels_and_validation(self):
         value = sample()
         report.validate_report(value, binding=value['binding'])
