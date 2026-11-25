@@ -120,7 +120,7 @@ test('calculator labels example data and sends explicit unknown state to the rea
   render(<Harness pending={false}/>);fireEvent.click(screen.getByText('用几个数看看怎么算（可选）'));
   assert.ok(screen.getByText(/当前为示例数据/));fireEvent.change(screen.getByRole('spinbutton',{name:'总分'}),{target:{value:'70'}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
   await screen.findByText('试算结果 · 通过');fireEvent.change(screen.getByLabelText('总分的资料状态'),{target:{value:'incomplete'}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
-  await screen.findByText('试算结果 · 待人工判断');assert.equal(calls.filter(c=>c.name==='calculate').slice(-1)[0]?.args[3].score.status,'incomplete');assert.equal(calls.filter(c=>c.name==='save').length,0);
+  await screen.findByText('试算结果 · 需人工');assert.equal(calls.filter(c=>c.name==='calculate').slice(-1)[0]?.args[3].score.status,'incomplete');assert.equal(calls.filter(c=>c.name==='save').length,0);
 });
 test('unanswered questions, validator errors and unconfirmed result shape each block confirmation',()=>{
   const value=draft(false);value.decision_validation={valid:false,errors:[{id:'conclusion',path:'conclusion',code:'gap',message:'70分时没有写怎么处理'}],hints:[]};

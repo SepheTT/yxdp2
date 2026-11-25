@@ -188,6 +188,7 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
       <p className="text-xs text-muted-foreground">{entry.object.label}</p></div>
     {explanation ? <div className="space-y-1">
       {causeShownAbove ? <p>未完成</p> : <>
+        {report.table_review_contract && <p className="font-medium">{explanation.title}</p>}
         {explanation.reason !== explanation.title && <p>{explanation.reason}</p>}
         <p>{explanation.next}</p>
       </>}

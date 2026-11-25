@@ -93,7 +93,7 @@ function DescriptionShapeConfirm({ formDraftId, revision, dirty, disabled, saved
     if (choice) return "按本栏选项填写";
     if (value !== PENDING) return "按作者要求填写";
     if (/建议|处理/.test(label)) return "补齐本项所需资料后再核对";
-    if (/问题|理由|原因|说明/.test(label)) return "缺少本项所需资料，待人工核对";
+    if (/问题|理由|原因|说明/.test(label)) return "缺少本项所需资料，请核对原文";
     return "按作者要求填写";
   };
   return <Card className="min-w-0" data-testid="shape-confirm"><CardHeader>
@@ -237,7 +237,7 @@ function RuleShapeConfirm({ decision, formDraftId, revision, dirty, disabled, sa
   </CardHeader><CardContent className="space-y-4 text-sm">
     <section aria-label="规则包结果样子" className="space-y-3">
       <h3 className="font-medium">{decision.conclusion.label}</h3>
-      <p>结论选项：{decision.conclusion.options.map(o => o.label).join("、")}；资料不足或需人工处理时显示“待人工判断”。</p>
+      <p>结论选项：{decision.conclusion.options.map(o => o.label).join("、")}；资料不足或需人工处理时显示“需人工”。</p>
       <p>各章小计与总分：{nodes.length ? nodes.map(n => `${n.label}${n.max != null ? `（满分 ${n.max}）` : ""}`).join("；") : "规则包未定义评分小计，按规则显示结论和检查问题。"}</p>
       <p>默认展示各章小计、总分与结论；其余中间计算放在默认收起的“计算明细”。转人工原因与出处入口保持可见。</p>
     </section>

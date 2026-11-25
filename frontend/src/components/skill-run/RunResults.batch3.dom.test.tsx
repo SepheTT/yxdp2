@@ -477,11 +477,11 @@ test('author warnings use backend grouped attention and technical details; legac
  const {resultAttention}=require('@/components/result-view/resultAttention') as typeof import('@/components/result-view/resultAttention');
  author={...result(),notes:['没查全的地方：有病历事实没对上原文'],reasons:[],result_completion:undefined,
   attention:[{text:'部分病历内容没能对上原文，已查出的问题仍保留。',sources:['notes','warnings'],group:'coverage'},
-   {text:'有些判断缺少核对过的依据，已列为待人工判断。',sources:['warnings'],group:'manual'}]};
+   {text:'部分判断缺少已核实的依据，请对照原文核对。',sources:['warnings'],group:'manual'}]};
  const warnings=['patient_record_unreferenced_mentions','平台底线规则变化：缺少本次已核对依据的判断改为需人工。'];
  let page=render(<RunResultRenderer detail={{...run(),warnings}}/>);
  const box=screen.getByRole('region',{name:'需人工核实'});
- assert.ok(within(box).getByText('有些判断缺少核对过的依据，已列为待人工判断。'));
+ assert.ok(within(box).getByText('部分判断缺少已核实的依据，请对照原文核对。'));
  assert.equal(within(box).getAllByText('部分病历内容没能对上原文，已查出的问题仍保留。').length,1);
  assert.equal(screen.queryByRole('heading',{name:'提醒'}),null);assert.equal(screen.queryByText('技术详情'),null);
  assert.doesNotMatch(box.textContent||'',/patient_record_unreferenced_mentions|平台底线规则|下一步：人工核对/);page.unmount();
@@ -915,27 +915,102 @@ test('failed legacy record shows one run notice and groups warnings while retain
        {text:'本次没查完，已核结果保留。',sources:['coverage'],group:'coverage'},
        {text:'合成具体范围仍需核对。',sources:['pending'],group:'coverage'}]}};
  const warnings=['synthetic_unknown_alpha','synthetic_unknown_beta',rule];
- const detail={...memberEvidenceDetail(report),status:'failed',error:'synthetic_execution_error',warnings};
+ const detail={...memberEvidenceDetail(report),status:'failed',error:'synthetic_execution_error',error_stage:'execution',warnings,
+   answer_diagnostics:['synthetic_answer_diagnostic']};
  const page=render(<RunResultRenderer detail={detail}/>);
  assert.equal(screen.getAllByText('运行遇到系统错误，请稍后重新运行。').length,1);
- assert.equal(screen.getAllByText('本次还有内容需要核对。').length,1);
+ assert.equal(screen.queryByText('本次还有内容需要核对。'),null);
  assert.ok(screen.getByText('合成具体范围仍需核对。'));
  assert.ok(screen.getByText('信息缺口：合成范围还有一项没查'));
  assert.doesNotMatch(page.container.textContent || '',/部分内容没查完|本次没查完|存在未交付原文|待人工审核|暂无待人工|病历引用：|平台底线规则变化|synthetic_unknown/);
  assert.equal(page.container.querySelectorAll('summary').length,0);
+ page.rerender(<RunResultRenderer detail={{...detail,technical_access:true}}/>);
+ assert.equal(page.container.querySelectorAll('summary').length,0);
+ assert.equal(screen.queryByText('synthetic_answer_diagnostic'),null);
  page.unmount();
 
  runRole='admin';
- render(<RunResultRenderer detail={{...detail,technical_access:true}}/>);
- const reminder=screen.getByText('本次还有内容需要核对。').closest<HTMLElement>('[role="alert"]')!;
- const summary=within(reminder).getByText('技术详情',{selector:'summary'});
- assert.equal(reminder.querySelectorAll('details').length,1);
+ const admin=render(<RunResultRenderer detail={{...detail,technical_access:true}}/>);
+ const summary=screen.getByText('技术详情',{selector:'summary'});
+ assert.equal(admin.container.querySelectorAll('summary').length,1);
+ const disclosure=summary.closest('details')!;
  fireEvent.click(summary);
- await waitFor(()=>assert.match(reminder.textContent || '',/synthetic_unknown_alpha\s+synthetic_unknown_beta/));
- assert.equal(screen.queryByText(rule),null);
- const rulesPanel=screen.getAllByText('技术详情',{selector:'summary'}).find(entry=>!reminder.contains(entry))!;
- fireEvent.click(rulesPanel);
- await waitFor(()=>assert.ok(screen.getByText(rule)));
+ await waitFor(()=>assert.match(disclosure.textContent || '',/synthetic_unknown_alpha\s+synthetic_unknown_beta/));
+ for (const text of [rule,'synthetic_answer_diagnostic','synthetic_execution_error','病历原文：']) {
+   assert.ok(disclosure.textContent?.includes(text));
+ }
+ admin.rerender(<RunResultRenderer detail={{...detail,technical_access:true, error:'execution: 这份材料没有可核对的页。'}}/>);
+ assert.ok(screen.getByText('这份材料没有可核对的页。'));
+ assert.doesNotMatch(disclosure.textContent || '',/execution:|查看错误原文/);
+ assert.equal(admin.container.querySelectorAll('summary').length,1);
+ admin.rerender(<RunResultRenderer detail={{...detail,technical_access:true, error:'Sheet1：缺少金额列'}}/>);
+ assert.ok(screen.getByText('Sheet1：缺少金额列'));
+ assert.equal(screen.queryByText('缺少金额列'),null);
+ admin.rerender(<RunResultRenderer detail={{...detail,technical_access:true, error:'RuntimeError: 合成技术信息'}}/>);
+ assert.ok(screen.getByText('运行遇到系统错误，请稍后重新运行。'));
+ assert.ok(within(disclosure).getByText(/RuntimeError: 合成技术信息/));
+});
+
+for (const kind of ['user_table_review/v1','encounter_batch_summary_v1']) {
+ test(`failed ${kind} shows saved objects and one parent diagnosis for admins only`, async ()=>{
+  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+  rows=batchRows();
+  batch={owner_user_id:'owner',status:'failed',items:[{...rows.rows[0],status:'success',execution_status:'success',row_indices:[2]}]};
+  const key=kind==='user_table_review/v1' ? 'table_review_summary' : 'batch_check_summary';
+  const detail={...run(),status:'failed',result_view:null,technical_access:true,analysis_result:{[key]:{kind}},
+    warnings:['unknown_parent_warning'],error:'parent_execution_failure',error_stage:'execution',answer_diagnostics:['parent_answer_diagnostic']};
+  runRole='member';
+  const member=render(<RunResultRenderer detail={detail}/>);
+  await screen.findByText(rows.rows[0].label);
+  assert.equal(member.queryByText('技术详情'),null);
+  assert.doesNotMatch(member.container.textContent || '',/unknown_parent_warning|parent_answer_diagnostic|parent_execution_failure/);
+  member.unmount();
+  runRole='admin';
+  const admin=render(<RunResultRenderer detail={detail}/>);
+  await screen.findByText(rows.rows[0].label);
+  assert.equal(admin.getAllByText('技术详情').length,1);
+  openDiagnostics(admin);
+  const diagnostics=admin.getByText('技术详情').closest('details')!;
+  for (const raw of ['unknown_parent_warning','parent_answer_diagnostic','parent_execution_failure']) {
+    assert.ok(diagnostics.textContent?.includes(raw));
+  }
+ });
+
+ test(`failed ${kind} retains an unchanged Chinese parent error in admin diagnostics`, async ()=>{
+  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+  rows=batchRows();
+  batch={owner_user_id:'owner',status:'failed',items:[{...rows.rows[0],status:'success',execution_status:'success',row_indices:[2]}]};
+  const key=kind==='user_table_review/v1' ? 'table_review_summary' : 'batch_check_summary';
+  const error='这份材料缺少金额列。';
+  const detail={...run(),status:'failed',result_view:null,technical_access:true,analysis_result:{[key]:{kind}},error};
+  runRole='admin';
+  const admin=render(<RunResultRenderer detail={detail}/>);
+  await admin.findByText(rows.rows[0].label);
+  assert.equal(admin.getAllByText('技术详情').length,1);
+  assert.equal(admin.queryByText(error),null);
+  openDiagnostics(admin);
+  const diagnostics=admin.getByText('技术详情').closest('details')!;
+  assert.equal(diagnostics.querySelector('pre')?.textContent,error);
+ });
+}
+
+test('successful result without an author view keeps raw attachment warnings for admins',()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const warning='runtime_file_skipped:synthetic-file(missing)';
+ const message='有一份附件未能读取，请检查后重新上传。';
+ const detail={...run(),result_view:null,technical_access:true,warnings:[warning],reader_warnings:[message]};
+ const member=render(<RunResultRenderer detail={detail}/>);
+ assert.ok(member.getByText(message));
+ assert.equal(member.queryByText('技术详情'),null);
+ assert.equal(member.queryByText(warning),null);
+ member.unmount();
+ runRole='admin';
+ const admin=render(<RunResultRenderer detail={detail}/>);
+ assert.ok(admin.getByText(message));
+ assert.equal(admin.queryByText(warning),null);
+ openDiagnostics(admin);
+ const diagnostics=admin.getByText('技术详情').closest('details')!;
+ assert.equal(diagnostics.querySelector('pre')?.textContent,warning);
 });
 
 test('member legacy unknown result uses the existing placeholder',()=>{

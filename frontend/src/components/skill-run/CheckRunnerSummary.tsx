@@ -22,7 +22,7 @@ export function CheckRunnerSummary({summary}: {summary: CheckRunnerSummaryValue}
     <p>应查 {c.expected} 格 —— 已判断 {c.judged}、需人工 {c.manual_required}、未检查 {c.not_checked}（其中技术未完成 {c.technical_incomplete}）
       <Button size="sm" variant="link" onClick={()=>setOpen(open==='cells'?null:'cells')}>查看</Button></p>
     {!!summary.clear_count && <p>其余 {summary.clear_count} 项未见问题</p>}
-    <p>每个结论都能点开看原表哪一行、依据哪段原文；引用对不上的 {summary.source_unresolved} 条已标“待人工核对”</p>
+    <p>每个结论都能点开看原表哪一行、依据哪段原文；引用对不上的 {summary.source_unresolved} 条已标“需人工”</p>
     <p>相互作用：核对 {p.total} 对 —— 命中 {p.counts.hit || 0}、已查未收录 {p.counts.not_listed || 0}、名称未映射 {p.counts.unmapped || 0}、库内无此条目 {p.counts.out_of_library || 0}
       （数据：{p.sources.join('；') || '未记录来源'}；未收录不代表安全） · 对照库未接入 {p.counts.db_unavailable || 0}</p>
     {summary.pending_scope.objects>0 && <p>尚待范围判断：{summary.pending_scope.objects} 个对象、{summary.pending_scope.rows} 行；查全尚未完成。</p>}

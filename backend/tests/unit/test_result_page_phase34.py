@@ -119,4 +119,4 @@ class SummaryWordingTests(unittest.TestCase):
         manual = dict(label='y', display='待人工判断', state='manual_required', bucket=None,
                       view=dict(fields=[], reasons=['查出的问题都需人工确认，结论待人工判断']),
                       result_completion=dict(state='complete', issue_count=0, manual_count=1))
-        self.assertEqual(views.project_batch_row(manual)['summary'], '查出的问题都需人工确认，结论待人工判断')
+        self.assertEqual(views.project_batch_row(manual)['summary'], '请逐条核对列出的问题')

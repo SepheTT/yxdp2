@@ -247,8 +247,11 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
       ? [...new Set((item.review_reasons || []).filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason)
           && reason.trim().replace(/。$/, '') !== '该项分析仍需人工核查')
           .map(readerCitationNotice))] : [];
+    const reason = showText(item.reason);
     return {item, itemIndex, category, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
-      sourceLabels, reviewReasons, blockedOriginal, reason: showText(item.reason), rawReason: showText(raw), recommendation: showText(item.recommendation)};
+      sourceLabels, reviewReasons, blockedOriginal,
+      reason: category === 'manual_required' ? reason.replace(/^\s*【需人工】\s*/, '') : reason,
+      rawReason: showText(raw), recommendation: showText(item.recommendation)};
   });
   const {counts} = resultVisibility(entries, report.display, entry => entry.category);
   const rows = new Map<string, Map<string, ReportItem>>();

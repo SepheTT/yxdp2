@@ -53,7 +53,7 @@ test('certain result, concrete reason, missing-data notice and clickable source 
 test('manual result never wears a definite grade; confirmed part and missing item stay visible',()=>{
   const d=decision();d.conclusion={id:'manual',label:'强推荐',reasons:['替代药资料还没核清']};
   render(<DecisionResultView decision={d}/>);const card=screen.getByLabelText('本次评价结论');
-  assert.ok(within(card).getByRole('heading',{name:'待人工判断'}));assert.doesNotMatch(card.textContent,/强推荐/);assert.match(card.textContent,/已确认部分.*总分 62分/);assert.match(card.textContent,/还需核对.*原因尚未分类/);
+  assert.ok(within(card).getByRole('heading',{name:'需人工'}));assert.doesNotMatch(card.textContent,/强推荐/);assert.match(card.textContent,/已确认部分.*总分 62分/);assert.match(card.textContent,/还需核对.*原因尚未分类/);
 });
 test('human override comes first with system original retained',()=>{
   const view={conclusion:{value:'不选用',edit:{reason:'人工核对确认',at:'now'}},fields:[],refs:{}};
@@ -129,8 +129,8 @@ test('ratio unknown reasons appear in how-it-was-calculated without a fabricated
   d.calculation_details={economy_score:{status:'unknown',reasons:['经济性得分：分母为 0']}};
   d.trace=[{step:'ratio',id:'economy_score',numerator:100,denominator:0,scale:3,raw_result:null,clipped_result:null,result:null,reasons:['经济性得分：分母为 0']}];
   render(<DecisionResultView decision={d}/>);
-  assert.ok(screen.getByText('待人工判断 / 3'));
-  const how=screen.getByText('计算明细').closest('details');assert.match(how.textContent,/100 ÷ 0 × 3.*最终 待人工判断 分.*分母为 0/);
+  assert.ok(screen.getByText('需人工 / 3'));
+  const how=screen.getByText('计算明细').closest('details');assert.match(how.textContent,/100 ÷ 0 × 3.*最终 需人工 分.*分母为 0/);
 });
 
 
@@ -144,7 +144,7 @@ test('how-it-was-calculated shows the saved selected branch and score including 
   assert.doesNotMatch(how.textContent,/\[object Object\]|NaN/);
   mounted.unmount();d.calculations={route_score:null,total:null};d.trace[0]={...d.trace[0],result:null,reasons:['静脉组资料不足']};
   render(<DecisionResultView decision={d}/>);
-  assert.match(screen.getByText('计算明细').closest('details').textContent,/取到 待人工判断 分；静脉组资料不足/);
+  assert.match(screen.getByText('计算明细').closest('details').textContent,/取到 需人工 分；静脉组资料不足/);
 });
 
 

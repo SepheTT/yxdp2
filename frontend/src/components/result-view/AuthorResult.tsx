@@ -15,9 +15,8 @@ import { AuthorResultBody, authorBodyWordHtml } from "./AuthorResultBody";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import type { PacketResultSummary } from "@/components/skill-run/packet-result-model";
 import { isPlatformResultState } from "@/lib/run-result-status";
+import { LEGACY_MANUAL_CHOICE as PENDING, MANUAL_COPY, readerManualLabel } from "@/lib/run-result-copy";
 export { SourcePanel } from "./SourcePanel";
-
-const PENDING = "待人工判断";
 
 function when(at: string) {
   const date = new Date(at);
@@ -118,12 +117,12 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   if (view.decision) {
     const d = view.decision;
     const c = view.conclusion;
-    parts.push(`<h1>${escapeHtml(c?.edit ? c.value || PENDING : d.conclusion.id === 'manual' ? PENDING : d.conclusion.label)}</h1>`);
+    parts.push(`<h1>${escapeHtml(c?.edit ? readerManualLabel(c.value || PENDING) : d.conclusion.id === 'manual' ? MANUAL_COPY : d.conclusion.label)}</h1>`);
     if (c?.edit) parts.push(`<p>人工改判；系统原结论：${escapeHtml(d.conclusion.label)}；${escapeHtml(c.edit.reason || '')}</p>`);
     parts.push(`<p>${escapeHtml((d.conclusion.reasons || []).join('；'))}</p><table><tr><th>评分项</th><th>得分</th></tr>`);
     for (const n of d.rules.calculations) {
       const field = view.fields.find(f => f.key === n.id || f.label === n.label);
-      parts.push(`<tr><td>${escapeHtml(n.label)}</td><td>${escapeHtml(String(field?.edit ? field.value : d.calculations[n.id] ?? PENDING))}</td></tr>`);
+      parts.push(`<tr><td>${escapeHtml(n.label)}</td><td>${escapeHtml(readerManualLabel(String(field?.edit ? field.value : d.calculations[n.id] ?? PENDING)))}</td></tr>`);
     }
     parts.push('</table><h2>补充评价说明（不参与评分）</h2>');
     for (const section of view.supplementary_sections || []) parts.push(`<h3>${escapeHtml(section.title)}</h3><p>${escapeHtml(section.text).replace(/\n/g, '<br>')}</p>`);
@@ -143,23 +142,24 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   };
   if (writing && view.result_completion?.scope_note) parts.push(`<p>${escapeHtml(view.result_completion.scope_note)}</p>`);
 
-  if (view.conclusion) parts.push(`<p><b>${escapeHtml(view.conclusion.label)}：</b>${escapeHtml(view.conclusion.display)}</p>`);
+  if (view.conclusion) parts.push(`<p><b>${escapeHtml(view.conclusion.label)}：</b>${escapeHtml(readerManualLabel(view.conclusion.display))}</p>`);
   if (view.conclusion?.edit && view.conclusion.value !== view.conclusion.display) {
-    parts.push(`<p>人工修改结论：${escapeHtml(view.conclusion.value || '')}（检查覆盖情况另列）</p>`);
+    parts.push(`<p>人工修改结论：${escapeHtml(readerManualLabel(view.conclusion.value || ''))}（检查覆盖情况另列）</p>`);
   }
   for (const section of view.sections) {
     if (!section.text.trim()) continue;
-    parts.push(`<h2>${escapeHtml(section.title)}${section.unverified ? " · 待人工判断" : ""}</h2>`,
+    parts.push(`<h2>${escapeHtml(section.title)}${section.unverified ? " · 待核" : ""}</h2>`,
       authorBodyWordHtml(sectionBody(section), view.refs, writing ? wordAnchor : undefined,
         writing ? section.sources : undefined, !!view.evidence_review && !section.edit));
     if (writing) continue;
-    const cited = section.sources.map(id => view.refs[id]).filter(Boolean).map(source => {
+    const cited = section.sources.filter(id => view.refs[id]).map(id => {
+      const source = view.refs[id];
       // A record fact is a restatement; the record's own words come through its linked excerpts, as in the source panel.
       if (source.source_kind === "record_fact") {
         const original = (source.refs || []).map(ref => view.refs[ref]?.quote).filter(Boolean);
         return `病历事实：${source.quote || ""}${original.length ? `（病历原文：${original.join(" / ")}）` : ""}`;
       }
-      return `${sourceLabel(source, "")}${source.quote ? `：${source.quote}` : ""}`;
+      return `${sourceLabel(source, id, view.refs)}${source.quote ? `：${source.quote}` : ""}`;
     });
     if (cited.length) parts.push(`<p style="font-size:12px;color:#555">出处：${cited.map(escapeHtml).join("；")}</p>`);
   }
@@ -280,7 +280,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   const groupedTargets = reminders.filter(item => item.targets?.length);
   const writingReasons = writingReviewReasons(view);
   const stateBadge = headerStatus || view.state === "done" ? null
-    : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
+    : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{readerManualLabel(view.state_label || PENDING)}</Badge>;
   const packetHeading = packetSummary && [
     !(headerStatus && isPlatformResultState(packetSummary.heading)) && packetSummary.heading,
     packetSummary.authorReferenceReview,
@@ -289,7 +289,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   const showAuthorConclusion = !!view.conclusion
     && (!headerStatus || view.state === "done" && !isPlatformResultState(view.conclusion.display))
     && (!packetHeading || view.state === "done" && !isPlatformResultState(view.conclusion.display));
-  const arrangedConclusion = !view.result_completion && view.state !== "done" ? view.conclusion?.value : null;
+  const arrangedConclusion = !view.result_completion && view.state !== "done" && view.conclusion?.value !== PENDING ? view.conclusion?.value : null;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
     <div ref={resultBody} className={`min-w-0 space-y-5 ${writing ? "flex-[3_1_460px]" : "flex-[3_1_560px]"}`}>
       {packetHeading && <div className="space-y-1"><h2 className="text-lg font-semibold">{packetHeading}</h2>
@@ -299,9 +299,9 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {view.conclusion && (showAuthorConclusion || view.editable || view.conclusion.edit || arrangedConclusion) ? <div className="group space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           {showAuthorConclusion && <><span className="text-sm text-muted-foreground">{view.conclusion.label}</span>
-            <span className="rounded-full bg-secondary px-4 py-1 text-lg font-semibold">{view.conclusion.display}</span></>}
+            <span className="rounded-full bg-secondary px-4 py-1 text-lg font-semibold">{readerManualLabel(view.conclusion.display)}</span></>}
           {/* The platform state is what counts; the arranged conclusion stays visible beside it for whoever decides. */}
-          {view.conclusion.edit && (!showAuthorConclusion || view.conclusion.value !== view.conclusion.display) ? <span className="text-sm text-muted-foreground">人工修改结论：{view.conclusion.value}（检查覆盖情况另列）</span>
+          {view.conclusion.edit && (!showAuthorConclusion || view.conclusion.value !== view.conclusion.display) ? <span className="text-sm text-muted-foreground">人工修改结论：{readerManualLabel(view.conclusion.value || '')}（检查覆盖情况另列）</span>
             : arrangedConclusion ? <span className="text-sm text-muted-foreground">整理时给的：{arrangedConclusion}</span> : null}
           {view.editable && editing?.path !== "conclusion" ? <Button size="sm" variant="outline" className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
             setEditing({ path: "conclusion", value: view.state === "done" ? view.conclusion!.value || PENDING : PENDING, reason: "" })}>改结论</Button> : null}

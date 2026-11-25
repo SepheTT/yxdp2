@@ -51,8 +51,9 @@ function sourceDate(source: ResultSource): string | undefined {
 }
 
 export function sourceIdentity(source: ResultSource, id: string, refs: Record<string, ResultSource>): string {
-  if (source.source_kind === 'record_fact' && source.refs?.length)
-    return JSON.stringify(['fact', source.quote, source.refs.filter(ref => refs[ref]).sort()]);
+  const linked = linkedRecord(source, refs);
+  if (linked.length) return JSON.stringify(['fact', source.quote,
+    [...new Set(linked.map(ref => sourceIdentity(refs[ref], ref, refs)))].sort()]);
   const bound = locations(source).map(loc => {
     const file = loc.file_id || source.table_ref?.file_id;
     const physical = loc.version_id && loc.parse_run_id && (loc.detail_id || loc.unit_id)
@@ -61,29 +62,53 @@ export function sourceIdentity(source: ResultSource, id: string, refs: Record<st
       physical ? null : loc.source_ref, loc.page_no, loc.row ?? loc.row_no, loc.column_name, loc.start, loc.end,
       source.table_ref?.sheet || loc.sheet, source.table_ref?.file_hash];
   });
+  // A merged physical span can carry the whole unit's offsets, not the receipt's excerpt window.
+  const {start, end} = source;
+  const excerptRange = isRecordSource(source) && typeof start === 'number' && typeof end === 'number'
+    && Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end > start ? [start, end] : null;
+  const excerpt = source.quote || source.excerpt || (!excerptRange ? source.excerpt_sha256 : undefined);
   return bound.some(loc => loc.slice(0, 8).some(Boolean))
-    ? JSON.stringify([source.source_kind, bound, source.quote || source.excerpt])
+    ? JSON.stringify([source.source_kind, bound, excerptRange, excerpt])
     : id;
+}
+
+const isRecordSource = (source: ResultSource) => ['record', 'record_fact', 'mda_medcase'].includes(source.source_kind || '');
+const linkedRecord = (source: ResultSource, refs: Record<string, ResultSource>) => source.source_kind === 'record_fact'
+  ? (source.refs || []).filter(ref => refs[ref] && refs[ref].source_kind !== 'record_fact') : [];
+
+function recordSourceLabel(source: ResultSource, id: string, loc: Location, refs?: Record<string, ResultSource>) {
+  const date = sourceDate(source);
+  const crossYear = date && refs && Object.values(refs).some(ref => {
+    const otherDate = sourceDate(ref);
+    return otherDate && otherDate.slice(0, 4) !== date.slice(0, 4);
+  });
+  const row = Number.isSafeInteger(loc.row_no) && Number(loc.row_no) >= 0 ? `第${Number(loc.row_no) + 1}行` : '';
+  const number = refs && loc.kind === "snapshot_detail" ? Object.entries(refs).filter(([, ref]) => ref?.source_kind === source.source_kind)
+    .findIndex(([ref]) => ref === id) + 1 : 0;
+  const page = pageNumber(loc.page_no);
+  return [source.document_name ? cleanSourceTitle(source.document_name) : `病历原文${number > 0 ? ` ${number}` : ""}`, date ? (crossYear ? date : date.slice(5)) : '', page ? `第${page}页` : '', row].filter(Boolean).join(' · ');
 }
 
 export function sourceLabel(source: ResultSource | undefined, id: string, refs?: Record<string, ResultSource>): string {
   if (!source) return id;
-  if (source.source_kind === 'record_fact' && refs && source.refs?.length) {
-    const labels = source.refs.filter(ref => refs[ref] && refs[ref].source_kind !== 'record_fact').map(ref => sourceLabel(refs[ref], ref, refs));
-    if (labels.length) return labels.join('；');
-  }
+  const linked = refs ? linkedRecord(source, refs) : [];
+  if (linked.length && refs) return [...new Set(linked.map(ref => sourceLabel(refs[ref], ref, refs)))].join('；');
   const loc = locations(source)[0] || {};
   const page = pageNumber(loc.page_no);
-  if (source.source_kind === "record" || source.source_kind === "record_fact" || source.source_kind === "mda_medcase") {
-    const date = sourceDate(source);
-    const crossYear = date && refs && Object.values(refs).some(ref => {
-      const otherDate = sourceDate(ref);
-      return otherDate && otherDate.slice(0, 4) !== date.slice(0, 4);
-    });
-    const row = Number.isSafeInteger(loc.row_no) && Number(loc.row_no) >= 0 ? `第${Number(loc.row_no) + 1}行` : '';
-    const number = refs && loc.kind === "snapshot_detail" ? Object.entries(refs).filter(([, ref]) => ref?.source_kind === source.source_kind)
-      .findIndex(([ref]) => ref === id) + 1 : 0;
-    return [source.document_name ? cleanSourceTitle(source.document_name) : `病历原文${number > 0 ? ` ${number}` : ""}`, date ? (crossYear ? date : date.slice(5)) : '', page ? `第${page}页` : '', row].filter(Boolean).join(' · ');
+  if (isRecordSource(source)) {
+    const label = recordSourceLabel(source, id, loc, refs);
+    if (!refs || !page) return label;
+    // Number only collisions between distinct excerpts. Aliases of one excerpt share the number.
+    const identities = new Set<string>();
+    for (const [key, other] of Object.entries(refs)) {
+      if (!other || !isRecordSource(other) || linkedRecord(other, refs).length) continue;
+      const otherLocation = locations(other)[0];
+      if (otherLocation && pageNumber(otherLocation.page_no) === page && recordSourceLabel(other, key, otherLocation, refs) === label) {
+        identities.add(sourceIdentity(other, key, refs));
+      }
+    }
+    const number = [...identities].indexOf(sourceIdentity(source, id, refs)) + 1;
+    return identities.size > 1 && number ? `${label} · ${number}` : label;
   }
   if (source.source_kind === "table_object") return source.row ? `原表第${source.row}行${source.column_name && source.column_name !== '对象原文' ? ` · ${source.column_name}` : ''}` : "原表";
   return `${cleanSourceTitle(source.document_name || (source.source_kind === 'skill_rule' ? '本院规则' : '资料出处'))}${page ? ` 第${page}页` : ''}`;
