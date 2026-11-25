@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useLibrarySearch } from '@/hooks/use-library-search';
 import { Loader2 } from 'lucide-react';
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DataTablePagination } from '@/components/ui/data-table-pagination';
@@ -85,9 +86,8 @@ export default function LabelLibraryBrowser({ info }: { info: LabelLibraryPackag
         <div className="library-pane-header library-main-header">
           <div>
             <div className="library-pane-title">说明书列表</div>
-            <p className="library-pane-description" title={info.source_label || undefined}>
-              数据包版本：{info.package_version} · 授权状态：{info.data_license} · 共 {info.label_count} 份说明书
-            </p>
+            <p className="library-pane-description">共 {info.label_count} 份说明书</p>
+            <AdminTechnicalDetails>{() => <p>{[info.source_label, info.package_version, info.data_license].filter(Boolean).join(" · ")}</p>}</AdminTechnicalDetails>
           </div>
         </div>
         <div className="file-table-container" aria-busy={loading}>
@@ -138,7 +138,7 @@ export default function LabelLibraryBrowser({ info }: { info: LabelLibraryPackag
             : detailError ? <p role="alert">{detailError}</p>
             : detail ? <>
               <h2 className="file-detail-title">{detail.generic_name || '未提供通用名'}</h2>
-              <p className="text-xs text-muted-foreground">数据包版本：{detail.package_version}</p>
+              <AdminTechnicalDetails>{() => <p>数据包版本 {detail.package_version}</p>}</AdminTechnicalDetails>
               <dl className="grid grid-cols-[5rem_1fr] gap-x-4 gap-y-1.5 text-caption-light">
                 {([
                   ['商品名', detail.trade_name], ['英文名', detail.english_name], ['厂家', detail.manufacturer],

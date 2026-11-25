@@ -92,7 +92,13 @@ class FormCompilePGTests(unittest.TestCase):
         from app.services.encounter_batch_workflow import fixed_batch_definition
         start = fixed_batch_definition(version)['nodes'][0]['config']['fields']
         self.assertEqual(start[1]['label'], '医保疑点')
+        from app.services.capability_library_service import form_version_source
         with self.connection() as conn:
+            args = dict(skill_id=result['skill_id'], version=version, user_id=self.user, is_admin=True)
+            source = form_version_source(version)
+            self.assertTrue(forms.can_restore_saved_form_version(conn, source=source, **args))
+            self.assertFalse(forms.can_restore_saved_form_version(
+                conn, source={**source, 'source_revision': 999}, **args))
             reopened = forms.reopen_version_form(conn, skill_id=result['skill_id'], version_id=result['version_id'],
                 create_request_id=str(uuid4()), user_id=self.user, is_admin=True)
         self.assertEqual(reopened['form']['focus_scope_label'], '医保疑点')

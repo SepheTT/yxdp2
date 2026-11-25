@@ -62,6 +62,11 @@ class FactStorageTests(structure_tests.StructureStorageTests):
         self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.headers['cache-control'],'private, no-store')
         self.assertTrue(response.json()['data']['has_published'])
+        page = self.client().get(url, params={'page_size': 1}).json()['data']
+        with self.connection() as conn:
+            qualities = conn.execute('SELECT quality FROM encounter_facts WHERE generation_id=%s', (gid,)).fetchall()
+        self.assertEqual(page['total'], len(qualities))
+        self.assertEqual(page['needs_review_total'], sum(row['quality'] == 'needs_review' for row in qualities))
         for path in (url,url+'/summary'):
             self.assertEqual(self.client(self.other).get(path).status_code,404)
             self.assertEqual(self.client(self.other,'admin').get(path).status_code,200)

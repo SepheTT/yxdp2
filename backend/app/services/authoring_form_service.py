@@ -354,11 +354,51 @@ def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) 
     return result
 
 
+def _resolve_saved_form_generation(conn, *, skill_id, version, source, user_id, is_admin, lock=False):
+    """Resolve the same saved draft and exact generation for an editor link and reopen."""
+    from app.services.authoring_form_compile_service import _generation, _result
+
+    if not source or source.get('mode', 'ability') != 'ability':
+        raise AuthoringFormError('form_version_source_unavailable', 409)
+    # Skill ACL authorizes reading provenance, never editing another user's draft.
+    lock_clause = ' FOR UPDATE' if lock else ''
+    row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s' + lock_clause,
+                    (source['form_draft_id'],))
+    if not row or (row['owner_user_id'] != user_id and not is_admin):
+        raise AuthoringFormError('form_not_found', 404)
+    if source.get('runtime_bridge'):
+        from app.services.authoring_runtime_bridge import _bridge_generation
+        generation = _bridge_generation(row, source['runtime_bridge'].get('generation_key'))
+    else:
+        generation = _generation(row, source.get('source_revision'))
+    exact = _result(conn, generation, user_id=row['owner_user_id'], is_admin=is_admin) if generation else None
+    if not exact or exact['skill_id'] != skill_id or exact['version_id'] != version['skill_version_id']:
+        raise AuthoringFormError('form_version_source_unavailable', 409)
+    return row, generation, exact
+
+
+def can_restore_saved_form_version(conn, *, skill_id, version, source, user_id, is_admin=False):
+    try:
+        if source:
+            _resolve_saved_form_generation(conn, skill_id=skill_id, version=version, source=source,
+                                           user_id=user_id, is_admin=is_admin)
+        else:
+            _project_preserved_form(conn, skill_id=skill_id, version_id=version['skill_version_id'],
+                                    user_id=user_id, is_admin=is_admin)
+    except (AuthoringFormError, KeyError, TypeError):
+        return False
+    except ValueError as exc:
+        if str(exc) != 'authoring_idempotency_conflict':
+            raise
+        return False
+    return True
+
+
 def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_id: str,
                         user_id: str, is_admin: bool = False) -> dict:
     """Resume current work or fork the exact saved source, using existing apply anchors."""
     from app.services.capability_library_service import content_edit_managed_sql, form_version_source, preserved_form_version
-    from app.services.authoring_form_compile_service import _generation, _result
+    from app.services.authoring_form_compile_service import _result
     skill = fetch_one(conn, f"SELECT s.*, {content_edit_managed_sql('s.skill_id')} AS content_edit_managed FROM skills s WHERE s.skill_id=%s FOR SHARE", (skill_id,))
     if not skill or not (is_admin or (skill.get('owner_user_id') or skill.get('updated_by')) == user_id):
         raise AuthoringFormError('form_not_found', 404)
@@ -369,21 +409,8 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
     if not source and preserved_form_version(skill, version):
         return _reopen_preserved(conn, skill=skill, version=version, create_request_id=create_request_id,
                                  user_id=user_id, is_admin=is_admin)
-    if not source or source.get('mode', 'ability') != 'ability':
-        raise AuthoringFormError('form_version_source_unavailable', 409)
-    # Skill ACL authorizes reading provenance, never editing another user's draft.
-    row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s FOR UPDATE',
-                    (source['form_draft_id'],))
-    if not row or (row['owner_user_id'] != user_id and not is_admin):
-        raise AuthoringFormError('form_not_found', 404)
-    if source.get('runtime_bridge'):
-        from app.services.authoring_runtime_bridge import _bridge_generation
-        generation = _bridge_generation(row, source['runtime_bridge'].get('generation_key'))
-    else:
-        generation = _generation(row, source.get('source_revision'))
-    exact = _result(conn, generation, user_id=row['owner_user_id'], is_admin=is_admin) if generation else None
-    if not exact or exact['skill_id'] != skill_id or exact['version_id'] != version_id:
-        raise AuthoringFormError('form_version_source_unavailable', 409)
+    row, generation, exact = _resolve_saved_form_generation(
+        conn, skill_id=skill_id, version=version, source=source, user_id=user_id, is_admin=is_admin, lock=True)
     applied = [g for g in (row.get('generation_json') or {}).get('generations', []) if g.get('started') and not g.get('failed')]
     latest = max(applied, key=lambda g: g['source_revision']) if applied else generation
     latest_result = _result(conn, latest, user_id=row['owner_user_id'], is_admin=is_admin)
@@ -453,6 +480,14 @@ def bound_basis_file_ids(conn, skill_id: str) -> list[str]:
     return list(dict.fromkeys(str(r['source_file_id']) for r in rows))
 
 
+def _project_preserved_form(conn, *, skill_id, version_id, user_id, is_admin):
+    from app.services.general_authoring_session_service import AuthoringError, project_baseline_snapshot
+    try:
+        return project_baseline_snapshot(conn, skill_id=skill_id, version_id=version_id, user_id=user_id, is_admin=is_admin)
+    except AuthoringError as exc:
+        raise AuthoringFormError('form_version_source_unavailable', 409) from exc
+
+
 def _reopen_preserved(conn, *, skill: dict, version: dict, create_request_id: str, user_id: str, is_admin: bool) -> dict:
     """Open a version the form did not build as one prose text; its runtime is kept on generation.
 
@@ -460,13 +495,8 @@ def _reopen_preserved(conn, *, skill: dict, version: dict, create_request_id: st
     draft on the same exact version, so repeated edit clicks do not pile up copies.
     """
     from app.services.authoring_form_assembler import split_prose
-    from app.services.general_authoring_session_service import AuthoringError, project_baseline_snapshot
     skill_id, version_id = str(skill['skill_id']), str(version['skill_version_id'])
-    try:
-        # Same ACL/format owner the generation uses; a version it cannot project is not editable here.
-        projected = project_baseline_snapshot(conn, skill_id=skill_id, version_id=version_id, user_id=user_id, is_admin=is_admin)
-    except AuthoringError as exc:
-        raise AuthoringFormError('form_version_source_unavailable', 409) from exc
+    projected = _project_preserved_form(conn, skill_id=skill_id, version_id=version_id, user_id=user_id, is_admin=is_admin)
     anchor = "generation_json->'preserved_runtime'"
     existing = fetch_one(conn, f'''SELECT * FROM authoring_form_drafts WHERE owner_user_id=%s
         AND (create_request_id=%s OR ({anchor}->>'skill_id'=%s AND {anchor}->>'version_id'=%s

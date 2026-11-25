@@ -770,12 +770,43 @@ def list_capability_library(
         key=lambda item: (str(item.get("updated_at") or ""), str(item.get("skill_id") or "")),
         reverse=True,
     )
-    for item in filtered:
-        item.pop("_search_terms", None)
     total = len(filtered)
     start = (page - 1) * page_size
+    page_items = filtered[start:start + page_size]
+
+    from app.services.authoring_form_service import can_restore_saved_form_version
+    for item in page_items:
+        item.pop("_search_terms", None)
+        if (item["authoring"]["editor_kind"] != "form" or item["lifecycle"]["status"] == "archived"
+                or not item["lifecycle"]["has_unpublished_changes"]):
+            continue
+        skill_id = item["skill_id"]
+        editable_version = editable_versions[skill_id]
+        source = form_version_source(editable_version)
+        if not source or can_restore_saved_form_version(
+            conn, skill_id=skill_id, version=editable_version, source=source,
+            user_id=user_id, is_admin=role == "admin",
+        ):
+            continue
+        skill = skill_map[skill_id]
+        published = (runtime_map.get(skill_id) or {}).get("version") or {}
+        published_source = form_version_source(published)
+        if (published.get("is_published") and (published_source or preserved_form_version(skill, published))
+                and can_restore_saved_form_version(
+                    conn, skill_id=skill_id, version=published, source=published_source,
+                    user_id=user_id, is_admin=role == "admin",
+                )):
+            item["authoring"] = derive_editor_contract(
+                skill, ability_kind=item["ability_kind"], editable_version=None,
+                role=role, can_manage=True, runnable_version=published,
+            )
+            item["authoring"]["recovery_action"] = "published"
+        else:
+            item["authoring"] = {"editor_kind": "form", "editor_url": "/skill-studio/create",
+                                "recovery_action": "new", "blocked_reason": None}
+
     return {
-        "items": filtered[start:start + page_size],
+        "items": page_items,
         "facets": facets,
         "kind_facets": kind_facets,
         "lifecycle_facets": lifecycle_facets,

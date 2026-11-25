@@ -145,6 +145,17 @@ class AttachedRunReadsPG(unittest.TestCase):
             visible = get_skill_versions(self.sid, conn=conn, current_user=member)['data']
             self.assertEqual([(item['skill_version_id'], item['published_version_number']) for item in visible],
                              [(self.svid, 2)])
+            self.assertNotIn('current_release_rolled_back', visible[0])
+            for date, caller, decision, version_id, is_rollback in (
+                ('2026-11-11', 'rollback_skill', 'allowed', self.svid, True),
+                ('2026-11-12', 'rollback_skill', 'denied', historical, True),
+                ('2026-11-13', 'skills_publish', 'allowed', self.svid, False),
+            ):
+                conn.execute("""INSERT INTO publish_attempt_audit(attempt_id,skill_id,skill_version_id,caller,decision,ts)
+                    VALUES(%s,%s,%s,%s,%s,%s)""", (uuid.uuid4().hex, self.sid, version_id, caller, decision, date))
+                current = get_skill_versions(self.sid, conn=conn, current_user=member)['data'][0]
+                self.assertEqual(current.get('current_release_rolled_back', False), is_rollback)
+
             listed = routes.list_skill_runs(conn, skill_id=self.sid, user_id=self.other, role='member',
                                             department=None, is_department_head=False)
             rows = {item['run_id']: item for item in listed['items']}

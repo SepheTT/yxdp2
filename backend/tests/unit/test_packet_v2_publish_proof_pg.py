@@ -105,12 +105,17 @@ class PacketV2PublishProofPG(unittest.TestCase):
                 return next((item for item in gate.pending_encounter_trials(conn)
                              if item['version_id'] == self.version_id), None)
 
+            conn.execute("""INSERT INTO encounter_identifiers(
+                identifier_id,encounter_id,identifier_type,raw_value,normalized_value,source,source_version_id,confirmed_by,confirmed_at)
+                VALUES(%s,%s,'medical_record_no','123456-2','123456-2','manual',%s,%s,'2999-01-01')""",
+                (uuid4().hex, self.eid, self.vid, self.owner))
+            trial_date = conn.execute('SELECT created_at FROM general_runs WHERE run_id=%s', (self.rid,)).fetchone()['created_at']
             with patch.object(gate, 'trial_proof', side_effect=AssertionError('queue must not verify the report')):
                 item = candidate()
                 self.assertEqual(item['run_id'], self.rid)
                 self.assertEqual(item['readiness_state'], 'needs_check')
-                self.assertEqual(set(item), {'skill_id', 'version_id', 'run_id', 'skill_name',
-                                            'version_label', 'readiness_state'})
+                self.assertEqual(item['trial_created_at'], trial_date)
+                self.assertEqual(item['object_display_name'], '病案号 1234***')
                 exclusions = [
                     ("UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s", (self.version_id,)),
                     ("UPDATE skills SET status='archived' WHERE skill_id=%s", (self.sid,)),

@@ -26,7 +26,9 @@ function stub(name: string, exports: unknown) {
 stub('next/navigation', {
   useRouter: () => ({ push() {} }), useSearchParams: () => new URLSearchParams(),
 });
-stub('../../../lib/auth-context', { useAuth: () => ({ user: { user_id: 'member', role: 'member' } }) });
+let role = 'member';
+const auth = () => ({ user: { user_id: 'synthetic', role } });
+stub('../../../lib/auth-context', { useAuth: auth, useOptionalAuth: auth });
 stub('../../../components/layout/header', { Header: () => <div /> });
 stub('../../../components/layout/main', { Main: ({ children }: { children: React.ReactNode }) => <main>{children}</main> });
 stub('./library.css', {});
@@ -126,7 +128,8 @@ async function run() {
   mode = 'available';
   {
     const view = await openLibrary();
-    assert.match(view.getByRole('region', { name: '药品说明书库' }).textContent || '', /browse-test-v1.*测试授权状态.*共 41 份说明书/);
+    assert.ok(view.getByText('共 41 份说明书'));
+    assert.equal(view.queryByText(/browse-test-v1|测试授权状态|技术详情/), null);
     assert.ok(view.getByText('说明书列表').closest('.library-main-header.library-pane-header'));
     const search = view.getByRole('textbox', { name: '搜索说明书' });
     assert.ok(search.closest('.file-table-toolbar'));
@@ -201,6 +204,20 @@ async function run() {
     cleanup();
     console.log('PASS empty search and list failure messages');
   }
+  mode = 'available';
+  role = 'admin';
+  {
+    const view = await openLibrary();
+    assert.equal(view.queryByText(/browse-test-v1|测试授权状态/), null);
+    const disclosure = view.getByText('技术详情').closest('details')!;
+    disclosure.open = true;
+    fireEvent(disclosure, new Event('toggle'));
+    assert.ok(await view.findByText(/browse-test-v1.*测试授权状态/));
+    cleanup();
+    console.log('PASS administrators see package metadata only after opening technical details');
+  }
+  role = 'member';
+
   mode = 'list-loading';
   {
     const view = render(<Page />);

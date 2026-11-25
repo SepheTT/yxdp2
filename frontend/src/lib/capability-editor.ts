@@ -13,8 +13,10 @@ export function capabilityEditorBlockedLabel(reason?: string | null): string | n
 export function getCapabilityCardEdit(item: CapabilityLibraryItem) {
   const href = item.lifecycle.status === "archived" || item.authoring.blocked_reason
     ? null : item.authoring.editor_url;
-  const hasEditableDraft = Boolean(href && item.lifecycle.has_unpublished_changes);
-  const label = item.lifecycle.has_published_version
+  const recovery = item.authoring.recovery_action;
+  const hasEditableDraft = Boolean(href && item.lifecycle.has_unpublished_changes && !recovery);
+  const label = recovery === "published" ? "从当前发布版重新编辑" : recovery === "new" ? "新建能力"
+    : item.lifecycle.has_published_version
     ? hasEditableDraft ? "继续编辑未发布的更改" : "编辑能力"
     : "继续编辑";
   return { href, hasEditableDraft, label };

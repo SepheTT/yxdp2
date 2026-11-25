@@ -49,8 +49,6 @@ import {
 } from "@/lib/api";
 import {
   ingestStageBadge,
-  PARTIAL_QA_EXPLANATION,
-  PARTIAL_QA_LABEL,
   canReprocessDocument,
   countByAvailability,
   warningMessages,
@@ -95,35 +93,6 @@ function documentStatusLabel(document: KbDocument): string {
     return `已识别 ${progress.recognized_pages}/${progress.total_pages} 页`;
   }
   return "处理中";
-}
-
-function MetricCard({
-  label,
-  value,
-  hint,
-  tone = "default",
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  tone?: "default" | "success" | "danger";
-}) {
-  return (
-    <div
-      title={hint}
-      className={[
-        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm",
-        tone === "success"
-          ? "border-success-border bg-success-bg"
-          : tone === "danger"
-            ? "border-danger-border bg-danger-bg"
-            : "border-faint bg-card",
-      ].join(" ")}
-    >
-      <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
-      <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{value}</div>
-    </div>
-  );
 }
 
 export default function KbPage(): JSX.Element {
@@ -325,15 +294,11 @@ export default function KbPage(): JSX.Element {
   // it holds `parse_status='pending'` by contract, so folding it into 处理中
   // would make a deliberately paused deployment look like a stuck queue.
   const availabilityCounts = useMemo(() => countByAvailability(documents), [documents]);
-  const readyCount = availabilityCounts.ready;
-  const warningCount = availabilityCounts.warning;
-  const processingCount = availabilityCounts.processing;
-  const deferredCount = availabilityCounts.deferred;
-  const failedCount = availabilityCounts.failed;
-  const boundCount = useMemo(
-    () => documents.filter((doc) => (doc.bound_skill_count || doc.bound_skills?.length || 0) > 0).length,
-    [documents],
-  );
+  const uploadFollowUp = [
+    availabilityCounts.processing ? `${availabilityCounts.processing} 份处理中` : "",
+    availabilityCounts.deferred ? `${availabilityCounts.deferred} 份等待恢复` : "",
+    availabilityCounts.failed ? `${availabilityCounts.failed} 份需要修复` : "",
+  ].filter(Boolean);
   const selectedFileNames = selectedFiles.slice(0, 3).map((file) => file.name);
 
   return (
@@ -342,50 +307,6 @@ export default function KbPage(): JSX.Element {
       <Main className="space-y-6">
         <PageHeader title="知识库文档中心" breadcrumbs={[{ label: "资料库", href: "/library" }]}
           description="这里按系统、科室及早期共享的知识文档统计，资料库按文件统计，两处数量可能不同。" />
-        <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
-          <div className="bg-card px-4 py-3">
-            <div className="space-y-2.5">
-              {selectedFiles.length > 0 ? (
-                <Badge variant="warning" className="bg-background/80">待上传 {selectedFiles.length} 份</Badge>
-              ) : null}
-              <div className="grid gap-1.5 sm:grid-cols-3 xl:grid-cols-6">
-                <MetricCard
-                  label="可查到"
-                  value={String(readyCount)}
-                  hint="资料已准备好，可以供能力使用。"
-                  tone="success"
-                />
-                <MetricCard
-                  label={PARTIAL_QA_LABEL}
-                  value={String(warningCount)}
-                  hint={PARTIAL_QA_EXPLANATION}
-                />
-                <MetricCard
-                  label="处理中"
-                  value={String(processingCount)}
-                  hint="资料正在准备，稍后可再查看。"
-                />
-                <MetricCard
-                  label="等待恢复"
-                  value={String(deferredCount)}
-                  hint="文件已接收，恢复后会自动处理。"
-                />
-                <MetricCard
-                  label="需要修复"
-                  value={String(failedCount)}
-                  hint="资料准备失败，可在下方重新处理。"
-                  tone="danger"
-                />
-                <MetricCard
-                  label="被能力引用"
-                  value={String(boundCount)}
-                  hint="至少已和一个能力建立引用关系。"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
         {engineInfo && !engineInfo.vlm_ocr_enabled ? (
           <Alert>
             <Info className="h-4 w-4" />
@@ -472,7 +393,7 @@ export default function KbPage(): JSX.Element {
                         上传文件
                       </div>
                       <p className="text-caption-light leading-6 text-muted-foreground">
-                        支持 `.pdf`、`.doc`、`.docx`、`.txt`、`.md`、`.rtf`。文件会按当前类型和版本信息进入原有的入库流程。
+                        可上传 PDF、Word（DOC、DOCX）、TXT、Markdown 和 RTF 文件。
                       </p>
                       {selectedFiles.length > 0 ? (
                         <div className="flex flex-wrap gap-2">
@@ -564,6 +485,7 @@ export default function KbPage(): JSX.Element {
 
         <PageSectionCard
           title={`知识库文档列表（${documents.length}）`}
+          description={uploadFollowUp.join(" · ") || undefined}
           action={(
             <Button variant="outline" size="sm" onClick={() => void loadDocumentsOnly()} disabled={loadingDocs}>
               {loadingDocs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
