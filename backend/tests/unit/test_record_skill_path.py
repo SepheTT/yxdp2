@@ -221,15 +221,19 @@ class ReadinessProjectionTests(unittest.TestCase):
         from app.services import patient_record_publish_service as gate
 
         base = dict(skill_id='s', skill_version_id='v', run_id='r', skill_name='合成能力',
-            version_label='合成版本', input_schema_json={'fields': [{'type': 'encounter'}]}, model_name='synthetic')
+            version_label='合成版本', input_schema_json={'fields': [{'type': 'encounter'}]}, model_name='synthetic',
+            trial_created_at='2026-11-25T01:22:00Z')
         with patch.object(gate, 'fetch_all', return_value=[base, {**base, 'input_schema_json': {'fields': []}}]), \
              patch.object(gate, 'encounter_trial_readiness', return_value={'trial_valid': False, 'approved': False}) as readiness, \
-             patch.object(gate, 'trial_proof') as proof:
+             patch.object(gate, 'trial_proof') as proof, \
+             patch('app.services.skill_run_router_service._run_list_subjects', return_value={'r': '病案号 1234***'}) as objects:
             result = gate.pending_encounter_trials(None)
+        objects.assert_called_once_with(None, ['r'], mask_record_numbers=True)
         readiness.assert_not_called()
         proof.assert_not_called()
         self.assertEqual(result, [dict(skill_id='s', version_id='v', run_id='r',
-            skill_name='合成能力', version_label='合成版本', readiness_state='needs_check')])
+            skill_name='合成能力', version_label='合成版本', readiness_state='needs_check',
+            trial_created_at=base['trial_created_at'], object_display_name='病案号 1234***')])
 
     def test_readiness_reuses_exact_same_readonly_trial_proof(self):
         from app.services import patient_record_publish_service as gate
@@ -328,7 +332,8 @@ class ApprovalApiTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/v1/skills/s/versions/v/encounter-trial-approval', json={'run_id':'r'}).status_code,403)
         self.actor = CurrentUser(user_id='admin', role='admin', display_name='合成管理员', auth_method='debug', access_profile='standard')
         item = dict(skill_id='s', version_id='v', run_id='r', skill_name='合成能力',
-                    version_label=None, readiness_state='needs_check')
+                    version_label=None, readiness_state='needs_check',
+                    trial_created_at='2026-11-25T01:22:00Z', object_display_name='病案号 1234***')
         with patch.object(gate, 'pending_encounter_trials', return_value=[item]):
             response = self.client.get('/api/v1/skills/encounter-trials/pending')
         self.assertEqual(response.status_code, 200)

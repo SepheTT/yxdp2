@@ -454,7 +454,8 @@ function FormEntryPage() {
   const basisField = (includeAction = true) => <div className="space-y-3">
     {includeAction && <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPickerOpen(true)}>{form.mode !== "workflow" && form.processing === "document" ? "选择要整理的文档（必选）" : "选择依据资料"}</Button>}
     {referenceScope && <div className="space-y-1 text-xs" role="status">
-      <p>当前正式依据 {referenceScope.current.length} 份；草稿依据 {draftBasis.size} 份。</p>
+      {(referenceScope.current.length > 0 || draftBasis.size > 0) &&
+        <p>当前正式依据 {referenceScope.current.length} 份；草稿依据 {draftBasis.size} 份。</p>}
       {addedBasis + removedBasis > 0 && <p>待发布：新增 {addedBasis} 份，移除 {removedBasis} 份。试跑先用草稿资料。</p>}
       {referenceScope.baseline_changed && <p>正式版本或资料已有变化，请保留草稿原文，从当前已发布版重新核对资料后生成。</p>}
       {referenceScope.current.filter(item => item.status !== '可用').map(item => <p key={item.doc_id}>{(item.file_id && names[item.file_id]) || "依据资料"}：{item.file_id ? item.status : "找不到原文件，暂时无法更改"}</p>)}

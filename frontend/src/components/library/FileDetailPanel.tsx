@@ -747,6 +747,8 @@ export default function FileDetailPanel({
     : "";
 
   const identityView = identity.view;
+  const identityNoticeShown = isAdmin && file.document_quality?.state !== "not_applicable"
+    && !!file.document_quality?.issues.some(issue => issue.code === "identity");
   const tableUsageNotice = libraryTableUsageNotice(file);
   const missingBody = file.document_quality?.issues.some(issue => issue.code === "missing_body");
   const showReprocessPrimary = qa.kind === "failed" && supportsReprocess && canWriteFile;
@@ -1109,7 +1111,7 @@ export default function FileDetailPanel({
       <details className="file-detail-metadata" open data-testid="file-detail-info">
         <summary className="file-detail-metadata-summary">资料信息</summary>
         {identityView && (isAdmin || identityView.doc_id === file.doc_id)
-          ? <DocumentIdentityFields view={identityView} showMaintenance={isAdmin} />
+          ? <DocumentIdentityFields view={identityView} showMaintenance={isAdmin} identityNoticeShown={identityNoticeShown} />
           : null}
         <dl className="file-detail-metadata-body grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
           <dt className="text-muted-foreground">所在目录</dt>
@@ -1138,7 +1140,7 @@ export default function FileDetailPanel({
                 testId="file-detail-identity-entry"
                 status={
                   identityView
-                    ? identityStatusLabel(identityView)
+                    ? identityNoticeShown && identityStatusLabel(identityView) === "待核对" ? null : identityStatusLabel(identityView)
                     : identity.error
                       ? "加载失败"
                       : "加载中"

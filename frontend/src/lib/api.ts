@@ -903,6 +903,7 @@ export type CapabilityLibraryItem = {
   };
   authoring: {
     editor_kind: "form" | "workflow_v2" | "package_report" | "none";
+    recovery_action?: "published" | "new" | null;
     editor_url?: string | null;
     view_url?: string | null;
     blocked_reason?: string | null;
@@ -1386,6 +1387,7 @@ export type WorkflowValidationIssue = {
 
 export type SkillVersion = {
   published_version_number?: number | null;
+  current_release_rolled_back?: boolean;
   workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot;
   published_at?: string | null;
   snapshot_digest?: string | null;
@@ -2577,7 +2579,7 @@ export type PatientRecordHisMedication = {
 };
 export type PatientRecordFactList = {
   version_id: string; parse_run_id: string; voided: boolean;
-  items: PatientRecordFact[]; total: number | null; page: number; page_size: number;
+  items: PatientRecordFact[]; total: number | null; needs_review_total?: number; page: number; page_size: number;
 };
 export type PatientRecordDocumentStructure = {
   status: "waiting" | "pending" | "running" | "failed" | "complete" | "superseded";
@@ -12312,6 +12314,7 @@ export function approveEncounterTrial(skillId: string, versionId: string, runId:
 export type PendingEncounterTrial = {
   skill_id: string; version_id: string; run_id: string; skill_name: string;
   version_label: string | null; readiness_state: 'needs_check';
+  trial_created_at?: string | null; object_display_name?: string | null;
 };
 export function listPendingEncounterTrials(): Promise<{ items: PendingEncounterTrial[] }> {
   return requestJson('/skills/encounter-trials/pending');

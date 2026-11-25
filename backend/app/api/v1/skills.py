@@ -117,6 +117,8 @@ class _PendingEncounterTrial(_BaseModel):
     skill_name: str
     version_label: str | None
     readiness_state: Literal["needs_check"]
+    trial_created_at: str | None = None
+    object_display_name: str | None = None
 
 
 class _PendingEncounterTrialsData(_BaseModel):
@@ -1166,8 +1168,15 @@ def get_skill_versions(
     if items:
         from app.services.published_version_display import published_version_numbers
         numbers = published_version_numbers(conn, [skill_id])
+        last_activation = fetch_one(conn, """SELECT skill_version_id, caller FROM publish_attempt_audit
+            WHERE skill_id=%s AND decision='allowed'
+            ORDER BY ts DESC, attempt_id DESC LIMIT 1""", (skill_id,)) if any(item.get("is_published") for item in items) else None
         for item in items:
             item["published_version_number"] = numbers.get(item["skill_version_id"])
+            if (item.get("is_published") and last_activation
+                and last_activation["skill_version_id"] == item["skill_version_id"]
+                and last_activation["caller"] == "rollback_skill"):
+                item["current_release_rolled_back"] = True
     return ok(items)
 
 

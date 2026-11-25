@@ -79,6 +79,10 @@ async function run() {
   await kb.findByText("示例知识文档");
   assert.ok(kb.getByRole("heading", { name: "知识库文档中心" }));
   assert.ok(kb.getByText(/知识文档统计，资料库按文件统计/));
+  assert.ok(kb.getByText("可上传 PDF、Word（DOC、DOCX）、TXT、Markdown 和 RTF 文件。"));
+  assert.ok(kb.getByText("1 份处理中 · 1 份需要修复"));
+  assert.equal(kb.getAllByText("被能力引用").length, 1);
+  assert.equal(kb.queryByText(/原有的入库流程/), null);
   const documentType = kb.getByLabelText("文档类型");
   assert.equal(documentType.textContent, "指南");
   fireEvent.keyDown(documentType, { key: "ArrowDown" });

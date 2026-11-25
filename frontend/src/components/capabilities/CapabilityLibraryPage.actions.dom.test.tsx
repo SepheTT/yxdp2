@@ -322,6 +322,10 @@ async function run() {
         authoring: { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=form-published&version_id=published', blocked_reason: null } },
       { ...item({ id: 'form-draft', name: '表单草稿能力', description: '服务对象：医务人员。选择需要复核的收费项目。', hasPublishedVersion: false, hasUnpublishedChanges: false, canLaunch: false }),
         authoring: { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=form-draft&version_id=draft', blocked_reason: null } },
+      { ...item({ id: 'broken', name: '原稿缺失能力', hasPublishedVersion: false, hasUnpublishedChanges: true, canLaunch: false }),
+        authoring: { editor_kind: 'form', editor_url: '/skill-studio/create', recovery_action: 'new', blocked_reason: null } },
+      { ...item({ id: 'restart', name: '可从发布版编辑的能力', hasPublishedVersion: true, hasUnpublishedChanges: true, canLaunch: true }),
+        authoring: { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=restart&version_id=published', recovery_action: 'published', blocked_reason: null } },
       item({ id: 'managed', name: '受管能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, blockedReason: 'content_release_managed' }),
       item({ id: "published", name: "普通已发布能力", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, editorUrl: "/edit/published" }),
       item({ id: "changed", name: "存在未发布修改", hasPublishedVersion: true, hasUnpublishedChanges: true, canLaunch: true, editorUrl: "/edit/changed" }),
@@ -343,14 +347,14 @@ async function run() {
       assert.ok(element, `${name} card`);
       return within(element as HTMLElement);
     };
-    for (const [name, href] of [['表单已发布能力', '/skill-studio/create?skill_id=form-published&version_id=published'], ['表单草稿能力', '/skill-studio/create?skill_id=form-draft&version_id=draft'], ['存在未发布修改','/edit/changed'], ['个人草稿能力','/edit/draft']]) {
+    for (const [name, href] of [['表单已发布能力', '/skill-studio/create?skill_id=form-published&version_id=published'], ['表单草稿能力', '/skill-studio/create?skill_id=form-draft&version_id=draft'], ['存在未发布修改','/edit/changed'], ['个人草稿能力','/edit/draft'], ['原稿缺失能力','/skill-studio/create'], ['可从发布版编辑的能力','/skill-studio/create?skill_id=restart&version_id=published']]) {
       assert.equal(card(name).queryByText('继续编辑'),null);
       const trigger = card(name).getByLabelText(`管理 ${name}`);
       fireEvent.pointerDown(trigger,{button:0,buttons:1,ctrlKey:false,pointerType:'mouse'});
       fireEvent.keyDown(trigger,{key:'ArrowDown',code:'ArrowDown'});
       await waitFor(()=>assert.ok(document.querySelector('[role="menu"]')));
       const menu = within(document.querySelector('[role="menu"]') as HTMLElement);
-      assert.equal(menu.getByText(/^(编辑能力|继续编辑|继续编辑未发布的更改)$/).closest('a')?.getAttribute('href'),href);
+      assert.equal(menu.getByText(/^(编辑能力|继续编辑|继续编辑未发布的更改|新建能力|从当前发布版重新编辑)$/).closest('a')?.getAttribute('href'),href);
       fireEvent.keyDown(document.querySelector('[role="menu"]')!,{key:'Escape',code:'Escape'});
       await waitFor(()=>assert.equal(document.querySelector('[role="menu"]'),null));
     }

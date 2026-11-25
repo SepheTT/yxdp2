@@ -210,6 +210,30 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertIn("version_id=draft-dual", item["authoring"]["editor_url"])
         self.assertEqual(item["updated_at"], "2026-07-21T00:00:00Z")
 
+    def test_unrecoverable_card_offers_a_real_published_form_or_a_new_capability(self):
+        row = skill("recover", scope="user", owner="member-1")
+        editable = draft_version("recover")
+        editable["authoring_meta"] = {"schema_version": "general_authoring_apply_v1",
+                                     "form_source": {"form_draft_id": "missing"}}
+        policy = runtime("recover", relationship="owner")
+        policy["version"]["authoring_meta"] = {"schema_version": "general_authoring_apply_v1",
+                                              "form_source": {"form_draft_id": "published"}}
+        for draft_ok, published_ok, action, suffix in (
+            (True, False, None, "version_id=draft-recover"),
+            (False, True, "published", "version_id=version-recover"),
+            (False, False, "new", "/skill-studio/create"),
+        ):
+            with self.subTest(action=action), patch(
+                "app.services.authoring_form_service.can_restore_saved_form_version",
+                side_effect=[draft_ok, published_ok],
+            ) as can_restore:
+                result, _, _ = self.call(candidates=[row], runtimes={"recover": policy},
+                                         editables={"recover": editable})
+                self.assertEqual(can_restore.call_count, 1 if draft_ok else 2)
+            contract = result["items"][0]["authoring"]
+            self.assertEqual(contract.get("recovery_action"), action)
+            self.assertTrue(contract["editor_url"].endswith(suffix), contract)
+
     def test_published_without_post_publish_draft_revises_published_version_in_form(self):
         # Like a form-built version, a published general version without a later
         # draft is revised from that exact version; the form keeps its runtime.

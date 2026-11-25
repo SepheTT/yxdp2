@@ -129,6 +129,11 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
     ? tabChoice : "usage";
   const requestedVersion = versions.find(item => item.skill_version_id === requestedVersionId);
   const publishedVersion = versions.find(item => item.is_published);
+  const hasReleaseNotes = versions.some(item => item.release_note?.trim()
+    && (user?.role === "admin" || !machineReleaseNote(item.release_note)));
+  const currentNumber = publishedVersion?.published_version_number;
+  const hasNewerHistoricalVersion = currentNumber != null
+    && versions.some(item => !item.is_published && (item.published_version_number ?? 0) > currentNumber);
   const runTarget = requestedVersion?.is_published ? requestedVersion : publishedVersion;
   const runTargetVersionId = runTarget?.skill_version_id;
   const usageKey = JSON.stringify([user?.user_id, user?.role, skillId, runTargetVersionId, usageAttempt]);
@@ -370,16 +375,21 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
                 </select>
                 <Button variant="outline" disabled={!compareId || !version?.snapshot_digest || user?.role === "viewer"} onClick={() => void compare()}>对比选定版本</Button>
               </div>
-              <Table><TableHeader><TableRow><TableHead>版本</TableHead><TableHead>改动</TableHead><TableHead className="text-right">操作</TableHead></TableRow></TableHeader>
+              {publishedVersion && (publishedVersion.current_release_rolled_back || hasNewerHistoricalVersion) &&
+                <p className="text-sm text-muted-foreground">
+                  当前使用{currentNumber ? `第 ${currentNumber} 版` : "已发布版本"}{publishedVersion.current_release_rolled_back
+                    ? "（已回滚）" : "。历史列表也包含后来曾发布的版本"}。
+                </p>}
+              <Table><TableHeader><TableRow><TableHead>版本</TableHead>{hasReleaseNotes && <TableHead>改动</TableHead>}<TableHead className="text-right">操作</TableHead></TableRow></TableHeader>
                 <TableBody>{versions.map(item => <TableRow key={item.skill_version_id}>
                   <TableCell>
                     {versionDisplay(item, usageConfig) && <p className="text-sm font-medium">{versionDisplay(item, usageConfig)}</p>}
                     <Badge variant="outline">{versionState(item)}</Badge>
                     {versionState(item) === "草稿" && formatVersionDate(item.created_at) && <p className="mt-1 text-xs text-muted-foreground">{date(item.created_at)}</p>}
                   </TableCell>
-                  <TableCell>{item.release_note && (machineReleaseNote(item.release_note)
+                  {hasReleaseNotes && <TableCell>{item.release_note?.trim() && (machineReleaseNote(item.release_note)
                     ? <AdminTechnicalDetails>{() => <p>{item.release_note}</p>}</AdminTechnicalDetails>
-                    : <MarkdownRenderer content={item.release_note} />)}</TableCell>
+                    : <MarkdownRenderer content={item.release_note} />)}</TableCell>}
                   <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => { selectVersion(item.skill_version_id); setTab("files"); }}>{isWorkflow ? "查看步骤" : "查看文件"}</Button></TableCell>
                 </TableRow>)}</TableBody>
               </Table>
