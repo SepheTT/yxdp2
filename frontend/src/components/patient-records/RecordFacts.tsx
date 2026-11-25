@@ -42,7 +42,7 @@ const COLUMNS: Record<Exclude<PatientRecordDimension, "lab_result">, { key: stri
     { key: "category", label: "类别" }, { key: "assertion", label: "原文属性" },
   ],
   medication_order: [
-    { key: "name", label: "名称" }, { key: "dose", label: "剂量（含单位）" },
+    { key: "name", label: "名称" }, { key: "dose", label: "剂量" },
     { key: "route", label: "途径" }, { key: "start_time", label: "开始" }, { key: "stop_time", label: "结束" },
   ],
   exam_report: [

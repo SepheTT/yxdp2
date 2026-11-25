@@ -73,16 +73,86 @@ const locationDate = /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{4}年\d{1,2}月\d{1,2}�
 const locationHeading = /^(?:[【《（(][\u3400-\u9fff][\u3400-\u9fff\d、，（）() /-]{0,44}[】》）)]|[\u3400-\u9fff][\u3400-\u9fff、（）() ]{0,40}(?:章|节|条款|用药|说明))$/;
 const locationNumberedItem = new RegExp(`^(?:段落|条目)\\s*${ordinal}$`);
 
-export function sourceQaLabel(source?: SourceQaSource, compact = false): string {
-  let title = source?.title?.trim() || "资料";
-  if (compact) {
-    if (source?.source_type === "label_package") {
-      title = title.replace(/\s*[（(].*$/, "") || title;
+const citationFileExtension = /\.(?:pdf|docx?|txt|md|rtf|xlsx?|pptx?)$/i;
+const amount = String.raw`\d+(?:[.,]\d+)?`;
+const measure = "[μµu]g|mcg|mg|kg|g|ml|l|iu|mmol|毫克|微克|毫升|克|国际单位";
+const perUnit = "小时|分钟|秒|天|日|周|月|片|粒|贴|支|瓶|袋|喷|滴|次|hr|min|day|h|s|d";
+const citationSpecification = new RegExp(
+  String.raw`${amount}(?:\s*[/／+×]\s*${amount})*\s*(?:${measure})(?:\s*[/／+×]\s*${amount}\s*(?:${measure}))*(?:\s*[/／]\s*(?:${amount}\s*)?(?:${measure}|${perUnit}))*(?![a-z])`, "gi",
+);
+
+function citationTitleParts(source?: SourceQaSource) {
+  const full = source?.title?.trim() || "资料";
+  const stem = full.replace(citationFileExtension, "") || full;
+  const fileParts = /^(.+)[-－—_]([^-－—_]+)[-－—_](\s*\d[^-－—_]*)$/.exec(stem);
+  const specificationFile = fileParts && fileParts[3].match(citationSpecification) ? fileParts : null;
+  const name = source?.source_type === "label_package"
+    ? stem.replace(/\s*[（(].*$/, "") || stem
+    : specificationFile?.[1] ?? stem;
+  const characters = Array.from(name.trim());
+  const shortName = characters.length > 22 ? characters.slice(0, 22).join("") + "…" : characters.join("");
+  const prefix = specificationFile ? stem.slice(0, -specificationFile[3].length) : stem;
+  const specifications: string[] = prefix.match(citationSpecification) ?? [];
+  // Keep the whole specification segment, even when its unit is unfamiliar.
+  if (specificationFile) specifications.push(specificationFile[3].trim());
+  const missing = [...new Set(specifications)].filter(specification => !shortName.includes(specification));
+  const compact = [shortName, ...missing].join(" ");
+  const expanded = specificationFile ? `${compact} · ${specificationFile[2].trim()}` : stem;
+  return { full, stem, compact, expanded };
+}
+
+export function sourceQaCitationLabels(sources: Record<string, SourceQaSource>): Map<string, string> {
+  const entries = Object.entries(sources).map(([id, source]) => ({ id, source, ...citationTitleParts(source) }));
+  const titles = new Map(entries.map(entry => [entry.id, entry.compact]));
+  const labelKey = (label: string) => label.replace(/\s+/g, " ").trim();
+  function distinctTitlesByLabel(labels: Map<string, string>) {
+    const groups = new Map<string, Set<string>>();
+    for (const entry of entries) {
+      const label = labelKey(labels.get(entry.id)!);
+      const originals = groups.get(label) ?? new Set<string>();
+      originals.add(entry.full);
+      groups.set(label, originals);
     }
-    title = title.replace(/\.(?:pdf|docx?|txt|md|rtf|xlsx?|pptx?)$/i, "") || title;
-    const characters = Array.from(title);
-    if (characters.length > 22) title = characters.slice(0, 22).join("") + "…";
+    return groups;
   }
+
+  // Sections of one title share a name. Distinct titles restore only as much
+  // of their saved qualifiers as needed within this answer.
+  for (const field of ["expanded", "stem"] as const) {
+    const groups = distinctTitlesByLabel(titles);
+    for (const entry of entries) {
+      if (groups.get(labelKey(titles.get(entry.id)!))!.size > 1) titles.set(entry.id, entry[field]);
+    }
+  }
+  const labels = new Map(entries.map(entry => [entry.id, sourceQaLabel(entry.source, titles.get(entry.id))]));
+  const groups = distinctTitlesByLabel(labels);
+  const occupied = new Set(groups.keys());
+  const colliding = new Set<string>();
+  for (const originals of groups.values()) {
+    if (originals.size > 1) originals.forEach(full => colliding.add(full));
+  }
+
+  // Reserve the full button text, including its location, and keep the same
+  // number for each cited location of the same title.
+  for (const full of colliding) {
+    const locations = entries.filter(entry => entry.full === full);
+    let number = 1;
+    let candidates: string[];
+    do {
+      candidates = locations.map(entry => sourceQaLabel(entry.source, `${titles.get(entry.id)}（资料 ${number}）`));
+      number += 1;
+    } while (candidates.some(label => occupied.has(labelKey(label))));
+    locations.forEach((entry, index) => {
+      const label = candidates[index];
+      occupied.add(labelKey(label));
+      labels.set(entry.id, label);
+    });
+  }
+  return labels;
+}
+
+export function sourceQaLabel(source?: SourceQaSource, visibleTitle?: string): string {
+  const title = visibleTitle ?? (source?.title?.trim() || "资料");
   const locator = typeof source?.locator === "string" ? source.locator.trim() : "";
   const positions = locator.split(/\s*[·｜|，,]\s*|(?<=[页日条节】])\s+(?=第\s*\d|\d{4}[-/])|(?<=\d)\s+(?=第\s*\d)/)
     .filter(part => locationOrdinal.test(part) || locationDate.test(part) || locationHeading.test(part) || locationNumberedItem.test(part));

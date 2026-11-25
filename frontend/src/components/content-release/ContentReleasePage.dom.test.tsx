@@ -23,7 +23,7 @@ let phase='installed';let validationMode='success';const calls:any[]=[];let prev
 const single=()=>({family:'general_skill',asset_type:'skill',asset_key:'skill:ppi',content_hash:'hash',required:true,
   status:['prepared','ready','activated','batch-failed'].includes(phase)?'validated':'installed',target_refs:{skill_id:'single',skill_version_id:'target-single',
     ...(phase==='prepared'||phase==='ready'||phase==='batch-failed'?{publication:{stage:'published'}}:{}),
-    source_payload:{version:{input_schema:{fields:[{key:'input',label:'审核材料',required:true,type:'text'}]}}}},proof_refs:{}});
+    source_payload:{skill:{skill_name:'合成单份能力'},version:{input_schema:{fields:[{key:'input',label:'审核材料',required:true,type:'text'}]}}}},proof_refs:{}});
 const batch=()=>({family:'general_workflow_v2',asset_type:'workflow',asset_key:'skill:batch',content_hash:'hash',required:true,
   status:['ready','activated'].includes(phase)?'validated':'installed',target_refs:{source_payload:{},install_stage:phase==='installed'||phase==='single-validated'?'awaiting_single_publish':'content_verified',
     ...(phase==='installed'||phase==='single-validated'?{}:{skill_id:'batch',skill_version_id:'target-batch'})},proof_refs:{}});
@@ -62,6 +62,26 @@ async function confirmResult(v:any) {
   fireEvent.click(v.getByRole('checkbox',{name:'我已核对本次试跑结果，结果正确'}));fireEvent.click(submit);
   await waitFor(()=>assert.ok(calls.some(c=>c.review?.result_correct===true)));
 }
+test("content release explains the next upload action once", async () => {
+  const view = render(<Page />);
+  await view.findByText("本环境尚无生效发布记录");
+  assert.equal(view.getAllByText("请选择从测试平台导出的发布包。").length, 1);
+  assert.equal(view.queryByText(/证据要求|业务资产|可执行的下一步/), null);
+});
+
+test("content release hides internal item IDs until technical details open", async () => {
+  localStorage.setItem("yxdp2:last-content-deployment", "dep");
+  const view = render(<Page />);
+  fireEvent.click(await view.findByRole("button", {name:"回到当前第 4 步"}));
+  const name = await view.findByText("合成单份能力");
+  const card = name.parentElement!.parentElement!;
+  assert.doesNotMatch(card.textContent ?? "", /skill:ppi|target-single/);
+  const disclosure = card.querySelector("details")!;
+  disclosure.open = true;
+  fireEvent(disclosure, new Event("toggle"));
+  await waitFor(() => assert.match(card.textContent ?? "", /内容编号 skill:ppi.*目标版本 target-single/));
+});
+
 test('source selection exports the pinned general version with capability and automatic dependency review',async()=>{
   const v=render(<Page/>);fireEvent.click(v.getByRole('button',{name:'测试平台导出'}));fireEvent.change(v.getByLabelText('查找资产'),{target:{value:'PPI'}});
   await waitFor(()=>assert.ok(v.getByText('PPI通用逐项')));fireEvent.click(v.getByRole('checkbox'));assert.match(v.container.textContent,/PPI自动批量/);assert.match(v.container.textContent,/doc-hash/);

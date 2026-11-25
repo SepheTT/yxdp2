@@ -481,6 +481,8 @@ test("medication dose units use one marker per row and one explanation", async (
   try {
     render(<RecordFacts versionId="v" hasPublished onLocate={() => {}} onPage={() => {}} />);
     await screen.findByText("甲医嘱");
+    assert.ok(screen.getByRole("columnheader", { name: "剂量" }));
+    assert.equal(screen.queryByRole("columnheader", { name: /含单位/ }), null);
     const row = (name: string) => within(screen.getByText(name).closest("tr")!);
     assert.equal(screen.getAllByText(/带“单位待核”的剂量在原文中未能确认单位/).length, 1);
     assert.equal(screen.queryByText("原文未能确认单位。"), null);
