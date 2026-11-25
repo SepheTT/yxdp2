@@ -50,7 +50,7 @@ test("record results use shared check priority, keep reasons readable and retain
     assert.ok(screen.getAllByText("有部分内容需要人工核对。").length);
     assert.doesNotMatch(document.body.textContent ?? "", /37 项|旧内部标签/);
     fireEvent.click(screen.getByText("查看全部运行（7）"));
-    assert.ok(screen.getByText("这次没有记录检查结论"));
+    assert.equal(screen.queryByText("这次没有记录检查结论"), null);
     assert.ok(screen.getAllByText("没跑完").length);
     for (const name of ["未知状态", "空状态"]) {
       const row = screen.getByText(name).closest("li")!;

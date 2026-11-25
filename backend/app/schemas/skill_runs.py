@@ -127,6 +127,7 @@ class BatchCheckCreateRequest(BaseModel):
 class SkillRunDetailResponse(BaseModel):
     result_view_source: Literal["author", "legacy"] | None = None
     capability_name: str | None = None
+    task_display_name: str | None = None
     capability_skill_id: str | None = None
     capability_version_id: str | None = None
     capability_version_label: str | None = None

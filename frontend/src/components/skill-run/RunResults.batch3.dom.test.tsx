@@ -177,7 +177,7 @@ test('formal detail keeps one status and preserves the reason and per-item revie
  const header = within(await screen.findByTestId('run-result-header'));
  assert.ok(header.getByText('已完成'));
  assert.equal(screen.getAllByText('已完成').length,1);
- assert.equal(screen.getAllByText('这次没有记录检查结论').length,1);
+ assert.equal(screen.queryByText('这次没有记录检查结论'),null);
  const body = within(await screen.findByTestId('author-result'));
  assert.equal(body.queryByText('未完成'),null);
  const attention = within(body.getByRole('region',{name:'需人工核实'}));
@@ -214,6 +214,26 @@ test('legacy record completion keeps reasons without repeating a contradictory s
  const completion=within(view.getByRole('region',{name:'检查完成情况'}));
  assert.equal(completion.queryByText('未完成'),null);
  assert.ok(completion.getByText('停止原因：合成材料缺失'));
+});
+
+test('the question scope notice stays at the top of the author result when its original is opened', () => {
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const scope = '这份结果按本次问题整理，其他资料没有全读，如需核对请查看原文。';
+ const attention = {text:scope, group:'coverage' as const, sources:['coverage','runtime_limits']};
+ const completion = {state:'coverage_unknown' as const, label:'覆盖待核', pending:[], manual:[], can_claim_clear:false,
+   stop_reasons:[], coverage_known:false, expected:null, checked:0, issue_count:0, manual_count:0, scope_note:scope,
+   reader_attention:[attention, {text:'另一条原文说明',group:'manual' as const,sources:['manual']}],
+   runtime_limits:{message:scope,visibility_version:1 as const,hits:[],frozen_ref:null}};
+ const original = {encounter_ref:{encounter_id:'e',version_id:'v'},record_evidence_status:'verified',
+   basis_status:'verified',clinical_review_status:'pending',facts:[],issues:[]};
+ const saved = {...run(), result_view:{...result(),attention:[attention],result_completion:completion},
+   analysis_result:{output_object:original}, result_completion:completion};
+ render(<RunResultRenderer detail={saved} statusInHeader />);
+ assert.equal(screen.getAllByText(scope).length, 1);
+ const disclosure = screen.getByTestId('original-record') as HTMLDetailsElement;
+ disclosure.open = true;
+ assert.equal(within(disclosure).queryByText(scope), null);
+ assert.ok(within(disclosure).getByText('另一条原文说明'));
 });
 
 test('table rerun link carries source run, original file and exact capability version', async()=>{

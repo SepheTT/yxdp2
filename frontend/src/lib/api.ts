@@ -1240,6 +1240,7 @@ export type SkillRunDetail = {
   packet_progress?: PacketTrialProgress | null;
   item_review_report_hash?: string;
   capability_name?: string | null;
+  task_display_name?: string | null;
   capability_skill_id?: string | null;
   capability_version_id?: string | null;
   capability_version_label?: string | null;

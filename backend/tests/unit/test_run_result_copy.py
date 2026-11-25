@@ -64,6 +64,24 @@ class RunningBucketTests(unittest.TestCase):
 
 
 class PlainLanguageTests(unittest.TestCase):
+    def test_table_stop_warning_is_not_shown_again_when_result_explains_it(self):
+        from app.services.runtime_limit_visibility import build_visibility, hit
+
+        report = dict(schema_version='check_items/v1', table_review_contract='frozen_table_items_v1',
+                      completion=dict(stop_reason='input_cap', expected_pairs=0))
+        visibility = build_visibility(report=report, status='success',
+                                      trace=dict(limit_hits=[hit('input_cap', effect='incomplete')]))
+        completion = dict(visibility['result_completion'], runtime_limits=visibility)
+        warnings = ['tool_loop_input_cap_reached', '另一个独立提醒']
+        payload = dict(result_completion=completion, warnings=warnings,
+                       analysis_result=dict(output_object=report, warnings=warnings))
+        for role in ('admin', 'member'):
+            result = views.result_reader_view(payload, role=role)
+            self.assertEqual(result['reader_warnings'], ['另一个独立提醒'])
+            reader = result['result_completion']['reader_attention']
+            self.assertEqual(sum('资料太多，部分内容没查完' in item['text'] for item in reader), 1)
+        self.assertEqual(payload['warnings'], warnings)
+
     def test_optional_read_windows_do_not_sound_like_an_unfinished_run(self):
         from app.services.runtime_limit_visibility import build_visibility, hit
         entries = [hit('read_window_cap', effect='unknown', phase='read', unfinished=[dict(

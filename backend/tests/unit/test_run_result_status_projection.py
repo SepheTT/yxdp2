@@ -62,6 +62,24 @@ class RunResultStatusProjectionTests(unittest.TestCase):
             "success", "other", completion={"state": "incomplete", "record_writing": {"partial_delivery": True}},
         )["state"], "incomplete")
 
+    def test_other_manual_uses_only_an_explicit_author_review_or_completion_count(self):
+        for state, count in (("complete", 1), ("coverage_unknown", 3)):
+            facts = project_run_result_facts("success", "other", author_completion={"state": state, "manual_count": count})
+            self.assertTrue(facts["needs_manual"])
+            self.assertEqual(facts["summary"], f"{count} 项需要核对")
+            self.assertFalse(facts["can_claim_clear"])
+        for state, count in (("complete", 0), ("complete", True), ("complete", "3"), ("processing", 3)):
+            self.assertFalse(project_run_result_facts(
+                "success", "other", author_completion={"state": state, "manual_count": count}
+            )["needs_manual"])
+        manual = project_run_result_facts("success", "other",
+            author_completion={"state": "complete", "needs_manual": True})
+        self.assertTrue(manual["needs_manual"])
+        self.assertEqual(manual["summary"], "打开结果查看待核内容")
+        self.assertFalse(project_run_result_facts(
+            "success", "other", author_completion={"needs_manual": True}
+        )["needs_manual"])
+
     def test_lightweight_batch_does_not_publish_candidate_issues_or_clear(self):
         issue = project_run_result_facts("success", "check",
             completion={"state": "complete", "issue_count": 1}, has_published_issues=True)

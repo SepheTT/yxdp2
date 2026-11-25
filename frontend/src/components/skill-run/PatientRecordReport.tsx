@@ -99,13 +99,15 @@ function issueText(report: PatientRecordReportValue, issue: Issue, field: "probl
   });
 }
 
-export function PatientRecordReport({ report, technical, runId, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor }: {
+export function PatientRecordReport({ report, technical, runId, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor }: {
   report: PatientRecordReportValue | CheckItemsReportValue; technical?: boolean; runId?: string;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
+  capacityReasonInAuthor?: boolean;
 }) {
   if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={report}
     tableSource={runId ? {runId, itemIndex: 'current'} : undefined} packetSummary={packetSummary} authorReferenceId={authorReferenceId}
-    headerStatus={headerStatus} referenceReasonInAuthor={referenceReasonInAuthor} technicalAccess={technical} />;
+    headerStatus={headerStatus} referenceReasonInAuthor={referenceReasonInAuthor} capacityReasonInAuthor={capacityReasonInAuthor}
+    technicalAccess={technical} />;
   return <LegacyPatientRecordReport report={report as PatientRecordReportValue} technical={technical} headerStatus={headerStatus} />;
 }
 

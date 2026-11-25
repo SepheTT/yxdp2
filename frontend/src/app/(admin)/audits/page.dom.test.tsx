@@ -70,8 +70,8 @@ test("uses the current production audit first, applying real execution and capab
   assert.equal(params.get("run_id"), "run-new");
   assert.match(params.get("returnTo") || "", /date_from=2026-11-01/);
   fireEvent.click(view.getByRole("button", { name: "查看详情" }));
-  await view.findByText("这次没有记录检查结论");
-  assert.ok(view.getByText("合成运行输出"));
+  assert.ok(await view.findByText("合成运行输出"));
+  assert.equal(view.queryByText("这次没有记录检查结论"), null);
 });
 
 test("opens current audit details with an unknown status and shows the output without a result label", async () => {
@@ -84,8 +84,8 @@ test("opens current audit details with an unknown status and shows the output wi
   assert.equal(view.queryByText(/已完成|没跑完|未见问题|没有记录检查结论/), null);
 });
 
-test("uses the saved check facts both in the audit row and when expanded", async () => {
-  currentFacts = { kind: "check", state: "complete", needs_manual: true };
+for (const kind of ["check", "other"] as const) test(`uses the saved ${kind} facts both in the audit row and when expanded`, async () => {
+  currentFacts = { kind, state: "complete", needs_manual: true };
   window.history.replaceState({}, "", "/audits");
   const view = render(<Page />);
   assert.ok(await view.findByText("需人工"));
@@ -105,7 +105,8 @@ test("opens historical details for unknown and successful executions", async () 
   assert.ok(within(detail).getByText("技术详情"));
   assert.equal(within(detail).queryByText("这次没有记录检查结论"), null);
   fireEvent.click(view.getByRole("cell", { name: "3" }).closest("tr")!);
-  await view.findByText("这次没有记录检查结论");
+  await waitFor(() => assert.ok(view.getByText("已完成")));
+  assert.equal(view.queryByText("这次没有记录检查结论"), null);
 });
 
 test("current and historical audit rows display their projected operator and masked object", async () => {

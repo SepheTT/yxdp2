@@ -19,7 +19,7 @@ const RECENT_LIMIT = 5;
 
 function needsAttention(run: ReviewListItem) {
   const label = getRunResultStatus(run)?.label;
-  return run.result_status_facts?.kind === "check" && (label === "需人工" || label === "没跑完");
+  return label === "需人工" || (run.result_status_facts?.kind === "check" && label === "没跑完");
 }
 
 function RecentRun({ run, label }: { run: ReviewListItem; label: string }) {

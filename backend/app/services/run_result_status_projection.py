@@ -58,6 +58,7 @@ def project_run_result_facts(
     *,
     completion: Mapping | None = None,
     has_published_issues: bool = False,
+    author_completion: Mapping | None = None,
 ) -> RunResultFacts:
     """The completion and issue flag must come from a trusted, reader-visible projection.
 
@@ -79,16 +80,25 @@ def project_run_result_facts(
         elif kind == "check" and saved_state in ("complete", "coverage_unknown"):
             state = saved_state
 
-    return RunResultFacts(
+    author_completion = author_completion or {}
+    author_count = author_completion.get("manual_count")
+    has_author_count = type(author_count) is int and author_count > 0
+    author_manual = (kind == "other" and state == "complete"
+        and author_completion.get("state") in ("complete", "coverage_unknown")
+        and (has_author_count or author_completion.get("needs_manual") is True))
+    facts = RunResultFacts(
         kind=kind,
         state=state,
         has_issues=kind == "check" and has_published_issues,
-        needs_manual=kind == "check" and bool(completion.get("manual_count") or completion.get("manual")),
+        needs_manual=author_manual or kind == "check" and bool(completion.get("manual_count") or completion.get("manual")),
         can_claim_clear=kind == "check" and state == "complete"
         and completion.get("can_claim_clear") is True and completion.get("coverage_known") is not False
         and not has_published_issues
         and not (completion.get("issue_count") or completion.get("manual_count") or completion.get("manual")),
     )
+    if author_manual:
+        facts["summary"] = f"{author_count} 项需要核对" if has_author_count else "打开结果查看待核内容"
+    return facts
 
 
 def project_batch_result_facts(

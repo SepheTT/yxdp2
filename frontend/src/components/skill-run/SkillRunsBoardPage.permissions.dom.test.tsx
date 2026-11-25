@@ -226,12 +226,14 @@ void(async()=>{
    {status:'success',facts:{kind:'check',state:'coverage_unknown'},label:'需人工'},
    {status:'success',facts:{kind:'check',state:'complete',can_claim_clear:true},label:'未见问题'},
    {status:'success',facts:{kind:'other',state:'complete'},label:'已完成'},
+   {status:'success',facts:{kind:'other',state:'complete',needs_manual:true,summary:'1 项需要核对'},label:'需人工'},
    {status:'failed',facts:{kind:'other',state:'incomplete'},label:'没跑完'},
   ];
   for (const {status,facts,label} of scenarios) {
    const run=Object.assign(records[0],{status,result_status_facts:facts});
    const home=render(<HomePage/>);
-   const resume=await home.findByRole('link',{name:/合成运行 0.*(接着查看|查看结果)/});
+   const pendingExpected=label==='需人工'||(facts.kind==='check'&&label==='没跑完');
+   const resume=await home.findByRole('link',{name:new RegExp(`合成运行 0.*${pendingExpected?(label==='没跑完'?'查看未完成原因':'查看结果'):'接着查看'}`)});
    const homeBadge=within(resume).getByText(label);
    const badgeClass=homeBadge.className;
    assert.equal(new URL(resume.getAttribute('href')!,window.location.href).pathname,`/skill-runs/${run.run_id}`);
@@ -239,6 +241,9 @@ void(async()=>{
    const list=render(<SkillRunsBoardPage/>);
    const runLink=await list.findByRole('link',{name:'合成运行 0'});
    assert.equal(within(runLink.closest('tr')!).getByText(label).className,badgeClass);
+   if (facts.kind === 'other' && facts.needs_manual) {
+     assert.ok(within(runLink.closest('tr')!).getByText('1 项需要核对'));
+   }
    cleanup();
    const detail=render(<SkillRunDetailPage runId={run.run_id}/>);
    const detailHeader=within(await detail.findByTestId('run-result-header'));
@@ -248,6 +253,18 @@ void(async()=>{
    cleanup();
   }
   records[0]=saved;
+  {
+   const backup=[...records];
+   records.splice(0,records.length,
+    {...backup[0],run_id:'run-a',case_name:'合成运行 A',operator:'owner',status:'success',result_status_facts:{kind:'other',state:'complete'}} as any,
+    {...backup[0],run_id:'run-b',case_name:'合成运行 B',operator:'owner',status:'success',result_status_facts:{kind:'other',state:'complete',needs_manual:true,summary:'1 项需要核对'}} as any);
+   const home=render(<HomePage/>);
+   await home.findByRole('link',{name:/合成运行 A.*接着查看/});
+   assert.ok(home.getByRole('link',{name:/合成运行 B.*查看结果/}));
+   assert.equal(home.queryByText('最近的运行里没有已确认的待处理事项。'),null);
+   cleanup();
+   records.splice(0,records.length,...backup);
+  }
   console.log('PASS same run on home, run board and detail: 有问题 / 需人工 / 未见问题 / 已完成 / 没跑完');
  }
  records.splice(0,records.length,{...records[0],runner_scope:'general',status:'success'});user={...user,role:'member'};
