@@ -53,6 +53,12 @@ test("unavailable and unrecognized lifecycle states return no status even with s
   }
 });
 
+test("the saved badge key is the status the server already used for filtering", () => {
+  assert.deepEqual(getRunResultStatus({
+    status:"success", result_status_facts:{kind:"check",state:"complete",can_claim_clear:true,status_key:"manual"},
+  }), { label:"需人工", variant:"warning" });
+});
+
 test("only a known administrator can open authorized technical details", () => {
   for (const user of [null, undefined, { role: "member" }, { role: "viewer" }, { role: "administrator" }]) {
     assert.equal(canViewTechnicalDetails(user), false);

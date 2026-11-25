@@ -1,7 +1,7 @@
 "use client";
 
 import { LegacyRunResult } from "./LegacyRunResult";
-import { RunFailureMessage } from './RunFailureMessage';
+import { RunFailureMessage, runFailurePresentation } from './RunFailureMessage';
 import { DecisionResultView } from "@/components/decision-rules/DecisionResultView";
 import type { DecisionResult } from "@/components/decision-rules/types";
 import { Component, type ReactNode, useId, useMemo, useState } from "react";
@@ -34,13 +34,13 @@ import { TERMINAL_SKILL_RUN_STATUSES } from "./skillRunStatus";
 import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { readerLimitMessage, resultAttention } from "@/components/result-view/resultAttention";
 import { tableCapacityAttention } from "./packet-result-presentation";
-import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
+import { PatientRecordReport, PatientRecordVerificationDetails, type PatientRecordReportValue } from "./PatientRecordReport";
 import { UserTableReviewSummary } from './UserTableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
 import { RunArtifactDownload, runArtifactDisplayName } from './RunArtifactDownload';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
 import { DocumentSectionResult } from './DocumentSectionResult';
-import {RuntimeLimitNotice} from './RuntimeLimitNotice';
+import {RuntimeLimitDetails, RuntimeLimitNotice} from './RuntimeLimitNotice';
 import {RunStageSummary} from './RunStageSummary';
 import {WorkflowReportParts, workflowReportParts} from './WorkflowReportParts';
 import {AnswerSources} from '@/components/knowledge-sources/AnswerSources';
@@ -95,13 +95,18 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   const decision = (analysis.output_object as {decision?: DecisionResult} | undefined)?.decision || authorView?.decision;
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
-  const warnings = detail.reader_warnings ?? Array.from(new Set([
+  const savedWarnings = Array.from(new Set([
     ...(Array.isArray(detail.warnings) ? detail.warnings : []),
     ...(Array.isArray(analysis.warnings) ? analysis.warnings : []),
   ].filter(Boolean)));
+  const warnings = detail.reader_warnings ?? savedWarnings;
   const hasOutput = typeof output === "string" ? Boolean(output.trim()) : output !== undefined && output !== null;
   const answerNotice = detail.answer_notice;
-  const answerDiagnostics = detail.technical_access === true && !!detail.answer_diagnostics?.length ? (
+  const failed = detail.status === 'failed';
+  const inlineTechnical = detail.technical_access === true && !failed;
+  const failure = detail.error ? runFailurePresentation({ status: String(detail.status), error: detail.error,
+    stage: detail.error_stage, userMessage: !hasOutput ? answerNotice : undefined }) : null;
+  const answerDiagnostics = inlineTechnical && !!detail.answer_diagnostics?.length ? (
     <AdminTechnicalDetails key={detail.run_id} authorized={detail.technical_access}>
       {() => <pre className="whitespace-pre-wrap break-words">{detail.answer_diagnostics?.join("\n")}</pre>}
     </AdminTechnicalDetails>
@@ -155,7 +160,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
       {composite ? <WorkflowReportParts trace={detail.workflow_trace} completion={detail.result_completion} />
         : documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
         : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
-        : patientReport ? <PatientRecordReport key={detail.run_id} technical={detail.technical_access}
+        : patientReport ? <PatientRecordReport key={detail.run_id} technical={inlineTechnical}
           report={{...patientReport,result_completion:packetSummary ? packetCompletion : originalCompletion}}
           runId={detail.run_id} packetSummary={packetSummary} authorReferenceId={authorReferenceId} headerStatus={headerStatus}
           referenceReasonInAuthor={!!authorView && !decision} capacityReasonInAuthor={capacityReasonInAuthor}
@@ -201,12 +206,8 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   </>;
   const original = <>{reportBody}{sources}</>;
 
-  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} technicalAccess={detail.technical_access} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} onSummaryChange={onBatchSummaryChange} />;
-
-
-  if ((analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1') {
-    return <BatchCheckSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} onSummaryChange={onBatchSummaryChange} />;
-  }
+  const tableBatch = (analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1';
+  const recordBatch = (analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1';
 
   const legacy = !composite && detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision;
   const limits = detail.result_completion?.runtime_limits;
@@ -214,9 +215,13 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   const legacyResultProps = { runId: detail.run_id, output, outputObject: analysis.output_object, technicalAccess: detail.technical_access };
   const publicWarnings = new Map<string, Set<string>>();
   const technicalWarnings = new Set<string>();
+  const useSavedWarningDiagnostics = inlineTechnical && detail.status === 'success' && !authorView && detail.reader_warnings != null;
   for (const warning of warnings) {
-    const {message, technical} = runWarningPresentation(warning);
-    if (!message || failedLegacyRecord && repeatsFailureNotice(message)) {
+    const {message, technical: original} = runWarningPresentation(warning);
+    const technical = useSavedWarningDiagnostics ? '' : original;
+    if (failed && technical) technicalWarnings.add(technical);
+    if (!message || failedLegacyRecord && (repeatsFailureNotice(message)
+      || originalCompletion?.reader_attention?.some(item => item.text === message))) {
       if (technical) technicalWarnings.add(technical);
       continue;
     }
@@ -224,7 +229,13 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
     if (technical && technical !== message) originals.add(technical);
     publicWarnings.set(message, originals);
   }
-  const reminders = !authorView && (publicWarnings.size > 0 || detail.technical_access && technicalWarnings.size > 0) ? (
+  if (useSavedWarningDiagnostics) {
+    for (const warning of savedWarnings) {
+      const {technical} = runWarningPresentation(warning);
+      if (technical && !publicWarnings.has(technical)) technicalWarnings.add(technical);
+    }
+  }
+  const reminders = (!authorView || tableBatch || recordBatch) && (publicWarnings.size > 0 || inlineTechnical && technicalWarnings.size > 0) ? (
     <section className="space-y-2">
       {!!publicWarnings.size && <h2 className="flex items-center gap-2 text-base font-semibold text-warning-fg">
         <AlertTriangle className="size-4" />
@@ -233,13 +244,44 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
       {[...publicWarnings].map(([message, originals]) => (
         <Alert key={message}>
           <AlertDescription>
-            <RunWarningContent message={message} originals={[...originals]} technicalAccess={detail.technical_access} />
+            <RunWarningContent message={message} originals={failed ? [] : [...originals]} technicalAccess={inlineTechnical} />
           </AlertDescription>
         </Alert>
       ))}
-      <RunWarningContent originals={[...technicalWarnings]} technicalAccess={detail.technical_access} />
+      {inlineTechnical && <RunWarningContent originals={[...technicalWarnings]} technicalAccess />}
     </section>
   ) : null;
+  const failedDiagnostics = failed && detail.technical_access === true ? (() => {
+    const originalError = failure?.original || (tableBatch || recordBatch ? detail.error : undefined);
+    const originals = [...new Set([originalError, ...(detail.answer_diagnostics || []),
+      ...(authorView?.attention_technical || []), ...technicalWarnings,
+      ...savedWarnings.map(warning => runWarningPresentation(warning).technical)].filter(Boolean))];
+    const limitDetails = new Map<string, NonNullable<typeof limits>>();
+    for (const value of [limits, recordCompletion?.runtime_limits, authorView?.result_completion?.runtime_limits]) {
+      if (value?.hits?.length) limitDetails.set(JSON.stringify([value.hits, value.frozen_ref]), value);
+    }
+    const record = isPatientRecordReport(recordReport) ? recordReport as PatientRecordReportValue : undefined;
+    const ruleDetails = packetReport?.schema_version === 'check_items/v1' && Array.isArray(packetReport.items)
+      ? [...new Set(packetReport.items.flatMap(item => (item.basis || []).filter(basis => basis.role === 'local_rule_original')
+        .map(basis => [basis.rule_id, basis.skill_version_id && `技能版本 ${basis.skill_version_id}`].filter(Boolean).join(' · '))))].filter(Boolean) : [];
+    return (originals.length || limitDetails.size || record || ruleDetails.length) ? (
+      <AdminTechnicalDetails key={detail.run_id} authorized>
+        {() => <div className="space-y-3">
+          {!!originals.length && <pre className="whitespace-pre-wrap break-words">{originals.join('\n')}</pre>}
+          {[...limitDetails].map(([key, value]) => <RuntimeLimitDetails key={key} value={value} />)}
+          {record && <PatientRecordVerificationDetails report={record} />}
+          {ruleDetails.map(text => <p key={text}>{text}</p>)}
+        </div>}
+      </AdminTechnicalDetails>
+    ) : null;
+  })() : null;
+  if (tableBatch || recordBatch) {
+    const batchProps = {runId: detail.run_id, runStatus: detail.status, embedded: headerExports,
+      onReady: onBatchReadyChange, onOverviewChange: onBatchOverviewChange, onSummaryChange: onBatchSummaryChange};
+    const summary = tableBatch ? <UserTableReviewSummary {...batchProps} technicalAccess={detail.technical_access} />
+      : <BatchCheckSummary {...batchProps} />;
+    return failed ? <>{summary}{reminders}{failedDiagnostics}</> : summary;
+  }
   if (legacy && !patientReport && !runnerReport && !documentSections) {
     return <><RuntimeLimitNotice technical={detail.technical_access} value={publicLimits} />
       <LegacyRunResult {...legacyResultProps} />{answerNotice && <p className="text-sm text-muted-foreground">{answerNotice}</p>}
@@ -249,13 +291,12 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   return (
     <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
       {(decision || !authorView && !runnerReport && !patientReport && !documentSections) &&
-        <RuntimeLimitNotice technical={detail.technical_access} value={publicLimits} />}
+        <RuntimeLimitNotice technical={inlineTechnical} value={publicLimits} />}
       {detail.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
-      {detail.error ? (
+      {failure ? (
         <Alert variant="destructive">
           <AlertDescription>
-            <RunFailureMessage status={String(detail.status)} error={detail.error} stage={detail.error_stage}
-              userMessage={!hasOutput ? answerNotice : undefined} technicalAccess={detail.technical_access} />
+            <RunFailureMessage {...failure} technicalAccess={inlineTechnical} />
           </AlertDescription>
         </Alert>
       ) : null}
@@ -275,8 +316,8 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
         </div>
       ) : null}
 
-      {composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={detail.technical_access} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
-        <AuthorResult key={detail.run_id} runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={detail.technical_access}
+      {composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={inlineTechnical} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
+        <AuthorResult key={detail.run_id} runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={inlineTechnical}
           packetSummary={packetSummary} attentionId={authorReferenceId} headerStatus={headerStatus} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
       </> : legacy ? <>
         <LegacyReportBoundary key={detail.run_id} fallback={
@@ -291,6 +332,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
       {answerNotice && (hasOutput || !detail.error) && <p className="text-sm text-muted-foreground">{answerNotice}</p>}
       {answerDiagnostics}
       {reminders}
+      {failedDiagnostics}
 
       {artifacts.length > 0 ? (
         <section className="space-y-3">

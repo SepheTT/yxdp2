@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import { plainLatex } from "@/lib/plain-latex";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -7,7 +7,7 @@ import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { Button } from "@/components/ui/button";
 import { getRunResultStatus } from "@/lib/run-result-status";
-import { isSourceQaResult, prepareSourceQaAnswer, sourceQaFailureReason, sourceQaLabel, sourceQaLegacyRecognitionNotice, type SourceQaResult, type SourceQaRetryScope, type SourceQaSource } from "./source-qa-presentation";
+import { isSourceQaResult, prepareSourceQaAnswer, sourceQaFailureReason, sourceQaCitationLabels, sourceQaLabel, sourceQaLegacyRecognitionNotice, type SourceQaResult, type SourceQaRetryScope, type SourceQaSource } from "./source-qa-presentation";
 export type { SourceQaRetryScope } from "./source-qa-presentation";
 import { API_BASE, getAuthToken } from "@/lib/api";
 import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
@@ -94,6 +94,7 @@ const SourceCitationContext = createContext<{
   activeAnchor?: string;
   panelId: string;
   sources: Record<string, SourceQaSource>;
+  citationLabels: Map<string, string>;
   open: (selection: ActiveSource) => Promise<void>;
   close: () => void;
   after: (block: unknown) => React.ReactNode;
@@ -105,7 +106,7 @@ function SourceAfter({block}: {block: unknown}) {
 
 const sourceQaMarkdownComponents: Components = {
     button: function CitationButton({node}) {
-      const { activeAnchor, panelId, sources, open, close } = useContext(SourceCitationContext)!;
+      const { activeAnchor, panelId, sources, citationLabels, open, close } = useContext(SourceCitationContext)!;
       const props = node?.properties ?? {};
       const id = String(props["data-qa-ref"] ?? "");
       const anchor = String(props["data-qa-anchor"] ?? "");
@@ -115,7 +116,7 @@ const sourceQaMarkdownComponents: Components = {
         aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
         title={sourceQaLabel(sources[id])}
         onClick={event => expanded ? close() : void open({id, anchor, block, trigger: event.currentTarget})}>
-        {sourceQaLabel(sources[id], true)}
+        {citationLabels.get(id) ?? sourceQaLabel(sources[id])}
       </button>;
     },
     p: ({node, children}) => <><p>{children}</p><SourceAfter block={node?.properties?.["data-qa-block"]}/></>,
@@ -140,6 +141,7 @@ export function SourceQaSources({ value, sessionId, body, presentation, onPrefil
   const serial = useRef(0);
   const panelId = useId();
   const canViewTechnical = useCanViewTechnicalDetails();
+  const citationLabels = useMemo(() => sourceQaCitationLabels(value?.sources ?? {}), [value?.sources]);
   useEffect(() => { if (active) panel.current?.focus(); }, [active]);
   if (!isSourceQaResult(value)) return null;
   const sources = value.sources ?? {};
@@ -206,7 +208,7 @@ export function SourceQaSources({ value, sessionId, body, presentation, onPrefil
       <span>{[getRunResultStatus({status: value.status})?.label, sourceQaFailureReason(value)].filter(Boolean).join(" · ")}</span>
       {value.status === "failed" && onRetry && <Button variant="outline" size="sm" onClick={onRetry}>{retryLabel}</Button>}
     </div> : <>
-      <SourceCitationContext.Provider value={{activeAnchor: active?.anchor, panelId, sources, open, close, after}}>
+      <SourceCitationContext.Provider value={{activeAnchor: active?.anchor, panelId, sources, citationLabels, open, close, after}}>
         <MarkdownRenderer content={answer.body} className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto"
           remarkPlugins={[sourceAnswerCitations(sources)]} components={sourceQaMarkdownComponents} />
       </SourceCitationContext.Provider>

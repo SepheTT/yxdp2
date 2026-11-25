@@ -48,7 +48,26 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
   return {ok: true, blob: async () => new Blob(['synthetic PDF'], {type: 'application/pdf'})};
 }) as never;
 const {render, cleanup, screen, fireEvent, waitFor} = require('@testing-library/react');
-const {SourcePanel} = require('./SourcePanel');
+const {SourcePanel, sourceIdentity, sourceLabel} = require('./SourcePanel') as typeof import('./SourcePanel');
+
+test('same-page labels distinguish saved subranges inside the same physical span', () => {
+  const receipt = (source_ref: string, start: number, end: number, excerpt_sha256?: string) => ({
+    source_kind:'record', source_ref, version_id:'version', parse_run_id:'parse', page_no:218,
+    checkpoint_locator_only:true, start, end, excerpt_sha256,
+    physical_spans:[{unit_id:'same-unit', page_no:218, start:0, end:50}],
+  });
+  const first = receipt('receipt-a', 6, 12), alias = receipt('receipt-b', 6, 12);
+  const second = receipt('receipt-c', 30, 41);
+  const refs = {R1:first, R2:alias, R3:second};
+  assert.equal(sourceIdentity(first, 'R1', refs), sourceIdentity(alias, 'R2', refs));
+  assert.notEqual(sourceIdentity(first, 'R1', refs), sourceIdentity(second, 'R3', refs));
+  assert.equal(sourceLabel(first, 'R1', refs), '病历原文 · 第218页 · 1');
+  assert.equal(sourceLabel(refs.R2, 'R2', refs), '病历原文 · 第218页 · 1');
+  assert.equal(sourceLabel(second, 'R3', refs), '病历原文 · 第218页 · 2');
+  assert.equal(sourceLabel(first, 'R1', {R1:first, R2:refs.R2}), '病历原文 · 第218页');
+  const hashOnly = {R1:receipt('receipt-d', 0, 0, 'a'.repeat(64)), R2:receipt('receipt-e', 0, 0, 'b'.repeat(64))};
+  assert.notEqual(sourceIdentity(hashOnly.R1, 'R1', hashOnly), sourceIdentity(hashOnly.R2, 'R2', hashOnly));
+});
 const source = (extra: any = {}) => ({source_kind: 'record', version_id: 'v1', parse_run_id: 'frozen-parse', page_no: 2,
   unit_id: 'u1', quote: '目标片段', ...extra});
 function panel(value: any) {return render(<SourcePanel id="R1" source={value} refs={{R1: value}} runId="run1" />);}

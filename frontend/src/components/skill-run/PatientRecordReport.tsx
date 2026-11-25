@@ -86,6 +86,11 @@ function StatusLine({ value }: { value: Statuses }) {
   return <p className="text-sm text-muted-foreground">病历原文：{recordReportStatus(value.record_evidence_status)} · 依据：{recordReportStatus(value.basis_status)} · 临床：{recordReportStatus(value.clinical_review_status)}</p>;
 }
 
+export function PatientRecordVerificationDetails({report}: {report: PatientRecordReportValue}) {
+  return <><StatusLine value={report} />{report.issues.filter(issue => issue.record_evidence_status !== 'blocked').map((issue, index) =>
+    <div key={index}>问题 {index + 1}<StatusLine value={issue} /></div>)}</>;
+}
+
 function issueText(report: PatientRecordReportValue, issue: Issue, field: "problem" | "trigger" | "reasoning" | "recommendation") {
   if (issue.display_fields) return issue.display_fields[field];
   // Older reports may lack the service's display projection.
@@ -137,8 +142,7 @@ function LegacyPatientRecordReport({ report, technical, headerStatus, runFailure
     <p className="font-medium">{report.record_identity?.label || "病历"}</p>
     <CheckCompletion technical={technical} value={report.result_completion} showStatus={!headerStatus} runFailureShown={runFailureShown} />
     <AdminTechnicalDetails authorized={technical === true} title="引用核对技术详情">
-      {() => <><StatusLine value={report} />{issues.map((issue, index) =>
-        <div key={index}>问题 {index + 1}<StatusLine value={issue} /></div>)}</>}
+      {() => <PatientRecordVerificationDetails report={report} />}
     </AdminTechnicalDetails>
     {!!verified.length && <details className="space-y-3" aria-label="已核实原文事实"><summary>查看出处（已核实原文事实 {verified.length} 项）</summary>
       <h2 className="text-base font-semibold text-primary">已核实原文事实</h2>
@@ -175,7 +179,7 @@ function LegacyPatientRecordReport({ report, technical, headerStatus, runFailure
       </article>)}
     </details>}
     {(report.supplement_conflicts || []).map((conflict, index) => <div key={index} role="status" className="rounded border p-3 text-sm">
-      <p>冲突待人工核对：{conflict.field}</p>
+      <p>信息不一致，需人工核对：{conflict.field}</p>
       <p title={conflict.record_fact_id}>病历中心：{conflict.record_value}</p>
       <p title={conflict.supplement_fact_id}>补充资料：{conflict.supplement_value}</p>
     </div>)}

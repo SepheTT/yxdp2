@@ -190,6 +190,10 @@ def _reader_summary_notes(view, report):
 
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
 _CITATION_CHECK_NOTICE = '部分引用未通过本次交付原文核对'
+_ALL_FINDINGS_REASON = '查出的问题都需人工确认，结论待人工判断'
+_SINGLE_JUDGMENT_REASON = '按记录或规则需人工判断'
+_MANUAL_REASONS = {_ALL_FINDINGS_REASON: '请逐条核对列出的问题。', _SINGLE_JUDGMENT_REASON: '请结合原文核对这项判断。'}
+_EVIDENCE_RULE_CHANGE = '平台底线规则变化：缺少本次已核对依据的判断改为需人工。'
 ATTENTION_WORDS = {
     'user_stop': '你已停止这份检查，尚未完成',
     '结果已生成，覆盖范围待核对': '无法确认是否查全。',
@@ -198,7 +202,7 @@ ATTENTION_WORDS = {
     '没查全的地方：有病历事实没对上原文': '部分病历内容没能对上原文，已查出的问题仍保留。',
     '没查全的地方：病历缺少所需记载': '病历里缺少判断所需的记载，已查出的问题仍保留。',
     'patient_record_unreferenced_mentions': '部分病历内容没能对上原文，已查出的问题仍保留。',
-    '平台底线规则变化：缺少本次已核对依据的判断改为需人工。': '有些判断缺少核对过的依据，已列为待人工判断。',
+    _EVIDENCE_RULE_CHANGE: '有些判断缺少核对过的依据，已列为待人工判断。',
     'consistency_review_incomplete': '这份结果还有引用需要对照原文核对。',
     _CITATION_CHECK_NOTICE: '部分引用没能对照原文核实',
     '有内容的出处没有对上本次已核对的依据': '部分内容未能找到对应的已核实原文，请人工核对。',
@@ -275,6 +279,10 @@ def _reference_warning(text):
 def attention_text(text, *, reader=True):
     import re
     text = str(text or '').strip()
+    if reader and text.rstrip('。') in _MANUAL_REASONS:
+        return _MANUAL_REASONS[text.rstrip('。')]
+    if reader and text in (_EVIDENCE_RULE_CHANGE, ATTENTION_WORDS[_EVIDENCE_RULE_CHANGE]):
+        return '部分判断缺少已核实的依据，请对照原文核对。'
     if reader and (plain := _CHECK_REASON_COPY.get(text.rstrip('。'))):
         return plain
     text = text.replace('（模型说明，不可引用）', '')
@@ -479,7 +487,11 @@ def attention_messages(view, *, reader=True):
             text += '；已查出的问题仍保留。'
         add(text, 'notes', 'coverage' if coverage else 'manual', [note] + ([generic] if gaps and note == gaps[0] and generic in notes else []))
     if not writing and view.get('state') != 'done':
-        for reason in view.get('reasons') or []:
+        reasons = view.get('reasons') or []
+        all_manual = reader and any(str(reason).strip().rstrip('。') == _ALL_FINDINGS_REASON for reason in reasons)
+        for reason in reasons:
+            if all_manual and str(reason).strip().rstrip('。') == _SINGLE_JUDGMENT_REASON:
+                continue
             if reader and view.get('evidence_review') and reason in {
                     '原文里有判断没有可核对的出处，平台已标“需人工”',
                     '有内容的出处没有对上本次已核对的依据'}:
@@ -488,7 +500,7 @@ def attention_messages(view, *, reader=True):
     for i, warning in enumerate(view.get('warning_messages') or []):
         if reader and view.get('evidence_review') and warning in {
                 '部分判断缺少已核对依据，已标为需人工。',
-                ATTENTION_WORDS['平台底线规则变化：缺少本次已核对依据的判断改为需人工。']}:
+                attention_text(_EVIDENCE_RULE_CHANGE)}:
             continue
         raw = (view.get('warning_originals') or [])[i:i+1]
         if reader and warning.removeprefix('停止原因：').startswith(stop_label('tool_call_repeated')):
@@ -577,7 +589,8 @@ def reader_explanations(value):
     if isinstance(report, dict) and report.get('schema_version') == 'check_items/v1' and report.get('table_review_contract'):
         explained = ' '.join(item['text'] for item in (value.get('result_completion') or {}).get('reader_attention', [])
                              if 'stop_reasons' in item['sources'])
-    messages = [_reference_warning(warning) if isinstance(warning, str) else warning for warning in raw]
+    messages = [(_reader_run_warning(warning) or _reference_warning(warning))
+                if isinstance(warning, str) else warning for warning in raw]
     if explained:
         messages = [warning for warning in messages if not _explained_stop_warning(warning, explained)]
     if messages != raw:
@@ -596,6 +609,39 @@ SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_c
                    'report_think_wrapper_removed', 'report_json_wrapper_removed', 'report_json_syntax_repaired'}
 FILE_NOTICE = 'tool_runtime_file_operations_unavailable'
 NO_KNOWLEDGE_DOCS = 'tool_runtime_search_skill_kb_no_readable_docs'
+_ATTACHMENT_SKIP_NOTICE = '有一份附件未能读取，请检查后重新上传。'
+_DOCUMENT_REPORT_FAILURE_NOTICE = '文档报告没能整理完成，请查看保留的内容或重新运行。'
+_READER_RUN_WARNING_WORDS = {
+    'bound_file_skipped': _ATTACHMENT_SKIP_NOTICE,
+    'runtime_file_skipped': _ATTACHMENT_SKIP_NOTICE,
+    'item_split_failed': '条目识别没完成，已按原行继续检查。',
+    'item_split_empty': '没有识别出可核对的条目，已按原行继续检查。',
+    'invalid_output_artifact_skipped': '有一份生成文件未能交付，请检查结果或重新运行。',
+    'patient_record_items_repaired_or_omitted': '部分病历报告条目已修正或省略，请结合原文核对。',
+    'patient_record_model_text_unverified': '病历分析有内容未能对照原文核实，请核对原文。',
+    'tool_runtime_sqlite_tools_disabled': '本次无法查询本地数据；需要其中的内容时，请补充原始资料。',
+    'tool_runtime_validation_tools_disabled': '本次未能使用校验工具，请对照原文核对结果。',
+    'tool_runtime_task_tools_disabled': '本次无法使用任务工具，请核对所需结果是否齐全。',
+    'tool_runtime_orchestration_tools_disabled': '本次无法调用其他能力，请核对所需检查是否齐全。',
+    'tool_runtime_web_search_no_host_conn': '本次无法联网查询；需要网上资料时，请补充资料后重试。',
+    'tool_runtime_web_search_config_error': '本次无法联网查询；需要网上资料时，请补充资料后重试。',
+    'tool_runtime_document_report_assemble_failed': _DOCUMENT_REPORT_FAILURE_NOTICE,
+    'document_report_autofill_failed': _DOCUMENT_REPORT_FAILURE_NOTICE,
+    'capability_discovery_guard_exhausted': '本次没能查到要用的能力，请选定能力后重试。',
+    'ocr_not_authorized': '扫描表格未能核对，请对照原件。',
+    'table_structure_unverified': '表格的行列未经核对，请对照原件。',
+    'graph_failed': '部分资料未能关联，本次仍可按原文查找。',
+    'latest_request_failed': '资料的最新一次处理未完成，本次使用上一可用版本。',
+    'coverage_degraded': '资料正文未能完整读取，请对照原件。',
+    'table_pages_excluded': '部分页面的表格没有读取，涉及表格的内容请对照原件。',
+    'program_recognized_unreviewed': '资料据原件整理，使用时请对照原文。',
+    'figure_structure_unverified': '图片里的内容未逐项核对，请对照原件。',
+    'invalid_table_units_excluded': '部分表格未能核对，使用时请对照原件。',
+}
+
+
+def _reader_run_warning(warning):
+    return _READER_RUN_WARNING_WORDS.get(warning.split(':', 1)[0])
 
 
 def silent_warning(warning, warnings):
@@ -647,7 +693,8 @@ def with_run_warnings(view, warnings, *, admin=False, uses_files=None, empty_kno
              and not (w in REPORT_LEVEL_WORDS and explained) and not (w == FILE_NOTICE and uses_files is False)
              and not (w == NO_KNOWLEDGE_DOCS and view.get('writing_metrics') is not None and empty_knowledge_scope)
              and not _explained_stop_warning(w, said)]
-    translated = [REPORT_LEVEL_WORDS.get(w) or (f'停止原因：{label}' if (label := _stop_reached(w)) else attention_text(w, reader=reader))
+    translated = [(reader and _reader_run_warning(w)) or REPORT_LEVEL_WORDS.get(w)
+                  or (f'停止原因：{label}' if (label := _stop_reached(w)) else attention_text(w, reader=reader))
                   for w in shown]
     plain = [w if re.search(r'[\u3400-\u9fff]', w)
              else '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。' for w in translated]
@@ -1340,7 +1387,7 @@ def _batch_status_item(row, report, child, parent_status, *, readable, writing):
 
 
 def batch_status(conn, run_id, *, user_id, role):
-    from app.services.run_result_status_projection import project_batch_result_facts
+    from app.services.run_result_status_projection import get_run_result_status_key, project_batch_result_facts
     from app.services.saved_run_status import _unfinished_summary
 
     rows, batch = batch_rows(conn, run_id, user_id=user_id, role=role, status_only=True)
@@ -1348,6 +1395,7 @@ def batch_status(conn, run_id, *, user_id, role):
         return None
     facts = project_batch_result_facts(batch['status'], batch['kind'], rows,
         expected_count=batch['expected_count'], result_source='formal_detail')
+    facts['status_key'] = get_run_result_status_key(batch['status'], facts)
     visible = [row['facts'] for row in rows if row['facts']]
     if facts['has_issues']:
         summary = next((result.get('summary') for result in visible
@@ -1616,7 +1664,11 @@ def row_summary(row, *, reader=True):
         if not problem and row['bucket'] == 'manual':
             # Nothing written as a problem: say why a person has to look.
             reasons = row.get('reasons') or view.get('reasons') or [m.get('reason') for m in c.get('manual') or []]
-            problem = _sentence(next((r for r in reasons if r), ''))
+            first = next((r for r in reasons if r), '')
+            key = str(first).strip().rstrip('。')
+            if reader and key == _SINGLE_JUDGMENT_REASON and any(str(r).strip().rstrip('。') == _ALL_FINDINGS_REASON for r in reasons):
+                key = _ALL_FINDINGS_REASON
+            problem = _sentence(_MANUAL_REASONS.get(key, first) if reader else first)
     # The conclusion has its own column; the summary says only what it does not.
     return (problem if problem and problem != conclusion else '')[:60]
 

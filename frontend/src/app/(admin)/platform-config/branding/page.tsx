@@ -122,7 +122,7 @@ export default function BrandingConfigPage() {
         product_logo_mode: productLogoMode,
       });
       applyBranding(data);
-      await refreshBranding();
+      await refreshBranding(data);
       toast.success("品牌与登录页配置已保存");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "保存失败");

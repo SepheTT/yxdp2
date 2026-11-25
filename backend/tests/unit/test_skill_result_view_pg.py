@@ -132,6 +132,48 @@ class ResultViewTests(unittest.TestCase):
             self.assertEqual(detail['result_view_source'], 'author')
             self.assertFalse(detail['result_view']['organized'])
 
+    def test_member_run_endpoint_explains_skipped_attachments_without_technical_text(self):
+        from types import SimpleNamespace
+        from app.api.v1.skill_runs import get_skill_run_endpoint
+
+        uploaded, bound = [str(uuid.uuid4()) for _ in range(2)]
+        warnings = [f'runtime_file_skipped:{uploaded}(合成错误 /private/cache)',
+                    f'bound_file_skipped:{bound}(合成读取失败)',
+                    'item_split_failed', 'invalid_output_artifact_skipped:/private/result.xlsx(missing)']
+        child = self.children[0]
+        with get_conn() as conn, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
+            execute(conn, '''UPDATE general_runs SET warnings_json=%s,input_files_json=%s,bound_files_snapshot_json=%s
+                WHERE run_id=%s''', (json.dumps(warnings), json.dumps([uploaded]),
+                    json.dumps([dict(file_id=bound, original_name='合成私人资料.pdf')]), child))
+            def detail(role):
+                return json.loads(get_skill_run_endpoint(child, conn=conn, current_user=SimpleNamespace(
+                    user_id='u1', role=role, department=None, is_department_head=False)).body)['data']
+
+            member, admin = detail('member'), detail('admin')
+        expected = ['有一份附件未能读取，请检查后重新上传。',
+                    '条目识别没完成，已按原行继续检查。', '有一份生成文件未能交付，请检查结果或重新运行。']
+        for response in (member, admin):
+            self.assertEqual(response['reader_warnings'], expected)
+            self.assertEqual(set(response['result_view']['warning_messages']), set(expected))
+            self.assertEqual([item['text'] for item in response['result_view']['attention']].count(expected[0]), 1)
+        self.assertNotRegex(str(member['warnings']), 'skipped|/private|未能说明具体原因|合成私人资料')
+        self.assertNotIn('attention_technical', member['result_view'])
+        self.assertEqual(admin['warnings'], warnings)
+        self.assertEqual(admin['result_view']['attention_technical'], warnings)
+
+    def test_member_run_endpoint_explains_document_report_autofill_failure_like_assembly_failure(self):
+        from types import SimpleNamespace
+        from app.api.v1.skill_runs import get_skill_run_endpoint
+
+        child = self.children[3]
+        with get_conn() as conn, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
+            for warning in ('tool_runtime_document_report_assemble_failed', 'document_report_autofill_failed'):
+                with self.subTest(warning=warning):
+                    execute(conn, 'UPDATE general_runs SET warnings_json=%s WHERE run_id=%s', (json.dumps([warning]), child))
+                    member = json.loads(get_skill_run_endpoint(child, conn=conn, current_user=SimpleNamespace(
+                        user_id='u1', role='member', department=None, is_department_head=False)).body)['data']
+                    self.assertEqual(member['warnings'], ['文档报告没能整理完成，请查看保留的内容或重新运行。'])
+
     def test_export_uses_author_columns_and_edited_values(self):
         with get_conn() as conn:
             edits.record_edit(conn, run_id=self.children[0], user_id='u1', role='reviewer', path='values.problems',
@@ -149,7 +191,7 @@ class ResultViewTests(unittest.TestCase):
         # The page and Excel now retain coverage alongside the manual reason.
         note = views.attention_explanation(rows[2]['view'], include_coverage=False)
         self.assertEqual(values[3][3], note)
-        self.assertIn('按记录或规则需人工判断', note)
+        self.assertIn('请结合原文核对这项判断。', note)
         # 第五批 B 包把覆盖缺口改成药师能懂的短句；覆盖原因仍只在覆盖列、不混入人工原因。
         coverage = '没有可核对的逐项结果'
         self.assertIn(coverage, values[3][6])
@@ -222,6 +264,12 @@ class ResultViewTests(unittest.TestCase):
 
 
 class ReaderAttentionTests(unittest.TestCase):
+    def test_saved_manual_reasons_project_to_one_specific_next_step(self):
+        reasons = ['按记录或规则需人工判断', '查出的问题都需人工确认，结论待人工判断']
+        view = dict(state='manual_required', reasons=reasons)
+        self.assertEqual([item['text'] for item in views.attention_messages(view)], ['请逐条核对列出的问题。'])
+        self.assertEqual(view['reasons'], reasons)
+
     def test_reader_citation_notice_preserves_a_check_prefix_and_punctuation(self):
         old = '部分引用未通过本次交付原文核对'
         new = '部分引用没能对照原文核实'

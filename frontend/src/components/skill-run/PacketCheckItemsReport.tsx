@@ -50,7 +50,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
   const causeShownAbove = (explanation: ReturnType<typeof reportItemExplanation>) => !!capacityStop &&
     (explanation.capacity === capacityStop || explanation.capacity === 'budget_exhausted');
   const unfinishedGroups = new Map<string, {explanation: ReturnType<typeof reportItemExplanation>; entries: ReportItem[]}>();
-  for (const entry of model.unfinished) {
+  for (const entry of table ? [] : model.unfinished) {
     const explanation = reportItemExplanation(entry, report);
     const key = explanation.title === '尚未形成可用的检查结果' ? `item-${entry.itemIndex}`
       : JSON.stringify([explanation.title, explanation.reason, explanation.next]);
@@ -109,7 +109,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
         {!!model.objects.length && <CoverageMatrix model={model} current={current} detailHeading={detailHeading} select={select}/>}
         <FindingSection title="存在问题" groups={model.issues} readOnly={readOnly} select={select} table={table}/>
         <FindingSection title="需人工确认" groups={model.manual} readOnly={readOnly} select={select} table={table}/>
-        {model.unfinishedCount > 0 && <section aria-label="未完成的检查">
+        {!table && model.unfinishedCount > 0 && <section aria-label="未完成的检查">
           <h3 className="mb-2 font-semibold">未完成的检查</h3>
           <ul className="space-y-2 text-sm">
             {[...unfinishedGroups.values()].map(({explanation, entries}) => <li key={entries[0].itemIndex}>
@@ -121,11 +121,11 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
               </button>)}
             </li>)}
           </ul>
-          {model.unfinishedCount > model.unfinished.length && <p className="text-sm text-muted-foreground">
-            还有 {model.unfinishedCount - model.unfinished.length} 项没有保存的检查结果。{model.objects
-              .filter(object => (model.rows.get(object.id)?.size ?? 0) < model.aspects.length).length > 0 && '对应记录可在表格中查看。'}
-          </p>}
         </section>}
+        {model.unfinishedCount > model.unfinished.length && <p className="text-sm text-muted-foreground">
+          还有 {model.unfinishedCount - model.unfinished.length} 项没有保存的检查结果。{model.objects
+            .some(object => (model.rows.get(object.id)?.size ?? 0) < model.aspects.length) && '对应记录可在表格中查看。'}
+        </p>}
       </div>
       <ItemDetail entry={current} report={report} sourceIndex={selected ? selection?.sourceIndex : undefined}
         headingId={detailHeading} tableSource={tableSource} expanded={!!selected} technicalAccess={technicalAccess}

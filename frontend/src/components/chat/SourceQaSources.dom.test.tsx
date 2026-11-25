@@ -73,6 +73,25 @@ async function main() {
   assert.ok(await screen.findByText("第 4 页的合成原文"));
   assert.ok(screen.getByRole("region", {name:`原文 · ${longTitle} · 第 4 页`}));
   cleanup();
+  const labelTitle = "沙库巴曲缬沙坦钠片";
+  const labelCitations = {
+    S1: { title: `${labelTitle}-Novartis Farma S.p.A-49mg.pdf`, page: 1 },
+    S2: { title: `${labelTitle}-Novartis Farma S.p.A-97mg.pdf`, page: 1 },
+    S3: { title: `${labelTitle}-合成厂家-49mg.pdf`, page: 1 },
+  };
+  globalThis.fetch = async input => {
+    assert.ok(String(input).endsWith("/sources/S2"));
+    return Response.json({ ...labelCitations.S2, text: "97mg 的合成原文" });
+  };
+  const sourcesView = render(<SourceQaSources value={{version:"source-qa/v2", turn_id:"specs", sources:labelCitations}}
+    sessionId="s" body="第一份[S1]。第二份[S2]。第三份[S3]。" />);
+  assert.ok(screen.getByRole("button", {name: `${labelTitle} 49mg · Novartis Farma S.p.A · 第 1 页`}));
+  assert.ok(screen.getByRole("button", {name: `${labelTitle} 49mg · 合成厂家 · 第 1 页`}));
+  assert.doesNotMatch(sourcesView.container.textContent ?? "", /\.pdf/);
+  fireEvent.click(screen.getByRole("button", {name: `${labelTitle} 97mg · 第 1 页`}));
+  assert.ok(await screen.findByText("97mg 的合成原文"));
+  assert.ok(screen.getByRole("region", {name: `原文 · ${labelCitations.S2.title} · 第 1 页`}));
+  cleanup();
   const limits: import("@/lib/runtime-limit-visibility").RuntimeLimitVisibility={visibility_version:1,message:'本次模型调用次数已用完；请缩小范围重新运行。',frozen_ref:null,hits:[{
     code:'model_attempt_cap',raw_codes:['model_attempt_cap'],limit_key:'max_calls',phase:'assess',
     effective_value:5,used:5,attempted:1,reserved:null,measurement:'actual',unit:'calls',source:'frozen',origin:'unknown',
@@ -202,7 +221,55 @@ async function main() {
   cleanup();
   const trailing = {...value, sources:{S1:{title:"资料甲",page:1}, S2:{title:"资料乙",page:2}}};
   const tail = "正文[S1]\n\n出处：\n- [S1] 资料甲 · 第 1 页\n- [S2] 资料乙 · 第 2 页";
-  const {prepareSourceQaAnswer, sourceQaLabel} = await import("./source-qa-presentation");
+  const {prepareSourceQaAnswer, sourceQaCitationLabels, sourceQaLabel} = await import("./source-qa-presentation");
+  const samePrefix = "合成的很长的药品通用名称用来验证标题末尾保留剂型";
+  const formLabels = sourceQaCitationLabels({
+    S1: { title: `${samePrefix}甲片-同一厂家-49/51mg.pdf` },
+    S2: { title: `${samePrefix}乙胶囊-同一厂家-49/51mg.pdf` },
+    S3: { title: `${samePrefix}甲片-同一厂家-49/51mg.pdf`, page: 2 },
+  });
+  assert.match(formLabels.get("S1") ?? "", /甲片.*49\/51mg · 原文片段$/);
+  assert.match(formLabels.get("S2") ?? "", /乙胶囊.*49\/51mg · 原文片段$/);
+  assert.equal(formLabels.get("S3"), formLabels.get("S1")?.replace("原文片段", "第 2 页"));
+
+  const colliding = { S1: {title:"甲.pdf", page:1}, S2: {title:"甲.docx", page:1},
+    S3: {title:"甲（资料 1）.pdf", page:1}, S4: {title:"甲（资料 2）.pdf", page:1},
+    S5: {title:"甲.pdf", page:2} };
+  render(<SourceQaSources sessionId="s" value={{...value, sources:colliding}} body="[S1] [S2] [S3] [S4] [S5]" />);
+  const citationLabels = screen.getAllByRole("button").map(button => button.textContent);
+  assert.equal(new Set(citationLabels).size, 5);
+  assert.deepEqual(citationLabels, ["甲（资料 3） · 第 1 页", "甲（资料 4） · 第 1 页",
+    "甲（资料 1） · 第 1 页", "甲（资料 2） · 第 1 页", "甲（资料 3） · 第 2 页"]);
+  cleanup();
+
+  const sameButton = {
+    S1: {title: "甲.pdf", locator: "第 1 章 · 第 1 页"},
+    S2: {title: "甲 · 第 1 章.pdf", page: 1},
+    S3: {title: "甲（资料 1） · 第 1 章.pdf", page: 1},
+  };
+  render(<SourceQaSources sessionId="s" value={{...value, sources: sameButton}} body="[S1] [S2] [S3]" />);
+  const chapterLabels = screen.getAllByRole("button").map(button => button.textContent);
+  assert.equal(new Set(chapterLabels).size, 3, "different sources must have distinct final button labels");
+  assert.deepEqual(chapterLabels, [
+    "甲（资料 2） · 第 1 章 · 第 1 页",
+    "甲 · 第 1 章（资料 1） · 第 1 页",
+    "甲（资料 1） · 第 1 章 · 第 1 页",
+  ]);
+  cleanup();
+
+  render(<SourceQaSources sessionId="s" value={{...value,
+    sources: {S1: {title: "某吸入剂-甲厂-50μg/揿.pdf", page: 1}}}} body="[S1]" />);
+  assert.equal(screen.getByRole("button").textContent, "某吸入剂 50μg/揿 · 第 1 页");
+  cleanup();
+
+  const doses = sourceQaCitationLabels({
+    S1: {title:"某贴剂-甲厂-25μg/小时.pdf"},
+    S2: {title:"某贴剂-甲厂-25μg／分钟.pdf"},
+    S3: {title:"某贴剂-甲厂-25μg/kg/小时.pdf"},
+  });
+  assert.deepEqual([...doses.values()], [
+    "某贴剂 25μg/小时 · 原文片段", "某贴剂 25μg／分钟 · 原文片段", "某贴剂 25μg/kg/小时 · 原文片段",
+  ]);
   assert.equal(sourceQaLabel({title:"文书",page:1,locator:"2026-11-21 · 第 1-2 页 · 第 12 条"}), "文书 · 2026-11-21 · 第 1-2 页 · 第 12 条");
   assert.equal(sourceQaLabel({title:"文书",locator:"sha256:63f932a0000000 · 第 12 条"}), "文书 · 第 12 条");
   const projection = prepareSourceQaAnswer(trailing, tail);

@@ -811,6 +811,7 @@ def list_skill_runs(
     conn: Any,
     *,
     status: str | None = None,
+    result_status: str | None = None,
     conclusion: str | None = None,
     edited: bool = False,
     completion: str | None = None,
@@ -818,6 +819,7 @@ def list_skill_runs(
     archived: bool = False,
     only_mine: bool = False,
     include_legacy_outcome: bool = True,
+    include_filter_choices: bool = True,
     date_from: str | None = None,
     date_to: str | None = None,
     keyword: str | None = None,
@@ -832,13 +834,16 @@ def list_skill_runs(
 ) -> dict[str, Any]:
     from functools import lru_cache
     from app.services.patient_record_run_access import bound_run_read_where
-    from app.services.saved_run_status import read_authorized_run_status_facts
+    from app.services.saved_run_status import filter_run_result_page, read_authorized_run_status_facts
 
     @lru_cache(maxsize=2)
     def record_access(alias):
         # Keep the authorization set local to this request and its archive filter.
         candidates = (_top_level_run_filters('report_run', archived) if alias == 'gr'
                       else 'report_run.parent_run_id IS NOT NULL')
+        if only_mine and alias == 'gr':
+            return bound_run_read_where(user_id=user_id, run_alias=alias, conn=conn,
+                candidate_filter=candidates + ' AND report_run.user_id=%s', candidate_params=(user_id,))
         return bound_run_read_where(user_id=user_id, run_alias=alias, conn=conn, candidate_filter=candidates)
 
     where, params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
@@ -851,10 +856,22 @@ def list_skill_runs(
     legacy_outcome_sql = RUN_CONCLUSION_SQL if include_legacy_outcome else 'NULL'
     # Server-side role flag as a literal keeps the page-key placeholders in order.
     admin_sql = 'TRUE' if role == 'admin' else 'FALSE'
-    total = fetch_one(conn, "SELECT COUNT(1) AS total "+base+where, tuple(params))
-    # Sort and page the cheap run keys before opening any report payload.
-    page_keys = ("WITH page_keys AS MATERIALIZED (SELECT gr.run_id " + base + where
-                 + " ORDER BY gr.created_at DESC LIMIT %s OFFSET %s) ")
+    # Only the exact result filter needs report facts before paging.
+    result_facts = None
+    if result_status:
+        candidates = fetch_all(conn, "SELECT gr.run_id,gr.status " + base + where
+            + " ORDER BY gr.created_at DESC,gr.run_id DESC", tuple(params))
+        total, result_facts = filter_run_result_page(
+            conn, candidates, result_status=result_status, page=page, page_size=page_size)
+        page_keys = ("WITH page_keys AS MATERIALIZED (SELECT gr.run_id " + base + where
+                     + " AND gr.run_id=ANY(%s)) ")
+        page_params = (*params, list(result_facts))
+    else:
+        count_row = fetch_one(conn, "SELECT COUNT(1) AS total "+base+where, tuple(params))
+        total = int((count_row or {}).get('total') or 0)
+        page_keys = ("WITH page_keys AS MATERIALIZED (SELECT gr.run_id " + base + where
+                     + " ORDER BY gr.created_at DESC,gr.run_id DESC LIMIT %s OFFSET %s) ")
+        page_params = (*params, page_size, max(page - 1, 0) * page_size)
     rows = fetch_all(conn, page_keys + """SELECT gr.run_id,'general' AS runner_scope,gr.skill_id AS primary_skill_id,
         COALESCE(s.skill_name,'') AS skill_name,COALESCE(s.skill_code,'') AS skill_code,
         NULL AS case_id,COALESCE(NULLIF(s.skill_name,''),s.skill_code,gr.skill_id,gr.run_id) AS case_name,
@@ -870,8 +887,8 @@ def list_skill_runs(
         """+archive_acl_sql+""" AS archive_acl_candidate """
         + "FROM page_keys JOIN general_runs gr USING (run_id) LEFT JOIN skills s ON s.skill_id=gr.skill_id"
           " LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id AND sv.skill_id=gr.skill_id"
-        " ORDER BY gr.created_at DESC",
-        tuple([*params, page_size, max(page - 1, 0) * page_size]))
+        " ORDER BY gr.created_at DESC,gr.run_id DESC",
+        page_params)
     from app.services.published_version_display import published_version_numbers
     from app.services.skill_snapshot_service import get_version_publication_date
     numbers = published_version_numbers(conn, list({row['primary_skill_id'] for row in rows if row['primary_skill_id']}))
@@ -887,7 +904,8 @@ def list_skill_runs(
         row['capability_version_number'] = numbers.get(row['capability_version_id'])
         row['capability_version_published_at'] = publication_dates.get((row['primary_skill_id'], row['capability_version_id']))
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
-    result_facts = read_authorized_run_status_facts(conn, page_run_ids)
+    if result_facts is None:
+        result_facts = read_authorized_run_status_facts(conn, page_run_ids)
     # Only small saved summaries, including unknown for pre-backfill rows.
     for row in rows:
         row['result_status_facts'] = result_facts.get(row['run_id'])
@@ -900,6 +918,9 @@ def list_skill_runs(
             pending=[], manual=[], can_claim_clear=False)
         if summary and summary.get('runtime_limits_error'):
             row['runtime_limits_error'] = summary['runtime_limits_error']
+    result = dict(items=rows, total=total, page=page, page_size=page_size)
+    if not include_filter_choices:
+        return result
     # Filter choices follow the data the reader can see: skills over every visible run, conclusions
     # over the runs of the chosen skill (an author's options differ from skill to skill).
     every, every_params = _run_list_where(conn, user_id=user_id, role=role, department=department, archived=archived,
@@ -915,8 +936,7 @@ def list_skill_runs(
         f"SELECT DISTINCT ({category_sql('conclusion')}) AS c FROM visible_conclusions WHERE conclusion <> ''",
         tuple(scoped_params))}
     conclusions = [key for key, label in CONCLUSION_CATEGORIES.items() if label in present]
-    return dict(items=rows,total=int((total or {}).get('total') or 0),page=page,page_size=page_size,
-                skills=skills, conclusions=conclusions)
+    return {**result, 'skills': skills, 'conclusions': conclusions}
 
 
 def set_run_archived(conn, run_id, *, archived, user_id, role):

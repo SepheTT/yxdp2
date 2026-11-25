@@ -12,6 +12,8 @@ from app.services.result_display import is_check_contract
 
 ResultKind = Literal["check", "other", "unknown"]
 ResultState = Literal["processing", "incomplete", "coverage_unknown", "complete", "unknown"]
+RunResultStatusKey = Literal["running", "issue", "unfinished", "manual", "clear", "completed"]
+RunResultStatusFilter = RunResultStatusKey | Literal["attention"]
 _SUCCESS = {"success", "succeeded", "done", "completed"}
 _INTERRUPTED = FAILED | {"partial_failed", "interrupted"}
 
@@ -23,6 +25,26 @@ class RunResultFacts(TypedDict):
     needs_manual: bool
     can_claim_clear: bool
     summary: NotRequired[str]
+    status_key: NotRequired[RunResultStatusKey | None]
+
+
+def get_run_result_status_key(status: str | None, facts: Mapping | None = None) -> RunResultStatusKey | None:
+    """Badge priority for the saved read projection and its server-side filters."""
+    if status not in ACTIVE and status not in _SUCCESS and status not in _INTERRUPTED:
+        return None
+    facts = facts or {}
+    kind, state = facts.get("kind"), facts.get("state")
+    if status in ACTIVE or state == "processing":
+        return "running"
+    if kind == "check" and facts.get("has_issues") is True:
+        return "issue"
+    if status in _INTERRUPTED or state == "incomplete":
+        return "unfinished"
+    if facts.get("needs_manual") is True or kind == "check" and state == "coverage_unknown":
+        return "manual"
+    if kind == "check" and state == "complete" and facts.get("can_claim_clear") is True:
+        return "clear"
+    return "completed"
 
 
 class BatchResultStatusItem(TypedDict):
@@ -81,12 +103,14 @@ def project_run_result_facts(
             state = saved_state
 
     author_completion = author_completion or {}
-    author_count = author_completion.get("manual_count")
-    has_author_count = type(author_count) is int and author_count > 0
+    # The completion counts reasons, including gaps with no reviewable item.
+    # Keep the manual status here. Item review owns the only visible count.
+    author_reason_count = author_completion.get("manual_count")
+    has_author_reasons = type(author_reason_count) is int and author_reason_count > 0
     author_manual = (kind == "other" and state == "complete"
         and author_completion.get("state") in ("complete", "coverage_unknown")
-        and (has_author_count or author_completion.get("needs_manual") is True))
-    facts = RunResultFacts(
+        and (has_author_reasons or author_completion.get("needs_manual") is True))
+    return RunResultFacts(
         kind=kind,
         state=state,
         has_issues=kind == "check" and has_published_issues,
@@ -96,9 +120,6 @@ def project_run_result_facts(
         and not has_published_issues
         and not (completion.get("issue_count") or completion.get("manual_count") or completion.get("manual")),
     )
-    if author_manual:
-        facts["summary"] = f"{author_count} 项需要核对" if has_author_count else "打开结果查看待核内容"
-    return facts
 
 
 def project_batch_result_facts(

@@ -70,7 +70,7 @@ test("the example uses one pending scenario and an explicit not-applicable optio
   ]};
   render(<ShapeConfirm {...base} saved={saved} proposal={{ examples: { why: "作者要求，模型推理" } }} />);
   assert.equal(screen.queryByText(/模型推理/), null);
-  assert.ok(screen.getByText("缺少本项所需资料，待人工核对"));
+  assert.ok(screen.getByText("缺少本项所需资料，请核对原文"));
   assert.ok(screen.getByText("补齐本项所需资料后再核对"));
   fireEvent.click(screen.getByRole("button", { name: "加入不适用" }));
   assert.ok(screen.getByRole("button", { name: "去掉选项 不适用" }));

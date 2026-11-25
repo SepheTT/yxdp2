@@ -35,6 +35,10 @@ export type CheckRunnerReportValue = {
   completion: {technical_incomplete: boolean; item_split?: {column: string; accepted: number; discarded: number; reason: string | null}}; verdict?: string;
 };
 type FrozenRef = {file_id: string; file_hash: string; sheet: string; coordinate: string};
+function cellExplanation(cell: Cell) {
+  return cell.code === 'manual_required' && cell.code_label
+    ? cell.explanation.replace(/^\s*【(?:待人工核对|需人工)】\s*/, '') : cell.explanation;
+}
 function sourceMatches(report: CheckRunnerReportValue, unit: Unit, frozenRefs?: Record<string, FrozenRef>) {
   const ref=report.binding.table_ref, source=unit.source;
   return ['file_id','file_hash','sheet'].every(k=>source[k as keyof typeof source]===ref[k as keyof typeof ref])
@@ -63,7 +67,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
       {cell.gap==='source_unresolved' && <p>未能找到对应原文，请人工核对。</p>}
       {originals.map(unit=><div key={unit.unit_id}>{sourceMatches(report,unit,frozenRefs)
         ? <><p>{unit.source.sheet} · 第{unit.source.row}行{unit.source.item_index ? ` · 识别出的第 ${unit.source.item_index} 条` : ''}</p><blockquote className="whitespace-pre-wrap">{unit.text}</blockquote></>
-        : <p>原表行未对上，待人工核对</p>}</div>)}
+        : <p>原表行未对上，需人工核对</p>}</div>)}
       {report.basis.filter(b=>cell.basis_ids.includes(b.basis_id)).map(b=><div key={b.basis_id} className="space-y-2">
         <p>{b.title}{b.page_no ? ` · 第${b.page_no}页` : ''}</p>
         <blockquote className="whitespace-pre-wrap">{b.text}</blockquote>
@@ -89,7 +93,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
         {!report.cells.length && <p>本组尚无应查格；请核对范围说明。</p>}
         {cells.map(cell=><article key={`${cell.check_id}:${cell.target_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
           <h3 className="font-medium">{checks[cell.check_id]} · <span title={cell.target_label}>{shortLabel(cell.target_label)}</span> · {cell.code_label}</h3>
-          <p className="whitespace-pre-wrap">{cell.explanation}</p>
+          <p className="whitespace-pre-wrap">{cellExplanation(cell)}</p>
           {cell.gap_label && <p>缺口：{cell.gap_label}</p>}{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}
           {sources(cell)}<ItemReviewControl path={`cells/${report.cells.indexOf(cell)}`}/>{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}
         </article>)}
@@ -98,7 +102,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
         <TableHeader><TableRow>{['检查项','条目','结论','说明与缺口','出处'].map(label=><TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
         <TableBody>{cells.map(cell=><TableRow key={`${cell.check_id}:${cell.target_id}`}>
           <TableCell>{checks[cell.check_id]}</TableCell><TableCell title={cell.target_label}>{shortLabel(cell.target_label)}</TableCell><TableCell>{cell.code_label}</TableCell>
-          <TableCell><p>{cell.explanation}</p>{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}<p>{cell.gap_label}</p>{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}</TableCell><TableCell>{sources(cell)}<ItemReviewControl path={`cells/${report.cells.indexOf(cell)}`}/></TableCell>
+          <TableCell><p>{cellExplanation(cell)}</p>{onCorrection && <Button size="sm" variant="ghost" onClick={onCorrection}>这里不对</Button>}<p>{cell.gap_label}</p>{gaps(cell).map((g,i)=><p key={i}>{gapText(g)}</p>)}</TableCell><TableCell>{sources(cell)}<ItemReviewControl path={`cells/${report.cells.indexOf(cell)}`}/></TableCell>
         </TableRow>)}</TableBody>
       </Table></TabsContent>
     </Tabs>

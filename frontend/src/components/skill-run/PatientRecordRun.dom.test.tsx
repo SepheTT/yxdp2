@@ -311,7 +311,7 @@ async function run() {
   render(React.createElement(RunResultRenderer,{detail:{run_id:"supplement_run",status:"success",runner_scope:"general",events:[],analysis_result:{output_object:supplementReport,patient_record_report:{contract:"patient_record"}}}}));
   assert.ok(screen.getByRole("button",{name:"查看补充原文"}));
   assert.match(document.body.textContent || "",/Sheet1 · 第2行 · B2/);
-  assert.match(document.body.textContent || "",/冲突待人工核对/);
+  assert.match(document.body.textContent || "",/信息不一致，需人工核对/);
   assert.equal(document.querySelector('a[href^="/patient-records/"]'),null);
   cleanup();
   render(React.createElement(RunResultRenderer, { detail: { run_id: "ordinary", status: "success", runner_scope: "general", events: [], analysis_result: { output: "普通运行结果" } } }));

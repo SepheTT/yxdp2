@@ -1,8 +1,9 @@
 import "./globals.css";
 import type { Metadata } from "next";
+import { unstable_noStore } from "next/cache";
 import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
-import { DEFAULT_PLATFORM_APP_NAME } from "@/lib/branding-defaults";
+import { readPlatformTitle } from "@/lib/branding-title.server";
 import { ClientLayout } from "./client-layout";
 
 const spaceGrotesk = localFont({
@@ -12,10 +13,14 @@ const spaceGrotesk = localFont({
   weight: "300 700",
 });
 
-export const metadata: Metadata = {
-  title: DEFAULT_PLATFORM_APP_NAME,
-  description: "AI 技能编排、知识增强、任务协同一体化平台"
-};
+export async function generateMetadata(): Promise<Metadata> {
+  // The internal address is supplied at runtime, after the frontend image is built.
+  unstable_noStore();
+  return {
+    title: await readPlatformTitle(),
+    description: "AI 技能编排、知识增强、任务协同一体化平台",
+  };
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

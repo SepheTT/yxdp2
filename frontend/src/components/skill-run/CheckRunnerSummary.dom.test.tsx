@@ -15,7 +15,7 @@ const view=render(<CheckRunnerSummary summary={summary}/>);
 const text=view.container.textContent || '';
 assert.match(text,/共 8 行.*纳入检查 2.*作参考 1.*没归属 1.*没判出来 1.*尚未检查 3/);
 assert.match(text,/应查 2 格.*已判断 1.*需人工 0.*未检查 1.*技术未完成 1/);
-assert.match(text,/每个结论都能点开看原表哪一行、依据哪段原文.*1 条.*待人工核对/);
+assert.match(text,/每个结论都能点开看原表哪一行、依据哪段原文.*1 条.*需人工/);
 assert.match(text,/核对 5 对.*命中 1.*已查未收录 1.*名称未映射 1.*库内无此条目 1/);
 assert.match(text,/资料集一 · 许可一 · v1/);
 assert.match(text,/对照库未接入 1/);

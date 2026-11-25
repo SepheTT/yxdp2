@@ -222,8 +222,11 @@ def render_check_runner_workbook(projection):
             reasons = '\n'.join(f"{g['module_label']}：{g['reason_label']}" +
                 (f"（{g['reason_code']}）" if g['reason_label'] == '其他原因' else '')
                 for g in gaps if g['unit_id'] in unit_ids)
+            explanation = cell['explanation']
+            if cell.get('code') == 'manual_required' and cell['code_label'] and isinstance(explanation, str):
+                explanation = re.sub(r'^\s*【(?:待人工核对|需人工)】\s*', '', explanation, count=1)
             append_row(checklist, [name, checks[cell['check_id']], cell['target_label'], cell['code_label'],
-                cell['explanation'], cell.get('gap_label'), location,
+                explanation, cell.get('gap_label'), location,
                 '\n'.join(b['title'] for b in selected), '\n\n'.join(b['text'] for b in selected), reasons])
         modules = value.get('pair_modules', []) or (['drug_interaction_db'] if value.get('pairs') else [])
         for module in modules:
