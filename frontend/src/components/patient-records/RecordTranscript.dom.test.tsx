@@ -117,17 +117,24 @@ test("coverage hint is gentle, links to original, and disappears on a complete p
   cleanup();
 });
 
-test("OCR units on a mixed page carry a visible scan hint in transcription and comparison", async () => {
+test("OCR units on a mixed page share one scan hint above the transcription", async () => {
   const { cleanup, render, screen } = await import("@testing-library/react");
   const { RecordTranscript } = await import("./RecordTranscript");
   const native = { ...table, unit_id: "1:blocks:1", unit_type: "paragraph" as const,
     full_text: "电子文字", table_ref: null, recognition: undefined, content: {} };
   const ocr = { ...native, unit_id: "1:blocks:2", full_text: "图片识别文字", recognition: "ocr" as const, scan_origin: true };
-  render(<RecordTranscript content={{ ...base, units: [native, ocr] }} selectedId={null}
-    onSelect={() => {}} onOriginal={() => {}} onRetry={() => {}} retrying={false} canRetry={false} />);
-  assert.equal(screen.getAllByText("扫描识别，关键内容请看原件").length, 1);
-  assert.equal(screen.getByText("电子文字").closest("li")?.textContent?.includes("扫描识别"), false);
-  assert.equal(screen.getByText("图片识别文字").closest("li")?.textContent?.includes("扫描识别"), true);
+  const units = [native, ...Array.from({length: 9}, (_, index) => ({
+    ...ocr, unit_id: `ocr-${index}`, full_text: `图片识别文字 ${index + 1}`,
+  }))];
+  const props = { selectedId: null, onSelect: () => {}, onOriginal: () => {},
+    onRetry: () => {}, retrying: false, canRetry: false };
+  const view = render(<RecordTranscript {...props} content={{ ...base, units }} />);
+  const hint = "扫描识别，关键内容请看原件";
+  assert.equal(screen.getAllByText(hint).length, 1);
+  assert.equal(screen.getByText(hint).closest("li"), null);
+  assert.ok(screen.getByText("图片识别文字 9"));
+  view.rerender(<RecordTranscript {...props} content={{ ...base, page: { ...base.page, page_no: 2 }, units: [native] }} />);
+  assert.equal(screen.queryByText(hint), null);
   cleanup();
 });
 

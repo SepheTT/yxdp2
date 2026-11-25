@@ -139,7 +139,7 @@ test("paused classification stops polling and says the original stays readable",
   current = { ...current, facts: { status: "paused", label: "整理分类信息（已暂停）", completed: 0, total: 0, failed: 0 } };
   await act(async () => { poll?.(); });
   fireEvent.click(screen.getByRole("button", { name: "展开" }));
-  await waitFor(() => assert.ok(screen.getAllByText(/整理分类信息：分类信息整理已停用；文书目录完成后即可运行，原文仍可查阅/).length));
+  await waitFor(() => assert.ok(screen.getAllByText(/整理分类信息：这份病历没有整理成用药等分类明细，可先查看原件。/).length));
   assert.equal(poll, null);
   cleanup();
 });

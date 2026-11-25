@@ -7354,6 +7354,12 @@ export async function listAudits(
   return requestJson(withQuery("/audits", query ?? {}));
 }
 
+export type AuditSkill = { skill_id: string; skill_name: string };
+
+export function listAuditSkills(kind: "general" | "review"): Promise<AuditSkill[]> {
+  return requestJson(withQuery("/audits/skills", { kind }));
+}
+
 // --- MCP Audit ---
 
 export type McpAuditItem = {

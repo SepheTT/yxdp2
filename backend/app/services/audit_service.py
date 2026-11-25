@@ -6,6 +6,41 @@ from typing import Any, Optional
 from app.core.database import fetch_all, fetch_one, loads_json
 
 
+_GENERAL_AUDIT_RUN_FILTER = (
+    "srv.runner_scope = 'general' AND gr.external_run_id IS NULL AND gr.parent_run_id IS NULL"
+)
+
+
+_AUDITED_REVIEW_VERSIONS = """(CASE WHEN ar.skill_version_bundle_json IS JSON ARRAY
+    THEN ar.skill_version_bundle_json::jsonb ELSE '[]'::jsonb END)"""
+
+
+def list_audit_skills(conn: Any, *, kind: str) -> list[dict]:
+    from app.services.default_agent_substrate_marker import default_agent_substrate_exclusion_sql
+
+    if kind == "review":
+        candidates = f"""
+            SELECT DISTINCT version->>'skill_id' AS skill_id
+            FROM review_runs rr JOIN audit_runs ar ON ar.run_id = rr.run_id
+            CROSS JOIN LATERAL jsonb_array_elements({_AUDITED_REVIEW_VERSIONS}) AS version
+        """
+    else:
+        candidates = f"""
+            SELECT DISTINCT srv.skill_id
+            FROM production_skill_runs_view srv JOIN general_runs gr ON gr.run_id = srv.run_id
+            WHERE {_GENERAL_AUDIT_RUN_FILTER}
+        """
+    return fetch_all(conn, f"""
+        SELECT s.skill_id, s.skill_name FROM skills s
+        JOIN ({candidates}) audited_skills USING (skill_id)
+        WHERE s.status IN ('draft', 'published')
+          AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+          AND NULLIF(BTRIM(s.replaced_by_skill_id), '') IS NULL
+          AND {default_agent_substrate_exclusion_sql(skill_alias='s')}
+        ORDER BY lower(s.skill_name), s.skill_id
+    """)
+
+
 def _normalize_date_filter(raw: Optional[str], *, is_end: bool) -> Optional[str]:
     if not raw:
         return None
@@ -59,10 +94,8 @@ def list_audits(
         params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
 
     if skill_id:
-        skill = fetch_one(conn, "SELECT applicable_review_type FROM skills WHERE skill_id = %s", (skill_id,))
-        if skill and skill.get("applicable_review_type"):
-            where_parts.append("rr.review_types_json LIKE %s")
-            params.append(f"%\"{skill['applicable_review_type']}\"%")
+        where_parts.append(f"{_AUDITED_REVIEW_VERSIONS} @> jsonb_build_array(jsonb_build_object('skill_id', %s::text))")
+        params.append(skill_id)
 
     where_clause = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 
@@ -173,8 +206,7 @@ def list_general_task_audits(
     where_parts: list[str] = []
     params: list[str | int] = []
 
-    where_parts.append("srv.runner_scope = 'general'")
-    where_parts.append("gr.external_run_id IS NULL")
+    where_parts.append(_GENERAL_AUDIT_RUN_FILTER)
 
     if status:
         where_parts.append("srv.status = %s")
@@ -191,7 +223,6 @@ def list_general_task_audits(
     if date_to:
         where_parts.append("srv.created_at <= %s")
         params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
-    where_parts.append("gr.parent_run_id IS NULL")
 
     where_clause = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 

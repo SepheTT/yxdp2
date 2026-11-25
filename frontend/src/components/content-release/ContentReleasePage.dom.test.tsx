@@ -11,6 +11,7 @@ for(const [key,value] of Object.entries({window:dom.window,self:dom.window,docum
   Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 mock('next/navigation',{useRouter:()=>({push:()=>{}})});
+mock('@/lib/auth-context',{useOptionalAuth:()=>({user:{role:'admin'},loading:false})});
 mock('@/components/layout/header',{Header:()=>null});mock('@/components/layout/main',{Main:({children}:any)=><main>{children}</main>});
 mock('sonner',{toast:{success:()=>{},error:()=>{}}});
 let activationResponseLost = false;
@@ -165,15 +166,20 @@ test("current release comes from the environment and never upgrades old evidence
   let state = "restore_required";
   const old = { receipt_kind: "activated", release_id: "previous-confirmed", activated_at: "2026-11-22T04:12:00+08:00" };
   readCurrentRelease = async () => state === "restore_required"
-    ? { status: state, target_environment_key: "test", last_confirmed_release: old }
-    : { status: state, target_environment_key: "test", release: { ...old, receipt_kind: "restored", restored_at: "2026-11-22T09:34:00+08:00" } };
+    ? { status: state, target_environment_key: "verification-machine", last_confirmed_release: old }
+    : { status: state, target_environment_key: "verification-machine", release: { ...old, receipt_kind: "restored", restored_at: "2026-11-22T09:34:00+08:00" } };
   const v = render(<Page />);
   const card = v.getByRole("region", { name: "当前生效发布" });
-  await waitFor(() => assert.match(card.textContent || "", /需要恢复.*上次确认的发布 previous-confirmed/));
-  assert.doesNotMatch(card.textContent || "", /已生效/);
+  await waitFor(() => assert.match(card.textContent || "", /验证机.*需要恢复.*上次确认的发布时间/));
+  assert.doesNotMatch(card.textContent || "", /已生效|verification-machine|previous-confirmed/);
+  const disclosure = card.querySelector("details")!;
+  disclosure.open = true;
+  fireEvent(disclosure, new Event("toggle"));
+  await waitFor(() => assert.match(card.textContent || "", /环境标识 verification-machine.*发布编号 previous-confirmed/));
   state = "confirmed";
   fireEvent.click(v.getByRole("button", { name: "刷新生效发布" }));
-  await waitFor(() => assert.match(card.textContent || "", /已恢复并生效.*发布编号 previous-confirmed/));
+  await waitFor(() => assert.match(card.textContent || "", /已恢复并生效.*生效时间/));
+  assert.doesNotMatch(card.textContent || "", /previous-confirmed/);
 });
 
 test("activation rereads the current release despite an unfinished earlier read", async () => {
@@ -193,11 +199,11 @@ test("activation rereads the current release despite an unfinished earlier read"
   await waitFor(() => assert.ok(v.getByRole("button", { name: "正式启用" })));
   fireEvent.click(v.getByRole("button", { name: "正式启用" }));
   const card = v.getByRole("region", { name: "当前生效发布" });
-  await waitFor(() => assert.match(card.textContent || "", /发布编号 new-release/));
+  await waitFor(() => assert.match(card.textContent || "", /已生效.*生效时间/));
   assert.equal(readSignals[0]?.aborted, true);
   const {act} = require("@testing-library/react");
   await act(async () => resolveOld({ status: "restore_required", target_environment_key: "old" }));
-  assert.match(card.textContent || "", /发布编号 new-release/);
+  assert.match(card.textContent || "", /已生效.*生效时间/);
 });
 
 

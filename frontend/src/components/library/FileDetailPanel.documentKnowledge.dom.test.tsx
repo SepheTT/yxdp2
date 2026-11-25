@@ -719,7 +719,9 @@ test("file identity shows members only the reader warning and preserves the admi
     const adminView = await mount(file, NO_KNOWLEDGE);
     const admin = within(await adminView.findByRole("region", { name: "资料身份" }));
     assert.ok(admin.getByText("待核对"));
-    assert.ok(admin.getByText("批准文号有多个候选，需核对"));
+    const approvalReason = admin.getByText("有多个候选，需核对").closest("dd")!;
+    assert.equal(approvalReason.previousElementSibling?.textContent, "批准文号");
+    assert.equal(admin.getAllByText(/有多个候选，需核对/).length, 1);
     cleanup();
 
     identityResponse = { ...identityResponse, draft: { ...card, issues: [...card.issues, "unknown_reason"] } };
@@ -732,7 +734,7 @@ test("file identity shows members only the reader warning and preserves the admi
     assert.equal(warned.getAllByText("资料身份待核对").length, 1);
     assert.equal(warned.queryByText("待核对", { exact: true }), null);
     assert.equal(warned.queryByText("原文需要进一步核对"), null);
-    assert.ok(warned.getByText("批准文号有多个候选，需核对"));
+    assert.equal(warned.getAllByText("有多个候选，需核对").length, 1);
     cleanup();
 
     currentRole = "member";

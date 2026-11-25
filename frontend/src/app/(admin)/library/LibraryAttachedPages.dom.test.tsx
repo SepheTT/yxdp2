@@ -78,6 +78,8 @@ async function run() {
   const kb = render(<KbPage />);
   await kb.findByText("示例知识文档");
   assert.ok(kb.getByRole("heading", { name: "知识库文档中心" }));
+  assert.equal(kb.getAllByText("知识库文档中心").length, 1);
+  assert.equal(kb.getByRole("link", { name: "返回资料库" }).getAttribute("href"), "/library");
   assert.ok(kb.getByText(/知识文档统计，资料库按文件统计/));
   assert.ok(kb.getByText("可上传 PDF、Word（DOC、DOCX）、TXT、Markdown 和 RTF 文件。"));
   assert.ok(kb.getByText("1 份处理中 · 1 份需要修复"));

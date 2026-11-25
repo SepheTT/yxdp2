@@ -9,7 +9,7 @@ import {
   type PatientRecordDimension, type PatientRecordFact, type PatientRecordFactSource,
   type PatientRecordFactsSummary, type PatientRecordProgress, type PatientRecordHisMedication, type SnapshotLocator,
 } from "@/lib/api";
-import { patientRecordError, PATIENT_RECORD_FACTS_PAUSED_STATUS } from "@/lib/patient-records";
+import { patientRecordError, patientRecordFactsPausedNotice } from "@/lib/patient-records";
 import { HIS_FIELD_LABELS, recordFactName, recordFieldValue } from "@/lib/record-field-labels";
 
 const DIMENSIONS: { key: PatientRecordDimension; label: string }[] = [
@@ -119,10 +119,18 @@ const KEY_REVIEW_FIELDS = new Set([
   "incision_class", "healing_grade", "anesthesia",
 ]);
 
-function ReviewDetails({ fact, compact = false, reviewCovered = false }: {
-  fact: PatientRecordFact; compact?: boolean; reviewCovered?: boolean;
+function hasUnconfirmedDoseUnit(fact: PatientRecordFact) {
+  const reason = fact.missing_fields?.unit;
+  return !recordFieldValue(fact.fields.unit) && reason !== "source_conflict" && reason !== "source_unbound"
+    && (Boolean(reason) || /^[-+]?\d+(?:\.\d+)?$/.test(recordFieldValue(fact.fields.dose)));
+}
+
+function ReviewDetails({ fact, compact = false, reviewCovered = false, unitMarked = false }: {
+  fact: PatientRecordFact; compact?: boolean; reviewCovered?: boolean; unitMarked?: boolean;
 }) {
-  const conflicts = Object.entries(fact.missing_fields || {}).flatMap(([key, reason]) => {
+  const missingFields = Object.entries(fact.missing_fields || {});
+  const conflicts = missingFields.flatMap(([key, reason]) => {
+    if (unitMarked && key === "unit") return [];
     const label = MISSING_LABELS[key] || HIS_FIELD_LABELS[key] || "部分资料";
     if (reason === "source_conflict") return [`${label}与正文冲突，请对照原文。`];
     if (reason === "source_unbound") {
@@ -133,7 +141,8 @@ function ReviewDetails({ fact, compact = false, reviewCovered = false }: {
     return KEY_REVIEW_FIELDS.has(key) ? [`原文未能确认${label}。`] : [];
   });
   return <>
-    {compact && !reviewCovered && fact.quality === "needs_review" && <span className="text-xs text-amber-700 dark:text-amber-300">待核对</span>}
+    {compact && !reviewCovered && fact.quality === "needs_review"
+      && !(unitMarked && missingFields.every(([key]) => key === "unit")) && <span className="text-xs text-amber-700 dark:text-amber-300">待核对</span>}
     {conflicts.length ? <ul className="text-xs text-amber-700 dark:text-amber-300">
       {[...new Set(conflicts)].map(reason => <li key={reason}>{reason}</li>)}
     </ul> : !compact && fact.quality === "needs_review" &&
@@ -147,7 +156,7 @@ function factValue(fact: PatientRecordFact, key: string) {
   if (key === "dose" && value) {
     const unit = recordFieldValue(fact.fields.unit);
     if (unit) return value.endsWith(unit) ? value : `${value} ${unit}`;
-    return /^[-+]?\d+(?:\.\d+)?$/.test(value) ? `${value}（单位待核对）` : value;
+    return value;
   }
   return value;
 }
@@ -217,6 +226,7 @@ function FactTable({ dimension, items, onLocate, canReadRaw, reviewCovered }: {
         <tbody className="divide-y divide-border">
           {items.map((fact, index) => {
             const source = fact.sources[0];
+            const unitMarked = dimension === "medication_order" && hasUnconfirmedDoseUnit(fact);
             const canOpen = source && (source.locator || source.page_no || (canReadRaw && source.raw_only));
             return <tr key={`${fact.fact_id}-${index}`} className={canOpen ? "cursor-pointer align-top hover:bg-muted/50" : "align-top"}
               onClick={canOpen ? event => {
@@ -229,11 +239,12 @@ function FactTable({ dimension, items, onLocate, canReadRaw, reviewCovered }: {
                     ? <div className="[&_h5]:font-semibold"><SnapshotText text={value} /></div>
                     : value && ["value", "findings", "conclusion", "details"].includes(column.key)
                       ? <p className="whitespace-pre-wrap break-words">{value}</p> : value || <span className="text-muted-foreground">—</span>}
+                  {unitMarked && column.key === "dose" && <span className="ml-1 text-xs text-amber-700 dark:text-amber-300">单位待核</span>}
                   {dimension === "basic_info" && column.key === "value" && typeof fact.his_metadata?.allergen === "string" ? <p className="mt-1 text-sm">过敏药物：{fact.his_metadata.allergen}</p> : null}
                   {column.key === "name" && fact.combination_unclear ? (
                     <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">组合关系不明确，请查看医嘱原件。</p>
                   ) : null}
-                  {column.key === "name" ? <ReviewDetails fact={fact} compact={dimension === "medication_order"} reviewCovered={reviewCovered} /> : null}
+                  {column.key === "name" ? <ReviewDetails fact={fact} compact={dimension === "medication_order"} reviewCovered={reviewCovered} unitMarked={unitMarked} /> : null}
                 </td>;
               })}
               <td className="px-3 py-2">
@@ -471,7 +482,8 @@ function RecordFactsContent({ versionId, onLocate, onPage, canReadRaw = false, h
       </details>
       <h2 className="font-semibold">{dimension === "medication_order" ? "本次病历用药一览" : label}</h2>
       {dimension === "medication_order" ? <p className="text-xs text-muted-foreground">实际给药请以给药记录为准。{allMedicationsNeedReview ? "这份病历的医嘱均需核对，请点出处对照原文。"
-        : shown.some(fact => fact.quality === "needs_review") && "标为待核对的医嘱，请点出处对照原文。"}</p> : null}
+        : shown.some(fact => fact.quality === "needs_review") && "有标记的医嘱，请点出处核对。"}
+        {shown.some(hasUnconfirmedDoseUnit) && "带“单位待核”的剂量在原文中未能确认单位。"}</p> : null}
       <nav aria-label="分类维度" className="flex flex-wrap gap-2">
         {DIMENSIONS.map(item => <Button key={item.key} type="button" size="sm" variant={item.key === dimension ? "default" : "outline"}
           aria-current={item.key === dimension ? "true" : undefined} onClick={() => {
@@ -481,8 +493,8 @@ function RecordFactsContent({ versionId, onLocate, onPage, canReadRaw = false, h
             setReviewOnly(false);
           }}>{item.label}</Button>)}
       </nav>
-      {!published ? <p role="status" className="text-sm text-muted-foreground">{stage?.notice || (stage?.status === "paused" ? PATIENT_RECORD_FACTS_PAUSED_STATUS
-        : stage?.status === "failed" || currentProgress?.document_structure?.status === "failed" ? "资料整理未完成，可查看原文。"
+      {!published ? <p role="status" className="text-sm text-muted-foreground">{stage?.status === "paused" ? patientRecordFactsPausedNotice(stage.notice)
+        : stage?.notice || (stage?.status === "failed" || currentProgress?.document_structure?.status === "failed" ? "资料整理未完成，可查看原文。"
         : stage?.status === "running" || stage?.status === "pending" ? "正在整理资料，可先查看原文。"
         : "该版本尚无已整理的资料，可先查看原文。")}</p> : null}
       {dimension === "lab_result" && items ? <div className="flex flex-wrap items-end gap-3">

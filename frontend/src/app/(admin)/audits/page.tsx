@@ -38,13 +38,13 @@ import {
   GeneralTaskAuditItem,
   GeneralTaskDetail,
   RunStatus,
-  SkillItem,
+  type AuditSkill,
   getGeneralTask,
   listAudits,
   listDocumentAccessAudits,
   listMcpAudits,
   listGeneralTaskAudits,
-  listSkills,
+  listAuditSkills,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -163,6 +163,22 @@ function Pagination({
 
 // ─── Review Audit Tab ──────────────────────────────────────────────
 
+const AUDIT_RECORD_PAGE_PATH = /\/api\/v1\/patient-records\/versions\/[a-zA-Z0-9_-]+\/pages\/([1-9]\d*)\.png(?![\w/])/g;
+const AUDIT_CLINICAL_LINE = /^[ \t]*临床状态[：:][ \t]*待药师审核[ \t]*(?:\r?\n|$)/gm;
+
+type AuditMarkdownNode = { type?: string; value?: string; children?: AuditMarkdownNode[] };
+
+function remarkAuditReport() {
+  function visit(node: AuditMarkdownNode) {
+    if (node.type === "text" && typeof node.value === "string") {
+      node.value = node.value.replace(AUDIT_CLINICAL_LINE, "")
+        .replace(AUDIT_RECORD_PAGE_PATH, "病历第 $1 页");
+    }
+    node.children?.forEach(visit);
+  }
+  return visit;
+}
+
 function RunAuditStatusNote({ run }: { run: RunResultStatusInput }) {
   const detailNote = getRunResultStatus(run)?.detailNote;
   return detailNote ? <p className="text-sm">{detailNote}</p> : null;
@@ -172,7 +188,7 @@ function ReviewAuditTab() {
   const [items, setItems] = useState<AuditItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [skills, setSkills] = useState<AuditSkill[]>([]);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("");
   const [skillId, setSkillId] = useState("");
@@ -187,10 +203,7 @@ function ReviewAuditTab() {
   const load = useCallback(async (p = page) => {
     setLoading(true);
     try {
-      const [auditResult, skillResult] = await Promise.all([
-        listAudits({ status: (status as RunStatus) || undefined, skill_id: skillId || undefined, date_from: dateFrom || undefined, date_to: dateTo || undefined, page: p, page_size: pageSize }),
-        listSkills(),
-      ]);
+      const auditResult = await listAudits({ status: (status as RunStatus) || undefined, skill_id: skillId || undefined, date_from: dateFrom || undefined, date_to: dateTo || undefined, page: p, page_size: pageSize });
       // Defensive: handle both paginated {items,total} and legacy array response
       if (Array.isArray(auditResult)) {
         setItems(auditResult);
@@ -200,7 +213,6 @@ function ReviewAuditTab() {
         setTotal(auditResult.total ?? 0);
         setPage(auditResult.page ?? p);
       }
-      setSkills(skillResult);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "加载失败");
     } finally {
@@ -208,7 +220,13 @@ function ReviewAuditTab() {
     }
   }, [status, skillId, dateFrom, dateTo, page]);
 
-  useEffect(() => { void load(1); }, []);
+  useEffect(() => {
+    void load(1);
+    let active = true;
+    void listAuditSkills("review").then(result => { if (active) setSkills(result); })
+      .catch(() => { if (active) toast.error("暂时无法读取历史审计的能力选项。"); });
+    return () => { active = false; };
+  }, []);
 
   return (
     <div className="space-y-4">
@@ -467,7 +485,7 @@ function GeneralTaskAuditTab() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [skills, setSkills] = useState<AuditSkill[]>([]);
   const [skillsUnavailable, setSkillsUnavailable] = useState(false);
   const [draft, setDraft] = useState(EMPTY_AUDIT_FILTERS);
   const [applied, setApplied] = useState<{ filters: AuditFilters; page: number } | null>(null);
@@ -493,7 +511,7 @@ function GeneralTaskAuditTab() {
 
   const loadSkills = useCallback(async () => {
     try {
-      setSkills(await listSkills());
+      setSkills(await listAuditSkills("general"));
       setSkillsUnavailable(false);
     } catch {
       setSkillsUnavailable(true);
@@ -666,16 +684,19 @@ function GeneralTaskAuditDetail({
     );
   }
 
+  const recordPagePaths = [...new Set(Array.from((detail.output ?? "").matchAll(AUDIT_RECORD_PAGE_PATH), match => match[0]))];
+
   return (
     <div className="space-y-4 py-3">
       <p className="text-sm">开始于 {fmt(detail.started_at || detail.created_at)}{detail.ended_at && " · 结束于 " + fmt(detail.ended_at)}</p>
       <RunAuditStatusNote run={row} />
-      {detail.output && <MarkdownRenderer content={detail.output} />}
+      {detail.output && <MarkdownRenderer content={detail.output} remarkPlugins={[remarkAuditReport]} />}
       {detail.error && <p className="text-sm text-danger-fg">这次运行遇到问题，请查看运行诊断。</p>}
       {detail.artifacts.length > 0 && <p className="text-sm">产出文件 {detail.artifacts.length} 份</p>}
       <AdminTechnicalDetails>{() => <div className="space-y-2">
         <p>运行编号 {row.run_id} · 账号编号 {row.user_id}</p>
         <p>运行方式 {detail.runtime_mode} · 错误阶段 {detail.error_stage}</p>
+        {recordPagePaths.length > 0 && <ul className="break-all">{recordPagePaths.map(path => <li key={path}>{path}</li>)}</ul>}
         {detail.error && <pre className="whitespace-pre-wrap">{detail.error}</pre>}
         {detail.workflow_trace && detail.workflow_trace.length > 0 && <WorkflowTracePanel trace={detail.workflow_trace} mode="detail" defaultOpen />}
       </div>}</AdminTechnicalDetails>

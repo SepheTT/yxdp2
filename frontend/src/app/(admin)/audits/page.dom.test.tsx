@@ -11,6 +11,7 @@ const syntheticFilename = "PRIVATE_SYNTHETIC_INPUT_NAME.pdf";
 let currentStatus = "success";
 let currentFacts: RunResultFacts | undefined;
 let includeHistoricalSubjects = false;
+let detailOutput = "合成运行输出";
 
 mock("@/lib/auth-context", {
   useAuth: () => ({ user: { role: "admin" } }),
@@ -24,11 +25,11 @@ mock("@/lib/api", {
   },
   getGeneralTask: async (runId: string) => {
     calls.push({ path: runId });
-    return { status: currentStatus, output: "合成运行输出", artifacts: [], created_at: "2026-11-19T08:00:00Z" };
+    return { status: currentStatus, output: detailOutput, artifacts: [], created_at: "2026-11-19T08:00:00Z" };
   },
-  listSkills: async () => {
-    calls.push({ path: "skills" });
-    return [{ skill_id: "demo-skill", skill_name: "合成能力" }];
+  listAuditSkills: async (kind: "general" | "review") => {
+    calls.push({ path: `skills-${kind}` });
+    return [{ skill_id: "demo-skill", skill_name: kind === "general" ? "合成能力" : "实际历史能力" }];
   },
   listAudits: async () => {
     calls.push({ path: "historical" });
@@ -53,7 +54,7 @@ mock("@/components/layout/header", { Header: () => null });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
 const Page = require("./page").default;
 const { cleanup, render, fireEvent, waitFor, within } = require("@testing-library/react") as typeof import("@testing-library/react");
-afterEach(() => { cleanup(); calls.length = 0; currentStatus = "success"; currentFacts = undefined; includeHistoricalSubjects = false; setRole("admin"); });
+afterEach(() => { cleanup(); calls.length = 0; currentStatus = "success"; currentFacts = undefined; includeHistoricalSubjects = false; detailOutput = "合成运行输出"; setRole("admin"); });
 
 test("uses the current production audit first, applying real execution and capability filters", async () => {
   window.history.replaceState({}, "", "/audits?skill_id=demo-skill&status=success&date_from=2026-11-01");
@@ -65,6 +66,8 @@ test("uses the current production audit first, applying real execution and capab
     path: "current", query: { skill_id: "demo-skill", status: "success", date_from: "2026-11-01", date_to: undefined, page: 1, page_size: 30 },
   });
   assert.equal(calls.some((call) => call.path === "historical"), false);
+  await waitFor(() => assert.ok(calls.some((call) => call.path === "skills-general")));
+  assert.equal(calls.some((call) => call.path === "skills-review"), false);
   const diagnostic = view.getByRole("link", { name: "查看运行诊断" }) as HTMLAnchorElement;
   const params = new URL(diagnostic.href).searchParams;
   assert.equal(params.get("run_id"), "run-new");
@@ -72,6 +75,21 @@ test("uses the current production audit first, applying real execution and capab
   fireEvent.click(view.getByRole("button", { name: "查看详情" }));
   await view.findByText("这次没有记录检查结论");
   assert.ok(view.getByText("合成运行输出"));
+});
+
+test("audit report names the original page and reserves raw paths for technical details", async () => {
+  window.history.replaceState({}, "", "/audits");
+  const path = "/api/v1/patient-records/versions/synthetic-version/pages/114.png";
+  detailOutput = `## 病历分析报告\n\n临床状态：待药师审核\n原文：${path}\n引文：合成引文`;
+  const view = render(<Page />);
+  fireEvent.click(await view.findByRole("button", { name: "查看详情" }));
+  await view.findByText(/原文：病历第 114 页/);
+  assert.doesNotMatch(view.container.textContent || "", /待药师审核|\/api\/v1/);
+  const disclosure = view.getByText("技术详情").closest("details")!;
+  disclosure.open = true;
+  fireEvent(disclosure, new Event("toggle"));
+  assert.ok(await view.findByText(path));
+  assert.match(view.container.textContent || "", /引文：合成引文/);
 });
 
 test("opens current audit details with an unknown status and shows the output without a result label", async () => {
@@ -99,6 +117,7 @@ test("opens historical details for unknown and successful executions", async () 
   window.history.replaceState({}, "", "/audits?view=review");
   const view = render(<Page />);
   const unknown = (await view.findByRole("cell", { name: "2" })).closest("tr")!;
+  assert.ok(calls.some((call) => call.path === "skills-review"));
   assert.equal(within(unknown).queryByText(/已完成|没跑完|未见问题/), null);
   fireEvent.click(unknown);
   const detail = unknown.nextElementSibling as HTMLElement;

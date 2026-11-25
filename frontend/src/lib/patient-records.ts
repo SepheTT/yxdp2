@@ -2,7 +2,10 @@ import type { PatientRecordEncounter, PatientRecordVersion } from "./api";
 
 export const PATIENT_RECORD_FACTS_NOT_READY = "病历分类信息还在整理，完成后再运行";
 export const PATIENT_RECORD_FACTS_PAUSED = "分类信息已暂停整理，此技能需要分类信息，请改用只读原文的版本";
-export const PATIENT_RECORD_FACTS_PAUSED_STATUS = "分类信息整理已停用；文书目录完成后即可运行，原文仍可查阅";
+export function patientRecordFactsPausedNotice(notice?: string | null): string {
+  return notice && !notice.startsWith("分类信息整理已停用")
+    ? notice : "这份病历没有整理成用药等分类明细，可先查看原件。";
+}
 export const EMPTY_HIS_MESSAGE = "HIS 中这次就诊没有病历内容";
 
 export function patientRecordHasEmptySource(version?: Pick<PatientRecordVersion, "processing"> | null): boolean {

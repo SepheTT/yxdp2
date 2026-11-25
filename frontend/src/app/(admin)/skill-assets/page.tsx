@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Main } from "@/components/layout/main";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -84,6 +85,14 @@ const CURRENT_RELEASE_LABELS = {
 
 type CurrentReleaseView = CurrentContentRelease | "loading" | "error";
 
+function environmentName(key: string, fallback = "指定环境") {
+  return ({
+    "local-dev": "本机",
+    "verification-machine": "验证机",
+    "middle-machine": "中间机",
+  } as Record<string, string>)[key] || fallback;
+}
+
 function releaseTime(release: ContentReleaseIdentity) {
   return new Date(release.receipt_kind === "restored" ? release.restored_at : release.activated_at)
     .toLocaleString("zh-CN", { hour12: false });
@@ -100,7 +109,7 @@ function CurrentReleaseCard({ view, onRefresh }: { view: CurrentReleaseView; onR
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 id="current-release-heading" className="font-semibold">当前生效发布</h2>
-          {typeof view !== "string" ? <p className="mt-1 text-sm text-muted-foreground">本环境 · {view.target_environment_key}</p> : null}
+          {typeof view !== "string" ? <p className="mt-1 text-sm text-muted-foreground">{environmentName(view.target_environment_key, "本环境")}</p> : null}
         </div>
         <Button type="button" variant="outline" size="sm" onClick={onRefresh} disabled={view === "loading"} aria-label="刷新生效发布">
           <RefreshCw className="mr-2 size-4" />刷新
@@ -109,11 +118,15 @@ function CurrentReleaseCard({ view, onRefresh }: { view: CurrentReleaseView; onR
       <div role="status" className="mt-2 text-sm">
         <p className={confirmed ? "font-medium text-emerald-700" : "font-medium"}>{label}</p>
         {release ? (
-          <p className="mt-1 break-all text-muted-foreground">
-            {confirmed ? "发布编号" : "上次确认的发布"} {release.release_id} · {releaseTime(release)}
+          <p className="mt-1 text-muted-foreground">
+            {confirmed ? "生效时间" : "上次确认的发布时间"} {releaseTime(release)}
           </p>
         ) : null}
       </div>
+      {typeof view !== "string" && <AdminTechnicalDetails className="mt-2">
+        <p>环境标识 {view.target_environment_key}</p>
+        {release && <p className="break-all">发布编号 {release.release_id}</p>}
+      </AdminTechnicalDetails>}
     </section>
   );
 }
@@ -260,10 +273,14 @@ function PackageStrip({ deployment, onDetails }: { deployment: ContentDeployment
         <div className="grid size-11 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><FileArchive className="size-5" /></div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-base font-semibold">本次发布包 {deployment.release_id?.slice(0, 8)}</h2>
+            <h2 className="truncate text-base font-semibold">本次发布包</h2>
             <Badge variant="secondary">{deployment.items.length} 项资产</Badge>
           </div>
-          <p className="mt-1 truncate text-sm text-muted-foreground">目标环境 {deployment.target_environment_key}</p>
+          <p className="mt-1 truncate text-sm text-muted-foreground">目标环境：{environmentName(deployment.target_environment_key)}</p>
+          <AdminTechnicalDetails className="mt-2">
+            <p>目标环境标识 {deployment.target_environment_key}</p>
+            <p className="break-all">发布编号 {deployment.release_id}</p>
+          </AdminTechnicalDetails>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-6">
@@ -671,7 +688,7 @@ export default function ContentReleasePage() {
                 <div className="mt-4 space-y-4">
                   <div><Label htmlFor="target-env">院内环境标识</Label><Input id="target-env" className="mt-1.5" value={targetEnvironment} onChange={(event) => { setTargetEnvironment(event.target.value); setSourceRelease(null); }} placeholder="例如 hospital-a-prod" /></div>
                   <div><Label htmlFor="target-commit">目标应用 Git SHA</Label><Input id="target-commit" className="mt-1.5 font-mono text-xs" value={targetCommit} onChange={(event) => { setTargetCommit(event.target.value.trim()); setSourceRelease(null); }} /></div>
-                  <div className="rounded-md bg-muted/45 px-3 py-2 text-sm">已选 <strong>{selectedCandidates.length}</strong> 项 · 来源 {candidates?.source_environment_key || "-"}</div>
+                  <div className="rounded-md bg-muted/45 px-3 py-2 text-sm">已选 <strong>{selectedCandidates.length}</strong> 项 · 来源 {candidates?.source_environment_key ? environmentName(candidates.source_environment_key, "本环境") : "—"}</div>
                   {selectedCandidates.filter(i => i.family === "general_skill").map(item => <details key={item.asset_key} className="rounded-md border p-3 text-xs"><summary>{item.label}：核对随包资料和自动批量（{item.dependencies?.length || 0} 项）</summary><p className="mt-2 break-all">发布快照校验值：{item.snapshot_digest}</p>{item.dependencies?.map(dep => <p className="mt-2 break-all" key={dep.asset_key}>{dep.label} · {dep.source_refs.skill_version_id || dep.source_refs.doc_id} · 校验值 {dep.source_sha256 || dep.content_hash}</p>)}</details>)}
                   {selectedCandidates.some(i => i.family === "general_skill") ? <p className="text-xs text-muted-foreground">目标环境须支持普通能力内容发布；自动检查会核对是否兼容。</p> : null}
                   <Button className="w-full" onClick={() => void buildSourceRelease()} disabled={Boolean(busy) || loadingCandidates || !candidates}>{busy === "source-export" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}生成完整发布包</Button>
@@ -697,7 +714,7 @@ export default function ContentReleasePage() {
                 <div className="flex items-center justify-between border-b border-border px-5 py-4"><div><h2 className="font-semibold">{evidenceTitle}</h2></div>{deployment ? <Button size="sm" variant="ghost" disabled={busy === "activate" || busy === "restore-handoff"} onClick={() => void refreshDeployment(deployment.deployment_id)}><RefreshCw className="mr-2 size-4" />刷新</Button> : null}</div>
                 <div className="max-h-[430px] space-y-4 overflow-y-auto p-5">
                   {viewedStep === 1 ? <div className="space-y-3"><Label htmlFor="package-file">内容发布 ZIP</Label><Input id="package-file" type="file" accept="application/zip,.zip" onChange={(event) => setPackageFile(event.target.files?.[0] || null)} /><p className="text-sm text-muted-foreground">上传后会检查发布包是否可用，检查通过后才能安装。</p><ReleaseTechnicalDetails>检查路径穿越、压缩炸弹、清单和逐文件哈希。</ReleaseTechnicalDetails></div> : null}
-                  {viewedStep === 2 ? <div className="space-y-3"><div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标环境</div><div className="mt-1 break-all text-sm font-medium">{deployment?.target_environment_key || "-"}</div></div><div className="rounded-md border p-3"><ReleaseTechnicalDetails>目标状态校验值 {shortHash(deployment?.desired_state_hash)}</ReleaseTechnicalDetails></div></div><div><Label htmlFor="backup-receipt">增量备份回执（首包无需）</Label><Input id="backup-receipt" className="mt-1.5" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then(setBackupReceipt).catch((caught) => setError(errorText(caught))); }} /></div>{currentAction === "install" ? <label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs text-muted-foreground">确认后才允许进入暂存安装。</span></span></label> : null}{deployment?.blockers.map((blocker) => <Alert key={blocker.code} variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>{releaseErrorLabel(blocker.code) || "自动检查未通过"}</AlertTitle><AlertDescription>{releaseErrorLabel(blocker.code) ? <ReleaseTechnicalDetails>{blocker.code} · {blocker.detail}</ReleaseTechnicalDetails> : <>{blocker.detail}<ReleaseTechnicalDetails>{blocker.code}</ReleaseTechnicalDetails></>}</AlertDescription></Alert>)}</div> : null}
+                  {viewedStep === 2 ? <div className="space-y-3"><div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标环境</div><div className="mt-1 break-all text-sm font-medium">{deployment ? environmentName(deployment.target_environment_key) : "—"}</div></div><div className="rounded-md border p-3"><ReleaseTechnicalDetails>目标状态校验值 {shortHash(deployment?.desired_state_hash)}</ReleaseTechnicalDetails></div></div><div><Label htmlFor="backup-receipt">增量备份回执（首包无需）</Label><Input id="backup-receipt" className="mt-1.5" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then(setBackupReceipt).catch((caught) => setError(errorText(caught))); }} /></div>{currentAction === "install" ? <label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs text-muted-foreground">确认后才允许进入暂存安装。</span></span></label> : null}{deployment?.blockers.map((blocker) => <Alert key={blocker.code} variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>{releaseErrorLabel(blocker.code) || "自动检查未通过"}</AlertTitle><AlertDescription>{releaseErrorLabel(blocker.code) ? <ReleaseTechnicalDetails>{blocker.code} · {blocker.detail}</ReleaseTechnicalDetails> : <>{blocker.detail}<ReleaseTechnicalDetails>{blocker.code}</ReleaseTechnicalDetails></>}</AlertDescription></Alert>)}</div> : null}
                   {needsRemovalRecheck ? <Alert><AlertTriangle className="size-4" /><AlertTitle>请重新预检下线清单</AlertTitle>
                     <AlertDescription>此部署在升级前已完成预检，需要补查待下线资产；已安装内容和验证结果会保留。</AlertDescription>
                     <Button variant="outline" disabled={deploymentActionsDisabled} onClick={() => void preflight()}>重新预检下线清单</Button>
