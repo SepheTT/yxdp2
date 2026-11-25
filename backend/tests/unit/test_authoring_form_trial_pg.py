@@ -90,7 +90,7 @@ class AuthoringFormTrialPGTests(unittest.TestCase):
             facts = detail['result_status_facts']
             self.assertEqual({key: value for key, value in facts.items() if key != 'summary'}, {
                 'kind': 'check', 'state': 'incomplete', 'has_issues': True, 'needs_manual': False,
-                'can_claim_clear': False,
+                'can_claim_clear': False, 'status_key': 'issue',
             })
             self.assertTrue(detail['result_completion']['pending'])
             conn.execute("UPDATE general_runs SET trace_json='{}' WHERE run_id=%s", (run_id,))
