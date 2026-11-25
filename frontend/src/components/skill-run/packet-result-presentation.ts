@@ -1,7 +1,7 @@
 import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
 
 export type PacketCategory = 'no_concern' | 'issue' | 'manual_required' | 'not_checked' | 'not_applicable';
-export const packetLabels: Record<PacketCategory, string> = {no_concern:'未见问题',issue:'有问题',manual_required:'需人工核对',not_checked:'未完成',not_applicable:'不涉及'};
+export const packetLabels: Record<PacketCategory, string> = {no_concern:'未见问题',issue:'有问题',manual_required:'需人工',not_checked:'未完成',not_applicable:'不涉及'};
 /** The saved adoption and execution receipt owns completion; an outer HTTP/run status never does. */
 export function packetCategory(item: CheckItem): PacketCategory {
   if (item.adoption_status !== 'adopted' || !['completed','host_completed'].includes(item.execution_status || '')) return 'not_checked';
@@ -15,7 +15,9 @@ export function packetAuthorWord(item: CheckItem, report: CheckItemsReportValue)
   const raw=item.raw_answer?.label;
   if (raw && aliases[raw] === category) return {word:raw,corresponding:[]};
   const words=Object.entries(aliases).filter(([,code])=>code===category).map(([word])=>word);
-  if (words.length === 1) return {word:words[0],corresponding:[]};
+  if (words.length === 1 && !(category === 'manual_required' && words[0] === '待人工')) {
+    return {word:words[0],corresponding:[]};
+  }
   return {word:packetLabels[category],corresponding:words};
 }
 /** The saved basis_mode is derived from adopted citation roles; a cited author rule or bound reference is not "general". Saved results without the field keep the old rule. */
@@ -24,16 +26,36 @@ export function usesGeneralPolicy(item: CheckItem) {
   return category!=='not_checked' && category!=='not_applicable' && item.policy_applied === true && !!item.policy_notice
     && (item.basis_mode === undefined || item.basis_mode === 'model_general');
 }
+const discardedNoticePattern = /^整理时有 (\d+) 条要点找不回原文或归属无效，已丢弃；不能据此认定原文没有相关记载。/;
+
+export function discardedPreparationNotice(count: number | string) {
+  return `有 ${count} 条要点的原文或归属无法核实，未列入结果，无法据此判断原文没有相关记载。`;
+}
+
 export function packetNotices(report: CheckItemsReportValue) {
   const general=report.items.filter(usesGeneralPolicy);
   const discarded=new Set<string>();const aspects=new Set<string>();const messages=new Set<string>();
-  for (const item of report.items) for (const warning of item.preparation_warnings || []) {
+  const warnings = report.items.flatMap(item => (item.preparation_warnings || []).map(warning => ({item, warning})));
+  for (const {item,warning} of warnings) {
     aspects.add(item.check_label);
-    if (warning.notice) messages.add(warning.notice);
     for (const detail of warning.discarded || []) discarded.add(JSON.stringify([detail.segment_id,detail.proposal_index]));
   }
   // Do not sum discarded_count repeated per column/object/check. The run's unique total is authoritative.
   const count=report.preparation_coverage?.narrative?.counts?.rejected ?? discarded.size;
+  for (const {warning} of warnings) {
+    const notice = warning.notice?.trim() || '';
+    const savedCount = warning.discarded_count ?? 0;
+    const match = discardedNoticePattern.exec(notice);
+    if (match) {
+      if (count <= 0) messages.add(discardedPreparationNotice(match[1]));
+      const remaining = notice.slice(match[0].length).trim();
+      if (remaining) messages.add(remaining);
+    } else if (notice) {
+      messages.add(notice);
+    } else if (count <= 0 && warning.code === 'narrative_proposals_discarded' && savedCount > 0) {
+      messages.add(discardedPreparationNotice(savedCount));
+    }
+  }
   return {generalCount:general.length,generalNormalCount:general.filter(i=>packetCategory(i)==='no_concern').length,generalAspects:[...new Set(general.map(i=>i.check_label))],
     discardedCount:count,preparationAspects:[...aspects],preparationMessages:[...messages]};
 }

@@ -130,6 +130,8 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   const composite = !documentSections && !analysis.table_review_summary && !analysis.batch_check_summary && workflowReportParts(detail.workflow_trace).length > 0;
 
   const evidenceFloor = analysis.evidence_floor || ((analysis.output_object as { schema_version?: string } | undefined)?.schema_version === 'evidence_floor/v1' ? analysis.output_object : undefined);
+  const body = typeof output === "string" ? patientRecordReportText(output) : "";
+  const reportMarkdown = evidenceFloor ? evidenceFloorMarkdown(body) : body;
   const headerStatus = statusInHeader ? getRunResultStatus(detail)?.label : undefined;
   const reportBody = <>
       {composite ? <WorkflowReportParts trace={detail.workflow_trace} completion={detail.result_completion} />
@@ -143,8 +145,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (
             <div className="rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
-              <MarkdownRenderer content={evidenceFloor ? evidenceFloorMarkdown(patientRecordReportText(output))
-                : patientRecordReportText(output)} remarkPlugins={[resultTableBreaks]} />
+              <MarkdownRenderer content={reportMarkdown} remarkPlugins={[resultTableBreaks]} />
             </div>
           ) : (
             <StructuredResultPreview value={output} label="结构化结果" />
@@ -160,7 +161,8 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   // Sources stay outside the legacy report boundary: a report that fails to
   // render must not hide independently stored, still-valid sources.
   const sources = <>
-      {!composite && !runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor} compact={!!authorView?.evidence_review?.length} />}
+      {!composite && !runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor}
+        compact={!!authorView?.evidence_review?.length} body={reportMarkdown} />}
 
       {labelSources ? <>
         <AnswerSources grounding={detail.knowledge_grounding}

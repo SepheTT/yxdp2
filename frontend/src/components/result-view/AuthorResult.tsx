@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { resultAttention, attentionGroups, readerAttentionLines } from "./resultAttention";
-import { resultTableBreaks, resultTextList } from "@/lib/result-markdown";
-import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+import { resultExcerptMarkdown, resultTextList } from "@/lib/result-markdown";
+import { markdownExcerptText } from "@/lib/markdown-utils";
+import { ResultExcerptMarkdown } from "./ResultExcerptMarkdown";
 import { ApiRequestError, editResultView, type AuthorResultView, type ResultEditMark, type ResultSource } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,7 @@ function when(at: string) {
 function SourceChips({ ids, refs, selected, onSelect }: { ids: string[]; refs: Record<string, ResultSource>; selected: string | null; onSelect: (id: string) => void }) {
   if (!ids.length) return null;
   return <span className="ml-1 inline-flex min-w-0 max-w-full flex-wrap gap-1 align-baseline">
-    {ids.map(id => <button key={id} type="button" onClick={() => onSelect(id)} aria-pressed={selected === id}
+    {ids.map(id => <button key={id} type="button" data-author-citation onClick={() => onSelect(id)} aria-pressed={selected === id}
       title={sourceLabel(refs[id], id, refs)} aria-label={sourceLabel(refs[id], id, refs)}
       className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-2 text-sm font-medium ${selected === id ? "border-primary bg-primary text-primary-foreground" : "border-faint bg-secondary text-primary hover:border-primary"}`}>
       {sourceLabel(refs[id], id, refs)}</button>)}
@@ -50,14 +51,20 @@ function sectionBody(section: AuthorResultView["sections"][number]) {
     ?? section.text;
 }
 
+type EvidenceReviewItem = NonNullable<AuthorResultView["evidence_review"]>[number];
+const reviewReasonWords: Record<string, string> = {
+  "答案没有给出可核对的资料原文。": "缺少可核对的资料原文",
+  "引用的资料、页码或原文未在本次运行真实返回，需人工核实。": "引用的资料、页码或原文没能核实",
+};
+
 function reviewReasons(view: AuthorResultView) {
-  const reasons = new Map<string, number[]>();
-  for (const {number, reasons: itemReasons} of view.evidence_review || []) {
-    for (const original of new Set(itemReasons)) {
-      if (original === "答案没有给出可核对的资料原文。") continue;
-      const numbers = reasons.get(original) || [];
-      numbers.push(number);
-      reasons.set(original, numbers);
+  const reasons = new Map<string, EvidenceReviewItem[]>();
+  for (const item of view.evidence_review || []) {
+    const itemReasons = item.reasons?.length ? item.reasons : ["需要人工核对"];
+    for (const reason of new Set(itemReasons.map(original => reviewReasonWords[original] || original))) {
+      const items = reasons.get(reason) || [];
+      items.push(item);
+      reasons.set(reason, items);
     }
   }
   return [...reasons];
@@ -77,14 +84,31 @@ function writingReviewReasons(view: AuthorResultView) {
 }
 
 function EvidenceReviewDetails({view}: {view: AuthorResultView}) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const preview = useRef<HTMLElement>(null);
+  const item = view.evidence_review?.find(entry => entry.number === selected);
+  useEffect(() => {
+    if (!item) return;
+    preview.current?.focus({preventScroll:true});
+    preview.current?.scrollIntoView?.({block:"nearest"});
+  }, [item]);
   if (!view.evidence_review?.length) return null;
   return <details className="space-y-2 text-sm">
     <summary className="cursor-pointer text-primary">查看待核内容</summary>
-    {reviewReasons(view).map(([reason, positions]) => <p key={reason}>{reason}（第 {positions.join("、")} 处）</p>)}
-    <ol className="list-decimal space-y-1 pl-6">{view.evidence_review.map(item => <li key={item.number}>
-      <span className="text-warning-fg">待核</span>
-      {item.text ? <MarkdownRenderer content={item.text} remarkPlugins={[resultTableBreaks]} /> : <span> · 出处待核</span>}
-    </li>)}</ol>
+    {reviewReasons(view).map(([reason, entries]) => <details key={reason}>
+      <summary className="cursor-pointer">{reason}（{entries.length} 处）</summary>
+      <ul className="space-y-1 pl-4">{entries.map(entry => {
+        const excerpt = entry.text && markdownExcerptText(resultExcerptMarkdown(entry.text).content);
+        return <li key={entry.number}><button type="button" className="text-left text-primary underline"
+          aria-pressed={selected === entry.number} onClick={() => setSelected(entry.number)}>
+          {excerpt ? `第 ${entry.number} 处 · ${excerpt.slice(0, 48)}${excerpt.length > 48 ? "…" : ""}` : `第 ${entry.number} 处 · 未列入结果`}
+        </button></li>;
+      })}</ul>
+    </details>)}
+    {item && <section ref={preview} tabIndex={-1} className="rounded border border-faint p-3" aria-label="待核内容">
+      <h3 className="font-medium">第 {item.number} 处</h3>
+      {item.text ? <ResultExcerptMarkdown text={item.text}/> : <p>原文未核实，这段文字未列入结果。</p>}
+    </section>}
   </details>;
 }
 
@@ -155,10 +179,10 @@ export function sectionsWordHtml(view: AuthorResultView): string {
     `<li>${escapeHtml(reason)}（${escapeHtml(sections)}）</li>`).join("")}</ul>`);
   if (view.evidence_review?.length) {
     parts.push("<h2>待核内容</h2>");
-    for (const [reason, positions] of reviewReasons(view)) parts.push(
-      `<p>${escapeHtml(reason)}（第 ${positions.join("、")} 处）</p>`);
-    parts.push(`<ol>${view.evidence_review.map(item =>
-      `<li>待核${item.text ? authorBodyWordHtml(item.text, {}) : " · 出处待核"}</li>`).join("")}</ol>`);
+    for (const [reason, items] of reviewReasons(view)) {
+      parts.push(`<h3>${escapeHtml(reason)}（${items.length} 处）</h3><ul>${items.map(item =>
+        `<li>第 ${item.number} 处${item.text ? authorBodyWordHtml(resultExcerptMarkdown(item.text).content, {}) : " · 未列入结果"}</li>`).join("")}</ul>`);
+    }
   }
   if (view.supplementary_notes?.length) {
     parts.push("<h2>补充说明</h2>", `<ul>${view.supplementary_notes.map(note => `<li>${escapeHtml(note).replace(/\n/g, '<br>')}</li>`).join("")}</ul>`);
@@ -189,6 +213,11 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   const setGroup = (ids: string[]) => setCitation({runId, ids});
   const setSelected = (id: string) => setGroup([id]);
   const [editing, setEditing] = useState<Editing>(null);
+  const resultBody = useRef<HTMLDivElement>(null);
+  const [hasSourceButtons, setHasSourceButtons] = useState(false);
+  useEffect(() => {
+    setHasSourceButtons(!!resultBody.current?.querySelector("[data-author-citation]"));
+  }, [view, editing]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const firstUnverified = useRef<HTMLElement>(null);
@@ -261,7 +290,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     && (!packetHeading || view.state === "done" && !isPlatformResultState(view.conclusion.display));
   const arrangedConclusion = !view.result_completion && view.state !== "done" ? view.conclusion?.value : null;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
-    <div className={`min-w-0 space-y-5 ${writing ? "flex-[3_1_460px]" : "flex-[3_1_560px]"}`}>
+    <div ref={resultBody} className={`min-w-0 space-y-5 ${writing ? "flex-[3_1_460px]" : "flex-[3_1_560px]"}`}>
       {packetHeading && <div className="space-y-1"><h2 className="text-lg font-semibold">{packetHeading}</h2>
         {!headerStatus && packetSummary?.detailNote && <p className="text-sm text-muted-foreground">{packetSummary.detailNote}</p>}
         {packetSummary?.scopeReview && <p className="text-sm text-muted-foreground">{packetSummary.scopeReview}</p>}
@@ -298,14 +327,16 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         {attentionId && !hasReferenceTarget && !primary.some(item => item.group === "manual")
           && <p>报告中有内容未找到对应的已核实原文，请人工核对。</p>}
       </section>}
-      <EvidenceReviewDetails view={view} />
+      <EvidenceReviewDetails key={runId} view={view} />
       <EditNote mark={view.conclusion?.edit} />
       {writing && view.result_completion?.scope_note ? <p className="text-sm text-muted-foreground">{view.result_completion.scope_note}</p> : null}
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
       {view.fields.map(field => {
         const path = `values.${field.key}`;
-        const list = field.type !== "choice" ? resultTextList(field.value) : null;
-        const value = list ?? (Array.isArray(field.value) ? field.value : field.value ? [field.value] : []);
+        const fieldValue = field.label === "问题类型" && !field.edit
+          ? packetSummary?.tableIssueTypes ?? field.value : field.value;
+        const list = field.type !== "choice" ? resultTextList(fieldValue) : null;
+        const value = list ?? (Array.isArray(fieldValue) ? fieldValue : fieldValue ? [fieldValue] : []);
         const body = list ? list.map(item => "- " + item.replace(/\r?\n/g, "\n  ")).join("\n\n") : value[0];
         const hasValue = value.some(v => v.trim());
         if (!hasValue && !field.unverified && editing?.path !== path) return null;
@@ -364,10 +395,10 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => downloadBlob(
         new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc")}>导出 Word</Button> : null}
     </div>
-    <aside key={writing ? group.join(",") : undefined}
+    {(hasSourceButtons || group.length > 0) && <aside key={writing ? group.join(",") : undefined}
       className={`sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 self-start overflow-y-auto rounded-md border border-faint p-4 ${writing ? "flex-[1_1_280px]" : "flex-[2_1_420px]"}`} aria-label="出处">
       {group.length > 1 ? <SourceGroupPanel ids={group} refs={view.refs} runId={runId} />
         : <SourcePanel id={writing ? group[0] || null : selected} source={view.refs[writing ? group[0] : selected || ""]} refs={view.refs} runId={runId} />}
-    </aside>
+    </aside>}
   </div>;
 }

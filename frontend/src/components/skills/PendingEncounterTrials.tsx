@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from 'react';
 import { AdminTechnicalDetails } from '@/components/shared/AdminTechnicalDetails';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { listPendingEncounterTrials } from '@/lib/api';
 
@@ -22,9 +21,13 @@ export function PendingEncounterTrials() {
       <ul className="space-y-2">{items.map(item => {
         const query = new URLSearchParams({ version_id: item.version_id, returnTo: '/platform-config/encounter-trials' });
         const href = `/skills/${encodeURIComponent(item.skill_id)}/trials/${encodeURIComponent(item.run_id)}?${query}`;
-        return <li key={item.version_id} className="flex items-center gap-3">
-          <Badge variant="outline">待核对</Badge>
+        const timestamp = item.trial_created_at ? new Date(item.trial_created_at) : null;
+        return <li key={item.version_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-faint py-2 last:border-0">
           <a className="underline" href={href}>{item.skill_name} · 查看并核对</a>
+          {timestamp && Number.isFinite(timestamp.getTime()) && <time dateTime={item.trial_created_at ?? undefined} className="text-sm text-muted-foreground">
+            {timestamp.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}
+          </time>}
+          {item.object_display_name && <span className="text-sm text-muted-foreground">{item.object_display_name}</span>}
           {item.version_label && <AdminTechnicalDetails>{() => <code className="break-all">{item.version_label}</code>}</AdminTechnicalDetails>}
         </li>;
       })}</ul>}

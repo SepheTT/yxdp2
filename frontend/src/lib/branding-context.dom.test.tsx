@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
-import { mock } from "@/components/chat/entry-audit-test-support";
+import "@/components/chat/entry-audit-test-support";
 import { DEFAULT_PLATFORM_APP_NAME } from "./branding-defaults";
-
-let pathname = "/login";
-mock("next/navigation", { usePathname: () => pathname });
 
 const { cleanup, render, screen, act, fireEvent, waitFor } =
   require("@testing-library/react") as typeof import("@testing-library/react");
@@ -26,7 +23,7 @@ function page() {
 
 afterEach(() => {
   cleanup();
-  pathname = "/login";
+  window.history.replaceState(null, "", "/login");
   document.title = "";
 });
 
@@ -48,16 +45,19 @@ test("a second failed refresh and route metadata resets keep the loaded brand", 
   globalThis.fetch = async () => ++requests === 1
     ? Response.json({ app_name: "合成品牌" })
     : new Response(null, { status: 503 });
-  const view = render(page());
+  window.history.replaceState(null, "", "/patient-records/fixture");
+  document.title = DEFAULT_PLATFORM_APP_NAME;
+  render(page());
   await waitFor(() => assert.equal(document.title, "合成品牌"));
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "刷新品牌" })));
   assert.equal(requests, 2);
   assert.equal(document.title, "合成品牌");
-  for (const next of ["/chat/fixture", "/admin-settings"]) {
-    document.title = DEFAULT_PLATFORM_APP_NAME;
-    pathname = next;
-    view.rerender(page());
-    assert.equal(document.title, "合成品牌");
+  for (const next of ["/patient-records/fixture", "/patient-records", "/patient-records?qref=fixture"]) {
+    window.history.replaceState(null, "", next);
+    const streamedTitle = document.createElement("title");
+    streamedTitle.textContent = DEFAULT_PLATFORM_APP_NAME;
+    document.head.querySelector("title")!.replaceWith(streamedTitle);
+    await waitFor(() => assert.equal(document.title, "合成品牌"));
   }
   assert.equal(requests, 2);
 });

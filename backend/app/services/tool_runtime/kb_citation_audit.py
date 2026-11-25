@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 KB_CITATION_UNVERIFIED_WARNING = "tool_runtime_kb_citation_unverified"
-KB_CITATION_UNVERIFIED_NOTICE = "⚠️ 原回答包含未核验出处，系统已移除相关引用；以下内容需人工核实。"
+KB_CITATION_UNVERIFIED_NOTICE = "有些出处没能核对，相关引用已去掉，请人工核对。"
 
 # Generic-chat visible-citation audit. Separate constant on purpose: the notice
 # above is a Default Agent / deep-agent user-facing contract and is never

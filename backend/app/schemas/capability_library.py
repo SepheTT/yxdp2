@@ -61,6 +61,7 @@ class CapabilityAuthoring(BaseModel):
         "none",
     ]
     editor_url: str | None = None
+    recovery_action: Literal["published", "new"] | None = None
     blocked_reason: str | None = None
 
 

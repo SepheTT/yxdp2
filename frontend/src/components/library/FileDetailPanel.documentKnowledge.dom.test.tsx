@@ -722,6 +722,19 @@ test("file identity shows members only the reader warning and preserves the admi
     assert.ok(admin.getByText("批准文号有多个候选，需核对"));
     cleanup();
 
+    identityResponse = { ...identityResponse, draft: { ...card, issues: [...card.issues, "unknown_reason"] } };
+    const warned = await mount(makeFile({ ...fileFields, doc_type: formal.doc_type, document_quality: {
+      state: "needs_attention", fingerprint: "test", can_mark_reviewed: false, reviewed_at: null,
+      issues: [{ code: "identity", title: "资料身份待核对", description: "请核对原件。",
+        action: "identity", reviewable: false }],
+    } }), NO_KNOWLEDGE);
+    await warned.findByRole("region", { name: "资料身份" });
+    assert.equal(warned.getAllByText("资料身份待核对").length, 1);
+    assert.equal(warned.queryByText("待核对", { exact: true }), null);
+    assert.equal(warned.queryByText("原文需要进一步核对"), null);
+    assert.ok(warned.getByText("批准文号有多个候选，需核对"));
+    cleanup();
+
     currentRole = "member";
     for (const docType of ["drug_label", "paper"]) {
       identityResponse = { ...identityResponse, formal: { ...formal, doc_type: docType } };

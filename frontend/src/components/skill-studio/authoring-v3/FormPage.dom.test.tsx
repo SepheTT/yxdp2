@@ -559,6 +559,13 @@ test('imported skill reopens as one prose box with its runtime kept, then checks
   }
 });
 
+test('the reference step omits the counts when both scopes are empty', async () => {
+  stored = draft({ ...emptyForm, purpose: '用途', input: '输入', output: '输出' });
+  stored.reference_scope = { current: [], added_file_ids: [], removed_file_ids: [], pending: false, baseline_version_id: null };
+  await mount(true); await goStep(1);
+  assert.equal(screen.queryByText(/当前正式依据 0 份；草稿依据 0 份/), null);
+});
+
 test('C1 shows actual formal basis and preserves a draft removal across reloads', async () => {
   stored = draft({ ...emptyForm, purpose: '用途', input: '输入', output: '输出', basis_file_ids: ['guide'] });
   stored.reference_scope = {current:[{doc_id:'formal-guide',file_id:'guide',status:'可用'},

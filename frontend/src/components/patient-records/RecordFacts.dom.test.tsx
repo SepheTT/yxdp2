@@ -73,6 +73,7 @@ let summaryCalls = 0;
 const factRequests: [PatientRecordDimension, number, number][] = [];
 let batches: Record<number, PatientRecordFact[]> | undefined;
 let medicationTotal: number | undefined;
+let medicationReviewTotal: number | undefined;
 
 function progressFor(version_id: string): PatientRecordProgress {
   return { version_id, facts: currentSummary.facts, updated_at: currentSummary.facts.status,
@@ -101,7 +102,8 @@ require.cache[apiPath] = {
       const items = dimension === "lab_result" && batches ? batches[page] || [] : data[dimension] || [];
       const total = dimension === "lab_result" && batches ? Object.values(batches).flat().length
         : dimension === "medication_order" && medicationTotal !== undefined ? medicationTotal : items.length;
-      return { version_id, items, total, page, page_size };
+      return { version_id, items, total, page, page_size,
+        needs_review_total: dimension === "medication_order" ? medicationReviewTotal : undefined };
     },
   },
 } as never;
@@ -441,10 +443,10 @@ test("clinical gaps and review reasons stay visible in all three dimensions", as
   } finally { cleanup(); data = {}; }
 });
 
-test("medication review has one instruction and compact row markers, and OCR is literal text", async () => {
+test("all medications share one review instruction and OCR headings have small readable labels", async () => {
   const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
   const { RecordFacts } = await import("./RecordFacts");
-  const ocr = "# 第 13 页\n# 医师签名：";
+  const ocr = "# 第 13 页\n# 医师签名：\n药品编号 #123";
   data = {
     basic_info: [fact("basic_info", { name: "病程", value: ocr })],
     medication_order: ["合成医嘱甲", "合成医嘱乙"].map(name =>
@@ -454,13 +456,51 @@ test("medication review has one instruction and compact row markers, and OCR is 
   try {
     render(<RecordFacts versionId="v" hasPublished onLocate={() => {}} onPage={() => {}} />);
     await screen.findByText("合成医嘱甲");
-    assert.equal(screen.getAllByText("待核对", { exact: true }).length, 2);
-    assert.equal(screen.getAllByText(/标为待核对的医嘱，请点出处对照原文。/).length, 1);
+    assert.equal(screen.queryByText("待核对", { exact: true }), null);
+    assert.equal(screen.getAllByText(/这份病历的医嘱均需核对，请点出处对照原文。/).length, 1);
     fireEvent.click(screen.getByRole("button", { name: "基本信息" }));
-    const literal = await screen.findByText((_, el) => el?.tagName === "P" && el.textContent === ocr);
-    assert.equal(literal.textContent, ocr);
-    assert.equal(screen.queryByRole("heading", { name: "第 13 页" }), null);
+    assert.ok(await screen.findByRole("heading", { level: 5, name: "第 13 页" }));
+    assert.ok(screen.getByRole("heading", { level: 5, name: "医师签名：" }));
+    assert.ok(screen.getByText("药品编号 #123"));
+    assert.equal(screen.queryByText(/^# /), null);
   } finally { cleanup(); data = {}; }
+});
+
+test("mixed medication review marks only the items to check", async () => {
+  const { cleanup, render, screen, within } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  data = { medication_order: [
+    fact("medication_order", { name: "合成医嘱甲" }, { quality: "needs_review" }),
+    fact("medication_order", { name: "合成医嘱乙" }),
+  ] };
+  currentSummary = baseSummary;
+  try {
+    render(<RecordFacts versionId="v" hasPublished onLocate={() => {}} onPage={() => {}} />);
+    const row = (await screen.findByText("合成医嘱甲")).closest("tr")!;
+    assert.ok(within(row).getByText("待核对", { exact: true }));
+    assert.equal(screen.getAllByText("待核对", { exact: true }).length, 1);
+    assert.equal(screen.queryByText(/这份病历的医嘱均需核对/), null);
+  } finally { cleanup(); data = {}; }
+});
+
+test("a page of medication warnings uses the count for the whole record", async () => {
+  const { cleanup, render, screen } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  data = { medication_order: [fact("medication_order", { name: "合成医嘱" }, { quality: "needs_review" })] };
+  medicationTotal = 21;
+  currentSummary = baseSummary;
+  try {
+    for (const reviewed of [21, 20]) {
+      medicationReviewTotal = reviewed;
+      render(<RecordFacts versionId="v" hasPublished onLocate={() => {}} onPage={() => {}} />);
+      await screen.findByText("合成医嘱");
+      assert.equal(Boolean(screen.queryByText(/这份病历的医嘱均需核对/)), reviewed === 21);
+      assert.equal(Boolean(screen.queryByText("待核对", { exact: true })), reviewed === 20);
+      cleanup();
+    }
+  } finally {
+    cleanup(); data = {}; medicationTotal = undefined; medicationReviewTotal = undefined;
+  }
 });
 
 test("switching versions discards the old organization details and requires a new read", async () => {

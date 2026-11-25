@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SnapshotText } from "@/components/result-view/RecordExcerpt";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -118,7 +119,9 @@ const KEY_REVIEW_FIELDS = new Set([
   "incision_class", "healing_grade", "anesthesia",
 ]);
 
-function ReviewDetails({ fact, compact = false }: { fact: PatientRecordFact; compact?: boolean }) {
+function ReviewDetails({ fact, compact = false, reviewCovered = false }: {
+  fact: PatientRecordFact; compact?: boolean; reviewCovered?: boolean;
+}) {
   const conflicts = Object.entries(fact.missing_fields || {}).flatMap(([key, reason]) => {
     const label = MISSING_LABELS[key] || HIS_FIELD_LABELS[key] || "部分资料";
     if (reason === "source_conflict") return [`${label}与正文冲突，请对照原文。`];
@@ -130,7 +133,7 @@ function ReviewDetails({ fact, compact = false }: { fact: PatientRecordFact; com
     return KEY_REVIEW_FIELDS.has(key) ? [`原文未能确认${label}。`] : [];
   });
   return <>
-    {compact && fact.quality === "needs_review" && <span className="text-xs text-amber-700 dark:text-amber-300">待核对</span>}
+    {compact && !reviewCovered && fact.quality === "needs_review" && <span className="text-xs text-amber-700 dark:text-amber-300">待核对</span>}
     {conflicts.length ? <ul className="text-xs text-amber-700 dark:text-amber-300">
       {[...new Set(conflicts)].map(reason => <li key={reason}>{reason}</li>)}
     </ul> : !compact && fact.quality === "needs_review" &&
@@ -195,7 +198,8 @@ function FactDetails({ fact, onLocate, canReadRaw }: {
   </details>;
 }
 
-function FactTable({ dimension, items, onLocate, canReadRaw }: {
+function FactTable({ dimension, items, onLocate, canReadRaw, reviewCovered }: {
+  reviewCovered: boolean;
   canReadRaw: boolean;
   dimension: Exclude<PatientRecordDimension, "lab_result">;
   items: PatientRecordFact[]; onLocate: (source: PatientRecordFactSource) => void;
@@ -221,13 +225,15 @@ function FactTable({ dimension, items, onLocate, canReadRaw }: {
               {columns.map(column => {
                 const value = factValue(fact, column.key);
                 return <td key={column.key} className="max-w-[22rem] break-words px-3 py-2">
-                  {value && ["value", "findings", "conclusion", "details"].includes(column.key)
-                    ? <p className="whitespace-pre-wrap break-words">{value}</p> : value || <span className="text-muted-foreground">—</span>}
+                  {value && dimension === "basic_info" && column.key === "value"
+                    ? <div className="[&_h5]:font-semibold"><SnapshotText text={value} /></div>
+                    : value && ["value", "findings", "conclusion", "details"].includes(column.key)
+                      ? <p className="whitespace-pre-wrap break-words">{value}</p> : value || <span className="text-muted-foreground">—</span>}
                   {dimension === "basic_info" && column.key === "value" && typeof fact.his_metadata?.allergen === "string" ? <p className="mt-1 text-sm">过敏药物：{fact.his_metadata.allergen}</p> : null}
                   {column.key === "name" && fact.combination_unclear ? (
                     <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">组合关系不明确，请查看医嘱原件。</p>
                   ) : null}
-                  {column.key === "name" ? <ReviewDetails fact={fact} compact={dimension === "medication_order"} /> : null}
+                  {column.key === "name" ? <ReviewDetails fact={fact} compact={dimension === "medication_order"} reviewCovered={reviewCovered} /> : null}
                 </td>;
               })}
               <td className="px-3 py-2">
@@ -331,7 +337,8 @@ function RecordFactsContent({ versionId, onLocate, onPage, canReadRaw = false, h
   const [expanded, setExpanded] = useState(false);
   const [items, setItems] = useState<PatientRecordFact[] | null>(null);
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState<number | null>(null);
+  const [medicationCounts, setMedicationCounts] = useState<{ total: number | null; needsReview?: number } | null>(null);
+  const total = medicationCounts?.total ?? null;
   const [factsUnavailable, setFactsUnavailable] = useState(false);
   const [nameFilter, setNameFilter] = useState("");
   const [reviewOnly, setReviewOnly] = useState(false);
@@ -367,7 +374,7 @@ function RecordFactsContent({ versionId, onLocate, onPage, canReadRaw = false, h
 
   useEffect(() => {
     setItems(null);
-    setTotal(null);
+    setMedicationCounts(null);
     setListError("");
     setFactsUnavailable(false);
     if (!published) return;
@@ -377,7 +384,7 @@ function RecordFactsContent({ versionId, onLocate, onPage, canReadRaw = false, h
         const batch = await listPatientRecordFacts(versionId, dimension, page, MEDICATION_PAGE_SIZE);
         if (active && batch.version_id === versionId) {
           setItems(batch.items);
-          setTotal(batch.total);
+          setMedicationCounts({ total: batch.total, needsReview: batch.needs_review_total });
           setFactsUnavailable(batch.total === null && !batch.items.length);
         }
         return;
@@ -403,6 +410,10 @@ function RecordFactsContent({ versionId, onLocate, onPage, canReadRaw = false, h
     (dimension !== "lab_result" || !reviewOnly || item.quality === "needs_review") &&
     (dimension !== "lab_result" || !nameFilter || item.fields.name?.toLocaleLowerCase().includes(nameFilter.toLocaleLowerCase())),
   );
+  const allMedicationsNeedReview = dimension === "medication_order" && shown.length > 0
+    && shown.every(fact => fact.quality === "needs_review")
+    && (shown.length === total || medicationCounts?.needsReview === total);
+
   const missingSections = Object.keys(currentSummary?.coverage?.missing_sections ?? {});
   const medications = currentSummary?.medications;
   const failures = currentSummary?.failures ?? [];
@@ -459,7 +470,8 @@ function RecordFactsContent({ versionId, onLocate, onPage, canReadRaw = false, h
         </div> : null}
       </details>
       <h2 className="font-semibold">{dimension === "medication_order" ? "本次病历用药一览" : label}</h2>
-      {dimension === "medication_order" ? <p className="text-xs text-muted-foreground">实际给药请以给药记录为准。{shown.some(fact => fact.quality === "needs_review") && "标为待核对的医嘱，请点出处对照原文。"}</p> : null}
+      {dimension === "medication_order" ? <p className="text-xs text-muted-foreground">实际给药请以给药记录为准。{allMedicationsNeedReview ? "这份病历的医嘱均需核对，请点出处对照原文。"
+        : shown.some(fact => fact.quality === "needs_review") && "标为待核对的医嘱，请点出处对照原文。"}</p> : null}
       <nav aria-label="分类维度" className="flex flex-wrap gap-2">
         {DIMENSIONS.map(item => <Button key={item.key} type="button" size="sm" variant={item.key === dimension ? "default" : "outline"}
           aria-current={item.key === dimension ? "true" : undefined} onClick={() => {
@@ -488,7 +500,7 @@ function RecordFactsContent({ versionId, onLocate, onPage, canReadRaw = false, h
         这份病历的整理结果暂不可读取，可先查看原文。
       </p> : items === null ? <p role="status" className="text-sm">正在读取{label}…</p> : shown.length ? (
         dimension === "lab_result" ? <LabTable items={shown} onLocate={onLocate} canReadRaw={canReadRaw} />
-          : <FactTable dimension={dimension} items={shown} onLocate={onLocate} canReadRaw={canReadRaw} />
+          : <FactTable dimension={dimension} items={shown} onLocate={onLocate} canReadRaw={canReadRaw} reviewCovered={allMedicationsNeedReview} />
       ) : <p className="text-sm text-muted-foreground">
         {nameFilter || reviewOnly ? "没有符合筛选条件的记录。" : `这份病历中暂未整理到${label}记录。`}
       </p> : null}

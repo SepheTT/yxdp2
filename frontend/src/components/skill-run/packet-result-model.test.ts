@@ -90,10 +90,21 @@ test('object handles keep their existing replacement and empty prose stays empty
 test('group keys use display advice, split aspects and preserve original indices',()=>{
   const a={...item(1,'issue'),object_name:'同名',recommendation:'对照E0002。'};
   a.basis=[...a.basis,{...a.basis[0],role:'background',wire_ref:'E0002'}];
-  const v=value([item(9,'no_concern'),a,{...a,object_id:'object-2',recommendation:'对照依据原文第1条 · 对象原文。'},
+  const v=value([item(9,'no_concern'),a,{...a,object_id:'object-2',recommendation:'对照依据原文第1条。'},
     {...a,object_id:'object-3',check_id:'different-aspect'},{...a,object_id:'object-4',recommendation:'另一建议'}]);
   const m=buildPacketResultModel(v);
   assert.deepEqual(m.issues.map(group=>group.items.map(row=>row.itemIndex)),[[1,2],[3],[4]]);
+});
+
+test('reasons and recommendations use short references while the source labels retain clean titles',()=>{
+  const a={...item(1,'issue'),reason:'根据背景资料E0002（合成摘要），请核对。',recommendation:'对照E0002、E0003、E0004。'};
+  a.basis=[...a.basis,{...a.basis[0],role:'background',wire_ref:'E0002',document_name:undefined,quote:'# 7.合成标题\n另一行'},
+    {...a.basis[0],role:'reference_original',wire_ref:'E0003',document_name:'合成 · 指引'},
+    {...a.basis[0],role:'local_rule_original',wire_ref:'E0004'}];
+  const m=buildPacketResultModel(value([a]));
+  assert.equal(m.entries[0].reason,'根据背景资料第1条（合成摘要），请核对。');
+  assert.equal(m.entries[0].recommendation,'对照依据原文第1条、依据资料《合成 · 指引》、本院规则原文。');
+  assert.equal(m.entries[0].sourceLabels[1],'依据原文第1条 · 7.合成标题');
 });
 test('the table adapter gets the object’s own sorted unique original rows and retains one object',()=>{
   const a=item(1,'issue');
@@ -107,6 +118,22 @@ test('the table adapter gets the object’s own sorted unique original rows and 
   assert.deepEqual(m.objects.map(row=>row.label),['原表第 12、19 行']);
   v.items[0].basis=[];
   assert.deepEqual(buildPacketResultModel(v).objects.map(row=>row.label),['记录 1']);
+});
+
+test('frozen table labels work for medicines, charges and tests without changing the issue set',()=>{
+  for (const [field,name] of [['药品名称','合成药名'],['收费项目','合成收费'],['检验项目','合成指标']]) {
+    const saved = item(1,'issue');
+    const reason = item(2,'manual_required');
+    const fixture = value([
+      {...saved,object_name:'对象 1',basis:[{...saved.basis[0],row:3,fields:{[field]:name}}]},
+      {...reason,object_id:saved.object_id,object_name:'对象 1',check_id:'other',check_label:'需继续核对的方面'},
+    ]);
+    fixture.table_review_contract='frozen_table_items_v1';
+    fixture.table_ref={file_id:'t',sheet:'合成表',row_indices:[3],source_type:'spreadsheet'};
+    const model=buildPacketResultModel(fixture);
+    assert.equal(model.objects[0].name,name);
+    assert.deepEqual(reportSummary(fixture,model).tableIssueTypes,[saved.check_label]);
+  }
 });
 test('exam times and frozen target exclusions do not come from citation dates',()=>{
   const v=value([{...item(1,'no_concern'),object_name:'血钾'},{...item(2,'issue'),object_name:'血钾'}]);

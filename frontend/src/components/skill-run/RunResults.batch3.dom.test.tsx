@@ -348,7 +348,7 @@ test('batch table has server conclusion counts/filtering, separate manual and co
  assert.ok(screen.getByRole('columnheader',{name:'结论'}));
  const problemRow=screen.getByText('病历 A').closest('tr')!;
  assert.ok(within(problemRow).getByText('有问题'));
- assert.ok(within(problemRow).getByText('另有内容没跑完，另有内容需人工核对'));
+ assert.ok(within(problemRow).getByText('部分没查完、部分需人工'));
  assert.ok(within(problemRow).getByText('主要问题：合成对象·合成方面'));
  assert.ok(screen.getByRole('columnheader',{name:'用时'}));assert.ok(screen.getByText('2 分 10 秒'));
  assert.equal(document.querySelectorAll('tbody tr').length,3);
@@ -758,16 +758,22 @@ function memberEvidenceDetail(outputObject: unknown): SkillRunDetail {
    analysis_result:{output_object:outputObject,patient_record_report_view:outputObject}};
 }
 
-test('member details show citation-specific warnings and the warning derived from an unverified source', ()=>{
+test('member details use one reminder and keep each affected source marked', ()=>{
  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
  const {report,item}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support') as typeof import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
  const row=item(1,'issue');
- const packet={...report('success'),items:[{...row,basis:[
+ const packet={...report('success'),encounter_ref:{encounter_id:'test',version_id:'v'},
+   items:[{...row,basis:[
    {...row.basis[0],wire_ref:'E1',quote:'合成未逐字找到的引文'},
    {...row.basis[0],source_ref:'R2',wire_ref:'E2',role:'reference_original',quote:'合成其他出处'},
    {...row.basis[0],source_ref:'R4',wire_ref:'E4',role:'reference_original',quote:'合成仅标记待核的出处',record_evidence_status:'unverified'},
- ],evidence_warnings:[{code:'literal_quote_unverified',ref:'E1'},{code:'evidence_bound_to_other_check',ref:'R2'}]}]};
+ ],evidence_warnings:[{code:'literal_quote_unverified',ref:'E1'},{code:'evidence_bound_to_other_check',ref:'R2'},
+   {code:'object_original_basis_missing'}]}]};
  render(<RunResultRenderer detail={memberEvidenceDetail(packet)}/>);
+ const right=screen.getByRole('complementary',{name:'原文'});
+ const reminders=right.querySelectorAll('p.text-warning-fg');
+ assert.equal(reminders.length,1);
+ assert.doesNotMatch(reminders[0].textContent || '',/没有引用被检查记录本身/);
  for (const [quote,notice] of [
    ['合成未逐字找到的引文','这段引文没能在原文中逐字找到，请打开原文核对。'],
    ['合成其他出处','这段依据原本用于其他方面的判断，请结合原文核对。'],
@@ -775,9 +781,72 @@ test('member details show citation-specific warnings and the warning derived fro
  ]) {
    const card=screen.getByText(quote).closest<HTMLElement>('section');
    assert.ok(card,quote);
-   assert.deepEqual([...card.querySelectorAll('p.text-warning-fg')].map(warning=>warning.textContent),[notice]);
+   assert.equal(within(card).getByText('出处待核').getAttribute('title'),notice);
+   assert.ok(reminders[0].textContent?.includes(notice.split('，')[0]));
  }
  assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
+});
+
+test('a single source reminder follows the actual disclosure open and closed', async ()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const {report,item}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support') as typeof import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+ const current=item(1,'issue');
+ const packet={...report('success'),items:[{...current,basis:[{...current.basis[0],wire_ref:'E1'}],
+   evidence_warnings:[{code:'literal_quote_unverified',ref:'E1'}]}]};
+ render(<RunResultRenderer detail={memberEvidenceDetail(packet)}/>);
+ const right=within(screen.getByRole('complementary',{name:'原文'}));
+ const summary=right.getByText('查看原文',{selector:'summary'});
+ const disclosure=summary.closest('details')!;
+ const reason='这段引文没能在原文中逐字找到，请打开原文核对。';
+ assert.equal(disclosure.open,false);
+ assert.equal(Boolean(right.getByText(reason).closest('details')),false);
+ fireEvent.click(summary);
+ await waitFor(()=>assert.equal(right.getByText(reason).closest('details') === disclosure,true));
+ assert.equal(disclosure.open,true);
+ fireEvent.click(summary);
+ await waitFor(()=>assert.equal(Boolean(right.getByText(reason).closest('details')),false));
+ assert.equal(disclosure.open,false);
+});
+
+test('same-version background excerpts suppress the missing-record sentence only on that record', ()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const {report,item}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support') as typeof import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+ const check=item(1,'issue');
+ const packet={...report('success'),encounter_ref:{encounter_id:'e',version_id:'v'},
+   items:[{...check,basis:[{...check.basis[0],role:'background',quote:'同份文书',locator:{version_id:'v',detail_id:'d',unit_id:'u'}}],
+     evidence_warnings:[{code:'object_original_basis_missing'},{code:'literal_claim_unverified'}]}]};
+ const page=render(<RunResultRenderer detail={memberEvidenceDetail(packet)}/>);
+ assert.equal(screen.queryByText(/没有引用被检查记录本身/),null);
+ assert.ok(screen.getByText(/有些说法没能在原文中找到对应文字/));
+ packet.items[0].basis[0].locator.version_id='other';
+ page.rerender(<RunResultRenderer detail={memberEvidenceDetail({...packet})}/>);
+ assert.ok(screen.getByText(/没有引用被检查记录本身/));
+});
+
+test('floor markers preserve list items and a covered table row has one body and an evidence entry', ()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const duplicate = '| **合成评分** | 合成理由<br>补充 |';
+ const separate = '| **表外材料** | 原文<br>第二行<img src=x onerror=alert(1)> ![合成图说明](https://example.invalid/pixel.png) |';
+ const detail = legacyDownloadDetail({schema_version:'evidence_floor/v1',findings:[
+   {conclusion:duplicate,verdict:'已核对依据',basis:[{kind:'kb',document_name:'出典',quote:'合成依据'}]},
+   {conclusion:separate,verdict:'已核对依据',basis:[]},
+   {conclusion:'1. 合成要点',verdict:'已核对依据',basis:[]},
+ ]}, `【需人工】* 药品名称：合成药\r\n【需人工】* 剂型规格：合成规格\r\n\r\n|项目|说明|\r\n|---|---|\r\n${duplicate}\r\n\r\n1. 合成要点`);
+ const page=render(<RunResultRenderer detail={{...detail,result_view_source:null}}/>);
+ assert.ok(page.container.querySelectorAll('li').length >= 2);
+ assert.ok(screen.getByText('药品名称：合成药 （待核）').closest('li'));
+ assert.ok(screen.getByText('剂型规格：合成规格 （待核）').closest('li'));
+ assert.equal(screen.getAllByText('合成评分').length,1);
+ assert.equal(screen.getAllByText('合成要点').length,1);
+ assert.ok(screen.getByText('查看要点出处（1 项）'));
+ const grouped=screen.getByText('查看表格出处（1 项）').closest('details')!;
+ grouped.open=true;
+ within(grouped).getByText('第 1 行的出处（1）').closest('details')!.open=true;
+ assert.ok(within(grouped).getByText('合成依据'));
+ const separateTable=screen.getByText('表外材料').closest('table')!;
+ assert.equal(separateTable.querySelectorAll('td br').length,1);
+ assert.equal(separateTable.querySelector('img'),null);
+ assert.match(separateTable.textContent || '',/合成图说明/);
 });
 
 function legacyPatientReport() {

@@ -482,8 +482,19 @@ test("nonowner summary has no text preview or export; runs retain permission err
 });
 test("versions use table, switch files, and compare the two exact published snapshots", async () => {
   reset(); await mount(); await tab("版本"); assert.ok(screen.getByRole("table"));
+  assert.equal(screen.queryByRole("columnheader", { name: "改动" }), null);
+  assert.ok(screen.getByText("当前使用第 1 版。历史列表也包含后来曾发布的版本。"));
   fireEvent.change(screen.getByLabelText("对比版本"), { target: { value: "v2" } }); fireEvent.click(screen.getByRole("button", { name: "对比选定版本" }));
   await waitFor(() => assert.deepEqual(calls.find(c => c[0] === "compare"), ["compare", "s", "v2", "v1"]));
+});
+test("versions show recorded rollback and keep a populated changes column", async () => {
+  reset();
+  versions[0].current_release_rolled_back = true;
+  versions[1].release_note = "补充使用说明";
+  await mount(); await tab("版本");
+  assert.ok(screen.getByText("当前使用第 1 版（已回滚）。"));
+  assert.ok(screen.getByRole("columnheader", { name: "改动" }));
+  assert.ok(screen.getByText("补充使用说明"));
 });
 test("production lists all direct versions with result return and a neutral legacy status", async () => {
   reset(); params.set("return_to", "/my-skills?relation=created"); await mount(); await tab("运行记录");
@@ -728,7 +739,7 @@ test("the pending queue opens the exact trial and shows its full proof only afte
     readiness = {run_id: "preview", trial_valid: valid, approved: !valid, can_approve: valid,
       message_zh: valid ? null : "材料有更新，请重新试跑。"};
     await act(async () => { render(<PendingEncounterTrials />); });
-    assert.ok(screen.getByText("待核对"));
+    assert.ok(screen.getByRole("heading", {name: "待核对的病历能力试跑"}));
     assert.equal(calls.some(c => c[0] === "readiness" || c[0] === "preview"), false);
     await openTrialReport(screen.getByRole("link", {name: /合成能力/}).getAttribute("href")!);
     assert.deepEqual(calls.filter(c => c[0] === "readiness"), [["readiness", "s", "v2", "preview"]]);

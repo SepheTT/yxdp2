@@ -484,6 +484,7 @@ def message(entries, *, report=None, completion=None, version=None):
     entry = next((e for e in entries if e['effect'] == 'incomplete' and e.get('phase') != 'organize'),
         next((e for e in entries if e['effect'] == 'incomplete'),
             next((e for e in entries if e['effect'] == 'unknown'),entries[0])))
+    uncertain_read = entry['code'] == 'read_window_cap' and entry['effect'] == 'unknown' and entry['phase'] == 'read'
     if entry.get('phase') == 'organize' and entry['effect'] == 'incomplete':
         text = '执行结果已保留，但整理时达到本次上限，尚未整理完整；请先查看原始结果，核对后重试整理。'
     elif entry['effect'] == 'complete_before_stop':
@@ -507,6 +508,8 @@ def message(entries, *, report=None, completion=None, version=None):
         text = '文书目录的分类或边界基于抽样片段，识别范围需核对；这不表示病历正文已完整检查。'
     elif entry['code'] in ('retrieval_window_cap', 'context_history_cap', 'result_projection_cap'):
         text = LIMITS[entry['code']][2] + '；请明确所需来源，并核对完整原文。'
+    elif uncertain_read:
+        text = '有些资料只读了部分，如需确认，请查看原文。'
     else:
         source = {'platform_default':'平台规则', 'skill_declared':'技能声明', 'frozen':'本次运行已确定的额度',
             'environment':'运行配置', 'model_registry':'资料处理容量', 'unknown':'具体来源未记录'}.get(entry.get('source'), '具体来源未记录')
@@ -526,6 +529,8 @@ def message(entries, *, report=None, completion=None, version=None):
             text += '；另有要求未检查'
         text += '；请按列出的未读或未查范围补查，或缩小范围重新运行。'
     pending_keys = [e.get('limit_key', '') for e in entries if e['effect'] in ('incomplete', 'unknown')]
+    if uncertain_read:
+        pending_keys = list(dict.fromkeys(pending_keys))
     pending = sum(not key.startswith('consistency_review.') for key in pending_keys) + any(
         key.startswith('consistency_review.') for key in pending_keys)
     return text + (f'另有 {pending - 1} 处需要核对。' if pending > 1 else '')

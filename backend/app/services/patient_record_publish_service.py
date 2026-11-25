@@ -382,10 +382,10 @@ def pending_encounter_trials(conn):
 
     rows = fetch_all(conn, """SELECT sv.skill_id, sv.skill_version_id, sv.version_label, s.skill_name,
             sv.input_schema_json, sv.authoring_meta_json, sv.last_dryrun_run_id, sv.dryrun_approved_at,
-            trial.run_id, audit.model_name
+            trial.run_id, trial.created_at AS trial_created_at, audit.model_name
         FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
         JOIN LATERAL (
-            SELECT r.run_id, r.user_id, r.status, r.archived_at FROM general_runs r
+            SELECT r.run_id, r.user_id, r.status, r.archived_at, r.created_at FROM general_runs r
             WHERE r.skill_id=sv.skill_id AND r.skill_version_id=sv.skill_version_id AND r.run_purpose='studio_eval'
               AND r.parent_run_id IS NULL
             ORDER BY r.created_at DESC, r.run_id DESC LIMIT 1
@@ -406,7 +406,11 @@ def pending_encounter_trials(conn):
         ) audit ON TRUE
         WHERE sv.is_published=0 AND s.status IS DISTINCT FROM 'archived'
         ORDER BY sv.created_at DESC, sv.skill_version_id DESC""", (SKILL_RUN_TASK,))
+    eligible = [row for row in rows if has_encounter_input(row) and not is_forbidden_model(row['model_name'])
+                and not _has_saved_encounter_approval(row)]
+    from app.services.skill_run_router_service import _run_list_subjects
+    subjects = _run_list_subjects(conn, [row['run_id'] for row in eligible], mask_record_numbers=True)
     return [dict(skill_id=row['skill_id'], version_id=row['skill_version_id'], run_id=row['run_id'],
-                 skill_name=row['skill_name'], version_label=row['version_label'], readiness_state='needs_check')
-            for row in rows if has_encounter_input(row) and not is_forbidden_model(row['model_name'])
-            and not _has_saved_encounter_approval(row)]
+                 skill_name=row['skill_name'], version_label=row['version_label'], readiness_state='needs_check',
+                 trial_created_at=row['trial_created_at'], object_display_name=subjects.get(row['run_id']))
+            for row in eligible]

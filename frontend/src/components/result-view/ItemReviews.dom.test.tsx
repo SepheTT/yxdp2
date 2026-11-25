@@ -37,6 +37,16 @@ test('read-only readers see state and history, without editing controls',async()
   value=initial(false);await mount();assert.equal(screen.queryByRole('combobox'),null);assert.equal(screen.queryByRole('textbox'),null);
   assert.ok(screen.getByText('待处理'));assert.ok(screen.getByText('当前账号只能查看复核记录。'));
 });
+
+test('a legacy review shows a repeated title and conclusion once without exposing its issue id',async()=>{
+  const copy = '【需人工】I1: 合成疑点';
+  value={...initial(),items:[{...initial().items[0],title:copy,conclusion:copy}]};
+  await act(async()=>render(<ItemReviewProvider runId="r" reportHash={hash} fallback><div/></ItemReviewProvider>));
+  const region=screen.getByRole('region',{name:'逐条复核'});
+  assert.equal((region.textContent?.match(/合成疑点/g) || []).length,1);
+  assert.doesNotMatch(region.textContent || '',/I1:/);
+  assert.ok(screen.getByRole('button',{name:'保存处理'}));
+});
 test('fresh review metadata cannot authorize an old displayed report',async()=>{
   await mount('c'.repeat(64));assert.equal(screen.queryByRole('combobox'),null);
   assert.ok(screen.getByRole('alert').textContent.includes('刷新整个结果页'));assert.equal(calls.length,0);

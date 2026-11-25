@@ -762,7 +762,8 @@ def list_facts(conn,version,run,dimension=None,page=1,needs_review_only=False,pa
     where='f.generation_id=%s'; args=[row['generation_id']]
     if dimension: where+=' AND f.dimension=%s'; args.append(dimension)
     if needs_review_only: where+=" AND f.quality='needs_review'"
-    total=fetch_one(conn,'SELECT count(*) AS n FROM encounter_facts f WHERE '+where,tuple(args))['n']
+    counts = fetch_one(conn, "SELECT count(*) AS total, count(*) FILTER (WHERE f.quality='needs_review') AS needs_review_total"
+                      " FROM encounter_facts f WHERE "+where, tuple(args))
     rows=fetch_all(conn,"""SELECT f.occurrence_id,f.payload_json,(SELECT json_agg(t.payload_json ORDER BY t.source_index) FROM encounter_fact_sources t
             WHERE t.generation_id=f.generation_id AND t.occurrence_id=f.occurrence_id) AS source_json FROM encounter_facts f
         JOIN encounter_fact_sources s USING(generation_id,occurrence_id) WHERE s.source_index=0 AND """+where+
@@ -778,7 +779,7 @@ def list_facts(conn,version,run,dimension=None,page=1,needs_review_only=False,pa
                               'time':normalized.get('sampling_time') or normalized.get('report_time'),
                               'unknown_time':not (normalized.get('sampling_time') or normalized.get('report_time'))}
         items.append(item)
-    return {'items':items,'total':total,'page':page,'page_size':page_size}
+    return {'items':items, **counts, 'page':page,'page_size':page_size}
 
 
 async def run_facts(ctx,gid):

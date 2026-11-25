@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -28,7 +27,6 @@ type BrandingContextValue = {
 const BrandingContext = createContext<BrandingContextValue | null>(null);
 
 export function BrandingProvider({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
   const [branding, setBranding] = useState<PlatformBranding>(DEFAULT_PLATFORM_BRANDING);
   const [isLoaded, setIsLoaded] = useState(false);
   const lastBranding = useRef(DEFAULT_PLATFORM_BRANDING);
@@ -51,8 +49,16 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   }, [refreshBranding]);
 
   useEffect(() => {
-    document.title = branding.app_name || DEFAULT_PLATFORM_BRANDING.app_name;
-  }, [branding.app_name, pathname]);
+    const title = branding.app_name || DEFAULT_PLATFORM_BRANDING.app_name;
+    const syncTitle = () => {
+      if (document.title !== title) document.title = title;
+    };
+    syncTitle();
+    // Next can replace the root title after a route or query-only navigation.
+    const observer = new MutationObserver(syncTitle);
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [branding.app_name]);
 
   const value = useMemo(
     () => ({ branding, isLoaded, refreshBranding }),

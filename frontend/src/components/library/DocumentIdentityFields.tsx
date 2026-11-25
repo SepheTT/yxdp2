@@ -20,11 +20,13 @@ export function DocumentIdentityFields({
   conflict,
   review,
   showMaintenance = true,
+  identityNoticeShown = false,
 }: {
   view: DocumentIdentityView;
   conflict?: string;
   review?: { href: string };
   showMaintenance?: boolean;
+  identityNoticeShown?: boolean;
 }) {
   if (!showMaintenance) {
     const isFormalLabel = (view.formal?.doc_type ?? view.card?.proposed_changes?.doc_type) === "drug_label";
@@ -72,18 +74,20 @@ export function DocumentIdentityFields({
   const sourceChanged = identitySourceChanged(card, view);
   const staleFields = new Set(view.stale_filename_fields);
   const issues = new Set(
-    (card?.issues ?? []).filter((issue) => !issue.startsWith("missing_")).map(identityIssueLabel),
+    (card?.issues ?? []).filter((issue) => !issue.startsWith("missing_")).map(identityIssueLabel)
+      .filter(label => !identityNoticeShown || label !== "原文需要进一步核对"),
   );
   if (sourceChanged) issues.add("资料已更新，识别结果待重新核对");
   if (staleFields.size) issues.add("文件名已更改，原文件名提供的依据待重新核对");
-  if (!card) issues.add("这份资料的身份待确认");
+  if (!card && !identityNoticeShown) issues.add("这份资料的身份待确认");
   if (conflict) issues.add(conflict);
 
   return (
     <section className="space-y-2 rounded-md border border-faint p-3 text-xs" aria-label="资料身份">
       <div className="flex flex-wrap items-baseline gap-x-2">
         <h4 className="font-medium text-foreground">资料身份</h4>
-        <span className="text-muted-foreground">{identityStatusLabel(view, true)}</span>
+        {(!identityNoticeShown || identityStatusLabel(view, true) !== "待核对") &&
+          <span className="text-muted-foreground">{identityStatusLabel(view, true)}</span>}
       </div>
       {isLabel ? <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
         {fields.map(([key, label]) => {

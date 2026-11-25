@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {joinAspectNamesForDisplay} from '@/lib/authoring-light';
 import type {CheckItemsReportValue} from '../CheckItemsReport';
-import {packetNotices} from '../packet-result-presentation';
+import {discardedPreparationNotice, packetNotices} from '../packet-result-presentation';
 
 export function NotesLine({report}: {report: CheckItemsReportValue}) {
   const [open, setOpen] = useState(false);
@@ -30,7 +30,7 @@ export function NotesLine({report}: {report: CheckItemsReportValue}) {
         </section>)}</div>
       </section>}
       {preparation && <section><h3>整理提醒</h3>
-        {notices.discardedCount > 0 && <p>有 {notices.discardedCount} 条要点未找到对应原文，请结合原文核对。</p>}
+        {notices.discardedCount > 0 && <p>{discardedPreparationNotice(notices.discardedCount)}</p>}
         <p>{notices.preparationAspects.length > 0 ? `涉及方面：${joinAspectNamesForDisplay(notices.preparationAspects)}。` : ''}请结合原文核对。</p>
         {notices.preparationMessages.map(text => <p key={text}>{text}</p>)}
       </section>}

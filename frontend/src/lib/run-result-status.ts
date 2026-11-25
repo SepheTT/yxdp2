@@ -41,6 +41,10 @@ export function isPlatformResultState(label: string | null | undefined): boolean
   return label != null && platformStateLabels.has(label.trim());
 }
 
+export function additionalCheckNote(incomplete: boolean, needsManual: boolean): string {
+  return [incomplete ? "部分没查完" : "", needsManual ? "部分需人工" : ""].filter(Boolean).join("、");
+}
+
 export function getRunResultStatus({ status, result_status_facts: facts }: RunResultStatusInput): RunResultStatus | null {
   if (!status) return null;
   const active = activeStatuses.has(status);
