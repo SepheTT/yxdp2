@@ -444,6 +444,67 @@ test("ordinary clinical wording with unbound ids stays verbatim outside citation
   assert.equal(page.container.querySelector("[data-author-citation]"),null);
 });
 
+test("mixed-case citations in author prose and supplements bind to the saved source without repeated wrappers", () => {
+  const result = written();
+  result.sections[0].text = "正文（见事实f2、f1）。整理序号（见事实F2）。\n\n同一出处：[R1][r2]。\n\n同页不同原文：[R1][R3]。";
+  result.sections[0].sources = [];
+  const pageSource = {source_kind:"record", source_ref:"same", document_name:"甲文书", page_no:4, quote:"合成同一原文"};
+  result.refs = {F1:{source_kind:"record_fact",fact_id:"f2",quote:"合成事实甲",refs:["R1"]},
+    F2:{source_kind:"record_fact",fact_id:"f3",quote:"合成事实乙",refs:["R4"]},
+    R1:pageSource,R2:{...pageSource},R3:{...pageSource,source_ref:"same-page",quote:"合成同页另一段"},
+    R4:{...pageSource,source_ref:"different",document_name:"乙文书",quote:"合成另一原文"},
+    B1:{source_kind:"reference",document_name:"合成指引"}};
+  result.supplementary_notes = ["依据见事实f2、F3。", "（见事实f3、f2）", "原报告序号（事实F2）。", "缺出处（事实f1）。", "普通用语：维生素b1、依据B12缺乏、[B12]。"];
+  const page = render(<AuthorResult runId="r" view={result}/>);
+  const supplementary = screen.getByRole("region",{name:"补充说明"});
+  assert.doesNotMatch(supplementary.textContent || "", /见事实|事实病历|[Ff]\d|、{2}|\[病历/);
+  assert.match(supplementary.textContent || "",/依据病历·2/);
+  assert.ok(within(supplementary).getByText("普通用语：维生素b1、依据B12缺乏、[B12]。"));
+  assert.ok(within(supplementary).getByText(/缺出处（出处未核实）/));
+  const groups=within(supplementary).getAllByRole("button",{name:"查看本句 2 处原文"});
+  assert.equal(groups.length,2);
+  fireEvent.click(groups[0]);
+  const sources=within(screen.getByRole("complementary",{name:"出处"}));
+  assert.ok(sources.getByText("合成事实甲"));
+  assert.ok(sources.getByText("合成事实乙"));
+  const authored = within(page.container).getByText(/正文/);
+  assert.match(authored.textContent || "", /正文甲文书 · 第4页（出处未核实）。整理序号乙文书 · 第4页。/);
+  fireEvent.click(within(authored).getByRole("button", {name:"甲文书 · 第4页"}));
+  assert.ok(sources.getByText(/合成事实甲/));
+  assert.equal(sources.queryByText(/合成事实乙/), null);
+  const same = within(page.container).getByText(/同一出处/);
+  assert.doesNotMatch(same.textContent || "", /\[|\]/);
+  assert.equal(within(same).getAllByRole("button", {name:"甲文书 · 第4页"}).length,1);
+  const different = within(page.container).getByText(/同页不同原文/);
+  assert.doesNotMatch(different.textContent || "", /\[|\]/);
+  const excerpts = within(different).getAllByRole("button", {name:"甲文书 · 第4页"});
+  assert.equal(excerpts.length,2);
+  fireEvent.click(excerpts[0]);
+  assert.ok(sources.getByText("合成同一原文"));
+  fireEvent.click(within(different).getAllByRole("button", {name:"甲文书 · 第4页"})[1]);
+  assert.ok(sources.getByText("合成同页另一段"));
+
+  const {sectionsWordHtml} = require("./AuthorResult") as typeof import("./AuthorResult");
+  const word = new JSDOM(sectionsWordHtml(result)).window.document;
+  assert.match(word.body.textContent || "", /正文（甲文书 · 第4页）（出处未核实）。整理序号（乙文书 · 第4页）。/);
+  const wordNotes = [...word.querySelectorAll("h2")].find(h=>h.textContent === "补充说明")?.nextElementSibling;
+  assert.ok(wordNotes);
+  assert.match(wordNotes.textContent || "", /原报告序号（甲文书 · 第4页）。缺出处（出处未核实）。普通用语：维生素b1、依据B12缺乏、\[B12\]。/);
+});
+
+test("naked lowercase clinical terms and unbound square brackets stay verbatim beside bound sources", () => {
+  const result = written();
+  const clinical = "维生素b1、心音s1、雌二醇e2、r1切除、编号p1。[B12]、[E9]、[S9]、[P9]。";
+  result.sections[0].text = `${clinical}\n\n已核对【出处：b1】与[r1、B12]。`;
+  result.sections[0].sources = [];
+  result.refs = Object.fromEntries(["B1","S1","E2","R1","P1"].map(id=>[id,{source_kind:"reference",document_name:`合成来源 ${id}`} ]));
+  const page = render(<AuthorResult runId="r" view={result}/>);
+  assert.equal(within(page.container).getByText(clinical).querySelector("[data-author-citation]"),null);
+  const cited = within(page.container).getByText(/已核对/);
+  assert.equal(cited.querySelectorAll("[data-author-citation]").length,2);
+  assert.match(cited.textContent || "", /合成来源 R1（出处未核实）/);
+});
+
 test("every explicit single source opens in both paragraphs and bare references keep their wording", () => {
   const result = written();
   result.sections[0].text = [

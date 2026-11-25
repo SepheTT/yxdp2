@@ -866,7 +866,7 @@ function legacyPatientReport() {
 test('member legacy patient result shows pending issue excerpts and the notice for a source restored from the material', ()=>{
  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
  render(<RunResultRenderer detail={memberEvidenceDetail(legacyPatientReport())}/>);
- const issue=screen.getByRole('region',{name:'待人工核对的问题'});
+ const issue=screen.getByRole('region',{name:'需人工'});
  fireEvent.click(within(issue).getByText('查看出处'));
  fireEvent.click(within(issue).getByText('原文出处（1）'));
  const source=within(issue).getByTitle('R3');
@@ -880,6 +880,42 @@ test('member legacy patient result shows pending issue excerpts and the notice f
  assert.ok(within(fact).getByText('系统补齐的合成原文'));
  assert.ok(within(fact).getByText('回答中所写的原文未能核实；这里展示从材料中补齐的原文。'));
  assert.ok(!screen.queryByRole('button',{name:'下载原始结果'}));
+});
+
+test('failed legacy record shows one run notice and groups warnings while retaining specific gaps', async ()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ const rule='平台底线规则变化：缺少本次已核对依据的判断改为需人工。';
+ const generic='部分内容没查完，请人工核对。';
+ const report={...legacyPatientReport(),facts:[],issues:[],
+   gaps:[{code:'coverage_incomplete',detail:'存在未交付原文、未完成检查或预算收尾，需人工复核。',fact_ids:[]},
+     {code:'coverage_incomplete',detail:'合成范围还有一项没查',fact_ids:[]}],
+   result_completion:{state:'incomplete',label:'未完成',coverage_known:false,expected:null,checked:0,
+     manual_count:0,issue_count:0,pending:[],manual:[],stop_reasons:[],can_claim_clear:false,
+     reader_attention:[{text:generic,sources:['coverage_gap'],group:'coverage'},
+       {text:'本次没查完，已核结果保留。',sources:['coverage'],group:'coverage'},
+       {text:'合成具体范围仍需核对。',sources:['pending'],group:'coverage'}]}};
+ const warnings=['synthetic_unknown_alpha','synthetic_unknown_beta',rule];
+ const detail={...memberEvidenceDetail(report),status:'failed',error:'synthetic_execution_error',warnings};
+ const page=render(<RunResultRenderer detail={detail}/>);
+ assert.equal(screen.getAllByText('运行遇到系统错误，请稍后重新运行。').length,1);
+ assert.equal(screen.getAllByText('本次还有内容需要核对。').length,1);
+ assert.ok(screen.getByText('合成具体范围仍需核对。'));
+ assert.ok(screen.getByText('信息缺口：合成范围还有一项没查'));
+ assert.doesNotMatch(page.container.textContent || '',/部分内容没查完|本次没查完|存在未交付原文|待人工审核|暂无待人工|病历引用：|平台底线规则变化|synthetic_unknown/);
+ assert.equal(page.container.querySelectorAll('summary').length,0);
+ page.unmount();
+
+ runRole='admin';
+ render(<RunResultRenderer detail={{...detail,technical_access:true}}/>);
+ const reminder=screen.getByText('本次还有内容需要核对。').closest<HTMLElement>('[role="alert"]')!;
+ const summary=within(reminder).getByText('技术详情',{selector:'summary'});
+ assert.equal(reminder.querySelectorAll('details').length,1);
+ fireEvent.click(summary);
+ await waitFor(()=>assert.match(reminder.textContent || '',/synthetic_unknown_alpha\s+synthetic_unknown_beta/));
+ assert.equal(screen.queryByText(rule),null);
+ const rulesPanel=screen.getAllByText('技术详情',{selector:'summary'}).find(entry=>!reminder.contains(entry))!;
+ fireEvent.click(rulesPanel);
+ await waitFor(()=>assert.ok(screen.getByText(rule)));
 });
 
 test('member legacy unknown result uses the existing placeholder',()=>{

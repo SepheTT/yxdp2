@@ -1,6 +1,6 @@
 "use client";
 import {ItemReviewControl} from "@/components/result-view/ItemReviews";
-import {CheckCompletion} from "./CheckCompletion";
+import {CheckCompletion, repeatsFailureNotice} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
 import { CheckItemsReport, type CheckItemsReportValue } from "./CheckItemsReport";
@@ -11,6 +11,7 @@ import React, { useState } from "react";
 import { getSupplementSource, downloadSupplementSource, type SupplementSource } from "@/lib/api";
 import { recordReportStatus } from "@/lib/patient-record-report";
 import { ReportNotes } from "./ReportNotes";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 
 type Statuses = { record_evidence_status: string; basis_status: string; clinical_review_status: string };
 type RecordRef = OriginalSource & Partial<SupplementSource> & { source_ref: string; excerpt: string; page_no: number|null; unit_id: string;
@@ -82,7 +83,7 @@ function SupplementSourceControl({ source }: { source: Partial<SupplementSource>
 }
 
 function StatusLine({ value }: { value: Statuses }) {
-  return <p className="text-sm text-muted-foreground">病历引用：{recordReportStatus(value.record_evidence_status)} · 依据：{recordReportStatus(value.basis_status)} · 临床：待药师审核</p>;
+  return <p className="text-sm text-muted-foreground">病历原文：{recordReportStatus(value.record_evidence_status)} · 依据：{recordReportStatus(value.basis_status)} · 临床：{recordReportStatus(value.clinical_review_status)}</p>;
 }
 
 function issueText(report: PatientRecordReportValue, issue: Issue, field: "problem" | "trigger" | "reasoning" | "recommendation") {
@@ -99,17 +100,21 @@ function issueText(report: PatientRecordReportValue, issue: Issue, field: "probl
   });
 }
 
-export function PatientRecordReport({ report, technical, runId, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor }: {
+export function PatientRecordReport({ report, technical, runId, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, runFailureShown }: {
   report: PatientRecordReportValue | CheckItemsReportValue; technical?: boolean; runId?: string;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
+  runFailureShown?: boolean;
 }) {
   if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={report}
     tableSource={runId ? {runId, itemIndex: 'current'} : undefined} packetSummary={packetSummary} authorReferenceId={authorReferenceId}
     headerStatus={headerStatus} referenceReasonInAuthor={referenceReasonInAuthor} technicalAccess={technical} />;
-  return <LegacyPatientRecordReport report={report as PatientRecordReportValue} technical={technical} headerStatus={headerStatus} />;
+  return <LegacyPatientRecordReport report={report as PatientRecordReportValue} technical={technical} headerStatus={headerStatus}
+    runFailureShown={runFailureShown} />;
 }
 
-function LegacyPatientRecordReport({ report, technical, headerStatus }: { report: PatientRecordReportValue; technical?: boolean; headerStatus?: string }) {
+function LegacyPatientRecordReport({ report, technical, headerStatus, runFailureShown }: {
+  report: PatientRecordReportValue; technical?: boolean; headerStatus?: string; runFailureShown?: boolean;
+}) {
   const gaps = report.gaps ?? [];
   const {shown: ledger, counts} = resultVisibility(report.ledger || [], report.display);
   const notice = (report.ledger_missing_entries || []).length ? `没查成 ${(report.ledger_missing_entries || []).length} 项（缺失台账）` : report.issues.length || gaps.length || !report.result_completion?.can_claim_clear ? '' : resultVisibilityNotice(counts, (report.ledger || []).length);
@@ -129,12 +134,15 @@ function LegacyPatientRecordReport({ report, technical, headerStatus }: { report
   }
   return <div className="space-y-5" data-testid="patient-record-report">
     <p className="font-medium">{report.record_identity?.label || "病历"}</p>
-    <CheckCompletion technical={technical} value={report.result_completion} showStatus={!headerStatus} />
-    <StatusLine value={report} />
-    <details className="space-y-3" aria-label="已核实原文事实"><summary>查看出处（已核实原文事实 {verified.length} 项）</summary>
+    <CheckCompletion technical={technical} value={report.result_completion} showStatus={!headerStatus} runFailureShown={runFailureShown} />
+    <AdminTechnicalDetails authorized={technical === true} title="引用核对技术详情">
+      {() => <><StatusLine value={report} />{issues.map((issue, index) =>
+        <div key={index}>问题 {index + 1}<StatusLine value={issue} /></div>)}</>}
+    </AdminTechnicalDetails>
+    {!!verified.length && <details className="space-y-3" aria-label="已核实原文事实"><summary>查看出处（已核实原文事实 {verified.length} 项）</summary>
       <h2 className="text-base font-semibold text-primary">已核实原文事实</h2>
       <p className="text-sm text-muted-foreground">仅核对字面来源；原文识别的不确定性仍需人工核对。</p>
-      {!verified.length ? <p>暂无已核实原文事实。</p> : verified.map((fact) => <article key={fact.fact_id} className="space-y-2 rounded-md border border-border p-3 text-sm">
+      {verified.map((fact) => <article key={fact.fact_id} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <p title={fact.fact_id} className="whitespace-pre-wrap">{fact.assertion}</p>
         {fact.model_text_status === "unverified" ? <p className="text-amber-700">回答中所写的原文未能核实；这里展示从材料中补齐的原文。</p> : null}
         <dl className="space-y-1">{Object.entries(fact.raw_fields).map(([key, value]) => <div key={key}><dt className="inline font-medium">{key}：</dt><dd className="inline">{value}</dd></div>)}</dl>
@@ -164,7 +172,7 @@ function LegacyPatientRecordReport({ report, technical, headerStatus }: { report
           </div>;
         })}
       </article>)}
-    </details>
+    </details>}
     {(report.supplement_conflicts || []).map((conflict, index) => <div key={index} role="status" className="rounded border p-3 text-sm">
       <p>冲突待人工核对：{conflict.field}</p>
       <p title={conflict.record_fact_id}>病历中心：{conflict.record_value}</p>
@@ -172,17 +180,15 @@ function LegacyPatientRecordReport({ report, technical, headerStatus }: { report
     </div>)}
     {([false, true] as const).map(manual => {
       const group = issues.map((issue, index) => ({issue, index})).filter(({issue}) => (issue.evidence_floor_verdict === "需人工") === manual);
-      return <section key={String(manual)} className="space-y-3" aria-label={manual ? "待人工核对的问题" : "分析结果（待人工审核）"}>
-      <h2 className="text-base font-semibold text-primary">{manual ? "待人工核对的问题" : "分析结果（待人工审核）"}</h2>
-      {!group.length ? <p>{manual ? (report.result_completion?.manual.length ? '仍有内容需人工核对，详见检查完成情况。' : '暂无待人工问题。')
-        : report.result_completion?.state === 'incomplete' || report.result_completion?.pending.length
-          ? '本次没查完，已核结果保留；未完成范围和原因见检查完成情况。'
-          : gaps.length || report.result_completion?.manual_count
-            ? '仍有未完成或需人工核对的内容，请查看下方说明。'
-            : report.result_completion?.can_claim_clear ? '完整检查后未发现问题。' : '覆盖范围尚未确认，不能据此认定没有问题。'}</p> : group.map(({issue, index}) => <article key={index} id={`patient-record-issue-${issue.issue_id || `I${index + 1}`}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
-        <p className="font-medium">{issue.evidence_floor_verdict === "需人工" ? "待人工核对 · " : ""}问题 {issue.issue_id || `I${index + 1}`}</p>
+      if (!group.length) return null;
+      const title = manual ? "需人工" : "发现的问题";
+      return <section key={title} className="space-y-3" aria-label={title}>
+      <h2 className="text-base font-semibold text-primary">{title}</h2>
+      {group.map(({issue, index}) => <article key={index} id={`patient-record-issue-${issue.issue_id || `I${index + 1}`}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
+        <p className="font-medium">问题 {issue.issue_id || index + 1}</p>
         {issue.evidence_floor_verdict === "需人工" && <p>部分出处不足，保留已核实来源；{issue.evidence_floor_reasons?.join("；") || "请人工核对缺失依据"}</p>}
-        <StatusLine value={issue} />
+        {!manual && [issue.record_evidence_status, issue.basis_status].some(status => ['partial', 'unverified', 'not_found'].includes(status)) &&
+          <span className="text-xs text-warning-fg">出处待核</span>}
         {([['problem', '问题点'], ['trigger', '触发条件'], ['reasoning', '推理链路'], ['recommendation', '建议动作']] as const).map(([field, label]) =>
           <p key={field} className="whitespace-pre-wrap"><span className="font-medium">{label}：</span>{issueText(report, issue, field)}</p>)}
         <details><summary>查看出处</summary><ReportSources sources={issue.display_fields?.original_sources || issue.fact_ids.flatMap((id) => report.facts.find((f) => f.fact_id === id)?.record_refs || [])} encounterRef={report.encounter_ref} />
@@ -193,7 +199,9 @@ function LegacyPatientRecordReport({ report, technical, headerStatus }: { report
       </article>)}
     </section>;
     })}
+    {!issues.length && report.result_completion?.can_claim_clear && <p>完整检查后未发现问题。</p>}
     <ReportNotes notes={notes} />
+    {!!(report.ledger?.length || report.ledger_missing_entries?.length || report.ledger_status && report.ledger_status !== "not_applicable") &&
     <section className="space-y-3" aria-label="逐药检查台账">
       <h2 className="text-base font-semibold text-primary">逐药检查台账</h2>
       {notice && <p role="status">{notice}</p>}
@@ -215,9 +223,10 @@ function LegacyPatientRecordReport({ report, technical, headerStatus }: { report
               </tr>)}</tbody>
             </table></div>;
         })}
-    </section>
+    </section>}
     {blocked ? <p role="status">有 {blocked} 项已被拦下，未作为已核实事实或分析结果展示。</p> : null}
-    {gaps.filter(gap => !(gap.code === 'coverage_incomplete'
+    {gaps.filter(gap => !(gap.code === 'coverage_incomplete' && runFailureShown && (!gap.detail || repeatsFailureNotice(gap.detail))))
+      .filter(gap => !(gap.code === 'coverage_incomplete'
       && gap.detail?.startsWith('存在未交付原文、未完成检查或预算收尾，需人工复核')
       && report.result_completion?.reader_attention?.some(item => item.sources.includes('coverage_gap'))))
       .map((gap, index) => <p key={index} className="text-sm">信息缺口：{gapText(gap)}</p>)}

@@ -185,7 +185,8 @@ export function sectionsWordHtml(view: AuthorResultView): string {
     }
   }
   if (view.supplementary_notes?.length) {
-    parts.push("<h2>补充说明</h2>", `<ul>${view.supplementary_notes.map(note => `<li>${escapeHtml(note).replace(/\n/g, '<br>')}</li>`).join("")}</ul>`);
+    parts.push("<h2>补充说明</h2>", `<ul>${view.supplementary_notes.map(note =>
+      `<li>${authorBodyWordHtml(note, view.refs, undefined, undefined, false, true)}</li>`).join("")}</ul>`);
   }
   if (groups.size) {
     parts.push("<h2>出处</h2>");
@@ -387,7 +388,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {view.supplementary_notes?.length ? <section aria-label="补充说明" className="space-y-2">
         <h2 className="text-base font-semibold">补充说明</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm">{view.supplementary_notes.map((note, i) =>
-          <li className="whitespace-pre-wrap break-words" key={i}>{note}</li>)}</ul>
+          <li key={i}><AuthorResultBody text={note} refs={view.refs} selected={group.join(",")} onSelect={setGroup}
+            oneSourcePerBlock reportFactIds /></li>)}</ul>
       </section> : null}
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

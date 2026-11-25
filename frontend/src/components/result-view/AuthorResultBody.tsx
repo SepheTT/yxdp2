@@ -13,14 +13,15 @@ const { renderToStaticMarkup } = require("react-dom/server") as { renderToStatic
 // been parsed. An id inside a link, code, or raw HTML never becomes a button.
 const REF_ID = "[PBRFSE]\\d{1,6}";
 const REF_LIST = `${REF_ID}(?:\\s*[、,，;；/／]\\s*${REF_ID})*`;
-const REF_PREFIX = "(?:见(?:病历)?事实|依据|见(?:原文|出处)|病历原文)";
-const INLINE_REF = new RegExp(`(?<![A-Za-z0-9])(${REF_ID})(?![A-Za-z0-9])`, "g");
+const FACT_REF = "(?:依据[ \\t]*)?(?:见(?:病历)?)?事实";
+const REF_PREFIX = `(?:${FACT_REF}|依据|见(?:原文|出处)|病历原文)`;
+const INLINE_REF = new RegExp(`(?<![A-Za-z0-9])${REF_ID}(?![A-Za-z0-9])`, "g");
 const MARKED_REF = new RegExp(
-  `【出处[：:]\\s*${REF_LIST}\\s*】|[（(]\\s*${REF_PREFIX}\\s*[：:/／]?\\s*(?<parenthesized>${REF_LIST})\\s*[）)]|(?<prefix>${REF_PREFIX}\\s*[：:]?\\s*)(?<bare>${REF_LIST})(?![A-Za-z0-9])`,
-  "g",
+  `【出处[：:]\\s*${REF_LIST}\\s*】|[（(]\\s*${REF_PREFIX}\\s*[：:/／]?\\s*(?<parenthesized>${REF_LIST})\\s*[）)]|\\[\\s*(?<bracketed>${REF_LIST})\\s*\\]|(?:(?<lead>依据[ \\t]*)?见(?:病历)?事实|事实)[ \\t]*[：:]?[ \\t]*(?=F\\d)(?<facts>${REF_LIST})(?![A-Za-z0-9])|(?<prefix>(?:依据|见(?:原文|出处)|病历原文)[ \\t]*[：:]?[ \\t]*)(?<bare>${REF_LIST})(?![A-Za-z0-9])`,
+  "gi",
 );
-const REF_TOKEN = new RegExp(REF_ID, "g");
-const WRITING_REF = /(?:【出处[：:]\s*[PBRFS]\d+(?:\s*[、,，;；]\s*[PBRFS]\d+)*\s*】)+/g;
+const REF_TOKEN = new RegExp(REF_ID, "gi");
+const WRITING_REF = /(?:【出处[：:]\s*[PBRFS]\d+(?:\s*[、,，;；]\s*[PBRFS]\d+)*\s*】)+/gi;
 
 type MarkdownNode = {
   type: string;
@@ -29,11 +30,33 @@ type MarkdownNode = {
   data?: Record<string, unknown>;
 };
 
-function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fallbackSources: string[], oneSourcePerBlock: boolean, cleanRecordWrappers: boolean) {
+function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fallbackSources: string[], oneSourcePerBlock: boolean, cleanRecordWrappers: boolean, reportFactIds: boolean) {
   const text = (value: string): MarkdownNode => ({ type: "text", value });
   const cited = new Set<string>();
   const linkedOriginals = new Set<string>();
   const bound = (id: string) => Object.prototype.hasOwnProperty.call(refs, id) && !!refs[id];
+  const folded = new Map<string, string | null>();
+  const facts = new Map<string, string | null>();
+  for (const [id, entry] of Object.entries(refs)) {
+    if (!entry) continue;
+    const key = id.toUpperCase();
+    folded.set(key, folded.has(key) ? null : id);
+    if (entry.source_kind === "record_fact" && entry.fact_id) {
+      facts.set(entry.fact_id, facts.has(entry.fact_id) ? null : id);
+    }
+  }
+  const resolve = (token: string) => {
+    const upper = token.toUpperCase();
+    // The report's f-number can differ from the arranger's F-number.
+    if (/^f\d+$/.test(token)) {
+      if (facts.has(token)) return facts.get(token);
+      if (refs[token]?.fact_id || refs[upper]?.fact_id || reportFactIds && facts.size) return;
+    }
+    if (reportFactIds && facts.size && /^F\d+$/.test(token)) {
+      return facts.has(token) ? facts.get(token) : facts.get(token.toLowerCase());
+    }
+    return bound(token) ? token : folded.get(upper);
+  };
   let inParagraph = new Set<string>();
   let paragraphGroups = new Set<string>();
   let itemEntries: Set<string> | null = null;
@@ -67,23 +90,25 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fall
     }
     const remaining = [...unique.values()];
     return remaining.length ? [{ type: "resultSource", data: {
+      citationIdentity: JSON.stringify([...unique.keys()].sort()),
       hName: "button", hProperties: { "data-source-ids": remaining.join(",") }, hChildren: [],
     } }] : [];
   };
-  const inline = (value: string, inSentence = false): MarkdownNode[] => {
+  const inline = (value: string, marked = false): MarkdownNode[] => {
     if (writing) return value ? [text(value)] : [];
     const parts: MarkdownNode[] = [];
     let end = 0;
-    for (const match of value.matchAll(INLINE_REF)) {
-      if (!bound(match[1])) continue;
+    for (const match of value.matchAll(marked ? REF_TOKEN : INLINE_REF)) {
+      const id = marked ? resolve(match[0]) : bound(match[0]) ? match[0] : undefined;
+      if (!id) continue;
       const at = match.index ?? 0;
       const prefix = value.slice(end, at);
-      const wrapper = refs[match[1]].source_kind === "record" || refs[match[1]].source_kind === "record_fact"
+      const wrapper = refs[id].source_kind === "record" || refs[id].source_kind === "record_fact"
         ? /[（(](?:病历原文\s*[/／]?\s*)?$/.exec(prefix) : null;
       const suffix = wrapper && /^[\s/／]*[）)]/.exec(value.slice(at + match[0].length));
       const prose = suffix ? prefix.slice(0, -wrapper![0].length) : prefix;
       if (prose) parts.push(text(prose));
-      parts.push(...source([match[1]], inSentence ? "inSentence" : "plain"));
+      parts.push(...source([id], marked ? "inSentence" : "plain"));
       end = at + match[0].length + (suffix ? suffix[0].length : 0);
     }
     if (end < value.length) parts.push(text(value.slice(end)));
@@ -93,9 +118,12 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fall
     const parts: MarkdownNode[] = [];
     let end = 0;
     if (cleanRecordWrappers) {
-      value = value.replace(/[（(]([RF]\d+(?:\s*[/／]\s*[RF]\d+)+)[）)]/g, (original, list: string) => {
-        const ids = list.match(/[RF]\d+/g) || [];
-        return ids.every(id => ["record", "record_fact"].includes(refs[id]?.source_kind || ""))
+      value = value.replace(/[（(]([RF]\d+(?:\s*[/／]\s*[RF]\d+)+)[）)]/gi, (original, list: string) => {
+        const ids = list.match(/[RF]\d+/gi) || [];
+        return ids.every(token => {
+          const id = resolve(token);
+          return id && ["record", "record_fact"].includes(refs[id].source_kind || "");
+        })
           ? `【出处：${ids.join("、")}】` : original;
       });
     }
@@ -107,9 +135,13 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fall
       const at = match.index;
       parts.push(...inline(value.slice(end, at)));
       end = at + match[0].length;
-      const {prefix, bare, parenthesized} = match.groups ?? {};
+      const {prefix, bare, parenthesized, bracketed, facts, lead} = match.groups ?? {};
       const ids = [...new Set((bare ?? match[0]).match(REF_TOKEN) || [])];
-      const valid = ids.filter(bound);
+      const valid = ids.map(resolve).filter((id): id is string => !!id);
+      if (bracketed && !valid.length) {
+        parts.push(text(match[0]));
+        continue;
+      }
       if (prefix) {
         if (!valid.length) parts.push(text(match[0]));
         else {
@@ -118,14 +150,27 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fall
         }
         continue;
       }
-      if (writing || parenthesized || oneSourcePerBlock && valid.length === ids.length
+      if (lead && valid.length) parts.push(text(lead));
+      if (writing || parenthesized || bracketed || facts || oneSourcePerBlock && valid.length === ids.length
           && valid.every(id => ["record", "record_fact"].includes(refs[id]?.source_kind || ""))) {
-        if (valid.length) parts.push(...source(valid, parenthesized ? "prefixed" : "plain"));
+        if (valid.length) parts.push(...source(valid, parenthesized || bracketed || facts ? "prefixed" : "plain"));
       } else for (const id of valid) parts.push(...source([id]));
       if (valid.length < ids.length) parts.push(text("（出处未核实）"));
     }
     parts.push(...inline(value.slice(end)));
     return parts;
+  };
+  const collapseAdjacent = (children: MarkdownNode[]) => {
+    const result: MarkdownNode[] = [];
+    for (const child of children) {
+      const last = result.at(-1);
+      const separator = last?.type === "text" && /^[ \t、,，/／]*$/.test(last.value || "");
+      const prior = separator ? result.at(-2) : last;
+      if (child.type === "resultSource" && prior?.type === "resultSource" && child.data?.citationIdentity === prior.data?.citationIdentity) {
+        if (separator) result.pop();
+      } else result.push(child);
+    }
+    return result;
   };
   return () => (tree: MarkdownNode) => {
     const walk = (node: MarkdownNode) => {
@@ -139,11 +184,11 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fall
         paragraphGroups = new Set<string>();
       }
       if (oneSourcePerBlock && node.type === "listItem") itemEntries = new Set<string>();
-      node.children = node.children.flatMap(child => {
+      node.children = collapseAdjacent(node.children.flatMap(child => {
         if (child.type === "text" && typeof child.value === "string") return replace(child.value);
         walk(child);
         return [child];
-      });
+      }));
       inParagraph = previous;
       paragraphGroups = previousGroups;
       itemEntries = previousItem;
@@ -167,7 +212,7 @@ function sourceKind(source: ResultSource) {
 }
 
 export function AuthorResultBody({ text, refs, fallbackSources = [], selected = null, onSelect, exportMode = false,
-  writing = false, wordAnchor, floor = false, oneSourcePerBlock = false, cleanRecordWrappers = oneSourcePerBlock }: {
+  writing = false, wordAnchor, floor = false, oneSourcePerBlock = false, cleanRecordWrappers = oneSourcePerBlock, reportFactIds = false }: {
   text: string; refs: Record<string, ResultSource>; selected?: string | null;
   fallbackSources?: string[];
   onSelect?: (ids: string[]) => void; exportMode?: boolean; writing?: boolean;
@@ -175,9 +220,10 @@ export function AuthorResultBody({ text, refs, fallbackSources = [], selected = 
   floor?: boolean;
   oneSourcePerBlock?: boolean;
   cleanRecordWrappers?: boolean;
+  reportFactIds?: boolean;
 }) {
   const body = floor ? evidenceFloorMarkdown(text) : text;
-  const plugins = [resultTableBreaks, sourcePlugin(refs, writing, fallbackSources, oneSourcePerBlock, cleanRecordWrappers)];
+  const plugins = [resultTableBreaks, sourcePlugin(refs, writing, fallbackSources, oneSourcePerBlock, cleanRecordWrappers, reportFactIds)];
   const components: Components = { button: ({ node }) => {
       const group = String(node?.properties?.["data-source-ids"] || node?.properties?.dataSourceIds || "");
       const ids = group.split(",");
@@ -202,6 +248,6 @@ export function AuthorResultBody({ text, refs, fallbackSources = [], selected = 
         className="prose prose-sm max-w-none break-words dark:prose-invert [&_p]:whitespace-pre-wrap" />;
 }
 
-export function authorBodyWordHtml(text: string, refs: Record<string, ResultSource>, wordAnchor?: (ids: string[]) => string, fallbackSources?: string[], floor = false): string {
-  return renderToStaticMarkup(<AuthorResultBody text={text} floor={floor} refs={refs} fallbackSources={fallbackSources} writing={!!wordAnchor} wordAnchor={wordAnchor} exportMode />);
+export function authorBodyWordHtml(text: string, refs: Record<string, ResultSource>, wordAnchor?: (ids: string[]) => string, fallbackSources?: string[], floor = false, reportFactIds = false): string {
+  return renderToStaticMarkup(<AuthorResultBody text={text} floor={floor} refs={refs} fallbackSources={fallbackSources} writing={!!wordAnchor} wordAnchor={wordAnchor} reportFactIds={reportFactIds} exportMode />);
 }
