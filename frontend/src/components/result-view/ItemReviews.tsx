@@ -3,6 +3,7 @@ import {createContext, useContext, useEffect, useState, useCallback, useId, type
 import {getItemReviews, saveItemReview, downloadResultView, ApiRequestError, type ItemReview, type ItemReviewsValue, type ItemReviewStatus} from '@/lib/api';
 import {Button} from '@/components/ui/button';
 import {downloadBlob} from '@/lib/artifact-export';
+import {displayFindingProse} from '@/components/skill-run/packet-result-model';
 
 export const reviewStatusLabels: Record<ItemReviewStatus, string> = {
   pending:'待处理', confirmed:'已确认问题', dismissed:'不是问题', resolved:'已处理',
@@ -65,7 +66,13 @@ function ReviewSession({runId,itemIndex,children,reportHash,fallback,hidePending
     {error && <p role="alert" className="mb-4 text-sm text-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>重试读取</Button></p>}
     {children}
     {fallback && !!value?.total && <section className="mt-4 space-y-3" aria-label="逐条复核"><h2 className="font-semibold">逐条复核</h2>
-      {value.items.map(item => <div key={item.item_key} className="rounded-md border border-faint p-3"><h3>{item.title}</h3><p>{item.conclusion}</p><ReviewEditor key={`${item.item_hash}:${item.revision}`} item={item} context={{value,prefix,save}} /></div>)}
+      {value.items.map(item => {
+        const title = displayFindingProse(item.title), conclusion = displayFindingProse(item.conclusion);
+        return <div key={item.item_key} className="rounded-md border border-faint p-3"><h3>{title}</h3>
+          {conclusion && conclusion !== title && <p>{conclusion}</p>}
+          <ReviewEditor key={`${item.item_hash}:${item.revision}`} item={{...item, title}} context={{value,prefix,save}} />
+        </div>;
+      })}
     </section>}
   </ReviewContext.Provider>;
 }

@@ -176,7 +176,9 @@ function GroundedCitation({ binding, children, onSelectSource, showExcerpt, unci
     <PopoverContent align="start" className="max-h-96 w-96 overflow-y-auto p-4"
       data-testid={uncited ? "answer-source-detail" : "inline-citation-excerpt"}>
       <p className="break-words text-sm font-medium">{source.document_name}{source.page_no ? ` · 第 ${source.page_no} 页` : ""}</p>
-      {source.excerpt && <blockquote className="mt-2 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-sm leading-6">{source.excerpt}</blockquote>}
+      {source.excerpt && <blockquote className="mt-2 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-sm leading-6">{
+        source.excerpt.replace(/^\s*-[ \t]+(?=\S)(?![.．]?\p{Decimal_Number})/u, "")
+      }</blockquote>}
       {openFile && <button type="button" className="mt-3 text-sm text-primary underline" onClick={openFile}>查看文件</button>}
     </PopoverContent>
   </Popover>;

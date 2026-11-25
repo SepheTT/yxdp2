@@ -155,11 +155,34 @@ test('D26 joins aspect names while leaving frozen records untouched', () => {
 test('F4 preparation warnings deduplicate identities and retain hidden normal warnings',()=>{
   const v=report('success');const warning={code:'narrative_proposals_discarded',notice:'保留整理提醒原文。',discarded_count:2,discarded:[{segment_id:'segment-a',proposal_index:1},{segment_id:'segment-a',proposal_index:2}]};
   v.items.forEach(i=>i.preparation_warnings=[warning]);render(<CheckItemsReport report={v}/>);assert.ok(screen.getByText('有整理提醒'));notes();
-  assert.ok(screen.getByText('有 2 条要点未找到对应原文，请结合原文核对。'));assert.equal(screen.queryByText(/整理时有 2 条要点/),null);
+  assert.ok(screen.getByText('有 2 条要点的原文或归属无法核实，未列入结果，无法据此判断原文没有相关记载。'));assert.equal(screen.queryByText(/整理时有 2 条要点/),null);
   assert.ok(screen.getByText('保留整理提醒原文。'));
 });
 test('F4 authoritative unique rejected count is not summed from per-item counts',()=>{
-  const v=report('success');v.preparation_coverage={narrative:{counts:{rejected:3}}};render(<CheckItemsReport report={v}/>);notes();assert.ok(screen.getByText('有 3 条要点未找到对应原文，请结合原文核对。'));
+  const v=report('success');v.preparation_coverage={narrative:{counts:{rejected:3}}};render(<CheckItemsReport report={v}/>);notes();assert.ok(screen.getByText('有 3 条要点的原文或归属无法核实，未列入结果，无法据此判断原文没有相关记载。'));
+});
+
+test('discarded preparation notices stay visible when authoritatively counted or saved as text only',()=>{
+ const original='整理时有 2 条要点找不回原文或归属无效，已丢弃；不能据此认定原文没有相关记载。';
+ for (const count of [undefined,0,3]) {
+   const v=report('success');
+   if (count !== undefined) v.preparation_coverage={narrative:{counts:{rejected:count}}};
+   const warning={code:'narrative_proposals_discarded',notice:original+'相关关系有缺口，仅保留可核对的片段。'};
+   v.items.forEach(i=>i.preparation_warnings=[warning]);
+   const page=render(<CheckItemsReport report={v}/>);
+   assert.ok(screen.getByText('有整理提醒'));
+   notes();
+   const shown=count || 2;
+   assert.equal(screen.getAllByText(`有 ${shown} 条要点的原文或归属无法核实，未列入结果，无法据此判断原文没有相关记载。`).length,1);
+   assert.equal(screen.queryByText(/整理时有 2 条要点/),null);
+   assert.ok(screen.getByText('相关关系有缺口，仅保留可核对的片段。'));
+   page.unmount();
+ }
+ const countOnly=report('success');
+ countOnly.items[0].preparation_warnings=[{code:'narrative_proposals_discarded',discarded_count:2}];
+ render(<CheckItemsReport report={countOnly}/>);
+ notes();
+ assert.ok(screen.getByText('有 2 条要点的原文或归属无法核实，未列入结果，无法据此判断原文没有相关记载。'));
 });
 test('R2 notes retain both background tables and actual delivery counts',()=>{
   const v=report('success');v.preparation_coverage={background_delivery:{referenced_count:2,not_used_count:1,unread_count:0,all_retained_fallback:false,candidates:[{row_id:'b1',name:'合成记录甲',source:'合成来源',time:['2026-01-01'],reason:'按要求参考',referenced:true,unread:false},{row_id:'b2',name:'合成记录乙',source:'合成来源',time:[],reason:'与本次要求无关',referenced:false,unread:false}]}};
@@ -293,6 +316,45 @@ test('a run without an author view shows coverage and reference gaps alongside o
   assert.ok(within(screen.getByRole('region',{name:'需人工确认'})).getByText(new RegExp(manual)));
   fireEvent.click(within(screen.getByRole('region',{name:'存在问题'})).getByRole('button',{name:'出处待核'}));
   assert.ok(detail().getByText('这段引文没能在原文中逐字找到，请打开原文核对。'));
+});
+
+test('table headline, author issue types and cells use the same published issue set', () => {
+  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+  const issue = item(1,'issue');
+  const object = {...issue,object_name:'对象 1'};
+  const fixture = value([
+    {...object, check_label:'给药途径', basis:[{...issue.basis[0],row:3,fields:{药品名称:'合成药品'}}]},
+    {...object, check_id:'indication',check_label:'适应证审查', conclusion_code:'manual_required',
+      basis:[{...issue.basis[0],row:3}], review_reasons:['部分引用未通过本次交付原文核对']},
+  ]);
+  fixture.evidence_policy=undefined;
+  fixture.coverage_snapshot=undefined;
+  fixture.table_ref={file_id:'合成文件',sheet:'结果',row_indices:[3],source_type:'spreadsheet'};
+  fixture.table_review_contract='frozen_table_items_v1';
+  const view = {
+    schema:'result_view/v1',source:'author',kind:'row',show:'problems_only',revision:0,stale_edits:[],editable:false,
+    state:'done',state_label:'',conclusion:null,organized:true,reasons:[],notes:[],refs:{},sections:[],
+    fields:[{key:'types',label:'问题类型',type:'choice',value:['适应证','给药途径'],options:['适应证','给药途径'],multi:true,sources:[],unverified:false}],
+  } satisfies import('@/lib/api').AuthorResultView;
+  const page=render(<RunResultRenderer detail={{run_id:'table-issue',status:'success',runner_scope:'general',
+    events:[],result_view:view,analysis_result:{output_object:fixture}}}/>);
+  const author=within(page.getByTestId('author-result'));
+  assert.ok(author.getByRole('heading',{name:/发现 1 个问题/}));
+  const types=within(author.getByRole('heading',{name:'问题类型'}).closest('section')!);
+  assert.ok(types.getByText('给药途径'));
+  assert.equal(types.queryByText('适应证'),null);
+  const original=page.getByTestId('original-record') as HTMLDetailsElement;
+  original.open=true;
+  const table=within(original).getByRole('table',{name:'本次检查的对象'});
+  assert.ok(within(table).getByRole('rowheader',{name:/合成药品.*原表第 3 行/}));
+  assert.ok(within(table).getByRole('button',{name:/给药途径.*有问题/}));
+  assert.ok(within(table).getByRole('button',{name:/适应证审查.*需人工/}));
+  assert.ok(within(original).getByText('部分引用没能对照原文核实'));
+  assert.doesNotMatch(original.textContent || '',/对象 1|本次交付原文/);
+  fixture.items[0].basis[0].fields=undefined;
+  page.rerender(<RunResultRenderer detail={{run_id:'table-issue',status:'success',runner_scope:'general',
+    events:[],result_view:view,analysis_result:{output_object:{...fixture}}}}/>);
+  assert.ok(within(table).getByRole('rowheader',{name:/第 3 行/}));
 });
 
 test('a prefixed repeated-tool stop is replaced only by its own coverage reminder or known completion', () => {

@@ -408,6 +408,115 @@ test("a 【出处：…】 marker shows only the source chip; uncited ids read a
   assert.ok(text.includes('【出处：见说明书第3页】'));
 });
 
+test("prefixed source groups keep their bound originals and degrade missing ids without remnants", () => {
+  const result = view();
+  result.fields = [{key:"why",label:"理由",type:"cited_text",options:[],multi:false,unverified:false,
+    value:"第一句（见事实F1、F2、F3）。第二句依据E3。无来源（见事实F9）。", sources:["R1","F1","F2"]}];
+  result.refs = {F1:{source_kind:"record_fact",quote:"第一处事实",refs:["R1"]},
+    F2:{source_kind:"record_fact",quote:"第二处事实"},
+    R1:{source_kind:"record",document_name:"合成病程",quote:"可找到的原文"},
+    E3:{source_kind:"reference",document_name:"合成指引",quote:"指南原文"}};
+  const page = render(<AuthorResult runId="r" view={result}/>);
+  const section = screen.getByRole("heading",{name:"理由"}).closest("section")!;
+  assert.doesNotMatch(section.textContent || "",/见事实|、、|[FE][1-9]|（\s*）/);
+  assert.equal(section.querySelectorAll("[data-author-citation]").length,2);
+  assert.equal((section.textContent?.match(/出处未核实/g) || []).length,2);
+  fireEvent.click(within(section).getByRole("button",{name:"查看本句 2 处原文"}));
+  const aside = within(screen.getByRole("complementary",{name:"出处"}));
+  assert.ok(aside.getByText("第一处事实"));
+  assert.ok(aside.getByText("第二处事实"));
+  fireEvent.click(within(section).getByRole("button",{name:"合成指引"}));
+  assert.ok(aside.getByText("指南原文"));
+  assert.equal(page.container.querySelectorAll("aside").length,1);
+  page.rerender(<AuthorResult runId="r" view={{...result,refs:{...result.refs,F3:{source_kind:"record_fact",quote:"第三处事实"}}}}/>);
+  fireEvent.click(within(section).getByRole("button",{name:"查看本句 3 处原文"}));
+  assert.ok(aside.getByText("第三处事实"));
+});
+
+test("ordinary clinical wording with unbound ids stays verbatim outside citation delimiters", () => {
+  const result = written();
+  const clinical = "依据B12缺乏。依据E2水平。依据R1切除。依据S1神经根受压。";
+  result.sections[0].text = clinical + "另有（见原文E9）和【出处：B99】。";
+  result.sections[0].sources = [];
+  result.refs = {};
+  const page = render(<AuthorResult runId="r" view={result}/>);
+  assert.ok(within(page.container).getByText(clinical + "另有（出处未核实）和（出处未核实）。"));
+  assert.equal(page.container.querySelector("[data-author-citation]"),null);
+});
+
+test("every explicit single source opens in both paragraphs and bare references keep their wording", () => {
+  const result = written();
+  result.sections[0].text = [
+    "第一句（见事实F1）。第二句（见事实F1）。同源（见事实F1、F2）。先看E3。依据E3，建议停药。",
+    "另一段（见事实F1）。依据E3，建议核对。",
+  ].join("\n\n");
+  result.sections[0].sources = [];
+  const fact = {source_kind:"record_fact",quote:"合成病历事实",refs:["R1"]};
+  result.refs = {F1:fact,F2:{...fact},R1:{source_kind:"record",quote:"合成冻结原文"},
+    E3:{source_kind:"reference",document_name:"合成依据",quote:"合成参考原文"}};
+  const page = render(<AuthorResult runId="r" view={result}/>);
+  const body: HTMLElement = page.container;
+  const factButtons = "button[data-author-citation]:not([aria-label='合成依据'])";
+  assert.equal(body.querySelectorAll(factButtons).length,4);
+  for (let index = 0; index < 4; index++) {
+    fireEvent.click(body.querySelectorAll(factButtons)[index]);
+    assert.ok(within(screen.getByRole("complementary",{name:"出处"})).getByText(/合成病历事实/));
+  }
+  assert.match(page.container.textContent || "",/依据合成依据，建议停药。/);
+  assert.match(page.container.textContent || "",/依据合成依据，建议核对。/);
+});
+
+test("the right source rail is absent for orphan ids in code and empty results", () => {
+  const result = written();
+  result.sections[0].text = "`R1`";
+  result.sections[0].sources = [];
+  result.refs = {R1:{source_kind:"record",quote:"合成未引用的原文"}};
+  const page = render(<AuthorResult runId="r" view={result}/>);
+  assert.equal(page.queryByRole("complementary",{name:"出处"}),null);
+  page.rerender(<AuthorResult runId="r" view={{...result,refs:{}}}/>);
+  assert.equal(page.queryByText(/点结果里任何一个蓝色出处/),null);
+});
+
+test("the review disclosure groups a cause once and opens only the selected safe excerpt", () => {
+  const result = {...written(), evidence_review:[
+    {number:1,text:"| **合成项目** | 原文<br>下一行 |",reasons:["缺少原文","缺少原文"]},
+    {number:2,text:"合成句子",reasons:["缺少原文"]},
+    {number:3,text:"",reasons:["缺少原文"]},
+  ]};
+  const page = render(<AuthorResult runId="r" view={result}/>);
+  const disclosure = screen.getByText("查看待核内容",{selector:"summary"}).closest("details")!;
+  disclosure.open = true;
+  const reason = within(disclosure).getByText("缺少原文（3 处）");
+  reason.closest("details")!.open = true;
+  assert.equal(within(disclosure).getAllByText("缺少原文（3 处）").length,1);
+  assert.equal(within(disclosure).queryByRole("table"),null);
+  fireEvent.click(within(disclosure).getByRole("button",{name:/第 1 处 · 合成项目/}));
+  const preview = within(disclosure).getByRole("region",{name:"待核内容"});
+  assert.equal(document.activeElement,preview);
+  assert.equal(preview.querySelectorAll("td").length,2);
+  assert.equal(preview.querySelectorAll("td br").length,1);
+  assert.doesNotMatch(preview.textContent || "",/\|\s|\*\*|<br>/);
+  fireEvent.click(within(disclosure).getByRole("button",{name:"第 3 处 · 未列入结果"}));
+  assert.ok(within(disclosure).getByText("原文未核实，这段文字未列入结果。"));
+  assert.doesNotMatch(page.container.textContent || "",/待核 · 出处待核/);
+});
+
+test("a review item without a reason appears in the disclosure and Word", () => {
+  const result = {...written(), evidence_review:[
+    {number:1,text:"仍需人工查看的原句",reasons:[]},
+  ]};
+  render(<AuthorResult runId="r" view={result}/>);
+  const disclosure = screen.getByText("查看待核内容",{selector:"summary"}).closest("details")!;
+  disclosure.open = true;
+  within(disclosure).getByText("需要人工核对（1 处）").closest("details")!.open = true;
+  fireEvent.click(within(disclosure).getByRole("button",{name:"第 1 处 · 仍需人工查看的原句"}));
+  assert.ok(within(screen.getByRole("region",{name:"待核内容"})).getByText("仍需人工查看的原句"));
+  const {sectionsWordHtml} = require("./AuthorResult") as typeof import("./AuthorResult");
+  const word = new JSDOM(sectionsWordHtml(result)).window.document;
+  assert.match(word.body.textContent || "",/需要人工核对（1 处）/);
+  assert.match(word.body.textContent || "",/仍需人工查看的原句/);
+});
+
 test("text floor reasons are shown in a separate manual review footer", () => {
   const { EvidenceFloorPanel } = require("@/components/skill-run/EvidenceFloorPanel");
   const box = render(<><p>表格后的最后一段</p><EvidenceFloorPanel value={{ findings: [

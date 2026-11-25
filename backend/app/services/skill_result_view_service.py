@@ -189,6 +189,7 @@ def _reader_summary_notes(view, report):
 
 
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
+_CITATION_CHECK_NOTICE = '部分引用未通过本次交付原文核对'
 ATTENTION_WORDS = {
     'user_stop': '你已停止这份检查，尚未完成',
     '结果已生成，覆盖范围待核对': '无法确认是否查全。',
@@ -199,6 +200,7 @@ ATTENTION_WORDS = {
     'patient_record_unreferenced_mentions': '部分病历内容没能对上原文，已查出的问题仍保留。',
     '平台底线规则变化：缺少本次已核对依据的判断改为需人工。': '有些判断缺少核对过的依据，已列为待人工判断。',
     'consistency_review_incomplete': '这份结果还有引用需要对照原文核对。',
+    _CITATION_CHECK_NOTICE: '部分引用没能对照原文核实',
     '有内容的出处没有对上本次已核对的依据': '部分内容未能找到对应的已核实原文，请人工核对。',
     'tool_runtime_file_operations_unavailable': '本次无法读取或保存文件，请核对所需材料和结果是否齐全。',
     'tool_runtime_network_tools_disabled': '本次没有开放联网查询；需要网上资料时，请先补充资料再运行。',
@@ -285,6 +287,7 @@ def attention_text(text, *, reader=True):
         return '本次回答格式异常，结果可能不完整，请核对结果或重新运行。'
     if reader:
         text = _reference_warning(text)
+    text = text.replace(_CITATION_CHECK_NOTICE, ATTENTION_WORDS[_CITATION_CHECK_NOTICE])
     text = text.replace('病历事实部分未完整核对，需人工核实。', '部分病历内容还没核实清楚')
     text = re.sub(r'独立复核发现结论与技能规则或所引原文矛盾，需按规则重判或改判(?:需人工|人工)。?',
                   '再次核对时发现判断与检查要求或所引原文不一致，需要重新判断。', text)
