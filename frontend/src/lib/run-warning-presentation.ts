@@ -1,7 +1,7 @@
 import { WARNING_LABELS as DOCUMENT_WARNING_LABELS } from "@/lib/document-availability";
 
 export const PLATFORM_CITATION_RULE_CHANGE = "平台底线规则变化：缺少本次已核对依据的判断改为需人工。";
-const DOCUMENT_REPORT_FAILURE_NOTICE = "文档报告未能完成组装。";
+const DOCUMENT_REPORT_FAILURE_NOTICE = "文档报告没能整理完成，请查看保留的内容或重新运行。";
 const WARNING_LABELS: Record<string, string> = {
   ...DOCUMENT_WARNING_LABELS,
   consistency_review_incomplete: "这份结果还有引用需要对照原文核对。",

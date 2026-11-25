@@ -26,8 +26,8 @@ try {
     ["patient_record_items_repaired_or_omitted", "部分病历报告条目已修正或省略，请结合原文核对。"],
     ["future_unknown_code", null],
     ["completion_contract_failed:missing_file", "本次结果未满足完成要求。"],
-    ["tool_runtime_document_report_assemble_failed", "文档报告未能完成组装。"],
-    ["document_report_autofill_failed", "文档报告未能完成组装。"],
+    ["tool_runtime_document_report_assemble_failed", "文档报告没能整理完成，请查看保留的内容或重新运行。"],
+    ["document_report_autofill_failed", "文档报告没能整理完成，请查看保留的内容或重新运行。"],
     [{ code: "patient_record_items_repaired_or_omitted", count: 2 }, "部分病历报告条目已修正或省略，请结合原文核对。"],
   ] as const) {
     role = "admin";
