@@ -150,7 +150,8 @@ class ResultViewTests(unittest.TestCase):
         note = views.attention_explanation(rows[2]['view'], include_coverage=False)
         self.assertEqual(values[3][3], note)
         self.assertIn('按记录或规则需人工判断', note)
-        coverage = '没有可核验的逐项检查结果，覆盖范围待核对'
+        # 第五批 B 包把覆盖缺口改成药师能懂的短句；覆盖原因仍只在覆盖列、不混入人工原因。
+        coverage = '没有可核对的逐项结果'
         self.assertIn(coverage, values[3][6])
         self.assertNotIn(coverage, note)
         self.assertIn('需要人工核对的问题', note)

@@ -63,14 +63,18 @@ test('one label document opens all four adopted chapters',async()=>{
 });
 
 test('a mixed label and PDF result keeps the real PDF dialog and access to another adopted page',async()=>{
-  show([...labels,...pdfs]);await openDocument(1);
+  show([...labels,...pdfs]);
+  // The source card names every adopted page, so the reader knows page 7 is also cited.
+  fireEvent.click(screen.getAllByTestId('answer-source-chip')[1]);
+  const detail = await screen.findByTestId('answer-source-detail');
+  assert.match(detail.textContent || '', /第 2 页/);
+  assert.match(detail.textContent || '', /第 7 页/);
+  fireEvent.click(await screen.findByTestId('answer-source-open'));
   await screen.findByTestId('knowledge-source-preview-dialog');
+  // Opens on the first adopted page; paging to any other page is left to the PDF reader itself (one pager, not two).
   await screen.findByText('PDF page 2');
-  fireEvent.change(screen.getByRole('textbox',{name:'跳转页码'}),{target:{value:'7'}});
-  fireEvent.click(screen.getByRole('button',{name:'跳转'}));
-  await screen.findByText('PDF page 7');
-  fireEvent.click(screen.getByRole('button',{name:'上一页'}));
-  await screen.findByText('PDF page 6');
+  assert.equal(screen.queryByRole('textbox',{name:'跳转页码'}), null);
+  assert.equal(screen.queryByRole('button',{name:'上一页'}), null);
   assert.deepEqual(reads,[['pdf-meta','r','src5-token']]);
 });
 
