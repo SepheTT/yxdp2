@@ -1,5 +1,6 @@
 import { WARNING_LABELS as DOCUMENT_WARNING_LABELS } from "@/lib/document-availability";
 
+export const PLATFORM_CITATION_RULE_CHANGE = "平台底线规则变化：缺少本次已核对依据的判断改为需人工。";
 const WARNING_LABELS: Record<string, string> = {
   ...DOCUMENT_WARNING_LABELS,
   consistency_review_incomplete: "这份结果还有引用需要对照原文核对。",
@@ -37,7 +38,7 @@ export function runWarningPresentation(warning: unknown): { message: string; tec
   const raw = typeof warning === "string" ? warning : JSON.stringify(warning) ?? "";
   const code = typeof record?.code === "string" ? record.code : typeof warning === "string" ? warning : "";
   const message = typeof record?.message === "string" ? record.message : typeof warning === "string" ? warning : "";
-  const label = WARNING_LABELS[code] ?? WARNING_LABELS[code.split(":", 1)[0]];
+  const label = message === PLATFORM_CITATION_RULE_CHANGE ? "" : WARNING_LABELS[code] ?? WARNING_LABELS[code.split(":", 1)[0]];
   return {
     message: label ?? (/[\u3400-\u9fff]/.test(message) ? message : "本次还有内容需要核对。"),
     technical: raw,

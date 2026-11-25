@@ -60,7 +60,7 @@ assert.match(notes.textContent, /缺少体重\n请核对原文（引用的病历
 assert.match(notes.textContent, /旧说明 【未核实】；旧推理/);
 assert.doesNotMatch(notes.textContent, /问题 I|问题 1/);
 assert.equal(view.container.querySelectorAll('[id^="patient-record-issue-"]').length, 1);
-assert.ok(view.getByRole("region", { name: "分析结果（待人工审核）" })
+assert.ok(view.getByRole("region", { name: "发现的问题" })
   .compareDocumentPosition(notes) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
 cleanup();
 
@@ -84,6 +84,12 @@ const result = render(<RunResultRenderer detail={{ run_id: "run", status: "succe
 assert.match(within(result.getByRole("region", { name: "说明" })).getAllByRole("listitem")[0].textContent,
   /缺少体重/);
 assert.equal(result.queryByText("后端文本回退"), null);
+cleanup();
+const savedPolicy = "平台底线规则变化：缺少本次已核对依据的判断改为需人工。";
+const textReport = render(<RunResultRenderer detail={{run_id:"text",status:"success",runner_scope:"general",events:[],
+  analysis_result:{output:`病历分析报告\n\n合成结果仍保留。\n${savedPolicy}`}}} />);
+assert.ok(textReport.getByText(/合成结果仍保留/));
+assert.equal(textReport.queryByText(new RegExp(savedPolicy)),null);
 cleanup();
 console.log("Patient report notes DOM: 6 cases passed (formats/order/numbering, absent/empty/blank, note-only, result entry)");
 

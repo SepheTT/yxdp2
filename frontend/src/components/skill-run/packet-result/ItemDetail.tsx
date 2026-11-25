@@ -7,7 +7,7 @@ import {citationLocationLabel, hasPdfRowLocation} from '@/lib/patient-record-loc
 import {downloadSupplementSource, getPatientRecordPageContent, getSupplementSource, type PatientRecordPageContent, type ResultSource} from '@/lib/api';
 import type {CheckItem, CheckItemsReportValue, TableSourceOwner} from '../CheckItemsReport';
 import {originalSourceLinks} from '../ReportSources';
-import {evidenceWarningText, isLayeredReport, isSkillRule, type ReportItem} from '../packet-result-model';
+import {evidenceWarningText, isLayeredReport, isSkillRule, packetRecordFieldExcerpt, type ReportItem} from '../packet-result-model';
 import {packetAuthorWord, unfinishedExplanation} from '../packet-result-presentation';
 
 type Basis = CheckItem['basis'][number];
@@ -68,6 +68,7 @@ function SourceCard({entry, index, report, tableSource, technicalAccess, localNo
 }) {
   const [showTable, setShowTable] = useState(false);
   const {item} = entry, basis = item.basis[index];
+  const recordField = packetRecordFieldExcerpt(basis, report);
   const {status, unchecked, messages} = sourceReview(item, basis);
   const recordSource = basis.role === 'object_original' || basis.role === 'background';
   const supplementary = basis.source_kind === 'supplement' || basis.channel?.startsWith('supplement');
@@ -112,8 +113,8 @@ function SourceCard({entry, index, report, tableSource, technicalAccess, localNo
       {pdfSource.quote && <RecordExcerpt text={pdfSource.quote} highlighted={false} format="record-fields"/>}
     </>)}
     {!tableOpened && !pdfSource && (basis.quote ? <blockquote className="mt-1 whitespace-pre-wrap break-words rounded-md bg-secondary/50 px-3 py-2 text-sm">
-      {/^[\s]*["[{#*-]/.test(basis.quote) ? <RecordExcerpt text={basis.quote} highlighted={false}
-        format="record-fields" /> : basis.quote}
+      {recordField || (/^[\s]*["[{#*-]/.test(basis.quote) ? <RecordExcerpt text={basis.quote} highlighted={false}
+        format="record-fields" /> : basis.quote)}
     </blockquote>
       : <p className="text-sm text-muted-foreground">本项未提供原文摘录。</p>)}
     {supplementary && <Supplement source={basis}/>}

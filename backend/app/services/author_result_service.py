@@ -29,6 +29,16 @@ INLINE_IDS = re.compile(r'[（(\[]\s*(依据|出处|来源|见)?\s*[:：]?\s*(' 
 # A bracket holding only the word for a citation, such as “[依据出处]”, cites nothing.
 BARE_CITATION = re.compile(r'[（(\[【]\s*(?:依据|出处|来源){1,2}\s*[）)\]】]')
 BARE_IDS = re.compile(r'出处\s*[:：]\s*(' + _ID + r'(?:\s*[、,，;；]\s*' + _ID + r')*)(?![\w])(?=\s*(?:[。；;！!？?\n]|$))')
+_PROSE_ID = r'[PBRFSE][0-9]{1,6}'
+_EXACT_PROSE_ID = re.compile(rf'(?<![A-Za-z0-9]){_PROSE_ID}(?![A-Za-z0-9])')
+_PROSE_ID_LIST = rf'{_PROSE_ID}(?:\s*[、,，;；/／]\s*{_PROSE_ID})*'
+_FACT_PROSE_PREFIX = r'(?:依据[ \t]*)?(?:见(?:病历)?)?事实'
+_MARKED_PROSE_IDS = re.compile(
+    rf'【出处[：:]\s*{_PROSE_ID_LIST}\s*】|\[\s*{_PROSE_ID_LIST}\s*\]'
+    rf'|[（(]\s*(?:{_FACT_PROSE_PREFIX}|依据|见(?:原文|出处)|病历原文)\s*[：:/／]?\s*{_PROSE_ID_LIST}\s*[）)]'
+    rf'|(?:{_FACT_PROSE_PREFIX}|见(?:原文|出处)|病历原文|依据)[ \t]*[：:]?[ \t]*{_PROSE_ID_LIST}(?![A-Za-z0-9])'
+    r'|[（(][RF][0-9]{1,6}(?:\s*[/／]\s*[RF][0-9]{1,6})+[）)]', re.IGNORECASE,
+)
 MAX_ATTEMPTS = 2
 FLOOR_MANUAL = '需人工'
 MANUAL_MARK = '（需人工核对）'
@@ -248,6 +258,8 @@ def _record_report(obj, refs, *, include_identity=False):
     if not issues:
         # A clean result says why: e.g. the drug was never used, so no check applied.
         mats['notes'].extend(record_summary_notes(obj))
+        mats['summary_sources'] = {fact_refs[fact_id] for note in obj.get('summary_notes') or []
+                                   for fact_id in note.get('fact_ids') or [] if fact_id in fact_refs}
     return mats
 
 
@@ -453,9 +465,10 @@ def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
 
     def keep_sources(key, label):
         listed = [r for r in dict.fromkeys(sources.get(label) or []) if isinstance(r, str)]
-        if any(r not in refs.sources for r in listed):
+        resolved = [_issued_ref(r, refs.sources) for r in listed]
+        if None in resolved:
             bad_sources.append(key)
-        return [r for r in listed if r in refs.sources]
+        return list(dict.fromkeys(r for r in resolved if r is not None))
 
     for f in shape.fields:
         value = args.get(f.label)
@@ -485,7 +498,7 @@ def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
     written = any(values.values()) or any(sections.values())
     if mats.get('found_problem') and (shape.fields or shape.sections) and not written:
         reasons.append('记录里查出了问题，结果里却没有写')
-    used = {r for ids in cited.values() for r in ids}
+    used = {r for ids in cited.values() for r in ids} | mats.get('summary_sources', set())
     # Prose that names a real source by its id (“F1显示…”) keeps that source so the page can open it.
     for text in [*values.values(), *sections.values()]:
         used.update(prose_source_ids(text, refs.sources))
@@ -497,10 +510,31 @@ def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
                 refs={k: v for k, v in refs.sources.items() if k in used})
 
 
+def _issued_ref(ref, refs):
+    if re.fullmatch(r'f[0-9]+', ref):
+        matching_facts = [key for key, source in refs.items()
+                          if source.get('source_kind') == 'record_fact' and source.get('fact_id') == ref]
+        if matching_facts:
+            return matching_facts[0] if len(matching_facts) == 1 else None
+        if any((refs.get(key) or {}).get('fact_id') for key in (ref, ref.upper())):
+            return None
+    if ref in refs:
+        return ref
+    if re.fullmatch(_PROSE_ID, ref, re.IGNORECASE):
+        other = ref.swapcase()
+        if other in refs:
+            return other
+    return None
+
+
 def prose_source_ids(text, refs):
     if not isinstance(text, str):
         return set()
-    return {i for i in re.findall(r'(?<![A-Za-z0-9])(' + _ID + r')(?![0-9])', text) if i in refs}
+    ids = {token for token in _EXACT_PROSE_ID.findall(text) if token in refs}
+    for marked in _MARKED_PROSE_IDS.finditer(text):
+        ids.update(resolved for token in re.findall(_PROSE_ID, marked[0], re.IGNORECASE)
+                   if (resolved := _issued_ref(token, refs)) is not None)
+    return ids
 
 
 def _base(shape: AuthorShape) -> dict:

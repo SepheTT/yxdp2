@@ -153,11 +153,8 @@ function ReviewDetails({ fact, compact = false, reviewCovered = false, unitMarke
 function factValue(fact: PatientRecordFact, key: string) {
   const value = recordFieldValue(fact.fields[key]);
   if (key === "name") return recordFactName(value, fact.sources[0]?.document_type, fact.his_metadata?.narrative_only === true);
-  if (key === "dose" && value) {
-    const unit = recordFieldValue(fact.fields.unit);
-    if (unit) return value.endsWith(unit) ? value : `${value} ${unit}`;
-    return value;
-  }
+  const unit = key === "dose" && value ? recordFieldValue(fact.fields.unit) : "";
+  if (unit) return value.endsWith(unit) ? value : `${value} ${unit}`;
   return value;
 }
 

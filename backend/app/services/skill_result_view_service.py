@@ -626,7 +626,8 @@ def _stop_reached(warning):
 
 def _explained_stop_warning(warning, explained):
     stop = _stop_reached(warning) if isinstance(warning, str) else None
-    return stop and (stop in explained or (_reader_stop(stop) or stop) in explained)
+    reader = _reader_stop(stop) if stop else None
+    return bool(stop) and (stop in explained or bool(reader) and reader in explained)
 
 
 def run_without_knowledge_scope(run):
